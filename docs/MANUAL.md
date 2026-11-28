@@ -127,6 +127,10 @@ While you read, TASlation goes on reading and translating the pages you have tur
 This work runs at a lower priority than the programs you use, so that turning a page, and the page you are on, come first.
 The right pane says how many pages and lines are still to go, and how many pages were turned too fast to be taken; turn back to such a page in the viewer and it is read like any other.
 Back on a page done behind you, its lettering shows as soon as the viewer shows it.
+A page you turn before its picture has stayed the same for 0.8 seconds is taken all the same when the viewer held it still for a twentieth of a second (a picture the turn's animation only passes through is not), unless it was on show for less than about a sixth of a second.
+Such a page is worked after the others and kept aside, in memory only: nothing of it is stored or shown until you are back on it.
+Then its picture is compared with the one it was taken from: the very same, its lettering shows at once; another one (a sharper picture, say), that work is thrown away and the page is read anew.
+With `catch_on_sight = false` in `taslation.toml`, only the pages whose picture stayed the same for 0.8 seconds are taken, as in earlier versions.
 TASlation never shows a page from its memory as a page to read, and sends nothing to the viewer.
 
 ### A single screen and the viewer's full screen

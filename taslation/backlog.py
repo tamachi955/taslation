@@ -11,13 +11,38 @@ caught; nor is a frame confirmed while the frames still changed (``PageGate.sett
 frame there is once the frames have kept changing for its SETTLE_TRIES looks, pages flipped through without a stop)
 unless a look of the window's KEEP_SETTLES times settle_ms after then still saw it (``PageGate.settled_by``: the recheck
 RECHECK_MS after the confirmation), nor a page whose job had no gate, nor one over the caps. A
-page that is not caught is as it was before there was a backlog: the lines answered by then stay stored, and the page
-is read and asked for the rest when the viewer shows it again (`Pipeline._complete_page`); the window is told so
-("missed", the page counted among those that went by - ``backlog``'s dropped -; a page whose job had no gate "waiting",
-not counted so: `Tracking.tell_not_caught`). A page job never leaves a stage told at work with nothing at work on it
+page that is not caught (for good, nor on sight: below) is as it was before there was a backlog: the lines answered by
+then stay stored, and the page is read and asked for the rest when the viewer shows it again
+(`Pipeline._complete_page`); the window is told so ("missed", the page counted among those that went by - ``backlog``'s
+dropped -; a page whose job had no gate "waiting", not counted so: `Tracking.tell_not_caught`). A page job never leaves a stage told at work with nothing at work on it
 (`Tracking._left`): stopped, its confirmation taken back, it waits; failed, it failed. (A page turned by TASlation's own
 page key while a job ran was taken as settled, its job without a gate: `ui.live._await_change` now starts it early, a
 gate of its own, as a page the viewer turned while the job ran.)
+
+Caught on sight (``catch_on_sight``, on by default; off, none is, as before it was there): a page job turned away from
+whose frame was not confirmed for good - never confirmed (its frame changed, or was turned away from, before
+KEEP_SETTLES times settle_ms; 35 of 41 pages turned past in an owner's session of 2026-11-28, on show 152-628 ms),
+confirmed while the frames still changed, or turned past within its take-back time - is caught provisionally
+(`Tracking._catch_on_sight`, `Backlog.catch_on_sight`) when its job had a gate, its frame did not look soft, its
+confirmation was not taken back (a sharper picture of the page came) and the viewer held its frame: a look of the
+window's HELD_AT_LEAST_MS or more after its job began on that frame still found it on show (`PageGate.held_ms`,
+`_sight_why`) - a frame a turn's animation passes through is followed by another at the viewer's next refresh, which
+drops it - and that it was on show SHOWN_AT_LEAST_MS or more by the turn, as a page that went by is (less: "moment").
+Such a page is worked
+after every page caught for good (`_next`), its read and its translation held apart from every store (`_Apart`, in its
+entry, in memory: the cache only looked up, nothing stored, kept for reuse, learnt or added to the pages' pairs, the
+translator's count of the lines asked for put back after each step), and once worked it waits for the page's next
+showing (``_unchecked``, its frame let go). There, before anything is read or lent (`Tracking.on_units`), the frame on
+show is held against the mark of the frame it was caught from (`check_shown`, `_Mark`: the page units, pixel size and
+read signature as `lend` asks, then over those units the same pixels, or a picture no sharper - `frames.sharper` - and
+a thumbnail no further than CHECK_SAME): the same picture, what it held apart is stored by the page job on show
+(`Pipeline.adopt_apart`, under that job's `Provisional`: it lasts once that job's frame is kept) and the page is
+lettered from it at once, its read lent; another or a sharper picture, everything it held is thrown away - none of it
+was ever stored or shown - and the page is read as new. Turned past again unconfirmed after its check found the same
+picture, its entry stays as it was. So the second of the design's guarantees reads, since the owner's choice of
+2026-11-29: nothing from a frame never confirmed for good is stored, nor shown, before the check at its page's next
+showing found the very picture it was caught from; with catch_on_sight off, nothing of it is read or kept behind the
+reader at all.
 
 A page job of normal reading with Auto on still has no gate (`ui.jobs._start_translate` takes one only from the early
 start, `ui.live._early_start`) when it is: F5 (`translate_now`); the sharper frame of a page read again
@@ -29,16 +54,22 @@ frame of one, and with early_start off); a frame two looks found alike with no f
 and in Translator mode the completion of a page taken from the cache (`_complete_taken`) and the completions after an
 edit (follow = "poll" has no gate at all). Such a page was never confirmed - F5 captures at once, the settle path takes a
 frame still changing after SETTLE_TRIES looks, a sharper frame is taken as it comes, no take-back time has passed on a
-viewer that draws soft first - and so it is never caught (nothing from an unconfirmed frame is read or kept behind the
-reader: the second of the design's guarantees); turned past, it is no page that went by too fast either, and waits for its next showing.
+viewer that draws soft first - and so it is never caught, nor on sight (no gate says whether the viewer held its
+frame); turned past, it is no page that went by too fast either, and waits for its next showing.
 
 What is kept of a page caught, in memory only and never written anywhere: when the job had read every page unit it
 reads (`PageWork.read_all`), its regions as read (copies taken before the translation changed them) and from them
 the text and geometry of what is still to translate (`Pipeline.scanned_of`, a `ScannedUnit` per unit); else the frame
 itself, packed without loss (`pageimages.pack`, on a thread of its own) until the backlog's read has read it
 (`Pipeline.scan`), then dropped - the regions that read gave kept in its place. Caps: FRAME_CAP_MB of frames (counted
-as they are until packed) and of the regions' masks together, and UNIT_CAP page units; a page that would pass either
-is not caught (regions that would pass it are not kept: the page is then read again when shown).
+as they are until packed), of the regions' masks and of the marks of the frames caught on sight (MARK_BYTES each)
+together, and UNIT_CAP page units, the pages caught on sight waiting for their check counted too; a page that would
+pass either first lets go pages caught on sight - the last in the order of work first (`_rank`), never one caught for
+good, and for a page caught on sight only those after it (`_make_room`): one let go is told as a page that went by,
+"missed", read when shown again -, and is not caught when it would pass it still (regions that would pass it are not
+kept: the page is then read again when shown). A page caught on sight costs what one caught for good does, and
+16 KB of mark: on the 1240 x 1754 test page 0.27 MB of masks read whole, or its frame - a page turned past before its
+read was over - 6.2 MB until packed, 0.15 MB packed.
 The backlog is dropped (`drop`) when the window closes, for another book and for another viewer window; pages already
 stored stay stored, and nothing more is told of a screen dropped. Auto off, Stop
 and Menu > Release the model now pause it (`paused`); the next page job, or Auto on, goes on with it. A translator
@@ -98,21 +129,31 @@ reading (`tracking_for`), so that a session measures what normal reading does be
 session's own stores (`Pipeline.measure_stores`): while measuring with none given, or with another cache open
 (`Pipeline.foreign_cache`), no page job gets a Tracking and the backlog takes no step (`_allowed`). The backlog is
 dropped as the mode begins and as it ends (`ui.measure`), so that nothing caught over the normal cache is stored into
-the session's, nor anything of the session's into the normal one.
+the session's, nor anything of the session's into the normal one. A page caught on sight is worked and checked the
+same way, over the session's stores.
 
 The analysis log (`taslation.analysis`, numbers only, kept in a source checkout whether measuring or not) gets, of
 this work: a ``turned_past`` line for each page job turned away from while still at work (`Tracking._log_turn`, once
-a job) - ``caught`` or not, ``why`` not (`_why_not`: ``no_gate``, ``soft``, ``not_settled``, ``not_confirmed``,
-``not_sealed`` - kept for now and taken back, or turned past within its take-back time -, ``caps``; ``no_units``, a
-job turned before it had a page unit; ``dropped``, ``no_frame``, the backlog's refusals; ``other``), the ms the page
-was on show from its job's beginning (``shown_ms``: the gate's ``shown_since``, else the Tracking's start) and from its
-confirmation (``confirmed_ms``; None, never confirmed) to the turn (``turn_away``'s moment; a frame the window had
-dropped by then, its ``gone_at``), whether its decision was held (kept for now); a ``behind`` line for each step of
-the backlog (`_StepLine`: its ``step`` - read, make, translate -, ``did``, its stage seconds, ``page_done``), never
-among the pages on show; and on a page job's line what this work gave it (``lent``: the regions it took, ``read``,
-``resume`` or ``none``; ``behind_did``: what the backlog had done of that screen, ``read``, ``translated`` or
-``none``). A measuring session keeps each step as ``pNNNN-behind.json`` and the frame a read read
-(`devmeasure.Session`); `tools/analysis_summary.py` sums them up apart from the pages on show (`analysis.behind_lines`).
+a job) - ``caught`` ("sealed": for good; "on_sight"; or false), ``why`` not for good (`_why_not`: ``no_gate``,
+``soft``, ``not_settled``, ``not_confirmed``, ``not_sealed`` - kept for now and taken back, or turned past within its
+take-back time -, ``caps``; ``no_units``, a job turned before it had a page unit; ``dropped``, ``no_frame``, the
+backlog's refusals; ``other``) and, not caught, why not on sight (``sight_why``: `_sight_why`'s, ``moment``, ``caps``,
+``dropped``, ``no_frame``, ``caught_before``), the ms the page was on show from its job's beginning (``shown_ms``: the gate's
+``shown_since``, else the Tracking's start) and from its confirmation (``confirmed_ms``; None, never confirmed) to the
+turn (``turn_away``'s moment; a frame the window had dropped by then, its ``gone_at``), how long after its job's start
+and by how many looks its frame was still seen (``held_ms``, ``seen``), its frame's mean fine detail, crispness and
+soft threshold (``detail``, ``crisp``, ``soft_below``: None where not judged), whether its decision was held (kept
+for now); a ``sight_check`` line for each check of a page caught on sight at its next showing (``kept``, ``why`` -
+"same", "sharper", "differs", "size", "units", "settings", "no_mark", "failed" -, ``detail_then`` and ``detail_now``,
+the ms of the backlog's work thrown away ``thrown_ms``) and a ``sight_let_go`` line for each let go at the caps; a
+``behind`` line for each step of the backlog (`_StepLine`: its ``step`` - read, make, translate -, ``did``, its stage
+seconds, ``page_done``, ``on_sight`` for a page caught so), never among the pages on show; and on a page job's line
+what this work gave it (``lent``: the regions it took, ``read``, ``resume``, ``unchecked`` or ``none``; ``behind_did``:
+what the backlog had done of that screen, ``read``, ``translated``, ``thrown`` - caught on sight, thrown away at its
+check - or ``none``; ``sight``: what the check of a page caught on sight said). A measuring session keeps each step as
+``pNNNN-behind.json`` and the frame a read read (`devmeasure.Session`); `tools/analysis_summary.py` sums them up apart
+from the pages on show (`analysis.behind_lines`: caught for good, caught on sight, checked - kept, thrown away -, let
+go over the caps, never shown again).
 
 History: every request of the backlog's, as every request of the page on show, gets the pairs in the order the
 requests were made (the translator's `GrowingContext`), so that each extends the one before. (A history in story order,
@@ -125,28 +166,35 @@ Events to the window (through *post*, the window's ``_post``), each with ``readi
   *seq* the screen's place in the order of first sight in this book and
   session (1, 2, ...), *fingerprint* that of its first page unit, *stage* "read" or "translate", *state* "waiting",
   "working", "done", "failed", "skipped" or "missed" (a page that went by before it could be caught: on show
-  SHOWN_AT_LEAST_MS or more, not soft, its frame changed before it was confirmed - or confirmed and not caught), and
-  read "merged" {into} for a page that went by and was then seen to be the screen *into*. Nothing is told of a frame
-  before it is confirmed, but that it went by.
+  SHOWN_AT_LEAST_MS or more, not soft, its frame changed before it was confirmed - or confirmed and not caught -,
+  caught neither for good nor on sight, or caught on sight and let go at the caps), and read "merged" {into} for a page
+  that went by and was then seen to be the screen *into*. Nothing is told of a frame before it is confirmed, but that
+  it went by or was caught on sight - then its stages as its work goes, as a page caught for good's (a page caught on
+  sight thrown away at its check is told "waiting", then as its page job goes: never "done" before that job is).
 * ``page_on_show`` {seq, reading}: the screen on show changed (None: none of the book's).
-* ``backlog`` {pages, lines, paused, dropped, reading}: the backlog's totals changed - the pages caught and not done
-  yet, the lines still to translate of those read, whether it is paused, and the screens that went by too fast to be
-  caught (`missed`, not caught or done since); *dropped* True (pages and lines 0) when the backlog was dropped, told
-  before anything else of it, the screens then numbered from 1 again. Empty totals are not told before anything was.
+* ``backlog`` {pages, lines, paused, dropped, reading}: the backlog's totals changed - the pages caught (for good or
+  on sight) and not done yet, the lines still to translate of those read, whether it is paused, and the screens that
+  went by too fast to be caught (`missed`, caught neither way or done since); *dropped* True (pages and lines 0) when
+  the backlog was dropped, told before anything else of it, the screens then numbered from 1 again. Empty totals are
+  not told before anything was.
 """
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import logging
 import threading
 import time
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, Callable, Sequence
 
 from . import analysis
+from . import linememo
 from .messages import Cancelled, message_of
 from .pageimages import MB, Packed, pack, unpack
 
@@ -161,6 +209,16 @@ MERGE_WITHIN = 2  # a page that went by is the next screen confirmed when their 
 HOLD_S = 0.0  # a step of the backlog that asks the model waits until the reader has stayed this long on a finished page
 WAIT_STEP_S = 0.05  # how often a `Preempt` waited on looks whether a job waits for the worker
 DONE_CAP_MB = 64  # the regions as read kept of the pages done (`Backlog.keep_done`: a page shown again is read nowhere)
+# a page turned past whose frame was never confirmed is caught on sight (`Tracking._catch_on_sight`) once a look of the
+# window's this long after its job began on that frame still found it on show (`PageGate.held_ms`): with the viewer's
+# frames counted, some three frame steps (15 ms) with no new frame or none but the same picture - a turn's animation
+# draws a new frame at every refresh of the screen, 17 ms apart at 60 Hz -; with them not counted, a second look
+# (FOLLOW_STEP_MS, 100 ms, later) that saw the same picture
+HELD_AT_LEAST_MS = 50
+CHECK_SAME = 0.5  # (`ui.live.SAME_PICTURE`) the frame shown again is another picture than the one caught on sight when
+# their thumbnails over the page units differ by more than this on average (`frames.frames_differ`)
+MARK_BYTES = 64 * 64 * 4 + 16 * 4 + 16  # what a frame's mark holds (`_Mark`: thumbnail, detail, digest)
+MARK_WAIT_S = 0.5  # how long the check at a page's showing waits for the mark of its frame still being worked out
 
 
 def reading_event(window: Any, kind: str, data: dict[str, Any]) -> None:
@@ -290,6 +348,17 @@ class Entry:
     sig: bytes = b""
     kept_bytes: int = 0  # (what the regions kept count against FRAME_CAP_MB: their masks)
     aliases: dict[int, list[Any]] | None = None
+    # caught on sight (`Backlog.catch_on_sight`: its frame never confirmed): worked after every page caught for good,
+    # what its work would store held apart (``apart``) until the check at the page's next showing compares the frame on
+    # show with the one it was caught from (``mark``, worked out on the backlog's thread: ``marking``)
+    provisional: bool = False
+    mark: "_Mark | None" = None
+    marking: Future | None = None  # type: ignore[type-arg]
+    mark_bytes: int = 0  # (what its mark counts against FRAME_CAP_MB)
+    apart: "_Apart | None" = None
+    finished: str = ""  # (its work over: "done", "skipped", "failed" - it waits for its check, `Backlog._unchecked`)
+    work_s: float = 0.0  # (the seconds of the backlog's steps on it: what throwing it away wasted)
+    adopted: bool = False  # (the check found the same picture: the page job on show took what it held)
 
     def let_go(self) -> None:
         """Everything it holds of the page goes (its screen stays)."""
@@ -297,6 +366,8 @@ class Entry:
         self.held_bytes = 0
         self.read = self.found = self.aliases = None
         self.kept_bytes = 0
+        self.apart = self.mark = None
+        self.mark_bytes = 0
 
     @property
     def unit_count(self) -> int:
@@ -451,6 +522,213 @@ class _Host:
         self.final.update(id(u) for u in units)
 
 
+# ---------------------------------------------------------------------- a page caught on sight
+@dataclass(eq=False)
+class _Mark:
+    """What the frame of a page caught on sight looked like (`Backlog.catch_on_sight`, worked out on the backlog's
+    thread of its own: `Backlog._mark`): what the check at the page's next showing compares the frame on show with
+    (`Backlog.check_shown`) - the capture's page units, pixel size and read signature, as `lend` compares them, and
+    over the span of those units (*box*) its thumbnail (`frames.thumbnail`), its fine detail (`frames.detail`, what the
+    window tells a sharper frame of a page by) and a digest of its pixels. No picture is kept but the thumbnail."""
+
+    units: list[Any]
+    size: tuple[int, ...]
+    sig: bytes
+    box: tuple[int, int, int, int] | None
+    thumb: Any
+    detail: Any
+    digest: bytes
+
+    @property
+    def nbytes(self) -> int:
+        return int(getattr(self.thumb, "nbytes", 0) or 0) + int(getattr(self.detail, "nbytes", 0) or 0) + len(self.digest)
+
+
+def _span(units: Sequence[Any]) -> tuple[int, int, int, int] | None:
+    """The box over every page unit of *units* (their content boxes in capture coordinates); None without one."""
+    boxes = [tuple(int(v) for v in u.box) for u in units if getattr(u, "box", None) is not None]
+    if not boxes:
+        return None
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def _digest_of(part: Any) -> bytes:
+    """A digest of the pixels of *part* (a picture: `_Mark`)."""
+    rgb = part if part.mode == "RGB" else part.convert("RGB")
+    return hashlib.blake2b(rgb.tobytes(), digest_size=16).digest()
+
+
+def _look_of(image: Any, box: tuple[int, int, int, int] | None) -> tuple[Any, Any, bytes]:
+    """*image*'s part *box*: its thumbnail, its fine detail and a digest of its pixels (`_Mark`)."""
+    from .frames import detail, thumbnail
+
+    part = image.crop(box) if box is not None else image
+    return thumbnail(part), detail(part), _digest_of(part)
+
+
+def _mean(values: Any) -> float | None:
+    import numpy as np
+
+    try:
+        return float(np.mean(values)) if values is not None and np.size(values) else None
+    except Exception:  # noqa: BLE001 - only the log's
+        return None
+
+
+@dataclass(eq=False)
+class _Apart:
+    """What the work on a page caught on sight gave that would last, held apart from every store until the check at
+    the page's next showing hands it to that showing's page job (`Pipeline.adopt_apart`) or throws it away - in memory
+    only, never written, nowhere the window or a page job looks: the translations of its regions (``texts``: by the
+    region's id, the region, the translation as answered, its review flags, the part set larger), the lines its
+    requests would keep for reuse (``lines``: by scope and key), the names its translator learnt (``names``), the
+    character sizes its read sampled (``sizes``), the pairs its requests answered (``pairs``), its line tally
+    (``reused``, ``asked``) and the lines the translator counted as asked for again (``draws``, of the translator
+    ``translator``: its id) - the translator's own count put back as it was after each step."""
+
+    texts: dict[int, tuple[Any, str, list[str], Any]] = field(default_factory=dict)
+    lines: dict[tuple[str, str], str] = field(default_factory=dict)
+    names: list[tuple[str, str]] = field(default_factory=list)
+    sizes: list[float] = field(default_factory=list)
+    pairs: list[tuple[str, str]] = field(default_factory=list)
+    reused: int = 0
+    asked: int = 0
+    draws: dict[str, int] = field(default_factory=dict)
+    translator: int = 0
+
+
+class _ApartLines(linememo.SeriesLines):
+    """The lines a translation of a page caught on sight reuses: the book's and its series' found as ever, and what it
+    keeps held in *kept* (`_Apart.lines`) - found by its own later requests, never put in the book's memo."""
+
+    def __init__(self, own: Any, others: Sequence[Any], kept: dict[tuple[str, str], str]):
+        super().__init__(own, others)
+        self._kept = kept
+
+    def find(self, scope_name: str, key: str) -> Any:
+        found = super().find(scope_name, key)
+        if found is not None and found.edited:
+            return found
+        text = self._kept.get((scope_name, key))
+        return linememo.Entry(text) if text is not None else found
+
+    def put(self, scope_name: str, key: str, text: str, edited: bool = False) -> bool:
+        if self._kept.get((scope_name, key)) == text:
+            return False
+        self._kept[(scope_name, key)] = text
+        return True
+
+
+def _names_apart(names: Any, apart: _Apart) -> Any:
+    """A copy of the book's *names* (`BookNames`) for a translation of a page caught on sight: it learns as the book's
+    would, and notes each pair it learns from in *apart* (``names``), for the check to give the book's."""
+    if names is None:
+        return None
+    lock = getattr(names, "_lock", None)
+    with lock if lock is not None else nullcontext():
+        state = {k: copy.copy(v) for k, v in vars(names).items() if k != "_lock"}
+    twin = copy.copy(names)
+    twin.__dict__.update(state)
+    learn = twin.learn
+
+    def noted(source: str, translation: str) -> None:
+        apart.names.append((str(source), str(translation)))
+        learn(source, translation)
+
+    twin.learn = noted
+    return twin
+
+
+class _ApartPipeline:
+    """The pipeline as the translation of a page caught on sight sees it (`Backlog._translate_apart`, its host's
+    ``pipeline``): the same in all it reads - its translator, settings, sheet and checks, the cache as it is - while
+    what that translation would change that lasts is held in *apart* (`_Apart`): the lines kept for reuse
+    (``series_lines``, `_ApartLines`), the names its translator learns (`premises`: a copy of the book's names,
+    `_names_apart`), the session's line tally (a `linememo.Tally` of its own), and the pages' pairs its requests start
+    from read without cutting them (`context_pairs`). Nothing is set on the pipeline through it."""
+
+    def __init__(self, pipeline: Any, apart: _Apart) -> None:
+        self.__dict__["_pipeline"] = pipeline
+        self.__dict__["_apart"] = apart
+        self.__dict__["line_tally"] = linememo.Tally()
+        self.__dict__["_names"] = _names_apart(getattr(pipeline, "book_names", None), apart)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.__dict__["_pipeline"], name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self.__dict__[name] = value  # (its own, never the pipeline's)
+
+    @property
+    def series_lines(self) -> Any:
+        p = self.__dict__["_pipeline"]
+        own = getattr(getattr(p, "cache", None), "lines", None)
+        if own is None:
+            return None
+        held = getattr(p, "series_lines", None)
+        others = list(held.others) if held is not None and getattr(held, "own", None) is own else []
+        return _ApartLines(own, others, self.__dict__["_apart"].lines)
+
+    def premises(self) -> Any:
+        from .translate.renderings import NamedPremises
+
+        notes = self.__dict__["_pipeline"].premises()
+        return NamedPremises(str(notes), getattr(notes, "sheet", None), self.__dict__["_names"])
+
+    def context_pairs(self) -> list[tuple[str, str]]:
+        from .translate.base import GrowingContext, context_fits, grows_context
+
+        p = self.__dict__["_pipeline"]
+        grown = getattr(p, "_grown", None)
+        if grows_context(p.translator) and isinstance(grown, GrowingContext):
+            return grown.peek(context_fits(p.translator, p.premises()))  # (`take` would cut them)
+        return list(p.context_pairs())
+
+
+class _ApartHost(_Host):
+    """The host of `translate.sequence.translate_units` for a page caught on sight: as `_Host`, but a unit is never
+    stored - the translations of its regions are held in *apart* (`_Apart.texts`), which ones `Pipeline.commit_unit`
+    would take (`Pipeline.real_translation`), and it is complete when every one of its regions has one."""
+
+    def __init__(self, pipeline: Any, stop: Any, lock: Any, apart: _Apart) -> None:
+        super().__init__(pipeline, stop, lock)
+        self.apart = apart
+
+    def _store_unit(self, unit: Any, texts: dict[int, str], flags: dict[int, list[str]], fresh: int,
+                    large: dict[int, tuple[int, int, float]] | None = None) -> bool:
+        complete = True
+        with self._storing:
+            for i, r in enumerate(unit.japanese()):
+                raw = texts.get(i) or ""
+                if raw.strip() and self.pipeline.real_translation(r.source_text, raw.strip()):
+                    self.apart.texts[id(r)] = (r, raw, list((flags or {}).get(i, [])), (large or {}).get(i))
+                elif id(r) not in self.apart.texts:
+                    complete = False
+        self.stored += fresh
+        if complete:
+            self.complete.add(id(unit))
+        return complete
+
+
+def _sight_why(gate: Any, settings: Any) -> str:
+    """Why a page turned past whose frame was not confirmed for good is not caught on sight: "off" (the settings'
+    ``catch_on_sight``), "no_gate", "soft" (its frame looked soft), "taken_back" (a sharper picture of the page came
+    after its confirmation), "not_held" (no look of the window's HELD_AT_LEAST_MS after its job began found its frame
+    on show still: a frame a turn passed through); "" when it is."""
+    if not bool(getattr(settings, "catch_on_sight", True)):
+        return "off"
+    if gate is None:
+        return "no_gate"
+    if _soft(gate):
+        return "soft"
+    if getattr(gate, "gone_by", "") == "taken back":
+        return "taken_back"
+    held = getattr(gate, "held_ms", None)
+    if not isinstance(held, (int, float)) or isinstance(held, bool) or held < HELD_AT_LEAST_MS:
+        return "not_held"
+    return ""
+
+
 class _StepLine:
     """The analysis log's line of one step of the backlog's (`taslation.analysis`: ``"type": "behind"``, numbers only;
     nothing while the log is off), begun on the worker as the step begins - what is timed on the thread while it runs
@@ -468,6 +746,8 @@ class _StepLine:
         self.frame: Any = None
         self.regions: list[Any] | None = None
         self.note(screen=int(entry.screen.seq or 0), units=entry.unit_count, lines=entry.lines)
+        if entry.provisional:
+            self.note(on_sight=True)  # (a page caught on sight: its work held apart until its check)
 
     @property
     def keeps(self) -> bool:
@@ -513,6 +793,9 @@ class Backlog:
         self._held: dict[int, Entry] = {}  # (by sight: an entry whose page is on show again, its job at work)
         # (by sight, the oldest first: what a page done or failed kept of its read, for its next showing - `keep_done`)
         self._done: dict[int, Entry] = {}
+        # (by sight: a page caught on sight whose work is over, what it holds apart waiting for its check at the page's
+        # next showing - `check_shown` -: counted against the caps, not among the pages still to do)
+        self._unchecked: dict[int, Entry] = {}
         self._sight = 0
         self._seq = 0
         self._order = 0
@@ -542,6 +825,11 @@ class Backlog:
         # (page jobs turned past whose confirmation is kept for now, `Pipeline.decide_kept`: caught once sealed)
         self.pending: list[tuple["Tracking", Any]] = []
         self._packer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taslation-backlog")
+        # (the marks of frames caught on sight, `_mark`: a thread of their own, never behind a frame being packed)
+        self._marker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taslation-backlog-mark")
+        self.caught_on_sight = 0
+        self.checks: dict[str, int] = {}  # (what `check_shown` said, how many times: "same", or why thrown away)
+        self.let_go_on_sight = 0  # (pages caught on sight let go over the caps)
 
     # ------------------------------------------------------------------ the screens
     def screen_for(self, units: Sequence[Any], within: int) -> Screen:
@@ -610,28 +898,34 @@ class Backlog:
             self._post("backlog", pages=told[0], lines=told[1], paused=told[2], dropped=told[3], reading=True)
 
     # ------------------------------------------------------------------ memory
+    def _all(self) -> list[Entry]:
+        """(under the lock) Every entry the caps count: those to do, those held while their page is on show, and the
+        pages caught on sight waiting for their check (`_unchecked`)."""
+        return [*self.entries, *self._held.values(), *self._unchecked.values()]
+
     @property
     def frame_bytes(self) -> int:
         """What the backlog's frames hold (as they are until packed)."""
         with self._lock:
-            return sum(e.held_bytes for e in [*self.entries, *self._held.values()])
+            return sum(e.held_bytes for e in self._all())
 
     @property
     def region_bytes(self) -> int:
         """What the regions it keeps as read hold (their masks: `Entry.kept_bytes`)."""
         with self._lock:
-            return sum(e.kept_bytes for e in [*self.entries, *self._held.values()])
+            return sum(e.kept_bytes for e in self._all())
 
     @property
     def bytes_held(self) -> int:
-        """Frames and regions together: what FRAME_CAP_MB caps, and ``peak_bytes`` the most of."""
+        """Frames, regions and the marks of frames caught on sight together: what FRAME_CAP_MB caps, and
+        ``peak_bytes`` the most of."""
         with self._lock:
-            return sum(e.held_bytes + e.kept_bytes for e in [*self.entries, *self._held.values()])
+            return sum(e.held_bytes + e.kept_bytes + e.mark_bytes for e in self._all())
 
     @property
     def unit_total(self) -> int:
         with self._lock:
-            return sum(e.unit_count for e in [*self.entries, *self._held.values()])
+            return sum(e.unit_count for e in self._all())
 
     @property
     def done_bytes(self) -> int:
@@ -697,18 +991,22 @@ class Backlog:
             if not any(s is screen for s in self.screens):
                 self.refused = "dropped"
                 return False  # (a screen of before a drop)
+            # (a page caught on sight before, caught for good now: what it held apart goes - nothing of it was stored)
+            self.entries = [e for e in self.entries if not (e.screen is screen and e.provisional)]
+            if self._unchecked.get(screen.sight) is not None and self._unchecked[screen.sight].screen is screen:
+                self._unchecked.pop(screen.sight).let_go()
             if read is not None:
                 regions = [read[i] for i in sorted(read)]
                 kept = _region_bytes(read)
                 entry = Entry(screen, hwnd, regions=regions, read=read, page_units=list(work.units),
                               size=tuple(work.size) if getattr(work, "size", None) else None, sig=sig,
                               kept_bytes=kept)
-                if self.unit_total + len(regions) > UNIT_CAP or self.bytes_held + kept > FRAME_CAP_MB * MB:
+                if not self._make_room(kept, len(regions)):  # (pages caught on sight let go first)
                     self.refused = "caps"
                     return False
             else:
                 size = _frame_bytes(image)
-                if image is None or self.bytes_held + size > FRAME_CAP_MB * MB or self.unit_total + 2 > UNIT_CAP:
+                if image is None or not self._make_room(size, 2):
                     self.refused = "no_frame" if image is None else "caps"
                     return False
                 entry = Entry(screen, hwnd, raw=image, held_bytes=size)
@@ -724,25 +1022,174 @@ class Backlog:
             self._pack_later(entry)
         return True
 
+    def catch_on_sight(self, screen: Screen, image: Any, work: Any, pipeline: Any, hwnd: Any,
+                       keep: bool = False) -> Entry | None:
+        """(the worker, a page job turned away from, its frame never confirmed for good but held by the viewer:
+        `Tracking._catch_on_sight`) The page caught provisionally when the caps allow - after every page caught for
+        good: of the caps only what no page caught for good, nor one caught on sight nearer the reader, needs (`_rank`:
+        those farther go first, `_make_room`) -, with what its job read (`PageWork.read_all`) or its frame, and the
+        mark of that frame worked out on a thread of its own (`_mark`) for the check at the page's next showing. Its
+        entry; None when it was not caught (why in ``refused``: "caps", "dropped", "no_frame", "caught_before" - the
+        page is caught for good from before and stays so -). With *keep*, the entry the page was caught on sight with
+        before stays as it is (the check at this showing found the very same picture: what it holds apart is still
+        good) and is given back."""
+        units = list(getattr(work, "units", None) or ())
+        read = dict(work.read) if work is not None and getattr(work, "read_all", False) and work.read else None
+        size = tuple(getattr(work, "size", None) or ()) or (tuple(image.size) if image is not None else ())
+        if not units or image is None:
+            self.refused = "no_frame"
+            return None
+        try:
+            sig = pipeline.read_signature(units)
+        except Exception:  # noqa: BLE001 - never checked, so never caught
+            sig = b""
+        if not sig:
+            self.refused = "no_frame"
+            return None
+        with self._lock:
+            if not any(s is screen for s in self.screens):
+                self.refused = "dropped"
+                return None
+            if any(e.screen is screen and not e.provisional for e in self.entries):
+                self.refused = "caught_before"
+                return None
+            mine = next((e for e in [*self.entries, *self._unchecked.values()] if e.screen is screen), None)
+            if mine is not None and keep:
+                self.caught_on_sight += 1
+                return mine
+            if mine is not None:
+                self._remove(mine)
+            rank = self._rank(screen.sight)
+            if read is not None:
+                regions = [read[i] for i in sorted(read)]
+                kept = _region_bytes(read)
+                fits = self._make_room(kept + MARK_BYTES, len(regions), after=rank)
+            else:
+                regions, kept = None, 0
+                fits = self._make_room(_frame_bytes(image) + MARK_BYTES, 2, after=rank)
+            if not fits:
+                self.refused = "caps"
+                return None
+            entry = Entry(screen, hwnd, provisional=True, apart=_Apart(), mark_bytes=MARK_BYTES)
+            if read is not None:
+                entry.regions, entry.read, entry.kept_bytes = regions, read, kept
+                entry.page_units, entry.size, entry.sig = units, size, sig
+            else:
+                entry.raw, entry.held_bytes = image, _frame_bytes(image)
+            self._order += 1
+            entry.order = self._order
+            self.entries.append(entry)
+            self.peak_bytes = max(self.peak_bytes, self.bytes_held)
+            self.caught_on_sight += 1
+            self.hwnd = hwnd
+            screen.missed = False
+            try:
+                entry.marking = self._marker.submit(self._mark, entry, image, units, size, sig)
+            except RuntimeError:  # (shut down: the window closes)
+                entry.marking = None
+        if entry.raw is not None:
+            self._pack_later(entry)
+        return entry
+
+    def _mark(self, entry: Entry, image: Any, units: list[Any], size: tuple[int, ...], sig: bytes) -> None:
+        """(the backlog's mark thread) The mark of the frame *entry* was caught on sight from (`_Mark`)."""
+        try:
+            box = _span(units)
+            thumb, detail, digest = _look_of(image, box)
+            mark: _Mark | None = _Mark(list(units), tuple(size), sig, box, thumb, detail, digest)
+        except Exception:  # noqa: BLE001 - no mark: thrown away at its check
+            LOG.debug("backlog: a frame caught on sight could not be marked", exc_info=True)
+            mark = None
+        with self._lock:
+            if entry.provisional and entry.apart is not None:
+                entry.mark = mark
+                entry.mark_bytes = mark.nbytes if mark is not None else 0
+
+    def _rank(self, sight: int) -> tuple[int, int]:
+        """(under the lock) Where a page of *sight* comes in the order of work (`_next`): those ahead of the reader
+        first, nearest first, then the rest from the book's beginning on. The page caught on sight with the highest
+        rank is the first to go at the caps."""
+        return (0, sight) if sight > self._here else (1, sight)
+
+    def _make_room(self, need_bytes: int, need_units: int, after: tuple[int, int] | None = None,
+                   exclude: Entry | None = None) -> bool:
+        """(under the lock) Whether *need_bytes* more against FRAME_CAP_MB and *need_units* more against UNIT_CAP fit:
+        pages caught on sight let go until they do, the last in the order of work first (`_rank`) - with *after*, only
+        those after it (a page caught on sight never pushes out one nearer the reader), and never *exclude*. A page
+        caught for good is never let go for anything."""
+        while (self.bytes_held + need_bytes > FRAME_CAP_MB * MB
+               or (need_units > 0 and self.unit_total + need_units > UNIT_CAP)):
+            victims = [e for e in (*self.entries, *self._unchecked.values()) if e.provisional and e is not exclude
+                       and (after is None or self._rank(e.screen.sight) > after)]
+            if not victims:
+                return False
+            self._let_go_sight(max(victims, key=lambda e: self._rank(e.screen.sight)), "caps")
+        return True
+
+    def _remove(self, entry: Entry) -> None:
+        """(under the lock) *entry* out of the backlog, everything it holds let go."""
+        if entry in self.entries:
+            self.entries.remove(entry)
+        sight = entry.screen.sight
+        if self._unchecked.get(sight) is entry:
+            self._unchecked.pop(sight)
+        if self._held.get(sight) is entry:
+            self._held.pop(sight)
+        entry.let_go()
+
+    def _let_go_sight(self, entry: Entry, why: str) -> None:
+        """(under the lock) A page caught on sight let go before its check (*why*: "caps"): nothing it held apart was
+        ever stored, and its screen is told as one that went by (its stages "missed", counted among them) - it is
+        read when shown again."""
+        work_ms = entry.work_s * 1000.0
+        self._remove(entry)
+        self.let_go_on_sight += 1
+        screen = entry.screen
+        screen.missed = True
+        screen.behind_did = ""
+        for stage in ("read", "translate"):
+            self.tell(screen, stage, "missed")
+        try:
+            analysis.sight_let_go(why, work_ms, screen=int(screen.seq or 0))
+        except Exception:  # noqa: BLE001 - the log never stops the work
+            LOG.debug("backlog: a page let go could not be logged", exc_info=True)
+
     def hold(self, screen: Screen) -> None:
         """The page of *screen* is on show again, its job at work: its entry, if it has one, waits beside the backlog
-        (`release`) - the page on show does what it would, taking what the entry read (`lend`)."""
+        (`release`) - the page on show does what it would, taking what the entry read (`lend`); a page caught on sight
+        is checked first (`check_shown`)."""
         with self._lock:
             for e in self.entries:
                 if e.screen is screen:
                     self.entries.remove(e)
                     self._held[screen.sight] = e
-                    break
+                    return
+            e = self._unchecked.get(screen.sight)
+            if e is not None and e.screen is screen:
+                self._held[screen.sight] = self._unchecked.pop(screen.sight)
 
     def release(self, screen: Screen, done: bool) -> None:
         """The job of the page of *screen* on show is over: its entry held (`hold`) goes when the page is *done*, else
-        back to the backlog (a page turned past not caught anew: what it kept is still to do)."""
+        back to the backlog (a page turned past not caught anew: what it kept is still to do). A page caught on sight:
+        done from what it held apart (its check found the same picture: ``adopted``), as a page caught for good; done
+        otherwise, it goes with nothing kept; not done, it goes back as it was - what it gave the job is that job's,
+        which lasts only with that job's frame - its work to go on or its check to come again."""
         with self._lock:
             e = self._held.pop(screen.sight, None)
             if e is not None and e.screen is not screen:  # (another screen's of the same sight: one before a drop)
                 self._held[screen.sight] = e
                 return
-            if e is not None and not done and all(x.screen is not screen for x in self.entries):
+            if e is not None and e.provisional and not done:
+                e.adopted = False
+                if e.finished:
+                    if self._unchecked.get(screen.sight) is None:
+                        self._unchecked[screen.sight] = e
+                elif all(x.screen is not screen for x in self.entries):
+                    self.entries.append(e)
+                    self.entries.sort(key=lambda x: x.screen.sight)
+            elif e is not None and e.provisional and not e.adopted:
+                e.let_go()
+            elif e is not None and not done and all(x.screen is not screen for x in self.entries):
                 self.entries.append(e)
                 self.entries.sort(key=lambda x: x.screen.sight)
             elif e is not None and done:
@@ -757,16 +1204,18 @@ class Backlog:
         ``found``: the detection of a read stopped half-way, the units not read by then read from it). Only when the
         frame is of the same page units as the capture they came from (`same_units`), of its pixel size, and nothing
         a reading depends on changed since (`Pipeline.read_signature`). A page done has no entry: what its read kept
-        is lent the same way (`keep_done`). What it said: "reused", "partial", or why the page is read as ever -
-        "none" (no entry, or one with nothing read), "frame" (its frame not read yet), "size", "units", "settings"."""
-        import copy
-
+        is lent the same way (`keep_done`). A page caught on sight lends nothing before its check found the same picture
+        (`check_shown`: ``adopted``). What it said: "reused", "partial", or why the page is read as ever - "none" (no
+        entry, or one with nothing read), "frame" (its frame not read yet), "unchecked" (caught on sight, not found the
+        same picture), "size", "units", "settings"."""
         with self._lock:
             e = self._held.get(screen.sight)
             if e is None or e.screen is not screen:
                 e = self._done.get(screen.sight)
             if e is None or e.screen is not screen:
                 why = "none"
+            elif e.provisional and not e.adopted:
+                why = "unchecked"
             elif not e.read and e.found is None:
                 why = "frame" if e.raw is not None or e.frame is not None else "none"
             else:
@@ -786,6 +1235,83 @@ class Backlog:
             self.lends[why] = self.lends.get(why, 0) + 1
         return why
 
+    def check_shown(self, screen: Screen, work: Any, pipeline: Any, within: int, image: Any) -> str:
+        """(the worker, a page job on show, its units known, before `lend`: `Tracking.on_units`) The page of *screen*
+        caught on sight is shown again: the frame on show (*image*, the job's capture; its page units and pixel size
+        *work*'s) held against the frame it was caught from (its `_Mark`) - the same page units, pixel size and read
+        signature as `lend` asks (`_not_the_same`), then over those units the same pixels, or a picture no sharper
+        (`frames.sharper`: how the window tells a sharper frame of a page) and a thumbnail no further than CHECK_SAME
+        from it. The
+        same picture: what its work held apart is given to the page job (`Pipeline.adopt_apart`, under that job's
+        `Provisional` as anything it stores: it lasts once that job's frame is kept), and the page is lettered from it
+        at once - its read lent (`lend`), its lines from the cache. Else everything it holds is thrown away - none of
+        it was ever stored -, its stages told waiting, and the job reads the page as new. What it said: "" (no page
+        caught on sight held for *screen*), "same", or why it was thrown away - "size", "units", "settings",
+        "differs", "sharper", "no_mark", "failed"; logged (`analysis.sight_check`) and counted in ``checks``."""
+        with self._lock:
+            e = self._held.get(screen.sight)
+            if e is None or e.screen is not screen or not e.provisional or e.adopted:
+                return ""
+            mark, marking = e.mark, e.marking
+        if mark is None and marking is not None:
+            try:
+                marking.result(timeout=MARK_WAIT_S)  # (worked out on its own thread as the page was caught: ms)
+            except Exception:  # noqa: BLE001 - no mark: thrown away
+                pass
+            with self._lock:
+                mark = e.mark
+        now: float | None = None
+        if mark is None or image is None:
+            why = "no_mark"
+        else:
+            why = _not_the_same(pipeline, mark.units, mark.size, mark.sig, list(getattr(work, "units", ()) or ()),
+                                tuple(getattr(work, "size", ()) or ()), within)
+            if not why:
+                from .frames import detail as detail_of
+                from .frames import frames_differ, sharper, thumbnail
+
+                try:
+                    part = image.crop(mark.box) if mark.box is not None else image
+                    if _digest_of(part) == mark.digest:  # (the very pixels: nothing more to look at, a few ms)
+                        why, now = "same", _mean(mark.detail)
+                    else:
+                        detail = detail_of(part)
+                        now = _mean(detail)
+                        # (as the window tells a frame that moved: sharper, or further than SAME_PICTURE, `ui.live`)
+                        why = ("sharper" if sharper(mark.detail, detail)
+                               else "differs" if frames_differ(mark.thumb, thumbnail(part), CHECK_SAME) else "same")
+                except Exception:  # noqa: BLE001 - not known: thrown away
+                    LOG.debug("backlog: a frame shown again could not be compared", exc_info=True)
+                    why = "differs"
+        if why == "same":
+            try:
+                with self._lock:
+                    units, apart = list(e.units or ()), e.apart
+                if apart is not None and units:
+                    pipeline.adopt_apart(units, apart)
+                with self._lock:
+                    e.adopted = True
+            except Exception:  # noqa: BLE001 - not given: the page is read as new (the job's Provisional puts back
+                LOG.exception("backlog: what a page caught on sight held apart could not be given")  # its part)
+                why = "failed"
+        thrown_ms = 0.0 if why == "same" else e.work_s * 1000.0
+        if why != "same":
+            with self._lock:
+                self._remove(e)
+                screen.behind_did = "thrown"
+            for stage in ("read", "translate"):  # (the job tells its own progress from here: never "done" before it)
+                if screen.stages.get(stage) not in (None, "waiting"):
+                    self.tell(screen, stage, "waiting")
+        with self._lock:
+            self.checks[why] = self.checks.get(why, 0) + 1
+        try:
+            analysis.sight_check(why == "same", why, _mean(mark.detail) if mark is not None else None, now, thrown_ms,
+                                 work_ms=round(e.work_s * 1000.0, 1), finished=e.finished or "none",
+                                 screen=int(screen.seq or 0), units=len(getattr(work, "units", None) or ()))
+        except Exception:  # noqa: BLE001 - the log never stops the work
+            LOG.debug("backlog: a check could not be logged", exc_info=True)
+        return why
+
     def held_entry(self, screen: Screen) -> Entry | None:
         with self._lock:
             return self._held.get(screen.sight)
@@ -797,9 +1323,10 @@ class Backlog:
         ``backlog`` with *dropped* True (pages and lines 0: the screens told so far are gone, the numbering starts at 1
         again), then the totals as ever."""
         with self._lock:
-            had = bool(self.entries or self._held or self.screens or self.pending)
+            had = bool(self.entries or self._held or self.screens or self.pending or self._unchecked)
             self.entries, self._held, self.screens, self.pending = [], {}, [], []
             self._done = {}
+            self._unchecked = {}
             self._sight = self._seq = 0
             self._here = 0
             self.paused.discard("stop")
@@ -857,6 +1384,7 @@ class Backlog:
         """(the window closes) Dropped, and its thread let go."""
         self.drop("close")
         self._packer.shutdown(wait=False)
+        self._marker.shutdown(wait=False)
 
     # ------------------------------------------------------------------ the work
     def _next(self, reads_only: bool = False) -> tuple[str, Entry] | None:
@@ -865,11 +1393,11 @@ class Backlog:
         needs, in order: its read (or its regions made units), then its translation. The next entry comes once it is
         done or failed (or the reader is elsewhere). With *reads_only* (a page job's hold: `step`) the nearest entry
         that still needs a read (or its regions made units), the translations left for after the hold, in the same
-        order."""
+        order. The pages caught on sight come after every page caught for good, in the same order among themselves
+        (`_rank`): never before a page caught for good, and nothing of the backlog's before the page on show."""
         with self._lock:
-            ahead = sorted((e for e in self.entries if e.screen.sight > self._here), key=lambda e: e.screen.sight)
-            rest = sorted((e for e in self.entries if e.screen.sight <= self._here), key=lambda e: e.screen.sight)
-            for e in [*ahead, *rest]:
+            order = sorted(self.entries, key=lambda e: (e.provisional, self._rank(e.screen.sight)))
+            for e in order:
                 if e.frame is not None or e.raw is not None:
                     return "read", e
                 if e.regions is not None:
@@ -990,6 +1518,7 @@ class Backlog:
         if nxt is None:
             return ""
         what, entry = nxt
+        began = time.perf_counter()
         time_up = [False]
 
         def stopping() -> bool:
@@ -1039,6 +1568,8 @@ class Backlog:
         finally:
             _STEP.on = False
             pipeline.behind_stop = None
+            if entry.provisional:
+                entry.work_s += time.perf_counter() - began  # (what throwing it away at its check wastes)
             if last_seq is not None:
                 pipeline.last_seq = last_seq  # (where the book was read last is the reader's, not the backlog's)
             self._line = None
@@ -1068,8 +1599,10 @@ class Backlog:
         # (the reading as it goes: `Pipeline.scan`'s *keep*; *resume*: what a read of this frame stopped before had)
         keep = SimpleNamespace(units=None, found=None, read={}, aliases={},
                                resume=self._resume_of(pipeline, entry, size))
+        # (a page caught on sight: nothing of the read lasts - the cache only looked up, its sizes held apart)
+        apart = {"apart": entry.apart} if entry.provisional and entry.apart is not None else {}
         try:
-            scan = pipeline.scan(image, skip_cached=True, cancel=stop, behind=True, keep=keep)
+            scan = pipeline.scan(image, skip_cached=True, cancel=stop, behind=True, keep=keep, **apart)
         except Cancelled:
             # (stopped half-way: its detection and the units read by then kept - for the page job of this very page
             # should the reader turn to it now, `lend`, and for the backlog's own next read of it, `_resume_of`)
@@ -1127,9 +1660,11 @@ class Backlog:
         aliases = dict(getattr(keep, "aliases", None) or {}) if partial else None
         kept = _region_bytes(read) + (_region_bytes(found) if found is not None else 0)
         with self._lock:
-            # (the frame stays while a read stopped half-way; else it goes right after)
-            others = self.bytes_held - entry.kept_bytes - (0 if partial else entry.held_bytes)
-            if others + kept > FRAME_CAP_MB * MB:
+            # (the frame stays while a read stopped half-way; else it goes right after; pages caught on sight make room,
+            # those after it in the order of work for one of them, `_make_room`)
+            need = kept - entry.kept_bytes - (0 if partial else entry.held_bytes)
+            if not self._make_room(need, 0, after=self._rank(entry.screen.sight) if entry.provisional else None,
+                                   exclude=entry):
                 entry.read, entry.found, entry.aliases, entry.kept_bytes = None, None, None, 0
                 return
             entry.read, entry.found, entry.aliases, entry.kept_bytes = read, found, aliases, kept
@@ -1189,6 +1724,8 @@ class Backlog:
         from .ollama_start import asking_behind
         from .translate.base import GrowingContext, grows_context
 
+        if entry.provisional:
+            return self._translate_apart(pipeline, entry, stop, settings)
         units = [pipeline.resync(u) for u in entry.units or []]
         todo = [u for u in units if u.japanese()]
         if not todo:
@@ -1237,14 +1774,94 @@ class Backlog:
             self._finish(entry, "translate", "failed")
         return "translate"
 
+    def _translate_apart(self, pipeline: Any, entry: Entry, stop: Preempt, settings: Any) -> str:
+        """`_translate` of a page caught on sight: what is still to translate of its units (held to the cache first,
+        `Pipeline.resync`, the regions it holds a translation for apart left out) asked for as a run of units, as for
+        a page caught for good, but with nothing stored (`_ApartPipeline`, `_ApartHost`): the translations, the lines
+        kept for reuse, the names learnt, the pairs answered (its requests start from the pages' pairs, read without
+        cutting them, and add nothing to them), the tally and the lines the translator counted as asked for are held
+        in the entry's `_Apart` - the translator's own count put back as it was before the step -, for the check at
+        the page's next showing (`check_shown`)."""
+        from .ollama_start import asking_behind
+
+        apart = entry.apart
+        if apart is None:
+            self._finish(entry, "translate", "failed")
+            return "failed"
+        views = []
+        for u in (pipeline.resync(u) for u in entry.units or []):
+            left = [r for r in u.japanese() if id(r) not in apart.texts]
+            if left:  # (a view of the unit with what it still lacks: the regions held apart are answered already)
+                view = copy.copy(u)
+                view.regions = left
+                views.append(view)
+        if not views:
+            self._finish(entry, "translate", "done")
+            return "translate"
+        translator = pipeline.translator
+        s = pipeline.settings
+        language = getattr(s, "target_language", "English")
+        seen = _ApartPipeline(pipeline, apart)
+        notes = seen.premises()
+        on = bool(getattr(getattr(pipeline, "_context", None), "maxlen", 0))
+        recent = _Recording(seen.context_pairs() if on else (), maxlen=max(0, int(getattr(s, "context_pairs", 40))))
+        draws = getattr(translator, "draws", None)
+        before = draws() if callable(draws) else None
+        self.tell(entry.screen, "translate", "working")
+        host = _ApartHost(seen, stop, threading.Lock(), apart)
+        line = self._line
+        try:
+            with asking_behind(getattr(translator, "base", None)):  # (computed below the desktop: `ollama_start`)
+                host._translate_units(views, recent, notes, [], language)
+        finally:  # (stopped too: what was answered by then is held apart as well)
+            if on:
+                apart.pairs.extend(recent.added)
+            apart.reused += seen.line_tally.reused
+            apart.asked += seen.line_tally.asked
+            if before is not None and pipeline.translator is translator:
+                after = draws()
+                for source, n in after.items():
+                    more = int(n) - int(before.get(source, 0))
+                    if more > 0:
+                        apart.draws[source] = apart.draws.get(source, 0) + more
+                translator.set_draws(before)  # (as it was: a line asked for again on show is drawn as if never asked)
+                apart.translator = id(translator)
+            if line is not None:
+                line.note(lines=sum(len(u.japanese()) for u in views), stored=host.stored, failed=len(host.failed))
+        if host._fatal is not None:
+            if getattr(host._fatal, "code", "") == "ollama.not_answering":
+                self.pause("no_answer")
+                self._post("model_status", message=host._fatal, behind=True)
+            else:
+                with self._lock:
+                    self.fatal = host._fatal
+            self.tell(entry.screen, "translate", "waiting")
+            return "failed"
+        if all(id(u) in host.complete for u in views):
+            entry.screen.behind_did = "translated"
+            self._finish(entry, "translate", "done")
+        else:
+            self._finish(entry, "translate", "failed")
+        return "translate"
+
     def _finish(self, entry: Entry, stage: str, state: str) -> None:
+        """*entry*'s work over (*stage* told *state*): it leaves the backlog, its read kept for the page's next
+        showing (`keep_done`) - but a page caught on sight whose translation is over, which waits with what it holds
+        apart for its check at that showing (`_unchecked`; its frame let go)."""
         with self._lock:
             if entry in self.entries:
                 self.entries.remove(entry)
             self._frame_gone(entry)
-            if stage == "translate":
-                self.keep_done(entry)  # (its read, for the page's next showing)
-            entry.let_go()
+            if (entry.provisional and stage == "translate" and entry.apart is not None
+                    and any(s is entry.screen for s in self.screens)):
+                entry.finished = state
+                entry.raw = entry.frame = None
+                entry.held_bytes = 0
+                self._unchecked[entry.screen.sight] = entry
+            else:
+                if stage == "translate" and not entry.provisional:
+                    self.keep_done(entry)  # (its read, for the page's next showing)
+                entry.let_go()
         self.tell(entry.screen, stage, state)
 
     # ------------------------------------------------------------------ what a turn waited for
@@ -1274,6 +1891,8 @@ class Tracking:
         self.work: Any = None  # (the job's `PageWork`, once its units are known)
         self.started = time.monotonic()  # (the job's start: its page's first sight where it has no gate)
         self.turn: dict[str, Any] | None = None  # (turned past: its ``turned_past`` line's numbers, `_log_turn`)
+        self.sight = ""  # (what the check of a page caught on sight said as its units were known: `Backlog.check_shown`)
+        self.sight_why = ""  # (why it was not caught on sight, turned past: `_sight_why`, the backlog's ``refused``)
         self._lock = backlog._lock
         backlog.resume("stop")  # (the reader reads on: Stop and a release paused the backlog until now)
         backlog.resume("release")
@@ -1292,8 +1911,10 @@ class Tracking:
 
     def on_units(self, work: Any) -> None:
         """(the worker, in `process`) The capture's page units are known: its screen found, its entry held while it is
-        on show - what the backlog read of the page given to the job in place of a reading (`Backlog.lend`) -; told to
-        the window once the gate is confirmed (at once when it is)."""
+        on show - a page caught on sight checked against the frame on show first (`Backlog.check_shown`: the same
+        picture, what its work held apart given to this job; else thrown away), then what the backlog read of the page
+        given to the job in place of a reading (`Backlog.lend`) -; told to the window once the gate is confirmed (at
+        once when it is)."""
         units = list(work.units or [])
         self.work = work
         if not units:
@@ -1302,9 +1923,12 @@ class Tracking:
         screen = self.backlog.screen_for(units, self._within())
         self.screen = screen
         self.backlog.hold(screen)
+        self.sight = self.backlog.check_shown(screen, work, self.pipeline, self._within(), self.image)
         self.reuse = self.backlog.lend(screen, work, self.pipeline, self._within())
         analysis.fact("lent", self.reuse or "none")  # (the page's line: what came of the work behind the reader)
         analysis.fact("behind_did", screen.behind_did or "none")
+        if self.sight:
+            analysis.fact("sight", self.sight)  # (a page caught on sight: what its check said)
         on_kept = getattr(self.gate, "on_kept", None)
         if self.gate is None:
             self._report()
@@ -1409,10 +2033,11 @@ class Tracking:
     def cancelled(self, turned: bool, work: Any, at: float | None = None) -> None:
         """(the worker, the job raised `Cancelled`) *turned*: the reader turned away from the page (`turn_away`; *at*:
         when, ``turned_at`` of the job's cancel); a page whose gate was sealed is caught (when the caps allow), one
-        whose frame went by is told as such, one with no gate (F5, a page taken as settled, a sharper frame read again:
-        the module's docstring) is told as waiting for its next showing, not caught. A page turned past, and one whose
-        frame went by, has its ``turned_past`` line in the analysis log (`_log_turn`: at once, or as the page kept for
-        now is decided)."""
+        whose frame went by or was never confirmed is caught on sight when its frame was held (`_catch_on_sight`),
+        else told as gone by, one with no gate (F5, a page taken as settled, a sharper frame read again: the module's
+        docstring) is told as waiting for its next showing, not caught. A page turned past, and one whose frame went
+        by, has its ``turned_past`` line in the analysis log (`_log_turn`: at once, or as the page kept for now is
+        decided)."""
         self.ended = True
         b = self.backlog
         gate = self.gate
@@ -1424,8 +2049,11 @@ class Tracking:
         if turned or went_by:
             self._measure_turn(at)
         if went_by and screen is not None:
-            # (its frame changed before it was confirmed: a page that went by - unless the screen is known already)
+            # (its frame changed before it was confirmed: a page that went by - caught on sight when the viewer held
+            # its frame; else told so, unless the screen is known already)
             b.release(screen, done=False)
+            if self._catch_on_sight(work):
+                return
             if not screen.stages and not screen.seq:
                 screen.missed = True
                 b.tell(screen, "read", "missed")
@@ -1436,7 +2064,9 @@ class Tracking:
             self._log_turn(False, _why_not(gate) or "no_units")  # (turned before its units were known)
             return
         if gate is not None and not gate.confirmed:  # (its confirmation taken back, or never given: what it told
-            b.release(screen, done=False)  # the window waits for the page's next job)
+            b.release(screen, done=False)  # the window waits for the page's next job - or, turned past, its frame
+            if turned and self._catch_on_sight(work):  # held, it is caught on sight)
+                return
             self._left("waiting")
             self._log_turn(False, _why_not(gate) or "not_confirmed")
             return
@@ -1473,31 +2103,44 @@ class Tracking:
                                       and confirmed <= end else None),
                      "held": False}
 
-    def _log_turn(self, caught: bool, why: str = "") -> None:
+    def _log_turn(self, caught: bool | str, why: str = "") -> None:
         """The page's ``turned_past`` line in the analysis log (`analysis.turned_past`: numbers and names only), once,
-        when it was turned past (`_measure_turn`): whether it was caught, and why not (`_why_not`, the caps: "caps"),
-        with the ms it had been on show, whether its job had a gate, was kept for now (``held``) and had read every
-        unit (``read_all``: what was caught is its reading, not its frame), whether it was told as gone by too fast
-        (``missed``), the screen's number and its units."""
+        when it was turned past (`_measure_turn`): how it was caught (*caught*: "sealed", "on_sight", or False; True
+        is "sealed"), and why not for good (`_why_not`, the caps: "caps") - nor on sight (``sight_why``: `_sight_why`,
+        the backlog's refusals) -, with the ms it had been on show, the ms after its job's start and the number of
+        looks that still found its frame on show (``held_ms``, ``seen``: `PageGate.held_ms`, `PageGate.seen_count`),
+        its frame's mean fine detail, its crispness and the soft threshold that was compared with (``detail``,
+        ``crisp``, ``soft_below``: `ui.live._early_start`; None where not judged), whether its job had a gate, was
+        kept for now (``held``) and had read every unit (``read_all``: what was caught is its reading, not its frame),
+        whether it was told as gone by too fast (``missed``), the screen's number and its units."""
         turn = self.turn
         if turn is None or turn.get("logged"):
             return
         turn["logged"] = True
-        screen, work = self.screen, self.work
+        how = "sealed" if caught is True else caught if caught in ("sealed", "on_sight") else False
+        screen, work, gate = self.screen, self.work, self.gate
         try:
-            analysis.turned_past(caught, "" if caught else (why or "other"), turn.get("shown_ms"),
-                                 turn.get("confirmed_ms"), gate=self.gate is not None, held=bool(turn.get("held")),
+            analysis.turned_past(how, "" if how == "sealed" else (why or "other"), turn.get("shown_ms"),
+                                 turn.get("confirmed_ms"), gate=gate is not None, held=bool(turn.get("held")),
                                  read_all=bool(work is not None and getattr(work, "read_all", False)
                                                and getattr(work, "read", None)),
                                  missed=bool(getattr(screen, "missed", False)),
                                  screen=int(getattr(screen, "seq", 0) or 0),
-                                 units=len(getattr(work, "units", None) or ()))
+                                 units=len(getattr(work, "units", None) or ()),
+                                 held_ms=_number(getattr(gate, "held_ms", None)),
+                                 seen=int(getattr(gate, "seen_count", 0) or 0) if gate is not None else 0,
+                                 detail=_number(getattr(gate, "detail", None)),
+                                 crisp=_number(getattr(gate, "crisp", None)),
+                                 soft_below=_number(getattr(gate, "soft_below", None)),
+                                 sight_why=None if how else (self.sight_why or _sight_why(
+                                     gate, getattr(self.pipeline, "settings", None)) or "none"))
         except Exception:  # noqa: BLE001 - the log never stops the work
             LOG.debug("backlog: a page turned past could not be logged", exc_info=True)
 
     def catch(self, work: Any) -> None:
         """(the page turned past, its gate sealed or soft, or none) Caught when it may be (see the module's
-        docstring), else told as not caught (`tell_not_caught`): a page whose job had a gate as one that went by, one
+        docstring) - for good, else on sight (`_catch_on_sight`: a gate not confirmed for good whose frame the viewer
+        held) -, else told as not caught (`tell_not_caught`): a page whose job had a gate as one that went by, one
         whose job had none as one waiting for its next showing - it is no page that went by too fast."""
         b = self.backlog
         gate = self.gate
@@ -1505,15 +2148,51 @@ class Tracking:
         if screen is None:
             return
         b.refused = ""
-        caught = gate is not None and _sealed(gate) and not _soft(gate) and _settled(gate) and \
-            b.catch(screen, self.image, work, self.pipeline, self.hwnd)
+        good = gate is not None and _sealed(gate) and not _soft(gate) and _settled(gate)
+        caught = good and b.catch(screen, self.image, work, self.pipeline, self.hwnd)
         if not caught:
-            self.tell_not_caught(went_by=gate is not None, why=_why_not(gate) or b.refused or "other")
+            refused = b.refused
+            if not good and self.turn is not None and self._catch_on_sight(work):
+                return
+            if good:
+                self.sight_why = refused or "other"  # (caught for good it would have been: not tried on sight)
+            self.tell_not_caught(went_by=gate is not None, why=_why_not(gate) or refused or "other")
             return
         b.tell(screen, "read", "done" if work is not None and work.read_all and work.read else "waiting")
         b.tell(screen, "translate", "waiting")
         b.totals()
-        self._log_turn(True)
+        self._log_turn("sealed")
+
+    def _catch_on_sight(self, work: Any) -> bool:
+        """(the page turned past, its gate not confirmed for good) The page caught on sight when it may be: catch_on_sight
+        on, a gate, not soft, not taken back, its frame held by the viewer (`_sight_why`), on show SHOWN_AT_LEAST_MS or
+        more by the turn ("moment" when not: what a page that went by needs too), and room under the caps
+        (`Backlog.catch_on_sight`; the entry it was caught on sight with before kept when this showing's check found
+        the same picture). Then it is told as caught - its stages as its entry has them -, counted with the pages
+        behind the reader, and has its ``turned_past`` line ("on_sight"). Whether it was; when not, why in
+        ``sight_why``."""
+        b = self.backlog
+        screen = self.screen
+        self.sight_why = _sight_why(self.gate, getattr(self.pipeline, "settings", None))
+        shown = (self.turn or {}).get("shown_ms")
+        if not self.sight_why and isinstance(shown, (int, float)) and shown < SHOWN_AT_LEAST_MS:
+            self.sight_why = "moment"  # (on show less than a page that went by is: a frame on its way, `ui.live`)
+        if self.sight_why or screen is None:
+            return False
+        b.refused = ""
+        entry = b.catch_on_sight(screen, self.image, work, self.pipeline, self.hwnd, keep=self.sight == "same")
+        if entry is None:
+            self.sight_why = b.refused or "other"
+            return False
+        if entry.finished:  # (its work over before, its check to come: as it was)
+            b.tell(screen, "read", "done")
+            b.tell(screen, "translate", entry.finished)
+        else:
+            b.tell(screen, "read", "done" if entry.read or entry.units is not None else "waiting")
+            b.tell(screen, "translate", "waiting")
+        b.totals()
+        self._log_turn("on_sight", _why_not(self.gate) or "not_confirmed")
+        return True
 
     def tell_not_caught(self, went_by: bool = True, why: str = "") -> None:
         """(the page turned past, not caught: `catch`, and `Backlog.settle_pending` for a page kept for now whose
@@ -1531,7 +2210,8 @@ class Tracking:
         b.not_caught += 1
         b.release(screen, done=False)
         with b._lock:
-            queued = any(e.screen is screen for e in b.entries)
+            waiting = b._unchecked.get(screen.sight)  # (caught on sight before, its check to come)
+            queued = any(e.screen is screen for e in b.entries) or (waiting is not None and waiting.screen is screen)
         state = "missed" if went_by and not queued else "waiting"
         for stage in ("read", "translate"):
             if screen.stages.get(stage) not in ("done", "failed", "skipped"):
@@ -1553,6 +2233,11 @@ class Tracking:
     def kept_later(self, work: Any) -> bool:
         """A page turned past whose confirmation was kept for now (`Pipeline.decide_kept`): caught once it is sealed."""
         return self.gate is not None and self.gate.confirmed and not _sealed(self.gate)
+
+
+def _number(value: Any) -> float | None:
+    """*value* as a number for the analysis log (None for anything else)."""
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _why_not(gate: Any) -> str:

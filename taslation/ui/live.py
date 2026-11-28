@@ -81,7 +81,8 @@ from PIL import Image
 
 from .. import fingerprint as fp
 from .. import recovery
-from ..frames import CRISP_KEPT, SharpSeen, crispness, detail, frames_differ, looks_sharp, sharper, thumbnail
+from ..frames import (CRISP_KEPT, SharpSeen, crispness, detail, frames_differ, looks_sharp, sharper, soft_below,
+                      thumbnail)
 from ..capture.windows import BROWSER_CLASSES, covered_by_opaque, window_class
 from ..capture import seethrough as overlay
 from ..config import Settings
@@ -1854,6 +1855,26 @@ class LiveViewMixin(BlackViewerMixin):
                 return True
         return not looks_sharp(crisp, f.soft, f.sharp)
 
+    def _soft_measure(self, image: Image.Image) -> tuple[float | None, float | None]:
+        """(the analysis log's: numbers only) *image*'s crispness and the crispness under which `_looks_soft` calls a
+        frame of its page soft - the higher of its own page's sharp picture's PAGE_SHARP_SHARE (`frames.SharpSeen`)
+        and the viewer's soft and sharp pictures' geometric mean (`frames.soft_below`) -, or None where not known;
+        (None, None) on a viewer not seen to draw a page soft first, which pays nothing for it (as `_looks_soft`)."""
+        if not self._draws_soft_first():
+            return None, None
+        try:
+            f = self._following
+            crisp = float(_crisp(self, image, self._area_box(image)))
+            below = [soft_below(f.soft, f.sharp)]
+            units = _units(self, image, self._margins_of(image))
+            if units:
+                distance = getattr(self.settings, "fingerprint_max_distance", Settings.fingerprint_max_distance)
+                below.append(f.sharp_pages.below(units[0].fingerprint, image.size, distance))
+            known = [b for b in below if b is not None]
+            return crisp, (max(known) if known else None)
+        except Exception:  # noqa: BLE001 - only the log's
+            return None, None
+
     def _draws_soft_first(self) -> bool:
         """Whether the viewer chosen has drawn a page soft first (`_drew_soft`)."""
         f = self._following
@@ -2064,6 +2085,9 @@ class LiveViewMixin(BlackViewerMixin):
         f = self._following
         gate = PageGate(TAKE_BACK_MS / 1000 if self._draws_soft_first() else 0.0)
         gate.soft = soft  # (a frame that looked soft: never caught behind the reader, `backlog`)
+        # (how the frame looked as it was judged: the analysis log's line of a page turned past, `backlog`)
+        gate.detail = float(np.mean(frame_detail)) if frame_detail is not None and np.size(frame_detail) else None
+        gate.crisp, gate.soft_below = self._soft_measure(image)
         look = getattr(self, "_look_now", None)
         early = Early(op, gate, image, thumb, self._auto_last, self._auto_candidate, f.taken, f.retake,
                       look if look is not None and look.image is image else None)

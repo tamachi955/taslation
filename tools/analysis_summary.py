@@ -10,10 +10,12 @@ S3 and S4 counted with their rates), the stages' and helpers' times (total, shar
 page), the slowest pages with their coarse facts, the regions each helper changed, the counts, the fits, the window's
 lines (patches withheld, panes hidden), the edits and what the log cost (`analysis.summary_lines`). The work behind
 the reader comes in a block of its own, none of it counted among the pages on show (`analysis.behind_lines`): the
-pages turned past, those caught, those not caught by the condition that failed first (no gate, soft, not settled, not
-confirmed, not sealed, caps, ...) with the ms they had been on show by the turn (median and 95th percentile, since
-their job began and since their confirmation), then the backlog's steps, the pages they finished and their seconds by
-stage.
+pages turned past, those caught for good, those caught on sight (their frame never confirmed for good, held by the
+viewer), those not caught by the condition that failed first (no gate, soft, not settled, not confirmed, not sealed,
+caps, ...) and why not on sight; of those caught on sight, how many were checked as shown again (kept, thrown away
+and why), let go over the caps and never shown again, with the seconds of work thrown away; the ms those not caught
+had been on show by the turn (median and 95th percentile, since their job began and since their confirmation), then
+the backlog's steps, the pages they finished and their seconds by stage.
 
 A developer measuring session's folder adds the turns of the page the person asked for (its ``input.jsonl``: the kind
 of each key and the wheel's ticks over the viewer): for each, the page read next - the first page on show (not one

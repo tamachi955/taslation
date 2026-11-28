@@ -170,6 +170,8 @@ def test_the_backlog_translates_what_is_left_and_the_page_is_complete(settings, 
 
 
 def test_a_frame_that_changed_before_its_confirmation_is_told_as_gone_by_and_kept_nowhere(settings, sample_page):
+    # (with catch_on_sight off, as before it was there: tests/test_catch_on_sight.py has it on)
+    settings.catch_on_sight = False
     posted, post = _events()
     b = Backlog(post)
     gate = PageGate()
@@ -206,7 +208,8 @@ def test_a_soft_frame_is_never_caught(settings, sample_page):
 
 def test_a_frame_confirmed_while_the_frames_still_changed_is_never_caught(settings, sample_page):
     # (pages flipped through without a stop: the window confirms the frame there is after SETTLE_TRIES looks, and the
-    # frame did not stay - its page goes on being read nowhere, as it was before there was a backlog)
+    # frame did not stay - its page goes on being read nowhere, as it was before there was a backlog. These frames were
+    # seen once, as their job began: one the viewer held is caught on sight, tests/test_catch_on_sight.py)
     posted, post = _events()
     b = Backlog(post)
     p = _pipeline(settings, Turning(EN_TEXTS, answer=1))
@@ -1442,15 +1445,32 @@ def test_guarantee_1_only_the_capture_the_job_read_is_ever_read_and_nothing_is_c
     assert len(read) == 1 and np.array_equal(read[0], np.asarray(sample_page))
 
 
-def test_guarantee_2_nothing_from_a_soft_or_unconfirmed_frame_is_kept_or_queued(settings, sample_page):
+@pytest.mark.parametrize("on_sight", [False, True])
+def test_guarantee_2_nothing_from_a_soft_or_unconfirmed_frame_is_stored_or_queued_before_others(settings, sample_page,
+                                                                                               on_sight):
+    # (the owner's choice of 2026-11-29: a frame never confirmed that the viewer held is caught on sight - queued after
+    # every page caught for good, nothing of it stored before its check, tests/test_catch_on_sight.py -; with
+    # catch_on_sight off, as before: nothing of it is kept or queued at all)
+    settings.catch_on_sight = on_sight
     b = Backlog(lambda kind, **data: None)
     pending = PageGate()
     pending.seen(time.monotonic())
+    pending.shown_since -= 0.5  # (held: a look half a second after its start still saw it)
+    held = None
     for gate in (_confirmed(soft=True), pending, None):
         p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"G2{id(gate)}")
         _job(p, b, sample_page, gate)
         b.settle_pending()
-        assert not b.entries and not b.pending
+        assert not b.pending and all(e.provisional for e in b.entries)
+        if gate is pending:  # (the lines its own job answered: put back, `Provisional`)
+            held = p
+            assert not [page for page in p.cache.pages if page.bubbles]
+    assert len(b.entries) == (1 if on_sight else 0)  # (the held frame alone, never the soft one nor the gateless)
+    if on_sight:
+        held.translator = DictTranslator(EN_TEXTS)
+        assert _drain(held, b) == ["made", "translate"]  # (its work runs ...)
+        assert not [page for page in held.cache.pages if page.bubbles]  # (... and stores nothing)
+        assert not b.entries and len(b._unchecked) == 1  # (it waits for its check)
 
 
 def test_guarantee_3_the_backlog_draws_nothing_and_shows_no_page(settings, sample_page):
@@ -1571,7 +1591,7 @@ def test_while_measuring_the_work_behind_the_reader_runs_over_the_session_s_stor
         ("make", "made", False, "done"), ("translate", "translate", True, "done")]
     assert all(s["behind"] is True and "ahead" not in s for s in steps) and steps[1]["stages"]["translate"] > 0
     (turned,) = _turned(lines)
-    assert turned["caught"] is True and turned["why"] == "none" and turned["gate"] is True and turned["read_all"]
+    assert turned["caught"] == "sealed" and turned["why"] == "none" and turned["gate"] is True and turned["read_all"]
     assert normal.path.read_bytes() == before
 
 
@@ -1604,6 +1624,7 @@ def test_each_page_turned_past_has_its_line_with_why_it_was_not_caught(settings,
     from taslation import analysis
 
     analysis.start(None, "on")
+    settings.catch_on_sight = False  # (the lines as before it: tests/test_catch_on_sight.py has them with it on)
 
     def turned_past(gate, book, translator=None) -> dict:
         b = Backlog(lambda kind, **data: None)
@@ -1612,7 +1633,8 @@ def test_each_page_turned_past_has_its_line_with_why_it_was_not_caught(settings,
         return _turned(analysis.records())[-1]
 
     caught = turned_past(_confirmed(), "Why caught")
-    assert (caught["caught"], caught["why"], caught["held"]) == (True, "none", False)
+    assert (caught["caught"], caught["why"], caught["held"]) == ("sealed", "none", False)
+    assert "sight_why" not in caught or caught["sight_why"] is None
     assert caught["shown_ms"] >= caught["confirmed_ms"] >= 0
     line = turned_past(None, "Why no gate")
     assert (line["caught"], line["why"], line["gate"], line["confirmed_ms"]) == (False, "no_gate", False, None)
@@ -1626,6 +1648,7 @@ def test_each_page_turned_past_has_its_line_with_why_it_was_not_caught(settings,
     gate.shown_since -= 0.5
     line = turned_past(gate, "Why not confirmed", Turning(EN_TEXTS, answer=1, drop=gate))
     assert (line["why"], line["confirmed_ms"], line["missed"]) == ("not_confirmed", None, True)
+    assert (line["caught"], line["sight_why"]) == (False, "off") and line["held_ms"] >= 400 and line["seen"] >= 1
     assert line["shown_ms"] >= 500  # (to the frame's change, `gone_at`)
     count = len(_turned(analysis.records()))
     gate = _confirmed(open_for=30.0)  # (kept for now, then taken back)
@@ -1645,7 +1668,7 @@ def test_each_page_turned_past_has_its_line_with_why_it_was_not_caught(settings,
     assert p.decide_kept() is True
     b.settle_pending()
     line = _turned(analysis.records())[-1]
-    assert (line["caught"], line["why"], line["held"]) == (True, "none", True) and len(b.entries) == 1
+    assert (line["caught"], line["why"], line["held"]) == ("sealed", "none", True) and len(b.entries) == 1
     monkeypatch.setattr(backlog_mod, "UNIT_CAP", 0)
     assert turned_past(_confirmed(), "Why caps")["why"] == "caps"
     whys = [ln["why"] for ln in _turned(analysis.records())]

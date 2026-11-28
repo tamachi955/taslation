@@ -354,14 +354,17 @@ def _k_meaning(k: dict[str, Any] | None) -> str:
 
 def k_figures(report: dict[str, Any]) -> dict[str, Any] | None:
     """Scenario k's figures, per pace, reported and never a failure (they depend on the computer's speed): the pages
-    flipped past, those whose sharp frame stayed K_STAYED_MS, caught and finished on show; the pages read back, how
-    they began, their first lettered bubble (with the backlog holding pages, and all of them); the time the backlog
-    took to have nothing left after the turn back, its steps, requests and the most it held. None without k."""
+    flipped past, those whose sharp frame stayed K_STAYED_MS, caught (for good; on sight apart, their frame never
+    confirmed for good) and finished on show; the pages read back, how they began, their first lettered bubble (with
+    the backlog holding pages, and all of them); the time the backlog took to have nothing left after the turn back,
+    its steps, requests and the most it held, and the pages caught on sight still waiting for their check at the end
+    (pages, bytes: not counted in ``bytes_at_end``). None without k."""
     run = report.get("run") or {}
     paces = _k_paces(run)
     if not paces:
         return None
-    keys = ("pace_ms", "flips", "stayed", "caught", "done_on_show", "agree", "read_back", "read_back_cached",
+    keys = ("pace_ms", "flips", "stayed", "caught", "caught_on_sight", "done_on_show", "agree", "read_back",
+            "read_back_cached", "read_back_on_sight_no_new_read", "waiting_check_at_end",
             "read_back_caught", "read_back_caught_no_new_read", "read_back_how", "first_lettered_read_back",
             "first_lettered_with_backlog", "backlog_pages_most", "drain_s", "drain_from_flips_end_s", "steps",
             "steps_busy_s", "waits_ms", "same_page_turn_waits_ms", "background_requests", "page_requests", "peak_mb",

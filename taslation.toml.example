@@ -77,6 +77,7 @@ black_wait_s = 30             # seconds a black viewer is waited for before you 
 page_turn_wait_ms = 3000      # how long a viewer that draws nothing after a turn is waited for before it is looked at again
 settle_ms = 400
 early_start = true            # a new page is read from its first frame; it asks the model and is kept once that frame stays (false: wait settle_ms first)
+catch_on_sight = true         # a page turned past too soon to be confirmed, but held by the viewer, is translated behind the reader all the same, kept apart until shown again and checked (false: not caught)
 
 # --- app ---
 role = "translator"           # the mode at the start: "translator" (editing: the page's regions take the mouse, the viewer the keys only) | "reader" (Reader mode: every click goes to the viewer); a book's own choice comes first (Settings...: "Start in Reader mode")

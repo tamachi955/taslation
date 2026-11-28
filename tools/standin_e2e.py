@@ -1134,10 +1134,13 @@ class Notes:
         try:
             with backlog._lock:
                 entries = [*backlog.entries, *backlog._held.values()]
+                waiting = list(getattr(backlog, "_unchecked", {}).values())  # (caught on sight, worked, unchecked)
                 held = {"bytes": backlog.bytes_held, "frames": backlog.frame_bytes, "regions": backlog.region_bytes,
                         "peak": backlog.peak_bytes, "units": backlog.unit_total, "entries": len(entries),
                         "framed_after_read": sum(1 for e in entries if e.units is not None
-                                                 and (e.raw is not None or e.frame is not None))}
+                                                 and (e.raw is not None or e.frame is not None)),
+                        "waiting_check": sum(e.held_bytes + e.kept_bytes + e.mark_bytes for e in waiting),
+                        "waiting_check_pages": len(waiting)}
         except Exception as e:  # noqa: BLE001 - noted, never in the app's way
             held = {"error": type(e).__name__}
         with self.lock:
@@ -2701,12 +2704,21 @@ def install(notes: Notes, args: argparse.Namespace, guard: Any, viewer_infos: Ca
     from taslation import backlog as backlog_mod
 
     catch_page, backlog_step = backlog_mod.Backlog.catch, backlog_mod.Backlog.step
+    catch_seen = backlog_mod.Backlog.catch_on_sight
 
     def caught(self: Any, screen: Any, image: Any, work: Any, *a: Any, **k: Any) -> Any:  # a page turned past
         # (--k-backlog off: nothing is caught - the same turns timed as before there was a backlog)
         got = catch_page(self, screen, image, work, *a, **k) if args.k_backlog == "on" else False
         notes.backlog_note("catch", self, seq=getattr(screen, "seq", None), sight=getattr(screen, "sight", None),
                            caught=bool(got), read=bool(work is not None and work.read_all and work.read))
+        return got
+
+    def caught_on_sight(self: Any, screen: Any, image: Any, work: Any, *a: Any, **k: Any) -> Any:  # ... its frame
+        # never confirmed, held by the viewer: caught provisionally (``on_sight``), checked at its next showing
+        got = catch_seen(self, screen, image, work, *a, **k) if args.k_backlog == "on" else None
+        notes.backlog_note("catch", self, seq=getattr(screen, "seq", None), sight=getattr(screen, "sight", None),
+                           caught=got is not None, on_sight=True,
+                           read=bool(work is not None and work.read_all and work.read))
         return got
 
     def stepped(self: Any, pipeline: Any, *a: Any, **k: Any) -> Any:  # ... and each step of its work
@@ -2751,6 +2763,7 @@ def install(notes: Notes, args: argparse.Namespace, guard: Any, viewer_infos: Ca
                     job["sight"] = getattr(getattr(self, "screen", None), "sight", None)
 
     backlog_mod.Backlog.catch, backlog_mod.Backlog.step = caught, stepped
+    backlog_mod.Backlog.catch_on_sight = caught_on_sight
     backlog_mod.Tracking.on_units = units_known
     for name in TIMED:  # the Tk thread's time in the live view's calls, a job running or not
         if hasattr(App, name):
@@ -5764,10 +5777,14 @@ def k_block(notes: Notes, turns: list[dict[str, Any]], rows: list[dict[str, Any]
             before = flip_rows[-1]["seq"] if flip_rows else None
             seq = next((r["seq"] for r in shows if turn["soft_t"] <= r["t"] < turn["next_t"] + 400 and r["seq"]
                         and r["seq"] != before), None)
-            # (caught once turned past: before the screen is on show again, when it is read back)
+            # (caught once turned past: before the screen is on show again, when it is read back - for good, its frame
+            # confirmed for good; else caught on sight, provisionally, `Backlog.catch_on_sight`)
             again = next((r["t"] for r in shows if r["seq"] == seq and r["t"] >= reads_t), float("inf"))
-            caught = seq is not None and any(c["caught"] and c["seq"] == seq and turn["soft_t"] <= c["t"] < again
-                                             for c in catches)
+            caught = seq is not None and any(c["caught"] and not c.get("on_sight") and c["seq"] == seq
+                                             and turn["soft_t"] <= c["t"] < again for c in catches)
+            on_sight = seq is not None and not caught and any(
+                c["caught"] and c.get("on_sight") and c["seq"] == seq and turn["soft_t"] <= c["t"] < again
+                for c in catches)
             # (... or its page finished while it was on show: nothing left to catch)
             done = seq is not None and not caught and any(
                 r["kind"] == "page_stage" and r["seq"] == seq and r["stage"] == "translate"
@@ -5777,7 +5794,7 @@ def k_block(notes: Notes, turns: list[dict[str, Any]], rows: list[dict[str, Any]
             look = (stayed - row["captured_sharp_ms"]
                     if stayed is not None and row["captured_sharp_ms"] is not None else None)
             flip_rows.append({"page": row["page"], "rest_ms": stayed, "from_look_ms": look, "seq": seq,
-                              "caught": caught, "done_on_show": done})
+                              "caught": caught, "on_sight": on_sight, "done_on_show": done})
         stayed_n = sum(1 for f in flip_rows if (f["rest_ms"] or 0) >= K_STAYED_MS)
         caught_n = sum(1 for f in flip_rows if f["caught"])
         told = [r for r in readings if r["kind"] == "page_stage" and lo <= r["t"] < upto]
@@ -5826,6 +5843,8 @@ def k_block(notes: Notes, turns: list[dict[str, Any]], rows: list[dict[str, Any]
                 return "read again: not turned past"
             if flip[0]["caught"]:
                 return "read again: caught, nothing held"
+            if flip[0]["on_sight"]:  # (its check found another picture - a sharper one -, or it was let go at the caps)
+                return "read again: caught on sight, thrown away"
             soft = any(by_id.get(i, {}).get("soft_gate") for i in flip[1]["job_ids"])
             return "read again: soft gate" if soft else "read again: not caught"
 
@@ -5848,6 +5867,12 @@ def k_block(notes: Notes, turns: list[dict[str, Any]], rows: list[dict[str, Any]
         paces[name] = {
             "pace_ms": K_PACES[name], "flips": len(flip_rows), "stayed": stayed_n, "caught": caught_n,
             "caught_share": round(caught_n / len(flip_rows), 2) if flip_rows else None,
+            # (pages caught on sight - provisionally, their frame never confirmed for good - apart from "caught", which
+            # "agree" goes by; and of them those read back begun with no new read: their check found the same picture)
+            "caught_on_sight": sum(1 for f in flip_rows if f["on_sight"]),
+            "read_back_on_sight_no_new_read": sum(
+                1 for row, how in backs if row["page"] in {f["page"] for f in flip_rows if f["on_sight"]}
+                and how in ("from the cache wholly", "read reused")),
             "done_on_show": sum(1 for f in flip_rows if f["done_on_show"]),
             # (a page stayed 800 ms or more and caught or finished on show, or neither and caught nowhere)
             "agree": sum(1 for f in flip_rows
@@ -5906,7 +5931,12 @@ def k_block(notes: Notes, turns: list[dict[str, Any]], rows: list[dict[str, Any]
             "peak_mb": round(max((b.get("peak", 0) for b in held), default=0) / mb, 1),
             "regions_mb_most": round(max((b.get("regions", 0) or 0 for b in held), default=0) / mb, 2),
             "frames_held_after_read_most": max((b.get("framed_after_read", 0) for b in held), default=0),
-            "bytes_at_end": held[-1].get("bytes") if held else 0,
+            # (what it held after its last catch or step, but the pages caught on sight waiting for their check at
+            # their next showing - held by design until then, within the caps, and dropped with the backlog -, which
+            # are counted apart)
+            "bytes_at_end": ((held[-1].get("bytes") or 0) - (held[-1].get("waiting_check") or 0)) if held else 0,
+            "waiting_check_at_end": [held[-1].get("waiting_check_pages") or 0, held[-1].get("waiting_check") or 0]
+            if held else [0, 0],
             "flip_list": flip_rows,
             "back_s": rel(back_t), "empty_s": rel(empty)}
     if not paces:
@@ -5924,7 +5954,8 @@ def k_block(notes: Notes, turns: list[dict[str, Any]], rows: list[dict[str, Any]
                            "rows": [[rel(r["t"]), r["kind"], r["seq"], r["stage"], r["state"], r["pages"]]
                                     for r in readings]},
             "told": told_states(readings),
-            "catches": {"caught": sum(1 for c in catches if c["caught"]),
+            "catches": {"caught": sum(1 for c in catches if c["caught"] and not c.get("on_sight")),
+                        "on_sight": sum(1 for c in catches if c["caught"] and c.get("on_sight")),
                         "not_caught": sum(1 for c in catches if not c["caught"]),
                         "from_regions": sum(1 for c in catches if c["caught"] and c["read"])}}
 

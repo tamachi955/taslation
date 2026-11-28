@@ -290,6 +290,11 @@ class Settings:
     # once the frame has stayed unchanged for twice settle_ms; false: read once the frame has stayed unchanged for
     # settle_ms, as before
     early_start: bool = True
+    # a page turned past whose picture was never confirmed (on show too short a time) but that the viewer held - a
+    # look after its start still saw it - is read and translated behind the reader all the same, after the pages
+    # caught for good and kept apart from the book's cache until the page is shown again and found to be the very
+    # same picture (else thrown away and read anew); false: such a page is not caught, as before
+    catch_on_sight: bool = True
 
     # --- app ---
     # the mode at the start (the left side pane's Reader mode, `ui.see_edit`): "translator" (editing: the page's

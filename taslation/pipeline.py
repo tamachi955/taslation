@@ -1063,6 +1063,13 @@ class PageGate:
         self.confirmed_since: float | None = None  # (when confirmed: the analysis log's ms of a page turned past)
         self.gone_at: float | None = None  # (when it was dropped: how long the frame was on show, `backlog`)
         self.gone_by = ""  # (who dropped it: "window" - its frame changed, the follow ended -, "worker", "taken back")
+        self.seen_count = 0  # (how many looks after the job's start found its frame on show still: `seen`)
+        # (the frame as the window judged it as the job began on it, `ui.live._early_start`: the mean of its fine detail
+        # - `frames.detail` -, its crispness and the crispness under which that viewer's frame looks soft - None: not
+        # judged, a viewer not seen to draw a page soft first -; the analysis log's, `backlog`)
+        self.detail: float | None = None
+        self.crisp: float | None = None
+        self.soft_below: float | None = None
         self._kept_calls: list[Callable[[], None]] = []  # (`on_kept`)
 
     @property
@@ -1150,7 +1157,16 @@ class PageGate:
         with self._cond:
             if at > self._seen:
                 self._seen = at
+                self.seen_count += 1
                 self._cond.notify_all()
+
+    @property
+    def held_ms(self) -> float:
+        """How long after the job began on its frame (``shown_since``) a look of the window's last found that frame
+        on show (`seen`), in ms: 0 when none did. A frame a turn's animation passes through is followed by another at
+        the viewer's next refresh, which drops it; a page at rest is seen again (`backlog`: caught on sight)."""
+        seen = self._seen
+        return max(0.0, (seen - self.shown_since) * 1000.0) if seen != float("-inf") else 0.0
 
     def seen_since(self, at: float) -> bool:
         """Whether the frame is known on show at *at* or later (`seen`), or kept; never once it is dropped."""
@@ -2689,7 +2705,8 @@ class Pipeline:
 
     # ------------------------------------------------------------------ behind the reader
     def scan(self, image: Image.Image, *, skip_cached: bool = True, progress: ProgressFn | None = None,
-             cancel: threading.Event | None = None, behind: bool = False, keep: Any = None) -> PageScan:
+             cancel: threading.Event | None = None, behind: bool = False, keep: Any = None,
+             apart: Any = None) -> PageScan:
         """Detect and read a page; keep text and geometry only (the image is not retained). Once *cancel* is set,
         `Cancelled` is raised between regions.
 
@@ -2711,7 +2728,27 @@ class Pipeline:
         misreading corrected since taken: `_take_corrections`), the rest read from its detection - what the read
         would have been had it never stopped. Its stages' seconds are kept on what it gives (``timings``: fingerprint,
         detect, ocr - the last with the units held to the cache).
+
+        With *apart* (`backlog`: the frame of a page caught on sight, never confirmed) nothing that lasts changes: the
+        cache is only looked up (`BookCache.lookup`: no page another process saved is picked up, none re-keyed, none
+        pruned), the page units are not recorded in the book's order, and the character sizes the read samples are
+        held to it (``apart.sizes``, the book's sizes as they were plus those: `_HeldSizes`) - what the check at the
+        page's next showing adds to the stores or throws away (`Pipeline.adopt_apart`).
         """
+        if apart is None:
+            return self._scan(image, skip_cached, progress, cancel, behind, keep, False)
+        held = getattr(_SIZES, "held", None)
+        sizes = _HeldSizes(held.view if held is not None else self._book_sizes)
+        _SIZES.held = sizes
+        try:
+            return self._scan(image, skip_cached, progress, cancel, behind, keep, True)
+        finally:
+            _SIZES.held = held
+            apart.sizes.extend(sizes.samples)
+
+    def _scan(self, image: Image.Image, skip_cached: bool, progress: ProgressFn | None,
+              cancel: threading.Event | None, behind: bool, keep: Any, held_apart: bool) -> PageScan:
+        """`scan`'s reading; *held_apart*: nothing that lasts changes (`scan`'s *apart*)."""
         s = self.settings
         report = progress or (lambda _msg: None)
         timer = _Timer()
@@ -2751,13 +2788,15 @@ class Pipeline:
         timer.lap("detect")
         owners = self._owners(rgb, regions, units)
         before = _units_before(rgb, s.margins)
-        if self.annotations is not None:
+        if self.annotations is not None and not held_apart:
             for unit in units:
                 self.annotations.record_sequence(unit.fingerprint, unit.aspect)
         plans: list[tuple[fp.PageUnit, list[TextRegion], tuple[CachedPage, int] | None]] = []
         for unit in units:
             hit = None
-            if skip_cached and self.cache is not None:
+            if skip_cached and self.cache is not None and held_apart:
+                hit = self.cache.lookup(unit.fingerprint, unit.aspect, s.fingerprint_max_distance, self.last_seq)
+            elif skip_cached and self.cache is not None:
                 hit = self._lookup(unit, before)
             if unit.index in prior_read:  # (read before, ordered then)
                 plans.append((unit, prior_read[unit.index], hit))
@@ -2805,7 +2844,7 @@ class Pipeline:
             su.dropped = len(left) - len(held)
             su.regions = [r for i, r in enumerate(japanese) if i not in matched_at]
             su.cached = not su.regions
-            if su.cached and (su.dropped or page.incomplete):  # prune now; nothing to translate
+            if su.cached and (su.dropped or page.incomplete) and not held_apart:  # prune now; nothing to translate
                 self._save_page(page.fingerprint, unit.aspect, list(su.kept))
             scan.units.append(su)
         timer.lap("ocr")
@@ -2884,6 +2923,73 @@ class Pipeline:
             unit.regions = [r for i, r in enumerate(japanese) if i not in at]
         unit.cached = not unit.regions
         return unit
+
+    def adopt_apart(self, units: Sequence[ScannedUnit], apart: Any) -> int:
+        """(`backlog`: a page caught on sight whose next showing found the very picture it was caught from, in that
+        showing's page job, before it reads anything) What the work on the page held apart (*apart*, `backlog._Apart`)
+        stored as that work would have stored it, caught for good: each of *units* held to the cache as it is now
+        (`resync`) and stored with the translations held for its regions (`commit_unit`; the page job on show told of
+        the unit stored and of the entry it replaced, as `_add_completed` tells it, which a sharper picture of the page
+        drops and puts back); the lines kept for reuse; the names the translator learnt (`BookNames.learn`); the
+        character sizes read; the pairs its requests answered, after the pages' pairs as a request of the backlog's
+        adds them; the line tally; the lines the translator counts as asked for (`PlamoTranslator.draws`, the same
+        translator only); the page units in the book's order. Everything under the page job's `Provisional`, as
+        anything that job stores: it lasts once that job's frame is kept, and goes back with the rest should it never
+        be. A page whose every translation held apart the cache holds already (given before, and lasting) is given
+        nothing more. How many of *units* were stored complete."""
+        work: PageWork | None = getattr(_ON_SHOW, "work", None)
+        s = self.settings
+        complete = stored = 0
+        for unit in units:
+            unit = self.resync(unit)
+            texts: dict[int, str] = {}
+            flags: dict[int, list[str]] = {}
+            large: dict[int, tuple[int, int, float]] = {}
+            for i, r in enumerate(unit.japanese()):
+                got = apart.texts.get(id(r))
+                if got is not None and got[0] is r:
+                    texts[i], flags[i] = got[1], list(got[2])
+                    if got[3] is not None:
+                        large[i] = got[3]
+            if not texts or self.cache is None:
+                complete += bool(unit.cached)
+                continue
+            key = unit.stored_fingerprint or unit.fingerprint
+            before = self.cache.lookup(key, unit.aspect, s.fingerprint_max_distance, self.last_seq)
+            done = self.commit_unit(unit, texts, flags, large or None)
+            stored += 1
+            if work is not None:
+                work.stored.append((key, unit.aspect))
+                if before is not None:
+                    work.replaced.append(copy.deepcopy(before[0]))
+            complete += bool(done)
+        if apart.texts and not stored:
+            return complete  # (the cache holds every one of them: given before)
+        held = linememo.held_lines(self)
+        if held is not None:
+            for (scope_name, key), text in list(apart.lines.items()):
+                held.put(scope_name, key, text)
+        for source, translation in list(apart.names):
+            self.book_names.learn(source, translation)
+        if apart.sizes:
+            self._add_sizes(list(apart.sizes))
+        if apart.pairs and getattr(self._context, "maxlen", 0):
+            if grows_context(self.translator) and isinstance(self._grown, GrowingContext):
+                self._grown.extend(list(apart.pairs))
+            else:
+                self._context.append(list(apart.pairs))
+        self.line_tally.reused += int(apart.reused)
+        self.line_tally.asked += int(apart.asked)
+        draws = getattr(self.translator, "draws", None)
+        if apart.draws and callable(draws) and id(self.translator) == apart.translator:
+            now = draws()
+            for line, n in apart.draws.items():
+                now[line] = now.get(line, 0) + int(n)
+            self.translator.set_draws(now)
+        if self.annotations is not None:
+            for unit in units:
+                self.annotations.record_sequence(unit.fingerprint, unit.aspect)
+        return complete
 
     def behind_allowed(self) -> bool:
         """Whether work behind the reader (`backlog`) may run now: no page job's changes held for its frame

@@ -98,10 +98,17 @@ def looks_sharp(crisp: float, soft: Sequence[float], sharp: Sequence[float]) -> 
     """Whether a picture whose `crispness` is *crisp* is nearer that of the sharp pictures a viewer drew (*sharp*) than
     that of the soft ones it drew first (*soft*), on a geometric scale: how the live view (`ui.live`) judges a picture
     of a viewer that draws a page soft first. False while either is not known."""
+    below = soft_below(soft, sharp)
+    return below is not None and crisp >= below
+
+
+def soft_below(soft: Sequence[float], sharp: Sequence[float]) -> float | None:
+    """The crispness under which `looks_sharp` calls a picture soft: the geometric mean of the medians of the soft and
+    the sharp pictures a viewer drew; None while either is not known, or the sharp ones are not the crisper."""
     if not soft or not sharp:
-        return False
+        return None
     lo, hi = float(np.median(soft)), float(np.median(sharp))
-    return hi > lo and crisp >= (lo * hi) ** 0.5
+    return (lo * hi) ** 0.5 if hi > lo else None
 
 
 class SharpSeen:
@@ -121,10 +128,16 @@ class SharpSeen:
         """Whether a picture of *size* whose first page unit's fingerprint is *key* and whose crispness is *crisp* is
         sharp, by the sharp picture seen last of that page (`fingerprint.hamming` within *distance*, at that size):
         at least PAGE_SHARP_SHARE as crisp. None when no picture of the page is kept."""
+        below = self.below(key, size, distance)
+        return None if below is None else crisp >= below
+
+    def below(self, key: str, size: tuple[int, int], distance: int) -> float | None:
+        """The crispness under which `judge` calls a picture of that page soft: PAGE_SHARP_SHARE of the sharp picture
+        seen last of it; None when none is kept."""
         size = (int(size[0]), int(size[1]))
         for seen, at, sharp in self._pages:  # (the newest first)
             if at == size and fingerprint.hamming(seen, key) <= distance:
-                return crisp >= sharp * PAGE_SHARP_SHARE
+                return sharp * PAGE_SHARP_SHARE
         return None
 
     def clear(self) -> None:

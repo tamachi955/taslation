@@ -426,8 +426,9 @@ BEHIND_LINES = [
 
 def test_the_work_behind_the_reader_is_summed_up_apart_from_the_pages_on_show(tmp_path, capsys):
     block = analysis.behind_lines(BEHIND_LINES)
-    assert block == [
-        "behind the reader: pages turned past 4, caught 1, not caught 3 (no_gate 1, not_confirmed 1, soft 1)",
+    assert block == [  # (a line of before 2026-11-29 says caught True: caught for good)
+        "behind the reader: pages turned past 4, caught for good 1, caught on sight 0, not caught 3 (no_gate 1, "
+        "not_confirmed 1, soft 1)",
         "  not caught, ms on show by the turn: since its job began med 500 / p95 700; since its confirmation med 100"
         " / p95 100 (2 never confirmed)",
         "  steps 3 (translate 2, read 1; done 2, cancelled 1), pages finished 1, 3.5 s in steps, requests 2",
@@ -444,6 +445,51 @@ def test_the_work_behind_the_reader_is_summed_up_apart_from_the_pages_on_show(tm
     out = capsys.readouterr().out
     assert block[0] in out and block[3] in out and out.startswith("defects by level (1 pages, 3 regions)")
     assert analysis_summary.turn_pages([{"t": 0, "type": "key", "key": "left"}], BEHIND_LINES)[0]["page"]["n"] == 9
+
+
+SIGHT_LINES = [
+    {"type": "turned_past", "caught": "sealed", "why": "none", "shown_ms": 1200.0, "confirmed_ms": 400.0},
+    *[{"type": "turned_past", "caught": "on_sight", "why": "not_confirmed", "shown_ms": ms, "confirmed_ms": None,
+       "held_ms": ms - 20.0, "seen": 9, "sight_why": None} for ms in (300.0, 420.0, 610.0, 250.0)],
+    {"type": "turned_past", "caught": False, "why": "not_confirmed", "shown_ms": 160.0, "confirmed_ms": None,
+     "held_ms": 10.0, "seen": 1, "sight_why": "not_held"},
+    {"type": "turned_past", "caught": False, "why": "soft", "shown_ms": 300.0, "confirmed_ms": 100.0,
+     "sight_why": "soft"},
+    {"type": "sight_check", "kept": True, "why": "same", "detail_then": 21.5, "detail_now": 21.5, "thrown_ms": 0.0},
+    {"type": "sight_check", "kept": False, "why": "sharper", "detail_then": 9.0, "detail_now": 21.0,
+     "thrown_ms": 2500.0},
+    {"type": "sight_let_go", "why": "caps", "work_ms": 500.0},
+]
+
+
+def test_the_pages_caught_on_sight_are_summed_up_with_their_checks():
+    block = analysis.behind_lines(SIGHT_LINES)
+    assert block[:3] == [
+        "behind the reader: pages turned past 7, caught for good 1, caught on sight 4, not caught 2 (not_confirmed 1, "
+        "soft 1)",
+        "  not caught on sight: not_held 1, soft 1",
+        "  caught on sight: checked 2 (kept 1, thrown away 1: sharper 1), let go over the caps 1, never shown again 1;"
+        " work thrown away 3.0 s"]
+    assert analysis.behind_lines([SIGHT_LINES[-2]]) == [  # (a check alone: still its block)
+        "behind the reader: pages turned past 0, caught for good 0, caught on sight 0, not caught 0",
+        "  caught on sight: checked 1 (kept 0, thrown away 1: sharper 1), let go over the caps 0, never shown again 0;"
+        " work thrown away 2.5 s"]
+
+
+def test_a_check_and_a_page_let_go_are_written_as_numbers_and_names_only(tmp_path):
+    analysis.start(tmp_path, "on")
+    try:
+        assert analysis.sight_check(False, "sharper", 9.1234, 21.0, 2500.04, screen=3, units=1)["why"] == "sharper"
+        assert analysis.sight_let_go("caps", 120.0, screen=4)["work_ms"] == 120.0
+        assert analysis.turned_past("on_sight", "not_confirmed", 300.0, None, sight_why=None)["caught"] == "on_sight"
+        assert analysis.turned_past(True, "", 300.0, 10.0)["caught"] == "sealed"
+        assert analysis.turned_past(False, "soft", 300.0, 10.0, sight_why="a title, not a name")["sight_why"] == "other"
+    finally:
+        analysis.stop()
+    lines = [json.loads(x) for x in (tmp_path / analysis.FILE_NAME).read_text(encoding="utf-8").splitlines()]
+    check = next(ln for ln in lines if ln["type"] == "sight_check")
+    assert (check["kept"], check["detail_then"], check["detail_now"], check["thrown_ms"]) == (False, 9.123, 21.0, 2500.0)
+    assert [ln["type"] for ln in lines] == ["sight_check", "sight_let_go", "turned_past", "turned_past", "turned_past"]
 
 
 # ------------------------------------------------------------------ developer measuring

@@ -42,9 +42,12 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
   work - ``cached`` with nothing read - says where it came from.
 
 The work behind the reader writes lines of its own, never mixed into the pages': a ``turned_past`` line for each page
-the reader turned past (`turned_past`: caught or not and, when not, the condition that failed first - no gate, soft,
-not settled, not confirmed, not sealed, the caps -, the ms its frame had been on show by the turn since its job began
-on it and since its confirmation), and a ``behind`` line for each step of the backlog's (``behind`` True, its ``step``
+the reader turned past (`turned_past`: caught for good, on sight or not and, when not for good, the condition that
+failed first - no gate, soft, not settled, not confirmed, not sealed, the caps -, the ms its frame had been on show by
+the turn since its job began on it and since its confirmation, the ms and looks it was seen held, its fine detail and
+the soft threshold it was compared with), a ``sight_check`` line for each page caught on sight shown again
+(`sight_check`: kept or thrown away, why, the two frames' detail, the ms of work thrown away), a ``sight_let_go`` line
+for each one let go over the caps, and a ``behind`` line for each step of the backlog's (``behind`` True, its ``step``
 "read", "make" or "translate", how it ended, its stages - a read's fingerprint, detect and ocr -, helpers and counts
 as a page's, the translator's requests in its time, the screen's number, the units and lines, the lines stored, and
 ``page_done`` where it finished the page). `summary_lines` tables them apart (`behind_lines`).
@@ -725,16 +728,42 @@ def fact(key: str, value: Any) -> None:
         page.facts[key] = value
 
 
-def turned_past(caught: bool, why: str, shown_ms: float | None, confirmed_ms: float | None,
+def turned_past(caught: bool | str, why: str, shown_ms: float | None, confirmed_ms: float | None,
                 **more: Any) -> dict[str, Any] | None:
-    """A page the reader turned past (`backlog.Tracking`): its ``"type": "turned_past"`` line - whether the work
-    behind the reader caught it and, when not, which of its conditions failed first (*why*: "no_gate", "soft",
-    "not_settled", "not_confirmed", "not_sealed", "caps", "dropped", "no_units"; "" when caught), the ms its frame had
-    been on show by the turn since its job began on it (*shown_ms*) and since its confirmation (*confirmed_ms*, None
-    when it had none), and *more* (numbers, booleans and names). None while the log is off."""
-    return write({"type": "turned_past", "caught": bool(caught), "why": why or "none",
+    """A page the reader turned past (`backlog.Tracking`): its ``"type": "turned_past"`` line - how the work behind
+    the reader caught it (*caught*: "sealed", for good - its frame confirmed for good -, "on_sight", provisionally -
+    its frame never confirmed, checked at the page's next showing -, or False; True, as lines before 2026-11-29 have
+    it, is "sealed") and, when not for good, which of the conditions of a catch for good failed first (*why*:
+    "no_gate", "soft", "not_settled", "not_confirmed", "not_sealed", "caps", "dropped", "no_units"; "" when caught for
+    good), the ms its frame had been on show by the turn since its job began on it (*shown_ms*) and since its
+    confirmation (*confirmed_ms*, None when it had none), and *more* (numbers, booleans and names: among them
+    ``sight_why``, why it was not caught on sight). None while the log is off."""
+    how = "sealed" if caught is True else caught if caught in ("sealed", "on_sight") else False
+    return write({"type": "turned_past", "caught": how, "why": why or "none",
                   "shown_ms": None if shown_ms is None else round(float(shown_ms), 1),
                   "confirmed_ms": None if confirmed_ms is None else round(float(confirmed_ms), 1), **more})
+
+
+def sight_check(kept: bool, why: str, detail_then: float | None, detail_now: float | None, thrown_ms: float,
+                **more: Any) -> dict[str, Any] | None:
+    """A page caught on sight shown again (`backlog.Backlog.check_shown`): its ``"type": "sight_check"`` line - whether
+    what the work on it held apart was *kept* (the same picture: the page lettered from it) or thrown away, *why*
+    ("same"; "sharper", "differs", "size", "units", "settings", "no_mark"), the mean fine detail of the frame it was
+    caught from and of the frame on show (`frames.detail`), the ms of the backlog's work thrown away (*thrown_ms*, 0 when
+    kept), and *more* (numbers and names). None while the log is off."""
+    def rounded(value: float | None) -> float | None:
+        return None if value is None else round(float(value), 3)
+
+    return write({"type": "sight_check", "kept": bool(kept), "why": why or "none",
+                  "detail_then": rounded(detail_then), "detail_now": rounded(detail_now),
+                  "thrown_ms": round(float(thrown_ms), 1), **more})
+
+
+def sight_let_go(why: str, work_ms: float, **more: Any) -> dict[str, Any] | None:
+    """A page caught on sight let go before it was shown again (`backlog.Backlog`): its ``"type": "sight_let_go"`` line
+    - *why* ("caps": over the caps, for a page caught for good or one nearer the reader), the ms of the backlog's work
+    on it (*work_ms*), and *more*. None while the log is off."""
+    return write({"type": "sight_let_go", "why": why or "none", "work_ms": round(float(work_ms), 1), **more})
 
 
 def measuring() -> bool:
@@ -1188,13 +1217,18 @@ def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[st
 
 def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     """The work behind the reader (`backlog`), apart from the pages on show, whose tables count none of it: the pages
-    turned past (``turned_past`` lines) - caught, and not caught by the condition that failed first -, the ms those not
-    caught had been on show by the turn since their job began on them and since their confirmation (median and 95th
-    percentile; those with none apart), then the backlog's steps (``behind`` lines) by kind and by how they ended, the
-    pages they finished, their seconds by stage and their requests to the translator. Empty without such lines."""
+    turned past (``turned_past`` lines) - caught for good, caught on sight, and not caught by the condition that failed
+    first (and why not on sight) -; of those caught on sight, how many were checked as shown again (``sight_check``:
+    kept, thrown away and why), let go over the caps (``sight_let_go``) and never shown again by the log's end, with the
+    seconds of work thrown away; the ms those not caught had been on show by the turn since their job began on them and
+    since their confirmation (median and 95th percentile; those with none apart), then the backlog's steps
+    (``behind`` lines) by kind and by how they ended, the pages they finished, their seconds by stage and their requests
+    to the translator. Empty without such lines."""
     turned = [ln for ln in lines if ln.get("type") == "turned_past"]
     steps = [ln for ln in lines if ln.get("type") == "behind"]
-    if not turned and not steps:
+    checks = [ln for ln in lines if ln.get("type") == "sight_check"]
+    let_go = [ln for ln in lines if ln.get("type") == "sight_let_go"]
+    if not turned and not steps and not checks and not let_go:
         return []
 
     def tally(counter: Counter[str]) -> str:
@@ -1203,10 +1237,27 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     def numbers(items: Iterable[dict[str, Any]], key: str) -> list[float]:
         return [float(t[key]) for t in items if isinstance(t.get(key), (int, float)) and not isinstance(t[key], bool)]
 
-    missed = [t for t in turned if not t.get("caught")]
+    def how(t: dict[str, Any]) -> str:  # (True: a line of before 2026-11-29, caught for good)
+        caught = t.get("caught")
+        return "sealed" if caught is True else str(caught) if caught in ("sealed", "on_sight") else ""
+
+    missed = [t for t in turned if not how(t)]
+    on_sight = [t for t in turned if how(t) == "on_sight"]
     why: Counter[str] = Counter(str(t.get("why") or OTHER) for t in missed)
-    out = [f"behind the reader: pages turned past {len(turned)}, caught {len(turned) - len(missed)}, not caught "
-           f"{len(missed)}" + (f" ({tally(why)})" if missed else "")]
+    good = len(turned) - len(missed) - len(on_sight)
+    out = [f"behind the reader: pages turned past {len(turned)}, caught for good {good}, caught on sight "
+           f"{len(on_sight)}, not caught {len(missed)}" + (f" ({tally(why)})" if missed else "")]
+    sight_why: Counter[str] = Counter(str(t["sight_why"]) for t in missed if t.get("sight_why"))
+    if sight_why:
+        out.append(f"  not caught on sight: {tally(sight_why)}")
+    if on_sight or checks or let_go:
+        kept = [c for c in checks if c.get("kept")]
+        thrown: Counter[str] = Counter(str(c.get("why") or OTHER) for c in checks if not c.get("kept"))
+        wasted = sum(numbers(checks, "thrown_ms")) + sum(numbers(let_go, "work_ms"))
+        never = max(0, len(on_sight) - len(checks) - len(let_go))
+        out.append(f"  caught on sight: checked {len(checks)} (kept {len(kept)}, thrown away {sum(thrown.values())}"
+                   + (f": {tally(thrown)}" if thrown else "") + f"), let go over the caps {len(let_go)}, never shown "
+                   f"again {never}; work thrown away {wasted / 1000:.1f} s")
     if missed:
         shown, confirmed = numbers(missed, "shown_ms"), numbers(missed, "confirmed_ms")
         said = [f"since its job began med {_median(shown):.0f} / p95 {_quantile(shown, 0.95):.0f}"] if shown else []
