@@ -18,8 +18,10 @@ reported (*with_text*: the editor's With this region's text, the Menu's Copy a r
 another region's, and the first line says that instead (`HEAD_WITH_TEXT`). Nothing is written to disk or sent anywhere:
 the text goes to the clipboard alone (`copy_report`). Gathered when asked, from what the window keeps anyway - the
 see-through window's last look (`SeeThrough.report_facts`, `why_not_shown`; `seethrough.unshown` and the per-region
-history of `unshown_tick`), the page jobs' times (`jobs.job_times`), the frames' states (`seethrough.note_state`), the
-translator's streams (`Pipeline.stream_log`), the log's kinds of warnings and errors (`errorlog.problems`) -, and a
+history of `unshown_tick`) and its record of the side panes hidden (`PaneWatch`: since the viewer was chosen, how
+long each was hidden and why, the first show; the class and program of a window over the viewer that hid one or
+left out patches, never its title), the page jobs' times (`jobs.job_times`), the frames' states
+(`seethrough.note_state`), the translator's streams (`Pipeline.stream_log`), the log's kinds of warnings and errors (`errorlog.problems`) -, and a
 few pixel counts made from the page's two pictures in memory (what the erase left of the original's dark pixels)."""
 
 from __future__ import annotations
@@ -69,8 +71,8 @@ TEXT_KEYS = ("reading_text", "translation_text")
 SCREEN_KEYS = ("monitor", "viewer", "viewer_known", "viewer_window", "viewer_client", "viewer_dpi", "viewer_state",
                "viewer_in_front", "viewer_covered", "tab", "capture_route", "frame_size", "frames_per_s", "frame_states",
                "capture_area", "page_at_rest", "steady_band", "bars")
-PANES_KEYS = ("left", "right", "lettering_window", "lettering", "takes_mouse", "insert_key", "foreground",
-              "foreground_line", "keys_guard", "hidden_root")
+PANES_KEYS = ("left", "right", "left_hidden", "right_hidden", "pane_cover", "lettering_window", "lettering",
+              "takes_mouse", "insert_key", "foreground", "foreground_line", "keys_guard", "hidden_root")
 PROGRAM_KEYS = ("version", "commit", "python", "tk", "os", "torch", "gpu", "ui_language", "target_language", "mode",
                 "translator", "ocr", "layout_model", "inpainting", "stage_seconds", "server", "offline_guard",
                 "settings_changed", "last_error")
@@ -520,6 +522,32 @@ def screen_lines(app: Any, result: Any) -> list[str]:
     return lines.lines
 
 
+# what the see-through window's record of a pane hidden (`capture.seethrough.PaneWatch`) says of each reason, as a
+# report says it (and `seethrough.CLEAR_CODES`' own words)
+PANE_REASONS = {
+    "start": "no look yet", "none": "none asked for, no reason told (no panes handed since the start)",
+    "no_window": "its window could not be made",
+    "beyond": "its place lies beyond the viewer's client area", "covered": "a window over the viewer meets it",
+    "sizing": "the viewer's window being sized",
+    "moving": "the viewer's window moved or sized a moment ago (back at rest)",
+    "closed": "the lettering's window closed", "no_viewer": "no viewer followed", "gone": "the viewer's window has gone",
+    "minimised": "the viewer's window minimised, hidden or cloaked",
+    "no_frame": "no capture of the viewer's frames yet", "size": "the frame's size is not the client area's", "no_frame_yet": "no frame of the viewer noted yet",
+    "no_ground": "no page at rest on a flat ground", "no_room": "no room beside the page",
+    "switched_off": "Indicators off", "off_monitors": "part of it off the monitors"}
+
+
+def _reason(code: str) -> str:
+    from . import seethrough
+
+    words = {**PANE_REASONS, **{c: text for text, c in seethrough.CLEAR_CODES.items()}}
+    return f"{words.get(code, code)} ({code})"
+
+
+def _since(seconds: Any) -> str:
+    return "?" if seconds is None else f"{round(float(seconds) * 1000)} ms"
+
+
 def _pane(app: Any, facts: dict[str, Any], side: str) -> str:
     from . import seethrough
 
@@ -528,6 +556,9 @@ def _pane(app: Any, facts: dict[str, Any], side: str) -> str:
         return f"shown at {_box(box)} ({box[2] - box[0]}x{box[3] - box[1]})"
     if not facts:
         return "hidden: no lettering window"
+    record = (facts.get("pane_record") or {}).get(side) or {}
+    if not record.get("shown", True) and record.get("reason"):  # (the see-through window's own word, `PaneWatch`)
+        return f"hidden: {_reason(record['reason'])} for {_since(record.get('for_s'))}"
     if getattr(app, "_see_ground", None) is None:
         return "hidden: no page at rest on a flat ground"
     if side == "right" and not _get(lambda: seethrough.indicators_on(app), True):
@@ -546,12 +577,56 @@ def _pane(app: Any, facts: dict[str, Any], side: str) -> str:
     return "hidden: not drawn yet"
 
 
+def _pane_hidden(facts: dict[str, Any], side: str) -> str:
+    """How long the pane *side* was hidden since the viewer was chosen, and why (`PaneWatch.facts`): its first show
+    after the choice, each reason's ms (the state under way up to now included), how many changes."""
+    record = facts.get("pane_record") or {}
+    seen = record.get(side)
+    if not seen:
+        return "not recorded"
+    chosen = record.get("chosen_s")
+    first = seen.get("first_shown_s")
+    if chosen is None:
+        head = "no viewer chosen yet"
+    else:
+        head = (f"since the viewer was chosen {float(chosen):.1f} s ago: "
+                + ("not shown yet" if first is None else f"first shown after {_since(first)}"))
+    times = sorted(((str(k), float(v)) for k, v in (seen.get("since_chosen") or {}).items() if float(v) > 0),
+                   key=lambda kv: -kv[1])
+    if chosen is not None:
+        head += f"; hidden {_since(sum(v for _k, v in times))} in all" + (
+            ": " + ", ".join(f"{k} {_since(v)}" for k, v in times) if times else "")
+    return head + f"; {int(seen.get('changes', 0))} change(s) in the session" + (
+        f", {record['unlogged']} past the log's lines" if record.get("unlogged") else "")
+
+
+def _pane_covers(facts: dict[str, Any]) -> list[str]:
+    """A line for each window over the viewer of the newest spell each side pane, and the lettering, was hidden by
+    one (`PaneWatch`: class, box, styles, alpha, program - never a title): now, or how long ago it ended."""
+    from ..capture.seethrough import WATCHED, describe_cover
+
+    record = facts.get("pane_record") or {}
+    out = []
+    for item in WATCHED:
+        seen = record.get(item) or {}
+        ago = seen.get("cover_ago_s")
+        when = "now" if ago is None else f"{float(ago):.1f} s ago"
+        for n, cover in enumerate(seen.get("covers") or (), 1):
+            out.append(f"{item} {n} ({when}, for {_since(seen.get('cover_for_s'))}): {describe_cover(cover)}")
+    return out or ["none seen"]
+
+
 def panes_lines(app: Any) -> list[str]:
     lines = _Lines("panes", PANES_KEYS)
     over = getattr(app, "_see_through", None)
     facts = (_get(lambda: over.report_facts(), {}) or {}) if over is not None else {}
     lines.add("left", _pane(app, facts, "left"))
     lines.add("right", _pane(app, facts, "right") + f"; showing {getattr(app, '_see_right_used', 'right')}")
+    if facts.get("pane_record"):
+        lines.add("left_hidden", _get(lambda: _pane_hidden(facts, "left"), "not told"))
+        lines.add("right_hidden", _get(lambda: _pane_hidden(facts, "right"), "not told"))
+        for line in _get(lambda: _pane_covers(facts), ["not told"]) or []:
+            lines.add("pane_cover", line)
     why = (_get(lambda: over.why_not_shown(), {}) or {}) if over is not None else {}
     origin, size = facts.get("origin"), facts.get("size")
     place = "none" if origin is None or size is None else f"{origin[0]},{origin[1]} {size[0]}x{size[1]}"

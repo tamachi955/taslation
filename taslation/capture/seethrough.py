@@ -660,10 +660,13 @@ def _layered(hwnd: int, dc: int, origin: tuple[int, int], size: tuple[int, int])
         _user32.ReleaseDC(None, screen)
 
 
-def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int] = 0) -> list[st.Box]:
+def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int] = 0,
+                hwnds: list[int] | None = None) -> list[st.Box]:
     """The screen rectangles of the windows above the viewer's window *viewer* that meet its client area *client*
     (screen pixels): shown, not minimised nor cloaked, not click-through (the see-through windows, *own* - one or a
-    set -, never count), by the rectangle the compositor shows of them (without the invisible resize borders)."""
+    set -, never count), by the rectangle the compositor shows of them (without the invisible resize borders). Their
+    windows' handles are appended to *hwnds* as well, one for each rectangle, when it is given (`PaneWatch`: which
+    window hides a pane)."""
     from . import windows
 
     mine = {int(own)} if isinstance(own, int) else {int(h) for h in own}
@@ -682,6 +685,8 @@ def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int
                 r = None
             if r is not None and r[0] < client[2] and client[0] < r[2] and r[1] < client[3] and client[1] < r[3]:
                 out.append(tuple(int(v) for v in r))  # type: ignore[arg-type]
+                if hwnds is not None:
+                    hwnds.append(h)
         above = _user32.GetWindow(above, GW_HWNDPREV)
     return out
 
@@ -715,6 +720,283 @@ def _raise(hwnd: int, at: tuple[int, int] | None = None) -> None:
 
 def _meets(a: st.Box, b: st.Box) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+# ------------------------------------------------------------------ what hides a side pane, and since when
+LWA_COLORKEY = 0x1
+NOT_NAMED = "the viewer (not named)"  # (`cover_facts`) the program - and a class of its own - of a window of the
+# viewer's process: the viewer is never named
+OWN_PROGRAM = "taslation"  # (`cover_facts`) the program of a window of this process's (a dialog, a menu)
+PANE_LOG_LINES = 200  # lines the program's log gets of `PaneWatch`'s changes in a session; the later ones are counted
+COVERS_TOLD = 3  # windows over the viewer a change of `PaneWatch` names at the most
+WATCHED = ("left", "right", "lettering")  # (`PaneWatch`) the side panes, and the patches a window over the viewer
+# leaves out
+
+
+def cover_facts(hwnd: int, box: Any, viewer_pid: int = 0) -> dict[str, Any]:
+    """(read only, any thread) What the window *hwnd* over the viewer is, that meets a side pane's place or a patch:
+    numbers, flags and names of classes and programs only - never its title (never read), never a path. "class" (its
+    window class, ``GetClassNameW``), "box" (its rectangle on the screen as `cover_rects` found it, *box*), "topmost",
+    "layered", "noactivate" (WS_EX_NOACTIVATE), "tool" (WS_EX_TOOLWINDOW), "alpha" (its layered alpha, 0-255, where
+    ``GetLayeredWindowAttributes`` gives one with LWA_ALPHA; else None), "per_pixel" (layered, its attributes not
+    readable: a window drawn with ``UpdateLayeredWindow``, whose alpha is the picture's own), "colour_key" and
+    "program" (the base name of its executable, `windows.program_name`; OWN_PROGRAM for one of this process's,
+    NOT_NAMED for one of the viewer's process *viewer_pid* - whose class is NOT_NAMED too unless it is a system
+    class, "#...", or a browser's: a class of an app's own may name it). "?" or None where it cannot be told."""
+    facts: dict[str, Any] = {"class": "?", "box": tuple(int(v) for v in box), "topmost": None, "layered": None,
+                             "noactivate": None, "tool": None, "alpha": None, "per_pixel": False, "colour_key": False,
+                             "program": "?"}
+    if not IS_WINDOWS or not hwnd:
+        return facts
+    from . import windows
+
+    try:
+        name = ctypes.create_unicode_buffer(256)
+        _user32.GetClassNameW(hwnd, name, 256)
+        ex = int(_user32.GetWindowLongW(hwnd, GWL_EXSTYLE)) & 0xFFFFFFFF
+        facts.update(topmost=bool(ex & WS_EX_TOPMOST), layered=bool(ex & WS_EX_LAYERED),
+                     noactivate=bool(ex & WS_EX_NOACTIVATE), tool=bool(ex & WS_EX_TOOLWINDOW))
+        if ex & WS_EX_LAYERED:
+            key, value, flags = wintypes.DWORD(0), ctypes.c_ubyte(255), wintypes.DWORD(0)
+            if _user32.GetLayeredWindowAttributes(hwnd, ctypes.byref(key), ctypes.byref(value), ctypes.byref(flags)):
+                facts["alpha"] = int(value.value) if flags.value & LWA_ALPHA else None
+                facts["colour_key"] = bool(flags.value & LWA_COLORKEY)
+            else:
+                facts["per_pixel"] = True
+        pid = wintypes.DWORD(0)
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        viewers = bool(viewer_pid) and int(pid.value) == int(viewer_pid)
+        cls = str(name.value or "?")
+        if viewers and not cls.startswith("#") and cls not in windows.BROWSER_CLASSES:
+            cls = NOT_NAMED
+        facts["class"] = cls
+        facts["program"] = (OWN_PROGRAM if int(pid.value) == os.getpid() else NOT_NAMED if viewers
+                            else windows.program_name(int(pid.value)) or "?")
+    except (OSError, AttributeError, TypeError, ValueError):
+        pass
+    return facts
+
+
+def describe_cover(facts: dict[str, Any]) -> str:
+    """A window of `cover_facts` in one line, as the log and the report say it."""
+    def yes(value: Any) -> str:
+        return "?" if value is None else "yes" if value else "no"
+
+    layered = yes(facts.get("layered"))
+    if facts.get("layered"):
+        layered += (" (per-pixel alpha, not readable)" if facts.get("per_pixel") else
+                    f" (alpha {facts['alpha']})" if facts.get("alpha") is not None else " (no alpha set)")
+        layered += "; colour key" if facts.get("colour_key") else ""
+    box = ",".join(str(int(v)) for v in facts.get("box") or ()) or "?"
+    return (f"class {facts.get('class', '?')}; box {box}; topmost {yes(facts.get('topmost'))}; layered {layered}; "
+            f"no-activate {yes(facts.get('noactivate'))}; tool window {yes(facts.get('tool'))}; "
+            f"program {facts.get('program', '?')}")
+
+
+def _ms(seconds: float) -> str:
+    return f"{round(seconds * 1000)} ms"
+
+
+class _Watched:
+    """(`PaneWatch`) A side pane's state, or the lettering's (hidden: patches left out under a window over the
+    viewer)."""
+
+    __slots__ = ("shown", "reason", "key", "since", "hidden_at", "span", "epoch", "session", "first_shown",
+                 "first_sum", "covers", "cover_from", "cover_to", "changes")
+
+    def __init__(self, now: float, shown: bool) -> None:
+        self.shown = shown
+        self.reason = "" if shown else "start"  # ("start": no look yet)
+        self.key: tuple[Any, ...] = (self.reason, ())  # what a change is told by: the reason and the covering windows
+        self.since = now  # since when its state holds (shown, or hidden for its reason)
+        self.hidden_at: float | None = None if shown else now  # since when it is hidden (None while it shows)
+        self.span: dict[str, float] = {}  # s by reason in the hidden spell under way (its closed parts) ...
+        self.epoch: dict[str, float] = {}  # ... since the viewer was chosen ...
+        self.session: dict[str, float] = {}  # ... in the session
+        self.first_shown: float | None = None  # s from the viewer's choice to its first show after it
+        self.first_sum = 0.0  # those of every choice of the session, added up
+        self.covers: tuple[dict[str, Any], ...] = ()  # the windows over the viewer of its newest "covered" spell,
+        self.cover_from: float | None = None  # when that began ...
+        self.cover_to: float | None = None  # ... and ended (None while it lasts)
+        self.changes = 0
+
+
+class PaneWatch:
+    """(the window thread's; read by the Tk thread) Since when and why each side pane is hidden, and whether a window
+    over the viewer leaves out patches of the lettering ("lettering"): the program's own reason codes, numbers, and
+    of the windows over the viewer that do it their classes and programs (`cover_facts`) alone - never a title, never
+    a path. It records and changes nothing of what shows: `SeeThrough` tells it what it did (`hidden`, `shown`).
+
+    The program's log gets a line at each change - a pane hidden, hidden for another reason or by other windows over
+    the viewer than before, shown again with how long it was hidden and why, its first show after the viewer was
+    chosen -, never one a look; PANE_LOG_LINES in a session, the later changes counted. Its times go from the viewer's
+    choice (`chosen`: the first show after it, each reason's ms since; `facts`, the report's) and from the session's
+    start (`counters`, the analysis log's ``ui`` lines). The pane reasons are the window thread's ("beyond", "covered",
+    "sizing", "moving", "closed", "no_viewer", "gone", "minimised", "no_frame", "size", "no_window") and, while the Tk
+    thread asks for no pane, the Tk thread's (`SeeThrough.set_pane_why`: "no_frame_yet", "no_ground", "no_room",
+    "switched_off", "over_page", "in_area", "no_box", "off_monitors"; "none" while it has told none: it has handed no
+    panes since the start - its tick not come, or stopped before the panes)."""
+
+    def __init__(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        self._lock = threading.Lock()
+        self.chosen_at: float | None = None  # when the viewer followed now was chosen (None: none yet)
+        self.items = {item: _Watched(now, item == "lettering") for item in WATCHED}
+        self.lines = 0  # lines written to the program's log
+        self.unlogged = 0  # changes past PANE_LOG_LINES
+
+    @staticmethod
+    def _close(w: _Watched, now: float) -> None:
+        """(under the lock) A hidden state's time up to *now* added to its reason's (none of no time: a reason that
+        held for no time is no reason)."""
+        if w.shown:
+            return
+        part = max(0.0, now - w.since)
+        if part > 0:
+            for kept in (w.span, w.epoch, w.session):
+                kept[w.reason] = kept.get(w.reason, 0.0) + part
+        w.since = now
+
+    def chosen(self, now: float | None = None) -> None:
+        """A viewer chosen (followed: another window than before): the times since the choice start from *now*."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self.chosen_at = now
+            for w in self.items.values():
+                self._close(w, now)
+                w.epoch = {}
+                w.first_shown = 0.0 if w.shown else None  # (one on show as it was chosen: shown at once)
+
+    def hidden(self, item: str, reason: str, cover_key: Any = (), covers: Any = None,
+               now: float | None = None) -> bool:
+        """*item* ("left", "right", "lettering") hidden for *reason* (for the lettering: "covered", patches left out
+        under a window over the viewer); *cover_key*, the windows that do it (their handles: other windows are a
+        change), and *covers*, a callable that gives their facts (`cover_facts`), called at a change only. Whether it
+        was a change (a line in the log)."""
+        w = self.items.get(item)
+        if w is None:
+            return False
+        key = (str(reason), tuple(int(h) for h in cover_key))
+        if not w.shown and w.key == key:  # (only the window thread changes it: no lock to read)
+            return False
+        now = time.monotonic() if now is None else now
+        told = tuple(covers())[:COVERS_TOLD] if key[0] == "covered" and callable(covers) else ()
+        with self._lock:
+            was_shown, old, old_s = w.shown, w.reason, max(0.0, now - w.since)
+            if was_shown:
+                w.hidden_at, w.span = now, {}
+            else:
+                self._close(w, now)
+            if key[0] == "covered":
+                w.covers, w.cover_from, w.cover_to = told, now, None
+            elif w.cover_from is not None and w.cover_to is None:
+                w.cover_to = now
+            w.shown, w.reason, w.key, w.since = False, key[0], key, now
+            w.changes += 1
+            after = None if self.chosen_at is None else max(0.0, now - self.chosen_at)
+        self._say(self._hidden_line(item, key[0], was_shown, old, old_s, after, told))
+        return True
+
+    def shown(self, item: str, now: float | None = None) -> bool:
+        """*item* on show (for the lettering: no patch left out under a window over the viewer). Whether it was a
+        change (a line in the log: how long it was hidden, and why)."""
+        w = self.items.get(item)
+        if w is None or w.shown:
+            return False
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._close(w, now)
+            hidden_s = max(0.0, now - (w.hidden_at if w.hidden_at is not None else now))
+            span = dict(w.span)
+            first = None
+            if item in PANES and w.first_shown is None and self.chosen_at is not None:
+                first = w.first_shown = max(0.0, now - self.chosen_at)
+                w.first_sum += first
+            if w.cover_from is not None and w.cover_to is None:
+                w.cover_to = now
+            w.shown, w.reason, w.key, w.since, w.hidden_at, w.span = True, "", ("", ()), now, None, {}
+            w.changes += 1
+        self._say(self._shown_line(item, hidden_s, span, first))
+        return True
+
+    def _say(self, line: str) -> None:
+        if self.lines >= PANE_LOG_LINES:
+            self.unlogged += 1
+            return
+        self.lines += 1
+        log.info("%s", line)
+        if self.lines == PANE_LOG_LINES:
+            log.info("see-through: %d changes of the side panes logged; the later ones are counted, not logged",
+                     PANE_LOG_LINES)
+
+    @staticmethod
+    def _hidden_line(item: str, reason: str, was_shown: bool, old: str, old_s: float, after: float | None,
+                     told: tuple[dict[str, Any], ...]) -> str:
+        when = "no viewer chosen yet" if after is None else f"{_ms(after)} after the viewer was chosen"
+        windows = (f"; {len(told)} window(s) over the viewer meet it: "
+                   + " | ".join(describe_cover(f) for f in told)) if told else ""
+        if item == "lettering":
+            what = "under a window over the viewer" if was_shown else "under other windows over the viewer now"
+            return f"see-through: the lettering: patches left out {what} ({when}){windows}"
+        if was_shown:
+            return f"see-through: the {item} pane hidden: {reason} ({when}){windows}"
+        return (f"see-through: the {item} pane still hidden, now {reason}, after {_ms(old_s)} {old} ({when})"
+                f"{windows}")
+
+    @staticmethod
+    def _shown_line(item: str, hidden_s: float, span: dict[str, float], first: float | None) -> str:
+        if item == "lettering":
+            return (f"see-through: the lettering: no patch left out under a window over the viewer any more, after "
+                    f"{_ms(hidden_s)}")
+        why = ", ".join(f"{k} {_ms(v)}" for k, v in sorted(span.items(), key=lambda kv: -kv[1])) or "none"
+        line = f"see-through: the {item} pane shown after {_ms(hidden_s)} hidden ({why})"
+        if first is not None:
+            line += f"; its first show since the viewer was chosen, {_ms(first)} after it"
+        return line
+
+    def facts(self, now: float | None = None) -> dict[str, Any]:
+        """(any thread: the report, `ui.report`) "chosen_s" (s since the viewer was chosen; None: none yet),
+        "unlogged" (changes past PANE_LOG_LINES), and for each of WATCHED: "shown", "reason" (its code; "" while it
+        shows), "for_s" (s in that state), "hidden_s" (s since it was hidden; None while it shows), "first_shown_s"
+        (s from the viewer's choice to its first show after it; None: not shown since), "since_chosen" (reason -> s
+        hidden for it since the viewer was chosen, the state under way up to now included), "covers" (the windows
+        of its newest "covered" spell, `cover_facts`), "cover_for_s" and "cover_ago_s" (how long that spell lasted
+        so far, how long ago it ended: None while it lasts), "changes"."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            chosen = self.chosen_at
+            out: dict[str, Any] = {"chosen_s": None if chosen is None else max(0.0, now - chosen),
+                                   "unlogged": self.unlogged}
+            for item, w in self.items.items():
+                epoch = dict(w.epoch)
+                if not w.shown and chosen is not None:
+                    epoch[w.reason] = epoch.get(w.reason, 0.0) + max(0.0, now - max(w.since, chosen))
+                begun = w.cover_from
+                out[item] = {"shown": w.shown, "reason": w.reason, "for_s": max(0.0, now - w.since),
+                             "hidden_s": None if w.hidden_at is None else max(0.0, now - w.hidden_at),
+                             "first_shown_s": w.first_shown, "since_chosen": epoch, "covers": tuple(w.covers),
+                             "cover_for_s": None if begun is None else max(0.0, (w.cover_to or now) - begun),
+                             "cover_ago_s": None if w.cover_to is None else max(0.0, now - w.cover_to),
+                             "changes": w.changes}
+        return out
+
+    def counters(self, now: float | None = None) -> dict[str, int]:
+        """(any thread: the analysis log's ``ui`` lines, `ui.measure`) The session's figures of the side panes, each
+        one only growing: "<side>.hidden_ms.<reason>" (ms hidden for that reason, the state under way up to now
+        included) and "<side>.first_shown_ms" (the ms from each choice of the viewer to the pane's first show after
+        it, added up: one choice at the start)."""
+        now = time.monotonic() if now is None else now
+        out: dict[str, int] = {}
+        with self._lock:
+            for side in PANES:
+                w = self.items[side]
+                times = dict(w.session)
+                if not w.shown:
+                    times[w.reason] = times.get(w.reason, 0.0) + max(0.0, now - w.since)
+                for reason, seconds in times.items():
+                    out[f"{side}.hidden_ms.{reason}"] = int(round(seconds * 1000))
+                out[f"{side}.first_shown_ms"] = int(round(w.first_sum * 1000))
+        return out
 
 
 class SeeThrough:
@@ -755,6 +1037,14 @@ class SeeThrough:
         self._pane_serial = 0
         self._pane_shown: dict[str, tuple[int, tuple[int, int], tuple[int, int]] | None] = {s: None for s in PANES}
         self._clicks: deque[tuple[str, int, int, float]] = deque(maxlen=CLICKS_KEPT)
+        # (`PaneWatch`: records only) since when and why each side pane is hidden; when the viewer followed was chosen
+        # (`follow`) and the one the window thread last took for chosen; why the Tk thread asks for no pane
+        # (`set_pane_why`); the handles of the windows over the viewer, one for each of `_covers`
+        self.pane_watch = PaneWatch()
+        self._viewer_at = 0.0
+        self._watched_viewer = 0
+        self._pane_why: dict[str, str] = {}
+        self._cover_hwnds: list[int] = []
         # the window thread's own state
         self._shown: tuple[Any, ...] | None = None  # (set serial, indices, origin, size[, the editing marks as drawn]) on
         # show; None: hidden
@@ -845,6 +1135,7 @@ class SeeThrough:
         with self._lock:
             if viewer != self._viewer:
                 self._viewer = viewer
+                self._viewer_at = time.monotonic()  # (`PaneWatch.chosen`: the panes' times go from here)
                 self._changed += 1
         self._poke()
 
@@ -948,9 +1239,10 @@ class SeeThrough:
         sized less than PANE_REST_S ago: the side panes hidden, `_rect_tick`), "dpi", "origin" and "size" of the
         viewer's client area at the last look,
         "shown" (set serial, patches on show; None: hidden), "covers" (the windows over the viewer met, screen boxes),
-        "panes" (side -> screen box on show, or None) with "pane_wanted" (side -> handed a picture), "frames_per_s"
-        (the viewer's frames that came in the last *within_s* s), "counts" (`counts`); and for the set of *key* (the
-        page's frame) "patches": each patch's box and the share of its pixels that are not see-through."""
+        "panes" (side -> screen box on show, or None) with "pane_wanted" (side -> handed a picture) and "pane_record"
+        (since when and why each is hidden, `PaneWatch.facts`), "frames_per_s" (the viewer's frames that came in the
+        last *within_s* s), "counts" (`counts`); and for the set of *key* (the page's frame) "patches": each patch's
+        box and the share of its pixels that are not see-through."""
         now = time.monotonic()
         arrived = [t for t in list(self._arrived.values()) if now - t <= within_s]
         look = self._last_look
@@ -974,6 +1266,7 @@ class SeeThrough:
                 "shown": (int(shown[0]), len(shown[1])) if shown is not None else None,
                 "covers": [tuple(int(v) for v in c) for c in list(self._covers)],
                 "panes": {side: self.pane_shown(side) for side in PANES}, "pane_wanted": wanted,
+                "pane_record": self.pane_watch.facts(now),
                 "frames_per_s": round(len(arrived) / within_s, 1) if within_s > 0 else 0.0,
                 "sets": len(sets), "patches": patches, "counts": dict(self.counts)}
 
@@ -1004,6 +1297,13 @@ class SeeThrough:
                 self._changed += 1
         if changed:
             self._poke()
+
+    def set_pane_why(self, left: str, right: str) -> None:
+        """(the Tk thread, before `set_panes`) Why it asks for no pane on each side ("" where it asks for one): a
+        reason code of `PaneWatch`'s, which the record of a pane hidden for none asked for takes at the next full look
+        (COVER_S at the latest). It changes nothing of what shows, and starts no look."""
+        with self._lock:
+            self._pane_why = {"left": str(left or ""), "right": str(right or "")}
 
     def take_clicks(self) -> list[tuple[str, int, int, float]]:
         """The clicks on the side panes since the last call: (side, x, y in the pane's picture, when), the oldest
@@ -1275,6 +1575,11 @@ class SeeThrough:
             sets, store = list(self._store.sets), self._store.serial
             panes = dict(self._pane_want)
             marks, ground = self._marks, self._ground
+            pane_why, viewer_at = dict(self._pane_why), self._viewer_at
+        if viewer != self._watched_viewer:  # (another viewer followed: the panes' times since its choice, `PaneWatch`)
+            self._watched_viewer = viewer
+            if viewer:
+                self.pane_watch.chosen(viewer_at or None)
         self.counts["looks"] += 1
         self._key_tick(0 if away else viewer)
         self._edit_take((marks is not None or ground) and on, sets)
@@ -1324,13 +1629,15 @@ class SeeThrough:
         size = (box[2] - box[0], box[3] - box[1])
         if now - self._covers_at >= COVER_S or geometry != self._geometry:
             screen = (origin[0], origin[1], origin[0] + size[0], origin[1] + size[1])
-            self._covers = cover_rects(viewer, screen, self.own_windows())
+            hwnds: list[int] = []
+            self._covers = cover_rects(viewer, screen, self.own_windows(), hwnds)
+            self._cover_hwnds = hwnds if len(hwnds) == len(self._covers) else []
             self._covers_at = now
         if geometry != self._geometry:
             self._dpi = viewer_dpi(viewer)
         self._seq, self._seen_changed, self._geometry = frame.seq, changed, geometry
         if not self._sizing and resting:
-            self._place_panes(panes, origin, size)
+            self._place_panes(panes, origin, size, pane_why)
         self._right_plates(pointer, panes, held)
         self._edit_held()
         if not on:  # (the left pane's Lettering switched off, another tab on show: the lettering hidden, the side
@@ -1350,6 +1657,7 @@ class SeeThrough:
         valid = shown
         if chosen is not None:
             shown = tuple(i for i in shown if not st.covered(chosen.patches[i].box, origin, self._covers))
+        self._watch_lettering(chosen, valid, shown, origin)
         if self._frame_since[0] != frame.seq:
             self._frame_since = (frame.seq, now)
         self._look_facts = {**self._facts_of(chosen, valid, shown, seen, sets, size, now),
@@ -2084,14 +2392,16 @@ class SeeThrough:
         return dc, pixels
 
     # ------------------------------------------------------------------ the side panes (the window's thread)
-    def _place_panes(self, panes: dict[str, Any], origin: tuple[int, int], size: tuple[int, int]) -> None:
+    def _place_panes(self, panes: dict[str, Any], origin: tuple[int, int], size: tuple[int, int],
+                     why: dict[str, str] | None = None) -> None:
         """Each side pane where the Tk thread put it on the viewer's client area (at *origin* on the screen, *size*),
-        or hidden: none asked for, beyond the client area, or a window above the viewer meets it."""
+        or hidden: none asked for (recorded with the Tk thread's *why*, `set_pane_why`), beyond the client area, or a
+        window above the viewer meets it (recorded with the windows that do, `PaneWatch`)."""
         for side in PANES:
             want = panes.get(side)
             hwnd = self.panes.get(side, 0)
             if want is None or not hwnd:
-                self._pane_hide(side, "none")
+                self._pane_hide(side, "none" if hwnd else "no window", tk_why=(why or {}).get(side, ""))
                 continue
             serial, bgra, box = want[:3]
             height, width = bgra.shape[:2]
@@ -2099,14 +2409,65 @@ class SeeThrough:
                 self._pane_hide(side, "beyond")
                 continue
             if st.covered((box[0], box[1], box[0] + width, box[1] + height), origin, self._covers):
-                self._pane_hide(side, "covered")
+                at = (origin[0] + box[0], origin[1] + box[1], origin[0] + box[0] + width, origin[1] + box[1] + height)
+                self._pane_hide(side, "covered", self._covering([at]))
                 continue
             self._pane_draw(side, hwnd, serial, bgra, (origin[0] + box[0], origin[1] + box[1]))
+
+    # ---------------------------------------------------------- what hides a pane, recorded (the window's thread)
+    def _covering(self, places: list[st.Box]) -> tuple[tuple[int, st.Box], ...]:
+        """(handle, screen box) of each window over the viewer (`_covers`, `_cover_hwnds`; handle 0 where it is not
+        known) that meets one of the screen boxes *places*, the nearest above the viewer first."""
+        hwnds = self._cover_hwnds if len(self._cover_hwnds) == len(self._covers) else [0] * len(self._covers)
+        return tuple((int(h), tuple(int(v) for v in c)) for h, c in zip(hwnds, list(self._covers))  # type: ignore[misc]
+                     if any(_meets(c, p) for p in places))
+
+    def _cover_facts(self, covering: tuple[tuple[int, st.Box], ...]) -> list[dict[str, Any]]:
+        """`cover_facts` of the first COVERS_TOLD windows of *covering* (at a change of `PaneWatch`'s only)."""
+        viewer_pid = 0
+        if IS_WINDOWS and self._viewer:
+            try:
+                pid = wintypes.DWORD(0)
+                _user32.GetWindowThreadProcessId(self._viewer, ctypes.byref(pid))
+                viewer_pid = int(pid.value)
+            except (OSError, AttributeError, TypeError):
+                viewer_pid = 0
+        return [cover_facts(h, box, viewer_pid) for h, box in covering[:COVERS_TOLD]]
+
+    def _watch_hidden(self, item: str, why: str, covering: tuple[tuple[int, st.Box], ...] = (),
+                      tk_why: str = "") -> None:
+        """`PaneWatch.hidden` of *item* for *why* (its code: spaces as "_"; "none" with the Tk thread's *tk_why* where
+        it gave one). Never in the way of what it records: whatever it raises is noted and left."""
+        try:
+            reason = (tk_why if why == "none" and tk_why else why).replace(" ", "_")
+            self.pane_watch.hidden(item, reason, tuple(h for h, _box in covering),
+                                   lambda: self._cover_facts(covering))
+        except Exception as e:  # noqa: BLE001 - a record's fault: what shows is as it was
+            self._note("watch_error", why=type(e).__name__)
+
+    def _watch_shown(self, item: str) -> None:
+        try:
+            self.pane_watch.shown(item)
+        except Exception as e:  # noqa: BLE001 - (as `_watch_hidden`)
+            self._note("watch_error", why=type(e).__name__)
+
+    def _watch_lettering(self, chosen: st.PatchSet | None, valid: tuple[int, ...], shown: tuple[int, ...],
+                         origin: tuple[int, int]) -> None:
+        """(a full look) The lettering's record (`PaneWatch`, "lettering"): patches of the set *chosen* that a window
+        over the viewer leaves out (*valid* less *shown*), with those windows; none such - or no set chosen - is the
+        lettering shown."""
+        out = [chosen.patches[i].box for i in valid if i not in shown] if chosen is not None else []
+        if not out:
+            self._watch_shown("lettering")
+            return
+        places = [(origin[0] + b[0], origin[1] + b[1], origin[0] + b[2], origin[1] + b[3]) for b in out]
+        self._watch_hidden("lettering", "covered", self._covering(places))
 
     def _pane_draw(self, side: str, hwnd: int, serial: int, bgra: np.ndarray, at: tuple[int, int]) -> None:
         before = self._pane_shown.get(side)
         size = (int(bgra.shape[1]), int(bgra.shape[0]))
         if before is not None and before[0] == serial and before[1] == at:
+            self._watch_shown(side)
             return
         if before is None or before[0] != serial:  # a new picture: drawn through a DIB of its own, let go at once
             dib = _make_dib(size)
@@ -2124,6 +2485,7 @@ class SeeThrough:
             _raise(hwnd)
         self._pane_shown[side] = (serial, at, size)
         self._note("pane", side=side, set=serial, x=at[0], y=at[1], w=size[0], h=size[1])
+        self._watch_shown(side)
 
     def _raise_under_panes(self) -> None:
         """The lettering's window, shown again, to the top of the topmost windows - and the side panes on show put
@@ -2135,7 +2497,10 @@ class SeeThrough:
             if hwnd and self._pane_shown.get(side) is not None:
                 _raise(hwnd)
 
-    def _pane_hide(self, side: str, why: str) -> None:
+    def _pane_hide(self, side: str, why: str, covering: tuple[tuple[int, st.Box], ...] = (), tk_why: str = "") -> None:
+        """The side pane *side* hidden for *why* - recorded (`PaneWatch`) at every look that finds it so, with the
+        windows *covering* it and the Tk thread's *tk_why* (`_watch_hidden`): the log gets a line at a change only."""
+        self._watch_hidden(side, why, covering, tk_why)
         if self._pane_shown.get(side) is None:
             return
         hwnd = self.panes.get(side, 0)

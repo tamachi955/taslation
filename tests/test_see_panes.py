@@ -1189,3 +1189,360 @@ def test_the_window_reads_the_pointer_only_and_the_sizes_go_with_the_dpi(monkeyp
     assert "SendInput" not in source and "mouse_event" not in source
     assert st.scaled(window.HOVER_IN_PX, 144) == 6 and st.scaled(window.HOVER_OUT_PX, 144) == 15
     assert window.HOVER_OUT_PX > window.HOVER_IN_PX
+
+
+# ------------------------------------------------------------------ since when and why a pane is hidden (`PaneWatch`)
+OVERLAY = {"class": "OverlayClass", "box": (1650, 150, 1950, 650), "topmost": True, "layered": True,
+           "noactivate": True, "tool": True, "alpha": 0, "per_pixel": False, "colour_key": False,
+           "program": "overlay.exe"}
+OTHER = {**OVERLAY, "class": "OtherClass", "box": (0, 0, 300, 300), "topmost": False, "layered": False,
+         "noactivate": False, "tool": False, "alpha": None, "program": "other.exe"}
+
+
+def _said(caplog, start="see-through: the "):
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith(start)]
+
+
+def test_the_record_of_a_pane_hidden_logs_a_line_at_each_change_alone_with_its_times(caplog):
+    """`PaneWatch`: a line when a pane is hidden, hidden for another reason or by other windows over the viewer, and
+    when it shows again (how long it was hidden, by reason; its first show since the viewer was chosen) - never one
+    for a look that finds it as it was; the windows' facts are asked for at a change only. Its figures for the report
+    (since the viewer was chosen) and the analysis log (the session's, only growing)."""
+    from taslation.capture import seethrough as window
+
+    caplog.set_level("INFO", logger=window.log.name)
+    watch = window.PaneWatch(now=9.0)
+    answers = [[OVERLAY], [OVERLAY, OTHER]]
+    asked = []
+
+    def covers():
+        asked.append(1)
+        return answers.pop(0)
+
+    assert watch.hidden("left", "no_viewer", now=9.0) and _said(caplog)[-1].endswith("(no viewer chosen yet)")
+    watch.chosen(now=10.0)
+    assert watch.hidden("left", "no_ground", now=10.0)
+    for t in (10.05, 10.1, 10.15):  # (every look finds it so: no line)
+        assert not watch.hidden("left", "no_ground", now=t)
+    assert watch.hidden("left", "covered", (77,), covers, now=10.3)
+    assert not watch.hidden("left", "covered", (77,), covers, now=10.35)
+    assert watch.hidden("left", "covered", (77, 78), covers, now=10.4)  # (another window as well: a change)
+    assert asked == [1, 1] and answers == []  # (the windows' facts read at the changes alone)
+    assert watch.shown("left", now=10.5) and not watch.shown("left", now=10.55)
+    assert watch.hidden("left", "beyond", now=11.0) and not watch.hidden("left", "beyond", now=11.1)
+    assert watch.shown("left", now=11.2)
+    lines = _said(caplog, "see-through: the left pane")
+    assert lines[1:] == [
+        "see-through: the left pane still hidden, now no_ground, after 0 ms no_viewer (0 ms after the viewer was "
+        "chosen)",
+        "see-through: the left pane still hidden, now covered, after 300 ms no_ground (300 ms after the viewer was "
+        "chosen); 1 window(s) over the viewer meet it: " + window.describe_cover(OVERLAY),
+        "see-through: the left pane still hidden, now covered, after 100 ms covered (400 ms after the viewer was "
+        "chosen); 2 window(s) over the viewer meet it: " + window.describe_cover(OVERLAY) + " | "
+        + window.describe_cover(OTHER),
+        "see-through: the left pane shown after 1500 ms hidden (no_viewer 1000 ms, no_ground 300 ms, covered 200 ms); "
+        "its first show since the viewer was chosen, 500 ms after it",
+        "see-through: the left pane hidden: beyond (1000 ms after the viewer was chosen)",
+        "see-through: the left pane shown after 200 ms hidden (beyond 200 ms)"]
+    assert window.describe_cover(OVERLAY) == (
+        "class OverlayClass; box 1650,150,1950,650; topmost yes; layered yes (alpha 0); no-activate yes; "
+        "tool window yes; program overlay.exe")
+    assert "layered no;" in window.describe_cover(OTHER)
+    assert "(per-pixel alpha, not readable)" in window.describe_cover({**OVERLAY, "per_pixel": True, "alpha": None})
+    # the lettering: patches left out under a window over the viewer, and back
+    assert watch.hidden("lettering", "covered", (77,), lambda: [OVERLAY], now=12.0)
+    assert not watch.hidden("lettering", "covered", (77,), lambda: 1 / 0, now=12.1)
+    assert watch.shown("lettering", now=12.4) and not watch.shown("lettering", now=12.5)
+    assert _said(caplog, "see-through: the lettering") == [
+        "see-through: the lettering: patches left out under a window over the viewer (2000 ms after the viewer was "
+        "chosen); 1 window(s) over the viewer meet it: " + window.describe_cover(OVERLAY),
+        "see-through: the lettering: no patch left out under a window over the viewer any more, after 400 ms"]
+    facts = watch.facts(now=13.2)
+    left, right = facts["left"], facts["right"]
+    assert facts["chosen_s"] == pytest.approx(3.2) and facts["unlogged"] == 0
+    assert left["shown"] and left["reason"] == "" and left["hidden_s"] is None and left["changes"] == 7
+    assert left["first_shown_s"] == pytest.approx(0.5) and left["covers"] == (OVERLAY, OTHER)
+    # (the newest windows over it, and how long they did it: from the change to them to the show)
+    assert left["cover_for_s"] == pytest.approx(0.1) and left["cover_ago_s"] == pytest.approx(2.7)
+    assert left["since_chosen"] == pytest.approx({"no_ground": 0.3, "covered": 0.2, "beyond": 0.2})
+    assert not right["shown"] and right["reason"] == "start" and right["first_shown_s"] is None
+    assert right["since_chosen"] == pytest.approx({"start": 3.2}) and right["changes"] == 0
+    assert watch.counters(now=13.2) == {"left.hidden_ms.no_viewer": 1000, "left.hidden_ms.no_ground": 300,
+                                        "left.hidden_ms.covered": 200, "left.hidden_ms.beyond": 200,
+                                        "left.first_shown_ms": 500, "right.hidden_ms.start": 4200,
+                                        "right.first_shown_ms": 0}
+    # a viewer chosen again: its times from there; the first shows of the session added up
+    watch.chosen(now=20.0)
+    assert watch.facts(now=20.0)["left"]["first_shown_s"] == 0.0  # (on show as it was chosen: shown at once)
+    watch.shown("right", now=20.75)
+    assert watch.counters(now=21.0)["right.first_shown_ms"] == 750
+    assert watch.facts(now=21.0)["right"]["since_chosen"] == pytest.approx({"start": 0.75})
+
+
+def test_the_record_s_log_lines_stop_at_their_cap_and_the_later_changes_are_counted(caplog, monkeypatch):
+    from taslation.capture import seethrough as window
+
+    caplog.set_level("INFO", logger=window.log.name)
+    monkeypatch.setattr(window, "PANE_LOG_LINES", 4)
+    watch = window.PaneWatch(now=0.0)
+    for n in range(10):
+        if n % 2:
+            watch.shown("right", now=float(n))
+        else:
+            watch.hidden("right", "moving", now=float(n))
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("see-through:")]
+    assert len(said) == 5 and said[-1].startswith("see-through: 4 changes of the side panes logged")
+    assert watch.facts(now=10.0)["unlogged"] == 6 and watch.facts(now=10.0)["right"]["changes"] == 10
+
+
+def overlaid(monkeypatch, titles):
+    """A see-through window over the viewer (window 5, of the process 4000002) whose pane windows are 11 and 12 and
+    whose Windows calls are the test's: 77, a layered topmost window of another program over the viewer ("overlay.exe",
+    alpha 0), 78 a window of the viewer's own process, 79 one drawn with UpdateLayeredWindow (its alpha not
+    readable). Every window has a title, which a call for it would give (*titles* notes each call: none must come)."""
+    from taslation.capture import seethrough as window
+    from taslation.capture import wgc
+    from taslation.capture import windows as cw
+
+    pids = {5: 4000002, 77: 4000001, 78: 4000002, 79: 4000003}
+    classes = {5: "ViewerOwnClass", 77: "OverlayClass", 78: "ViewerOwnClass", 79: "PictureClass"}
+    styles = {77: window.WS_EX_LAYERED | window.WS_EX_TOPMOST | window.WS_EX_NOACTIVATE | window.WS_EX_TOOLWINDOW,
+              78: 0, 79: window.WS_EX_LAYERED | window.WS_EX_TOPMOST}
+
+    def class_name(hwnd, buffer, size):
+        buffer.value = classes[hwnd]
+        return len(classes[hwnd])
+
+    def owner(hwnd, pid):
+        pid._obj.value = pids[hwnd]
+        return 1
+
+    def attributes(hwnd, key, alpha, flags):
+        if hwnd == 79:
+            return 0  # (UpdateLayeredWindow's: no attributes to read)
+        alpha._obj.value, flags._obj.value = 0, window.LWA_ALPHA
+        return 1
+
+    def title(hwnd, buffer, size):
+        titles.append(hwnd)
+        buffer.value = "MARKTITLE"
+        return 9
+
+    monkeypatch.setattr(window, "IS_WINDOWS", True)
+    monkeypatch.setattr(window, "_user32", SimpleNamespace(
+        IsWindow=lambda h: 1, IsIconic=lambda h: 0, IsWindowVisible=lambda h: 1, ShowWindow=lambda h, c: 1,
+        GetClassNameW=class_name, GetWindowThreadProcessId=owner, GetLayeredWindowAttributes=attributes,
+        GetWindowLongW=lambda h, index: styles.get(h, 0), GetWindowTextW=title, InternalGetWindowText=title,
+        GetWindowTextLengthW=lambda h: titles.append(h) or 9))
+    monkeypatch.setattr(cw, "program_name", lambda pid: {4000001: "overlay.exe", 4000003: "picture.exe"}.get(pid, ""))
+    monkeypatch.setattr(cw, "_is_cloaked", lambda h: False)
+    monkeypatch.setattr(cw, "_client_box", lambda h: (1600, 100, 1000, 800))
+    monkeypatch.setattr(cw, "_frame_bounds", lambda h: (1600, 100, 2600, 900))
+    monkeypatch.setattr(window.wgc, "peek", lambda h: wgc.Frame(np.zeros((800, 1000, 4), np.uint8), 1))
+    above = {"windows": []}  # (hwnd, screen box) of each window over the viewer, as `cover_rects` finds them
+
+    def cover_rects(viewer, client, own=0, hwnds=None):
+        found = [(h, box) for h, box in above["windows"] if window._meets(box, client)]
+        if hwnds is not None:
+            hwnds.extend(h for h, _box in found)
+        return [box for _h, box in found]
+
+    for name, value in (("cursor_pos", lambda: None), ("button_down", lambda: False), ("cover_rects", cover_rects),
+                        ("viewer_dpi", lambda h: st.BASE_DPI), ("_raise", lambda hwnd, at=None: None),
+                        ("_layered", lambda *a: True), ("_free_dib", lambda dib: None),
+                        ("_make_dib", lambda size: (1, 2, 3, np.zeros((size[1], size[0], 4), np.uint8)))):
+        monkeypatch.setattr(window, name, value)
+    over = window.SeeThrough()
+    for name in ("_key_tick", "_edit_take", "_hook_moves", "_pane_presses", "_right_plates", "_edit_held", "_draw",
+                 "_hide"):
+        setattr(over, name, lambda *a, **k: None)
+    over._rect_tick = lambda *a: True
+    over._sizing_tick = lambda *a: False
+    over.panes = {"left": 11, "right": 12}
+    return over, above
+
+
+def test_a_pane_hidden_by_a_window_over_the_viewer_is_logged_with_its_class_and_program_never_its_title(
+        monkeypatch, caplog):
+    """The window thread's looks (`SeeThrough._step`, fakes of Windows' calls): the panes asked for none are recorded
+    with the Tk thread's reason (`set_pane_why`), the times from the viewer's choice (`follow`); a pane a window over
+    the viewer meets is logged with that window's class, box, styles, alpha and program - a window of the viewer's
+    own process names neither (NOT_NAMED) - and shown again with how long it was hidden. No title is ever asked for:
+    none is in the log, the report's facts, the report or the analysis log's figures."""
+    from taslation.capture import seethrough as window
+    from taslation.ui import report
+
+    caplog.set_level("INFO", logger=window.log.name)
+    titles = []
+    over, above = overlaid(monkeypatch, titles)
+    over.follow(5)
+    over.set_pane_why("no_ground", "no_ground")
+    over._step()
+    record = over.pane_watch
+    assert record.chosen_at == over._viewer_at and record.chosen_at is not None
+    assert {side: record.items[side].reason for side in ("left", "right")} == {"left": "no_ground",
+                                                                               "right": "no_ground"}
+    # the left pane asked for, a layered topmost window of another program over its place
+    picture = np.zeros((400, 200, 4), np.uint8)
+    above["windows"] = [(77, (1650, 150, 1950, 650))]
+    over.set_pane_why("", "switched_off")
+    over.set_panes((picture, (40, 80, 240, 480)), None)
+    over._covers_at = -1e9  # (the windows over the viewer looked for at this look: COVER_S has not passed)
+    over._step()
+    assert record.items["left"].reason == "covered" and record.items["right"].reason == "switched_off"
+    covered = next(line for line in _said(caplog, "see-through: the left pane") if "covered" in line)
+    assert covered.startswith("see-through: the left pane still hidden, now covered, after ")
+    assert covered.endswith("; 1 window(s) over the viewer meet it: class OverlayClass; box 1650,150,1950,650; "
+                            "topmost yes; layered yes (alpha 0); no-activate yes; tool window yes; program overlay.exe")
+    assert over._cover_hwnds == [77]
+    count = len(caplog.records)
+    over._covers_at = -1e9  # (a full look again, nothing changed: no line)
+    over._step()
+    assert len(caplog.records) == count
+    # a window of the viewer's own process over it instead, and one drawn with UpdateLayeredWindow
+    above["windows"] = [(78, (1630, 160, 1700, 400)), (79, (1700, 400, 1800, 500))]
+    over._covers_at = -1e9
+    over._step()
+    line = _said(caplog, "see-through: the left pane")[-1]
+    assert "2 window(s) over the viewer meet it: class the viewer (not named); box 1630,160,1700,400; topmost no; " \
+           "layered no; no-activate no; tool window no; program the viewer (not named) | class PictureClass;" in line
+    assert "layered yes (per-pixel alpha, not readable)" in line and line.endswith("program picture.exe")
+    # nothing over it any more: shown, how long it was hidden and why, its first show since the viewer was chosen
+    above["windows"] = []
+    over._covers_at = -1e9
+    over._step()
+    assert over.pane_shown("left") == (1640, 180, 1840, 580)
+    shown_line = _said(caplog, "see-through: the left pane")[-1]
+    assert re.fullmatch(r"see-through: the left pane shown after \d+ ms hidden \(.*covered \d+ ms.*\); its first "
+                        r"show since the viewer was chosen, \d+ ms after it", shown_line), shown_line
+    facts = over.report_facts()
+    assert facts["pane_record"]["left"]["shown"] and facts["pane_record"]["right"]["reason"] == "switched_off"
+    text = "\n".join(report.panes_lines(SimpleNamespace(_see_through=over, _see_ground=None)))
+    assert "pane_cover = left 1 (" in text and "class the viewer (not named)" in text
+    assert "right = hidden: Indicators off (switched_off) for " in text
+    counters = over.pane_watch.counters()
+    assert counters["left.hidden_ms.covered"] >= 0 and "right.hidden_ms.switched_off" in counters
+    everything = "\n".join([caplog.text, repr(facts), text, repr(counters), repr(over.notes)])
+    assert titles == [] and "MARKTITLE" not in everything and "ViewerOwnClass" not in everything
+    import inspect
+
+    source = inspect.getsource(window.cover_facts) + inspect.getsource(window.PaneWatch)
+    assert "GetWindowText" not in source and "InternalGetWindowText" not in source
+
+
+def test_the_lettering_left_out_under_a_window_over_the_viewer_is_recorded_with_that_window(monkeypatch, caplog):
+    from taslation.capture import seethrough as window
+
+    caplog.set_level("INFO", logger=window.log.name)
+    over, _above = overlaid(monkeypatch, [])
+    over._viewer = 5
+    origin = (1600, 100)
+    chosen = FakeSet([(100, 100, 200, 160), (300, 100, 380, 160)])
+    over._covers, over._cover_hwnds = [(1650, 150, 1950, 650), (0, 0, 300, 300)], [77, 78]
+    over._watch_lettering(chosen, (0, 1), (1,), origin)  # (the first patch, under 77, left out)
+    over._watch_lettering(chosen, (0, 1), (1,), origin)
+    over._watch_lettering(chosen, (0, 1), (0, 1), origin)
+    over._watch_lettering(None, (), (), origin)
+    lines = _said(caplog, "see-through: the lettering")
+    assert len(lines) == 2 and "1 window(s) over the viewer meet it: class OverlayClass;" in lines[0]
+    assert lines[1].startswith("see-through: the lettering: no patch left out under a window over the viewer any more")
+    assert over.pane_watch.facts()["lettering"]["covers"][0]["program"] == "overlay.exe"
+    assert "lettering.hidden_ms.covered" not in over.pane_watch.counters()  # (the side panes' figures alone)
+    over._cover_hwnds = []  # (handles not known: the windows' boxes alone)
+    assert over._covering([(1700, 200, 1710, 210)]) == ((0, (1650, 150, 1950, 650)),)
+    assert window.cover_facts(0, (1, 2, 3, 4))["class"] == "?"
+
+
+def test_a_fault_of_the_record_never_changes_what_shows(monkeypatch):
+    from taslation.capture import seethrough as window
+
+    over, _above = overlaid(monkeypatch, [])
+    over._pane_shown["left"] = (1, (1640, 180), (200, 400))
+    monkeypatch.setattr(over.pane_watch, "hidden", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(over.pane_watch, "shown", lambda *a, **k: 1 / 0)
+    over._pane_hide("left", "moving")
+    assert over._pane_shown["left"] is None and over.counts["pane_hides"] == 1  # (hidden all the same)
+    over._pane_draw("left", 11, 1, np.zeros((400, 200, 4), np.uint8), (1640, 180))
+    assert over.pane_shown("left") == (1640, 180, 1840, 580)  # (and shown again)
+    assert [n["why"] for n in over.notes if n["ev"] == "watch_error"] == ["ZeroDivisionError"] * 2
+
+
+def test_panes_tick_tells_the_see_through_window_why_it_asks_for_no_pane_before_it_hands_them(tmp_path, monkeypatch):
+    """(`ui.seethrough._pane_why`) The Tk thread's reason for a pane it asks for none - no frame yet, no page at rest
+    on a flat ground, Indicators off, no room, its place over the page on show (with no page box), part of it off
+    the monitors -, told before the panes (`set_pane_why`) for the window's record; "" for one asked for."""
+    order = []
+
+    class TellingOver(FakeOver):
+        origin = None
+
+        def set_pane_why(self, left, right):
+            order.append(("why", left, right))
+
+        def set_panes(self, left, right):
+            order.append(("panes", left is not None, right is not None))
+            super().set_panes(left, right)
+
+        def client_origin(self):
+            return self.origin
+
+    app = fake_app(tmp_path, _see_through=TellingOver(), _see_ground=None, _see_frame_seen=None)
+    ui.panes_tick(app)
+    app._see_frame_seen = (FRAME, (0, 0, FRAME[0], FRAME[1]))
+    ui.panes_tick(app)
+    assert order == [("why", "no_frame_yet", "no_frame_yet"), ("panes", False, False),
+                     ("why", "no_ground", "no_ground"), ("panes", False, False)]
+    app._see_ground = (FRAME, SPREAD, BAND, (20, 20, 20), (0, FRAME[0]))
+    order.clear()
+    ui.panes_tick(app)
+    assert order == [("why", "", ""), ("panes", True, True)]
+    app.settings.see_through_indicators = False
+    ui.panes_tick(app)
+    assert order[-2:] == [("why", "", "switched_off"), ("panes", True, False)]
+    app.settings.see_through_indicators = True
+    on_show(app, None)  # (the frame on show has no page box: both hidden, `_clear_of_page`)
+    ui.panes_tick(app)
+    assert order[-2] == ("why", "no_box", "no_box")
+    on_show(app, (100, 0, FRAME[0] - 100, FRAME[1]))  # (a page wider than any room)
+    ui.panes_tick(app)
+    assert order[-2] == ("why", "no_room", "no_room")
+    on_show(app, SPREAD)
+    app._see_through.origin = (-30000, -30000)  # (the viewer dragged off the monitors)
+    monkeypatch.setattr(ui.window, "IS_WINDOWS", True)
+    monkeypatch.setattr("taslation.ui.layout.monitor_at", lambda x, y: None)
+    ui.panes_tick(app)
+    assert order[-2] == ("why", "off_monitors", "off_monitors")
+    plain = fake_app(tmp_path)  # (a window that takes no reason: the panes as ever)
+    ui.panes_tick(plain)
+    assert plain._see_through.handed[-1][0] is not None
+
+
+def test_the_analysis_log_s_window_line_has_each_pane_s_ms_hidden_by_why_and_its_first_show(tmp_path):
+    from taslation import analysis
+    from taslation.capture import seethrough as window
+    from taslation.ui import measure
+
+    watch = window.PaneWatch(now=0.0)
+    clock = [0.0]
+    over = SimpleNamespace(counts={}, pane_watch=SimpleNamespace(counters=lambda: watch.counters(now=clock[0])))
+    app = SimpleNamespace(settings=Settings(state_dir=tmp_path / "state"), last_result=None, _see_through=over,
+                          selected=None)
+    analysis.start(tmp_path / "log", "on")
+    measure.start(app)
+    watch.chosen(now=1.0)
+    watch.hidden("left", "no_ground", now=1.0)
+    watch.shown("left", now=1.25)
+    watch.hidden("right", "covered", (77,), lambda: [OVERLAY], now=1.0)
+    clock[0] = 2.0
+    line = measure.ui_line(app)
+    assert line["panes"] == {"left.hidden_ms.start": 1000, "left.hidden_ms.no_ground": 250,
+                             "left.first_shown_ms": 250, "right.hidden_ms.start": 1000,
+                             "right.hidden_ms.covered": 1000}
+    clock[0] = 2.5
+    assert measure.ui_line(app)["panes"] == {"right.hidden_ms.covered": 500}  # (the spell under way, grown)
+    assert measure.ui_line(app)["panes"] == {}  # (nothing new: nothing said twice)
+    summary = analysis.summary_lines(analysis.records())
+    assert ("panes hidden: none; ms: left.first_shown_ms 250, left.hidden_ms.no_ground 250, left.hidden_ms.start "
+            "1000, right.hidden_ms.covered 1500, right.hidden_ms.start 1000") in summary
+    text = (tmp_path / "log" / analysis.FILE_NAME).read_text("utf-8")
+    assert "OverlayClass" not in text and "overlay.exe" not in text  # (numbers and the program's codes alone)

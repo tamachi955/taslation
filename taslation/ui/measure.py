@@ -8,7 +8,9 @@
   its lettered regions not on show, by why (``withheld``: `seethrough.unshown_tick`'s kinds, summed); each lettered
   region whose patch was not on show at its last look for no meant reason ("not drawn"), as an S1 case
   (``patch_not_shown``); a press on the page or a pane that could not make the viewer the foreground window
-  (``keys_not_back``, S1); the side panes hidden over the page, by why (``panes``); the guard's hand-backs, the
+  (``keys_not_back``, S1); the side panes hidden over the page, by why (``panes``), with the see-through window's
+  record of them (`capture.seethrough.PaneWatch.counters`: each pane's ms hidden by why, ``left.hidden_ms.covered``,
+  and the ms from the viewer's choice to its first show, ``left.first_shown_ms``); the guard's hand-backs, the
   foreground's changes and the see-through window's counts since the line before (``counts``); the times the window
   took outside any page (``loose``).
 * Developer measuring (a source checkout only: `devmeasure.available`): the Menu's cascade Developer measuring
@@ -129,11 +131,17 @@ def _counters(app: Any) -> dict[str, dict[str, float]]:
         return {str(k): float(v) for k, v in dict(value or {}).items()
                 if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
+    watch = getattr(over, "pane_watch", None)  # (each pane's ms hidden by why and its first show: `PaneWatch`)
+    try:
+        timed = numbers(watch.counters()) if callable(getattr(watch, "counters", None)) else {}
+    except Exception:  # noqa: BLE001 - the log never stops the window
+        timed = {}
     return {"over": numbers(counts if isinstance(counts, dict) else {}),
             "guarded": numbers(getattr(app, "_see_guarded", None)),
             "foreground": numbers(getattr(app, "_see_foreground", None)),
             "front": numbers(getattr(app, "_see_front", None)),
-            "panes": {PANE_CODES.get(k, k): v for k, v in numbers(getattr(app, "_see_pane_hid", None)).items()}}
+            "panes": {**{PANE_CODES.get(k, k): v for k, v in numbers(getattr(app, "_see_pane_hid", None)).items()},
+                      **timed}}
 
 
 def ui_line(app: Any) -> dict[str, Any] | None:

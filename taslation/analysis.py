@@ -1467,7 +1467,9 @@ def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]
                 got = loose.setdefault(k, [0.0, 0])
                 got[0], got[1] = got[0] + float(v[0]), got[1] + int(v[1])
     out.append("patches withheld (looks): " + (", ".join(f"{k} {v}" for k, v in sorted(withheld.items())) or "none"))
-    out.append("panes hidden: " + (", ".join(f"{k} {v}" for k, v in sorted(panes.items())) or "none"))
+    timed = {k: v for k, v in panes.items() if "_ms" in k}  # (the see-through window's record: ms, not counts)
+    out.append("panes hidden: " + (", ".join(f"{k} {v}" for k, v in sorted(panes.items()) if k not in timed) or "none")
+               + ("; ms: " + ", ".join(f"{k} {_num(v)}" for k, v in sorted(timed.items())) if timed else ""))
     out.append("window: " + (", ".join(f"{k} {_num(v)}" for k, v in sorted(seen.items())) or "none"))
     out.append("timed outside the pages: " + (", ".join(f"{k} {v[0]:.0f} ms / {v[1]}" for k, v in sorted(
         loose.items(), key=lambda kv: -kv[1][0])) or "none"))

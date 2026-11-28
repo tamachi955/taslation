@@ -168,8 +168,9 @@ def test_the_report_keeps_its_sections_and_keys(tmp_path):
                                   "viewer_state", "viewer_in_front", "viewer_covered", "tab", "capture_route",
                                   "frame_size", "frames_per_s", "frame_states", "capture_area", "page_at_rest",
                                   "steady_band", "bars")
-    assert report.PANES_KEYS == ("left", "right", "lettering_window", "lettering", "takes_mouse", "insert_key",
-                                 "foreground", "foreground_line", "keys_guard", "hidden_root")
+    assert report.PANES_KEYS == ("left", "right", "left_hidden", "right_hidden", "pane_cover", "lettering_window",
+                                 "lettering", "takes_mouse", "insert_key", "foreground", "foreground_line",
+                                 "keys_guard", "hidden_root")
     assert report.PROGRAM_KEYS == ("version", "commit", "python", "tk", "os", "torch", "gpu", "ui_language",
                                    "target_language", "mode", "translator", "ocr", "layout_model", "inpainting",
                                    "stage_seconds", "server", "offline_guard", "settings_changed", "last_error")
@@ -264,6 +265,58 @@ def test_a_region_report_holds_why_its_lettering_is_not_shown(tmp_path):
     app._result_on_show = lambda: False
     assert (_values(report.report_text(app, [first]), "region")["shown"]
             == "not known (another page on show, or no look yet)")
+
+
+def test_the_panes_lines_say_since_when_and_why_each_pane_was_hidden_and_what_window_hid_one(tmp_path):
+    """The see-through window's record (`capture.seethrough.PaneWatch.facts`, the report's "pane_record"): a pane
+    hidden says its reason in words and code and for how long; left_hidden / right_hidden since the viewer was chosen
+    (its first show, the ms by reason); pane_cover the windows over the viewer that hid one - class, box, styles,
+    alpha, program, never a title. Without a record the lines are as before (no new key)."""
+    from taslation.capture import seethrough as window
+
+    watch = window.PaneWatch(now=100.0)
+    watch.chosen(now=100.0)
+    cover = {"class": "OverlayClass", "box": (1650, 150, 1950, 650), "topmost": True, "layered": True,
+             "noactivate": True, "tool": True, "alpha": 0, "per_pixel": False, "colour_key": False,
+             "program": "overlay.exe"}
+    watch.hidden("left", "no_ground", now=100.0)
+    watch.hidden("left", "covered", (77,), lambda: [cover], now=100.4)
+    watch.hidden("right", "no_ground", now=100.0)
+    watch.shown("right", now=100.25)
+    watch.hidden("right", "switched_off", now=100.5)
+    facts = watch.facts(now=101.0)
+    app = _app(tmp_path)
+    plain = _values(report.report_text(app), "panes")
+    assert not {"left_hidden", "right_hidden", "pane_cover"} & set(plain)  # (a window without the record)
+    base = app._see_through.report_facts()
+    app._see_through.report_facts = lambda key=None, within_s=5.0: {
+        **base, "panes": {"left": None, "right": None}, "pane_record": facts}
+    text = report.report_text(app)
+    panes = _values(text, "panes")
+    assert panes["left"] == "hidden: a window over the viewer meets it (covered) for 600 ms"
+    assert panes["right"].startswith("hidden: Indicators off (switched_off) for 500 ms; showing ")
+    assert panes["left_hidden"] == ("since the viewer was chosen 1.0 s ago: not shown yet; hidden 1000 ms in all: "
+                                    "covered 600 ms, no_ground 400 ms; 2 change(s) in the session")
+    assert panes["right_hidden"] == ("since the viewer was chosen 1.0 s ago: first shown after 250 ms; hidden 750 ms "
+                                     "in all: switched_off 500 ms, no_ground 250 ms; 3 change(s) in the session")
+    assert panes["pane_cover"] == ("left 1 (now, for 600 ms): class OverlayClass; box 1650,150,1950,650; topmost yes; "
+                                   "layered yes (alpha 0); no-activate yes; tool window yes; program overlay.exe")
+    assert text.count("\npane_cover = ") == 1
+    # the cover gone (the pane shown again): how long ago it ended; a viewer not chosen yet says so
+    watch.shown("left", now=101.0)
+    app._see_through.report_facts = lambda key=None, within_s=5.0: {**base, "pane_record": watch.facts(now=103.0)}
+    panes = _values(report.report_text(app), "panes")
+    assert panes["pane_cover"].startswith("left 1 (2.0 s ago, for 600 ms): class OverlayClass;")
+    assert panes["left_hidden"].startswith("since the viewer was chosen 3.0 s ago: first shown after 1000 ms;")
+    assert report._pane_hidden({"pane_record": window.PaneWatch(now=0.0).facts(now=1.0)}, "left") == (
+        "no viewer chosen yet; 0 change(s) in the session")
+    assert report._pane_covers({"pane_record": window.PaneWatch(now=0.0).facts(now=1.0)}) == ["none seen"]
+    untold = window.PaneWatch(now=0.0)  # (the Tk side has handed no panes since the start: no reason told)
+    untold.hidden("left", "none", now=0.5)
+    assert report._pane(app, {"panes": {}, "pane_record": untold.facts(now=1.0)}, "left") == (
+        "hidden: none asked for, no reason told (no panes handed since the start) (none) for 500 ms")
+    for marker in MARKERS:
+        assert marker not in text, marker
 
 
 def test_a_region_lettered_with_its_line_turned_or_over_its_outline_says_so(tmp_path):

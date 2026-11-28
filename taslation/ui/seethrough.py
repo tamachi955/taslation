@@ -1424,7 +1424,8 @@ def panes_tick(app: Any) -> None:
     handed to the see-through window as they are to be: on the ground at the capture area's outer edges or nearer the
     page, beside the page at the last rest - placed by the widest the page has been in frames of this size
     (`pn.reaches`) and where they were (`pn.place`'s *before*, both in `_see_pane_places`), so that they stand still
-    from spreads to a single page -, or hidden (no page on a flat ground yet, no room, the right one switched off).
+    from spreads to a single page -, or hidden (no page on a flat ground yet, no room, the right one switched off:
+    told to the see-through window's record of a pane hidden first, `_pane_why`, which changes nothing of it).
     The page they go by reaches at the least to the page box of the frame on show once it has stood (`_settled`) and,
     with a capture area set by hand that leaves them room beyond it, to the area's edges: they stand outside it then
     (`_book_columns`); after the placement no pane shown lies over the frame on show's page or in that area
@@ -1449,6 +1450,8 @@ def panes_tick(app: Any) -> None:
     if ground is None:
         for side, memo in list(app._see_pane_memo.items()):
             app._see_pane_memo[side] = (memo[0], memo[1], None)  # (a click comes to nothing)
+        why = "no_frame_yet" if getattr(app, "_see_frame_seen", None) is None else "no_ground"
+        _tell_why(over, why, why)
         over.set_panes(None, None)
         return
     size, page, band, colour, columns = ground
@@ -1494,7 +1497,9 @@ def panes_tick(app: Any) -> None:
                                        before=before)
     if not made_up:
         app._see_pane_places = (key, pn.seen_after(reach, seen), pn.edges((box_left, box_right), before))
+    placed = (box_left, box_right)
     box_left, box_right = _clear_of_page(app, settled, (box_left, box_right), book, made_up)
+    cleared = (box_left, box_right)
     app._see_right_used = used
     origin = over.client_origin() if callable(getattr(over, "client_origin", None)) else None
     box_left, box_right = pane_on_screen(box_left, origin), pane_on_screen(box_right, origin)
@@ -1503,9 +1508,35 @@ def panes_tick(app: Any) -> None:
         memo = app._see_pane_memo.get(side)
         if memo is not None:
             app._see_pane_memo[side] = (memo[0], memo[1], box if picture is not None else None)
+    _tell_why(over, *(_pane_why(app, side, picture, placed[k], cleared[k], (box_left, box_right)[k])
+                      for k, (side, picture) in enumerate((("left", left), ("right", right)))))
     over.set_panes((left.bgra, box_left) if left is not None and box_left is not None else None,
                    (right.bgra, box_right, tuple(b for _name, b in right.hits))
                    if right is not None and box_right is not None else None)
+
+
+def _pane_why(app: Any, side: str, picture: Any, placed: Any, cleared: Any, final: Any) -> str:
+    """(`panes_tick`) Why the pane *side* is asked for none, as `capture.SeeThrough.set_pane_why` takes it ("": it is
+    asked for): "switched_off" (the right one, Indicators off), "no_room" (no picture fits the room beside the page,
+    or `pn.place` found it no place: *picture*, *placed*), `_clear_of_page`'s reason (`CLEAR_CODES`: *cleared*) or
+    "off_monitors" (`pane_on_screen`: *final*)."""
+    if picture is not None and final is not None:
+        return ""
+    if side == "right" and not indicators_on(app):
+        return "switched_off"
+    if picture is None or placed is None:
+        return "no_room"
+    if cleared is None:
+        return CLEAR_CODES.get((getattr(app, "_see_pane_over", None) or {}).get(side, ""), "over_page")
+    return "off_monitors"
+
+
+def _tell_why(over: Any, left: str, right: str) -> None:
+    """Why each pane is asked for none, told to the see-through window before the panes (`set_pane_why`: its record
+    of a pane hidden, `capture.seethrough.PaneWatch`); nothing where it takes none (a stand-in of the tests)."""
+    tell = getattr(over, "set_pane_why", None)
+    if callable(tell):
+        tell(left, right)
 
 
 def _pick_ground(app: Any) -> Any:
@@ -2466,6 +2497,8 @@ def _book_columns(app: Any, size: Any, dpi: Any, columns: Any) -> tuple[Any, Any
 OVER_PAGE = "its place lay over the page box of the frame on show"  # (`_clear_of_page`: why a pane is hidden)
 IN_AREA = "its place lay inside the capture area set by hand"
 NO_BOX = "the frame on show has no page box, and its place came from an older page's"
+CLEAR_CODES = {OVER_PAGE: "over_page", IN_AREA: "in_area", NO_BOX: "no_box"}  # (as `PaneWatch` and the analysis log
+# name them: `_pane_why`, `ui.measure.PANE_CODES`)
 
 
 def _clear_of_page(app: Any, settled: tuple[Any, Any] | None, boxes: tuple[Any, Any], book: Any = None,
