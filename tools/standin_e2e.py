@@ -6483,9 +6483,10 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                     help="--start-behind: seconds from the window's choice of the stand-in to its being back in sight "
                          "(default %(default)s)")
     ap.add_argument("--dev-measure", action="store_true",
-                    help="developer measuring on from the start (`ui.measure.switch_on`, nothing asked): every page "
-                         "read afresh and kept with its pictures; the session's folder moved to <out>/dev-measure "
-                         "(the stand-in's made-up pages only)")
+                    help="developer measuring on from the start (`ui.measure.switch_on`, nothing asked): pages read "
+                         "as in normal reading over the session's own stores, the work behind the reader too, each "
+                         "kept with its pictures; the session's folder moved to <out>/dev-measure (the stand-in's "
+                         "made-up pages only)")
     ap.add_argument("--chooser", action="store_true",
                     help="the window names no viewer (no window_query): its viewer chooser comes at the start, and "
                          "the driver chooses the stand-in in it through the dialog's own object (run.behind.chooser)")

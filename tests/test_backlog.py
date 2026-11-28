@@ -89,11 +89,11 @@ def _confirmed(open_for=0.0, soft=False) -> PageGate:
     return gate
 
 
-def _job(p: Pipeline, backlog: Backlog, image, gate, hwnd=7):
+def _job(p: Pipeline, backlog: Backlog, image, gate, hwnd=7, tracking=None):
     """A page job of normal reading as the window's worker runs it (`ui.jobs._job_translate`): `process` within
-    `page_on_show(gate)`, tracked; turned away from, or done."""
+    `page_on_show(gate)`, tracked (by *tracking*: else a `Tracking` of its own); turned away from, or done."""
     cancel = threading.Event()
-    tracking = Tracking(backlog, p, image, gate, hwnd)
+    tracking = tracking or Tracking(backlog, p, image, gate, hwnd)
     work = None
     looking = threading.Event()
 
@@ -110,7 +110,7 @@ def _job(p: Pipeline, backlog: Backlog, image, gate, hwnd=7):
             tracking.attach(work)
             result = p.process(image, cancel=cancel, events=lambda kind, data: None)  # (a page fill: lines handed over)
     except Cancelled:
-        tracking.cancelled(keeps_answered(cancel), work)
+        tracking.cancelled(keeps_answered(cancel), work, at=getattr(cancel, "turned_at", None))
         return tracking, work, None
     finally:
         looking.set()
@@ -1519,3 +1519,197 @@ def test_a_page_job_that_ends_otherwise_gives_back_what_the_backlog_held_for_its
     tracking.screen = screen
     tracking.over()  # (... and failed: `ui.jobs._job_translate`'s finally)
     assert [e.screen for e in b.entries] == [screen] and b.held_entry(screen) is None
+
+
+# ------------------------------------------------------------------ developer measuring, and the analysis log's lines
+def _turned(lines) -> list[dict]:
+    return [ln for ln in lines if ln.get("type") == "turned_past"]
+
+
+def test_while_measuring_the_work_behind_the_reader_runs_over_the_session_s_stores_alone(settings, sample_page,
+                                                                                        tmp_path):
+    # (developer measuring measures what normal reading does behind the reader: a page job is tracked, a page turned
+    # past is caught and done as ever - into the session's own cache; the normal cache is neither read nor written)
+    from taslation import analysis
+
+    book = "Measured"
+    normal = CacheStore(settings.cache_dir).open(book, "fake")
+    Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS), cache=normal).process(sample_page)
+    before, stamp = normal.path.read_bytes(), normal.path.stat().st_mtime_ns
+    analysis.start(None, "on")
+    stores = tmp_path / "session" / "_stores"
+    own = CacheStore(stores / "cache").open(book, "fake")
+    p = Pipeline(settings, ocr=FakeOcr(), translator=Turning(EN_TEXTS, answer=2), cache=own)
+    p.measuring, p.measure_stores = True, stores
+    assert not p.foreign_cache()
+    posted, post = _events()
+    window = SimpleNamespace(pipeline=p, _post=post, selected=SimpleNamespace(hwnd=7))
+    gate = _confirmed()
+    tracking = tracking_for(window, sample_page, gate)
+    assert isinstance(tracking, Tracking) and tracking.backlog is window._backlog
+    b = window._backlog
+    _job(p, b, sample_page, gate, tracking=tracking)
+    assert len(b.entries) == 1  # (caught, as in normal reading)
+    assert _stages(posted) == [("read", "working"), ("read", "done"), ("translate", "working"),
+                               ("translate", "waiting")]  # (the same lines in the right pane)
+    p.translator = DictTranslator(EN_TEXTS)
+    assert _drain(p, b) == ["made", "translate"]  # (the same order of work)
+    assert own.path.exists() and not own.pages[0].incomplete  # (stored in the session's cache)
+    assert normal.path.read_bytes() == before and normal.path.stat().st_mtime_ns == stamp  # (untouched)
+    # shown again in the session: as in normal reading, from the session's own cache and what the backlog read
+    asked = len(p.translator.calls)
+    gate = _confirmed()
+    tracking, work, result = _job(p, b, sample_page, gate, tracking=tracking_for(window, sample_page, gate))
+    assert result.cache_misses == 0 and result.cache_hits > 0 and len(p.translator.calls) == asked
+    lines = analysis.records()
+    pages = [ln for ln in lines if ln.get("type") == "page"]
+    assert pages[-1]["cached"] is True and pages[-1]["lent"] == tracking.reuse
+    assert pages[-1]["behind_did"] == "translated"
+    assert pages[0]["lent"] == "none" and pages[0]["behind_did"] == "none"
+    steps = [ln for ln in lines if ln.get("type") == "behind"]
+    assert [(s["step"], s["did"], s["page_done"], s["outcome"]) for s in steps] == [
+        ("make", "made", False, "done"), ("translate", "translate", True, "done")]
+    assert all(s["behind"] is True and "ahead" not in s for s in steps) and steps[1]["stages"]["translate"] > 0
+    (turned,) = _turned(lines)
+    assert turned["caught"] is True and turned["why"] == "none" and turned["gate"] is True and turned["read_all"]
+    assert normal.path.read_bytes() == before
+
+
+def test_while_measuring_a_cache_not_the_session_s_own_is_never_touched_behind_the_reader(settings, sample_page,
+                                                                                         tmp_path):
+    book = "Foreign"
+    normal = CacheStore(settings.cache_dir).open(book, "fake")
+    stores = tmp_path / "session" / "_stores"
+    own = CacheStore(stores / "cache").open(book, "fake")
+    p = Pipeline(settings, ocr=FakeOcr(), translator=Turning(EN_TEXTS, answer=1), cache=own)
+    p.measuring, p.measure_stores = True, stores
+    b = Backlog(lambda kind, **data: None)
+    window = _window(b, p)
+    gate = _confirmed()
+    _job(p, b, sample_page, gate, tracking=tracking_for(window, sample_page, gate))
+    assert len(b.entries) == 1
+    p.set_cache(normal)  # (a cache not the session's: which the window never gives while measuring)
+    p.translator = DictTranslator(EN_TEXTS)
+    assert p.foreign_cache() and backlog_mod._allowed(p) == (False, False)
+    assert tracking_for(window, sample_page, None) is None and b.step(p) == "" and len(b.entries) == 1
+    assert not normal.path.exists()
+    p.measure_stores = None  # (measuring with no stores of the session's: none is its own)
+    p.set_cache(own)
+    assert p.foreign_cache() and tracking_for(window, sample_page, None) is None
+    p.measuring = False  # (normal reading: every cache is the book's)
+    assert not p.foreign_cache() and tracking_for(window, sample_page, None) is not None
+
+
+def test_each_page_turned_past_has_its_line_with_why_it_was_not_caught(settings, sample_page, monkeypatch):
+    from taslation import analysis
+
+    analysis.start(None, "on")
+
+    def turned_past(gate, book, translator=None) -> dict:
+        b = Backlog(lambda kind, **data: None)
+        p = _pipeline(settings, translator or Turning(EN_TEXTS, answer=1), book)
+        _job(p, b, sample_page, gate)
+        return _turned(analysis.records())[-1]
+
+    caught = turned_past(_confirmed(), "Why caught")
+    assert (caught["caught"], caught["why"], caught["held"]) == (True, "none", False)
+    assert caught["shown_ms"] >= caught["confirmed_ms"] >= 0
+    line = turned_past(None, "Why no gate")
+    assert (line["caught"], line["why"], line["gate"], line["confirmed_ms"]) == (False, "no_gate", False, None)
+    assert line["shown_ms"] >= 0  # (from the job's start: a page with no gate)
+    assert turned_past(_confirmed(soft=True), "Why soft")["why"] == "soft"
+    gate = _confirmed()
+    gate.settled = False
+    assert turned_past(gate, "Why not settled")["why"] == "not_settled"
+    gate = PageGate()  # (its frame changed before its confirmation, after half a second on show)
+    gate.seen(time.monotonic())
+    gate.shown_since -= 0.5
+    line = turned_past(gate, "Why not confirmed", Turning(EN_TEXTS, answer=1, drop=gate))
+    assert (line["why"], line["confirmed_ms"], line["missed"]) == ("not_confirmed", None, True)
+    assert line["shown_ms"] >= 500  # (to the frame's change, `gone_at`)
+    count = len(_turned(analysis.records()))
+    gate = _confirmed(open_for=30.0)  # (kept for now, then taken back)
+    b = Backlog(lambda kind, **data: None)
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), "Why not sealed")
+    _job(p, b, sample_page, gate)
+    assert len(_turned(analysis.records())) == count  # (its decision waits: logged as it is decided)
+    assert gate.take_back()
+    p.decide_kept()
+    b.settle_pending()
+    line = _turned(analysis.records())[-1]
+    assert (line["caught"], line["why"], line["held"]) == (False, "not_sealed", True)
+    gate = _confirmed(open_for=30.0)  # (kept for now, then sealed: caught)
+    b = Backlog(lambda kind, **data: None)
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), "Why sealed")
+    _job(p, b, sample_page, gate)
+    assert p.decide_kept() is True
+    b.settle_pending()
+    line = _turned(analysis.records())[-1]
+    assert (line["caught"], line["why"], line["held"]) == (True, "none", True) and len(b.entries) == 1
+    monkeypatch.setattr(backlog_mod, "UNIT_CAP", 0)
+    assert turned_past(_confirmed(), "Why caps")["why"] == "caps"
+    whys = [ln["why"] for ln in _turned(analysis.records())]
+    assert whys == ["none", "no_gate", "soft", "not_settled", "not_confirmed", "not_sealed", "none", "caps"]
+    assert all(set(ln) >= {"shown_ms", "confirmed_ms", "screen", "units"} for ln in _turned(analysis.records()))
+
+
+def test_a_page_stopped_or_on_show_only_a_moment_has_no_line_of_a_page_turned_past(settings, sample_page):
+    from taslation import analysis
+
+    analysis.start(None, "on")
+    b = Backlog(lambda kind, **data: None)
+    _job_cancelled_reading(settings, b, sample_page, _confirmed(), False, "Stopped, no line")  # (Stop: no turn)
+    gate = PageGate()
+    gate.seen(time.monotonic())
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1, drop=gate, moment=True), "A moment, no line")
+    _job(p, b, sample_page, gate)  # (a frame on its way, dropped within milliseconds)
+    assert _turned(analysis.records()) == []
+
+
+def test_the_ms_on_show_run_to_the_turn_from_the_job_s_start_and_from_the_confirmation():
+    b = Backlog(lambda kind, **data: None)
+    gate = SimpleNamespace(shown_since=100.0, confirmed_since=100.4, gone_by="", gone_at=None)
+    t = Tracking(b, None, None, gate, 7)
+    t._measure_turn(101.0)  # (`turn_away`'s mark on the job's cancel)
+    assert t.turn["shown_ms"] == pytest.approx(1000.0) and t.turn["confirmed_ms"] == pytest.approx(600.0)
+    gate = SimpleNamespace(shown_since=100.0, confirmed_since=None, gone_by="window", gone_at=100.7)
+    t = Tracking(b, None, None, gate, 7)
+    t._measure_turn(105.0)  # (the window had dropped its frame: to the frame's change)
+    assert t.turn["shown_ms"] == pytest.approx(700.0) and t.turn["confirmed_ms"] is None
+    t = Tracking(b, None, None, None, 7)
+    t._measure_turn(t.started + 0.25)  # (no gate: from the job's own start)
+    assert t.turn["shown_ms"] == pytest.approx(250.0) and t.turn["confirmed_ms"] is None
+    cancel = threading.Event()
+    turn_away(cancel)
+    assert isinstance(cancel.turned_at, float) and keeps_answered(cancel)
+
+
+def test_a_measuring_session_keeps_each_step_behind_the_reader_apart_from_the_pages(settings, sample_page):
+    import json
+
+    from PIL import Image
+
+    from taslation import devmeasure
+
+    if not devmeasure.available():
+        pytest.skip("not a source checkout")
+    session = devmeasure.Session(settings.state_dir)
+    try:
+        b = Backlog(lambda kind, **data: None)
+        p = _reading_job(settings, b, sample_page, "Kept behind")  # (turned past as it read: its frame caught)
+        _packed(b)
+        assert _drain(p, b) == ["read", "translate"]
+    finally:
+        session.close()
+    names = sorted(x.name for x in session.folder.iterdir())
+    behind = [n for n in names if devmeasure.BEHIND in n]
+    assert len([n for n in behind if n.endswith("-behind.json")]) == 2
+    assert len([n for n in behind if n.endswith("-behind-frame.png")]) == 1  # (the frame the read read)
+    assert not [n for n in behind if "erased" in n or "lettered" in n]  # (the backlog letters nothing)
+    steps = [json.loads((session.folder / n).read_text("utf-8")) for n in behind if n.endswith(".json")]
+    read = next(s for s in steps if s["analysis"]["step"] == "read")
+    assert read["analysis"]["type"] == "behind" and read["regions"] and "ocr" in read["analysis"]["stages"]
+    with Image.open(session.folder / next(n for n in behind if n.endswith("-frame.png"))) as kept:
+        assert kept.size == sample_page.size
+    pages = [n for n in names if n.endswith(".json") and devmeasure.BEHIND not in n and n.startswith("p")]
+    assert len(pages) == 1  # (the page job's own: a page on show)

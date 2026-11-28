@@ -93,6 +93,27 @@ and on a computer without a GPU the server's prompt at the desktop's priority de
 runners: 1.5-3 s, the stand-in viewer drawing 4 and 7 of 10 quick turns, with a request of 700-1000 tokens asked from
 its start right after a page was done).
 
+Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
+reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
+session's own stores (`Pipeline.measure_stores`): while measuring with none given, or with another cache open
+(`Pipeline.foreign_cache`), no page job gets a Tracking and the backlog takes no step (`_allowed`). The backlog is
+dropped as the mode begins and as it ends (`ui.measure`), so that nothing caught over the normal cache is stored into
+the session's, nor anything of the session's into the normal one.
+
+The analysis log (`taslation.analysis`, numbers only, kept in a source checkout whether measuring or not) gets, of
+this work: a ``turned_past`` line for each page job turned away from while still at work (`Tracking._log_turn`, once
+a job) - ``caught`` or not, ``why`` not (`_why_not`: ``no_gate``, ``soft``, ``not_settled``, ``not_confirmed``,
+``not_sealed`` - kept for now and taken back, or turned past within its take-back time -, ``caps``; ``no_units``, a
+job turned before it had a page unit; ``dropped``, ``no_frame``, the backlog's refusals; ``other``), the ms the page
+was on show from its job's beginning (``shown_ms``: the gate's ``shown_since``, else the Tracking's start) and from its
+confirmation (``confirmed_ms``; None, never confirmed) to the turn (``turn_away``'s moment; a frame the window had
+dropped by then, its ``gone_at``), whether its decision was held (kept for now); a ``behind`` line for each step of
+the backlog (`_StepLine`: its ``step`` - read, make, translate -, ``did``, its stage seconds, ``page_done``), never
+among the pages on show; and on a page job's line what this work gave it (``lent``: the regions it took, ``read``,
+``resume`` or ``none``; ``behind_did``: what the backlog had done of that screen, ``read``, ``translated`` or
+``none``). A measuring session keeps each step as ``pNNNN-behind.json`` and the frame a read read
+(`devmeasure.Session`); `tools/analysis_summary.py` sums them up apart from the pages on show (`analysis.behind_lines`).
+
 History: every request of the backlog's, as every request of the page on show, gets the pairs in the order the
 requests were made (the translator's `GrowingContext`), so that each extends the one before. (A history in story order,
 each request given the pairs of the pages before it in the story, was measured in the stand-in's scenario k and on
@@ -125,6 +146,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, Callable, Sequence
 
+from . import analysis
 from .messages import Cancelled, message_of
 from .pageimages import MB, Packed, pack, unpack
 
@@ -167,10 +189,23 @@ def follows_viewer(window: Any) -> bool:
     return getattr(getattr(window, "_following", None), "op", None) is not None
 
 
+def _foreign(pipeline: Any) -> bool:
+    """Whether *pipeline* holds a cache the backlog never touches: developer measuring with a cache that is not the
+    session's own (`Pipeline.foreign_cache`, which the window never gives while measuring)."""
+    check = getattr(pipeline, "foreign_cache", None)
+    try:
+        return bool(check()) if callable(check) else False
+    except Exception:  # noqa: BLE001 - not known: nothing touched
+        return True
+
+
 def _allowed(pipeline: Any) -> tuple[bool, bool]:
     """Whether the backlog may work now at all, and whether a translation too: everything while nothing of a page
     job is held (`Pipeline.behind_allowed`), a read only in the hold of a page job kept for now
-    (`Pipeline.behind_reads_allowed`)."""
+    (`Pipeline.behind_reads_allowed`); nothing while developer measuring holds a cache not the session's own
+    (`_foreign`)."""
+    if _foreign(pipeline):
+        return False, False
     full = bool(pipeline.behind_allowed())
     reads = getattr(pipeline, "behind_reads_allowed", None)
     return full or (bool(reads()) if callable(reads) else False), full
@@ -226,6 +261,7 @@ class Screen:
     seq: int = 0
     stages: dict[str, str] = field(default_factory=dict)
     missed: bool = False  # (told as gone by, not caught or done since)
+    behind_did: str = ""  # (what the backlog did of it last: "read", "translated" - the analysis log's, `Tracking`)
 
 
 @dataclass(eq=False)
@@ -415,6 +451,55 @@ class _Host:
         self.final.update(id(u) for u in units)
 
 
+class _StepLine:
+    """The analysis log's line of one step of the backlog's (`taslation.analysis`: ``"type": "behind"``, numbers only;
+    nothing while the log is off), begun on the worker as the step begins - what is timed on the thread while it runs
+    is the step's, never a page on show's - and written as it ends. Developer measuring keeps beside it what the step
+    had of the page (`devmeasure.Session`, in the session's folder alone: the frame a read read, the regions read),
+    which the line itself counts nothing of."""
+
+    def __init__(self, pipeline: Any, what: str, entry: Entry) -> None:
+        settings = getattr(pipeline, "settings", None)
+        self.margins = getattr(settings, "margins", None)
+        self.page = analysis.begin(None, self.margins, behind=what)
+        self.what = what
+        self.t0 = time.perf_counter()
+        self.timings: dict[str, float] | None = None  # (s by stage: a read's, `Pipeline.scan`'s)
+        self.frame: Any = None
+        self.regions: list[Any] | None = None
+        self.note(screen=int(entry.screen.seq or 0), units=entry.unit_count, lines=entry.lines)
+
+    @property
+    def keeps(self) -> bool:
+        """Whether developer measuring keeps the step's page (its frame, its regions)."""
+        return self.page is not None and self.page.keep is not None
+
+    def note(self, **facts: Any) -> None:
+        if self.page is not None:
+            self.page.facts.update(facts)
+
+    def look(self, image: Any) -> None:
+        """(a read) The frame read: its pixel size and coarse look in the line (`analysis.frame`), and the frame kept
+        where developer measuring keeps the step."""
+        if self.page is None:
+            return
+        import numpy as np
+
+        analysis.frame(np.asarray(image), self.margins)  # (the step's page: timed on this thread since `__init__`)
+        if self.keeps:
+            self.frame = image
+
+    def end(self, did: str, page_done: bool) -> None:
+        if self.page is None:
+            return
+        outcome = {"stopped": "cancelled", "failed": "failed", "": "none"}.get(did, "done")
+        self.note(did=did or "none", page_done=bool(page_done))
+        timings = self.timings if self.timings else {self.what: time.perf_counter() - self.t0}
+        kept = (SimpleNamespace(original=self.frame, image=None, regions=list(self.regions or ()))
+                if self.keeps and (self.frame is not None or self.regions) else None)
+        analysis.end(self.page, None, outcome=outcome, timings=timings, kept=kept)
+
+
 class Backlog:
     """The pages turned past of one window (see the module's docstring). *post*(kind, **data): the window's event
     queue. Its state is changed under its lock, from the window's thread (`tick`, the pauses, a confirmation) and its
@@ -443,6 +528,8 @@ class Backlog:
         self.peak_bytes = 0  # (the most the frames have held at once: the scenario's measurement)
         self.caught = 0
         self.not_caught = 0
+        self.refused = ""  # (why the last `catch` caught nothing: "caps", "dropped", "no_frame" - the analysis log's)
+        self._line: _StepLine | None = None  # (the step under way's line in the analysis log: the worker's)
         self.last_wait: float | None = None  # (what the last pre-empted step held the worker after it was stopped)
         self.waits: list[float] = []
         self.last_frame_wait: float | None = None  # (s from the catch of the frame read last to the end of its read)
@@ -597,7 +684,8 @@ class Backlog:
     # ------------------------------------------------------------------ catching
     def catch(self, screen: Screen, image: Any, work: Any, pipeline: Any, hwnd: Any) -> bool:
         """(the worker, a page job turned away from, its gate sealed) The page caught when the caps allow: what its
-        job read (`PageWork.read_all`) or its frame. Whether it was caught."""
+        job read (`PageWork.read_all`) or its frame. Whether it was caught (when not, why in ``refused``: "caps",
+        "dropped" - a screen of before a drop -, "no_frame")."""
         read = dict(work.read) if work is not None and work.read_all and work.read else None
         sig = b""
         if read is not None:
@@ -607,6 +695,7 @@ class Backlog:
                 sig = b""
         with self._lock:
             if not any(s is screen for s in self.screens):
+                self.refused = "dropped"
                 return False  # (a screen of before a drop)
             if read is not None:
                 regions = [read[i] for i in sorted(read)]
@@ -615,10 +704,12 @@ class Backlog:
                               size=tuple(work.size) if getattr(work, "size", None) else None, sig=sig,
                               kept_bytes=kept)
                 if self.unit_total + len(regions) > UNIT_CAP or self.bytes_held + kept > FRAME_CAP_MB * MB:
+                    self.refused = "caps"
                     return False
             else:
                 size = _frame_bytes(image)
                 if image is None or self.bytes_held + size > FRAME_CAP_MB * MB or self.unit_total + 2 > UNIT_CAP:
+                    self.refused = "no_frame" if image is None else "caps"
                     return False
                 entry = Entry(screen, hwnd, raw=image, held_bytes=size)
             self._order += 1
@@ -915,13 +1006,19 @@ class Backlog:
         pipeline.behind_stop = stop
         last_seq = getattr(pipeline, "last_seq", None)
         _STEP.on = True  # (what the translator tells meanwhile is the backlog's: `in_step`)
+        line: _StepLine | None = None
+        did = ""
         try:
+            line = self._line = _StepLine(pipeline, what, entry)  # (its line in the analysis log, apart from pages')
             if what == "read":
-                return self._read(pipeline, entry, stop)
-            if what == "make":
-                return self._make(pipeline, entry)
-            return self._translate(pipeline, entry, stop, settings)
+                did = self._read(pipeline, entry, stop)
+            elif what == "make":
+                did = self._make(pipeline, entry)
+            else:
+                did = self._translate(pipeline, entry, stop, settings)
+            return did
         except Cancelled:  # (a page, a job, Stop: the step ends, what it answered stored; it comes again)
+            did = "stopped"
             if time_up[0]:  # (the hold's time up: no turn waited for it)
                 self.last_wait = None
                 with self._lock:
@@ -935,6 +1032,7 @@ class Backlog:
                     self.tell(entry.screen, "translate" if what == "translate" else "read", "waiting")
             return "stopped"
         except Exception:  # noqa: BLE001 - never a box over the book: the page is read when shown again
+            did = "failed"
             LOG.exception("backlog: a step failed")
             self._finish(entry, "translate" if what == "translate" else "read", "failed")
             return "failed"
@@ -943,6 +1041,15 @@ class Backlog:
             pipeline.behind_stop = None
             if last_seq is not None:
                 pipeline.last_seq = last_seq  # (where the book was read last is the reader's, not the backlog's)
+            self._line = None
+            if line is not None:
+                with self._lock:
+                    finished = (entry not in self.entries
+                                and entry.screen.stages.get("translate") in ("done", "skipped"))
+                try:
+                    line.end(did, finished)
+                except Exception:  # noqa: BLE001 - the log never stops the work
+                    LOG.debug("backlog: a step's line could not be written", exc_info=True)
             self.totals()
 
     def _read(self, pipeline: Any, entry: Entry, stop: Preempt) -> str:
@@ -955,6 +1062,9 @@ class Backlog:
             return ""
         self.tell(entry.screen, "read", "working")
         size = tuple(image.size)
+        line = self._line
+        if line is not None:
+            line.look(image)  # (the analysis log: the frame's size and coarse look; developer measuring: the frame)
         # (the reading as it goes: `Pipeline.scan`'s *keep*; *resume*: what a read of this frame stopped before had)
         keep = SimpleNamespace(units=None, found=None, read={}, aliases={},
                                resume=self._resume_of(pipeline, entry, size))
@@ -965,6 +1075,7 @@ class Backlog:
             # should the reader turn to it now, `lend`, and for the backlog's own next read of it, `_resume_of`)
             if keep.found is not None:
                 self._keep_read(pipeline, entry, keep, size, partial=True)
+            self._read_kept(keep)
             raise
         except Exception:  # noqa: BLE001 - the page is read when shown again
             LOG.exception("backlog: a page could not be read")
@@ -972,12 +1083,17 @@ class Backlog:
             return "failed"
         del image
         self._keep_read(pipeline, entry, keep, size)
+        self._read_kept(keep, scan)
         with self._lock:
             self._frame_gone(entry)
             entry.raw = entry.frame = None
             entry.held_bytes = 0
             entry.units = [u for u in scan.units if u.japanese()]
             self.peak_bytes = max(self.peak_bytes, self.bytes_held)
+            entry.screen.behind_did = "read"
+        if line is not None:
+            line.note(units=len(scan.units), lines=entry.lines,
+                      cached=sum(1 for u in scan.units if getattr(u, "cached", False)))
         self.tell(entry.screen, "read", "done")
         if not entry.units:
             # (all of it in the cache by now: done; no line on it to translate: nothing needed)
@@ -985,6 +1101,18 @@ class Backlog:
         else:
             self.tell(entry.screen, "translate", "waiting")
         return "read"
+
+    def _read_kept(self, keep: Any, scan: Any = None) -> None:
+        """(a read, stopped or not) Its stages' seconds in its line (`Pipeline.scan`'s ``timings``), and the regions it
+        read where developer measuring keeps the step (`_StepLine`)."""
+        line = self._line
+        if line is None:
+            return
+        if scan is not None and getattr(scan, "timings", None):
+            line.timings = dict(scan.timings)
+        if line.keeps:
+            read = dict(getattr(keep, "read", None) or {})
+            line.regions = [r for i in sorted(read) for r in read[i][1]]
 
     def _keep_read(self, pipeline: Any, entry: Entry, keep: Any, size: tuple[int, int], partial: bool = False) -> None:
         """What the read of *entry*'s frame gave (*keep*, `Pipeline.scan`'s), kept as read for a page job of the page
@@ -1040,9 +1168,14 @@ class Backlog:
         """The regions `process` read of *entry*'s page units made units to translate (`Pipeline.scanned_of`)."""
         with self._lock:
             regions, entry.regions = entry.regions or [], None
+        line = self._line
+        if line is not None and line.keeps:
+            line.regions = [r for _unit, rs in regions for r in rs]  # (as its page job read them)
         units = [pipeline.scanned_of(unit, rs) for unit, rs in regions]
         with self._lock:
             entry.units = [u for u in units if u.japanese()]
+        if line is not None:
+            line.note(units=len(units), lines=entry.lines)
         if not entry.units:
             self._finish(entry, "translate", "done")
         return "made"
@@ -1076,12 +1209,15 @@ class Backlog:
         else:
             recent = _Recording(pipeline.context_pairs() if on else (),
                                 maxlen=max(0, int(getattr(s, "context_pairs", 40))))
+        line = self._line
         try:
             with asking_behind(getattr(translator, "base", None)):  # (computed below the desktop: `ollama_start`)
                 host._translate_units(todo, recent, notes, [], language)
         finally:  # (stopped too - `Cancelled`, the lines answered by then stored -: what was answered goes on as context)
             if isinstance(recent, _Recording) and on and context is not None and recent.added:
                 context.append(list(recent.added))  # (the pages' pairs of a translator that does not grow them)
+            if line is not None:
+                line.note(lines=sum(len(u.japanese()) for u in todo), stored=host.stored, failed=len(host.failed))
         if host._fatal is not None:
             if getattr(host._fatal, "code", "") == "ollama.not_answering":
                 # (the translator does not answer, asked again and, when TASlation started it, started again: the
@@ -1095,6 +1231,7 @@ class Backlog:
             self.tell(entry.screen, "translate", "waiting")
             return "failed"
         if all(id(u) in host.complete for u in todo):
+            entry.screen.behind_did = "translated"
             self._finish(entry, "translate", "done")
         else:  # (a failed request, a line the model would not give: the page asks for it when shown again)
             self._finish(entry, "translate", "failed")
@@ -1135,6 +1272,8 @@ class Tracking:
         self.reuse = ""  # (what `Backlog.lend` said of the page: "" before its units were known)
         self.ended = False  # (`finished` or `cancelled` came: else the job failed, `over`)
         self.work: Any = None  # (the job's `PageWork`, once its units are known)
+        self.started = time.monotonic()  # (the job's start: its page's first sight where it has no gate)
+        self.turn: dict[str, Any] | None = None  # (turned past: its ``turned_past`` line's numbers, `_log_turn`)
         self._lock = backlog._lock
         backlog.resume("stop")  # (the reader reads on: Stop and a release paused the backlog until now)
         backlog.resume("release")
@@ -1164,6 +1303,8 @@ class Tracking:
         self.screen = screen
         self.backlog.hold(screen)
         self.reuse = self.backlog.lend(screen, work, self.pipeline, self._within())
+        analysis.fact("lent", self.reuse or "none")  # (the page's line: what came of the work behind the reader)
+        analysis.fact("behind_did", screen.behind_did or "none")
         on_kept = getattr(self.gate, "on_kept", None)
         if self.gate is None:
             self._report()
@@ -1265,31 +1406,39 @@ class Tracking:
         self.backlog.keep_done(Entry(screen, self.hwnd, read=dict(work.read), page_units=list(work.units),
                                      size=size, sig=sig))
 
-    def cancelled(self, turned: bool, work: Any) -> None:
-        """(the worker, the job raised `Cancelled`) *turned*: the reader turned away from the page (`turn_away`); a
-        page whose gate was sealed is caught (when the caps allow), one whose frame went by is told as such, one with
-        no gate (F5, a page taken as settled, a sharper frame read again: the module's docstring) is told as waiting
-        for its next showing, not caught."""
+    def cancelled(self, turned: bool, work: Any, at: float | None = None) -> None:
+        """(the worker, the job raised `Cancelled`) *turned*: the reader turned away from the page (`turn_away`; *at*:
+        when, ``turned_at`` of the job's cancel); a page whose gate was sealed is caught (when the caps allow), one
+        whose frame went by is told as such, one with no gate (F5, a page taken as settled, a sharper frame read again:
+        the module's docstring) is told as waiting for its next showing, not caught. A page turned past, and one whose
+        frame went by, has its ``turned_past`` line in the analysis log (`_log_turn`: at once, or as the page kept for
+        now is decided)."""
         self.ended = True
         b = self.backlog
         gate = self.gate
         screen = self.screen
         gone_at, since = getattr(gate, "gone_at", None), getattr(gate, "shown_since", None)
-        if gate is not None and gate.state == "dropped" and screen is not None and not _soft(gate) and \
-                gone_at is not None and since is not None and (gone_at - since) * 1000 >= SHOWN_AT_LEAST_MS and \
-                getattr(gate, "gone_by", "") == "window":
+        went_by = gate is not None and gate.state == "dropped" and not _soft(gate) and gone_at is not None and \
+            since is not None and (gone_at - since) * 1000 >= SHOWN_AT_LEAST_MS and \
+            getattr(gate, "gone_by", "") == "window"
+        if turned or went_by:
+            self._measure_turn(at)
+        if went_by and screen is not None:
             # (its frame changed before it was confirmed: a page that went by - unless the screen is known already)
             b.release(screen, done=False)
             if not screen.stages and not screen.seq:
                 screen.missed = True
                 b.tell(screen, "read", "missed")
             b.totals()
+            self._log_turn(False, _why_not(gate) or "not_confirmed")
             return
         if screen is None:
+            self._log_turn(False, _why_not(gate) or "no_units")  # (turned before its units were known)
             return
         if gate is not None and not gate.confirmed:  # (its confirmation taken back, or never given: what it told
             b.release(screen, done=False)  # the window waits for the page's next job)
             self._left("waiting")
+            self._log_turn(False, _why_not(gate) or "not_confirmed")
             return
         if not turned:  # (Stop, the close: the page stays as it is - still to do, read or asked when shown again)
             for stage in ("read", "translate"):
@@ -1302,9 +1451,49 @@ class Tracking:
             # once sealed, `Backlog.settle_pending`)
             with b._lock:
                 b.pending.append((self, work))
+            if self.turn is not None:
+                self.turn["held"] = True
             b.tell(screen, "translate", "waiting")
             return
         self.catch(work)
+
+    def _measure_turn(self, at: float | None) -> None:
+        """(the page turned past, `cancelled`) How long its frame had been on show by the turn - *at* (`turn_away`'s
+        mark; the frame's change for a gate the window dropped; else now) -, from its job's start on that frame
+        (`PageGate.shown_since`; the job's own start where it had no gate) and from its confirmation
+        (`PageGate.confirmed_since`; None where there was none): its ``turned_past`` line's numbers (`_log_turn`)."""
+        gate = self.gate
+        end = at if at is not None else time.monotonic()
+        if gate is not None and getattr(gate, "gone_by", "") == "window" and getattr(gate, "gone_at", None) is not None:
+            end = float(gate.gone_at)
+        since = getattr(gate, "shown_since", None) if gate is not None else self.started
+        confirmed = getattr(gate, "confirmed_since", None) if gate is not None else None
+        self.turn = {"shown_ms": 1000 * (end - since) if isinstance(since, (int, float)) else None,
+                     "confirmed_ms": (1000 * (end - confirmed) if isinstance(confirmed, (int, float))
+                                      and confirmed <= end else None),
+                     "held": False}
+
+    def _log_turn(self, caught: bool, why: str = "") -> None:
+        """The page's ``turned_past`` line in the analysis log (`analysis.turned_past`: numbers and names only), once,
+        when it was turned past (`_measure_turn`): whether it was caught, and why not (`_why_not`, the caps: "caps"),
+        with the ms it had been on show, whether its job had a gate, was kept for now (``held``) and had read every
+        unit (``read_all``: what was caught is its reading, not its frame), whether it was told as gone by too fast
+        (``missed``), the screen's number and its units."""
+        turn = self.turn
+        if turn is None or turn.get("logged"):
+            return
+        turn["logged"] = True
+        screen, work = self.screen, self.work
+        try:
+            analysis.turned_past(caught, "" if caught else (why or "other"), turn.get("shown_ms"),
+                                 turn.get("confirmed_ms"), gate=self.gate is not None, held=bool(turn.get("held")),
+                                 read_all=bool(work is not None and getattr(work, "read_all", False)
+                                               and getattr(work, "read", None)),
+                                 missed=bool(getattr(screen, "missed", False)),
+                                 screen=int(getattr(screen, "seq", 0) or 0),
+                                 units=len(getattr(work, "units", None) or ()))
+        except Exception:  # noqa: BLE001 - the log never stops the work
+            LOG.debug("backlog: a page turned past could not be logged", exc_info=True)
 
     def catch(self, work: Any) -> None:
         """(the page turned past, its gate sealed or soft, or none) Caught when it may be (see the module's
@@ -1315,23 +1504,26 @@ class Tracking:
         screen = self.screen
         if screen is None:
             return
+        b.refused = ""
         caught = gate is not None and _sealed(gate) and not _soft(gate) and _settled(gate) and \
             b.catch(screen, self.image, work, self.pipeline, self.hwnd)
         if not caught:
-            self.tell_not_caught(went_by=gate is not None)
+            self.tell_not_caught(went_by=gate is not None, why=_why_not(gate) or b.refused or "other")
             return
         b.tell(screen, "read", "done" if work is not None and work.read_all and work.read else "waiting")
         b.tell(screen, "translate", "waiting")
         b.totals()
+        self._log_turn(True)
 
-    def tell_not_caught(self, went_by: bool = True) -> None:
+    def tell_not_caught(self, went_by: bool = True, why: str = "") -> None:
         """(the page turned past, not caught: `catch`, and `Backlog.settle_pending` for a page kept for now whose
         confirmation was taken back) What its entry held goes back to the backlog (`Backlog.release`), and every stage
         not done is told "missed", the screen counted among the pages gone by (``backlog``'s dropped) when its
         translation was missed - as "waiting" when the backlog goes on with an entry of the page that was held while it
         was on show, and when the page did not go by (*went_by* False: a page job with no gate, which is never caught -
         see the module's docstring -: read, or asked for the rest, when the viewer shows it again, as after Stop). Every
-        such page is counted in ``not_caught``."""
+        such page is counted in ``not_caught``, and has its ``turned_past`` line with *why* (`_log_turn`; none given:
+        the gate's, `_why_not` - a confirmation kept for now and taken back: "not_sealed")."""
         b = self.backlog
         screen = self.screen
         if screen is None:
@@ -1346,6 +1538,7 @@ class Tracking:
                 b.tell(screen, stage, state)
         screen.missed = state == "missed" and screen.stages.get("translate") == "missed"
         b.totals()
+        self._log_turn(False, why or _why_not(self.gate) or "other")
 
     def over(self) -> None:
         """(the worker, the job's end, however it ended) What the backlog held for the page while it was on show
@@ -1360,6 +1553,22 @@ class Tracking:
     def kept_later(self, work: Any) -> bool:
         """A page turned past whose confirmation was kept for now (`Pipeline.decide_kept`): caught once it is sealed."""
         return self.gate is not None and self.gate.confirmed and not _sealed(self.gate)
+
+
+def _why_not(gate: Any) -> str:
+    """The first of the catch's conditions on *gate* that fails (the analysis log's ``turned_past`` lines): "no_gate"
+    (a page job with none), "soft" (its frame looked soft), "not_settled" (confirmed while the frames still changed) -
+    the three that last -, "not_confirmed" (its frame changed or was given up before its confirmation), "not_sealed"
+    (a confirmation that could still be taken back, or was); "" when none fails (the caps decide: `Backlog.catch`)."""
+    if gate is None:
+        return "no_gate"
+    if _soft(gate):
+        return "soft"
+    if not _settled(gate):
+        return "not_settled"
+    if gate.confirmed:
+        return "" if _sealed(gate) else "not_sealed"
+    return "not_sealed" if getattr(gate, "gone_by", "") == "taken back" else "not_confirmed"
 
 
 def _soft(gate: Any) -> bool:
@@ -1405,12 +1614,18 @@ def backlog_of(window: Any, make: bool = True) -> Backlog | None:
 
 
 def tracking_for(window: Any, image: Any, gate: Any, again: Any = None, replace_edited: bool = False) -> Tracking | None:
-    """(the worker, a page job of *window* starting) Its `Tracking`: None for "Translate again", and while developer
-    measuring is on (`Pipeline.measuring`: every page is read afresh, so what the backlog read would be thrown away)."""
+    """(the worker, a page job of *window* starting) Its `Tracking`: None for "Translate again". While developer
+    measuring is on (`Pipeline.measuring`) the work behind the reader goes on as in normal reading, over the session's
+    own stores (`Pipeline.measure_stores`: what it reads and stores is kept nowhere else, and the window drops the
+    backlog as the mode begins and as it ends, `ui.measure`); None only while measuring with no stores of the
+    session's given, or with a cache open that is not theirs (every page then read afresh:
+    `Pipeline.foreign_cache`)."""
     if again is not None or replace_edited:
         return None
     pipeline = getattr(window, "pipeline", None)
-    if getattr(pipeline, "measuring", False):
+    if getattr(pipeline, "measuring", False) and getattr(pipeline, "measure_stores", None) is None:
+        return None
+    if _foreign(pipeline):
         return None
     backlog = backlog_of(window)
     if pipeline is None or backlog is None:
@@ -1462,4 +1677,5 @@ def holds_warming(window: Any) -> bool:
     """Whether the warming of the next page's first request waits (`ui.jobs._warm_when_idle`): the backlog has work
     it may do now (the warming comes once it is done, and after each page of it)."""
     backlog = backlog_of(window, make=False)
-    return backlog is not None and backlog.has_work() and not backlog.paused and backlog.fatal is None
+    return (backlog is not None and backlog.has_work() and not backlog.paused and backlog.fatal is None
+            and not _foreign(getattr(window, "pipeline", None)))

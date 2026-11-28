@@ -8,7 +8,12 @@
 Printed: the defects by level first (S1 and S2 case by case with the page's number in the session and their numbers,
 S3 and S4 counted with their rates), the stages' and helpers' times (total, share, median and 95th percentile per
 page), the slowest pages with their coarse facts, the regions each helper changed, the counts, the fits, the window's
-lines (patches withheld, panes hidden), the edits and what the log cost (`analysis.summary_lines`).
+lines (patches withheld, panes hidden), the edits and what the log cost (`analysis.summary_lines`). The work behind
+the reader comes in a block of its own, none of it counted among the pages on show (`analysis.behind_lines`): the
+pages turned past, those caught, those not caught by the condition that failed first (no gate, soft, not settled, not
+confirmed, not sealed, caps, ...) with the ms they had been on show by the turn (median and 95th percentile, since
+their job began and since their confirmation), then the backlog's steps, the pages they finished and their seconds by
+stage.
 
 A developer measuring session's folder adds the turns of the page the person asked for (its ``input.jsonl``: the kind
 of each key and the wheel's ticks over the viewer): for each, the page read next - the first page on show (not one

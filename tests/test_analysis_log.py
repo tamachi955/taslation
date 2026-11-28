@@ -1,7 +1,9 @@
 """The session's analysis log (`taslation.analysis`: one line of numbers per page, of what the person saw and of each
 change they made, every defect with its level) and developer measuring on top of it (`taslation.devmeasure`,
-`ui.measure`: a source checkout only, off at every start; every page read afresh and kept whole; the kinds of keys
-only while the viewer or TASlation is in front; never exported)."""
+`ui.measure`: a source checkout only, off at every start; read as in normal reading over the session's own stores -
+the normal cache never touched, every page read afresh where no such stores are given - and kept whole; the work
+behind the reader in lines of its own; the kinds of keys only while the viewer or TASlation is in front; never
+exported)."""
 from __future__ import annotations
 
 import json
@@ -317,7 +319,9 @@ def test_measuring_reads_every_page_afresh_and_leaves_the_cache_untouched(sample
     assert first.cache_hits == second.cache_hits == 0 and len(tr.calls) == 2  # (read and asked for both times)
     assert not cache.path.exists() and not pipeline.keep_shown(sample_page)  # (nothing written, nothing kept)
     window = SimpleNamespace(pipeline=pipeline, _post=lambda *a, **k: None, selected=None)
-    assert tracking_for(window, sample_page, None) is None  # (nothing read behind the reader)
+    # (nothing read behind the reader either: no stores of the session's given, so this cache is not the session's -
+    # with them, tests/test_backlog.py's measuring tests)
+    assert tracking_for(window, sample_page, None) is None
     pipeline.measuring = False
     pipeline.process(sample_page)
     assert cache.path.exists()
@@ -403,6 +407,43 @@ def test_the_summary_tool_reads_a_session_folder_and_times_the_turns(tmp_path, c
     assert out.startswith("defects by level (3 pages, 12 regions)")
     assert "turns asked for: 3 (with a page read next: 2)" in out
     assert "asked -> first lettering: median 750 ms, p90 1100 ms" in out and "slowest turns:" in out
+
+
+BEHIND_LINES = [
+    {"type": "turned_past", "caught": True, "why": "none", "shown_ms": 900.0, "confirmed_ms": 400.0},
+    {"type": "turned_past", "caught": False, "why": "soft", "shown_ms": 300.0, "confirmed_ms": 100.0},
+    {"type": "turned_past", "caught": False, "why": "not_confirmed", "shown_ms": 500.0, "confirmed_ms": None},
+    {"type": "turned_past", "caught": False, "why": "no_gate", "shown_ms": 700.0, "confirmed_ms": None},
+    {"type": "behind", "behind": True, "step": "read", "outcome": "done", "ms": 1200.0, "page_done": False,
+     "stages": {"fingerprint": 10.0, "detect": 400.0, "ocr": 700.0}, "regions": {"n": 40}},
+    {"type": "behind", "behind": True, "step": "translate", "outcome": "done", "ms": 2000.0, "page_done": True,
+     "stages": {"translate": 1990.0}, "requests": [[0.0, 900.0], [900.0, 1000.0]]},
+    {"type": "behind", "behind": True, "step": "translate", "outcome": "cancelled", "ms": 300.0, "page_done": False,
+     "stages": {"translate": 300.0}},
+    {"type": "page", "n": 9, "t": 100, "end": 1100, "ms": 1000.0, "stages": {"detect": 100.0}, "regions": {"n": 3}},
+]
+
+
+def test_the_work_behind_the_reader_is_summed_up_apart_from_the_pages_on_show(tmp_path, capsys):
+    block = analysis.behind_lines(BEHIND_LINES)
+    assert block == [
+        "behind the reader: pages turned past 4, caught 1, not caught 3 (no_gate 1, not_confirmed 1, soft 1)",
+        "  not caught, ms on show by the turn: since its job began med 500 / p95 700; since its confirmation med 100"
+        " / p95 100 (2 never confirmed)",
+        "  steps 3 (translate 2, read 1; done 2, cancelled 1), pages finished 1, 3.5 s in steps, requests 2",
+        "  seconds by stage: translate 2.29, read.ocr 0.70, read.detect 0.40, read.fingerprint 0.01"]
+    assert analysis.behind_lines([ln for ln in BEHIND_LINES if ln["type"] == "page"]) == []
+    summary = analysis.summary_lines(BEHIND_LINES)
+    assert summary[0] == "defects by level (1 pages, 3 regions)"  # (the steps are no pages on show)
+    assert "pages 1 (done 1; read 1, from the cache 0); 1.0 s in pages" in summary
+    at = summary.index(block[0])
+    assert summary[at - 1] == "" and summary[at:at + 4] == block  # (a block apart)
+    assert not [s for s in summary if s.startswith("slowest pages") and "translate" in s]
+    (tmp_path / analysis.FILE_NAME).write_text("".join(json.dumps(p) + "\n" for p in BEHIND_LINES), encoding="utf-8")
+    assert analysis_summary.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert block[0] in out and block[3] in out and out.startswith("defects by level (1 pages, 3 regions)")
+    assert analysis_summary.turn_pages([{"t": 0, "type": "key", "key": "left"}], BEHIND_LINES)[0]["page"]["n"] == 9
 
 
 # ------------------------------------------------------------------ developer measuring
@@ -502,12 +543,16 @@ def test_the_window_gives_the_pipeline_stores_of_the_session_s_own_and_takes_the
     app.store, app.annotation_store, app.glossary_store = real
     dropped = []
     app.pipeline = SimpleNamespace(measuring=False, set_cache=dropped.append, forget_shown=lambda: dropped.append("f"))
+    behind = []
+    app._backlog = SimpleNamespace(drop=behind.append)  # (the work behind the reader of the window)
     asked = []
     monkeypatch.setattr("taslation.ui.dialogs.caches.ask", lambda *a, **k: asked.append(a[1]) or True)
     monkeypatch.setattr(devmeasure.InputWatch, "start", lambda self: None)
     assert measure.toggle(app) is True and measure.on(app) and asked and str(state / devmeasure.FOLDER) in asked[0]
     session = app._measure
     assert app.pipeline.measuring and dropped == [None, "f"]
+    assert app.pipeline.measure_stores == session.stores  # (the session's own: worked behind the reader as ever)
+    assert behind == ["developer measuring"]  # (nothing caught over the normal cache is done into the session's)
     assert isinstance(app.store, CacheStore) and app.store.cache_dir == session.stores / "cache"
     sheet = app.glossary_store.open("Lantern Quay", "English")
     sheet.set("灯台", "lighthouse", "")
@@ -520,6 +565,7 @@ def test_the_window_gives_the_pipeline_stores_of_the_session_s_own_and_takes_the
     measure.switch_off(app)
     assert not measure.on(app) and (app.store, app.annotation_store, app.glossary_store) == real
     assert not app.pipeline.measuring and not session.stores.exists() and session.closed
+    assert app.pipeline.measure_stores is None and behind == ["developer measuring"] * 2  # (nor the other way)
 
 
 def test_an_export_never_holds_developer_measuring_s_sessions(tmp_path, monkeypatch):

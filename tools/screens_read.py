@@ -57,6 +57,7 @@ USUAL_PORT = 11434  # Ollama's usual port: a person's own server, never this too
 GATE_STALE_S = 900.0
 REAL_STATES = (".taslation", ".selftrans", ".cleantrans")  # the program's own state folders: never the tool's
 NUMBER = re.compile(r"\d+")
+BEHIND = "-behind"  # (`taslation.devmeasure.BEHIND`: a step of the work behind the reader, ``pNNNN-behind*``)
 
 
 # ------------------------------------------------------------------ the screens
@@ -92,9 +93,14 @@ def screens_of(given: list[str], glob: str, pick: list[int]) -> list[Path]:
 
 
 def margins_beside(path: Path) -> tuple[int, int, int, int] | None:
-    """The margins the measuring session's page file beside *path* holds (``<stem up to its first '-'>.json``, its
-    analysis line's ``margins``: four numbers), None where there is none. Nothing else of the file is used."""
-    beside = path.with_name(path.stem.split("-")[0] + ".json")
+    """The margins the measuring session's page file beside *path* holds (``<stem up to its first '-'>.json``; for a
+    frame the work behind the reader read, ``pNNNN-behind-frame.png``, its step's ``pNNNN-behind.json``: its analysis
+    line's ``margins``, four numbers), None where there is none. Nothing else of the file is used."""
+    stem = path.stem
+    head = stem.split("-")[0]
+    if stem.startswith(head + BEHIND + "-"):
+        head += BEHIND
+    beside = path.with_name(head + ".json")
     try:
         data = json.loads(beside.read_text(encoding="utf-8"))
     except (OSError, ValueError):

@@ -1,7 +1,8 @@
 """DEVELOPER TOOL, NOT PART OF THE APPLICATION: the kept sessions of developer measuring (`taslation.devmeasure`,
 ``<state dir>/dev-measure``), as the Menu's Developer measuring has them.
 
-    python tools/dev_measure.py list                 # each session: its name, its pages, its size
+    python tools/dev_measure.py list                 # each session: its name, its pages (and the steps of the work
+                                                     # behind the reader), its size
     python tools/dev_measure.py delete NAME [NAME..] # those sessions deleted
     python tools/dev_measure.py delete --all         # all of them
     python tools/dev_measure.py open                 # the folder in Explorer
@@ -25,6 +26,7 @@ if str(ROOT) not in sys.path:
 from taslation import devmeasure  # noqa: E402
 
 PAGE_FILE = re.compile(r"p\d{4}\.json")
+BEHIND_FILE = re.compile(r"p\d{4}" + re.escape(devmeasure.BEHIND) + r"\.json")  # a step of the work behind the reader
 
 
 def listing(state_dir: Path) -> list[str]:
@@ -32,8 +34,10 @@ def listing(state_dir: Path) -> list[str]:
     for folder in devmeasure.sessions(state_dir):
         files = [p for p in folder.rglob("*") if p.is_file()]
         pages = sum(1 for p in files if PAGE_FILE.fullmatch(p.name))
+        behind = sum(1 for p in files if BEHIND_FILE.fullmatch(p.name))
         size = sum(p.stat().st_size for p in files) / 2 ** 20
-        out.append(f"{folder.name}  {pages} page(s)  {size:.1f} MB")
+        out.append(f"{folder.name}  {pages} page(s)" + (f", {behind} step(s) behind the reader" if behind else "")
+                   + f"  {size:.1f} MB")
     return out
 
 

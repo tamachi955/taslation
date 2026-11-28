@@ -3,7 +3,8 @@
 One JSON line per page read or shown from the cache (`begin` / `end` round `Pipeline.process`), appended to
 ``<state dir>/analysis.jsonl`` (`FILE_NAME`; at `MAX_BYTES` the file starts again, the one before kept as
 ``analysis.1.jsonl``), and lines of what the person saw (``"type": "ui"``, written by the window as the next page comes:
-`ui.measure`) and of each change they made (``"type": "edit"``). A page's line holds:
+`ui.measure`), of each change they made (``"type": "edit"``), of each page the reader turned past (``"type":
+"turned_past"``) and of each step of the work behind the reader (``"type": "behind"``: see below). A page's line holds:
 
 * ``n`` (the page's number in the session), ``t`` / ``end`` (wall-clock ms at its start and end), ``ms`` (its wall
   time), ``outcome`` ("done", or the exception's class that stopped it), ``ahead`` (a page lettered ahead of its next
@@ -33,7 +34,20 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
   2026-11-28; the card's is the judgement's, `ocr.place`) and ``self_ms``, what the log itself cost;
 * ``cases``: each defect of level S1 or S2 found on the page itself (`page_defects`), one by one with its numbers - the
   region's index, box, kind, tier, confidence, the helpers that acted on it -, and ``minor``: the S3 and S4 ones
-  counted by code.
+  counted by code;
+* for a page job of normal reading (`backlog.Tracking`), what the work behind the reader gave it (`fact`): ``lent``
+  (what `backlog.Backlog.lend` said: "reused" - its regions as read before, nothing found or read on its frame -,
+  "partial", or why not: "none", "frame", "size", "units", "settings") and ``behind_did`` (what the backlog had done of
+  the page before it came on show: "read", "translated" or "none"), so that a page shown again from the backlog's
+  work - ``cached`` with nothing read - says where it came from.
+
+The work behind the reader writes lines of its own, never mixed into the pages': a ``turned_past`` line for each page
+the reader turned past (`turned_past`: caught or not and, when not, the condition that failed first - no gate, soft,
+not settled, not confirmed, not sealed, the caps -, the ms its frame had been on show by the turn since its job began
+on it and since its confirmation), and a ``behind`` line for each step of the backlog's (``behind`` True, its ``step``
+"read", "make" or "translate", how it ended, its stages - a read's fingerprint, detect and ocr -, helpers and counts
+as a page's, the translator's requests in its time, the screen's number, the units and lines, the lines stored, and
+``page_done`` where it finished the page). `summary_lines` tables them apart (`behind_lines`).
 
 Every defect the log counts carries its level (`LEVELS`, the owner's scale: how bad it is for the reader; how often it
 happens is what the log measures): S1 reading fails (a bubble's lettering not translated, its original shown where a
@@ -379,8 +393,9 @@ def write(line: dict[str, Any]) -> dict[str, Any] | None:
 class Page:
     """What one page cost and what changed it, filled in by the threads that work on it (`adopt`)."""
 
-    def __init__(self, n: int, cost: float):
+    def __init__(self, n: int, cost: float, kind: str = "page"):
         self.n = n
+        self.kind = kind  # (its line's type: "page", or "behind" for a step of the work behind the reader)
         self.t0 = time.perf_counter()
         self.wall = time.time()
         self.cost = cost
@@ -701,6 +716,27 @@ def lettered(page: Page | None) -> None:
         page.first_letter = time.perf_counter() - page.t0
 
 
+def fact(key: str, value: Any) -> None:
+    """*value* (a number, a boolean or one of the program's own names) kept under *key* in the line of the page timed
+    on this thread (a page job's: what the work behind the reader gave it, ``lent`` and ``behind_did``, from
+    `backlog.Tracking`); nothing while none is."""
+    page = getattr(_TL, "page", None)
+    if page is not None:
+        page.facts[key] = value
+
+
+def turned_past(caught: bool, why: str, shown_ms: float | None, confirmed_ms: float | None,
+                **more: Any) -> dict[str, Any] | None:
+    """A page the reader turned past (`backlog.Tracking`): its ``"type": "turned_past"`` line - whether the work
+    behind the reader caught it and, when not, which of its conditions failed first (*why*: "no_gate", "soft",
+    "not_settled", "not_confirmed", "not_sealed", "caps", "dropped", "no_units"; "" when caught), the ms its frame had
+    been on show by the turn since its job began on it (*shown_ms*) and since its confirmation (*confirmed_ms*, None
+    when it had none), and *more* (numbers, booleans and names). None while the log is off."""
+    return write({"type": "turned_past", "caught": bool(caught), "why": why or "none",
+                  "shown_ms": None if shown_ms is None else round(float(shown_ms), 1),
+                  "confirmed_ms": None if confirmed_ms is None else round(float(confirmed_ms), 1), **more})
+
+
 def measuring() -> bool:
     """Whether a developer measuring session keeps what the translator is asked (`request`)."""
     current_log = _LOG
@@ -729,15 +765,18 @@ def request(data: Callable[[], dict[str, Any]]) -> None:
 
 
 # ------------------------------------------------------------------ begin / end round a page
-def begin(rgb: Any = None, margins: Sequence[int] | None = None, ahead: bool = False) -> Page | None:
+def begin(rgb: Any = None, margins: Sequence[int] | None = None, ahead: bool = False, behind: str = ""
+          ) -> Page | None:
     """A page's record begun on this thread (None while the log is off); *rgb* the frame (its facts judged now: else
-    by `frame`, once the page has it as an array)."""
+    by `frame`, once the page has it as an array). *behind*: a step of the work behind the reader (`backlog`: "read",
+    "make", "translate"), whose line is a ``"type": "behind"`` one with ``behind`` True and its ``step`` - what is timed
+    on the thread meanwhile is the step's, never a page on show's."""
     current_log = _LOG
     if current_log is None:
         return None
     t = time.perf_counter()
-    page = Page(current_log.next_page(), current_log.call_cost)
-    facts: dict[str, Any] = {"ahead": bool(ahead)}
+    page = Page(current_log.next_page(), current_log.call_cost, "behind" if behind else "page")
+    facts: dict[str, Any] = {"behind": True, "step": behind} if behind else {"ahead": bool(ahead)}
     if rgb is not None:
         try:
             facts["size"] = [int(rgb.shape[1]), int(rgb.shape[0])]
@@ -775,10 +814,11 @@ def frame(rgb: Any, margins: Sequence[int] | None = None) -> None:
     page.own += time.perf_counter() - t
 
 
-def end(page: Page | None, result: Any = None, outcome: str = "done", timings: dict[str, float] | None = None
-        ) -> dict[str, Any] | None:
-    """*page*'s line written (`page_line`) and its listeners told (developer measuring keeps the page); the thread's
-    page ended. What was written (None for no page)."""
+def end(page: Page | None, result: Any = None, outcome: str = "done", timings: dict[str, float] | None = None,
+        kept: Any = None) -> dict[str, Any] | None:
+    """*page*'s line written (`page_line`) and its listeners told (developer measuring keeps the page: given *kept* in
+    place of *result* when there is one - a step behind the reader's frame and regions read, of which the line counts
+    nothing); the thread's page ended. What was written (None for no page)."""
     if page is None:
         return None
     if getattr(_TL, "page", None) is page:
@@ -794,7 +834,7 @@ def end(page: Page | None, result: Any = None, outcome: str = "done", timings: d
     page.line = written = current_log.write(line)
     for listener in list(current_log.listeners):
         try:
-            listener(page, result)
+            listener(page, kept if kept is not None else result)
         except Exception:  # noqa: BLE001 - measuring never stops a page
             import logging
 
@@ -805,7 +845,7 @@ def end(page: Page | None, result: Any = None, outcome: str = "done", timings: d
 def page_line(page: Page, result: Any, outcome: str, timings: dict[str, float] | None) -> dict[str, Any]:
     """The line of *page* (see the module's notes), from what it gathered and its *result* (`PageResult`)."""
     now = time.perf_counter()
-    line: dict[str, Any] = {"type": "page", "v": VERSION, "n": page.n, "t": int(page.wall * 1000),
+    line: dict[str, Any] = {"type": page.kind, "v": VERSION, "n": page.n, "t": int(page.wall * 1000),
                             "end": int(time.time() * 1000), "ms": round(1000 * (now - page.t0), 1),
                             "outcome": outcome, **page.facts}
     line["gpu_free_mb"] = list(page.facts.get("gpu_free_mb") or []) + [_gpu_free_mb()]
@@ -1119,8 +1159,9 @@ def level_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
 def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[str]:
     """The session's tables from its *lines* (numbers only): first the defects by level (`level_lines`); then per
     stage and helper the total seconds, the share of the session, the median and the 95th percentile per page; the
-    slowest pages with their facts; per helper the regions it changed; fits, sound words, patches withheld, panes
-    hidden, edits by kind and by what had acted on the region; what the log cost."""
+    slowest pages with their facts; per helper the regions it changed; the work behind the reader apart
+    (`behind_lines`: none of it is counted among the pages); fits, sound words, patches withheld, panes hidden, edits by
+    kind and by what had acted on the region; what the log cost."""
     pages = [ln for ln in lines if ln.get("type") == "page"]
     out: list[str] = level_lines(lines) + [""]
     total_ms = sum(float(p.get("ms") or 0.0) for p in pages)
@@ -1138,7 +1179,56 @@ def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[st
     watch = watch_lines(lines)
     if watch:
         out += [""] + watch
+    behind = behind_lines(lines)
+    if behind:
+        out += [""] + behind
     out += _count_lines(lines, pages, total_ms)
+    return out
+
+
+def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
+    """The work behind the reader (`backlog`), apart from the pages on show, whose tables count none of it: the pages
+    turned past (``turned_past`` lines) - caught, and not caught by the condition that failed first -, the ms those not
+    caught had been on show by the turn since their job began on them and since their confirmation (median and 95th
+    percentile; those with none apart), then the backlog's steps (``behind`` lines) by kind and by how they ended, the
+    pages they finished, their seconds by stage and their requests to the translator. Empty without such lines."""
+    turned = [ln for ln in lines if ln.get("type") == "turned_past"]
+    steps = [ln for ln in lines if ln.get("type") == "behind"]
+    if not turned and not steps:
+        return []
+
+    def tally(counter: Counter[str]) -> str:
+        return ", ".join(f"{k} {v}" for k, v in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0])))
+
+    def numbers(items: Iterable[dict[str, Any]], key: str) -> list[float]:
+        return [float(t[key]) for t in items if isinstance(t.get(key), (int, float)) and not isinstance(t[key], bool)]
+
+    missed = [t for t in turned if not t.get("caught")]
+    why: Counter[str] = Counter(str(t.get("why") or OTHER) for t in missed)
+    out = [f"behind the reader: pages turned past {len(turned)}, caught {len(turned) - len(missed)}, not caught "
+           f"{len(missed)}" + (f" ({tally(why)})" if missed else "")]
+    if missed:
+        shown, confirmed = numbers(missed, "shown_ms"), numbers(missed, "confirmed_ms")
+        said = [f"since its job began med {_median(shown):.0f} / p95 {_quantile(shown, 0.95):.0f}"] if shown else []
+        if confirmed:
+            said.append(f"since its confirmation med {_median(confirmed):.0f} / p95 "
+                        f"{_quantile(confirmed, 0.95):.0f} ({len(missed) - len(confirmed)} never confirmed)")
+        out.append("  not caught, ms on show by the turn: " + ("; ".join(said) or "none known"))
+    if steps:
+        kinds: Counter[str] = Counter(str(s.get("step") or OTHER) for s in steps)
+        ends: Counter[str] = Counter(str(s.get("outcome") or "done") for s in steps)
+        stages: dict[str, float] = {}
+        for s in steps:
+            for k, v in (s.get("stages") or {}).items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    key = f"{s.get('step') or OTHER}.{k}" if k != s.get("step") else str(k)
+                    stages[key] = stages.get(key, 0.0) + float(v)
+        total = sum(float(s.get("ms") or 0.0) for s in steps)
+        requests = sum(len(s.get("requests") or []) for s in steps)
+        out.append(f"  steps {len(steps)} ({tally(kinds)}; {tally(ends)}), pages finished "
+                   f"{sum(1 for s in steps if s.get('page_done'))}, {total / 1000:.1f} s in steps, requests {requests}")
+        out.append("  seconds by stage: " + (", ".join(f"{k} {v / 1000:.2f}" for k, v in sorted(
+            stages.items(), key=lambda kv: -kv[1])) or "none"))
     return out
 
 

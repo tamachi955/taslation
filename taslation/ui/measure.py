@@ -14,10 +14,11 @@
 * Developer measuring (a source checkout only: `devmeasure.available`): the Menu's cascade Developer measuring
   (`menu_entries`) - Measure (ticked while on: `switch_on` asks once, in a plain box that says what is kept and where,
   then starts a `devmeasure.Session`; again, `switch_off`), Open the folder, Delete all sessions... (asked first). While
-  it is on, the right pane's lasting rows begin with DEV (`seethrough.foot_rows`), the pipeline reads every page afresh
-  (`Pipeline.measuring`, a cache of the session's own, the series sheet and the book's marks read only:
-  `devmeasure.ReadOnly`), and the input record watches the keys and the mouse only while the viewer or TASlation is
-  in front (`devmeasure.InputWatch`).
+  it is on, the right pane's lasting rows begin with DEV (`seethrough.foot_rows`), the pipeline reads as in normal
+  reading over stores of the session's own (`Pipeline.measuring`, `Pipeline.measure_stores`: a cache of the session's
+  own, the work behind the reader as ever, dropped as the mode begins and as it ends; the series sheet and the book's
+  marks read only: `devmeasure.ReadOnly`), and the input record watches the keys and the mouse only while the viewer
+  or TASlation is in front (`devmeasure.InputWatch`).
 
 The words of developer measuring are English and Japanese only (`WORDS`, by the window's language: Japanese for "ja",
 else English), never put into the 16 languages: the mode exists only in a source checkout, for the developer's own
@@ -47,13 +48,14 @@ WORDS = {
         "remove": "Delete",
         "keep": "Keep them",
         "confirm": ("Developer measuring keeps every page read from now on until it is switched off or TASlation "
-                    "closes: the frame as captured, the page erased and the page lettered as pictures, each region's "
-                    "readings and translation, the requests to the translator with their answers, the log's lines, "
-                    "and the kind of each key pressed while the viewer or TASlation is in front "
-                    "(never a character).\n\n"
-                    "While it is on, every page is read and translated afresh: the saved translations are neither "
-                    "read nor written, no line is reused, nothing is read ahead, and the series sheet and the book's "
-                    "marks are read and not saved.\n\nIt is kept in:\n{folder}\n\nThat folder holds pages of your "
+                    "closes, those read after you turned past them too: the frame as captured, the page erased and "
+                    "the page lettered as pictures, each region's readings and translation, the requests to the "
+                    "translator with their answers, the log's lines, and the kind of each key pressed while the "
+                    "viewer or TASlation is in front (never a character).\n\n"
+                    "While it is on, pages are read and translated as in normal reading, with translations saved for "
+                    "this session alone: the saved translations of your books are neither read nor written, those of "
+                    "the session are deleted when it ends, and the series sheet and the book's marks are read and not "
+                    "saved.\n\nIt is kept in:\n{folder}\n\nThat folder holds pages of your "
                     "books and their text: keep it private. Nothing of it is sent anywhere."),
         "ask_delete": "Delete the {n} kept session(s) of developer measuring? This cannot be undone.",
         "none": "No session of developer measuring is kept.",
@@ -69,11 +71,12 @@ WORDS = {
         "cancel": "キャンセル",
         "remove": "削除",
         "keep": "残す",
-        "confirm": ("開発者計測は、オフにするか TASlation を閉じるまで、これから読むすべてのページを保存します: 取り込んだ"
-                    "フレーム、消去したページと文字を入れたページの画像、各領域の読み取りと翻訳、翻訳器への依頼とその"
-                    "回答、ログの行、そしてビューアーか TASlation が前面にある間に押されたキーの種類 (文字は保存しませ"
-                    "ん)。\n\nオンの間は、どのページも新たに読み取って翻訳します: 保存済みの翻訳は読みも書きもせず、行"
-                    "の再利用も先読みもせず、シリーズシートと本の印は読むだけで保存しません。\n\n保存先:\n{folder}\n\n"
+        "confirm": ("開発者計測は、オフにするか TASlation を閉じるまで、これから読むすべてのページ (めくって通り過ぎた後に"
+                    "読むページも) を保存します: 取り込んだフレーム、消去したページと文字を入れたページの画像、各領域の"
+                    "読み取りと翻訳、翻訳器への依頼とその回答、ログの行、そしてビューアーか TASlation が前面にある間に押"
+                    "されたキーの種類 (文字は保存しません)。\n\nオンの間も、ページは普段の読書と同じように読み取って翻訳"
+                    "しますが、翻訳はこのセッション専用に保存します: 本の保存済みの翻訳は読みも書きもせず、セッションの"
+                    "分は終わるときに削除し、シリーズシートと本の印は読むだけで保存しません。\n\n保存先:\n{folder}\n\n"
                     "このフォルダーには本のページとその文章が入ります。他人に見せないでください。どこにも送信されませ"
                     "ん。"),
         "ask_delete": "開発者計測で保存したセッション {n} 件をすべて削除しますか? 元に戻せません。",
@@ -297,11 +300,13 @@ def switch_off(app: Any) -> None:
     app._measure_real = None
 
     def back() -> None:
+        _drop_behind(app)  # (the session's pages turned past: nothing of them done into the normal stores)
         if real is not None:
             app.store, app.annotation_store, app.glossary_store = real
         pipeline = getattr(app, "pipeline", None)
         if pipeline is not None:
             pipeline.measuring = False
+            pipeline.measure_stores = None
             _fresh(pipeline)
         session.close()
 
@@ -320,7 +325,9 @@ def _stop_watch(app: Any) -> None:
 
 def _stand_in(app: Any, session: Any) -> None:
     """The pipeline given the session's stores (on the worker, after the job under way): a cache of its own, the
-    series sheet and the book's marks read only; every page read afresh (`Pipeline.measuring`)."""
+    series sheet and the book's marks read only; read as in normal reading over them (`Pipeline.measuring`,
+    `Pipeline.measure_stores`), the work behind the reader too - its backlog dropped first, so that nothing caught
+    over the normal cache is done into the session's."""
     from ..cache import CacheStore
 
     real = (app.store, app.annotation_store, app.glossary_store)
@@ -329,15 +336,27 @@ def _stand_in(app: Any, session: Any) -> None:
     def swap() -> None:
         if getattr(app, "_measure", None) is not session:
             return  # (switched off meanwhile)
+        _drop_behind(app)
         app.store = CacheStore(session.stores / "cache")
         app.annotation_store = devmeasure.ReadOnly(real[1], "book's marks")
         app.glossary_store = devmeasure.ReadOnly(real[2], "series sheet")
         pipeline = getattr(app, "pipeline", None)
         if pipeline is not None:
             pipeline.measuring = True
+            pipeline.measure_stores = session.stores
             _fresh(pipeline)
 
     _on_worker(app, swap)
+
+
+def _drop_behind(app: Any) -> None:
+    """(the worker) The window's backlog dropped as developer measuring begins or ends (`backlog.drop_backlog`)."""
+    try:
+        from ..backlog import drop_backlog
+
+        drop_backlog(app, "developer measuring")
+    except Exception:  # noqa: BLE001 - nothing held, or nothing to drop
+        log.debug("developer measuring: the backlog could not be dropped", exc_info=True)
 
 
 def _fresh(pipeline: Any) -> None:

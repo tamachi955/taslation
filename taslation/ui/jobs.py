@@ -987,8 +987,8 @@ class JobsMixin:
                                                    on_slow=lambda seconds: self._post("slow", seconds=seconds),
                                                    **({"reuse": False} if again is not None else {}))  # (again: all)
             except Cancelled:  # Stop, or a new page: nothing of this page reached the cache (but what a new page keeps)
-                if tracking is not None:  # (turned past: caught by the backlog, or not)
-                    tracking.cancelled(keeps_answered(cancel), work)
+                if tracking is not None:  # (turned past: caught by the backlog, or not; when: the analysis log's)
+                    tracking.cancelled(keeps_answered(cancel), work, at=getattr(cancel, "turned_at", None))
                 self._post("page_cancelled", gate=gate, discarded=getattr(work, "kept", True) is False,
                            stored=list(getattr(work, "stored", None) or ()),
                            replaced=list(getattr(work, "replaced", None) or ()))

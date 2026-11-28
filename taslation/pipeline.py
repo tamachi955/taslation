@@ -58,6 +58,7 @@ import hashlib
 import inspect
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -66,6 +67,7 @@ import weakref
 from collections import Counter, deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, fields, replace
+from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
 import cv2
@@ -150,7 +152,10 @@ def check_cancel(cancel: threading.Event | None) -> None:
 def turn_away(cancel: threading.Event) -> None:
     """*cancel* set for a page the reader turned away from (the window: the viewer shows another page): the lines its
     request answered by then are kept, the page marked as lacking the rest (`keeps_answered`), so that its next reading
-    asks only for the rest; Stop's cancel (set alone) keeps nothing of the page."""
+    asks only for the rest; Stop's cancel (set alone) keeps nothing of the page. When it was turned away from is kept
+    on it (``turned_at``, `time.monotonic`: the analysis log's ms of a page turned past, `backlog.Tracking`)."""
+    if getattr(cancel, "turned_at", None) is None:
+        cancel.turned_at = time.monotonic()  # type: ignore[attr-defined]
     cancel.keeps_answered = True  # type: ignore[attr-defined]
     cancel.set()
 
@@ -578,6 +583,7 @@ class PageScan:
     width: int
     height: int
     units: list[ScannedUnit] = field(default_factory=list)
+    timings: dict[str, float] = field(default_factory=dict)  # (s: fingerprint, detect, ocr - the read behind the reader's)
 
     @property
     def fingerprints(self) -> list[str]:
@@ -1054,6 +1060,7 @@ class PageGate:
         # (`ui.live`) -: its page is not caught once turned past, unless a look at *settled_by* or later still saw it)
         self.settled_by: float | None = None
         self.shown_since = time.monotonic()  # (when the job was started on the frame)
+        self.confirmed_since: float | None = None  # (when confirmed: the analysis log's ms of a page turned past)
         self.gone_at: float | None = None  # (when it was dropped: how long the frame was on show, `backlog`)
         self.gone_by = ""  # (who dropped it: "window" - its frame changed, the follow ended -, "worker", "taken back")
         self._kept_calls: list[Callable[[], None]] = []  # (`on_kept`)
@@ -1086,7 +1093,8 @@ class PageGate:
         first (nothing of it was kept). What waits for the confirmation (`on_kept`) is called then, on this thread."""
         with self._cond:  # (a re-entrant lock: `_decide` takes it again)
             if self._state == "pending":
-                self.open_until = time.monotonic() + self.open_for
+                self.confirmed_since = time.monotonic()
+                self.open_until = self.confirmed_since + self.open_for
             kept = self._decide("confirmed")
             calls, self._kept_calls = (self._kept_calls, []) if kept else ([], self._kept_calls)
         for call in calls:
@@ -1682,10 +1690,13 @@ class Pipeline:
         self.shown_pages = ShownPages()
         self.erased_regions = ErasedRegions()
         self.stage_times = StageTimes()  # the seconds of each stage on the last pages lettered (Settings > System)
-        # developer measuring (`taslation.devmeasure`, a source checkout only): every page read, translated, erased and
-        # lettered afresh - no cache read or written by `process`, no page lettered ahead, no erase of this session's
-        # taken again (`_render`)
+        # developer measuring (`taslation.devmeasure`, a source checkout only): the pipeline reads as in normal reading
+        # over the measuring session's own stores (*measure_stores*: the folder of the cache the window gave it,
+        # `ui.measure`) - the cache read and written, lines reused, pages lettered ahead, erases taken again, pages read
+        # behind the reader (`backlog`) -; a cache that is not the session's own is never read or written while
+        # measuring (`foreign_cache`: every page then read afresh, as the mode first had it)
         self.measuring = False
+        self.measure_stores: Path | None = None
         self.art_eraser: artwork.ArtEraser | None = None
         self.layout: LayoutModel | None = None
         self._warming: threading.Thread | None = None  # `warm_page_models`, while it loads
@@ -1739,6 +1750,25 @@ class Pipeline:
         """Let go of this session's lettered pages and live erases (`shown_pages`, `erased_regions`): another book."""
         self.shown_pages.clear()
         self.erased_regions.clear()
+
+    def foreign_cache(self) -> bool:
+        """(developer measuring, `taslation.devmeasure`) Whether the pipeline holds a cache that is not the measuring
+        session's own: while measuring, a cache is read and written only when its file lies in the folder of the
+        session's stores (`measure_stores`, given by the window with the cache of the session's own: `ui.measure`).
+        With any other - which the window never gives while measuring - every page is read afresh, nothing of the
+        cache is read or written, nothing is lettered ahead and nothing is read behind the reader (`process`,
+        `keep_shown`, `backlog`), so that the normal cache stays untouched whatever came to the pipeline. False outside
+        measuring and with no cache."""
+        cache = self.cache
+        if not self.measuring or cache is None:
+            return False
+        stores = self.measure_stores
+        if stores is None:
+            return True
+        try:
+            return not Path(os.path.abspath(cache.path)).is_relative_to(os.path.abspath(stores))
+        except (AttributeError, TypeError, ValueError, OSError):
+            return True
 
 
     def warm_page_models(self) -> threading.Thread | None:
@@ -2236,8 +2266,9 @@ class Pipeline:
         """`_process`, its line in the session's analysis log written round it (`taslation.analysis`: numbers only,
         while the log is on) and its time budget kept round it (`taslation.budget`: what LaMa may still spend of it; a
         page read for the window over it is said in the log, `over_budget`). With developer measuring on
-        (`measuring`) the cache is neither read nor written."""
-        if self.measuring:
+        (`measuring`) the cache is read and written as ever when it is the session's own, never when it is another
+        (`foreign_cache`: the page is then read afresh)."""
+        if self.foreign_cache():
             use_cache = False
         page = analysis.begin(None, self.settings.margins, ahead=not timed)
         size = getattr(image, "size", None)
@@ -2578,8 +2609,8 @@ class Pipeline:
         its next reading adds to its cache entry (`_shown_key` is none); its stage times are not counted. The page
         job's own detection of *image* is taken in place of one (`_detect_held`). *cancel* set (a new page, Stop) ends
         it where `process` stops, and nothing is kept; so does a failure. Whether the page is kept now. Nothing while
-        measuring (`measuring`: every showing is read afresh)."""
-        if self.cache is None or self.measuring:
+        measuring with a cache that is not the session's own (`foreign_cache`: every showing is read afresh)."""
+        if self.cache is None or self.foreign_cache():
             return False
         try:
             check_cancel(cancel)
@@ -2678,13 +2709,16 @@ class Pipeline:
         the page units -> copies of a read of the same frame stopped before, as ``found``, ``read`` and ``aliases``
         were then, or None) takes that read up: its detection in place of one, its units read as they were then (a
         misreading corrected since taken: `_take_corrections`), the rest read from its detection - what the read
-        would have been had it never stopped.
+        would have been had it never stopped. Its stages' seconds are kept on what it gives (``timings``: fingerprint,
+        detect, ocr - the last with the units held to the cache).
         """
         s = self.settings
         report = progress or (lambda _msg: None)
+        timer = _Timer()
         rgb = np.asarray(image.convert("RGB"))
-        scan = PageScan(width=rgb.shape[1], height=rgb.shape[0])
+        scan = PageScan(width=rgb.shape[1], height=rgb.shape[0], timings=timer.timings)
         units = self.units_of(rgb)  # (a spread: the page read first first, and so recorded)
+        timer.lap("fingerprint")
         if not units:
             return scan
         resume = getattr(keep, "resume", None) if keep is not None else None
@@ -2714,6 +2748,7 @@ class Pipeline:
             regions = self._annotate(rgb, self._detect(rgb), units)
         if keep is not None:
             keep.units, keep.found = list(units), copy.deepcopy(regions)
+        timer.lap("detect")
         owners = self._owners(rgb, regions, units)
         before = _units_before(rgb, s.margins)
         if self.annotations is not None:
@@ -2773,6 +2808,7 @@ class Pipeline:
             if su.cached and (su.dropped or page.incomplete):  # prune now; nothing to translate
                 self._save_page(page.fingerprint, unit.aspect, list(su.kept))
             scan.units.append(su)
+        timer.lap("ocr")
         return scan
 
     def _scanned_regions(self, regions: Sequence[TextRegion],
@@ -5926,11 +5962,12 @@ class Pipeline:
         todo = [i for i, r in enumerate(regions) if erases(r)]
         keys = [self.erase_key(out, regions[i]) for i in todo]
         place = {i: n for n, i in enumerate(todo)}
+        takes = not self.foreign_cache()  # (developer measuring with a cache not the session's own: erased afresh)
         for i, r in enumerate(regions):
             if i in place:
                 check_cancel(cancel)
                 n = place[i]
-                kept = self.erased_regions.take(keys[n], out) if not self.measuring else None
+                kept = self.erased_regions.take(keys[n], out) if takes else None
                 if kept is not None:  # erased so before this session: the same erase
                     kept.settle(r)
                     backgrounds[i] = kept.background

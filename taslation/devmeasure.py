@@ -15,6 +15,11 @@ outside the repository; a ``README.txt`` there says what it holds and that it is
   that acted on it, the fit taken; the page's analysis line; the requests made for it);
 * each later finished state of a page the person changed or had translated again (`edited`): ``pNNNN-sK-lettered.png``
   and ``pNNNN-sK.json``, K from 1;
+* for each step of the work behind the reader (`taslation.backlog`: a page turned past read from its capture, its
+  regions made units, its lines translated; ``n`` the analysis log's too): ``pNNNN-behind.json`` (its analysis line,
+  ``"type": "behind"``, never a page on show's; the regions a read read, or those its page job had read; the requests
+  made in it) and, for a read, ``pNNNN-behind-frame.png`` (the frame it read, captured while the viewer showed the
+  page) - nothing erased or lettered: the backlog letters nothing;
 * ``requests.jsonl``: each request to the translator - the prompt's parts, the prompt and the raw answer;
 * ``analysis.jsonl``: the session's lines of the analysis log (numbers only, as ever); ``log.txt``: the session's lines
   of the program's log (as log.txt writes them); ``input.jsonl``: what the person asked for and when (`InputWatch`).
@@ -33,12 +38,21 @@ for Python's interpreter lock where another thread of TASlation's holds it (Pyth
 nothing at all while it is not installed - from `WATCH_MS` at the most after another program came in front; an event
 in between is looked at against the window in front and dropped.
 
-With the mode on every page is read, translated, erased and lettered afresh: the normal cache is neither read nor
-written (`Pipeline.measuring`; the window gives the pipeline a cache of the session's own, under ``_stores`` in its
-folder and deleted when the mode ends, so that a change the person makes is kept nowhere else), no line is reused from
-another, nothing is read behind the reader (the backlog's work would be thrown away: `backlog.tracking_for`), and the
-series sheet and the book's marks (its settings, areas, regions added or left out) are read as ever and never written
-(`ReadOnly`): a change made to them while measuring lasts until the mode ends.
+With the mode on the pipeline reads as in normal reading, over stores of the session's own: the window gives it a cache
+under ``_stores`` in the session's folder, deleted when the mode ends (`Pipeline.measuring`, `Pipeline.measure_stores`),
+so that what is stored meanwhile - a change the person makes, the lines read and translated behind the reader - is
+kept nowhere else, and the normal cache is neither read nor written (`Pipeline.foreign_cache`: while measuring, a
+cache that is not the session's own is never touched - every page is then read afresh and nothing behind the reader).
+A page shown again in the session comes as it comes in normal reading: lettered from the session's cache or from this
+session's lettered pages, its regions taken from what the backlog or its job before read of it (`backlog.Backlog.lend`,
+`keep_done`), its short lines reused from the session's own; its analysis line says where it came from (``cached``,
+``hits``, ``lent``, ``behind_did``) and its kept record is whole all the same - its frame, its lettered page and its
+regions (the erased picture where it was erased). The work behind the reader goes on as in normal reading
+(`backlog.tracking_for`: caught under the same conditions, the same order of work, the same lines in the right
+pane), dropped as the mode begins and as it ends, so that nothing caught before the session is done into its stores
+and nothing of it into the normal ones. The series sheet and the book's marks (its settings, areas, regions added or
+left out) are read as ever and never written (`ReadOnly`): a change made to them while measuring lasts until the mode
+ends.
 
 Nothing of the folder is read by the program afterwards, nothing of it is sent anywhere (the offline guard holds as
 ever), and an export of the books never includes it (`backup.NEVER_EXPORTED`). The tools never open the kept pictures or
@@ -63,6 +77,7 @@ LOG = logging.getLogger(__name__)
 FOLDER = "dev-measure"
 README_NAME = "README.txt"
 STORES = "_stores"  # the session's own cache and page information (deleted when the mode ends)
+BEHIND = "-behind"  # in the files' names of a step of the work behind the reader (``pNNNN-behind.json``, ...)
 WATCH_MS = 100  # the window in front looked at so often, to install or remove the hooks
 PNG_LEVEL = 1  # zlib level of the pictures (fast)
 
@@ -74,7 +89,8 @@ program never reads it again, and an export of the books leaves it out.
 
 Each session folder can hold, for each page read: the frame as captured (pNNNN-frame.png), the page erased
 (pNNNN-erased.png), the lettered page (pNNNN-lettered.png) and its regions with their readings and translations
-(pNNNN.json); the later states of a page that was changed (pNNNN-sK-*); the requests made to the translator with
+(pNNNN.json); the later states of a page that was changed (pNNNN-sK-*); the work done on the pages turned past
+(pNNNN-behind.json, and the frame read, pNNNN-behind-frame.png); the requests made to the translator with
 their answers (requests.jsonl); the session's analysis lines, numbers only (analysis.jsonl); a copy of the program's
 log lines (log.txt); and the kind of each key pressed and the presses and wheel ticks while the viewer or TASlation
 was in front (input.jsonl: the kind of key only, never a character).
@@ -301,19 +317,23 @@ class Session:
             return
         n = page.n
         line = dict(page.line or {})
+        # (a step of the work behind the reader: files of its own name, `BEHIND`, never taken for a page on show's)
+        name = f"p{n:04d}" + (BEHIND if getattr(page, "kind", "page") == "behind" else "")
         with self._lock:
             requests = self._requests.pop(n, [])
         erased = (page.keep or {}).get("erased")
         if result is None:
-            self._json(f"p{n:04d}.json", {"analysis": line, "regions": [], "requests": requests})
+            self._json(f"{name}.json", {"analysis": line, "regions": [], "requests": requests})
             return
-        frame, lettered = result.original, result.image
+        frame, lettered = getattr(result, "original", None), getattr(result, "image", None)
         regions = [_region_json(r) for r in result.regions]
-        self._png(f"p{n:04d}-frame.png", frame)
+        if frame is not None:
+            self._png(f"{name}-frame.png", frame)
         if erased is not None:
-            self._png(f"p{n:04d}-erased.png", erased)
-        self._png(f"p{n:04d}-lettered.png", lettered)
-        self._json(f"p{n:04d}.json", {"analysis": line, "regions": regions, "requests": requests})
+            self._png(f"{name}-erased.png", erased)
+        if lettered is not None:
+            self._png(f"{name}-lettered.png", lettered)
+        self._json(f"{name}.json", {"analysis": line, "regions": regions, "requests": requests})
 
     def edited(self, kind: str, result: Any) -> None:
         if self.closed or result is None:

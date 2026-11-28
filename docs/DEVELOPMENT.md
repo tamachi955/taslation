@@ -425,13 +425,28 @@ captured), `pNNNN-erased.png`, `pNNNN-lettered.png` (the whole lettered page: th
 as seen over the viewer), `pNNNN.json` (every region: its boxes, kind, tier, each reader's reading and charspot's
 confidence - nar and cpt give none -, the settled reading, the translation, the flags, the helpers that acted, the fit
 taken; the page's analysis line; the requests made for it), each later finished state after an edit or Ask again
-(`pNNNN-sK-lettered.png`, `pNNNN-sK.json`); `requests.jsonl` (the prompt's parts, the prompt and the raw answer of each
-request), the session's `analysis.jsonl`, `log.txt` (the session's lines of the program's log) and `input.jsonl`.
+(`pNNNN-sK-lettered.png`, `pNNNN-sK.json`); for each step of the work behind the reader (a page turned past read from
+its capture, its regions made units, its lines translated) `pNNNN-behind.json` (its analysis line, `"type": "behind"`,
+the regions read, the requests made in it) and, for a read, `pNNNN-behind-frame.png` (the frame it read: nothing
+erased or lettered, the backlog letters nothing); `requests.jsonl` (the prompt's parts, the prompt and the raw answer
+of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines of the program's log) and
+`input.jsonl`.
 
-* **No cache.** Every page is read, translated, erased and lettered afresh (`Pipeline.measuring`): the normal cache is
-  neither read nor written - the pipeline gets a cache of the session's own, deleted when the mode ends -, no line is
-  reused, nothing is read ahead (the backlog's work would be thrown away), and the series sheet and the book's marks
-  are read and never written (`devmeasure.ReadOnly`: a change made to them while measuring lasts until the mode ends).
+* **The session's own stores.** Pages are read as in normal reading, over a cache of the session's own (`_stores` in
+  its folder, deleted when the mode ends: `Pipeline.measuring`, `Pipeline.measure_stores`); the normal cache is neither
+  read nor written (`Pipeline.foreign_cache`: while measuring, a cache that is not the session's is never touched -
+  every page is then read afresh and nothing behind the reader). The work behind the reader runs as in normal reading
+  (`backlog.tracking_for`: the pages turned past caught under the same conditions, the same order of work, the same
+  lines in the right pane), its backlog dropped as the mode begins and as it ends, so nothing of the normal stores
+  goes into the session's nor the other way. A page shown again in the session comes as in normal reading - from the
+  session's cache, from what the backlog or its job before read of it, its short lines reused from the session's own -
+  and its analysis line says so (`cached`, `hits`, `lent`, `behind_did`). The series sheet and the book's marks are
+  read and never written (`devmeasure.ReadOnly`: a change made to them while measuring lasts until the mode ends).
+* **Behind the reader, in numbers.** The analysis log (measuring or not) has a `turned_past` line for each page job
+  turned away from while at work: caught or not, the condition that failed first (`no_gate`, `soft`, `not_settled`,
+  `not_confirmed`, `not_sealed`, `caps`, ...), the ms on show by the turn since its job began and since its
+  confirmation; and a `"type": "behind"` line for each step of the backlog, never among the pages on show.
+  `tools/analysis_summary.py` prints them in a block apart (`analysis.behind_lines`).
 * **The input record** (`input.jsonl`): which page the person asked for and when (ms), so that `tools/analysis_summary.py
   SESSION_FOLDER` can time each turn from the press to its first lettering and to its end (median, 90th percentile, the
   10 slowest with their page's facts). Its limits are not negotiable: keys are recorded only while the viewer's window
