@@ -1992,10 +1992,26 @@ class LiveViewMixin(BlackViewerMixin):
             self._queue("auto")  # `_look` takes it once the job is gone
             return
         retake, f.retake = f.retake, None
+        self._forget_soft_job(retake.soft if retake is not None else None)
+        self._auto_last, self._auto_candidate = thumb, None
+        self._mark_taken(image, thumb, retake.detail if retake is not None else None)
+        if self.auto_var.get():
+            self._on_new_page(image, thumb)
+        else:
+            self._start_translate(image, thumb=thumb)
+
+    def _forget_soft_job(self, soft: Image.Image | None) -> None:
+        """What the last page job stored anew from the soft frame *soft* dropped from the cache, once nothing runs, so
+        that its bubbles are read again from the page's sharp picture (`_take_retake`; the following of the turns'
+        sharper picture, `ui.turnfollow`): the page units it said it stored anew (`_page_stored`), an entry it added to
+        put back as it was before it; a job that said nothing of it judged by its result, dropped when none of it came
+        from the cache. Nothing when *soft* is None (a confirmation taken back: that job left nothing) or another
+        frame's job stored last."""
+        if soft is None:
+            return
         result = self.last_result
-        soft = retake.soft if retake is not None else None
         stored = getattr(self, "_stored_by", None)  # (the page units the last page job stored anew, and its frame)
-        if soft is not None and stored is not None and _same_picture(stored[0], soft):
+        if stored is not None and _same_picture(stored[0], soft):
             # the job on the soft frame said what it stored anew - done or cancelled after its storing, a spread in
             # part from the cache: those units are dropped (the others were in the cache before it, and stay)
             self._stored_by = None
@@ -2007,19 +2023,13 @@ class LiveViewMixin(BlackViewerMixin):
                         self.pipeline.restore_pages(stored[2])
                 except Exception:  # noqa: BLE001 - the cache stays as it was; the page is drawn again from it
                     pass
-        elif (soft is not None and result is not None and result.cache_misses and not result.cache_hits
+        elif (result is not None and result.cache_misses and not result.cache_hits
                 and self.pipeline is not None and result.original.size == soft.size
                 and np.array_equal(np.asarray(result.original), np.asarray(soft.convert("RGB")))):
             try:
                 self.pipeline.forget_page(result)
             except Exception:  # noqa: BLE001 - the cache stays as it was; the page is drawn again from it
                 pass
-        self._auto_last, self._auto_candidate = thumb, None
-        self._mark_taken(image, thumb, retake.detail if retake is not None else None)
-        if self.auto_var.get():
-            self._on_new_page(image, thumb)
-        else:
-            self._start_translate(image, thumb=thumb)
 
     def _cancel_page(self, turned: bool = False) -> bool:
         """The page translation that runs, cancelled where the window can cancel it (a page job with its own cancel

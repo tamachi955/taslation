@@ -1,8 +1,8 @@
 """Following the page turns by the reader's keys and wheel (``follow_turns = "keys"``, the default; "frames" is the
 following of `ui.live` as it was, kept until the owner has confirmed this one on the real viewer - it will be removed
-then, with what only it needs: the catch on sight, the held-time rules of `backlog`, the recheck, the retake and the
-take-back of a confirmation). TASlation sends the viewer nothing - no key, no click -: the viewer turns its page at the
-reader's key as ever, and TASlation sees the key first (`capture.turnkeys`).
+then, with what only it needs: the catch on sight, the held-time rules of `backlog`, the recheck and the retake).
+TASlation sends the viewer nothing - no key, no click -: the viewer turns its page at the reader's key as ever, and
+TASlation sees the key first (`capture.turnkeys`).
 
 * A TURN (a turn key with the viewer in front, a wheel tick over it: `turnkeys.TurnKeys.on_input`) secures the
   capture's newest frame by reference in the hooks' callback (`wgc.secure`) - the page the reader leaves, as it was
@@ -10,7 +10,8 @@ reader's key as ever, and TASlation sees the key first (`capture.turnkeys`).
   another picture after the input (`Leave`, carried out at the first frame of bytes of its own after it,
   `_turns_leave`): a key at the last page, or one the viewer ignores, brings no such frame, and the page stays as it
   is - its job goes on, its lettering stays, nothing is read again. A changed frame that comes page_turn_wait_ms or
-  more after the input is no answer to it (``no_change``). Then, of the page left: nothing when it was done (lettered
+  more after the input is no answer to it (``no_change``), nor is the page's own sharper picture (the viewer finishing
+  the page the reader leaves: `Leave.upto`). Then, of the page left: nothing when it was done (lettered
   on show, or wholly from the cache); its page job, when one runs on it, confirmed at once if its frame was not yet
   - the frame the turn secured is the very picture the job reads - and cancelled as a turned page (`turn_away`): the
   backlog catches it for good from what the job read or its frame (`backlog.Tracking`: the ordinary path, never on
@@ -18,7 +19,7 @@ reader's key as ever, and TASlation sees the key first (`capture.turnkeys`).
   frame (`backlog.catch_frame`, on a thread of its own). Refused, with a reason in the analysis log: ``moving`` (the
   picture had changed less than STILL_MS before the input: a page the viewer was still drawing), ``soft`` (a frame the
   window knows soft: a viewer seen to draw a page soft first, `_looks_soft`), ``no_frame`` (none secured), the caps
-  (``caps``, the backlog's). Nothing judges how long the page was held, and nothing looks at its sharpness otherwise.
+  (``caps``, the backlog's). Nothing judges how long the page was held.
   The lettering of the page left is hidden by the see-through window at the first frame showing another page, by its
   own rule, as ever.
 * A changed frame (`wgc.add_change_listener`: a frame of bytes of its own, never the 43 a second of the very bytes of
@@ -30,10 +31,14 @@ reader's key as ever, and TASlation sees the key first (`capture.turnkeys`).
   armed: KEEP_SETTLES times settle_ms after the frame came, with no changed frame since, the frame is confirmed
   (`_turns_settled`) and what the job stores lasts; a changed frame before that drops the job and starts the page
   again on the new picture, the timer armed anew. The job never waits for a look: its gate asks the capture in memory
-  whether another picture came since its frame (`PageGate.still`). Nothing follows the confirmation - no recheck, no
-  retake, no take-back -: F5 reads the page again. A picture of another page while a confirmed job runs with no turn
-  input (a click in the viewer, a slide) cancels that job once it has stayed LEFT_PAGE_MS (one one-shot timer; back on
-  the job's page before that, nothing), as `ui.live` does.
+  whether another picture came since its frame (`PageGate.still`). Nothing watches the page after its confirmation -
+  no recheck, no retake timer -, but a changed frame that shows it sharper (`frames.sharper`, no further than another
+  page on the thumbnail) is the viewer's soft first picture made sharp: the page is read anew from it
+  (`_turns_sharper`: the soft job's confirmation taken back or what it stored dropped), and the viewer is known to draw
+  soft first (`_drew_soft`) - its soft pictures are started once settled, never drawn from the cache, and never
+  confirmed by a turn. A picture of another page while a confirmed job runs with no turn input (a click in the viewer,
+  a slide) cancels that job once it has stayed LEFT_PAGE_MS (one one-shot timer; back on the job's page before that,
+  nothing), as `ui.live` does.
 * Nothing polls the viewer's frames: no frame count is looked at, no capture is made but for a changed frame, a look
   asked for (TASlation or the viewer back in front, the viewer's window moved or renamed, the capture area changed, a
   page waiting for the worker or the models, F5's own capture) and the secured frame cut to the client area where the
@@ -107,13 +112,17 @@ class Shown:
     settled: bool = False  # its settle timer fired with no changed frame since
     auto_last: Any = None  # (what the window held before it was taken: put back when it is dropped)
     candidate: Any = None
+    # (the page's soft picture it came sharper than once that one was confirmed, `_turns_sharper`: what the job on it
+    # stored anew is dropped from the cache before this one is read, `ui.live._forget_soft_job`)
+    forget: Image.Image | None = None
 
 
 @dataclass
 class Leave:
     """A turn input whose page is not left yet (see the module's notes): the first input's kind and key, when, the
-    frame it secured (`wgc.Held`), how long the picture had stood still by then, and the inputs merged into it (keys
-    repeated with no changed frame between)."""
+    frame it secured (`wgc.Held`), how long the picture had stood still by then, the inputs merged into it (keys
+    repeated with no other picture between) and the newest change found to be the page's own sharper picture since
+    (*upto*: the viewer finishing the page the reader leaves, no answer to the input)."""
 
     by: str
     key: str
@@ -121,10 +130,16 @@ class Leave:
     held: Any
     still_ms: float | None
     inputs: int = 1
+    upto: int = 0
 
     @property
     def change(self) -> int:
         return int(getattr(self.held, "change", 0) or 0)
+
+    @property
+    def through(self) -> int:
+        """The newest change that is still the page the input secured: a later one is the viewer's answer."""
+        return max(self.change, self.upto)
 
 
 class Waker:
@@ -373,7 +388,7 @@ class TurnFollowMixin:
     # ------------------------------------------------------------------ a turn
     def _turns_input(self, turn: Turn) -> None:
         """A turn input taken in: a page to leave at the first changed frame after it (`Leave`), merged into the one
-        waiting when no changed frame came between the two."""
+        waiting when no other picture came between the two (none, or only the page's own sharper picture)."""
         t = self._turn_state
         _count(t, "inputs")
         _count(t, f"by_{turn.by}")
@@ -382,7 +397,7 @@ class TurnFollowMixin:
             t.counts["held_bytes_max"] = max(t.counts.get("held_bytes_max", 0), float(held.nbytes))
         leave = t.leave
         if leave is not None:
-            if held is None or getattr(held, "change", 0) <= leave.change:
+            if held is None or getattr(held, "change", 0) <= leave.through:
                 leave.inputs += 1  # (no picture between: the same page left)
                 return
             t.leave = None
@@ -440,8 +455,8 @@ class TurnFollowMixin:
             if image is None:
                 return "no_frame"
             if shown is not None and image.size == shown.image.size and not frames_differ(
-                    shown.thumb, _thumb(self, image), SAME_PICTURE):
-                same, image = True, shown.image
+                    shown.thumb, _thumb(self, image)):
+                same, image = True, shown.image  # (that page, as on show now: its sharper picture came since, say)
         moving = leave.still_ms is not None and leave.still_ms < STILL_MS
         if moving:
             facts["refused"] = "moving"
@@ -460,10 +475,11 @@ class TurnFollowMixin:
         return self._turns_catch(image, facts, now - (shown.came if same and shown is not None else leave.at))
 
     def _turns_leave_job(self, facts: dict[str, Any], moving: bool) -> str:
-        """The page left has its page job running: its frame confirmed (the turn secured that very picture) unless it
-        was still moving, then the job cancelled as a turned page - the backlog catches it for good from what it read
-        or its frame (`backlog.Tracking`) -; a job whose page is done and only waits for its confirmation shows it
-        and goes on as a page done."""
+        """The page left has its page job running: its frame confirmed (the turn secured that very picture, or the
+        sharper one of it that came since: `Leave.upto`) unless it was still moving, then the job cancelled as a turned
+        page - the backlog catches it for good from what it read or its frame (`backlog.Tracking`) -; a job whose page
+        is done and only waits for its confirmation shows it and goes on as a page done. (A soft picture of a viewer
+        seen to draw soft first has no job before it has settled: `_turns_start`.)"""
         gate = getattr(self, "_page_gate", None)
         cancel = getattr(self, "_page_cancel", None)
         if cancel is not None:
@@ -542,10 +558,13 @@ class TurnFollowMixin:
         """A changed frame of the viewer (or, *forced*, a look asked for), captured and worked out: the same picture
         as the page on show (`_turns_same`: a turn waiting stays so - a key the viewer ignored, the pointer over the
         page -), or another (`_turns_new`), before which the page a waiting turn secured is left (`_turns_leave`, with
-        the window's live frame still that page's). A sharper picture of the page on show is another picture only
-        while the page is not confirmed: after that nothing reads it again (F5 does). Nothing when no change came since
-        the last handled (a wake for one handled already), while another program is in front (it waits:
-        `_turns_beat`), or while the viewer stays black (`ui.live`'s black watch has it)."""
+        the window's live frame still that page's). The page on show come sharper (no further than "another page" on
+        the thumbnail, `frames.sharper`: a viewer that draws a page soft first, `_drew_soft`) is another picture of
+        it, but no answer to a turn waiting - the viewer finishing the page the reader leaves -: before its
+        confirmation its job is dropped and the page started on the sharper one, after it the page is read anew from
+        it (`_turns_sharper`). Nothing when no change came since the last handled (a wake for one handled already),
+        while another program is in front (it waits: `_turns_beat`), or while the viewer stays black (`ui.live`'s
+        black watch has it)."""
         t = self._turn_state
         win = getattr(self, "selected", None)
         if win is None:
@@ -592,19 +611,20 @@ class TurnFollowMixin:
         detail = _detail(self, image, self._area_box(image))
         shown = t.shown
         _count(t, "compares")
-        if shown is not None and image.size == shown.image.size and not frames_differ(shown.thumb, thumb,
-                                                                                       SAME_PICTURE):
-            sharp = sharper(shown.detail, detail)
-            if sharp:
-                self._drew_soft(shown.image, image)  # (the page come sharper: this viewer draws a page soft first)
-            if not sharp or shown.settled or shown.cached or (shown.gate is not None and shown.gate.confirmed):
-                self._turn_seen(thumb)
-                self._show_live(image, thumb)
-                f.seen = thumb
-                self._turns_same(shown, got, now, image, thumb)
-                return
+        page = shown is not None and image.size == shown.image.size and not frames_differ(shown.thumb, thumb)
+        sharp = page and shown is not None and sharper(shown.detail, detail)
+        if sharp and shown is not None:
+            self._drew_soft(shown.image, image)  # (the page come sharper: this viewer draws a page soft first)
+        elif page and shown is not None and not frames_differ(shown.thumb, thumb, SAME_PICTURE):
+            self._turn_seen(thumb)
+            self._show_live(image, thumb)
+            f.seen = thumb
+            self._turns_same(shown, got, now, image, thumb)
+            return
         leave = t.leave
-        if leave is not None and (got is None or got > leave.change):
+        if leave is not None and sharp and got is not None:
+            leave.upto = max(leave.upto, got)  # (the page the input secured come sharper: no answer to it)
+        elif leave is not None and (got is None or got > leave.through):
             t.leave = None  # (another picture after the input: the page it secured is left, before this one is had)
             self._turns_leave(leave, now)
         self._turn_seen(thumb)
@@ -613,6 +633,10 @@ class TurnFollowMixin:
         look = getattr(self, "_look_now", None)
         came = look.came if look is not None and look.image is image and look.came is not None else (
             look.at if look is not None and look.image is image else now)
+        if sharp and shown is not None and (shown.settled or shown.cached
+                                            or (shown.gate is not None and shown.gate.confirmed)):
+            self._turns_sharper(shown, image, thumb, detail, got, came, now)
+            return
         self._turns_new(image, thumb, detail, got, came, now)
 
     def _turns_same(self, shown: Shown, got: int | None, now: float, image: Image.Image, thumb: np.ndarray) -> None:
@@ -669,6 +693,32 @@ class TurnFollowMixin:
         self._turns_start(shown)
         self._turns_arm(shown, now)
 
+    def _turns_sharper(self, shown: Shown, image: Image.Image, thumb: np.ndarray, detail: np.ndarray,
+                       got: int | None, came: float, now: float) -> None:
+        """The page on show come sharper once it was confirmed (settled, its job's frame confirmed, or drawn wholly
+        from the cache): a changed frame no input announced - a viewer that draws a page soft first and its sharp
+        picture later than the window took the soft one for the page (a busy computer, a slow network) -, so the page
+        is read anew from it, as a page opened: the confirmation of the job on the soft picture taken back where it
+        still can be (`PageGate.take_back`: its job runs - nothing of it lasts -), that job cancelled, and what a job
+        done on it stored anew dropped from the cache before the sharp picture is read (`Shown.forget`,
+        `ui.live._forget_soft_job`), so that its bubbles are read from the sharp one; a page drawn from the cache is
+        drawn from it again on the sharp picture. A turn waiting stays (`_turns_frame`)."""
+        t = self._turn_state
+        _count(t, "sharper")
+        gate = shown.gate
+        taken_back = gate is not None and gate.take_back()
+        if gate is not None and getattr(self, "_page_gate", None) is gate and self._page_job_runs():
+            self._cancel_page()
+        if t.job_shown is shown:
+            t.job_shown = None
+        self._turns_disarm(t)
+        self._auto_last, self._auto_candidate = None, None  # (the soft picture is no page taken: `_take`)
+        sharp = Shown(image, thumb, detail, got, got, came)
+        sharp.forget = shown.image if gate is not None and not taken_back else None
+        t.shown = sharp
+        self._turns_start(sharp)
+        self._turns_arm(sharp, now)
+
     def _turns_let_go(self, old: Shown) -> None:
         """The picture *old* is the viewer's page no more (another came): its job, started on a frame not confirmed,
         dropped - nothing of it lasts (a turn's leave confirmed it first when a turn left it) - and what the window
@@ -724,7 +774,8 @@ class TurnFollowMixin:
         a frame that is no soft one of a viewer seen to draw soft first and with nothing asked first (the viewer's
         first page, a book to name), its job started at once with a gate confirmed by the settle timer - started
         *settled*, once the timer fired, the gate is confirmed at once. While the worker or the models are busy it
-        waits for them (`_queue`: the look once they are free starts it)."""
+        waits for them (`_queue`: the look once they are free starts it). A page come sharper after its confirmation
+        has what the job on its soft picture stored anew dropped first (`Shown.forget`)."""
         t = self._turn_state
         if not self.auto_var.get() or shown.started:
             return
@@ -742,6 +793,9 @@ class TurnFollowMixin:
             self._take(image, thumb, detail)  # (queued for the models, or the book's name asked first: `_take`)
             return
         shown.waiting = False
+        if shown.forget is not None:
+            soft_frame, shown.forget = shown.forget, None
+            self._forget_soft_job(soft_frame)
         soft = self._looks_soft(image)
         if not soft and self._all_cached(image):
             complete = self._completes()
@@ -871,4 +925,3 @@ class TurnFollowMixin:
         """Whether the following of the turns is on."""
         t = getattr(self, "_turn_state", None)
         return t is not None and t.on
-

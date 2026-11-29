@@ -4,9 +4,10 @@ frames every FRAME_STEP_MS); a new picture started at once on its first frame, i
 with no look (its gate asks the capture in memory), kept after the same fixed time as ever; a turn key leaving the page
 only once the viewer has drawn another picture - its job confirmed by the turn and cancelled as a turned page, a page
 with no job caught for good from the frame the turn secured, nothing for a picture still moving or a key the viewer
-ignored -; a confirmed job giving way to a picture of another page with no turn after LEFT_PAGE_MS. Parts of the App
-are borrowed onto the stand-in of tests/test_follow.py, its worker is tests/test_early_start.py's, time is a fake
-clock; the capture's frames, changes and the frame a turn secures are the test's (`wgc` stood in for)."""
+ignored -; a confirmed job giving way to a picture of another page with no turn after LEFT_PAGE_MS; a sharper picture
+of the page read anew, after the confirmation too, and no answer to a turn. Parts of the App are borrowed onto the
+stand-in of tests/test_follow.py, its worker is tests/test_early_start.py's, time is a fake clock; the capture's
+frames, changes and the frame a turn secures are the test's (`wgc` stood in for)."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -217,10 +218,33 @@ def test_a_picture_that_changes_before_the_fixed_time_drops_its_job_and_starts_a
     assert worker.kept == ["1", "2"]
 
 
-def test_a_sharper_picture_after_the_confirmation_reads_nothing_again(keys):
+def test_a_sharper_picture_after_the_confirmation_is_read_anew_what_the_soft_job_stored_dropped_first(keys):
     w, worker = keys.make()
-    keys.show(w, (0.0, "2s", _page(2, soft=3)), (1.2, "2", _page(2)))
-    assert worker.one("2s").gate.confirmed and worker.of("2") == [] and worker.kept == ["1", "2s"]  # (F5 reads it)
+    came = keys.show(w, (0.0, "2s", _page(2, soft=3)), (1.2, "2", _page(2)))
+    soft, sharp = worker.one("2s"), worker.one("2")
+    assert soft.gate.confirmed_at == pytest.approx(came + KEEP_S, abs=0.002) and soft.how == "done"
+    # (a changed frame no input announced, a sharper picture of the page: read anew from it, the soft job's units
+    # dropped from the cache before it - and the viewer known to draw a page soft first from now on)
+    assert sharp.start == pytest.approx(came + 1.2, abs=0.011) and sharp.gate.confirmed
+    assert worker.kept == ["1", "2s", "2"] and _counts(w)["sharper"] == 1
+    assert [u.fingerprint for r in w.pipeline.forgotten for u in r.units] == ["2s"]
+    assert w._draws_soft_first()
+
+
+def test_a_sharper_picture_while_the_confirmed_soft_job_runs_takes_its_confirmation_back(keys):
+    w, worker = keys.make(ask_s=3.0)
+    came = keys.show(w, (0.0, "2s", _page(2, soft=3)), (1.2, "2", _page(2)), run=6.0)
+    soft, sharp = worker.one("2s"), worker.one("2")
+    assert soft.gate.confirmed_at is not None and soft.gate.state == "dropped" and soft.discarded  # (nothing lasts)
+    assert soft.cancel.is_set() and sharp.start >= came + 1.2 and sharp.how == "done"
+    assert worker.kept == ["1", "2"] and w.pipeline.forgotten == []  # (nothing of the soft job to drop)
+
+
+def test_once_a_page_came_sharper_the_soft_picture_of_the_next_is_not_read(keys):
+    w, worker = keys.make()
+    keys.show(w, (0.0, "2s", _page(2, soft=3)), (0.3, "2", _page(2)))  # (the viewer draws a page soft first)
+    keys.show(w, (0.0, "3s", _page(3, soft=3)), (0.3, "3", _page(3)))
+    assert worker.of("3s") == [] and worker.one("3").gate.confirmed and worker.kept == ["1", "2", "3"]
 
 
 # ------------------------------------------------------------------ a turn
@@ -234,6 +258,17 @@ def test_a_turn_key_confirms_the_page_it_leaves_and_cancels_its_job_as_a_turned_
     assert two.cancel.is_set() and getattr(two.cancel, "keeps_answered", False)  # (turned away from: `turn_away`)
     assert two.cancel.turn_facts["by"] == "key" and two.cancel.turn_facts["still_ms"] == pytest.approx(300.0)
     assert three.start >= came + 0.33 and _counts(w)["left_job"] == 1 and _counts(w)["confirmed_by_turn"] == 1
+
+
+def test_the_page_s_own_sharper_picture_is_no_answer_to_a_turn_and_its_soft_job_is_never_confirmed_by_it(keys):
+    w, worker = keys.make(ask_s=3.0)
+    came = keys.clock.now + 0.3
+    keys.press(w, came + 0.3)  # (the reader turns while page 2 is still soft)
+    keys.show(w, (0.0, "2s", _page(2, soft=3)), (0.33, "2", _page(2)), (0.5, "3", _page(3)))
+    soft, sharp = worker.one("2s"), worker.one("2")
+    assert soft.gate.confirmed_at is None and soft.gate.dropped_at == pytest.approx(came + 0.33)
+    assert sharp.gate.confirmed_at == pytest.approx(came + 0.5)  # (by the turn, at the next page: the page it left)
+    assert sharp.cancel.is_set() and _counts(w)["left_job"] == 1 and _counts(w)["confirmed_by_turn"] == 1
 
 
 def test_a_turn_while_the_picture_still_moves_keeps_nothing_of_the_page_left(keys):
@@ -305,3 +340,4 @@ def test_back_on_the_job_s_page_before_left_page_ms_the_job_goes_on(keys):
     two = worker.one("2")
     assert not two.cancel.is_set() and two.how == "done" and worker.of("3") == []
     assert _counts(w).get("left_by_frames", 0) == 0
+

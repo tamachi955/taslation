@@ -475,8 +475,8 @@ shows it, as before.
 reader's turns by the keys and the wheel they give the viewer, seen first through Windows' low-level hooks and passed
 on unchanged (`CallNextHookEx`: nothing swallowed, nothing sent again); TASlation still sends the viewer nothing.
 `follow_turns = "frames"` is the following by the viewer's frames as it was (`ui.live`: frame counts every
-`FRAME_STEP_MS`, a capture every `auto_interval_ms`, the catch on sight, the recheck, the retake and the take-back); it
-stays until "keys" has been confirmed on the real viewer and goes then, with what only it needs.
+`FRAME_STEP_MS`, a capture every `auto_interval_ms`, the catch on sight, the recheck and the retake); it stays until
+"keys" has been confirmed on the real viewer and goes then, with what only it needs.
 
 * A turn key with the viewer in front (the arrows, Space, Page Up/Down, Home, End; no Ctrl, Alt or Windows key), or a
   wheel tick over the viewer's window (in Reader mode; while editing the lettering's window takes the mouse), holds the
@@ -490,7 +490,10 @@ stays until "keys" has been confirmed on the real viewer and goes then, with wha
   (`moving`: a step of a slide) or one the window knows soft.
 * A new picture is read at once and kept once it has stood still `KEEP_SETTLES` times `settle_ms` (0.8 s), measured by
   one one-shot timer from the frame's arrival; its job asks the model as soon as it is read, its gate answered from the
-  capture in memory (`PageGate.still`). Nothing is read again after that: F5.
+  capture in memory (`PageGate.still`). Nothing watches it after that, but a changed frame showing the page sharper
+  (a viewer that draws a page soft first) reads it anew - what the job on the soft picture kept taken back or dropped
+  from the cache first - and from then on that viewer's soft pictures wait to settle; the page's own sharper picture
+  is no answer to a turn waiting.
 * Nothing polls the viewer: the heartbeat (`FOLLOW_STEP_MS`) takes Windows' notes of the windows and the looks asked
   for, and a frame of bytes of its own (`wgc.add_change_listener`) wakes the window once (`Waker`). A capture session
   of the viewer that ended - no frame would wake the window again - is started again by a look every `wgc.RETRY_S` at
