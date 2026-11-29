@@ -2665,6 +2665,22 @@ def reading_frame(app: Any, image: Image.Image, facts: Any) -> Image.Image:
     return read
 
 
+def secured_frame(app: Any, image: Image.Image, facts: Any) -> Image.Image | None:
+    """The frame a page turn secured (`ui.turnfollow`: the page the reader leaves, read behind the reader) as it is
+    read: with the rows of bars painted over as `reading_frame` paints them, whether or not they have stayed BAR_WAIT_S
+    - the page is left, and no frame of it without them will come -; None for a frame to wait out of another kind (a
+    loading one, half of a spread drawn: `frame_look`)."""
+    found = frame_look(app, image, facts)
+    if found.kind is not None:
+        return None
+    if not found.bands:
+        return image
+    read = Image.fromarray(st.masked(facts.rgb(), found.bands, found.ground))
+    read.info[LOOK_INFO] = painted_look(app, image, facts)
+    read.info[PAINTED_INFO] = found.bands
+    return read
+
+
 def read_under_bars(app: Any, image: Image.Image) -> bool:
     """Whether the page on show in *image* (a frame with no bars painted over: they have gone) was last read from a
     frame with bars painted over (`reading_frame`) and a bubble read reaches the rows painted over (CUT_PX: cut at a

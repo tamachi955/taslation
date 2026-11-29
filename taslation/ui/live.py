@@ -393,6 +393,13 @@ def follow_decision(mode: str, owner: str, *, following: bool, look_due: bool, p
     return "idle"
 
 
+def _turns_on(window: Any) -> bool:
+    """Whether *window* follows the page turns by the reader's keys (`ui.turnfollow.TurnFollowMixin`, follow_turns =
+    "keys"): its heartbeat, its looks and its viewer chosen are that following's then."""
+    t = getattr(window, "_turn_state", None)
+    return t is not None and bool(getattr(t, "on", False))
+
+
 @dataclass
 class Taken:
     """A frame taken as the page (follow = "events"), for the looks after it: the frame, its thumbnail and its fine
@@ -1026,8 +1033,9 @@ class LiveViewMixin(BlackViewerMixin):
 
     def _beat(self) -> int:
         """One heartbeat: Windows' notes taken in (`_take_notes`) and what `follow_decision` says done; while a window
-        of TASlation's is in front the viewer kept directly under it (`order.beat`). Returns the ms to the next
-        heartbeat."""
+        of TASlation's is in front the viewer kept directly under it (`order.beat`). With the following of the turns
+        on (`ui.turnfollow`, follow_turns = "keys") only the looks asked for are its (`_turns_beat`): no frame count,
+        no poll. Returns the ms to the next heartbeat."""
         f = self._follower()
         order.beat(self)
         if f.mode != "events":
@@ -1036,6 +1044,9 @@ class LiveViewMixin(BlackViewerMixin):
             return self.settings.auto_interval_ms
         self._take_notes(f)
         if self._black_beat():
+            return FOLLOW_STEP_MS
+        if _turns_on(self):
+            self._turns_beat(f)
             return FOLLOW_STEP_MS
         now = time.monotonic()
         self._note_input(f, now)
@@ -1078,8 +1089,11 @@ class LiveViewMixin(BlackViewerMixin):
 
     def _tick(self) -> None:
         """Follow = "poll": the capture of every auto_interval_ms (`_poll`). Follow = "events": the viewer looked at
-        once, now (`_look`) - also what a request that waited for the models or for a job does (`_run_queued`)."""
-        if self._follows_events():
+        once, now (`_look`; the following of the turns' `_turns_look` while it is on) - also what a request that
+        waited for the models or for a job does (`_run_queued`)."""
+        if _turns_on(self):
+            self._turns_look()
+        elif self._follows_events():
             self._look()
         else:
             self._poll()
@@ -1487,6 +1501,12 @@ class LiveViewMixin(BlackViewerMixin):
         f.look_at = 0.0  # the viewer as it is now, whoever is in front (`Following.unseen`)
         f.size = self._window_size(events.viewer) if events.viewer else None  # (its notes that it moved tell from it)
         self._watch_own_window()
+        begin = getattr(self, "_turns_begin", None)  # (follow_turns = "keys": `ui.turnfollow` follows the turns)
+        if begin is not None:
+            try:
+                begin()
+            except Exception:  # noqa: BLE001 - followed by frames, as before
+                pass
         return f
 
     def _follows_events(self) -> bool:
@@ -1495,7 +1515,14 @@ class LiveViewMixin(BlackViewerMixin):
         return f is not None and f.mode == "events"
 
     def _stop_events(self, f: Following) -> None:
-        """Back to polling, the hooks removed."""
+        """Back to polling, the hooks removed (and the following of the turns ended: the viewer's frames followed by
+        the poll, as before)."""
+        end = getattr(self, "_turns_end", None)
+        if end is not None:
+            try:
+                end()
+            except Exception:  # noqa: BLE001 - polled all the same
+                pass
         self._end_follow()
         if f.events is not None:
             f.events.close()
@@ -1517,6 +1544,8 @@ class LiveViewMixin(BlackViewerMixin):
         f.owner = foreground_owner(foreground_window(), f.events.viewer)
         f.look_at, f.unseen = 0.0, True
         f.moved, f.size = None, self._window_size(f.events.viewer) if f.events.viewer else None
+        if _turns_on(self):
+            self._turns_watch(self.selected.hwnd if self.selected is not None else 0)
 
     def _look_soon(self) -> None:
         """Follow = "events": the viewer looked at at the next heartbeat (the capture area changed: Auto reads the
@@ -1525,7 +1554,14 @@ class LiveViewMixin(BlackViewerMixin):
             self._following.look_at = 0.0
 
     def destroy(self) -> None:
-        """The window goes: Windows' window events are unhooked first, so that no note comes in after it."""
+        """The window goes: Windows' window events are unhooked first, so that no note comes in after it, and the
+        following of the turns ended (its hooks removed, `_turns_end`)."""
+        end = getattr(self, "_turns_end", None)
+        if end is not None:
+            try:
+                end()
+            except Exception:  # noqa: BLE001 - the window goes all the same
+                pass
         f = getattr(self, "_following", None)
         if f is not None and f.events is not None:
             self._stop_events(f)

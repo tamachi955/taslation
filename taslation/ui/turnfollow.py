@@ -259,7 +259,7 @@ class TurnFollowMixin:
         """The following of the turns ended (the window closes): the hooks removed, the listener and the waker let go,
         the timers cancelled, what was held let go."""
         t = getattr(self, "_turn_state", None)
-        if t is None:
+        if t is None or not t.on:
             return
         t.on = False
         wgc.remove_change_listener(self._turns_on_frame)
@@ -314,7 +314,8 @@ class TurnFollowMixin:
             out.update({"woken": float(t.waker.wakes), "wake_events": float(t.waker.sent),
                         "wake_failed": float(t.waker.failed)})
         if t.hooks is not None:
-            out.update({"hook_installs": float(t.hooks.installs), "hook_notices": float(t.hooks.notices)})
+            out.update({"hook_installs": float(t.hooks.installs), "hook_notices": float(t.hooks.notices),
+                        "hook_refused": float(t.hooks.refused)})
         return out
 
     # ------------------------------------------------------------------ the wake
@@ -345,14 +346,18 @@ class TurnFollowMixin:
 
     def _turns_beat(self, f: Any) -> None:
         """`ui.live`'s heartbeat with the following of the turns on (Windows' notes taken in already): a look that is
-        due, or a changed frame that came while another program was in front, now that it is not."""
+        due, or a changed frame that came while another program was in front, now that it is not. Nothing while
+        another program is in front, but for a viewer just chosen (`Following.unseen`), as `ui.live.follow_decision`
+        has it: its coming back to the front is a look (`_take_notes`)."""
         t = self._turn_state
         now = time.monotonic()
+        if f.owner == "other" and not f.unseen:
+            return
         if f.look_at is not None and now >= f.look_at:
             f.look_at = None
             t.deferred = False
             self._turns_look()
-        elif t.deferred and f.owner != "other":
+        elif t.deferred:
             t.deferred = False
             self._turns_look()
 
@@ -471,20 +476,24 @@ class TurnFollowMixin:
 
     def _turns_secured_image(self, held: Any) -> Image.Image | None:
         """The frame a turn secured, as the window reads a capture: cut to the client area (`capture.frame_image`) and,
-        in see-through mode, with the rows of bars painted over (`seethrough.reading_frame`). None when it is not of
-        the window's size now."""
+        in see-through mode, with the rows of bars painted over (`seethrough.secured_frame`). None when it is not of
+        the window's size now, or is a frame to wait out (loading, half of a spread drawn)."""
         win = getattr(self, "selected", None)
         if win is None:
             return None
         image = frame_image(win.hwnd, held.frame)
         if image is None:
             return None
-        _count(self._turn_state, "secured_cut")
+        t = self._turn_state
+        _count(t, "secured_cut")
         if seethrough.on(self):
             try:
-                image = seethrough.reading_frame(self, image, _facts(self, image))
+                read = seethrough.secured_frame(self, image, _facts(self, image))
             except Exception:  # noqa: BLE001 - read as captured
-                pass
+                read = image
+            if read is None:
+                _count(t, "secured_waits")
+            return read
         return image
 
     def _turns_catch(self, image: Image.Image, facts: dict[str, Any], shown_s: float) -> str:
@@ -583,7 +592,7 @@ class TurnFollowMixin:
                 self._turn_seen(thumb)
                 self._show_live(image, thumb)
                 f.seen = thumb
-                self._turns_same(shown, got, now)
+                self._turns_same(shown, got, now, image, thumb)
                 return
         leave = t.leave
         if leave is not None and (got is None or got > leave.change):
@@ -597,9 +606,12 @@ class TurnFollowMixin:
             look.at if look is not None and look.image is image else now)
         self._turns_new(image, thumb, detail, got, came, now)
 
-    def _turns_same(self, shown: Shown, got: int | None, now: float) -> None:
+    def _turns_same(self, shown: Shown, got: int | None, now: float, image: Image.Image, thumb: np.ndarray) -> None:
         """A capture of the very picture on show: its newest change noted (its gate's *still* asks against it), its
-        gate told it is on show, and a page that waited for the worker or the models started now."""
+        gate told it is on show, and a page that waited for the worker or the models started now. In see-through mode,
+        a page read with the viewer's bars painted over whose bars have gone has the bubbles they cut read now
+        (`seethrough.after_bars`, as `ui.live`'s look does: no recheck of the frame - the page's own pixels, which
+        the bars hid)."""
         t = self._turn_state
         _count(t, "same")
         if got is not None and shown.change is not None:
@@ -615,6 +627,10 @@ class TurnFollowMixin:
             self._turns_start(shown, settled=shown.settled)
         elif not shown.started and not shown.waiting and shown.settled and not shown.held_soft and not shown.held:
             self._turns_start(shown, settled=True)  # (asked again: a look once the models or a job were done)
+        elif (shown.started and self.auto_var.get() and seethrough.on(self) and not self.busy
+              and seethrough.after_bars(self, image)):
+            _count(t, "after_bars")
+            self._take_retake(image, thumb)
 
     def _turns_new(self, image: Image.Image, thumb: np.ndarray, detail: np.ndarray, got: int | None, came: float,
                    now: float) -> None:
@@ -847,8 +863,3 @@ class TurnFollowMixin:
         t = getattr(self, "_turn_state", None)
         return t is not None and t.on
 
-
-def keys_on(window: Any) -> bool:
-    """Whether *window* follows the turns by the keys (`TurnFollowMixin`), for `ui.live`'s hand-over."""
-    t = getattr(window, "_turn_state", None)
-    return t is not None and bool(t.on)

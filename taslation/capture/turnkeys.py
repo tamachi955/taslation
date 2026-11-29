@@ -161,6 +161,7 @@ class TurnKeys:
         """What the callback has done and cost so far (the analysis log's numbers: `ui.measure`)."""
         calls, turns = self.calls, self.turns
         return {"calls": calls, "turns": turns, "not_front": self.not_front,
+                "call_ms_total": round(self.call_ms_total, 3), "turn_ms_total": round(self.turn_ms_total, 3),
                 "call_ms_max": round(self.call_ms_max, 3),
                 "call_ms_mean": round(self.call_ms_total / calls, 4) if calls else 0.0,
                 "turn_ms_max": round(self.turn_ms_max, 3),

@@ -136,7 +136,13 @@ def _counters(app: Any) -> dict[str, dict[str, float]]:
         timed = numbers(watch.counters()) if callable(getattr(watch, "counters", None)) else {}
     except Exception:  # noqa: BLE001 - the log never stops the window
         timed = {}
+    follow = getattr(app, "_turns_counters", None)  # (the following of the turns: `ui.turnfollow`)
+    try:
+        turns = numbers(follow()) if callable(follow) else {}
+    except Exception:  # noqa: BLE001 - the log never stops the window
+        turns = {}
     return {"over": numbers(counts if isinstance(counts, dict) else {}),
+            "follow": {k: v for k, v in turns.items() if not k.endswith(("_max", "_mean"))},  # (sums alone)
             "guarded": numbers(getattr(app, "_see_guarded", None)),
             "foreground": numbers(getattr(app, "_see_foreground", None)),
             "front": numbers(getattr(app, "_see_front", None)),
@@ -198,6 +204,26 @@ def ui_line(app: Any) -> dict[str, Any] | None:
     return analysis.write(line)
 
 
+def follow_line(app: Any) -> dict[str, Any] | None:
+    """The window closes: the ``"type": "follow"`` line of the following of the turns for the session (`ui.turnfollow`,
+    `TurnFollowMixin._turns_counters`: its wakes, looks, captures and comparisons, the pictures opened, confirmed and
+    dropped, the turns by how they came and their leaves by outcome, the hooks' callback's calls and times - the
+    longest and the mean in ms - and installs, the frame bytes a turn held at the most); None while the log is off or
+    the following of the turns never ran."""
+    counters = getattr(app, "_turns_counters", None)
+    if not analysis.on() or not callable(counters):
+        return None
+    try:
+        values = counters()
+        if not values:
+            return None
+        return analysis.write({"type": "follow", "by": "keys",
+                               **{k: (int(v) if float(v).is_integer() else round(float(v), 4))
+                                  for k, v in sorted(values.items())}})
+    except Exception:  # noqa: BLE001 - the window closes whatever happens here
+        return None
+
+
 def on_result(app: Any, result: Any) -> None:
     """A finished page reaches the window (before it becomes ``last_result``): the ``ui`` line of the page before."""
     if not analysis.on():
@@ -217,6 +243,7 @@ def close(app: Any) -> None:
             ui_line(app)
     except Exception:  # noqa: BLE001 - the window closes whatever happens here
         pass
+    follow_line(app)
     session = getattr(app, "_measure", None)
     if session is not None:
         app._measure = None
@@ -289,7 +316,8 @@ def switch_on(app: Any, ask: bool = True) -> bool:
         return bool(front) and (front == viewer_root() or devmeasure.window_pid(front) == me)
 
     watch = devmeasure.InputWatch(session.input, in_front, lambda hwnd: devmeasure.window_pid(hwnd) == me,
-                                  lambda hwnd: bool(hwnd) and devmeasure.root_of(hwnd) == viewer_root())
+                                  lambda hwnd: bool(hwnd) and devmeasure.root_of(hwnd) == viewer_root(),
+                                  hooks=getattr(app, "_turn_hooks", None))  # (the following of the turns' own)
     watch.start()
     app._measure_watch = watch
     log.info("developer measuring on")

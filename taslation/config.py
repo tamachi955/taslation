@@ -302,6 +302,13 @@ class Settings:
     # caught for good and kept apart from the book's cache until the page is shown again and found to be the very
     # same picture (else thrown away and read anew); false: such a page is not caught, as before
     catch_on_sight: bool = True
+    # how the reader's page turns are followed with follow = "events" (`ui.turnfollow`): "keys" (the default) - a turn
+    # key with the viewer in front, or the wheel over it, seen before the viewer gets it and passed on unchanged, holds
+    # the picture on show then as the page left (caught for good behind the reader once the viewer draws another
+    # picture), and a new picture is read at once and kept once it has stood still KEEP_SETTLES times settle_ms; no
+    # look every auto_interval_ms, no recheck after that (F5 reads the page again) - | "frames" (as before: the
+    # viewer's frames watched, early_start and catch_on_sight as above; to be removed once "keys" has been confirmed)
+    follow_turns: str = "keys"
 
     # --- app ---
     # the mode at the start (the left side pane's Reader mode, `ui.see_edit`): "translator" (editing: the page's
@@ -432,6 +439,8 @@ class Settings:
             raise ConfigError("theme must be 'system', 'light' or 'dark'")
         if self.follow not in ("events", "poll"):
             raise ConfigError("follow must be 'events' or 'poll'")
+        if self.follow_turns not in ("keys", "frames"):
+            raise ConfigError("follow_turns must be 'keys' or 'frames'")
         if self.role not in ("reader", "translator"):
             raise ConfigError("role must be 'reader' or 'translator'")
         if self.update_check not in ("off", "daily"):

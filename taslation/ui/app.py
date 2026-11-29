@@ -116,6 +116,7 @@ from .replace import ReplaceMixin
 from .formats import FormatMixin
 from .selection import SelectionMixin
 from .translator import TOOLBAR_GAP, TranslatorMixin
+from .turnfollow import TurnFollowMixin
 from .viewers import ViewerMixin, named_window
 from .wrap import is_cjk, wrap_line, wrap_text
 
@@ -172,14 +173,15 @@ def first_target(state_dir: Path, configured: str, window_language: str, first_s
     return configured
 
 
-class App(StatusMixin, LiveViewMixin, JobsMixin, TranslatorMixin, ReplaceMixin, FormatMixin, SelectionMixin,
-          ViewerMixin, SideMixin, ModelSwitchMixin, AreaMixin, seethrough.HiddenWindowMixin, tk.Tk):
+class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixin, ReplaceMixin, FormatMixin,
+          SelectionMixin, ViewerMixin, SideMixin, ModelSwitchMixin, AreaMixin, seethrough.HiddenWindowMixin, tk.Tk):
     """The program's Tk root. Its state is made here (`__init__`), and its widgets (`_build_ui`, again after a
     language switch); the small dialogs open from here. What it does comes from the mixins: the status line and the
-    busy state (`status`), the capture, the live frame and Auto (`live`), the worker, its events and the requests
-    (`jobs`), the Translator role's regions, which editing works on (`translator`; several regions selected and the
-    reading-order numbers: `selection`), the viewer list, the area and the offline guard (`viewers`), the screens
-    behind for the right pane (`side`), the root never on the screen (`seethrough.HiddenWindowMixin`)."""
+    busy state (`status`), the following of the page turns by the reader's keys (`turnfollow`), the capture, the live
+    frame and Auto (`live`), the worker, its events and the requests (`jobs`), the Translator role's regions, which
+    editing works on (`translator`; several regions selected and the reading-order numbers: `selection`), the viewer
+    list, the area and the offline guard (`viewers`), the screens behind for the right pane (`side`), the root never
+    on the screen (`seethrough.HiddenWindowMixin`)."""
 
     def __init__(self, settings: Settings, window_query: str | None = None, book: str | None = None, auto: bool = True):
         set_app_id()
@@ -694,6 +696,9 @@ class App(StatusMixin, LiveViewMixin, JobsMixin, TranslatorMixin, ReplaceMixin, 
         `Pipeline.drop_unconfirmed`, after the steps between, which give its worker the time to put it back itself):
         neither the stage times nor the cache written at the close hold anything of it (`Pipeline.to_save`)."""
         updates.stop(self)  # a look for a new version under way ends with the window
+        turns_end = getattr(self, "_turns_end", None)
+        if turns_end is not None:
+            turns_end()  # (no turn handled while the window closes: the hooks removed, `ui.turnfollow`)
         end_page_job(self)
         close_backlog(self)
         self._release_model()

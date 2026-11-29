@@ -230,6 +230,17 @@ def no_real_hot_key(monkeypatch):
     monkeypatch.setattr(overlay, "viewer_in_front", lambda viewer: False)
 
 
+@pytest.fixture(autouse=True)
+def no_real_input_hooks(monkeypatch):
+    """No test installs Windows' low-level keyboard and mouse hooks (`capture.turnkeys.Hooks`: the following of the
+    turns' and developer measuring's - every key and click of the person's own on this machine would pass through the
+    tests' process while they run): their thread never starts. The tests of what the hooks' callback does call
+    `TurnKeys.on_input` themselves."""
+    from taslation.capture import turnkeys
+
+    monkeypatch.setattr(turnkeys.Hooks, "start", lambda self: False)
+
+
 def _real_state_folder(state_dir) -> bool:
     """Whether *state_dir* is (or is in) a state folder of this machine's own: the home folder's, by any of the
     project's names."""

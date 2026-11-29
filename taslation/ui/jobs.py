@@ -74,6 +74,7 @@ from .dialogs.review import review_rows
 from .book_fields import kept_name, offer_standard_name
 from .dialogs.start import ColophonOffer, StandardNameOffer, StartDialog
 from .trouble import DOWN_CODES, cpu_page_seconds, ollama_compute
+from .turnfollow import pump as turns_pump
 from .progress import LOADING, SLOW, Filling, asks_model, code_of, progress_line, reads_page, rendered
 
 LOG = logging.getLogger(__name__)
@@ -988,6 +989,8 @@ class JobsMixin:
                                                    **({"reuse": False} if again is not None else {}))  # (again: all)
             except Cancelled:  # Stop, or a new page: nothing of this page reached the cache (but what a new page keeps)
                 if tracking is not None:  # (turned past: caught by the backlog, or not; when: the analysis log's)
+                    # (how the turn came, the following of the turns': its turned_past line's, `ui.turnfollow`)
+                    tracking.turn_facts = dict(getattr(cancel, "turn_facts", None) or {})
                     tracking.cancelled(keeps_answered(cancel), work, at=getattr(cancel, "turned_at", None))
                 self._post("page_cancelled", gate=gate, discarded=getattr(work, "kept", True) is False,
                            stored=list(getattr(work, "stored", None) or ()),
@@ -1104,7 +1107,8 @@ class JobsMixin:
     # ------------------------------------------------------------------ events
     def _poll_events(self) -> None:
         """The worker's events handled on the Tk thread: every EVENTS_BUSY_MS while a job runs (a page from the cache
-        is drawn the moment it is done), every EVENTS_IDLE_MS otherwise."""
+        is drawn the moment it is done), every EVENTS_IDLE_MS otherwise; and a wake of the following of the turns that
+        did not reach the Tk thread (`turnfollow.pump`)."""
         try:
             while True:
                 kind, data = self._events.get_nowait()
@@ -1116,7 +1120,7 @@ class JobsMixin:
             pass
         finally:
             for step in (self._flush_fill, self._flush_busy, self._watch_page, self._watch_trouble,
-                         self._watch_set_aside, lambda: backlog_tick(self)):
+                         self._watch_set_aside, lambda: backlog_tick(self), lambda: turns_pump(self)):
                 try:
                     step()
                 except Exception:  # noqa: BLE001 - never stop the event pump
