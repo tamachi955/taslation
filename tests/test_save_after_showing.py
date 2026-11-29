@@ -12,6 +12,7 @@ from helpers import EN_TEXTS, FakeOcr
 from PIL import Image
 
 from taslation import cache as cachemod
+from taslation import pipeline as pipeline_mod
 from taslation.cache import BookCache, CacheStore
 from taslation.config import Settings
 from taslation.messages import Cancelled
@@ -181,7 +182,10 @@ def test_the_page_job_shows_the_page_then_saves_it(sample_page, settings, monkey
     assert q.save_error and q.cache.dirty
 
 
-def test_a_stopped_page_job_saves_what_it_stored(sample_page, settings, saves):
+def test_a_stopped_page_job_saves_what_it_stored(sample_page, settings, saves, monkeypatch):
+    # (stopped in the page's render at its end, after its storing: with each region finished as it comes, its erase is
+    # done while the model writes, before the page is stored - tests/test_finish_per_region.py)
+    monkeypatch.setattr(pipeline_mod, "FINISH_PER_REGION", False)
     p = _pipeline(settings, "Stopped job")
     cancel = threading.Event()
     real = p._erase_kept

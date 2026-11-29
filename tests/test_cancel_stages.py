@@ -255,10 +255,12 @@ def test_a_cancel_during_the_review_keeps_nothing_of_the_page(sample_page, setti
     assert len(p.shown_pages) == 0
 
 
-def test_a_cancel_in_the_render_keeps_the_page_stored_whole_and_whole_erases(sample_page, settings):
+def test_a_cancel_in_the_render_keeps_the_page_stored_whole_and_whole_erases(sample_page, settings, monkeypatch):
     """A cancel between two regions of the render: the page unit was stored and saved before (whole), the erase done
     is kept whole, the half-lettered page is shown nowhere and kept nowhere; shown again, the page comes out as a page
-    from that cache comes out of a session that never stopped."""
+    from that cache comes out of a session that never stopped. (The page's render at its end: with each region finished
+    as it comes, its erase is done while the model writes - a stop then, tests/test_finish_per_region.py.)"""
+    monkeypatch.setattr(pipeline_mod, "FINISH_PER_REGION", False)
     cancel = threading.Event()
     p = _pipeline(settings, book="Stopped")
     real = p._erase_kept

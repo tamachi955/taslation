@@ -243,6 +243,16 @@ then the stages and helpers (total, share, median and 95th percentile per page),
 the regions each helper changed, the counts, the window's lines and the edits. Copy a report gets the same tables as an
 `[analysis]` section while the log is on.
 
+A page finished region by region (`pipeline.FINISH_PER_REGION`, with `size_caps = "original"`) counts its groups
+finished (`finish.groups`, the regions finished together because their parts written meet), the regions in them
+(`finish.regions`), the final patches sent while the model still wrote (`finish.sent`), the regions left for the page's
+end (`finish.at_end`), and the pages rendered whole after all (`finish.redone`, with the fact `finish_redone`: why -
+`text` a final translation changed, `region`, `cap`, `bounds`, `rooms`, `order`, `left`, `apart`, `late` something it
+hung on changed, `erase_reach` or `ink_reach` an erase or a lettering past the part it was given, `error` a failure);
+the time of each group's erase and lettering is `finish`, spent on the drafts' thread while the model writes on, and the
+first lettering's time (`first_letter_ms`) is that of the first draft or final patch. `finish.sent` against the page's
+regions translated is how much of the page was finished before its end; `finish.redone` should stay rare.
+
 ### A page's time budget and the helpers' risks
 
 Every page read has a time budget (`taslation/budget.py`): `PAGE_BUDGET_S`, 15 s, where torch has CUDA up, and

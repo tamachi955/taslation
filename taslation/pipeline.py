@@ -130,9 +130,10 @@ from .annotations import LetteringStyle, RegionStyle, ink_of
 from .render import covers, drawable, strip_marks
 from .render.erase import LINK_LEVELS, MANUAL_KINDS, erase_strokes
 from .render.fonts import script_of
-from .render.rooms import in_own_room, room_mask, shifted, share_rooms
-from .render.typeset import (FIT_KINDS, QUARTER_TURNS, TURN_TALL, UNCAPPED_KINDS, Lettered, TextFormat, fitted_frame,
-                              frames_for, ink_rgb, letter_text, overrun_region, page_caps, region_cap, tried)
+from .render.rooms import holds_text, in_own_room, room_mask, shifted, share_rooms
+from .render.typeset import (FIT_KINDS, OVERRUN_PX, QUARTER_TURNS, TURN_TALL, UNCAPPED_KINDS, Lettered, TextFormat,
+                              fitted_frame, frames_for, ink_rgb, letter_text, overrun_region, page_caps, region_cap,
+                              tried)
 from .render.vertical import layout_stacked, stacked_room
 from .translate import TranslationError, Translator
 from .translate import base as _base
@@ -611,6 +612,27 @@ def erases(region: Any) -> bool:
     return (region.status == "translated" and bool(region.translated_text)) or region.status == ERASED
 
 
+@dataclass
+class _Done:
+    """How `PageFill` finished a region for good (`_finish_group`): what its pixels hung on then, checked again at the
+    page's end (`PageFill._stands`)."""
+
+    seq: int  # its group's number, in the order the groups were finished
+    text: str  # its translation ("": erased only)
+    read: Box  # the parts of the page its erase and lettering read and write (`Pipeline.finish_bounds`)
+    write: Box
+    room: tuple[bool, Box]  # whether it was lettered in a room of its own (`_art_room`), and that room's box
+    cap: int
+    mask_before: np.ndarray  # its mask before its erase, and after it (the very array)
+    mask: np.ndarray
+    ceded: Any  # the part of its room it gave up (the very object)
+    large: Any
+    style: str
+    tag: str
+    erased: bool  # erased only (`ERASED`)
+    box: tuple[Any, Any, Any]  # its box, text box and lettering box
+
+
 class PageFill:
     """How a page fills in while it is translated, told through *emit*(kind, data) for a window to draw:
 
@@ -623,7 +645,8 @@ class PageFill:
     * ``translated``: {"index", "text", "box", "patch"} - a region lettered: *patch* is the page in *box* with the
       region erased and *text* typeset in it. A translation that arrives while the model is still writing the
       others is lettered at once; one that changes afterwards (shortened to fit, given the series sheet's
-      renderings) comes again, and one that is dropped comes with "" and the region as it was;
+      renderings) comes again, and one that is dropped comes with "" and the region as it was. With ``"final":
+      True`` the region is finished for good (`final_text`): *patch* is the finished page's in *box*;
     * ``page``: {"image"} - the finished page, rendered from scratch exactly as without the events. A page from the
       cache whose lettering waits for the inpainting model on the art comes twice (`Pipeline._early_look`): first
       with {"image", "early": True}, lettered at once with the paper fill there (after a ``regions`` with no boxes,
@@ -640,12 +663,20 @@ class PageFill:
     `_drafts_pool`), in the order they came, so that the model's next line is asked for at once; `wait` waits for
     them, and `settle` and `finish` do so first: the regions are what the drafts left them (an erase may cut a mask
     back) before anything else of the page looks at them. The sizes the drafts measure are kept for the page while
-    nothing a measure depends on changed (`Pipeline.cap_sizes`' *measured*)."""
+    nothing a measure depends on changed (`Pipeline.cap_sizes`' *measured*).
 
-    def __init__(self, pipeline: "Pipeline", rgb: np.ndarray, emit: EventFn):
+    With ``size_caps = "original"`` and the fill erase (`FINISH_PER_REGION`) a region is finished for good on the
+    drafts' thread as soon as its final translation is handed over (`final_text`) and what its pixels hang on is there
+    (`_next_group`: its unit and the units near it read, the regions before it that it hangs on finished, its original
+    lettering measured), with the regions whose parts written meet; the page's end does only what is left
+    (`complete`), or renders the page whole where what was finished cannot stand (`_stands`)."""
+
+    def __init__(self, pipeline: "Pipeline", rgb: np.ndarray, emit: EventFn, cancel: threading.Event | None = None):
         self.pipeline = pipeline
         self.rgb = rgb
         self.emit = emit
+        self.cancel = cancel  # (the page's: a region being finished stops at the next erase or lettering once it is set)
+        self._dropped = False  # (`wait` with *drop*: the page stopped, nothing more of it is finished)
         self.analysed = analysis.current()  # (the page's record in the analysis log: its drafts timed on it)
         self.spending = budget.current()  # (the page's time budget: its drafts spend of it)
         self.regions: list[TextRegion] = []  # the announced regions (held, so their ids stay theirs)
@@ -663,6 +694,24 @@ class PageFill:
         self._early_since: dict[int, float] = {}
         self._early_off = False
         self._early_count = {"early_lettered": 0, "early_withdrawn": 0, "withdrawn_ms": []}
+        # each region finished for good as soon as it may be (`FINISH_PER_REGION`, `page_plan`): the page with the
+        # finished regions erased (`fin_erased`: what an erase reads, as `_render` erases every region before it letters
+        # any) and with them lettered too (`fin_page`: the finished page as far as it goes)
+        s = pipeline.settings
+        self.finishing = False
+        self.units: list[list[TextRegion]] = []  # the page's units' regions in their order (the plans' very lists)
+        self.unit_ready: list[bool] = []  # whether a unit's regions are read and in their order (`ready`)
+        self.blocks: dict[int, list[Box]] = {}  # a unit not ready -> the parts of the page its regions may change
+        self.finals: dict[int, str] = {}  # id(region) -> its final translation ("": none), as `final_text` gave it
+        self.done: dict[int, _Done] = {}  # id(region) -> how it was finished
+        self.final_boxes: dict[int, Box] = {}  # announced index -> the part of the page its final patch covers
+        self.fin_erased: np.ndarray | None = None
+        self.fin_page: np.ndarray | None = None
+        self.spoiled = ""  # why what was finished cannot stand for the page's render ("": it stands)
+        self._closing = False  # (`complete`: every status final)
+        self._groups = 0
+        self._finish_wanted = (FINISH_PER_REGION and getattr(s, "size_caps", "original") != "page"
+                               and getattr(s, "erase_mode", "fill") == "fill")
 
     def link(self, scanned: "ScannedRegion", region: TextRegion) -> None:
         """A scan's *scanned* region is the announced *region*: a translation of the one letters the other."""
@@ -690,6 +739,8 @@ class PageFill:
                 for i, text in sorted(dict(self.shown).items()):
                     if i in self.boxes:
                         self._send(i, text, self.boxes[i])
+                for i, box in sorted(dict(self.final_boxes).items()):  # (and the finished ones, as finished)
+                    self._send(i, self._done_text(i), box, final=True)
             if self.early:  # (and the drafts layer's, from its thread)
                 self._pending.append(_drafts_pool().submit(self._early_resend))
 
@@ -718,6 +769,7 @@ class PageFill:
         stays on show that the page's own lettering does not show."""
         pending, self._pending = self._pending, []
         if drop:
+            self._dropped = True  # (a region being finished stops at its next erase or lettering, `_halt`)
             for job in pending:
                 job.cancel()
         error: BaseException | None = None
@@ -742,7 +794,7 @@ class PageFill:
         try:
             i = self.index.get(id(region))
             text = balance_marks((text or "").strip())
-            if i is None or not text or self.shown.get(i) == text:
+            if i is None or not text or self.shown.get(i) == text or id(region) in self.done:  # (finished for good)
                 return
             if not self.pipeline.real_translation(region.source_text, text):
                 return
@@ -760,8 +812,19 @@ class PageFill:
                            for r in regions])
 
     def settle_texts(self, finals: Sequence[tuple["TextRegion | ScannedRegion", str]]) -> None:
-        """`settle` with the final text of each region given ("": none), once the drafts are done (`wait`)."""
+        """`settle` with the final text of each region given ("": none), once the drafts are done (`wait`). While the
+        page finishes region by region (`finishing`), those that may be are finished first (`_advance`); a finished
+        one whose final text is another spoils what was finished (`complete` renders the page whole)."""
         self.wait()
+        if self.finishing:
+            for r, text in finals:
+                done = self.done.get(id(r))
+                if done is not None and done.text != text:
+                    self.spoiled = self.spoiled or "text"
+                self.finals[id(r)] = text
+            with analysis.adopt(self.analysed), budget.adopt(self.spending):
+                self._advance()
+            finals = [(r, text) for r, text in finals if id(r) not in self.done]
         final = {self.index[id(r)]: text for r, text in finals if id(r) in self.index}
         changed = {i: t for i, t in final.items() if i in self.shown and self.shown[i] != t}
         new = {i: t for i, t in final.items() if t and i not in self.shown}
@@ -777,7 +840,9 @@ class PageFill:
 
     def _cap_shown(self) -> None:
         h, w = self.rgb.shape[:2]
-        self.pipeline.share_rooms(self.regions, (w, h))  # (the same parts as before, the very objects, while unchanged)
+        # (the same parts as before, the very objects, while unchanged; a region finished keeps the part it has)
+        self.pipeline.share_rooms([r for r in self.regions if id(r) not in self.done], (w, h),
+                                  [r for r in self.regions if id(r) in self.done])
         self.pipeline.cap_sizes([self.regions[i] for i in self.shown], list(self.shown.values()),
                                 measured=self._measured if DRAFT_SIZES_KEPT else None, pool=self.regions)
 
@@ -806,10 +871,11 @@ class PageFill:
         """*members* ((region, text, the part of *page* it changed so far, or None)) lettered anew on *page*: the page
         as captured put back where each one changed it, then every one erased and each one lettered
         (`Pipeline.letter_regions`); the part of the page each one changed, in their order."""
+        base = self.fin_page if self.fin_page is not None else self.rgb  # (the page with what is finished on it)
         for _r, _t, box in members:
             if box is not None:
                 x0, y0, x1, y1 = box
-                page[y0:y1, x0:x1] = self.rgb[y0:y1, x0:x1]
+                page[y0:y1, x0:x1] = base[y0:y1, x0:x1]
         return self.pipeline.letter_regions(page, [(r, t) for r, t, _b in members], quick=True)
 
     def _reletter(self, texts: dict[int, str]) -> None:
@@ -822,7 +888,7 @@ class PageFill:
                 self.shown[i] = t
             else:
                 self.shown.pop(i, None)
-        self.work = self.rgb.copy()
+        self.work = (self.fin_page if self.fin_page is not None else self.rgb).copy()  # (what is finished stays)
         self._cap_shown()
         order = sorted(self.shown)
         self.boxes = dict(zip(order, self._redraw(self.work, [(self.regions[i], self.shown[i], None) for i in order])))
@@ -832,12 +898,364 @@ class PageFill:
                 box = _union(box, self.boxes[i])
             self._send(i, texts[i], box)
 
-    def _send(self, i: int, text: str, box: Box) -> None:
+    def _send(self, i: int, text: str, box: Box, final: bool = False) -> None:
         assert self.work is not None
         x0, y0, x1, y1 = box
         patch = Image.fromarray(self.work[y0:y1, x0:x1].copy())
         analysis.lettered(self.analysed)
-        self.emit("translated", {"index": i, "text": text, "box": box, "patch": patch})
+        data = {"index": i, "text": text, "box": box, "patch": patch}
+        if final:  # (a region finished for good: its patch is the finished page's, `_finish_group`)
+            data["final"] = True
+        self.emit("translated", data)
+
+    # --- each region finished for good as soon as it may be (`FINISH_PER_REGION`) ------------------------------------
+    # A region's final patch is its erase and its lettering as the page's render (`Pipeline._render`) does them: every
+    # region erased in the page's order on the page, then each lettered in that order. So it hangs on (1) its final
+    # translation; (2) the parts of the room it shares with its neighbours (`share_rooms`: only those whose rooms meet
+    # its own, and their statuses); (3) the pixels its erase reads (`Pipeline.finish_bounds`: with LaMa its window,
+    # whose fill changes where a neighbour erased first inside it changed the picture - 81-89 % of a hole's pixels, by
+    # up to 137 grey levels, on made-up drawings -, the same fill twice the very pixels), as the regions before it in
+    # the page's order left them and none after it; (4) every erase that writes where it is lettered (its neighbours'
+    # stray-lettering and ground fills among them, which stay within their own box and hole); (5) the lettering of the
+    # regions before it where it is lettered; (6) its cap (`cap_sizes`, `size_caps = "original"`: its own original
+    # lettering, the display size); nothing else. So regions whose parts written meet are finished together (all of
+    # them erased, then each lettered, in the page's order: a group), a group waits for every region before it in the
+    # page's order whose writes meet what it reads or whose reads meet what it writes, and for the units not read yet
+    # (`blocks`) where it may meet them; everything is checked again at the page's end (`complete`).
+
+    def page_plan(self, units: Sequence[tuple[Box, list[TextRegion]]], ready: Sequence[bool]) -> None:
+        """(`Pipeline._process`, once the page's units are known) The page's units (their boxes and their regions, the
+        very lists the page is lettered from, in the page's order) and which are read and in their order already: the
+        page finishes region by region from now on (`FINISH_PER_REGION`, with ``size_caps = "original"`` and the fill
+        erase). A unit not read yet keeps the regions that may be finished off the parts of the page its own regions,
+        as found, may change (`FINISH_GROW_PX` round them and its box, and round each the part `_around` letters in)."""
+        if not self._finish_wanted:
+            return
+        self.finishing = True
+        self.units = [regions for _box, regions in units]
+        self.unit_ready = [bool(ok) for ok in ready]
+        h, w = self.rgb.shape[:2]
+        grow = FINISH_GROW_PX
+        for u, ((box, regions), ok) in enumerate(zip(units, ready)):
+            if not ok:
+                self.blocks[u] = [_grow(tuple(int(v) for v in box), grow, w, h)] + [
+                    _grow(_union(r.bbox, _around(r, self.rgb.shape)), grow, w, h) for r in regions]
+
+    def ready(self, regions: list[TextRegion]) -> None:
+        """(the worker) The unit whose regions are *regions* (that very list) is read and in its order: what of the
+        page may be finished now is, on the drafts' thread."""
+        if not self.finishing:
+            return
+        for u, held in enumerate(self.units):
+            if held is regions:
+                self.unit_ready[u] = True
+                self.blocks.pop(u, None)
+        self.beside(self._advance_task)
+
+    def final_text(self, region: "TextRegion | ScannedRegion", text: str) -> None:
+        """The final translation of *region* (as the page will keep it: spelt as the sheet spells it, its marks
+        balanced; "" none), handed over while the model writes the others: finished for good on the drafts' thread
+        when what it hangs on is there, else lettered as a draft until it is. Without finishing, a draft."""
+        if not self.finishing:
+            self.draft(region, text)
+            return
+        self._pending.append(_drafts_pool().submit(self._final, region, text))
+
+    def _final(self, region: "TextRegion | ScannedRegion", text: str) -> None:
+        with analysis.adopt(self.analysed), budget.adopt(self.spending):
+            done = self.done.get(id(region))
+            if done is not None:
+                if done.text != text:  # (the model wrote the bubble twice: the page's end renders it whole)
+                    self.spoiled = self.spoiled or "text"
+                return
+            self.finals[id(region)] = text
+            self._advance()
+            if id(region) not in self.done and text and self.spoiled != "cancelled":
+                self._drafted(region, text)  # (a draft until what it hangs on is there)
+
+    def _advance_task(self) -> None:
+        with analysis.adopt(self.analysed), budget.adopt(self.spending):
+            self._advance()
+
+    def _writes(self, r: TextRegion) -> bool:
+        """Whether *r* is, or may still be, erased (and lettered) on the page."""
+        if self._closing:
+            return erases(r)
+        if r.status == ERASED:
+            return True
+        final = self.finals.get(id(r))
+        if final is not None:
+            return bool(final) and r.status in ("untranslated", "translated")
+        return r.status == "untranslated" or (r.status == "translated" and bool(r.translated_text))
+
+    def _final_of(self, r: TextRegion) -> str | None:
+        """What *r* is finished with ("": erased only), None while that is not known yet."""
+        if r.status == ERASED:
+            return ""
+        if self._closing:
+            return r.translated_text
+        final = self.finals.get(id(r))
+        if final is not None:
+            return final
+        return r.translated_text if r.status == "translated" and r.translated_text else None
+
+    def _done_text(self, i: int) -> str:
+        r = self.regions[i]
+        done = self.done.get(id(r))
+        return done.text if done is not None else ""
+
+    def _advance(self) -> None:
+        """Every group of regions that may be finished now finished, in the page's order (`_next_group`). A failure
+        spoils what was finished: the page's end renders it whole. So does the page's stop (`_halt`), with nothing
+        raised here: the page's own thread stops where it looks at its cancel, as without finishing (a page whose
+        translation came back is stored whole first; an erase kept is a whole one)."""
+        if not self.finishing or self.spoiled:
+            return
+        try:
+            while not self.spoiled:
+                self._halt()
+                group = self._next_group()
+                if group is None:
+                    return
+                self._finish_group(group)
+        except Cancelled:
+            self.spoiled = self.spoiled or "cancelled"
+        except Exception as e:  # noqa: BLE001 - the page's render does it all then
+            self.spoiled = self.spoiled or f"error:{type(e).__name__}"
+
+    def _halt(self) -> None:
+        """`Cancelled` once the page stopped (its cancel set, or its drafts dropped): nothing more of it is finished."""
+        if self._dropped:
+            raise Cancelled()
+        check_cancel(self.cancel)
+
+    def _placed(self) -> list[tuple[tuple[int, int], TextRegion]]:
+        """The regions of the units read and in their order, with their places in the page's order."""
+        return [((u, k), r) for u, regions in enumerate(self.units) if self.unit_ready[u]
+                for k, r in enumerate(regions)]
+
+    def _next_group(self) -> list[tuple[tuple[int, int], TextRegion]] | None:
+        """The first group (in the page's order) of regions not finished yet that may be finished now, with their
+        places; None when none may."""
+        large = self.pipeline._display_size()
+        writers = [(pos, r) for pos, r in self._placed() if id(r) not in self.done and self._writes(r)]
+        if not writers:
+            return None
+        bounds = [self.pipeline.finish_bounds(self.rgb, r, large) for _pos, r in writers]
+        n = len(writers)
+        parent = list(range(n))
+
+        def find(a: int) -> int:
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+
+        for a in range(n):
+            for b in range(a + 1, n):
+                if _meets(bounds[a][1], bounds[b][1]):  # (their writes meet: finished together)
+                    parent[find(a)] = find(b)
+        groups: dict[int, list[int]] = {}
+        for a in range(n):
+            groups.setdefault(find(a), []).append(a)
+        blocks = [b for u, boxes in self.blocks.items() if not self.unit_ready[u] for b in boxes]
+        for members in sorted(groups.values(), key=lambda g: writers[g[0]][0]):
+            if any(self._final_of(writers[m][1]) is None for m in members):
+                continue
+            if not self._closing and any(_glyph_of(writers[m][1]) <= 0 for m in members):
+                continue  # (a cap that stands in for an original not measured hangs on the book: at the page's end)
+            if any(_meets(bounds[m][1], b) for m in members for b in blocks):
+                continue
+            inside = set(members)
+            if any(writers[p][0] < writers[m][0] and (_meets(bounds[p][1], bounds[m][0])
+                                                     or _meets(bounds[p][0], bounds[m][1]))
+                   for m in members for p in range(n) if p not in inside):
+                continue  # (a region before it that it hangs on, or that hangs on it, is not finished yet)
+            return [writers[m] for m in members]
+        return None
+
+    @analysis.timed("finish")
+    def _finish_group(self, group: Sequence[tuple[tuple[int, int], TextRegion]]) -> None:
+        """*group* (regions with their places, in the page's order) finished for good as `_render` does a page: every
+        one erased on `fin_erased` (from this session's erases where they hold it), then each lettered on `fin_page`,
+        its size, flags and frame kept on it; the patch of each announced one sent (``translated`` with ``final``) from
+        the working copy, which takes the finished pixels. What an erase or a lettering changed outside the parts
+        `Pipeline.finish_bounds` gives spoils what was finished (`complete` renders the page whole)."""
+        p = self.pipeline
+        rgb = self.rgb
+        h, w = rgb.shape[:2]
+        if self.fin_erased is None or self.fin_page is None:
+            self.fin_erased, self.fin_page = rgb.copy(), rgb.copy()
+        if self.work is None:
+            self.work = rgb.copy()
+        regions = [r for _pos, r in group]
+        texts = [self._final_of(r) or "" for r in regions]
+        large = p._display_size()
+        analysis.traced(regions)
+        held = [r for _pos, r in self._placed() if holds_text(r) and all(r is not q for q in regions)]
+        p.share_rooms(regions, (w, h), held)
+        bounds = [p.finish_bounds(rgb, r, large) for r in regions]
+        keys = [p.erase_key(rgb, r) for r in regions]
+        masks = [r.mask for r in regions]
+        takes = not p.foreign_cache()
+        backgrounds: dict[int, tuple[int, int, int]] = {}
+        for k, (r, key, (read, _write, erase)) in enumerate(zip(regions, keys, bounds)):
+            self._halt()  # (the page stopped: what was erased so far is whole, and kept; nothing more is done)
+            x0, y0, x1, y1 = read
+            before = self.fin_erased[y0:y1, x0:x1].copy()
+            bg = p._erase_one(self.fin_erased, r, key, takes)
+            if not _within(_changed_part(read, before, self.fin_erased), erase):
+                self.spoiled = self.spoiled or "erase_reach"
+            if r.status != ERASED and texts[k]:
+                backgrounds[k] = bg
+            else:
+                r.letter_flags, r.fitted = (), ""
+        for _read, write, _erase in bounds:  # (the erases on the finished page; nothing else of the page is there)
+            x0, y0, x1, y1 = write
+            self.fin_page[y0:y1, x0:x1] = self.fin_erased[y0:y1, x0:x1]
+        lettered = sorted(backgrounds)
+        if lettered:
+            p.cap_sizes([regions[k] for k in lettered], [texts[k] for k in lettered],
+                        pool=[r for regions_ in self.units for r in regions_])
+            pil = Image.fromarray(self.fin_page)
+            for k in lettered:
+                self._halt()
+                r = regions[k]
+                done = p._set_text(pil, r, texts[k], backgrounds[k], r.style)
+                r.font_size, r.letter_flags, r.fitted = done.size, done.flags, done.frame
+            after = np.asarray(pil)
+            reach = functools.reduce(_union, [b[1] for b in bounds])  # (what the group's lettering may change)
+            for k in lettered:
+                read, write, _erase = bounds[k]
+                window = _union(read, _around(regions[k], rgb.shape))
+                x0, y0, x1, y1 = window
+                if not _within(_changed_part(window, self.fin_page[y0:y1, x0:x1], after), reach):
+                    self.spoiled = self.spoiled or "ink_reach"
+            for _read, write, _erase in bounds:
+                x0, y0, x1, y1 = write
+                self.fin_page[y0:y1, x0:x1] = after[y0:y1, x0:x1]
+        self._groups += 1
+        analysis.count("finish.groups")
+        analysis.count("finish.regions", len(regions))
+        if self._closing:
+            analysis.count("finish.at_end", len(regions))
+        for k, r in enumerate(regions):
+            room = _art_room(r, (w, h), large)
+            self.done[id(r)] = _Done(seq=self._groups, text=texts[k], read=bounds[k][0], write=bounds[k][1],
+                                     room=(room is not r, room.bbox), cap=r.size_cap, mask_before=masks[k],
+                                     mask=r.mask, ceded=r.ceded, large=r.large, style=repr(r.style), tag=r.tag,
+                                     erased=r.status == ERASED, box=(r.bbox, r.text_box, r.letter_box))
+        for k, r in enumerate(regions):  # (the working copy and the drafts layer's take the finished pixels)
+            i = self.index.get(id(r))
+            x0, y0, x1, y1 = write = bounds[k][1]
+            # (its box grown where its erase or lettering changed the page past it, as a draft's: what lies within its
+            # part written beyond that is the page as captured, or the finished lettering of another of the group's)
+            box = _changed_box(r.bbox, write, rgb[y0:y1, x0:x1], self.fin_page)
+            if i is not None and i in self.boxes:
+                box = _union(box, self.boxes.pop(i))
+            if i is not None:
+                self.shown.pop(i, None)
+            x0, y0, x1, y1 = box
+            self.work[y0:y1, x0:x1] = self.fin_page[y0:y1, x0:x1]
+            if self.early_work is not None:
+                self.early_work[y0:y1, x0:x1] = self.fin_page[y0:y1, x0:x1]
+            if i is not None and not self._closing:
+                self.final_boxes[i] = box
+                self._send(i, texts[k], box, final=True)
+                analysis.count("finish.sent")
+
+    def complete(self, out: np.ndarray, regions: list[TextRegion], cancel: threading.Event | None = None) -> bool:
+        """(`Pipeline._process`, at the page's end, *regions* the page's in its order) What is left of the page
+        finished (every status final now) and *out* made the finished page, where the regions finished one by one
+        stand for the page's render: True. False - `_render` does the page whole, as without finishing - when nothing
+        was finished before the page's end, or what was cannot stand (`_stands`: what a region's pixels hang on
+        changed since, or the page's order put it after one it went before); the analysis log tells why
+        (``finish_redone``)."""
+        if not self.finishing:
+            return False
+        self.wait()
+        if not self.done:
+            return False
+        self._closing = True
+        self.unit_ready = [True] * len(self.units)
+        self.blocks.clear()
+        with analysis.adopt(self.analysed), budget.adopt(self.spending):
+            check_cancel(cancel)
+            self._advance()
+            check_cancel(cancel)
+            if not self.spoiled:
+                self.spoiled = self._stands(regions)
+            if self.spoiled:
+                analysis.count("finish.redone")
+                analysis.fact("finish_redone", self.spoiled.split(":")[0])
+                return False
+        assert self.fin_page is not None and self.fin_erased is not None
+        h, w = self.rgb.shape[:2]
+        rest = [r for r in regions if id(r) not in self.done]
+        self.pipeline.share_rooms(rest, (w, h), [r for r in regions if id(r) in self.done])  # (as `_render` sets)
+        for r in rest:
+            r.letter_flags, r.fitted = (), ""
+        analysis.traced(regions)
+        analysis.erased(self.fin_erased)
+        out[:] = self.fin_page
+        return True
+
+    def _stands(self, regions: list[TextRegion]) -> str:
+        """"" when the regions finished one by one give the very page `_render` would make of *regions* now, else
+        why not: every region the render erases was finished, as it is now (its translation, status, boxes, style,
+        kind, larger part, mask, cap, room, the display size's call and the parts it reads and writes) and in the
+        page's order (*regions* the units' very regions); those whose writes meet were finished together; one before
+        another whose writes meet what the other reads, or the other way round, was finished first; and the parts of
+        their rooms each gave up are those `share_rooms` gives the page whole (with each mask as before its erase)."""
+        p = self.pipeline
+        h, w = self.rgb.shape[:2]
+        placed = [r for regions_ in self.units for r in regions_]
+        if len(placed) != len(regions) or any(a is not b for a, b in zip(placed, regions)):
+            return "order"
+        large = p._display_size()
+        erasing = [r for r in regions if erases(r)]
+        if any(id(r) not in self.done for r in erasing):
+            return "left"
+        for r in regions:
+            done = self.done.get(id(r))
+            if done is None:
+                continue
+            if (not erases(r) or (r.status == ERASED) != done.erased
+                    or (r.status != ERASED and r.translated_text != done.text)):
+                return "text"
+            room = _art_room(r, (w, h), large)
+            if ((r.bbox, r.text_box, r.letter_box) != done.box or repr(r.style) != done.style or r.tag != done.tag
+                    or r.large != done.large or r.mask is not done.mask or (room is not r, room.bbox) != done.room):
+                return "region"
+            read, write, _erase = p.finish_bounds(self.rgb, r, large)
+            if (read, write) != (done.read, done.write):
+                return "bounds"
+            if r.status != ERASED:
+                q = copy.copy(r)
+                p.cap_sizes([q], [done.text], pool=regions)
+                if q.size_cap != done.cap or r.size_cap != done.cap:
+                    return "cap"
+        for a in range(len(erasing)):
+            da = self.done[id(erasing[a])]
+            for b in range(a + 1, len(erasing)):
+                db = self.done[id(erasing[b])]
+                if _meets(da.write, db.write) and da.seq != db.seq:
+                    return "apart"
+                if (_meets(da.write, db.read) or _meets(da.read, db.write)) and da.seq > db.seq:
+                    return "late"
+        finished = [r for r in regions if id(r) in self.done]
+        masks = [r.mask for r in finished]
+        parts = [r.ceded for r in finished]
+        try:
+            for r in finished:
+                r.mask = self.done[id(r)].mask_before
+            p.share_rooms(regions, (w, h))  # (as `_render` shares them out first, before any erase)
+            same = all(r.ceded is part for r, part in zip(finished, parts))
+        finally:
+            for r, mask, part in zip(finished, masks, parts):
+                r.mask = mask
+                r.ceded = part
+        return "" if same else "rooms"
 
     # --- the drafts layer: lines answered before their unit was read to its end (`streaming.LineStream`) -----------
     def early_draft(self, region: TextRegion, shaped: TextRegion, text: str) -> None:
@@ -999,7 +1417,9 @@ class PageFill:
             now = time.monotonic()
             for i in sorted(self.early_boxes):
                 box = _union(self.early_boxes[i], self.boxes[i]) if i in self.boxes else self.early_boxes[i]
-                text = self.shown.get(i, "")
+                if i in self.final_boxes:  # (finished for good meanwhile: as finished)
+                    box = _union(box, self.final_boxes[i])
+                text = self.shown.get(i, "") or (self._done_text(i) if i in self.final_boxes else "")
                 marks: dict[str, Any] = {"early_end": True}
                 if i in self.early and text != self.early[i][1]:
                     marks["withdrawn"] = True
@@ -2418,7 +2838,7 @@ class Pipeline:
         rgb = np.asarray(original)
         analysis.frame(rgb, s.margins)  # (the analysis log: the page's coarse look)
         result = PageResult(image=original, original=original, regions=[])
-        fill = PageFill(self, rgb, events) if events is not None else None
+        fill = PageFill(self, rgb, events, cancel) if events is not None else None
 
         units = self.units_of(rgb)  # (a spread: the page read first first)
         if use_cache and self.cache is not None:
@@ -2540,11 +2960,18 @@ class Pipeline:
                     for r in unit_regions if r.status not in ("translated", "unmatched")]
             fill.announce([r for unit, unit_regions, page in plans if unit.index not in reused for r in unit_regions
                            if page is None or (completes(page) and r.status == "unmatched")] + done + held)
+            # (each region finished for good as soon as it may be: a unit is ready once read and in its order - one
+            # read behind the reader, or cached with nothing to add, at once)
+            fill.page_plan([(unit.box, unit_regions) for unit, unit_regions, _page in plans],
+                           [unit.index in reused or not unit_regions
+                            or (page is not None and not (completes(page)
+                                                          and any(r.status == "unmatched" for r in unit_regions)))
+                            for unit, unit_regions, page in plans])
             for r in done:
                 fill.read(r)
             for r in held:
                 fill.read(r)
-                fill.draft(r, r.translated_text)
+                fill.final_text(r, r.translated_text)
 
         out = rgb.copy()
         all_regions: list[TextRegion] = []
@@ -2605,6 +3032,8 @@ class Pipeline:
                     self._take_corrections(unit, unit_regions)
                     self._order_read(rgb, unit.box, unit_regions)
                     self.share_rooms(unit_regions, (rgb.shape[1], rgb.shape[0]))  # (each translation's room: its part)
+                    if fill is not None:
+                        fill.ready(unit_regions)  # (its regions may be finished for good from now on)
                     timer.lap("ocr")
                     if on_show is not None:  # (as read: copies, with a listener - the translation changes them)
                         on_show.read[unit.index] = (unit, copy.deepcopy(unit_regions) if keeps else unit_regions)
@@ -2652,7 +3081,10 @@ class Pipeline:
         if fill is not None and not fill.regions and self._erases_on_art(out, all_regions):
             self._early_look(rgb, all_regions, fill, cancel)  # a page from the cache: lettered at once, the art after
             timer.lap("early look")
-        self._render(out, all_regions, cancel=cancel)
+        # (the regions finished one by one while the model wrote stand for the render, what is left finished now:
+        # `PageFill.complete`; else - nothing finished, or what was cannot stand - the page rendered whole)
+        if fill is None or not fill.complete(out, all_regions, cancel):
+            self._render(out, all_regions, cancel=cancel)
         timer.lap("render")
 
         result.image = Image.fromarray(out)
@@ -3564,6 +3996,8 @@ class Pipeline:
             self._take_corrections(unit, todo)
             regions[:] = [r for r in regions if r.status != "repeated"]
             self._order_read(rgb, unit.box, regions)  # what was read now, in its place among the translations
+            if fill is not None:
+                fill.ready(regions)  # (its regions may be finished for good from now on)
             todo = [r for r in regions if any(r is t for t in todo)]
             try:
                 err = self._translate_regions(todo, report, fill, cancel, on_slow, unit.box, reuse=reuse)
@@ -5428,11 +5862,30 @@ class Pipeline:
             answered[index] = text
             settled.add(index)
 
+        def final_line(index: int, text: str) -> str | None:
+            """(a page finished region by region, `PageFill.finishing`) The line the model just handed over for
+            *index* as the page will keep it - spelt as the sheet spells it (a reused line as it is) and its marks
+            balanced, as below -, or None where that is not known yet: no real translation, a bare romanisation that is
+            asked for again, or a region with a part set larger (`_locate_large`, once all are answered)."""
+            r = todo[index]
+            if r.size_mix is not None or not text:
+                return None
+            if _base.REASK_ROMANISED and _base.bare_romanisation(texts[index], text):
+                return None
+            out = text if index in plan.served else spelt_right(self.check_sheet(), texts[index], text,
+                                                                str(meta[index].get("speaker", "")))
+            out = self.tighten([{"text": out}])[0]
+            return out if out and self.real_translation(r.source_text, out) else None
+
         if fill is not None and takes_items(self.translator):
             def on_item(index: int, text: str) -> None:
                 if 0 <= index < len(todo):
                     answered[index] = text
-                    fill.draft(todo[index], text)
+                    final = final_line(index, text) if fill.finishing else None
+                    if final is not None:
+                        fill.final_text(todo[index], final)  # (finished for good as soon as it may be)
+                    else:
+                        fill.draft(todo[index], text)
 
             extra["on_item"] = on_item
         # the earlier pairs the page's request computed, as its translator says (a joined run as one pair, the
@@ -6416,15 +6869,7 @@ class Pipeline:
         for i, r in enumerate(regions):
             if i in place:
                 check_cancel(cancel)
-                n = place[i]
-                kept = self.erased_regions.take(keys[n], out) if takes else None
-                if kept is not None:  # erased so before this session: the same erase
-                    kept.settle(r)
-                    backgrounds[i] = kept.background
-                elif quick:
-                    backgrounds[i] = self._erase(out, r, quick=True)
-                else:
-                    backgrounds[i] = self._erase_kept(out, r, keys[n])
+                backgrounds[i] = self._erase_one(out, r, keys[place[i]], takes, quick)
                 if r.status == ERASED:  # erased, nothing set
                     del backgrounds[i]
                     if record:
@@ -6445,6 +6890,36 @@ class Pipeline:
             if record:
                 r.font_size, r.letter_flags, r.fitted = done.size, done.flags, done.frame
         out[:] = np.asarray(pil)
+
+    def _erase_one(self, out: np.ndarray, r: TextRegion, key: bytes, takes: bool, quick: bool = False
+                   ) -> tuple[int, int, int]:
+        """(`_render`, `PageFill._finish_group`) *r* erased on *out* in place, its paper colour: from this session's
+        erases when *takes* and they hold *key* (its `erase_key` on the page before any erase: the same erase), else
+        done here and kept (`_erase_kept`); *quick*: the paper fill, not kept."""
+        kept = self.erased_regions.take(key, out) if takes else None
+        if kept is not None:  # erased so before this session: the same erase
+            kept.settle(r)
+            return kept.background
+        if quick:
+            return self._erase(out, r, quick=True)
+        return self._erase_kept(out, r, key)
+
+    def finish_bounds(self, page: np.ndarray, r: TextRegion, large: float) -> tuple[Box, Box, Box]:
+        """(`PageFill`: a region finished on its own) The parts of the page (*page*'s size; *large*, the display size
+        `_art_room` takes) that *r*'s erase and lettering read and write, as `_render` does them: (read, write, the
+        erase's write). The erase reads `_erase_reach` (with LaMa the window it sees) and writes its box and the most
+        its hole takes (`artwork.around` its lettering box, grown by `artwork.TONE_GROW` and a pixel: what the
+        inpainting, the ground and tone fills paint; the paper fill and the stray lettering's stay in the box); the
+        lettering reads and writes its room (`_art_room`) and its box grown by `OVERRUN_PX` at the page's scale and
+        `FINISH_INK_PX`. A finish checks what it changed against these (`PageFill._finish_group`)."""
+        h, w = page.shape[:2]
+        scale = pagescale.of(r)
+        ax0, ay0, ax1, ay1 = artwork.around(page, artwork.box_of(page, r), scale)
+        g = artwork.TONE_GROW + 1
+        erase = _union(r.bbox, (max(0, ax0 - g), max(0, ay0 - g), min(w, ax1 + g), min(h, ay1 + g)))
+        room = _art_room(r, (w, h), large)
+        ink = _grow(_union(r.bbox, room.bbox), pagescale.px(OVERRUN_PX, scale) + FINISH_INK_PX, w, h)
+        return _union(self._erase_reach(page, r), ink), _union(erase, ink), erase
 
     def _erase_reach(self, out: np.ndarray, r: TextRegion) -> tuple[int, int, int, int]:
         """The part of the page *out* erasing *r* may change: `ERASE_REACH` round its box, and with the inpainting
@@ -6690,6 +7165,13 @@ def _measure_key(region: TextRegion, held: list[Any]) -> tuple[Any, ...]:
 
 DRAFTS_BESIDE = True  # the drafts of a page are lettered on a thread of their own while the model writes (`PageFill`)
 DRAFT_SIZES_KEPT = True  # the sizes the drafts of a page measure are kept for its next drafts (`Pipeline.cap_sizes`)
+# each region of a page is erased and lettered for good as soon as its translation is final and what its pixels hang
+# on is there (`PageFill.final_text`, `_finish_group`), its patch sent then, and the page's end does what is left
+# (`PageFill.complete`); only with ``size_caps = "original"`` (a cap of the page's median hangs on the whole page) and
+# ``erase_mode = "fill"``. False: every region finished in the page's one render at its end, as before 2026-11-29
+FINISH_PER_REGION = True
+FINISH_INK_PX = 8  # px past a region's room (and `OVERRUN_PX` past it) its lettering's ink is taken to reach at most
+FINISH_GROW_PX = 64  # px round the regions of a unit not read yet (and its box) that a region to finish must keep off
 SPREAD_READ = True  # a spread's next page unit is read while the one before it is translated (`ReadBeside`)
 READ_BESIDE_PRIORITY: int | None = None  # its thread's Windows priority (`threads.set_priority`); None: normal, as any
 # new thread's (a tool's switch: `threads.BELOW_NORMAL` is how it ran before 2026-11-28)
@@ -7099,6 +7581,24 @@ def _changed_box(box: Box, window: Box, before: np.ndarray, page: np.ndarray) ->
 
 def _meets(a: Box, b: Box) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _changed_part(window: Box, before: np.ndarray, page: np.ndarray) -> Box:
+    """The box of the pixels of *page* in *window* that differ from *before* (that part as it was); (0, 0, 0, 0)."""
+    x0, y0, x1, y1 = window
+    ys, xs = np.nonzero(np.any(page[y0:y1, x0:x1] != before, axis=2))
+    if not xs.size:
+        return 0, 0, 0, 0
+    return x0 + int(xs.min()), y0 + int(ys.min()), x0 + int(xs.max()) + 1, y0 + int(ys.max()) + 1
+
+
+def _within(a: Box, b: Box) -> bool:
+    """Whether the box *a* lies within *b* (an empty *a* does)."""
+    return a[2] <= a[0] or a[3] <= a[1] or (b[0] <= a[0] and b[1] <= a[1] and a[2] <= b[2] and a[3] <= b[3])
+
+
+def _grow(box: Box, d: int, w: int, h: int) -> Box:
+    return max(0, box[0] - d), max(0, box[1] - d), min(w, box[2] + d), min(h, box[3] + d)
 
 
 def _meeting(start: Sequence[Box], parts: dict[Any, Box]) -> list[Any]:

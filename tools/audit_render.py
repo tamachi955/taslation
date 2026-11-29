@@ -986,8 +986,11 @@ class Canned:
 class Recorder:
     """`Pipeline._erase` and `letter_text` watched: per region its mask before the erase, its paper colour, the page
     erased before any lettering, the room each region was lettered in, the pixels its lettering changed (and their
-    grey as drawn) and the lines its layout set - of the finished page alone: what the page filling in did on its
-    working copy (`pipeline.PageFill`) is forgotten as the page's render begins (`Pipeline._render`)."""
+    grey as drawn) and the lines its layout set - of the finished page alone: what the page filling in drafted on its
+    working copy (`pipeline.PageFill`) is left out, what it finished for good region by region
+    (`PageFill._finish_group`) and the page's render (`Pipeline._render`, which forgets what came before it) are
+    taken, and with the regions finished one by one standing for the render (`PageFill.complete`) the page erased is
+    theirs (`PageFill.fin_erased`)."""
 
     def __init__(self, pipe: Any):
         import numpy as np
@@ -1003,14 +1006,39 @@ class Recorder:
         self._set = pipe._set_text
         self._tone = aw.fill_tone
         self._render = pipe._render
+        self._finish = pl.PageFill._finish_group
+        self._complete = pl.PageFill.complete
         self.current: Any = None
         self._toning = False
+        self.taking = 0  # (inside the page's render or a finish for good: what is done there is the finished page's)
+        self.finishing = 0
 
         def render(*a, **k):
             self.reset()  # (the drafts' erases and letterings were on the working copy: no part of the finished page)
-            return self._render(*a, **k)
+            self.taking += 1
+            try:
+                return self._render(*a, **k)
+            finally:
+                self.taking -= 1
+
+        def finish_group(fill, *a, **k):
+            self.taking += 1
+            self.finishing += 1
+            try:
+                return self._finish(fill, *a, **k)
+            finally:
+                self.taking -= 1
+                self.finishing -= 1
+
+        def complete(fill, *a, **k):
+            stands = self._complete(fill, *a, **k)
+            if stands and fill.fin_erased is not None:
+                self.erased = fill.fin_erased.copy()  # (every erase done, no lettering: as the render's)
+            return stands
 
         def erase(out, region, quick=False):
+            if not self.taking:  # (a draft's: no part of the finished page)
+                return self._erase(out, region, quick)
             mask = region.mask.copy()
             self.before[id(region)] = (region.bbox, mask)
             self.page = out
@@ -1034,9 +1062,9 @@ class Recorder:
                 self.current = held
 
         def letter(image, region, text, *a, **k):
-            if image is None or self.current is None:
+            if image is None or self.current is None or not self.taking:
                 return self._letter(image, region, text, *a, **k)
-            if self.erased is None and self.page is not None:
+            if self.erased is None and self.page is not None and not self.finishing:
                 self.erased = self.page.copy()  # (every erase done, no lettering yet)
             before = np.asarray(image.convert("RGB")).copy()
             self.fits = []
@@ -1066,6 +1094,8 @@ class Recorder:
         pipe._erase = erase
         pipe._render = render
         pipe._set_text = set_text
+        pl.PageFill._finish_group = finish_group
+        pl.PageFill.complete = complete
         pl.letter_text = letter
         ts.layout_text = layout_text
         aw.fill_tone = fill_tone
@@ -1092,6 +1122,8 @@ class Recorder:
         self.pipe._erase = self._erase
         self.pipe._render = self._render
         self.pipe._set_text = self._set
+        self.pl.PageFill._finish_group = self._finish
+        self.pl.PageFill.complete = self._complete
         self.pl.letter_text = self._letter
         self.ts.layout_text = self._layout
         self.aw.fill_tone = self._tone

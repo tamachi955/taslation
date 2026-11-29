@@ -186,7 +186,10 @@ def test_a_window_is_shown_the_held_lines_at_once_and_reads_the_missing_line_alo
     reads = [data["status"] for kind, data in events if kind == "read"]
     assert reads.count("untranslated") == 1 and reads.count("translated") == 5  # the missing line alone is read
     lettered = [data["text"] for kind, data in events if kind == "translated"]
-    assert sorted(lettered[:5]) == held and lettered[5:] == [EN_TEXTS[never]]  # the held ones first, at once
+    missing = lettered.index(EN_TEXTS[never])
+    # the held ones first, at once - each as a draft, or finished for good once the page's unit is read (then a draft
+    # may come again finished) -, and the missing line once
+    assert sorted(set(lettered[:missing])) == held and lettered.count(EN_TEXTS[never]) == 1
     assert [kind for kind, _data in events][-1] == "page"
 
 
