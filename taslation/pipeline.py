@@ -675,7 +675,7 @@ class PageFill:
         self.pipeline = pipeline
         self.rgb = rgb
         self.emit = emit
-        self.cancel = cancel  # (the page's: a region being finished stops at the next erase or lettering once it is set)
+        self.cancel = cancel  # (the page's: a region being finished stops at its next erase or lettering once set)
         self._dropped = False  # (`wait` with *drop*: the page stopped, nothing more of it is finished)
         self.analysed = analysis.current()  # (the page's record in the analysis log: its drafts timed on it)
         self.spending = budget.current()  # (the page's time budget: its drafts spend of it)
