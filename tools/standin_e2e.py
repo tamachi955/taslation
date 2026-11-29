@@ -4943,8 +4943,10 @@ def run(args: argparse.Namespace) -> int:
     report["standin_full_screen"] = bool(args.standin_full_screen)
     narrow_rect = (standin_rect[0], standin_rect[1], NARROW_SIZE[0], NARROW_SIZE[1])
     token = "t" + secrets.token_hex(5)
+    lead = TURN_LEAD_MS if getattr(args, "follow_turns", "keys") == "keys" else 0  # (the key's notice: `FollowWatch`)
+    report["follow_turns"] = getattr(args, "follow_turns", "keys")
     page = sv.page_url(token, steps, standin_dir, seed=args.seed, soft_first=soft_first, slider=args.standin_slider,
-                       profile=args.standin_profile, options=profile_options, start_tab=start_tab)
+                       profile=args.standin_profile, options=profile_options, start_tab=start_tab, lead=lead)
 
     if start_tab is not None:
         report["standin_start_tab"] = args.standin_start_tab
@@ -4973,7 +4975,7 @@ def run(args: argparse.Namespace) -> int:
             gap = standin_tabs.SPACING_PX  # (within the first one's place: on its monitor as it is)
             args._held_rect = (x_ + gap, y_ + gap, sw_ - gap, sh_ - gap)
             held_url = sv.page_url(token, steps, standin_dir, seed=args.seed, soft_first=soft_first,
-                                   slider=args.standin_slider, held=True)
+                                   slider=args.standin_slider, held=True, lead=lead)
             browser.open_held(found[1], held_url, args._held_rect)
             report["standin_held"] = dict(browser.more_facts)
         if start_tab is not None:  # (the other tab shown now, before the window starts: found by its title before)
@@ -5075,6 +5077,99 @@ def stop_started(url: str, state: Path) -> dict[str, Any]:
     return out
 
 
+# ---------------------------------------------------------------------------------------------------- the turns
+TURN_LEAD_MS = 60  # (--follow-turns keys) a script's turn said so long before the stand-in makes it (``lead=``)
+STILL_AFTER_MS = 2000  # a turn's first 2 s are its own (per turn); what is left of the rest until the next, still
+STILL_SPAN_MS = 3000  # ... counted where at least so long
+
+
+class FollowWatch:
+    """How the window follows the turns, in either way (``--follow-turns``): the captures of the viewer and the frame
+    counts (`ui.live`'s `frame_count`) as they came, timed; with "keys" the key a reader presses for each turn of the
+    script handed to the window as its hooks would hand it (`TurnKeys.on_input`, on the stand-in's ``ev=lead``, some
+    TURN_LEAD_MS before the stand-in turns), and no input hook installed by the window's following (`Hooks.start`
+    refused: the run's turns are the script's alone - developer measuring's input record keeps its own hooks). Nothing
+    is pressed, nothing sent to any window. `report`: per turn and per minute standing still."""
+
+    def __init__(self, keys: bool):
+        self.keys = keys
+        self.lock = threading.Lock()
+        self.captures: list[float] = []
+        self.counts: list[float] = []
+        self.said: Counter[str] = Counter()  # leads said, keys handed, leads with no following to hand them to
+
+    def install(self) -> None:
+        from taslation.ui import live, turnfollow
+        from taslation.ui.app import App
+
+        capture, count = App._capture, live.frame_count
+
+        def captured(app: Any, *a: Any, **k: Any) -> Any:
+            with self.lock:
+                self.captures.append(now_ms())
+            return capture(app, *a, **k)
+
+        def counted(*a: Any, **k: Any) -> Any:
+            with self.lock:
+                self.counts.append(now_ms())
+            return count(*a, **k)
+
+        App._capture, live.frame_count = captured, counted
+        if self.keys:
+
+            class NoHooks(turnfollow.Hooks):  # (the following's hooks never installed by a run)
+                def start(self) -> bool:
+                    return False
+
+            turnfollow.Hooks = NoHooks
+
+    def told(self, app: Any, said: dict[str, str]) -> None:
+        """(the stand-in's log thread) A line the stand-in said: a lead handed to the window as its key."""
+        if said.get("ev") != "lead":
+            return
+        t = getattr(app, "_turn_state", None)
+        if not self.keys or t is None or not t.on:
+            self.said["lead_unheard"] += 1
+            return
+        self.said["lead"] += 1
+        turn = t.keys.on_input("key", 0x25 if said.get("dir") == "next" else 0x27, True)  # (Left: the next screen)
+        self.said["handed" if turn is not None else "refused"] += 1
+
+    def report(self, app: Any, rows: list[dict[str, Any]], began: float, ended: float) -> dict[str, Any]:
+        """Per turn of the script (its first STILL_AFTER_MS) and per minute standing still (the rest until the next,
+        where STILL_SPAN_MS or more), the captures and frame counts; the following's own counters with "keys"."""
+        with self.lock:
+            captures, counts = list(self.captures), list(self.counts)
+        starts = [began + 1000.0 * float(r["t_s"]) for r in rows if r.get("t_s") is not None]
+        turn_spans = [(t, min(t + STILL_AFTER_MS, starts[k + 1] if k + 1 < len(starts) else ended))
+                      for k, t in enumerate(starts)]
+        still_spans = [(t + STILL_AFTER_MS, starts[k + 1] if k + 1 < len(starts) else ended)
+                       for k, t in enumerate(starts)]
+        still_spans = [(a, b) for a, b in still_spans if b - a >= STILL_SPAN_MS]
+
+        def within(times: list[float], spans: list[tuple[float, float]]) -> int:
+            return sum(1 for x in times if any(a <= x < b for a, b in spans))
+
+        still_min = sum(b - a for a, b in still_spans) / 60000.0
+        out: dict[str, Any] = {
+            "by": "keys" if self.keys else "frames", "said": dict(self.said),
+            "captures": len(captures), "frame_counts": len(counts),
+            "per_turn": {"turns": len(turn_spans),
+                         "captures": [within(captures, [s]) for s in turn_spans],
+                         "frame_counts": [within(counts, [s]) for s in turn_spans]},
+            "still": {"minutes": round(still_min, 2), "spans": len(still_spans),
+                      "captures_per_minute": round(within(captures, still_spans) / still_min, 1) if still_min else None,
+                      "frame_counts_per_minute": round(within(counts, still_spans) / still_min, 1)
+                      if still_min else None}}
+        counters = getattr(app, "_turns_counters", None)
+        if self.keys and counters is not None:
+            try:
+                out["following"] = counters()
+            except Exception as e:  # noqa: BLE001 - said by its type, the rest kept
+                out["following"] = {"failed": type(e).__name__}
+        return out
+
+
 def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.StandinBrowser, hwnd: int,
             ready: dict[str, str], segments: list[Segment], out: Path, standin_dir: Path, url: str,
             app_rect: tuple[int, int, int, int], narrow_rect: tuple[int, int, int, int], mode: str) -> dict[str, Any]:
@@ -5126,6 +5221,8 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     notes = Notes(top, dpr)
     notes.walk = "bw" in report["scenarios"]
     patched = install(notes, args, guard, viewer_infos)
+    follow = FollowWatch(getattr(args, "follow_turns", "keys") == "keys")
+    follow.install()
     watch_stuck(notes, out / "stacks.txt", url)
     watch_frames(notes, hwnd, os.getpid(), out / "stacks.txt", standin_pids=lambda: {pid, *browser.tree})
     watch_input(notes)
@@ -5148,7 +5245,8 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
                         models_dir=Path(os.environ["TASLATION_MODELS_DIR"]), ollama_url=url,
                         ocr_runs_on=args.ocr_runs_on, ollama_window_cache=args.ollama_window_cache,
                         ollama_num_gpu=args.ollama_num_gpu,
-                        see_through_indicators=getattr(args, "see_indicators", "on") == "on")
+                        see_through_indicators=getattr(args, "see_indicators", "on") == "on",
+                        follow_turns=getattr(args, "follow_turns", "keys"))
     settings.validate()
     errorlog.setup(settings)
     tap = LogTap(notes, url if mode.startswith("real") else None)
@@ -5166,6 +5264,7 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     made_t = now_ms()  # (the window's start: what follows is timed from here, `start_clock`)
     query = "" if getattr(args, "chooser", False) else browser.token  # (--chooser: the window asks, `chooser_step`)
     app = app_mod.App(settings, window_query=query, book=BOOK_UNNAMED if args.book_asked else BOOK, auto=True)
+    browser.on_said = lambda said: follow.told(app, said)
     built_t = now_ms()
     see = standin_seethrough.SeeWatch(app, hwnd, lambda image: notes.shown(image).screen,
                                       truth=bool(args.see_truth),
@@ -5257,6 +5356,7 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
         app.mainloop()
     finally:
         ended = now_ms()
+        browser.on_said = None
         if mon is not None:
             mon.sampler.stop.set()
             mon.sampler.join(3.0)
@@ -5277,6 +5377,11 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
         see.close()
     run_ = summarise(director, notes, tap, browser, patched, guard, began, ended, top, dpr, mode,
                      cache_at_end(settings))
+    try:
+        run_["follow"] = follow.report(app, run_.get("turns") or [], began, ended)
+    except Exception as e:  # noqa: BLE001 - said by its type and where, the rest of the report kept
+        traceback.print_exc()
+        run_["follow"] = {"failed": f"{type(e).__name__}{_where(e)}"}
     lat = [e["recv"] - e["t"] for e in director.events]
     run_["see_through"] = see.report(director.events, min(lat) if lat else 0.0, ended)
     run_["see_through"]["guard_refused"] = dict(Counter(guard.refused))
@@ -6154,6 +6259,12 @@ def print_table(report: dict[str, Any], path: Path) -> None:
             s["stale"], s["not_following"])))
     for key, value in run_["latency_rested"]["all"].items():
         print(f"rested turns, {key}: {value}")
+    follow = run_.get("follow") or {}
+    if "by" in follow:  # (how the turns were followed: `FollowWatch`)
+        still, per = follow["still"], follow["per_turn"]
+        print(f"turns followed by {follow['by']} {follow['said']}: per turn captures {per['captures']}, frame counts "
+              f"{per['frame_counts']}; standing still {still['minutes']} min: {still['captures_per_minute']} "
+              f"captures, {still['frame_counts_per_minute']} frame counts a minute")
     timing = run_.get("timing")
     if timing:
         print(f"timing with the stand-in {'soft first' if timing['soft_first'] == 'on' else 'sharp at once'} (it said "
@@ -6465,6 +6576,12 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                          + ", ".join(sv.PROFILE_OPTIONS) + ")")
     ap.add_argument("--see-indicators", default="on", choices=("on", "off"),
                     help="the setting see_through_indicators (off: no indicators pane at the right)")
+    ap.add_argument("--follow-turns", default="keys", choices=("keys", "frames"),
+                    help="the setting follow_turns: keys (default, the app's) - each turn of the script said "
+                         f"{TURN_LEAD_MS} ms before the stand-in makes it and handed to the window as the key its "
+                         "hooks would see (no input hook installed, nothing pressed); frames - the following by the "
+                         "viewer's frames as before. The report's follow block: captures and frame counts per turn "
+                         "and per minute standing still")
     ap.add_argument("--see-truth", action="store_true",
                     help="copies of the stand-in's place on the screen, every "
                          f"{1000 * 0.033:.0f} ms in memory, checked for old patches over a new page; two of them into "

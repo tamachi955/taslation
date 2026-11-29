@@ -21,7 +21,10 @@ page of a spread on the right), a small page counter; every turn drawn SOFT firs
 times smaller and enlarged again, as the browser itself scales a canvas) and sharp a while later; BLACK for a while
 when the window gets the focus, a key pressed meanwhile lost; now and then a spinner over the page. With
 ``soft_first=0`` in the query every turn is drawn sharp at once and nothing is drawn after it (the script's t, b and k
-steps change nothing then): a viewer that never draws a page soft, for timing what TASlation itself takes.
+steps change nothing then): a viewer that never draws a page soft, for timing what TASlation itself takes. With
+``lead=N`` (ms) every n and p of the script is said first (``ev=lead dir=next|previous ms=N``) and made N ms later: the
+key a reader presses, which Windows' low-level hooks show TASlation before the viewer gets it (the driver hands the
+window that key as its hooks would: ``--follow-turns keys``); nothing is pressed for it.
 
 Nothing is fetched from anywhere: no network, no external resource. The query names two files in a scratch folder,
 both loaded as scripts: the page list (`pages`, `standinPages({...})`: file URLs of the pictures, read where they
@@ -120,6 +123,7 @@ const cfg = {
   // the book's tab moved out into this window ("z"; ``held=1``): opened at the start, it waits for the control file
   held: query.get("held") === "1", skip: 0,
   startTab: ["0", "1"].includes(query.get("tab")) ? Number(query.get("tab")) : null,  // the other tab from the start
+  lead: Math.max(0, num("lead", 0)),  // a script's turn said so many ms before it is made (``ev=lead``: a key's notice)
 };
 
 // ------------------------------------------------------------------------------------------------ the profiles
@@ -1164,6 +1168,11 @@ function parse(text) {
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(test) { while (!test()) await sleep(50); }
+async function lead(dir) {  // (``lead=N``) a turn of the script said N ms before it is made, as a key's hooks see it
+  if (!(cfg.lead > 0)) return;
+  say("lead", "dir=" + dir + " ms=" + cfg.lead);
+  await sleep(cfg.lead);
+}
 async function run(steps) {
   if (cfg.startTab !== null && !P) {  // (``tab=N``: the other tab on show from the start, once the driver says so)
     say("tab", "wait=1");
@@ -1175,8 +1184,8 @@ async function run(steps) {
     const s = steps[k];
     if (s.op === "g") { say("wait", "go=" + s.a); await until(() => control.go >= s.a); say("go", "go=" + s.a); }
     else if (s.op === "w") await sleep(s.b === null ? s.a : between(s.a, s.b));
-    else if (s.op === "n") { if (P) turnBy("next", "script"); else next(); }
-    else if (s.op === "p") { if (P) turnBy("previous", "script"); else previous(); }
+    else if (s.op === "n") { await lead("next"); if (P) turnBy("next", "script"); else next(); }
+    else if (s.op === "p") { await lead("previous"); if (P) turnBy("previous", "script"); else previous(); }
     else if (s.op === "v") {  // (a profile) the bars shown as the pointer shows them, for N ms (2000), then let go
       if (P) { setBars(true, "script"); const ms = s.a === null ? 2000 : s.a; setTimeout(() => setBars(false, "script"), ms); }
     }

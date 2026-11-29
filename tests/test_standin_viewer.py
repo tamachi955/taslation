@@ -387,6 +387,46 @@ def test_without_soft_first_the_stand_in_draws_every_turn_sharp_at_once_and_x_is
     assert args.soft_first == "off" and standin_e2e.parse([]).soft_first == "on"
 
 
+def test_a_lead_says_each_turn_of_the_script_first_and_the_driver_hands_the_window_its_key(tmp_path):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlparse
+
+    from taslation.capture.turnkeys import TurnKeys
+
+    steps = sv.parse_script("g1,n,p,e")
+    plain = sv.page_url("t1234", steps, tmp_path)
+    assert "lead=" not in plain  # (none asked: the URL as it always was)
+    assert parse_qs(urlparse(sv.page_url("t1234", steps, tmp_path, lead=60)).query)["lead"] == ["60"]
+    with pytest.raises(ValueError):
+        sv.page_url("t1234", steps, tmp_path, lead=-1)
+    html = sv.HTML.read_text(encoding="utf-8")
+    assert 'lead: Math.max(0, num("lead", 0))' in html and 'say("lead", "dir=" + dir + " ms=" + cfg.lead);' in html
+    assert 'else if (s.op === "n") { await lead("next");' in html
+    assert 'else if (s.op === "p") { await lead("previous");' in html
+    args = standin_e2e.parse([])
+    assert args.follow_turns == "keys" and standin_e2e.parse(["--follow-turns", "frames"]).follow_turns == "frames"
+    # the stand-in's lead handed to the window as the key its hooks would see; nothing with frames, or no following
+    keys = TurnKeys()
+    app = SimpleNamespace(_turn_state=SimpleNamespace(on=True, keys=keys), _turns_counters=lambda: {"looks": 2.0})
+    watch = standin_e2e.FollowWatch(True)
+    watch.told(app, {"ev": "draw"})
+    watch.told(app, {"ev": "lead", "dir": "next", "ms": "60"})
+    watch.told(app, {"ev": "lead", "dir": "previous", "ms": "60"})
+    assert [(t.by, t.key) for t in keys.take()] == [("key", "left"), ("key", "right")]
+    watch.told(SimpleNamespace(), {"ev": "lead", "dir": "next"})
+    assert dict(watch.said) == {"lead": 2, "handed": 2, "lead_unheard": 1}
+    off = standin_e2e.FollowWatch(False)
+    off.told(app, {"ev": "lead", "dir": "next"})
+    assert dict(off.said) == {"lead_unheard": 1} and not keys.take()
+    # per turn (its first 2 s) and per minute standing still (the rest, where 3 s or more)
+    watch.captures = [500.0, 1500.0, 4000.0, 9000.0, 70000.0]
+    watch.counts = [1100.0 + k for k in range(10)]
+    out = watch.report(app, [{"t_s": 0.0}, {"t_s": 1.0}], 0.0, 63000.0)
+    assert out["by"] == "keys" and out["per_turn"] == {"turns": 2, "captures": [1, 1], "frame_counts": [0, 10]}
+    assert out["still"] == {"minutes": 1.0, "spans": 1, "captures_per_minute": 2.0, "frame_counts_per_minute": 0.0}
+    assert out["following"] == {"looks": 2.0} and "following" not in off.report(app, [], 0.0, 1000.0)
+
+
 def test_the_tab_steps_are_the_stand_in_s_own_and_the_book_s_own_window_waits_held(tmp_path):
     from urllib.parse import parse_qs, urlparse
 

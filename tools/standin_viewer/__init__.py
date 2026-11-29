@@ -206,7 +206,8 @@ def parse_options(texts: Iterable[str]) -> dict[str, str]:
 def page_url(token: str, steps: Sequence[Step], folder: Path, seed: int = 1, band: int = 54,
              soft: tuple[int, int] = (150, 400), factor: int = 6, flash_ms: int = 800, layout: str = "auto",
              soft_first: bool | None = None, slider: int = 0, profile: str = "",
-             options: dict[str, Any] | None = None, start_tab: int | None = None, held: bool = False) -> str:
+             options: dict[str, Any] | None = None, start_tab: int | None = None, held: bool = False,
+             lead: int = 0) -> str:
     """The stand-in page's URL: the page itself (`HTML`), its token, the page list and the control file in the
     scratch *folder*, its draws; the script in the hash. *soft_first* False (``soft_first=0`` in the query): the page
     draws every turn sharp at once and nothing after it; *slider* 1 or 2 (``slider=N``): the page slider under the
@@ -215,7 +216,11 @@ def page_url(token: str, steps: Sequence[Step], folder: Path, seed: int = 1, ban
     another value; a profile draws every turn sharp at once unless *soft_first* is True (``soft_first=1``).
     *start_tab* 0 or 1 (``tab=N``): the other tab on show from the start, once the control file's ``tab`` says so;
     *held* (``held=1``): the book's own window, opened at the start and waiting for the book's tab to be moved out
-    into it (the script's ``z``, the control file's *out*). With none of them the URL is what it always was."""
+    into it (the script's ``z``, the control file's *out*); *lead* N ms (``lead=N``): each n and p of the script said
+    first (``ev=lead``) and made N ms later, a key's notice for the driver to hand the window. With none of them the URL
+    is what it always was."""
+    if lead < 0:
+        raise ValueError("lead is 0 or more ms")
     if slider not in (0, 1, 2):
         raise ValueError("slider is 0, 1 or 2")
     if start_tab is not None and start_tab not in range(len(OTHER_TITLES)):
@@ -241,7 +246,7 @@ def page_url(token: str, steps: Sequence[Step], folder: Path, seed: int = 1, ban
                        **({"slider": slider} if slider else {}), **({"profile": profile} if profile else {}),
                        **{k: options[k] for k in PROFILE_OPTIONS if k in options},
                        **({"tab": start_tab} if start_tab is not None else {}),
-                       **({"held": 1} if held else {})})
+                       **({"held": 1} if held else {}), **({"lead": int(lead)} if lead else {})})
     return file_url(HTML) + "?" + query + "#s=" + format_script(steps)
 
 
@@ -650,6 +655,9 @@ class StandinBrowser:
         self.more_browsers: list[tuple[subprocess.Popen, Path]] = []  # ... each its browser and profile ...
         self.more_trees: list[set[int]] = []  # ... and the processes seen under it
         self.more_facts: dict[str, Any] = {}  # (how the last of them came: as `start_facts`)
+        # (called on the log's thread with each line the page said, as it comes: the driver's own notice of a key,
+        # ``ev=lead``; never raises into the reading)
+        self.on_said: Callable[[dict[str, str]], None] | None = None
         self._start(profile)
 
     @staticmethod
@@ -713,6 +721,12 @@ class StandinBrowser:
             if said is not None:
                 with self.lock:
                     self.events.append((time.monotonic(), said))
+                told = getattr(self, "on_said", None)
+                if told is not None:
+                    try:
+                        told(said)
+                    except Exception:  # noqa: BLE001 - the log is read on whatever the driver does with a line
+                        pass
             elif log is not None:
                 parts = log_severity(line)
                 with self.lock:
