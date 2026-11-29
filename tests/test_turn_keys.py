@@ -261,8 +261,12 @@ def test_the_summary_tells_the_turns_followed_and_what_the_following_cost():
              {"type": "follow", "by": "keys", "wakes": 12, "looks": 10, "captures": 10, "compares": 9, "pictures": 4,
               "started": 3, "confirmed": 2, "confirmed_by_turn": 1, "dropped": 1, "keys_calls": 5, "keys_turns": 2,
               "keys_call_ms_max": 0.3, "keys_call_ms_mean": 0.05, "hook_installs": 3, "came_sharper": 2,
-              "sharper_apart": 1, "sharper": 1, "t": 121000}]
+              "sharper_apart": 1, "sharper": 1, "inputs": 2, "facts_thumb": 10, "facts_thumb_ms": 30.0,
+              "facts_detail": 2, "facts_detail_ms": 10.0, "t": 121000}]
     text = "\n".join(analysis.follow_lines(lines))
+    assert ("picture facts worked out on the Tk thread: looks 0 (0 ms), thumbnails 10 (30 ms), details 2 (10 ms), "
+            "crispness 0 (0 ms), page units 0 (0 ms); 40 ms in all, 4.0 ms a picture taken (10), 20.0 ms a turn "
+            "input (2)") in text
     assert "turns followed by the keys: 2 (by key 1, wheel 1); the page left: job 1, moving 1" in text
     assert "caught straight from a turn's frame (no job on the page): 1 of 2; not: caps 1" in text
     assert "over 2.0 min" in text and "captures 10 (5.0/min)" in text and "the longest 0.3 ms" in text

@@ -223,6 +223,8 @@ def test_a_new_picture_starts_at_once_asks_as_soon_as_it_is_read_and_is_kept_aft
     assert job.asked == pytest.approx(came + READ_S, abs=0.011)  # (its gate answered from the capture in memory)
     assert job.gate.confirmed_at == pytest.approx(came + KEEP_S, abs=0.002) and worker.kept == ["1", "2"]
     assert _counts(w)["looks"] == 2 and _counts(w)["pictures"] == 2  # (one capture for the changed frame)
+    built = w._turns_counters()  # (the picture facts worked out on the Tk thread: each picture's once, timed)
+    assert built["facts_thumb"] >= 2 and built["facts_detail"] >= 2 and built["facts_thumb_ms"] > 0
 
 
 def test_a_picture_that_changes_before_the_fixed_time_drops_its_job_and_starts_again(keys):

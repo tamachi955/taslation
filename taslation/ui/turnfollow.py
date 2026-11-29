@@ -82,7 +82,8 @@ from ..frames import ALIKE, PAGE_SHARP_SHARE, alike, frames_differ, sharper
 from ..pipeline import PageGate
 from . import seethrough
 from .constants import FOLLOW_STEP_MS
-from .live import KEEP_SETTLES, LEFT_PAGE_MS, RELEASE_ANSWER_MS, SAME_PICTURE, _crisp, _detail, _facts, _thumb
+from .live import (KEEP_SETTLES, LEFT_PAGE_MS, RELEASE_ANSWER_MS, SAME_PICTURE, _crisp, _detail, _facts, _thumb,
+                   fact_costs)
 
 log = logging.getLogger(__name__)
 
@@ -331,12 +332,15 @@ class TurnFollowMixin:
     def _turns_counters(self) -> dict[str, float]:
         """What the following of the turns did and cost so far (numbers: `ui.measure`'s ``follow`` counts): the wakes,
         looks, captures and comparisons, the pictures opened, the confirmations and drops, the turns and their leaves
-        by outcome, the hooks' callback's calls and times (`TurnKeys.counters`), their installs and the frame bytes a
-        turn held at the most."""
+        by outcome, the picture facts the window worked out on the Tk thread and their ms (``facts_*``,
+        `ui.live.fact_costs`: the frames' looks, thumbnails, fine detail, crispness and page units), the hooks'
+        callback's calls and times (`TurnKeys.counters`), their installs and the frame bytes a turn held at the
+        most."""
         t = getattr(self, "_turn_state", None)
         if t is None:
             return {}
         out = {k: float(v) for k, v in t.counts.items()}
+        out.update({f"facts_{k}": v for k, v in fact_costs(self).items()})
         out.update({f"keys_{k}": float(v) for k, v in t.keys.counters().items()})
         if t.waker is not None:
             out.update({"woken": float(t.waker.wakes), "wake_events": float(t.waker.sent),

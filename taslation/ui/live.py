@@ -77,10 +77,12 @@ heartbeat takes in: `_beat`), and `follow_decision` decides what each heartbeat 
 
 from __future__ import annotations
 
+import threading
 import time
 import tkinter as tk
 from collections import deque
 from dataclasses import dataclass, field
+from time import perf_counter as _perf
 from types import SimpleNamespace
 from typing import Any
 
@@ -333,13 +335,61 @@ def thumbnail_of(image: Image.Image, pixels: np.ndarray | None = None, size: int
     return cv2.resize(gray, (size, size), interpolation=cv2.INTER_AREA).astype(np.float32)
 
 
+# The picture facts the window works out of a frame on the Tk thread, counted with the ms they took (`_built`): what
+# following the viewer costs that thread, besides the capture itself (the analysis log's ``follow`` line,
+# `ui.turnfollow.TurnFollowMixin._turns_counters`). A fact taken from a frame's memo costs nothing and is not counted;
+# one worked out on another thread (the page job's, the backlog's) is the worker's, not counted either.
+FACT_KINDS = ("look", "thumb", "detail", "crisp", "units")
+
+
+def _built(window: Any, kind: str, had: bool, make: Any) -> Any:
+    """*make*() - a picture fact of the kind *kind* (FACT_KINDS) - and, on the Tk thread where it was not had already
+    (*had*), its build counted with its ms in the window's ``_fact_costs``."""
+    if had or threading.current_thread() is not threading.main_thread():
+        return make()
+    began = _perf()
+    value = make()
+    _cost(window, kind, began)
+    return value
+
+
+def _cost(window: Any, kind: str, began: float) -> None:
+    """One picture fact of the kind *kind* built on the Tk thread since *began* (`_perf`), counted."""
+    costs = getattr(window, "_fact_costs", None)
+    if costs is None:
+        costs = window._fact_costs = {}
+    costs[kind] = costs.get(kind, 0) + 1
+    costs[f"{kind}_ms"] = costs.get(f"{kind}_ms", 0.0) + 1000.0 * (_perf() - began)
+
+
+def fact_costs(window: Any) -> dict[str, float]:
+    """The picture facts the window has worked out on the Tk thread so far, by kind, and their summed ms (`_built`)."""
+    costs = getattr(window, "_fact_costs", None) or {}
+    out: dict[str, float] = {}
+    for kind in FACT_KINDS:
+        out[kind] = float(costs.get(kind, 0))
+        out[f"{kind}_ms"] = round(float(costs.get(f"{kind}_ms", 0.0)), 1)
+    return out
+
+
 def _thumb(window: Any, image: Image.Image) -> np.ndarray:
     """`frames.thumbnail` of *image*; in see-through mode the steady part of its page area, or nothing drawn for a
-    frame to wait out (`seethrough.thumb`)."""
+    frame to wait out (`seethrough.thumb`: the frame's look worked out first, `seethrough.frame_look`, and counted
+    apart)."""
     facts = _facts(window, image)
     if seethrough.on(window):
-        return seethrough.thumb(window, image, facts)
-    return facts.get("thumb", lambda: thumbnail_of(image, facts.pixels if image.mode == "RGB" else None))
+        given = LOOK_KEY in facts.memo or seethrough.LOOK_INFO in getattr(image, "info", {})
+        _built(window, "look", given, lambda: seethrough.frame_look(window, image, facts))
+        had, began = SEE_THUMB_KEY in facts.memo, _perf()
+        thumb = seethrough.thumb(window, image, facts)
+        if not had and SEE_THUMB_KEY in facts.memo and threading.current_thread() is threading.main_thread():
+            _cost(window, "thumb", began)  # (a frame to wait out has a flat one, made anew each time: none built)
+        return thumb
+    return _built(window, "thumb", "thumb" in facts.memo, lambda: facts.get(
+        "thumb", lambda: thumbnail_of(image, facts.pixels if image.mode == "RGB" else None)))
+
+
+LOOK_KEY, SEE_THUMB_KEY = ("see_look",), ("see_thumb",)  # (`seethrough.frame_look`'s and `seethrough.thumb`'s memo)
 
 
 def _detail(window: Any, image: Image.Image, box: Any) -> np.ndarray:
@@ -349,7 +399,8 @@ def _detail(window: Any, image: Image.Image, box: Any) -> np.ndarray:
     if seethrough.on(window):
         box = seethrough.detail_box(window, image, facts, box)
     box = tuple(box) if box is not None else None
-    return facts.get(("detail", box), lambda: detail(image, box))
+    key = ("detail", box)
+    return _built(window, "detail", key in facts.memo, lambda: facts.get(key, lambda: detail(image, box)))
 
 
 def _crisp(window: Any, image: Image.Image, box: Any) -> float:
@@ -358,7 +409,8 @@ def _crisp(window: Any, image: Image.Image, box: Any) -> float:
     if seethrough.on(window):
         box = seethrough.detail_box(window, image, facts, box)
     box = tuple(box) if box is not None else None
-    return facts.get(("crisp", box), lambda: crispness(image, box))
+    key = ("crisp", box)
+    return _built(window, "crisp", key in facts.memo, lambda: facts.get(key, lambda: crispness(image, box)))
 
 
 def _units(window: Any, image: Image.Image, margins: Any) -> list[Any]:
@@ -366,7 +418,8 @@ def _units(window: Any, image: Image.Image, margins: Any) -> list[Any]:
     analysis is kept by `fingerprint.analyze` as well, so that the page job that reads this frame takes its units
     from there (`Pipeline.units_of`)."""
     facts = _facts(window, image)
-    return facts.get(("units", tuple(margins)), lambda: fp.analyze(facts.rgb(), margins))
+    key = ("units", tuple(margins))
+    return _built(window, "units", key in facts.memo, lambda: facts.get(key, lambda: fp.analyze(facts.rgb(), margins)))
 
 
 def follow_decision(mode: str, owner: str, *, following: bool, look_due: bool, poll_due: bool,
@@ -776,7 +829,8 @@ class LiveViewMixin(BlackViewerMixin):
                 return thumb
         box = area.margins_to_box(margins, image.size)
         whole = box == (0, 0, image.width, image.height) or box[2] <= box[0] or box[3] <= box[1]
-        thumb = _thumb(self, image) if whole or seethrough.on(self) else thumbnail(image.crop(box))
+        thumb = (_thumb(self, image) if whole or seethrough.on(self)
+                 else _built(self, "thumb", False, lambda: thumbnail(image.crop(box))))
         self._thumbs = [(margins, image, thumb), *self._thumbs[:3]]
         return thumb
 

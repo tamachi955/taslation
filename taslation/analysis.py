@@ -1520,8 +1520,9 @@ def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     (``turned_past`` lines with ``direct``) and why not; and its ``follow`` line at the window's close: what it did and
     cost, per minute of the session where the log spans one (its wakes, looks, captures and compares, the pictures
     opened, the confirmations and drops; the pages come sharper - a viewer that draws a page soft first -, further
-    apart on the thumbnail than another page among them, and read anew after their confirmation) and the hooks'
-    callback's calls and times. Empty without such lines."""
+    apart on the thumbnail than another page among them, and read anew after their confirmation), the picture facts
+    the window worked out on the Tk thread (looks, thumbnails, details, crispness, page units: how many, their ms, in
+    all a picture taken and a turn input) and the hooks' callback's calls and times. Empty without such lines."""
     turns = [ln for ln in lines if ln.get("type") == "turn"]
     direct = [ln for ln in lines if ln.get("type") == "turned_past" and ln.get("direct")]
     ends = [ln for ln in lines if ln.get("type") == "follow"]
@@ -1559,6 +1560,16 @@ def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
                    f"dropped {per('dropped')}, pumped {end.get('pumped', 0)}; the page come sharper "
                    f"{end.get('came_sharper', 0)} (further apart on the thumbnail {end.get('sharper_apart', 0)}, "
                    f"read anew after its confirmation {end.get('sharper', 0)})")
+        taken = float(end.get("captures") or 0)
+        inputs = float(end.get("inputs") or 0)
+        facts = (("looks", "look"), ("thumbnails", "thumb"), ("details", "detail"), ("crispness", "crisp"),
+                 ("page units", "units"))
+        summed = sum(float(end.get(f"facts_{kind}_ms") or 0) for _w, kind in facts)
+        each = ", ".join(f"{word} {end.get(f'facts_{kind}', 0):.0f} ({float(end.get(f'facts_{kind}_ms') or 0):.0f} ms)"
+                         for word, kind in facts)
+        out.append(f"  picture facts worked out on the Tk thread: {each}; {summed:.0f} ms in all, "
+                   f"{summed / taken if taken else 0:.1f} ms a picture taken ({taken:.0f}), "
+                   f"{summed / inputs if inputs else 0:.1f} ms a turn input ({inputs:.0f})")
         out.append(f"  the hooks' callback: {end.get('keys_calls', 0)} calls, {end.get('keys_turns', 0)} turns, the "
                    f"longest {end.get('keys_call_ms_max', 0)} ms, mean {end.get('keys_call_ms_mean', 0)} ms (a turn: "
                    f"longest {end.get('keys_turn_ms_max', 0)} ms, mean {end.get('keys_turn_ms_mean', 0)} ms); "
