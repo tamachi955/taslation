@@ -1,6 +1,7 @@
 """Window capture (Windows only; the rest of the pipeline is cross-platform)."""
 
 from .wgc import close as stop_capture  # noqa: F401
+from .wgc import arrived as frame_arrived  # noqa: F401
 from .wgc import count as frame_count  # noqa: F401
 from .wgc import live as frames_come  # noqa: F401
 from .wgc import route as capture_route  # noqa: F401

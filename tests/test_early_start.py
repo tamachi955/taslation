@@ -139,6 +139,7 @@ def _environment(hidden_root, monkeypatch, path, counted=True):
         def __init__(self, *args):
             super().__init__(*args)
             self.made, self.confirmed_at, self.dropped_at = clock.now, None, None
+            self.shown_since = clock.now  # (its job's start on the test's clock, as the looks that tell it are)
 
         def confirm(self):
             ok = super().confirm()
@@ -518,6 +519,117 @@ def test_frames_that_keep_changing_confirm_the_frame_there_is_and_say_whether_it
         _w, worker, came, left = _flipped(_environment(hidden_root, patched, tmp_path / "c.json"), stop, 0.5)
         job = worker.one(first)
         assert job.gate.settled_by is not None and job.gate.settled is False
+
+
+def _frame_times(monkeypatch, clock, viewer):
+    """The capture's frame times (`capture.frame_arrived`) as the viewer's frames came: frame *seq* (counted as
+    `_viewer_in_front` counts them) came as the viewer's *seq*-th picture did; the first, and one to come, unknown."""
+    def arrived(hwnd, seq):
+        frames = viewer.frames
+        if seq < 2 or seq > len(frames) or frames[seq - 1][0] > clock.now:
+            return None
+        return frames[seq - 1][0]
+    monkeypatch.setattr(live, "frame_arrived", arrived)
+
+
+def test_a_frame_confirmed_while_the_frames_still_changed_is_told_of_every_look_after_that_still_finds_it(
+        hidden_root, monkeypatch, tmp_path):
+    # (an owner's session of 2026-11-29: pages flipped through longer than SETTLE_TRIES looks, the frame there confirmed
+    # as its job began - ``settled`` False -, the page then still 0.3-0.5 s until the turn, and yet refused on sight,
+    # "not_held": no look after the confirmation told its gate anything, ``seen`` 0, ``held_ms`` 0. The recheck's looks
+    # tell it now, and the look that found the next page tells it until when it was the capture's latest frame)
+    from taslation import backlog
+    from taslation.ui.constants import SETTLE_TRIES
+
+    count = int(SETTLE_TRIES * 0.4 / 0.1) + 6
+    with monkeypatch.context() as patched:
+        _w, worker, _came, _left = _flipped(_environment(hidden_root, patched, tmp_path / "a.json"), count, 0.1)
+        first = next(j for j in worker.jobs if j.gate is not None and j.gate.settled_by is not None).name
+    stop = int(first[1:]) + 1  # (the flips stopped at the first frame confirmed so: it stays 0.5 s, as on that day)
+    for timed in (False, True):
+        with monkeypatch.context() as patched:
+            env = _environment(hidden_root, patched, tmp_path / f"b{timed}.json")
+            if timed:
+                _frame_times(patched, env.clock, env.viewer)
+            _w, worker, _came, left = _flipped(env, stop, 0.5)
+            gate = worker.one(first).gate
+            assert gate.confirmed_at == gate.made and gate.settled is False  # (confirmed as its job began)
+            assert gate.seen_count >= 25  # (each look of the recheck that found it: every FRAME_STEP_MS, 0.5 s)
+            assert left - FRAME_STEP_MS / 1000 - 1e-6 <= gate.seen_at < left
+            assert gate.until_at == (left if timed else None)  # (the next page's frame came then)
+            assert gate.held_ms == pytest.approx(1000 * ((left if timed else gate.seen_at) - gate.made))
+            assert gate.held_ms >= 400 and backlog._sight_why(gate, Settings()) == ""  # (caught on sight once turned
+            assert backlog._why_not(gate) == "not_settled"  # past - never for good: the rule for that is as it was)
+
+
+def test_the_look_that_finds_a_new_frame_tells_the_gate_until_when_the_frame_before_was_on_show(hidden_root,
+                                                                                               monkeypatch, tmp_path):
+    # (an owner's session of 2026-11-29: three pages started on their frames were told of them by one look, 25-29 ms
+    # after their jobs began, and dropped 151-182 ms after it by the look that found the next frame: whatever the Tk
+    # thread did in between - a page job's events, the panes - and that look's own capture, thumbnail, detail and live
+    # view, no look told anything, and the page was refused on sight as one a turn passed through, "not_held". The
+    # capture's frame times tell until when the frame was its latest; without them, as before)
+    from taslation import backlog
+
+    for timed in (False, True):
+        with monkeypatch.context() as patched:
+            env = _environment(hidden_root, patched, tmp_path / f"{timed}.json")
+            clock = env.clock
+            if timed:
+                _frame_times(patched, clock, env.viewer)
+            w, worker = env.make()
+            put = worker.put
+
+            def busy_after(job, put=put, worker=worker, clock=clock):
+                put(job)
+                if worker.jobs[-1].name == "2":  # (20 ms after the job began, the Tk thread held 150 ms)
+                    clock.after(20, lambda: setattr(clock, "now", clock.now + 0.15))
+
+            worker.put = busy_after
+            turned = env.show((0.0, "2", _page(2)), (0.12, "3", _page(3)))
+            gate = worker.one("2").gate
+            assert gate.state == "dropped" and gate.confirmed_at is None and gate.gone_by == "window"
+            assert gate.seen_count == 1 and gate.seen_at - gate.made <= FRAME_STEP_MS / 1000 + 1e-6  # (one look)
+            assert (gate.dropped_at - gate.made) * 1000 >= 150  # (on show by its drop as a page that went by is)
+            if not timed:  # (as before: the one look said all)
+                assert gate.until_at is None and gate.held_ms < backlog.HELD_AT_LEAST_MS
+                assert backlog._sight_why(gate, Settings()) == "not_held"
+                continue
+            assert gate.until_at == turned + 0.12  # (page 3's frame came then: up to then page 2's was the latest)
+            assert gate.held_ms == pytest.approx(1000 * (turned + 0.12 - gate.made))
+            assert gate.held_ms >= backlog.HELD_AT_LEAST_MS and backlog._sight_why(gate, Settings()) == ""
+            assert gate.frame_at is not None and gate.frame_at <= gate.made  # (the look that captured its frame)
+            assert worker.one("3").how == "done" and worker.kept == ["1", "3"]  # (nothing else changed)
+
+
+def test_a_new_frame_tells_nothing_of_a_frame_it_cannot_know_the_last_capture_showed(hidden_root, monkeypatch,
+                                                                                     tmp_path):
+    # (`_frame_left`: only the frame of the count the gate's last capture was taken at, and only a frame that came
+    # after it - never a moment the window did not know the job's frame on show, nor one of a frame it never saw)
+    env = _environment(hidden_root, monkeypatch, tmp_path / "profiles.json")
+    _frame_times(monkeypatch, env.clock, env.viewer)
+    w, worker = env.make()
+    gate = PageGate()
+    look = live.Look(VIEWER.hwnd, 0.0, 5, _page(2), 0.0)
+    early = SimpleNamespace(gate=gate, look=look)
+    w._early_of = lambda op: early
+    op = live.Operation(VIEWER.hwnd, None, seq=4)
+    w._frame_left(op, 6)  # (the gate's capture was of count 5, the look before of 4: not known to be its frame)
+    op.seq = 5
+    w._frame_left(op, 5)  # (no new frame)
+    early.look = None
+    w._frame_left(op, 6)  # (no capture known to show it)
+    assert gate.until_at is None
+    early.look = look
+    live.frame_arrived, real = (lambda hwnd, seq: None), live.frame_arrived  # (its time not kept)
+    try:
+        w._frame_left(op, 6)
+    finally:
+        live.frame_arrived = real
+    assert gate.until_at is None
+    env.viewer.frames += [(env.clock.now - 0.5 + 0.1 * k, _page(30 + k)) for k in range(5)]  # (frames 2-6 came)
+    w._frame_left(op, 6)
+    assert gate.until_at == env.viewer.frames[5][0]  # (frame 6 came then: until then frame 5 was the latest)
 
 
 def test_pages_flipped_through_each_soft_first_keep_the_last_page_alone(follow):

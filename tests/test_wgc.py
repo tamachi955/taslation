@@ -130,6 +130,34 @@ def test_listeners_are_told_of_every_frame_and_a_peek_starts_nothing(api):
         wgc.remove_listener(broken)
 
 
+def test_the_moment_each_frame_came_is_kept_and_a_session_s_first_frame_tells_nothing(api):
+    # (`arrived`: until then the frame before was the window's latest - what a page job's gate is told of its frame by
+    # the look that finds a new one, `ui.live._frame_left`; a session's first frame is the window as it is, no change)
+    capture = api(stand_in())
+    try:
+        wgc.latest(0x55)
+        made = capture.made[0]
+        assert wgc.arrived(0x55, 1) is None  # (the session's first frame)
+        before = time.monotonic()
+        made.send((4, 3), 20)
+        after = time.monotonic()
+        at = wgc.arrived(0x55, 2)
+        assert at is not None and before <= at <= after
+        assert wgc.arrived(0x56, 2) is None and wgc.arrived(0x55, 3) is None  # (another window; a frame to come)
+        for value in range(wgc.ARRIVALS_KEPT):
+            made.send((4, 3), value)
+        newest = wgc.latest(0x55).seq
+        assert wgc.arrived(0x55, 2) is None and wgc.arrived(0x55, newest) is not None  # (the last ones kept)
+        assert wgc.arrived(0x55, newest - wgc.ARRIVALS_KEPT + 1) is not None
+        assert wgc.set_update_ms(wgc.FAST_UPDATE_MS)  # (started over: its first frame is the window as it is)
+        wait_until(lambda: len(capture.made) == 2 and wgc.count(0x55) == newest + 1)
+        assert wgc.arrived(0x55, newest + 1) is None and wgc.arrived(0x55, newest) is None
+        capture.made[1].send((4, 3), 30)
+        assert wgc.arrived(0x55, newest + 2) is not None
+    finally:
+        wgc.set_update_ms(wgc.MIN_UPDATE_MS)
+
+
 def test_a_new_update_interval_starts_the_session_over_with_it(api):
     capture = api(stand_in())
     try:

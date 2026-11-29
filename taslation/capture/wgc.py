@@ -17,9 +17,10 @@ windows, which `PrintWindow` could not do for a Chromium page even in front. Mea
   page does not touch a session.
 
 One session runs at a time, for the viewer in use (a session for another window closes it; `close` at a change of
-viewer and at exit). Only the latest frame is kept, in memory; nothing here writes a file. The session is kept by a
-daemon thread of its own, the only one to call the package's control object; the package runs the capture on its
-thread and calls `on_frame_arrived` there, which only copies the frame.
+viewer and at exit). Only the latest frame is kept, in memory, with the moments its last ARRIVALS_KEPT frames came
+(`arrived`: a number each, no pixel); nothing here writes a file. The session is kept by a daemon thread of its own,
+the only one to call the package's control object; the package runs the capture on its thread and calls
+`on_frame_arrived` there, which only copies the frame.
 
 When the package is missing or will not load, or a session fails, `latest` gives None and the caller goes on with
 `PrintWindow`; `route` says which one is in use (`taslation doctor`). A session that fails is tried again after
@@ -32,6 +33,7 @@ import atexit
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -47,6 +49,11 @@ JOIN_S = 1.0  # at exit, how long the session's thread is given to end the captu
 SIZE_SLACK = 1  # a frame this many pixels off the window's bounds is the window's (rounding at fractional scaling)
 MIN_UPDATE_MS = 50  # the system sends at most one frame in so many ms, the last one of a change included
 FAST_UPDATE_MS = 16  # ... while TASlation's lettering lies over the viewer (see-through mode: `set_update_ms`)
+# The moments the session's last so many frames came are kept (`arrived`): the window's look that finds a new frame
+# since the one it knew tells a page job until when that one was still the latest (`ui.live._frame_left`); a turn's
+# animation draws some 60 frames a second, and the look comes FRAME_STEP_MS after the one before as a rule, a few
+# hundred ms at worst while the window works out a frame
+ARRIVALS_KEPT = 64
 # What a session asks for, best first: an older system refuses the first ones, and the capture then runs with the
 # border the system draws round a captured window rather than not at all.
 OPTIONS: tuple[dict[str, Any], ...] = ({"draw_border": False, "minimum_update_interval": MIN_UPDATE_MS},
@@ -103,6 +110,8 @@ class _Session:
         self._changed = threading.Condition()
         self._frame: Frame | None = None
         self._seq = seq
+        self._first = seq + 1  # (its first frame: the window as it is as the session begins, no change of it)
+        self._arrivals: deque[tuple[int, float]] = deque(maxlen=ARRIVALS_KEPT)  # (frame count, when it came)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"wgc-{hwnd:x}", daemon=True)
         self._thread.start()
@@ -153,9 +162,12 @@ class _Session:
     def _arrived(self, buffer: np.ndarray) -> None:
         frame = np.array(buffer, copy=True)  # the package's buffer lives for this call only
         with self._changed:
+            # (the last moment the count said the frame before: what a look at the count just then would have found)
+            at = time.monotonic()
             self._seq += 1
             self._frame = Frame(frame, self._seq)
             seq = self._seq
+            self._arrivals.append((seq, at))
             self._changed.notify_all()
         for listener in tuple(_listeners):  # (told on the capture's own thread: a listener only takes a note)
             try:
@@ -166,6 +178,19 @@ class _Session:
     def peek(self) -> Frame | None:
         with self._changed:
             return self._frame
+
+    def arrived(self, seq: int) -> float | None:
+        """When the frame *seq* came (`time.monotonic`: the moment the count went on to it), None when it is not one
+        of the last ARRIVALS_KEPT or is the session's first."""
+        if seq <= self._first:
+            return None
+        with self._changed:
+            for got, at in reversed(self._arrivals):
+                if got == seq:
+                    return at
+                if got < seq:
+                    break
+        return None
 
     def _ended(self) -> None:
         with self._changed:
@@ -286,6 +311,18 @@ def count(hwnd: int) -> int | None:
     if session is None or session.hwnd != hwnd or session.ended or not session.has_frame:
         return None
     return session.seq
+
+
+def arrived(hwnd: int, seq: int) -> float | None:
+    """When the frame *seq* (`count`) of the running session of the window *hwnd* came (`time.monotonic`, in memory:
+    nothing is captured or started for it) - until then the frame before it was the window's latest -; None when no
+    session of it runs, or that frame is not one of its last ARRIVALS_KEPT, or is its first (the window as it was when
+    the session began or began over, which tells nothing of a change)."""
+    with _lock:
+        session = _session
+    if session is None or session.hwnd != hwnd or session.ended:
+        return None
+    return session.arrived(int(seq))
 
 
 def live(hwnd: int) -> bool:

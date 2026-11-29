@@ -24,10 +24,14 @@ whose frame was not confirmed for good - never confirmed (its frame changed, or 
 KEEP_SETTLES times settle_ms; 35 of 41 pages turned past in an owner's session of 2026-11-28, on show 152-628 ms),
 confirmed while the frames still changed, or turned past within its take-back time - is caught provisionally
 (`Tracking._catch_on_sight`, `Backlog.catch_on_sight`) when its job had a gate, its frame did not look soft, its
-confirmation was not taken back (a sharper picture of the page came) and the viewer held its frame: a look of the
-window's HELD_AT_LEAST_MS or more after its job began on that frame still found it on show (`PageGate.held_ms`,
-`_sight_why`) - a frame a turn's animation passes through is followed by another at the viewer's next refresh, which
-drops it - and that it was on show SHOWN_AT_LEAST_MS or more by the turn, as a page that went by is (less: "moment").
+confirmation was not taken back (a sharper picture of the page came) and the viewer held its frame: HELD_AT_LEAST_MS or
+more after its job began on that frame, a look of the window's still found it on show - before its confirmation, and
+after it in the recheck that follows a confirmation (`ui.live._mark_stayed`: a frame confirmed while the frames still
+changed is confirmed as its job begins, and only the looks after tell how long it stood) -, or the viewer's next frame
+after the last capture that showed it came only then (`PageGate.shown_until`, `ui.live._frame_left`: the capture's
+frame times, with its frames counted) (`PageGate.held_ms`, `_sight_why`) - a frame a turn's animation passes through is
+followed by another at the viewer's next refresh, which drops it - and that it was on show SHOWN_AT_LEAST_MS or more by
+the turn, as a page that went by is (less: "moment").
 Such a page is worked
 after every page caught for good (`_next`), its read and its translation held apart from every store (`_Apart`, in its
 entry, in memory: the cache only looked up, nothing stored, kept for reuse, learnt or added to the pages' pairs, the
@@ -141,9 +145,12 @@ backlog's refusals; ``other``) and, not caught, why not on sight (``sight_why``:
 ``dropped``, ``no_frame``, ``caught_before``), the ms the page was on show from its job's beginning (``shown_ms``: the gate's
 ``shown_since``, else the Tracking's start) and from its confirmation (``confirmed_ms``; None, never confirmed) to the
 turn (``turn_away``'s moment; a frame the window had dropped by then, its ``gone_at``), how long after its job's start
-and by how many looks its frame was still seen (``held_ms``, ``seen``), its frame's mean fine detail, crispness and
-soft threshold (``detail``, ``crisp``, ``soft_below``: None where not judged), whether its decision was held (kept
-for now); a ``sight_check`` line for each check of a page caught on sight at its next showing (``kept``, ``why`` -
+its frame was last known on show and by how many looks it was still seen (``held_ms``, ``seen``), the ms from the last
+of those looks to the turn (``seen_to_turn_ms``), from its job's start to the viewer's next frame after the last capture
+that showed it (``next_frame_ms``) and from the look that captured its frame to its job's start (``frame_ms``: the
+window's own work on it first) - None where not known -, its frame's mean fine detail, crispness and soft threshold
+(``detail``, ``crisp``, ``soft_below``: None where not judged), whether its decision was held (kept for now); a
+``sight_check`` line for each check of a page caught on sight at its next showing (``kept``, ``why`` -
 "same", "sharper", "differs", "size", "units", "settings", "no_mark", "failed" -, ``detail_then`` and ``detail_now``,
 the ms of the backlog's work thrown away ``thrown_ms``) and a ``sight_let_go`` line for each let go at the caps; a
 ``behind`` line for each step of the backlog (`_StepLine`: its ``step`` - read, make, translate -, ``did``, its stage
@@ -209,11 +216,20 @@ MERGE_WITHIN = 2  # a page that went by is the next screen confirmed when their 
 HOLD_S = 0.0  # a step of the backlog that asks the model waits until the reader has stayed this long on a finished page
 WAIT_STEP_S = 0.05  # how often a `Preempt` waited on looks whether a job waits for the worker
 DONE_CAP_MB = 64  # the regions as read kept of the pages done (`Backlog.keep_done`: a page shown again is read nowhere)
-# a page turned past whose frame was never confirmed is caught on sight (`Tracking._catch_on_sight`) once a look of the
-# window's this long after its job began on that frame still found it on show (`PageGate.held_ms`): with the viewer's
-# frames counted, some three frame steps (15 ms) with no new frame or none but the same picture - a turn's animation
-# draws a new frame at every refresh of the screen, 17 ms apart at 60 Hz -; with them not counted, a second look
-# (FOLLOW_STEP_MS, 100 ms, later) that saw the same picture
+# a page turned past whose frame was not confirmed for good is caught on sight (`Tracking._catch_on_sight`) once its
+# frame was known on show this long after its job began on it (`PageGate.held_ms`): a look of the window's that still
+# found it - before its confirmation (`ui.live._frame_seen`) and after it in the recheck (`ui.live._mark_stayed`) -, or,
+# with the viewer's frames counted, the viewer's next frame after the last capture that showed it came this long after
+# (`PageGate.shown_until`, `ui.live._frame_left`: up to then it was the capture's latest frame, as a look at that moment
+# would have found). With the frames counted that is some three frame steps (15 ms) with no new frame or none but the
+# same picture - a turn's animation draws a new frame at every refresh of the screen, 17 ms apart at 60 Hz, and the
+# capture sends one every 16 ms at the most while the lettering lies over the viewer (`capture.wgc.FAST_UPDATE_MS`) -;
+# with them not counted, a second look (FOLLOW_STEP_MS, 100 ms, later) that saw the same picture. Counted from the job's
+# start, which comes after the window's own work on the frame (its capture, thumbnail, detail, the take: the analysis
+# log's ``frame_ms``), so a frame is held some three refreshes past that at least. Not lowered on 2026-11-29: three
+# pages refused at 25-29 ms had been told of their frame by no look but the one before the look that found the change
+# (the drop came after that look's own work, 151-182 ms after their jobs began); the next frame's time now tells the
+# rest (``next_frame_ms`` in the log), and whatever comes of a page caught on sight is checked at its next showing
 HELD_AT_LEAST_MS = 50
 CHECK_SAME = 0.5  # (`ui.live.SAME_PICTURE`) the frame shown again is another picture than the one caught on sight when
 # their thumbnails over the page units differ by more than this on average (`frames.frames_differ`)
@@ -713,8 +729,9 @@ class _ApartHost(_Host):
 def _sight_why(gate: Any, settings: Any) -> str:
     """Why a page turned past whose frame was not confirmed for good is not caught on sight: "off" (the settings'
     ``catch_on_sight``), "no_gate", "soft" (its frame looked soft), "taken_back" (a sharper picture of the page came
-    after its confirmation), "not_held" (no look of the window's HELD_AT_LEAST_MS after its job began found its frame
-    on show still: a frame a turn passed through); "" when it is."""
+    after its confirmation), "not_held" (its frame not known on show HELD_AT_LEAST_MS after its job began - no look of
+    the window's found it then, nor did the viewer's next frame come only then, `PageGate.held_ms`: a frame a turn
+    passed through); "" when it is."""
     if not bool(getattr(settings, "catch_on_sight", True)):
         return "off"
     if gate is None:
@@ -2101,24 +2118,30 @@ class Tracking:
         self.turn = {"shown_ms": 1000 * (end - since) if isinstance(since, (int, float)) else None,
                      "confirmed_ms": (1000 * (end - confirmed) if isinstance(confirmed, (int, float))
                                       and confirmed <= end else None),
-                     "held": False}
+                     "held": False, "end": end}
 
     def _log_turn(self, caught: bool | str, why: str = "") -> None:
         """The page's ``turned_past`` line in the analysis log (`analysis.turned_past`: numbers and names only), once,
         when it was turned past (`_measure_turn`): how it was caught (*caught*: "sealed", "on_sight", or False; True
         is "sealed"), and why not for good (`_why_not`, the caps: "caps") - nor on sight (``sight_why``: `_sight_why`,
-        the backlog's refusals) -, with the ms it had been on show, the ms after its job's start and the number of
-        looks that still found its frame on show (``held_ms``, ``seen``: `PageGate.held_ms`, `PageGate.seen_count`),
-        its frame's mean fine detail, its crispness and the soft threshold that was compared with (``detail``,
-        ``crisp``, ``soft_below``: `ui.live._early_start`; None where not judged), whether its job had a gate, was
-        kept for now (``held``) and had read every unit (``read_all``: what was caught is its reading, not its frame),
-        whether it was told as gone by too fast (``missed``), the screen's number and its units."""
+        the backlog's refusals) -, with the ms it had been on show, the ms after its job's start its frame was last
+        known on show and the number of looks that still found it (``held_ms``, ``seen``: `PageGate.held_ms`,
+        `PageGate.seen_count`), the ms from the last of those looks to the turn (``seen_to_turn_ms``: the end
+        ``shown_ms`` has; None, no look found it), the ms from its job's start to the viewer's next frame after the last
+        capture that showed it (``next_frame_ms``: `PageGate.until_at`, `ui.live._frame_left`; None where not known),
+        the ms from the look that captured its frame to its job's start (``frame_ms``: the window's own work on the
+        frame first, `PageGate.frame_at`; None where not known), its frame's mean fine detail, its crispness and the
+        soft threshold that was compared with (``detail``, ``crisp``, ``soft_below``: `ui.live._early_start`; None
+        where not judged), whether its job had a gate, was kept for now (``held``) and had read every unit
+        (``read_all``: what was caught is its reading, not its frame), whether it was told as gone by too fast
+        (``missed``), the screen's number and its units."""
         turn = self.turn
         if turn is None or turn.get("logged"):
             return
         turn["logged"] = True
         how = "sealed" if caught is True else caught if caught in ("sealed", "on_sight") else False
         screen, work, gate = self.screen, self.work, self.gate
+        since = getattr(gate, "shown_since", None)
         try:
             analysis.turned_past(how, "" if how == "sealed" else (why or "other"), turn.get("shown_ms"),
                                  turn.get("confirmed_ms"), gate=gate is not None, held=bool(turn.get("held")),
@@ -2129,6 +2152,9 @@ class Tracking:
                                  units=len(getattr(work, "units", None) or ()),
                                  held_ms=_number(getattr(gate, "held_ms", None)),
                                  seen=int(getattr(gate, "seen_count", 0) or 0) if gate is not None else 0,
+                                 seen_to_turn_ms=_span_ms(getattr(gate, "seen_at", None), turn.get("end")),
+                                 next_frame_ms=_span_ms(since, getattr(gate, "until_at", None)),
+                                 frame_ms=_span_ms(getattr(gate, "frame_at", None), since),
                                  detail=_number(getattr(gate, "detail", None)),
                                  crisp=_number(getattr(gate, "crisp", None)),
                                  soft_below=_number(getattr(gate, "soft_below", None)),
@@ -2238,6 +2264,13 @@ class Tracking:
 def _number(value: Any) -> float | None:
     """*value* as a number for the analysis log (None for anything else)."""
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _span_ms(start: Any, end: Any) -> float | None:
+    """The ms from *start* to *end* (`time.monotonic` moments) for the analysis log, to 0.1 ms; None unless both are
+    numbers."""
+    a, b = _number(start), _number(end)
+    return None if a is None or b is None else round(1000.0 * (b - a), 1)
 
 
 def _why_not(gate: Any) -> str:

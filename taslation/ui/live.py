@@ -20,7 +20,11 @@ With "events" (Windows; "poll" whenever the hooks cannot be had) it is captured 
   later frame further than SAME_PICTURE from it on the thumbnail, none sharper (`frames.sharper`) - every FRAME_STEP_MS
   with the viewer's frames counted, every FOLLOW_STEP_MS without (`_frame_seen`). The window watches the frame through
   the whole job: one that differs drops it - the request in flight cancelled, everything the job did put back - and
-  the page is started again on the new frame, so that nothing lasts from a frame that changed. What the job stores
+  the page is started again on the new frame, so that nothing lasts from a frame that changed. The look that finds a
+  new frame tells the job's gate first until when the frame before was still the capture's latest (`_frame_left`: the
+  moment the next frame came, `capture.frame_arrived`), and the recheck after a confirmation tells it at each look
+  that still finds the frame (`_mark_stayed`): how long the viewer held the frame (`PageGate.held_ms`) decides whether
+  a page turned past before it was confirmed for good is caught on sight (`backlog`). What the job stores
   lasts once the frame has stayed as it is for KEEP_SETTLES times settle_ms, counted from the look that saw it
   (`Look.at`: before the capture, not after what the window worked out of it): the gate is confirmed then
   (`_early_confirm`), and a page done before that - every line reused, a short page - is shown then and not before
@@ -98,6 +102,7 @@ from ..capture import (
     client_rect_on_screen,
     foreground_owner,
     foreground_window,
+    frame_arrived,
     frame_count,
     frames_come,
     fresh_frame,
@@ -380,6 +385,9 @@ class Taken:
     soft: Image.Image | None = None
     complete: bool = False  # translator mode: shown from the cache at once, completed once the frame has settled
     gate: PageGate | None = None  # the gate of the page job started early on the frame (`_early_start`)
+    # ... once it is confirmed, the last capture found to show the frame (`Early.look` handed on by `_early_confirm`,
+    # then the recheck's looks: `_mark_stayed`), what its gate is told of the frame after its confirmation
+    look: Look | None = None
 
 
 @dataclass
@@ -424,6 +432,24 @@ class Early:
     taken: Taken | None
     retake: Taken | None
     look: Look | None = None
+
+
+def _tell_seen(holder: Early | Taken, look: Look | None, fresh: bool) -> None:
+    """*holder*'s gate (`Early.gate`, `Taken.gate`) told that its frame is on show still (`PageGate.seen`, with the last
+    moment the window knew it: `Look.until`): *fresh*, the capture just taken (*look*) shows the job's frame; else the
+    capture that did (*holder*.look) holds while the viewer has drawn no frame since - its frame count unchanged
+    (`_frame_count`) -, and so does another capture taken with that same count."""
+    gate = holder.gate
+    if gate is None or look is None:
+        return
+    if fresh:
+        holder.look = look
+    elif holder.look is not look:
+        known = holder.look
+        if known is None or look.hwnd != known.hwnd or look.seq is None or look.seq != known.seq:
+            return
+        holder.look = look  # (captured again, the viewer having drawn no frame since)
+    gate.seen(look.until)
 
 
 @dataclass
@@ -2000,22 +2026,51 @@ class LiveViewMixin(BlackViewerMixin):
         look = getattr(self, "_look_now", None)
         if early is None or look is None or look.hwnd != op.hwnd:
             return
-        if fresh:
-            early.look = look
-        elif early.look is not look:
-            if early.look is None or look.seq is None or look.seq != early.look.seq:
-                return
-            early.look = look  # (captured again, the viewer having drawn no frame since)
-        early.gate.seen(look.until)
+        _tell_seen(early, look, fresh)
 
-    def _mark_stayed(self, now: float, thumb: np.ndarray | None = None) -> None:
-        """(the recheck) A page confirmed while the frames still changed (``PageGate.settled`` False, `_step`) that a
-        look KEEP_SETTLES times settle_ms after its confirmation still finds on show - no new frame since, or the same
-        picture (*thumb*) - stayed after all: its page is caught behind the reader once turned past (`backlog`)."""
+    def _frame_left(self, op: Operation, count: int) -> None:
+        """A look with the viewer's frames counted that finds a new frame since the last (*count*, not *op*'s): the page
+        whose frame the capture of *op*'s count showed - started early on it and not confirmed yet (`Early.look`), or
+        confirmed and rechecked (`Taken.look`) - is told until when that frame was still the capture's latest
+        (`PageGate.shown_until`: the moment the next frame came, `capture.frame_arrived`), before this look captures
+        what came and works it out - its capture, thumbnail and detail, the live view: tens of ms of the Tk thread, a
+        hundred and more while a page job's events and the panes are drawn, in which no look tells anything - and
+        perhaps drops the gate. Without it the gate knew of its frame only the look before this one, which came 25-29
+        ms after the job began on three pages of an owner's session of 2026-11-29 on show 151-182 ms by their drop
+        (`backlog`: refused on sight, "not_held"). Nothing when the frame's time is not known (frames not counted, not
+        one of the last the capture keeps, the first of a session begun over) or that capture was of another count."""
+        holder = self._following.taken if op.phase == "recheck" else self._early_of(op)
+        gate, look = getattr(holder, "gate", None), getattr(holder, "look", None)
+        if gate is None or look is None or look.hwnd != op.hwnd or op.seq is None or look.seq != op.seq:
+            return
+        if count <= op.seq:
+            return
+        try:
+            at = frame_arrived(op.hwnd, op.seq + 1)
+        except Exception:  # noqa: BLE001 - not known: the gate keeps what the looks told it
+            return
+        if at is not None:
+            gate.shown_until(at)
+
+    def _mark_stayed(self, now: float, thumb: np.ndarray | None = None, frame_detail: np.ndarray | None = None) -> None:
+        """(the recheck) A look after the page started early was confirmed that still finds its frame on show - no new
+        frame since (*thumb* None), or the same picture (*thumb*: no further than SAME_PICTURE from it on the
+        thumbnail, none sharper: as `_frame_seen` has it) - tells its gate so (`PageGate.seen`; `Taken.look`): how
+        long the viewer held a frame confirmed while the frames still changed decides whether its page turned past is
+        caught on sight (`backlog`), and before 2026-11-29 nothing told it after the confirmation - a page that stood
+        still 0.3-0.5 s after it was "not_held". Such a page (``PageGate.settled`` False, `_step`) that a look
+        KEEP_SETTLES times settle_ms after its confirmation still finds on show - no new frame since, or the same
+        picture by `frames_differ` - stayed after all: its page is caught behind the reader for good once turned
+        past."""
         taken = self._following.taken
         gate = taken.gate if taken is not None else None
+        if gate is None:
+            return
+        if thumb is None or (not frames_differ(taken.thumb, thumb, SAME_PICTURE)
+                             and not sharper(taken.detail, frame_detail)):
+            _tell_seen(taken, getattr(self, "_look_now", None), fresh=thumb is not None)
         by = getattr(gate, "settled_by", None)
-        if gate is None or getattr(gate, "settled", True) or by is None or now < by:
+        if getattr(gate, "settled", True) or by is None or now < by:
             return
         if thumb is None or not frames_differ(taken.thumb, thumb):
             gate.settled = True
@@ -2089,8 +2144,9 @@ class LiveViewMixin(BlackViewerMixin):
         gate.detail = float(np.mean(frame_detail)) if frame_detail is not None and np.size(frame_detail) else None
         gate.crisp, gate.soft_below = self._soft_measure(image)
         look = getattr(self, "_look_now", None)
-        early = Early(op, gate, image, thumb, self._auto_last, self._auto_candidate, f.taken, f.retake,
-                      look if look is not None and look.image is image else None)
+        look = look if look is not None and look.image is image else None
+        gate.frame_at = look.at if look is not None else None  # (the window's own work on the frame came between)
+        early = Early(op, gate, image, thumb, self._auto_last, self._auto_candidate, f.taken, f.retake, look)
         self._early_gate = gate
         try:
             took = self._take(image, thumb, frame_detail)
@@ -2148,6 +2204,9 @@ class LiveViewMixin(BlackViewerMixin):
         if early is None:
             return False
         if early.gate.confirm():
+            taken = getattr(getattr(self, "_following", None), "taken", None)
+            if taken is not None and taken.gate is early.gate:
+                taken.look = early.look  # (the recheck's looks go on telling its gate of its frame: `_mark_stayed`)
             self._recheck_after(op, now)
             held = getattr(self, "_show_held", None)
             if held is not None:
@@ -2283,7 +2342,10 @@ class LiveViewMixin(BlackViewerMixin):
         are not counted, and its job told at each look that finds its frame on show still, `_frame_seen`); "recheck" -
         RECHECK_MS after the page was taken: a frame of
         another page is followed until it settles, a sharper frame of the same page is read again, and a page taken at
-        once in translator mode is completed from its frame once that has settled (`_completion`, `_complete_taken`)."""
+        once in translator mode is completed from its frame once that has settled (`_completion`, `_complete_taken`);
+        the gate of a page started early is told of its frame at each look that still finds it (`_mark_stayed`). In
+        both, with the frames counted, the look that finds a new frame tells that gate first until when the frame
+        before was the capture's latest (`_frame_left`)."""
         f = self._following
         if self._black_open():
             return  # (a viewer that stays black: the look when it is back takes it from there)
@@ -2306,6 +2368,8 @@ class LiveViewMixin(BlackViewerMixin):
                       or self._release_unanswered(op, now)):
                     self._next_step(op, FRAME_STEP_MS)  # ... yet; once its time has passed, it settled
                     return
+            elif count is not None:  # a new frame: until when the one before was the latest, told before the work on
+                self._frame_left(op, count)  # this one (and the drop of a gate that it may bring)
             op.seq = count
         try:
             image = self._capture(op.hwnd)
@@ -2417,7 +2481,7 @@ class LiveViewMixin(BlackViewerMixin):
         taken = f.taken  # "recheck"
         if taken is None:
             return
-        self._mark_stayed(now, thumb)
+        self._mark_stayed(now, thumb, frame_detail)
         if frames_differ(taken.thumb, thumb):  # another page meanwhile: followed until it settles
             # (while the page taken is being translated, its job goes on until this frame has stayed as it is for
             # LEFT_PAGE_MS, as for a turn `_look_over_job` sees: it cancels it then - before, it did at once, and a

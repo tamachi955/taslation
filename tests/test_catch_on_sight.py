@@ -208,6 +208,55 @@ def test_a_soft_frame_and_a_frame_a_turn_passed_through_are_not_caught_on_sight(
         assert _stages(posted) == ([("read", "missed")] if drop else [])  # (as ever: gone by, or nothing told)
 
 
+def test_a_frame_the_viewer_s_next_frame_says_was_held_is_caught_on_sight_and_the_log_tells_by_what(settings,
+                                                                                                   sample_page):
+    # (an owner's session of 2026-11-29: one look found the frame 27 ms after its job began, and the look that found
+    # the next frame dropped it well after; the capture's frame time says the next frame came 120 ms after the job
+    # began - `PageGate.shown_until`, told by `ui.live._frame_left` - and the page is caught on sight; without it,
+    # "not_held" as before)
+    analysis.start(None, "on")
+    for told in (False, True):
+        b = Backlog(_events()[1])
+        gate = PageGate()
+        gate.shown_since -= 0.3
+        gate.frame_at = gate.shown_since - 0.06  # (the look that captured it: the window's work on it came between)
+        gate.seen(gate.shown_since + 0.027)  # (the one look that found it on show)
+        if told:
+            gate.shown_until(gate.shown_since + 0.12)  # (the next frame came then)
+        assert gate.seen_at == gate.shown_since + 0.027  # (no look: never what a request waits for, `on_show`)
+        _turned_while_reading(settings, b, sample_page, gate, f"Next frame {told}", drop=True)
+        line = _turned(analysis.records())[-1]
+        assert line["seen"] == 1 and line["frame_ms"] == pytest.approx(60.0, abs=0.2)
+        assert line["seen_to_turn_ms"] == pytest.approx(line["shown_ms"] - 27.0, abs=0.2)
+        if not told:
+            assert not b.entries and (line["caught"], line["sight_why"]) == (False, "not_held")
+            assert line["next_frame_ms"] is None and line["held_ms"] == pytest.approx(27.0, abs=0.2)
+            continue
+        (entry,) = b.entries
+        assert entry.provisional and line["caught"] == "on_sight" and line["why"] == "not_confirmed"
+        assert line["next_frame_ms"] == pytest.approx(120.0, abs=0.2)
+        assert line["held_ms"] == pytest.approx(120.0, abs=0.2)
+
+
+def test_a_frame_confirmed_while_the_frames_still_changed_logs_the_looks_after_its_confirmation(settings, sample_page):
+    # (`ui.live._mark_stayed`: the recheck's looks tell the gate of a frame confirmed as its job began; turned past, it
+    # is caught on sight by them - tests/test_early_start.py has the window's side)
+    analysis.start(None, "on")
+    b = Backlog(_events()[1])
+    gate = PageGate()
+    gate.shown_since -= 0.5
+    assert gate.confirm()
+    gate.settled = False
+    for k in range(1, 31):
+        gate.seen(gate.shown_since + 0.015 * k)  # (a look every FRAME_STEP_MS, 450 ms)
+    _job(_pipeline(settings, Turning(EN_TEXTS, answer=1), "Looks after"), b, sample_page, gate)
+    (entry,) = b.entries
+    line = _turned(analysis.records())[-1]
+    assert entry.provisional and (line["caught"], line["why"]) == ("on_sight", "not_settled")
+    assert line["seen"] == 30 and line["held_ms"] == pytest.approx(450.0, abs=0.5) and line["confirmed_ms"] is not None
+    assert line["seen_to_turn_ms"] >= 0 and line["next_frame_ms"] is None and line["frame_ms"] is None
+
+
 def test_a_held_frame_on_show_less_than_a_page_that_went_by_is_not_caught_on_sight(settings, sample_page):
     b = Backlog(_events()[1])
     p = _pipeline(settings, DictTranslator(EN_TEXTS), "A moment held")

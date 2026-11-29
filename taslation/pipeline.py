@@ -1049,6 +1049,7 @@ class PageGate:
         self._cond = threading.Condition()
         self._state = "pending"  # "pending", "confirmed", "dropped"
         self._seen = float("-inf")  # the last moment the window knew the frame on show (`seen`)
+        self._until = float("-inf")  # the last moment the capture still held it as its latest frame (`shown_until`)
         self._sealed = False  # what the job stored lasts for good: no confirmation is taken back (`seal`)
         self.open_for = max(0.0, open_for)
         self.open_until = float("-inf")  # the confirmation plus *open_for* (`confirm`)
@@ -1060,6 +1061,9 @@ class PageGate:
         # (`ui.live`) -: its page is not caught once turned past, unless a look at *settled_by* or later still saw it)
         self.settled_by: float | None = None
         self.shown_since = time.monotonic()  # (when the job was started on the frame)
+        # (when the look whose capture the job reads began, `ui.live.Look.at`: before *shown_since* by the window's own
+        # work on the frame - its thumbnail, its detail, the live view, the take -; the analysis log's, `backlog`)
+        self.frame_at: float | None = None
         self.confirmed_since: float | None = None  # (when confirmed: the analysis log's ms of a page turned past)
         self.gone_at: float | None = None  # (when it was dropped: how long the frame was on show, `backlog`)
         self.gone_by = ""  # (who dropped it: "window" - its frame changed, the follow ended -, "worker", "taken back")
@@ -1153,20 +1157,44 @@ class PageGate:
 
     def seen(self, at: float) -> None:
         """(the window) The frame the job reads was on show at *at* (`time.monotonic`): a look at the viewer then
-        found the same picture, or no new frame since that picture was captured."""
+        found the same picture, or no new frame since that picture was captured - before the frame's confirmation, and
+        after it in the recheck that follows it (`ui.live._mark_stayed`)."""
         with self._cond:
             if at > self._seen:
                 self._seen = at
                 self.seen_count += 1
                 self._cond.notify_all()
 
+    def shown_until(self, at: float) -> None:
+        """(the window) The frame the job reads was the capture's latest until *at*: the viewer's next frame came then
+        (`capture.frame_arrived`), found by a look that may now find another picture and drop the gate
+        (`ui.live._frame_left`). What `held_ms` counts - the frame was on show that long, as a look of the window's
+        at that moment would have found -, never what `on_show` answers: by now another picture may be on show."""
+        with self._cond:
+            if at > self._until:
+                self._until = at
+
+    @property
+    def seen_at(self) -> float | None:
+        """The last moment a look of the window's found the frame on show (`seen`), None when none did."""
+        seen = self._seen
+        return None if seen == float("-inf") else seen
+
+    @property
+    def until_at(self) -> float | None:
+        """The last moment the capture still held the frame as its latest (`shown_until`), None when not told."""
+        until = self._until
+        return None if until == float("-inf") else until
+
     @property
     def held_ms(self) -> float:
-        """How long after the job began on its frame (``shown_since``) a look of the window's last found that frame
-        on show (`seen`), in ms: 0 when none did. A frame a turn's animation passes through is followed by another at
-        the viewer's next refresh, which drops it; a page at rest is seen again (`backlog`: caught on sight)."""
-        seen = self._seen
-        return max(0.0, (seen - self.shown_since) * 1000.0) if seen != float("-inf") else 0.0
+        """How long after the job began on its frame (``shown_since``) that frame was last known on show, in ms: a look
+        of the window's that found it (`seen`), or the viewer's next frame after the last capture that showed it
+        (`shown_until`: up to then it was the capture's latest frame); 0 when neither says so. A frame a turn's
+        animation passes through is followed by another at the viewer's next refresh, which drops it; a page at rest
+        is seen again (`backlog`: caught on sight)."""
+        known = max(self._seen, self._until)
+        return max(0.0, (known - self.shown_since) * 1000.0) if known != float("-inf") else 0.0
 
     def seen_since(self, at: float) -> bool:
         """Whether the frame is known on show at *at* or later (`seen`), or kept; never once it is dropped."""

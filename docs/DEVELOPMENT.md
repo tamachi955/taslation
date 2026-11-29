@@ -446,8 +446,11 @@ of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines
   turned away from while at work: how it was caught (`caught`: `sealed` for good, `on_sight`, or false), the condition
   of a catch for good that failed first (`no_gate`, `soft`, `not_settled`, `not_confirmed`, `not_sealed`, `caps`, ...)
   and why it was not caught on sight (`sight_why`: `off`, `soft`, `taken_back`, `not_held`, `moment`, `caps`, ...), the
-  ms on show by the turn since its job began and since its confirmation, how long after its job's start and by how
-  many looks its frame was still seen (`held_ms`, `seen`), its frame's mean detail, crispness and soft threshold; a
+  ms on show by the turn since its job began and since its confirmation, how long after its job's start its frame was
+  last known on show and by how many looks it was still seen (`held_ms`, `seen`), the ms from the last such look to
+  the turn (`seen_to_turn_ms`), from its job's start to the viewer's next frame after it (`next_frame_ms`, with the
+  viewer's frames counted) and from the look that captured it to its job's start (`frame_ms`), its frame's mean
+  detail, crispness and soft threshold; a
   `sight_check` line for each page caught on sight shown again (kept or thrown away, why - `same`, `sharper`,
   `differs`, `size`, ... -, the two frames' mean detail, the ms of work thrown away) and a `sight_let_go` line for each
   let go at the caps; and a `"type": "behind"` line for each step of the backlog, never among the pages on show.

@@ -44,10 +44,12 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
 The work behind the reader writes lines of its own, never mixed into the pages': a ``turned_past`` line for each page
 the reader turned past (`turned_past`: caught for good, on sight or not and, when not for good, the condition that
 failed first - no gate, soft, not settled, not confirmed, not sealed, the caps -, the ms its frame had been on show by
-the turn since its job began on it and since its confirmation, the ms and looks it was seen held, its fine detail and
-the soft threshold it was compared with), a ``sight_check`` line for each page caught on sight shown again
-(`sight_check`: kept or thrown away, why, the two frames' detail, the ms of work thrown away), a ``sight_let_go`` line
-for each one let go over the caps, and a ``behind`` line for each step of the backlog's (``behind`` True, its ``step``
+the turn since its job began on it and since its confirmation, the ms and looks it was seen held, the ms from the last
+such look to the turn, from its job's start to the viewer's next frame and of the window's own work on its frame before
+the job began, its fine detail and the soft threshold it was compared with), a ``sight_check`` line for each page
+caught on sight shown again (`sight_check`: kept or thrown away, why, the two frames' detail, the ms of work thrown
+away), a ``sight_let_go`` line for each one let go over the caps, and a ``behind`` line for each step of the backlog's
+(``behind`` True, its ``step``
 "read", "make" or "translate", how it ended, its stages - a read's fingerprint, detect and ocr -, helpers and counts
 as a page's, the translator's requests in its time, the screen's number, the units and lines, the lines stored, and
 ``page_done`` where it finished the page). `summary_lines` tables them apart (`behind_lines`).
