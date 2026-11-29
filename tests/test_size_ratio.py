@@ -1,5 +1,7 @@
-"""The fit of tools/size_ratio.py (where `render.typeset.SIZE_RATIOS` come from): per script the ratio whose caps from
-the original lettering set each region nearest the size the page's median set it at, on numbers alone."""
+"""The fit of tools/size_ratio.py (where `render.typeset.SIZE_RATIOS` come from): per script the ratio the "p90 rule"
+proposes (the 90th percentile of the largest size a region fits at over its original lettering, to 0.05: what the
+ratios are set by) and the ratio whose caps from the original lettering set each region nearest the size the page's
+median set it at, on numbers alone; and the ratios set."""
 from __future__ import annotations
 
 import json
@@ -65,6 +67,32 @@ def test_merge_fits_each_script_and_leaves_out_what_no_cap_holds(tmp_path):
     assert set(got["scripts"]) == {"lgc", "tc"} and got["scripts"]["lgc"]["regions"] == 2
     assert abs(got["scripts"]["lgc"]["ratio"] - 0.9) <= 0.025 and got["scripts"]["tc"]["ratio"] >= 1.1
     assert "| lgc | every region | 2 |" in summary.read_text(encoding="utf-8")
+
+
+def test_the_p90_rule_proposes_the_quantile_of_what_fits_over_the_original_to_a_twentieth(tmp_path):
+    rows = [_row(20.0, 20, 21 + k) for k in range(20)]  # (they fit at 1.05 .. 2.00 x their original)
+    assert size_ratio.proposed(rows) == 1.95  # (the 18th of the 20, from 0: 39 px, nine in ten at or under it)
+    assert size_ratio.fit(rows)["p90_rule"]["ratio"] == 1.95
+    rows = [_row(1000.0, 1000, 1000) for _ in range(9)] + [_row(1000.0, 1000, 1509)]
+    assert size_ratio.proposed(rows) == 1.5  # (1.509 to 0.05, as the runners' lgc)
+    part = tmp_path / "sizes-0.json"
+    regions = [_row(20.0, 20, 21 + k) for k in range(20)]
+    part.write_text(json.dumps({"pages": [{"item": "syn:L01@full", "regions": regions}], "failed": []}),
+                    encoding="utf-8")
+    summary = tmp_path / "summary.md"
+    assert size_ratio.merge([part], None, summary) == 0
+    text = summary.read_text(encoding="utf-8")
+    assert "| lgc | p90 rule | 20 | 1.95 |" in text and "the p90 rule proposes 1.95" in text
+
+
+def test_the_ratios_set_are_the_p90_rule_s_and_every_script_has_one():
+    from taslation.render import fonts
+
+    assert typeset.SIZE_RATIOS == {"lgc": 1.5, "tc": 1.7}  # (p90 1.509 and 1.687 on the runners, 2026-11-29)
+    assert "p90" in typeset.SIZE_RATIOS_FROM
+    assert set(fonts.NOTO_FONTS) == set(typeset.SIZE_RATIOS) | set(typeset.RATIO_LIKE)  # (the ten scripts told)
+    for script in fonts.NOTO_FONTS:  # (the full-width square blocks as tc, the rest as lgc: an assumption)
+        assert typeset.size_ratio(script) == (1.7 if script in ("jp", "sc", "tc", "kr") else 1.5)
 
 
 def test_the_ratio_where_the_cap_of_before_held_is_fitted_beside():

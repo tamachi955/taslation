@@ -593,9 +593,12 @@ rows' languages.
   does with the caps of before (`size_caps = "page"`), English (and with `--targets zh` the sample set's traditional
   Chinese) from the gold or made up, and for every lettered region its kind, its original lettering's size, the cap
   and size the page's median gave it, the size it fits at with no cap and the size each ratio's cap sets it at;
-  `merge` fits per script the ratio that sets the lettering nearest where it was (mean steps on the ladder of sizes)
-  and counts the regions more than a step larger or smaller, by kind. Numbers only, on the processor, refused beside a
-  running TASlation. On GitHub's runners: a push to `ci/...` whose commit message holds `[sizes]` runs it in 16 shards
+  `merge` gives per script the ratio the "p90 rule" proposes - the 90th percentile of the largest size a region fits
+  at over its original, to 0.05, what `SIZE_RATIOS` are set by (lgc 1.5 and tc 1.7 from the runners' 904 pages on
+  2026-11-29) - and the ratio that sets the lettering nearest where it was (mean steps on the ladder of sizes), and
+  counts at each the regions more than a step larger or smaller than before, by kind. Numbers only, on the processor,
+  refused beside a running TASlation. On GitHub's runners: a push to `ci/...` whose commit message holds `[sizes]`
+  runs it in 16 shards
   and merges them (`.github/workflows/audit.yml`, jobs `sizes` and `sizes-merge`; `[audit]` runs the audit alone);
   by hand `python tools/size_ratio.py run --shard 0 --of 16 --out sizes-0.json`, then
   `python tools/size_ratio.py merge sizes-*.json --out merged.json --summary summary.md`.

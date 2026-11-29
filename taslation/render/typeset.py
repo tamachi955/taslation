@@ -158,16 +158,23 @@ UNCAPPED_KINDS = frozenset({"shout", "sfx"})
 # original lettering times the ratio of the script the translation is set in (`fonts.script_of`), so that a short line
 # in a big bubble stays near the size its Japanese was lettered at, a cry lettered huge stays huge, and a region's cap
 # hangs on nothing of the rest of its page - the same lettered alone, as a draft and on the finished page.
-# PROVISIONAL (the one place these figures are set): "lgc" is the ratio tools/size_ratio.py fitted over 258 lettered
-# regions of the 48 made-up page images (24 pages, each at its own size and fitted into 1000 px), English, on the
-# processor - the ratio whose caps set the most regions at the size the page's median set them at (228 the same, 22
-# more than a step larger, 2 smaller; fitted on the 29 alone the median's cap held, 1.41, which would set 113 of the
-# 258 more than a step smaller). The made-up pages are no real book. A script without a ratio of its own takes "lgc"'s
-# (`size_ratio`) until the runners' run over the sample set ("[sizes]" in a ci/... push: `python tools/size_ratio.py
-# run` in 16 shards, English and the sample set's traditional Chinese, then `merge`) gives "lgc" and "tc" from the
-# professional lettering, and those figures replace these (the square blocks, jp, sc and kr, then "tc"'s).
-SIZE_RATIOS: dict[str, float] = {"lgc": 2.21}
-SIZE_RATIOS_FROM = "provisional: tools/size_ratio.py, made-up pages on the processor, 258 regions (2026-11-29)"
+# The figures (the one place they are set) come from the runners' run of tools/size_ratio.py of 2026-11-29 ("[sizes]"
+# in a ci/... push: `run` in 16 shards, then `merge`) over the 904 pages of its default sets - the sample set with its
+# professional English and its traditional Chinese, the made-up pages with English -, 0 failed, 63 regions left out as
+# display lettering or uncapped and 10 as not measured: a script's ratio is the 90th percentile, over its regions, of
+# the largest size the translation fits at over the size of its original lettering, to 0.05 (the "p90 rule" of
+# `merge`: lgc 1.509 over 3,372 regions, tc 1.687 over 2,992), so that nine regions in ten, set as large as they fit,
+# are not held by their cap and the tenth - a short line in a big bubble - is held near what its neighbours reach. The
+# cap is not meant to give the sizes of the rule before: the ratios fitted to those were lgc 2.04 and tc 1.85. To be
+# confirmed on real pages. A script without figures of its own (`fonts.script_of` tells ten) takes those of the
+# measured script whose glyphs fill a line like its own (`RATIO_LIKE`) - an ASSUMPTION, with no figures behind it: the
+# full-width square blocks of jp, sc and kr take tc's, the alphabets, abjads and abugidas (thai, arabic, hebrew,
+# devanagari, bengali) lgc's.
+SIZE_RATIOS: dict[str, float] = {"lgc": 1.5, "tc": 1.7}
+SIZE_RATIOS_FROM = ("tools/size_ratio.py on the runners, 2026-11-29: 904 pages; p90 of the largest size it fits at "
+                    "over its original, to 0.05 - lgc 1.509 over 3,372 regions, tc 1.687 over 2,992")
+RATIO_LIKE: dict[str, str] = {"jp": "tc", "sc": "tc", "kr": "tc", "thai": "lgc", "arabic": "lgc", "hebrew": "lgc",
+                              "devanagari": "lgc", "bengali": "lgc"}
 _VOWELS = frozenset("aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿœāēīōūăĕĭŏŭąęįųőű")
 _ONSETS = frozenset({"bl", "br", "cl", "cr", "dr", "fl", "fr", "gl", "gr", "pl", "pr", "tr", "wr", "kn", "ch", "ph",
                      "sh", "th", "wh", "qu", "sc", "sk", "sl", "sm", "sn", "sp", "st", "sw", "str", "spr", "scr", "spl",
@@ -881,8 +888,12 @@ def page_caps(sized: Sequence[tuple[str, int, float]], least: int = 0) -> list[i
 
 def size_ratio(script: str) -> float:
     """The ratio of a size set in *script* to the size of the original lettering it replaces (`SIZE_RATIOS`; a script
-    without one takes the Latin one)."""
-    return float(SIZE_RATIOS.get(script, SIZE_RATIOS.get("lgc", 1.0)))
+    without one of its own takes that of the script whose glyphs fill a line like its own, `RATIO_LIKE`, else the Latin
+    one)."""
+    for name in (script, RATIO_LIKE.get(script, "lgc"), "lgc"):
+        if name in SIZE_RATIOS:
+            return float(SIZE_RATIOS[name])
+    return 1.0
 
 
 def region_cap(kind: str, original: float, script: str, least: int = 0) -> int:

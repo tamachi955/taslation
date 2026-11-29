@@ -500,11 +500,16 @@ def test_where_the_original_was_not_measured_the_book_then_the_page_stands_in(se
 def test_a_region_cap_follows_the_original_and_the_script(monkeypatch):
     monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 0.8, "sc": 1.2})
     assert typeset.region_cap("", 20.0, "lgc") == 16 and typeset.region_cap("thought", 20.0, "sc") == 24
-    assert typeset.region_cap("", 20.0, "kr") == 16  # (a script without a ratio of its own: the Latin one)
+    assert typeset.region_cap("", 20.0, "kr") == 16  # (no ratio of its own nor of tc, which it is like: the Latin one)
     assert typeset.region_cap("", 40.0, "lgc") == 32 and typeset.region_cap("", 41.0, "lgc") == 32  # by twos above 24
     assert typeset.region_cap("", 8.0, "lgc", 11) == 11  # never under the readable size
     assert typeset.region_cap("shout", 40.0, "lgc") == typeset.region_cap("sfx", 40.0, "lgc") == 0
     assert typeset.region_cap("", 0.0, "lgc", 11) == 0  # (nothing measured: no cap)
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 0.8, "tc": 1.1})
+    # (a script without figures takes those of the script whose glyphs fill a line like its own: the square blocks
+    # tc's, an abugida or an abjad the Latin one)
+    assert typeset.region_cap("", 20.0, "kr") == typeset.region_cap("", 20.0, "jp") == 22
+    assert typeset.region_cap("", 20.0, "thai") == typeset.region_cap("", 20.0, "arabic") == 16
     monkeypatch.setattr(typeset, "SIZE_RATIOS", {})
     assert typeset.region_cap("", 20.0, "lgc") == 0
 

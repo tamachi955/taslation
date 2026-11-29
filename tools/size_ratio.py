@@ -5,23 +5,25 @@ original lettering times its script's ratio, `typeset.region_cap`).
 Pages are processed as the program processes them - detection, the three readers, the erase, the typesetting - with
 the rule of before (``size_caps = "page"``: the caps from the page's median, `typeset.page_caps`) and a stand-in
 translator in place of the model (`tools/audit_render.py`'s: on the sample set the professional English, or with
-``--targets zh`` the professional (traditional) Chinese, of the gold box a region matches, in memory only; on the made-up pages
-invented English as long as the line's should be; no model, no network), each page on its own (the book's sizes from
-nothing), at its own size and fitted into `audit_render.SMALL_HEIGHT` px as a viewer shows it. For every lettered
-region it keeps, as numbers: its kind (and whether it is display lettering on the art, or of a kind that is never
-capped: neither counts), the size of its original lettering (`pipeline._glyph_of`: the detector's measure, a layout
-model region's reading's largest character too; 0 where neither measured it - counted, left out), the script its
-translation is set in, the cap the page's median gave it and the size it was set at, the largest size it fits at with
-no cap, and the size it is set at under each cap a ratio of `RATIOS` gives it below that.
+``--targets zh`` the professional (traditional) Chinese, of the gold box a region matches, in memory only; on the
+made-up pages invented English as long as the line's should be; no model, no network), each page on its own (the
+book's sizes from nothing), at its own size and fitted into `audit_render.SMALL_HEIGHT` px as a viewer shows it. For
+every lettered region it keeps, as numbers: its kind (and whether it is display lettering on the art, or of a kind
+that is never capped: neither counts), the size of its original lettering (`pipeline._glyph_of`: the detector's
+measure, a layout model region's reading's largest character too; 0 where neither measured it - counted, left out),
+the script its translation is set in, the cap the page's median gave it and the size it was set at, the largest size
+it fits at with no cap, and the size it is set at under each cap a ratio of `RATIOS` gives it below that.
 
-``merge`` joins the shards and fits, for each script, the ratio whose caps set each region at the size closest to the
-one the rule of before set it at (the mean of the steps between the two on the ladder of sizes tried, `ladder`: by one
-up to 24, by two above; ties to the fewer regions more than a step apart, then the middle one of the ratios still tied) - the per-region rule
-that keeps the lettering where it was on the whole -, and tells at that ratio how many regions come out more than one
-step larger or smaller than before, by kind; beside it the ratio fitted on the regions alone whose size the cap of
-before held below the largest they fit at (where a cap decided anything) and what that one changes of them all; and
-where the measured ratios lie (the size set before, and the largest
-the region fits at, against its original lettering: 10th, 50th and 90th percentiles).
+``merge`` joins the shards and gives, for each script, the ratio the "p90 rule" proposes - the one
+`render.typeset.SIZE_RATIOS` are set by: the 90th percentile (`PROPOSE_AT`) of the largest size a region fits at over
+its original lettering's, to 0.05 (`PROPOSE_TO`), so that nine regions in ten, set as large as they fit, are not held
+by their cap - and what its caps change against the rule of before; beside it the ratio whose caps set each region at
+the size closest to the one the rule of before set it at (the mean of the steps between the two on the ladder of sizes
+tried, `ladder`: by one up to 24, by two above; ties to the fewer regions more than a step apart, then the middle one
+of the ratios still tied), with how many regions come out more than one step larger or smaller than before at it, by
+kind; the ratio fitted on the regions alone whose size the cap of before held below the largest they fit at (where a
+cap decided anything) and what that one changes of them all; and where the measured ratios lie (the size set before,
+and the largest the region fits at, against its original lettering: 10th, 50th and 90th percentiles).
 
     python tools/size_ratio.py run --shard 0 --of 16 --out sizes-0.json [--sets openmantra,synthetic] [--targets en,zh]
     python tools/size_ratio.py run --only syn:L01,syn:L02 --sets synthetic --targets en --out two.json
@@ -57,6 +59,8 @@ RATIO_LOW, RATIO_HIGH, RATIO_STEP = 0.30, 3.00, 0.01  # (on the made-up pages th
 # with a grid ending there: the grid goes on past it)
 TARGETS = {"en": "English", "zh": "Chinese (Traditional)"}  # the gold translations of the sample set (its Chinese is
 # traditional, as tools/openmantra_eval.py's --target zh)
+PROPOSE_AT = 0.9  # the share of a script's regions that fit at or under their cap: the ratio the "p90 rule" proposes
+PROPOSE_TO = 0.05  # ... is that quantile of the largest size they fit at over their original's, rounded to this
 
 
 def ratios() -> list[float]:
@@ -74,7 +78,8 @@ def ladder(size: int) -> float:
 
 
 def cap_at(original: float, ratio: float, least: int) -> int:
-    """The cap `typeset.region_cap` gives lettering of *original* px at *ratio* (never under *least*, by twos above 24)."""
+    """The cap `typeset.region_cap` gives lettering of *original* px at *ratio* (never under *least*, by twos above
+    24)."""
     cap = max(least, int(round(original * ratio)))
     return cap - cap % 2 if cap > 24 else cap
 
@@ -258,19 +263,34 @@ def best_ratio(rows: Sequence[dict[str, Any]]) -> tuple[float, dict[str, float]]
     return tied[len(tied) // 2], curve
 
 
+def quantile(values: Sequence[float], q: float) -> float:
+    """The *q* quantile of *values* as the summary's percentiles take it (the value at the index q x their count)."""
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(q * len(ordered)))]
+
+
+def proposed(rows: Sequence[dict[str, Any]]) -> float:
+    """The ratio the "p90 rule" proposes for *rows*: the `PROPOSE_AT` quantile of the largest size each fits at over its
+    original lettering's, to `PROPOSE_TO` (within the ratios measured, `RATIO_LOW` to `RATIO_HIGH`)."""
+    k = quantile([r["free"] / r["original"] for r in rows], PROPOSE_AT)
+    k = round(round(k / PROPOSE_TO) * PROPOSE_TO, 4)
+    return min(RATIO_HIGH, max(RATIO_LOW, k))
+
+
 def fit(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """The ratio for *rows* (one script's regions that count) and what it changes (`changes`); beside it the ratio
-    fitted on the regions alone whose size the cap of before held below the largest they fit at (``held``: where a cap
-    decided anything) and what that one changes of them all."""
+    """The ratio fitted to the rule of before for *rows* (one script's regions that count) and what it changes
+    (`changes`); beside it the ratio the "p90 rule" proposes (``p90_rule``, `proposed`: what `SIZE_RATIOS` are set by)
+    and what it changes, and the ratio fitted on the regions alone whose size the cap of before held below the largest
+    they fit at (``held``: where a cap decided anything) and what that one changes of them all."""
     k, curve = best_ratio(rows)
 
     def pct(values: list[float]) -> list[float]:
         if not values:
             return []
-        values = sorted(values)
-        return [round(values[min(len(values) - 1, int(q * len(values)))], 3) for q in (0.1, 0.5, 0.9)]
+        return [round(quantile(values, q), 3) for q in (0.1, 0.5, 0.9)]
 
     out = changes(rows, k)
+    out["p90_rule"] = {"ratio": proposed(rows), "at_it": changes(rows, proposed(rows))}
     held = [r for r in rows if r["page_again"] < r["free"]]
     if held:
         kh, _curve = best_ratio(held)
@@ -309,12 +329,16 @@ def merge(paths: Sequence[Path], out: Path | None, summary: Path | None) -> int:
     lines = [f"# Size ratios ({len(pages)} pages, {len(failed)} failed)", "",
              f"Left out: {left['uncapped']} display or uncapped, {left['not_measured']} not measured, "
              f"{left['set_by_reader']} set by the reader.", "",
-             "Fitted on every region, and on those alone whose size the cap of before held (\"held\"); each row "
-             "counts what that ratio changes of every region.", "",
-             "| script | fitted on | regions | ratio | mean steps | same | > 1 step larger | > 1 step smaller "
-             "| set/original p10 p50 p90 |", "|---|---|---|---|---|---|---|---|---|"]
+             f"Proposed by the p90 rule (the {PROPOSE_AT:.0%} quantile of the largest size a region fits at over its "
+             f"original, to {PROPOSE_TO}: what render.typeset.SIZE_RATIOS are set by), then fitted to the rule of "
+             "before on every region, and on those alone whose size the cap of before held (\"held\"); each row "
+             "counts what that ratio changes of every region against the rule of before. The last column is the "
+             "size set before over the original, for the p90 rule the largest it fits at over the original.", "",
+             "| script | ratio from | regions | ratio | mean steps | same | > 1 step larger | > 1 step smaller "
+             "| over original p10 p50 p90 |", "|---|---|---|---|---|---|---|---|---|"]
     for name, f in result["scripts"].items():
-        fits = [("every region", f["regions"], f, f["set_before_over_original"])]
+        fits = [("p90 rule", f["regions"], f["p90_rule"]["at_it"], f["free_over_original"]),
+                ("every region", f["regions"], f, f["set_before_over_original"])]
         if "held" in f:
             fits.append(("held", f["held"]["regions"], f["held"]["at_it"], f["held"]["set_before_over_original"]))
         for label, n, c, ratios_ in fits:
@@ -323,10 +347,16 @@ def merge(paths: Sequence[Path], out: Path | None, summary: Path | None) -> int:
             lines.append("| " + " | ".join(map(str, cells)) + " |")
     for name, f in result["scripts"].items():
         lines += ["", f"## {name}", "", f"Largest it fits at over its original: p10 p50 p90 "
-                  f"{' '.join(map(str, f['free_over_original']))}; measured apart from as set: "
+                  f"{' '.join(map(str, f['free_over_original']))}; the p90 rule proposes "
+                  f"{f['p90_rule']['ratio']:.2f}; measured apart from as set: "
                   f"{f['measured_apart_from_as_set']}.", "", f"By kind at {f['ratio']:.2f}:", "",
                   "| kind | regions | larger | smaller |", "|---|---|---|---|"]
         lines += [f"| {k} | {d['regions']} | {d['larger']} | {d['smaller']} |" for k, d in sorted(f["by_kind"].items())]
+        p90 = f["p90_rule"]
+        lines += ["", f"By kind at the p90 rule's {p90['ratio']:.2f}:", "", "| kind | regions | larger | smaller |",
+                  "|---|---|---|---|"]
+        lines += [f"| {k} | {d['regions']} | {d['larger']} | {d['smaller']} |"
+                  for k, d in sorted(p90["at_it"]["by_kind"].items())]
         lines += ["", "Mean steps at: " + ", ".join(f"{k} {v}" for k, v in f["mean_steps_at"].items())]
     md = "\n".join(lines) + "\n"
     if summary is not None:
