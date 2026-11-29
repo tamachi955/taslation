@@ -1,6 +1,9 @@
 """A page read afresh and shown is lettered once more right after, as its next showing letters it from the cache, and
 kept in memory (`Pipeline.keep_shown`): that showing comes from memory at once, the very page it would have lettered,
-and the cache is what it would have been. A new page or Stop ends it with nothing kept."""
+and the cache is what it would have been. A new page or Stop ends it with nothing kept. Where it letters the very
+regions and translations the page job has just rendered (the key of what a render depends on, `Pipeline.render_key`),
+it takes the job's render instead of rendering again; so does the page as it is kept after "Translate again" brought
+nothing new (`Pipeline.kept_page`)."""
 from __future__ import annotations
 
 import threading
@@ -11,6 +14,7 @@ import pytest
 from helpers import EN_TEXTS, FakeOcr
 from PIL import Image
 
+from taslation import analysis
 from taslation.cache import CacheStore
 from taslation.config import Settings
 from taslation.pipeline import Pipeline
@@ -209,3 +213,117 @@ def test_the_page_job_keeps_the_page_after_its_result(sample_page, settings, mon
     q = _pipeline(settings, "Job without a cancel")
     Window(q)._job_translate(sample_page.copy(), "Job without a cancel", "m", "English")
     assert len(q.shown_pages) == 0
+
+
+# --- the page job's render taken where nothing a render depends on changed (`Pipeline.render_key`) ----------------
+
+def _count_renders(pipeline, monkeypatch) -> list[int]:
+    calls: list[int] = []
+    real = pipeline._render
+    monkeypatch.setattr(pipeline, "_render", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    return calls
+
+
+def _page_job(p, capture):
+    """The window's page job of *capture*: read on show, the page told as it fills in (each region finished as it
+    comes)."""
+    with p.page_on_show(None):
+        return p.process(capture, cancel=threading.Event(), events=lambda kind, data: None)
+
+
+def _ahead_counts() -> dict:
+    return [ln for ln in analysis.records() if ln.get("ahead")][-1].get("counts") or {}
+
+
+@pytest.mark.parametrize("which", ["sample_page", "sample_page2"])
+def test_lettered_ahead_from_what_the_page_job_rendered_it_takes_that_render(which, settings, monkeypatch, request):
+    # (the regions and translations keep_shown letters from the cache are those the job has just lettered: the key of
+    # what a render depends on is the same, and the page kept is the job's - the very page that showing would letter)
+    page = request.getfixturevalue(which)
+    ever = _pipeline(settings, "Rendered as ever")
+    ever.process(page.copy())
+    again_ever = ever.process(page.copy())  # (lettered from the cache, rendered)
+    analysis.start(None, "on")
+    p = _pipeline(settings, "Render taken")
+    capture = page.copy()
+    first = _page_job(p, capture)
+    p.shown_pages.clear()
+    renders = _count_renders(p, monkeypatch)
+    assert p.keep_shown(capture, cancel=threading.Event())
+    assert renders == [] and p._rendered is None  # (no second render; the job's let go once it is over)
+    assert _ahead_counts().get("render.reused") == 1
+    again = p.process(page.copy())
+    assert "shown before" in again.timings
+    assert np.array_equal(np.asarray(again.image), np.asarray(again_ever.image))
+    assert np.array_equal(np.asarray(again.image), np.asarray(first.image))
+    assert _as_shown(again) == _as_shown(again_ever)
+    assert [(r.size_cap, r.fitted, r.mask.tobytes()) for r in again.regions] == \
+        [(r.size_cap, r.fitted, r.mask.tobytes()) for r in again_ever.regions]
+
+
+def test_lettered_ahead_from_anything_else_it_renders_the_page_anew(sample_page, settings, monkeypatch):
+    # (a translation the cache holds changed after the job lettered the page - its spelling held to the series sheet,
+    # say -: the key differs, the page is rendered anew, and kept as that showing letters it)
+    analysis.start(None, "on")
+    p = _pipeline(settings, "Render again")
+    capture = sample_page.copy()
+    first = _page_job(p, capture)
+    p.cache.pages[0].bubbles[0].text = "Changed since."
+    p.shown_pages.clear()
+    renders = _count_renders(p, monkeypatch)
+    assert p.keep_shown(capture, cancel=threading.Event())
+    assert renders == [1] and p._rendered is None
+    counts = _ahead_counts()
+    assert counts.get("render.again") == 1 and "render.reused" not in counts
+    again = p.process(sample_page.copy())
+    assert "shown before" in again.timings and "Changed since." in [r.translated_text for r in again.regions]
+    p.shown_pages.clear()
+    fresh = p.process(sample_page.copy())  # (lettered from the cache as ever)
+    assert np.array_equal(np.asarray(again.image), np.asarray(fresh.image))
+    assert not np.array_equal(np.asarray(again.image), np.asarray(first.image))
+
+
+def _kept_renders(p, monkeypatch) -> list[int]:
+    """The renders of each `kept_page` call (the page as it is kept after "Translate again" brought nothing new)."""
+    renders, during = _count_renders(p, monkeypatch), []
+    real = p.kept_page
+
+    def kept(image):
+        n = len(renders)
+        try:
+            return real(image)
+        finally:
+            during.append(len(renders) - n)
+
+    monkeypatch.setattr(p, "kept_page", kept)
+    return during
+
+
+def test_translated_again_with_nothing_new_the_page_kept_is_the_job_s_render(sample_page, settings, monkeypatch):
+    # ("Translate again" of a page whose every line the reader wrote: nothing is asked and nothing new comes - the
+    # page as it is kept is made from the very same as the job's, which is taken, not rendered a second time)
+    p = _pipeline(settings, "Again unchanged")
+    w = Window(p)
+    w._job_translate(sample_page.copy(), "Again unchanged", "m", "English", False, threading.Event())
+    shown = w.results()[-1]
+    for b in p.cache.pages[0].bubbles:
+        b.edited = True
+    during = _kept_renders(p, monkeypatch)
+    w._job_translate(sample_page.copy(), "Again unchanged", "m", "English", False, threading.Event(), again=shown)
+    assert during == [0] and p._rendered is None
+    assert np.array_equal(np.asarray(w.results()[-1].image), np.asarray(shown.image))
+
+
+def test_translated_again_and_put_back_the_page_kept_is_rendered(sample_page, settings, monkeypatch):
+    # (the translator gives nothing this time: the page's translations put back differ from what the job lettered -
+    # nothing - and the page as it is kept is rendered, the reader's translations on it)
+    p = _pipeline(settings, "Again put back")
+    w = Window(p)
+    w._job_translate(sample_page.copy(), "Again put back", "m", "English", False, threading.Event())
+    shown = w.results()[-1]
+    p.translator = DictTranslator({})
+    p.shown_pages.clear()  # (else the page put back is the one kept in memory after the first job: no render at all)
+    during = _kept_renders(p, monkeypatch)
+    w._job_translate(sample_page.copy(), "Again put back", "m", "English", False, threading.Event(), again=shown)
+    assert during == [1] and p._rendered is None
+    assert np.array_equal(np.asarray(w.results()[-1].image), np.asarray(shown.image))

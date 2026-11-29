@@ -997,7 +997,10 @@ class JobsMixin:
                 # line that stayed is no new translation)
                 self.pipeline.restore_pages(held)
                 error = result.error
-                result = self.pipeline.process(image, translate=False)  # the page as it is kept: nothing was replaced
+                # the page as it is kept: nothing was replaced (the job's render taken where it is made from the very
+                # same, `Pipeline.kept_page`)
+                kept = getattr(self.pipeline, "kept_page", None)
+                result = kept(image) if kept is not None else self.pipeline.process(image, translate=False)
                 result.error = error
             held = []
             self._post("result", result=result, gate=gate, stored=list(getattr(work, "stored", None) or ()),
@@ -1022,6 +1025,9 @@ class JobsMixin:
         finally:
             if held:
                 self.pipeline.restore_pages(held)
+            forget = getattr(self.pipeline, "forget_render", None)
+            if forget is not None:
+                forget()  # (the job's render, kept for the lettering of the page after it: let go)
             if tracking is not None:
                 tracking.over()  # (a failure too: what the backlog held for the page goes back to it)
             saved()  # (a save held back is never left to another job)

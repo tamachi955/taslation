@@ -1200,6 +1200,11 @@ class PageFill:
         out[:] = self.fin_page
         return True
 
+    def masks_before(self) -> dict[int, np.ndarray]:
+        """id(region) -> the mask each region finished for good was erased with (`_Done.mask_before`): what the page's
+        render reads of it (`Pipeline.render_key`), its own mask now being what that erase left it."""
+        return {key: done.mask_before for key, done in self.done.items()}
+
     def _stands(self, regions: list[TextRegion]) -> str:
         """"" when the regions finished one by one give the very page `_render` would make of *regions* now, else
         why not: every region the render erases was finished, as it is now (its translation, status, boxes, style,
@@ -2243,6 +2248,10 @@ class Pipeline:
         self.large_tally = locate_large.Tally()
         # each unit's lines sent as they were read (`streaming.LineStream`): counts and times only, the newest last
         self.stream_log: deque[dict[str, Any]] = deque(maxlen=200)
+        # the window's page job's render, kept for the lettering of the same page after it (`_keep_render`): the
+        # thread, the key of what it was made from (`render_key`), the page as rendered, what it wrote on each region
+        self._rendered: tuple[int, bytes, np.ndarray, list[tuple[Any, ...]]] | None = None
+        self._reuse_render = False  # (`keep_shown`, `kept_page`: that render taken where the key is the same)
         # the readings a person corrected this session (`correct_reading`), newest last: taken wherever the same
         # misreading is read at the same place again (`_take_corrections`). Memory only: never stored, never logged
         self.corrected_readings: deque[CorrectedReading] = deque(maxlen=CORRECTIONS_HELD)
@@ -3081,10 +3090,29 @@ class Pipeline:
         if fill is not None and not fill.regions and self._erases_on_art(out, all_regions):
             self._early_look(rgb, all_regions, fill, cancel)  # a page from the cache: lettered at once, the art after
             timer.lap("early look")
-        # (the regions finished one by one while the model wrote stand for the render, what is left finished now:
-        # `PageFill.complete`; else - nothing finished, or what was cannot stand - the page rendered whole)
-        if fill is None or not fill.complete(out, all_regions, cancel):
-            self._render(out, all_regions, cancel=cancel)
+        # (the page job's render taken where this lettering is made from the very same - `keep_shown`, `kept_page`:
+        # `render_key`, `_take_render` -; else the regions finished one by one while the model wrote stand for the
+        # render, what is left finished now: `PageFill.complete`; else - nothing finished, or what was cannot stand -
+        # the page rendered whole. The window's page job (the one that tells its page as it fills in) keeps its
+        # render, under the key of what it was made from, for the lettering of the same page after it)
+        reusing = self._reuse_render and self._rendered is not None
+        keeps = events is not None
+        given: dict[int, np.ndarray] = {}  # (the job's: the masks its render is given, its key worked out after)
+        if keeps:
+            if fill is not None:
+                fill.wait()  # (nothing on the drafts' thread changes the regions from here on)
+            given = {id(r): r.mask.copy() for r in all_regions}
+            if fill is not None:
+                given.update(fill.masks_before())  # (a region finished on its own: the mask it was erased with)
+        if reusing and self._take_render(self.render_key(out, all_regions), out, all_regions):
+            analysis.count("render.reused")
+        else:
+            if reusing:
+                analysis.count("render.again")
+            if fill is None or not fill.complete(out, all_regions, cancel):
+                if keeps:  # (rendered whole after all: from the masks as they are now)
+                    given = {id(r): r.mask.copy() for r in all_regions}
+                self._render(out, all_regions, cancel=cancel)
         timer.lap("render")
 
         result.image = Image.fromarray(out)
@@ -3096,6 +3124,8 @@ class Pipeline:
             self.shown_pages.put(shown_key, rgb, out, all_regions, result.notes, self.last_seq)
         if fill is not None:
             fill.finish(result.image)
+        if keeps:  # (once the window has the page: the key of what its render was made from, and the render, kept)
+            self._keep_render(self.render_key(rgb, all_regions, given), out, all_regions)
         return result
 
     def _shown_key(self, rgb: np.ndarray, units: Sequence[fp.PageUnit], translate: bool,
@@ -3139,7 +3169,9 @@ class Pipeline:
         job's own detection of *image* is taken in place of one (`_detect_kept`: the very pixels). *cancel* set (a new
         page, Stop) ends it where `process` stops, and nothing is kept; so does a failure. Whether the page is kept
         now. Nothing while measuring with a cache that is not the session's own (`foreign_cache`: every showing is
-        read afresh)."""
+        read afresh). Where the regions and translations it letters from the cache are what the page job has just
+        rendered - the same key of what a render depends on (`render_key`) -, the job's render is taken
+        (`_take_render`): no second render, the page kept all the same."""
         if self.cache is None or self.foreign_cache():
             return False
         try:
@@ -3150,10 +3182,25 @@ class Pipeline:
             if key is None or self.shown_pages.has(key):
                 return False
             check_cancel(cancel)
+            self._reuse_render = True
             self.process(image, complete=complete, cancel=cancel, timed=False)
             return self.shown_pages.has(key)
         except Exception:  # noqa: BLE001 - Cancelled, or a failure: the next showing letters the page as ever
             return False
+        finally:
+            self._reuse_render = False
+            self._rendered = None  # (the page job's render, kept for this lettering: let go)
+
+    def kept_page(self, image: Image.Image) -> PageResult:
+        """(the window's page job: "Translate again" that brought nothing new, the page's translations put back) The
+        page as it is kept, `process` of *image* with nothing translated, the page job's render taken where it is
+        made from the very same (`render_key`, `_take_render`): nothing rendered a second time when nothing changed."""
+        self._reuse_render = True
+        try:
+            return self.process(image, translate=False)
+        finally:
+            self._reuse_render = False
+            self._rendered = None
 
     def _detect_kept(self, rgb: np.ndarray, units: Sequence[fp.PageUnit]) -> tuple[list[TextRegion], bool]:
         """`_detect` of the capture *rgb* (its page units *units*) for the window's work - a page job, the lettering
@@ -6846,6 +6893,67 @@ class Pipeline:
                 rooms[id(r)] = grown
         return share_rooms(regions, rooms, among)
 
+    def render_key(self, page: np.ndarray, regions: Sequence[TextRegion],
+                   masks: dict[int, np.ndarray] | None = None) -> bytes:
+        """What `_render` of *regions* on *page* depends on, as a key: the page's pixels; every field of each region the
+        render reads (`RENDER_READS`: all but `NOT_RENDERED` and what it writes, `RENDER_WRITES`, with the mask it is
+        given - *masks*: another by id(region), the one a region finished on its own was erased with,
+        `PageFill.masks_before`; of `adopted` whether there is one, all `artwork.as_judged` asks), in their order; the
+        settings in force, the series sheet's lettering (`lettering_for`, `kind_lettering`) and the font it suggests;
+        the inpainting model's setting and whether it failed; whether this session's erases are taken (`foreign_cache`);
+        and the book's sizes as the render takes them (the display size, the figure for an original not measured,
+        `original_figure`). Two renders under one key letter the very same page: an erase kept this session is taken by
+        its own key (`erase_key`), and LaMa fills the same window with the very same pixels (what it is refused on a
+        page whose budget is spent, the quicker fill, is never kept on the region)."""
+        h = hashlib.blake2b(digest_size=20)
+        h.update(repr((page.shape, page.dtype.str)).encode())
+        h.update(np.ascontiguousarray(page).data)
+        sheet = self.glossary.style if self.glossary is not None else None
+        eraser = self.art_eraser
+        h.update(repr((sorted(vars(self.settings).items()), sheet, self.suggested_font,
+                       (eraser.setting, eraser.failed) if eraser is not None else None, self.foreign_cache(),
+                       self._display_size(), self.original_figure(regions), len(regions))).encode("utf-8", "replace"))
+        for r in regions:
+            for name in RENDER_READS:
+                value = getattr(r, name)
+                if name == "mask" and masks:
+                    value = masks.get(id(r), value)
+                elif name == "adopted":
+                    value = value is not None
+                if isinstance(value, np.ndarray):
+                    h.update(repr((name, value.shape, value.dtype.str)).encode())
+                    h.update(np.ascontiguousarray(value).data)
+                else:
+                    h.update(repr((name, value)).encode("utf-8", "replace"))
+            h.update(b"\x00")
+        return h.digest()
+
+    def _keep_render(self, key: bytes, out: np.ndarray, regions: Sequence[TextRegion]) -> None:
+        """(the window's page job) Its page as rendered (*out*) and what the render wrote on each of *regions*
+        (`RENDER_WRITES`: copies of the masks and the parts given up), kept under *key* (`render_key`) for the
+        lettering of the same page after it on this thread (`keep_shown`, `kept_page`): one page in memory, let go when
+        that is over or the job ends (`forget_render`), or the next page job keeps its own."""
+        writes = [tuple(copy.deepcopy(getattr(r, name)) if name in ("mask", "ceded") else getattr(r, name)
+                        for name in RENDER_WRITES) for r in regions]
+        self._rendered = (threading.get_ident(), key, out.copy(), writes)
+
+    def _take_render(self, key: bytes, out: np.ndarray, regions: Sequence[TextRegion]) -> bool:
+        """The page job's render kept (`_keep_render`) taken for *regions* on *out* - its page put on *out*, what it
+        wrote set on each region - when it was kept on this thread under the very *key*: True; else nothing done."""
+        kept = self._rendered
+        if (kept is None or kept[0] != threading.get_ident() or kept[1] != key or kept[2].shape != out.shape
+                or len(kept[3]) != len(regions)):
+            return False
+        out[:] = kept[2]
+        for r, values in zip(regions, kept[3]):
+            for name, value in zip(RENDER_WRITES, values):
+                setattr(r, name, copy.deepcopy(value) if name in ("mask", "ceded") else value)
+        return True
+
+    def forget_render(self) -> None:
+        """The page job's render kept for the lettering after it (`_keep_render`) let go (`ui.jobs`, the job's end)."""
+        self._rendered = None
+
     def _render(self, out: np.ndarray, regions: list[TextRegion], record: bool = True, recap: bool = True,
                 quick: bool = False, cancel: threading.Event | None = None,
                 among: Sequence[TextRegion] = ()) -> None:
@@ -7172,6 +7280,27 @@ DRAFT_SIZES_KEPT = True  # the sizes the drafts of a page measure are kept for i
 FINISH_PER_REGION = True
 FINISH_INK_PX = 8  # px past a region's room (and `OVERRUN_PX` past it) its lettering's ink is taken to reach at most
 FINISH_GROW_PX = 64  # px round the regions of a unit not read yet (and its box) that a region to finish must keep off
+# What the render (`Pipeline._render`) never reads of a region, left out of the key of what a render depends on
+# (`Pipeline.render_key`): named nowhere in `_render`, `share_rooms`, the erase (`_erase_one` and what it calls:
+# `_erase`, `_paper_erase`, `_left_out`, `_whole_glyphs`, `_off_lines`), `cap_sizes`, the lettering (`_set_text`,
+# `_scaled_top`, `kind_lettering`, `region_lettering`, `_art_room`, `_glyph_of`) or anywhere under taslation/render
+# (looked for by name, 2026-11-29; the detection's helpers the erase calls are handed arrays and boxes alone): what the
+# reading and the translation knew of it, its place in the page's order (the list's order is in the key), the slant as
+# measured (`angle` is what is lettered), the cache's marks, the analysis log's trace and the classical region of its
+# bubble the reading held for it (`spare`, `_one_region_each`: read in its turn by `_ocr_regions`, matched by
+# `_apply_cached`, placed by `_place`; None once read - looked for by name again after it came). A page from the cache
+# differs from the page job's in `source_text`, `from_cache` and `tilt` (the fixture pages): none of them is read.
+NOT_RENDERED = frozenset({
+    "order", "source_text", "from_cache", "unit", "ocr_confidence", "ocr_split", "speaker", "continues", "remark",
+    "order_hint", "core_box", "edge_pieces", "beyond_box", "before_beyond", "reader_note", "after", "repeats",
+    "reused_text", "ocr_reading", "size_mix", "joined", "sound", "trace", "tilt", "spare"})
+# What the render writes on a region (the mask also read: as given, in the key): its size, its cap, what its lettering
+# could not do and the room it took, the parts of its room it gave up (`share_rooms` sets them anew, the old ones kept
+# only as the very objects of the same parts), whether its ground's pattern painted it, what LaMa filled in for it (the
+# fill of the same window kept by what LaMa saw: the same pixels) and its mask as its erase left it
+RENDER_WRITES = ("font_size", "size_cap", "letter_flags", "fitted", "ceded", "toned", "inpainted", "mask")
+RENDER_READS = tuple(f.name for f in fields(TextRegion)
+                     if f.name not in NOT_RENDERED and (f.name == "mask" or f.name not in RENDER_WRITES))
 SPREAD_READ = True  # a spread's next page unit is read while the one before it is translated (`ReadBeside`)
 READ_BESIDE_PRIORITY: int | None = None  # its thread's Windows priority (`threads.set_priority`); None: normal, as any
 # new thread's (a tool's switch: `threads.BELOW_NORMAL` is how it ran before 2026-11-28)

@@ -253,6 +253,11 @@ the time of each group's erase and lettering is `finish`, spent on the drafts' t
 first lettering's time (`first_letter_ms`) is that of the first draft or final patch. `finish.sent` against the page's
 regions translated is how much of the page was finished before its end; `finish.redone` should stay rare.
 
+The lettering of a page once more after its page job (`Pipeline.keep_shown`, its line marked `ahead`) and the page as it
+is kept after "Translate again" brought nothing new (`kept_page`) count `render.reused` where the job's render was taken
+(the key of what a render depends on the same, `Pipeline.render_key`) and `render.again` where they rendered the page
+anew; `render.reused` against both is how often the second render is saved.
+
 ### A page's time budget and the helpers' risks
 
 Every page read has a time budget (`taslation/budget.py`): `PAGE_BUDGET_S`, 15 s, where torch has CUDA up, and
