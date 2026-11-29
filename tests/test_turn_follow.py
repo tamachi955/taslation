@@ -487,6 +487,20 @@ def test_once_the_viewer_s_fact_is_known_a_turn_s_pictures_cost_their_thumbnail_
     assert _more(_built(w), before) == {"thumb": len(pictures) + 1}
     assert worker.of("8s") == [] and worker.one("8").gate.confirmed and worker.kept[-1] == "8"
     assert worker.one("8").start == pytest.approx(came + (0.3 if soft_first else 0.0), abs=0.011)  # (at once)
+    assert _counts(w).get("opener_next", 0) == (1 if soft_first else 0)
+
+
+def test_on_a_viewer_known_to_draw_soft_first_a_page_it_draws_sharp_at_once_is_read_once_settled(keys):
+    """(the price of no picture judged: a page such a viewer had ready and drew sharp at once is its first picture,
+    held as its soft one until it has settled - KEEP_SETTLES times settle_ms later than read at once -, counted for
+    the analysis log: ``opener_settled``)"""
+    w, worker = keys.make()
+    _learn(keys, w, True)
+    came = keys.clock.now + 0.3
+    keys.press(w, came - 0.1)
+    keys.show(w, (0.0, "8", _toned(8)))
+    assert worker.one("8").start == pytest.approx(came + KEEP_S, abs=0.011) and worker.one("8").gate.confirmed
+    assert _counts(w)["opener_settled"] == 1 and _counts(w).get("opener_next", 0) == 0
 
 
 def test_until_the_fact_is_known_each_picture_is_judged_and_a_page_drawn_sharp_at_once_does_not_teach_it_alone(keys):

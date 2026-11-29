@@ -930,6 +930,8 @@ class TurnFollowMixin:
                 self._turns_arm(job, now)
             return
         if old is not None:
+            if old.opens and old.held_soft and not old.started:
+                _count(t, "opener_next")  # (a page's first picture held, another come before it settled: never read)
             self._turns_let_go(old)
         shown = Shown(image, thumb, detail, got, got, came, answer=answer, opens=opens)
         t.shown = shown
@@ -1221,6 +1223,8 @@ class TurnFollowMixin:
                 self._start_translate(shown.image, thumb=shown.thumb, complete=True)
             return
         if not shown.started and not shown.waiting:
+            if shown.opens and shown.held_soft:
+                _count(t, "opener_settled")  # (a page's first picture, none after it: drawn sharp at once, read late)
             self._turns_start(shown, settled=True)
 
     def _follows_keys(self) -> bool:

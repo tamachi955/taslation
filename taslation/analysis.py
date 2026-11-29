@@ -1522,7 +1522,10 @@ def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     opened, the confirmations and drops; the pages come sharper - a viewer that draws a page soft first -, further
     apart on the thumbnail than another page among them, and read anew after their confirmation), the picture facts
     the window worked out on the Tk thread (looks, thumbnails, details, crispness, page units: how many, their ms, in
-    all a picture taken and a turn input) and the hooks' callback's calls and times. Empty without such lines."""
+    all a picture taken and a turn input), the viewer's one fact as learnt (whether it draws a page soft first: turned,
+    pictures looked at before a confirmation; a page's first picture held on such a viewer, started at its next
+    picture or once settled - a page it drew sharp at once, read KEEP_SETTLES times settle_ms late -, its next ones
+    looked at by their detail) and the hooks' callback's calls and times. Empty without such lines."""
     turns = [ln for ln in lines if ln.get("type") == "turn"]
     direct = [ln for ln in lines if ln.get("type") == "turned_past" and ln.get("direct")]
     ends = [ln for ln in lines if ln.get("type") == "follow"]
@@ -1570,6 +1573,13 @@ def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
         out.append(f"  picture facts worked out on the Tk thread: {each}; {summed:.0f} ms in all, "
                    f"{summed / taken if taken else 0:.1f} ms a picture taken ({taken:.0f}), "
                    f"{summed / inputs if inputs else 0:.1f} ms a turn input ({inputs:.0f})")
+        fact = ("draws a page soft first" if end.get("learnt_soft") else
+                "draws its pages sharp at once" if end.get("learnt_plain") else "not known")
+        out.append(f"  the viewer's one fact: {fact} (turned {float(end.get('relearnt') or 0):.0f}; pictures looked "
+                   f"at before a confirmation {float(end.get('insured') or 0):.0f}); a page's first picture held: "
+                   f"started at its next picture {float(end.get('opener_next') or 0):.0f}, once settled "
+                   f"{float(end.get('opener_settled') or 0):.0f}, its next ones looked at by their detail "
+                   f"{float(end.get('opener_looked') or 0):.0f}")
         out.append(f"  the hooks' callback: {end.get('keys_calls', 0)} calls, {end.get('keys_turns', 0)} turns, the "
                    f"longest {end.get('keys_call_ms_max', 0)} ms, mean {end.get('keys_call_ms_mean', 0)} ms (a turn: "
                    f"longest {end.get('keys_turn_ms_max', 0)} ms, mean {end.get('keys_turn_ms_mean', 0)} ms); "

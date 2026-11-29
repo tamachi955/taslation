@@ -537,19 +537,21 @@ nothing.
 In the analysis log: a `turn` line per turn input whose page was left or let go (`by`: key, wheel or click, `key`,
 `still_ms` - how long the picture had stood still by the input -, `inputs` - keys repeated with no new picture between
 -, `outcome`: `done`, `job`, `direct`, `no_change`, `moving`, `soft`, `no_frame`, `busy`, `auto_off`, `failed`,
-`wait_ms` - from the input to the viewer's next picture -, `held_kb`); the turn's facts in its page's `turned_past`
-line (`sight_why` `keys` for a page job of it never confirmed; `direct` for a page caught with no job); the sums in
-the `ui` lines (`follow.looks`, `follow.captures`, `follow.compares`, `follow.keys_calls`, ...); and a `follow` line at
-the close with all of them and the hooks' callback's longest and mean ms (`keys_call_ms_max`, `keys_turn_ms_mean`),
-how often the hooks were installed and refused, the clicks and drags it saw (`keys_clicks`, `keys_drags`), the
-viewer's fact as it was learnt (`learnt_soft`, `learnt_plain`, `relearnt`, `insured`), and the picture facts the
-window worked out on the Tk thread (`facts_look`, `facts_thumb`, `facts_detail`, `facts_crisp`, `facts_units`, each
-with its summed `_ms`: what following the viewer costs that thread besides the capture, `ui.live.fact_costs`; a fact
-a frame's memo held, or one a worker made, is not counted) - in the summary with their ms a picture taken and a turn
-input. `tools/analysis_summary.py` prints them after the see-through watch (`analysis.follow_lines`). No test
-installs the hooks (`tests/conftest.py`'s `no_real_input_hooks`): the callback's body is `TurnKeys.on_input`
-(`on_press`, `on_release` for the left button), plain functions the tests call (`tests/test_turn_keys.py`), and the
-window's following runs on a fake clock with the capture stood in for (`tests/test_turn_follow.py`).
+`wait_ms` - from the input to the viewer's next picture -, `held_kb`); the turn's facts in its page's `turned_past` line
+(`sight_why` `keys` for a page job of it never confirmed; `direct` for a page caught with no job); the sums in the `ui`
+lines (`follow.looks`, `follow.captures`, `follow.compares`, `follow.keys_calls`, ...); and a `follow` line at the close
+with all of them and the hooks' callback's longest and mean ms (`keys_call_ms_max`, `keys_turn_ms_mean`), how often the
+hooks were installed and refused, the clicks and drags it saw (`keys_clicks`, `keys_drags`), the viewer's fact as it was
+learnt (`learnt_soft`, `learnt_plain`, `relearnt`, `insured`) and a page's first picture held on a viewer that draws
+soft first (`opener_next`: started at its next picture; `opener_settled`: once settled - a page it drew sharp at once,
+read 0.8 s late -; `opener_looked`), and the picture facts the window worked out on the Tk thread (`facts_look`,
+`facts_thumb`, `facts_detail`, `facts_crisp`, `facts_units`, each with its summed `_ms`: what following the viewer costs
+that thread besides the capture, `ui.live.fact_costs`; a fact a frame's memo held, or one a worker made, is not
+counted), in the summary with their ms a picture taken and a turn input. `tools/analysis_summary.py` prints them after
+the see-through watch (`analysis.follow_lines`). No test installs the hooks (`tests/conftest.py`'s
+`no_real_input_hooks`): the callback's body is `TurnKeys.on_input` (`on_press`, `on_release` for the left button), plain
+functions the tests call (`tests/test_turn_keys.py`), and the window's following runs on a fake clock with the capture
+stood in for (`tests/test_turn_follow.py`).
 
 ## Developer measuring
 
