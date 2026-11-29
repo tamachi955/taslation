@@ -330,9 +330,15 @@ on the GPU through it, ``cpu_translating`` on the processor while the copy on th
 with no CUDA graph; the ms it waited for the readers' graphs) and the translator's requests that began in the page's
 time (``requests``). `tools/analysis_summary.py` tables unit 0 against unit 1, the time from the first unit's last
 request to the next unit's first with the slowest spreads, and the see-through watch's duty from the window's counts
-(its compare ms a second, looks and frames a second, frames not compared). `tools/screens_read.py` reads screens kept
+(its compare ms a second, looks and frames a second, frames not compared; and of the frames as the capture delivered
+them, how many a second and the shares of the very bytes of the one before, with the pointer still, with the viewer
+in front, within 20 and 40 ms). `tools/screens_read.py` reads screens kept
 on this computer (a measuring session's frames, or any folder of screen pictures) as the window reads them, at their
-own pixel size, with a translator of its own, and prints the same numbers, nothing else.
+own pixel size, with a translator of its own, and prints the same numbers, nothing else. `tools/still_frames.py`
+counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
+or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
+and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,
+"Frames of a window standing still"); numbers only, refused beside a running TASlation like the tools above.
 
 Measured on a made-up spread at 1920 x 1032 (21 bubbles a page, 44 crops a unit; GTX 1660 Ti; PLaMo on an Ollama of
 the run's own answering requests of three lines back to back; the unit read on a thread of its own; the computer
@@ -693,7 +699,8 @@ rows' languages.
   `driver_acts`), whichever comes first, and the page at rest is what the window showed then; a job cancelled as the
   window took its page at a new size of the stand-in is not one cancelled with its page on show (`resized_away`). The
   tool does not start while another TASlation runs on the computer - a person's own window (`pythonw.exe -m taslation
-  gui`), or another run of it, of `intro_video.py` or `promo_video.py` recording, or of `screens_read.py`: one line
+  gui`), or another run of it, of `intro_video.py` or `promo_video.py` recording, or of `screens_read.py` or
+  `still_frames.py`: one line
   and exit code 3, nothing started (`standin_viewer.refuse_beside_running`; those tools do the same) -, unless told to
   with `--beside-a-running-one`. The tool never changes the foreground (but between its own windows with `--start-behind` and `--chooser`: below). The
   stand-in's browser opens without taking it either: started minimised and not activated (STARTUPINFO, which Chrome

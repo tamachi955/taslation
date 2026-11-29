@@ -1287,6 +1287,7 @@ WINDOW = r'"D:\apps\taslation\.venv\Scripts\pythonw.exe" -m taslation gui'  # (a
     (r'"C:\Program Files\Python313\python.exe" -u tools/standin_e2e.py --out x', True),
     (r"python C:\work\tools\screens_read.py shots --canned 50", True),
     (r"py -3 tools\intro_video.py record --out x.zip", True),
+    (r"python tools/still_frames.py --out x --targets browser-canvas", True),
     (r"python -m pytest tests/test_standin_e2e.py tools/standin_e2e.py", False),
     (r"python tools/version_check.py tools/standin_e2e.py", False),
     (r"python tools/standin_selfcheck.py --out x", False),  # (a headless browser: no window, no TASlation)

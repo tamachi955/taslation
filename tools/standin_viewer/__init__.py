@@ -439,7 +439,7 @@ def process_tree(root: int, table: Iterable[tuple[int, int]] | None = None) -> s
 BESIDE = "--beside-a-running-one"  # the tools' switch: started beside another TASlation all the same
 REFUSED = 3  # a tool's exit code when it is not started beside another TASlation
 # the tools of tools/ that run TASlation's window, take its keys, start a translator or read on the GPU
-WINDOW_TOOLS = ("standin_e2e.py", "intro_video.py", "promo_video.py", "screens_read.py")
+WINDOW_TOOLS = ("standin_e2e.py", "intro_video.py", "promo_video.py", "screens_read.py", "still_frames.py")
 _NO_WINDOW = 0x08000000  # (CREATE_NO_WINDOW: the look at the processes shows no console)
 
 

@@ -181,6 +181,74 @@ def test_a_frame_is_a_copy_of_its_own(api):
     assert wgc.latest(1).bgra.min() == 9
 
 
+def test_a_frame_of_the_very_bytes_of_the_one_before_keeps_its_copy_and_is_counted(api):
+    """A viewer that draws its picture again unchanged sends a frame each time (`tools/still_frames.py`): the count
+    goes on as for any frame, the frame keeps the one before's array (no copy) and says so; the picture has stood
+    still since the last frame of bytes of its own (`changed_at`)."""
+    capture = api(stand_in())
+    first = wgc.latest(0x57)  # (the session's first frame: value 7)
+    made = capture.made[0]
+    assert wgc.same_count(0x57) == 0 and wgc.changed_at(0x57) is None and not first.same
+    made.send((4, 3), 7)
+    again = wgc.latest(0x57)
+    assert again.seq == 2 and again.same and again.bgra is first.bgra
+    assert wgc.same_count(0x57) == 1 and wgc.changed_at(0x57) is None and wgc.arrived(0x57, 2) is not None
+    before = time.monotonic()
+    made.send((4, 3), 8)
+    other = wgc.latest(0x57)
+    assert not other.same and other.bgra is not first.bgra and other.bgra.min() == 8
+    changed = wgc.changed_at(0x57)
+    assert changed is not None and changed >= before
+    made.send((4, 3), 8)
+    made.send((4, 3), 8)
+    assert wgc.latest(0x57).seq == 5 and wgc.same_count(0x57) == 3 and wgc.changed_at(0x57) == changed
+    made.send((5, 3), 8)  # (another size: never the same)
+    assert not wgc.latest(0x57).same and wgc.same_count(0x57) == 3
+    assert wgc.same_count(0x58) is None and wgc.changed_at(0x58) is None  # (no session of that window)
+
+
+def test_the_bytes_are_compared_row_by_row_where_the_package_s_rows_lie_apart():
+    """The package's frame is a view of rows a pitch apart, wider than a row: compared as it is, every column of every
+    row, the padding between the rows left out."""
+    height, width, pitch = 5, 3, 16
+    raw = np.zeros((height, pitch), np.uint8)
+    raw[:, width * 4:] = 99  # (the padding: not the frame's)
+    view = raw[:, :width * 4].reshape(height, width, 4)
+    assert not view.flags.c_contiguous
+    held = np.zeros((height, width, 4), np.uint8)
+    assert wgc.same_bytes(held, view)
+    raw[height - 1, width * 4 - 1] = 1  # (the last byte of the last row)
+    assert not wgc.same_bytes(held, view)
+    raw[height - 1, width * 4 - 1] = 0
+    raw[0, 0] = 2
+    assert not wgc.same_bytes(held, view)
+    assert not wgc.same_bytes(held, np.zeros((height, width + 1, 4), np.uint8))  # (another shape)
+    assert wgc.same_bytes(held, np.zeros((height, width, 4), np.uint8)) and wgc.same_bytes(held, held)
+
+
+def test_the_see_through_window_counts_why_the_viewer_s_frames_come(monkeypatch):
+    """(numbers for the analysis log: `analysis.watch_lines`) every frame, those of the very bytes of the one before,
+    with the pointer still, with the viewer in front, within 20 and 40 ms of the frame before."""
+    from taslation.capture import seethrough as window
+
+    over = window.SeeThrough()
+    over._viewer = 5
+    frames = iter([wgc.Frame(np.zeros((1, 1, 4), np.uint8), 1), wgc.Frame(np.zeros((1, 1, 4), np.uint8), 2, True),
+                   wgc.Frame(np.zeros((1, 1, 4), np.uint8), 3, True)])
+    pointers = iter([(10, 10), (10, 10), (12, 10)])
+    monkeypatch.setattr(wgc, "peek", lambda hwnd: next(frames))
+    monkeypatch.setattr(window, "cursor_pos", lambda: next(pointers))
+    monkeypatch.setattr(window, "viewer_in_front", lambda hwnd: hwnd == 5)
+    monkeypatch.setattr(over, "_poke", lambda: None)
+    over._on_frame(6, 1)  # (another window's: not the viewer's)
+    assert over.counts["arrived"] == 0
+    for at in (100.0, 100.017, 100.047):  # (`_on_frame`'s moment of each)
+        over._count_arrival(5, at)
+    c = over.counts
+    assert (c["arrived"], c["arrived_same"], c["arrived_pointer_still"], c["arrived_front"]) == (3, 2, 1, 3)
+    assert (c["arrived_within_20ms"], c["arrived_within_40ms"]) == (1, 2)
+
+
 def test_no_frame_yet_is_waited_for_at_the_start_only(api):
     capture = api(stand_in(frames=()))
     started = time.monotonic()

@@ -788,3 +788,13 @@ def test_the_summary_gives_the_watch_s_duty_from_the_window_s_counts():
     assert said.endswith("unchanged frames not compared 225")
     assert analysis.watch_lines(lines[:1]) == [] and analysis.unit_lines(lines) == []
     assert any(s.startswith("the see-through watch over 10 s") for s in analysis.summary_lines(lines))
+    # the frames as the capture delivered them, where the window counted them (`SeeThrough._count_arrival`)
+    lines[1]["counts"].update({"over.arrived": 300, "over.arrived_same": 297, "over.arrived_pointer_still": 300,
+                               "over.arrived_front": 0, "over.arrived_within_20ms": 290,
+                               "over.arrived_within_40ms": 299})
+    lines[2]["counts"].update({"over.arrived": 100, "over.arrived_same": 99, "over.arrived_pointer_still": 100,
+                               "over.arrived_within_20ms": 90, "over.arrived_within_40ms": 101})
+    first, more = analysis.watch_lines(lines)
+    assert first == said
+    assert more == ("  frames the capture delivered 40.0 a second: the very bytes of the one before 99 %, the pointer "
+                    "still 100 %, the viewer in front 0 %, within 20 ms 95 %, within 40 ms 100 %")

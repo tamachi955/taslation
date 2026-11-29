@@ -1028,7 +1028,10 @@ class SeeThrough:
                        "pane_hides": 0,
                        "clicks": 0, "hovers": 0, "keys": 0, "key_registered": 0, "key_released": 0,
                        "key_failed": 0, "deletes": 0, "delete_registered": 0, "delete_released": 0,
-                       "delete_failed": 0, "woke": 0, "woke_failed": 0}
+                       "delete_failed": 0, "woke": 0, "woke_failed": 0,
+                       "arrived": 0, "arrived_same": 0, "arrived_pointer_still": 0, "arrived_front": 0,
+                       "arrived_within_20ms": 0, "arrived_within_40ms": 0}
+        self._arrival: tuple[float, tuple[int, int] | None] = (float("-inf"), None)  # (`_count_arrival`)
         # the side panes: side -> (picture serial, premultiplied BGRA, box in the viewer's client pixels, the boxes of
         # its plates that take a click) or None, from the Tk thread; what shows of each, (serial, screen origin, size)
         # or None, the window thread's own
@@ -1478,11 +1481,40 @@ class SeeThrough:
 
     def _on_frame(self, hwnd: int, seq: int) -> None:
         if hwnd == self._viewer:
-            self._arrived[seq] = time.monotonic()
+            now = time.monotonic()
+            self._arrived[seq] = now
             if len(self._arrived) > 256:
                 for old in sorted(self._arrived)[:128]:
                     self._arrived.pop(old, None)
+            self._count_arrival(hwnd, now)
             self._poke()
+
+    def _count_arrival(self, hwnd: int, now: float) -> None:
+        """(the capture's thread, at every frame of the viewer's) What tells why the viewer's frames come, for the
+        analysis log (`counts`, numbers only): each frame ("arrived"), those of the very bytes of the frame before
+        ("arrived_same", `wgc.Frame.same`: the viewer drew again what it showed - a page standing still sent some 43
+        such a second on an owner's viewer), those that came with the pointer where it was at the frame before
+        ("arrived_pointer_still") and with the viewer in front ("arrived_front"), and those within 20 ms and within
+        40 ms of the frame before ("arrived_within_20ms", "arrived_within_40ms": one at every refresh of a 60 Hz
+        screen, at every other). Never in the way of the capture."""
+        try:
+            counts = self.counts
+            counts["arrived"] += 1
+            frame = wgc.peek(hwnd)
+            if frame is not None and frame.same:
+                counts["arrived_same"] += 1
+            pointer = cursor_pos()
+            before, self._arrival = self._arrival, (now, pointer)
+            if pointer is not None and pointer == before[1]:
+                counts["arrived_pointer_still"] += 1
+            if viewer_in_front(hwnd):
+                counts["arrived_front"] += 1
+            if now - before[0] < 0.020:
+                counts["arrived_within_20ms"] += 1
+            if now - before[0] < 0.040:
+                counts["arrived_within_40ms"] += 1
+        except Exception:  # noqa: BLE001 - numbers for the log only
+            pass
 
     def _wake_viewer(self, why: str) -> bool:
         """(the window thread, a press of the person's on the lettering's window or a side pane just received:

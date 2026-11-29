@@ -5189,3 +5189,55 @@ keeps what it found and another kind turns it off.
 lettering in the live window, more seeds or other wordings of the lines tried, the chat translator after earlier
 bubbles and into Turkish, and PLaMo into target languages beyond the three measured; the renderings were judged by
 the one who wrote them.
+
+## Frames of a window standing still (2026-11-29)
+
+On an owner's viewer, a page standing still and nobody touching anything, the capture went on delivering some 43 frames
+a second (78 s: 4213 frames looked at, 4780 found of the very bytes of the one before). `tools/still_frames.py` opens
+windows of its own on the second monitor, lets them stand still and counts the frames of a session as TASlation asks
+for it (`capture.wgc`: no cursor, no border, `minimum_update_interval` 16 ms) and with one thing changed; 5 s counted
+a variant after 1 s let stand (3 s for the direct calls of the system's API), numbers only.
+
+| window standing still | as TASlation asks | cursor captured | interval 50 ms | system's interval | dirty regions rendered | layered windows over it |
+|---|---|---|---|---|---|---|
+| a plain window drawn once | 0 | 0 | 0 | 0 | 0 | 0 (all five) |
+| it painting the same pixels on a 15.6 ms timer, all of it | 39.0 | - | 17.4 | 37.0 | 38.0 | - |
+| the same, a 16 x 16 square of it | 38.6 | - | 17.2 | 38.0 | 38.2 | - |
+| a browser's still page | 0.4 | 0 | 0 | 0 | 0 | 0 (all five) |
+| the page, an element animated by CSS that moves nowhere | 0 | - | 0 | - | 0 | - |
+| the page, a spinner at opacity 0 turning | 0 | - | 0 | - | 0 | - |
+| the page, a canvas drawn again with the same pixels at every animation frame | 63.0 | 61.4 | 17.4 | - | 61.6 | - |
+
+The layered windows: one of the tool's over the target as the see-through window lies (topmost, click-through, never
+activated), drawn once, drawn again with the same picture 20 times a second, with a picture changing 20 or 60 times a
+second, and drawn and hidden. TASlation's own see-through window over the target with its own capture (a patch and
+both side panes shown, the lettering handed over anew and drawn 20 times a second, the lettering off, the window
+following no viewer) gave 0 frames of the plain window and 0-0.4 of the still page; over the canvas 58.6, 50.4 (its
+own work at 20 draws a second), 60.0 and 60.0, its own counts there 352 frames looked at, 351 found unchanged: the
+owner's pattern. The pointer was over the browser's window 16 % and 75 % of two runs and moved 54 and 78 times there:
+no frame. Frames come when the window presents its picture anew, not when a pixel changes; the update interval only
+limits them. Every frame of the canvas was of the very bytes of the one before; of the window painting all of its
+client area 3-37 % were not (caught between two of its fills: its picture is drawn in several), of the 16 x 16 square
+0-1 %.
+
+Called directly (ctypes, `Direct3D11CaptureFrame.DirtyRegions`, Windows 11 24H2 and later): no frame came with no
+dirty region; a region was the rectangle the window drew again - its whole client area, the 16 x 16 square
+(18 x 18 with its edge), the canvas (9.8 % of the frame) - with the mode reported as asked (report only by default,
+report and render when set). The package `windows-capture` 2.0.1 gives Python no dirty region.
+
+**What changed.** A frame of the very bytes of the one before keeps that one's copy (`wgc.same_bytes`: one memcmp,
+one a row where the package's rows lie a pitch apart, and the frame is marked `same`): 1.1 ms against 1.9 ms for the
+copy of a 1920 x 1032 frame, 1.6 against 2.1 for a 1906 x 1009 one. Over the canvas (60 such frames a second, 8 s) the
+capture's own call took 0.57 ms a frame instead of 1.04 where the rows lay together and 1.21 instead of 1.28 where
+they lay apart; the process 219-244 ms of processor a second instead of 248-305; the see-through window's compares
+of those frames 2 ms in 8 s instead of some 241 (the same array: nothing compared). The frames and their count are
+as before (what `HELD_AT_LEAST_MS` and the live view's frame times go by), and so is every frame that differs.
+`wgc.same_count` and `wgc.changed_at` tell how many came unchanged and when the picture last changed. The analysis
+log's `ui` lines count the frames as they came, those of the very bytes of the one before, with the pointer still,
+with the viewer in front, within 20 and 40 ms of the one before (`over.arrived*`), and the summary gives their shares.
+
+**Not shown here.** Why the owner's viewer presents its standing page anew (its page is not the tool's): the new counts
+of a session on it, and `tools/still_frames.py --pick-front 5 --engine winrt --variants base --seconds 10` run by the
+owner with the viewer brought to the front, tell whether its frames come with the pointer still, at the screen's pace,
+in front or behind, and which rectangle it draws again. What the package's own copy of a frame from the graphics card
+costs (most of the processor time left) could only be saved by a capture that reads the dirty regions.

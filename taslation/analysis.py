@@ -1450,6 +1450,10 @@ def unit_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[str]:
 
 
 WATCH_KEYS = ("over.compare_ms", "over.looks", "over.frames", "over.compares", "over.same")
+# (`capture.seethrough.SeeThrough._count_arrival`: every frame the viewer's capture delivered, and of them those of
+# the very bytes of the frame before, with the pointer still, with the viewer in front, within 20 and 40 ms)
+ARRIVAL_KEYS = ("over.arrived", "over.arrived_same", "over.arrived_pointer_still", "over.arrived_front",
+                "over.arrived_within_20ms", "over.arrived_within_40ms")
 
 
 def watch_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
@@ -1457,7 +1461,10 @@ def watch_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     line's left out, its start unknown): the ms its looks spent comparing the viewer's frame with the pages' signs
     per second of the session (its duty on one thread), its looks and the viewer's new frames a second, and the ms a
     compare (where the window counts its compares: ``over.compares``; else a frame), the frames found unchanged and not
-    compared (``over.same``). Empty without two ``ui`` lines."""
+    compared (``over.same``). Where the window counted the frames as the capture delivered them (``over.arrived``, a
+    line of its own): how many a second, and the share of them of the very bytes of the frame before (the viewer drew
+    again what it showed), with the pointer still, with the viewer in front, within 20 and 40 ms of the one before.
+    Empty without two ``ui`` lines."""
     uis = sorted((ln for ln in lines if ln.get("type") == "ui" and isinstance(ln.get("t"), (int, float))),
                  key=lambda ln: float(ln["t"]))
     if len(uis) < 2:
@@ -1468,17 +1475,27 @@ def watch_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     sums: Counter[str] = Counter()
     for u in uis[1:]:
         counts = u.get("counts") or {}
-        for k in WATCH_KEYS:
+        for k in (*WATCH_KEYS, *ARRIVAL_KEYS):
             v = counts.get(k)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 sums[k] += float(v)
     compares = sums["over.compares"] or sums["over.frames"]
-    return [f"the see-through watch over {span_s:.0f} s ({len(uis) - 1} ui lines): compare "
-            f"{sums['over.compare_ms'] / span_s:.1f} ms a second ({sums['over.compare_ms'] / span_s / 10:.1f} % of a "
-            f"thread), looks {sums['over.looks'] / span_s:.1f} a second, frames {sums['over.frames'] / span_s:.1f} a "
-            f"second, {sums['over.compare_ms'] / max(1.0, compares):.1f} ms a compare "
-            f"({'compares' if sums['over.compares'] else 'a frame'}), unchanged frames not compared "
-            f"{int(sums['over.same'])}"]
+    out = [f"the see-through watch over {span_s:.0f} s ({len(uis) - 1} ui lines): compare "
+           f"{sums['over.compare_ms'] / span_s:.1f} ms a second ({sums['over.compare_ms'] / span_s / 10:.1f} % of a "
+           f"thread), looks {sums['over.looks'] / span_s:.1f} a second, frames {sums['over.frames'] / span_s:.1f} a "
+           f"second, {sums['over.compare_ms'] / max(1.0, compares):.1f} ms a compare "
+           f"({'compares' if sums['over.compares'] else 'a frame'}), unchanged frames not compared "
+           f"{int(sums['over.same'])}"]
+    arrived = sums["over.arrived"]
+    if arrived:
+        def share(key: str) -> str:
+            return f"{100 * sums[key] / arrived:.0f} %"
+
+        out.append(f"  frames the capture delivered {arrived / span_s:.1f} a second: the very bytes of the one before "
+                   f"{share('over.arrived_same')}, the pointer still {share('over.arrived_pointer_still')}, the "
+                   f"viewer in front {share('over.arrived_front')}, within 20 ms {share('over.arrived_within_20ms')}, "
+                   f"within 40 ms {share('over.arrived_within_40ms')}")
+    return out
 
 
 def risk_lines(lines: Sequence[dict[str, Any]]) -> list[str]:

@@ -3,8 +3,13 @@
 What the compositor holds of a window is taken as it changes, so a viewer is read while it lies fully behind other
 windows, which `PrintWindow` could not do for a Chromium page even in front. Measured (docs/OFFLINE_VERIFICATION.md):
 
-* a frame comes only when the window changes: an unchanged window gives one frame and then none, so the latest frame
-  is the window as it is now, however old it is;
+* a frame comes only when the window presents its picture anew: an unchanged window gives one frame and then none, so
+  the latest frame is the window as it is now, however old it is. A window that draws its picture again unchanged
+  gives a frame each time, of the very bytes of the one before (`Frame.same`): a page's canvas drawn again at every
+  animation frame gave 60 a second, a window painting the same pixels on a timer 38 (`tools/still_frames.py`, the
+  pointer, the cursor option, the update interval but for its limit, the dirty region mode and layered windows over it
+  changing nothing; an owner's viewer standing still gave some 43 a second), so the frame count is the window's
+  presents, not its changes (`same_count`, `changed_at`);
 * frames hold the window's own title bar and borders: they are the size of the DWM extended frame bounds (`crop_box`
   takes the client area out of them);
 * a window that is resized may give no frame of its new size until it draws again: the package makes its frames anew
@@ -20,7 +25,8 @@ One session runs at a time, for the viewer in use (a session for another window 
 viewer and at exit). Only the latest frame is kept, in memory, with the moments its last ARRIVALS_KEPT frames came
 (`arrived`: a number each, no pixel); nothing here writes a file. The session is kept by a daemon thread of its own,
 the only one to call the package's control object; the package runs the capture on its thread and calls
-`on_frame_arrived` there, which only copies the frame.
+`on_frame_arrived` there, which only copies the frame - or, for a frame of the very bytes of the one before
+(`same_bytes`: one memcmp, cheaper than the copy), keeps that one's copy.
 
 When the package is missing or will not load, or a session fails, `latest` gives None and the caller goes on with
 `PrintWindow`; `route` says which one is in use (`taslation doctor`). A session that fails is tried again after
@@ -30,6 +36,7 @@ RETRY_S: a session that ended while its window lives (a graphics driver reset) c
 from __future__ import annotations
 
 import atexit
+import ctypes
 import sys
 import threading
 import time
@@ -66,10 +73,12 @@ Box = tuple[int, int, int, int]  # left, top, right, bottom
 
 @dataclass(frozen=True)
 class Frame:
-    """One frame of the window: *bgra* (height, width, 4), a copy of its own; *seq* counts the session's frames."""
+    """One frame of the window: *bgra* (height, width, 4), a copy of its own - the one before's array where *same*
+    (the window drew again what it showed: the very bytes of the frame before) -; *seq* counts the session's frames."""
 
     bgra: np.ndarray
     seq: int
+    same: bool = False
 
     @property
     def size(self) -> tuple[int, int]:
@@ -98,6 +107,38 @@ def crop_box(size: tuple[int, int], bounds: Box, client: tuple[int, int, int, in
     return box if box[0] < box[2] and box[1] < box[3] else None
 
 
+if sys.platform == "win32":
+    try:  # (`same_bytes`: the C library's memcmp, called without the GIL)
+        _memcmp: Any = ctypes.CDLL("msvcrt").memcmp
+        _memcmp.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+        _memcmp.restype = ctypes.c_int
+    except (OSError, AttributeError):  # pragma: no cover - numpy compares instead
+        _memcmp = None
+else:
+    _memcmp = None
+
+
+def same_bytes(held: np.ndarray, buffer: np.ndarray) -> bool:
+    """Whether *buffer* (the package's frame: its rows may lie a pitch apart wider than a row) holds the very bytes of
+    *held* (a frame's own copy), both of one shape and type: one memcmp where both are C-contiguous, one a row where the
+    rows lie apart, numpy elsewhere - 1.1 ms for a frame of 1920 x 1032 and 1.6 ms for one of 1906 x 1009 whose rows lie
+    apart, where their copy took 1.9 and 2.1 ms (measured on the owner's machine); a frame that differs ends at its
+    first row that does."""
+    if held.shape != buffer.shape or held.dtype != buffer.dtype:
+        return False
+    if held is buffer:
+        return True
+    if _memcmp is None or not held.flags.c_contiguous or held.ndim != 3 or buffer.strides[1:] != held.strides[1:]:
+        return bool(np.array_equal(held, buffer))
+    if buffer.flags.c_contiguous:
+        return int(_memcmp(held.ctypes.data, buffer.ctypes.data, held.nbytes)) == 0
+    a, b, row, step = held.ctypes.data, buffer.ctypes.data, held.strides[0], buffer.strides[0]
+    for i in range(held.shape[0]):
+        if _memcmp(a + i * row, b + i * step, row):
+            return False
+    return True
+
+
 class _Session:
     """The capture of one window, kept by a daemon thread (see the module's notes); its frames are counted on from
     *seq* (a session started over goes on from the count of the one before)."""
@@ -113,6 +154,8 @@ class _Session:
         self._seq = seq
         self._first = seq + 1  # (its first frame: the window as it is as the session begins, no change of it)
         self._arrivals: deque[tuple[int, float]] = deque(maxlen=ARRIVALS_KEPT)  # (frame count, when it came)
+        self.same = 0  # its frames of the very bytes of the frame before (`Frame.same`)
+        self.changed_at: float | None = None  # when its newest frame of bytes of its own came (None: its first)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"wgc-{hwnd:x}", daemon=True)
         self._thread.start()
@@ -161,14 +204,21 @@ class _Session:
         control.stop()
 
     def _arrived(self, buffer: np.ndarray) -> None:
-        frame = np.array(buffer, copy=True)  # the package's buffer lives for this call only
+        held = self._frame  # (set on this thread alone)
+        same = held is not None and same_bytes(held.bgra, buffer)
+        # the package's buffer lives for this call only; the very bytes of the frame before keep that one's copy
+        frame = held.bgra if same and held is not None else np.array(buffer, copy=True)
         with self._changed:
             # (the last moment the count said the frame before: what a look at the count just then would have found)
             at = time.monotonic()
             self._seq += 1
-            self._frame = Frame(frame, self._seq)
+            self._frame = Frame(frame, self._seq, same)
             seq = self._seq
             self._arrivals.append((seq, at))
+            if same:
+                self.same += 1
+            elif held is not None:
+                self.changed_at = at
             self._changed.notify_all()
         for listener in tuple(_listeners):  # (told on the capture's own thread: a listener only takes a note)
             try:
@@ -312,6 +362,29 @@ def count(hwnd: int) -> int | None:
     if session is None or session.hwnd != hwnd or session.ended or not session.has_frame:
         return None
     return session.seq
+
+
+def same_count(hwnd: int) -> int | None:
+    """How many of the frames the running session of the window *hwnd* delivered held the very bytes of the frame
+    before (`Frame.same`: the window drew again what it showed), in memory; None as `count`. Of a session begun over,
+    its own."""
+    with _lock:
+        session = _session
+    if session is None or session.hwnd != hwnd or session.ended or not session.has_frame:
+        return None
+    return session.same
+
+
+def changed_at(hwnd: int) -> float | None:
+    """When the newest frame of bytes of its own of the running session of the window *hwnd* came (`time.monotonic`):
+    the picture has stood still since, however many frames of its very bytes came after it (`same_count`; `arrived`
+    of `count` says when the newest of them came); None when no session of it runs or it has sent no other frame
+    than its first."""
+    with _lock:
+        session = _session
+    if session is None or session.hwnd != hwnd or session.ended:
+        return None
+    return session.changed_at
 
 
 def arrived(hwnd: int, seq: int) -> float | None:
