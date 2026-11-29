@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
@@ -23,6 +24,7 @@ import numpy as np
 from .. import analysis
 from .beyond import lettering_beyond
 from .panels import find_panels, order_panels, panel_of
+from ..messages import check_cancel
 from ..regions import Box, TextRegion
 
 
@@ -279,7 +281,7 @@ class BubbleDetector:
 
     @analysis.timed("bubbles")
     def detect(self, rgb: np.ndarray, inverted: bool = False, scale: float = 1.0,
-               closed: Sides = OPEN) -> list[TextRegion]:
+               closed: Sides = OPEN, cancel: Any = None) -> list[TextRegion]:
         """Find bubbles in an RGB uint8 image. Returned regions are not yet ordered.
 
         With ``inverted=True`` the image is negated first, which finds dark
@@ -288,7 +290,10 @@ class BubbleDetector:
         pixels set on the sample set's pages are taken at it (1: as set).
         *closed*: the sides of the image (top, bottom, left, right) that are the
         capture area's edge, the frame going on beyond (`fill_holes`): a bubble
-        cut by one is closed by it, its lettering up to it.
+        cut by one is closed by it, its lettering up to it. *cancel* (a page's
+        event, `Pipeline._detect_classical`) set raises `messages.Cancelled`
+        before each white area that passes the size gates is looked into, and
+        before the columns beyond: nothing of the pass is kept.
         """
         from ..render import pagescale  # (here: the render package imports this module)
 
@@ -323,6 +328,7 @@ class BubbleDetector:
             aspect = bw / bh
             if aspect > cfg.max_aspect or aspect < 1.0 / cfg.max_aspect:
                 continue
+            check_cancel(cancel)  # (what follows is the pass's cost: its holes filled, its lettering judged)
 
             comp = (labels[y : y + bh, x : x + bw] == i).astype(np.uint8) * 255
             sides = (closed[0] and y == 0, closed[1] and y + bh == h, closed[2] and x == 0, closed[3] and x + bw == w)
@@ -358,6 +364,7 @@ class BubbleDetector:
                 if whole is not None:
                     regions.append(whole)
         if inverted and cfg.recover_edge_text and cfg.take_columns_beyond:
+            check_cancel(cancel)
             take_columns_beyond(gray, regions, cfg.dark_threshold, scale)
         return regions
 

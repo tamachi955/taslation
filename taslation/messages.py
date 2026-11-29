@@ -362,3 +362,12 @@ class Cancelled(Exception):
     def __init__(self, message: Message | str | None = None):
         self.message = message if isinstance(message, Message) else Message("pipeline.cancelled")
         super().__init__(self.message)
+
+
+def check_cancel(cancel: Any) -> None:
+    """Raise `Cancelled` once *cancel* (a ``threading.Event``, or anything with its ``is_set``; None: never) is set.
+    Here, beside `Cancelled`, so that what the pipeline calls - the layout model's pass over the page units
+    (`detect.layout.LayoutModel.boxes`), the classical detectors - stops where the pipeline does, without importing
+    the pipeline (`pipeline.check_cancel` is this one)."""
+    if cancel is not None and cancel.is_set():
+        raise Cancelled()

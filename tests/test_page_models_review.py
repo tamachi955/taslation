@@ -150,6 +150,85 @@ def test_a_cuda_error_of_the_layout_model_leaves_classical_detection_for_the_ses
     assert model.boxes(np.zeros((200, 200, 3), np.uint8), [(0, 0, 200, 200)]) is None  # (no try again)
 
 
+def _stubbed_layout(tmp_path, monkeypatch, forward):
+    model = LayoutModel(tmp_path)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(model, "_load", lambda device="": (setattr(model, "_device", device or "cpu"),
+                                                            setattr(model, "_net", object())))
+    monkeypatch.setattr(model, "_forward", forward)
+    return model
+
+
+def test_a_page_turned_past_stops_the_layout_models_pass_between_its_units_and_is_no_failure(tmp_path, monkeypatch):
+    """A spread's first unit run, the page turned past meanwhile: the second unit is not run (some 110 ms on the GPU),
+    `Cancelled` goes to the page, nothing of the pass is returned, and the model is not taken for failed - the next
+    page is detected by it as ever."""
+    import threading
+
+    from taslation.messages import Cancelled
+
+    cancel, runs = threading.Event(), []
+
+    def forward(rgb):
+        runs.append(rgb.shape)
+        cancel.set()  # (the reader turned the page while the first unit ran)
+        return [(1.0, 2.0, 30.0, 40.0, 0.9, TEXT)]
+
+    model = _stubbed_layout(tmp_path, monkeypatch, forward)
+    page = np.zeros((200, 400, 3), np.uint8)
+    spread = [(200, 0, 400, 200), (0, 0, 200, 200)]
+    with pytest.raises(Cancelled):
+        model.boxes(page, spread, cancel=cancel)
+    assert len(runs) == 1 and not model.failed
+    runs.clear()
+    assert len(model.boxes(page, spread, cancel=threading.Event())) == 2 and len(runs) == 2
+    assert len(model.boxes(page, spread)) == 2 and not model.failed  # (no event: as before)
+    cancel.set()
+    runs.clear()
+    with pytest.raises(Cancelled):
+        model.boxes(page, spread, cancel=cancel)  # (turned past before it began: nothing run)
+    assert runs == [] and not model.failed
+
+
+def test_a_page_turned_past_while_it_waited_for_the_layout_model_runs_nothing(tmp_path, monkeypatch):
+    """Another thread holds the model (the start's warm-up loading it, a read behind the reader running it); the page
+    is turned past meanwhile: once the model is free it is not run for the page, and a release asked meanwhile is done
+    as ever."""
+    import threading
+
+    from taslation.messages import Cancelled
+
+    class Meanwhile(threading.Event):
+        """Not set as the unit's turn comes, set by the time the model is free (its second look)."""
+
+        looks = 0
+
+        def is_set(self):
+            self.looks += 1
+            return self.looks >= 2
+
+    runs: list = []
+    model = _stubbed_layout(tmp_path, monkeypatch, lambda rgb: runs.append(1) or [])
+    model._load()
+    cancel, out = Meanwhile(), []
+
+    def page_job():
+        try:
+            out.append(model.boxes(np.zeros((100, 100, 3), np.uint8), [(0, 0, 100, 100)], cancel=cancel))
+        except Cancelled:
+            out.append("cancelled")
+
+    assert model._lock.acquire()
+    thread = threading.Thread(target=page_job, daemon=True)
+    thread.start()
+    model.release()  # (asked while the model is at work: done once it is free)
+    assert model._release_asked
+    model._lock.release()
+    thread.join(10)
+    assert out == ["cancelled"] and runs == [] and cancel.looks == 2 and not model.failed
+    assert model._net is None and not model._release_asked
+
+
 def test_lama_out_of_memory_letters_the_page_on_the_cpu_and_the_gpu_again_once_let_go(tmp_path, monkeypatch):
     """LaMa's window does not fit on the GPU: that region is filled on the CPU, and the next ones until the model is
     let go; the next erase then loads it on the GPU again. The page is lettered all along, never with the paper fill

@@ -32,6 +32,7 @@ import numpy as np
 
 from .. import analysis
 from ..config import LAYOUT_MODEL
+from ..messages import Cancelled, check_cancel
 from ..regions import Box, TextRegion
 from .bubbles import OPEN, BubbleDetector, DetectorConfig, Sides, fill_holes, sides_of
 from .textblocks import TextBlockConfig, TextBlockDetector
@@ -150,24 +151,28 @@ class LayoutModel:
                                             scores, ids) if int(i) in CLASSES]
 
     @analysis.timed("layout_model")
-    def detect(self, rgb: np.ndarray) -> list[Detection]:
+    def detect(self, rgb: np.ndarray, cancel: Any = None) -> list[Detection]:
         """The boxes of one page unit, in its coordinates. With the GPU full (loading or running: `place.out_of_memory`)
         it goes on on the CPU for the rest of the session (`place.failed`); the failed step's tensors are let go first
-        (the exception, whose traceback holds them, is left behind)."""
+        (the exception, whose traceback holds them, is left behind). *cancel* (the page's event, `boxes`) set while
+        it waited for the model (another thread loading or running it) raises `Cancelled` before it runs."""
         from ..ocr import place
         from ..ocr.place import out_of_memory
 
         asked = time.perf_counter()
         with self._lock:
             waited = time.perf_counter() - asked
-            if waited > 0.001:  # (the start's warm-up loading it meanwhile, or the next unit read beside)
+            if waited > 0.001:  # (the start's warm-up loading it meanwhile, or a read behind the reader running it)
                 analysis.count("layout_model.wait_ms", round(1000 * waited, 1))
             device = self._device or self._planned()
             full = False
             try:
+                check_cancel(cancel)  # (in the try: a release asked meanwhile is still done, below)
                 if self._net is None:
                     self._load(device)
                 return self._forward(rgb)
+            except Cancelled:
+                raise
             except Exception as e:  # noqa: BLE001 - only the memory running out on the GPU is handled here
                 if device == "cpu" or not out_of_memory(e):
                     raise
@@ -194,18 +199,26 @@ class LayoutModel:
             return False
         return True
 
-    def boxes(self, rgb: np.ndarray, units: Sequence[Box]) -> list[Detection] | None:
+    def boxes(self, rgb: np.ndarray, units: Sequence[Box], cancel: Any = None) -> list[Detection] | None:
         """The boxes of the page units *units* of the page *rgb*, in page coordinates; None when the model cannot run
-        (said in the log; the classical detectors work alone from then on)."""
+        (said in the log; the classical detectors work alone from then on). *cancel* (the page's event: a page on
+        show, a read behind the reader, `Pipeline._detect`) set raises `Cancelled` before each unit and once the model
+        was waited for (`detect`), never in the middle of a unit's run - no failure of the model, and nothing of the
+        page kept: a page is detected whole or not at all (the units found before are dropped with it). Without it a
+        spread's second unit ran (some 110 ms on the GPU, more on the processor) for a page turned past already."""
         if self.failed:
             return None
         found: list[Detection] = []
+        given = {"cancel": cancel} if cancel is not None else {}  # (a stand-in's detect(rgb) is called as ever)
         try:
             for x0, y0, x1, y1 in units:
+                check_cancel(cancel)
                 if x1 - x0 < SMALLEST_UNIT or y1 - y0 < SMALLEST_UNIT:
                     continue
                 found.extend((round(a + x0, 1), round(b + y0, 1), round(c + x0, 1), round(d + y0, 1), round(s, 4), kind)
-                             for a, b, c, d, s, kind in self.detect(rgb[y0:y1, x0:x1]))
+                             for a, b, c, d, s, kind in self.detect(rgb[y0:y1, x0:x1], **given))
+        except Cancelled:
+            raise
         except Exception as e:  # noqa: BLE001 - the page matters more than the model: classical detection goes on
             LOG.warning("the layout model failed (%s): classical detection from now on", type(e).__name__)
             self.failed = True

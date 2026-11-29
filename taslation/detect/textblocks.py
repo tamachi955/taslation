@@ -20,11 +20,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
 
 from .. import analysis
+from ..messages import check_cancel
 from ..regions import TextRegion, box_iou
 from .bubbles import fill_holes
 
@@ -417,13 +419,15 @@ class TextBlockDetector:
 
     @analysis.timed("text_blocks")
     def detect(self, rgb: np.ndarray, inverted: bool = False, taken: Sequence[TextRegion] = (),
-               scale: float = 1.0) -> list[TextRegion]:
+               scale: float = 1.0, cancel: Any = None) -> list[TextRegion]:
         """Find text blocks; ``inverted=True`` finds light lettering on dark areas (kind "text-dark").
 
         Pieces inside the mask of a region in *taken* (the bubbles found before) are that bubble's lettering and are
         left out, so a block never takes in a bubble's text along with the drawing next to it: the text would be
         read and translated twice. *scale* is the page's (`render.pagescale.page_scale`): a piece's least and most
-        size and the ring of ground looked at round it, set on the sample set's pages, are taken at it.
+        size and the ring of ground looked at round it, set on the sample set's pages, are taken at it. *cancel* (a
+        page's event, `Pipeline._detect_classical`) set raises `messages.Cancelled` between the steps - the pieces
+        found, linked, grouped - and before each block's mask: nothing of the pass is kept.
         """
         from ..render import pagescale  # (here: the render package imports the detectors)
 
@@ -477,6 +481,7 @@ class TextBlockDetector:
             ids.append(i)
         if len(boxes) < cfg.min_pieces:
             return []
+        check_cancel(cancel)
 
         # --- link neighbouring pieces into blocks (vertical columns and horizontal rows) ---
         uf = _UnionFind(len(boxes))
@@ -502,6 +507,7 @@ class TextBlockDetector:
         groups: dict[int, list[int]] = {}
         for i in range(len(boxes)):
             groups.setdefault(uf.find(i), []).append(i)
+        check_cancel(cancel)
 
         found: list[tuple[list[int], float, tuple[int, int, int, int], tuple[int, int, int, int]]] = []
         pending: list[list[int]] = [m for m in groups.values() if len(m) >= cfg.min_pieces]
@@ -552,6 +558,7 @@ class TextBlockDetector:
         all_pieces = {ids[i] for members, *_rest in found for i in members}
         regions: list[TextRegion] = []
         for members, glyph, text_box, (rx0, ry0, rx1, ry1) in found:
+            check_cancel(cancel)
             own = [ids[i] for i in members]
             others = all_pieces.difference(own)
             mask, letter_box = block_mask(gray, labels, stats, own, [boxes[i] for i in members], text_box,

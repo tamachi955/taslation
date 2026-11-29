@@ -41,11 +41,15 @@ wrong, and `summary` is a finished page's line (``pipeline.from_cache`` /
 ``pipeline.translated``). ``process(cancel=...)`` and ``scan(cancel=...)`` stop
 between regions while reading, before and during the request to the model and
 before rendering, and raise `Cancelled`; a page cancelled before its
-translation came back leaves nothing in the cache. ``process`` also stops
-between the detectors, before the other readers read a region, while the rooms
-of the translations are measured and between the regions of the render; never
-between a translation that came back and its storing (a page unit is stored
-whole, or not at all).
+translation came back leaves nothing in the cache. ``process`` (and ``scan``
+of a page behind the reader) also stops in the detection - before the layout
+model's pass, between its page units, never waiting for the classical
+detectors beside it once cancelled, between and within the classical
+detectors -, before the other readers read a region, while the rooms of the
+translations are measured and between the regions of the render; never between
+a translation that came back and its storing (a page unit is stored whole, or
+not at all), and nothing of a detection stopped is kept (a page is detected
+whole or not at all).
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ from __future__ import annotations
 import copy
 import functools
 from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from difflib import SequenceMatcher
 import hashlib
 import inspect
@@ -134,19 +139,13 @@ from .translate.base import (GrowingContext, accepts, ask_again_romanised, ask_f
                              uses_room, worth_asking_again)
 from .translate.continuation import facts_of
 from .translate.renderings import BookNames, NamedPremises
-from .messages import Cancelled, Message, message_of
+from .messages import Cancelled, Message, check_cancel, message_of  # (check_cancel: raise Cancelled once set)
 from . import streaming
 from .streaming import LineStream
 
 ProgressFn = Callable[[str], None]  # gets a Message (a str with .code and .params): the stage of the page
 EventFn = Callable[[str, dict[str, Any]], None]  # (kind, data): how the page fills in, see PageFill
 SlowFn = Callable[[float], None]  # the model has said nothing for this many seconds (once per request)
-
-
-def check_cancel(cancel: threading.Event | None) -> None:
-    """Raise `Cancelled` once *cancel* is set."""
-    if cancel is not None and cancel.is_set():
-        raise Cancelled()
 
 
 def turn_away(cancel: threading.Event) -> None:
@@ -2719,8 +2718,8 @@ class Pipeline:
         result -, which alone takes copies of them in place of a detection of its own (``_ahead``: never a page job,
         whose detection is its own even of the same capture): `_detect` of the very pixels (the capture object itself)
         with the very models, detectors and settings it depends on (`_detect_inputs`), so the same regions - and no
-        layout-model pass, which looks at no cancel while it runs (some 80 ms a page unit on a mid-range GPU). Held
-        until keep_shown is over or another page job detects."""
+        layout-model pass, which looks at the cancel only between page units (some 80 ms a unit on a mid-range GPU).
+        Held until keep_shown is over or another page job detects."""
         objects, values = self._detect_inputs(units)
         if getattr(self, "_ahead", False):
             held = getattr(self, "_detected", None)
@@ -3260,8 +3259,14 @@ class Pipeline:
         the page units of *rgb* (`fingerprint.analyze`, found again when not given). With *parallel* (a page on show:
         `process` says so for its capture on this thread, with its units) the classical detectors run beside the
         layout model, in a worker thread of their own, timed as the page's own work (`_for_page`: the page the
-        analysis log times on this thread is theirs there too). A page on show stops between the detectors once its
-        cancel event is set (`Cancelled`): nothing is kept of a detection."""
+        analysis log times on this thread is theirs there too). A page on show - and a read behind the reader, which
+        comes this way too (`scan`'s *behind*) - stops once its cancel event is set (`Cancelled`): before the layout
+        model's pass and between its page units, once it waited for the model (`LayoutModel.boxes`), while the classical
+        detectors beside it are waited for (`_beside`: never once the event is set - they stop on their own thread at
+        their next look at it, and what they found is dropped), between the model's regions while their classical
+        shapes are rebuilt, between the classical detectors and within them (`_detect_classical`). Nothing is kept of a
+        detection stopped: a page is detected whole or not at all, as `process` and `scan` take it (only a whole one
+        is kept for the next look at the same pixels, `_detect_held`)."""
         cancel = None
         if getattr(_ON_SHOW, "rgb", None) is rgb:
             parallel = True
@@ -3274,12 +3279,15 @@ class Pipeline:
                         if cancel is not None and accepts(self._detect_classical, "cancel") else self._detect_classical)
         if layout is None or (s.detect_model == "auto" and not (eraser is not None and eraser.ready())):
             return classical_of(rgb)
+        check_cancel(cancel)  # (nothing begun for a page turned past already)
         beside = _detect_pool().submit(_for_page(analysis.current(), classical_of), rgb) if parallel else None
         boxes = [u.box for u in (units if units is not None else fp.analyze(rgb, s.margins))]
         try:
-            found = layout.boxes(rgb, boxes)
+            found = (layout.boxes(rgb, boxes, cancel=cancel) if cancel is not None and accepts(layout.boxes, "cancel")
+                     else layout.boxes(rgb, boxes))
         finally:
-            classical = beside.result() if beside is not None else None  # (waited for whatever happened)
+            # (waited for whatever happened - but for no page turned past: `_beside`)
+            classical = _beside(beside, cancel) if beside is not None else None
         check_cancel(cancel)
         if classical is None:
             classical = classical_of(rgb)
@@ -3289,6 +3297,7 @@ class Pipeline:
         scale = self.page_scale(rgb)
         bounds = self._bounds(rgb)
         for r in model:
+            check_cancel(cancel)  # (a shape rebuilt: the classical detectors over the region's crop, some ms each)
             r.bounds = bounds
             r.after = self.shaper.rebuilt(rgb, r, classical, scale, bounds)
         claimed = Counter(id(r.after.adopted) for r in model if r.after.adopted is not None)
@@ -3305,7 +3314,11 @@ class Pipeline:
 
     def _detect_classical(self, rgb: np.ndarray, cancel: threading.Event | None = None) -> list[TextRegion]:
         """The classical detectors' regions of *rgb* (in the capture area, whose edges close a bubble cut by them where
-        the frame goes on beyond: `_bounds`); `Cancelled` between two of them once *cancel* is set."""
+        the frame goes on beyond: `_bounds`); `Cancelled` once *cancel* is set: before the first (a turn on the
+        detection pool that came after its page was turned past), between two of them, and within them where they
+        take it (`BubbleDetector.detect`: between its white areas; `TextBlockDetector.detect`: between its steps and
+        its blocks) - the bubbles' pass alone is some 60 ms of the 100 ms of the sample page on the processor."""
+        check_cancel(cancel)
         x0, y0, x1, y1 = self._capture(rgb)
         sub = rgb[y0:y1, x0:x1]
         gray = cv2.cvtColor(sub, cv2.COLOR_RGB2GRAY)
@@ -3314,6 +3327,8 @@ class Pipeline:
         bounds = self._bounds(rgb)
         sides = sides_of((x0, y0, x1, y1), bounds, (rgb.shape[1], rgb.shape[0]))
         edges = {"closed": sides} if any(sides) and accepts(self.detector.detect, "closed") else {}
+        if cancel is not None and accepts(self.detector.detect, "cancel"):  # (a stand-in without it: between them)
+            edges["cancel"] = cancel
         regions = drop_nested(focus_oversized(self.detector.detect(sub, scale=scale, **edges)), gray, dark,
                               scale=scale)
         if self.settings.detect_dark_bubbles:
@@ -3325,12 +3340,14 @@ class Pipeline:
             # outline), and the text a white or dark area too large for a bubble was cut down to (`focus_oversized`),
             # whose glyphs a block would read and letter a second time
             check_cancel(cancel)
+            stop = ({"cancel": cancel} if cancel is not None and accepts(self.text_detector.detect, "cancel")
+                    else {})
             bubbles = list(regions)
-            regions = merge_regions(regions, self.text_detector.detect(sub, taken=bubbles, scale=scale))
+            regions = merge_regions(regions, self.text_detector.detect(sub, taken=bubbles, scale=scale, **stop))
             if self.settings.detect_dark_bubbles:
                 check_cancel(cancel)
                 regions = merge_regions(regions, self.text_detector.detect(sub, inverted=True, taken=bubbles,
-                                                                           scale=scale))
+                                                                           scale=scale, **stop))
         for r in regions:
             r.bounds = bounds
         if x0 or y0:
@@ -6361,6 +6378,25 @@ def _for_page(page: analysis.Page | None, fn: Callable[..., Any]) -> Callable[..
             return fn(*args, **kwargs)
 
     return run
+
+
+BESIDE_LOOK_S = 0.01  # s: how often the wait for the classical detectors beside the layout model looks at the cancel
+
+
+def _beside(future: Future, cancel: Any) -> list[TextRegion]:
+    """The classical detectors' regions a page's detection ran beside the layout model (`Pipeline._detect`), waited
+    for - but never once the page's *cancel* is set: `Cancelled` is raised then, and the detectors stop on their own
+    thread at their next look at the same event (`Pipeline._detect_classical`), what they found dropped with the
+    future. Before, a page turned past waited for the end of every detector, then stopped. The wait wakes the moment
+    they are done (`Future.result`): looking at the cancel every `BESIDE_LOOK_S` costs nothing while they run."""
+    if cancel is None:
+        return future.result()
+    while True:
+        check_cancel(cancel)
+        try:
+            return future.result(timeout=BESIDE_LOOK_S)
+        except FutureTimeout:
+            continue
 
 
 def _place(region: TextRegion, unit: Any, scale: float) -> None:
