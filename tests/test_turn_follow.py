@@ -23,6 +23,7 @@ from taslation.capture.turnkeys import TurnKeys
 from taslation.pagekeys import Profiles
 from taslation.pipeline import PageGate
 from taslation.ui import jobs, live, turnfollow
+from taslation.ui.constants import EVENTS_IDLE_MS
 from taslation.ui.live import LEFT_PAGE_MS
 
 RIGHT = 0x27
@@ -408,4 +409,30 @@ def test_the_following_tells_a_driver_what_is_still_to_come(keys):
     w._turns_wake()
     assert w._turns_pending()  # (its picture not settled: its timer armed)
     keys.clock.run(KEEP_S + 0.05)
+    assert not w._turns_pending()
+
+
+def test_the_viewer_showing_another_tab_leaves_nothing_pending_nor_retried_and_the_book_s_tab_back_is_read(keys):
+    """(the stand-in's tab0 on GitHub's runners: the window waiting on another tab until the end was never at rest for
+    the tool - the changed frames of that tab were never handled - and the event pump woke it for them at every
+    tick, some 11 times a second)"""
+    w, worker = keys.make()
+    clock = keys.clock
+
+    def pump_tick():  # (the window's event pump: `JobsMixin._poll_events`)
+        turnfollow.pump(w)
+        clock.after(EVENTS_IDLE_MS, pump_tick)
+
+    pump_tick()
+    looks, wakes = len(keys.viewer.captures), _counts(w).get("wakes", 0)
+    w.in_front = False  # (the browser shows another tab than the book's: nothing of it is read)
+    keys.show(w, (0.0, "o", _page(7)), (0.5, "o2", _page(8)), run=60.0)
+    assert not w._turns_pending()
+    assert len(keys.viewer.captures) == looks and worker.kept == ["1"]
+    assert _counts(w).get("wakes", 0) - wakes == 2 and _counts(w).get("pumped", 0) == 0  # (one wake a frame: no more)
+    assert _counts(w)["passed"] == 2
+    w.in_front = True  # (the book's tab back: it draws its page)
+    came = keys.show(w, (0.0, "2", _page(2)))
+    job = worker.one("2")
+    assert job.start == pytest.approx(came, abs=0.011) and job.gate.confirmed and worker.kept == ["1", "2"]
     assert not w._turns_pending()

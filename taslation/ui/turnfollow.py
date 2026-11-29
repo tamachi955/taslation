@@ -47,7 +47,9 @@ TASlation sees the key first (`capture.turnkeys`).
   window had not captured that picture itself. The heartbeat of `ui.live` goes on taking Windows' notes of the
   windows (`_take_notes`, every FOLLOW_STEP_MS), which come on the Tk thread and cannot wake it otherwise; the window's
   event pump takes a wake that did not reach it (`pump`). While another program is in front, a changed frame waits
-  for the viewer or TASlation to come back (as `ui.live`'s "other").
+  for the viewer or TASlation to come back (as `ui.live`'s "other"); one of a viewer showing another tab (or
+  minimised), or whose capture failed, is passed - nothing of it read - until a look of its own (the book's tab back,
+  the failed capture's retry): no wake at every tick of the event pump meanwhile (`_turns_passed`).
 
 Everything here runs on the Tk thread but `TurnKeys.on_input` (the hooks' thread), the change listener and the
 `Waker`'s wake (the capture's thread, any thread), `PageGate.still` (the worker) and the catch of a frame with no job
@@ -570,8 +572,9 @@ class TurnFollowMixin:
         confirmation its job is dropped and the page started on the sharper one, after it the page is read anew from
         it (`_turns_sharper`). Another picture with the button up is the viewer's answer to its release
         (`_turns_unanswered`). Nothing when no change came since the last handled (a wake for one handled already),
-        while another program is in front (it waits: `_turns_beat`), or while the viewer stays black (`ui.live`'s
-        black watch has it)."""
+        while another program is in front (it waits: `_turns_beat`), while the viewer shows another tab or is
+        minimised, after a capture that failed (these three passed: `_turns_passed`), or while the viewer stays black
+        (`ui.live`'s black watch has it; once its spell is over, the frame not handled yet is taken)."""
         t = self._turn_state
         win = getattr(self, "selected", None)
         if win is None:
@@ -592,8 +595,10 @@ class TurnFollowMixin:
         f = self._follower()
         if f.owner == "other" and not f.unseen and not forced:
             t.deferred = True
+            self._turns_passed(newest)  # (the heartbeat's look once it is not: `_turns_beat`)
             return
         if not self._viewer_shows_book(win):
+            self._turns_passed(newest)  # (the book's tab back is a look: `_tab_seen`; a window restored draws anew)
             return
         _count(t, "looks")
         again = self.settings.auto_interval_ms / 1000
@@ -601,7 +606,8 @@ class TurnFollowMixin:
             image = self._capture(hwnd)
         except CaptureError as e:
             self._capture_failed(e)
-            f.look_at = now + again  # (looked at again while it lasts: covered, hidden)
+            f.look_at = now + again  # (looked at again while it lasts: covered, hidden, another tab)
+            self._turns_passed(newest)
             return
         _count(t, "captures")
         frame = captured_frame(hwnd)
@@ -966,6 +972,17 @@ class TurnFollowMixin:
         """Whether the following of the turns is on."""
         t = getattr(self, "_turn_state", None)
         return t is not None and t.on
+
+    def _turns_passed(self, newest: int | None) -> None:
+        """The changed frames up to *newest* handled with nothing read of them (another program in front, the viewer
+        showing another tab or minimised, a capture that failed): a look of their own comes back to the viewer (the
+        heartbeat's, `_turns_beat`: deferred or `Following.look_at`; the book's tab back, `_tab_seen`), and neither
+        the event pump's wake at each of its ticks (`pump`) nor `_turns_pending` stays on them - a viewer showing
+        another tab until the end was woken every EVENTS_IDLE_MS for ever, and never at rest for a driver."""
+        t = self._turn_state
+        if newest is not None:
+            t.seen_change = max(t.seen_change, newest)
+        _count(t, "passed")
 
     def _turns_pending(self) -> bool:
         """Whether the following of the turns has something still to come (numbers only, what a driver of the window
