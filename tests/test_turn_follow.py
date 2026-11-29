@@ -6,7 +6,8 @@ only once the viewer has drawn another picture - its job confirmed by the turn a
 with no job caught for good from the frame the turn secured, nothing for a picture still moving or a key the viewer
 ignored -; a confirmed job giving way to a picture of another page with no turn after LEFT_PAGE_MS, never while the
 button is held in the viewer nor before the viewer answered its release; a sharper picture of the page read anew,
-after the confirmation too, and no answer to a turn. Parts of the App are borrowed onto the stand-in of
+after the confirmation too, and no answer to a turn; another tab in front: nothing pending nor retried, the job on its
+first frame dropped, a confirmed one going on. Parts of the App are borrowed onto the stand-in of
 tests/test_follow.py, its worker is tests/test_early_start.py's, time is a fake clock; the capture's frames, changes
 and the frame a turn secures are the test's (`wgc` stood in for)."""
 from __future__ import annotations
@@ -22,7 +23,7 @@ from taslation import devmeasure
 from taslation.capture.turnkeys import TurnKeys
 from taslation.pagekeys import Profiles
 from taslation.pipeline import PageGate
-from taslation.ui import jobs, live, turnfollow
+from taslation.ui import jobs, live, turnfollow, viewers
 from taslation.ui.constants import EVENTS_IDLE_MS
 from taslation.ui.live import LEFT_PAGE_MS
 
@@ -436,3 +437,30 @@ def test_the_viewer_showing_another_tab_leaves_nothing_pending_nor_retried_and_t
     job = worker.one("2")
     assert job.start == pytest.approx(came, abs=0.011) and job.gate.confirmed and worker.kept == ["1", "2"]
     assert not w._turns_pending()
+
+
+def test_another_tab_come_drops_the_job_on_its_first_frame_and_a_confirmed_job_goes_on(keys):
+    """(the stand-in's tab0: the browser drew the tab come before its title said so, that frame was read as the
+    chosen tab's page and its job confirmed by the timer - the page's areas learnt of another tab -, where the frames'
+    following drops it with the follow, `ui.live._end_follow`)"""
+    w, worker = keys.make(ask_s=3.0)
+    w._pick_wait = lambda kind: None  # (no pick on trial)
+    w._tab_moved_out = lambda: None
+    came = keys.show(w, (0.0, "o", _page(7)), run=0.5)  # (the other tab's first frame, its title not come yet)
+    job = worker.one("o")
+    assert job.start == pytest.approx(came, abs=0.011) and job.gate.state == "pending"
+    w.in_front = False
+    viewers.ViewerMixin._tab_seen(w, "other")  # (its title come)
+    assert job.gate.dropped_at == pytest.approx(came + 0.2, abs=0.011)
+    keys.clock.run(10)
+    assert job.gate.confirmed_at is None and worker.kept == ["1"] and not w._turns_pending()
+    assert _counts(w)["away"] == 1
+    w.in_front = True  # (the chosen tab back: its page)
+    viewers.ViewerMixin._tab_seen(w, "book")
+    came = keys.show(w, (0.0, "2", _page(2)), run=1.5)
+    page = worker.one("2")
+    assert page.gate.confirmed_at == pytest.approx(came + KEEP_S, abs=0.002)
+    w.in_front = False
+    viewers.ViewerMixin._tab_seen(w, "other")  # (another tab once its page's frame was confirmed: the job goes on)
+    keys.clock.run(10)
+    assert worker.kept == ["1", "2"] and _counts(w)["away"] == 1

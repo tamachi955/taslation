@@ -984,6 +984,24 @@ class TurnFollowMixin:
             t.seen_change = max(t.seen_change, newest)
         _count(t, "passed")
 
+    def _turns_away(self) -> None:
+        """The chosen browser window shows another tab now (`viewers.ViewerMixin._tab_seen`, where `ui.live._end_follow`
+        drops the frames' page started early): the picture on show let go when its frame is not confirmed - its job
+        dropped, nothing of it lasts (a browser draws the tab come before its title says so: its first frame was
+        taken for the chosen tab's page and read, and its job confirmed by the timer 0.8 s later, the page's areas
+        learnt of the other tab - the stand-in's tab0) -, its timer disarmed, nothing held as on show; a confirmed
+        job goes on (its lines are the book's). The book's tab back is a look (`_tab_seen`)."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or not t.on or t.shown is None:
+            return
+        shown = t.shown
+        if shown.settled or shown.cached or (shown.gate is not None and shown.gate.confirmed):
+            return
+        _count(t, "away")
+        self._turns_disarm(t, left=False)
+        self._turns_let_go(shown)
+        t.shown = None
+
     def _turns_pending(self) -> bool:
         """Whether the following of the turns has something still to come (numbers only, what a driver of the window
         waits out before it calls the window at rest, as it waits out `ui.live`'s operation of the frames - the

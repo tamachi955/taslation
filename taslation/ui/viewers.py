@@ -375,7 +375,8 @@ class ViewerMixin:
 
     def _tab_seen(self, kind: str) -> None:
         """The chosen window's tab as it is now (*kind*, `_tab_of`). Another tab come ("other"): the follow under way
-        ends (a page started early on a frame of it is dropped with it: `live.LiveViewMixin._end_follow`), nothing of
+        ends (a page started early on a frame of it is dropped with it: `live.LiveViewMixin._end_follow`; with the
+        following of the turns, its picture whose frame is not confirmed: `TurnFollowMixin._turns_away`), nothing of
         it is captured for reading (`OtherTab`), the lettering hides and takes no mouse (`SeeThrough.set_away`), the
         right pane says so in one line (`seethrough.right_rows`), nothing is learned of it, and every TAB_WATCH_MS a
         window of the same browser that shows the book's tab - the tab dragged out - is looked for (`_tab_moved_out`).
@@ -389,6 +390,9 @@ class ViewerMixin:
         if kind != before:
             if before == "book":
                 self._end_follow()
+                away = getattr(self, "_turns_away", None)  # (the following of the turns' picture not confirmed)
+                if away is not None:
+                    away()
             elif kind == "book":
                 self._look_soon()
             self._tab_watch_at = time.monotonic() + TAB_FOLLOW_MS / 1000  # (the window dragged out comes soon after)
