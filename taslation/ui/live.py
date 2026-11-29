@@ -4,7 +4,11 @@ over the viewer (`seethrough`), and Auto following the page turns. TASlation sen
 click -: every change followed here is one the viewer made by itself, at the reader's key or click.
 
 How the viewer is followed is `Settings.follow`. With "poll" its frame is captured every auto_interval_ms (`_tick`).
-With "events" (Windows; "poll" whenever the hooks cannot be had) it is captured only when there is a reason to:
+With "events" and ``follow_turns = "keys"`` (the default) the page turns are followed by the reader's keys and wheel
+(`ui.turnfollow`, where the compositor's capture is had: the heartbeat, the looks and the viewer chosen are handed
+over to it, `_turns_on`); what follows is the following by frames, ``follow_turns = "frames"``, kept until "keys" has
+been confirmed on the real viewer and to be removed then. With "events" (Windows; "poll" whenever the hooks cannot be
+had) it is captured only when there is a reason to:
 
 * at each new frame it draws (the capture's frame events: `capture.frame_count`, looked at every FRAME_STEP_MS), and
   every auto_interval_ms (`_poll`): a frame that changed is followed at once until it settles (two frames settle_ms

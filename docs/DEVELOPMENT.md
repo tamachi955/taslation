@@ -469,6 +469,43 @@ area hold the very bytes of the frame compared last, with the same sets, box and
 by a memcmp (`seethrough.same_rows`, `SeeThrough._decide`): a change of any byte there is compared at the frame that
 shows it, as before.
 
+## Following the page turns by the reader's keys
+
+`follow_turns = "keys"` (the default; `taslation/ui/turnfollow.py`, `taslation/capture/turnkeys.py`) follows the
+reader's turns by the keys and the wheel they give the viewer, seen first through Windows' low-level hooks and passed
+on unchanged (`CallNextHookEx`: nothing swallowed, nothing sent again); TASlation still sends the viewer nothing.
+`follow_turns = "frames"` is the following by the viewer's frames as it was (`ui.live`: frame counts every
+`FRAME_STEP_MS`, a capture every `auto_interval_ms`, the catch on sight, the recheck, the retake and the take-back); it
+stays until "keys" has been confirmed on the real viewer and goes then, with what only it needs.
+
+* A turn key with the viewer in front (the arrows, Space, Page Up/Down, Home, End; no Ctrl, Alt or Windows key), or a
+  wheel tick over the viewer's window (in Reader mode; while editing the lettering's window takes the mouse), holds the
+  capture's newest frame by reference. The page is left once the viewer draws another picture after the input; none
+  within `page_turn_wait_ms` (a key at the last page, one the viewer ignored) and the page stays as it is. A click that
+  turns the page (a viewer's side arrow, a click on its page) is no turn here: its job gives way to the new picture
+  after `LEFT_PAGE_MS`, and the page it leaves is caught only when its frame was confirmed.
+* The page left: its job confirmed by the turn when it was not yet and cancelled as a turned page (the backlog catches
+  it for good); a page with no job on it - flipped past while the worker was busy - caught for good from the frame the
+  turn held (`backlog.catch_frame`); nothing for a picture that changed less than `STILL_MS` (50 ms) before the input
+  (`moving`: a step of a slide) or one the window knows soft.
+* A new picture is read at once and kept once it has stood still `KEEP_SETTLES` times `settle_ms` (0.8 s), measured by
+  one one-shot timer from the frame's arrival; its job asks the model as soon as it is read, its gate answered from the
+  capture in memory (`PageGate.still`). Nothing is read again after that: F5.
+* Nothing polls the viewer: the heartbeat (`FOLLOW_STEP_MS`) takes Windows' notes of the windows and the looks asked
+  for, and a frame of bytes of its own (`wgc.add_change_listener`) wakes the window once (`Waker`).
+
+In the analysis log: a `turn` line per turn input whose page was left or let go (`by`: key or wheel, `key`,
+`still_ms` - how long the picture had stood still by the input -, `inputs` - keys repeated with no new picture between
+-, `outcome`: `done`, `job`, `direct`, `no_change`, `moving`, `soft`, `no_frame`, `busy`, `auto_off`, `failed`,
+`wait_ms` - from the input to the viewer's next picture -, `held_kb`); the turn's facts in its page's `turned_past`
+line (`sight_why` `keys` for a page job of it never confirmed; `direct` for a page caught with no job); the sums in
+the `ui` lines (`follow.looks`, `follow.captures`, `follow.compares`, `follow.keys_calls`, ...); and a `follow` line at
+the close with all of them and the hooks' callback's longest and mean ms (`keys_call_ms_max`, `keys_turn_ms_mean`),
+how often the hooks were installed and refused. `tools/analysis_summary.py` prints them after the see-through watch
+(`analysis.follow_lines`). No test installs the hooks (`tests/conftest.py`'s `no_real_input_hooks`): the callback's
+body is `TurnKeys.on_input`, a plain function the tests call (`tests/test_turn_keys.py`), and the window's following
+runs on a fake clock with the capture stood in for (`tests/test_turn_follow.py`).
+
 ## Developer measuring
 
 A switch on top of the analysis log, for the owner's own measurements on their own computer, and the one exception to
@@ -541,12 +578,13 @@ of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines
   down, home, end, enter, escape, Insert, Delete; every other key "other", with nothing of which it was) - never a
   character, never while another program is in front; of the mouse, the presses on TASlation's lettering and side
   panes with their place and button, and the wheel's ticks over the viewer. They are seen through Windows' low-level
-  hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`), installed on a thread of their own with a message loop only while the mode
-  is on and the viewer or TASlation is in front (looked at every 100 ms) and removed otherwise; each event is looked at
-  again against the window in front when it comes. Their cost: while installed, every key and mouse event of the
-  desktop passes through a few microseconds of Python (the window in front looked at, the kind appended,
-  `CallNextHookEx`), plus the wait for Python's interpreter lock where another thread holds it (handed over every 5 ms);
-  nothing at all while they are not installed.
+  hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, `capture.turnkeys.Hooks`: the following of the turns' own where it runs,
+  else the mode's own), on a thread of their own with a message loop, installed only while the viewer or TASlation is
+  in front - Windows tells that thread of every change of the window in front (`EVENT_SYSTEM_FOREGROUND`): no timer -
+  and removed otherwise; each event is looked at again against the window in front when it comes. Their cost: while
+  installed, every key and mouse event of the desktop passes through a few microseconds of Python (the window in front
+  looked at, the kind appended, `CallNextHookEx`), plus the wait for Python's interpreter lock where another thread
+  holds it (handed over every 5 ms); nothing at all while they are not installed.
 * **Never read again, never sent, never exported.** The program never reads the folder afterwards; the offline guard
   holds as ever; an export of the books never includes it (`backup.NEVER_EXPORTED`; tested). The tools never open the
   kept pictures or texts: `tools/analysis_summary.py` reads `analysis.jsonl` and `input.jsonl` alone.

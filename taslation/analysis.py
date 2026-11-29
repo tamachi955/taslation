@@ -1261,7 +1261,8 @@ def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[st
     stage and helper the total seconds, the share of the session, the median and the 95th percentile per page; the
     slowest pages with their facts; per helper the regions it changed; the work behind the reader apart
     (`behind_lines`: none of it is counted among the pages); fits, sound words, patches withheld, panes hidden, edits by
-    kind and by what had acted on the region; what the log cost."""
+    kind and by what had acted on the region; what the log cost. The following of the page turns by the keys comes
+    after the see-through watch (`follow_lines`)."""
     pages = [ln for ln in lines if ln.get("type") == "page"]
     out: list[str] = level_lines(lines) + [""]
     total_ms = sum(float(p.get("ms") or 0.0) for p in pages)
@@ -1279,6 +1280,9 @@ def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[st
     watch = watch_lines(lines)
     if watch:
         out += [""] + watch
+    follow = follow_lines(lines)
+    if follow:
+        out += [""] + follow
     behind = behind_lines(lines)
     if behind:
         out += [""] + behind
@@ -1505,6 +1509,58 @@ WATCH_KEYS = ("over.compare_ms", "over.looks", "over.frames", "over.compares", "
 # the very bytes of the frame before, with the pointer still, with the viewer in front, within 20 and 40 ms)
 ARRIVAL_KEYS = ("over.arrived", "over.arrived_same", "over.arrived_pointer_still", "over.arrived_front",
                 "over.arrived_within_20ms", "over.arrived_within_40ms")
+
+
+def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
+    """The following of the page turns by the reader's keys (`ui.turnfollow`, follow_turns = "keys"): its ``turn``
+    lines - the turn inputs whose page was left or let go, by how they came (key, wheel) and by what came of the page
+    left (done, job, direct, no_change, moving, soft, no_frame, busy, auto_off, failed), the ms the picture had stood
+    still by the input (median, 10th percentile) and from the input to the viewer's next picture (median, 90th
+    percentile), the frame a turn held at the most -; the pages turned past caught straight from a turn's frame
+    (``turned_past`` lines with ``direct``) and why not; and its ``follow`` line at the window's close: what it did and
+    cost, per minute of the session where the log spans one (its wakes, looks, captures and compares, the pictures
+    opened, the confirmations and drops) and the hooks' callback's calls and times. Empty without such lines."""
+    turns = [ln for ln in lines if ln.get("type") == "turn"]
+    direct = [ln for ln in lines if ln.get("type") == "turned_past" and ln.get("direct")]
+    ends = [ln for ln in lines if ln.get("type") == "follow"]
+    if not turns and not direct and not ends:
+        return []
+
+    def tally(counter: Counter[str]) -> str:
+        return ", ".join(f"{k} {v}" for k, v in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))) or "none"
+
+    def numbers(key: str) -> list[float]:
+        return [float(t[key]) for t in turns if isinstance(t.get(key), (int, float)) and not isinstance(t[key], bool)]
+
+    out = [f"turns followed by the keys: {len(turns)} (by {tally(Counter(str(t.get('by')) for t in turns))}); "
+           f"the page left: {tally(Counter(str(t.get('outcome')) for t in turns))}"]
+    still, wait, held = numbers("still_ms"), numbers("wait_ms") or [0.0], numbers("held_kb") or [0.0]
+    if still:
+        out.append(f"  the picture still by the input: median {_median(still):.0f} ms, p10 "
+                   f"{_quantile(still, 0.1):.0f} ms; the input to the next picture: median {_median(wait):.0f} ms, "
+                   f"p90 {_quantile(wait, 0.9):.0f} ms; a frame held at the most {max(held):.0f} KiB")
+    if direct:
+        caught = sum(1 for d in direct if d.get("caught"))
+        out.append(f"  caught straight from a turn's frame (no job on the page): {caught} of {len(direct)}; not: "
+                   f"{tally(Counter(str(d.get('why')) for d in direct if not d.get('caught')))}")
+    stamped = sorted(float(ln["t"]) for ln in lines if isinstance(ln.get("t"), (int, float)))
+    minutes = (stamped[-1] - stamped[0]) / 60000 if len(stamped) > 1 else 0.0
+    for end in ends:
+        def per(key: str, end: dict[str, Any] = end) -> str:
+            v = float(end.get(key) or 0)
+            return f"{v:.0f}" + (f" ({v / minutes:.1f}/min)" if minutes > 0 else "")
+
+        over = f" over {minutes:.1f} min" if minutes else ""
+        out.append(f"  the session's following{over}: wakes {per('wakes')}, looks {per('looks')}, captures "
+                   f"{per('captures')}, compares {per('compares')}, pictures {per('pictures')}, started "
+                   f"{per('started')}, confirmed {per('confirmed')} (by a turn {end.get('confirmed_by_turn', 0)}), "
+                   f"dropped {per('dropped')}, pumped {end.get('pumped', 0)}")
+        out.append(f"  the hooks' callback: {end.get('keys_calls', 0)} calls, {end.get('keys_turns', 0)} turns, the "
+                   f"longest {end.get('keys_call_ms_max', 0)} ms, mean {end.get('keys_call_ms_mean', 0)} ms (a turn: "
+                   f"longest {end.get('keys_turn_ms_max', 0)} ms, mean {end.get('keys_turn_ms_mean', 0)} ms); "
+                   f"installed {end.get('hook_installs', 0)} times, refused {end.get('hook_refused', 0)}; turn keys "
+                   f"with the viewer not in front {end.get('keys_not_front', 0)}")
+    return out
 
 
 def watch_lines(lines: Sequence[dict[str, Any]]) -> list[str]:

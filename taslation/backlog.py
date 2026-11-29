@@ -2534,7 +2534,7 @@ class Tracking:
                                  soft_below=_number(getattr(gate, "soft_below", None)),
                                  sight_why=None if how else (self.sight_why or _sight_why(
                                      gate, getattr(self.pipeline, "settings", None)) or "none"),
-                                 **{k: v for k, v in (self.turn_facts or {}).items() if _loggable(v)})
+                                 **_turn_facts(self.turn_facts))
         except Exception:  # noqa: BLE001 - the log never stops the work
             LOG.debug("backlog: a page turned past could not be logged", exc_info=True)
 
@@ -2636,9 +2636,18 @@ class Tracking:
         return self.gate is not None and self.gate.confirmed and not _sealed(self.gate)
 
 
-def _loggable(value: Any) -> bool:
-    """Whether *value* may go into an analysis line as it is: a number, a boolean, a short name, or None."""
-    return value is None or isinstance(value, (int, float, bool)) or (isinstance(value, str) and len(value) <= 32)
+# how a turn of the following of the turns came (`ui.turnfollow`), as its page's ``turned_past`` line tells it
+TURN_FACTS = ("by", "key", "still_ms", "inputs", "refused")
+
+
+def _turn_facts(facts: dict[str, Any] | None) -> dict[str, Any]:
+    """Of *facts*, the TURN_FACTS that may go into an analysis line as they are (a number, a boolean, a short name,
+    or None): nothing else, so that no key of the line's own is ever given twice."""
+    def plain(v: Any) -> bool:
+        return v is None or isinstance(v, (int, float, bool)) or (isinstance(v, str) and len(v) <= 32)
+
+    facts = facts or {}
+    return {k: facts[k] for k in TURN_FACTS if k in facts and plain(facts[k])}
 
 
 def _number(value: Any) -> float | None:
@@ -2788,7 +2797,7 @@ def catch_frame(window: Any, image: Any, hwnd: Any, facts: dict[str, Any] | None
         analysis.turned_past("sealed" if caught else False, why, shown_ms, None, gate=False, held=False,
                              read_all=False, missed=False, direct=True,
                              screen=int(getattr(screen, "seq", 0) or 0), units=len(units),
-                             **{k: v for k, v in (facts or {}).items() if _loggable(v)})
+                             **_turn_facts(facts))
     except Exception:  # noqa: BLE001 - the log never stops the work
         LOG.debug("backlog: a page turned past could not be logged", exc_info=True)
     return "caught" if caught else why

@@ -98,6 +98,7 @@ class TurnKeys:
         self.not_front = 0  # turn keys pressed while the viewer was not the window in front
         self.call_ms_total = 0.0
         self.call_ms_max = 0.0
+        self.turn_calls = 0  # ... of them for a turn
         self.turn_ms_total = 0.0
         self.turn_ms_max = 0.0
 
@@ -154,13 +155,14 @@ class TurnKeys:
         self.call_ms_total += ms
         self.call_ms_max = max(self.call_ms_max, ms)
         if turn:
+            self.turn_calls += 1
             self.turn_ms_total += ms
             self.turn_ms_max = max(self.turn_ms_max, ms)
 
     def counters(self) -> dict[str, float]:
         """What the callback has done and cost so far (the analysis log's numbers: `ui.measure`)."""
-        calls, turns = self.calls, self.turns
-        return {"calls": calls, "turns": turns, "not_front": self.not_front,
+        calls, turns = self.calls, self.turn_calls
+        return {"calls": calls, "turns": self.turns, "not_front": self.not_front,
                 "call_ms_total": round(self.call_ms_total, 3), "turn_ms_total": round(self.turn_ms_total, 3),
                 "call_ms_max": round(self.call_ms_max, 3),
                 "call_ms_mean": round(self.call_ms_total / calls, 4) if calls else 0.0,
