@@ -187,6 +187,7 @@ def test_a_page_stopped_while_its_drafts_wait_sends_none_after(settings, sample_
 
 
 def test_the_drafts_measure_only_their_new_line(settings, sample_page, monkeypatch):
+    settings.size_caps = "page"  # (the page's caps from what its regions fit at: with "original" none is measured)
     counts = {}
     for kept in (False, True):
         measures = []

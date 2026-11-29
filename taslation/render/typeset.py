@@ -70,9 +70,11 @@ and runs past its room (`Fit.whole`), and its lettering is flagged `TIGHT`.
 In a rectangle, once the size is chosen the lines are balanced (`_balanced`):
 the same lines at the same places, the words shared out over them by a dynamic
 programme (least total slack cubed) instead of each line filled to the brim and
-the last one left with a word. On a page, `page_caps` keeps a short line in a
-big bubble from towering over its neighbours: `SIZE_CAP` times the page's
-median size for its kind.
+the last one left with a word. A short line in a big bubble is kept from
+towering over its neighbours by a cap: `region_cap`, the size of its own
+original lettering times its script's `SIZE_RATIOS` (``size_caps =
+"original"``), or `page_caps`, `SIZE_CAP` times the page's median size for its
+kind (``size_caps = "page"``, the rule before 2026-11-29).
 
 The reader may set a region's text direction (`RegionStyle.direction`), as a word processor's text box: turned a
 quarter clockwise to read from the top down or a quarter the other way to read from the bottom up (the lines set as
@@ -152,6 +154,20 @@ SIZE_CAP: float | None = 1.3  # no lettering above this many times the page's me
 STANDS_OUT = 1.5  # lettering this many times its neighbours' in the original was large on purpose
 # meant to be large: as large as they fit (a sound effect at the size the art letters it, not the page's speech)
 UNCAPPED_KINDS = frozenset({"shout", "sfx"})
+# The largest size a translation may take with ``size_caps = "original"`` (`region_cap`): the size of the region's own
+# original lettering times the ratio of the script the translation is set in (`fonts.script_of`), so that a short line
+# in a big bubble stays near the size its Japanese was lettered at, a cry lettered huge stays huge, and a region's cap
+# hangs on nothing of the rest of its page - the same lettered alone, as a draft and on the finished page.
+# PROVISIONAL (the one place these figures are set): "lgc" is the ratio tools/size_ratio.py fitted over 258 lettered
+# regions of the 48 made-up page images (24 pages, each at its own size and fitted into 1000 px), English, on the
+# processor - the ratio whose caps set the most regions at the size the page's median set them at (228 the same, 22
+# more than a step larger, 2 smaller; fitted on the 29 alone the median's cap held, 1.41, which would set 113 of the
+# 258 more than a step smaller). The made-up pages are no real book. A script without a ratio of its own takes "lgc"'s
+# (`size_ratio`) until the runners' run over the sample set ("[sizes]" in a ci/... push: `python tools/size_ratio.py
+# run` in 16 shards, English and the sample set's traditional Chinese, then `merge`) gives "lgc" and "tc" from the
+# professional lettering, and those figures replace these (the square blocks, jp, sc and kr, then "tc"'s).
+SIZE_RATIOS: dict[str, float] = {"lgc": 2.21}
+SIZE_RATIOS_FROM = "provisional: tools/size_ratio.py, made-up pages on the processor, 258 regions (2026-11-29)"
 _VOWELS = frozenset("aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿœāēīōūăĕĭŏŭąęįųőű")
 _ONSETS = frozenset({"bl", "br", "cl", "cr", "dr", "fl", "fr", "gl", "gr", "pl", "pr", "tr", "wr", "kn", "ch", "ph",
                      "sh", "th", "wh", "qu", "sc", "sk", "sl", "sm", "sn", "sp", "st", "sw", "str", "spr", "scr", "spl",
@@ -861,6 +877,24 @@ def page_caps(sized: Sequence[tuple[str, int, float]], least: int = 0) -> list[i
         cap = max(least, int(round(SIZE_CAP * median(sizes[kind]) * scale)))
         caps.append(0 if kind in UNCAPPED_KINDS else cap - cap % 2 if cap > 24 else cap)  # above 24 sizes go by twos
     return caps
+
+
+def size_ratio(script: str) -> float:
+    """The ratio of a size set in *script* to the size of the original lettering it replaces (`SIZE_RATIOS`; a script
+    without one takes the Latin one)."""
+    return float(SIZE_RATIOS.get(script, SIZE_RATIOS.get("lgc", 1.0)))
+
+
+def region_cap(kind: str, original: float, script: str, least: int = 0) -> int:
+    """The largest size a lettering of *kind* may take where the lettering it replaces is *original* px (a region's
+    own measure, else a figure in its place: `Pipeline.cap_sizes`), set in *script*: *original* times the script's ratio
+    (`size_ratio`), never under *least*, above 24 by twos as the sizes tried go; 0 for no cap - kinds meant to be large
+    (`UNCAPPED_KINDS`), nothing measured, or no `SIZE_RATIOS`. Depends on nothing but what is passed (with
+    ``size_caps = "page"``: `page_caps`)."""
+    if (kind or "speech") in UNCAPPED_KINDS or original <= 0 or not SIZE_RATIOS:
+        return 0
+    cap = max(least, int(round(original * size_ratio(script))))
+    return cap - cap % 2 if cap > 24 else cap
 
 
 # --- the automatic layout: the lines along the bubble's body ------------------------------------------------------

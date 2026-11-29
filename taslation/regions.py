@@ -30,7 +30,7 @@ class TextRegion:
     translated_text: str = ""
     status: str = "detected"  # detected | ocr-empty | not-japanese | translated | untranslated | erase (erase only)
     font_size: int = 0
-    size_cap: int = 0  # the largest size it may be set at, from the rest of its page (`Pipeline.cap_sizes`; 0 = none)
+    size_cap: int = 0  # the largest size it may be set at, from its original lettering (`Pipeline.cap_sizes`; 0 = none)
     letter_flags: tuple[str, ...] = ()  # what its lettering could not do as formatted ("no-fit", "font-missing", ...)
     # the room its automatic lettering took beyond its own across, when it was last lettered (`typeset.fitted_frame`):
     # "turned" (the line turned 90 degrees clockwise), "overrun" (over the bubble's outline); "" none. Memory only

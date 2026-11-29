@@ -155,6 +155,7 @@ def test_with_no_ink_set_every_path_letters_as_before(name):
 
 
 def test_with_no_style_or_an_empty_one_both_fixture_pages_are_as_before(sample_page, sample_page2, settings):
+    settings.size_caps = "page"  # (the caps the goldens were made with: to be made anew once "original" is measured)
     shown = pages(sample_page, sample_page2, settings)
     for name, page in (("sample_page", sample_page), ("sample_page2", sample_page2)):
         cache = CacheStore(settings.cache_dir / ("again-" + name)).open("Book", "m")

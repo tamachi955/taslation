@@ -7,6 +7,9 @@
 # pages (CC BY-NC 4.0) are downloaded from their publisher by tools/fetch_openmantra.py in each job and are never kept
 # in a cache or an artifact: the shards' files hold numbers, boxes and reason codes only, and the pictures are of the
 # made-up pages alone.
+#
+# The jobs "sizes" and "sizes-merge" (tools/size_ratio.py, the ratios of `render.typeset.SIZE_RATIOS`) run on the same
+# machines and pages for a push to ci/... whose commit message holds "[sizes]"; "[audit]" runs what it ran before.
 name: Audit
 
 on:
@@ -156,5 +159,138 @@ jobs:
           path: |
             merged.json
             summary.md
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The ratio of a translation's size to its original lettering's (tools/size_ratio.py, render.typeset.SIZE_RATIOS):
+  # the same pages processed as the program does with the caps of before (the page's median), English and Chinese
+  # from the gold, every lettered region's original size, cap and set size, and the size each ratio's cap sets it at.
+  # Numbers only. It runs for a push to ci/... whose commit message holds "[sizes]" (not with "[audit]" alone, nor
+  # when the audit is started by hand).
+  sizes:
+    name: Sizes ${{ matrix.shard }}
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[sizes]')
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: pip's downloads from main
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/AppData/Local/pip/Cache
+          key: pip-${{ runner.os }}-py3.13-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.13-
+
+      - name: Install the packages (the CPU build of PyTorch)
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $py = Join-Path $PWD '.venv\Scripts\python.exe'
+          "PY=$py" >> $env:GITHUB_ENV
+          & $py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $py -m pip install -e .
+          exit $LASTEXITCODE
+
+      - name: The models from main
+        id: models
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: models-${{ hashFiles('setup_models.py') }}
+
+      - name: Download the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          & $env:PY setup_models.py --models-dir models --agreed --brief --font --fonts
+          exit $LASTEXITCODE
+
+      - name: The dataset
+        run: |
+          # (from its publisher, into ~/.taslation/datasets/openmantra on this runner: never cached, never uploaded)
+          & $env:PY tools/fetch_openmantra.py
+          exit $LASTEXITCODE
+
+      - name: 'Run: tools/size_ratio.py (shard ${{ matrix.shard }})'
+        timeout-minutes: 110
+        env:
+          TASLATION_MODELS_DIR: ${{ github.workspace }}\models
+          TASLATION_STATE_DIR: ${{ runner.temp }}\taslation-state
+        run: |
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE
+          New-Item -ItemType Directory -Force sizes-out | Out-Null
+          $ErrorActionPreference = 'Continue'
+          & $env:PY -u tools/size_ratio.py run --shard ${{ matrix.shard }} --of $env:SHARDS --out "sizes-out/sizes-${{ matrix.shard }}.json" 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "sizes-out/console-${{ matrix.shard }}.txt"
+          exit $LASTEXITCODE
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sizes-${{ matrix.shard }}
+          path: sizes-out/
+          retention-days: 7
+          if-no-files-found: warn
+
+  sizes-merge:
+    name: Size ratios
+    needs: sizes
+    if: ${{ !cancelled() && needs.sizes.result != 'skipped' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The shards' numbers
+        uses: actions/download-artifact@v6
+        with:
+          pattern: sizes-*
+          path: shards
+
+      - name: The ratios
+        run: |
+          $files = @(Get-ChildItem -Recurse -Path shards -Filter 'sizes-*.json' | ForEach-Object { $_.FullName })
+          Write-Host "$($files.Count) shard files"
+          if ($files.Count -eq 0) { Write-Host '::warning title=Sizes::no shard wrote its numbers'; exit 1 }
+          python tools/size_ratio.py merge @files --out sizes-merged.json --summary sizes-summary.md
+          $code = $LASTEXITCODE
+          if (Test-Path sizes-summary.md) { Get-Content sizes-summary.md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+          exit $code
+
+      - name: Keep the ratios
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sizes-merged
+          path: |
+            sizes-merged.json
+            sizes-summary.md
           retention-days: 7
           if-no-files-found: warn

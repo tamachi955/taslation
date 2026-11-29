@@ -91,12 +91,14 @@ def test_the_scaled_size_keeps_within_the_smallest_and_the_largest_size(settings
 def test_a_larger_size_lifts_what_the_page_held_back_and_the_bubble_still_holds_it(settings, sample_page):
     p, res = _lettered(settings, sample_page)
     region = max(res.translated, key=lambda r: r.font_size)
+    lettered = region.size_cap, region.tag  # (what it was lettered with: its own cap)
     region.size_cap, region.tag = 20, ""
     held = p._set_text(None, region, region.translated_text, (255, 255, 255), None).size
     settings.text_scale = 1.3  # (the pipeline shares the reader's settings)
     lifted = p._set_text(None, region, region.translated_text, (255, 255, 255), None).size
     assert held == 20 and lifted == 26
-    region.size_cap = 0
+    region.size_cap, region.tag = lettered
+    settings.text_scale = 1.0
     assert p._set_text(None, region, region.translated_text, (255, 255, 255), None).size == region.font_size
 
 
@@ -136,9 +138,9 @@ def test_a_book_s_own_size_letters_its_pages_and_the_page_on_show_is_lettered_an
     smaller = p.process(sample_page)  # the same capture, not the page lettered before (`shown_pages`)
     assert _sizes(smaller) == [max(9, round(size * 0.8)) for size in _sizes(full)]
     assert settings.text_scale == 1.0  # the reader's own stays
-    p.set_book_settings({"max_font_size": 40})
+    p.set_book_settings({"max_font_size": 24})  # (under the sizes the page's own caps let it take)
     capped = p.process(sample_page)
-    assert max(_sizes(capped)) <= 40 < max(_sizes(full))
+    assert max(_sizes(capped)) <= 24 < max(_sizes(full))
     p.set_book_settings({})
     assert _sizes(p.process(sample_page)) == _sizes(full)
 

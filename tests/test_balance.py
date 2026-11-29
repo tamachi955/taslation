@@ -2,9 +2,11 @@
 body by the line planner at the size the greedy fill reaches (the block up to half a line off its place); within the
 line breaks the reader kept, with stressed spans, hyphens, condensing and scripts wrapped by character respected, the
 greedy lines kept where no balanced ones exist, no line of a lone short word ("I" on an oval's top line, "you." at its
-foot; not in CJK) where the bubble's shape allows another way at the same size; and the lettering of a page kept
-alike: a cap of a multiple of the page's median per kind, that leaves shouts and a size the reader set alone and gives
-one region lettered on its own what it gets on its page."""
+foot; not in CJK) where the bubble's shape allows another way at the same size; and the lettering's cap: its own
+original lettering's size times its script's ratio (``size_caps = "original"``: the same alone, as a draft and on the
+finished page; the book's usual size, then the page's, where it was not measured) or a multiple of the page's median
+per kind (``size_caps = "page"``), either leaving shouts and a size the reader set alone and giving one region
+lettered on its own what it gets on its page."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -352,19 +354,31 @@ def _specs(tag="", style=None):
             (280, 280, "Ah!", tag, style)]
 
 
-def test_a_cry_lettered_huge_in_the_original_is_not_capped(settings):
+RULES = ("original", "page")
+
+
+def _glyphs(regions, *sizes):
+    """The original lettering's size measured on each of *regions* (the first ones get *sizes*, the rest the last)."""
+    for k, r in enumerate(regions):
+        r.glyph = float(sizes[min(k, len(sizes) - 1)])
+    return regions
+
+
+@pytest.mark.parametrize("rule", RULES)
+def test_a_cry_lettered_huge_in_the_original_is_not_capped(settings, rule):
     _font()
+    settings.size_caps = rule
     p = Pipeline(settings, ocr=None, translator=None)
     out, regions = _page(*_specs())
-    for r in regions[:3]:
-        r.glyph = 20.0
-    regions[3].glyph = 130.0
+    _glyphs(regions, 20.0, 20.0, 20.0, 130.0)
     p._render(out, regions)
     assert regions[3].font_size > 2 * max(r.font_size for r in regions[:3])
+    assert regions[3].size_cap > 2 * max(r.size_cap for r in regions[:3])  # (a huge cry's cap stays above speech's)
 
 
 def test_a_short_line_in_a_big_bubble_stays_near_its_neighbours(settings):
     _font()
+    settings.size_caps = "page"
     p = Pipeline(settings, ocr=None, translator=None)
     out, regions = _page(*_specs())
     p._render(out, regions)
@@ -373,22 +387,40 @@ def test_a_short_line_in_a_big_bubble_stays_near_its_neighbours(settings):
     assert regions[3].size_cap > 0
 
 
-def test_a_shout_and_a_size_the_reader_set_are_left_alone(settings):
+def test_a_short_line_in_a_big_bubble_stays_near_its_original_size(settings, monkeypatch):
     _font()
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 0.9})
+    p = Pipeline(settings, ocr=None, translator=None)
+    out, regions = _page(*_specs())
+    _glyphs(regions, 20.0)
+    p._render(out, regions)
+    assert [r.size_cap for r in regions] == [18, 18, 18, 18]  # 0.9 x 20, whatever the others fit at
+    assert regions[3].font_size == 18 and all(r.font_size <= 18 for r in regions[:3])
+
+
+@pytest.mark.parametrize("rule", RULES)
+def test_a_shout_and_a_size_the_reader_set_are_left_alone(settings, rule):
+    _font()
+    settings.size_caps = rule
     p = Pipeline(settings, ocr=None, translator=None)
     out, regions = _page(*_specs("shout"))
+    _glyphs(regions, 20.0)
     p._render(out, regions)
     free = max(r.font_size for r in regions[:3])
     assert regions[3].font_size > 2 * free and regions[3].size_cap == 0
     out, regions = _page(*_specs("", RegionStyle(size=60)))
+    _glyphs(regions, 20.0)
     p._render(out, regions)
     assert regions[3].font_size == 60
 
 
-def test_a_region_lettered_on_its_own_comes_out_as_on_its_page(settings):
+@pytest.mark.parametrize("rule", RULES)
+def test_a_region_lettered_on_its_own_comes_out_as_on_its_page(settings, rule):
     _font()
+    settings.size_caps = rule
     p = Pipeline(settings, ocr=None, translator=None)
     page, regions = _page(*_specs())
+    _glyphs(regions, 20.0)
     whole = page.copy()
     p._render(whole, regions)
     alone = page.copy()
@@ -398,10 +430,13 @@ def test_a_region_lettered_on_its_own_comes_out_as_on_its_page(settings):
     assert np.array_equal(whole[y0:y1, x0:x1], alone[y0:y1, x0:x1])
 
 
-def test_a_page_that_fills_in_ends_up_with_the_caps_of_the_finished_page(settings):
+@pytest.mark.parametrize("rule", RULES)
+def test_a_page_that_fills_in_ends_up_with_the_caps_of_the_finished_page(settings, rule):
     _font()
+    settings.size_caps = rule
     p = Pipeline(settings, ocr=None, translator=None)
     page, regions = _page(*_specs())
+    _glyphs(regions, 20.0)
     fill = PageFill(p, page.copy(), lambda kind, data: None)
     fill.announce(regions)
     texts = [r.translated_text for r in regions]
@@ -413,10 +448,75 @@ def test_a_page_that_fills_in_ends_up_with_the_caps_of_the_finished_page(setting
     assert [r.size_cap for r in regions] == filled and filled[3] > 0
 
 
-def test_an_edit_of_one_region_leaves_the_sizes_of_the_others(settings):
+def test_a_cap_is_the_same_alone_as_a_draft_and_on_the_finished_page(settings, monkeypatch):
+    # (with the caps from the original lettering, a region's cap hangs on nothing of the rest of its page: the first
+    # draft of a page, alone, gets the cap its finished page gives it)
     _font()
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 0.85, "sc": 1.1})
     p = Pipeline(settings, ocr=None, translator=None)
     page, regions = _page(*_specs())
+    _glyphs(regions, 14.0, 22.0, 31.0, 40.0)
+    expected = [typeset.region_cap("", g, "lgc", settings.readable_font_size) for g in (14.0, 22.0, 31.0, 40.0)]
+    assert expected == [12, 19, 26, 34]  # (0.85 x the glyph, never under the readable 11, by twos above 24)
+    alone = []
+    for r in regions:
+        p.cap_sizes([r], [r.translated_text])
+        alone.append(r.size_cap)
+    fill = PageFill(p, page.copy(), lambda kind, data: None)
+    fill.announce(regions)
+    drafts = []
+    for r in regions:
+        fill.draft(r, r.translated_text)
+        fill.wait()
+        drafts.append(r.size_cap)  # (as it was lettered first, the page's later lines not there yet)
+    p._render(page.copy(), regions)
+    assert alone == drafts == [r.size_cap for r in regions] == expected
+    p.cap_sizes([regions[0]], ["你好，我们走吧。"])  # (another script, its own ratio)
+    assert regions[0].size_cap == round(14 * 1.1)
+
+
+def test_where_the_original_was_not_measured_the_book_then_the_page_stands_in(settings, monkeypatch):
+    from collections import deque
+
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 1.0})
+    p = Pipeline(settings, ocr=None, translator=None)
+    _rgb, regions = _page(*_specs())
+    _glyphs(regions, 16.0, 30.0, 0.0)  # (the last two not measured)
+    texts = [r.translated_text for r in regions]
+    p.cap_sizes(regions, texts)  # no book sizes yet: the median of the page's regions measured (16, 30)
+    assert [r.size_cap for r in regions] == [16, 30, 23, 23]
+    p._book_sizes = deque([18.0, 19.0, 20.0], maxlen=p._book_sizes.maxlen)
+    p.cap_sizes(regions, texts)  # the book's usual size so far comes first
+    assert [r.size_cap for r in regions] == [16, 30, 19, 19]
+    p.cap_sizes(regions[2:], texts[2:], pool=regions)  # (the same, the page's regions given)
+    assert [r.size_cap for r in regions[2:]] == [19, 19]
+    p._book_sizes = deque(maxlen=p._book_sizes.maxlen)
+    p.cap_sizes(regions[2:], texts[2:], pool=regions)  # (none in the book: the page's, as given)
+    assert [r.size_cap for r in regions[2:]] == [23, 23]
+    p.cap_sizes(regions[2:], texts[2:])  # nothing measured anywhere: no cap
+    assert [r.size_cap for r in regions[2:]] == [0, 0]
+
+
+def test_a_region_cap_follows_the_original_and_the_script(monkeypatch):
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 0.8, "sc": 1.2})
+    assert typeset.region_cap("", 20.0, "lgc") == 16 and typeset.region_cap("thought", 20.0, "sc") == 24
+    assert typeset.region_cap("", 20.0, "kr") == 16  # (a script without a ratio of its own: the Latin one)
+    assert typeset.region_cap("", 40.0, "lgc") == 32 and typeset.region_cap("", 41.0, "lgc") == 32  # by twos above 24
+    assert typeset.region_cap("", 8.0, "lgc", 11) == 11  # never under the readable size
+    assert typeset.region_cap("shout", 40.0, "lgc") == typeset.region_cap("sfx", 40.0, "lgc") == 0
+    assert typeset.region_cap("", 0.0, "lgc", 11) == 0  # (nothing measured: no cap)
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {})
+    assert typeset.region_cap("", 20.0, "lgc") == 0
+
+
+@pytest.mark.parametrize("rule", RULES)
+def test_an_edit_of_one_region_leaves_the_sizes_of_the_others(settings, rule, monkeypatch):
+    _font()
+    monkeypatch.setattr(typeset, "SIZE_RATIOS", {"lgc": 1.0})  # (a cap that holds the 20 px original's line)
+    settings.size_caps = rule
+    p = Pipeline(settings, ocr=None, translator=None)
+    page, regions = _page(*_specs())
+    _glyphs(regions, 20.0)
     p._render(page.copy(), regions)
     caps = [r.size_cap for r in regions]
     result = SimpleNamespace(original=Image.fromarray(page), regions=regions, image=None)
@@ -428,10 +528,13 @@ def test_an_edit_of_one_region_leaves_the_sizes_of_the_others(settings):
     assert regions[3].font_size > 2 * caps[3]
 
 
-def test_the_editors_page_without_a_region_keeps_the_caps(settings):
+@pytest.mark.parametrize("rule", RULES)
+def test_the_editors_page_without_a_region_keeps_the_caps(settings, rule):
     _font()
+    settings.size_caps = rule
     p = Pipeline(settings, ocr=None, translator=None)
     page, regions = _page(*_specs())
+    _glyphs(regions, 20.0)
     p._render(page.copy(), regions)
     caps = [r.size_cap for r in regions]
     p._render(page.copy(), regions[1:], record=False)

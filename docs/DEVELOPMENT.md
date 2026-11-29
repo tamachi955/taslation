@@ -573,6 +573,17 @@ rows' languages.
   one block of text read as several regions, and gold texts merged into one region or split over several; `--pictures`
   draws the worst cases and a sample of ordinary regions into a scratch folder, `--compare` the lettering sizes of two
   runs.
+* `tools/size_ratio.py` measures where `render.typeset.SIZE_RATIOS` come from (`size_caps = "original"`: a region's
+  cap is its original lettering's size times its script's ratio): the lettering audit's pages processed as the program
+  does with the caps of before (`size_caps = "page"`), English (and with `--targets zh` the sample set's traditional
+  Chinese) from the gold or made up, and for every lettered region its kind, its original lettering's size, the cap
+  and size the page's median gave it, the size it fits at with no cap and the size each ratio's cap sets it at;
+  `merge` fits per script the ratio that sets the lettering nearest where it was (mean steps on the ladder of sizes)
+  and counts the regions more than a step larger or smaller, by kind. Numbers only, on the processor, refused beside a
+  running TASlation. On GitHub's runners: a push to `ci/...` whose commit message holds `[sizes]` runs it in 16 shards
+  and merges them (`.github/workflows/audit.yml`, jobs `sizes` and `sizes-merge`; `[audit]` runs the audit alone);
+  by hand `python tools/size_ratio.py run --shard 0 --of 16 --out sizes-0.json`, then
+  `python tools/size_ratio.py merge sizes-*.json --out merged.json --summary summary.md`.
 * `tools/premises_eval.py` measures the effect of the series sheet on the translations (`tools/premises_eval_set.json`); `--long-sheet 200` measures the entries the premises block cuts, block alone against those entries after the bubbles.
 * `tools/hint_eval.py` measures whether PLaMo 3 Translate follows a region's hint for the model, its kind or its room put in its PFML3 ``context`` block, on lines written for the test (in several wordings, ``bare`` being the one the app sends; against the prompt without a hint; seeds 1 to 3; the answers kept in a JSON file to go on from).
 * `tools/prompt_replay.py` replays OpenMantra's pages through PLaMo's way of translating page by page, and counts

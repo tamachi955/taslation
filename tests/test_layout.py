@@ -136,6 +136,7 @@ def test_a_bubble_with_no_shape_of_its_own_takes_the_paper_closed_round_it_as_it
 
 
 def test_a_bubble_set_in_its_room_takes_no_ones_size_down(settings, monkeypatch):
+    settings.size_caps = "page"  # (the page's caps from what its regions fit at: with "original" nothing is measured)
     p = Pipeline(settings, ocr=None, translator=None)
     page = [region(10, 10, 230, 230, "bubble"), region(250, 10, 310, 70, "bubble")]
     plain = region(330, 10, 550, 230, "bubble", from_model=True, tier=3)

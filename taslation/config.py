@@ -252,6 +252,13 @@ class Settings:
     # a bubble, the words never changed) and the bubble holds both sizes (`render.emphasis`). Off: every translation
     # at one size, and no request for it
     size_emphasis: bool = True
+    # the largest size a translation may take: "original" (the default) the size of its own original lettering times
+    # the ratio of the script it is set in (`render.typeset.region_cap`; where that was not measured, the book's usual
+    # character size so far, else the page's regions measured) - the same lettered alone, as a draft and on the finished
+    # page; "page" 1.3 times the page's median for its kind (`typeset.page_caps`), the rule before 2026-11-29, kept for
+    # the comparison only and meant to go once it is made. Display lettering, shouts, sound effects and a size the reader
+    # set are capped by neither
+    size_caps: str = "original"
     readable_font_size: int = 11  # a translation set smaller than this is flagged "small" for review (0 = never)
     # what a bubble's automatic lettering tries where it comes out under readable_font_size or hyphenated, in this
     # order (`FIT_TRIES`; one left out is not tried): "turn" the line turned 90 degrees clockwise in a tall, narrow
@@ -406,6 +413,8 @@ class Settings:
             raise ConfigError("font sizes out of range")
         if self.readable_font_size and not self.min_font_size <= self.readable_font_size <= self.max_font_size:
             raise ConfigError("readable_font_size must be 0 or between the minimum and maximum font sizes")
+        if self.size_caps not in ("original", "page"):
+            raise ConfigError("size_caps must be 'original' or 'page'")
         tries = self.fit_tries
         if (not isinstance(tries, tuple) or any(t not in FIT_TRIES for t in tries)
                 or len(set(tries)) != len(tries)):

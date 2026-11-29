@@ -122,6 +122,7 @@ def _pipeline(state_dir: Path) -> Any:
 
     s = Settings(state_dir=state_dir)
     s.art_erase = "off"
+    s.size_caps = "page"  # (the caps the goldens were made with: to be made anew once "original" is measured)
     s.target_language = "English"
     s.validate()
     return Pipeline(s, ocr=None, translator=None, cache=None)

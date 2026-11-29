@@ -129,9 +129,10 @@ from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font
 from .annotations import LetteringStyle, RegionStyle, ink_of
 from .render import covers, drawable, strip_marks
 from .render.erase import LINK_LEVELS, MANUAL_KINDS, erase_strokes
+from .render.fonts import script_of
 from .render.rooms import in_own_room, room_mask, shifted, share_rooms
 from .render.typeset import (FIT_KINDS, QUARTER_TURNS, TURN_TALL, UNCAPPED_KINDS, Lettered, TextFormat, fitted_frame,
-                              frames_for, ink_rgb, letter_text, overrun_region, page_caps, tried)
+                              frames_for, ink_rgb, letter_text, overrun_region, page_caps, region_cap, tried)
 from .render.vertical import layout_stacked, stacked_room
 from .translate import TranslationError, Translator
 from .translate import base as _base
@@ -778,7 +779,7 @@ class PageFill:
         h, w = self.rgb.shape[:2]
         self.pipeline.share_rooms(self.regions, (w, h))  # (the same parts as before, the very objects, while unchanged)
         self.pipeline.cap_sizes([self.regions[i] for i in self.shown], list(self.shown.values()),
-                                measured=self._measured if DRAFT_SIZES_KEPT else None)
+                                measured=self._measured if DRAFT_SIZES_KEPT else None, pool=self.regions)
 
     def _letter(self, i: int, text: str) -> None:
         """Region *i* lettered with *text* on the working copy and sent. Where its box meets the part of the page a
@@ -880,7 +881,7 @@ class PageFill:
         shaped = [self.early[i][0] for i in order]
         among = [r for r in list(self.regions) if self.index.get(id(r)) not in self.early]
         self.pipeline.share_rooms(shaped, (w, h), among)
-        self.pipeline.cap_sizes(shaped, [self.early[i][1] for i in order])
+        self.pipeline.cap_sizes(shaped, [self.early[i][1] for i in order], pool=list(self.regions))
 
     def _early_parts(self, skip: int = -1) -> dict[tuple[str, int], Box]:
         """The parts of the drafts layer's page (`early_work`) its regions changed (("early", index)) and those the
@@ -3676,7 +3677,9 @@ class Pipeline:
     def rerender(self, result: PageResult) -> None:
         """Draw the result's regions again over its original image (after an edit)."""
         out = np.asarray(result.original).copy()
-        self._render(out, result.regions, recap=False)  # an edit of one region leaves the others' sizes alone
+        # an edit of one region leaves the others' sizes alone: their caps are their own (``size_caps = "original"``:
+        # each worked out again from its region alone, the edited one's from its new text), or kept as the page had them
+        self._render(out, result.regions, recap=getattr(self.settings, "size_caps", "original") != "page")
         result.image = Image.fromarray(out)
 
     def _page_for(self, unit: fp.PageUnit) -> CachedPage:
@@ -6291,19 +6294,48 @@ class Pipeline:
 
     @analysis.timed("page_caps")
     def cap_sizes(self, regions: Sequence[TextRegion], texts: Sequence[str],
-                  cancel: threading.Event | None = None, measured: dict[int, Any] | None = None) -> None:
-        """Keep the sizes of a page alike: each of *regions* gets the largest size it may be set at (`page_caps`) from
-        what all of them, with *texts*, fit at in automatic lettering, so that the reader's formatting of one changes
-        that one alone (a size the reader set is never capped). Kept on the region, so that one lettered on its own
-        later comes out as on its page. Display lettering on the art that takes a room of its own (`_art_room`) counts
-        as a shout: as large as it fits, and out of the sizes the page's speech is held to. *cancel* set: `Cancelled`
-        between two regions measured, before any cap is set. *measured* (the drafts of a page, `PageFill`): what a
-        region was measured at is kept there, and taken again while nothing it is measured from changed - its text,
-        every field of the region (its mask the very array), the display size, the settings and the series sheet
-        (`_measure_key`) - so that a page's next draft measures only its new line."""
+                  cancel: threading.Event | None = None, measured: dict[int, Any] | None = None,
+                  pool: Sequence[TextRegion] = ()) -> None:
+        """Each of *regions* (with *texts*, their translations) gets the largest size it may be set at, kept on the
+        region (`TextRegion.size_cap`), so that one lettered on its own later comes out as on its page; a size the
+        reader set is never capped. Display lettering on the art that takes a room of its own (`_art_room`) counts as a
+        shout: as large as it fits.
+
+        With ``size_caps = "original"`` (the default) a region's cap is the size of its own original lettering
+        (`_glyph_of`) times the ratio of the script its translation is set in (`typeset.region_cap`), never under the
+        readable size: nothing else of the page counts, so a region's cap is the same lettered alone, as a draft and on
+        the finished page, and nothing is measured for it. Where its lettering was not measured, the figure in its
+        place is the book's usual character size so far (`_book_sizes`), and with none yet the median of the page's
+        regions measured (*pool*: the page's regions, *regions* themselves when empty; `original_figure`); with none
+        either it has no cap.
+
+        With ``size_caps = "page"`` (the rule before 2026-11-29, kept for the comparison) the sizes of the page are kept
+        alike: the caps come from what all of *regions* fit at in automatic lettering (`page_caps`). *measured* (the
+        drafts of a page, `PageFill`): what a region was measured at is kept there, and taken again while nothing it is
+        measured from changed - its text, every field of the region (its mask the very array), the display size, the
+        settings and the series sheet (`_measure_key`) - so that a page's next draft measures only its new line.
+
+        *cancel* set: `Cancelled` between two regions, before any cap is set."""
         for r in regions:
             r.size_cap = 0
         large = self._display_size()
+        if getattr(self.settings, "size_caps", "original") != "page":
+            least = self.settings.readable_font_size
+            language = self.settings.target_language
+            fallback: float | None = None  # (worked out once, for the first region that needs it)
+            caps = []
+            for r, t in zip(regions, texts):
+                check_cancel(cancel)
+                kind = DISPLAY_KIND if _art_room(r, None, large) is not r else r.tag
+                original = _glyph_of(r)
+                if original <= 0:
+                    if fallback is None:
+                        fallback = self.original_figure(pool or regions)
+                    original = fallback
+                caps.append(region_cap(kind, original, script_of(t, language), least))
+            for r, cap in zip(regions, caps):
+                r.size_cap = cap
+            return
         held: list[Any] = []
         around = self._measure_context(large, held) if measured is not None else None
         sized = []
@@ -6326,6 +6358,16 @@ class Pipeline:
             sized.append(one)
         for r, cap in zip(regions, page_caps(sized, self.settings.readable_font_size)):
             r.size_cap = cap
+
+    def original_figure(self, pool: Sequence[TextRegion]) -> float:
+        """(``size_caps = "original"``, `cap_sizes`) The size that stands for the original lettering of a region whose
+        own was not measured: the book's usual character size so far (the median of `_book_sizes`), else the median of
+        what the regions of *pool* (its page's) measured, else 0 (no cap)."""
+        sizes = self._book_sizes  # (read once: `_add_sizes` puts a new one in its place)
+        if sizes:
+            return float(np.median(sizes))
+        measured = [g for g in (_glyph_of(r) for r in pool) if g > 0]
+        return float(np.median(measured)) if measured else 0.0
 
     def _measure_context(self, large: float, held: list[Any]) -> tuple[Any, ...]:
         """What a region's measure in `cap_sizes` hangs on besides the region and its text, as a key: the display
@@ -6394,7 +6436,7 @@ class Pipeline:
             return
         if record and recap:
             self.cap_sizes([regions[i] for i in backgrounds], [regions[i].translated_text for i in backgrounds],
-                           cancel)
+                           cancel, pool=regions)
         pil = Image.fromarray(out)
         for i, bg in backgrounds.items():
             check_cancel(cancel)

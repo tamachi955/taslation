@@ -175,8 +175,9 @@ def _letter_page(p: Pipeline, result, **rescue) -> np.ndarray:
     pil = Image.fromarray(out)
     for i, bg in backgrounds.items():
         r = result.regions[i]
+        top = min(s.max_font_size, r.size_cap) if r.size_cap else s.max_font_size  # (its own cap, as rendered)
         letter_text(pil, r, r.translated_text, p.lettering_for(r.translated_text, r.tag), s.min_font_size,
-                    s.max_font_size, s.line_spacing, s.uppercase, bg, False, s.target_language, **rescue)
+                    top, s.line_spacing, s.uppercase, bg, False, s.target_language, **rescue)
     return np.asarray(pil)
 
 
