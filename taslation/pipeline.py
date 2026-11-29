@@ -1505,6 +1505,11 @@ class PageGate:
         self.detail: float | None = None
         self.crisp: float | None = None
         self.soft_below: float | None = None
+        # (the following of the turns, `ui.turnfollow`: "keys" - its page turned past is caught for good from the frame
+        # the turn secured, never on sight -; *still*: whether the viewer has drawn no other picture since the frame
+        # the job reads, asked in memory - `on_show` answers from it, no look of the window's needed -; never raises)
+        self.follows = ""
+        self.still: Callable[[], bool] | None = None
         self._kept_calls: list[Callable[[], None]] = []  # (`on_kept`)
 
     @property
@@ -1666,16 +1671,29 @@ class PageGate:
 
     def on_show(self, cancel: Any = None, limit: float = GATE_LIMIT_S, close: bool = True) -> bool:
         """(the worker, before it asks the translator anything) Whether the frame the job read is the viewer's still:
-        True once a look the window took after this call found it on show (`seen`), or once it is kept; False once
-        it is dropped. Once *cancel* is set, or after *limit* seconds, the gate is closed (with *close* False it is
-        left as it is) and False said."""
+        True once a look the window took after this call found it on show (`seen`), or once it is kept - or, for a gate
+        with *still* (the following of the turns), as soon as *still*() says the viewer has drawn no other picture
+        since that frame, asked at once and every GATE_STEP_S (a picture that changed is the window's to judge: it
+        tells `seen` or drops the gate) -; False once it is dropped. Once *cancel* is set, or after *limit* seconds,
+        the gate is closed (with *close* False it is left as it is) and False said."""
         asked = time.monotonic()
         end = asked + limit
-        with self._cond:
-            while self._state == "pending" and self._seen < asked:
+        while True:
+            still = self.still
+            if still is not None and self._state == "pending" and self._seen < asked:
+                try:
+                    on = bool(still())
+                except Exception:  # noqa: BLE001 - not known: the window's look decides
+                    on = False
+                if on:
+                    self.seen(time.monotonic())
+            with self._cond:
+                if self._state != "pending" or self._seen >= asked:
+                    break
                 if (cancel is not None and cancel.is_set()) or time.monotonic() >= end:
                     break
                 self._cond.wait(GATE_STEP_S)
+        with self._cond:
             if self.seen_since(asked):
                 return True
         if close:

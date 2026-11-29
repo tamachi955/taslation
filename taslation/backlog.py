@@ -1049,14 +1049,17 @@ class _ApartHost(_Host):
 
 def _sight_why(gate: Any, settings: Any) -> str:
     """Why a page turned past whose frame was not confirmed for good is not caught on sight: "off" (the settings'
-    ``catch_on_sight``), "no_gate", "soft" (its frame looked soft), "taken_back" (a sharper picture of the page came
-    after its confirmation), "not_held" (its frame not known on show HELD_AT_LEAST_MS after it came to the capture - no
-    look of the window's found it then, nor did the viewer's next frame come only then, `PageGate.frame_held_ms`: a
-    frame a turn passed through); "" when it is."""
+    ``catch_on_sight``), "no_gate", "keys" (a gate of the following of the turns, `ui.turnfollow`: a page it leaves is
+    caught for good from the frame the turn secured, or not at all), "soft" (its frame looked soft), "taken_back" (a
+    sharper picture of the page came after its confirmation), "not_held" (its frame not known on show
+    HELD_AT_LEAST_MS after it came to the capture - no look of the window's found it then, nor did the viewer's next
+    frame come only then, `PageGate.frame_held_ms`: a frame a turn passed through); "" when it is."""
     if not bool(getattr(settings, "catch_on_sight", True)):
         return "off"
     if gate is None:
         return "no_gate"
+    if getattr(gate, "follows", "") == "keys":
+        return "keys"
     if _soft(gate):
         return "soft"
     if getattr(gate, "gone_by", "") == "taken back":
@@ -2272,6 +2275,9 @@ class Tracking:
         self.turn: dict[str, Any] | None = None  # (turned past: its ``turned_past`` line's numbers, `_log_turn`)
         self.sight = ""  # (what the check of a page caught on sight said as its units were known: `Backlog.check_shown`)
         self.sight_why = ""  # (why it was not caught on sight, turned past: `_sight_why`, the backlog's ``refused``)
+        # (how the turn that left it came, the following of the turns' - ``by``: "key" or "wheel", ``still_ms``,
+        # ``refused`` -, set by the worker from the job's cancel as it is cancelled: its ``turned_past`` line's too)
+        self.turn_facts: dict[str, Any] = {}
         self._lock = backlog._lock
         backlog.resume("stop")  # (the reader reads on: Stop and a release paused the backlog until now)
         backlog.resume("release")
@@ -2527,7 +2533,8 @@ class Tracking:
                                  crisp=_number(getattr(gate, "crisp", None)),
                                  soft_below=_number(getattr(gate, "soft_below", None)),
                                  sight_why=None if how else (self.sight_why or _sight_why(
-                                     gate, getattr(self.pipeline, "settings", None)) or "none"))
+                                     gate, getattr(self.pipeline, "settings", None)) or "none"),
+                                 **{k: v for k, v in (self.turn_facts or {}).items() if _loggable(v)})
         except Exception:  # noqa: BLE001 - the log never stops the work
             LOG.debug("backlog: a page turned past could not be logged", exc_info=True)
 
@@ -2629,6 +2636,11 @@ class Tracking:
         return self.gate is not None and self.gate.confirmed and not _sealed(self.gate)
 
 
+def _loggable(value: Any) -> bool:
+    """Whether *value* may go into an analysis line as it is: a number, a boolean, a short name, or None."""
+    return value is None or isinstance(value, (int, float, bool)) or (isinstance(value, str) and len(value) <= 32)
+
+
 def _number(value: Any) -> float | None:
     """*value* as a number for the analysis log (None for anything else)."""
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
@@ -2721,6 +2733,65 @@ def tracking_for(window: Any, image: Any, gate: Any, again: Any = None, replace_
         pipeline.behind_paused = False  # (a page read again: the model is wanted again, `release`)
     win = getattr(window, "selected", None)
     return Tracking(backlog, pipeline, image, gate, getattr(win, "hwnd", None))
+
+
+def catch_frame(window: Any, image: Any, hwnd: Any, facts: dict[str, Any] | None = None,
+                shown_ms: float | None = None) -> str:
+    """(a thread of the following of the turns', `ui.turnfollow`) A page the reader turned past with no page job on
+    it - pages flipped through faster than the worker came to them: the job of the page before still on its way out -
+    caught for good from the frame the turn secured (*image*: as the window reads a capture, cut to the client area
+    and bars painted over), when the caps allow, as a job's frame is caught (`Backlog.catch` with no work: its frame
+    packed, read behind the reader), and told as waiting; its ``turned_past`` line (``direct``; *facts*: how the turn
+    came - by, still_ms -, *shown_ms*: since the picture came). Never while developer measuring has no stores of the
+    session's, nor over a cache that is not the measuring session's (`tracking_for`'s conditions), nor before the
+    worker has made the window's backlog with a page job, nor over a page the backlog holds for good already (flipped
+    past twice: "caught_before", it is worked on or done). What came of it: "caught", or why not: "measuring",
+    "no_backlog", "no_units", "caught_before", "caps", "dropped", "no_frame", "failed"."""
+    pipeline = getattr(window, "pipeline", None)
+    why, caught, screen, units = "", False, None, []
+    if pipeline is None or not hasattr(window, "_post"):
+        why = "no_backlog"
+    elif (getattr(pipeline, "measuring", False) and getattr(pipeline, "measure_stores", None) is None) \
+            or _foreign(pipeline):
+        why = "measuring"
+    backlog = backlog_of(window, make=False) if not why else None  # (made by the worker alone: `tracking_for`)
+    if not why and backlog is None:
+        why = "no_backlog"
+    if not why and backlog is not None:
+        try:
+            import numpy as np
+
+            units = list(pipeline.units_of(np.asarray(image.convert("RGB"))))
+        except Exception:  # noqa: BLE001 - nothing to catch it by
+            LOG.debug("backlog: a frame turned past could not be analyzed", exc_info=True)
+            units = []
+        if not units:
+            why = "no_units"
+        else:
+            try:
+                within = int(getattr(pipeline.settings, "fingerprint_max_distance", 36) or 36)
+                screen = backlog.screen_for(units, within)
+                with backlog._lock:
+                    before = any(e.screen is screen and not e.provisional for e in backlog.entries)
+                backlog.refused = "caught_before" if before else ""
+                caught = not before and backlog.catch(screen, image, None, pipeline, hwnd)
+                if caught:
+                    backlog.tell(screen, "read", "waiting")
+                    backlog.tell(screen, "translate", "waiting")
+                    backlog.totals()
+                else:
+                    why = backlog.refused or "other"
+            except Exception:  # noqa: BLE001 - never in the way of the reader
+                LOG.debug("backlog: a frame turned past could not be caught", exc_info=True)
+                caught, why = False, "failed"
+    try:
+        analysis.turned_past("sealed" if caught else False, why, shown_ms, None, gate=False, held=False,
+                             read_all=False, missed=False, direct=True,
+                             screen=int(getattr(screen, "seq", 0) or 0), units=len(units),
+                             **{k: v for k, v in (facts or {}).items() if _loggable(v)})
+    except Exception:  # noqa: BLE001 - the log never stops the work
+        LOG.debug("backlog: a page turned past could not be logged", exc_info=True)
+    return "caught" if caught else why
 
 
 def drop_backlog(window: Any, why: str) -> None:

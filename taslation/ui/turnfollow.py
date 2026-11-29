@@ -1,0 +1,854 @@
+"""Following the page turns by the reader's keys and wheel (``follow_turns = "keys"``, the default; "frames" is the
+following of `ui.live` as it was, kept until the owner has confirmed this one on the real viewer - it will be removed
+then, with what only it needs: the catch on sight, the held-time rules of `backlog`, the recheck, the retake and the
+take-back of a confirmation). TASlation sends the viewer nothing - no key, no click -: the viewer turns its page at the
+reader's key as ever, and TASlation sees the key first (`capture.turnkeys`).
+
+* A TURN (a turn key with the viewer in front, a wheel tick over it: `turnkeys.TurnKeys.on_input`) secures the
+  capture's newest frame by reference in the hooks' callback (`wgc.secure`) - the page the reader leaves, as it was
+  on show the moment the key went down - and wakes the Tk thread. The page is left only once the viewer has drawn
+  another picture after the input (`Leave`, carried out at the first frame of bytes of its own after it,
+  `_turns_leave`): a key at the last page, or one the viewer ignores, brings no such frame, and the page stays as it
+  is - its job goes on, its lettering stays, nothing is read again. A changed frame that comes page_turn_wait_ms or
+  more after the input is no answer to it (``no_change``). Then, of the page left: nothing when it was done (lettered
+  on show, or wholly from the cache); its page job, when one runs on it, confirmed at once if its frame was not yet
+  - the frame the turn secured is the very picture the job reads - and cancelled as a turned page (`turn_away`): the
+  backlog catches it for good from what the job read or its frame (`backlog.Tracking`: the ordinary path, never on
+  sight); a page with no job on it - flipped past before the worker came to it - caught for good from the secured
+  frame (`backlog.catch_frame`, on a thread of its own). Refused, with a reason in the analysis log: ``moving`` (the
+  picture had changed less than STILL_MS before the input: a page the viewer was still drawing), ``soft`` (a frame the
+  window knows soft: a viewer seen to draw a page soft first, `_looks_soft`), ``no_frame`` (none secured), the caps
+  (``caps``, the backlog's). Nothing judges how long the page was held, and nothing looks at its sharpness otherwise.
+  The lettering of the page left is hidden by the see-through window at the first frame showing another page, by its
+  own rule, as ever.
+* A changed frame (`wgc.add_change_listener`: a frame of bytes of its own, never the 43 a second of the very bytes of
+  the one before a still viewer presents) wakes the Tk thread once (`Waker`: coalesced), which captures it
+  (`_turns_frame`). The same picture as the page on show (no further than SAME_PICTURE on the thumbnail, none sharper:
+  the pointer, a hover) changes nothing but tells the page's gate so. Another picture is a page opened: its job is
+  started at once on that frame (with a gate, `pipeline.PageGate`: what it stores lasts once the frame is confirmed;
+  a page the cache holds whole is drawn from the cache at once, as `ui.live`'s take at once), and ONE one-shot timer is
+  armed: KEEP_SETTLES times settle_ms after the frame came, with no changed frame since, the frame is confirmed
+  (`_turns_settled`) and what the job stores lasts; a changed frame before that drops the job and starts the page
+  again on the new picture, the timer armed anew. The job never waits for a look: its gate asks the capture in memory
+  whether another picture came since its frame (`PageGate.still`). Nothing follows the confirmation - no recheck, no
+  retake, no take-back -: F5 reads the page again. A picture of another page while a confirmed job runs with no turn
+  input (a click in the viewer, a slide) cancels that job once it has stayed LEFT_PAGE_MS (one one-shot timer; back on
+  the job's page before that, nothing), as `ui.live` does.
+* Nothing polls the viewer's frames: no frame count is looked at, no capture is made but for a changed frame, a look
+  asked for (TASlation or the viewer back in front, the viewer's window moved or renamed, the capture area changed, a
+  page waiting for the worker or the models, F5's own capture) and the secured frame cut to the client area where the
+  window had not captured that picture itself. The heartbeat of `ui.live` goes on taking Windows' notes of the
+  windows (`_take_notes`, every FOLLOW_STEP_MS), which come on the Tk thread and cannot wake it otherwise; the window's
+  event pump takes a wake that did not reach it (`pump`). While another program is in front, a changed frame waits
+  for the viewer or TASlation to come back (as `ui.live`'s "other").
+
+Everything here runs on the Tk thread but `TurnKeys.on_input` (the hooks' thread), the change listener and the
+`Waker`'s wake (the capture's thread, any thread), `PageGate.still` (the worker) and the catch of a frame with no job
+(`backlog.catch_frame`, a thread of its own). No page image is kept beyond what is shown and read: a turn holds one
+frame by reference until its page is left or let go, the catch with no job converts it once for the backlog, whose
+caps apply."""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+from .. import analysis
+from ..capture import CaptureError, window_exists
+from ..capture import wgc
+from ..capture.turnkeys import Hooks, Turn, TurnKeys
+from ..capture.windows import captured_frame, frame_image, window_pid
+from ..frames import frames_differ, sharper
+from ..pipeline import PageGate
+from . import seethrough
+from .live import KEEP_SETTLES, LEFT_PAGE_MS, SAME_PICTURE, _detail, _facts, _thumb
+
+log = logging.getLogger(__name__)
+
+# A turn whose picture changed less than this before the input leaves no page to catch ("moving"): the viewer was still
+# drawing it. Three refreshes of a 60 Hz screen, as `backlog.HELD_AT_LEAST_MS`: a turn's animation draws a frame at
+# every refresh, and the capture sends one every FAST_UPDATE_MS (16) at the most while the lettering lies over the
+# viewer, so a picture that stood three of them is one the viewer stopped at, while one 16-33 ms old is a step of a
+# slide (an owner's viewer drew its turns' frames 16-17 ms apart).
+STILL_MS = 50
+WAKE_EVENT = "<<TaslationTurns>>"
+CATCHES_WAITING = 4  # catches of frames with no job (`backlog.catch_frame`) waiting at the most; more are refused
+
+
+@dataclass
+class Shown:
+    """The picture the following holds as the viewer's page (`_turns_new`): its capture as the window reads it, its
+    thumbnail and fine detail, the count of the capture's change it was cut from (*first*) and the newest change found
+    to be the same picture since (*change*; None for both: not known - not the compositor's capture), when it came
+    (*came*: the frame's arrival, else the look's moment) and what became of it."""
+
+    image: Image.Image
+    thumb: np.ndarray
+    detail: np.ndarray
+    first: int | None
+    change: int | None
+    came: float
+    gate: PageGate | None = None
+    started: bool = False  # a page job started on it
+    cached: bool = False  # ... drawn wholly from the cache (taken at once)
+    complete: bool = False  # ... in translator mode: completed from its frame once it has settled
+    waiting: bool = False  # waits for the worker or the models (`_queue`: the look once they are free starts it)
+    later: bool = False  # started once settled (no early start: the first page of a viewer, a book to name, ...)
+    held_soft: bool = False  # looks soft on a viewer seen to draw soft first: started once settled, its gate soft
+    held: bool = False  # the button held in the viewer: started once let go and settled
+    settled: bool = False  # its settle timer fired with no changed frame since
+    auto_last: Any = None  # (what the window held before it was taken: put back when it is dropped)
+    candidate: Any = None
+
+
+@dataclass
+class Leave:
+    """A turn input whose page is not left yet (see the module's notes): the first input's kind and key, when, the
+    frame it secured (`wgc.Held`), how long the picture had stood still by then, and the inputs merged into it (keys
+    repeated with no changed frame between)."""
+
+    by: str
+    key: str
+    at: float
+    held: Any
+    still_ms: float | None
+    inputs: int = 1
+
+    @property
+    def change(self) -> int:
+        return int(getattr(self.held, "change", 0) or 0)
+
+
+class Waker:
+    """A thread of its own that wakes the Tk thread for the following of the turns: `wake` (any thread - the hooks',
+    the capture's - and never waiting) sets an event; the thread then generates WAKE_EVENT on the window, once for any
+    number of wakes since the last (``event_generate`` with when="tail": Tcl, built with threads, hands the call to the
+    Tk thread's event loop, and this thread waits for it - which neither the hooks' callback nor the capture may do).
+    A wake that cannot reach it (the event loop not running yet, the window closing) is taken by the window's event
+    pump (`pump`)."""
+
+    def __init__(self, widget: Any, sequence: str = WAKE_EVENT) -> None:
+        self.widget = widget
+        self.sequence = sequence
+        self.wakes = 0
+        self.sent = 0
+        self.failed = 0
+        self._event = threading.Event()
+        self._stop = False
+        self._thread = threading.Thread(target=self._run, name="taslation-turn-wake", daemon=True)
+        self._thread.start()
+
+    def wake(self) -> None:
+        self.wakes += 1
+        self._event.set()
+
+    def _run(self) -> None:
+        while True:
+            self._event.wait()
+            if self._stop:
+                return
+            self._event.clear()
+            try:
+                self.widget.event_generate(self.sequence, when="tail")
+                self.sent += 1
+            except Exception:  # noqa: BLE001 - the event pump takes it (`pump`)
+                self.failed += 1
+                if self._stop:
+                    return
+                time.sleep(0.05)
+
+    def stop(self) -> None:
+        """The thread ends (never waited for: it may be waiting for the Tk thread)."""
+        self._stop = True
+        self._event.set()
+
+
+@dataclass
+class TurnState:
+    """The following of the turns of one window (`TurnFollowMixin._turns_begin`)."""
+
+    keys: TurnKeys
+    hooks: Hooks | None = None
+    waker: Waker | None = None
+    hwnd: int = 0  # the viewer followed
+    on: bool = True
+    shown: Shown | None = None
+    job_shown: Shown | None = None  # the picture the running page job reads, while another is on show
+    leave: Leave | None = None
+    settle_job: str | None = None
+    left_job: str | None = None
+    leave_job: str | None = None  # (the waiting turn let go page_turn_wait_ms after its input: `_turns_leave_due`)
+    seen_change: int = 0  # the newest change of the capture handled
+    deferred: bool = False  # a changed frame came while another program was in front
+    counts: dict[str, float] = field(default_factory=dict)  # (the analysis log's: `TurnFollowMixin._turns_counters`)
+    catcher: ThreadPoolExecutor | None = None
+    catching: int = 0  # catches of frames with no job waiting or under way
+    catch_lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def _count(t: TurnState, key: str, n: float = 1) -> None:
+    t.counts[key] = t.counts.get(key, 0) + n
+
+
+def pump(window: Any) -> None:
+    """(the window's event pump, `JobsMixin._poll_events`) What a wake that did not reach the Tk thread left due: turns
+    queued, a changed frame not handled. Nothing while the following of the turns is off."""
+    t = getattr(window, "_turn_state", None)
+    if t is None or not t.on:
+        return
+    change = wgc.last_change(t.hwnd) if t.hwnd else None
+    if t.keys.due() or (change is not None and change[0] > t.seen_change):
+        _count(t, "pumped")
+        window._turns_wake()
+
+
+class TurnFollowMixin:
+    """The following of the turns (see the module's notes). A part of `app.App`; `ui.live` hands over to it while it
+    is on (`_turn_state`: its heartbeat, its looks and its viewer chosen)."""
+
+    # ------------------------------------------------------------------ on and off
+    def _turns_wanted(self) -> bool:
+        """Whether the settings ask for the following of the turns (``follow_turns``)."""
+        return str(getattr(self.settings, "follow_turns", "keys") or "keys") == "keys"
+
+    def _turns_begin(self) -> bool:
+        """The following of the turns started (`ui.live`'s follower, with follow = "events"): the change listener,
+        the waker, the hooks (Windows' low-level hooks need the compositor's capture: without it - PrintWindow - the
+        following stays `ui.live`'s by frames). Whether it is on."""
+        if getattr(self, "_turn_state", None) is not None:
+            return self._turn_state.on
+        if not self._turns_wanted() or not wgc.route() == wgc.ROUTE:
+            return False
+        keys = TurnKeys(secure=self._turns_secure)
+        t = self._turn_state = TurnState(keys)
+        try:
+            self.bind(WAKE_EVENT, lambda _e: self._turns_wake(), add="+")
+        except Exception:  # noqa: BLE001 - (the event pump takes the wakes)
+            pass
+        t.waker = Waker(self)
+        keys.wake = t.waker.wake
+        self._turns_watch(self.selected.hwnd if getattr(self, "selected", None) is not None else 0)
+        wgc.add_change_listener(self._turns_on_frame)
+        me = os.getpid()
+        hooks = Hooks(lambda: self._turns_hooks_wanted(me), lambda: t.keys.viewer_root, keys)
+        if hooks.start():
+            t.hooks = hooks
+        self._turn_hooks = hooks if t.hooks is not None else None  # (developer measuring rides on them)
+        log.info("following the page turns by the reader's keys")
+        return True
+
+    def _turns_hooks_wanted(self, me: int) -> bool:
+        """(the hooks' thread) Whether the viewer's window or one of TASlation's is the foreground window."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or not t.on:
+            return False
+        from ..devmeasure import foreground_root
+
+        front = foreground_root()
+        return bool(front) and (front == t.keys.viewer_root or (bool(me) and window_pid(front) == me))
+
+    def _turns_end(self) -> None:
+        """The following of the turns ended (the window closes): the hooks removed, the listener and the waker let go,
+        the timers cancelled, what was held let go."""
+        t = getattr(self, "_turn_state", None)
+        if t is None:
+            return
+        t.on = False
+        wgc.remove_change_listener(self._turns_on_frame)
+        if t.hooks is not None:
+            t.hooks.stop()
+        if t.waker is not None:
+            t.waker.stop()
+        self._turns_disarm(t)
+        self._turns_cancel(t, "leave_job")
+        t.leave = t.shown = t.job_shown = None
+        if t.catcher is not None:
+            t.catcher.shutdown(wait=False)
+
+    def _turns_watch(self, hwnd: int) -> None:
+        """The viewer *hwnd* (0: none) followed from now on: what was held of the one before let go, its top-level
+        window given to the hooks, which look again at whether they are wanted."""
+        t = self._turn_state
+        from ..devmeasure import root_of
+
+        t.hwnd = int(hwnd or 0)
+        t.keys.viewer_root = root_of(t.hwnd) if t.hwnd else 0
+        self._turns_disarm(t)
+        self._turns_cancel(t, "leave_job")
+        t.shown = t.job_shown = t.leave = None
+        change = wgc.last_change(t.hwnd) if t.hwnd else None
+        t.seen_change = 0 if change is None else change[0] - 1  # (the frame there is now: handled at the first look)
+        if t.hooks is not None:
+            t.hooks.refresh()
+
+    def _turns_secure(self) -> Any:
+        """(the hooks' thread) The capture's newest frame of the viewer followed, by reference (`wgc.secure`)."""
+        t = getattr(self, "_turn_state", None)
+        return wgc.secure(t.hwnd) if t is not None and t.hwnd else None
+
+    def _turns_on_frame(self, hwnd: int, _seq: int) -> None:
+        """(the capture's thread) A frame of bytes of its own came: the Tk thread woken, for the viewer followed."""
+        t = getattr(self, "_turn_state", None)
+        if t is not None and t.on and hwnd == t.hwnd and t.waker is not None:
+            t.waker.wake()
+
+    def _turns_counters(self) -> dict[str, float]:
+        """What the following of the turns did and cost so far (numbers: `ui.measure`'s ``follow`` counts): the wakes,
+        looks, captures and comparisons, the pictures opened, the confirmations and drops, the turns and their leaves
+        by outcome, the hooks' callback's calls and times (`TurnKeys.counters`), their installs and the frame bytes a
+        turn held at the most."""
+        t = getattr(self, "_turn_state", None)
+        if t is None:
+            return {}
+        out = {k: float(v) for k, v in t.counts.items()}
+        out.update({f"keys_{k}": float(v) for k, v in t.keys.counters().items()})
+        if t.waker is not None:
+            out.update({"woken": float(t.waker.wakes), "wake_events": float(t.waker.sent),
+                        "wake_failed": float(t.waker.failed)})
+        if t.hooks is not None:
+            out.update({"hook_installs": float(t.hooks.installs), "hook_notices": float(t.hooks.notices)})
+        return out
+
+    # ------------------------------------------------------------------ the wake
+    def _turns_wake(self) -> None:
+        """(the Tk thread) The turns queued since the last wake taken in, then a changed frame handled - in that order:
+        the page a turn leaves is left before the new picture is worked out (`_turns_frame`)."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or not t.on:
+            return
+        _count(t, "wakes")
+        try:
+            for turn in t.keys.take():
+                self._turns_input(turn)
+            self._turns_frame()
+        except Exception:  # noqa: BLE001 - never stop the window: the next wake goes on
+            log.debug("the following of the turns failed at a wake", exc_info=True)
+
+    def _turns_look(self) -> None:
+        """A look asked for (`ui.live`'s heartbeat, `_tick`: TASlation or the viewer back in front, the viewer's
+        window moved or renamed, the capture area changed, a page that waited for the worker or the models): the
+        viewer captured now, as a changed frame is."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or not t.on:
+            return
+        for turn in t.keys.take():
+            self._turns_input(turn)
+        self._turns_frame(forced=True)
+
+    def _turns_beat(self, f: Any) -> None:
+        """`ui.live`'s heartbeat with the following of the turns on (Windows' notes taken in already): a look that is
+        due, or a changed frame that came while another program was in front, now that it is not."""
+        t = self._turn_state
+        now = time.monotonic()
+        if f.look_at is not None and now >= f.look_at:
+            f.look_at = None
+            t.deferred = False
+            self._turns_look()
+        elif t.deferred and f.owner != "other":
+            t.deferred = False
+            self._turns_look()
+
+    # ------------------------------------------------------------------ a turn
+    def _turns_input(self, turn: Turn) -> None:
+        """A turn input taken in: a page to leave at the first changed frame after it (`Leave`), merged into the one
+        waiting when no changed frame came between the two."""
+        t = self._turn_state
+        _count(t, "inputs")
+        _count(t, f"by_{turn.by}")
+        held = turn.held
+        if held is not None:
+            t.counts["held_bytes_max"] = max(t.counts.get("held_bytes_max", 0), float(held.nbytes))
+        leave = t.leave
+        if leave is not None:
+            if held is None or getattr(held, "change", 0) <= leave.change:
+                leave.inputs += 1  # (no picture between: the same page left)
+                return
+            t.leave = None
+            self._turns_leave(leave, turn.at)  # (another picture came between, not handled yet: that page left)
+        t.leave = Leave(turn.by, turn.key, turn.at, held, turn.still_ms)
+        self._turns_cancel(t, "leave_job")
+        t.leave_job = self.after(max(1, int(self.settings.page_turn_wait_ms)), self._turns_leave_due)
+
+    def _turns_leave_due(self) -> None:
+        """page_turn_wait_ms after a turn input with no other picture since: the page stays as it is, its frame let go
+        (``no_change``: a key at the last page, one the viewer ignored)."""
+        t = getattr(self, "_turn_state", None)
+        if t is None:
+            return
+        t.leave_job = None
+        leave, t.leave = t.leave, None
+        if leave is not None:
+            self._turns_leave(leave, time.monotonic())
+
+    def _turns_leave(self, leave: Leave, now: float) -> None:
+        """The page *leave* secured is left (a changed frame came after its input): see the module's notes. Its
+        ``turn`` line in the analysis log."""
+        t = self._turn_state
+        if t.leave is None:
+            self._turns_cancel(t, "leave_job")
+        facts: dict[str, Any] = {"by": leave.by, "key": leave.key, "still_ms": leave.still_ms, "inputs": leave.inputs}
+        try:
+            outcome = self._turns_leave_page(leave, now, facts)
+        except Exception:  # noqa: BLE001 - the page is left as the new frame has it
+            log.debug("the page a turn left could not be handled", exc_info=True)
+            outcome = "failed"
+        _count(t, f"left_{outcome}")
+        analysis.write({"type": "turn", "by": leave.by, "key": leave.key, "still_ms": leave.still_ms,
+                        "inputs": leave.inputs, "outcome": outcome,
+                        "wait_ms": round(1000.0 * (now - leave.at), 1),
+                        "held_kb": round(leave.held.nbytes / 1024) if leave.held is not None else None})
+
+    def _turns_leave_page(self, leave: Leave, now: float, facts: dict[str, Any]) -> str:
+        """`_turns_leave`'s work; what came of the page: "done", "job", "direct", or why nothing ("no_change",
+        "auto_off", "no_frame", "moving", "soft")."""
+        t = self._turn_state
+        if now - leave.at >= self.settings.page_turn_wait_ms / 1000:
+            return "no_change"  # (a picture that came long after, or none: no answer to the input)
+        if not self.auto_var.get():
+            return "auto_off"
+        held = leave.held
+        if held is None:
+            return "no_frame"
+        shown = t.shown
+        same = (shown is not None and shown.first is not None and shown.change is not None
+                and shown.first <= held.change <= shown.change)
+        image = shown.image if same and shown is not None else None
+        if not same:
+            image = self._turns_secured_image(held)
+            if image is None:
+                return "no_frame"
+            if shown is not None and image.size == shown.image.size and not frames_differ(
+                    shown.thumb, _thumb(self, image), SAME_PICTURE):
+                same, image = True, shown.image
+        moving = leave.still_ms is not None and leave.still_ms < STILL_MS
+        if moving:
+            facts["refused"] = "moving"
+        if same and shown is not None:
+            if shown.cached or self._job_past_its_page() or (
+                    not self._page_job_runs() and self._result_on_show()):
+                return "done"
+            if self._page_job_runs() and (
+                    (shown.gate is not None and getattr(self, "_page_gate", None) is shown.gate)
+                    or self._on_job_page(shown.image)):
+                return self._turns_leave_job(facts, moving)
+        if moving:
+            return "moving"
+        if self._draws_soft_first() and self._looks_soft(image):
+            return "soft"
+        return self._turns_catch(image, facts, now - (shown.came if same and shown is not None else leave.at))
+
+    def _turns_leave_job(self, facts: dict[str, Any], moving: bool) -> str:
+        """The page left has its page job running: its frame confirmed (the turn secured that very picture) unless it
+        was still moving, then the job cancelled as a turned page - the backlog catches it for good from what it read
+        or its frame (`backlog.Tracking`) -; a job whose page is done and only waits for its confirmation shows it
+        and goes on as a page done."""
+        gate = getattr(self, "_page_gate", None)
+        cancel = getattr(self, "_page_cancel", None)
+        if cancel is not None:
+            cancel.turn_facts = dict(facts)  # (its turned_past line's: `ui.jobs._job_translate`)
+        if gate is not None and gate.state == "pending":
+            if moving:
+                return "moving"  # (dropped at the new picture: nothing of it lasts)
+            if gate.confirm():
+                _count(self._turn_state, "confirmed_by_turn")
+            held = getattr(self, "_held_result", None)
+            if held is not None and held.get("gate") is gate:
+                self._show_held(gate)  # (done before its confirmation: a page done)
+                return "done"
+        f = getattr(self, "_following", None)
+        if f is not None:
+            f.taken = None
+        self._cancel_page(turned=True)
+        return "job"
+
+    def _turns_secured_image(self, held: Any) -> Image.Image | None:
+        """The frame a turn secured, as the window reads a capture: cut to the client area (`capture.frame_image`) and,
+        in see-through mode, with the rows of bars painted over (`seethrough.reading_frame`). None when it is not of
+        the window's size now."""
+        win = getattr(self, "selected", None)
+        if win is None:
+            return None
+        image = frame_image(win.hwnd, held.frame)
+        if image is None:
+            return None
+        _count(self._turn_state, "secured_cut")
+        if seethrough.on(self):
+            try:
+                image = seethrough.reading_frame(self, image, _facts(self, image))
+            except Exception:  # noqa: BLE001 - read as captured
+                pass
+        return image
+
+    def _turns_catch(self, image: Image.Image, facts: dict[str, Any], shown_s: float) -> str:
+        """The page left, with no page job on it, caught for good from *image* behind the reader
+        (`backlog.catch_frame`, on a thread of its own: its page units worked out there). "direct", or "busy" when
+        CATCHES_WAITING are waiting already."""
+        t = self._turn_state
+        with t.catch_lock:
+            if t.catching >= CATCHES_WAITING:
+                return "busy"
+            t.catching += 1
+        if t.catcher is None:
+            t.catcher = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taslation-turn-catch")
+        win = getattr(self, "selected", None)
+        hwnd = getattr(win, "hwnd", None)
+        from ..backlog import catch_frame
+
+        def done() -> None:
+            with t.catch_lock:
+                t.catching -= 1
+
+        def run() -> None:
+            try:
+                catch_frame(self, image, hwnd, dict(facts), round(1000.0 * shown_s, 1))
+            finally:
+                done()
+
+        try:
+            t.catcher.submit(run)
+        except RuntimeError:  # (shut down: the window closes)
+            done()
+            return "failed"
+        return "direct"
+
+    # ------------------------------------------------------------------ a changed frame
+    def _turns_frame(self, forced: bool = False) -> None:
+        """A changed frame of the viewer (or, *forced*, a look asked for), captured and worked out: the same picture
+        as the page on show (`_turns_same`: a turn waiting stays so - a key the viewer ignored, the pointer over the
+        page -), or another (`_turns_new`), before which the page a waiting turn secured is left (`_turns_leave`, with
+        the window's live frame still that page's). A sharper picture of the page on show is another picture only
+        while the page is not confirmed: after that nothing reads it again (F5 does). Nothing when no change came since
+        the last handled (a wake for one handled already), while another program is in front (it waits:
+        `_turns_beat`), or while the viewer stays black (`ui.live`'s black watch has it)."""
+        t = self._turn_state
+        win = getattr(self, "selected", None)
+        if win is None:
+            return
+        if win.hwnd != t.hwnd:
+            self._turns_watch(win.hwnd)  # (another viewer chosen since: followed from its frame there is)
+        hwnd = win.hwnd
+        now = time.monotonic()
+        change = wgc.last_change(hwnd)
+        newest = change[0] if change is not None else None
+        if not forced and (newest is None or newest <= t.seen_change):
+            return
+        if self._black_open():
+            return
+        if not window_exists(hwnd):
+            self._viewer_gone()
+            return
+        f = self._follower()
+        if f.owner == "other" and not f.unseen and not forced:
+            t.deferred = True
+            return
+        if not self._viewer_shows_book(win):
+            return
+        _count(t, "looks")
+        again = self.settings.auto_interval_ms / 1000
+        try:
+            image = self._capture(hwnd)
+        except CaptureError as e:
+            self._capture_failed(e)
+            f.look_at = now + again  # (looked at again while it lasts: covered, hidden)
+            return
+        _count(t, "captures")
+        frame = captured_frame(hwnd)
+        got = int(frame.change) if frame is not None else None
+        if got is not None:
+            t.seen_change = max(t.seen_change, got)
+        elif newest is not None:
+            t.seen_change = max(t.seen_change, newest)
+        thumb = _thumb(self, image)
+        if self._drew_nothing(thumb):  # (nothing drawn yet, a frame to wait out: the next changed frame tells)
+            if forced:
+                f.look_at = now + again
+            return
+        detail = _detail(self, image, self._area_box(image))
+        shown = t.shown
+        _count(t, "compares")
+        if shown is not None and image.size == shown.image.size and not frames_differ(shown.thumb, thumb,
+                                                                                       SAME_PICTURE):
+            sharp = sharper(shown.detail, detail)
+            if sharp:
+                self._drew_soft(shown.image, image)  # (the page come sharper: this viewer draws a page soft first)
+            if not sharp or shown.settled or shown.cached or (shown.gate is not None and shown.gate.confirmed):
+                self._turn_seen(thumb)
+                self._show_live(image, thumb)
+                f.seen = thumb
+                self._turns_same(shown, got, now)
+                return
+        leave = t.leave
+        if leave is not None and (got is None or got > leave.change):
+            t.leave = None  # (another picture after the input: the page it secured is left, before this one is had)
+            self._turns_leave(leave, now)
+        self._turn_seen(thumb)
+        self._show_live(image, thumb)
+        f.seen = thumb
+        look = getattr(self, "_look_now", None)
+        came = look.came if look is not None and look.image is image and look.came is not None else (
+            look.at if look is not None and look.image is image else now)
+        self._turns_new(image, thumb, detail, got, came, now)
+
+    def _turns_same(self, shown: Shown, got: int | None, now: float) -> None:
+        """A capture of the very picture on show: its newest change noted (its gate's *still* asks against it), its
+        gate told it is on show, and a page that waited for the worker or the models started now."""
+        t = self._turn_state
+        _count(t, "same")
+        if got is not None and shown.change is not None:
+            shown.change = max(shown.change, got)
+        if not shown.settled and t.settle_job is None:
+            self._turns_arm(shown, now)  # (its timer fired on a change not handled then: this was it)
+        gate = shown.gate
+        if gate is not None and gate.state == "pending":
+            look = getattr(self, "_look_now", None)
+            gate.seen(look.until if look is not None else now)
+        if shown.waiting and self.ready and not self.busy:
+            shown.waiting = False
+            self._turns_start(shown, settled=shown.settled)
+        elif not shown.started and not shown.waiting and shown.settled and not shown.held_soft and not shown.held:
+            self._turns_start(shown, settled=True)  # (asked again: a look once the models or a job were done)
+
+    def _turns_new(self, image: Image.Image, thumb: np.ndarray, detail: np.ndarray, got: int | None, came: float,
+                   now: float) -> None:
+        """Another picture than the page on show: that one let go (`_turns_let_go`), this one taken as the viewer's
+        page - back on the page a running job reads, that job's; else started (`_turns_start`) - and its settle timer
+        armed."""
+        t = self._turn_state
+        _count(t, "pictures")
+        old = t.shown
+        self._turns_disarm(t, left=False)
+        job = t.job_shown
+        confirmed = job is not None and (job.settled or (job.gate is not None and job.gate.confirmed))
+        if job is not None and (job is not old or confirmed) and self._page_job_runs() and self._on_job_page(image):
+            # (back on the page the running job reads before LEFT_PAGE_MS, or a picture of it a little apart - the
+            # pointer over it - once confirmed: it goes on, as if nothing had happened)
+            self._turns_disarm(t)
+            if got is not None and job.change is not None:
+                job.change = max(job.change, got)
+            t.shown = job
+            if not job.settled:
+                self._turns_arm(job, now)
+            return
+        if old is not None:
+            self._turns_let_go(old)
+        shown = Shown(image, thumb, detail, got, got, came)
+        t.shown = shown
+        self._turns_start(shown)
+        self._turns_arm(shown, now)
+
+    def _turns_let_go(self, old: Shown) -> None:
+        """The picture *old* is the viewer's page no more (another came): its job, started on a frame not confirmed,
+        dropped - nothing of it lasts (a turn's leave confirmed it first when a turn left it) - and what the window
+        held before it put back; a confirmed job of it that runs cancelled once the new picture has stayed
+        LEFT_PAGE_MS (`_turns_job_left`; at once when it is past its page)."""
+        t = self._turn_state
+        gate = old.gate
+        if gate is not None and gate.state == "pending":
+            _count(t, "dropped")
+            gate.drop()
+            if getattr(self, "_page_gate", None) is gate:
+                cancel = getattr(self, "_page_cancel", None)
+                if cancel is not None and not cancel.is_set():
+                    self._cancel_why = "page"
+                    cancel.set()
+                    sync = getattr(self, "_sync_stop", None)
+                    if sync is not None:
+                        sync()
+            if self._auto_last is old.thumb:
+                self._auto_last, self._auto_candidate = old.auto_last, old.candidate
+            if t.job_shown is old:
+                t.job_shown = None
+            return
+        if not self._page_job_runs() or not (t.job_shown is old or self._on_job_page(old.image)):
+            return  # (a job of its page - started here, or by F5 - runs: given LEFT_PAGE_MS to come back)
+        if self._job_past_its_page():
+            self._tail_gives_way()
+            t.job_shown = None
+            return
+        if t.left_job is None:
+            t.left_job = self.after(LEFT_PAGE_MS, self._turns_job_left)
+
+    def _turns_job_left(self) -> None:
+        """LEFT_PAGE_MS after a picture of another page came over a confirmed page job with no turn input: still not
+        back on the job's page, the job is cancelled as a turned page (its page caught by the backlog as ever)."""
+        t = self._turn_state
+        t.left_job = None
+        shown = t.shown
+        if not self._page_job_runs() or (shown is not None and self._on_job_page(shown.image)):
+            return
+        _count(t, "left_by_frames")
+        f = getattr(self, "_following", None)
+        if f is not None:
+            f.taken = None
+        self._cancel_page(turned=True)
+        t.job_shown = None
+        if shown is not None and not shown.started:
+            shown.waiting = True
+            self._queue("auto")  # (started once the worker is free of the job: `_run_queued`'s look)
+
+    def _turns_start(self, shown: Shown, settled: bool = False) -> None:
+        """The page *shown* started (Auto on): a page the cache holds whole drawn from it at once (no gate); else, on
+        a frame that is no soft one of a viewer seen to draw soft first and with nothing asked first (the viewer's
+        first page, a book to name), its job started at once with a gate confirmed by the settle timer - started
+        *settled*, once the timer fired, the gate is confirmed at once. While the worker or the models are busy it
+        waits for them (`_queue`: the look once they are free starts it)."""
+        t = self._turn_state
+        if not self.auto_var.get() or shown.started:
+            return
+        if self._held_in_viewer():
+            shown.held = True
+            return
+        shown.held = False
+        image, thumb, detail = shown.image, shown.thumb, shown.detail
+        if self.busy:
+            shown.waiting = True
+            self._queue("auto")
+            return
+        if not self.ready:
+            shown.waiting = True
+            self._take(image, thumb, detail)  # (queued for the models, or the book's name asked first: `_take`)
+            return
+        shown.waiting = False
+        soft = self._looks_soft(image)
+        if not soft and self._all_cached(image):
+            complete = self._completes()
+            took = self._take(image, thumb, detail, complete=False if complete else None)
+            shown.started = shown.cached = took == "started"
+            shown.complete = complete and shown.started
+            if shown.started:
+                _count(t, "cached")
+            return
+        win = self.selected
+        early = (bool(getattr(self.settings, "early_start", True)) and win is not None
+                 and getattr(self, "_enlarge_asked", None) == win.hwnd
+                 and getattr(self, "_start_pending", None) is None and not self._starts_book(image))
+        lets = getattr(self, "_pick_lets", None)
+        if lets is not None and not lets(image):
+            early = False
+        if not settled and soft:
+            shown.held_soft = True
+            return
+        if not settled and not early:
+            shown.later = True
+            return
+        gate = PageGate(0.0)
+        gate.follows = "keys"
+        gate.soft = soft
+        gate.detail = float(np.mean(detail)) if np.size(detail) else None
+        gate.crisp, gate.soft_below = self._soft_measure(image)
+        look = getattr(self, "_look_now", None)
+        look = look if look is not None and look.image is image else None
+        gate.frame_at = look.at if look is not None else None
+        gate.arrived_at = look.came if look is not None else None
+        if shown.change is not None:
+            gate.still = lambda: self._turns_still(shown)
+        shown.auto_last, shown.candidate = self._auto_last, self._auto_candidate
+        self._early_gate = gate
+        try:
+            took = self._take(image, thumb, detail)
+        finally:
+            self._early_gate = None
+        if took != "started" or getattr(self, "_page_gate", None) is not gate:
+            gate.drop()
+            if took == "started" and self._auto_last is thumb:
+                self._auto_last, self._auto_candidate = shown.auto_last, shown.candidate
+            return
+        _count(t, "started")
+        shown.gate, shown.started, shown.held_soft, shown.later = gate, True, False, False
+        t.job_shown = shown
+        if settled and gate.confirm():
+            _count(t, "confirmed")
+
+    def _turns_still(self, shown: Shown) -> bool:
+        """(the worker: `PageGate.still`) Whether the viewer has drawn no other picture since *shown*'s, in memory: the
+        capture's newest change is one found to be that very picture."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or shown.change is None:
+            return False
+        change = wgc.last_change(t.hwnd)
+        return change is not None and change[0] <= shown.change
+
+    # ------------------------------------------------------------------ the settle timer
+    def _turns_arm(self, shown: Shown, now: float) -> None:
+        """*shown*'s one settle timer: KEEP_SETTLES times settle_ms after its frame came."""
+        t = self._turn_state
+        if t.settle_job is not None:
+            try:
+                self.after_cancel(t.settle_job)
+            except Exception:  # noqa: BLE001
+                pass
+        wait = KEEP_SETTLES * self.settings.settle_ms / 1000 - max(0.0, now - shown.came)
+        t.settle_job = self.after(max(1, round(1000 * wait)), lambda: self._turns_settled(shown))
+
+    def _turns_disarm(self, t: TurnState, left: bool = True) -> None:
+        """The settle timer cancelled (and, *left*, the LEFT_PAGE_MS one)."""
+        self._turns_cancel(t, "settle_job")
+        if left:
+            self._turns_cancel(t, "left_job")
+
+    def _turns_cancel(self, t: TurnState, name: str) -> None:
+        """The timer *name* of *t* cancelled."""
+        job = getattr(t, name)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except Exception:  # noqa: BLE001
+                pass
+            setattr(t, name, None)
+
+    def _turns_settled(self, shown: Shown) -> None:
+        """*shown*'s settle timer fired: when no other picture came since (one that came and was not handled yet has
+        its own wake, which arms the timer anew), its frame is confirmed - what its job stores lasts, and a page done
+        before that is shown now (`_show_held`) -; a page that was to start once settled starts now, confirmed at
+        once; a page taken at once in translator mode is completed from its frame. Nothing else follows."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or not t.on:
+            return
+        t.settle_job = None
+        if t.shown is not shown:
+            return
+        change = wgc.last_change(t.hwnd)
+        if change is not None and shown.change is not None and change[0] > shown.change:
+            return  # (another picture not handled yet: its wake takes it)
+        if shown.held and self._held_in_viewer():
+            t.settle_job = self.after(self.settings.settle_ms, lambda: self._turns_settled(shown))
+            return  # (the button held in the viewer: settled once let go)
+        shown.settled = True
+        gate = shown.gate
+        if gate is not None and gate.state == "pending":
+            if gate.confirm():
+                _count(t, "confirmed")
+                held = getattr(self, "_show_held", None)
+                if held is not None:
+                    held(gate)
+                return
+            shown.gate, shown.started = None, False  # (its job gave the page up first)
+            if getattr(self, "_cancel_why", "") == "stop":
+                return
+        if shown.complete and shown.started:
+            shown.complete = False
+            if self.ready and not self.busy:
+                self._mark_taken(shown.image, shown.thumb, shown.detail)
+                self._start_translate(shown.image, thumb=shown.thumb, complete=True)
+            return
+        if not shown.started and not shown.waiting:
+            self._turns_start(shown, settled=True)
+
+    def _follows_keys(self) -> bool:
+        """Whether the following of the turns is on."""
+        t = getattr(self, "_turn_state", None)
+        return t is not None and t.on
+
+
+def keys_on(window: Any) -> bool:
+    """Whether *window* follows the turns by the keys (`TurnFollowMixin`), for `ui.live`'s hand-over."""
+    t = getattr(window, "_turn_state", None)
+    return t is not None and bool(t.on)

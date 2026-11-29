@@ -137,6 +137,10 @@ class TurnKeys:
         except Exception:  # noqa: BLE001 - never in the way of a key
             return None
 
+    def due(self) -> bool:
+        """Whether turns wait for the Tk thread (any thread: a look, no lock)."""
+        return bool(self._turns)
+
     def take(self) -> list[Turn]:
         """(the Tk thread) The turns queued since the last take, oldest first."""
         with self._lock:
@@ -174,9 +178,9 @@ class Hooks:
     """Windows' low-level keyboard and mouse hooks on a thread of their own with a message loop (see the module's
     notes), installed while *wanted*() (the viewer or TASlation is the foreground window: looked at at each change of
     the foreground and at each `refresh`), removed otherwise. Each key down and wheel tick goes to *turns*
-    (`TurnKeys.on_input`, timed) and to *recorder* (developer measuring's `devmeasure.InputWatch`: its ``key``, ``press``
-    and ``wheel``), either of which may be None; both may be set or changed while the thread runs. *viewer_root*() is
-    the viewer's top-level window (0: none)."""
+    (`TurnKeys.on_input`, timed) and to *recorder* (developer measuring's `devmeasure.InputWatch`: its ``key``,
+    ``press`` and ``wheel``), either of which may be None; both may be set or changed while the thread runs.
+    *viewer_root*() is the viewer's top-level window (0: none)."""
 
     def __init__(self, wanted: Callable[[], bool], viewer_root: Callable[[], int] | None = None,
                  turns: TurnKeys | None = None) -> None:
