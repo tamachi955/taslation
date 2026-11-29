@@ -4,10 +4,11 @@ frames every FRAME_STEP_MS); a new picture started at once on its first frame, i
 with no look (its gate asks the capture in memory), kept after the same fixed time as ever; a turn key leaving the page
 only once the viewer has drawn another picture - its job confirmed by the turn and cancelled as a turned page, a page
 with no job caught for good from the frame the turn secured, nothing for a picture still moving or a key the viewer
-ignored -; a confirmed job giving way to a picture of another page with no turn after LEFT_PAGE_MS; a sharper picture
-of the page read anew, after the confirmation too, and no answer to a turn. Parts of the App are borrowed onto the
-stand-in of tests/test_follow.py, its worker is tests/test_early_start.py's, time is a fake clock; the capture's
-frames, changes and the frame a turn secures are the test's (`wgc` stood in for)."""
+ignored -; a confirmed job giving way to a picture of another page with no turn after LEFT_PAGE_MS, never while the
+button is held in the viewer nor before the viewer answered its release; a sharper picture of the page read anew,
+after the confirmation too, and no answer to a turn. Parts of the App are borrowed onto the stand-in of
+tests/test_follow.py, its worker is tests/test_early_start.py's, time is a fake clock; the capture's frames, changes
+and the frame a turn secures are the test's (`wgc` stood in for)."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -340,4 +341,60 @@ def test_back_on_the_job_s_page_before_left_page_ms_the_job_goes_on(keys):
     two = worker.one("2")
     assert not two.cancel.is_set() and two.how == "done" and worker.of("3") == []
     assert _counts(w).get("left_by_frames", 0) == 0
+
+
+# ------------------------------------------------------------------ the button held in the viewer
+@pytest.mark.parametrize("answer_s", [0.3, 0.8])
+def test_a_page_dragged_and_let_go_keeps_its_job_until_the_viewer_answered_the_release(keys, monkeypatch, answer_s):
+    """A viewer that slides its page along with the pointer while the button is held (the stand-in's scenario "s"):
+    the frames of the drag are no page left - the confirmed job of the page goes on past LEFT_PAGE_MS, none is started
+    on them -, nor is the frame left as it was held once the button is up, until the viewer has answered; the page
+    snapped back is the job's page still."""
+    held = [False]
+    monkeypatch.setattr(live.overlay, "button_down", lambda: held[0])
+    w, worker = keys.make(ask_s=2.5)  # (page 2's job runs on through the drag)
+    two = _page(2)
+    keys.show(w, (0.0, "2", two), run=0.3 + 0.9)
+    job = worker.one("2")
+    assert job.gate.confirmed and job.how is None
+    held[0] = True
+    keys.show(w, (0.0, "slid", _page(50)), (0.1, "slid", _page(51)), run=0.75)  # (held well past LEFT_PAGE_MS)
+    assert not job.cancel.is_set()
+    held[0] = False  # let go short of the edge: the frame stays as it was held until the viewer draws the page back
+    keys.show(w, (answer_s - 0.3, "2", two), run=answer_s - 0.01)
+    assert not job.cancel.is_set() and job.how is None, answer_s
+    keys.clock.run(4)
+    assert job.how == "done" and [j.name for j in worker.jobs] == ["1", "2"] and worker.kept == ["1", "2"]
+    assert _counts(w).get("left_by_frames", 0) == 0
+
+
+def test_a_picture_let_go_with_no_answer_from_the_viewer_yet_is_not_read(keys, monkeypatch):
+    """The frame a drag left as it was is not started once the button is up before the viewer has answered the
+    release (here 0.8 s later, the page snapped back): nothing is asked for a frame of the slide."""
+    held = [False]
+    monkeypatch.setattr(live.overlay, "button_down", lambda: held[0])
+    w, worker = keys.make()
+    two = _page(2)
+    keys.show(w, (0.0, "2", two), run=0.3 + 1.5)  # (page 2 read, asked and kept)
+    held[0] = True
+    keys.show(w, (0.0, "slid", _page(50)), run=0.3 + 1.5)  # (dragged, then held still)
+    held[0] = False
+    keys.show(w, (0.5, "2", two), run=3.0)
+    assert [j.name for j in worker.jobs] == ["1", "2"] and worker.kept == ["1", "2"]
+
+
+def test_a_picture_let_go_and_never_answered_is_the_page_once_release_answer_ms_has_passed(keys, monkeypatch):
+    held = [False]
+    monkeypatch.setattr(live.overlay, "button_down", lambda: held[0])
+    w, worker = keys.make()
+    keys.show(w, (0.0, "2", _page(2)), run=0.3 + 1.5)
+    held[0] = True
+    keys.show(w, (0.0, "slid", _page(50)), run=0.3 + 1.5)
+    held[0] = False
+    let_go = keys.clock.now
+    keys.clock.run(live.RELEASE_ANSWER_MS / 1000 - 0.15)
+    assert worker.of("slid") == []
+    keys.clock.run(2)
+    slid = worker.one("slid")  # (a viewer that keeps the page where it was dragged: it is the page at rest then)
+    assert slid.start - let_go < live.RELEASE_ANSWER_MS / 1000 + 0.11 and slid.gate.confirmed
 

@@ -38,7 +38,9 @@ TASlation sees the key first (`capture.turnkeys`).
   soft first (`_drew_soft`) - its soft pictures are started once settled, never drawn from the cache, and never
   confirmed by a turn. A picture of another page while a confirmed job runs with no turn input (a click in the viewer,
   a slide) cancels that job once it has stayed LEFT_PAGE_MS (one one-shot timer; back on the job's page before that,
-  nothing), as `ui.live` does.
+  nothing), as `ui.live` does - never while the button is held in the viewer (a page dragged along with the pointer)
+  nor before the viewer has answered its release (RELEASE_ANSWER_MS at most): no picture of that time is a page at
+  rest, none is started (`_turns_unanswered`).
 * Nothing polls the viewer's frames: no frame count is looked at, no capture is made but for a changed frame, a look
   asked for (TASlation or the viewer back in front, the viewer's window moved or renamed, the capture area changed, a
   page waiting for the worker or the models, F5's own capture) and the secured frame cut to the client area where the
@@ -74,7 +76,8 @@ from ..capture.windows import captured_frame, frame_image, window_pid
 from ..frames import frames_differ, sharper
 from ..pipeline import PageGate
 from . import seethrough
-from .live import KEEP_SETTLES, LEFT_PAGE_MS, SAME_PICTURE, _detail, _facts, _thumb
+from .constants import FOLLOW_STEP_MS
+from .live import KEEP_SETTLES, LEFT_PAGE_MS, RELEASE_ANSWER_MS, SAME_PICTURE, _detail, _facts, _thumb
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +111,7 @@ class Shown:
     waiting: bool = False  # waits for the worker or the models (`_queue`: the look once they are free starts it)
     later: bool = False  # started once settled (no early start: the first page of a viewer, a book to name, ...)
     held_soft: bool = False  # looks soft on a viewer seen to draw soft first: started once settled, its gate soft
-    held: bool = False  # the button held in the viewer: started once let go and settled
+    held: bool = False  # the button held in the viewer: started once let go, answered and settled
     settled: bool = False  # its settle timer fired with no changed frame since
     auto_last: Any = None  # (what the window held before it was taken: put back when it is dropped)
     candidate: Any = None
@@ -204,6 +207,9 @@ class TurnState:
     seen_change: int = 0  # the newest change of the capture handled
     deferred: bool = False  # a changed frame came while another program was in front
     revived_at: float | None = None  # the last look for a capture session of the viewer that had ended (`_turns_beat`)
+    # the last moment the button was seen held down in the viewer, until the viewer answered its release with another
+    # picture (`_turns_held`, `_turns_unanswered`)
+    held_at: float | None = None
     counts: dict[str, float] = field(default_factory=dict)  # (the analysis log's: `TurnFollowMixin._turns_counters`)
     catcher: ThreadPoolExecutor | None = None
     catching: int = 0  # catches of frames with no job waiting or under way
@@ -562,7 +568,8 @@ class TurnFollowMixin:
         the thumbnail, `frames.sharper`: a viewer that draws a page soft first, `_drew_soft`) is another picture of
         it, but no answer to a turn waiting - the viewer finishing the page the reader leaves -: before its
         confirmation its job is dropped and the page started on the sharper one, after it the page is read anew from
-        it (`_turns_sharper`). Nothing when no change came since the last handled (a wake for one handled already),
+        it (`_turns_sharper`). Another picture with the button up is the viewer's answer to its release
+        (`_turns_unanswered`). Nothing when no change came since the last handled (a wake for one handled already),
         while another program is in front (it waits: `_turns_beat`), or while the viewer stays black (`ui.live`'s
         black watch has it)."""
         t = self._turn_state
@@ -611,6 +618,7 @@ class TurnFollowMixin:
         detail = _detail(self, image, self._area_box(image))
         shown = t.shown
         _count(t, "compares")
+        held = self._turns_held(now)
         page = shown is not None and image.size == shown.image.size and not frames_differ(shown.thumb, thumb)
         sharp = page and shown is not None and sharper(shown.detail, detail)
         if sharp and shown is not None:
@@ -621,6 +629,8 @@ class TurnFollowMixin:
             f.seen = thumb
             self._turns_same(shown, got, now, image, thumb)
             return
+        if not held:
+            t.held_at = None  # (another picture with the button up: the viewer has answered its release)
         leave = t.leave
         if leave is not None and sharp and got is not None:
             leave.upto = max(leave.upto, got)  # (the page the input secured come sharper: no answer to it)
@@ -753,11 +763,18 @@ class TurnFollowMixin:
 
     def _turns_job_left(self) -> None:
         """LEFT_PAGE_MS after a picture of another page came over a confirmed page job with no turn input: still not
-        back on the job's page, the job is cancelled as a turned page (its page caught by the backlog as ever)."""
+        back on the job's page, the job is cancelled as a turned page (its page caught by the backlog as ever). Not
+        while the button is held in the viewer - a page some viewers drag along with the pointer, out of its place,
+        and turn once it is let go at the screen's edge -, nor until the viewer has answered its release
+        (`_turns_unanswered`): looked at again every FOLLOW_STEP_MS meanwhile, as `ui.live`'s frames have it."""
         t = self._turn_state
         t.left_job = None
         shown = t.shown
         if not self._page_job_runs() or (shown is not None and self._on_job_page(shown.image)):
+            return
+        now = time.monotonic()
+        if self._turns_held(now) or self._turns_unanswered(now):
+            t.left_job = self.after(FOLLOW_STEP_MS, self._turns_job_left)
             return
         _count(t, "left_by_frames")
         f = getattr(self, "_following", None)
@@ -774,13 +791,18 @@ class TurnFollowMixin:
         a frame that is no soft one of a viewer seen to draw soft first and with nothing asked first (the viewer's
         first page, a book to name), its job started at once with a gate confirmed by the settle timer - started
         *settled*, once the timer fired, the gate is confirmed at once. While the worker or the models are busy it
-        waits for them (`_queue`: the look once they are free starts it). A page come sharper after its confirmation
-        has what the job on its soft picture stored anew dropped first (`Shown.forget`)."""
+        waits for them (`_queue`: the look once they are free starts it). A picture of the button held in the viewer,
+        or let go with no answer from the viewer yet (`_turns_unanswered`), is no page at rest: started once it is
+        answered or RELEASE_ANSWER_MS has passed with none, and settled (`_turns_settled`). A page come sharper after
+        its confirmation has what the job on its soft picture stored anew dropped first (`Shown.forget`)."""
         t = self._turn_state
         if not self.auto_var.get() or shown.started:
             return
-        if self._held_in_viewer():
+        now = time.monotonic()
+        if self._turns_held(now) or self._turns_unanswered(now):
             shown.held = True
+            if t.settle_job is None and t.shown is shown:
+                t.settle_job = self.after(FOLLOW_STEP_MS, lambda: self._turns_settled(shown))
             return
         shown.held = False
         image, thumb, detail = shown.image, shown.thumb, shown.detail
@@ -855,6 +877,21 @@ class TurnFollowMixin:
         change = wgc.last_change(t.hwnd)
         return change is not None and change[0] <= shown.change
 
+    def _turns_held(self, now: float) -> bool:
+        """Whether the button is held down in the viewer now (`ui.live._held_in_viewer`, read only); the moment noted
+        when it is (`TurnState.held_at`)."""
+        if not self._held_in_viewer():
+            return False
+        self._turn_state.held_at = now
+        return True
+
+    def _turns_unanswered(self, now: float) -> bool:
+        """Whether the button was let go in the viewer less than RELEASE_ANSWER_MS ago with no other picture since
+        (`_turns_frame` forgets the press at the first): the viewer has not answered the release yet, and its picture
+        is no page at rest (as `ui.live._release_unanswered`)."""
+        at = self._turn_state.held_at
+        return at is not None and now - at < RELEASE_ANSWER_MS / 1000
+
     # ------------------------------------------------------------------ the settle timer
     def _turns_arm(self, shown: Shown, now: float) -> None:
         """*shown*'s one settle timer: KEEP_SETTLES times settle_ms after its frame came."""
@@ -887,7 +924,10 @@ class TurnFollowMixin:
         """*shown*'s settle timer fired: when no other picture came since (one that came and was not handled yet has
         its own wake, which arms the timer anew), its frame is confirmed - what its job stores lasts, and a page done
         before that is shown now (`_show_held`) -; a page that was to start once settled starts now, confirmed at
-        once; a page taken at once in translator mode is completed from its frame. Nothing else follows."""
+        once; a page taken at once in translator mode is completed from its frame. A picture of the button held in the
+        viewer is looked at again every FOLLOW_STEP_MS until it is let go and the viewer has answered the release, or
+        RELEASE_ANSWER_MS has passed with no answer (`_turns_unanswered`): a page snapped back or turned by the release
+        is another picture, and its own. Nothing else follows."""
         t = getattr(self, "_turn_state", None)
         if t is None or not t.on:
             return
@@ -897,9 +937,10 @@ class TurnFollowMixin:
         change = wgc.last_change(t.hwnd)
         if change is not None and shown.change is not None and change[0] > shown.change:
             return  # (another picture not handled yet: its wake takes it)
-        if shown.held and self._held_in_viewer():
-            t.settle_job = self.after(self.settings.settle_ms, lambda: self._turns_settled(shown))
-            return  # (the button held in the viewer: settled once let go)
+        now = time.monotonic()
+        if shown.held and (self._turns_held(now) or self._turns_unanswered(now)):
+            t.settle_job = self.after(FOLLOW_STEP_MS, lambda: self._turns_settled(shown))
+            return  # (the button held in the viewer, or let go with no answer yet: no page at rest)
         shown.settled = True
         gate = shown.gate
         if gate is not None and gate.state == "pending":

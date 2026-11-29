@@ -483,7 +483,9 @@ on unchanged (`CallNextHookEx`: nothing swallowed, nothing sent again); TASlatio
   capture's newest frame by reference. The page is left once the viewer draws another picture after the input; none
   within `page_turn_wait_ms` (a key at the last page, one the viewer ignored) and the page stays as it is. A click that
   turns the page (a viewer's side arrow, a click on its page) is no turn here: its job gives way to the new picture
-  after `LEFT_PAGE_MS`, and the page it leaves is caught only when its frame was confirmed.
+  after `LEFT_PAGE_MS`, and the page it leaves is caught only when its frame was confirmed. While the button is held
+  in the viewer (a page dragged along with the pointer) and until the viewer has answered its release
+  (`RELEASE_ANSWER_MS` at most), no job gives way and no picture is started.
 * The page left: its job confirmed by the turn when it was not yet and cancelled as a turned page (the backlog catches
   it for good); a page with no job on it - flipped past while the worker was busy - caught for good from the frame the
   turn held (`backlog.catch_frame`); nothing for a picture that changed less than `STILL_MS` (50 ms) before the input
