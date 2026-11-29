@@ -556,7 +556,15 @@ def test_a_page_s_sharp_picture_the_same_as_its_soft_one_on_the_thumbnail_is_sti
     sharp = _page(8)
     soft = sharp.filter(ImageFilter.GaussianBlur(1.0))
     keys.press(w, keys.clock.now + 0.2)
-    keys.show(w, (0.0, "8s", soft), (1.2 if late else 0.3, "8", sharp), run=3.0)
+    if late:
+        keys.show(w, (0.0, "8s", soft), (1.2, "8", sharp), run=3.0)
+    else:
+        keys.show(w, (0.0, "8s", soft), run=0.4)
+        for _i in range(3):
+            w._turns_look()  # (a look asked for captures the very frame again: nothing worked out for it)
+            keys.clock.run(0.02)
+        assert _counts(w).get("opener_looked", 0) == 0 and _counts(w)["same"] >= 3
+        keys.show(w, (-0.3, "8", sharp), run=3.0)
     assert worker.one("8").gate.confirmed and worker.kept[-1] == "8" and _counts(w)["opener_looked"] == 1
     if late:  # (the page's first picture read once it had settled, the sharp one read anew after the confirmation)
         assert worker.one("8s").gate.confirmed_at is not None and _counts(w)["sharper"] == 1

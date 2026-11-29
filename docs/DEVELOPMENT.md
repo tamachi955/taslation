@@ -507,7 +507,8 @@ nothing.
   and the page started anew on it -; after an input the first picture that is no picture of the page on show is the next
   page, started at once - on a viewer that draws soft first its first picture is its soft one, held until the page's
   next picture comes or it has settled, never read nor confirmed by a turn (a next picture the same on the thumbnail is
-  looked at by its detail, `OPENER_LOOKS` of them at most: line art drawn soft keeps its means), and a turn that leaves
+  looked at by its detail when it is a frame of its own - a look asked for captures the very frame again -,
+  `OPENER_LOOKS` of them at most: line art drawn soft keeps its means), and a turn that leaves
   a page still soft keeps nothing of it (`soft`). After the page's confirmation with no input since, a picture of it is
   the one comparison by fine detail left for a page at rest (`_turns_after_confirmation`): the page come sharper is read
   anew (`READ_SHARPER_ANEW`, the one switch) - what the job on the soft picture kept taken back or dropped from the

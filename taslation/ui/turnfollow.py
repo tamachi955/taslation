@@ -772,7 +772,7 @@ class TurnFollowMixin:
         held = self._turns_held(now)
         size = shown is not None and image.size == shown.image.size
         if size and not frames_differ(shown.thumb, thumb, SAME_PICTURE) and not (
-                t.soft_first is True and shown.opens and self._turns_opener_sharper(shown, image)):
+                t.soft_first is True and shown.opens and self._turns_opener_sharper(shown, image, got)):
             self._turns_seen_live(image, thumb)
             self._turns_same(shown, got, now, image, thumb)
             return
@@ -840,14 +840,18 @@ class TurnFollowMixin:
             _count(t, "came_sharper")
             self._turns_learn(True)
 
-    def _turns_opener_sharper(self, shown: Shown, image: Image.Image) -> bool:
+    def _turns_opener_sharper(self, shown: Shown, image: Image.Image, got: int | None) -> bool:
         """(a viewer known to draw a page soft first) Whether *image*, the same picture as *shown* - a page's first
         picture, its soft one - on the thumbnail, is its sharp one all the same (`frames.sharper` of their fine
-        detail): a page of line art drawn soft keeps its means, and the two can lie within SAME_PICTURE (0.42 for one
-        of tests/test_follow.py's plain pages drawn from a picture 3 times smaller), where the sharp picture would be
-        taken for the pointer and the soft one read. Only for the page's first picture, whose next picture is the one
-        place this can be, and OPENER_LOOKS times at the most (counted: ``opener_looked``): the pointer moved over the
-        page is the rest."""
+        detail): a page of line art drawn soft keeps its means, and the two can lie within SAME_PICTURE (0.33-0.40
+        for tests/test_follow.py's plain pages blurred by 1 px; 0.42 for one of them drawn from a picture 3 times
+        smaller, in see-through mode's steady part), where the sharp picture would be taken for the pointer and the
+        soft one read. Only for the page's first picture, whose next picture is the one place this can be, for a frame
+        of its own (*got*, the capture's change, past the picture's: a look asked for - the lettering drawn, TASlation
+        in front - captures the very frame again), and OPENER_LOOKS times at the most (counted: ``opener_looked``):
+        the pointer moved over the page is the rest."""
+        if got is not None and shown.change is not None and got <= shown.change:
+            return False  # (no frame since: the very picture)
         if shown.looked >= OPENER_LOOKS:
             return False
         shown.looked += 1
