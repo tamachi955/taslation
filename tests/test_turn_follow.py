@@ -398,3 +398,14 @@ def test_a_picture_let_go_and_never_answered_is_the_page_once_release_answer_ms_
     slid = worker.one("slid")  # (a viewer that keeps the page where it was dragged: it is the page at rest then)
     assert slid.start - let_go < live.RELEASE_ANSWER_MS / 1000 + 0.11 and slid.gate.confirmed
 
+
+# ------------------------------------------------------------------ what a driver waits out
+def test_the_following_tells_a_driver_what_is_still_to_come(keys):
+    w, _worker = keys.make()
+    assert not w._turns_pending()
+    keys.viewer.frames.append((keys.clock.now, _page(2)))  # (a changed frame, not handled yet)
+    assert w._turns_pending()
+    w._turns_wake()
+    assert w._turns_pending()  # (its picture not settled: its timer armed)
+    keys.clock.run(KEEP_S + 0.05)
+    assert not w._turns_pending()

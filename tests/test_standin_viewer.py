@@ -427,6 +427,32 @@ def test_a_lead_says_each_turn_of_the_script_first_and_the_driver_hands_the_wind
     assert out["following"] == {"looks": 2.0} and "following" not in off.report(app, [], 0.0, 1000.0)
 
 
+def test_the_window_is_at_rest_only_once_the_following_of_the_turns_has_nothing_still_to_come():
+    """(`Director.idle`, `Director.rested_since_resize`: a window resized for the next scenario, its new frame not
+    seen yet by the following of the turns, was called at rest, and the next scenario's turn cut its page short - e's
+    last page before f2 here, x's on GitHub's runners)"""
+    pending = [True]
+    app = SimpleNamespace(ready=True, busy=False, _queued=None, _following=SimpleNamespace(op=None), _early=None,
+                          _turns_pending=lambda: pending[0])
+    director = SimpleNamespace(app=app)
+    assert not standin_e2e.Director.idle(director)
+    pending[0] = False
+    assert standin_e2e.Director.idle(director)
+    del app._turns_pending  # (a window without it: as before)
+    assert standin_e2e.Director.idle(director)
+    # the narrow window's scenario: released once the window has been at rest IDLE_S since the new size was said
+    director = SimpleNamespace(events=[{"ev": "draw"}], resize_from=1, idle_since=100.0, resized_at=float("-inf"))
+    director.resized = lambda: standin_e2e.Director.resized(director)
+    rested = lambda now: standin_e2e.Director.rested_since_resize(director, now)  # noqa: E731
+    assert not rested(105.0)  # (no size said yet)
+    director.events.append({"ev": "size"})
+    assert not rested(105.0) and not rested(105.0 + standin_e2e.IDLE_S - 0.1)  # (at rest since before the change)
+    assert rested(105.0 + standin_e2e.IDLE_S)
+    director.idle_since = 106.0  # (busy with the page at its new size, at rest again since)
+    assert not rested(107.5) and rested(106.0 + standin_e2e.IDLE_S)
+    assert director.resized_at == float("-inf")  # (the moment of the picture at the new size is `pull`'s own)
+
+
 def test_the_tab_steps_are_the_stand_in_s_own_and_the_book_s_own_window_waits_held(tmp_path):
     from urllib.parse import parse_qs, urlparse
 

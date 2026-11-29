@@ -966,3 +966,17 @@ class TurnFollowMixin:
         """Whether the following of the turns is on."""
         t = getattr(self, "_turn_state", None)
         return t is not None and t.on
+
+    def _turns_pending(self) -> bool:
+        """Whether the following of the turns has something still to come (numbers only, what a driver of the window
+        waits out before it calls the window at rest, as it waits out `ui.live`'s operation of the frames - the
+        stand-in's, `tools/standin_e2e.py`): a changed frame not handled yet, a picture not settled (its timer armed),
+        a turn input whose page is not left, a confirmed job's LEFT_PAGE_MS. False while it is off."""
+        t = getattr(self, "_turn_state", None)
+        if t is None or not t.on:
+            return False
+        if t.settle_job is not None or t.left_job is not None or t.leave is not None:
+            return True
+        change = wgc.last_change(t.hwnd) if t.hwnd else None
+        return change is not None and change[0] > t.seen_change
+

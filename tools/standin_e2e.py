@@ -3434,10 +3434,16 @@ class Director:
 
     # the scenarios
     def idle(self) -> bool:
+        """Whether the window is at rest: ready, no job, nothing queued, nothing followed - the frames' operation
+        (`ui.live`), or what the following of the turns still has to come (`TurnFollowMixin._turns_pending`: a changed
+        frame not handled, a picture not settled, a turn's page not left; without it a window resized for the next
+        scenario was called at rest before it had even seen the new frame)."""
         app = self.app
         f = getattr(app, "_following", None)
+        pending = getattr(app, "_turns_pending", None)
         return bool(app.ready and not app.busy and app._queued is None
-                    and (f is None or f.op is None) and getattr(app, "_early", None) is None)
+                    and (f is None or f.op is None) and getattr(app, "_early", None) is None
+                    and not (callable(pending) and pending()))
 
     def step(self) -> None:
         now = time.monotonic()
@@ -3478,7 +3484,7 @@ class Director:
             elif seg.name == "tab0":  # (a start with another tab on show: no page read before the book's tab is back)
                 go = ready_go and rested and self.pick_waited()
             elif seg.name in NARROW:
-                go = ready_go and rested and self.resized()
+                go = ready_go and self.rested_since_resize(now)
             elif seg.name in WINDOW_STEPS and self.mon is not None:
                 go = ready_go and self.mon.ready(seg.name, rested)
             elif seg.name in K_PACES:  # (each pace on its own: the backlog of the one before done)
@@ -3569,6 +3575,7 @@ class Director:
             self.mon.begin(seg.name)
         elif seg.name in NARROW and seg is next(x for x in self.segments if x.name in NARROW):
             self.resize_from = len(self.events)  # (f3 after f2: the stand-in is narrow already, resized since)
+            self.size_seen_at = None
             hwnd = self.browser.hwnd
             if hwnd and self.guard.is_viewer(hwnd):
                 self.notes.act(seg.name, "narrow window")
@@ -3587,6 +3594,18 @@ class Director:
 
     def resized(self) -> bool:
         return any(e["ev"] == "size" for e in self.events[getattr(self, "resize_from", len(self.events)):])
+
+    def rested_since_resize(self, now: float) -> bool:
+        """Whether the stand-in has said its new size (`resized`) and the window has been at rest IDLE_S since it was
+        first seen so: the stand-in says it before the window can have captured a frame of that size, and a window at
+        rest since before the change was called at rest at once - f2's first turn came 0.16-0.25 s after the narrow
+        window, before the window had even started the page at its new size, and cut that page short (the scenario
+        before f2 lost its last page: e's here, x's on GitHub's runners)."""
+        if not self.resized():
+            return False
+        if getattr(self, "size_seen_at", None) is None:
+            self.size_seen_at = now  # (not `resized_at`: the moment of the picture at the new size, `pull`'s)
+        return self.idle_since is not None and now - max(self.idle_since, self.size_seen_at) >= IDLE_S
 
     def finish(self) -> None:
         """The last scenario over and the window at rest: the last picture, the System page's facts; the loop
