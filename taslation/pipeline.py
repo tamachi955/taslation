@@ -1064,6 +1064,12 @@ class PageGate:
         # (when the look whose capture the job reads began, `ui.live.Look.at`: before *shown_since* by the window's own
         # work on the frame - its thumbnail, its detail, the live view, the take -; the analysis log's, `backlog`)
         self.frame_at: float | None = None
+        # (when that very frame came to the capture, `ui.live.Look.came`: `capture.frame_arrived` of the look's frame
+        # count, known only where the count was the same right after the capture as before it - so that the capture is
+        # that frame -; before *frame_at* by as long as the window took to look at the new frame, a frame step and more
+        # while it worked out the frame before. From then on it was the capture's latest frame: what `frame_held_ms`
+        # counts from; None where not known)
+        self.arrived_at: float | None = None
         self.confirmed_since: float | None = None  # (when confirmed: the analysis log's ms of a page turned past)
         self.gone_at: float | None = None  # (when it was dropped: how long the frame was on show, `backlog`)
         self.gone_by = ""  # (who dropped it: "window" - its frame changed, the follow ended -, "worker", "taken back")
@@ -1168,8 +1174,9 @@ class PageGate:
     def shown_until(self, at: float) -> None:
         """(the window) The frame the job reads was the capture's latest until *at*: the viewer's next frame came then
         (`capture.frame_arrived`), found by a look that may now find another picture and drop the gate
-        (`ui.live._frame_left`). What `held_ms` counts - the frame was on show that long, as a look of the window's
-        at that moment would have found -, never what `on_show` answers: by now another picture may be on show."""
+        (`ui.live._frame_left`). What `frame_held_ms` and `held_ms` count to - the frame was on show that long, as a
+        look of the window's at that moment would have found -, never what `on_show` answers: by now another picture
+        may be on show."""
         with self._cond:
             if at > self._until:
                 self._until = at
@@ -1190,11 +1197,43 @@ class PageGate:
     def held_ms(self) -> float:
         """How long after the job began on its frame (``shown_since``) that frame was last known on show, in ms: a look
         of the window's that found it (`seen`), or the viewer's next frame after the last capture that showed it
-        (`shown_until`: up to then it was the capture's latest frame); 0 when neither says so. A frame a turn's
-        animation passes through is followed by another at the viewer's next refresh, which drops it; a page at rest
-        is seen again (`backlog`: caught on sight)."""
+        (`shown_until`: up to then it was the capture's latest frame); 0 when neither says so. The analysis log's
+        ``held_ms``, counted as it was before 2026-11-29's second change, so that sessions before and after compare;
+        what decides a catch on sight is `frame_held_ms`, counted from the frame's own arrival."""
         known = max(self._seen, self._until)
         return max(0.0, (known - self.shown_since) * 1000.0) if known != float("-inf") else 0.0
+
+    @property
+    def held_since(self) -> float:
+        """The moment from which `frame_held_ms` counts: when the frame itself came to the capture (``arrived_at``),
+        else when the look that captured it began (``frame_at``: after the frame came, by as long as the window took to
+        look at it), else the job's start on it (``shown_since``: a gate no look of the window's told of its frame's
+        capture)."""
+        for at in (self.arrived_at, self.frame_at):
+            if isinstance(at, (int, float)) and not isinstance(at, bool):
+                return float(at)
+        return self.shown_since
+
+    @property
+    def held_from(self) -> str:
+        """Which moment `held_since` is: "arrival" (``arrived_at``), "capture" (``frame_at``) or "job"
+        (``shown_since``) - the analysis log's ``held_from``."""
+        for at, name in ((self.arrived_at, "arrival"), (self.frame_at, "capture")):
+            if isinstance(at, (int, float)) and not isinstance(at, bool):
+                return name
+        return "job"
+
+    @property
+    def frame_held_ms(self) -> float:
+        """How long the viewer held the frame the job reads, in ms: from the moment that frame came to the capture
+        (`held_since`: its arrival, else the look that captured it, else the job's start) to the last moment it was
+        known on show (as `held_ms`: a look of the window's that found it, or the viewer's next frame after the last
+        capture that showed it); 0 when neither says so. A frame a turn's animation passes through is followed by
+        another at the viewer's next refresh, which drops it; a page at rest is seen again (`backlog`: caught on sight
+        once it is HELD_AT_LEAST_MS). Unlike `held_ms`, the window's own work on the frame before the job began on it -
+        51-60 ms on an owner's viewer of 2026-11-29 - counts: the viewer held the frame all that time too."""
+        known = max(self._seen, self._until)
+        return max(0.0, (known - self.held_since) * 1000.0) if known != float("-inf") else 0.0
 
     def seen_since(self, at: float) -> bool:
         """Whether the frame is known on show at *at* or later (`seen`), or kept; never once it is dropped."""

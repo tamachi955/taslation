@@ -446,17 +446,26 @@ of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines
   turned away from while at work: how it was caught (`caught`: `sealed` for good, `on_sight`, or false), the condition
   of a catch for good that failed first (`no_gate`, `soft`, `not_settled`, `not_confirmed`, `not_sealed`, `caps`, ...)
   and why it was not caught on sight (`sight_why`: `off`, `soft`, `taken_back`, `not_held`, `moment`, `caps`, ...), the
-  ms on show by the turn since its job began and since its confirmation, how long after its job's start its frame was
-  last known on show and by how many looks it was still seen (`held_ms`, `seen`), the ms from the last such look to
-  the turn (`seen_to_turn_ms`), from its job's start to the viewer's next frame after it (`next_frame_ms`, with the
-  viewer's frames counted) and from the look that captured it to its job's start (`frame_ms`), its frame's mean
-  detail, crispness and soft threshold; a
+  ms on show by the turn since its job began and since its confirmation, how long the viewer held its frame from the
+  moment it came to the capture and from what that is counted (`frame_held_ms`, `held_from`: `arrival`, `capture` or
+  `job` - what a catch on sight is judged by, HELD_AT_LEAST_MS -), how long after its job's start it was last known on
+  show (`held_ms`, counted as in the lines before 2026-11-29's second change, so that sessions before and after
+  compare) and by how many looks it was still seen (`seen`), the ms from the last such look to the turn
+  (`seen_to_turn_ms`), from its job's start to the viewer's next frame after it (`next_frame_ms`, with the viewer's
+  frames counted), from the look that captured it to its job's start (`frame_ms`) and from the frame's arrival to that
+  look (`arrival_ms`), its frame's mean detail, crispness and soft threshold; a
   `sight_check` line for each page caught on sight shown again (kept or thrown away, why - `same`, `sharper`,
-  `differs`, `size`, ... -, the two frames' mean detail, the ms of work thrown away) and a `sight_let_go` line for each
-  let go at the caps; and a `"type": "behind"` line for each step of the backlog, never among the pages on show.
+  `differs`, `size`, ... -, the two frames' mean detail, the ms of work thrown away; for `size` the two sizes,
+  `size_then` and `size_now`; for `units` which condition of the match failed first, `unit_why` - `count`, `index`,
+  `box`, `aspect`, `fingerprint` -, at which unit, `unit_at`, the units then and now, and over the units compared the
+  largest box difference in px, `box_px`, aspect difference, `aspect_diff`, and fingerprint distance, `distance`, with
+  the distance allowed, `within`; a page job's `lent` of `size` or `units` has the same in `lent_apart`) and a
+  `sight_let_go` line for each let go at the caps; and a `"type": "behind"` line for each step of the backlog, never
+  among the pages on show.
   `tools/analysis_summary.py` prints them in a block apart (`analysis.behind_lines`): the pages turned past, caught for
   good, caught on sight and not caught (by why, and why not on sight), then of those caught on sight how many were
-  checked (kept, thrown away by why), let go over the caps and never shown again, with the seconds of work thrown away.
+  checked (kept, thrown away by why), let go over the caps and never shown again, with the seconds of work thrown away,
+  and the checks and lends refused for other page units by `unit_why`, with the largest differences.
 * **The input record** (`input.jsonl`): which page the person asked for and when (ms), so that `tools/analysis_summary.py
   SESSION_FOLDER` can time each turn from the press to its first lettering and to its end (median, 90th percentile, the
   10 slowest with their page's facts). Its limits are not negotiable: keys are recorded only while the viewer's window

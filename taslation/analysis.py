@@ -37,18 +37,24 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
   counted by code;
 * for a page job of normal reading (`backlog.Tracking`), what the work behind the reader gave it (`fact`): ``lent``
   (what `backlog.Backlog.lend` said: "reused" - its regions as read before, nothing found or read on its frame -,
-  "partial", or why not: "none", "frame", "size", "units", "settings") and ``behind_did`` (what the backlog had done of
-  the page before it came on show: "read", "translated" or "none"), so that a page shown again from the backlog's
-  work - ``cached`` with nothing read - says where it came from.
+  "partial", or why not: "none", "frame", "size", "units", "settings"; for "size" and "units" ``lent_apart``, what was
+  apart in numbers as a ``sight_check`` line has it) and ``behind_did`` (what the backlog had done of the page before
+  it came on show: "read", "translated" or "none"), so that a page shown again from the backlog's work - ``cached``
+  with nothing read - says where it came from.
 
 The work behind the reader writes lines of its own, never mixed into the pages': a ``turned_past`` line for each page
 the reader turned past (`turned_past`: caught for good, on sight or not and, when not for good, the condition that
 failed first - no gate, soft, not settled, not confirmed, not sealed, the caps -, the ms its frame had been on show by
-the turn since its job began on it and since its confirmation, the ms and looks it was seen held, the ms from the last
-such look to the turn, from its job's start to the viewer's next frame and of the window's own work on its frame before
-the job began, its fine detail and the soft threshold it was compared with), a ``sight_check`` line for each page
-caught on sight shown again (`sight_check`: kept or thrown away, why, the two frames' detail, the ms of work thrown
-away), a ``sight_let_go`` line for each one let go over the caps, and a ``behind`` line for each step of the backlog's
+the turn since its job began on it and since its confirmation, the ms the viewer held its frame from its arrival at
+the capture - else from the look that captured it, else from its job's start: ``frame_held_ms``, ``held_from``, what
+a catch on sight is judged by - and from its job's start (``held_ms``, as lines before 2026-11-29's second change
+count it), the looks it was seen held by, the ms from the last such look to the turn, from its job's start to the
+viewer's next frame, of the window's own work on its frame before the job began and from the frame's arrival to the
+look that captured it, its fine detail and the soft threshold it was compared with), a ``sight_check`` line for each
+page caught on sight shown again (`sight_check`: kept or thrown away, why, the two frames' detail, the ms of work
+thrown away; for another size the two sizes, for other page units which condition failed first - "count", "index",
+"box", "aspect", "fingerprint" - at which unit and the largest differences: `backlog.apart_in_numbers`), a
+``sight_let_go`` line for each one let go over the caps, and a ``behind`` line for each step of the backlog's
 (``behind`` True, its ``step``
 "read", "make" or "translate", how it ended, its stages - a read's fingerprint, detect and ocr -, helpers and counts
 as a page's, the translator's requests in its time, the screen's number, the units and lines, the lines stored, and
@@ -739,7 +745,9 @@ def turned_past(caught: bool | str, why: str, shown_ms: float | None, confirmed_
     "no_gate", "soft", "not_settled", "not_confirmed", "not_sealed", "caps", "dropped", "no_units"; "" when caught for
     good), the ms its frame had been on show by the turn since its job began on it (*shown_ms*) and since its
     confirmation (*confirmed_ms*, None when it had none), and *more* (numbers, booleans and names: among them
-    ``sight_why``, why it was not caught on sight). None while the log is off."""
+    ``sight_why``, why it was not caught on sight, ``frame_held_ms`` and ``held_from``, how long the viewer held its
+    frame from its arrival at the capture and from what that is counted, and ``held_ms``, from its job's start).
+    None while the log is off."""
     how = "sealed" if caught is True else caught if caught in ("sealed", "on_sight") else False
     return write({"type": "turned_past", "caught": how, "why": why or "none",
                   "shown_ms": None if shown_ms is None else round(float(shown_ms), 1),
@@ -752,7 +760,9 @@ def sight_check(kept: bool, why: str, detail_then: float | None, detail_now: flo
     what the work on it held apart was *kept* (the same picture: the page lettered from it) or thrown away, *why*
     ("same"; "sharper", "differs", "size", "units", "settings", "no_mark"), the mean fine detail of the frame it was
     caught from and of the frame on show (`frames.detail`), the ms of the backlog's work thrown away (*thrown_ms*, 0 when
-    kept), and *more* (numbers and names). None while the log is off."""
+    kept), and *more* (numbers and names: for "size" ``size_then`` and ``size_now``, for "units" ``units_then``,
+    ``units_now``, ``unit_why``, ``unit_at``, ``box_px``, ``aspect_diff``, ``distance`` and ``within``,
+    `backlog.apart_in_numbers`). None while the log is off."""
     def rounded(value: float | None) -> float | None:
         return None if value is None else round(float(value), 3)
 
@@ -1222,7 +1232,9 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     turned past (``turned_past`` lines) - caught for good, caught on sight, and not caught by the condition that failed
     first (and why not on sight) -; of those caught on sight, how many were checked as shown again (``sight_check``:
     kept, thrown away and why), let go over the caps (``sight_let_go``) and never shown again by the log's end, with the
-    seconds of work thrown away; the ms those not caught had been on show by the turn since their job began on them and
+    seconds of work thrown away; the checks thrown away and the lends refused for other page units by the condition of
+    `backlog.same_units` that failed first (``unit_why``) with the largest box, aspect and fingerprint differences and
+    the distance allowed; the ms those not caught had been on show by the turn since their job began on them and
     since their confirmation (median and 95th percentile; those with none apart), then the backlog's steps
     (``behind`` lines) by kind and by how they ended, the pages they finished, their seconds by stage and their requests
     to the translator. Empty without such lines."""
@@ -1230,7 +1242,12 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     steps = [ln for ln in lines if ln.get("type") == "behind"]
     checks = [ln for ln in lines if ln.get("type") == "sight_check"]
     let_go = [ln for ln in lines if ln.get("type") == "sight_let_go"]
-    if not turned and not steps and not checks and not let_go:
+    # (other page units than the frame caught from, or read from: which condition of `backlog.same_units` failed first,
+    # and the largest differences - lines before 2026-11-29's second change have no ``unit_why``: "unknown")
+    unit_checks = [c for c in checks if not c.get("kept") and c.get("why") == "units"]
+    unit_lends = [p.get("lent_apart") if isinstance(p.get("lent_apart"), dict) else {} for p in lines
+                  if p.get("type") == "page" and p.get("lent") == "units"]
+    if not turned and not steps and not checks and not let_go and not unit_lends:
         return []
 
     def tally(counter: Counter[str]) -> str:
@@ -1260,6 +1277,20 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
         out.append(f"  caught on sight: checked {len(checks)} (kept {len(kept)}, thrown away {sum(thrown.values())}"
                    + (f": {tally(thrown)}" if thrown else "") + f"), let go over the caps {len(let_go)}, never shown "
                    f"again {never}; work thrown away {wasted / 1000:.1f} s")
+    if unit_checks or unit_lends:
+        said = []
+        for where, items in (("at the check", unit_checks), ("at a lend", unit_lends)):
+            if not items:
+                continue
+            whys: Counter[str] = Counter(str(i.get("unit_why") or "unknown") for i in items)
+            most = []
+            for key, name in (("box_px", "box px up to"), ("aspect_diff", "aspect up to"),
+                              ("distance", "distance up to"), ("within", "within")):
+                got = numbers(items, key)
+                if got:
+                    most.append(f"{name} {_num(max(got))}")
+            said.append(f"{where} {tally(whys)}" + (f" ({', '.join(most)})" if most else ""))
+        out.append("  other page units: " + "; ".join(said))
     if missed:
         shown, confirmed = numbers(missed, "shown_ms"), numbers(missed, "confirmed_ms")
         said = [f"since its job began med {_median(shown):.0f} / p95 {_quantile(shown, 0.95):.0f}"] if shown else []

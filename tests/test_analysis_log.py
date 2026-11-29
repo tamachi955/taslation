@@ -476,10 +476,43 @@ def test_the_pages_caught_on_sight_are_summed_up_with_their_checks():
         " work thrown away 2.5 s"]
 
 
+def test_the_checks_and_lends_refused_for_other_page_units_are_summed_up_by_the_condition_that_failed():
+    # (`backlog.apart_in_numbers` in the ``sight_check`` lines and as a page job's ``lent_apart``; a check of the lines
+    # before 2026-11-29's second change has no ``unit_why``: "unknown")
+    units = {"kept": False, "why": "units", "detail_then": 20.0, "detail_now": None, "thrown_ms": 900.0,
+             "units_then": 2, "units_now": 2, "within": 36}
+    lines = [
+        {"type": "sight_check", **units, "unit_why": "box", "unit_at": 0, "box_px": 2, "aspect_diff": 0.001,
+         "distance": 3},
+        {"type": "sight_check", **units, "unit_why": "fingerprint", "unit_at": 1, "box_px": 0, "aspect_diff": 0.0,
+         "distance": 41},
+        {"type": "sight_check", "kept": False, "why": "units", "detail_then": 20.0, "detail_now": None,
+         "thrown_ms": 100.0},
+        {"type": "sight_check", "kept": False, "why": "size", "detail_then": 20.0, "detail_now": None,
+         "thrown_ms": 100.0, "size_then": [960, 720], "size_now": [958, 720]},
+        {"type": "page", "n": 4, "ms": 800.0, "lent": "units",
+         "lent_apart": {"units_then": 1, "units_now": 2, "unit_why": "count", "unit_at": None, "box_px": 7,
+                        "aspect_diff": 0.2, "distance": 90, "within": 36}},
+        {"type": "page", "n": 5, "ms": 800.0, "lent": "reused"},
+    ]
+    block = analysis.behind_lines(lines)
+    assert block[1].startswith("  caught on sight: checked 4 (kept 0, thrown away 4: units 3, size 1)")
+    assert block[2] == ("  other page units: at the check box 1, fingerprint 1, unknown 1 (box px up to 2, aspect up "
+                        "to 0.001, distance up to 41, within 36); at a lend count 1 (box px up to 7, aspect up to 0.2, "
+                        "distance up to 90, within 36)")
+    assert analysis.behind_lines(lines[4:]) == [  # (a lend refused alone: still its block)
+        "behind the reader: pages turned past 0, caught for good 0, caught on sight 0, not caught 0",
+        "  other page units: at a lend count 1 (box px up to 7, aspect up to 0.2, distance up to 90, within 36)"]
+    assert not [ln for ln in analysis.behind_lines(SIGHT_LINES) if "other page units" in ln]
+
+
 def test_a_check_and_a_page_let_go_are_written_as_numbers_and_names_only(tmp_path):
     analysis.start(tmp_path, "on")
     try:
         assert analysis.sight_check(False, "sharper", 9.1234, 21.0, 2500.04, screen=3, units=1)["why"] == "sharper"
+        apart = analysis.sight_check(False, "units", 9.0, None, 10.0, units_then=2, units_now=2, unit_why="box",
+                                     unit_at=1, box_px=3, aspect_diff=0.00123, distance=12, within=36)
+        assert (apart["unit_why"], apart["unit_at"], apart["box_px"], apart["aspect_diff"]) == ("box", 1, 3, 0.001)
         assert analysis.sight_let_go("caps", 120.0, screen=4)["work_ms"] == 120.0
         assert analysis.turned_past("on_sight", "not_confirmed", 300.0, None, sight_why=None)["caught"] == "on_sight"
         assert analysis.turned_past(True, "", 300.0, 10.0)["caught"] == "sealed"
@@ -489,7 +522,8 @@ def test_a_check_and_a_page_let_go_are_written_as_numbers_and_names_only(tmp_pat
     lines = [json.loads(x) for x in (tmp_path / analysis.FILE_NAME).read_text(encoding="utf-8").splitlines()]
     check = next(ln for ln in lines if ln["type"] == "sight_check")
     assert (check["kept"], check["detail_then"], check["detail_now"], check["thrown_ms"]) == (False, 9.123, 21.0, 2500.0)
-    assert [ln["type"] for ln in lines] == ["sight_check", "sight_let_go", "turned_past", "turned_past", "turned_past"]
+    assert [ln["type"] for ln in lines] == ["sight_check", "sight_check", "sight_let_go", "turned_past", "turned_past",
+                                            "turned_past"]
 
 
 # ------------------------------------------------------------------ developer measuring

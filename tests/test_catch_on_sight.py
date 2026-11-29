@@ -1,9 +1,10 @@
 """A page turned past before its frame was confirmed for good, caught on sight (`taslation.backlog`, catch_on_sight on
-by default): caught when its job had a gate, the viewer held its frame (`PageGate.held_ms`, HELD_AT_LEAST_MS) and it
-did not look soft; worked after every page caught for good, nothing of it stored anywhere (`_Apart`); checked at its
-next showing against the frame on show (`Backlog.check_shown`): the same picture lettered from what it held at once,
-nothing read or asked; another or a sharper one thrown away, the page read anew, nothing of it shown at any moment.
-The caps let such pages go first; with the switch off everything is as before; its lines in the analysis log and their
+by default): caught when its job had a gate, the viewer held its frame (`PageGate.frame_held_ms`, HELD_AT_LEAST_MS from
+the frame's arrival at the capture, else from the look that captured it) and it did not look soft; worked after every
+page caught for good, nothing of it stored anywhere (`_Apart`); checked at its next showing against the frame on show
+(`Backlog.check_shown`): the same picture lettered from what it held at once, nothing read or asked; another or a
+sharper one thrown away, the page read anew, nothing of it shown at any moment - what was apart told in numbers. The
+caps let such pages go first; with the switch off everything is as before; its lines in the analysis log and their
 summary. Invented lines only (`helpers`)."""
 from __future__ import annotations
 
@@ -212,21 +213,21 @@ def test_a_frame_the_viewer_s_next_frame_says_was_held_is_caught_on_sight_and_th
                                                                                                    sample_page):
     # (an owner's session of 2026-11-29: one look found the frame 27 ms after its job began, and the look that found
     # the next frame dropped it well after; the capture's frame time says the next frame came 120 ms after the job
-    # began - `PageGate.shown_until`, told by `ui.live._frame_left` - and the page is caught on sight; without it,
-    # "not_held" as before)
+    # began - `PageGate.shown_until`, told by `ui.live._frame_left` - and the page is caught on sight; without it and
+    # with no moment of the frame's capture known, "not_held" as before)
     analysis.start(None, "on")
     for told in (False, True):
         b = Backlog(_events()[1])
         gate = PageGate()
         gate.shown_since -= 0.3
-        gate.frame_at = gate.shown_since - 0.06  # (the look that captured it: the window's work on it came between)
         gate.seen(gate.shown_since + 0.027)  # (the one look that found it on show)
         if told:
             gate.shown_until(gate.shown_since + 0.12)  # (the next frame came then)
         assert gate.seen_at == gate.shown_since + 0.027  # (no look: never what a request waits for, `on_show`)
         _turned_while_reading(settings, b, sample_page, gate, f"Next frame {told}", drop=True)
         line = _turned(analysis.records())[-1]
-        assert line["seen"] == 1 and line["frame_ms"] == pytest.approx(60.0, abs=0.2)
+        assert line["seen"] == 1 and line["frame_ms"] is None and line["arrival_ms"] is None
+        assert line["held_from"] == "job" and line["frame_held_ms"] == line["held_ms"]  # (counted from the job's start)
         assert line["seen_to_turn_ms"] == pytest.approx(line["shown_ms"] - 27.0, abs=0.2)
         if not told:
             assert not b.entries and (line["caught"], line["sight_why"]) == (False, "not_held")
@@ -236,6 +237,71 @@ def test_a_frame_the_viewer_s_next_frame_says_was_held_is_caught_on_sight_and_th
         assert entry.provisional and line["caught"] == "on_sight" and line["why"] == "not_confirmed"
         assert line["next_frame_ms"] == pytest.approx(120.0, abs=0.2)
         assert line["held_ms"] == pytest.approx(120.0, abs=0.2)
+
+
+# (the seven pages refused on an owner's viewer after 2026-11-29's first change, all "not_confirmed" / "not_held": the
+# ms from the job's start to the viewer's next frame - their ``held_ms`` -, with the window's own work on each frame
+# before its job began 51.1-59.7 ms, ``frame_ms``, and on show 152-161 ms by the turn)
+SEVEN_NEXT_FRAME_MS = (27.0, 35.8, 49.9, 29.3, 35.2, 32.0, 32.1)
+
+
+@pytest.mark.parametrize("next_frame_ms", SEVEN_NEXT_FRAME_MS)
+def test_the_hold_counts_from_the_frame_s_capture_and_the_seven_pages_refused_on_an_owner_s_viewer_are_caught(
+        settings, sample_page, next_frame_ms):
+    # (the hold counted from the job's start left out the ~55 ms the window worked on the frame before the job began:
+    # each of these frames was the viewer's latest 81-110 ms from its capture, 27-50 ms from the job's start. Counted
+    # from the look that captured it, each is held past HELD_AT_LEAST_MS - with the least of that work, 51.1 ms, too -
+    # and caught on sight; the log keeps both figures, ``held_ms`` as before)
+    analysis.start(None, "on")
+    least = 51.1
+    b = Backlog(_events()[1])
+    gate = PageGate()
+    gate.shown_since -= 0.16  # (on show 160 ms and more by its drop)
+    gate.frame_at = gate.shown_since - least / 1000.0  # (the look that captured it began then)
+    gate.seen(gate.shown_since + 0.015)  # (one look after its job began found it)
+    gate.shown_until(gate.shown_since + next_frame_ms / 1000.0)  # (the viewer's next frame came then)
+    assert gate.held_ms == pytest.approx(next_frame_ms) and gate.held_ms < backlog_mod.HELD_AT_LEAST_MS
+    assert gate.held_from == "capture" and gate.frame_held_ms == pytest.approx(next_frame_ms + least)
+    _turned_while_reading(settings, b, sample_page, gate, f"Seven {next_frame_ms}", drop=True)
+    (entry,) = b.entries
+    line = _turned(analysis.records())[-1]
+    assert entry.provisional and (line["caught"], line["why"]) == ("on_sight", "not_confirmed")
+    assert line["held_from"] == "capture" and line["arrival_ms"] is None
+    assert line["frame_held_ms"] == pytest.approx(next_frame_ms + least, abs=0.2)
+    assert line["held_ms"] == pytest.approx(next_frame_ms, abs=0.2)  # (from the job's start: as the lines before)
+    assert line["next_frame_ms"] == pytest.approx(next_frame_ms, abs=0.2)
+    assert line["frame_ms"] == pytest.approx(least, abs=0.2) and line["shown_ms"] >= backlog_mod.SHOWN_AT_LEAST_MS
+
+
+def test_the_hold_counts_from_the_frame_s_own_arrival_where_known_and_a_turn_s_frame_is_still_not_held(settings,
+                                                                                                     sample_page):
+    # (`PageGate.arrived_at`, `ui.live.Look.came`: the moment the frame itself came to the capture comes before the look
+    # that captured it, by as long as the window took to look; counted from it the hold is how long the frame was the
+    # capture's latest - both ends taken alike on the capture's thread. A frame a turn's animation passed through is
+    # the latest for one refresh, 17 ms at 60 Hz: whatever the window's work on it, never HELD_AT_LEAST_MS)
+    analysis.start(None, "on")
+    for case in ("held", "animation"):
+        b = Backlog(_events()[1])
+        gate = PageGate()
+        gate.shown_since -= 0.3
+        came = gate.shown_since - 0.06  # (it came 60 ms before its job began ...)
+        gate.arrived_at, gate.frame_at = came, came + 0.005  # (... and the window looked at it 5 ms after it came)
+        if case == "held":
+            gate.shown_until(gate.shown_since + 0.03)  # (the next frame 30 ms after the job began: 90 ms held)
+        else:
+            gate.shown_until(came + 0.017)  # (the next frame one refresh after it: before its job even began)
+        _turned_while_reading(settings, b, sample_page, gate, f"Arrival {case}", drop=True)
+        line = _turned(analysis.records())[-1]
+        assert line["held_from"] == "arrival" and gate.held_since == came
+        assert line["arrival_ms"] == pytest.approx(5.0, abs=0.2) and line["frame_ms"] == pytest.approx(55.0, abs=0.2)
+        if case == "held":
+            (entry,) = b.entries
+            assert entry.provisional and line["caught"] == "on_sight"
+            assert line["frame_held_ms"] == pytest.approx(90.0, abs=0.2)
+            assert line["held_ms"] == pytest.approx(30.0, abs=0.2)
+            continue
+        assert not b.entries and (line["caught"], line["sight_why"]) == (False, "not_held")
+        assert line["frame_held_ms"] == pytest.approx(17.0, abs=0.2) and line["held_ms"] == 0.0
 
 
 def test_a_frame_confirmed_while_the_frames_still_changed_logs_the_looks_after_its_confirmation(settings, sample_page):
@@ -356,6 +422,7 @@ def test_shown_again_sharper_everything_it_held_goes_and_the_page_is_read_anew_n
 
 
 def test_shown_again_as_another_picture_or_at_another_size_it_is_thrown_away(settings, sample_page, monkeypatch):
+    analysis.start(None, "on")
     for change, why in (("size", "size"), ("pixels", "differs")):
         b = Backlog(_events()[1])
         p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Thrown {change}")
@@ -375,6 +442,54 @@ def test_shown_again_as_another_picture_or_at_another_size_it_is_thrown_away(set
         tracking, _work, result, fill = _job_events(p, b, image, _confirmed())
         assert tracking.sight == why and not _apart_shown(fill), change
         assert not any(t.startswith("Apart") for t in _stored_texts(p)) and b.checks == {why: 1}
+        check = [ln for ln in analysis.records() if ln.get("type") == "sight_check"][-1]
+        if change == "size":  # (both sizes in the line: the frame caught from, the frame on show)
+            w, h = sample_page.size
+            assert (check["why"], check["size_then"], check["size_now"]) == ("size", [w, h], [w, h - 2])
+        else:
+            assert "size_then" not in check and "unit_why" not in check  # (numbers for "size" and "units" alone)
+
+
+def test_shown_again_as_other_page_units_the_check_tells_which_condition_failed_and_by_how_much(settings,
+                                                                                                sample_page):
+    # (two of an owner's sessions turned back once each, and the check threw the page caught on sight away as "units"
+    # with nothing to say which of `same_units`'s conditions failed: the line tells it now, in numbers; nothing of the
+    # match is loosened - the page is read anew as before)
+    from dataclasses import replace
+
+    analysis.start(None, "on")
+    within = settings.fingerprint_max_distance
+    for change in ("box", "fingerprint", "index", "count"):
+        b = Backlog(_events()[1])
+        p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Units {change}")
+        _job(p, b, sample_page, _held())
+        p.translator = DictTranslator(APART)
+        _drain(p, b)
+        (entry,) = b._unchecked.values()
+        entry.marking.result(5)
+        unit = entry.mark.units[0]
+        x0, y0, x1, y1 = unit.box
+        flipped = "".join(f"{15 - int(c, 16):x}" for c in unit.fingerprint[:12]) + unit.fingerprint[12:]
+        then = {"box": [replace(unit, box=(x0 + 3, y0, x1 + 3, y1))],  # (the frame caught from 3 px aside)
+                "fingerprint": [replace(unit, fingerprint=flipped)],  # (48 bits apart)
+                "index": [replace(unit, index=1)],
+                "count": [unit, replace(unit, index=1)]}[change]  # (a spread, then)
+        entry.mark.units = then
+        p.translator = DictTranslator(EN_TEXTS)
+        tracking, _work, _result, fill = _job_events(p, b, sample_page, _confirmed())
+        assert tracking.sight == "units" and b.checks == {"units": 1} and not _apart_shown(fill), change
+        check = [ln for ln in analysis.records() if ln.get("type") == "sight_check"][-1]
+        assert (check["kept"], check["why"], check["unit_why"]) == (False, "units", change)
+        assert (check["units_then"], check["units_now"], check["within"]) == (len(then), 1, within)
+        assert check["unit_at"] == (None if change == "count" else 0)
+        assert check["box_px"] == (3 if change == "box" else 0) and check["aspect_diff"] == 0.0
+        assert check["distance"] == (48 if change == "fingerprint" else 0)
+        named = {k: v for k, v in check.items() if isinstance(v, str)}  # (numbers else, and names of the program's)
+        assert named == {"type": "sight_check", "why": "units", "unit_why": change, "finished": "done"}
+    block = analysis.behind_lines(analysis.records())
+    (units,) = [ln for ln in block if ln.startswith("  other page units: ")]
+    assert units == ("  other page units: at the check box 1, count 1, fingerprint 1, index 1 (box px up to 3, aspect "
+                     f"up to 0, distance up to 48, within {within})")
 
 
 def test_a_page_caught_on_sight_looked_back_at_and_turned_past_again_unconfirmed_keeps_its_entry(settings,

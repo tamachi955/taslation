@@ -1218,23 +1218,41 @@ def test_a_read_stopped_by_a_turn_to_its_page_leaves_its_detection_to_the_page_j
 
 def test_a_page_shown_again_is_read_as_ever_at_another_size_or_once_a_setting_changed(settings, sample_page,
                                                                                       monkeypatch):
+    from taslation import analysis
+
+    analysis.start(None, "on")
     for change, why in (("size", "size"), ("setting", "settings"), ("units", "units")):
         b = Backlog(_events()[1])
         p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Again {change}")
         _job(p, b, sample_page, _confirmed())
         image = sample_page
+        w, h = sample_page.size
         if change == "size":
-            w, h = sample_page.size
             image = sample_page.crop((0, 0, w, h - 2))  # (the page, two pixel rows fewer: another capture size)
             b.entries[0].size = (w, h)
         elif change == "setting":
             p._base_settings.white_threshold -= 1
         else:
-            b.entries[0].page_units[0].box = (1, 1, 2, 2)
+            unit = b.entries[0].page_units[0]
+            box_px = max(abs(a - c) for a, c in zip(unit.box, (1, 1, 2, 2)))
+            aspect = abs(unit.aspect - 1.0)
+            unit.box = (1, 1, 2, 2)
         detected = _watch_detect(p, monkeypatch)
         p.translator = DictTranslator(EN_TEXTS)
         tracking, _work, result = _job(p, b, image, _confirmed())
         assert tracking.reuse == why and detected, change  # (read as ever)
+        page = [ln for ln in analysis.records() if ln.get("type") == "page"][-1]
+        assert page["lent"] == why
+        if change == "size":  # (what was apart, in numbers, on the page job's line: `Backlog.lend`)
+            assert page["lent_apart"] == {"size_then": [w, h], "size_now": [w, h - 2]}
+        elif change == "units":
+            apart = page["lent_apart"]
+            assert (apart["unit_why"], apart["unit_at"], apart["units_then"], apart["units_now"]) == ("box", 0, 1, 1)
+            assert apart["box_px"] == box_px and apart["distance"] == 0  # (the box fails first; the aspect is off too)
+            assert apart["aspect_diff"] == pytest.approx(aspect, abs=1e-3)
+            assert apart["within"] == settings.fingerprint_max_distance
+        else:
+            assert "lent_apart" not in page
     b = Backlog(_events()[1])
     p = _reading_job(settings, b, sample_page, "Still a frame")
     tracking, _work, _result = _job(p, b, sample_page, _confirmed())
@@ -1242,6 +1260,44 @@ def test_a_page_shown_again_is_read_as_ever_at_another_size_or_once_a_setting_ch
     detected = _watch_detect(p, monkeypatch)
     tracking, _work, _result = _job(p, b, sample_page, _confirmed())
     assert tracking.reuse == "reused" and not detected  # (done on show: its read kept for this showing, `keep_done`)
+
+
+def test_the_numbers_of_other_page_units_name_the_condition_same_units_fails_first():
+    # (`units_apart`: the analysis log's ``unit_why`` and figures for a check or a lend refused as "units" - the match
+    # itself, `same_units`, is the one it was: what it says is "none" exactly where `same_units` holds)
+    from dataclasses import replace
+
+    from taslation.backlog import ASPECT_SLACK, apart_in_numbers, same_units, units_apart
+    from taslation.fingerprint import PageUnit
+
+    within = 36
+    right = PageUnit((500, 10, 900, 610), "0" * 80, 0)
+    left = PageUnit((90, 10, 490, 610), "0" * 80, 1)
+    near = "f" * 9 + "0" * 71  # (36 bits from "0" * 80: as far as is still the same page)
+    far = "f" * 10 + "0" * 70  # (40 bits)
+    odd = SimpleNamespace(index=0, box=right.box, aspect=right.aspect + ASPECT_SLACK + 0.01, fingerprint="0" * 80)
+    cases = [
+        ([right, left], [right, left], "none", None),
+        ([right, left], [right, replace(left, fingerprint=near)], "none", None),
+        ([], [right], "count", None),
+        ([right, left], [right], "count", None),
+        ([right, left], [right, replace(left, index=0)], "index", 1),
+        ([right, left], [replace(right, box=(504, 10, 904, 610)), left], "box", 0),
+        ([right], [odd], "aspect", 0),  # (a unit whose aspect is not its box's: the box alike, the aspect not)
+        ([right, left], [right, replace(left, fingerprint=far)], "fingerprint", 1),
+        ([right], [replace(right, index=1, box=(0, 0, 1, 1), fingerprint=far)], "index", 0),  # (the first that fails)
+    ]
+    for kept, units, why, at in cases:
+        got = units_apart(kept, units, within)
+        assert (got["unit_why"], got["unit_at"]) == (why, at), (why, got)
+        assert (got["unit_why"] == "none") == same_units(kept, units, within), (why, got)
+        assert (got["units_then"], got["units_now"], got["within"]) == (len(kept), len(units), within)
+    got = units_apart([right, left], [replace(right, box=(504, 10, 904, 610)), replace(left, fingerprint=far)], within)
+    assert (got["unit_why"], got["box_px"], got["distance"], got["aspect_diff"]) == ("box", 4, 40, 0.0)
+    assert units_apart([], [right], within)["box_px"] is None  # (no unit compared: no figure)
+    assert apart_in_numbers("size", [right], (960, 720), [right], (960, 718), within) == {"size_then": [960, 720],
+                                                                                        "size_now": [960, 718]}
+    assert apart_in_numbers("settings", [right], (960, 720), [right], (960, 720), within) == {}
 
 
 def test_the_regions_kept_count_against_the_cap(settings, sample_page, monkeypatch):

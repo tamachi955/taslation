@@ -23,8 +23,9 @@ With "events" (Windows; "poll" whenever the hooks cannot be had) it is captured 
   the page is started again on the new frame, so that nothing lasts from a frame that changed. The look that finds a
   new frame tells the job's gate first until when the frame before was still the capture's latest (`_frame_left`: the
   moment the next frame came, `capture.frame_arrived`), and the recheck after a confirmation tells it at each look
-  that still finds the frame (`_mark_stayed`): how long the viewer held the frame (`PageGate.held_ms`) decides whether
-  a page turned past before it was confirmed for good is caught on sight (`backlog`). What the job stores
+  that still finds the frame (`_mark_stayed`): how long the viewer held the frame (`PageGate.frame_held_ms`, counted
+  from the moment the frame itself came to the capture, `Look.came`, else from the look that captured it) decides
+  whether a page turned past before it was confirmed for good is caught on sight (`backlog`). What the job stores
   lasts once the frame has stayed as it is for KEEP_SETTLES times settle_ms, counted from the look that saw it
   (`Look.at`: before the capture, not after what the window worked out of it): the gate is confirmed then
   (`_early_confirm`), and a page done before that - every line reused, a short page - is shown then and not before
@@ -187,13 +188,33 @@ class Look:
     """A capture of the viewer's window *hwnd* (`_capture`): when it began (*at*), the viewer's frame count before it
     (*seq*: None, not counted), the picture, and the last moment the window knew the viewer still showed that picture
     (*until*: the capture, or the moment before a look at the frame count since that found no new frame,
-    `_frame_count`): what a page job started early is told of its frame (`_frame_seen`)."""
+    `_frame_count`): what a page job started early is told of its frame (`_frame_seen`). *came*: when that very frame
+    came to the capture (`_came`; None where not known) - before *at* by as long as the window took to look at it -,
+    what a page job started early on it counts how long the viewer held it from (`PageGate.arrived_at`)."""
 
     hwnd: int
     at: float
     seq: int | None
     image: Image.Image
     until: float
+    came: float | None = None
+
+
+def _came(hwnd: int, seq: int | None) -> float | None:
+    """When the viewer's frame *seq* came to the capture (`capture.frame_arrived`), asked right after a capture taken
+    with that count before it: only while the count is *seq* still - no frame came while the capture was taken, so that
+    what it took is that very frame (a frame that came between the count and the capture, a few ms, is a later one,
+    and the moment frame *seq* came would be another frame's) -; None otherwise, and where it is not known (the
+    viewer's frames not counted, a frame not one of the last the capture keeps, the first of a session begun over)."""
+    if seq is None:
+        return None
+    try:
+        if frame_count(hwnd) != seq:
+            return None
+        at = frame_arrived(hwnd, seq)
+    except Exception:  # noqa: BLE001 - not known: the look's own moment stands for it
+        return None
+    return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
 
 
 def _same_picture(a: Image.Image | None, b: Image.Image | None) -> bool:
@@ -1161,7 +1182,8 @@ class LiveViewMixin(BlackViewerMixin):
         frame behind other windows is looked at raised, once (`_blank_behind`): a viewer whose frames are coming
         shows a blank page then, and that is no failure. The frame taken is remembered with the viewer's frame count
         before it (``_captured``), and the look with when it began
-        (`Look`: the wait for a page started early is counted from it, and its job told of its frame, `_frame_seen`).
+        (`Look`: the wait for a page started early is counted from it, and its job told of its frame, `_frame_seen`)
+        and when the frame itself came (`Look.came`, `_came`: how long the viewer held a frame is counted from it).
         Nothing is captured of a browser window while it shows another tab than the book's (`OtherTab`, before the
         capture and again right after it: `_shows_other_tab`)."""
         self._captured = None
@@ -1173,14 +1195,18 @@ class LiveViewMixin(BlackViewerMixin):
             seq = frame_count(hwnd)
         except Exception:  # noqa: BLE001 - not counted
             seq = None
+        self._came_at = None
         image = self._capture_frame(hwnd, seq)
-        self._look_now = Look(hwnd, looked, seq, image, looked)
+        self._look_now = Look(hwnd, looked, seq, image, looked, getattr(self, "_came_at", None))
         return image
 
     def _capture_frame(self, hwnd: int, seq: int | None) -> Image.Image:
-        """`_capture`'s capture itself (*seq*: the viewer's frame count before it)."""
+        """`_capture`'s capture itself (*seq*: the viewer's frame count before it); right after it, when that frame came
+        (``_came_at``, `_came`: asked before anything is worked out of it, so that a frame coming meanwhile does not
+        hide it)."""
         covered = self._covers_viewer(hwnd)
         image = capture_window(hwnd, allow_screen_fallback=not covered)
+        self._came_at = _came(hwnd, seq)
         if self._shows_other_tab(hwnd):  # (the tab switched while it was taken: the frame may be the other tab's)
             raise OtherTab()
         _captured_facts(self, hwnd, seq, image)  # (the very bytes of the capture before: worked out once)
@@ -2146,6 +2172,7 @@ class LiveViewMixin(BlackViewerMixin):
         look = getattr(self, "_look_now", None)
         look = look if look is not None and look.image is image else None
         gate.frame_at = look.at if look is not None else None  # (the window's own work on the frame came between)
+        gate.arrived_at = look.came if look is not None else None  # (and the frame came before the look: `_came`)
         early = Early(op, gate, image, thumb, self._auto_last, self._auto_candidate, f.taken, f.retake, look)
         self._early_gate = gate
         try:

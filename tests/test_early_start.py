@@ -591,14 +591,19 @@ def test_the_look_that_finds_a_new_frame_tells_the_gate_until_when_the_frame_bef
             assert gate.state == "dropped" and gate.confirmed_at is None and gate.gone_by == "window"
             assert gate.seen_count == 1 and gate.seen_at - gate.made <= FRAME_STEP_MS / 1000 + 1e-6  # (one look)
             assert (gate.dropped_at - gate.made) * 1000 >= 150  # (on show by its drop as a page that went by is)
-            if not timed:  # (as before: the one look said all)
+            assert gate.frame_at is not None and gate.frame_at <= gate.made  # (the look that captured its frame)
+            if not timed:  # (as before: the one look said all - counted from that look, no frame time known)
                 assert gate.until_at is None and gate.held_ms < backlog.HELD_AT_LEAST_MS
+                assert gate.arrived_at is None and gate.held_from == "capture"
+                assert gate.frame_held_ms < backlog.HELD_AT_LEAST_MS
                 assert backlog._sight_why(gate, Settings()) == "not_held"
                 continue
             assert gate.until_at == turned + 0.12  # (page 3's frame came then: up to then page 2's was the latest)
             assert gate.held_ms == pytest.approx(1000 * (turned + 0.12 - gate.made))
-            assert gate.held_ms >= backlog.HELD_AT_LEAST_MS and backlog._sight_why(gate, Settings()) == ""
-            assert gate.frame_at is not None and gate.frame_at <= gate.made  # (the look that captured its frame)
+            # (and page 2's own frame came at *turned*: the look that captured it said so, `Look.came`)
+            assert gate.arrived_at == turned and gate.held_from == "arrival" and gate.arrived_at <= gate.frame_at
+            assert gate.frame_held_ms == pytest.approx(120.0) and gate.frame_held_ms >= gate.held_ms
+            assert backlog._sight_why(gate, Settings()) == ""
             assert worker.one("3").how == "done" and worker.kept == ["1", "3"]  # (nothing else changed)
 
 
@@ -630,6 +635,53 @@ def test_a_new_frame_tells_nothing_of_a_frame_it_cannot_know_the_last_capture_sh
     env.viewer.frames += [(env.clock.now - 0.5 + 0.1 * k, _page(30 + k)) for k in range(5)]  # (frames 2-6 came)
     w._frame_left(op, 6)
     assert gate.until_at == env.viewer.frames[5][0]  # (frame 6 came then: until then frame 5 was the latest)
+
+
+def test_a_look_tells_when_its_frame_came_only_where_no_frame_came_while_it_was_captured(hidden_root, monkeypatch,
+                                                                                         tmp_path):
+    # (`Look.came`, `_came`: the frame captured is the one of the count taken before the capture only while the count
+    # is the same after it - a frame that comes in between, a few ms, may be what was captured, and the moment the
+    # counted frame came would then be another frame's; the hold of a page started early on the frame is counted from
+    # when it came, `PageGate.arrived_at`, else from the look, `frame_at`)
+    env = _environment(hidden_root, monkeypatch, tmp_path / "profiles.json")
+    _frame_times(monkeypatch, env.clock, env.viewer)
+    w, _worker = env.make()
+    clock, viewer = env.clock, env.viewer
+    viewer.frames.append((clock.now, _page(2)))  # (page 2's frame came now ...)
+    clock.now += 0.04  # (... and the window looks at it 40 ms later: at work on the frame before)
+    w._capture(VIEWER.hwnd)
+    look = w._look_now
+    assert look.seq == 2 and look.came == viewer.frames[1][0] and look.at - look.came == pytest.approx(0.04)
+    real = live.capture_window
+
+    def racing(hwnd, client_only=True, allow_screen_fallback=True):
+        image = real(hwnd, client_only, allow_screen_fallback)
+        viewer.frames.append((clock.now, _page(3)))  # (a frame came while the capture was taken)
+        return image
+
+    monkeypatch.setattr(live, "capture_window", racing)
+    w._capture(VIEWER.hwnd)
+    assert w._look_now.seq == 2 and w._look_now.came is None  # (which frame it took is not known: no time said)
+    monkeypatch.setattr(live, "capture_window", real)
+    w._capture(VIEWER.hwnd)
+    assert w._look_now.seq == 3 and w._look_now.came == viewer.frames[2][0]
+    monkeypatch.setattr(live, "frame_arrived", lambda hwnd, seq: None)  # (its time not kept: a session begun over)
+    w._capture(VIEWER.hwnd)
+    assert w._look_now.came is None
+    monkeypatch.setattr(live, "frame_count", lambda hwnd: None)  # (frames not counted)
+    w._capture(VIEWER.hwnd)
+    assert w._look_now.seq is None and w._look_now.came is None
+    assert live._came(VIEWER.hwnd, None) is None
+    # a page started early on a frame: its gate counts how long the viewer held the frame from when that frame came
+    gate = PageGate()
+    gate.shown_since = clock.now
+    assert gate.held_from == "job" and gate.held_since == gate.shown_since
+    gate.frame_at = clock.now - 0.05
+    assert gate.held_from == "capture" and gate.held_since == gate.frame_at
+    gate.arrived_at = clock.now - 0.09
+    assert gate.held_from == "arrival" and gate.held_since == gate.arrived_at
+    gate.seen(clock.now + 0.01)
+    assert gate.frame_held_ms == pytest.approx(100.0) and gate.held_ms == pytest.approx(10.0)
 
 
 def test_pages_flipped_through_each_soft_first_keep_the_last_page_alone(follow):

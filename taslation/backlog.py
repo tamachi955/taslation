@@ -25,21 +25,26 @@ KEEP_SETTLES times settle_ms; 35 of 41 pages turned past in an owner's session o
 confirmed while the frames still changed, or turned past within its take-back time - is caught provisionally
 (`Tracking._catch_on_sight`, `Backlog.catch_on_sight`) when its job had a gate, its frame did not look soft, its
 confirmation was not taken back (a sharper picture of the page came) and the viewer held its frame: HELD_AT_LEAST_MS or
-more after its job began on that frame, a look of the window's still found it on show - before its confirmation, and
-after it in the recheck that follows a confirmation (`ui.live._mark_stayed`: a frame confirmed while the frames still
-changed is confirmed as its job begins, and only the looks after tell how long it stood) -, or the viewer's next frame
-after the last capture that showed it came only then (`PageGate.shown_until`, `ui.live._frame_left`: the capture's
-frame times, with its frames counted) (`PageGate.held_ms`, `_sight_why`) - a frame a turn's animation passes through is
-followed by another at the viewer's next refresh, which drops it - and that it was on show SHOWN_AT_LEAST_MS or more by
-the turn, as a page that went by is (less: "moment").
+more from the moment that frame came to the capture (`PageGate.held_since`: its arrival, `ui.live.Look.came`, with the
+viewer's frames counted; else the start of the look that captured it, `PageGate.frame_at`; else its job's start), a
+look of the window's still found it on show - before its confirmation, and after it in the recheck that follows a
+confirmation (`ui.live._mark_stayed`: a frame confirmed while the frames still changed is confirmed as its job begins,
+and only the looks after tell how long it stood) -, or the viewer's next frame after the last capture that showed it
+came only then (`PageGate.shown_until`, `ui.live._frame_left`: the capture's frame times, with its frames counted)
+(`PageGate.frame_held_ms`, `_sight_why`) - a frame a turn's animation passes through is followed by another at the
+viewer's next refresh, which drops it - and that it was on show SHOWN_AT_LEAST_MS or more by the turn, as a page that
+went by is (less: "moment"). (Counted from its job's start until the second change of 2026-11-29, which left out the
+window's own work on the frame before the job began on it, 51-60 ms on an owner's viewer: seven pages the viewer had
+held 81-110 ms from their capture were refused, "not_held", at 27-50 ms from their jobs' start.)
 Such a page is worked
 after every page caught for good (`_next`), its read and its translation held apart from every store (`_Apart`, in its
 entry, in memory: the cache only looked up, nothing stored, kept for reuse, learnt or added to the pages' pairs, the
 translator's count of the lines asked for put back after each step), and once worked it waits for the page's next
 showing (``_unchecked``, its frame let go). There, before anything is read or lent (`Tracking.on_units`), the frame on
 show is held against the mark of the frame it was caught from (`check_shown`, `_Mark`: the page units, pixel size and
-read signature as `lend` asks, then over those units the same pixels, or a picture no sharper - `frames.sharper` - and
-a thumbnail no further than CHECK_SAME): the same picture, what it held apart is stored by the page job on show
+read signature as `lend` asks - `same_units` -, then over those units the same pixels, or a picture no sharper -
+`frames.sharper` - and a thumbnail no further than CHECK_SAME): the same picture, what it held apart is stored by the
+page job on show
 (`Pipeline.adopt_apart`, under that job's `Provisional`: it lasts once that job's frame is kept) and the page is
 lettered from it at once, its read lent; another or a sharper picture, everything it held is thrown away - none of it
 was ever stored or shown - and the page is read as new. Turned past again unconfirmed after its check found the same
@@ -144,23 +149,31 @@ take-back time -, ``caps``; ``no_units``, a job turned before it had a page unit
 backlog's refusals; ``other``) and, not caught, why not on sight (``sight_why``: `_sight_why`'s, ``moment``, ``caps``,
 ``dropped``, ``no_frame``, ``caught_before``), the ms the page was on show from its job's beginning (``shown_ms``: the gate's
 ``shown_since``, else the Tracking's start) and from its confirmation (``confirmed_ms``; None, never confirmed) to the
-turn (``turn_away``'s moment; a frame the window had dropped by then, its ``gone_at``), how long after its job's start
-its frame was last known on show and by how many looks it was still seen (``held_ms``, ``seen``), the ms from the last
-of those looks to the turn (``seen_to_turn_ms``), from its job's start to the viewer's next frame after the last capture
-that showed it (``next_frame_ms``) and from the look that captured its frame to its job's start (``frame_ms``: the
-window's own work on it first) - None where not known -, its frame's mean fine detail, crispness and soft threshold
-(``detail``, ``crisp``, ``soft_below``: None where not judged), whether its decision was held (kept for now); a
-``sight_check`` line for each check of a page caught on sight at its next showing (``kept``, ``why`` -
-"same", "sharper", "differs", "size", "units", "settings", "no_mark", "failed" -, ``detail_then`` and ``detail_now``,
-the ms of the backlog's work thrown away ``thrown_ms``) and a ``sight_let_go`` line for each let go at the caps; a
-``behind`` line for each step of the backlog (`_StepLine`: its ``step`` - read, make, translate -, ``did``, its stage
-seconds, ``page_done``, ``on_sight`` for a page caught so), never among the pages on show; and on a page job's line
-what this work gave it (``lent``: the regions it took, ``read``, ``resume``, ``unchecked`` or ``none``; ``behind_did``:
-what the backlog had done of that screen, ``read``, ``translated``, ``thrown`` - caught on sight, thrown away at its
-check - or ``none``; ``sight``: what the check of a page caught on sight said). A measuring session keeps each step as
-``pNNNN-behind.json`` and the frame a read read (`devmeasure.Session`); `tools/analysis_summary.py` sums them up apart
-from the pages on show (`analysis.behind_lines`: caught for good, caught on sight, checked - kept, thrown away -, let
-go over the caps, never shown again).
+turn (``turn_away``'s moment; a frame the window had dropped by then, its ``gone_at``), how long the viewer held its
+frame - from the moment it came to the capture to the last moment it was known on show (``frame_held_ms``: what decides
+a catch on sight, `PageGate.frame_held_ms`), counted from what (``held_from``: "arrival", "capture" or "job") - and how
+long after its job's start it was last known on show (``held_ms``, counted so in the lines before that change too),
+by how many looks it was still seen (``seen``), the ms from the last of those looks to the turn
+(``seen_to_turn_ms``), from its job's start to the viewer's next frame after the last capture that showed it
+(``next_frame_ms``), from the look that captured its frame to its job's start (``frame_ms``: the window's own work on
+it first) and from the frame's arrival to that look (``arrival_ms``: how long the window took to look at it) - None
+where not known -, its frame's mean fine detail, crispness and soft threshold (``detail``, ``crisp``, ``soft_below``:
+None where not judged), whether its decision was held (kept for now); a ``sight_check`` line for each check of a page
+caught on sight at its next showing (``kept``, ``why`` - "same", "sharper", "differs", "size", "units", "settings",
+"no_mark", "failed" -, ``detail_then`` and ``detail_now``, the ms of the backlog's work thrown away ``thrown_ms``, and
+for "size" and "units" what was apart in numbers, `apart_in_numbers`: ``size_then`` and ``size_now``; ``units_then``,
+``units_now``, ``unit_why`` - the condition of `same_units` that failed first, "count", "index", "box", "aspect" or
+"fingerprint" -, ``unit_at``, the largest box difference ``box_px``, aspect difference ``aspect_diff`` and fingerprint
+distance ``distance`` over the units compared, and the distance allowed ``within``) and a ``sight_let_go`` line for each
+let go at the caps; a ``behind`` line for each step of the backlog (`_StepLine`: its ``step`` - read, make, translate
+-, ``did``, its stage seconds, ``page_done``, ``on_sight`` for a page caught so), never among the pages on show; and on
+a page job's line what this work gave it (``lent``: the regions it took, ``read``, ``resume``, ``unchecked`` or
+``none``, with ``lent_apart`` - the same numbers - where it was "size" or "units"; ``behind_did``: what the backlog had
+done of that screen, ``read``, ``translated``, ``thrown`` - caught on sight, thrown away at its check - or ``none``;
+``sight``: what the check of a page caught on sight said). A measuring session keeps each step as ``pNNNN-behind.json``
+and the frame a read read (`devmeasure.Session`); `tools/analysis_summary.py` sums them up apart from the pages on show
+(`analysis.behind_lines`: caught for good, caught on sight, checked - kept, thrown away -, let go over the caps, never
+shown again, and the conditions of other page units that failed, at a check and at a lend).
 
 History: every request of the backlog's, as every request of the page on show, gets the pairs in the order the
 requests were made (the translator's `GrowingContext`), so that each extends the one before. (A history in story order,
@@ -217,19 +230,26 @@ HOLD_S = 0.0  # a step of the backlog that asks the model waits until the reader
 WAIT_STEP_S = 0.05  # how often a `Preempt` waited on looks whether a job waits for the worker
 DONE_CAP_MB = 64  # the regions as read kept of the pages done (`Backlog.keep_done`: a page shown again is read nowhere)
 # a page turned past whose frame was not confirmed for good is caught on sight (`Tracking._catch_on_sight`) once its
-# frame was known on show this long after its job began on it (`PageGate.held_ms`): a look of the window's that still
-# found it - before its confirmation (`ui.live._frame_seen`) and after it in the recheck (`ui.live._mark_stayed`) -, or,
-# with the viewer's frames counted, the viewer's next frame after the last capture that showed it came this long after
-# (`PageGate.shown_until`, `ui.live._frame_left`: up to then it was the capture's latest frame, as a look at that moment
-# would have found). With the frames counted that is some three frame steps (15 ms) with no new frame or none but the
-# same picture - a turn's animation draws a new frame at every refresh of the screen, 17 ms apart at 60 Hz, and the
-# capture sends one every 16 ms at the most while the lettering lies over the viewer (`capture.wgc.FAST_UPDATE_MS`) -;
-# with them not counted, a second look (FOLLOW_STEP_MS, 100 ms, later) that saw the same picture. Counted from the job's
-# start, which comes after the window's own work on the frame (its capture, thumbnail, detail, the take: the analysis
-# log's ``frame_ms``), so a frame is held some three refreshes past that at least. Not lowered on 2026-11-29: three
-# pages refused at 25-29 ms had been told of their frame by no look but the one before the look that found the change
-# (the drop came after that look's own work, 151-182 ms after their jobs began); the next frame's time now tells the
-# rest (``next_frame_ms`` in the log), and whatever comes of a page caught on sight is checked at its next showing
+# frame was known on show this long after it came to the capture (`PageGate.frame_held_ms`, from `PageGate.held_since`:
+# the frame's own arrival, `capture.frame_arrived` of the count the look captured it at, `ui.live.Look.came` - known
+# with the viewer's frames counted, where no frame came while the capture was taken -; else the start of the look that
+# captured it, `PageGate.frame_at`, which comes after the arrival by as long as the window took to look; else the job's
+# start): a look of the window's that still found it - before its confirmation (`ui.live._frame_seen`) and after it in
+# the recheck (`ui.live._mark_stayed`) -, or, with the viewer's frames counted, the viewer's next frame after the last
+# capture that showed it came this long after (`PageGate.shown_until`, `ui.live._frame_left`: up to then it was the
+# capture's latest frame, as a look at that moment would have found). From the arrival to the next frame's arrival is
+# just how long the frame was the capture's latest, both moments taken alike on the capture's thread. 50 ms of that
+# still excludes a frame a turn's animation passes through: the animation draws a new frame at every refresh of the
+# screen, 17 ms apart at 60 Hz, and the capture sends one every 16 ms at the most while the lettering lies over the
+# viewer (`capture.wgc.FAST_UPDATE_MS`; the window runs only with it, `ui.seethrough.start`), so such a frame is the
+# latest for one refresh, two where the viewer misses one - three refreshes in a row with no new frame is a page that
+# stopped -; with the frames not counted, a second look (FOLLOW_STEP_MS, 100 ms, after the first) that saw the same
+# picture. (At the system's MIN_UPDATE_MS, 50 ms, with no lettering over the viewer, the capture would hold every frame
+# of an animation 50 ms: no window runs so.) Until the second change of 2026-11-29 it was counted from the job's start,
+# after the window's own work on the frame (its capture, thumbnail, detail, the take: the analysis log's ``frame_ms``,
+# 51-60 ms on an owner's viewer): seven pages that viewer had held 81-110 ms from their capture were refused at 27-50 ms
+# from their jobs' start (``held_ms``, still in the log). Not lowered, then or now: the two figures are the log's
+# (``frame_held_ms``, ``held_ms``), and whatever comes of a page caught on sight is checked at its next showing
 HELD_AT_LEAST_MS = 50
 CHECK_SAME = 0.5  # (`ui.live.SAME_PICTURE`) the frame shown again is another picture than the one caught on sight when
 # their thumbnails over the page units differ by more than this on average (`frames.frames_differ`)
@@ -419,18 +439,96 @@ def _region_bytes(regions: Any) -> int:
     return total
 
 
-def same_units(kept: Sequence[Any], units: Sequence[Any], within: int) -> bool:
-    """Whether the page units *units* of a capture are those *kept* (one by one: the same index and box, the aspect
-    alike, the fingerprint within *within* bits, as `Backlog.screen_for` matches a screen)."""
+ASPECT_SLACK = 0.02  # two page units are alike in aspect when theirs differ by this at most (`same_units`)
+
+
+def _unit_mismatch(a: Any, b: Any, within: int) -> str:
+    """The first of `same_units`'s conditions the page unit *b* of a capture fails against *a*, in their order: "index",
+    "box" (not the very same), "aspect" (further apart than ASPECT_SLACK), "fingerprint" (further than *within* bits);
+    "" when it fails none."""
     from .fingerprint import hamming
 
+    if int(a.index) != int(b.index):
+        return "index"
+    if tuple(a.box) != tuple(b.box):
+        return "box"
+    if abs(float(a.aspect) - float(b.aspect)) > ASPECT_SLACK:
+        return "aspect"
+    if hamming(a.fingerprint, b.fingerprint) > within:
+        return "fingerprint"
+    return ""
+
+
+def same_units(kept: Sequence[Any], units: Sequence[Any], within: int) -> bool:
+    """Whether the page units *units* of a capture are those *kept* (one by one: the same index and box, the aspect
+    alike, the fingerprint within *within* bits, as `Backlog.screen_for` matches a screen: `_unit_mismatch`, the first
+    unit that fails one ends it)."""
     if not kept or len(kept) != len(units):
         return False
-    for a, b in zip(kept, units):
-        if (int(a.index) != int(b.index) or tuple(a.box) != tuple(b.box)
-                or abs(float(a.aspect) - float(b.aspect)) > 0.02 or hamming(a.fingerprint, b.fingerprint) > within):
-            return False
-    return True
+    return not any(_unit_mismatch(a, b, within) for a, b in zip(kept, units))
+
+
+def units_apart(kept: Sequence[Any], units: Sequence[Any], within: int) -> dict[str, Any]:
+    """How the page units *units* of a capture stand to those *kept* (`same_units`), in numbers and the program's own
+    names for the analysis log: how many each (``units_then``, ``units_now``), the condition that fails first
+    (``unit_why``: "count" - none kept, or not as many -, else unit by unit in order the first of `_unit_mismatch`'s;
+    "none" when none fails, as `same_units` then says) and at which unit (``unit_at``, its place in order; None for
+    "count" and "none"), and over the units compared one by one (those at the same place in either) the largest
+    difference of a box's sides in px (``box_px``), of the aspects (``aspect_diff``, to 3 places; ASPECT_SLACK allowed)
+    and of the fingerprints in bits (``distance``), with the distance allowed (``within``) - None where none was
+    compared. Nothing of a unit itself."""
+    from .fingerprint import hamming
+
+    kept, units = list(kept or ()), list(units or ())
+    why, at = ("count", None) if not kept or len(kept) != len(units) else ("", None)
+    box_px: int | None = None
+    aspect: float | None = None
+    distance: int | None = None
+    for k, (a, b) in enumerate(zip(kept, units)):
+        try:
+            sides = list(zip(tuple(a.box), tuple(b.box)))
+            if sides and len(tuple(a.box)) == len(tuple(b.box)):
+                box_px = max(box_px or 0, max(abs(int(x) - int(y)) for x, y in sides))
+        except Exception:  # noqa: BLE001 - only the log's
+            pass
+        try:
+            aspect = max(aspect or 0.0, abs(float(a.aspect) - float(b.aspect)))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            distance = max(distance or 0, int(hamming(a.fingerprint, b.fingerprint)))
+        except Exception:  # noqa: BLE001
+            pass
+        if not why:
+            try:
+                failed = _unit_mismatch(a, b, within)
+            except Exception:  # noqa: BLE001 - as `same_units` would have raised: named so
+                failed = "other"
+            if failed:
+                why, at = failed, k
+    return {"units_then": len(kept), "units_now": len(units), "unit_why": why or "none", "unit_at": at,
+            "box_px": box_px, "aspect_diff": None if aspect is None else round(aspect, 3), "distance": distance,
+            "within": int(within)}
+
+
+def _size_of(size: Any) -> list[int] | None:
+    """A pixel size (width, height) as the analysis log writes it; None for none."""
+    try:
+        return [int(v) for v in size] if size is not None else None
+    except Exception:  # noqa: BLE001 - only the log's
+        return None
+
+
+def apart_in_numbers(why: str, kept: Sequence[Any], at: Any, units: Sequence[Any], size: Any,
+                     within: int) -> dict[str, Any]:
+    """What `_not_the_same` found apart when it said *why*, in numbers for the analysis log (the ``sight_check`` line of
+    `Backlog.check_shown`, a page job's ``lent_apart`` from `Backlog.lend`): for "size" the two pixel sizes
+    (``size_then``, *at*; ``size_now``, *size*); for "units" `units_apart`; else nothing."""
+    if why == "size":
+        return {"size_then": _size_of(at), "size_now": _size_of(size)}
+    if why == "units":
+        return units_apart(kept, units, within)
+    return {}
 
 
 def _not_the_same(pipeline: Any, kept: Sequence[Any], at: Any, sig: bytes, units: Sequence[Any], size: Any,
@@ -438,7 +536,7 @@ def _not_the_same(pipeline: Any, kept: Sequence[Any], at: Any, sig: bytes, units
     """Why what a read of a capture gave - its page units *kept*, its pixel size *at*, its `Pipeline.read_signature`
     *sig* - is not taken for a reading of a frame of page units *units* and pixel size *size*: "size", "units" (not
     `same_units`), "settings" (something a reading depends on changed since); "" when it is (`Backlog.lend`,
-    `Backlog._resume_of`)."""
+    `Backlog._resume_of`; what was apart, in numbers: `apart_in_numbers`)."""
     if at is None or tuple(at) != tuple(size):
         return "size"
     if not same_units(kept, list(units), within):
@@ -729,9 +827,9 @@ class _ApartHost(_Host):
 def _sight_why(gate: Any, settings: Any) -> str:
     """Why a page turned past whose frame was not confirmed for good is not caught on sight: "off" (the settings'
     ``catch_on_sight``), "no_gate", "soft" (its frame looked soft), "taken_back" (a sharper picture of the page came
-    after its confirmation), "not_held" (its frame not known on show HELD_AT_LEAST_MS after its job began - no look of
-    the window's found it then, nor did the viewer's next frame come only then, `PageGate.held_ms`: a frame a turn
-    passed through); "" when it is."""
+    after its confirmation), "not_held" (its frame not known on show HELD_AT_LEAST_MS after it came to the capture - no
+    look of the window's found it then, nor did the viewer's next frame come only then, `PageGate.frame_held_ms`: a
+    frame a turn passed through); "" when it is."""
     if not bool(getattr(settings, "catch_on_sight", True)):
         return "off"
     if gate is None:
@@ -740,7 +838,7 @@ def _sight_why(gate: Any, settings: Any) -> str:
         return "soft"
     if getattr(gate, "gone_by", "") == "taken back":
         return "taken_back"
-    held = getattr(gate, "held_ms", None)
+    held = getattr(gate, "frame_held_ms", None)
     if not isinstance(held, (int, float)) or isinstance(held, bool) or held < HELD_AT_LEAST_MS:
         return "not_held"
     return ""
@@ -1224,7 +1322,8 @@ class Backlog:
         is lent the same way (`keep_done`). A page caught on sight lends nothing before its check found the same picture
         (`check_shown`: ``adopted``). What it said: "reused", "partial", or why the page is read as ever - "none" (no
         entry, or one with nothing read), "frame" (its frame not read yet), "unchecked" (caught on sight, not found the
-        same picture), "size", "units", "settings"."""
+        same picture), "size", "units", "settings" -; for "size" and "units" what was apart, in numbers, goes on the
+        page job's line in the analysis log (``lent_apart``: `apart_in_numbers`, as the check's)."""
         with self._lock:
             e = self._held.get(screen.sight)
             if e is None or e.screen is not screen:
@@ -1239,8 +1338,13 @@ class Backlog:
                 why = ""
                 read, found, kept, size, sig = e.read or {}, e.found, list(e.page_units), e.size, e.sig
         if not why:
-            why = _not_the_same(pipeline, kept, size, sig, list(getattr(work, "units", ()) or ()),
-                                tuple(getattr(work, "size", ()) or ()), within)
+            units_now, size_now = list(getattr(work, "units", ()) or ()), tuple(getattr(work, "size", ()) or ())
+            why = _not_the_same(pipeline, kept, size, sig, units_now, size_now, within)
+            if why in ("size", "units"):
+                try:
+                    analysis.fact("lent_apart", apart_in_numbers(why, kept, size, units_now, size_now, within))
+                except Exception:  # noqa: BLE001 - the log never stops the work
+                    LOG.debug("backlog: a lend refused could not be logged", exc_info=True)
         if not why:
             copies = copy.deepcopy(read)  # (one copy of them all: what one region points at stays with the copy)
             work.reuse = {i: regions for i, (_unit, regions) in copies.items()}
@@ -1264,7 +1368,10 @@ class Backlog:
         at once - its read lent (`lend`), its lines from the cache. Else everything it holds is thrown away - none of
         it was ever stored -, its stages told waiting, and the job reads the page as new. What it said: "" (no page
         caught on sight held for *screen*), "same", or why it was thrown away - "size", "units", "settings",
-        "differs", "sharper", "no_mark", "failed"; logged (`analysis.sight_check`) and counted in ``checks``."""
+        "differs", "sharper", "no_mark", "failed"; logged (`analysis.sight_check`, for "size" and "units" with what was
+        apart in numbers, `apart_in_numbers`: the two sizes; which condition of `same_units` failed first, at which
+        unit, the largest box, aspect and fingerprint differences and the distance allowed) and counted in
+        ``checks``."""
         with self._lock:
             e = self._held.get(screen.sight)
             if e is None or e.screen is not screen or not e.provisional or e.adopted:
@@ -1278,11 +1385,11 @@ class Backlog:
             with self._lock:
                 mark = e.mark
         now: float | None = None
+        units_now, size_now = list(getattr(work, "units", ()) or ()), tuple(getattr(work, "size", ()) or ())
         if mark is None or image is None:
             why = "no_mark"
         else:
-            why = _not_the_same(pipeline, mark.units, mark.size, mark.sig, list(getattr(work, "units", ()) or ()),
-                                tuple(getattr(work, "size", ()) or ()), within)
+            why = _not_the_same(pipeline, mark.units, mark.size, mark.sig, units_now, size_now, within)
             if not why:
                 from .frames import detail as detail_of
                 from .frames import frames_differ, sharper, thumbnail
@@ -1322,9 +1429,12 @@ class Backlog:
         with self._lock:
             self.checks[why] = self.checks.get(why, 0) + 1
         try:
+            # (another size or other page units: what was apart, in numbers - which condition failed, by how much)
+            apart = (apart_in_numbers(why, mark.units, mark.size, units_now, size_now, within) if mark is not None
+                     else {})
             analysis.sight_check(why == "same", why, _mean(mark.detail) if mark is not None else None, now, thrown_ms,
                                  work_ms=round(e.work_s * 1000.0, 1), finished=e.finished or "none",
-                                 screen=int(screen.seq or 0), units=len(getattr(work, "units", None) or ()))
+                                 screen=int(screen.seq or 0), units=len(getattr(work, "units", None) or ()), **apart)
         except Exception:  # noqa: BLE001 - the log never stops the work
             LOG.debug("backlog: a check could not be logged", exc_info=True)
         return why
@@ -2124,24 +2234,27 @@ class Tracking:
         """The page's ``turned_past`` line in the analysis log (`analysis.turned_past`: numbers and names only), once,
         when it was turned past (`_measure_turn`): how it was caught (*caught*: "sealed", "on_sight", or False; True
         is "sealed"), and why not for good (`_why_not`, the caps: "caps") - nor on sight (``sight_why``: `_sight_why`,
-        the backlog's refusals) -, with the ms it had been on show, the ms after its job's start its frame was last
-        known on show and the number of looks that still found it (``held_ms``, ``seen``: `PageGate.held_ms`,
-        `PageGate.seen_count`), the ms from the last of those looks to the turn (``seen_to_turn_ms``: the end
-        ``shown_ms`` has; None, no look found it), the ms from its job's start to the viewer's next frame after the last
-        capture that showed it (``next_frame_ms``: `PageGate.until_at`, `ui.live._frame_left`; None where not known),
-        the ms from the look that captured its frame to its job's start (``frame_ms``: the window's own work on the
-        frame first, `PageGate.frame_at`; None where not known), its frame's mean fine detail, its crispness and the
-        soft threshold that was compared with (``detail``, ``crisp``, ``soft_below``: `ui.live._early_start`; None
-        where not judged), whether its job had a gate, was kept for now (``held``) and had read every unit
-        (``read_all``: what was caught is its reading, not its frame), whether it was told as gone by too fast
-        (``missed``), the screen's number and its units."""
+        the backlog's refusals) -, with the ms it had been on show, the ms the viewer held its frame from the moment it
+        came to the capture and from what that is counted (``frame_held_ms``, ``held_from``: `PageGate.frame_held_ms`,
+        `PageGate.held_from` - what `_sight_why` judges -), the ms after its job's start its frame was last known on
+        show (``held_ms``: `PageGate.held_ms`, as the lines before 2026-11-29's second change count it) and the number
+        of looks that still found it (``seen``: `PageGate.seen_count`), the ms from the last of those looks to the turn
+        (``seen_to_turn_ms``: the end ``shown_ms`` has; None, no look found it), the ms from its job's start to the
+        viewer's next frame after the last capture that showed it (``next_frame_ms``: `PageGate.until_at`,
+        `ui.live._frame_left`; None where not known), the ms from the look that captured its frame to its job's start
+        (``frame_ms``: the window's own work on the frame first, `PageGate.frame_at`; None where not known) and from
+        the frame's arrival at the capture to that look (``arrival_ms``: `PageGate.arrived_at`; None where not known),
+        its frame's mean fine detail, its crispness and the soft threshold that was compared with (``detail``,
+        ``crisp``, ``soft_below``: `ui.live._early_start`; None where not judged), whether its job had a gate, was kept
+        for now (``held``) and had read every unit (``read_all``: what was caught is its reading, not its frame),
+        whether it was told as gone by too fast (``missed``), the screen's number and its units."""
         turn = self.turn
         if turn is None or turn.get("logged"):
             return
         turn["logged"] = True
         how = "sealed" if caught is True else caught if caught in ("sealed", "on_sight") else False
         screen, work, gate = self.screen, self.work, self.gate
-        since = getattr(gate, "shown_since", None)
+        since, looked = getattr(gate, "shown_since", None), getattr(gate, "frame_at", None)
         try:
             analysis.turned_past(how, "" if how == "sealed" else (why or "other"), turn.get("shown_ms"),
                                  turn.get("confirmed_ms"), gate=gate is not None, held=bool(turn.get("held")),
@@ -2150,11 +2263,14 @@ class Tracking:
                                  missed=bool(getattr(screen, "missed", False)),
                                  screen=int(getattr(screen, "seq", 0) or 0),
                                  units=len(getattr(work, "units", None) or ()),
+                                 frame_held_ms=_number(getattr(gate, "frame_held_ms", None)),
+                                 held_from=str(getattr(gate, "held_from", "") or "none"),
                                  held_ms=_number(getattr(gate, "held_ms", None)),
                                  seen=int(getattr(gate, "seen_count", 0) or 0) if gate is not None else 0,
                                  seen_to_turn_ms=_span_ms(getattr(gate, "seen_at", None), turn.get("end")),
                                  next_frame_ms=_span_ms(since, getattr(gate, "until_at", None)),
-                                 frame_ms=_span_ms(getattr(gate, "frame_at", None), since),
+                                 frame_ms=_span_ms(looked, since),
+                                 arrival_ms=_span_ms(getattr(gate, "arrived_at", None), looked),
                                  detail=_number(getattr(gate, "detail", None)),
                                  crisp=_number(getattr(gate, "crisp", None)),
                                  soft_below=_number(getattr(gate, "soft_below", None)),

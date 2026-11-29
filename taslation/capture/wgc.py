@@ -50,9 +50,10 @@ SIZE_SLACK = 1  # a frame this many pixels off the window's bounds is the window
 MIN_UPDATE_MS = 50  # the system sends at most one frame in so many ms, the last one of a change included
 FAST_UPDATE_MS = 16  # ... while TASlation's lettering lies over the viewer (see-through mode: `set_update_ms`)
 # The moments the session's last so many frames came are kept (`arrived`): the window's look that finds a new frame
-# since the one it knew tells a page job until when that one was still the latest (`ui.live._frame_left`); a turn's
-# animation draws some 60 frames a second, and the look comes FRAME_STEP_MS after the one before as a rule, a few
-# hundred ms at worst while the window works out a frame
+# since the one it knew tells a page job until when that one was still the latest (`ui.live._frame_left`), and the look
+# that captured the job's frame when that one came (`ui.live._came`: how long the viewer held it is counted from then);
+# a turn's animation draws some 60 frames a second, and the look comes FRAME_STEP_MS after the one before as a rule, a
+# few hundred ms at worst while the window works out a frame
 ARRIVALS_KEPT = 64
 # What a session asks for, best first: an older system refuses the first ones, and the capture then runs with the
 # border the system draws round a captured window rather than not at all.
