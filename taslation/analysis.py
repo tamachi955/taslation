@@ -18,7 +18,9 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
   very same pixels taken, no detection: `Pipeline._detect_kept`, counted ``detect_memo.hit`` -, ocr, translate,
   render, ...);
 * ``helpers``: {name: [ms, calls]} of each helper worth naming (`timed`, `timing`), and ``counts``: what they counted
-  (LaMa's windows, its hole and window px and those on the GPU, the fit's probes, glyph px added, line px kept ...);
+  (LaMa's windows, its hole and window px and those on the GPU, the fit's probes, glyph px added, line px kept, the
+  waits for a model's lock - `lock_wait` - ...), summed; one whose name ends in ``_longest_ms`` is the largest
+  (`longest`), on the page and in the summary;
 * ``effect``: per helper, how many regions it CHANGED the outcome for on this page (`acted`; ``.boxes`` names count
   the distinct lettering boxes, where a helper sees a box and no region: `acted_box`) - not how often it ran;
 * ``regions``: how many, by status, kind, tier, fit taken (``fitted``, ``won``), sound word, review flag and lettering
@@ -518,6 +520,45 @@ def count(name: str, n: float = 1) -> None:
     if current_log is not None:
         with current_log.lock:
             current_log.loose_counts[name] += n
+
+
+LONGEST = "_longest_ms"  # the end of a count's name that holds the longest of its kind, never a sum (`longest`)
+
+
+def longest(name: str, value: float) -> None:
+    """*value* kept as the count *name* (ending in `LONGEST`) of the page timed on this thread (or the session's own
+    while none is) where it is larger than what it holds: the longest of what `count` sums beside it. The summary keeps
+    the largest of the pages' too (`_add_counts`)."""
+    page = getattr(_TL, "page", None)
+    if page is not None:
+        with page.lock:
+            if value > page.counts.get(name, 0):
+                page.counts[name] = value
+        return
+    current_log = _LOG
+    if current_log is not None:
+        with current_log.lock:
+            if value > current_log.loose_counts.get(name, 0):
+                current_log.loose_counts[name] = value
+
+
+WAIT_COUNTED_S = 0.001  # s: a wait for a model's lock shorter than this found it free (`lock_wait`)
+
+
+def lock_wait(name: str, seconds: float, holder: str = "") -> None:
+    """A wait of *seconds* for the lock of the model *name* (another thread loading or running it: `detect.layout`,
+    `render.artwork`), counted on the page timed on this thread from `WAIT_COUNTED_S`: ``name.wait_ms`` (their sum, as
+    before 2026-11-29), ``name.waits`` (how many), ``name.wait_longest_ms`` (the longest: `longest`) and, with
+    *holder* (what held the lock as the wait began: "warm_up", the window's start loading it ahead), ``name.waits.``
+    *holder*. A sum alone told 24 s on the owner's viewer and nothing of whether it was one wait or many."""
+    if seconds < WAIT_COUNTED_S:
+        return
+    ms = round(1000 * seconds, 1)
+    count(name + ".wait_ms", ms)
+    count(name + ".waits")
+    longest(name + ".wait" + LONGEST, ms)
+    if holder:
+        count(f"{name}.waits.{holder}")
 
 
 # ------------------------------------------------------------------ a page unit's reading and the translator's requests
@@ -1584,7 +1625,7 @@ def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]
     low = 0
     for p in pages:
         effect.update({k: int(v) for k, v in (p.get("effect") or {}).items() if isinstance(v, (int, float))})
-        counts.update({k: v for k, v in (p.get("counts") or {}).items() if isinstance(v, (int, float))})
+        _add_counts(counts, p.get("counts"))
         regions = p.get("regions") or {}
         fitted.update(regions.get("fitted") or {})
         sound.update(regions.get("sound") or {})
@@ -1607,7 +1648,7 @@ def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]
     for u in uis:
         withheld.update(u.get("withheld") or {})
         panes.update(u.get("panes") or {})
-        seen.update({k: v for k, v in (u.get("counts") or {}).items() if isinstance(v, (int, float))})
+        _add_counts(seen, u.get("counts"))
         for k, v in (u.get("loose") or {}).items():
             if isinstance(v, list) and len(v) == 2:
                 got = loose.setdefault(k, [0.0, 0])
@@ -1633,6 +1674,17 @@ def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]
     share = 100 * own / total_ms if total_ms else 0
     out.append(f"the log's own cost: {own:.1f} ms in all, {share:.2f} % of the pages' time")
     return out
+
+
+def _add_counts(into: Counter[str], counts: Any) -> None:
+    """A line's *counts* added to *into*: summed, but a longest (`LONGEST`), which keeps the largest."""
+    for k, v in (counts or {}).items():
+        if not isinstance(v, (int, float)):
+            continue
+        if k.endswith(LONGEST):
+            into[k] = max(into.get(k, 0), v)
+        else:
+            into[k] += v
 
 
 def _num(value: Any) -> str:

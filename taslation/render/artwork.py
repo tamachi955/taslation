@@ -50,6 +50,7 @@ import gc
 import hashlib
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -60,6 +61,7 @@ from .. import analysis
 from ..config import LAMA_MODEL
 from ..detect.bubbles import fill_holes, sides_of
 from ..regions import TextRegion
+from ..threads import at_least_normal
 from . import pagescale
 from .erase import MANUAL_KINDS, erase_region, line_pixels, paper_colour, paper_surface, within_paper
 
@@ -1033,6 +1035,8 @@ class ArtEraser:
         self._checked = False
         self._release_asked = False  # a release that came while the model was at work: done once it is free
         self._lock = threading.Lock()
+        self._warming: int | None = None  # the thread that warms it (`warm`), while it does
+        self._holder = ""  # what holds the lock now, for a wait's line: "warm_up" (`warm`), else "other"
 
     def ready(self) -> bool:
         """Whether the erase can run as far as can be known without loading it: the weights file is LaMa's (the names
@@ -1083,8 +1087,15 @@ class ArtEraser:
     def _fill(self, part: np.ndarray, hole: np.ndarray) -> np.ndarray | None:
         """*part* with *hole* filled; None when LaMa cannot do it. A failure on the GPU, loading or running, moves it
         to the CPU for the rest of the session (`ocr.place.failed`); a failure on the CPU leaves the paper fill for the
-        session. After a window on the GPU the idle cache is given back (`give_back_idle`)."""
-        with self._lock:
+        session. After a window on the GPU the idle cache is given back (`give_back_idle`). The lock is held at normal
+        priority at least, as the layout model's (`threads.at_least_normal`: the start's warm-up loads LaMa under it,
+        below normal), and a wait for it is counted on the page (`analysis.lock_wait`: ``lama.wait_ms``, ``.waits``,
+        ``.wait_longest_ms``, ``.waits.warm_up`` / ``.waits.other``)."""
+        asked = time.perf_counter()
+        holder = self._holder  # (what held it as this wait began)
+        with self._lock, at_least_normal():
+            analysis.lock_wait("lama", time.perf_counter() - asked, holder)
+            self._holder = "warm_up" if self._warming == threading.get_ident() else "other"
             if self.failed:
                 return None
             device = self._model.device if self._model is not None else self._device()
@@ -1122,13 +1133,18 @@ class ArtEraser:
 
     def warm(self) -> bool:
         """Loaded, and run once on a small blank part, ahead of the first page (`Pipeline.warm_page_models`), after the
-        gate like any erase. A release asked meanwhile is done once it is over (`release`). Whether it worked."""
+        gate like any erase. A release asked meanwhile is done once it is over (`release`). Whether it worked. (A page
+        that waits for it meanwhile counts the wait as one for the warm-up: ``lama.waits.warm_up``.)"""
         if self.failed or not self.ready():
             return False
         part = np.full((64, 64, 3), 255, np.uint8)
         hole = np.zeros((64, 64), bool)
         hole[16:48, 16:48] = True
-        return self._fill(part, hole) is not None
+        self._warming = threading.get_ident()
+        try:
+            return self._fill(part, hole) is not None
+        finally:
+            self._warming = None
 
     def erase(self, image: np.ndarray, region: TextRegion, mode: str = "fill", white_threshold: int = 225,
               dark_threshold: int = 140, dark: bool = False) -> tuple[int, int, int]:

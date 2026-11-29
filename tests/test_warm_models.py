@@ -144,6 +144,77 @@ def test_the_warm_up_runs_below_normal(settings):
     assert seen == [-1, -1]
 
 
+def test_a_thread_below_normal_holds_a_models_lock_at_normal_and_goes_back_below_after():
+    """(`threads.at_least_normal`: the warm-up runs below normal, but a page job that waits for the model's lock waits
+    for a holder at its own priority - else for as long as a busy processor leaves a low thread time)"""
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Windows thread priorities")
+    from taslation import threads
+
+    seen: list = []
+
+    def run(lowered: bool) -> None:
+        if lowered:
+            threads.lower_priority()
+        before = threads.thread_priority()
+        with threads.at_least_normal() as raised:
+            seen.append((before, raised, threads.thread_priority()))
+        seen.append(threads.thread_priority())
+
+    for lowered in (True, False):
+        thread = threading.Thread(target=run, args=(lowered,))
+        thread.start()
+        thread.join(5)
+    assert seen == [(-1, True, 0), -1, (0, False, 0), 0]
+
+
+def _real_layout(tmp_path, monkeypatch, during=None):
+    """A `LayoutModel` whose load and run are stand-ins (*during*() called in the run, under the model's lock)."""
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    layout = LayoutModel(tmp_path)
+    monkeypatch.setattr(layout, "_load", lambda device="": setattr(layout, "_net", object()))
+    monkeypatch.setattr(layout, "_forward", lambda rgb: (during() if during is not None else None, [])[1])
+    return layout
+
+
+def test_the_layout_models_warm_up_holds_its_lock_at_normal_and_a_page_waiting_for_it_is_told(settings, tmp_path,
+                                                                                              monkeypatch):
+    import sys
+    import time
+
+    from taslation import analysis, threads
+
+    analysis.start(tmp_path / "log", "on")
+    holding, let_go, seen = threading.Event(), threading.Event(), []
+
+    def during():  # (the warm-up's load and first run: the page job comes meanwhile)
+        if threading.current_thread().name == "taslation-warm-models":
+            seen.append(threads.thread_priority())
+            holding.set()
+            assert let_go.wait(5)
+
+    layout = _real_layout(tmp_path, monkeypatch, during)
+    pipeline = stand_ins(settings, detect="on", layout=layout)
+    thread = pipeline.warm_page_models()
+    assert holding.wait(5)
+    page = analysis.begin(None)
+    waiting = threading.Thread(target=lambda: (time.sleep(0.05), let_go.set()))
+    waiting.start()
+    layout.detect(np.full((64, 64, 3), 255, np.uint8))  # (a page job's: waits for the warm-up)
+    analysis.end(page)
+    thread.join(5)
+    (line,) = [ln for ln in analysis.records() if ln.get("type") == "page"]
+    counts = line["counts"]
+    assert counts["layout_model.waits"] == 1 and counts["layout_model.waits.warm_up"] == 1
+    assert counts["layout_model.wait_ms"] == counts["layout_model.wait_longest_ms"] >= 30
+    if sys.platform == "win32":
+        assert seen == [0]  # (held at normal; the warm-up's own work outside the lock below normal: `_warm`)
+
+
 def test_the_models_warm_on_a_blank_input(tmp_path, monkeypatch):
     layout = LayoutModel(tmp_path)
     seen = []

@@ -357,6 +357,41 @@ def test_a_detection_taken_for_the_same_pixels_is_counted_as_one_and_no_detectio
     assert len(pipeline.stage_times) == 2 and pipeline.stage_times.pages[1].get("detect") is None  # (Settings > System)
 
 
+def test_a_longest_is_the_largest_on_its_page_and_in_the_summary_never_a_sum(tmp_path):
+    # (`analysis.longest`: a wait's longest beside the sum `count` makes of it - `layout_model.wait_longest_ms`)
+    log = analysis.start(tmp_path / "log", "on")
+    log.take_loose()
+    for values in ((3.0, 9.5, 4.0), (2.0,)):
+        page = analysis.begin(None)
+        for v in values:
+            analysis.count("x.wait_ms", v)
+            analysis.longest("x.wait_longest_ms", v)
+        analysis.end(page)
+    analysis.longest("x.wait_longest_ms", 7.0)  # (on no page: the session's own)
+    analysis.longest("x.wait_longest_ms", 5.0)
+    lines = [ln for ln in analysis.records() if ln.get("type") == "page"]
+    assert [ln["counts"]["x.wait_longest_ms"] for ln in lines] == [9.5, 2]
+    assert [ln["counts"]["x.wait_ms"] for ln in lines] == [16.5, 2]
+    summary = "\n".join(analysis.summary_lines(lines))
+    assert "x.wait_longest_ms 9.5" in summary and "x.wait_ms 18.5" in summary
+    _times, counts = log.take_loose()
+    assert counts["x.wait_longest_ms"] == 7.0
+
+
+def test_a_wait_for_a_models_lock_is_counted_summed_and_its_longest_with_what_held_it(tmp_path):
+    log = analysis.start(tmp_path / "log", "on")
+    log.take_loose()
+    page = analysis.begin(None)
+    analysis.lock_wait("m", 0.0004)  # (no wait worth a line: the lock was free)
+    analysis.lock_wait("m", 0.020, "warm_up")
+    analysis.lock_wait("m", 0.0055)
+    analysis.end(page)
+    (line,) = [ln for ln in analysis.records() if ln.get("type") == "page"]
+    counts = line["counts"]
+    assert counts["m.waits"] == 2 and counts["m.wait_ms"] == 25.5 and counts["m.wait_longest_ms"] == 20
+    assert counts["m.waits.warm_up"] == 1 and "m.waits.page" not in counts
+
+
 def test_measuring_reads_every_page_afresh_and_leaves_the_cache_untouched(sample_page, settings):
     from taslation.backlog import tracking_for
     from taslation.cache import CacheStore

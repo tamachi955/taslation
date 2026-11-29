@@ -34,6 +34,7 @@ from .. import analysis
 from ..config import LAYOUT_MODEL
 from ..messages import Cancelled, check_cancel
 from ..regions import Box, TextRegion
+from ..threads import at_least_normal
 from .bubbles import OPEN, BubbleDetector, DetectorConfig, Sides, fill_holes, sides_of
 from .textblocks import TextBlockConfig, TextBlockDetector
 
@@ -102,6 +103,8 @@ class LayoutModel:
         self._device = ""
         self._release_asked = False  # a release that came while the model was at work: done once it is free
         self._lock = threading.Lock()
+        self._warming: int | None = None  # the thread that warms it (`warm`), while it does
+        self._holder = ""  # what holds the lock now, for a wait's line: "warm_up" (`warm`), else "other"
 
     def uses_gpu(self) -> bool:
         """Whether the model runs on the GPU: where it is loaded, else where it would load (torch is imported only
@@ -155,15 +158,19 @@ class LayoutModel:
         """The boxes of one page unit, in its coordinates. With the GPU full (loading or running: `place.out_of_memory`)
         it goes on on the CPU for the rest of the session (`place.failed`); the failed step's tensors are let go first
         (the exception, whose traceback holds them, is left behind). *cancel* (the page's event, `boxes`) set while
-        it waited for the model (another thread loading or running it) raises `Cancelled` before it runs."""
+        it waited for the model (another thread loading or running it) raises `Cancelled` before it runs. The lock is
+        held at normal priority at least (`threads.at_least_normal`: the start's warm-up, below normal, loads it under
+        the lock), and a wait for it is counted on the page (`analysis.lock_wait`: ``layout_model.wait_ms``, its sum,
+        ``.waits``, ``.wait_longest_ms``, and ``.waits.warm_up`` / ``.waits.other`` by what held it)."""
         from ..ocr import place
         from ..ocr.place import out_of_memory
 
         asked = time.perf_counter()
-        with self._lock:
-            waited = time.perf_counter() - asked
-            if waited > 0.001:  # (the start's warm-up loading it meanwhile, or a read behind the reader running it)
-                analysis.count("layout_model.wait_ms", round(1000 * waited, 1))
+        holder = self._holder  # (what held it as this wait began)
+        with self._lock, at_least_normal():
+            # (the start's warm-up loading it meanwhile, or another thread running it)
+            analysis.lock_wait("layout_model", time.perf_counter() - asked, holder)
+            self._holder = "warm_up" if self._warming == threading.get_ident() else "other"
             device = self._device or self._planned()
             full = False
             try:
@@ -189,14 +196,18 @@ class LayoutModel:
     def warm(self) -> bool:
         """Loaded, and run once on a blank square, ahead of the first page (`Pipeline.warm_page_models`): the load
         (about 5 s with the GPU's start) and the first run's set-up (0.4 s) are then paid before a page waits for them.
-        A release asked meanwhile is done once it is over (`release`). Never raises: whether it worked."""
+        A release asked meanwhile is done once it is over (`release`). Never raises: whether it worked. (A page that
+        waits for it meanwhile counts the wait as one for the warm-up: ``layout_model.waits.warm_up``.)"""
         if self.failed:
             return False
+        self._warming = threading.get_ident()
         try:
             self.detect(np.full((SMALLEST_UNIT * 2, SMALLEST_UNIT * 2, 3), 255, np.uint8))
         except Exception as e:  # noqa: BLE001 - the first page tries again, and says what is wrong
             LOG.info("the layout model could not be loaded ahead (%s)", type(e).__name__)
             return False
+        finally:
+            self._warming = None
         return True
 
     def boxes(self, rgb: np.ndarray, units: Sequence[Box], cancel: Any = None) -> list[Detection] | None:

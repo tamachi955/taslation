@@ -265,10 +265,14 @@ is bounded by it:
 * `erase.line_pixels` works on a window round the box and each line, not on the whole region's padding: the same
   pixels in 300 made-up cases, 45 ms a call instead of 77.
 
-The layout model's and LaMa's first loads are timed (`layout_model.load`, `lama.load`), and so is the wait for the layout
-model while another thread holds it (`layout_model.wait_ms`); what LaMa was refused is counted (`lama.refused.time`,
-`.windows`, `.pixels`, `.hole`; `lama.scaled`; `lama.cpu_windows_with_gpu` where it ran on the processor with a GPU
-there). A page read for the window over its budget writes one warning in `log.txt`: its seconds against the budget,
+The layout model's and LaMa's first loads are timed (`layout_model.load`, `lama.load`), and so is the wait for either
+model while another thread holds it (`analysis.lock_wait`: `layout_model.wait_ms` / `lama.wait_ms` the sum, `.waits`
+how many, `.wait_longest_ms` the longest - a count ending in `_longest_ms` is the largest on the page and in the
+summary, `analysis.longest` -, `.waits.warm_up` / `.waits.other` by what held the lock as the wait began; before
+2026-11-29 the sum alone, 24 s over 78 s of quick flips on the owner's viewer). The start's warm-up runs below normal
+but holds a model's lock at normal priority (`threads.at_least_normal`); what LaMa was refused is counted
+(`lama.refused.time`, `.windows`, `.pixels`, `.hole`; `lama.scaled`; `lama.cpu_windows_with_gpu` where it ran on the
+processor with a GPU there). A page read for the window over its budget writes one warning in `log.txt`: its seconds against the budget,
 its slowest stage, its slowest helper (with the analysis log on) and what LaMa was refused; the analysis log has the
 page as an S1 case, `page_slow`. `tests/test_page_budget.py` reads the made-up screens of `tools/book_screens.py` (the
 cover, the colour spread, the grey spread and `hard_cover`: a saturated picture with six pieces of large outlined

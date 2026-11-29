@@ -1855,8 +1855,9 @@ class Pipeline:
 
 
     def warm_page_models(self) -> threading.Thread | None:
-        """The layout model and LaMa loaded ahead, on a thread of their own at a lower priority, when the settings in
-        force use them (`_build_models`: detect_model "on", or "auto" with the inpainting; art_erase on), each where
+        """The layout model and LaMa loaded ahead, on a thread of their own at a lower priority (but for what holds a
+        model's lock: `_warm`), when the settings in force use them (`_build_models`: detect_model "on", or "auto"
+        with the inpainting; art_erase on), each where
         the session's plan has it (`ocr.place.on_gpu`): the window calls it at its start, with the other models, so
         that the first page waits for neither (a fresh start's first cached page 5.3 s with "auto", 3.3 s without).
         Nothing is lettered or kept but the models. The first page that comes meanwhile waits only for what is still
@@ -1882,6 +1883,10 @@ class Pipeline:
         return thread
 
     def _warm(self, models: Sequence[Any], released: int) -> None:
+        """(the warm-up's thread) Below normal, as work beside the reader runs - but for each model's load and first
+        run, which hold the model's lock that a page waits for: those are raised to normal within it
+        (`threads.at_least_normal`, `LayoutModel.detect`, `ArtEraser._fill`), so that a page that comes meanwhile waits
+        for the load at its own priority, not for as long as a busy processor leaves a low thread time."""
         try:
             from .threads import lower_priority
 
