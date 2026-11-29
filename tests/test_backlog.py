@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from helpers import EN_TEXTS, FakeOcr, JA_TEXTS
+from PIL import Image
 
 from taslation import backlog as backlog_mod
 from taslation.backlog import Backlog, Entry, Preempt, Screen, Tracking, drop_backlog, pause_backlog, reading_event
@@ -1298,6 +1299,87 @@ def test_the_numbers_of_other_page_units_name_the_condition_same_units_fails_fir
     assert apart_in_numbers("size", [right], (960, 720), [right], (960, 718), within) == {"size_then": [960, 720],
                                                                                         "size_now": [960, 718]}
     assert apart_in_numbers("settings", [right], (960, 720), [right], (960, 720), within) == {}
+
+
+def _aside(image, dx: int, dy: int):
+    """*image* as a viewer that drew the page *dx*, *dy* px aside shows it: the page moved, its ground (the corner's
+    colour) where it left."""
+    a = np.asarray(image)
+    h, w = a.shape[:2]
+    out = np.empty_like(a)
+    out[...] = a[0, 0]
+    out[dy:h, dx:w] = a[0:h - dy, 0:w - dx]
+    return Image.fromarray(out)
+
+
+def test_the_check_of_a_page_caught_on_sight_allows_boxes_a_few_px_apart_a_lend_never(settings, sample_page):
+    # (on the owner's viewer 40 of 47 checks threw the work away for boxes 1-2 px apart: the check allows
+    # BOX_SLACK_PX now - `same_units`' *slack* -, while `lend` and `_resume_of`, which look at no picture, ask the very
+    # same box as before: a page caught for good shown again 2 px aside is read as ever)
+    from dataclasses import replace
+
+    from taslation import analysis
+    from taslation.backlog import BOX_SLACK_PX, same_units, units_apart
+    from taslation.fingerprint import PageUnit
+
+    within = 36
+    right = PageUnit((500, 10, 900, 610), "0" * 80, 0)
+    left = PageUnit((90, 10, 490, 610), "0" * 80, 1)
+    for px in range(1, BOX_SLACK_PX + 2):
+        side = [replace(right, box=(500, 10, 900 + px, 610)), left]  # (one edge a pixel or more other)
+        moved = [replace(right, box=(500 + px, 10 + px, 900 + px, 610 + px)), left]  # (the page aside)
+        for units in (side, moved):
+            held = px <= BOX_SLACK_PX
+            assert same_units([right, left], units, within, BOX_SLACK_PX) == held, px
+            assert not same_units([right, left], units, within)  # (no slack: the very same box)
+            got = units_apart([right, left], units, within, BOX_SLACK_PX)
+            assert (got["unit_why"], got["unit_at"], got["box_px"]) == ("none" if held else "box",
+                                                                         None if held else 0, px), px
+    assert not same_units([right, left], [replace(right, index=1), left], within, BOX_SLACK_PX)  # (the rest as ever)
+    analysis.start(None, "on")
+    b = Backlog(_events()[1])
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), "Lent aside")
+    _job(p, b, sample_page, _confirmed())
+    (entry,) = b.entries
+    assert not entry.provisional and entry.read
+    p.translator = DictTranslator(EN_TEXTS)
+    tracking, _work, result = _job(p, b, _aside(sample_page, 2, 0), _confirmed())
+    assert tracking.reuse == "units" and tracking.sight == ""  # (no check for a page caught for good)
+    page = [ln for ln in analysis.records() if ln.get("type") == "page"][-1]
+    assert (page["lent_apart"]["unit_why"], page["lent_apart"]["box_px"]) == ("box", 2)
+
+
+def test_the_read_parts_name_what_a_read_depends_on_and_the_capture_area_apart_only_where_it_shrank(
+        settings, sample_page, monkeypatch):
+    # (6 of the 47 checks on the owner's viewer were thrown away as "settings" with no setting changed: the read
+    # signature held the capture area, which the window sets from the page panels found so far and the strips along
+    # its edges; the check compares the parts one by one now, `Pipeline.read_parts`, and names those apart)
+    from taslation.backlog import BOX_SLACK_PX, _parts_apart, parts_in_numbers
+
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), "Parts")
+    units = p.units_of(np.asarray(sample_page))
+    then = p.read_parts(units)
+    sig = p.read_signature(units)
+    assert then["area"] == (0, 0, 0, 0) and {"notes", "areas", "direction", "layout", "detector", "ocr"} <= set(then)
+    assert "setting.margins" not in then and "setting.white_threshold" in then
+    assert all(isinstance(v, bytes) for k, v in then.items() if k != "area")  # (digests: nothing of a value kept)
+    p.set_margins((0, 0, BOX_SLACK_PX + 5, 0))  # (the area a strip narrower on the right)
+    narrower = p.read_parts(units)
+    assert [k for k in then if then[k] != narrower[k]] == ["area"] and p.read_signature(units) != sig
+    assert _parts_apart(then, narrower, BOX_SLACK_PX) == ["area"]  # (it leaves out more than the slack)
+    assert _parts_apart(narrower, then, BOX_SLACK_PX) == []  # (grown: more of the viewer's ground, nothing read lost)
+    p.set_margins((0, BOX_SLACK_PX, 0, 0))
+    assert _parts_apart(then, p.read_parts(units), BOX_SLACK_PX) == []  # (within the slack)
+    assert parts_in_numbers(then, p.read_parts(units), BOX_SLACK_PX) == {"area_px": BOX_SLACK_PX}
+    p.set_margins((0, 0, 0, 0))
+    assert p.read_signature(units) == sig
+    p._base_settings.white_threshold -= 1
+    now = p.read_parts(units)
+    assert _parts_apart(then, now, BOX_SLACK_PX) == ["setting.white_threshold"]
+    assert parts_in_numbers(then, now, BOX_SLACK_PX) == {"sig_parts": ["settings"],
+                                                         "settings_apart": ["white_threshold"]}
+    monkeypatch.setattr(Pipeline, "rtl", property(lambda self: False))  # (a book read left to right)
+    assert parts_in_numbers(then, p.read_parts(units), BOX_SLACK_PX)["sig_parts"] == ["settings", "direction"]
 
 
 def test_the_regions_kept_count_against_the_cap(settings, sample_page, monkeypatch):

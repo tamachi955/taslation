@@ -13,8 +13,11 @@ the reader comes in a block of its own, none of it counted among the pages on sh
 pages turned past, those caught for good, those caught on sight (their frame never confirmed for good, held by the
 viewer), those not caught by the condition that failed first (no gate, soft, not settled, not confirmed, not sealed,
 caps, ...) and why not on sight; of those caught on sight, how many were checked as shown again (kept, thrown away
-and why), let go over the caps and never shown again, with the seconds of work thrown away; the checks thrown away and
-the lends refused for other page units by the condition that failed first (count, index, box, aspect, fingerprint)
+and why), let go over the caps and never shown again, with the seconds of work thrown away; of those kept, how many
+with the page units' boxes a few px apart (within the slack allowed), how they were found the same (pixels, moved,
+look) and how far what was read was moved; the parts of what a read depends on that differed (settings by name, the
+capture area, the notes, ...) and the capture area's changes; the checks thrown away and the lends refused for other
+page units by the condition that failed first (count, index, box, aspect, fingerprint)
 with the largest differences; the ms those not caught had been on show by the turn (median and 95th percentile, since
 their job began and since their confirmation), then the backlog's steps, the pages they finished and their seconds by
 stage.

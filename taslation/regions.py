@@ -202,6 +202,52 @@ def apply_order_hints(regions: list["TextRegion"]) -> list["TextRegion"]:
     return out
 
 
+def _moved(box: Any, dx: int, dy: int) -> Any:
+    """*box* (x0, y0, x1, y1) moved by (dx, dy); None stays None."""
+    if box is None:
+        return None
+    x0, y0, x1, y1 = box
+    return (x0 + dx, y0 + dy, x1 + dx, y1 + dy)
+
+
+def move_regions(regions: Any, dx: int, dy: int, seen: set[int] | None = None) -> None:
+    """*regions* (TextRegions) moved by (dx, dy) on the page, in place: every page coordinate a region holds - its
+    box, text box, core, lettering and beyond boxes, the box it had before a column beyond was taken in, its panel,
+    the capture area it was found in, the box of what it cedes, its characters' boxes and turned boxes, the glyphs its
+    larger part was measured from (`size_mix.SizeMix.chars`) - and those of the regions it points at (`after`,
+    `adopted`, `repeats`), each region once (*seen*: their ids, shared by calls for one page). What is in the region's
+    own terms stays: its mask and outline (in its box), its slant, LaMa's fill (in the terms of the window round it).
+    For a page read on one frame and placed on another where it lies so many px aside
+    (`backlog.Backlog.check_shown`)."""
+    from dataclasses import replace
+
+    seen = set() if seen is None else seen
+    for r in regions or ():
+        if not isinstance(r, TextRegion) or id(r) in seen:
+            continue
+        seen.add(id(r))
+        r.x0, r.y0, r.x1, r.y1 = r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy
+        r.text_box = _moved(r.text_box, dx, dy)
+        r.core_box = _moved(r.core_box, dx, dy)
+        r.letter_box = _moved(r.letter_box, dx, dy)
+        r.beyond_box = _moved(r.beyond_box, dx, dy)
+        r.panel = _moved(r.panel, dx, dy)
+        r.bounds = _moved(r.bounds, dx, dy)
+        if r.before_beyond is not None:
+            bbox, text_box, *rest = r.before_beyond
+            r.before_beyond = (_moved(bbox, dx, dy), _moved(text_box, dx, dy), *rest)
+        if r.ceded is not None:
+            box, *rest = r.ceded
+            r.ceded = (_moved(box, dx, dy), *rest)
+        r.char_boxes = [_moved(b, dx, dy) for b in r.char_boxes]
+        r.char_quads = [[(x + dx, y + dy) for x, y in quad] for quad in r.char_quads]
+        mix = r.size_mix
+        if mix is not None and getattr(mix, "chars", None):
+            r.size_mix = replace(mix, chars=tuple(replace(g, box=_moved(g.box, dx, dy)) for g in mix.chars))
+        for linked in (r.after, r.adopted, r.repeats):
+            move_regions(linked if isinstance(linked, (list, tuple)) else [linked], dx, dy, seen)
+
+
 def box_iou(a: Box, b: Box) -> float:
     ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
     ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])

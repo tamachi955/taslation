@@ -41,14 +41,18 @@ after every page caught for good (`_next`), its read and its translation held ap
 entry, in memory: the cache only looked up, nothing stored, kept for reuse, learnt or added to the pages' pairs, the
 translator's count of the lines asked for put back after each step), and once worked it waits for the page's next
 showing (``_unchecked``, its frame let go). There, before anything is read or lent (`Tracking.on_units`), the frame on
-show is held against the mark of the frame it was caught from (`check_shown`, `_Mark`: the page units, pixel size and
-read signature as `lend` asks - `same_units` -, then over those units the same pixels, or a picture no sharper -
-`frames.sharper` - and a thumbnail no further than CHECK_SAME): the same picture, what it held apart is stored by the
-page job on show
+show is held against the mark of the frame it was caught from (`check_shown`, `_Mark`: the pixel size; the page units
+as `lend` asks them - `same_units` -, but every side of a box within BOX_SLACK_PX of its own, as the ink's edges of
+one page come out a pixel or two other from one showing to the next; what a read depends on part by part -
+`Pipeline.read_parts`, the capture area apart only where it now leaves out more than the slack -; then the picture,
+`_compare`: over the span of the units it was caught with the very pixels, where they were or moved as every unit's
+box moved, else each frame over its own units' span a picture no sharper - `frames.sharper` - and a thumbnail no
+further than CHECK_SAME): the same picture, what it held apart is stored by the page job on show
 (`Pipeline.adopt_apart`, under that job's `Provisional`: it lasts once that job's frame is kept) and the page is
-lettered from it at once, its read lent; another or a sharper picture, everything it held is thrown away - none of it
-was ever stored or shown - and the page is read as new. Turned past again unconfirmed after its check found the same
-picture, its entry stays as it was. So the second of the design's guarantees reads, since the owner's choice of
+lettered from it at once, its read lent as placed on the frame on show (``Entry.rehomed``: moved where that frame's
+pixels have the page, with that frame's units); another or a sharper picture, everything it held is thrown away - none
+of it was ever stored or shown - and the page is read as new. Turned past again unconfirmed after its check found the
+same picture, its entry stays as it was. So the second of the design's guarantees reads, since the owner's choice of
 2026-11-29: nothing from a frame never confirmed for good is stored, nor shown, before the check at its page's next
 showing found the very picture it was caught from; with catch_on_sight off, nothing of it is read or kept behind the
 reader at all.
@@ -77,7 +81,7 @@ pass either first lets go pages caught on sight - the last in the order of work 
 good, and for a page caught on sight only those after it (`_make_room`): one let go is told as a page that went by,
 "missed", read when shown again -, and is not caught when it would pass it still (regions that would pass it are not
 kept: the page is then read again when shown). A page caught on sight costs what one caught for good does, and
-16 KB of mark: on the 1240 x 1754 test page 0.27 MB of masks read whole, or its frame - a page turned past before its
+20 KB of mark: on the 1240 x 1754 test page 0.27 MB of masks read whole, or its frame - a page turned past before its
 read was over - 6.2 MB until packed, 0.15 MB packed.
 The backlog is dropped (`drop`) when the window closes, for another book and for another viewer window; pages already
 stored stay stored, and nothing more is told of a screen dropped. Auto off, Stop
@@ -94,8 +98,10 @@ page on show's (`in_step`: ``behind`` in the ``model_status`` event): the window
 never as the page's stage, its badge or its slot (`ui.jobs._model_status`).
 
 A page shown again whose entry holds its regions as read is not read again (`Backlog.lend`, at the job's start: the
-frame of the same page units as the capture they came from - `same_units` -, of its pixel size, nothing a reading
-depends on changed since - `Pipeline.read_signature`): its page job takes copies of them (`PageWork.reuse`), finds
+frame of the same page units as the capture they came from - `same_units`, the very same boxes: no picture is looked
+at there, and a box a few px other may be a page a few px aside -, of its pixel size, nothing a reading depends on
+changed since - `Pipeline.read_signature`; a page caught on sight lends what its check placed on the frame on show):
+its page job takes copies of them (`PageWork.reuse`), finds
 and reads nothing on the frame on show, letters the lines stored at once and asks for the rest only - over the
 viewer's current frame, which the window takes as it takes a page the cache does not hold whole (on a viewer that
 draws a page soft first: not a frame that looks soft, `ui.live`). A read of the backlog's stopped (by a turn, any
@@ -252,8 +258,10 @@ DONE_CAP_MB = 64  # the regions as read kept of the pages done (`Backlog.keep_do
 # (``frame_held_ms``, ``held_ms``), and whatever comes of a page caught on sight is checked at its next showing
 HELD_AT_LEAST_MS = 50
 CHECK_SAME = 0.5  # (`ui.live.SAME_PICTURE`) the frame shown again is another picture than the one caught on sight when
-# their thumbnails over the page units differ by more than this on average (`frames.frames_differ`)
-MARK_BYTES = 64 * 64 * 4 + 16 * 4 + 16  # what a frame's mark holds (`_Mark`: thumbnail, detail, digest)
+# their thumbnails over the page units differ by more than this on average (`frames.frames_differ`), each frame's over
+# its own page units (their boxes BOX_SLACK_PX apart at most)
+PARTS_BYTES = 4096  # what the read's parts of a frame's mark hold, about (`Pipeline.read_parts`: a digest a setting)
+MARK_BYTES = 64 * 64 * 4 + 16 * 4 + 16 + PARTS_BYTES  # what a frame's mark holds (`_Mark`: thumbnail, detail, digest)
 MARK_WAIT_S = 0.5  # how long the check at a page's showing waits for the mark of its frame still being worked out
 
 
@@ -395,6 +403,10 @@ class Entry:
     finished: str = ""  # (its work over: "done", "skipped", "failed" - it waits for its check, `Backlog._unchecked`)
     work_s: float = 0.0  # (the seconds of the backlog's steps on it: what throwing it away wasted)
     adopted: bool = False  # (the check found the same picture: the page job on show took what it held)
+    # (adopted: what it read placed on the frame on show - its regions moved where that frame's pixels have the page,
+    # with that frame's page units, size and read signature, `Backlog.check_shown` -, what `lend` gives that job and
+    # `keep_done` keeps once it is done; None when nothing was read, and again once that job is over undone)
+    rehomed: "Entry | None" = None
 
     def let_go(self) -> None:
         """Everything it holds of the page goes (its screen stays)."""
@@ -404,6 +416,7 @@ class Entry:
         self.kept_bytes = 0
         self.apart = self.mark = None
         self.mark_bytes = 0
+        self.rehomed = None
 
     @property
     def unit_count(self) -> int:
@@ -440,17 +453,35 @@ def _region_bytes(regions: Any) -> int:
 
 
 ASPECT_SLACK = 0.02  # two page units are alike in aspect when theirs differ by this at most (`same_units`)
+# The px a side of a page unit's box may lie apart from the same side at the page's next showing for the check of a
+# page caught on sight (`Backlog.check_shown`; `lend` and `_resume_of` ask the very same box, the slack 0). On the
+# owner's viewer 40 of 47 such checks threw the work away for boxes 1-2 px apart (aspects 0.001-0.002 apart, the
+# fingerprints 0-9 bits of the 36 allowed), the page the same: a unit's box is its ink's extent within the paper found
+# in the capture area (`fingerprint.content_box`), and the edge rows and columns that just reach the ink's share
+# (``rneed``, ``cneed``: 0.3 % of the paper's other side) come and go with a pixel of anti-aliasing, a frame the viewer
+# drew again, or a paper box or capture area a few px other (the area is set from the page panels found so far,
+# `ui.live._apply_found_margins`, and the strips along its edges, `ui.seethrough.strip_margins`, while no job runs:
+# `Pipeline.read_parts`). Not stabilised at the source: the boxes and fingerprints are the keys of everything stored.
+# Within the slack the picture decides (`frames.sharper`, the thumbnail against CHECK_SAME), and what was read is
+# placed on the frame on show where its pixels say the page lies (`_moves_of`).
+BOX_SLACK_PX = 3
 
 
-def _unit_mismatch(a: Any, b: Any, within: int) -> str:
+def _box_apart(a: Sequence[Any], b: Sequence[Any]) -> int:
+    """The largest difference in px between a side of the box *a* and the same side of *b*."""
+    return max(abs(int(x) - int(y)) for x, y in zip(tuple(a), tuple(b)))
+
+
+def _unit_mismatch(a: Any, b: Any, within: int, slack: int = 0) -> str:
     """The first of `same_units`'s conditions the page unit *b* of a capture fails against *a*, in their order: "index",
-    "box" (not the very same), "aspect" (further apart than ASPECT_SLACK), "fingerprint" (further than *within* bits);
-    "" when it fails none."""
+    "box" (not the very same; with *slack*, a side further than so many px from its own: `_box_apart`), "aspect"
+    (further apart than ASPECT_SLACK), "fingerprint" (further than *within* bits); "" when it fails none."""
     from .fingerprint import hamming
 
     if int(a.index) != int(b.index):
         return "index"
-    if tuple(a.box) != tuple(b.box):
+    box_a, box_b = tuple(a.box), tuple(b.box)
+    if box_a != box_b and (slack <= 0 or len(box_a) != len(box_b) or _box_apart(box_a, box_b) > slack):
         return "box"
     if abs(float(a.aspect) - float(b.aspect)) > ASPECT_SLACK:
         return "aspect"
@@ -459,24 +490,24 @@ def _unit_mismatch(a: Any, b: Any, within: int) -> str:
     return ""
 
 
-def same_units(kept: Sequence[Any], units: Sequence[Any], within: int) -> bool:
-    """Whether the page units *units* of a capture are those *kept* (one by one: the same index and box, the aspect
-    alike, the fingerprint within *within* bits, as `Backlog.screen_for` matches a screen: `_unit_mismatch`, the first
-    unit that fails one ends it)."""
+def same_units(kept: Sequence[Any], units: Sequence[Any], within: int, slack: int = 0) -> bool:
+    """Whether the page units *units* of a capture are those *kept* (one by one: the same index and box - with
+    *slack*, every side within so many px of its own -, the aspect alike, the fingerprint within *within* bits, as
+    `Backlog.screen_for` matches a screen: `_unit_mismatch`, the first unit that fails one ends it)."""
     if not kept or len(kept) != len(units):
         return False
-    return not any(_unit_mismatch(a, b, within) for a, b in zip(kept, units))
+    return not any(_unit_mismatch(a, b, within, slack) for a, b in zip(kept, units))
 
 
-def units_apart(kept: Sequence[Any], units: Sequence[Any], within: int) -> dict[str, Any]:
-    """How the page units *units* of a capture stand to those *kept* (`same_units`), in numbers and the program's own
-    names for the analysis log: how many each (``units_then``, ``units_now``), the condition that fails first
-    (``unit_why``: "count" - none kept, or not as many -, else unit by unit in order the first of `_unit_mismatch`'s;
-    "none" when none fails, as `same_units` then says) and at which unit (``unit_at``, its place in order; None for
-    "count" and "none"), and over the units compared one by one (those at the same place in either) the largest
-    difference of a box's sides in px (``box_px``), of the aspects (``aspect_diff``, to 3 places; ASPECT_SLACK allowed)
-    and of the fingerprints in bits (``distance``), with the distance allowed (``within``) - None where none was
-    compared. Nothing of a unit itself."""
+def units_apart(kept: Sequence[Any], units: Sequence[Any], within: int, slack: int = 0) -> dict[str, Any]:
+    """How the page units *units* of a capture stand to those *kept* (`same_units`, with *slack*), in numbers and the
+    program's own names for the analysis log: how many each (``units_then``, ``units_now``), the condition that fails
+    first (``unit_why``: "count" - none kept, or not as many -, else unit by unit in order the first of
+    `_unit_mismatch`'s; "none" when none fails, as `same_units` then says) and at which unit (``unit_at``, its place in
+    order; None for "count" and "none"), and over the units compared one by one (those at the same place in either) the
+    largest difference of a box's sides in px (``box_px``; *slack* allowed), of the aspects (``aspect_diff``, to 3
+    places; ASPECT_SLACK allowed) and of the fingerprints in bits (``distance``), with the distance allowed
+    (``within``) - None where none was compared. Nothing of a unit itself."""
     from .fingerprint import hamming
 
     kept, units = list(kept or ()), list(units or ())
@@ -501,7 +532,7 @@ def units_apart(kept: Sequence[Any], units: Sequence[Any], within: int) -> dict[
             pass
         if not why:
             try:
-                failed = _unit_mismatch(a, b, within)
+                failed = _unit_mismatch(a, b, within, slack)
             except Exception:  # noqa: BLE001 - as `same_units` would have raised: named so
                 failed = "other"
             if failed:
@@ -520,27 +551,110 @@ def _size_of(size: Any) -> list[int] | None:
 
 
 def apart_in_numbers(why: str, kept: Sequence[Any], at: Any, units: Sequence[Any], size: Any,
-                     within: int) -> dict[str, Any]:
+                     within: int, slack: int = 0) -> dict[str, Any]:
     """What `_not_the_same` found apart when it said *why*, in numbers for the analysis log (the ``sight_check`` line of
     `Backlog.check_shown`, a page job's ``lent_apart`` from `Backlog.lend`): for "size" the two pixel sizes
-    (``size_then``, *at*; ``size_now``, *size*); for "units" `units_apart`; else nothing."""
+    (``size_then``, *at*; ``size_now``, *size*); for "units" `units_apart` (with the box *slack* the check allowed);
+    else nothing."""
     if why == "size":
         return {"size_then": _size_of(at), "size_now": _size_of(size)}
     if why == "units":
-        return units_apart(kept, units, within)
+        return units_apart(kept, units, within, slack)
     return {}
 
 
+def _read_parts(pipeline: Any, units: Sequence[Any]) -> dict[str, Any] | None:
+    """`Pipeline.read_parts` of *units*; None for a pipeline without it (the check then compares the read signature
+    whole) or when it could not be worked out."""
+    parts_of = getattr(pipeline, "read_parts", None)
+    if not callable(parts_of):
+        return None
+    try:
+        parts = parts_of(list(units))
+    except Exception:  # noqa: BLE001 - not known: the signature whole decides
+        LOG.debug("backlog: a read's parts could not be worked out", exc_info=True)
+        return None
+    return dict(parts) if isinstance(parts, dict) else None
+
+
+def _area_px(then: Any, now: Any) -> int:
+    """The largest change in px of a side of the capture area between the margins *then* and *now* (left, top, right,
+    bottom); 0 when they are the same or not known."""
+    try:
+        return max(abs(int(a) - int(b)) for a, b in zip(tuple(then), tuple(now)))
+    except Exception:  # noqa: BLE001 - only the log's and the check's: as the same
+        return 0
+
+
+def _parts_apart(then: dict[str, Any], now: dict[str, Any], slack: int) -> list[str]:
+    """The names of the parts of `Pipeline.read_parts` that differ between *then* (the frame caught on sight) and *now*
+    (the frame on show), in their order: every one that is not the very same, but the capture area (``area``), which
+    differs only where it now leaves out more than *slack* px along a side of what it took in then (a margin grown by
+    more). An area grown takes in more of the viewer's ground and nothing of the page that was read - a page cut by
+    the area then would have its units' boxes grown past the slack, and the check throws it away there ("units") -,
+    and the area is set from the page panels seen so far (`ui.live._apply_found_margins`: their union grows as more
+    pages are seen, and the strips along its edges are found a few px either way), never by the reader alone - 6 of
+    the 47 checks on the owner's viewer were thrown away as "settings" with no setting changed."""
+    out: list[str] = []
+    for name in [*then, *(n for n in now if n not in then)]:
+        a, b = then.get(name), now.get(name)
+        if name == "area":
+            try:
+                if a is not None and b is not None and len(tuple(a)) == len(tuple(b)):
+                    if any(int(m) - int(n) > slack for m, n in zip(tuple(b), tuple(a))):
+                        out.append(name)
+                    continue
+            except Exception:  # noqa: BLE001 - not known: apart
+                pass
+            if a != b:
+                out.append(name)
+            continue
+        if a != b:
+            out.append(name)
+    return out
+
+
+def parts_in_numbers(then: dict[str, Any] | None, now: dict[str, Any] | None, slack: int) -> dict[str, Any]:
+    """What differs between two `Pipeline.read_parts` (`_parts_apart`), in names and numbers for the analysis log's
+    ``sight_check`` line: ``sig_parts``, the parts apart with every setting named ``settings`` once ("settings",
+    "area", "notes", "areas", "direction", "layout", "detector", "ocr"), and ``settings_apart``, the names of the
+    settings apart (the settings' own field names, never a value), each only when there is one; ``area_px``, the largest
+    change of a side of the capture area, whenever it changed (within the slack or not). Nothing without both."""
+    if then is None or now is None:
+        return {}
+    names = _parts_apart(then, now, slack)
+    out: dict[str, Any] = {}
+    settings = [n.split(".", 1)[1] for n in names if n.startswith("setting.")]
+    parts = []
+    for n in names:
+        part = "settings" if n.startswith("setting.") else n
+        if part not in parts:
+            parts.append(part)
+    if parts:
+        out["sig_parts"] = parts
+    if settings:
+        out["settings_apart"] = settings
+    moved = _area_px(then.get("area") or (), now.get("area") or ())
+    if moved:
+        out["area_px"] = moved
+    return out
+
+
 def _not_the_same(pipeline: Any, kept: Sequence[Any], at: Any, sig: bytes, units: Sequence[Any], size: Any,
-                  within: int) -> str:
+                  within: int, slack: int = 0, parts: tuple[dict[str, Any] | None, dict[str, Any] | None] | None = None
+                  ) -> str:
     """Why what a read of a capture gave - its page units *kept*, its pixel size *at*, its `Pipeline.read_signature`
     *sig* - is not taken for a reading of a frame of page units *units* and pixel size *size*: "size", "units" (not
-    `same_units`), "settings" (something a reading depends on changed since); "" when it is (`Backlog.lend`,
-    `Backlog._resume_of`; what was apart, in numbers: `apart_in_numbers`)."""
+    `same_units`, its boxes' sides within *slack* px), "settings" (something a reading depends on changed since); ""
+    when it is (`Backlog.lend`, `Backlog._resume_of`: the slack 0, the signature whole; `Backlog.check_shown`: the
+    slack BOX_SLACK_PX and, with *parts* (`Pipeline.read_parts` then and now), those part by part, `_parts_apart`; what
+    was apart, in numbers: `apart_in_numbers`, `parts_in_numbers`)."""
     if at is None or tuple(at) != tuple(size):
         return "size"
-    if not same_units(kept, list(units), within):
+    if not same_units(kept, list(units), within, slack):
         return "units"
+    if parts is not None and parts[0] is not None and parts[1] is not None:
+        return "settings" if _parts_apart(parts[0], parts[1], slack) else ""
     try:
         same = bool(sig) and sig == pipeline.read_signature(list(units))
     except Exception:  # noqa: BLE001 - not known: read as ever
@@ -641,9 +755,11 @@ class _Host:
 class _Mark:
     """What the frame of a page caught on sight looked like (`Backlog.catch_on_sight`, worked out on the backlog's
     thread of its own: `Backlog._mark`): what the check at the page's next showing compares the frame on show with
-    (`Backlog.check_shown`) - the capture's page units, pixel size and read signature, as `lend` compares them, and
-    over the span of those units (*box*) its thumbnail (`frames.thumbnail`), its fine detail (`frames.detail`, what the
-    window tells a sharper frame of a page by) and a digest of its pixels. No picture is kept but the thumbnail."""
+    (`Backlog.check_shown`) - the capture's page units, pixel size, read signature and its parts by name (*parts*,
+    `Pipeline.read_parts`: what the check compares one by one and names when one differs; None for a pipeline without
+    them, the signature then compared whole, as `lend` compares it), and over the span of those units (*box*) its
+    thumbnail (`frames.thumbnail`), its fine detail (`frames.detail`, what the window tells a sharper frame of a page
+    by) and a digest of its pixels. No picture is kept but the thumbnail."""
 
     units: list[Any]
     size: tuple[int, ...]
@@ -652,10 +768,13 @@ class _Mark:
     thumb: Any
     detail: Any
     digest: bytes
+    parts: dict[str, Any] | None = None
 
     @property
     def nbytes(self) -> int:
-        return int(getattr(self.thumb, "nbytes", 0) or 0) + int(getattr(self.detail, "nbytes", 0) or 0) + len(self.digest)
+        parts = sum(len(k) + (len(v) if isinstance(v, bytes) else 32) for k, v in (self.parts or {}).items())
+        return (int(getattr(self.thumb, "nbytes", 0) or 0) + int(getattr(self.detail, "nbytes", 0) or 0)
+                + len(self.digest) + parts)
 
 
 def _span(units: Sequence[Any]) -> tuple[int, int, int, int] | None:
@@ -678,6 +797,110 @@ def _look_of(image: Any, box: tuple[int, int, int, int] | None) -> tuple[Any, An
 
     part = image.crop(box) if box is not None else image
     return thumbnail(part), detail(part), _digest_of(part)
+
+
+def _translation_of(then: Sequence[Any], now: Sequence[Any]) -> tuple[int, int] | None:
+    """(dx, dy) when the box *now* is the box *then* moved by it, every side by as much; None when it is not (a side
+    of its own apart: the ink's edge found a pixel other, the page where it was)."""
+    a, b = tuple(int(v) for v in then), tuple(int(v) for v in now)
+    if len(a) != 4 or len(b) != 4:
+        return None
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    return (dx, dy) if (b[2] - a[2], b[3] - a[3]) == (dx, dy) else None
+
+
+def _moves_of(kept: Sequence[Any], units: Sequence[Any]) -> dict[int, tuple[int, int]]:
+    """Where the page lies on a frame of page units *units* against the frame of *kept* (the same units: `same_units`
+    with the slack) as their boxes alone tell it: by unit index, the (dx, dy) a unit's box moved by, every side by as
+    much (`_translation_of`); a unit whose box did not move, or moved by a side alone, is not in it (a box whose side
+    alone is apart is an edge read a pixel other, its page where it was)."""
+    out: dict[int, tuple[int, int]] = {}
+    for a, b in zip(kept, units):
+        try:
+            move = _translation_of(a.box, b.box)
+        except Exception:  # noqa: BLE001 - not known: where it was
+            move = None
+        if move is not None and move != (0, 0):
+            out[int(b.index)] = move
+    return out
+
+
+def _one_move(moves: dict[int, tuple[int, int]], units: Sequence[Any]) -> tuple[int, int] | None:
+    """The move of every unit of *units* when it is one and the same (`_moves_of`), else None."""
+    every = {moves.get(int(u.index)) for u in units}
+    if len(every) != 1:
+        return None
+    move = next(iter(every))
+    return move if move is not None else None
+
+
+def _moved_box(box: tuple[int, int, int, int], move: tuple[int, int]) -> tuple[int, int, int, int]:
+    return (box[0] + move[0], box[1] + move[1], box[2] + move[0], box[3] + move[1])
+
+
+def _rehomed_regions(read: dict[int, tuple[Any, list[Any]]] | None, found: list[Any] | None,
+                     units: Sequence[Any], moves: dict[int, tuple[int, int]]
+                     ) -> tuple[dict[int, tuple[Any, list[Any]]], list[Any] | None]:
+    """What a read of the frame a page was caught on sight from gave (*read*, by unit index; *found*, the detection of
+    a read stopped half-way), placed on the frame on show of page units *units*: each unit's regions moved by its move
+    (*moves*, `_moves_of`: page coordinates, every box, outline and character box of a region, `regions.move_regions`),
+    in copies - one copy of them all, what one region points at staying with the copy; the very ones when nothing
+    moves -, and each unit read given as the frame's own unit of its index."""
+    from .regions import move_regions
+
+    own = {int(u.index): u for u in units}
+    if moves:
+        read, found = copy.deepcopy((read or {}, found))
+        one = _one_move(moves, units)  # (the page moved as a whole: every region by it, whatever unit it is told of)
+        seen: set[int] = set()
+        for i, (_unit, regions) in read.items():
+            move = one or moves.get(int(i))
+            if move:
+                move_regions(regions, *move, seen=seen)
+        for r in found or ():
+            move = one or moves.get(int(getattr(r, "unit", 0) or 0))
+            if move:
+                move_regions([r], *move, seen=seen)
+    return {i: (own.get(int(i), unit), regions) for i, (unit, regions) in (read or {}).items()}, found
+
+
+def _compare(mark: _Mark, image: Any,
+             units: Sequence[Any]) -> tuple[str, float | None, str, dict[int, tuple[int, int]]]:
+    """The frame on show (*image*, of page units *units*: `same_units` with the slack against the mark's) held against
+    the frame a page was caught on sight from (*mark*), as `Backlog.check_shown` holds them: what it says ("same",
+    "sharper", "differs"), the mean fine detail of the frame on show (the mark's when its pixels were found), how it
+    was found the same ("pixels": the very pixels over the span of the units it was caught with, where they were -
+    the page where it was, whatever box its edges gave now -; "moved": the very pixels over that span moved as every
+    unit's box moved, each side by as much - the page moved as a whole -; "look": each frame over its own units' span
+    no sharper and its thumbnail within CHECK_SAME; "" when not) and the moves of what it read (`_moves_of`: none for
+    "pixels"; for "look" each unit whose box moved every side by as much, by that). The very pixels are a digest's
+    few ms; the look is the window's own test of a frame that changed (`ui.live`), the boxes 1-2 px apart a
+    thumbnail of 64 x 64 never sees."""
+    from .frames import detail as detail_of
+    from .frames import frames_differ, sharper, thumbnail
+
+    box = mark.box
+    part = image.crop(box) if box is not None else image
+    if _digest_of(part) == mark.digest:  # (the very pixels: nothing more to look at, a few ms)
+        return "same", _mean(mark.detail), "pixels", {}
+    moves = _moves_of(mark.units, units)
+    one = _one_move(moves, units)
+    if one is not None and box is not None:
+        moved = _moved_box(box, one)
+        w, h = image.size
+        if moved[0] >= 0 and moved[1] >= 0 and moved[2] <= w and moved[3] <= h \
+                and _digest_of(image.crop(moved)) == mark.digest:
+            return "same", _mean(mark.detail), "moved", moves
+    own_box = _span(units)
+    own = image.crop(own_box) if own_box is not None else image
+    detail = detail_of(own)
+    now = _mean(detail)
+    # (as the window tells a frame that moved: sharper, or further than SAME_PICTURE, `ui.live`)
+    if sharper(mark.detail, detail):
+        return "sharper", now, "", {}
+    if frames_differ(mark.thumb, thumbnail(own), CHECK_SAME):
+        return "differs", now, "", {}
+    return "same", now, "look", moves
 
 
 def _mean(values: Any) -> float | None:
@@ -1161,6 +1384,7 @@ class Backlog:
         if not sig:
             self.refused = "no_frame"
             return None
+        parts = _read_parts(pipeline, units)  # (what the check compares one by one: None, the signature whole)
         with self._lock:
             if not any(s is screen for s in self.screens):
                 self.refused = "dropped"
@@ -1199,19 +1423,20 @@ class Backlog:
             self.hwnd = hwnd
             screen.missed = False
             try:
-                entry.marking = self._marker.submit(self._mark, entry, image, units, size, sig)
+                entry.marking = self._marker.submit(self._mark, entry, image, units, size, sig, parts)
             except RuntimeError:  # (shut down: the window closes)
                 entry.marking = None
         if entry.raw is not None:
             self._pack_later(entry)
         return entry
 
-    def _mark(self, entry: Entry, image: Any, units: list[Any], size: tuple[int, ...], sig: bytes) -> None:
+    def _mark(self, entry: Entry, image: Any, units: list[Any], size: tuple[int, ...], sig: bytes,
+              parts: dict[str, Any] | None = None) -> None:
         """(the backlog's mark thread) The mark of the frame *entry* was caught on sight from (`_Mark`)."""
         try:
             box = _span(units)
             thumb, detail, digest = _look_of(image, box)
-            mark: _Mark | None = _Mark(list(units), tuple(size), sig, box, thumb, detail, digest)
+            mark: _Mark | None = _Mark(list(units), tuple(size), sig, box, thumb, detail, digest, parts)
         except Exception:  # noqa: BLE001 - no mark: thrown away at its check
             LOG.debug("backlog: a frame caught on sight could not be marked", exc_info=True)
             mark = None
@@ -1288,7 +1513,9 @@ class Backlog:
         back to the backlog (a page turned past not caught anew: what it kept is still to do). A page caught on sight:
         done from what it held apart (its check found the same picture: ``adopted``), as a page caught for good; done
         otherwise, it goes with nothing kept; not done, it goes back as it was - what it gave the job is that job's,
-        which lasts only with that job's frame - its work to go on or its check to come again."""
+        which lasts only with that job's frame - its work to go on or its check to come again (against the frame it was
+        caught from: what it read as placed on this job's frame, ``rehomed``, goes). Done from what it held apart, what
+        it read is kept as placed on that job's frame (`keep_done`)."""
         with self._lock:
             e = self._held.pop(screen.sight, None)
             if e is not None and e.screen is not screen:  # (another screen's of the same sight: one before a drop)
@@ -1296,6 +1523,7 @@ class Backlog:
                 return
             if e is not None and e.provisional and not done:
                 e.adopted = False
+                e.rehomed = None
                 if e.finished:
                     if self._unchecked.get(screen.sight) is None:
                         self._unchecked[screen.sight] = e
@@ -1309,7 +1537,7 @@ class Backlog:
                 self.entries.sort(key=lambda x: x.screen.sight)
             elif e is not None and done:
                 self._frame_gone(e)
-                self.keep_done(e)  # (its read, for the page's next showing)
+                self.keep_done(e.rehomed if e.rehomed is not None else e)  # (its read, for the page's next showing)
                 e.let_go()
 
     def lend(self, screen: Screen, work: Any, pipeline: Any, within: int) -> str:
@@ -1320,10 +1548,13 @@ class Backlog:
         frame is of the same page units as the capture they came from (`same_units`), of its pixel size, and nothing
         a reading depends on changed since (`Pipeline.read_signature`). A page done has no entry: what its read kept
         is lent the same way (`keep_done`). A page caught on sight lends nothing before its check found the same picture
-        (`check_shown`: ``adopted``). What it said: "reused", "partial", or why the page is read as ever - "none" (no
-        entry, or one with nothing read), "frame" (its frame not read yet), "unchecked" (caught on sight, not found the
-        same picture), "size", "units", "settings" -; for "size" and "units" what was apart, in numbers, goes on the
-        page job's line in the analysis log (``lent_apart``: `apart_in_numbers`, as the check's)."""
+        (`check_shown`: ``adopted``), and then what it read as placed on the frame on show (``rehomed``: moved where
+        that frame has the page, with that frame's page units, size and read signature - the match here as exact as
+        ever, the check having allowed BOX_SLACK_PX and looked at the pixels). What it said: "reused", "partial", or
+        why the page is read as ever - "none" (no entry, or one with nothing read), "frame" (its frame not read yet),
+        "unchecked" (caught on sight, not found the same picture), "size", "units", "settings" -; for "size" and
+        "units" what was apart, in numbers, goes on the page job's line in the analysis log (``lent_apart``:
+        `apart_in_numbers`, as the check's)."""
         with self._lock:
             e = self._held.get(screen.sight)
             if e is None or e.screen is not screen:
@@ -1336,7 +1567,8 @@ class Backlog:
                 why = "frame" if e.raw is not None or e.frame is not None else "none"
             else:
                 why = ""
-                read, found, kept, size, sig = e.read or {}, e.found, list(e.page_units), e.size, e.sig
+                view = e.rehomed if e.provisional and e.rehomed is not None else e
+                read, found, kept, size, sig = view.read or {}, view.found, list(view.page_units), view.size, view.sig
         if not why:
             units_now, size_now = list(getattr(work, "units", ()) or ()), tuple(getattr(work, "size", ()) or ())
             why = _not_the_same(pipeline, kept, size, sig, units_now, size_now, within)
@@ -1359,19 +1591,28 @@ class Backlog:
     def check_shown(self, screen: Screen, work: Any, pipeline: Any, within: int, image: Any) -> str:
         """(the worker, a page job on show, its units known, before `lend`: `Tracking.on_units`) The page of *screen*
         caught on sight is shown again: the frame on show (*image*, the job's capture; its page units and pixel size
-        *work*'s) held against the frame it was caught from (its `_Mark`) - the same page units, pixel size and read
-        signature as `lend` asks (`_not_the_same`), then over those units the same pixels, or a picture no sharper
-        (`frames.sharper`: how the window tells a sharper frame of a page) and a thumbnail no further than CHECK_SAME
-        from it. The
-        same picture: what its work held apart is given to the page job (`Pipeline.adopt_apart`, under that job's
-        `Provisional` as anything it stores: it lasts once that job's frame is kept), and the page is lettered from it
-        at once - its read lent (`lend`), its lines from the cache. Else everything it holds is thrown away - none of
-        it was ever stored -, its stages told waiting, and the job reads the page as new. What it said: "" (no page
-        caught on sight held for *screen*), "same", or why it was thrown away - "size", "units", "settings",
-        "differs", "sharper", "no_mark", "failed"; logged (`analysis.sight_check`, for "size" and "units" with what was
-        apart in numbers, `apart_in_numbers`: the two sizes; which condition of `same_units` failed first, at which
-        unit, the largest box, aspect and fingerprint differences and the distance allowed) and counted in
-        ``checks``."""
+        *work*'s) held against the frame it was caught from (its `_Mark`) - the same pixel size, the same page units
+        with every side of a box within BOX_SLACK_PX of its own (`same_units`'s slack: `lend` asks the very same box),
+        and what a read depends on the same part by part (`Pipeline.read_parts`, `_parts_apart`: the capture area apart
+        only where it now leaves out more than the slack along a side) -, then the picture (`_compare`): over the span
+        of the units it was caught with the very same pixels (the page where it was, whatever box its edges gave now),
+        or over that span moved as every unit's box moved the very same pixels (the page moved as a whole), else each
+        frame over its own units' span a picture no sharper (`frames.sharper`: how the window tells a sharper frame of a
+        page) and a thumbnail no further than CHECK_SAME. The same picture: what its work held apart is given to the
+        page job (`Pipeline.adopt_apart`, under that job's `Provisional` as anything it stores: it lasts once that
+        job's frame is kept; the cache holds its bubbles in its units' own terms, `scanned_bubble`, wherever the unit
+        lay), what it read is placed on the frame on show (``rehomed``, `_rehomed_regions`: moved where that frame's
+        pixels have the page - nowhere when its very pixels were found where they were -, with that frame's page units,
+        size and read signature) and the page is lettered from it at once - that read lent (`lend`), its lines from the
+        cache. Else everything it holds is thrown away - none of it was ever stored -, its stages told waiting, and the
+        job reads the page as new. What it said: "" (no page caught on sight held for *screen*), "same", or why it was
+        thrown away - "size", "units", "settings", "differs", "sharper", "no_mark", "failed"; logged
+        (`analysis.sight_check`: the box slack allowed, ``box_slack``; for "size" and "units" what was apart in
+        numbers, `apart_in_numbers`: the two sizes; which condition of `same_units` failed first, at which unit, the
+        largest box, aspect and fingerprint differences and the distance allowed; past the units, the largest box
+        difference when the boxes were not the very same, ``box_px``; for a picture kept how it was found the same,
+        ``same_by`` - "pixels", "moved", "look" - and by how many px what it read was moved, ``moved_px``; what of the
+        read's parts differs, `parts_in_numbers`) and counted in ``checks``."""
         with self._lock:
             e = self._held.get(screen.sight)
             if e is None or e.screen is not screen or not e.provisional or e.adopted:
@@ -1385,25 +1626,19 @@ class Backlog:
             with self._lock:
                 mark = e.mark
         now: float | None = None
+        same_by = ""
+        moves: dict[int, tuple[int, int]] = {}
+        parts_now: dict[str, Any] | None = None
         units_now, size_now = list(getattr(work, "units", ()) or ()), tuple(getattr(work, "size", ()) or ())
         if mark is None or image is None:
             why = "no_mark"
         else:
-            why = _not_the_same(pipeline, mark.units, mark.size, mark.sig, units_now, size_now, within)
+            parts_now = _read_parts(pipeline, units_now) if mark.parts is not None else None
+            why = _not_the_same(pipeline, mark.units, mark.size, mark.sig, units_now, size_now, within, BOX_SLACK_PX,
+                                (mark.parts, parts_now))
             if not why:
-                from .frames import detail as detail_of
-                from .frames import frames_differ, sharper, thumbnail
-
                 try:
-                    part = image.crop(mark.box) if mark.box is not None else image
-                    if _digest_of(part) == mark.digest:  # (the very pixels: nothing more to look at, a few ms)
-                        why, now = "same", _mean(mark.detail)
-                    else:
-                        detail = detail_of(part)
-                        now = _mean(detail)
-                        # (as the window tells a frame that moved: sharper, or further than SAME_PICTURE, `ui.live`)
-                        why = ("sharper" if sharper(mark.detail, detail)
-                               else "differs" if frames_differ(mark.thumb, thumbnail(part), CHECK_SAME) else "same")
+                    why, now, same_by, moves = _compare(mark, image, units_now)
                 except Exception:  # noqa: BLE001 - not known: thrown away
                     LOG.debug("backlog: a frame shown again could not be compared", exc_info=True)
                     why = "differs"
@@ -1411,10 +1646,18 @@ class Backlog:
             try:
                 with self._lock:
                     units, apart = list(e.units or ()), e.apart
+                    read, found = e.read, e.found
+                rehomed: Entry | None = None
+                if read or found is not None:  # (placed on the frame on show before anything is given)
+                    placed, placed_found = _rehomed_regions(read, found, units_now, moves)
+                    sig_now = pipeline.read_signature(list(units_now))
+                    rehomed = Entry(e.screen, e.hwnd, read=placed, found=placed_found, page_units=list(units_now),
+                                    size=size_now, sig=sig_now, kept_bytes=e.kept_bytes)  # type: ignore[arg-type]
                 if apart is not None and units:
                     pipeline.adopt_apart(units, apart)
                 with self._lock:
                     e.adopted = True
+                    e.rehomed = rehomed
             except Exception:  # noqa: BLE001 - not given: the page is read as new (the job's Provisional puts back
                 LOG.exception("backlog: what a page caught on sight held apart could not be given")  # its part)
                 why = "failed"
@@ -1430,8 +1673,17 @@ class Backlog:
             self.checks[why] = self.checks.get(why, 0) + 1
         try:
             # (another size or other page units: what was apart, in numbers - which condition failed, by how much)
-            apart = (apart_in_numbers(why, mark.units, mark.size, units_now, size_now, within) if mark is not None
-                     else {})
+            apart: dict[str, Any] = {"box_slack": BOX_SLACK_PX}
+            if mark is not None:
+                apart.update(apart_in_numbers(why, mark.units, mark.size, units_now, size_now, within, BOX_SLACK_PX))
+                if why not in ("size", "units"):  # (the units matched within the slack: by how much, when not exactly)
+                    box_px = max((_box_apart(a.box, b.box) for a, b in zip(mark.units, units_now)), default=0)
+                    if box_px:
+                        apart["box_px"] = box_px
+                apart.update(parts_in_numbers(mark.parts, parts_now, BOX_SLACK_PX))
+            if why == "same" and same_by:
+                apart["same_by"] = same_by
+                apart["moved_px"] = max((max(abs(dx), abs(dy)) for dx, dy in moves.values()), default=0)
             analysis.sight_check(why == "same", why, _mean(mark.detail) if mark is not None else None, now, thrown_ms,
                                  work_ms=round(e.work_s * 1000.0, 1), finished=e.finished or "none",
                                  screen=int(screen.seq or 0), units=len(getattr(work, "units", None) or ()), **apart)

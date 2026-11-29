@@ -3479,17 +3479,37 @@ class Pipeline:
 
     def read_signature(self, units: Sequence[fp.PageUnit]) -> bytes:
         """What a reading of a capture whose page units are *units* depends on besides its pixels: the settings in
-        force, the reader's annotations of each unit (the areas ignored on every page that apply to it among them),
-        the reading direction, which detectors and which OCR read (`backlog`: a page read behind the reader is taken
-        as read only while this is the same)."""
+        force, the capture area among them, the reader's annotations of each unit (the areas ignored on every page that
+        apply to it among them), the reading direction, which detectors and which OCR read (`backlog`: a page read
+        behind the reader is taken as read only while this is the same) - the digest of `read_parts`."""
+        return signature(*self.read_parts(units).items())
+
+    def read_parts(self, units: Sequence[fp.PageUnit]) -> dict[str, Any]:
+        """`read_signature`'s parts by name, each a digest (`render.memo.signature`) but the capture area: every setting
+        in force but the capture area, each by its own name (``setting.<name>``); the capture area itself (``area``,
+        the margins, left, top, right, bottom: in the window no setting of the reader's alone - it is set from the page
+        panels found in the viewer's frames so far, their union, `ui.live._apply_found_margins`, and the strips along
+        its edges, `ui.seethrough.strip_margins`, while no job runs, and so may be another at a page's next showing
+        with nothing changed by anyone); the reader's annotations of each unit (``notes``); the areas ignored on every
+        page that apply to each (``areas``); the reading direction (``direction``); whether the layout model reads
+        (``layout``); whether the detectors are the program's own (``detector``); which OCR reads (``ocr``). The check
+        of a page caught on sight at its next showing compares them one by one (`backlog.Backlog.check_shown`: the
+        area apart only where it now leaves out more than the box slack along a side, `backlog._parts_apart`) and its
+        line in the analysis log names those that differ - names only, never a value."""
         s = self.settings
-        notes = [(self.annotations.lookup(u.fingerprint, u.aspect, s.fingerprint_max_distance)
-                  if self.annotations is not None else None, self._areas_of(units, u)) for u in units]
+        parts: dict[str, Any] = {f"setting.{name}": signature(value) for name, value in _setting_items(s)}
+        parts["area"] = tuple(int(m) for m in s.margins)
+        annotations = self.annotations
+        parts["notes"] = signature([annotations.lookup(u.fingerprint, u.aspect, s.fingerprint_max_distance)
+                                    if annotations is not None else None for u in units])
+        parts["areas"] = signature([self._areas_of(units, u) for u in units])
+        parts["direction"] = signature(self.rtl)
         layout = self.layout
+        parts["layout"] = signature(layout is not None and not getattr(layout, "failed", False))
+        parts["detector"] = signature(self._detector_given is None)
         ocr = self.ocr
-        return signature(s, notes, self.rtl, layout is not None and not getattr(layout, "failed", False),
-                         self._detector_given is None, type(ocr).__name__ if ocr is not None else None,
-                         getattr(ocr, "name", None))
+        parts["ocr"] = signature(type(ocr).__name__ if ocr is not None else None, getattr(ocr, "name", None))
+        return parts
 
     def _add_completed(self, unit: fp.PageUnit, page: CachedPage, todo: list[TextRegion]) -> None:
         """`_complete_page`'s translations of *todo* added to the cached *page*, its mark set while one lacks a
@@ -6603,6 +6623,16 @@ def _art_room(r: TextRegion, page: tuple[int, int] | None = None, large: float =
     band = (x0, lb[1], x1, lb[3]) if h > w else (lb[0], y0, lb[2], y1)
     q.mask[band[1] - y0:band[3] - y0, band[0] - x0:band[2] - x0] = 255
     return q
+
+
+def _setting_items(settings: Any) -> list[tuple[str, Any]]:
+    """The settings in force by name but the capture area (`Pipeline.read_parts`): a dataclass's fields its repr shows,
+    else its attributes; the capture area, ``margins``, is a part of its own."""
+    try:
+        items = [(f.name, getattr(settings, f.name, None)) for f in fields(settings) if f.repr]
+    except TypeError:
+        items = sorted(vars(settings).items()) if hasattr(settings, "__dict__") else [("", settings)]
+    return [(name, value) for name, value in items if name != "margins"]
 
 
 def _shift(box: Box, dx: int, dy: int) -> Box:

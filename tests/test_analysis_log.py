@@ -506,6 +506,31 @@ def test_the_checks_and_lends_refused_for_other_page_units_are_summed_up_by_the_
     assert not [ln for ln in analysis.behind_lines(SIGHT_LINES) if "other page units" in ln]
 
 
+def test_the_checks_kept_with_the_boxes_apart_and_the_read_parts_apart_are_summed_up():
+    # (`backlog.check_shown`'s ``box_slack``, ``box_px`` past the units, ``same_by``, ``moved_px`` and
+    # `backlog.parts_in_numbers`; lines before 2026-11-29's third change have none of them: no such line)
+    base = {"type": "sight_check", "detail_then": 20.0, "detail_now": 20.0, "box_slack": 3}
+    lines = [
+        {**base, "kept": True, "why": "same", "thrown_ms": 0.0, "box_px": 2, "same_by": "pixels", "moved_px": 0},
+        {**base, "kept": True, "why": "same", "thrown_ms": 0.0, "box_px": 1, "same_by": "moved", "moved_px": 2,
+         "area_px": 8},
+        {**base, "kept": True, "why": "same", "thrown_ms": 0.0, "same_by": "pixels", "moved_px": 0},
+        {**base, "kept": False, "why": "settings", "thrown_ms": 700.0, "sig_parts": ["settings", "area"],
+         "settings_apart": ["white_threshold"], "area_px": 12},
+        {**base, "kept": False, "why": "settings", "thrown_ms": 300.0, "sig_parts": ["notes"]},
+        {**base, "kept": False, "why": "sharper", "thrown_ms": 100.0, "box_px": 1},
+    ]
+    block = analysis.behind_lines(lines)
+    assert block[1:4] == [
+        "  caught on sight: checked 6 (kept 3, thrown away 3: settings 2, sharper 1), let go over the caps 0, never "
+        "shown again 0; work thrown away 1.1 s",
+        "  kept: with the boxes apart 2 of 3 (box px up to 2, slack 3); found the same by pixels 2, moved 1; what was "
+        "read moved at 1 of them, up to 2 px",
+        "  read's parts: apart at 2 checks: area 1, notes 1, settings 1 (settings: white_threshold 1); the capture "
+        "area changed at 2 checks (up to 12 px; kept 1)"]
+    assert not [ln for ln in analysis.behind_lines(SIGHT_LINES) if ln.startswith(("  kept: ", "  read's parts: "))]
+
+
 def test_a_check_and_a_page_let_go_are_written_as_numbers_and_names_only(tmp_path):
     analysis.start(tmp_path, "on")
     try:
@@ -513,6 +538,10 @@ def test_a_check_and_a_page_let_go_are_written_as_numbers_and_names_only(tmp_pat
         apart = analysis.sight_check(False, "units", 9.0, None, 10.0, units_then=2, units_now=2, unit_why="box",
                                      unit_at=1, box_px=3, aspect_diff=0.00123, distance=12, within=36)
         assert (apart["unit_why"], apart["unit_at"], apart["box_px"], apart["aspect_diff"]) == ("box", 1, 3, 0.001)
+        parts = analysis.sight_check(False, "settings", 9.0, 9.0, 10.0, box_slack=3, box_px=1,
+                                     sig_parts=["settings", "area"], settings_apart=["white_threshold", "A Title"],
+                                     area_px=12)
+        assert (parts["sig_parts"], parts["settings_apart"]) == (["settings", "area"], ["white_threshold", "other"])
         assert analysis.sight_let_go("caps", 120.0, screen=4)["work_ms"] == 120.0
         assert analysis.turned_past("on_sight", "not_confirmed", 300.0, None, sight_why=None)["caught"] == "on_sight"
         assert analysis.turned_past(True, "", 300.0, 10.0)["caught"] == "sealed"
@@ -522,8 +551,8 @@ def test_a_check_and_a_page_let_go_are_written_as_numbers_and_names_only(tmp_pat
     lines = [json.loads(x) for x in (tmp_path / analysis.FILE_NAME).read_text(encoding="utf-8").splitlines()]
     check = next(ln for ln in lines if ln["type"] == "sight_check")
     assert (check["kept"], check["detail_then"], check["detail_now"], check["thrown_ms"]) == (False, 9.123, 21.0, 2500.0)
-    assert [ln["type"] for ln in lines] == ["sight_check", "sight_check", "sight_let_go", "turned_past", "turned_past",
-                                            "turned_past"]
+    assert [ln["type"] for ln in lines] == ["sight_check", "sight_check", "sight_check", "sight_let_go", "turned_past",
+                                            "turned_past", "turned_past"]
 
 
 # ------------------------------------------------------------------ developer measuring

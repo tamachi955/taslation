@@ -52,8 +52,14 @@ count it), the looks it was seen held by, the ms from the last such look to the 
 viewer's next frame, of the window's own work on its frame before the job began and from the frame's arrival to the
 look that captured it, its fine detail and the soft threshold it was compared with), a ``sight_check`` line for each
 page caught on sight shown again (`sight_check`: kept or thrown away, why, the two frames' detail, the ms of work
-thrown away; for another size the two sizes, for other page units which condition failed first - "count", "index",
-"box", "aspect", "fingerprint" - at which unit and the largest differences: `backlog.apart_in_numbers`), a
+thrown away, the px a side of a page unit's box was allowed to lie apart, ``box_slack``; for another size the two
+sizes, for other page units which condition failed first - "count", "index", "box", "aspect", "fingerprint" - at which
+unit and the largest differences: `backlog.apart_in_numbers`; past the units, the largest box difference when the
+boxes were not the very same, ``box_px``, how a picture kept was found the same, ``same_by`` - "pixels", "moved",
+"look" -, and by how many px what it read was moved onto the frame on show, ``moved_px``; the parts of what a read
+depends on that differed, ``sig_parts`` - "settings", "area", "notes", "areas", "direction", "layout", "detector",
+"ocr" -, the settings among them by name, ``settings_apart``, and the largest change of a side of the capture area,
+``area_px``: `backlog.parts_in_numbers`), a
 ``sight_let_go`` line for each one let go over the caps, and a ``behind`` line for each step of the backlog's
 (``behind`` True, its ``step``
 "read", "make" or "translate", how it ended, its stages - a read's fingerprint, detect and ocr -, helpers and counts
@@ -760,9 +766,11 @@ def sight_check(kept: bool, why: str, detail_then: float | None, detail_now: flo
     what the work on it held apart was *kept* (the same picture: the page lettered from it) or thrown away, *why*
     ("same"; "sharper", "differs", "size", "units", "settings", "no_mark"), the mean fine detail of the frame it was
     caught from and of the frame on show (`frames.detail`), the ms of the backlog's work thrown away (*thrown_ms*, 0 when
-    kept), and *more* (numbers and names: for "size" ``size_then`` and ``size_now``, for "units" ``units_then``,
-    ``units_now``, ``unit_why``, ``unit_at``, ``box_px``, ``aspect_diff``, ``distance`` and ``within``,
-    `backlog.apart_in_numbers`). None while the log is off."""
+    kept), and *more* (numbers and names: ``box_slack``; for "size" ``size_then`` and ``size_now``, for "units"
+    ``units_then``, ``units_now``, ``unit_why``, ``unit_at``, ``box_px``, ``aspect_diff``, ``distance`` and ``within``,
+    `backlog.apart_in_numbers`; past the units ``box_px`` when the boxes were not the very same, for a picture kept
+    ``same_by`` and ``moved_px``; ``sig_parts``, ``settings_apart`` and ``area_px``, `backlog.parts_in_numbers`). None
+    while the log is off."""
     def rounded(value: float | None) -> float | None:
         return None if value is None else round(float(value), 3)
 
@@ -1232,7 +1240,10 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     turned past (``turned_past`` lines) - caught for good, caught on sight, and not caught by the condition that failed
     first (and why not on sight) -; of those caught on sight, how many were checked as shown again (``sight_check``:
     kept, thrown away and why), let go over the caps (``sight_let_go``) and never shown again by the log's end, with the
-    seconds of work thrown away; the checks thrown away and the lends refused for other page units by the condition of
+    seconds of work thrown away; of those kept, how many with the page units' boxes a few px apart (the largest, the
+    slack allowed), how they were found the same and how often and how far what was read was moved; the parts of
+    what a read depends on that differed (``sig_parts``, the settings by name) and how often and by how much the capture
+    area changed; the checks thrown away and the lends refused for other page units by the condition of
     `backlog.same_units` that failed first (``unit_why``) with the largest box, aspect and fingerprint differences and
     the distance allowed; the ms those not caught had been on show by the turn since their job began on them and
     since their confirmation (median and 95th percentile; those with none apart), then the backlog's steps
@@ -1277,6 +1288,38 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
         out.append(f"  caught on sight: checked {len(checks)} (kept {len(kept)}, thrown away {sum(thrown.values())}"
                    + (f": {tally(thrown)}" if thrown else "") + f"), let go over the caps {len(let_go)}, never shown "
                    f"again {never}; work thrown away {wasted / 1000:.1f} s")
+        # (kept with the page units' boxes a few px apart, `backlog.BOX_SLACK_PX`; how the picture was found the same,
+        # and how far what was read was moved to lie on the frame on show - lines before 2026-11-29's third change
+        # have none of it)
+        apart_kept = [c for c in kept if numbers([c], "box_px") and numbers([c], "box_px")[0] > 0]
+        moved = [m for m in numbers(kept, "moved_px") if m > 0]
+        if apart_kept or moved:  # (only then: every page kept with its boxes the very same says nothing new)
+            by: Counter[str] = Counter(str(c["same_by"]) for c in kept if c.get("same_by"))
+            slack = numbers(checks, "box_slack")
+            said = [f"with the boxes apart {len(apart_kept)} of {len(kept)}"
+                    + (f" (box px up to {_num(max(numbers(apart_kept, 'box_px')))}"
+                       + (f", slack {_num(max(slack))}" if slack else "") + ")" if apart_kept else "")]
+            if by:
+                said.append(f"found the same by {tally(by)}")
+            if moved:
+                said.append(f"what was read moved at {len(moved)} of them, up to {_num(max(moved))} px")
+            out.append("  kept: " + "; ".join(said))
+        # (what a read depends on that differed, part by part, `Pipeline.read_parts`: the settings by name, the capture
+        # area - apart only where it left out more than the slack, its changes counted whatever came of the check)
+        parted = [c for c in checks if isinstance(c.get("sig_parts"), list) and c["sig_parts"]]
+        areas = [c for c in checks if numbers([c], "area_px") and numbers([c], "area_px")[0] > 0]
+        if parted or areas:
+            parts: Counter[str] = Counter(str(p) for c in parted for p in set(c["sig_parts"]))
+            names: Counter[str] = Counter(str(n) for c in parted for n in set(c.get("settings_apart") or []))
+            said = []
+            if parted:
+                said.append(f"apart at {len(parted)} checks: {tally(parts)}"
+                            + (f" (settings: {tally(names)})" if names else ""))
+            if areas:
+                kept_too = sum(1 for c in areas if c.get("kept"))
+                said.append(f"the capture area changed at {len(areas)} checks (up to "
+                            f"{_num(max(numbers(areas, 'area_px')))} px; kept {kept_too})")
+            out.append("  read's parts: " + "; ".join(said))
     if unit_checks or unit_lends:
         said = []
         for where, items in (("at the check", unit_checks), ("at a lend", unit_lends)):

@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from helpers import EN_TEXTS, FakeOcr
 from PIL import Image, ImageOps
-from test_backlog import (Turning, _confirmed, _drain, _events, _job, _job_events, _last, _packed, _pipeline,
+from test_backlog import (Turning, _aside, _confirmed, _drain, _events, _job, _job_events, _last, _packed, _pipeline,
                           _stages, _turned, _watch_detect)
 
 from taslation import analysis
@@ -453,12 +453,13 @@ def test_shown_again_as_another_picture_or_at_another_size_it_is_thrown_away(set
 def test_shown_again_as_other_page_units_the_check_tells_which_condition_failed_and_by_how_much(settings,
                                                                                                 sample_page):
     # (two of an owner's sessions turned back once each, and the check threw the page caught on sight away as "units"
-    # with nothing to say which of `same_units`'s conditions failed: the line tells it now, in numbers; nothing of the
-    # match is loosened - the page is read anew as before)
+    # with nothing to say which of `same_units`'s conditions failed: the line tells it now, in numbers; a box is
+    # allowed BOX_SLACK_PX now, and one a pixel further is thrown away as before - the page read anew)
     from dataclasses import replace
 
     analysis.start(None, "on")
     within = settings.fingerprint_max_distance
+    past = backlog_mod.BOX_SLACK_PX + 1
     for change in ("box", "fingerprint", "index", "count"):
         b = Backlog(_events()[1])
         p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Units {change}")
@@ -470,7 +471,7 @@ def test_shown_again_as_other_page_units_the_check_tells_which_condition_failed_
         unit = entry.mark.units[0]
         x0, y0, x1, y1 = unit.box
         flipped = "".join(f"{15 - int(c, 16):x}" for c in unit.fingerprint[:12]) + unit.fingerprint[12:]
-        then = {"box": [replace(unit, box=(x0 + 3, y0, x1 + 3, y1))],  # (the frame caught from 3 px aside)
+        then = {"box": [replace(unit, box=(x0 + past, y0, x1 + past, y1))],  # (caught from a pixel past the slack)
                 "fingerprint": [replace(unit, fingerprint=flipped)],  # (48 bits apart)
                 "index": [replace(unit, index=1)],
                 "count": [unit, replace(unit, index=1)]}[change]  # (a spread, then)
@@ -482,14 +483,169 @@ def test_shown_again_as_other_page_units_the_check_tells_which_condition_failed_
         assert (check["kept"], check["why"], check["unit_why"]) == (False, "units", change)
         assert (check["units_then"], check["units_now"], check["within"]) == (len(then), 1, within)
         assert check["unit_at"] == (None if change == "count" else 0)
-        assert check["box_px"] == (3 if change == "box" else 0) and check["aspect_diff"] == 0.0
+        assert check["box_px"] == (past if change == "box" else 0) and check["aspect_diff"] == 0.0
         assert check["distance"] == (48 if change == "fingerprint" else 0)
+        assert check["box_slack"] == backlog_mod.BOX_SLACK_PX
         named = {k: v for k, v in check.items() if isinstance(v, str)}  # (numbers else, and names of the program's)
         assert named == {"type": "sight_check", "why": "units", "unit_why": change, "finished": "done"}
     block = analysis.behind_lines(analysis.records())
     (units,) = [ln for ln in block if ln.startswith("  other page units: ")]
-    assert units == ("  other page units: at the check box 1, count 1, fingerprint 1, index 1 (box px up to 3, aspect "
-                     f"up to 0, distance up to 48, within {within})")
+    assert units == (f"  other page units: at the check box 1, count 1, fingerprint 1, index 1 (box px up to {past}, "
+                     f"aspect up to 0, distance up to 48, within {within})")
+
+
+def test_shown_again_with_the_boxes_a_pixel_or_two_apart_the_same_picture_is_kept_and_lettered_where_it_was(
+        settings, sample_page, monkeypatch):
+    # (on the owner's viewer 40 of 47 checks threw the work away as "units", every one for a box 1-2 px apart - the
+    # aspects 0.001-0.002 apart, the fingerprints 0-9 bits of 36 -: within BOX_SLACK_PX the picture decides, here the
+    # very pixels where they were - the page where it was, its ink's edges found a pixel other -, and what it read is
+    # lettered where it was read)
+    from dataclasses import replace
+
+    analysis.start(None, "on")
+    slack = backlog_mod.BOX_SLACK_PX
+    for px in (1, 2):
+        b = Backlog(_events()[1])
+        p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Edge {px}")
+        _job(p, b, sample_page, _held())
+        p.translator = DictTranslator(APART)
+        _drain(p, b)
+        (entry,) = b._unchecked.values()
+        entry.marking.result(5)
+        read = sorted((r.bbox, r.text_box) for _u, rs in entry.read.values() for r in rs)
+        unit = entry.mark.units[0]
+        x0, y0, x1, y1 = unit.box
+        entry.mark.units = [replace(unit, box=(x0, y0, x1 + px, y1 - px))]  # (two of its edges a pixel or two other)
+        calls, detected = p.ocr.calls, _watch_detect(p, monkeypatch)
+        tracking, work, result, fill = _job_events(p, b, sample_page, _confirmed())
+        assert (tracking.sight, tracking.reuse) == ("same", "reused") and b.checks == {"same": 1}, px
+        assert not detected and p.ocr.calls == calls  # (nothing found or read)
+        assert _apart_shown(fill) and all(t.startswith("Apart") for t in _stored_texts(p))
+        placed = sorted((r.bbox, r.text_box) for _u, rs in work.read.values() for r in rs)
+        assert placed == read and sorted((r.bbox, r.text_box) for r in result.regions) == read  # (where it was read)
+        check = [ln for ln in analysis.records() if ln.get("type") == "sight_check"][-1]
+        assert (check["kept"], check["why"], check["box_px"], check["box_slack"]) == (True, "same", px, slack)
+        assert (check["same_by"], check["moved_px"]) == ("pixels", 0) and "unit_why" not in check
+    block = analysis.behind_lines(analysis.records())
+    (kept,) = [ln for ln in block if ln.startswith("  kept: ")]
+    assert kept == f"  kept: with the boxes apart 2 of 2 (box px up to 2, slack {slack}); found the same by pixels 2"
+
+
+@pytest.mark.parametrize("touched", [False, True], ids=["very-pixels", "a-pixel-other"])
+def test_shown_again_2_px_aside_what_it_read_is_placed_where_the_frame_on_show_has_the_page(settings, sample_page,
+                                                                                         monkeypatch, touched):
+    # (a viewer that draws the page 2 px right and 1 px lower at its next showing: every box moved by as much, the
+    # very pixels found there - or, with a pixel of the paper a shade other, the same picture by its look -, and the
+    # regions read on the frame caught from are lettered 2 px right and 1 px lower: where the frame on show has them)
+    analysis.start(None, "on")
+    b = Backlog(_events()[1])
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Aside {touched}")
+    _job(p, b, sample_page, _held())
+    p.translator = DictTranslator(APART)
+    _drain(p, b)
+    (entry,) = b._unchecked.values()
+    entry.marking.result(5)
+    dx, dy = 2, 1
+
+    def moved(box):
+        return (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+
+    want = sorted((moved(r.bbox), moved(r.text_box)) for _u, rs in entry.read.values() for r in rs)
+    image = _aside(sample_page, dx, dy)
+    if touched:  # (one pixel of the paper inside the page a shade other: not the very pixels)
+        x0, y0, x1, y1 = moved(entry.mark.units[0].box)
+        pixels = np.array(image)
+        ys, xs = np.nonzero(pixels[y0:y1, x0:x1].min(axis=2) == 255)
+        k = len(ys) // 2
+        pixels[y0 + ys[k], x0 + xs[k]] = (250, 250, 250)
+        image = Image.fromarray(pixels)
+    calls, detected = p.ocr.calls, _watch_detect(p, monkeypatch)
+    tracking, work, result, fill = _job_events(p, b, image, _confirmed())
+    assert (tracking.sight, tracking.reuse) == ("same", "reused") and not detected and p.ocr.calls == calls
+    assert sorted((r.bbox, r.text_box) for _u, rs in work.read.values() for r in rs) == want  # (placed: moved)
+    assert sorted((r.bbox, r.text_box) for r in result.regions) == want
+    lettered = [d for k, d in fill if k == "translated" and str(d.get("text") or "").startswith("Apart")]
+    assert lettered and all(tuple(d["box"]) in {box for box, _t in want} for d in lettered)
+    check = [ln for ln in analysis.records() if ln.get("type") == "sight_check"][-1]
+    assert (check["kept"], check["box_px"], check["moved_px"]) == (True, 2, 2)
+    assert check["same_by"] == ("look" if touched else "moved")
+    # (what it held apart stored in its units' own terms: the cache's bubbles as caught, wherever the unit lies; and
+    # its next showing on that frame lent what this one was given, kept for it once done - `keep_done`)
+    assert all(t.startswith("Apart") for t in _stored_texts(p)) and _stored_texts(p)
+    tracking, work, result = _job(p, b, image, _confirmed())
+    assert tracking.reuse == "reused" and sorted((r.bbox, r.text_box) for r in result.regions) == want
+
+
+def test_shown_again_sharper_or_as_another_picture_with_the_boxes_a_pixel_apart_it_is_thrown_away(settings,
+                                                                                                  sample_page):
+    # (within the slack the picture decides as before: a sharper frame, or another picture over the page units)
+    from dataclasses import replace
+
+    analysis.start(None, "on")
+    for change, why in (("sharper", "sharper"), ("picture", "differs")):
+        b = Backlog(_events()[1])
+        p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Apart {change}")
+        _job(p, b, _soft(sample_page) if change == "sharper" else sample_page, _held())
+        p.translator = DictTranslator(APART)
+        _drain(p, b)
+        (entry,) = b._unchecked.values()
+        entry.marking.result(5)
+        unit = entry.mark.units[0]
+        x0, y0, x1, y1 = unit.box
+        entry.mark.units = [replace(unit, box=(x0, y0, x1 + 1, y1))]  # (an edge a pixel other)
+        if change == "picture":  # (another picture over them: a toolbar, a highlight - its thumbnail apart)
+            entry.mark.thumb = entry.mark.thumb + 8.0
+            entry.mark.digest = b"other"
+        p.translator = DictTranslator(EN_TEXTS)
+        tracking, _work, result, fill = _job_events(p, b, sample_page, _confirmed())
+        assert tracking.sight == why and tracking.reuse == "none" and not _apart_shown(fill), change
+        assert not any(t.startswith("Apart") for t in _stored_texts(p)) and b.checks == {why: 1}
+        assert result.translated and not result.error
+        check = [ln for ln in analysis.records() if ln.get("type") == "sight_check"][-1]
+        assert (check["kept"], check["why"], check["box_px"]) == (False, why, 1) and "same_by" not in check
+
+
+def test_shown_again_after_the_capture_area_changed_it_is_kept_and_after_a_setting_changed_thrown_away(settings,
+                                                                                                    sample_page):
+    # (6 of the 47 checks on the owner's viewer were thrown away as "settings" with no setting changed: the read
+    # signature held the capture area, which the window sets from the page panels found so far and the strips along
+    # its edges while no job runs (`ui.live._apply_found_margins`) - a union that grows as more pages are seen. The
+    # check compares what a read depends on part by part now (`Pipeline.read_parts`): the area apart only where it
+    # leaves out more than the slack along a side; a setting, the notes, the direction, the detectors, the OCR as ever)
+    analysis.start(None, "on")
+    slack = backlog_mod.BOX_SLACK_PX
+    cases = (("grown", (12, 12, 12, 12), (0, 0, 0, 0), "same"),
+             ("strip", (0, 0, 0, 0), (0, 0, slack, 0), "same"),
+             ("narrower", (0, 0, 0, 0), (0, 0, slack + 5, 0), "settings"),
+             ("setting", (0, 0, 0, 0), None, "settings"))
+    threshold = settings.white_threshold
+    for change, then, now, why in cases:
+        b = Backlog(_events()[1])
+        p = _pipeline(settings, Turning(EN_TEXTS, answer=1), f"Area {change}")
+        p.set_margins(then)
+        _job(p, b, sample_page, _held())
+        p.translator = DictTranslator(APART)
+        _drain(p, b)
+        if now is not None:
+            p.set_margins(now)
+        else:
+            p._base_settings.white_threshold = threshold - 1
+        p.translator = DictTranslator(EN_TEXTS)
+        tracking, _work, result, fill = _job_events(p, b, sample_page, _confirmed())
+        assert tracking.sight == why and bool(_apart_shown(fill)) == (why == "same"), change
+        assert tracking.reuse == ("reused" if why == "same" else "none") and result.translated
+        check = [ln for ln in analysis.records() if ln.get("type") == "sight_check"][-1]
+        parts = {k: check.get(k) for k in ("sig_parts", "settings_apart", "area_px")}
+        assert parts == {"grown": {"sig_parts": None, "settings_apart": None, "area_px": 12},
+                         "strip": {"sig_parts": None, "settings_apart": None, "area_px": slack},
+                         "narrower": {"sig_parts": ["area"], "settings_apart": None, "area_px": slack + 5},
+                         "setting": {"sig_parts": ["settings"], "settings_apart": ["white_threshold"],
+                                     "area_px": None}}[change], change
+    settings.white_threshold = threshold
+    block = analysis.behind_lines(analysis.records())
+    (parts_line,) = [ln for ln in block if ln.startswith("  read's parts: ")]
+    assert parts_line == ("  read's parts: apart at 2 checks: area 1, settings 1 (settings: white_threshold 1); the "
+                          "capture area changed at 3 checks (up to 12 px; kept 2)")
 
 
 def test_a_page_caught_on_sight_looked_back_at_and_turned_past_again_unconfirmed_keeps_its_entry(settings,
