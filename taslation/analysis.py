@@ -14,7 +14,9 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
 * ``facts``: the page's coarse look on a 64 x 64 grid of the capture area's pixels (`THUMB`): the share of colour
   (``colour``: a channel `COLOUR_SPREAD` from the others), of ink (``ink``: grey under `INK_LEVEL`), of dark ground
   (``dark``: under `DARK_LEVEL`) and of what is drawn (``drawn``: anything but paper, under `PAPER_LEVEL`);
-* ``stages``: the ms of the pipeline's stages (fingerprint, detect, ocr, translate, render, ...);
+* ``stages``: the ms of the pipeline's stages (fingerprint, detect - or ``detect_held``, the detection kept of the
+  very same pixels taken, no detection: `Pipeline._detect_kept`, counted ``detect_memo.hit`` -, ocr, translate,
+  render, ...);
 * ``helpers``: {name: [ms, calls]} of each helper worth naming (`timed`, `timing`), and ``counts``: what they counted
   (LaMa's windows, its hole and window px and those on the GPU, the fit's probes, glyph px added, line px kept ...);
 * ``effect``: per helper, how many regions it CHANGED the outcome for on this page (`acted`; ``.boxes`` names count

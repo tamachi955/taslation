@@ -1,7 +1,8 @@
-"""Pages and erases lettered in this session, kept in memory so that a page shown again comes back at once.
+"""Pages and erases lettered in this session, and the last detections, kept in memory so that a page shown again comes
+back at once.
 
-Nothing here is written anywhere: the pixels stay in RAM, within a byte budget, and go with the process (or
-`clear`).
+Nothing here is written anywhere: the pixels and regions stay in RAM, within a byte budget, and go with the process
+(or `clear`).
 
 * `ShownPages`: a page from the cache, lettered (`Pipeline.process`), by the digest of the capture's pixels in its
   capture area and a signature of everything its lettering was made from (the cache entries and the reader's
@@ -12,6 +13,10 @@ Nothing here is written anywhere: the pixels stay in RAM, within a byte budget, 
 * `ErasedRegions`: what erasing a region did (the inpainting model on the art, most of all), by `Pipeline.erase_key`
   (the region, the settings of the erase and the pixels round it, `pageimages.ErasedRegion`): a page shown again whose
   pixels changed elsewhere (the pointer over another bubble) takes the erase of every other region from here.
+* `Detections`: the last few captures' detections (`Pipeline._detect_kept`), geometry alone - no pixel of the page,
+  nothing read -, by the digest of the capture's pixels in its capture area and what the detection depends on besides
+  them: the same pixels detected again (the lettering ahead of a page's next showing, a page job of a frame read
+  before, the backlog's read of a page a job detected) take copies of them in place of a detection.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import threading
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Sequence
@@ -28,6 +34,12 @@ import numpy as np
 
 SHOWN_BUDGET = 96 * 1024 * 1024  # bytes of lettering kept for the pages shown (a page is a few MB at most)
 ERASED_BUDGET = 64 * 1024 * 1024  # bytes of erased pixels kept for the regions erased live
+# the detections kept (`Detections`): at most this many captures, within this many bytes of their regions' masks and
+# shapes - a page of the sample set is some 0.3 MB, a full-screen spread dense with text a few MB
+DETECTED_ENTRIES = 4
+DETECTED_BUDGET = 16 * 1024 * 1024
+REGION_BYTES = 512  # bytes counted for a region kept besides its arrays (the object, its boxes and fields)
+ROWS_STEP = 16  # `rows_digest`: one row of the capture area in this many
 
 
 def pixels_digest(rgb: np.ndarray, box: tuple[int, int, int, int]) -> bytes:
@@ -36,6 +48,17 @@ def pixels_digest(rgb: np.ndarray, box: tuple[int, int, int, int]) -> bytes:
     h = hashlib.blake2b(digest_size=20)
     h.update(repr((rgb.shape, box)).encode())
     h.update(np.ascontiguousarray(rgb[y0:y1, x0:x1]).data)
+    return h.digest()
+
+
+def rows_digest(rgb: np.ndarray, box: tuple[int, int, int, int]) -> bytes:
+    """A digest of one row in `ROWS_STEP` of *rgb*'s pixels in *box* (and of its shape): what tells most captures
+    apart (another page, a picture drawn sharper, the page moved) in a sixteenth of `pixels_digest`'s time (some 1.3 ms
+    on a 2560 x 1440 capture, against 20). Never the proof that two captures are the same: `pixels_digest` is."""
+    x0, y0, x1, y1 = box
+    h = hashlib.blake2b(digest_size=16)
+    h.update(repr((rgb.shape, box, ROWS_STEP)).encode())
+    h.update(np.ascontiguousarray(rgb[y0:y1:ROWS_STEP, x0:x1]).data)
     return h.digest()
 
 
@@ -230,6 +253,172 @@ class ErasedRegions:
             out[y0:y1, x0:x1][item.record.mask()] = item.pixels
         self.reused += 1
         return item.record
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+            self._used = 0
+
+
+# ------------------------------------------------------------------ the detections of the last captures
+_LINKS = ("after", "adopted", "repeats")  # (a region's own regions: its classical shape, the region it took it from)
+
+
+def _regions_in(regions: Sequence[Any]) -> list[Any]:
+    """*regions* and the regions they hold (`_LINKS`), each once."""
+    out: list[Any] = []
+    seen: set[int] = set()
+    todo = list(regions)
+    while todo:
+        r = todo.pop()
+        if r is None or id(r) in seen or not hasattr(r, "mask"):
+            continue
+        seen.add(id(r))
+        out.append(r)
+        todo.extend(getattr(r, name, None) for name in _LINKS)
+    return out
+
+
+def _geometry(regions: Sequence[Any]) -> list[Any]:
+    """Copies of *regions* as `Pipeline._detect` gave them, to keep: what they share among themselves shared as ever
+    (one deep copy), and of what the session's analysis log keeps on them (`TextRegion.trace`) only the names of the
+    helpers that changed them (``acted``: what the page line counts of the regions it shows) - nothing a reader read."""
+    kept = copy.deepcopy(list(regions))
+    traces: dict[int, Any] = {}
+    for r in _regions_in(kept):
+        trace = getattr(r, "trace", None)
+        if not isinstance(trace, dict):
+            continue
+        if id(trace) not in traces:
+            acted = trace.get("acted")
+            traces[id(trace)] = {"acted": set(acted)} if acted else None
+        r.trace = traces[id(trace)]
+    return kept
+
+
+def _held_bytes(regions: Sequence[Any]) -> int:
+    """The bytes *regions* hold: the arrays of each region and of the regions it holds (its mask, its shape's, the
+    column taken in beyond it), each once, and `REGION_BYTES` a region."""
+    arrays: dict[int, int] = {}
+    found = _regions_in(regions)
+    for r in found:
+        for value in vars(r).values():
+            for v in (value if isinstance(value, tuple) else (value,)):
+                if isinstance(v, np.ndarray):
+                    arrays[id(v)] = int(v.nbytes)
+    return sum(arrays.values()) + REGION_BYTES * len(found)
+
+
+class _Held:
+    """An object that takes no weak reference (a test's stand-in), held itself: called, it gives it as a weak
+    reference gives its object."""
+
+    __slots__ = ("thing",)
+
+    def __init__(self, thing: Any):
+        self.thing = thing
+
+    def __call__(self) -> Any:
+        return self.thing
+
+
+def _refs(objects: Sequence[Any]) -> tuple[Any, ...]:
+    """*objects* held for a check of identity that keeps none of them alive - a model let go stays let go: a weak
+    reference to each (None for None; `_Held` for one that takes none)."""
+    out: list[Any] = []
+    for thing in objects:
+        if thing is None:
+            out.append(None)
+            continue
+        try:
+            out.append(weakref.ref(thing))
+        except TypeError:
+            out.append(_Held(thing))
+    return tuple(out)
+
+
+@dataclass
+class _Detected:
+    coarse: Any
+    refs: tuple[Any, ...]
+    values: Any
+    regions: list[Any]
+    nbytes: int
+
+    def fits(self, coarse: Any, objects: Sequence[Any], values: Any) -> bool:
+        return (self.coarse == coarse and len(self.refs) == len(objects) and self.values == values
+                and all(thing is None if ref is None else thing is not None and ref() is thing  # (gone: never)
+                        for ref, thing in zip(self.refs, objects)))
+
+
+class Detections:
+    """The detections of the last captures this session (`Pipeline._detect_kept`), at most *entries* of them within
+    *budget* bytes (`_held_bytes`; the oldest used goes first, one larger than the budget is not kept). Each is the
+    regions `Pipeline._detect` found on a capture - copies, geometry alone (`_geometry`): boxes, masks, kinds, the
+    classical shapes of the layout model's regions; no pixel of the page, nothing read - under the digest of the
+    capture's pixels in its capture area (`pixels_digest`), with what it depends on besides them: *coarse* (what tells
+    captures apart at a glance: `rows_digest`, the page units' boxes and fingerprints), *objects* (the models and
+    detectors that detected, by identity, never kept alive by it: `_refs`) and *values* (the settings, the models'
+    states). A detection stopped half-way is never given here. Safe to use from several threads. ``hits``,
+    ``misses`` (captures looked up that none fits) and ``kept`` count the session's looks."""
+
+    def __init__(self, entries: int = DETECTED_ENTRIES, budget: int = DETECTED_BUDGET):
+        self.entries = int(entries)
+        self.budget = int(budget)
+        self._items: OrderedDict[bytes, _Detected] = OrderedDict()
+        self._used = 0
+        self._lock = threading.Lock()
+        self.hits = 0
+        self.misses = 0
+        self.kept = 0
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    @property
+    def nbytes(self) -> int:
+        """The bytes held now (`_held_bytes`)."""
+        return self._used
+
+    def get(self, coarse: Any, objects: Sequence[Any], values: Any,
+            digest_of: Any) -> tuple[list[Any] | None, bytes | None]:
+        """Copies of the regions kept for the capture that *coarse*, *objects* and *values* describe, and its digest:
+        *digest_of*() (`pixels_digest` of the capture) is asked only when a detection kept fits the rest - most
+        captures looked up are told apart without it. (None, None) when none fits but the digest; (None, digest)
+        when one fit the rest and its pixels were others."""
+        with self._lock:
+            if not any(d.fits(coarse, objects, values) for d in self._items.values()):
+                self.misses += 1
+                return None, None
+        digest = digest_of()  # (unlocked: some ms, and another thread's look goes on meanwhile)
+        with self._lock:
+            held = self._items.get(digest)
+            if held is None or not held.fits(coarse, objects, values):
+                self.misses += 1
+                return None, digest
+            self._items.move_to_end(digest)
+            self.hits += 1
+        return copy.deepcopy(held.regions), digest  # (what is kept is never handed out, nor changed: copied unlocked)
+
+    def put(self, digest: bytes, coarse: Any, objects: Sequence[Any], values: Any, regions: Sequence[Any]) -> bool:
+        """Keep copies of *regions* - a whole detection of the capture whose pixels' digest is *digest* - with what
+        it depends on besides them (`get`). Whether they are kept (not when they alone are larger than the budget)."""
+        kept = _geometry(regions)
+        size = _held_bytes(kept)
+        if size > self.budget or self.entries <= 0:
+            return False
+        item = _Detected(coarse, _refs(objects), values, kept, size)
+        with self._lock:
+            old = self._items.pop(digest, None)
+            if old is not None:
+                self._used -= old.nbytes
+            while self._items and (len(self._items) >= self.entries or self._used + size > self.budget):
+                _k, gone = self._items.popitem(last=False)
+                self._used -= gone.nbytes
+            self._items[digest] = item
+            self._used += size
+            self.kept += 1
+        return True
 
     def clear(self) -> None:
         with self._lock:

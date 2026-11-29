@@ -190,6 +190,83 @@ def test_the_memories_keep_within_their_budgets():
     assert ErasedRegions(budget=10).budget == 10
 
 
+def test_the_detections_kept_are_copies_of_their_geometry_within_their_entries_and_bytes(sample_page, settings):
+    """(`memo.Detections`: what `Pipeline._detect_kept` keeps of the last captures)"""
+    from types import SimpleNamespace
+
+    from taslation.render import memo
+
+    p = Pipeline(settings)
+    rgb = np.asarray(sample_page)
+    regions = p._detect(rgb)
+    assert regions
+    regions[0].trace = {"acted": {"closed_room"}, "readings": {"readings": ["a reading"]}}
+    regions[0].after = regions[1]  # (a region it holds: counted once, shared as ever in the copies)
+    asked: list[int] = []
+
+    def digest_of(d=b"a"):
+        return lambda: asked.append(1) or d
+
+    model, detector = SimpleNamespace(), p.detector  # (one takes no weak reference: held itself)
+    kept = memo.Detections(entries=2)
+    objects, values = (model, detector, None), ("settings", (1, 2))
+    assert kept.get("look", objects, values, digest_of()) == (None, None) and asked == []  # (none: no digest asked)
+    assert kept.put(b"a", "look", objects, values, regions)
+    assert len(kept) == 1 and kept.kept == 1
+    arrays = {id(a): a.nbytes for r in regions for v in vars(r).values()  # (its mask, a column's before it, once)
+              for a in (v if isinstance(v, tuple) else (v,)) if isinstance(a, np.ndarray)}
+    assert kept.nbytes == sum(arrays.values()) + memo.REGION_BYTES * len(regions)
+    assert kept.nbytes < rgb.nbytes // 10  # (geometry alone: no picture of the page)
+
+    got, digest = kept.get("look", objects, values, digest_of())
+    assert digest == b"a" and asked == [1] and kept.hits == 1
+    assert [(r.bbox, r.kind, r.text_box) for r in got] == [(r.bbox, r.kind, r.text_box) for r in regions]
+    assert got[0].after is got[1] and got[0].trace == {"acted": {"closed_room"}}  # (nothing read is kept)
+    assert got[1].mask is not regions[1].mask
+    got[1].mask[:] = 0  # (a copy handed out is the caller's own)
+    again, _d = kept.get("look", objects, values, digest_of())
+    assert again[1].mask.any() and again[1] is not got[1]
+
+    # another quick look, other inputs, another detector or a model let go: none fits, and only a near one is digested
+    asked.clear()
+    assert kept.get("other look", objects, values, digest_of())[0] is None and asked == []
+    assert kept.get("look", objects, ("settings", (1, 3)), digest_of())[0] is None and asked == []
+    assert kept.get("look", (model, p.text_detector or object(), None), values, digest_of())[0] is None
+    assert kept.get("look", objects, values, digest_of(b"b")) == (None, b"b") and asked == [1]  # (other pixels)
+    gone = Pipeline(settings).detector
+    assert kept.put(b"c", "look", (model, gone, None), values, regions)
+    del gone
+    import gc
+
+    gc.collect()
+    assert kept.get("look", (model, None, None), values, digest_of(b"c"))[0] is None  # (gone: never fits None)
+
+    # at most its entries, within its bytes, the oldest used first; one larger than the budget is not kept
+    assert kept.put(b"d", "look", objects, values, regions) and len(kept) == 2
+    assert kept.get("look", objects, values, digest_of(b"a"))[0] is None  # (the oldest went)
+    assert kept.get("look", objects, values, digest_of(b"d"))[0] is not None
+    small = memo.Detections(budget=kept.nbytes // 2 - 1)
+    assert not small.put(b"a", "look", objects, values, regions) and len(small) == 0
+    kept.clear()
+    assert len(kept) == 0 and kept.nbytes == 0
+    assert memo.DETECTED_ENTRIES == 4 and memo.DETECTED_BUDGET == 16 * 1024 * 1024
+
+
+def test_the_quick_look_tells_most_captures_apart_and_the_digest_every_one(sample_page):
+    from taslation.render.memo import ROWS_STEP, pixels_digest, rows_digest
+
+    rgb = np.asarray(sample_page)
+    box = (0, 10, rgb.shape[1], rgb.shape[0] - 10)
+    looked, missed = rgb.copy(), rgb.copy()
+    looked[10 + 2 * ROWS_STEP, 100] ^= 1  # (in a row the quick look looks at)
+    missed[10 + 2 * ROWS_STEP + 1, 100] ^= 1  # (in one it does not)
+    assert rows_digest(looked, box) != rows_digest(rgb, box) == rows_digest(missed, box)
+    assert len({pixels_digest(a, box) for a in (rgb, looked, missed)}) == 3
+    outside = rgb.copy()
+    outside[3, 100] ^= 1  # (outside the capture area)
+    assert pixels_digest(outside, box) == pixels_digest(rgb, box) and rows_digest(outside, box) == rows_digest(rgb, box)
+
+
 def test_changed_pixels_finds_the_box_and_mask_of_any_channel():
     a = np.zeros((40, 60, 3), np.uint8)
     b = a.copy()

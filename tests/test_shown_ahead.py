@@ -89,10 +89,15 @@ def test_a_cancel_ends_it_with_nothing_kept(sample_page, settings, monkeypatch):
     assert "shown before" not in shown.timings and len(p.shown_pages) == 1
 
 
+def _laps(result) -> set[str]:
+    return {k for k in result.timings if k.startswith("detect")}
+
+
 @pytest.mark.parametrize("which", ["sample_page", "sample_page2"])
-def test_it_takes_the_page_jobs_detection_of_the_same_capture(which, settings, monkeypatch, request):
+def test_it_takes_the_page_jobs_detection_of_the_same_pixels(which, settings, monkeypatch, request):
+    """(`Pipeline._detect_kept`, `memo.Detections`)"""
     page = request.getfixturevalue(which)
-    # a detection of its own (no page job on show before it)
+    # a detection of its own (no page job before it)
     own = _pipeline(settings, "Own detection")
     own.process(page.copy())
     assert own.keep_shown(page.copy())
@@ -103,44 +108,51 @@ def test_it_takes_the_page_jobs_detection_of_the_same_capture(which, settings, m
     p = _pipeline(settings, "Held detection")
     capture = page.copy()
     with p.page_on_show(None):
-        p.process(capture, cancel=threading.Event())
+        first = p.process(capture, cancel=threading.Event())
+    assert _laps(first) == {"detect"} and len(p.detections) == 1 and p.detections.kept == 1
     p.shown_pages.clear()  # (what the job's reading of an uncached page keeps: nothing; here a cached one's)
     detected = _count_detection(p, monkeypatch)
     assert p.keep_shown(capture, cancel=threading.Event())
-    assert detected == [] and p._detected is None  # (let go once it is over)
+    assert detected == [] and p.detections.hits == 1
     again = p.process(page.copy())
     assert "shown before" in again.timings
     assert np.array_equal(np.asarray(again.image), np.asarray(as_own.image))
     assert _as_shown(again) == _as_shown(as_own)
 
-    # the next page job of the same capture (the job before it turned away from, its hold never let go): its own
+    # the next page job of the same pixels - the frame drawn again, another capture object: taken too, as its own
+    # stage, the very page lettered
     p.shown_pages.clear()
     with p.page_on_show(None):
-        p.process(capture, cancel=threading.Event())
-    assert p._detected is not None
-    detected.clear()
+        job = p.process(Image.fromarray(np.asarray(page).copy()), cancel=threading.Event())
+    assert detected == [] and _laps(job) == {"detect held"} and p.detections.hits == 2
+    assert np.array_equal(np.asarray(job.image), np.asarray(as_own.image)) and _as_shown(job) == _as_shown(as_own)
     p.shown_pages.clear()
-    with p.page_on_show(None):
-        p.process(capture, cancel=threading.Event())
-    assert detected == [1]
+    plain = p.process(page.copy())  # (no page job: detected as ever, nothing taken)
+    assert detected == [1] and _laps(plain) == {"detect"} and p.detections.hits == 2
 
-    # another capture object, a detector or a setting changed since: detected afresh
-    for other in ("capture", "shaper", "setting"):
-        with p.page_on_show(None):
-            p.process(capture, cancel=threading.Event())
+    # one pixel of the capture area - in a row the quick look looks at, or in one it does not -, a detector or a
+    # setting changed since: detected afresh
+    rgb = np.asarray(page)
+    x0, y0, x1, y1 = p._capture(rgb)
+    for other in ("row looked at", "row not looked at", "shaper", "setting"):
         p.shown_pages.clear()
         detected.clear()
-        if other == "shaper":
+        image = capture
+        if other.startswith("row"):
+            changed = rgb.copy()
+            y = y0 + (32 if other == "row looked at" else 33)
+            changed[y, (x0 + x1) // 2] ^= 1
+            image = Image.fromarray(changed)
+        elif other == "shaper":
             from taslation.detect.layout import Shaper
 
             p.shaper = Shaper(p.settings.white_threshold, p.settings.dark_threshold)
-            assert p.keep_shown(capture, cancel=threading.Event())
-        elif other == "setting":
-            p._base_settings.white_threshold -= 1
-            p.keep_shown(capture, cancel=threading.Event())  # (kept or not: another setting may letter it apart)
         else:
-            assert p.keep_shown(page.copy(), cancel=threading.Event())
-        assert detected == [1]
+            p._base_settings.white_threshold -= 1
+        with p.page_on_show(None):
+            p.process(image, cancel=threading.Event())
+        assert detected == [1], other
+    assert len(p.detections) <= 4 and p.detections.nbytes > 0
 
 
 def test_nothing_is_done_for_a_page_its_next_showing_letters_afresh(sample_page, settings, monkeypatch):

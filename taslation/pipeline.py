@@ -88,7 +88,7 @@ from . import size_mix
 from . import soundwords
 from .size_mix import SizeMix
 from .pageimages import ErasedRegion, packed_mask, region_digest
-from .render.memo import ErasedRegions, ShownPages, changed_pixels, pixels_digest, signature
+from .render.memo import Detections, ErasedRegions, ShownPages, changed_pixels, pixels_digest, rows_digest, signature
 from .devices import StageTimes
 from .cache import INDEXED_WITHIN, SAME_BOX, BookCache, CachedBubble, CachedPage
 from .name_variants import RunLine
@@ -1771,6 +1771,8 @@ class Pipeline:
         # again comes back without detection, erase or typesetting
         self.shown_pages = ShownPages()
         self.erased_regions = ErasedRegions()
+        # the last captures' detections, geometry alone (`_detect_kept`): the same pixels detected again take copies
+        self.detections = Detections()
         self.stage_times = StageTimes()  # the seconds of each stage on the last pages lettered (Settings > System)
         # developer measuring (`taslation.devmeasure`, a source checkout only): the pipeline reads as in normal reading
         # over the measuring session's own stores (*measure_stores*: the folder of the cache the window gave it,
@@ -1820,18 +1822,17 @@ class Pipeline:
         self.large_tally = locate_large.Tally()
         # each unit's lines sent as they were read (`streaming.LineStream`): counts and times only, the newest last
         self.stream_log: deque[dict[str, Any]] = deque(maxlen=200)
-        # the last page job's detection, held for its next lettering (`_detect_held`): the capture, the inputs, copies
-        self._detected: tuple[Any, tuple[Any, ...], tuple[Any, ...], list[TextRegion]] | None = None
-        self._ahead = False  # (`keep_shown` letters the page ahead: the one taker of the held detection)
         # the readings a person corrected this session (`correct_reading`), newest last: taken wherever the same
         # misreading is read at the same place again (`_take_corrections`). Memory only: never stored, never logged
         self.corrected_readings: deque[CorrectedReading] = deque(maxlen=CORRECTIONS_HELD)
 
     # ------------------------------------------------------------------
     def forget_shown(self) -> None:
-        """Let go of this session's lettered pages and live erases (`shown_pages`, `erased_regions`): another book."""
+        """Let go of this session's lettered pages, live erases and detections kept (`shown_pages`, `erased_regions`,
+        `detections`): another book, developer measuring begun or ended (its pages detected afresh)."""
         self.shown_pages.clear()
         self.erased_regions.clear()
+        self.detections.clear()
 
     def foreign_cache(self) -> bool:
         """(developer measuring, `taslation.devmeasure`) Whether the pipeline holds a cache that is not the measuring
@@ -2386,7 +2387,10 @@ class Pipeline:
         the entry marked while a bubble lacks a translation. With *events*, the page is told as it fills in
         (`PageFill`): the regions to read once they are found, each one read, each one lettered as its translation
         arrives (while the model is still writing, with a translator that hands its translations over one by one),
-        and the finished page last; a page from the cache gets only the finished page.
+        and the finished page last; a page from the cache gets only the finished page. With *cancel* (the window's
+        page job, the lettering ahead of its next showing) a capture whose very pixels were detected whole before,
+        with nothing it depends on changed, takes copies of that detection in place of one (`_detect_kept`: the stage
+        "detect held" in place of "detect").
 
         *progress* gets the stages as Messages (see the module's docstring). Once *cancel* is set, `Cancelled` is
         raised: between the detectors, between regions while reading (and before the other readers read one), while
@@ -2453,6 +2457,7 @@ class Pipeline:
                 return result
         check_cancel(cancel)
         report(Message("pipeline.stage_finding"))
+        held = False  # (the detection kept of the same pixels taken: `_detect_kept`)
         if reused and all(u.index in reused for u in units):
             regions: list[TextRegion] = []  # (every unit as the backlog read it)
         elif found is not None:
@@ -2461,10 +2466,14 @@ class Pipeline:
             # (`_detect`: a page on show, its units known, and what cancels it: looked at between the detectors)
             _ON_SHOW.units, _ON_SHOW.rgb, _ON_SHOW.cancel = units, rgb, cancel
             try:
-                regions = self._annotate(rgb, self._detect_held(image, rgb, units, on_show is not None), units)
+                if cancel is not None:  # (the window's page job, the lettering ahead of its next showing: `keep_shown`)
+                    detected, held = self._detect_kept(rgb, units)
+                else:
+                    detected = self._detect(rgb)
+                regions = self._annotate(rgb, detected, units)
             finally:
                 _ON_SHOW.units = _ON_SHOW.rgb = _ON_SHOW.cancel = None
-        timer.lap("detect")
+        timer.lap("detect held" if held else "detect")  # (a detection taken is no detection: its own stage)
         check_cancel(cancel)
 
         # every unit's regions in reading order and its cache entry first, so that the regions to read are known
@@ -2680,7 +2689,7 @@ class Pipeline:
         sheet = self.glossary.style if self.glossary is not None else None
         sig = signature(parts, s, sheet, self.rtl, layout is not None and not getattr(layout, "failed", False),
                         (eraser.setting, eraser.failed) if eraser is not None else None, self._detector_given is None)
-        return pixels_digest(rgb, self._capture(rgb)) + sig
+        return _capture_digest(rgb, self._capture(rgb)) + sig
 
     def keep_shown(self, image: Image.Image, *, complete: bool = False,
                    cancel: threading.Event | None = None) -> bool:
@@ -2689,9 +2698,10 @@ class Pipeline:
         that showing (the viewer drew the page again, the reader came back to it) is laid over from memory at once,
         the very page it would letter. Nothing is done when the page is not in the cache whole, is kept already, or
         its next reading adds to its cache entry (`_shown_key` is none); its stage times are not counted. The page
-        job's own detection of *image* is taken in place of one (`_detect_held`). *cancel* set (a new page, Stop) ends
-        it where `process` stops, and nothing is kept; so does a failure. Whether the page is kept now. Nothing while
-        measuring with a cache that is not the session's own (`foreign_cache`: every showing is read afresh)."""
+        job's own detection of *image* is taken in place of one (`_detect_kept`: the very pixels). *cancel* set (a new
+        page, Stop) ends it where `process` stops, and nothing is kept; so does a failure. Whether the page is kept
+        now. Nothing while measuring with a cache that is not the session's own (`foreign_cache`: every showing is
+        read afresh)."""
         if self.cache is None or self.foreign_cache():
             return False
         try:
@@ -2702,39 +2712,65 @@ class Pipeline:
             if key is None or self.shown_pages.has(key):
                 return False
             check_cancel(cancel)
-            self._ahead = True
             self.process(image, complete=complete, cancel=cancel, timed=False)
             return self.shown_pages.has(key)
         except Exception:  # noqa: BLE001 - Cancelled, or a failure: the next showing letters the page as ever
             return False
-        finally:
-            self._ahead = False
-            self._detected = None  # (the page job's detection, held for this lettering: let go)
 
-    def _detect_held(self, image: Image.Image, rgb: np.ndarray, units: Sequence[fp.PageUnit],
-                     keep: bool) -> list[TextRegion]:
-        """`_detect` of the capture *image* (*rgb*, its page units *units*). With *keep* (the window's page job on show)
-        copies of what it found are held for the same capture's next lettering - `keep_shown`, straight after the job's
-        result -, which alone takes copies of them in place of a detection of its own (``_ahead``: never a page job,
-        whose detection is its own even of the same capture): `_detect` of the very pixels (the capture object itself)
-        with the very models, detectors and settings it depends on (`_detect_inputs`), so the same regions - and no
-        layout-model pass, which looks at the cancel only between page units (some 80 ms a unit on a mid-range GPU).
-        Held until keep_shown is over or another page job detects."""
+    def _detect_kept(self, rgb: np.ndarray, units: Sequence[fp.PageUnit]) -> tuple[list[TextRegion], bool]:
+        """`_detect` of the capture *rgb* (its page units *units*) for the window's work - a page job, the lettering
+        ahead of its next showing (`keep_shown`), a read behind the reader (`scan`'s *behind*) -, and whether it was
+        taken from `detections`: copies of a whole detection of the very same pixels in the capture area (its
+        `pixels_digest`) with the very models, detectors and settings it depends on (`_detect_inputs`), so the same
+        regions with no layout-model pass (some 110 ms a page unit on a mid-range GPU, more on the processor) and no
+        classical detectors (some 100 ms a page). Else detected, and a detection that ended whole (not stopped by the
+        cancel, nothing it depends on changed meanwhile) kept for the next look at the same pixels: the digest is
+        computed on the detection pool beside it (some 12 ms on a 1920 x 1080 capture, 20 ms on 2560 x 1440), and
+        asked of a lookup only when a detection kept fits its quick look (`rows_digest`, the units' boxes and
+        fingerprints, the inputs) - a page another frame of a page detected before shows (a sharper picture, the pointer
+        moved) costs that quick look, some 1 ms, and the digest only when its quick look is the same. Nothing of the
+        page's pixels is kept, nor anything read (`memo.Detections`). The analysis log counts ``detect_memo.hit`` and
+        ``detect_memo.miss`` on the page (a hit is no detection: `process` laps it as "detect held") and times
+        ``detect_memo.look``, ``capture_digest`` and ``detect_memo.keep``."""
+        box = self._capture(rgb)
         objects, values = self._detect_inputs(units)
-        if getattr(self, "_ahead", False):
-            held = getattr(self, "_detected", None)
-            if (held is not None and held[0] is image and len(held[1]) == len(objects)
-                    and all(a is b for a, b in zip(held[1], objects)) and held[2] == values):
-                return copy.deepcopy(held[3])
-        regions = self._detect(rgb)
-        if keep:
-            self._detected = (image, objects, values, copy.deepcopy(regions))
-        return regions
+        with analysis.timing("detect_memo.look"):
+            coarse = (rows_digest(rgb, box), tuple((tuple(u.box), u.fingerprint) for u in units))
+            held, digest = self.detections.get(coarse, objects, values, lambda: _capture_digest(rgb, box))
+        if held is not None:
+            analysis.count("detect_memo.hit")
+            return held, True
+        analysis.count("detect_memo.miss")
+        beside = (_detect_pool().submit(_for_page(analysis.current(), _capture_digest), rgb, box)
+                  if digest is None else None)
+        try:
+            regions = self._detect(rgb)  # (one argument: a stand-in of the tests' takes no more)
+        except BaseException:
+            if beside is not None:
+                beside.cancel()  # (nothing to keep: the digest is not wanted, when it has not begun)
+            raise
+        with analysis.timing("detect_memo.keep"):
+            now_objects, now_values = self._detect_inputs(units)
+            if now_values == values and all(a is b for a, b in zip(now_objects, objects)):
+                try:
+                    digest = digest if digest is not None else beside.result() if beside is not None else None
+                except Exception:  # noqa: BLE001 - only a matter of speed: the next look detects
+                    digest = None
+                if digest is not None:
+                    self.detections.put(digest, coarse, objects, values, regions)
+        return regions, False
 
     def _detect_inputs(self, units: Sequence[fp.PageUnit]) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
         """What `_detect` of a capture depends on besides its pixels: the objects that detect (the layout model, the
         erase whose readiness lets it work on "auto", the classical detectors, the shaper), compared by identity, and
-        the values (whether the model failed, the erase is ready, every setting in force, the units' boxes)."""
+        the values (whether the model failed, the erase is ready, every setting in force - of which the detection reads
+        margins, detect_model and detect_dark_bubbles, through the detectors made for them (`_build_detectors`,
+        `detector_from_settings`) detect_text_blocks, white_threshold, dark_threshold, min_bubble_area_ratio,
+        max_bubble_area_ratio, min_bubble_size, take_columns_beyond and split_joined_bubbles, through the models
+        (`_build_models`) erase_mode, art_erase and models_dir: all of them are compared, so that a setting the
+        detection comes to read is never left out -, the units' boxes in their order). Not the reader's annotations,
+        areas, notes or reading direction: they are put on the regions after the detection (`_annotate`), the
+        direction only through the units' order."""
         s = self.settings
         layout, eraser = self.layout, self.art_eraser
         objects = (layout, eraser, self.detector, self.text_detector, self.shaper)
@@ -2793,7 +2829,8 @@ class Pipeline:
         were then, or None) takes that read up: its detection in place of one, its units read as they were then (a
         misreading corrected since taken: `_take_corrections`), the rest read from its detection - what the read
         would have been had it never stopped. Its stages' seconds are kept on what it gives (``timings``: fingerprint,
-        detect, ocr - the last with the units held to the cache).
+        detect - "detect held" for a capture whose very pixels a page job detected, `_detect_kept` -, ocr - the last
+        with the units held to the cache).
 
         With *apart* (`backlog`: the frame of a page caught on sight, never confirmed) nothing that lasts changes: the
         cache is only looked up (`BookCache.lookup`: no page another process saved is picked up, none re-keyed, none
@@ -2830,6 +2867,7 @@ class Pipeline:
         prior_aliases: dict[int, list[tuple[Box, ...]]] = {}
         aliases = getattr(keep, "aliases", None) if keep is not None else None
         report(Message("pipeline.stage_finding"))
+        held = False  # (the detection kept of the same pixels taken: `_detect_kept`)
         if prior is not None:
             found_before, read_before, aliases_before = prior
             by_index = {u.index: u for u in units}
@@ -2844,14 +2882,15 @@ class Pipeline:
             check_cancel(cancel)
             _ON_SHOW.units, _ON_SHOW.rgb, _ON_SHOW.cancel = units, rgb, cancel  # (`_detect`: stopped between detectors)
             try:
-                regions = self._annotate(rgb, self._detect(rgb), units)
+                detected, held = self._detect_kept(rgb, units)  # (a page a job detected: taken)
+                regions = self._annotate(rgb, detected, units)
             finally:
                 _ON_SHOW.units = _ON_SHOW.rgb = _ON_SHOW.cancel = None
         else:
             regions = self._annotate(rgb, self._detect(rgb), units)
         if keep is not None:
             keep.units, keep.found = list(units), copy.deepcopy(regions)
-        timer.lap("detect")
+        timer.lap("detect held" if held else "detect")
         owners = self._owners(rgb, regions, units)
         before = _units_before(rgb, s.margins)
         if self.annotations is not None and not held_apart:
@@ -3266,7 +3305,7 @@ class Pipeline:
         their next look at it, and what they found is dropped), between the model's regions while their classical
         shapes are rebuilt, between the classical detectors and within them (`_detect_classical`). Nothing is kept of a
         detection stopped: a page is detected whole or not at all, as `process` and `scan` take it (only a whole one
-        is kept for the next look at the same pixels, `_detect_held`)."""
+        is kept for the next look at the same pixels, `_detect_kept`)."""
         cancel = None
         if getattr(_ON_SHOW, "rgb", None) is rgb:
             parallel = True
@@ -6355,16 +6394,39 @@ def manual_region(rgb: np.ndarray, box: Box, dark_threshold: int = 140) -> TextR
 
 _POOL: list[ThreadPoolExecutor] = []
 _SCALE_SEEN: list[Any] = [None]  # (a weak reference to the last capture, its margins, its scale): `page_scale`
+_DIGEST_SEEN: list[Any] = [None]  # (a weak reference to the last capture digested, its box, its digest)
 _ON_SHOW = threading.local()  # the capture `process` detects on this thread now, and its units
 _POOL_LOCK = threading.Lock()
 
 
 def _detect_pool() -> ThreadPoolExecutor:
-    """The worker the classical detectors of a page on show run in beside the layout model (`Pipeline._detect`)."""
+    """The workers the classical detectors of a page on show run in beside the layout model (`Pipeline._detect`),
+    and the digest of its pixels for the detections kept (`Pipeline._detect_kept`): three, so that neither waits for
+    the other, nor for what a read behind the reader stopped still finishes."""
     with _POOL_LOCK:
         if not _POOL:
-            _POOL.append(ThreadPoolExecutor(max_workers=2, thread_name_prefix="taslation-detect"))
+            _POOL.append(ThreadPoolExecutor(max_workers=3, thread_name_prefix="taslation-detect"))
         return _POOL[0]
+
+
+def _capture_digest(rgb: np.ndarray, box: Box) -> bytes:
+    """`pixels_digest` of the capture *rgb* in *box* (its capture area), timed as ``capture_digest`` on the page the
+    analysis log times on this thread. The last one is kept for the next ask of the same capture object and box - the
+    lettering of a page from the cache asks it for its lettering kept (`Pipeline._shown_key`), then for its detection
+    (`Pipeline._detect_kept`) -, but only for a capture that cannot change: an array that is not writeable (a PIL
+    image's, as `process` and `scan` take it); any other is digested at each ask."""
+    seen = _DIGEST_SEEN[0]
+    fixed = not rgb.flags.writeable
+    if fixed and seen is not None and seen[0]() is rgb and seen[1] == box:
+        return seen[2]
+    with analysis.timing("capture_digest"):
+        digest = pixels_digest(rgb, box)
+    if fixed:
+        try:
+            _DIGEST_SEEN[0] = (weakref.ref(rgb), box, digest)
+        except TypeError:  # (no weak reference to it)
+            pass
+    return digest
 
 
 def _for_page(page: analysis.Page | None, fn: Callable[..., Any]) -> Callable[..., Any]:

@@ -1241,7 +1241,11 @@ def test_a_page_shown_again_is_read_as_ever_at_another_size_or_once_a_setting_ch
         detected = _watch_detect(p, monkeypatch)
         p.translator = DictTranslator(EN_TEXTS)
         tracking, _work, result = _job(p, b, image, _confirmed())
-        assert tracking.reuse == why and detected, change  # (read as ever)
+        # (read as ever - its detection the one the job before made of the very same pixels, with nothing it depends
+        # on changed: `Pipeline._detect_kept`; the page units the backlog kept are its own)
+        held = change == "units"
+        assert tracking.reuse == why and bool(detected) != held, change
+        assert ("detect held" in result.timings) == held and ("detect" in result.timings) != held, change
         page = [ln for ln in analysis.records() if ln.get("type") == "page"][-1]
         assert page["lent"] == why
         if change == "size":  # (what was apart, in numbers, on the page job's line: `Backlog.lend`)
@@ -1521,7 +1525,12 @@ def test_a_stopped_read_is_begun_again_at_another_size_with_other_units_once_a_s
         else:
             assert entry.found is None and entry.kept_bytes == 0
         detected = _watch_detect(p, monkeypatch)
-        assert b.step(p) == "read" and detected, change  # (read from the start)
+        hits = p.detections.hits
+        assert b.step(p) == "read", change  # (read from the start ...)
+        # (... its detection the one made before of the very same pixels, but once a setting changed:
+        # `Pipeline._detect_kept`)
+        fresh = change == "settings"
+        assert bool(detected) == fresh and p.detections.hits == hits + (not fresh), change
         assert b.resumes == ({} if change == "cap" else {change: 1}), change
 
 

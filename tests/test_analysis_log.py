@@ -332,6 +332,31 @@ def test_the_classical_detectors_beside_the_layout_model_are_timed_on_the_page_t
     assert "bubbles" not in loose and "text_blocks" not in loose
 
 
+def test_a_detection_taken_for_the_same_pixels_is_counted_as_one_and_no_detection_is_timed(sample_page, settings,
+                                                                                          tmp_path):
+    # (`Pipeline._detect_kept`: the page that takes the detection kept of the very same pixels says so - a count and
+    # its own stage, "detect_held" -, never a detection of next to no time; what the look and the digest took timed)
+    import threading
+
+    log = analysis.start(tmp_path / "log", "on")
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS))
+    log.take_loose()
+    for _ in range(2):
+        with pipeline.page_on_show(None):
+            pipeline.process(sample_page.copy(), use_cache=False, cancel=threading.Event())
+    first, second = [ln for ln in analysis.records() if ln.get("type") == "page"]
+    assert first["counts"]["detect_memo.miss"] == 1 and "detect_memo.hit" not in first["counts"]
+    assert "detect" in first["stages"] and "detect_held" not in first["stages"]
+    assert first["helpers"]["capture_digest"][1] == 1 and first["helpers"]["bubbles"][1] >= 1  # (digested beside)
+    assert second["counts"]["detect_memo.hit"] == 1 and "detect_memo.miss" not in second["counts"]
+    assert "detect_held" in second["stages"] and "detect" not in second["stages"]
+    assert "bubbles" not in second["helpers"] and second["helpers"]["detect_memo.look"][1] == 1
+    assert second["regions"]["n"] == first["regions"]["n"]
+    loose, _counts = log.take_loose()
+    assert "capture_digest" not in loose
+    assert len(pipeline.stage_times) == 2 and pipeline.stage_times.pages[1].get("detect") is None  # (Settings > System)
+
+
 def test_measuring_reads_every_page_afresh_and_leaves_the_cache_untouched(sample_page, settings):
     from taslation.backlog import tracking_for
     from taslation.cache import CacheStore

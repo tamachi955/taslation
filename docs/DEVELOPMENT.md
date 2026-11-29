@@ -214,6 +214,14 @@ what the log itself cost (`self_ms`). Measured on the made-up screens on the pro
 1 ms a page, all of it counted, the writing of the line included; on a real page of one to several seconds that is
 well under 1 %.
 
+A page job, the lettering ahead of a page's next showing and a read behind the reader take the detection kept of the
+very same pixels in place of one (`Pipeline._detect_kept`, `render.memo.Detections`: four captures at most, 16 MB of
+their regions' masks, geometry alone). Such a page is no detection of next to no time: its line counts
+`detect_memo.hit` and has the stage `detect_held` in place of `detect` (Settings > System's "Finding the text" is the
+mean of the pages that detected), a page that detected counts `detect_memo.miss`, and the look (`detect_memo.look`),
+the digest of the capture area's pixels (`capture_digest`, on the detection pool beside a detection) and the keeping
+(`detect_memo.keep`) are timed as helpers. For timings of the detection itself, count the pages with `detect`.
+
 Every defect the log counts carries its level, the owner's scale of how bad it is for the reader (`analysis.LEVELS`);
 how often it happens is what the log measures, and nothing that prevents an S1 or S2 defect is removed for being
 rare:

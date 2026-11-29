@@ -162,6 +162,31 @@ def test_a_read_behind_the_reader_stopped_in_its_detection_keeps_no_detection(sa
     assert keep.found is None and keep.read == {} and p.ocr.calls == 0 and p.layout.seen == [stop]
 
 
+def test_a_detection_stopped_is_never_kept_for_the_same_pixels_and_a_whole_one_is(sample_page, settings):
+    """(`Pipeline._detect_kept`: only a whole detection goes to `detections`; the next look at the same pixels
+    detects as ever after one stopped, takes the whole one after one done)"""
+    settings.detect_model = "on"
+    p = _pipeline(settings)
+    cancel = threading.Event()
+    p.layout = _Layout(lambda units, given: cancel.set())  # (turned past during the model's pass)
+    with pytest.raises(Cancelled):
+        p.process(sample_page.copy(), cancel=cancel)
+    assert len(p.detections) == 0 and p.detections.kept == 0
+
+    late = threading.Event()  # (the page turned past just after its detection: what was found is whole)
+    p.layout = _Layout()
+    real = p._annotate
+    p._annotate = lambda *a: (late.set(), real(*a))[1]
+    with pytest.raises(Cancelled):
+        p.process(sample_page.copy(), cancel=late)
+    assert len(p.detections) == 1 and p.ocr.calls == 0 and len(p.cache) == 0
+    p._annotate = real
+    seen = len(p.layout.seen)
+    p.process(sample_page.copy(), cancel=threading.Event())
+    assert len(p.layout.seen) == seen and p.detections.hits == 1  # (the model's pass not run again)
+    assert len(p.cache) == 1
+
+
 def test_a_cancel_before_the_other_readers_read_a_region(sample_page, settings):
     cancel = threading.Event()
     settled: list[int] = []
