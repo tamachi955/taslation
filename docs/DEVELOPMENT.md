@@ -203,8 +203,11 @@ titles and names into every field of random pages and checks that none reaches t
 It is on by default when TASlation runs from a source checkout (a `.git` beside the package) and off in an installed
 copy (the release's ZIP has no `.git`); `analysis_log = "on"` or `"off"` in taslation.toml forces either. It is in no
 dialog. The stand-in's runs write it too (`tools/standin_e2e.py` copies it into its `--out` folder with its tables,
-`analysis.txt`). A page's line holds its stages' and helpers' times (`analysis.timed`, `analysis.timing`), what the
-helpers counted, how many regions each helper CHANGED the outcome for (`analysis.acted`: not how often it ran), the
+`analysis.txt`). A page's line holds its stages' and helpers' times (`analysis.timed`, `analysis.timing`; a thread
+that works for the page adopts it, `analysis.adopt`: the spread's next unit read beside, the drafts' lettering, the
+classical detectors run beside the layout model on a thread of `pipeline._detect_pool` - `pipeline._for_page`; before
+2026-11-29 those were "timed outside the pages"), what the helpers counted, how many regions each helper CHANGED the
+outcome for (`analysis.acted`: not how often it ran), the
 regions counted by status, kind, tier, fit and flag, the page's coarse look on a 64 x 64 grid of its pixels (colour,
 ink, dark ground, drawn), the time to its first lettering, the GPU's free memory where torch has CUDA up already, and
 what the log itself cost (`self_ms`). Measured on the made-up screens on the processor (pages of about 95 ms): about

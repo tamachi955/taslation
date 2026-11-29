@@ -306,6 +306,32 @@ def test_a_page_the_pipeline_reads_writes_its_line_with_its_stages_and_helpers(s
     assert line["self_ms"] < 0.05 * line["ms"] + 2.0  # (what the log costs: a small share of the page)
 
 
+def test_the_classical_detectors_beside_the_layout_model_are_timed_on_the_page_they_detect(sample_page, settings,
+                                                                                           tmp_path):
+    # (a page on show runs them on a thread of the detection pool, `pipeline._detect_pool`: that thread works for the
+    # page - its times and counts on the page's line, none "timed outside the pages")
+    import threading
+
+    log = analysis.start(tmp_path / "log", "on")
+
+    class Layout:  # a layout model that finds nothing (the classical regions stand alone)
+        failed = False
+
+        def boxes(self, rgb, units):
+            return []
+
+    settings.detect_model = "on"
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS))
+    pipeline.layout = Layout()
+    log.take_loose()
+    with pipeline.page_on_show(None):
+        pipeline.process(sample_page.copy(), use_cache=False, cancel=threading.Event())
+    (line,) = [ln for ln in analysis.records() if ln.get("type") == "page"]
+    assert line["helpers"]["bubbles"][1] >= 1 and line["helpers"]["text_blocks"][1] >= 1
+    loose, _counts = log.take_loose()
+    assert "bubbles" not in loose and "text_blocks" not in loose
+
+
 def test_measuring_reads_every_page_afresh_and_leaves_the_cache_untouched(sample_page, settings):
     from taslation.backlog import tracking_for
     from taslation.cache import CacheStore

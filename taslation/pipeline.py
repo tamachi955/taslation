@@ -3259,8 +3259,9 @@ class Pipeline:
         the classical detectors'. Those alone when the model cannot be used, or the erase it needs cannot. *units*:
         the page units of *rgb* (`fingerprint.analyze`, found again when not given). With *parallel* (a page on show:
         `process` says so for its capture on this thread, with its units) the classical detectors run beside the
-        layout model, in a worker thread of their own. A page on show stops between the detectors once its cancel
-        event is set (`Cancelled`): nothing is kept of a detection."""
+        layout model, in a worker thread of their own, timed as the page's own work (`_for_page`: the page the
+        analysis log times on this thread is theirs there too). A page on show stops between the detectors once its
+        cancel event is set (`Cancelled`): nothing is kept of a detection."""
         cancel = None
         if getattr(_ON_SHOW, "rgb", None) is rgb:
             parallel = True
@@ -3273,7 +3274,7 @@ class Pipeline:
                         if cancel is not None and accepts(self._detect_classical, "cancel") else self._detect_classical)
         if layout is None or (s.detect_model == "auto" and not (eraser is not None and eraser.ready())):
             return classical_of(rgb)
-        beside = _detect_pool().submit(classical_of, rgb) if parallel else None
+        beside = _detect_pool().submit(_for_page(analysis.current(), classical_of), rgb) if parallel else None
         boxes = [u.box for u in (units if units is not None else fp.analyze(rgb, s.margins))]
         try:
             found = layout.boxes(rgb, boxes)
@@ -6347,6 +6348,19 @@ def _detect_pool() -> ThreadPoolExecutor:
         if not _POOL:
             _POOL.append(ThreadPoolExecutor(max_workers=2, thread_name_prefix="taslation-detect"))
         return _POOL[0]
+
+
+def _for_page(page: analysis.Page | None, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """*fn* to be run on a thread of `_detect_pool` as part of *page* (`analysis.current` of the thread that hands it
+    over, None while the log is off or no page is timed there): what it times and counts goes to that page
+    (`analysis.adopt`, as the spread's next unit read beside and the drafts' lettering do), where it went to the
+    session's own before - the classical detectors' "bubbles" and "text_blocks" of every page on show were "timed
+    outside the pages" (some 25 s of 78 s of quick flips on the owner's viewer) and missing from the page's line."""
+    def run(*args: Any, **kwargs: Any) -> Any:
+        with analysis.adopt(page):
+            return fn(*args, **kwargs)
+
+    return run
 
 
 def _place(region: TextRegion, unit: Any, scale: float) -> None:
