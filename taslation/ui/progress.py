@@ -35,6 +35,16 @@ STATUS_WORDS = {"translated": "has a translation", "untranslated": "untranslated
                 "unmatched": "no longer matches this page", "ocr-unavailable": "Japanese reader missing", "dropped": "dropped",
                 "low-confidence": "unsure reading", "sfx": "sound effect", "print": "printed text, not dialogue",
                 "erase": "erase only"}
+# A region whose reading on the page is not settled: found and not read yet ("detected"), or found on a page drawn from
+# the cache where it holds no bubble ("unmatched": read once the page is completed, `Pipeline._complete_page`). Editing
+# neither outlines, numbers nor selects one (`App._page_regions`): its outline would stand before the reading says
+# what it is, and go again when it is no text - beside the cache's own outline of the same bubble, two round one.
+UNSETTLED = frozenset({"detected", "unmatched"})
+
+
+def unsettled(region: Any) -> bool:
+    """Whether *region*'s reading on its page is not settled yet (`UNSETTLED`)."""
+    return getattr(region, "status", "") in UNSETTLED
 
 
 # An unsure reading ("low-confidence": the OCR was guessing) that is a piece of the drawing - a sweat drop, an eye, a
@@ -239,9 +249,9 @@ class Filling:
         return sum(1 for s in self.states if s == "lettered")
 
     def outlines(self) -> list[tuple[tuple[int, int, int, int], str, bool]]:
-        """The boxes still waiting for a translation: dashed until read, solid once read."""
-        return [(box, FILL_COLOUR, state == "found") for box, state in zip(self.boxes, self.states)
-                if state in ("found", "read")]
+        """The boxes read as text and still waiting for a translation, solid: none of a region not read yet, whose box
+        and fate the reading may still change, nor of one read as no text (never dashed: that was a region found)."""
+        return [(box, FILL_COLOUR, False) for box, state in zip(self.boxes, self.states) if state == "read"]
 
     def letter(self, index: int, box: tuple[int, int, int, int], patch: Image.Image, text: str) -> None:
         """Region *index* lettered: its patch goes on the page (a region whose translation was dropped gets the

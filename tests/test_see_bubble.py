@@ -365,6 +365,22 @@ def test_the_patches_are_made_off_the_tk_thread_the_newest_state_of_a_page_once(
     patcher.close()
 
 
+def test_a_page_filling_in_outlines_only_the_regions_read_as_text_and_not_lettered_yet():
+    """No outline of a region before its reading is settled (found: its box and fate may change), none of one read as
+    no text, none once lettered; the boxes and states stay for the progress rows and the bubble-by-bubble fill."""
+    from taslation.ui.progress import FILL_COLOUR, Filling
+
+    frame = Image.new("RGB", (120, 80), (200, 200, 200))
+    boxes = [(0, 0, 10, 10), (20, 0, 30, 10), (40, 0, 50, 10), (60, 0, 70, 10)]
+    fill = Filling(frame, frame, list(boxes))
+    assert fill.outlines() == [] and fill.states == ["found"] * 4
+    fill.states[1], fill.states[2] = "read", "skipped"
+    fill.letter(3, (60, 0), Image.new("RGB", (10, 10), (0, 0, 0)), "Hi")
+    assert fill.outlines() == [((20, 0, 30, 10), FILL_COLOUR, False)] and fill.filled == 1
+    fill.letter(1, (20, 0), Image.new("RGB", (10, 10), (0, 0, 0)), "")  # (its translation dropped: read, outlined)
+    assert fill.outlines() == [((20, 0, 30, 10), FILL_COLOUR, False)]
+
+
 def test_present_hands_a_copy_of_the_page_filling_in_and_the_finished_page_as_it_is(tmp_path):
     from taslation.ui.progress import Filling
 

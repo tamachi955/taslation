@@ -625,6 +625,24 @@ def test_the_marks_number_the_regions_in_their_colours_and_are_made_again_only_o
     assert see_edit.marks_for(app) is None
 
 
+def test_editing_outlines_no_region_whose_reading_is_not_settled_and_keeps_those_read_as_no_text():
+    """A page drawn from the cache holds the regions found where it has no bubble unread ("unmatched") until it is
+    completed, and a region not read yet is "detected": neither is outlined, numbered or clicked before its reading
+    says what it is (`App._page_regions`); one read as no text is outlined in orange all the same, as editing shows it
+    on purpose, and so is the unmatched one once read."""
+    from taslation.ui.live import LiveViewMixin
+
+    regions = [Region(A), Region(B, status="unmatched"), Region(C, status="ocr-noise"),
+               Region((10, 10, 40, 40), status="detected")]
+    app = edit_app(regions)
+    app._page_regions = lambda: LiveViewMixin._page_regions(app)
+    marks = see_edit.marks_for(app)
+    assert marks.boxes == (A, C) and len(marks.plates) == 2  # (numbered 1 and 2: the order of what is outlined)
+    assert marks.colours == tuple(see_edit._bgr(c) for c in (see_edit.TRANSLATED, see_edit.NOT_TRANSLATED))
+    regions[1].status = "not-japanese"  # (the page completed: read, and no text)
+    assert see_edit.marks_for(app).boxes == (A, B, C)
+
+
 def test_a_change_being_stored_is_outlined_until_it_is_done():
     app = edit_app()
     app._see_pending = ((1, 2, 3, 4),)

@@ -148,7 +148,7 @@ from .constants import (
     VIEWER_BLACK,
     VIEWER_LOADING,
 )
-from .progress import status_word, unsure_art, usual_char
+from .progress import status_word, unsettled, unsure_art, usual_char
 
 COVERED_PROBE_MS = 500  # a viewer asked to paint itself anew (`_learn_covered`): a frame within this says it drew
 FACTS_KEPT = 4  # the frames whose `FrameFacts` the window keeps, the latest first ...
@@ -870,8 +870,11 @@ class LiveViewMixin(BlackViewerMixin):
 
     def _page_regions(self) -> list[Any]:
         """The regions of the page on show that translator mode outlines and a click selects: all but the dropped
-        ones and the unsure readings that are pieces of the drawing (`unsure_art`, held to the page's usual
-        character size or the book's so far: `usual_char`)."""
+        ones, those whose reading on the page is not settled yet (`unsettled`: found on a page drawn from the cache
+        where it holds no bubble, outlined once the page is completed and read - or not at all, as no text) and the
+        unsure readings that are pieces of the drawing (`unsure_art`, held to the page's usual character size or the
+        book's so far: `usual_char`). A region read as no text stays: editing shows it on purpose, to be translated
+        all the same."""
         result = self.last_result
         if result is None:
             return []
@@ -880,7 +883,7 @@ class LiveViewMixin(BlackViewerMixin):
         except (TypeError, ValueError):
             book = []
         usual = usual_char(result.regions, book)
-        return [r for r in result.regions if r.status != "dropped" and not unsure_art(r, usual)]
+        return [r for r in result.regions if r.status != "dropped" and not unsettled(r) and not unsure_art(r, usual)]
 
     def _overlay_items(self) -> list[tuple[tuple[int, int, int, int], str, str]]:
         """Translator mode: outline every region (green = translated, orange = not, blue = reader-made), with the

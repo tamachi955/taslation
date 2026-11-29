@@ -303,7 +303,7 @@ starts editing, or in Reader mode with "Start in Reader mode" in "Settings...", 
 a moment after its name is, the lettering takes no clicks and shows no boxes. While editing, every region of the page on show
 is outlined over the viewer in its colour, with its number in the reading order on a small plate of that colour (green: translated, orange: not translated, blue: a region you marked yourself,
 red: translated but flagged for review). A translated region whose lettering is not on the screen at the moment (the picture on show is not quite the page that was read,
-for example) is outlined with a dashed line in its colour. The right pane's foot says "Editing: turn pages with the keys" or "Reader mode".
+for example) is outlined with a dashed line in its colour. A region is outlined once it has been read: while a page is being read nothing is outlined, and on a page drawn from the cache the regions the cache holds no translation for are outlined after the page has been read again (orange, or not at all when they are no text). The right pane's foot says "Editing: turn pages with the keys" or "Reader mode".
 
 * **The viewer takes the keys only**: while editing, the mouse over the viewer's window is TASlation's, and the keys stay the viewer's (Insert excepted, "Adding a text area", and Delete while a region is selected, "The mouse on the boxes", below).
   Turn the pages with the keys; to use the mouse in the viewer (its buttons, its page slider, the wheel), check "Reader mode". The wheel reaches nothing while editing,

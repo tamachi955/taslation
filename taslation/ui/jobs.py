@@ -1375,12 +1375,15 @@ class JobsMixin:
             self._warm_when_idle()
 
     def _on_page_event(self, kind: str, data: dict[str, Any]) -> None:
-        """The page filling in while it is translated (`pipeline.PageFill`): the regions found are outlined on the
-        frame being read (dashed; solid once read; gone when they are no text), each one is lettered as its
-        translation comes in, and the finished page takes over - once its frame is confirmed: a page started on its
-        first frame and finished before that (nothing for the model, or nothing found on a soft frame) stays filling
-        in, as its result waits (`_show_held`). Meanwhile the busy band is a badge in the corner. The page is drawn
-        again after the queue is empty (`_flush_fill`)."""
+        """The page filling in while it is translated (`pipeline.PageFill`): the regions found are kept with the frame
+        being read (`progress.Filling`: each one's box and how far it is, for the right pane's progress rows and
+        what a look finds; nothing outlines them meanwhile - `Filling.outlines` has none of a region not read yet or
+        read as no text -, editing outlines the finished page's regions once it is the result on show:
+        `see_edit.marks_for`, `App._page_regions`), each one is lettered as its translation comes in, and the
+        finished page takes over - once its frame is confirmed: a page started on its first frame and finished before
+        that (nothing for the model, or nothing found on a soft frame) stays filling in, as its result waits
+        (`_show_held`). Meanwhile the busy band is a badge in the corner. The page is drawn again after the queue is
+        empty (`_flush_fill`)."""
         fill = self._fill
         if kind == "regions":
             frame = self._job_frame

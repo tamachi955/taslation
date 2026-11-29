@@ -550,6 +550,7 @@ class Pointer:
 def test_the_pointer_shows_what_a_press_would_do(hidden_root):
     a = manual_region(np.full((300, 400, 3), 255, np.uint8), (50, 50, 150, 120))
     b = manual_region(np.full((300, 400, 3), 255, np.uint8), (200, 150, 300, 250))
+    a.status = b.status = "translated"  # (read, as a page's result holds them: one not read yet is no region to click)
     w = Pointer(hidden_root, [a, b])
     assert w.cursor_at(100, 80) == translator.HAND and w.cursor_at(250, 200) == translator.HAND  # any region: a hand
     assert w.cursor_at(350, 30) == "crosshair"  # empty space on the page: a drag adds a region
