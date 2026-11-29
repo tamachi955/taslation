@@ -1145,8 +1145,10 @@ the start's dialog for the book's name answered as a person would, then a turn),
 bw-walk, scenario bw in editing with `--chooser` at 1900 x 1000 (a book's first five screens, `tools/book_screens.py`,
 in a font's made-up lines, on the dark profile with no bars nor arrows, the stand-in's band 3 px into the capture area
 set by hand), judged on each screen read and translated, no frame read as one with no page, no trial nor "no page"
-said (the stand-in is known by its area), the panes never over the page, every patch on show, what was read with
-low confidence left as drawn and each screen's page inside its time budget, its stages' seconds summed
+said (the stand-in is known by its area), the panes never over the page (looked at once a second against the
+window's ground, but not while they move to a new one: placed by it at the window's next tick and drawn after that,
+a pane beside the page before lies over a wider one meanwhile, `SeeWatch._placed`), every patch on show, what was
+read with low confidence left as drawn and each screen's page inside its time budget, its stages' seconds summed
 (`run.book_walk`; the summary's table gives each screen's most seconds by stage); each with `--wait-done`, which
 holds no rest of k; seven at a time).
 Each group states its role in `STANDIN_GROUPS` - Reader mode, the tool's own, or editing (`--editing`: where

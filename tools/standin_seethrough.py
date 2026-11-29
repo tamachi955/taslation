@@ -11,11 +11,12 @@ click, no message; the foreground is only read):
 * TASlation's own window once a second (`_own_states`): never on a monitor, at alpha 0, an application's window with
   its taskbar button (it stays shown in Windows' sense), the dialogs of the process on the screen, and when the viewer chooser or
   the banner's dialog came and went;
-* the side panes once a second (`_pane_watch`), one click on the left pane's lettering switch posted to the pane
-  (`_click_lettering`), and the patch under the pointer (`_hover_measure`: the pointer the see-through window reads is
-  this tool's for the whole run, `install`; the real pointer is never moved) - or, with *edit* (editing: the left
-  pane's Reader mode off), editing on the overlay instead (`_edit_measure`: a click and drags on a region, its
-  number plate's place typed and a rectangle drawn on the empty ground, posted to TASlation's own windows);
+* the side panes once a second (`_pane_watch`; no look while they move to the ground on show, `_placed`), one click
+  on the left pane's lettering switch posted to the pane (`_click_lettering`), and the patch under the pointer
+  (`_hover_measure`: the pointer the see-through window reads is this tool's for the whole run, `install`; the real
+  pointer is never moved) - or, with *edit* (editing: the left pane's Reader mode off), editing on the overlay instead
+  (`_edit_measure`: a click and drags on a region, its number plate's place typed and a rectangle drawn on the empty
+  ground, posted to TASlation's own windows);
 * every HIT_EVERY_S, which window `WindowFromPoint` gives at the middle of each patch shown, at the page's middle and
   on the ground beside it: the stand-in's, never the see-through window, in Reader mode (while editing the
   see-through window's: it takes the mouse over the whole client area);
@@ -485,6 +486,9 @@ class SeeWatch:
         self.pane_edges: Counter[str] = Counter()  # (side, page kind, px between the pane and its edge of the area)
         self.pane_x: Counter[str] = Counter()  # (side, page kind, its columns in the client: the same on both kinds)
         self.pane_sizes: Counter[str] = Counter()  # (side, w x h)
+        # the window's ground (`app._see_ground`) its last placement of the side panes went by (`_watch_placements`):
+        # a look at them counts only while it is the ground on show and they are drawn where it put them (`_placed`)
+        self.placed_by: Any = None
         self.fake_point: tuple[int, int] | None = None  # where the see-through window is told the pointer is
         self.hover: dict[str, Any] = {}  # (`_hover_measure`)
         self.hover_thread: threading.Thread | None = None
@@ -547,6 +551,7 @@ class SeeWatch:
         import standin_monitors
 
         standin_monitors.watch_pane_whys(self)  # (why a side pane is not on the screen: `_pane_watch`)
+        self._watch_placements()  # (the ground the panes were placed by: `_placed`)
         # the pointer as the see-through window reads it is this tool's (`fake_point`: none but while `_hover_measure`
         # sets one): the real pointer is never moved, and wherever it rests it changes nothing in a run
         window.cursor_pos = lambda: self.fake_point
@@ -788,6 +793,48 @@ class SeeWatch:
             self.hits[f"{where}:{self._who(hwnd)}"] += 1
         self._own_states()
 
+    def _watch_placements(self) -> None:
+        """`ui.seethrough.panes_tick` watched (`install`): after each call, the ground its placement of the side panes
+        went by - the window's ground then, a rest that `rest_tick` within it came to included - kept in ``placed_by``
+        for `_placed`. Each install wraps what is there, another's hooks too (`standin_monitors.watch_pane_whys`)."""
+        from taslation.ui import seethrough as ui
+
+        tick = ui.panes_tick
+
+        def placed(app: Any) -> Any:
+            out = tick(app)
+            self.placed_by = getattr(app, "_see_ground", None)
+            return out
+
+        ui.panes_tick = placed
+
+    def _placed(self, over: Any, ground: Any, origin: tuple[int, int]) -> bool:
+        """Whether a look at the side panes now tells where the window places them (`_pane_watch`): its last placement
+        went by the ground on show, *ground* (``placed_by``, `_watch_placements`), and each pane on the screen is the
+        one that placement handed over, where it put it (*origin*: the client area's top left on the screen). For a
+        moment after each change of the ground neither holds: the ground changes on the Tk thread with a frame at rest
+        (`ui.seethrough._rest`), the panes are placed by it at the window's next tick (`panes_tick`, TICK_MS apart) and
+        drawn on the see-through window's thread after that, and meanwhile a pane placed beside a narrower page lies
+        over the new page's box. Before, such a look counted as a pane over the page: on the runners the right pane
+        (200 x 646, at x 1560 beside a spread reaching to 1548) 20 px into the next spread's box (to 1580: 12,920 px),
+        which the panes move clear of at the next tick (x 1588); in three runs of scenario bw on the developer's
+        computer (the panes moved 34 to 151 ms after a change of the ground, drawn some ms after that) the left pane lay
+        20 px into the first spread's box for 47 to 79 ms in each, and looks of the watch's fell then in two of them. A
+        see-through window that keeps no record of the panes handed over and drawn (a test's stand-in) has them taken
+        as placed."""
+        if ground is not self.placed_by:
+            return False
+        wanted, shown = getattr(over, "_pane_want", None), getattr(over, "_pane_shown", None)
+        if not isinstance(wanted, dict) or not isinstance(shown, dict):
+            return True
+        for side in ("left", "right"):
+            now, want = shown.get(side), wanted.get(side)
+            if now is None:
+                continue  # (hidden: over nothing)
+            if want is None or now[0] != want[0] or tuple(now[1]) != (origin[0] + want[2][0], origin[1] + want[2][1]):
+                return False  # (to be hidden, another picture, or another place: not drawn yet)
+        return True
+
     def _pane_watch(self) -> None:
         """The side panes, once a second: shown or hidden beside which kind of page (a single page or a spread, by
         its box), how many px each shares with the page box (none, ever), how far from it, their sizes, and which window
@@ -795,7 +842,9 @@ class SeeWatch:
         (the pane) and between two of its rows (the stand-in: nothing there; while editing, the overlay under both),
         and the tops of the right pane's foot rows in the client area (`foot_y`: one per frame size, whatever the
         rows above them say). With *pane_shot*, the first time both
-        show beside a spread whose page is done, one copy of the stand-in's place on the screen."""
+        show beside a spread whose page is done, one copy of the stand-in's place on the screen. A look while the
+        panes are on their way to the ground on show - not yet placed by it, or not yet drawn where they were placed -
+        is counted as "placing" and nothing else (`_placed`): it says nothing of where the window places them."""
         over = self.over()
         ground = getattr(self.app, "_see_ground", None)
         if over is None or ground is None:
@@ -810,6 +859,9 @@ class SeeWatch:
         import standin_monitors
 
         x0, y0, _w, _h = windows._client_box(self.hwnd)
+        if not self._placed(over, ground, (x0, y0)):
+            self.panes["placing"] += 1
+            return
         page = ground[1]
         kind = "spread" if page[2] - page[0] > page[3] - page[1] else "cover"
         screen_page = (x0 + page[0], y0 + page[1], x0 + page[2], y0 + page[3])
@@ -1982,6 +2034,8 @@ class SeeWatch:
     def pane_report(self) -> dict[str, Any]:
         over = self.over()
         counts = dict(over.counts) if over is not None else {}
+        # each look by side, page kind and shown or hidden; "no ground", and "placing": the panes on their way to the
+        # ground on show (`_placed`: no look at them)
         return {"looks": dict(self.panes),
                 # each look a pane was not on the screen, by side and why: no ground (no page on a flat ground at
                 # rest), no room (beside the page), off the screen, sizing (with the pointer), covered (a window

@@ -15,14 +15,16 @@ Made-up screens (tools/book_screens.py: flat colour areas, glyphs of strokes or 
 no real page); no window."""
 from __future__ import annotations
 
+import os
 import sys
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
-from test_see_panes import fake_app
+from test_see_panes import FakeOver, fake_app
 from test_seethrough import Facts
 
 from taslation import panes as pn
@@ -315,6 +317,105 @@ def test_a_look_that_found_a_patch_not_shown_is_told_by_what_the_stand_in_drew_t
     assert turned["unmeant_looks"][0]["standin_drew"] == [[5, True], "soft"]
     assert watch.unshown_report([(t - 900, (3, True), "sharp")])["pages_with_unmeant_on_show"] == 1
     assert watch.unshown_report()["pages_with_unmeant_on_show"] is None  # (no draws told: not counted)
+
+
+class DrawnOver(FakeOver):
+    """A see-through window that keeps what it was handed and what it shows as the real one does (`_pane_want`: a
+    picture's serial, the picture, its box in the client area; `_pane_shown`: the serial, its place on the screen, its
+    size - the client area at the screen's top left here) and draws only when told (`draw`: its own thread)."""
+
+    def __init__(self):
+        super().__init__()
+        self.hwnd, self.panes, self.serial = 0, {}, 0
+        self._pane_want, self._pane_shown = {"left": None, "right": None}, {"left": None, "right": None}
+
+    def set_panes(self, left, right):
+        super().set_panes(left, right)
+        for side, want in (("left", left), ("right", right)):
+            old = self._pane_want[side]
+            if want is not None and (old is None or old[1] is not want[0]):
+                self.serial += 1
+            self._pane_want[side] = None if want is None else (
+                old[0] if old is not None and old[1] is want[0] else self.serial, want[0], tuple(want[1]), ())
+
+    def draw(self):
+        for side, want in self._pane_want.items():
+            self._pane_shown[side] = None if want is None else (
+                want[0], (want[2][0], want[2][1]), (want[1].shape[1], want[1].shape[0]))
+
+    def pane_shown(self, side):
+        shown = self._pane_shown[side]
+        return None if shown is None else (*shown[1], shown[1][0] + shown[2][0], shown[1][1] + shown[2][1])
+
+    def shown(self):
+        return None
+
+
+def pane_watch(app, monkeypatch):
+    """The stand-in watch's look at the side panes (`standin_seethrough.SeeWatch._pane_watch`) on the window *app*,
+    the panes' placements watched as `install` watches them (`_watch_placements`; undone after the test), the client
+    area at the screen's top left, no window under any point."""
+    import standin_seethrough
+
+    from taslation.capture import windows
+
+    monkeypatch.setattr(ui, "panes_tick", ui.panes_tick)
+    monkeypatch.setattr(windows, "_client_box", lambda hwnd: (0, 0, W, H))
+    monkeypatch.setattr(standin_seethrough, "_user32", SimpleNamespace(WindowFromPoint=lambda point: 0,
+                                                                       GetAncestor=lambda hwnd, how: 0))
+    watch = object.__new__(standin_seethrough.SeeWatch)
+    watch.app, watch.hwnd, watch._over, watch.placed_by, watch.own_pid = app, 0, None, None, os.getpid()
+    watch.pane_shot, watch.fake_point, watch.hover_thread = None, None, None
+    watch.pane_why, watch.pane_overlap, watch.foot_y = {"left": "", "right": ""}, {}, {}
+    for name in ("panes", "pane_hidden", "pane_gaps", "pane_edges", "pane_x", "pane_sizes", "hits", "foot_rows"):
+        setattr(watch, name, Counter())
+    watch._watch_placements()
+    return watch
+
+
+def test_a_look_at_the_side_panes_on_their_way_to_a_wider_page_tells_nothing_of_where_they_are_placed(
+        tmp_path, clock, monkeypatch):
+    """The stand-in watch looks at the side panes once a second against the window's ground (`SeeWatch._pane_watch`).
+    The ground changes on the Tk thread with a frame at rest (`ui.seethrough._rest`), the panes are placed by it at the
+    window's next tick and drawn after that on the see-through window's thread: a look in between found the pane
+    placed beside the cover in the first spread's box (here the left one, 36 px of its 120: 9,360 px), and counted it
+    as a pane over the page - scenario bw failed so on the runners (the right pane, 20 px of its 200: 12,920 px,
+    against the next spread) though no placement ever put a pane there. Now such a look is "placing" and nothing else;
+    once the panes are placed by the ground on show and drawn there a look measures as before, and a pane that lies
+    over the page then is told as ever."""
+    app = window(tmp_path, BARS_ONLY)  # (the bw scenario's area, 3 px into the browser's bar)
+    over = app._see_through = DrawnOver()
+    watch = pane_watch(app, monkeypatch)
+    show(app, clock, SCREENS[0][1](), 6.0)  # (the cover at rest: the panes placed beside it, and drawn)
+    over.draw()
+    watch._pane_watch()
+    assert watch.panes["left:cover:shown"] == watch.panes["right:cover:shown"] == 1
+    assert set(watch.pane_overlap.values()) == {0}
+    image = Image.fromarray(SCREENS[1][1]())  # (the next screen's frames until it is at rest; no tick meanwhile)
+    facts = Facts(image)
+    cover_ground = app._see_ground
+    while app._see_ground is cover_ground:
+        ui.note_frame(app, image, facts)
+        clock.now += 0.1
+    page = app._see_ground[1]
+    left = over.pane_shown("left")
+    assert page[2] - page[0] > page[3] - page[1]  # (a spread's box)
+    assert pn.overlap(left, page) == (left[2] - page[0]) * (left[3] - left[1]) > 0  # (the cover's place: on the page)
+    watch._pane_watch()
+    assert watch.panes["placing"] == 1 and set(watch.pane_overlap.values()) == {0}  # (before: 9,360 px)
+    ui.panes_tick(app)  # (placed by the spread's ground, not drawn yet)
+    watch._pane_watch()
+    assert watch.panes["placing"] == 2 and set(watch.pane_overlap.values()) == {0}
+    over.draw()
+    watch._pane_watch()
+    assert watch.panes["placing"] == 2
+    assert watch.panes["left:spread:shown"] == watch.panes["right:spread:shown"] == 1
+    assert set(watch.pane_overlap.values()) == {0} and pn.overlap(over.pane_shown("left"), page) == 0
+    serial, bgra, box, plates = over._pane_want["left"]  # (a pane the window put on the page, drawn there)
+    over._pane_want["left"] = (serial, bgra, (page[0], box[1], page[0] + box[2] - box[0], box[3]), plates)
+    over.draw()
+    watch._pane_watch()
+    assert watch.pane_overlap["left:spread"] == (box[2] - box[0]) * (box[3] - box[1])
 
 
 def test_the_report_of_the_capture_area_tells_the_area_set_by_hand_from_the_page_found_inside_it(tmp_path):
