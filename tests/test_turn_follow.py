@@ -59,7 +59,7 @@ def keys(hidden_root, monkeypatch, tmp_path):
     records when it was confirmed and dropped, each catch of a frame with no job is recorded."""
     clock = Clock()
     first = _page(1)
-    viewer = SimpleNamespace(frames=[(0.0, first)], captures=[], counted=[0])
+    viewer = SimpleNamespace(frames=[(0.0, first)], captures=[], counted=[0], live=[True])
     names: dict[int, str] = {id(first): "1"}
     caught: list[tuple[str, dict]] = []
 
@@ -96,7 +96,8 @@ def keys(hidden_root, monkeypatch, tmp_path):
 
     fake_wgc = SimpleNamespace(last_change=lambda hwnd: current()[:2], secure=secure, route=lambda: "WGC",
                                ROUTE="WGC", add_change_listener=lambda listener: None,
-                               remove_change_listener=lambda listener: None)
+                               remove_change_listener=lambda listener: None, live=lambda hwnd: viewer.live[0],
+                               RETRY_S=5.0)
     fake_time = SimpleNamespace(monotonic=clock.monotonic)
     monkeypatch.setattr(live, "PageGate", Gate)
     monkeypatch.setattr(turnfollow, "PageGate", Gate)
@@ -180,6 +181,19 @@ def test_nothing_is_captured_or_counted_while_the_viewer_stands_still(keys):
     counted = v.counted[0]
     keys.clock.run(60)
     assert 84 <= len(v.captures) <= 87 and v.counted[0] - counted > 3000
+
+
+def test_a_capture_session_that_ended_is_started_again_by_a_look_every_retry_at_most(keys):
+    w, _worker = keys.make()
+    v = keys.viewer
+    looks = len(v.captures)
+    v.live[0] = False  # (the system closed the session: no frame comes, nothing would wake the window)
+    keys.clock.run(12)
+    assert len(v.captures) - looks == 3 and _counts(w)["revives"] == 3  # (at once, then every RETRY_S: 0, 5, 10 s)
+    v.live[0] = True
+    looks = len(v.captures)
+    keys.clock.run(12)
+    assert len(v.captures) == looks  # (it runs again: nothing more)
 
 
 # ------------------------------------------------------------------ a new picture

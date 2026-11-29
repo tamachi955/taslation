@@ -188,6 +188,7 @@ class TurnState:
     leave_job: str | None = None  # (the waiting turn let go page_turn_wait_ms after its input: `_turns_leave_due`)
     seen_change: int = 0  # the newest change of the capture handled
     deferred: bool = False  # a changed frame came while another program was in front
+    revived_at: float | None = None  # the last look for a capture session of the viewer that had ended (`_turns_beat`)
     counts: dict[str, float] = field(default_factory=dict)  # (the analysis log's: `TurnFollowMixin._turns_counters`)
     catcher: ThreadPoolExecutor | None = None
     catching: int = 0  # catches of frames with no job waiting or under way
@@ -348,10 +349,18 @@ class TurnFollowMixin:
         """`ui.live`'s heartbeat with the following of the turns on (Windows' notes taken in already): a look that is
         due, or a changed frame that came while another program was in front, now that it is not. Nothing while
         another program is in front, but for a viewer just chosen (`Following.unseen`), as `ui.live.follow_decision`
-        has it: its coming back to the front is a look (`_take_notes`)."""
+        has it: its coming back to the front is a look (`_take_notes`). A capture session of the viewer that ended
+        (the system closed it: no frame comes, nothing would wake the window again) or that has sent no frame yet is
+        started again by a look, at most every `wgc.RETRY_S` (`wgc.live` is a look in memory); a window the compositor
+        cannot capture is so looked at through PrintWindow."""
         t = self._turn_state
         now = time.monotonic()
         if f.owner == "other" and not f.unseen:
+            return
+        if t.hwnd and not wgc.live(t.hwnd) and (t.revived_at is None or now - t.revived_at >= wgc.RETRY_S):
+            t.revived_at = now
+            _count(t, "revives")
+            self._turns_look()
             return
         if f.look_at is not None and now >= f.look_at:
             f.look_at = None

@@ -292,8 +292,10 @@ def test_a_session_that_ended_comes_back_after_a_while(api, monkeypatch):
     wait_until(lambda: not wgc.live(6))
     assert wgc.latest(6) is None  # (not at every look)
     assert len(capture.made) == 1
+    before = wgc._session.seq
     monkeypatch.setattr(wgc, "RETRY_S", 0.0)
     assert wgc.latest(6) is not None and len(capture.made) == 2
+    assert wgc._session.seq > before  # (its count going on from the one that ended: never back)
 
 
 def test_the_system_refusing_the_border_keeps_the_capture_going(api):

@@ -492,7 +492,10 @@ stays until "keys" has been confirmed on the real viewer and goes then, with wha
   one one-shot timer from the frame's arrival; its job asks the model as soon as it is read, its gate answered from the
   capture in memory (`PageGate.still`). Nothing is read again after that: F5.
 * Nothing polls the viewer: the heartbeat (`FOLLOW_STEP_MS`) takes Windows' notes of the windows and the looks asked
-  for, and a frame of bytes of its own (`wgc.add_change_listener`) wakes the window once (`Waker`).
+  for, and a frame of bytes of its own (`wgc.add_change_listener`) wakes the window once (`Waker`). A capture session
+  of the viewer that ended - no frame would wake the window again - is started again by a look every `wgc.RETRY_S` at
+  most (`revives` in the counts); a window the compositor's capture cannot capture at all is then looked at only so
+  often, through PrintWindow, until `follow_turns = "frames"` is set for it.
 
 In the analysis log: a `turn` line per turn input whose page was left or let go (`by`: key or wheel, `key`,
 `still_ms` - how long the picture had stood still by the input -, `inputs` - keys repeated with no new picture between

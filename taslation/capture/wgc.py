@@ -344,22 +344,26 @@ def _load() -> Any:
 
 def _session_for(hwnd: int) -> _Session | None:
     """The running session of *hwnd*, started when needed (any other window's closes); None when there can be none,
-    or the last one ended less than RETRY_S ago."""
+    or the last one ended less than RETRY_S ago. A session of the same window started again goes on from the count of
+    the one that ended, as `restart` has it (a count never goes back: the following of the turns takes a frame for new
+    by its count, `last_change`)."""
     global _session
     with _lock:
         session = _session
+        seq = 0
         if session is not None and session.hwnd == hwnd:
             if session.ended_at is None:
                 return session
             if time.monotonic() - session.ended_at < RETRY_S:
                 return None
+            seq = session.seq
         if session is not None:
             session.close()
             _session = None
         api = _load()
         if api is None:
             return None
-        _session = _Session(hwnd, api)
+        _session = _Session(hwnd, api, seq)
         return _session
 
 
