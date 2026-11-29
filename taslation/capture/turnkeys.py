@@ -7,7 +7,11 @@ viewer's window is the foreground window, with no Ctrl, Alt or Windows key held 
 Shift is let through, Shift+Space turns back in many viewers), and a tick of the wheel with the pointer over the
 viewer's window (its top-level window under the pointer: in Reader mode the lettering's window is click-through and
 the viewer is found under it; while editing the lettering's window takes the mouse and the wheel reaches nothing, so
-it is no turn), with no Ctrl held (zoom), is a TURN (`TurnKeys.on_input`). Its callback takes the capture's newest
+it is no turn), with no Ctrl held (zoom), is a TURN (`TurnKeys.on_input`); so is a CLICK of the left button on the
+viewer's window (pressed and let go over it within DRAG_PX of where it went down: a drag is none; no Ctrl or Windows
+key held), its frame secured as the button went down (`TurnKeys.on_press`, `on_release`) - a click on a page some
+viewers turn for, or on their side arrows; one that turns nothing (a click that shows the viewer's bars) is no
+boundary unless the viewer draws another picture after it, as with a key. Its callback takes the capture's newest
 frame of the viewer BY REFERENCE (`wgc.secure`: nothing copied - the frame's array is never written to -, the
 moment it came, the newest change of the picture and when it came), stamps the turn (`Turn`: its kind, the moment,
 how long the picture had stood still by then) and hands it to the Tk thread through a queue of its own and a wake
@@ -19,7 +23,9 @@ The callback never holds anything back and never changes anything: every event g
 (``CallNextHookEx``, at once, whatever happened before it), nothing is swallowed and nothing is sent again - the viewer
 gets the key and the wheel as it always did, TASlation only sees them first. It never blocks and never raises: a key
 that is no turn key costs a dictionary look-up and a return (nothing of which key it was is kept anywhere), a turn
-key the window in front (two calls of user32) and, for a turn, a lock of the capture's taken for a few attribute reads.
+key the window in front (two calls of user32) and, for a turn, a lock of the capture's taken for a few attribute reads;
+a move of the mouse - every other message of the mouse - one look-up in a set of the messages it takes (`MOUSE_SEEN`)
+and the call on to the next hook, nothing else.
 Windows removes a low-level hook whose callback keeps it waiting longer than its limit (LowLevelHooksTimeout) without a
 word, so the callback does nothing that could wait - but for Python's interpreter lock, which another thread of
 TASlation's may hold up to its switch interval (5 ms) - and the hooks are installed afresh at each change of the
@@ -54,8 +60,14 @@ VK_CONTROL, VK_LWIN, VK_RWIN = 0x11, 0x5B, 0x5C
 LLKHF_ALTDOWN = 0x20  # (a key's flags: Alt held)
 WM_KEYDOWN, WM_SYSKEYDOWN = 0x0100, 0x0104
 WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN = 0x0201, 0x0204, 0x0207
+WM_LBUTTONUP = 0x0202
 WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x020A, 0x020E
 BUTTONS = {WM_LBUTTONDOWN: "left", WM_RBUTTONDOWN: "right", WM_MBUTTONDOWN: "middle"}
+# the mouse's messages the callback looks at; every other one - a move above all, some hundred a second while the
+# mouse moves - goes on to the next hook after one look-up in this set, with nothing else done
+MOUSE_SEEN = frozenset((*BUTTONS, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL))
+DRAG_PX = 4  # a left button let go further than this from where it went down (either way) is a drag, no click
+#              (Windows' own drag rectangle, SM_CXDRAG and SM_CYDRAG, is 4 px each way by default)
 WM_QUIT, WM_TIMER, WM_APP = 0x0012, 0x0113, 0x8000
 EVENT_SYSTEM_FOREGROUND = 0x0003
 FALLBACK_MS = 100  # the window in front looked at so often where Windows gives no foreground notice (never seen)
@@ -66,8 +78,9 @@ TURNS_KEPT = 64  # turns waiting for the Tk thread at most (a key held down repe
 
 @dataclass(frozen=True)
 class Turn:
-    """A turn input (`TurnKeys.on_input`): *by* "key" or "wheel", *key* the key's name (`TURN_VKS`) or the wheel's way
-    ("up", "down"), *at* the callback's moment (`time.monotonic`), *held* the capture's newest frame of the viewer then
+    """A turn input (`TurnKeys.on_input`, `on_release`): *by* "key", "wheel" or "click", *key* the key's name
+    (`TURN_VKS`), the wheel's way ("up", "down") or the button ("left"), *at* the callback's moment (`time.monotonic`;
+    a click's: its release), *held* the capture's newest frame of the viewer then (a click's: as it was pressed)
     by reference (`wgc.Held`; None: no frame to be had), *still_ms* how long its picture had stood still by then - the
     ms from the newest frame of bytes of its own to the input (None: not known)."""
 
@@ -101,6 +114,58 @@ class TurnKeys:
         self.turn_calls = 0  # ... of them for a turn
         self.turn_ms_total = 0.0
         self.turn_ms_max = 0.0
+        self.clicks = 0  # turns by a click
+        self.drags = 0  # left presses over the viewer let go further than DRAG_PX: no click
+        self._press: tuple[int, int, float, Any, float | None] | None = None  # (a left press over the viewer)
+
+    def _held(self, at: float) -> tuple[Any, float | None]:
+        """The capture's newest frame by reference, and how long its picture had stood still by *at* (ms; None: not
+        known)."""
+        held = self.secure()
+        change_at = getattr(held, "change_at", None)
+        return held, (round(1000.0 * (at - change_at), 1) if isinstance(change_at, (int, float)) else None)
+
+    def _queue(self, turn: Turn) -> Turn:
+        with self._lock:
+            self._turns.append(turn)
+            self.turns += 1
+        self.wake()
+        return turn
+
+    def on_press(self, x: int, y: int, at_viewer: bool, now: float | None = None) -> None:
+        """The left button down at (*x*, *y*) on the screen; *at_viewer*: the pointer over the viewer's window (in
+        Reader mode the lettering's window is click-through: the viewer under it). The capture's newest frame is
+        secured by reference (the page on show as the press began: the one a click leaves), held until the button is
+        let go (`on_release`). Never raises."""
+        try:
+            self._press = None
+            if at_viewer:
+                at = self.clock() if now is None else float(now)
+                held, still = self._held(at)
+                self._press = (int(x), int(y), at, held, still)
+        except Exception:  # noqa: BLE001 - never in the way of the mouse
+            self._press = None
+
+    def on_release(self, x: int, y: int, at_viewer: bool, now: float | None = None,
+                   modifiers: bool = False) -> Turn | None:
+        """The left button let go at (*x*, *y*): a CLICK on the viewer - pressed and let go over it, within DRAG_PX of
+        where it went down, no Ctrl, Alt or Windows key held (*modifiers*) - is a turn input like a key (`Turn` by
+        "click", *at* the release - when a viewer turns for a click -, *held* and *still_ms* the press's), a boundary
+        only if the viewer draws another picture after it (`ui.turnfollow`); a drag (a page some viewers slide along
+        with the pointer) is none, nor is a click with Ctrl or a Windows key held. The frame the press held let go
+        either way. Never raises."""
+        try:
+            press, self._press = self._press, None
+            if press is None or not at_viewer or modifiers:
+                return None
+            if abs(int(x) - press[0]) > DRAG_PX or abs(int(y) - press[1]) > DRAG_PX:
+                self.drags += 1
+                return None
+            at = self.clock() if now is None else float(now)
+            self.clicks += 1
+            return self._queue(Turn("click", "left", at, press[3], press[4]))
+        except Exception:  # noqa: BLE001 - never in the way of the mouse
+            return None
 
     def on_input(self, kind: str, code: int, at_viewer: bool, now: float | None = None,
                  modifiers: bool = False) -> Turn | None:
@@ -126,15 +191,8 @@ class TurnKeys:
             if modifiers:
                 return None
             at = self.clock() if now is None else float(now)
-            held = self.secure()
-            change_at = getattr(held, "change_at", None)
-            still = round(1000.0 * (at - change_at), 1) if isinstance(change_at, (int, float)) else None
-            turn = Turn(kind, name, at, held, still)
-            with self._lock:
-                self._turns.append(turn)
-                self.turns += 1
-            self.wake()
-            return turn
+            held, still = self._held(at)
+            return self._queue(Turn(kind, name, at, held, still))
         except Exception:  # noqa: BLE001 - never in the way of a key
             return None
 
@@ -162,7 +220,8 @@ class TurnKeys:
     def counters(self) -> dict[str, float]:
         """What the callback has done and cost so far (the analysis log's numbers: `ui.measure`)."""
         calls, turns = self.calls, self.turn_calls
-        return {"calls": calls, "turns": self.turns, "not_front": self.not_front,
+        return {"calls": calls, "turns": self.turns, "not_front": self.not_front, "clicks": self.clicks,
+                "drags": self.drags,
                 "call_ms_total": round(self.call_ms_total, 3), "turn_ms_total": round(self.turn_ms_total, 3),
                 "call_ms_max": round(self.call_ms_max, 3),
                 "call_ms_mean": round(self.call_ms_total / calls, 4) if calls else 0.0,
@@ -181,7 +240,8 @@ class Hooks:
     """Windows' low-level keyboard and mouse hooks on a thread of their own with a message loop (see the module's
     notes), installed while *wanted*() (the viewer or TASlation is the foreground window: looked at at each change of
     the foreground and at each `refresh`), removed otherwise. Each key down and wheel tick goes to *turns*
-    (`TurnKeys.on_input`, timed) and to *recorder* (developer measuring's `devmeasure.InputWatch`: its ``key``,
+    (`TurnKeys.on_input`, timed), each left press and release to its `on_press` and `on_release` (timed), and they
+    and the other buttons' presses to *recorder* (developer measuring's `devmeasure.InputWatch`: its ``key``,
     ``press`` and ``wheel``), either of which may be None; both may be set or changed while the thread runs.
     *viewer_root*() is the viewer's top-level window (0: none)."""
 
@@ -292,7 +352,7 @@ class Hooks:
             return user32.CallNextHookEx(None, code, wparam, lparam)
 
         def on_mouse(code: int, wparam: int, lparam: int) -> int:
-            if code >= 0 and (wparam in BUTTONS or wparam in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL)):
+            if code >= 0 and wparam in MOUSE_SEEN:  # (a move: nothing but this look-up)
                 t0 = perf()
                 turn = None
                 try:
@@ -301,17 +361,22 @@ class Hooks:
                     wheel = wparam in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL)
                     delta = ctypes.c_short((m.mouseData >> 16) & 0xFFFF).value if wheel else 0
                     turns = self.turns
+                    root = self.viewer_root() if turns is not None else 0
                     if turns is not None and wheel:
-                        root = self.viewer_root()
                         turn = turns.on_input("wheel", delta, bool(root) and under == root,
                                               modifiers=bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000))
+                    elif turns is not None and wparam == WM_LBUTTONDOWN:
+                        turns.on_press(m.pt.x, m.pt.y, bool(root) and under == root)
+                    elif turns is not None and wparam == WM_LBUTTONUP:
+                        turn = turns.on_release(m.pt.x, m.pt.y, bool(root) and under == root,
+                                                modifiers=_modifiers_held(user32))
                     recorder = self.recorder
                     if recorder is not None:
                         if wparam == WM_MOUSEWHEEL:
                             recorder.wheel(delta, under)
-                        elif not wheel:
+                        elif wparam in BUTTONS:
                             recorder.press(BUTTONS[wparam], m.pt.x, m.pt.y, under)
-                    if turns is not None and wheel:
+                    if turns is not None and (wheel or wparam in (WM_LBUTTONDOWN, WM_LBUTTONUP)):
                         turns.timed(1000.0 * (perf() - t0), turn is not None)
                 except Exception:  # noqa: BLE001 - never in the way of the mouse
                     pass

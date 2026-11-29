@@ -460,12 +460,13 @@ def _turns_on(window: Any) -> bool:
 @dataclass
 class Taken:
     """A frame taken as the page (follow = "events"), for the looks after it: the frame, its thumbnail and its fine
-    detail, when; for a sharper frame waiting to be read again, the softer frame read before - None when nothing of
-    the job on it lasts (its confirmation taken back: nothing of it to drop from the cache)."""
+    detail (None with the following by the keys, which reads it nowhere), when; for a sharper frame waiting to be read
+    again, the softer frame read before - None when nothing of the job on it lasts (its confirmation taken back:
+    nothing of it to drop from the cache)."""
 
     frame: Image.Image
     thumb: np.ndarray
-    detail: np.ndarray
+    detail: np.ndarray | None
     at: float
     soft: Image.Image | None = None
     complete: bool = False  # translator mode: shown from the cache at once, completed once the frame has settled
@@ -1930,7 +1931,10 @@ class LiveViewMixin(BlackViewerMixin):
         started with when it is started early (`_early_start`)."""
         f = self._following
         f.retake = None
-        if frame_detail is None:
+        follows_keys = getattr(self, "_follows_keys", None)
+        if frame_detail is None and not (follows_keys is not None and follows_keys()):
+            # (the following of the turns by the keys reads no taken page's detail - the recheck and the retake that
+            # do are the frames' -, and works out none for a picture once the viewer's fact is known)
             frame_detail = _detail(self, image, self._area_box(image))
         f.taken = Taken(image, thumb, frame_detail, time.monotonic(), gate=getattr(self, "_early_gate", None))
 

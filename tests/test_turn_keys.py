@@ -91,6 +91,46 @@ def test_what_the_callback_costs_is_counted():
     assert c["call_ms_total"] == 0.65 and c["turn_ms_total"] == 0.6
 
 
+def test_a_click_on_the_viewer_is_a_turn_input_its_frame_secured_as_the_button_went_down():
+    held = SimpleNamespace(frame=object(), at=99.9, change=12, change_at=99.75, nbytes=4)
+    keys, woken = _keys(held)
+    keys.on_press(500, 400, True, now=100.0)
+    assert woken == [] and not keys.due()  # (the press alone is no input yet)
+    turn = keys.on_release(503, 397, True, now=100.12)  # (within DRAG_PX either way)
+    assert turn is not None and (turn.by, turn.key, turn.at) == ("click", "left", 100.12)
+    assert turn.held is held and turn.still_ms == 250.0  # (the page on show as the button went down)
+    assert woken == [1] and keys.take() == [turn] and keys.counters()["clicks"] == 1
+
+
+def test_a_drag_a_click_with_a_modifier_and_a_click_off_the_viewer_are_no_turn():
+    keys, woken = _keys(SimpleNamespace(change=1, change_at=99.0))
+    keys.on_press(500, 400, True)
+    assert keys.on_release(500 + turnkeys.DRAG_PX + 1, 400, True) is None  # (a drag: out of scope)
+    keys.on_press(500, 400, True)
+    assert keys.on_release(500, 400, True, modifiers=True) is None  # (Ctrl or a Windows key: another command)
+    keys.on_press(500, 400, False)
+    assert keys.on_release(500, 400, True) is None  # (pressed off the viewer: TASlation's window while editing)
+    keys.on_press(500, 400, True)
+    assert keys.on_release(500, 400, False) is None  # (let go off it)
+    assert keys.on_release(500, 400, True) is None  # (a release with no press seen: the hooks installed between)
+    assert woken == [] and not keys.due() and keys.counters()["drags"] == 1 and keys.counters()["clicks"] == 0
+
+    def broken():
+        raise RuntimeError("no capture")
+
+    keys = TurnKeys(secure=broken, wake=lambda: None, clock=lambda: 1.0)
+    keys.on_press(500, 400, True)  # (never in the way of the mouse)
+    assert keys.on_release(500, 400, True) is None
+
+
+def test_a_move_of_the_mouse_is_no_message_the_callback_looks_at():
+    """(a move comes some hundred times a second while the mouse moves: one look-up in a frozenset, then the call on
+    to the next hook)"""
+    wm_mousemove = 0x0200
+    assert wm_mousemove not in turnkeys.MOUSE_SEEN and isinstance(turnkeys.MOUSE_SEEN, frozenset)
+    assert turnkeys.MOUSE_SEEN == {0x0201, 0x0202, 0x0204, 0x0207, 0x020A, 0x020E}  # (buttons down, left up, wheels)
+
+
 def test_no_test_installs_the_hooks():
     hooks = turnkeys.Hooks(lambda: True)
     assert hooks.start() is False and hooks._thread is None  # (conftest: their thread never starts here)

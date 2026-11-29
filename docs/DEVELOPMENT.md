@@ -472,65 +472,84 @@ shows it, as before.
 ## Following the page turns by the reader's keys
 
 `follow_turns = "keys"` (the default; `taslation/ui/turnfollow.py`, `taslation/capture/turnkeys.py`) follows the
-reader's turns by the keys and the wheel they give the viewer, seen first through Windows' low-level hooks and passed
-on unchanged (`CallNextHookEx`: nothing swallowed, nothing sent again); TASlation still sends the viewer nothing.
+reader's turns by the keys, the wheel and the clicks they give the viewer, seen first through Windows' low-level hooks
+and passed on unchanged (`CallNextHookEx`: nothing swallowed, nothing sent again); TASlation still sends the viewer
+nothing.
 `follow_turns = "frames"` is the following by the viewer's frames as it was (`ui.live`: frame counts every
 `FRAME_STEP_MS`, a capture every `auto_interval_ms`, the catch on sight, the recheck and the retake); it stays until
 "keys" has been confirmed on the real viewer and goes then, with what only it needs.
 
-* A turn key with the viewer in front (the arrows, Space, Page Up/Down, Home, End; no Ctrl, Alt or Windows key), or a
-  wheel tick over the viewer's window (in Reader mode; while editing the lettering's window takes the mouse), holds the
-  capture's newest frame by reference. The page is left once the viewer draws another picture after the input; none
-  within `page_turn_wait_ms` (a key at the last page, one the viewer ignored) and the page stays as it is. A click that
-  turns the page (a viewer's side arrow, a click on its page) is no turn here: its job gives way to the new picture
-  after `LEFT_PAGE_MS`, and the page it leaves is caught only when its frame was confirmed. While the button is held
-  in the viewer (a page dragged along with the pointer) and until the viewer has answered its release
-  (`RELEASE_ANSWER_MS` at most), no job gives way and no picture is started.
+* A turn key with the viewer in front (the arrows, Space, Page Up/Down, Home, End; no Ctrl, Alt or Windows key), a
+  wheel tick over the viewer's window, or a click of the left button on it (pressed and let go within `DRAG_PX`, 4 px,
+  of where it went down; no Ctrl or Windows key) - in Reader mode; while editing the lettering's window takes the
+  mouse -, holds the capture's newest frame by reference (a click's: as the button went down). The page is left once
+  the viewer draws another picture after the input; none within `page_turn_wait_ms` (a key at the last page, one the
+  viewer ignored, a click that turns nothing - one that shows the viewer's bars) and the page stays as it is. A drag
+  is no input (out of scope): while the button is held in the viewer (a page dragged along with the pointer) and
+  until the viewer has answered its release (`RELEASE_ANSWER_MS` at most), no job gives way and no picture is
+  started. The mouse hook's callback does nothing for a move but one look-up in a set of the messages it takes
+  (`turnkeys.MOUSE_SEEN`) and the call on to the next hook.
 * The page left: its job confirmed by the turn when it was not yet and cancelled as a turned page (the backlog catches
   it for good); a page with no job on it - flipped past while the worker was busy - caught for good from the frame the
   turn held (`backlog.catch_frame`); nothing for a picture that changed less than `STILL_MS` (50 ms) before the input
   (`moving`: a step of a slide) or one the window knows soft.
 * A new picture is read at once and kept once it has stood still `KEEP_SETTLES` times `settle_ms` (0.8 s), measured by
   one one-shot timer from the frame's arrival; its job asks the model as soon as it is read, its gate answered from the
-  capture in memory (`PageGate.still`). Nothing watches it after that, but a changed frame showing the page sharper
-  (a viewer that draws a page soft first) reads it anew - what the job on the soft picture kept taken back or dropped
-  from the cache first - and from then on that viewer's soft pictures wait to settle; the page's own sharper picture
-  is no answer to a turn waiting, nor is any picture no further than another page from the page on show (a mark the
-  viewer lays over it). A page of fine tones drawn soft first lies further from its sharp picture on the thumbnail
-  than another page does: sampled smaller, its tones come out lighter or darker. The stand-in's soft pictures of
-  made-up pages with dot and line tones (its browser, two-page spreads) lay 6.3-10.1 from their sharp ones, against
-  2.0 for another page (the repository's test pages, with no tones: 1.9-2.0), and the window never knew them for
-  the page come sharper - nothing learnt, every soft picture read, and a turn pressed before the sharp picture came
-  was taken as answered by it: the soft job confirmed by the turn, its empty page shown (c-a-b on GitHub's runners,
-  on the sample set's pages: "no empty result read from a frame that was not the sharp one shown"; three runs of
-  four on the made-up pages), a confirmed soft job still asking cancelled as a page turned past (the backlog
-  catching it from the soft reading). Such a pair is told by its shapes: the thumbnails' correlation
-  (`frames.alike`) was 0.95-0.98 for a page's soft and sharp picture, 0.08-0.45 for a page and the next one,
-  `frames.ALIKE` 0.9; with the sharp one sharper by its detail and the soft one less crisp than `PAGE_SHARP_SHARE`
-  of it (`TurnFollowMixin._turns_sharper_apart`), so that a page made lighter or darker alone (a viewer that dims
-  it) is none. The analysis log's summary of the following counts the pages come sharper, those further apart
-  among them (`analysis.follow_lines`).
+  capture in memory (`PageGate.still`). The page's own sharper picture is no answer to a turn waiting, nor is any
+  picture no further than another page from the page on show (a mark the viewer lays over it).
+* The viewer's one fact - whether it draws a page soft first - is learnt once for its window and kept for the session
+  (`TurnState.soft_first`; nothing saved, another viewer chosen learns it anew). Until it is known each changed picture
+  is judged against the page on show by its thumbnail, fine detail and crispness: a picture showing the page sharper
+  teaches "soft first" (two pictures, at the first turn to a page the viewer had not ready), and `LEARN_PLAIN_TURNS` (5)
+  turns answered by a page that settled with no sharper picture of it teach the other. Once it is known the turn inputs
+  are the page boundaries and no picture is judged: a picture has its thumbnail alone (the live view's own) and
+  comparisons of it. Between two inputs a changed picture is the page on show - before its confirmation its job dropped
+  and the page started anew on it -; after an input the first picture that is no picture of the page on show is the next
+  page, started at once - on a viewer that draws soft first its first picture is its soft one, held until the page's
+  next picture comes or it has settled, never read nor confirmed by a turn (a next picture the same on the thumbnail is
+  looked at by its detail, `OPENER_LOOKS` of them at most: line art drawn soft keeps its means), and a turn that leaves
+  a page still soft keeps nothing of it (`soft`). After the page's confirmation with no input since, a picture of it is
+  the one comparison by fine detail left for a page at rest (`_turns_after_confirmation`): the page come sharper is read
+  anew (`READ_SHARPER_ANEW`, the one switch) - what the job on the soft picture kept taken back or dropped from the
+  cache first -, a picture alike in shape that is no sharper one is another page, anything else nothing. A viewer known
+  not to draw soft first has a picture of the page come before its confirmation looked at for being sharper all the same
+  (`insured` in the counts), which turns the fact. The page number the inputs would give is no page's identity anywhere:
+  the cache and the backlog know a page by its fingerprint as ever. For the judging: a page of fine tones drawn soft
+  first lies further from its sharp picture on the thumbnail than another page does: sampled smaller, its tones come out
+  lighter or darker. The stand-in's soft pictures of made-up pages with dot and line tones (its browser, two-page
+  spreads) lay 6.3-10.1 from their sharp ones, against 2.0 for another page (the repository's test pages, with no tones:
+  1.9-2.0), and the window never knew them for the page come sharper - nothing learnt, every soft picture read, and a
+  turn pressed before the sharp picture came was taken as answered by it: the soft job confirmed by the turn, its empty
+  page shown (c-a-b on GitHub's runners, on the sample set's pages: "no empty result read from a frame that was not the
+  sharp one shown"; three runs of four on the made-up pages), a confirmed soft job still asking cancelled as a page
+  turned past (the backlog catching it from the soft reading). Such a pair is told by its shapes: the thumbnails'
+  correlation (`frames.alike`) was 0.95-0.98 for a page's soft and sharp picture, 0.08-0.45 for a page and the next one,
+  `frames.ALIKE` 0.9; with the sharp one sharper by its detail and the soft one less crisp than `PAGE_SHARP_SHARE` of it
+  (`TurnFollowMixin._turns_sharper_apart`), so that a page made lighter or darker alone (a viewer that dims it) is none.
+  The analysis log's summary of the following counts the pages come sharper, those further apart among them
+  (`analysis.follow_lines`).
 * Nothing polls the viewer: the heartbeat (`FOLLOW_STEP_MS`) takes Windows' notes of the windows and the looks asked
   for, and a frame of bytes of its own (`wgc.add_change_listener`) wakes the window once (`Waker`). A capture session
   of the viewer that ended - no frame would wake the window again - is started again by a look every `wgc.RETRY_S` at
   most (`revives` in the counts); a window the compositor's capture cannot capture at all is then looked at only so
   often, through PrintWindow, until `follow_turns = "frames"` is set for it.
 
-In the analysis log: a `turn` line per turn input whose page was left or let go (`by`: key or wheel, `key`,
+In the analysis log: a `turn` line per turn input whose page was left or let go (`by`: key, wheel or click, `key`,
 `still_ms` - how long the picture had stood still by the input -, `inputs` - keys repeated with no new picture between
 -, `outcome`: `done`, `job`, `direct`, `no_change`, `moving`, `soft`, `no_frame`, `busy`, `auto_off`, `failed`,
 `wait_ms` - from the input to the viewer's next picture -, `held_kb`); the turn's facts in its page's `turned_past`
 line (`sight_why` `keys` for a page job of it never confirmed; `direct` for a page caught with no job); the sums in
 the `ui` lines (`follow.looks`, `follow.captures`, `follow.compares`, `follow.keys_calls`, ...); and a `follow` line at
 the close with all of them and the hooks' callback's longest and mean ms (`keys_call_ms_max`, `keys_turn_ms_mean`),
-how often the hooks were installed and refused, and the picture facts the window worked out on the Tk thread
-(`facts_look`, `facts_thumb`, `facts_detail`, `facts_crisp`, `facts_units`, each with its summed `_ms`: what
-following the viewer costs that thread besides the capture, `ui.live.fact_costs`; a fact a frame's memo held, or
-one a worker made, is not counted) - in the summary with their ms a picture taken and a turn input.
-`tools/analysis_summary.py` prints them after the see-through watch
-(`analysis.follow_lines`). No test installs the hooks (`tests/conftest.py`'s `no_real_input_hooks`): the callback's
-body is `TurnKeys.on_input`, a plain function the tests call (`tests/test_turn_keys.py`), and the window's following
-runs on a fake clock with the capture stood in for (`tests/test_turn_follow.py`).
+how often the hooks were installed and refused, the clicks and drags it saw (`keys_clicks`, `keys_drags`), the
+viewer's fact as it was learnt (`learnt_soft`, `learnt_plain`, `relearnt`, `insured`), and the picture facts the
+window worked out on the Tk thread (`facts_look`, `facts_thumb`, `facts_detail`, `facts_crisp`, `facts_units`, each
+with its summed `_ms`: what following the viewer costs that thread besides the capture, `ui.live.fact_costs`; a fact
+a frame's memo held, or one a worker made, is not counted) - in the summary with their ms a picture taken and a turn
+input. `tools/analysis_summary.py` prints them after the see-through watch (`analysis.follow_lines`). No test
+installs the hooks (`tests/conftest.py`'s `no_real_input_hooks`): the callback's body is `TurnKeys.on_input`
+(`on_press`, `on_release` for the left button), plain functions the tests call (`tests/test_turn_keys.py`), and the
+window's following runs on a fake clock with the capture stood in for (`tests/test_turn_follow.py`).
 
 ## Developer measuring
 
