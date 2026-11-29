@@ -1,8 +1,9 @@
-"""Frames of the viewer compared, in memory: a small grey `thumbnail` that tells two pages apart (`frames_differ`),
-the fine `detail` of a frame cell by cell that tells a soft picture of a page from its sharp one (`sharper`), and how
-crisp a picture's edges are whatever it shows (`crispness`, `looks_sharp`, and `SharpSeen` for the pages whose sharp
-picture the live view has seen): how the live view (`ui.live`) and the window's other looks at the viewer judge its
-frames. Nothing here captures, keeps or writes anything: the frames are given."""
+"""Frames of the viewer compared, in memory: a small grey `thumbnail` that tells two pages apart (`frames_differ`) and
+how alike in their shapes two of them are whatever their grey levels (`alike`), the fine `detail` of a frame cell by
+cell that tells a soft picture of a page from its sharp one (`sharper`), and how crisp a picture's edges are whatever
+it shows (`crispness`, `looks_sharp`, and `SharpSeen` for the pages whose sharp picture the live view has seen): how
+the live view (`ui.live`) and the window's other looks at the viewer judge its frames. Nothing here captures, keeps or
+writes anything: the frames are given."""
 
 from __future__ import annotations
 
@@ -74,6 +75,29 @@ def frames_differ(a: np.ndarray | None, b: np.ndarray | None, threshold: float =
     if a is None or b is None or a.shape != b.shape:
         return True
     return float(np.abs(a - b).mean()) > threshold
+
+
+# A page of fine tones (dots, lines) drawn from a smaller picture first lies further from its sharp picture on the
+# thumbnail than another page does by `frames_differ` (2.0): sampled smaller, a tone comes out lighter or darker than
+# it is - the stand-in viewer's soft pictures of made-up two-page spreads with tones lay 6.3-10.1 from their sharp
+# ones in its browser (the repository's test pages, with no tones, 1.9-2.0), and the window never knew them for the
+# page come sharper. The shapes of the page stay where they were: their thumbnails' correlation (`alike`) was
+# 0.95-0.98 there, a page and the next one's 0.08-0.45 (`docs/DEVELOPMENT.md`)
+ALIKE = 0.9
+
+
+def alike(a: np.ndarray | None, b: np.ndarray | None) -> float:
+    """How alike in their shapes two thumbnails are, whatever their grey levels: their correlation (1: the same
+    picture, lighter or darker; about 0: two pictures with nothing in common). 0.0 for thumbnails of other shapes, or
+    where either is flat (nothing drawn)."""
+    if a is None or b is None or a.shape != b.shape:
+        return 0.0
+    x = a.astype(np.float64).ravel()
+    y = b.astype(np.float64).ravel()
+    x -= x.mean()
+    y -= y.mean()
+    norm = float(np.sqrt(np.dot(x, x) * np.dot(y, y)))
+    return float(np.dot(x, y)) / norm if norm > 1e-6 else 0.0
 
 
 def crispness(image: Image.Image, box: tuple[int, int, int, int] | None = None) -> float:

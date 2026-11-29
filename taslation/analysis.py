@@ -1519,7 +1519,9 @@ def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     percentile), the frame a turn held at the most -; the pages turned past caught straight from a turn's frame
     (``turned_past`` lines with ``direct``) and why not; and its ``follow`` line at the window's close: what it did and
     cost, per minute of the session where the log spans one (its wakes, looks, captures and compares, the pictures
-    opened, the confirmations and drops) and the hooks' callback's calls and times. Empty without such lines."""
+    opened, the confirmations and drops; the pages come sharper - a viewer that draws a page soft first -, further
+    apart on the thumbnail than another page among them, and read anew after their confirmation) and the hooks'
+    callback's calls and times. Empty without such lines."""
     turns = [ln for ln in lines if ln.get("type") == "turn"]
     direct = [ln for ln in lines if ln.get("type") == "turned_past" and ln.get("direct")]
     ends = [ln for ln in lines if ln.get("type") == "follow"]
@@ -1554,7 +1556,9 @@ def follow_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
         out.append(f"  the session's following{over}: wakes {per('wakes')}, looks {per('looks')}, captures "
                    f"{per('captures')}, compares {per('compares')}, pictures {per('pictures')}, started "
                    f"{per('started')}, confirmed {per('confirmed')} (by a turn {end.get('confirmed_by_turn', 0)}), "
-                   f"dropped {per('dropped')}, pumped {end.get('pumped', 0)}")
+                   f"dropped {per('dropped')}, pumped {end.get('pumped', 0)}; the page come sharper "
+                   f"{end.get('came_sharper', 0)} (further apart on the thumbnail {end.get('sharper_apart', 0)}, "
+                   f"read anew after its confirmation {end.get('sharper', 0)})")
         out.append(f"  the hooks' callback: {end.get('keys_calls', 0)} calls, {end.get('keys_turns', 0)} turns, the "
                    f"longest {end.get('keys_call_ms_max', 0)} ms, mean {end.get('keys_call_ms_mean', 0)} ms (a turn: "
                    f"longest {end.get('keys_turn_ms_max', 0)} ms, mean {end.get('keys_turn_ms_mean', 0)} ms); "

@@ -260,10 +260,13 @@ def test_the_summary_tells_the_turns_followed_and_what_the_following_cost():
              {"type": "turned_past", "direct": True, "caught": False, "why": "caps", "t": 7000},
              {"type": "follow", "by": "keys", "wakes": 12, "looks": 10, "captures": 10, "compares": 9, "pictures": 4,
               "started": 3, "confirmed": 2, "confirmed_by_turn": 1, "dropped": 1, "keys_calls": 5, "keys_turns": 2,
-              "keys_call_ms_max": 0.3, "keys_call_ms_mean": 0.05, "hook_installs": 3, "t": 121000}]
+              "keys_call_ms_max": 0.3, "keys_call_ms_mean": 0.05, "hook_installs": 3, "came_sharper": 2,
+              "sharper_apart": 1, "sharper": 1, "t": 121000}]
     text = "\n".join(analysis.follow_lines(lines))
     assert "turns followed by the keys: 2 (by key 1, wheel 1); the page left: job 1, moving 1" in text
     assert "caught straight from a turn's frame (no job on the page): 1 of 2; not: caps 1" in text
     assert "over 2.0 min" in text and "captures 10 (5.0/min)" in text and "the longest 0.3 ms" in text
+    assert ("the page come sharper 2 (further apart on the thumbnail 1, read anew after its confirmation 1)"
+            in text)
     assert "\n".join(analysis.summary_lines(lines)).count("turns followed by the keys") == 1
     assert analysis.follow_lines([{"type": "page"}]) == []

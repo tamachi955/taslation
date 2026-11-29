@@ -51,6 +51,25 @@ def _page(seed: int, soft: int = 1, size=(960, 720)) -> Image.Image:
     return img
 
 
+def _toned(seed: int, soft: int = 1, size=(960, 720)) -> Image.Image:
+    """`_page` *seed* with a fine dot tone over three areas of its paper; *soft*: drawn from a picture that many times
+    smaller, sampled (as the stand-in viewer draws its soft pictures: a step of three without a filter): the tones
+    come out lighter or darker, so that the soft picture lies further from the sharp one on the thumbnail than
+    another page does (2.9 at 3), the page's shapes where they were."""
+    grey = np.asarray(_page(seed, size=size).convert("L")).copy()
+    h, w = grey.shape
+    ys, xs = np.mgrid[0:h, 0:w]
+    dots = ((xs % 5) - 2) ** 2 + ((ys % 5) - 2) ** 2 <= 2
+    rnd = random.Random(seed + 100)
+    for _i in range(3):
+        x, y = rnd.randint(0, w - 400), rnd.randint(0, h - 300)
+        grey[dots & (xs >= x) & (xs < x + 400) & (ys >= y) & (ys < y + 300) & (grey > 200)] = 30
+    img = Image.fromarray(grey).convert("RGB")
+    if soft > 1:
+        img = img.resize((size[0] // soft, size[1] // soft), Image.NEAREST).resize(size, Image.BILINEAR)
+    return img
+
+
 # ------------------------------------------------------------------ the pure parts
 def test_the_decision_from_who_is_in_front_and_the_last_operation():
     d = follow_decision

@@ -10,8 +10,9 @@ TASlation sees the key first (`capture.turnkeys`).
   another picture after the input (`Leave`, carried out at the first frame of bytes of its own after it,
   `_turns_leave`): a key at the last page, or one the viewer ignores, brings no such frame, and the page stays as it
   is - its job goes on, its lettering stays, nothing is read again. A changed frame that comes page_turn_wait_ms or
-  more after the input is no answer to it (``no_change``), nor is the page's own sharper picture (the viewer finishing
-  the page the reader leaves: `Leave.upto`). Then, of the page left: nothing when it was done (lettered
+  more after the input is no answer to it (``no_change``), nor is a picture of the page on show (`Leave.upto`): its
+  sharper picture (the viewer finishing the page the reader leaves) or one no further than another page on the
+  thumbnail (a mark the viewer lays over it). Then, of the page left: nothing when it was done (lettered
   on show, or wholly from the cache); its page job, when one runs on it, confirmed at once if its frame was not yet
   - the frame the turn secured is the very picture the job reads - and cancelled as a turned page (`turn_away`): the
   backlog catches it for good from what the job read or its frame (`backlog.Tracking`: the ordinary path, never on
@@ -33,7 +34,9 @@ TASlation sees the key first (`capture.turnkeys`).
   again on the new picture, the timer armed anew. The job never waits for a look: its gate asks the capture in memory
   whether another picture came since its frame (`PageGate.still`). Nothing watches the page after its confirmation -
   no recheck, no retake timer -, but a changed frame that shows it sharper (`frames.sharper`, no further than another
-  page on the thumbnail) is the viewer's soft first picture made sharp: the page is read anew from it
+  page on the thumbnail; or further on a page of fine tones, whose soft picture has them lighter or darker, with the
+  page's shapes where they were and its edges crisper: `_turns_sharper_apart`) is the viewer's soft first picture
+  made sharp: the page is read anew from it
   (`_turns_sharper`: the soft job's confirmation taken back or what it stored dropped), and the viewer is known to draw
   soft first (`_drew_soft`) - its soft pictures are started once settled, never drawn from the cache, and never
   confirmed by a turn. A picture of another page while a confirmed job runs with no turn input (a click in the viewer,
@@ -75,11 +78,11 @@ from ..capture import CaptureError, window_exists
 from ..capture import wgc
 from ..capture.turnkeys import Hooks, Turn, TurnKeys
 from ..capture.windows import captured_frame, frame_image, window_pid
-from ..frames import frames_differ, sharper
+from ..frames import ALIKE, PAGE_SHARP_SHARE, alike, frames_differ, sharper
 from ..pipeline import PageGate
 from . import seethrough
 from .constants import FOLLOW_STEP_MS
-from .live import KEEP_SETTLES, LEFT_PAGE_MS, RELEASE_ANSWER_MS, SAME_PICTURE, _detail, _facts, _thumb
+from .live import KEEP_SETTLES, LEFT_PAGE_MS, RELEASE_ANSWER_MS, SAME_PICTURE, _crisp, _detail, _facts, _thumb
 
 log = logging.getLogger(__name__)
 
@@ -126,8 +129,9 @@ class Shown:
 class Leave:
     """A turn input whose page is not left yet (see the module's notes): the first input's kind and key, when, the
     frame it secured (`wgc.Held`), how long the picture had stood still by then, the inputs merged into it (keys
-    repeated with no other picture between) and the newest change found to be the page's own sharper picture since
-    (*upto*: the viewer finishing the page the reader leaves, no answer to the input)."""
+    repeated with no other picture between) and the newest change found to be a picture of the page on show since
+    (*upto*: its sharper picture - the viewer finishing the page the reader leaves -, or one no further than another
+    page on the thumbnail: no answer to the input)."""
 
     by: str
     key: str
@@ -396,7 +400,8 @@ class TurnFollowMixin:
     # ------------------------------------------------------------------ a turn
     def _turns_input(self, turn: Turn) -> None:
         """A turn input taken in: a page to leave at the first changed frame after it (`Leave`), merged into the one
-        waiting when no other picture came between the two (none, or only the page's own sharper picture)."""
+        waiting when no other picture came between the two (none, or only pictures of the page on show:
+        `Leave.upto`)."""
         t = self._turn_state
         _count(t, "inputs")
         _count(t, f"by_{turn.by}")
@@ -462,9 +467,11 @@ class TurnFollowMixin:
             image = self._turns_secured_image(held)
             if image is None:
                 return "no_frame"
-            if shown is not None and image.size == shown.image.size and not frames_differ(
-                    shown.thumb, _thumb(self, image)):
-                same, image = True, shown.image  # (that page, as on show now: its sharper picture came since, say)
+            if shown is not None and image.size == shown.image.size:
+                secured = _thumb(self, image)
+                if not frames_differ(shown.thumb, secured) or self._turns_sharper_apart(
+                        image, secured, None, shown.image, shown.thumb, shown.detail):
+                    same, image = True, shown.image  # (that page, as on show now: its sharper picture came since, say)
         moving = leave.still_ms is not None and leave.still_ms < STILL_MS
         if moving:
             facts["refused"] = "moving"
@@ -567,10 +574,12 @@ class TurnFollowMixin:
         as the page on show (`_turns_same`: a turn waiting stays so - a key the viewer ignored, the pointer over the
         page -), or another (`_turns_new`), before which the page a waiting turn secured is left (`_turns_leave`, with
         the window's live frame still that page's). The page on show come sharper (no further than "another page" on
-        the thumbnail, `frames.sharper`: a viewer that draws a page soft first, `_drew_soft`) is another picture of
-        it, but no answer to a turn waiting - the viewer finishing the page the reader leaves -: before its
-        confirmation its job is dropped and the page started on the sharper one, after it the page is read anew from
-        it (`_turns_sharper`). Another picture with the button up is the viewer's answer to its release
+        the thumbnail, or further with its shapes where they were - a page of fine tones: `_turns_sharper_apart` -,
+        `frames.sharper`: a viewer that draws a page soft first, `_drew_soft`) is another picture of it, but no answer
+        to a turn waiting - the viewer finishing the page the reader leaves -: before its confirmation its job is
+        dropped and the page started on the sharper one, after it the page is read anew from it (`_turns_sharper`).
+        Nor is any other picture no further than "another page" from it (a mark the viewer lays over the page): it is
+        started anew, the turn waiting stays. Another picture with the button up is the viewer's answer to its release
         (`_turns_unanswered`). Nothing when no change came since the last handled (a wake for one handled already),
         while another program is in front (it waits: `_turns_beat`), while the viewer shows another tab or is
         minimised, after a capture that failed (these three passed: `_turns_passed`), or while the viewer stays black
@@ -627,7 +636,12 @@ class TurnFollowMixin:
         held = self._turns_held(now)
         page = shown is not None and image.size == shown.image.size and not frames_differ(shown.thumb, thumb)
         sharp = page and shown is not None and sharper(shown.detail, detail)
+        if not page and shown is not None and self._turns_sharper_apart(
+                shown.image, shown.thumb, shown.detail, image, thumb, detail):
+            page = sharp = True  # (a page of fine tones come sharper: further apart on the thumbnail, alike in shape)
+            _count(t, "sharper_apart")
         if sharp and shown is not None:
+            _count(t, "came_sharper")
             self._drew_soft(shown.image, image)  # (the page come sharper: this viewer draws a page soft first)
         elif page and shown is not None and not frames_differ(shown.thumb, thumb, SAME_PICTURE):
             self._turn_seen(thumb)
@@ -638,8 +652,8 @@ class TurnFollowMixin:
         if not held:
             t.held_at = None  # (another picture with the button up: the viewer has answered its release)
         leave = t.leave
-        if leave is not None and sharp and got is not None:
-            leave.upto = max(leave.upto, got)  # (the page the input secured come sharper: no answer to it)
+        if leave is not None and page and got is not None:
+            leave.upto = max(leave.upto, got)  # (the page the input secured, sharper, a mark over it: no answer)
         elif leave is not None and (got is None or got > leave.through):
             t.leave = None  # (another picture after the input: the page it secured is left, before this one is had)
             self._turns_leave(leave, now)
@@ -734,6 +748,23 @@ class TurnFollowMixin:
         t.shown = sharp
         self._turns_start(sharp)
         self._turns_arm(sharp, now)
+
+    def _turns_sharper_apart(self, soft: Image.Image, soft_thumb: np.ndarray, soft_detail: np.ndarray | None,
+                             image: Image.Image, thumb: np.ndarray, detail: np.ndarray) -> bool:
+        """Whether *image* shows the page of the frame *soft* come sharper though further from it on the thumbnail
+        than another page is (`frames_differ`, which the caller asked first): a page of fine tones drawn from a
+        smaller picture first, whose tones came out lighter or darker - the page's shapes where they were
+        (`frames.alike`, ALIKE at least), *image* sharper by its fine detail (`frames.sharper`; *soft_detail* None:
+        worked out here) and *soft* less crisp than PAGE_SHARP_SHARE of it (`frames.crispness`: soft by the page's own
+        sharp picture, as `frames.SharpSeen` has it). A page lighter or darker alone (a viewer that dims it under its
+        bars) is none: its crispness is the same."""
+        if image.size != soft.size or alike(soft_thumb, thumb) < ALIKE:
+            return False
+        if soft_detail is None:
+            soft_detail = _detail(self, soft, self._area_box(soft))
+        if not sharper(soft_detail, detail):
+            return False
+        return _crisp(self, soft, self._area_box(soft)) < PAGE_SHARP_SHARE * _crisp(self, image, self._area_box(image))
 
     def _turns_let_go(self, old: Shown) -> None:
         """The picture *old* is the viewer's page no more (another came): its job, started on a frame not confirmed,

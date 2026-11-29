@@ -495,7 +495,21 @@ on unchanged (`CallNextHookEx`: nothing swallowed, nothing sent again); TASlatio
   capture in memory (`PageGate.still`). Nothing watches it after that, but a changed frame showing the page sharper
   (a viewer that draws a page soft first) reads it anew - what the job on the soft picture kept taken back or dropped
   from the cache first - and from then on that viewer's soft pictures wait to settle; the page's own sharper picture
-  is no answer to a turn waiting.
+  is no answer to a turn waiting, nor is any picture no further than another page from the page on show (a mark the
+  viewer lays over it). A page of fine tones drawn soft first lies further from its sharp picture on the thumbnail
+  than another page does: sampled smaller, its tones come out lighter or darker. The stand-in's soft pictures of
+  made-up pages with dot and line tones (its browser, two-page spreads) lay 6.3-10.1 from their sharp ones, against
+  2.0 for another page (the repository's test pages, with no tones: 1.9-2.0), and the window never knew them for
+  the page come sharper - nothing learnt, every soft picture read, and a turn pressed before the sharp picture came
+  was taken as answered by it: the soft job confirmed by the turn, its empty page shown (c-a-b on GitHub's runners,
+  on the sample set's pages: "no empty result read from a frame that was not the sharp one shown"; three runs of
+  four on the made-up pages), a confirmed soft job still asking cancelled as a page turned past (the backlog
+  catching it from the soft reading). Such a pair is told by its shapes: the thumbnails' correlation
+  (`frames.alike`) was 0.95-0.98 for a page's soft and sharp picture, 0.08-0.45 for a page and the next one,
+  `frames.ALIKE` 0.9; with the sharp one sharper by its detail and the soft one less crisp than `PAGE_SHARP_SHARE`
+  of it (`TurnFollowMixin._turns_sharper_apart`), so that a page made lighter or darker alone (a viewer that dims
+  it) is none. The analysis log's summary of the following counts the pages come sharper, those further apart
+  among them (`analysis.follow_lines`).
 * Nothing polls the viewer: the heartbeat (`FOLLOW_STEP_MS`) takes Windows' notes of the windows and the looks asked
   for, and a frame of bytes of its own (`wgc.add_change_listener`) wakes the window once (`Waker`). A capture session
   of the viewer that ended - no frame would wake the window again - is started again by a look every `wgc.RETRY_S` at
