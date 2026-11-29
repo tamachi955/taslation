@@ -425,6 +425,27 @@ through the translator's requests (above). The figure `gpu_free_mb` on a page's 
 `mem_get_info`, which on Windows counts this process alone (a fixed part of some 940 MiB and what this process holds:
 4,000-4,170 there while the card had 1.3-1.5 GB free), not the card's.
 
+CPT (manga-ocr-base-CPT-flex) is a part of its own (`place.CPT`), counted at `CPT_MIB`, 530 MiB - PROVISIONAL: its
+weights' 423.2 MiB in fp32 (110,935,974 parameters) and the quarter by which charspot's and nar's measured peak passed
+their weights, until it is measured on the card. Where the start is short with everything, the readers' graphs are
+left off first, then CPT goes to the processor, both unasked (CPT read there in every session before it had a place on
+the GPU, so a start never asks where it did not ask before), and the graphs come back where the rest has room for them
+then. The order is by the loss: the graphs' is 5-13 ms on every crop the readers read on the GPU, some 150-310 ms on a
+page; CPT's is the time of its few calls - 102 of the 1,601 lines of the sample set, about one call in two pages - on
+the processor (347-723 ms a call in the owner's sessions) against the GPU's (to be measured), which only differs where
+it falls before a page's first line. On the default 6 GB card everything fits up to 1,004 MiB of other programs, CPT
+on the GPU without the graphs up to 1,274, the graphs with CPT on the processor up to 1,534, neither up to 1,804, then
+the box as before. At 1,300, 1,400 and 1,500 MiB of other programs CPT reads on the processor and the graphs are kept
+(944, 844 and 744 MiB left at the peak), at 1,600 the graphs are left off too (914 left); its weights alone do not fit
+beside the rest at 1,400 even without the graphs (404 MiB to spare). Measure it with TASlation closed, numbers only:
+
+    python tools/cpt_gpu_bench.py
+
+(the card's used memory before CUDA, with the context, with CPT's copy and its highest over the reads of the sample
+pages' 12 crops, torch's reserved and allocated memory, ms a call on the GPU and on the CPU, how many lines are the
+same on both). CPT's part as the judgement counts one is the card's highest less what it held with the context alone;
+`CPT_MIB` becomes that, rounded up to 10 MiB, as the other parts' figures are.
+
 The watch decides a frame whose rows of the client
 area hold the very bytes of the frame compared last, with the same sets, box and DPI, as that frame was decided,
 by a memcmp (`seethrough.same_rows`, `SeeThrough._decide`): a change of any byte there is compared at the frame that
@@ -714,8 +735,8 @@ rows' languages.
   `driver_acts`), whichever comes first, and the page at rest is what the window showed then; a job cancelled as the
   window took its page at a new size of the stand-in is not one cancelled with its page on show (`resized_away`). The
   tool does not start while another TASlation runs on the computer - a person's own window (`pythonw.exe -m taslation
-  gui`), or another run of it, of `intro_video.py` or `promo_video.py` recording, or of `screens_read.py` or
-  `still_frames.py`: one line
+  gui`), or another run of it, of `intro_video.py` or `promo_video.py` recording, or of `screens_read.py`,
+  `still_frames.py` or `cpt_gpu_bench.py`: one line
   and exit code 3, nothing started (`standin_viewer.refuse_beside_running`; those tools do the same) -, unless told to
   with `--beside-a-running-one`. The tool never changes the foreground (but between its own windows with `--start-behind` and `--chooser`: below). The
   stand-in's browser opens without taking it either: started minimised and not activated (STARTUPINFO, which Chrome

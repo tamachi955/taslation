@@ -861,7 +861,7 @@ TASlation には、設定する自分のキーがありません。キーはす�
 Ctrl+Shift+C と Ctrl+Shift+V です。以前の版でこれらに設定したキー（状態フォルダの `shortcuts.json`）はそのまま効きますが、変えるためのページはもうありません。
 
 「設定」の「システム」ページには、ページの処理の段階（文字の検出、文字の読み取り、翻訳、消去と写植）ごとに、どこで動くか（「GPU（GPU の名前）」か「CPU」。わからないときは「-」）と、そこで動くモデルを名前で一覧にします。
-検出は従来の検出が CPU で、レイアウトモデル（comic-text-and-bubble-detector）を使うときはそのモデルが GPU で動きます。OCR は CPU で動くか、GPU に余裕があれば3つの読み手（manga-ocr-charspot-small、manga-ocr-nar-small、manga-ocr-base-CPT-flex）のうち初めの2つが GPU で動きます（`ocr_runs_on`、後述）。読み手はそれぞれどこで読むかを添えて名前を出し、CPU で読んでいるときはその理由を下に灰色で表示します。翻訳は翻訳モデルの名前を出し、Ollama が読み込んだモデルの場所で動きます。
+検出は従来の検出が CPU で、レイアウトモデル（comic-text-and-bubble-detector）を使うときはそのモデルが GPU で動きます。OCR は CPU で動くか、GPU に余裕があれば3つの読み手（manga-ocr-charspot-small、manga-ocr-nar-small、manga-ocr-base-CPT-flex）が GPU で動きます。余裕が足りないときは、1ページに数行しか読まない3つ目から CPU に戻します（`ocr_runs_on`、後述）。読み手はそれぞれどこで読むかを添えて名前を出し、CPU で読んでいるときはその理由を下に灰色で表示します。翻訳は翻訳モデルの名前を出し、Ollama が読み込んだモデルの場所で動きます。
 一部だけがビデオメモリーに載っているときは「GPU と CPU（60 % が GPU）」のように表示します（モデルが読み込まれていなければ「今は読み込まれていません」と表示します）。
 消去は紙の色の塗りつぶしが CPU で、インペイントを使うときは LaMa が絵の上を GPU で消します（`art_erase = "lama"` で GPU がなければ CPU）。GPU として数えるのは CUDA が使える NVIDIA の GPU だけで、
 調べるためにモデルを読み込んだり Ollama を起動したりはしません。「もう一度調べる」で表示を更新します。起動時に GPU のメモリーが足りなかったときや、GPU でエラーが起きたものがあるときは、一覧の下にその旨と、CPU で動かしているものを表示します。
@@ -912,7 +912,7 @@ load_model_at_start = true   # TASlation loads the translation model at start, b
 ollama_window_cache = "auto" # the Ollama TASlation starts: the cache of the model's whole window ("auto", "on"); "off": without it
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
-ocr_runs_on = "auto"         # "auto": two of the OCR readers where the check at the start puts them (the GPU when everything fits); "cpu"; "gpu"
+ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
 gpu_short = "ask"            # the GPU's memory short at the start: "ask" (a box), or "processor" (what does not fit runs on the processor)
 font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
@@ -967,12 +967,13 @@ TASlation の以前のウィンドウの設定（`see_through`、`next_page_key`
 
 CPU で読むとき、OCR のモデルは `ocr_threads` の設定を共有します。CPU がほかの作業で
 忙しいときは、`ocr_threads` をコア数の半分にすると速くなることがあります。
-3つ目の OCR のモデルは1ページに数行しか読まないので CPU のままです。ほかの2つをどこで読むかは次の節のとおりです。
+3つ目の OCR のモデルは1ページに数行しか読みません。3つをどこで読むかは次の節のとおりです。
 
 ### GPU で動かすもの
 
 NVIDIA の GPU があれば、TASlation は起動時に1回だけ、設定で GPU に置くものすべてがグラフィックボードのメモリーに収まるかを確かめます。
-数えるのは、まるごと載せた翻訳モデル（ウィンドウキャッシュを使うときはその分も。後述）、3つの OCR の読み手のうち2つ（manga-ocr-charspot-small と manga-ocr-nar-small、`ocr_runs_on`）、使うときの LaMa とレイアウトモデル（高さが 1440 ピクセルを超える画面では文字がピクセルで大きいため、LaMa はより多く使います）、PyTorch 自身のメモリーで、そのときほかのプログラムが使っている分のほかに、約 700 MB が残ることが条件です。
+数えるのは、まるごと載せた翻訳モデル（ウィンドウキャッシュを使うときはその分も。後述）、3つの OCR の読み手（`ocr_runs_on`）、使うときの LaMa とレイアウトモデル（高さが 1440 ピクセルを超える画面では文字がピクセルで大きいため、LaMa はより多く使います）、PyTorch 自身のメモリーで、そのときほかのプログラムが使っている分のほかに、約 700 MB が残ることが条件です。
+すべては収まらないときは、まず3つ目の OCR の読み手（manga-ocr-base-CPT-flex）を確認せずに CPU で動かします。1ページに数行しか読まず、以前のバージョンではいつも CPU で読んでいたものです。下の画面が出るのは、それでも残りが収まらないときだけです。
 この 700 MB は、グラフィックドライバーが空けておく分（これより少なくなると、そのとき計算していないプログラムのメモリーをパソコンの RAM に移し、そのプログラムは次の出番でそれを待つことになります）と、ほかのプログラムが増える分です。
 Ollama がその翻訳モデルを TASlation の求めるとおりにすでに読み込んでいるときは、そのメモリーはほかのプログラムの分ではなく TASlation の分として1回だけ数え、読み込み直しもしません。別のコンテキスト長で読み込まれているとき（ほかのプログラムや以前のバージョンが読み込んだとき）は、サーバーが読み込み直すことになるため、最初のページではなく起動時に読み込み直します。
 確かめるのは法的な注意事項のあと、ビューアを選んでいるあいだ、Ollama が応答してから、どのモデルも読み込む前です。ネットワークには何も問い合わせません（数値はこのパソコンのグラフィックボードと Ollama のものです）。
@@ -994,7 +995,7 @@ NVIDIA の GPU がないパソコンでは、この画面は出ません。尋�
 
 起動のあとでほかのプログラムが使うメモリーは、そのプログラムのものです。TASlation は見直しません。Windows ではグラフィックボードのメモリーを超えて使ってもエラーにはならず、遅くなります。ドライバーがメモリーを移し替え、読み取りと翻訳がそれを待つためです（6 GB のボードでは要求の始まりが 0.2〜0.5 秒遅れ、ほかのプログラムがボードで計算しているときは OCR が CPU より遅く読みました）。そのあいだも「システム」ページは GPU と表示します。ほかのプログラムを閉じるか、TASlation を起動し直すと、改めて確かめます。
 ある部分が GPU で失敗したとき（メモリー不足、CUDA のエラー）は、その部分はセッションの終わりまで CPU で続け、ページはいつもどおり仕上がり、「システム」ページにその旨を表示します。読みはどちらでも同じです。
-翻訳モデルが答えている間（見開きの次のページをその間に読むときなど）も、OCR の読み手の2つは GPU で読み続けます（1行に約 0.02〜0.05 秒。その間の CPU では、ページのほかの仕事と分け合って約 0.2〜0.5 秒）。設定で GPU に置いた部分があって起動時のメモリーが足りなかったときだけ、その間は CPU で読みます。
+翻訳モデルが答えている間（見開きの次のページをその間に読むときなど）も、GPU に置いた OCR の読み手はそのまま GPU で読み続けます（初めの2つは1行に約 0.02〜0.05 秒。その間の CPU では、ページのほかの仕事と分け合って約 0.2〜0.5 秒）。設定で GPU に置いた部分があって起動時のメモリーが足りなかったときだけ、その間は CPU で読みます。
 
 Ollama のモデルは必要なあいだだけ GPU メモリに載せます。TASlation は起動時に、OCR モデルの読み込みと並行してモデルを読み込むので（`load_model_at_start = true`、既定。
 設定ファイルの設定です）、最初に翻訳するページはその読み込みを待ちません。この読み込みは何も表示せず、

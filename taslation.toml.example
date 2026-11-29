@@ -27,7 +27,7 @@ context_pairs = 40            # previous (source, translation) pairs carried int
 # --- OCR ---
 # models_dir = "C:/path/to/models"   # where setup_models.py put the OCR model (default: ./models)
 ocr_threads = 0               # threads for the OCR model (0 = one per core); while other programs keep the CPU busy, half the cores can be faster
-ocr_runs_on = "auto"          # "auto": two of the OCR readers where the check at the start puts them (the GPU when everything fits); "cpu"; "gpu" (set here only; Settings... > System shows where they run)
+ocr_runs_on = "auto"          # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu" (set here only; Settings... > System shows where they run)
 gpu_short = "ask"             # when the GPU's memory is short at the start: "ask" (a dialog), or "processor" (what does not fit runs on the processor, without asking; also Settings... > System)
 
 # --- detection ---

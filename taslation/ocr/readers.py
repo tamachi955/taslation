@@ -14,8 +14,9 @@ closest to the other two stands (`medoid`). The chosen text goes with charspot's
 page's character sizes and the gates are measured on.
 
 All three share one thread setting on the CPU (``ocr_threads``, torch's global). charspot and nar read on the GPU where
-the judgement at the start put them (`Readers.place`, `taslation.ocr.place`), reading the same there; CPT always on the
-CPU. Crops come from memory; nothing here writes an image. The weights of all three are CC BY-NC-SA
+the judgement at the start put them (`Readers.place`, `taslation.ocr.place`), reading the same there, and so does CPT,
+a part of its own there (`place.CPT`: on the GPU where the start had room for it too, else on the processor as
+before). Crops come from memory; nothing here writes an image. The weights of all three are CC BY-NC-SA
 4.0: never bundled, never fetched by the application (``setup_models.py``, after a person agreed in ``install.ps1``).
 
 An install from before the three has charspot alone: `Readers` then works with it, `settle` changes nothing, and one
@@ -27,7 +28,6 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-import time
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -115,11 +115,14 @@ class Readers:
     judgement at the start; ``ocr_runs_on`` "cpu" or "gpu" from the next read), and stay there - placed again only
     after Menu > Release the model now let their GPU copies go (`release_gpu`) or that setting changed. A failure on
     the GPU puts them on the CPU for the rest of the session (`_gpu_failed`). `placement` says where they are and
-    why. Without *settings* they stay on the CPU, as before. CPT stays on the CPU (`place`'s docstring says why)."""
+    why. CPT goes where the plan has it (`place.cpt_placement`, `cpt_placement`), by the same rules, on its own: a
+    release lets its copy go too, and its failure on the GPU puts it alone on the CPU (`_cpt_failed`). Without
+    *settings* they all stay on the CPU, as before."""
 
     # (as the class has them: readers made without `__init__`, a test's, read on the CPU and decide nothing)
     settings: Any = None
     placement = place.Placement("cpu", place.NOT_ASKED)
+    cpt_placement = place.Placement("cpu", place.NOT_ASKED)
 
     def __init__(self, models_dir: Path, threads: int = 0, settings: Any = None):
         models_dir = Path(models_dir)
@@ -129,6 +132,7 @@ class Readers:
         self._cpt: Any = None
         self.settings = settings
         self.placement = place.Placement("cpu", place.NOT_ASKED)  # where charspot and nar read now, and why
+        self.cpt_placement = place.Placement("cpu", place.NOT_ASKED)  # where CPT reads now, and why
         self._placed_for: str | None = None  # ``ocr_runs_on`` the placement was made with (None: place them again)
         self._lock = threading.RLock()  # one placing at a time
         if self.missing:
@@ -142,6 +146,8 @@ class Readers:
             self._cpt = CptEngine(models_dir / cpt_model.dirname)
         for engine in self._movable():
             engine.on_gpu_failure = self._gpu_failed
+        if isinstance(self._cpt, place.DeviceModels):
+            self._cpt.on_gpu_failure = self._cpt_failed
         if settings is not None:
             self.use(settings)
 
@@ -157,50 +163,73 @@ class Readers:
         return self.place()
 
     def gpu_mib(self) -> int:
-        """What the readers that go to the GPU need there, in MiB (`place.CHARSPOT_MIB`, `place.NAR_MIB`), their CUDA
-        graphs with them where they capture them (`place.readers_graphs`)."""
+        """What charspot and nar need on the GPU, in MiB (`place.CHARSPOT_MIB`, `place.NAR_MIB`), their CUDA graphs with
+        them where they capture them (`place.readers_graphs`); CPT's is its own part's (`place.CPT_MIB`)."""
         return place.CHARSPOT_MIB + (place.NAR_MIB if self._nar is not None else 0) + place.readers_graphs()
 
     def place(self) -> place.Placement:
         """Charspot and nar put where `place.readers_placement` has them (the session's plan, made now where none
-        was: a command); the placement. A copy to the GPU that fails leaves them on the CPU (`_gpu_failed`)."""
+        was: a command), but after their failure on the GPU this session; then CPT where `place.cpt_placement` has it;
+        the placement of charspot and nar. A copy to the GPU that fails leaves that one on the CPU (`_gpu_failed`,
+        `_cpt_failed`)."""
         with self._lock:
             settings = self.settings
             if settings is None:
                 return self.placement
             self._placed_for = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
-            try:
-                decided = place.readers_placement(settings)
-            except Exception as e:  # noqa: BLE001 - nothing to judge on: the CPU, as before
-                LOG.info("where the OCR runs could not be decided (%s): on the CPU", type(e).__name__)
-                decided = place.Placement("cpu", place.UNKNOWN)
-            device = "cuda" if decided.device == "gpu" else "cpu"
-            for engine in self._movable():
-                if not engine.to(device):  # (a copy that failed: `_gpu_failed` put them all on the CPU, and why)
-                    return self.placement
-            before, self.placement = self.placement, decided
-            if (before.device, before.why) != (decided.device, decided.why):
-                LOG.info("the OCR readers run on the %s (%s, %s MiB left at the peak)", decided.device.upper(),
-                         decided.why, decided.room)
-            return decided
+            if self.placement.why != place.FAILED:
+                decided = self._decided(place.readers_placement, settings)
+                device = "cuda" if decided.device == "gpu" else "cpu"
+                if all(engine.to(device) for engine in self._movable()):  # (one that failed: `_gpu_failed` said why)
+                    before, self.placement = self.placement, decided
+                    if (before.device, before.why) != (decided.device, decided.why):
+                        LOG.info("the OCR readers run on the %s (%s, %s MiB left at the peak)", decided.device.upper(),
+                                 decided.why, decided.room)
+            self._place_cpt(settings)
+            return self.placement
+
+    def _place_cpt(self, settings: Any) -> None:
+        """CPT put where `place.cpt_placement` has it (under `_lock`); a copy that fails leaves it on the CPU
+        (`_cpt_failed`)."""
+        engine = self._cpt
+        if not isinstance(engine, place.DeviceModels) or self.cpt_placement.why == place.FAILED:
+            return
+        decided = self._decided(place.cpt_placement, settings)
+        if not engine.to("cuda" if decided.device == "gpu" else "cpu"):
+            return  # (`_cpt_failed` put it on the CPU, and why)
+        before, self.cpt_placement = self.cpt_placement, decided
+        if (before.device, before.why) != (decided.device, decided.why):
+            LOG.info("the OCR reader CPT runs on the %s (%s, %s MiB left at the peak)", decided.device.upper(),
+                     decided.why, decided.room)
+
+    @staticmethod
+    def _decided(rule: Callable[[Any], place.Placement], settings: Any) -> place.Placement:
+        try:
+            return rule(settings)
+        except Exception as e:  # noqa: BLE001 - nothing to judge on: the CPU, as before
+            LOG.info("where the OCR runs could not be decided (%s): on the CPU", type(e).__name__)
+            return place.Placement("cpu", place.UNKNOWN)
 
     def release_gpu(self) -> None:
-        """The readers' GPU memory given back now (Menu > Release the model now: `Pipeline.gpu_releases`); they read
-        on the CPU until the next read puts them where the plan has them again (`_check`). Never raises."""
+        """The readers' GPU memory given back now (Menu > Release the model now: `Pipeline.gpu_releases`), CPT's with
+        it; they read on the CPU until the next read puts them where the plan has them again (`_check`). Never
+        raises."""
         with self._lock:
             self._placed_for = None
-            if self.placement.device != "gpu":
-                return
-            for engine in self._movable():
-                engine.to("cpu")
-            self.placement = place.Placement("cpu", place.RELEASED)
+            if self.placement.device == "gpu":
+                for engine in self._movable():
+                    engine.to("cpu")
+                self.placement = place.Placement("cpu", place.RELEASED)
+            if self.cpt_placement.device == "gpu" and isinstance(self._cpt, place.DeviceModels):
+                self._cpt.to("cpu")
+                self.cpt_placement = place.Placement("cpu", place.RELEASED)
 
     def holds_gpu(self) -> bool:
-        """Whether charspot and nar read on the GPU now (what Release the model now gives back of them)."""
-        return self.placement.device == "gpu"
+        """Whether any of the readers reads on the GPU now (what Release the model now gives back of them)."""
+        return self.placement.device == "gpu" or self.cpt_placement.device == "gpu"
 
     def _gpu_failed(self, reader: str, why: str) -> None:
-        """A reader failed on the GPU (`place.DeviceModels.run`): all of them on the CPU for the rest of the session
+        """Charspot or nar failed on the GPU (`place.DeviceModels.run`): both on the CPU for the rest of the session
         (`place.failed`)."""
         with self._lock:
             place.failed(place.READERS, why)
@@ -208,10 +237,18 @@ class Readers:
                 engine.to("cpu")
             self.placement = place.Placement("cpu", place.FAILED, error=why)
 
+    def _cpt_failed(self, reader: str, why: str) -> None:
+        """CPT failed on the GPU (`place.DeviceModels.run`, which read that crop again on the CPU): on the CPU for the
+        rest of the session (`place.failed`), charspot and nar left where they are - a CUDA error that is the card's,
+        not CPT's, meets them at their next read, and their own net takes them off it then."""
+        with self._lock:
+            place.failed(place.CPT, why)
+            self.cpt_placement = place.Placement("cpu", place.FAILED, error=why)
+
     def _check(self) -> None:
         """Before a read: placed again after a release, or when ``ocr_runs_on`` changed (`place`)."""
         settings = self.settings
-        if settings is None or self.placement.why == place.FAILED:
+        if settings is None:
             return
         if self._placed_for != str(getattr(settings, "ocr_runs_on", "auto") or "auto"):
             self.place()
@@ -254,12 +291,6 @@ class Readers:
         return normal(written(self._nar.read(image))) == want and normal(written(self._cpt_read(image))) == want
 
     def _cpt_read(self, image: Image.Image) -> str:
-        """CPT's reading of *image* (on the processor, always), its call counted in the analysis log
-        (`analysis.reader`)."""
-        from .. import analysis
-
-        began = time.perf_counter()
-        try:
-            return self._cpt.read(image)
-        finally:
-            analysis.reader("cpt", time.perf_counter() - began, "cpu")
+        """CPT's reading of *image*, where its placement has it (`cpt_placement`); its call is counted in the analysis
+        log by device as the others' are (`place.DeviceModels.run`, `analysis.reader`)."""
+        return self._cpt.read(image)

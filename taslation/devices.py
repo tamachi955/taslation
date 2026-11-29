@@ -14,9 +14,10 @@ _loaded`), which says how much of a loaded model is in video memory and never lo
   runs on the GPU where torch has CUDA and the judgement at the start put it there (`ocr.place.on_gpu`), else on the
   CPU;
 * OCR: where the readers are (`ocr.Readers.placement`: charspot and nar where the judgement at the start put them,
-  and why; CPT on the CPU), each reader named with where it reads when two of them are on the GPU; without loaded
-  readers (``taslation doctor``), where the session's plan puts them (`ocr.place.readers_placement`, which asks NVML
-  and /api/ps, as above, for a plan not made yet);
+  and why; `ocr.Readers.cpt_placement`: CPT, a part of its own there), each reader named with where it reads when
+  any of them is on the GPU; without loaded readers (``taslation doctor``), where the session's plan puts them
+  (`ocr.place.readers_placement`, `ocr.place.cpt_placement`, which ask NVML and /api/ps, as above, for a plan not
+  made yet);
 * translation: Ollama's model on the GPU, the CPU or both, as /api/ps says while it is loaded, by the name the
   reader knows it by (`translate.models.TranslatorModel.display_name`; a model of the reader's own by Ollama's name);
 * erasing: the paper fill and the tone fill (`artwork.fill_tone`) on the CPU; LaMa on the art where `art_erase` runs
@@ -299,6 +300,9 @@ OCR_NOTES = {  # the short note under the OCR readers, by why they are where the
 # `ui.dialogs.gpu_short`), and that note's lines; the 16 languages: `locales/features/gpu_start.py`
 PART_NAMES = {"readers": "the OCR readers", "lama": "the erase model on the art (LaMa)",
               "layout": "the layout model", "translator": "the translation model"}
+# the parts named by a model's public name, the same in every language: CPT alone (`ocr.place.CPT`; with the readers
+# among the parts named, "the OCR readers" says all three: CPT goes to the processor before them)
+PART_MODELS = {"cpt": OCR_CPT.dirname}
 PLAN_SHORT = "At the start the GPU's memory was short by {mb} MB: {parts} run on the processor this session."
 PLAN_FIXED = "At the start the GPU's memory was short by {mb} MB; the settings fix what runs on the GPU, so nothing was moved."
 PLAN_FAILED = "After a failure on the GPU, {parts} run on the processor for the rest of this session."
@@ -310,8 +314,12 @@ def short_mb(mib: int) -> int:
 
 
 def parts_text(parts: Iterable[str]) -> str:
-    """*parts* (`ocr.place`'s names) in the window's language, as a list."""
-    return _(", ").join(_(PART_NAMES[p]) for p in parts if p in PART_NAMES)
+    """*parts* (`ocr.place`'s names) in the window's language, as a list; CPT by its model's name, but with the
+    readers among them (then "the OCR readers" are all three)."""
+    parts = list(parts)
+    named = [_(PART_NAMES[p]) if p in PART_NAMES else PART_MODELS[p] for p in parts
+             if p in PART_NAMES or (p in PART_MODELS and "readers" not in parts)]
+    return _(", ").join(named)
 
 
 def plan_text() -> str:
@@ -323,9 +331,9 @@ def plan_text() -> str:
     plan = place.session()
     lines = []
     if plan is not None and plan.short:
-        if plan.cpu:
+        if plan.cpu and plan.why == place.PROCESSOR:
             lines.append(_(PLAN_SHORT).format(mb=short_mb(plan.short), parts=parts_text(plan.cpu)))
-        else:
+        else:  # (short as the settings went on: CPT may be on the processor, unasked - the OCR row says so)
             lines.append(_(PLAN_FIXED).format(mb=short_mb(plan.short)))
     failed = [p for p in place.TO_PROCESSOR if place.failure(p)]
     if failed:
@@ -346,27 +354,38 @@ def ocr_readers(ocr: Any, settings: Any) -> tuple[str, ...]:
 
 
 def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
-    """Where the OCR readers run: where *ocr* (the window's `Readers`) has them (its ``placement``); without readers
-    that decide, where the session's plan puts them with *settings* (`ocr.place.readers_placement`, *cuda* as
-    known; a command that has none makes it). Each reader is named (`ocr_readers`), with where it reads when charspot
-    and nar are on the GPU (CPT is always on the CPU); the note says why they are where they are (`OCR_NOTES`)."""
+    """Where the OCR readers run: where *ocr* (the window's `Readers`) has them (its ``placement`` for charspot and
+    nar, its ``cpt_placement`` for CPT); without readers that decide, where the session's plan puts them with
+    *settings* (`ocr.place.readers_placement`, `ocr.place.cpt_placement`, *cuda* as known; a command that has none
+    makes it). Each reader is named (`ocr_readers`), with where it reads when any of them is on the GPU; the note says
+    why they are where they are (`OCR_NOTES`): charspot's and nar's why, else CPT's (on the processor while the other
+    two are on the GPU: the start was short with it there, it failed there, ...)."""
     from .ocr import place
 
-    placement = getattr(ocr, "placement", None)
-    if not isinstance(placement, place.Placement):
-        if ocr is not None and getattr(ocr, "settings", None) is None:
-            placement = place.Placement("cpu", place.NOT_ASKED)  # (readers loaded without settings stay on the CPU)
-        else:
-            try:
-                placement = place.readers_placement(settings, cuda=cuda)
-            except Exception:  # noqa: BLE001 - nothing to judge on
-                placement = place.Placement("cpu", place.UNKNOWN)
+    def where(attribute: str, rule: Any) -> place.Placement:
+        found = getattr(ocr, attribute, None)
+        if isinstance(found, place.Placement):
+            return found
+        if ocr is not None:  # (readers loaded without settings stay on the CPU; a stand-in without CPT's: so too)
+            if getattr(ocr, "settings", None) is None or attribute == "cpt_placement":
+                return place.Placement("cpu", place.NOT_ASKED)
+        try:
+            return rule(settings, cuda=cuda)
+        except Exception:  # noqa: BLE001 - nothing to judge on
+            return place.Placement("cpu", place.UNKNOWN)
+
+    placement = where("placement", place.readers_placement)
     on_gpu = placement.device == "gpu"
     names = ocr_readers(ocr, settings)
-    if on_gpu:
-        names = tuple(f"{n} ({_('CPU') if n == OCR_CPT.dirname else _('GPU')})" for n in names)
-    note = _(OCR_NOTES[placement.why]).format(error=placement.error or "?") if placement.why in OCR_NOTES else ""
-    return StageDevice("ocr", "gpu" if on_gpu else "cpu", names, gpu if on_gpu else "", note=note)
+    cpt = where("cpt_placement", place.cpt_placement) if OCR_CPT.dirname in names else placement
+    cpt_gpu = cpt.device == "gpu"
+    if on_gpu or cpt_gpu:
+        names = tuple(f"{n} ({_('GPU') if (cpt_gpu if n == OCR_CPT.dirname else on_gpu) else _('CPU')})"
+                      for n in names)
+    why = placement if placement.why in OCR_NOTES or cpt_gpu else cpt
+    note = _(OCR_NOTES[why.why]).format(error=why.error or "?") if why.why in OCR_NOTES else ""
+    return StageDevice("ocr", "gpu" if on_gpu or cpt_gpu else "cpu", names, gpu if on_gpu or cpt_gpu else "",
+                       note=note)
 
 
 def translator_name(model: str) -> str:

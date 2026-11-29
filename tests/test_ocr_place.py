@@ -21,12 +21,13 @@ from taslation import devices, netguard
 from taslation.config import ConfigError, Settings
 from taslation.devices import stage_devices
 from taslation.ocr import place, readers
-from taslation.ocr.place import (CHARSPOT_MIB, CONTEXT_MIB, FLOOR_MIB, KNOWN_TRANSLATORS, LAMA_MIB, LAMA_TALL_MIB,
-                                 LAYOUT_MIB, LAMA, LAYOUT, MARGIN_MIB, NAR_MIB, READERS, READERS_GRAPHS_MIB, SWAY_MIB,
-                                 TRANSLATOR,
+from taslation.ocr.place import (CHARSPOT_MIB, CONTEXT_MIB, CPT, CPT_MIB, FLOOR_MIB, KNOWN_TRANSLATORS, LAMA_MIB,
+                                 LAMA_TALL_MIB, LAYOUT_MIB, LAMA, LAYOUT, MARGIN_MIB, NAR_MIB, READERS,
+                                 READERS_GRAPHS_MIB, SWAY_MIB, TRANSLATOR,
                                  DeviceModels, GpuFacts, Need, Placement, Plan, judge, left_at_peak, short_by)
 
 OCR = CHARSPOT_MIB + NAR_MIB
+ASKED = (READERS, LAMA, LAYOUT, TRANSLATOR)  # (what could go to the processor, asked, with CPT not among the needs)
 PLAMO_NAME = "taslation-plamo3-translate-2b"
 PLAMO = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", False)][0]  # (a server without the window cache)
 PLAMO_WINDOW = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", True)][0]  # (the default: with it, on a 6 GB card)
@@ -45,12 +46,15 @@ def _settings(tmp_path: Path, **kw) -> Settings:
     return Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", **kw)
 
 
-def _needs(translator=PLAMO_WINDOW, ocr=OCR, lama=LAMA_MIB, layout=LAYOUT_MIB, fixed=(), graphs=0) -> list[Need]:
+def _needs(translator=PLAMO_WINDOW, ocr=OCR, lama=LAMA_MIB, layout=LAYOUT_MIB, fixed=(), graphs=0,
+           cpt=0) -> list[Need]:
     """The default settings' needs on a 6 GB card (PLaMo with the window cache, both readers, LaMa, the layout model);
     a part given as 0 is not on the GPU; *fixed*: the parts a setting fixes there; *graphs*: the readers' CUDA graphs
-    with them (their need's extra; `place.needs` counts `READERS_GRAPHS_MIB`)."""
+    with them (their need's extra; `place.needs` counts `READERS_GRAPHS_MIB`); *cpt*: CPT's need (`place.needs`
+    counts `CPT_MIB` where all three readers are installed)."""
     graphs = graphs if ocr else 0
-    parts = ((TRANSLATOR, translator, 0), (READERS, ocr + graphs, graphs), (LAMA, lama, 0), (LAYOUT, layout, 0))
+    parts = ((TRANSLATOR, translator, 0), (READERS, ocr + graphs, graphs), (CPT, cpt, 0), (LAMA, lama, 0),
+             (LAYOUT, layout, 0))
     return [Need(part, mib, part in fixed, extra) for part, mib, extra in parts if mib]
 
 
@@ -120,7 +124,7 @@ def test_the_readers_cuda_graphs_are_left_off_unasked_where_the_room_is_short_wi
     assert not bare.graphs and bare.why == place.ROOM and not bare.asks and READERS in bare.gpu
     assert bare.short == 0 and bare.left == MARGIN_MIB + 1804 - 1535
     assert judge(_card(1804), with_graphs) == Plan((TRANSLATOR, READERS, LAMA, LAYOUT), (), 0, MARGIN_MIB, place.ROOM,
-                                                   place.TO_PROCESSOR, graphs=False)
+                                                   ASKED, graphs=False)
     short = judge(_card(1805), with_graphs)
     assert short.asks and short.short == 1 and not short.graphs
     assert judge(_card(1805), _needs()).graphs  # (no graphs counted, none left off: a plan's default)
@@ -138,9 +142,62 @@ def test_where_parts_go_to_the_processor_the_graphs_stay_if_the_rest_has_room_fo
     assert tight.cpu == (LAMA,) and not tight.graphs and tight.left == MARGIN_MIB
 
 
+def test_cpt_goes_to_the_processor_unasked_after_the_graphs_where_the_room_is_short_with_it():
+    """CPT is a part of its own at its provisional figure (its weights' 423.2 MiB and a quarter more, to be measured),
+    the first of `TO_PROCESSOR`, and goes there without asking (on the processor is how every session read with it
+    before): where the start is short with everything, the readers' graphs are left off first, then CPT goes, the
+    graphs kept after all where the rest has room for them. On the default 6 GB card: everything up to 1004 MiB of
+    other programs (1534 less CPT's 530); CPT on the GPU without the graphs up to 1274 (1804 less 530); CPT on the
+    processor with the graphs up to 1534, without them up to 1804; from 1805 short as ever, asked about by what the
+    rest lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
+    assert CPT_MIB == 530 and -(-round(110_935_974 * 4 / place.MiB * 1.25) // 10) * 10 == CPT_MIB
+    both = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
+    everything = judge(_card(1004), both)
+    assert everything.gpu == (TRANSLATOR, READERS, CPT, LAMA, LAYOUT) and everything.cpu == () and everything.graphs
+    assert everything.left == MARGIN_MIB and everything.why == place.ROOM and everything.could == place.TO_PROCESSOR
+    for others, gpu, graphs, left in ((1005, True, False, MARGIN_MIB + 1274 - 1005),
+                                      (1274, True, False, MARGIN_MIB), (1275, False, True, MARGIN_MIB + 1534 - 1275),
+                                      (1534, False, True, MARGIN_MIB), (1535, False, False, MARGIN_MIB + 1804 - 1535),
+                                      (1804, False, False, MARGIN_MIB)):
+        plan = judge(_card(others), both)
+        assert (CPT in plan.gpu, plan.graphs, plan.left) == (gpu, graphs, left), others
+        assert plan.cpu == (() if gpu else (CPT,)) and READERS in plan.gpu and plan.why == place.ROOM, others
+        assert plan.short == 0 and not plan.asks, others
+    short = judge(_card(1805), both)
+    assert short.why == place.SHORT and short.short == 1 and short.asks and short.cpu == (CPT,) and not short.graphs
+    assert short.could == ASKED and short.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT)
+    offer = judge(_card(1805), both, "processor")
+    assert offer.cpu == (CPT, READERS) and offer.gpu == (TRANSLATOR, LAMA, LAYOUT) and offer.short == 1
+    assert devices.parts_text(offer.cpu) == "the OCR readers"  # (all three: CPT went before them)
+    assert devices.parts_text((CPT,)) == "manga-ocr-base-CPT-flex"
+
+
+def test_this_card_with_cpt_at_the_other_programs_memory_of_its_starts():
+    """The owner's 6 GB card (1,400 MiB of other programs at idle, the graphs kept up to 1,534): with CPT's
+    provisional figure CPT stays on the processor from 1,300 to 1,600 MiB, the graphs kept up to 1,500 and left off at
+    1,600, and nothing is asked. Its weights alone (424 MiB) do not fit beside the rest at 1,400 even without the
+    graphs (404 MiB to spare there)."""
+    both = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
+    table = {others: (CPT in plan.gpu, plan.graphs, plan.asks, plan.left)
+             for others, plan in ((o, judge(_card(o), both)) for o in (1300, 1400, 1500, 1600))}
+    assert table == {1300: (False, True, False, 944), 1400: (False, True, False, 844),
+                     1500: (False, True, False, 744), 1600: (False, False, False, 914)}
+    assert left_at_peak(_card(1400), _needs()) - MARGIN_MIB == 404 < 424
+
+
+def test_cpt_fixed_by_the_setting_never_goes_and_a_forced_start_leaves_it_to_the_processor():
+    """``ocr_runs_on`` "gpu" fixes CPT with the readers: never sent to the processor, nothing asked, the start goes on
+    short as the settings say. Forced by another part (a number of layers for the translation model), CPT not fixed
+    goes to the processor unasked as ever."""
+    fixed = judge(_card(1400), _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB, fixed=(READERS, CPT)), "processor")
+    assert CPT in fixed.gpu and fixed.cpu == (LAMA,) and fixed.forced and not fixed.asks
+    forced = judge(_card(2000), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,)))
+    assert forced.cpu == (CPT,) and forced.why == place.SHORT and forced.short == 196 and not forced.asks
+
+
 def test_enough_puts_everything_on_the_gpu_and_asks_nothing():
     plan = judge(_card(1804), _needs())
-    assert plan == Plan((TRANSLATOR, READERS, LAMA, LAYOUT), (), 0, MARGIN_MIB, place.ROOM, place.TO_PROCESSOR)
+    assert plan == Plan((TRANSLATOR, READERS, LAMA, LAYOUT), (), 0, MARGIN_MIB, place.ROOM, ASKED)
     assert not plan.asks
 
 
@@ -151,9 +208,9 @@ def test_short_asks_with_everything_where_the_settings_put_it_until_answered():
 
 
 def test_the_processor_takes_only_as_many_parts_as_it_takes_least_loss_first():
-    """The order: the readers (their reads overlap the translation), LaMa, the layout model, the translation model
-    last; the context goes with the last torch part."""
-    assert place.TO_PROCESSOR == (READERS, LAMA, LAYOUT, TRANSLATOR)
+    """The order: CPT (a few crops a page; unasked: the test below), the readers (their reads overlap the
+    translation), LaMa, the layout model, the translation model last; the context goes with the last torch part."""
+    assert place.TO_PROCESSOR == (CPT, READERS, LAMA, LAYOUT, TRANSLATOR) and place.UNASKED == (CPT,)
     for short, moved in ((1, (READERS,)), (OCR, (READERS,)), (OCR + 1, (READERS, LAMA)),
                          (OCR + LAMA_MIB, (READERS, LAMA)), (OCR + LAMA_MIB + 1, (READERS, LAMA, LAYOUT)),
                          (OCR + LAMA_MIB + LAYOUT_MIB + CONTEXT_MIB, (READERS, LAMA, LAYOUT)),
@@ -163,7 +220,9 @@ def test_the_processor_takes_only_as_many_parts_as_it_takes_least_loss_first():
         assert plan.gpu == tuple(p for p in (TRANSLATOR, READERS, LAMA, LAYOUT) if p not in moved)
         assert not plan.asks
     everything = judge(_card(6000), _needs(), "processor")  # (nothing fits: all of it on the processor)
-    assert everything.cpu == place.TO_PROCESSOR and everything.gpu == () and everything.short == 6000 - 1804
+    assert everything.cpu == ASKED and everything.gpu == () and everything.short == 6000 - 1804
+    with_cpt = judge(_card(6000), _needs(cpt=CPT_MIB), "processor")
+    assert with_cpt.cpu == place.TO_PROCESSOR and with_cpt.gpu == () and with_cpt.short == 6000 - 1804
 
 
 def test_a_part_a_setting_fixes_is_counted_and_never_sent_to_the_processor():
@@ -199,18 +258,23 @@ def test_a_plan_is_made_on_the_facts_of_the_moment_and_the_needs_of_the_settings
 def test_a_judgement_says_what_it_stood_on_in_numbers(tmp_path, monkeypatch, caplog):
     """Two starts that judged otherwise are told apart by the log alone: what other programs held, each need (LaMa's
     tall figure, the translator's by the window cache, the readers' graphs), the context - numbers, no names."""
-    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs(graphs=READERS_GRAPHS_MIB))
+    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs(graphs=READERS_GRAPHS_MIB,
+                                                                                      cpt=CPT_MIB))
     facts = GpuFacts(total=6144, used=3700, own=0, translator_now=PLAMO_WINDOW, answered=True,
                      loaded=(place.Loaded("someones-model:7b", 900, False),))
     with caplog.at_level("INFO", logger="taslation.ocr.place"):
-        place.make_plan(_settings(tmp_path), facts=lambda _s: facts)
+        place.settle(place.make_plan(_settings(tmp_path), facts=lambda _s: facts))
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("the GPU at the judgement")]
     assert said == [
         f"the GPU at the judgement: total 6144 MiB, used 3700 (this process 0, the translation model {PLAMO_WINDOW}, "
         f"other programs {3700 - PLAMO_WINDOW}; Ollama answered; other models there 900); needs translator "
-        f"{PLAMO_WINDOW}, readers {OCR + READERS_GRAPHS_MIB} (graphs {READERS_GRAPHS_MIB}), lama {LAMA_MIB}, layout "
-        f"{LAYOUT_MIB}, the context {CONTEXT_MIB}"]
+        f"{PLAMO_WINDOW}, readers {OCR + READERS_GRAPHS_MIB} (graphs {READERS_GRAPHS_MIB}), cpt {CPT_MIB}, lama "
+        f"{LAMA_MIB}, layout {LAYOUT_MIB}, the context {CONTEXT_MIB}"]
     assert "someones-model" not in said[0]
+    settled = [r.getMessage() for r in caplog.records if r.getMessage().startswith("the GPU for this session")]
+    assert settled == ["the GPU for this session: translator, readers, lama, layout on the GPU, cpt on the processor "
+                       "for the room (room); short by 0 MiB at the start, 884 MiB left at the peak; the readers "
+                       "without their CUDA graphs for the room"]
 
 
 # ------------------------------------------------------------------ what the settings put on the GPU
@@ -227,20 +291,24 @@ def test_the_needs_follow_the_settings(tmp_path, monkeypatch, page_models):
 
     monkeypatch.setattr(readers, "missing_readers", lambda models_dir: [])  # (all three readers installed)
     s = _settings(tmp_path)
-    g = READERS_GRAPHS_MIB  # (the readers' CUDA graphs with them, the need's extra)
-    assert place.needs(s, cuda=True) == _needs(graphs=g)
-    assert place.needs(_settings(tmp_path, ocr_runs_on="cpu"), cuda=True) == _needs(ocr=0)
-    assert place.needs(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == _needs(fixed=(READERS,), graphs=g)
-    assert place.needs(_settings(tmp_path, ollama_num_gpu="0"), cuda=True) == _needs(translator=0, graphs=g)
-    assert place.needs(_settings(tmp_path, ollama_num_gpu="10"), cuda=True) == _needs(fixed=(TRANSLATOR,), graphs=g)
+    g, c = READERS_GRAPHS_MIB, CPT_MIB  # (the readers' CUDA graphs with them, the need's extra; CPT a part of its own)
+    assert place.needs(s, cuda=True) == _needs(graphs=g, cpt=c)
+    assert place.needs(_settings(tmp_path, ocr_runs_on="cpu"), cuda=True) == _needs(ocr=0)  # (all three on the CPU)
+    assert place.needs(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == _needs(fixed=(READERS, CPT), graphs=g,
+                                                                                    cpt=c)  # (all three fixed)
+    assert place.needs(_settings(tmp_path, ollama_num_gpu="0"), cuda=True) == _needs(translator=0, graphs=g, cpt=c)
+    assert place.needs(_settings(tmp_path, ollama_num_gpu="10"), cuda=True) == _needs(fixed=(TRANSLATOR,), graphs=g,
+                                                                                      cpt=c)
     assert place.needs(s, cuda=False) == _needs(ocr=0, lama=0, layout=0)  # (torch without CUDA: the model alone)
     monkeypatch.setattr(place, "tall_screen", lambda: True)
-    assert place.needs(s, cuda=True) == _needs(lama=LAMA_TALL_MIB, graphs=g)
+    assert place.needs(s, cuda=True) == _needs(lama=LAMA_TALL_MIB, graphs=g, cpt=c)
     monkeypatch.setattr(place, "tall_screen", lambda: False)
     monkeypatch.setattr(readers, "missing_readers", lambda models_dir: ["nar"])
     assert place.needs(s, cuda=True) == _needs(ocr=CHARSPOT_MIB, graphs=g)  # (charspot alone: its graphs all of it)
     monkeypatch.setattr(graphs, "ENABLED", False)
     assert place.needs(s, cuda=True) == _needs(ocr=CHARSPOT_MIB)  # (no graphs captured, none counted)
+    monkeypatch.setattr(readers, "missing_readers", lambda models_dir: ["manga-ocr-base-CPT-flex"])
+    assert place.needs(s, cuda=True) == _needs(ocr=CHARSPOT_MIB)  # (without CPT charspot reads alone too)
 
 
 def test_a_screen_taller_than_1440_px_or_not_known_counts_lama_s_larger_windows(monkeypatch):
@@ -577,6 +645,30 @@ def test_the_readers_go_where_the_plan_has_them(tmp_path, monkeypatch):
         "cpu", place.FAILED, error="CudaError")
 
 
+def test_cpt_goes_where_the_plan_has_it_by_the_readers_setting_and_its_own_failure(tmp_path):
+    """``ocr_runs_on`` decides for CPT as for the other two ("cpu" all three on the CPU, "gpu" all three fixed on the
+    GPU); "auto" by the plan, which may leave CPT alone on the processor (unasked); its own failure is its own."""
+    s = _settings(tmp_path)
+    assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="cpu"), cuda=True) == Placement("cpu", place.SET)
+    assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == Placement("gpu", place.SET)
+    assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=False) == Placement("cpu", place.NO_CUDA)
+    with_cpt = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
+    place.settle(judge(_card(1000), with_cpt))
+    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, MARGIN_MIB + 4)
+    place.settle(judge(_card(1400), with_cpt))  # (the owner's card at idle: CPT on the processor, the graphs kept)
+    assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.PROCESSOR, 844)
+    assert place.readers_placement(s, cuda=True) == Placement("gpu", place.ROOM, 844)
+    place.settle(judge(_card(1000), _needs()))  # (not counted: CPT not installed at the start, or set by hand)
+    assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
+    place.settle(Plan(why=place.NO_GPU))
+    assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
+    place.settle(judge(_card(1000), with_cpt))
+    place.failed(CPT, "CudaError")
+    assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == Placement(
+        "cpu", place.FAILED, error="CudaError")
+    assert place.readers_placement(s, cuda=True).device == "gpu" and place.failure(READERS) == ""
+
+
 def test_the_suite_never_measures_this_machine(tmp_path):
     assert place.readers_placement(_settings(tmp_path), cuda=True) == Placement("cpu", place.UNKNOWN)
     assert place.session().why == place.NO_GPU
@@ -845,29 +937,75 @@ class FakeEngine(FakeModels):
 
 @pytest.fixture
 def fake_readers(monkeypatch, given_back):
-    """`Readers` over stand-in engines (all three installed) and a stand-in placement that records what it was
-    asked."""
+    """`Readers` over stand-in engines (all three installed) and stand-in placements that record what they were
+    asked: charspot's and nar's (*answer*), CPT's (*cpt*: on the processor, as the owner's card has it at idle)."""
     from taslation.ocr import cpt, nar
 
     monkeypatch.setattr(readers, "CharspotEngine", FakeEngine)
     monkeypatch.setattr(readers, "missing_readers", lambda models_dir: [])
     monkeypatch.setattr(nar, "NarEngine", FakeEngine)
     monkeypatch.setattr(cpt, "CptEngine", FakeEngine)
-    rule = SimpleNamespace(answer=Placement("gpu", place.ROOM, 1500), asked=[])
+    rule = SimpleNamespace(answer=Placement("gpu", place.ROOM, 1500), asked=[],
+                           cpt=Placement("cpu", place.PROCESSOR, 1500), cpt_asked=[])
 
     def placed(settings, cuda=None):
         rule.asked.append(settings.ocr_runs_on)
         return rule.answer
 
+    def cpt_placed(settings, cuda=None):
+        rule.cpt_asked.append(settings.ocr_runs_on)
+        return rule.cpt
+
     monkeypatch.setattr(place, "readers_placement", placed)
+    monkeypatch.setattr(place, "cpt_placement", cpt_placed)
     return rule
 
 
 def test_the_readers_are_placed_where_they_load(tmp_path, fake_readers):
     ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
     assert fake_readers.asked == ["auto"] and ocr.placement == Placement("gpu", place.ROOM, 1500)
-    assert ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and ocr._cpt.device == "cpu"  # CPT stays
+    assert ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and ocr._cpt.device == "cpu"  # (CPT: the plan)
+    assert fake_readers.cpt_asked == ["auto"] and ocr.cpt_placement == Placement("cpu", place.PROCESSOR, 1500)
     assert ocr.gpu_mib() == OCR + READERS_GRAPHS_MIB and ocr.holds_gpu()
+
+
+def test_cpt_goes_to_the_gpu_on_its_own_where_the_plan_has_it_and_lets_it_go_with_the_others(tmp_path, fake_readers,
+                                                                                              given_back, caplog):
+    fake_readers.cpt = Placement("gpu", place.ROOM, 714)
+    with caplog.at_level("INFO", logger="taslation.ocr.readers"):
+        ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
+    assert ocr._cpt.device == "cuda" and ocr.cpt_placement == Placement("gpu", place.ROOM, 714)
+    assert "the OCR reader CPT runs on the GPU (room, 714 MiB left at the peak)" in caplog.messages
+    assert ocr._cpt_read("x") == "x read with net@cuda" and ocr.gpu_mib() == OCR + READERS_GRAPHS_MIB
+    fake_readers.answer = Placement("cpu", place.PROCESSOR, 714)  # (the readers alone on the processor: CPT stays)
+    ocr.release_gpu()
+    assert ocr.placement.why == place.RELEASED and ocr.cpt_placement.why == place.RELEASED and not ocr.holds_gpu()
+    assert ocr._cpt.device == "cpu" and ocr.charspot.device == "cpu" and given_back
+    ocr.read_chars(None)
+    assert ocr._cpt.device == "cuda" and ocr.charspot.device == "cpu" and ocr.holds_gpu()
+    assert len(fake_readers.cpt_asked) == 2
+
+
+def test_a_failure_of_cpt_on_the_gpu_puts_it_alone_on_the_cpu_for_the_session(tmp_path, fake_readers):
+    """CPT's failure reads that crop again on the CPU and leaves CPT there for the session, charspot and nar where
+    they are; a failure of theirs leaves CPT where it is. Each net is said apart (`place.failure`)."""
+    fake_readers.cpt = Placement("gpu", place.ROOM, 714)
+    ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
+    ocr._cpt.broken = True
+    assert ocr._cpt_read("x") == "x read with net@cpu"
+    assert ocr.cpt_placement == Placement("cpu", place.FAILED, error="MemoryError_") and ocr._cpt.device == "cpu"
+    assert place.failure(CPT) == "MemoryError_" and place.failure(READERS) == ""
+    assert ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and ocr.placement.why == place.ROOM
+    ocr._cpt.broken = False
+    ocr.release_gpu()
+    ocr.read_chars(None)
+    assert len(fake_readers.cpt_asked) == 1 and ocr._cpt.device == "cpu"  # (never placed again this session)
+    place.reset()
+    fake_readers.cpt = Placement("gpu", place.ROOM, 714)
+    again = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
+    again._nar.broken = True
+    assert again._nar.read("y") == "y read with net@cpu" and again.placement.why == place.FAILED
+    assert again._cpt.device == "cuda" and again.cpt_placement.why == place.ROOM and place.failure(CPT) == ""
 
 
 def test_readers_without_settings_stay_on_the_cpu_and_ask_nothing(tmp_path, fake_readers):
@@ -1045,16 +1183,33 @@ READER_NAMES = ("manga-ocr-charspot-small", "manga-ocr-nar-small", "manga-ocr-ba
 
 
 def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
-    """Each reader by its name, with where it reads when two of them are on the GPU (CPT on the CPU always); the note
-    says why they are where they are, nothing where the GPU had room."""
+    """Each reader by its name, with where it reads when any of them is on the GPU (CPT by its own placement: a
+    stand-in without one has it on the CPU); the note says why they are where they are - charspot's and nar's why,
+    else CPT's -, nothing where the GPU had room for all three."""
     s = _settings(tmp_path)
 
-    def row(*a, missing=(), **k):
-        return _ocr_row(s, SimpleNamespace(placement=Placement(*a, **k), settings=s, missing=list(missing)))
+    def row(*a, missing=(), cpt=None, **k):
+        ocr = SimpleNamespace(placement=Placement(*a, **k), settings=s, missing=list(missing))
+        if cpt is not None:
+            ocr.cpt_placement = cpt
+        return _ocr_row(s, ocr)
 
     on = row("gpu", place.ROOM, 1500)
     assert on.where() == f"GPU ({GPU})" and on.note == ""
     assert on.models == ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT-flex (CPU)")
+    every = row("gpu", place.ROOM, 714, cpt=Placement("gpu", place.ROOM, 714))
+    assert every.where() == f"GPU ({GPU})" and every.note == ""
+    assert every.models == tuple(f"{n} (GPU)" for n in READER_NAMES)
+    unasked = row("gpu", place.ROOM, 844, cpt=Placement("cpu", place.PROCESSOR, 844))  # (the owner's card at idle)
+    assert unasked.where() == f"GPU ({GPU})" and unasked.note == "The GPU's memory was short at the start"
+    assert unasked.models[2] == "manga-ocr-base-CPT-flex (CPU)"
+    cpt_failed = row("gpu", place.ROOM, 714, cpt=Placement("cpu", place.FAILED, error="CudaError"))
+    assert cpt_failed.note == "On the CPU since the GPU failed (CudaError)" and cpt_failed.models[0].endswith("(GPU)")
+    others_failed = row("cpu", place.FAILED, error="CudaError", cpt=Placement("gpu", place.ROOM, 714))
+    assert others_failed.where() == f"GPU ({GPU})" and others_failed.note == "On the CPU since the GPU failed (CudaError)"
+    assert others_failed.models == ("manga-ocr-charspot-small (CPU)", "manga-ocr-nar-small (CPU)",
+                                    "manga-ocr-base-CPT-flex (GPU)")
+    assert row("cpu", place.SET, cpt=Placement("cpu", place.SET)).note == "As set in ocr_runs_on"
     alone = row("gpu", place.ROOM, 1500, missing=["manga-ocr-nar-small"])  # (an install from before the three)
     assert alone.models == ("manga-ocr-charspot-small (GPU)",)
     failed = row("cpu", place.FAILED, error="CudaError")
@@ -1113,6 +1268,20 @@ def test_the_note_under_the_list_says_what_the_start_found_short_and_what_failed
     assert devices.plan_text() == devices.PLAN_FIXED.format(mb=200)
     place.failed(LAYOUT, "OutOfMemoryError")
     assert devices.plan_text().splitlines()[-1] == devices.PLAN_FAILED.format(parts="the layout model")
+    place.failed(CPT, "CudaError")
+    assert devices.plan_text().splitlines()[-1] == devices.PLAN_FAILED.format(
+        parts="manga-ocr-base-CPT-flex, the layout model")
+    place.settle(judge(_card(2700), _needs(cpt=CPT_MIB), "processor"))  # (CPT unasked, then the readers and LaMa)
+    assert place.session().cpu == (CPT, READERS, LAMA) and devices.plan_text().splitlines()[0] == (
+        devices.PLAN_SHORT.format(mb=900, parts="the OCR readers, the erase model on the art (LaMa)"))
+    place.reset()
+    place.settle(judge(_card(1400), _needs(cpt=CPT_MIB, graphs=READERS_GRAPHS_MIB)))  # (CPT alone, unasked)
+    assert devices.plan_text() == ""  # (nothing asked, nothing short: CPT's row says where it is)
+    place.settle(judge(_card(2000), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,))))  # (CPT unasked, short all the same)
+    assert place.session().cpu == (CPT,) and devices.plan_text() == devices.PLAN_FIXED.format(mb=200)
+    place.reset()
+    place.settle(judge(_card(2000), _needs(fixed=(TRANSLATOR, READERS, LAMA, LAYOUT))))
+    place.failed(LAYOUT, "OutOfMemoryError")
     lines = devices.lines(_settings(tmp_path), translator=SimpleNamespace(model="m", _loaded=lambda model: None),
                           cuda=False, gpu="")  # (`taslation doctor`)
     assert lines[-2].strip() == devices.PLAN_FAILED.format(parts="the layout model")
@@ -1152,6 +1321,121 @@ def test_the_new_lines_are_in_every_language():
         "VRAM の空き容量が {mb} MB 不足しています。GPU を使っているほかのアプリケーションを閉じて「もう一度確認」を押すか、"
         "CPU モードで起動してください（遅くなります）。")
     assert gpu_start.TEXTS[status_slot.MODELS_KEY]["ja"] == "モデルを読み込んでいます..."
+
+
+# ------------------------------------------------------------------ CPT on a device (the meta device for the GPU)
+def _cpt_weights(device: str = "meta") -> dict:
+    """Tensors of the shapes of manga-ocr-base-CPT-flex's model.safetensors (on the meta device: nothing allocated)."""
+    import torch
+
+    d, ff, shapes = 768, 3072, {"enc.cls": (768,), "enc.pos": (197, 768), "dec.word": (6822, 768),
+                                 "dec.pos": (512, 768), "dec.type0": (768,), "dec.out_bias": (6822,)}
+
+    def pair(name, *shape):
+        shapes[name + ".weight"], shapes[name + ".bias"] = shape, shape[:1]
+
+    for name in ("enc.ln", "dec.ln", "dec.head_ln"):
+        pair(name, d)
+    pair("enc.patch", d, d)
+    pair("dec.head", d, d)
+    for i in range(12):
+        for n in "q k v o".split():
+            pair(f"enc.{i}.{n}", d, d)
+        for n in "ln1 ln2".split():
+            pair(f"enc.{i}.{n}", d)
+        pair(f"enc.{i}.f1", ff, d)
+        pair(f"enc.{i}.f2", d, ff)
+    for i in range(2):
+        for n in "q k v o cq ck cv co".split():
+            pair(f"dec.{i}.{n}", d, d)
+        for n in "ln1 ln2 ln3".split():
+            pair(f"dec.{i}.{n}", d)
+        pair(f"dec.{i}.f1", ff, d)
+        pair(f"dec.{i}.f2", d, ff)
+    return {name: torch.empty(shape, device=device) for name, shape in shapes.items()}
+
+
+def test_cpt_s_figure_stands_on_its_weights_and_its_copy_moves_each_tensor_once():
+    """CPT_MIB is the weights' fp32 bytes (110,935,974 parameters, the model's own count) and a quarter more; the
+    copy to a device holds every tensor there, the tied embedding as one tensor, the CPU's left as they are, and no
+    position rows of its own (a read takes the CPU's)."""
+    import torch
+
+    from taslation.ocr import cpt
+
+    weights = _cpt_weights()
+    assert sum(t.numel() for t in weights.values()) == 110_935_974 and len(weights) == 260
+    net = object.__new__(cpt.CptNet)
+    word, bias = torch.arange(6.0).view(3, 2), torch.zeros(3)
+    net.__dict__.update(word=word, out=(word, bias), dec=[{"q": (torch.ones(2, 2), torch.zeros(2))}],
+                        cls=torch.ones(2), _pe={(1, 1): torch.ones(1)})
+    copy = net.to("meta")
+    assert copy.out[0] is copy.word and copy.word.device.type == "meta" and copy.out[1].device.type == "meta"
+    assert copy.dec[0]["q"][0].device.type == "meta" and copy.cls.device.type == "meta" and copy._pe == {}
+    assert net.out[0] is net.word is word and word.device.type == "cpu"
+    assert torch.equal(word, torch.arange(6.0).view(3, 2))
+    assert list(net._pe) == [(1, 1)] and isinstance(copy, cpt.CptNet)
+
+
+def test_cpt_s_decoding_makes_every_tensor_on_its_network_s_device():
+    """The whole network on the meta device (a stand-in for the GPU on a computer without one): the encoder and the
+    first decoder step run there without a tensor of the CPU's mixed in - the first thing to fail is the step's token
+    taken to Python, which a GPU gives and the meta device cannot."""
+    import torch
+
+    from taslation.ocr import cpt
+
+    net = cpt.CptNet(_cpt_weights())
+    inputs = (torch.empty(1, 196, 768, device="meta"), torch.ones(1, 196, dtype=torch.bool, device="meta"),
+              torch.empty(1, 196, 768, device="meta"))
+    with pytest.raises(RuntimeError) as raised, torch.inference_mode():
+        net.greedy(*inputs)
+    assert "item()" in str(raised.value) and "device" not in str(raised.value)
+
+
+def test_cpt_reads_on_its_copy_with_the_cpu_s_position_rows_and_on_the_cpu_after_a_failure(tmp_path, monkeypatch,
+                                                                                            given_back):
+    import json
+
+    import torch
+    from PIL import Image
+
+    from taslation.ocr import cpt
+
+    class Net:
+        def __init__(self, device="cpu"):
+            self.device, self.seen, self.rows, self.copies, self.broken = device, [], [], [], False
+
+        def to(self, device):
+            self.copies.append(Net(device))
+            return self.copies[-1]
+
+        def pe(self, gh, gw):
+            self.rows.append((gh, gw))
+            return torch.zeros(196, 768)
+
+        def greedy(self, P, V, pe):
+            self.seen.append((P.device.type, V.device.type, pe.device.type, tuple(P.shape), tuple(V.shape)))
+            if self.broken:
+                raise RuntimeError("CUDA error: an illegal memory access was encountered")
+            return [cpt.NSPEC + 1, cpt.NSPEC, cpt.END, cpt.NSPEC]
+
+    (tmp_path / cpt.VOCAB).write_text(json.dumps({"characters": ["あ", "い"]}), encoding="utf-8")
+    monkeypatch.setattr(cpt, "load_file", lambda path: {})
+    monkeypatch.setattr(cpt, "CptNet", lambda weights: Net())
+    engine = cpt.CptEngine(tmp_path)
+    crop = Image.new("L", (40, 120), 255)
+    assert engine.read(crop) == "いあ" and engine.device == "cpu" and engine.name == "cpt"
+    assert engine.to("meta") and engine.device == "meta"
+    copy = engine._net.copies[0]
+    assert engine.read(crop) == "いあ"
+    assert copy.seen == [("meta", "meta", "meta", (1, 196, 768), (1, 196))] and copy.rows == []
+    assert len(engine._net.rows) == 2 and len(engine._net.seen) == 1  # (the CPU's rows; the CPU read once, before)
+    told = []
+    engine.on_gpu_failure = lambda reader, why: told.append((reader, why))
+    copy.broken = True
+    assert engine.read(crop) == "いあ" and engine.device == "cpu" and told == [("cpt", "RuntimeError")]
+    assert len(copy.seen) == 2 and len(engine._net.seen) == 2 and not engine.to("meta")
 
 
 # ------------------------------------------------------------------ the real networks on either device
@@ -1200,14 +1484,14 @@ def _sample_crops(sample_page, sample_truth):
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_readers_read_the_same_on_either_device(device, real_readers, sample_page, sample_truth, given_back):
     """The CPU's readings are the reference; on *device* the texts, the characters' order, every threshold that decides
-    something and the boxes come out the same (the floats within rounding)."""
+    something and the boxes come out the same (the floats within rounding), and CPT's lines are the same."""
     if real_readers._nar is None:
         pytest.skip("manga-ocr-nar-small not installed")
     crops = _sample_crops(sample_page, sample_truth)
-    engines = real_readers._movable()
+    engines = [*real_readers._movable(), real_readers._cpt]
     for e in engines:
         e.to("cpu")
-    want = [(real_readers.charspot.read_chars(c), real_readers._nar.read(c)) for c in crops]
+    want = [(real_readers.charspot.read_chars(c), real_readers._nar.read(c), real_readers._cpt.read(c)) for c in crops]
     try:
         assert all(e.to(device) for e in engines)
         charspot = real_readers.charspot
@@ -1216,11 +1500,14 @@ def test_the_readers_read_the_same_on_either_device(device, real_readers, sample
         took = (time.perf_counter() - took) / len(crops)
         if device != "cpu":  # (the depthwise convolutions without cuDNN: no second a new size of crop)
             assert took < 0.5, took
+        cpt_got = [real_readers._cpt.read(c) for c in crops]
+        assert all(e.device == ("cpu" if device == "cpu" else "cuda") for e in engines)  # (nothing failed)
     finally:
         for e in engines:
             e.to("cpu")
+    assert [w[2] for w in want] == cpt_got
     thresholds = (0.65, 0.7, 0.75, 0.8, 0.9, 0.95)
-    for (a, nar_a), (b, nar_b) in zip(want, got):
+    for (a, nar_a, _cpt), (b, nar_b) in zip(want, got):
         assert a.text == b.text and nar_a == nar_b
         assert [c.char for c in a.chars] == [c.char for c in b.chars]
         assert all((a.score >= t) == (b.score >= t) for t in thresholds)

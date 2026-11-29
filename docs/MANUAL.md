@@ -868,7 +868,7 @@ TASlation has no keys of its own to set: every key goes to the viewer, except In
 Ctrl+Shift+C and Ctrl+Shift+V. Keys an earlier version saved for these in `shortcuts.json` in the state folder still apply, but there is no page to change them any more.
 
 The "System" page of "Settings" lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
-For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or the first two of its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and runs where Ollama loaded it,
+For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and runs where Ollama loaded it,
 and when only part of it is in video memory, it shows something like "GPU and CPU (60 % on the GPU)" (when no model is loaded, it says "Not loaded now").
 For erasing, the paper fill runs on the CPU, and when the inpainting is used, LaMa erases the part on the drawing on the GPU (on the CPU with `art_erase = "lama"` and no GPU). Only NVIDIA GPUs with CUDA are counted as GPUs,
 and it neither loads a model nor starts Ollama to find out. "Look again" refreshes it. When the start was short of GPU memory, or a part failed on the GPU, a note under the list says so and what runs on the processor.
@@ -919,7 +919,7 @@ load_model_at_start = true   # TASlation loads the translation model at start, b
 ollama_window_cache = "auto" # the Ollama TASlation starts: the cache of the model's whole window ("auto", "on"); "off": without it
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
-ocr_runs_on = "auto"         # "auto": two of the OCR readers where the check at the start puts them (the GPU when everything fits); "cpu"; "gpu"
+ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
 gpu_short = "ask"            # the GPU's memory short at the start: "ask" (a box), or "processor" (what does not fit runs on the processor)
 font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
@@ -974,12 +974,13 @@ and it is not an error. Running `install.cmd` installs the other two.
 
 On the CPU, the OCR models share the `ocr_threads` setting. When the CPU is busy with
 other work, setting `ocr_threads` to half the number of cores can make it faster.
-The third OCR model reads only a few lines a page and stays on the CPU; where the other two read is in the next section.
+The third OCR model reads only a few lines a page; where the three read is in the next section.
 
 ### What runs on the GPU
 
 With an NVIDIA GPU, TASlation checks once, as it starts, whether the card's memory holds everything its settings put there.
-It counts the translation model whole (with its window cache when it has one, below), two of the three OCR readers (manga-ocr-charspot-small and manga-ocr-nar-small, `ocr_runs_on`), LaMa and the layout model when they are used (LaMa needs more on a screen taller than 1440 pixels, where the lettering is larger in pixels) and PyTorch's own memory, beside what other programs hold at that moment, with about 700 MB left over.
+It counts the translation model whole (with its window cache when it has one, below), the three OCR readers (`ocr_runs_on`), LaMa and the layout model when they are used (LaMa needs more on a screen taller than 1440 pixels, where the lettering is larger in pixels) and PyTorch's own memory, beside what other programs hold at that moment, with about 700 MB left over.
+When it does not all fit, the third OCR reader (manga-ocr-base-CPT-flex) reads on the CPU first, without asking: it reads only a few lines a page, and earlier versions always read it there. The box below comes only when the rest does not fit either.
 Those 700 MB are what the graphics driver keeps free (with less, it moves the memory of a program that is not computing just then into the computer's RAM, and that program waits for it at its next turn) and room for other programs to grow.
 When Ollama has the translation model loaded already as TASlation asks for it, its memory counts as TASlation's, once, not as other programs', and it is not loaded again. Loaded at another context length (by another program, or an earlier version), the server would load it again, so TASlation loads it again at the start rather than at the first page.
 The check comes after the legal notice, while the viewer is being chosen, once Ollama answers and before any model is loaded. It asks nothing over the network (the figures are this computer's card's and Ollama's).
@@ -1001,7 +1002,7 @@ A computer without an NVIDIA GPU never sees the box. Neither do the `taslation` 
 
 The memory other programs take after the start is theirs: TASlation does not look again. On Windows a card used past its memory gives no error; it gets slower, because the driver moves memory to and fro and the reading and the translation wait for it (on the 6 GB card a request began 0.2 to 0.5 s later, and with another program computing on the card the OCR read more slowly than on the CPU). The System page still says GPU meanwhile. Close the other program, or start TASlation again, which checks again.
 When a part fails on the GPU (its memory runs out, a CUDA error), it goes on on the CPU until the session ends, the page comes out as usual, and the System page says so. The readings are the same on both.
-While the translation model answers (the next page of a spread is read meanwhile, for one), the two OCR readers go on reading on the GPU (about 0.02 to 0.05 s a line; on the CPU meanwhile, shared with the page's other work, about 0.2 to 0.5 s). Only when a part was put on the GPU by a setting and the start was short of memory do they read on the CPU meanwhile.
+While the translation model answers (the next page of a spread is read meanwhile, for one), the OCR readers on the GPU go on reading there (the first two about 0.02 to 0.05 s a line; on the CPU meanwhile, shared with the page's other work, about 0.2 to 0.5 s). Only when a part was put on the GPU by a setting and the start was short of memory do they read on the CPU meanwhile.
 
 Ollama's model is put in GPU memory only while it is needed. TASlation loads it at start, while the OCR models load (`load_model_at_start = true`, the default,
 in the settings file), so the first page to translate does not wait for it. Nothing is shown for this load,

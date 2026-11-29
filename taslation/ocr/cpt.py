@@ -4,8 +4,9 @@
 # docs/licenses/Apache-2.0-manga-ocr-CPT.txt and at http://www.apache.org/licenses/LICENSE-2.0. Unless required by
 # applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# Changed from the original: one crop at a time on the CPU in fp32, images taken from memory only, the "aspect" input
-# alone (the model manga-ocr-base-CPT-flex); the GPU paths and the "square" input are left out.
+# Changed from the original: one crop at a time in fp32 - on the CPU, or on the GPU where `taslation.ocr.place` puts
+# it, with a crop's position rows computed on the CPU for either -, images taken from memory only, the "aspect" input
+# alone (the model manga-ocr-base-CPT-flex); upstream's own GPU paths and the "square" input are left out.
 # The License covers code only: the WEIGHTS are CC BY-NC-SA 4.0 and are not part of this repository.
 """manga-ocr-base-CPT-flex: the mangaOCR architecture, a sequence reader.
 
@@ -13,6 +14,15 @@ A ViT-B/16 encoder over at most 196 patches and a two-layer BERT decoder with cr
 on the weights in the model's model.safetensors; no transformers. It writes the line out character by character, and
 so can lose its way in a long one: `taslation.ocr.readers` says how it is used. Token ids: 0 pad, 1 unk, 2 start,
 3 end, 4 mask, 5 + i = character i. Imports torch: `taslation.ocr.readers` imports this file when it loads the models.
+
+On the CPU, and on the GPU where the judgement at the start has room for it (`taslation.ocr.place`, the part
+``place.CPT``; `CptEngine` is a `place.DeviceModels`): the GPU's copy is the CPU's weights copied as they are
+(`CptNet.to`, one tensor for the tied input and output embedding there too), every tensor of a read is made on the
+weights' device, and the position rows of a crop's grid are the CPU's (`CptNet.pe`: their bicubic interpolation done
+there, cached there) copied over with the crop, so that the GPU reads the same inputs as the CPU. In fp32 there too.
+Its decoding is the plain pass on either device, no CUDA graph: a line ends at its end token, so the steps differ from
+line to line. One crop a call: the pipeline asks it of a region only once that region's other two readings differ, and
+the region's line goes to the translator once it is settled (`taslation.ocr.readers`).
 """
 
 from __future__ import annotations
@@ -20,6 +30,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -27,6 +38,8 @@ import torch.nn.functional as F
 from PIL import Image
 from safetensors.torch import load_file
 from torch import Tensor
+
+from .place import DeviceModels
 
 D, HEADS, EPS = 768, 12, 1e-12
 START, END, NSPEC = 2, 3, 5
@@ -105,6 +118,16 @@ class CptNet:
         self.out = (self.word, w["dec.out_bias"].float())  # tied to the input embedding
         self._pe: dict[tuple[int, int], Tensor] = {}
 
+    def to(self, device: str) -> "CptNet":
+        """A copy of the network with its weights on *device*, the bits as they are (nothing is recomputed), a tensor
+        held in two places (the tied embedding) copied once; the CPU's copy is left as it is. Its position rows are not
+        copied: a read takes the CPU's (`pe`)."""
+        memo: dict[int, Tensor] = {}
+        copy = object.__new__(CptNet)
+        copy.__dict__.update({name: _moved(value, device, memo) for name, value in vars(self).items() if name != "_pe"})
+        copy._pe = {}
+        return copy
+
     def pe(self, gh: int, gw: int) -> Tensor:
         """Position rows for a gh x gw grid, [196, 768] (zeros on padded patches), cached."""
         key = (gh, gw)
@@ -150,34 +173,72 @@ class CptNet:
         return _lin(_ln(F.gelu(_lin(x, self.head_t)), self.ln_h)[:, 0], self.out)
 
     def greedy(self, P: Tensor, V: Tensor, pe: Tensor) -> list[int]:
-        """Greedy decoding of one crop -> ids, at most `MAX_NEW`."""
+        """Greedy decoding of one crop -> ids, at most `MAX_NEW`. Every tensor it makes is made on the device of
+        *P*, which is the network's (the step's index a view of the slots', so that no step copies one over)."""
         mem, mask = self.encode(P, V, pe)
+        device = mem.device
         ckv = [(_heads(_lin(mem, L["ck"]), 1), _heads(_lin(mem, L["cv"]), 1)) for L in self.dec]
-        sk = [torch.zeros(1, HEADS, MAX_NEW + 1, D // HEADS) for _ in self.dec]
-        sv = [torch.zeros(1, HEADS, MAX_NEW + 1, D // HEADS) for _ in self.dec]
-        slot = torch.arange(MAX_NEW + 1)
-        tok = torch.tensor([START])
+        sk = [torch.zeros(1, HEADS, MAX_NEW + 1, D // HEADS, device=device) for _ in self.dec]
+        sv = [torch.zeros(1, HEADS, MAX_NEW + 1, D // HEADS, device=device) for _ in self.dec]
+        slot = torch.arange(MAX_NEW + 1, device=device)
+        xm = mask[:, None, None, :]
+        tok = torch.tensor([START], device=device)
         out: list[int] = []
         for t in range(MAX_NEW):
-            pos = torch.tensor([t])
-            tok = self.step(tok, pos, sk, sv, ckv, mask[:, None, None, :], (slot <= pos)[None, None, None, :]).argmax(-1)
+            pos = slot[t:t + 1]
+            tok = self.step(tok, pos, sk, sv, ckv, xm, (slot <= pos)[None, None, None, :]).argmax(-1)
             out.append(int(tok))
             if out[-1] == END:
                 break
         return out
 
 
-class CptEngine:
-    """The model on the CPU, loaded from *model_dir* (the caller checked that its files are there)."""
+def _moved(value: Any, device: str, memo: dict[int, Tensor]) -> Any:
+    """*value* (a tensor, or tuples, lists and dicts of them) with its tensors on *device*; one held twice is moved
+    once (*memo*, by the CPU tensor's id)."""
+    if isinstance(value, Tensor):
+        if id(value) not in memo:
+            memo[id(value)] = value.to(device)
+        return memo[id(value)]
+    if isinstance(value, tuple):
+        return tuple(_moved(v, device, memo) for v in value)
+    if isinstance(value, list):
+        return [_moved(v, device, memo) for v in value]
+    if isinstance(value, dict):
+        return {k: _moved(v, device, memo) for k, v in value.items()}
+    return value
+
+
+class CptEngine(DeviceModels):
+    """The model loaded from *model_dir* (the caller checked that its files are there), on the CPU and, once `to` asks
+    for it, on the GPU too (`DeviceModels`: the CPU's copy stays where it is loaded, the GPU's is made from it, a
+    failure on the GPU reads that crop again on the CPU and keeps it there for the session; each call counted in the
+    analysis log by device, `analysis.reader`). The same reading on either device is what the real-model test of
+    both devices checks (tests/test_ocr_place.py), on a computer with CUDA."""
+
+    name = "cpt"
 
     def __init__(self, model_dir: Path):
+        super().__init__()
         model_dir = Path(model_dir)
         self._net = CptNet(load_file(str(model_dir / "model.safetensors")))
+        self._cpu_models = (self._net,)
         self._chars = json.loads((model_dir / VOCAB).read_text(encoding="utf-8"))["characters"]
+
+    def _copy_to(self, device: str) -> tuple[Any, ...]:
+        return (self._net.to(device),)
 
     def read(self, image: Image.Image) -> str:
         """The line in *image*, as the model spells it."""
         patches, valid, gh, gw = preprocess(image)
         with torch.inference_mode():
-            ids = self._net.greedy(torch.from_numpy(patches)[None], torch.from_numpy(valid)[None], self._net.pe(gh, gw)[None])
+            pe = self._net.pe(gh, gw)  # (the CPU's rows, cached there: the GPU's copy reads them too)
+
+        def ids_of(device: str, models: tuple[Any, ...]) -> list[int]:
+            net, = models
+            with torch.inference_mode():
+                return net.greedy(torch.from_numpy(patches)[None].to(device), torch.from_numpy(valid)[None].to(device),
+                                  pe[None].to(device))
+
+        ids = self.run(ids_of)
         return "".join(self._chars[k - NSPEC] for k in ids[:ids.index(END) if END in ids else len(ids)] if k >= NSPEC)

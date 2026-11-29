@@ -1,10 +1,10 @@
 """What runs on the GPU for the session: one judgement at the start, for everything TASlation puts there.
 
-The parts that may run on the GPU, by the settings: the translation model (Ollama's; ``ollama_num_gpu``), two of the
-three OCR readers (charspot and nar; ``ocr_runs_on``: "auto", the default, "cpu" or "gpu"), the erase model on the art
-(LaMa; ``art_erase``) and the layout model (``detect_model``) - the last three where torch has CUDA. CPT, the third
-reader, which reads a line only where the other two differ, stays on the CPU: its 440 MB of weights would be on the
-GPU for a few crops a page.
+The parts that may run on the GPU, by the settings: the translation model (Ollama's; ``ollama_num_gpu``), the OCR
+readers charspot and nar (``ocr_runs_on``: "auto", the default, "cpu" or "gpu") and CPT, the third reader, which reads
+a line only where the other two differ (the same setting: "cpu" puts all three on the processor, "gpu" all three on
+the GPU), the erase model on the art (LaMa; ``art_erase``) and the layout model (``detect_model``) - all but the
+translation model where torch has CUDA.
 
 THE JUDGEMENT (`judge`), once, as the session starts (the window: `taslation.ui.jobs`, after the legal notice while
 the viewer chooser is on the screen, once TASlation's Ollama answers and before any model is loaded; a command: when
@@ -24,7 +24,17 @@ by how much (with ``gpu_short`` "processor" the parts not fixed go to the proces
 (`taslation.ocr.graphs`: charspot 46 % and nar 29 % less time a crop on the GTX 1660 Ti) are counted with them
 (`READERS_GRAPHS_MIB`) as what they can do without (`Need.extra`): where the start is short with them, they are left
 off first, nothing asked (`Plan.graphs`), and the rest is judged as above without them - the readers stay on the GPU,
-only slower.
+only slower. Then CPT (`CPT`, `CPT_MIB`), the first of `TO_PROCESSOR`: where the start is still short with it on the
+GPU, it reads on the processor, as it did before it had a place there, nothing asked either (`UNASKED`; the readers'
+graphs are kept after all where the rest has room for them then), and the rest is judged without it. That order, by
+what each costs (docs/DEVELOPMENT.md, docs/OFFLINE_VERIFICATION.md): without the graphs charspot and nar take some
+5-13 ms more a crop, on every crop - 18 charspot and 8 nar crops a page on the sample set, 150-310 ms a page; CPT on
+the processor reads 6 % of nar's lines (102 of 1,601 on the sample set, 0.5 a page) at 350-720 ms a call in real
+sessions (213-964 on a made-up spread, 1.8-2.2 s with the drafts' lettering and the watch at work beside it), against
+tens of ms on the GPU, not measured yet: some 150-330 ms a page, of the same order, but all of it a stall of the one
+line whose reading waits for it (and the processor it takes is the page's other work's). Where the graphs alone do
+not make enough room, CPT goes and the graphs stay: it makes twice the room they do. Asked about, CPT would make the
+start ask where it did not ask before (on the processor is how every session read with it until now).
 
 What a fuller card does (Windows' driver model; GTX 1660 Ti 6 GB, driver 610.88, Ollama 0.40.16, measured 2026-11-22
 with a process that held dummy memory, step by step, beside the model and the readers): nothing fails. No allocation
@@ -51,10 +61,10 @@ is next needed. A change of a placing setting during the session counts from the
 a part's place (``ocr_runs_on`` "cpu" or "gpu") takes it there from the next page.
 
 One net, one way (`failed`): a part whose work fails on the GPU (out of memory, a CUDA error: the readers'
-`DeviceModels.run`, LaMa's and the layout model's own) goes on on the processor for the rest of the session, and the
-System page says so. A check of reads that crawl on the GPU is not kept: on a card filled past its size by a program
-computing on it, the readers' reads took 1.5 to 1.9 times the CPU's - below any factor that a wait behind this process's
-own page models does not also reach - so it never took them off such a card.
+`DeviceModels.run`, CPT's apart from charspot's and nar's, LaMa's and the layout model's own) goes on on the processor
+for the rest of the session, and the System page says so. A check of reads that crawl on the GPU is not kept: on a
+card filled past its size by a program computing on it, the readers' reads took 1.5 to 1.9 times the CPU's - below any
+factor that a wait behind this process's own page models does not also reach - so it never took them off such a card.
 
 While a request to the translation model is under way (`translating`, for the translator to wrap its requests in) the
 readers stay on the GPU, with their CUDA graphs or without them, wherever the session's plan has room for what it put
@@ -71,7 +81,7 @@ graphs read with its CPU copy while a request runs, then with the GPU's again (b
 read changes): on a card past its memory the driver moves memory to and fro, and the plain pass's many small steps
 wait at each of the translator's time slices (a crop on the GPU while PLaMo generated was once measured at 687 ms, both
 readers, against 127 on the CPU). A copy with its graphs (`graphed`) stays on the GPU there too: a replay is one
-launch.
+launch. CPT's copy has no graphs: it reads as a copy without them does.
 
 What the judgement measures (`GpuFacts`, `gather`):
 
@@ -97,8 +107,8 @@ What the judgement measures (`GpuFacts`, `gather`):
 * where LaMa runs on the GPU, the tallest screen's height (`tall_screen`): its window grows with the lettering's size
   in pixels, and so with the frames the viewer's window gives (`LAMA_MIB`, `LAMA_TALL_MIB`).
 
-The readers' weights move without being read from disk again: the CPU's copy stays where it is loaded, the GPU's is
-made from it (`DeviceModels.to`) and dropped only by the net or a release.
+The three readers' weights move without being read from disk again: the CPU's copy stays where it is loaded, the
+GPU's is made from it (`DeviceModels.to`) and dropped only by the net or a release.
 """
 
 from __future__ import annotations
@@ -148,6 +158,15 @@ NAR_MIB = 290
 # graphs 261-268 MiB (108 of them torch's reserved memory, the rest the driver's), nar's one graph captured into the
 # same pool after them nothing more (both 254-261 MiB; nar's alone, in a pool of its own, 96). Rounded up to 10 MiB.
 READERS_GRAPHS_MIB = 270
+# CPT on the GPU - PROVISIONAL, NOT MEASURED YET: to be measured on the owner's card (`python tools/cpt_gpu_bench.py`
+# with TASlation closed: the card's used memory with CPT's copy and its reads less with the context alone, as each
+# part above was measured, and torch's reserved memory at its peak). Its weights are 423.2 MiB in fp32 (110,935,974
+# parameters in 260 tensors, all of them used, the tied embedding one tensor on the GPU too: `cpt.CptNet.to`); a
+# crop's work and the allocator's blocks are counted as the share by which charspot's and nar's measured peak passed
+# their weights (410 MiB of torch's reserved memory against 328 of weights: a quarter more): 423.2 x 1.25, rounded up
+# to 10 MiB. Every crop is 196 patches and the decoder's slots are fixed, so any crop's peak is the largest. It is its
+# own part (`CPT`), judged after the readers' graphs and before any part that is asked about (the module's docstring).
+CPT_MIB = 530
 # this process's CUDA context with the libraries the networks load there (Windows' dedicated memory less torch's
 # reserved): 77 MiB bare, 99 with all of them (2026-11-19); 76 bare, 86 with the readers' and the layout model's
 # (2026-11-22). The largest, rounded up to 10 MiB.
@@ -200,10 +219,13 @@ FLOOR_MIB = 490
 SWAY_MIB = 220
 MARGIN_MIB = FLOOR_MIB + SWAY_MIB  # left free at the peak with everything the plan puts on the GPU there
 
-# the parts (`Need.part`, `Plan.gpu`), and the order they go to the processor in when the room is short: the least
-# lost first (the module's docstring; docs/OFFLINE_VERIFICATION.md, "One judgement at the start", 2026-11-22)
-TRANSLATOR, READERS, LAMA, LAYOUT = "translator", "readers", "lama", "layout"
-TO_PROCESSOR = (READERS, LAMA, LAYOUT, TRANSLATOR)
+# the parts (`Need.part`, `Plan.gpu`: READERS are charspot and nar, CPT the third reader), and the order they go to the
+# processor in when the room is short: the least lost first (the module's docstring; docs/OFFLINE_VERIFICATION.md, "One
+# judgement at the start", 2026-11-22); the first of them, those of `UNASKED`, without asking, after the readers'
+# graphs (`judge`)
+TRANSLATOR, READERS, CPT, LAMA, LAYOUT = "translator", "readers", "cpt", "lama", "layout"
+TO_PROCESSOR = (CPT, READERS, LAMA, LAYOUT, TRANSLATOR)
+UNASKED = (CPT,)
 
 # why the session's plan is as it is (`Plan.why`)
 ROOM, SHORT, PROCESSOR, NO_GPU = "room", "short", "processor", "no_gpu"
@@ -213,8 +235,9 @@ SET, NO_CUDA, UNKNOWN, FAILED, RELEASED, NOT_ASKED = "set", "no_cuda", "unknown"
 
 @dataclass(frozen=True)
 class Placement:
-    """Where the readers run: *device* "gpu" or "cpu", *why* (`ROOM`, `PROCESSOR`, `SET`, ...), *room* the MiB the
-    plan found left at the peak (None where it did not measure), *error* the failure's type name (`FAILED`)."""
+    """Where charspot and nar run (`readers_placement`), or CPT (`cpt_placement`): *device* "gpu" or "cpu", *why*
+    (`ROOM`, `PROCESSOR`, `SET`, ...), *room* the MiB the plan found left at the peak (None where it did not measure),
+    *error* the failure's type name (`FAILED`)."""
 
     device: str
     why: str
@@ -261,10 +284,10 @@ class GpuFacts:
 
 @dataclass(frozen=True)
 class Need:
-    """A part the settings put on the GPU (*part*: `TRANSLATOR`, `READERS`, `LAMA`, `LAYOUT`), its *mib* there at its
-    peak, whether a setting *fixed* it there (never sent to the processor for the room), and the *extra* of *mib* it
-    can do without and stay there (the readers' CUDA graphs: `judge` leaves it off, unasked, where the room is short
-    with it)."""
+    """A part the settings put on the GPU (*part*: `TRANSLATOR`, `READERS`, `CPT`, `LAMA`, `LAYOUT`), its *mib* there
+    at its peak, whether a setting *fixed* it there (never sent to the processor for the room), and the *extra* of
+    *mib* it can do without and stay there (the readers' CUDA graphs: `judge` leaves it off, unasked, where the room
+    is short with it)."""
 
     part: str
     mib: int
@@ -279,12 +302,13 @@ class Need:
 @dataclass(frozen=True)
 class Plan:
     """The session's placement: the parts on the GPU (*gpu*), those the room sent to the processor (*cpu*, in
-    `TO_PROCESSOR`'s order), the MiB the start was *short* by with every part the settings put on the GPU there (0:
-    enough), the MiB *left* at the peak with *gpu* there (None: not measured), *why* (`ROOM`, `SHORT`, `PROCESSOR`,
-    `NO_GPU`), the parts that *could* go to the processor (not fixed by a setting, in that order), whether a setting
-    *forced* a part onto the GPU (``ocr_runs_on`` "gpu", a number of layers in ``ollama_num_gpu``), and whether the
-    readers on the GPU replay their CUDA *graphs* (`taslation.ocr.graphs`: False where the room was short with them -
-    the needs' *extra* - and everything else was judged without them)."""
+    `TO_PROCESSOR`'s order: CPT among them where it went there unasked, `UNASKED`), the MiB the start was *short* by
+    with every part the settings put on the GPU there but those that went unasked (0: enough), the MiB *left* at the
+    peak with *gpu* there (None: not measured), *why* (`ROOM`, `SHORT`, `PROCESSOR`, `NO_GPU`), the parts that *could*
+    go to the processor when asked (not fixed by a setting, in that order), whether a setting *forced* a part onto the
+    GPU (``ocr_runs_on`` "gpu", a number of layers in ``ollama_num_gpu``), and whether the readers on the GPU replay
+    their CUDA *graphs* (`taslation.ocr.graphs`: False where the room was short with them - the needs' *extra* - and
+    everything else was judged without them)."""
 
     gpu: tuple[str, ...] = ()
     cpu: tuple[str, ...] = ()
@@ -297,10 +321,11 @@ class Plan:
 
     @property
     def asks(self) -> bool:
-        """Whether the start asks (`ui.dialogs.gpu_short`): short, nothing sent to the processor yet, something that
-        could go, and no setting that forced a part onto the GPU (the person took the GPU into their own hands: the
-        start goes on as the settings say, and the System page says by how much it is short)."""
-        return self.short > 0 and not self.cpu and bool(self.could) and not self.forced
+        """Whether the start asks (`ui.dialogs.gpu_short`): short, nothing sent to the processor by an answer yet
+        (`SHORT`: what went unasked aside), something that could go, and no setting that forced a part onto the GPU
+        (the person took the GPU into their own hands: the start goes on as the settings say, and the System page says
+        by how much it is short)."""
+        return self.short > 0 and self.why == SHORT and bool(self.could) and not self.forced
 
 
 def left_at_peak(facts: GpuFacts, needs: Iterable[Need]) -> int:
@@ -320,10 +345,13 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
     """The plan for *needs* on *facts*: everything on the GPU when it is enough; short, as it is (`SHORT`, which
     `Plan.asks` about where no setting forced a part there) unless *choice* is "processor" - then the parts in
     `TO_PROCESSOR`'s order that are not fixed go to the processor, one by one, until the rest is enough or none is left
-    (`PROCESSOR`). Before any of that, short with the needs' *extra* (the readers' CUDA graphs), they are left off,
-    unasked, and the rest judged without them (`Plan.graphs` False): the readers stay on the GPU without their graphs
-    rather than move; where parts went to the processor after all, the graphs are kept if the rest has room for them
-    there. Without facts (no NVIDIA GPU): as the settings say, nothing judged (`NO_GPU`)."""
+    (`PROCESSOR`). Before any of that, nothing asked: short with the needs' *extra* (the readers' CUDA graphs), they are
+    left off and the rest judged without them (`Plan.graphs` False) - the readers stay on the GPU without their graphs
+    rather than move -; still short with the parts of `UNASKED` (CPT) there, those not fixed go to the processor
+    (*cpu*), the graphs kept after all where the rest has room for them then, and the rest is judged without them (the
+    MiB *short* by and what *could* go are the rest's). Where parts went to the processor after all, the graphs are kept
+    if the rest has room for them there. Without facts (no NVIDIA GPU): as the settings say, nothing judged
+    (`NO_GPU`)."""
     needs = list(needs)
     forced = any(n.fixed for n in needs)
     if facts is None:
@@ -331,12 +359,20 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
     full, graphs = needs, True
     if any(n.extra for n in needs) and short_by(facts, needs):
         needs, graphs = [n.bare() for n in needs], False
-    could = tuple(p for p in TO_PROCESSOR if any(n.part == p and not n.fixed for n in needs))
+    moved: list[str] = []
+    for part in UNASKED:  # (CPT: on the processor, as every session read with it before it had a place on the GPU)
+        if short_by(facts, needs) and any(n.part == part and not n.fixed for n in needs):
+            needs = [n for n in needs if n.part != part]
+            moved.append(part)
+    if moved and not graphs:
+        kept = [n for n in full if n.part not in moved]
+        if not short_by(facts, kept):
+            needs, graphs = kept, True
+    could = tuple(p for p in TO_PROCESSOR if p not in moved and any(n.part == p and not n.fixed for n in needs))
     short = short_by(facts, needs)
     if not short or choice != "processor" or not could:
-        return Plan(tuple(n.part for n in needs), (), short, left_at_peak(facts, needs), SHORT if short else ROOM,
-                    could, forced, graphs)
-    moved: list[str] = []
+        return Plan(tuple(n.part for n in needs), tuple(moved), short, left_at_peak(facts, needs),
+                    SHORT if short else ROOM, could, forced, graphs)
     for part in could:
         needs = [n for n in needs if n.part != part]
         moved.append(part)
@@ -482,12 +518,23 @@ def translator_on_processor() -> bool:
 
 
 def readers_placement(settings: Any, cuda: bool | None = None) -> Placement:
-    """Where the readers of *settings* run now: on the CPU after a failure this session (`FAILED`), as ``ocr_runs_on``
-    "cpu" or "gpu" says (`SET`; no CUDA: `NO_CUDA`), else as the session's plan has them (`plan_for`: `ROOM`,
-    `PROCESSOR`); on the CPU where the plan could not judge (CUDA but no figures of the card's memory) or did not
-    count them (set by hand at the start), `UNKNOWN`, until the next start."""
-    if READERS in _failed:
-        return Placement("cpu", FAILED, error=_failed[READERS])
+    """Where charspot and nar of *settings* run now: on the CPU after a failure this session (`FAILED`), as
+    ``ocr_runs_on`` "cpu" or "gpu" says (`SET`; no CUDA: `NO_CUDA`), else as the session's plan has them (`plan_for`:
+    `ROOM`, `PROCESSOR`); on the CPU where the plan could not judge (CUDA but no figures of the card's memory) or did
+    not count them (set by hand at the start), `UNKNOWN`, until the next start."""
+    return _placement(READERS, settings, cuda)
+
+
+def cpt_placement(settings: Any, cuda: bool | None = None) -> Placement:
+    """Where CPT of *settings* runs now, by the same rules as `readers_placement` with its own part (`CPT`): its own
+    failure on the GPU (`FAILED`), ``ocr_runs_on`` as for the others (`SET`), the session's plan (`ROOM`; `PROCESSOR`
+    where the start was short with it there, unasked or by the answer), `UNKNOWN` where the plan did not count it."""
+    return _placement(CPT, settings, cuda)
+
+
+def _placement(part: str, settings: Any, cuda: bool | None) -> Placement:
+    if part in _failed:
+        return Placement("cpu", FAILED, error=_failed[part])
     setting = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
     if setting == "cpu":
         return Placement("cpu", SET)
@@ -502,17 +549,17 @@ def readers_placement(settings: Any, cuda: bool | None = None) -> Placement:
     plan = plan_for(settings)
     if plan.why == NO_GPU:
         return Placement("cpu", UNKNOWN)
-    if READERS in plan.gpu:
+    if part in plan.gpu:
         return Placement("gpu", ROOM, plan.left)
-    if READERS in plan.cpu:
+    if part in plan.cpu:
         return Placement("cpu", PROCESSOR, plan.left)
     return Placement("cpu", UNKNOWN)
 
 
 # ------------------------------------------------------------------ the needs and the facts
 def readers_need(settings: Any) -> int:
-    """What the readers that go to the GPU need there, in MiB, by the readers installed, their CUDA graphs with them
-    (`readers_graphs`)."""
+    """What charspot and nar need on the GPU, in MiB, by the readers installed, their CUDA graphs with them
+    (`readers_graphs`); CPT is a part of its own (`CPT_MIB`)."""
     from .readers import missing_readers
 
     return CHARSPOT_MIB + (0 if missing_readers(settings.models_dir) else NAR_MIB) + readers_graphs(settings)
@@ -528,10 +575,10 @@ def readers_graphs(settings: Any = None) -> int:
 
 def needs(settings: Any, cuda: bool | None = None, ask: bool = True) -> list[Need]:
     """What *settings* put on the GPU (`Need`s): the translation model unless ``ollama_num_gpu`` is 0 (fixed with a
-    number of layers), and where torch has CUDA (*cuda*: `artwork.has_cuda` when None) the readers unless
-    ``ocr_runs_on`` is "cpu" (fixed with "gpu"; their CUDA graphs the need's *extra*), LaMa and the layout model
-    where the pipeline runs them (`page_models_on_gpu`). *ask*: False counts the translation model as not loaded,
-    Ollama not asked."""
+    number of layers), and where torch has CUDA (*cuda*: `artwork.has_cuda` when None) charspot and nar unless
+    ``ocr_runs_on`` is "cpu" (fixed with "gpu"; their CUDA graphs the need's *extra*) and CPT beside them where all
+    three are installed (`CPT_MIB`; the same setting), LaMa and the layout model where the pipeline runs them
+    (`page_models_on_gpu`). *ask*: False counts the translation model as not loaded, Ollama not asked."""
     from ..translate.ollama import num_gpu_value
 
     out: list[Need] = []
@@ -551,7 +598,11 @@ def needs(settings: Any, cuda: bool | None = None, ask: bool = True) -> list[Nee
         return out
     setting = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
     if setting != "cpu":
+        from .readers import missing_readers
+
         out.append(Need(READERS, readers_need(settings), fixed=setting == "gpu", extra=readers_graphs(settings)))
+        if not missing_readers(settings.models_dir):  # (without the other two, charspot reads alone)
+            out.append(Need(CPT, CPT_MIB, fixed=setting == "gpu"))
     lama, layout = page_models_on_gpu(settings)
     if lama:
         out.append(Need(LAMA, LAMA_TALL_MIB if tall_screen() else LAMA_MIB))
