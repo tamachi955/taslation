@@ -4,7 +4,9 @@ ogkalu/comic-text-and-bubble-detector (RT-DETR v2, 640 px, classes bubble, text 
 page unit (`LayoutModel.boxes`), and `model_regions` turns its boxes into regions: a text box inside a bubble box is
 that bubble's text, several in one bubble are one region, a bubble without a text box takes its ink, a text box alone
 is a text region padded a little. The classical detectors stay: the regions they find beside the model's are read too,
-after them (``Pipeline._ocr_regions``: model first, the classical adds what the model missed).
+after them (``Pipeline._ocr_regions``: model first, the classical adds what the model missed); one bubble that both
+found is one region before any reader runs, the classical one read only where the model's reads as no text
+(``Pipeline._one_region_each``, ``TextRegion.spare``).
 
 The OCR reads a model region's plain box; for the erase and the lettering it then takes a classical shape (`Shaper`,
 applied after the reading: a rebuilt mask in front of the OCR reads worse). That shape is the mask of a classical region

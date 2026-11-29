@@ -122,7 +122,7 @@ from .detect import (
 )
 from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_japanese, read_crop, size_sample,
                            usual_size)
-from .regions import ERASED, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou
+from .regions import ERASED, NESTED, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou, nested_share
 from .render import artwork, pagescale
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
@@ -3421,9 +3421,12 @@ class Pipeline:
         """Apply the reader's rectangles: drop detections mostly inside an area ignored on every page of the book
         (`BookArea.holds`, in the terms of the region's page unit) and inside an "ignore" box of the page, add a region
         for every "add" box (it belongs to the page unit it was stored under, wherever that unit's box now ends; an
-        area leaves it alone). A page on show and the backlog's scan both come this way."""
+        area leaves it alone), each region given the reader's note and place in the order its box has. Then one
+        bubble's two regions, the layout model's and a classical detector's, become one (`_one_region_each`), each
+        with what the reader gave it. A page on show and the backlog's scan both come this way, with or without the
+        reader's rectangles."""
         if self.annotations is None:
-            return regions
+            return self._one_region_each(regions)
         s = self.settings
         h, w = rgb.shape[:2]
         scale = self.page_scale(rgb)
@@ -3468,7 +3471,79 @@ class Pipeline:
                     best = max(range(len(page.order)), key=lambda i: box_iou(page.order[i], nb))  # type: ignore[arg-type]
                     if box_iou(page.order[best], nb) >= s.match_min_iou:  # type: ignore[arg-type]
                         r.order_hint = best
-        return out
+        return self._one_region_each(out)
+
+    def _one_region_each(self, regions: list[TextRegion]) -> list[TextRegion]:
+        """*regions* with one region for each bubble that the layout model and a classical detector both found: the
+        classical one taken off the list and kept as the model's `TextRegion.spare`, read in the model region's turn
+        only when the model region is not read as text (`_ocr_regions`). Before, both were read where the model's region
+        read as no text (a box over an outline, a crop that a reader took for a drawing), and the page kept both: the
+        model's left as drawn - a bubble left in Japanese for the analysis log, its outline drawn in editing - in the
+        same place as the classical one lettered, two outlines round one bubble.
+
+        A layout model's region *m* and a classical region *c* are nested (`_nested_pair`) when *m* took its shape
+        from *c* (tier 0, `detect.layout.Shaper`), or `NESTED` of the smaller box lies in the larger; one bubble's
+        when, further (`_apart` finds nothing against it): one
+        of them is a bubble ("bubble", "dark-bubble": lettering on the art, sound words among it, is the readers' to
+        sort out, `Pipeline._sound_word`), their text boxes share `COVERED` of the smaller one (the same lettering),
+        and the text box of the one with the smaller box lies `SAME_LETTERING` on the other's shape (its mask, or the
+        classical shape a model region is to take: an aside in the corner of a large bubble's box, outside its outline,
+        is its own). Even then only when the pairing is the one of either: two bubbles joined at a neck that one box
+        holds, one bubble the model cut in two, a classical region over two bubbles stay as they are, each read in its
+        turn. A reader's rectangle ("manual") is never one. Nothing else is merged: two of the model's regions of one
+        lettering, or two classical ones, keep their rules (`_ocr_regions`, `detect.textblocks.merge_regions`).
+
+        The analysis log's page line counts the pairs nested as above (``regions.nested``; and those among the model's
+        regions and among the classical ones alone, ``regions.nested_mm``, ``regions.nested_cc``, counted only), those
+        made one (``regions.merged``, and ``effect.one_region``) and why the others stayed apart
+        (``regions.apart.``: ``kind``, ``lettering``, ``outside``, ``several``)."""
+        model = [r for r in regions if r.from_model]
+        classical = [r for r in regions if not r.from_model]
+        self._count_nested(model, classical)
+        if not model or not classical:
+            return regions
+        pairs: list[tuple[TextRegion, TextRegion]] = []
+        apart: Counter[str] = Counter()
+        nested = 0
+        for m in model:
+            if m.kind.startswith("manual"):
+                continue
+            for c in classical:
+                if c.kind.startswith("manual") or not _nested_pair(m, c):
+                    continue
+                nested += 1
+                why = _apart(m, c)
+                if why:
+                    apart[why] += 1
+                else:
+                    pairs.append((m, c))
+        of_model = Counter(id(m) for m, _c in pairs)
+        of_classical = Counter(id(c) for _m, c in pairs)
+        gone: set[int] = set()
+        for m, c in pairs:
+            if of_model[id(m)] > 1 or of_classical[id(c)] > 1:
+                apart["several"] += 1
+                continue
+            m.spare = c
+            gone.add(id(c))
+            analysis.acted(m, "one_region")
+        if nested:
+            analysis.count("regions.nested", nested)
+        if gone:
+            analysis.count("regions.merged", len(gone))
+        for why, n in apart.items():
+            analysis.count(f"regions.apart.{why}", n)
+        return [r for r in regions if id(r) not in gone] if gone else regions
+
+    @staticmethod
+    def _count_nested(model: Sequence[TextRegion], classical: Sequence[TextRegion]) -> None:
+        """The pairs among the layout model's regions alone and among the classical ones alone whose boxes lie one in
+        the other (`NESTED`), counted in the analysis log (``regions.nested_mm``, ``regions.nested_cc``): numbers only,
+        nothing changes."""
+        for name, group in (("regions.nested_mm", model), ("regions.nested_cc", classical)):
+            n = sum(1 for i, a in enumerate(group) for b in group[i + 1:] if nested_share(a.bbox, b.bbox) >= NESTED)
+            if n:
+                analysis.count(name, n)
 
     def _complete_page(self, rgb: np.ndarray, unit: fp.PageUnit, page: CachedPage, regions: list[TextRegion],
                        report: ProgressFn, fill: PageFill | None = None, cancel: threading.Event | None = None,
@@ -4193,7 +4268,10 @@ class Pipeline:
                      read: Sequence[TextRegion] = (), unit_box: Box | None = None,
                      stream: LineStream | None = None) -> list[TextRegion]:
         """Read *regions*. Where the layout model found some, those first and together (one that repeats another of
-        them read as text before it is left out); then the classical ones, each read only if it does not repeat what
+        them read as text before it is left out; one that holds the classical region of its bubble, `TextRegion.spare`
+        from `_one_region_each`, has it read in its own turn when it reads as no text itself, and takes its reading
+        when that is text: one region for the bubble either way, the other left out as repeating it); then the
+        classical ones, each read only if it does not repeat what
         was read as text so far (or *read*, regions read before), all judged on the page's usual size - each as soon
         as it is read, the size taken only when a gate needs it (`JUDGE_AT_READ`, `_UsualLater`: the same size, the
         same fates as reading all the regions first). The model's
@@ -4208,8 +4286,11 @@ class Pipeline:
         one_by_one = SLANTS_AS_READ and JUDGE_AT_READ and self.ocr is not None
         measure: Callable[[TextRegion], None] = ((lambda r: self._measure_slants(rgb, [r])) if one_by_one
                                                  else (lambda _r: None))
+        # (the regions as detected, each model region's spare after it: the usual size samples them all, a short line
+        # may lie on any of them - the same size and fates as before a bubble's two regions were one)
+        whole = [q for r in regions for q in (r, r.spare) if q is not None]
         if not one_by_one:
-            self._measure_slants(rgb, regions)
+            self._measure_slants(rgb, whole)
         if stream is not None:
             stream.rgb = rgb  # (the order its lines will have once the unit is read: `streaming.ORDER_AS_READ`)
         judged: Callable[[TextRegion], None] = stream.judged if stream is not None else (lambda _r: None)
@@ -4217,11 +4298,12 @@ class Pipeline:
         if self.ocr is None:
             usual = 0.0
         elif JUDGE_AT_READ:  # (from all its regions, each judged as soon as it is read: `_UsualLater`)
-            usual = _UsualLater(self, rgb, regions, cancel)
+            usual = _UsualLater(self, rgb, whole, cancel)
         else:
-            usual = self._usual(rgb, regions, cancel)  # (from all its regions, read first)
+            usual = self._usual(rgb, whole, cancel)  # (from all its regions, read first)
         first = [r for r in regions if r.from_model]
-        among = [*regions, *read]  # (what a short line may lie on: `_on_lettering`)
+        later = [r for r in regions if not r.from_model]  # (as listed now: a model region may take a classical reading)
+        among = [*whole, *read]  # (what a short line may lie on: `_on_lettering`)
         if not first:
             if JUDGE_AT_READ:
                 for i, r in enumerate(regions):
@@ -4257,16 +4339,74 @@ class Pipeline:
                 return
             got.append(r)
 
+        def spare_of(r: TextRegion, i: int) -> bool:
+            """The other region of *r*'s bubble (`TextRegion.spare`: the classical one, `_one_region_each`) once *r*
+            is read: left out as repeating *r* when *r* reads as text, or as repeating what was read as text before
+            when that covers it (`cover_of`, as at its turn among the classical regions it was); read otherwise, in
+            *r*'s turn (*i*), and when it reads as text *r* takes its reading and its shape - the classical region in
+            *r*'s place, on the page, in the lines sent and in what the window was told -, else it is left out as
+            repeating *r*. Whether *r* took it."""
+            spare, r.spare = r.spare, None
+            if spare is None:
+                return False
+            cover = r if r.status == "untranslated" and r.source_text else cover_of(spare, got)
+            if cover is None:
+                analysis.count("regions.spare_read")
+                spare.order, spare.unit, spare.scale, spare.panel = r.order, r.unit, r.scale, r.panel
+                measure(spare)
+                self._read_regions(rgb, [spare], report, None, cancel, done=i, total=total, usual=usual, among=among)
+                if spare.status == "untranslated" and spare.source_text:
+                    analysis.count("regions.spare_took")
+                    for k, q in enumerate(among):  # (what a short line may lie on stays as it was read: both)
+                        if q is r:
+                            among[k] = copy.copy(r)
+                            break
+                    trace = r.trace
+                    vars(r).update(vars(spare))
+                    if isinstance(trace, dict) and "one_region" in trace.get("acted", ()):  # (still told on the case)
+                        r.trace = r.trace if r.trace is not None else {}
+                        if isinstance(r.trace, dict):
+                            r.trace.setdefault("acted", set()).add("one_region")
+                    return True
+                cover = r
+            spare.status, spare.repeats = "repeated", cover
+            repeated.append(spare)
+            return False
+
+        def model_read(r: TextRegion, i: int, held: bool) -> None:
+            """The layout model's region *r* read (the *i*th of them): its spare's fate decided where it was *held*
+            (the window told of *r* once that is known: its reading may be its spare's), then whether *r* repeats
+            another of them (`twin_of`) - a spare left out as repeating *r* then repeats what *r* repeats."""
+            if held:
+                took = spare_of(r, i)
+                if fill is not None:
+                    fill.read(r)
+                if took:  # (the classical region's reading, as at its turn among them)
+                    if r.status == "untranslated" and r.source_text:
+                        got.append(r)
+                    return
+            twin_of(r)
+            if r.status == "repeated":
+                for gone in repeated:
+                    if gone.repeats is r:
+                        gone.repeats = r.repeats
+
         if JUDGE_AT_READ:
             for i, r in enumerate(first):
                 measure(r)
-                self._read_regions(rgb, [r], report, fill, cancel, done=i, total=total, usual=usual, among=among)
-                twin_of(r)
+                held = r.spare is not None
+                self._read_regions(rgb, [r], report, None if held else fill, cancel, done=i, total=total, usual=usual,
+                                   among=among)
+                model_read(r, i, held)
                 judged(r)
         else:
-            self._read_regions(rgb, first, report, fill, cancel, total=total, usual=usual, among=among)
-            for r in first:
-                twin_of(r)
+            spared = {id(r) for r in first if r.spare is not None}
+            self._read_regions(rgb, first, report, None if spared else fill, cancel, total=total, usual=usual,
+                               among=among)
+            for i, r in enumerate(first):
+                if spared and id(r) not in spared and fill is not None:
+                    fill.read(r)
+                model_read(r, i, id(r) in spared)
 
         def repeats(r: TextRegion) -> bool:
             r.repeats = cover_of(r, got)
@@ -4278,7 +4418,7 @@ class Pipeline:
                 fill.read(r)
             return True
 
-        for i, r in enumerate(r for r in regions if not r.from_model):
+        for i, r in enumerate(later):
             measure(r)
             if repeats(r):
                 judged(r)
@@ -5674,10 +5814,15 @@ class Pipeline:
     def _apply_cached(self, unit: fp.PageUnit, page: CachedPage, live: list[TextRegion],
                       rgb: np.ndarray, areas: Sequence[BookArea] = ()) -> list[TextRegion]:
         """Attach cached translations to live bubbles (or rebuild bubbles from cached geometry); a cached bubble
-        mostly inside one of *areas* (ignored on every page: `_areas_of`) is not drawn, its translation kept."""
+        mostly inside one of *areas* (ignored on every page: `_areas_of`) is not drawn, its translation kept. A live
+        region's spare (`TextRegion.spare`, the classical region of its bubble: `_one_region_each`) is matched as a
+        region of its own, as before the two were one: the one of them that matches is drawn, the other goes; where
+        neither does and both are to be read, the region holds its spare as on a page read afresh."""
         s = self.settings
         height, width = rgb.shape[:2]
         scale = self.page_scale(rgb)
+        holder = {id(r.spare): r for r in live if r.spare is not None}  # a spare's id -> the region holding it
+        live = [q for r in live for q in (r, r.spare) if q is not None]
         used: set[int] = set()
         regions: list[TextRegion] = []
         scores = bubble_scores([[unit.normalize(r.bbox)] for r in live], [cb.box for cb in page.bubbles], s.match_min_iou)
@@ -5700,6 +5845,7 @@ class Pipeline:
                     best_i, best_iou = i, score
             if best_i >= 0 and best_iou > 0:
                 r = live[best_i]
+                r.spare = None  # (drawn from the cache: its spare goes, or stands on its own below)
                 used.add(best_i)
             elif not (s.render_unmatched_cached or cb.joined):
                 continue  # nothing on the live page where the cache has a bubble: a stale detection, not drawn
@@ -5731,10 +5877,17 @@ class Pipeline:
                 r.tag = "sfx"
             regions.append(r)
         known = [r for r in regions if r.status == "translated" and any(q.from_model for q in live)]
-        for i, r in enumerate(live):
-            if i not in used and not covered(r, known):  # (the layout model's and the classical region of one bubble)
-                r.status = "unmatched"
-                regions.append(r)
+        # (the layout model's and the classical region of one bubble: one that a cached bubble's covers goes)
+        left = [r for i, r in enumerate(live) if i not in used and not covered(r, known)]
+        stays = {id(r) for r in left}
+        for r in left:
+            held = holder.get(id(r))
+            if held is not None and id(held) in stays:
+                continue  # (read with the region that holds it, if it is read)
+            if r.spare is not None and id(r.spare) not in stays:
+                r.spare = None
+            r.status = "unmatched"
+            regions.append(r)
         self._erase_only(regions)  # (its translation, if the cache has one, kept for when it is lettered again)
         self._order_read(rgb, unit.box, regions)  # (the translations among themselves, as a fresh page's)
         return regions
@@ -6468,9 +6621,13 @@ def _beside(future: Future, cancel: Any) -> list[TextRegion]:
 
 def _place(region: TextRegion, unit: Any, scale: float) -> None:
     """*region* placed on the page unit *unit* (`fp.PageUnit`, `ScannedUnit`): its index, and *scale*, the scale of
-    its page (`Pipeline.page_scale`) at which the erase takes its measures in px."""
+    its page (`Pipeline.page_scale`) at which the erase takes its measures in px; the other region of its bubble that
+    it holds (`TextRegion.spare`) with it."""
     region.unit = unit.index
     region.scale = scale
+    spare = getattr(region, "spare", None)
+    if spare is not None:
+        _place(spare, unit, scale)
 
 
 def _measure_key(region: TextRegion, held: list[Any]) -> tuple[Any, ...]:
@@ -6584,6 +6741,46 @@ def unit_for(units: Sequence[fp.PageUnit], box: Box, capture: Box | None = None,
 def _plain(r: TextRegion) -> bool:
     """A model region with no shape of its own: its plain box."""
     return r.from_model and r.tier == 3
+
+
+OUTLINED = frozenset({"bubble", "dark-bubble"})  # a bubble closed by its outline, the kind a detector gives (`_apart`)
+
+
+def _nested_pair(m: TextRegion, c: TextRegion) -> bool:
+    """Whether the layout model's region *m* and the classical region *c* lie one in the other: *m* took its shape
+    from *c* (tier 0, `detect.layout.Shaper`), or `NESTED` of the smaller box lies in the larger."""
+    after = m.after
+    return (after is not None and after.adopted is c) or nested_share(m.bbox, c.bbox) >= NESTED
+
+
+def _apart(m: TextRegion, c: TextRegion) -> str:
+    """Why the nested regions *m* (the layout model's) and *c* (a classical detector's) are not one bubble's
+    (`Pipeline._one_region_each`); "" when they are. "kind": neither is a bubble (`OUTLINED`: lettering on the art,
+    sound words among it); "lettering": their text boxes share less than `COVERED` (`detect.layout`) of the smaller
+    one; "outside": the text box of the one with the smaller box lies less than `SAME_LETTERING` on the other's shape
+    (an aside within a large bubble's box, outside its outline)."""
+    if m.kind not in OUTLINED and c.kind not in OUTLINED:
+        return "kind"
+    a, b = m.text_box, c.text_box
+    if _box_inter(a, b) < layout_model.COVERED * max(1, min(_box_area(a), _box_area(b))):
+        return "lettering"
+    small, large = (m, c) if _box_area(m.bbox) <= _box_area(c.bbox) else (c, m)
+    if _on_shape(small.text_box, large) < layout_model.SAME_LETTERING:
+        return "outside"
+    return ""
+
+
+def _on_shape(box: Box, r: TextRegion) -> float:
+    """The share of *box* (page coordinates) that lies on *r*'s shape: its mask, or the classical shape it is to take
+    after the reading (`TextRegion.after`); a mask not of its box's size counts whole."""
+    mask = (r.after or r).mask
+    x0, y0, x1, y1 = max(box[0], r.x0), max(box[1], r.y0), min(box[2], r.x1), min(box[3], r.y1)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    area = max(1, _box_area(box))
+    if not isinstance(mask, np.ndarray) or mask.shape != (r.height, r.width):
+        return (x1 - x0) * (y1 - y0) / area
+    return int((mask[y0 - r.y0:y1 - r.y0, x0 - r.x0:x1 - r.x0] > 0).sum()) / area
 
 
 def _in_its_box(r: TextRegion) -> TextRegion:

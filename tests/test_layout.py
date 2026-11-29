@@ -265,6 +265,200 @@ def test_a_page_with_a_translation_missing_reads_only_what_it_lacks(settings):
     assert regions == [new, known]  # (in reading order once read: the right one first)
 
 
+# ------------------------------------------------------------------ one bubble, one region (before any reader runs)
+def _oval(r: TextRegion) -> TextRegion:
+    """*r* with an oval mask inscribed in its box (a bubble's interior, its box's corners outside it)."""
+    r.mask = np.zeros((r.height, r.width), np.uint8)
+    cv2.ellipse(r.mask, (r.width // 2, r.height // 2), (r.width // 2, r.height // 2), 0, 0, 360, 255, -1)
+    return r
+
+
+def _counted(p, regions):
+    """`_one_region_each` of *regions* on a page timed by the analysis log: what it gave, and the page line's counts."""
+    from taslation import analysis
+
+    page = analysis.begin(None, None)
+    out = p._one_region_each(list(regions))
+    line = analysis.end(page, None)
+    return out, line["counts"]
+
+
+def test_a_bubbles_model_region_and_classical_region_become_one_before_any_reader_runs(settings, tmp_path):
+    from taslation import analysis
+
+    analysis.start(tmp_path, "on")
+    p = _models(settings, None)
+    m = region(40, 60, 160, 280, "bubble", text_box=(60, 70, 150, 270), from_model=True)
+    c = region(90, 110, 140, 230, "bubble", text_box=(100, 120, 130, 220))
+    other = region(300, 50, 400, 250, "text")
+    out, counts = _counted(p, [m, c, other])
+    assert out == [m, other] and m.spare is c and c.spare is None
+    assert counts["regions.nested"] == 1 and counts["regions.merged"] == 1 and counts["effect.one_region"] == 1
+    adopted = region(300, 50, 400, 250, "bubble", from_model=True)  # (tier 0: the shape it took is the classical one's)
+    adopted.after = Shaper().rebuilt(WHITE, adopted, [other])
+    assert adopted.after.adopted is other
+    out, counts = _counted(p, [adopted, other])
+    assert out == [adopted] and adopted.spare is other and counts["regions.merged"] == 1
+
+
+def test_two_bubbles_joined_at_a_neck_and_one_box_over_two_bubbles_stay_apart(settings, tmp_path):
+    from taslation import analysis
+
+    analysis.start(tmp_path, "on")
+    p = _models(settings, None)
+    both = region(50, 50, 250, 250, "bubble", text_box=(60, 60, 240, 240), from_model=True)  # (one box, two lobes)
+    lobes = [region(50, 50, 150, 250, "bubble", text_box=(70, 70, 130, 230)),
+             region(150, 50, 250, 250, "bubble", text_box=(170, 70, 230, 230))]
+    out, counts = _counted(p, [both, *lobes])
+    assert out == [both, *lobes] and both.spare is None
+    assert counts["regions.nested"] == 2 and counts["regions.apart.several"] == 2 and "regions.merged" not in counts
+    halves = [region(50, 50, 150, 250, "bubble", text_box=(70, 70, 130, 230), from_model=True),
+              region(150, 50, 250, 250, "bubble", text_box=(170, 70, 230, 230), from_model=True)]
+    whole = region(50, 50, 250, 250, "bubble", text_box=(60, 60, 240, 240))  # (a classical region over both)
+    out, counts = _counted(p, [*halves, whole])
+    assert out == [*halves, whole] and all(h.spare is None for h in halves)
+    assert counts["regions.apart.several"] == 2
+
+
+def test_an_aside_in_a_large_bubbles_box_outside_its_outline_stays_its_own(settings, tmp_path):
+    from taslation import analysis
+
+    analysis.start(tmp_path, "on")
+    p = _models(settings, None)
+    big = region(0, 0, 300, 300, "bubble", text_box=(15, 15, 285, 285), from_model=True)  # (its text box over both)
+    big.after = _oval(region(0, 0, 300, 300, "bubble", from_model=True))  # (the shape it takes: the oval)
+    aside = region(2, 2, 42, 42, "text", text_box=(5, 5, 40, 40))  # (in the box's corner, off the oval)
+    out, counts = _counted(p, [big, aside])
+    assert out == [big, aside] and big.spare is None and counts["regions.apart.outside"] == 1
+    bubble = _oval(region(0, 0, 300, 300, "bubble", text_box=(15, 15, 285, 285)))  # (the classical one, an oval)
+    small = region(2, 2, 42, 42, "text", text_box=(5, 5, 40, 40), from_model=True)
+    out, counts = _counted(p, [small, bubble])
+    assert out == [small, bubble] and small.spare is None and counts["regions.apart.outside"] == 1
+    inside = region(120, 120, 180, 180, "text", text_box=(125, 125, 175, 175), from_model=True)  # (on the oval: one)
+    out, _counts = _counted(p, [inside, bubble])
+    assert out == [inside] and inside.spare is bubble
+
+
+def test_lettering_beside_a_bubble_and_sound_words_on_the_art_stay_apart(settings, tmp_path):
+    from taslation import analysis
+
+    analysis.start(tmp_path, "on")
+    p = _models(settings, None)
+    bubble = region(100, 100, 300, 300, "bubble", text_box=(120, 120, 180, 280), from_model=True)
+    beside = region(230, 120, 290, 280, "text", text_box=(235, 125, 285, 275))  # (in its box, not its lettering)
+    next_to = region(290, 100, 350, 300, "text", text_box=(295, 110, 345, 290))  # (overlapping its box's edge)
+    out, counts = _counted(p, [bubble, beside, next_to])
+    assert out == [bubble, beside, next_to] and bubble.spare is None
+    assert counts["regions.nested"] == 1 and counts["regions.apart.lettering"] == 1
+    word = region(100, 100, 200, 200, "text", text_box=(110, 110, 190, 190), from_model=True)  # (on the drawing)
+    block = region(105, 105, 195, 195, "text", text_box=(110, 110, 190, 190))
+    out, counts = _counted(p, [word, block])
+    assert out == [word, block] and word.spare is None and counts["regions.apart.kind"] == 1
+    drawn = region(105, 105, 195, 195, "manual", text_box=(110, 110, 190, 190))  # (a reader's rectangle)
+    model_bubble = region(100, 100, 200, 200, "bubble", text_box=(110, 110, 190, 190), from_model=True)
+    out, counts = _counted(p, [model_bubble, drawn])
+    assert out == [model_bubble, drawn] and "regions.nested" not in counts
+
+
+def test_nested_regions_of_one_detector_alone_are_counted_and_left_as_they_are(settings, tmp_path):
+    from taslation import analysis
+
+    analysis.start(tmp_path, "on")
+    p = _models(settings, None)
+    regions = [region(0, 0, 100, 100, "bubble", from_model=True), region(10, 10, 90, 90, "text", from_model=True),
+               region(200, 0, 300, 100, "bubble"), region(210, 10, 290, 90, "text")]
+    out, counts = _counted(p, regions)
+    assert out == regions and counts["regions.nested_mm"] == 1 and counts["regions.nested_cc"] == 1
+
+
+class _InkOcr:
+    """Reads "そうだね" where the crop is lettering (a fifth of it ink or more), nothing where it is paper."""
+
+    def __init__(self):
+        self.crops = 0
+
+    def read_chars(self, image):
+        self.crops += 1
+        dark = float((np.asarray(image.convert("L")) < 128).mean())
+        return CharspotReading(text="そうだね" if dark >= 0.2 else "", score=0.95)
+
+
+def _ink_page():
+    page = np.full((400, 600, 3), 255, np.uint8)
+    page[120:220, 100:130] = 0  # (a column of lettering)
+    return page
+
+
+def _one_bubble(settings, model_text_box):
+    """A pipeline reading with `_InkOcr`, and one bubble's two regions made one: the model's (its text box
+    *model_text_box*) holding the classical one, whose text box is the lettering's."""
+    p = _models(settings, None)
+    p.ocr = _InkOcr()
+    m = region(40, 60, 160, 280, "bubble", text_box=model_text_box, from_model=True)
+    c = region(90, 110, 140, 230, "bubble", text_box=(100, 120, 130, 220), glyph=20.0)
+    assert p._one_region_each([m, c]) == [m] and m.spare is c
+    return p, m, c
+
+
+def test_a_bubbles_model_region_read_as_no_text_takes_the_classical_regions_reading_in_its_turn(settings):
+    p, m, c = _one_bubble(settings, (60, 70, 150, 270))  # (mostly paper: read as nothing)
+    rgb = _ink_page()
+    events = []
+    fill = pipeline.PageFill(p, rgb, lambda kind, data: events.append((kind, data)))
+    regions = [m]
+    fill.announce(regions)
+    left = p._ocr_regions(rgb, regions, lambda msg: None, fill)
+    assert regions == [m] and left == []  # (one region for the bubble, nothing left out: the spare is it)
+    assert (m.status, m.source_text, m.bbox, m.text_box) == ("untranslated", "そうだね", c.bbox, c.text_box)
+    assert not m.from_model and m.spare is None and m.glyph == 20.0  # (the classical region's, its shape too)
+    reads = [data for kind, data in events if kind == "read"]
+    assert reads == [{"index": 0, "status": "untranslated", "box": c.bbox}]  # (told once, as it ends)
+
+
+def test_a_bubbles_model_region_read_as_text_leaves_its_classical_region_unread(settings):
+    p, m, c = _one_bubble(settings, (95, 115, 135, 225))  # (on the lettering)
+    rgb = _ink_page()
+    regions = [m]
+    left = p._ocr_regions(rgb, regions, lambda msg: None)
+    assert regions == [m] and m.status == "untranslated" and m.from_model
+    assert left == [c] and (c.status, c.repeats) == ("repeated", m) and m.spare is None
+    assert c.source_text == ""  # (never read)
+
+
+def test_a_bubble_neither_region_reads_as_text_stays_one_region_left_as_drawn(settings):
+    p, m, c = _one_bubble(settings, (60, 70, 150, 270))
+    rgb = np.full((400, 600, 3), 255, np.uint8)  # (no lettering at all)
+    regions = [m]
+    left = p._ocr_regions(rgb, regions, lambda msg: None)
+    assert regions == [m] and m.status == "ocr-empty" and m.from_model
+    assert left == [c] and (c.status, c.repeats) == ("repeated", m)
+
+
+def test_a_cached_page_matches_a_bubbles_two_regions_as_before_and_reads_one_where_neither_matches(settings):
+    p = _models(settings, FakeLayout([]))
+    unit = SimpleNamespace(index=0, box=(0, 0, 600, 400),
+                           normalize=lambda b: (b[0] / 600, b[1] / 400, b[2] / 600, b[3] / 400))
+    m = region(40, 60, 160, 280, "bubble", text_box=(60, 70, 150, 270), from_model=True)
+    c = region(90, 110, 140, 230, "bubble", text_box=(100, 120, 130, 220))
+    m.spare = c
+    page = SimpleNamespace(bubbles=[CachedBubble(box=unit.normalize(c.bbox), text="Hello")])
+    regions = p._apply_cached(unit, page, [m], _page())
+    assert regions == [c] and c.status == "translated" and c.translated_text == "Hello"  # (the one stored)
+    m.spare, m.status, c.status = c, "detected", "detected"
+    regions = p._apply_cached(unit, SimpleNamespace(bubbles=[]), [m], _page())
+    assert regions == [m] and m.status == "unmatched" and m.spare is c  # (one region to read, holding its spare)
+
+
+def test_the_analysis_log_counts_a_region_left_as_drawn_within_a_lettered_one():
+    from taslation import analysis
+
+    lettered = region(40, 60, 160, 280, "bubble", status="translated")
+    within = region(90, 110, 140, 230, "bubble", status="ocr-noise")
+    apart = region(300, 50, 400, 250, "text", status="ocr-noise")
+    facts = analysis.region_facts([lettered, within, apart])
+    assert facts["drawn_on_text"] == 1 and facts["status"] == {"ocr-noise": 2, "translated": 1}
+
+
 # ------------------------------------------------------------------ what stands in
 def _install(folder: Path, *models):
     for model in models:

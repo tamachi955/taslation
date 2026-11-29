@@ -63,6 +63,10 @@ class TextRegion:
     after: Any = None  # a model region's classical shape, taken after the reading (`detect.layout.take_shape`)
     adopted: Any = None  # the classical region that gave a model region its shape (on that shape only)
     repeats: Any = None  # a region left out as a repeat: the region read as text that it repeated
+    # a layout model's region: the classical region found for the same bubble, taken off the page's list before any
+    # reader runs and read in its turn only when it is not read as text itself (`Pipeline._one_region_each`); None once
+    # it is read, and for every other region
+    spare: Any = None
     inpainted: Any = None  # what LaMa filled in for it: (the key of what it saw, the pixels, the hole), memory only
     toned: bool = False  # its last erase painted it with its ground's own pattern (`artwork.fill_tone`), memory only
     char_size: float = 0.0  # the size of its reading's largest character (0 = not measured)
@@ -215,9 +219,9 @@ def move_regions(regions: Any, dx: int, dy: int, seen: set[int] | None = None) -
     box, text box, core, lettering and beyond boxes, the box it had before a column beyond was taken in, its panel,
     the capture area it was found in, the box of what it cedes, its characters' boxes and turned boxes, the glyphs its
     larger part was measured from (`size_mix.SizeMix.chars`) - and those of the regions it points at (`after`,
-    `adopted`, `repeats`), each region once (*seen*: their ids, shared by calls for one page). What is in the region's
-    own terms stays: its mask and outline (in its box), its slant, LaMa's fill (in the terms of the window round it).
-    For a page read on one frame and placed on another where it lies so many px aside
+    `adopted`, `repeats`, `spare`), each region once (*seen*: their ids, shared by calls for one page). What is in
+    the region's own terms stays: its mask and outline (in its box), its slant, LaMa's fill (in the terms of the window
+    round it). For a page read on one frame and placed on another where it lies so many px aside
     (`backlog.Backlog.check_shown`)."""
     from dataclasses import replace
 
@@ -244,7 +248,7 @@ def move_regions(regions: Any, dx: int, dy: int, seen: set[int] | None = None) -
         mix = r.size_mix
         if mix is not None and getattr(mix, "chars", None):
             r.size_mix = replace(mix, chars=tuple(replace(g, box=_moved(g.box, dx, dy)) for g in mix.chars))
-        for linked in (r.after, r.adopted, r.repeats):
+        for linked in (r.after, r.adopted, r.repeats, r.spare):
             move_regions(linked if isinstance(linked, (list, tuple)) else [linked], dx, dy, seen)
 
 
@@ -258,6 +262,24 @@ def box_iou(a: Box, b: Box) -> float:
     area_b = (b[2] - b[0]) * (b[3] - b[1])
     union = area_a + area_b - inter
     return inter / union if union > 0 else 0.0
+
+
+# a box this share of whose area lies in another lies within it: the layout model's box of a bubble and a classical
+# detector's, one inside the other, are one bubble's two regions when their lettering agrees too
+# (`Pipeline._one_region_each`); the analysis log counts the regions so left as drawn within one lettered
+# (`analysis.region_facts`)
+NESTED = 0.8
+
+
+def nested_share(a: Box, b: Box) -> float:
+    """The share of the smaller of the boxes *a* and *b* that lies in the other (0 when they do not meet or one of them
+    is empty)."""
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    if ix1 <= ix0 or iy1 <= iy0 or smaller <= 0:
+        return 0.0
+    return (ix1 - ix0) * (iy1 - iy0) / smaller
 
 
 @dataclass

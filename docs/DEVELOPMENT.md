@@ -208,7 +208,10 @@ that works for the page adopts it, `analysis.adopt`: the spread's next unit read
 classical detectors run beside the layout model on a thread of `pipeline._detect_pool` - `pipeline._for_page`; before
 2026-11-29 those were "timed outside the pages"), what the helpers counted, how many regions each helper CHANGED the
 outcome for (`analysis.acted`: not how often it ran), the
-regions counted by status, kind, tier, fit and flag, the page's coarse look on a 64 x 64 grid of its pixels (colour,
+regions counted by status, kind, tier, fit and flag (and those left as drawn within a lettered one, `drawn_on_text`:
+one bubble's two regions that reached the page; the pairs made one before any reader ran are counted as
+`regions.nested`, `regions.merged`, `regions.apart.*`, `regions.spare_read`, `regions.spare_took`,
+`Pipeline._one_region_each`), the page's coarse look on a 64 x 64 grid of its pixels (colour,
 ink, dark ground, drawn), the time to its first lettering, the GPU's free memory where torch has CUDA up already, and
 what the log itself cost (`self_ms`). Measured on the made-up screens on the processor (pages of about 95 ms): about
 1 ms a page, all of it counted, the writing of the line included; on a real page of one to several seconds that is

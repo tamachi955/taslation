@@ -5024,6 +5024,12 @@ def keep_analysis(state: Path, out: Path) -> dict[str, Any]:
         kept["page_ms"] = round(sum(float(p.get("ms") or 0) for p in pages), 1)
         kept["s1"] = sum(1 for ln in lines for c in (ln.get("cases") or []) if c.get("level") == analysis.S1)
         kept["s2"] = sum(1 for ln in lines for c in (ln.get("cases") or []) if c.get("level") == analysis.S2)
+        # (one bubble's two regions: the pairs found before any reader ran and made one or kept apart, and the regions
+        # left as drawn within a lettered one that reached the finished pages - `Pipeline._one_region_each`)
+        kept["regions"] = {name: sum(float((p.get("counts") or {}).get(name) or 0) for p in pages)
+                           for name in sorted({k for p in pages for k in (p.get("counts") or {})
+                                               if k.startswith("regions.")})}
+        kept["drawn_on_text"] = sum(int((p.get("regions") or {}).get("drawn_on_text") or 0) for p in pages)
     for folder in devmeasure.sessions(state):
         target = out / devmeasure.FOLDER / folder.name
         target.parent.mkdir(parents=True, exist_ok=True)

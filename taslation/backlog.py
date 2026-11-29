@@ -441,12 +441,12 @@ def _frame_bytes(image: Any) -> int:
 
 def _region_bytes(regions: Any) -> int:
     """What *regions* (TextRegions, or a dict of (unit, regions) by index) hold in arrays: their masks, and those of
-    the classical regions that gave them their shapes."""
+    the classical regions that gave them their shapes or that they hold for their bubble until read (``spare``)."""
     if isinstance(regions, dict):
         return sum(_region_bytes(rs) for _u, rs in regions.values())
     total = 0
     for r in regions or ():
-        for part in (r, getattr(r, "adopted", None), getattr(r, "after", None)):
+        for part in (r, getattr(r, "adopted", None), getattr(r, "after", None), getattr(r, "spare", None)):
             mask = getattr(part, "mask", None)
             total += int(getattr(mask, "nbytes", 0) or 0)
     return total

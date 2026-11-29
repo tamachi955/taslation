@@ -24,7 +24,11 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
 * ``effect``: per helper, how many regions it CHANGED the outcome for on this page (`acted`; ``.boxes`` names count
   the distinct lettering boxes, where a helper sees a box and no region: `acted_box`) - not how often it ran;
 * ``regions``: how many, by status, kind, tier, fit taken (``fitted``, ``won``), sound word, review flag and lettering
-  flag, those found by the layout model, those read with low confidence and left as drawn (``low_as_drawn``);
+  flag, those found by the layout model, those read with low confidence and left as drawn (``low_as_drawn``), those
+  left as drawn whose box lies within a lettered region's or holds one (``drawn_on_text``: one bubble's two regions,
+  `regions.NESTED`); the ``counts`` of one bubble's two regions found before any reader ran are
+  `Pipeline._one_region_each`'s (``regions.nested``, ``regions.merged``, ``regions.apart.*``, ``regions.spare_read``,
+  ``regions.spare_took``);
 * ``read_units``: each page unit's reading (`unit_span`, `unit_facts`) - read beside the unit before or not, its
   reading's, its wait's and its translation's start, end and ms from the page's start, the crops read, each OCR
   reader's calls, ms and longest call on the GPU and on the processor (those begun while a request to the translator
@@ -990,6 +994,7 @@ def page_line(page: Page, result: Any, outcome: str, timings: dict[str, float] |
 
 def region_facts(regions: Sequence[Any]) -> dict[str, Any]:
     """*regions* counted by status, kind, tier, fit taken, sound word and flags (numbers and enums only)."""
+    from .regions import NESTED, nested_share
     from .review import OCR_UNSURE
 
     def tally(values: Iterable[Any]) -> dict[str, int]:
@@ -998,6 +1003,9 @@ def region_facts(regions: Sequence[Any]) -> dict[str, Any]:
     drawn = ("translated", "erase")
     low = sum(1 for r in regions if getattr(r, "status", "") not in drawn
               and float(getattr(r, "ocr_confidence", 1.0) or 0.0) < OCR_UNSURE and getattr(r, "source_text", ""))
+    lettered = [r for r in regions if getattr(r, "status", "") in (*drawn, "untranslated") and hasattr(r, "bbox")]
+    on_text = sum(1 for r in regions if getattr(r, "status", "") in LEFT_AS_DRAWN and hasattr(r, "bbox")
+                  and any(q is not r and nested_share(r.bbox, q.bbox) >= NESTED for q in lettered))
     won = []
     for r in regions:
         fitted = getattr(r, "fitted", "") or ""
@@ -1011,7 +1019,7 @@ def region_facts(regions: Sequence[Any]) -> dict[str, Any]:
             "sound": tally(getattr(r, "sound", "") for r in regions),
             "flags": tally(f for r in regions for f in (getattr(r, "flags", None) or ())),
             "letter_flags": tally(f for r in regions for f in (getattr(r, "letter_flags", None) or ())),
-            "low_as_drawn": low}
+            "low_as_drawn": low, "drawn_on_text": on_text}
 
 
 def _case(code: str, index: int, r: Any) -> dict[str, Any]:
@@ -1622,7 +1630,7 @@ def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]
     sound: Counter[str] = Counter()
     status: Counter[str] = Counter()
     flags: Counter[str] = Counter()
-    low = 0
+    low = on_text = 0
     for p in pages:
         effect.update({k: int(v) for k, v in (p.get("effect") or {}).items() if isinstance(v, (int, float))})
         _add_counts(counts, p.get("counts"))
@@ -1632,11 +1640,12 @@ def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]
         status.update(regions.get("status") or {})
         flags.update(regions.get("flags") or {})
         low += int(regions.get("low_as_drawn") or 0)
+        on_text += int(regions.get("drawn_on_text") or 0)
     out.append("")
     out.append("regions changed, per helper: " + (", ".join(f"{k} {v}" for k, v in sorted(effect.items())) or "none"))
     out.append("counts: " + (", ".join(f"{k} {_num(v)}" for k, v in sorted(counts.items())) or "none"))
     out.append("regions by status: " + (", ".join(f"{k} {v}" for k, v in sorted(status.items())) or "none")
-               + f"; read with low confidence, left as drawn {low}")
+               + f"; read with low confidence, left as drawn {low}; left as drawn within a lettered one {on_text}")
     out.append("fits taken: " + (", ".join(f"{k} {v}" for k, v in sorted(fitted.items())) or "none"))
     out.append("sound words: " + (", ".join(f"{k} {v}" for k, v in sorted(sound.items())) or "none"))
     out.append("review flags: " + (", ".join(f"{k} {v}" for k, v in sorted(flags.items())) or "none"))
