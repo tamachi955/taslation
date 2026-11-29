@@ -29,14 +29,15 @@ is the foreground window, and only their KIND (`KEY_NAMES`: left, right, up, dow
 end, enter, escape, Insert, Delete; every other key "other", with nothing of which it was) - never a character, never
 while another program is in front, so nothing typed elsewhere (a password, a message) can reach the file; of the
 mouse, presses on TASlation's lettering and side panes with their place and button, and the wheel's ticks over the
-viewer. The keys and the wheel are seen through Windows' low-level hooks (``WH_KEYBOARD_LL``, ``WH_MOUSE_LL``),
-installed on a thread of their own only while the mode is on and the viewer or TASlation is in front (looked at every
-`WATCH_MS`), removed otherwise; each event is looked at again against the window in front when it comes. What they
-cost: every key and mouse event of the whole desktop passes through the hook's callback while it is installed - a few
-microseconds of Python that looks at the window in front, compares and appends, then `CallNextHookEx` -, plus the wait
-for Python's interpreter lock where another thread of TASlation's holds it (Python hands it over every 5 ms), and
-nothing at all while it is not installed - from `WATCH_MS` at the most after another program came in front; an event
-in between is looked at against the window in front and dropped.
+viewer. The keys and the wheel are seen through Windows' low-level hooks (``WH_KEYBOARD_LL``, ``WH_MOUSE_LL``:
+`capture.turnkeys.Hooks`, on a thread of their own), installed only while the viewer or TASlation is in front -
+looked at at each change of the window in front, never on a timer -, removed otherwise; the record rides on the hooks
+of the following of the turns where the window has them (``follow_turns = "keys"``: `InputWatch`'s *hooks*), else on
+hooks of its own of the same kind, which exist only while the mode is on; each event is looked at again against the
+window in front when it comes. What they cost: every key and mouse event of the whole desktop passes through the
+hook's callback while it is installed - a few microseconds of Python that looks at the window in front, compares and
+appends, then `CallNextHookEx` -, plus the wait for Python's interpreter lock where another thread of TASlation's
+holds it (Python hands it over every 5 ms), and nothing at all while it is not installed.
 
 With the mode on the pipeline reads as in normal reading, over stores of the session's own: the window gives it a cache
 under ``_stores`` in the session's folder, deleted when the mode ends (`Pipeline.measuring`, `Pipeline.measure_stores`),
@@ -78,7 +79,6 @@ FOLDER = "dev-measure"
 README_NAME = "README.txt"
 STORES = "_stores"  # the session's own cache and page information (deleted when the mode ends)
 BEHIND = "-behind"  # in the files' names of a step of the work behind the reader (``pNNNN-behind.json``, ...)
-WATCH_MS = 100  # the window in front looked at so often, to install or remove the hooks
 PNG_LEVEL = 1  # zlib level of the pictures (fast)
 
 README = """TASlation - developer measuring (private)
@@ -103,9 +103,7 @@ folder, at any time (Menu > Developer measuring > Delete all sessions..., or too
 KEY_NAMES = {0x25: "left", 0x27: "right", 0x26: "up", 0x28: "down", 0x20: "space", 0x21: "page_up", 0x22: "page_down",
              0x24: "home", 0x23: "end", 0x0D: "enter", 0x1B: "escape", 0x2D: "insert", 0x2E: "delete"}
 TURN_KEYS = frozenset({"left", "right", "up", "down", "space", "page_up", "page_down", "home", "end"})
-WM_KEYDOWN, WM_SYSKEYDOWN = 0x0100, 0x0104
-WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEWHEEL = 0x0201, 0x0204, 0x0207, 0x020A
-BUTTONS = {WM_LBUTTONDOWN: "left", WM_RBUTTONDOWN: "right", WM_MBUTTONDOWN: "middle"}
+BUTTONS = {0x0201: "left", 0x0204: "right", 0x0207: "middle"}  # (WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN)
 
 
 class Refused(RuntimeError):
@@ -468,120 +466,61 @@ class InputLog:
 
 
 class InputWatch:
-    """The low-level hooks that feed an `InputLog` (Windows only): a thread of its own with a message loop; every
-    `WATCH_MS` it looks at the window in front and installs the keyboard and mouse hooks while *in_front*() (the viewer
-    or TASlation), removes them otherwise. *ours*(hwnd) and *viewer*(hwnd) tell a window under the pointer."""
+    """The low-level hooks that feed an `InputLog` (Windows only; `capture.turnkeys.Hooks`): those of the following of
+    the turns when the window has them (*hooks*: the record rides on them, installed while the viewer or TASlation is in
+    front), else hooks of its own of the same kind, installed while *in_front*() (the viewer or TASlation) and removed
+    otherwise, looked at at each change of the window in front. *ours*(hwnd) and *viewer*(hwnd) tell a window under the
+    pointer. Its `key`, `press`, `wheel` and `flush` are the hooks' recorder's, called on their thread."""
 
     def __init__(self, log: InputLog, in_front: Callable[[], bool], ours: Callable[[int], bool],
-                 viewer: Callable[[int], bool]):
+                 viewer: Callable[[int], bool], hooks: Any = None):
         self.log, self.in_front, self.ours, self.viewer = log, in_front, ours, viewer
         log.allowed = in_front
-        self.hooked = False
-        self.installs = 0
-        self._thread: threading.Thread | None = None
-        self._thread_id = 0
-        self._stop = threading.Event()
+        self.hooks = hooks
+        self._own: Any = None
+
+    @property
+    def hooked(self) -> bool:
+        """Whether the hooks the record rides on are installed now, with the record on them."""
+        hooks = self.hooks if self.hooks is not None else self._own
+        return bool(hooks is not None and hooks.hooked and hooks.recorder is self)
+
+    @property
+    def installs(self) -> int:
+        hooks = self.hooks if self.hooks is not None else self._own
+        return int(getattr(hooks, "installs", 0) or 0)
 
     def start(self) -> None:
         if sys.platform != "win32":
             return
-        self._thread = threading.Thread(target=self._run, name="taslation-dev-input", daemon=True)
-        self._thread.start()
+        if self.hooks is not None:
+            self.hooks.recorder = self
+            return
+        from .capture.turnkeys import Hooks
+
+        self._own = Hooks(self.in_front)
+        self._own.recorder = self
+        self._own.start()
 
     def stop(self) -> None:
-        self._stop.set()
-        if self._thread is not None and self._thread_id:
-            import ctypes
-
-            ctypes.WinDLL("user32").PostThreadMessageW(self._thread_id, 0x0012, 0, 0)  # WM_QUIT
-            self._thread.join(timeout=2)
-            LOG.info("developer measuring: input hooks installed %d times in the session", self.installs)
+        hooks = self.hooks if self.hooks is not None else self._own
+        if hooks is not None and hooks.recorder is self:
+            hooks.recorder = None
+        if self._own is not None:
+            self._own.stop()
+            LOG.info("developer measuring: input hooks installed %d times in the session", self._own.installs)
+            self._own = None
         self.log.flush()
 
-    def _run(self) -> None:  # pragma: no cover - Windows' hooks
-        import ctypes
-        from ctypes import wintypes
+    # (the hooks' recorder: on their thread, never raising into them)
+    def key(self, vk: int) -> None:
+        self.log.key(vk)
 
-        user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")  # (signatures of its own: below)
-        self._thread_id = kernel32.GetCurrentThreadId()
-        LRESULT = ctypes.c_ssize_t
-        HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-        user32.CallNextHookEx.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
-        user32.CallNextHookEx.restype = LRESULT
-        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
-        user32.SetWindowsHookExW.restype = wintypes.HANDLE
-        user32.UnhookWindowsHookEx.argtypes = [wintypes.HANDLE]
-        user32.WindowFromPoint.argtypes = [wintypes.POINT]
-        user32.WindowFromPoint.restype = wintypes.HWND
-        user32.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
-        user32.GetAncestor.restype = wintypes.HWND
-        kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
-        kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+    def press(self, button: str, x: int, y: int, under: int) -> None:
+        self.log.press(button, x, y, self.ours(under))
 
-        class KBD(ctypes.Structure):
-            _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD), ("flags", wintypes.DWORD),
-                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+    def wheel(self, delta: int, under: int) -> None:
+        self.log.wheel(delta, self.viewer(under) or self.ours(under))
 
-        class MOUSE(ctypes.Structure):
-            _fields_ = [("pt", wintypes.POINT), ("mouseData", wintypes.DWORD), ("flags", wintypes.DWORD),
-                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
-
-        hooks: list[Any] = []
-
-        def on_key(code: int, wparam: int, lparam: int) -> int:
-            if code >= 0 and wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                try:
-                    self.log.key(ctypes.cast(lparam, ctypes.POINTER(KBD)).contents.vkCode)
-                except Exception:  # noqa: BLE001 - never in the way of a key
-                    pass
-            return user32.CallNextHookEx(None, code, wparam, lparam)
-
-        def on_mouse(code: int, wparam: int, lparam: int) -> int:
-            if code >= 0 and (wparam in BUTTONS or wparam == WM_MOUSEWHEEL):
-                try:
-                    m = ctypes.cast(lparam, ctypes.POINTER(MOUSE)).contents
-                    under = user32.GetAncestor(user32.WindowFromPoint(m.pt), 2) or 0  # GA_ROOT
-                    if wparam == WM_MOUSEWHEEL:
-                        delta = ctypes.c_short((m.mouseData >> 16) & 0xFFFF).value
-                        self.log.wheel(delta, self.viewer(under) or self.ours(under))
-                    else:
-                        self.log.press(BUTTONS[wparam], m.pt.x, m.pt.y, self.ours(under))
-                except Exception:  # noqa: BLE001 - never in the way of the mouse
-                    pass
-            return user32.CallNextHookEx(None, code, wparam, lparam)
-
-        key_proc, mouse_proc = HOOKPROC(on_key), HOOKPROC(on_mouse)  # (kept alive while the thread runs)
-
-        def install() -> None:
-            hmod = kernel32.GetModuleHandleW(None)
-            k = user32.SetWindowsHookExW(13, key_proc, hmod, 0)  # WH_KEYBOARD_LL
-            m = user32.SetWindowsHookExW(14, mouse_proc, hmod, 0)  # WH_MOUSE_LL
-            hooks[:] = [h for h in (k, m) if h]
-            self.hooked = bool(hooks)
-            self.installs += 1
-            if self.installs == 1:  # (said once: whether the record can work on this computer)
-                LOG.info("developer measuring: input hooks %s", "installed" if len(hooks) == 2 else
-                         f"not installed ({2 - len(hooks)} of 2 refused)")
-
-        def remove() -> None:
-            for h in hooks:
-                user32.UnhookWindowsHookEx(h)
-            hooks.clear()
-            self.hooked = False
-
-        timer = user32.SetTimer(None, 0, WATCH_MS, None)
-        msg = wintypes.MSG()
-        try:
-            while not self._stop.is_set() and user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == 0x0113:  # WM_TIMER: the window in front looked at
-                    want = bool(self.in_front())
-                    if want and not self.hooked:
-                        install()
-                    elif not want and self.hooked:
-                        remove()
-                        self.log.flush()
-                user32.TranslateMessage(ctypes.byref(msg))
-                user32.DispatchMessageW(ctypes.byref(msg))
-        finally:
-            remove()
-            user32.KillTimer(None, timer)
+    def flush(self) -> None:
+        self.log.flush()

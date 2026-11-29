@@ -52,7 +52,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from typing import Callable, NamedTuple, Sequence
+from typing import Any, Callable, NamedTuple, Sequence
 
 import numpy as np
 from PIL import Image
@@ -750,7 +750,33 @@ def _compositor_frame(hwnd: int, client_only: bool) -> Image.Image | None:
     if frame is None or box is None:
         return None
     wgc.fitted(hwnd, (bounds[2] - bounds[0], bounds[3] - bounds[1]))  # (back at a size started over for before: once more)
+    global _last_frame
+    _last_frame = (int(hwnd), frame)
     return frame.image(box)
+
+
+_last_frame: tuple[int, Any] | None = None  # (the window and the `wgc.Frame` the last capture through it was cut from)
+
+
+def captured_frame(hwnd: int) -> Any:
+    """The `wgc.Frame` the last capture of the window *hwnd* (`capture_window`, on the Tk thread) was cut from: its
+    *change* tells which picture it was (`ui.turnfollow`); None when that capture was not the compositor's (PrintWindow,
+    the screen) or was of another window."""
+    last = _last_frame
+    return last[1] if last is not None and last[0] == int(hwnd) else None
+
+
+def frame_image(hwnd: int, frame: Any) -> Image.Image | None:
+    """The client area of the window *hwnd* in *frame*, a `wgc.Frame` held by reference (`wgc.secure`), as an RGB
+    image - what `capture_window` would have given while it was the newest -; None when it is not of the window's size
+    now (resized since) or not Windows. Nothing is captured, started or waited for."""
+    if not IS_WINDOWS or frame is None or not user32.IsWindow(hwnd):
+        return None
+    try:
+        box = wgc.crop_box(frame.size, _frame_bounds(hwnd), _client_box(hwnd))
+    except CaptureError:
+        return None
+    return frame.image(box) if box is not None else None
 
 
 def _dib_to_array(mem_dc: int, bmp: int, width: int, height: int) -> np.ndarray:
@@ -830,6 +856,8 @@ def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: b
     image: its latest frame from Windows.Graphics.Capture, however old (a frame comes only when the window changes),
     which is what the window shows now, blank or not; else `PrintWindow`, else a copy of the screen."""
     _require_windows()
+    global _last_frame
+    _last_frame = None
     if not user32.IsWindow(hwnd):
         raise CaptureError(Message("viewer.gone"))
     drawn = _compositor_frame(hwnd, client_only)

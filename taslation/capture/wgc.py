@@ -26,7 +26,10 @@ viewer and at exit). Only the latest frame is kept, in memory, with the moments 
 (`arrived`: a number each, no pixel); nothing here writes a file. The session is kept by a daemon thread of its own,
 the only one to call the package's control object; the package runs the capture on its thread and calls
 `on_frame_arrived` there, which only copies the frame - or, for a frame of the very bytes of the one before
-(`same_bytes`: one memcmp, cheaper than the copy), keeps that one's copy.
+(`same_bytes`: one memcmp, cheaper than the copy), keeps that one's copy. Listeners are told of each frame there
+(`add_listener`), or of each frame of bytes of its own alone (`add_change_listener`: what the following of the page
+turns wakes on, `ui.turnfollow`); the newest frame may be taken by reference (`secure`: what a turn key secures as the
+page it leaves, on the thread of the low-level hooks, `turnkeys`), its array never written to.
 
 When the package is missing or will not load, or a session fails, `latest` gives None and the caller goes on with
 `PrintWindow`; `route` says which one is in use (`taslation doctor`). A session that fails is tried again after
@@ -74,11 +77,15 @@ Box = tuple[int, int, int, int]  # left, top, right, bottom
 @dataclass(frozen=True)
 class Frame:
     """One frame of the window: *bgra* (height, width, 4), a copy of its own - the one before's array where *same*
-    (the window drew again what it showed: the very bytes of the frame before) -; *seq* counts the session's frames."""
+    (the window drew again what it showed: the very bytes of the frame before) -; *seq* counts the session's frames;
+    *change* is the count of the newest frame of bytes of its own up to this one (this one's, or for a frame of the
+    very bytes of the one before, that of the frame whose bytes it repeats): two frames of one *change* hold the very
+    same picture. Its array is never written to: a frame may be held by reference (`secure`)."""
 
     bgra: np.ndarray
     seq: int
     same: bool = False
+    change: int = 0
 
     @property
     def size(self) -> tuple[int, int]:
@@ -88,6 +95,24 @@ class Frame:
         """The frame, or the part of it in *box* (`crop_box`), as an RGB image."""
         left, top, right, bottom = box if box is not None else (0, 0, *self.size)
         return Image.fromarray(np.ascontiguousarray(self.bgra[top:bottom, left:right, 2::-1]))
+
+
+@dataclass(frozen=True)
+class Held:
+    """The newest frame of a session as `secure` took it, by reference (nothing copied): the frame, when it came
+    (`time.monotonic`; None for none known), the count of the newest frame of bytes of its own (*change*: the frame's
+    own `Frame.change`) and when that one came (*change_at*: the session's first frame counts, when it is the newest
+    of bytes of its own)."""
+
+    frame: Frame
+    at: float | None
+    change: int
+    change_at: float | None
+
+    @property
+    def nbytes(self) -> int:
+        """What holding the frame keeps in memory (its pixels)."""
+        return int(self.frame.bgra.nbytes)
 
 
 def crop_box(size: tuple[int, int], bounds: Box, client: tuple[int, int, int, int] | None = None) -> Box | None:
@@ -156,6 +181,11 @@ class _Session:
         self._arrivals: deque[tuple[int, float]] = deque(maxlen=ARRIVALS_KEPT)  # (frame count, when it came)
         self.same = 0  # its frames of the very bytes of the frame before (`Frame.same`)
         self.changed_at: float | None = None  # when its newest frame of bytes of its own came (None: its first)
+        # (the count of its newest frame of bytes of its own and when it came, its first frame counted: `secure`,
+        # `last_change` - what the following of the turns waits for, `ui.turnfollow`)
+        self.change_seq = 0
+        self.change_at: float | None = None
+        self._frame_at: float | None = None  # (when its newest frame came)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"wgc-{hwnd:x}", daemon=True)
         self._thread.start()
@@ -212,16 +242,20 @@ class _Session:
             # (the last moment the count said the frame before: what a look at the count just then would have found)
             at = time.monotonic()
             self._seq += 1
-            self._frame = Frame(frame, self._seq, same)
             seq = self._seq
+            change = held.change if same and held is not None else seq
+            self._frame = Frame(frame, seq, same, change)
+            self._frame_at = at
             self._arrivals.append((seq, at))
             if same:
                 self.same += 1
-            elif held is not None:
-                self.changed_at = at
+            else:
+                self.change_seq, self.change_at = seq, at
+                if held is not None:
+                    self.changed_at = at
             self._changed.notify_all()
-        for listener in tuple(_listeners):  # (told on the capture's own thread: a listener only takes a note)
-            try:
+        for listener in tuple(_listeners) + (() if same else tuple(_change_listeners)):
+            try:  # (told on the capture's own thread: a listener only takes a note)
                 listener(self.hwnd, seq)
             except Exception:  # noqa: BLE001 - a listener's fault never stops the capture
                 pass
@@ -229,6 +263,14 @@ class _Session:
     def peek(self) -> Frame | None:
         with self._changed:
             return self._frame
+
+    def secure(self) -> Held | None:
+        """The newest frame by reference with when it came and the newest change (`Held`); None before the first."""
+        with self._changed:
+            frame = self._frame
+            if frame is None:
+                return None
+            return Held(frame, self._frame_at, self.change_seq, self.change_at)
 
     def arrived(self, seq: int) -> float | None:
         """When the frame *seq* came (`time.monotonic`: the moment the count went on to it), None when it is not one
@@ -274,6 +316,7 @@ def _options() -> tuple[dict[str, Any], ...]:
 _lock = threading.Lock()
 _session: _Session | None = None
 _listeners: list[Callable[[int, int], None]] = []  # told of every frame: (window, its frame count)
+_change_listeners: list[Callable[[int, int], None]] = []  # ... of every frame of bytes of its own (`Frame.same` False)
 _restarted: tuple[int, tuple[int, int]] | None = None  # the window and its size the session was last started over for
 _api: Any = None
 _why = ""  # why the package cannot be used
@@ -427,6 +470,27 @@ def peek(hwnd: int) -> Frame | None:
     return session.peek()
 
 
+def secure(hwnd: int) -> Held | None:
+    """The newest frame of the running session of the window *hwnd*, by reference - nothing copied, nothing started or
+    waited for -, with when it came and the newest change (`Held`): what a turn of the page secures as the page it
+    leaves (`turnkeys`, on the thread of the low-level hooks: a lock taken for a few attribute reads). None when no
+    session of it runs or it has sent no frame."""
+    session = _session  # (read once: the module's lock is not needed for a reference)
+    if session is None or session.hwnd != hwnd or session.ended:
+        return None
+    return session.secure()
+
+
+def last_change(hwnd: int) -> tuple[int, float | None] | None:
+    """The count of the newest frame of bytes of its own of the running session of the window *hwnd* and when it came
+    (`time.monotonic`; its first frame counts), in memory; None when no session of it runs that has sent a frame."""
+    session = _session
+    if session is None or session.hwnd != hwnd or session.ended or not session.has_frame:
+        return None
+    with session._changed:
+        return session.change_seq, session.change_at
+
+
 def add_listener(listener: Callable[[int, int], None]) -> None:
     """*listener* told of every frame that comes, as (window, frame count), on the capture's thread: it must only take
     a note (set an event) and return."""
@@ -437,6 +501,18 @@ def add_listener(listener: Callable[[int, int], None]) -> None:
 def remove_listener(listener: Callable[[int, int], None]) -> None:
     if listener in _listeners:
         _listeners.remove(listener)
+
+
+def add_change_listener(listener: Callable[[int, int], None]) -> None:
+    """*listener* told as `add_listener`'s, of the frames of bytes of their own alone: none of the frames a window
+    standing still presents anew with the very bytes of the one before (some 43 a second on an owner's viewer)."""
+    if listener not in _change_listeners:
+        _change_listeners.append(listener)
+
+
+def remove_change_listener(listener: Callable[[int, int], None]) -> None:
+    if listener in _change_listeners:
+        _change_listeners.remove(listener)
 
 
 def set_update_ms(ms: int) -> bool:
