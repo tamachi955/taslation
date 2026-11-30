@@ -1,28 +1,29 @@
 """The window's strings for why the OCR readers run where they do (`devices.OCR_NOTES`: the short note under the
-readers' names on Tools > Settings... > System, also printed by ``taslation doctor``): the GPU's memory was short at
-the start, its room is not known, the GPU failed, its memory was let go, or the setting says so. ``ocr_runs_on`` is
-the setting's own name, kept as it is.
+readers' names on Tools > Settings... > System, also printed by ``taslation doctor``): the GPU's memory is too small
+for all of TASlation's parts (the card's capacity, judged once at the start: `taslation.ocr.place`), its room is not
+known, the GPU failed, its memory was let go, or the setting says so. ``ocr_runs_on`` is the setting's own name, kept
+as it is.
 
 Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    "The GPU's memory was short at the start": {
-        "ja": "起動時に VRAM の空き容量が不足していました",
-        "es": "Al iniciar faltaba memoria en la GPU",
-        "pt": "Faltava memória na GPU ao iniciar",
-        "fr": "La mémoire de la GPU manquait au démarrage",
-        "de": "Beim Start reichte der GPU-Speicher nicht",
-        "it": "All'avvio la memoria della GPU non bastava",
-        "nl": "Bij het starten kwam het GPU-geheugen tekort",
-        "pl": "Przy uruchomieniu zabrakło pamięci GPU",
-        "ru": "При запуске не хватило памяти GPU",
-        "tr": "Başlangıçta GPU belleği yetmedi",
-        "id": "Memori GPU kurang saat mulai",
-        "vi": "Lúc khởi động bộ nhớ GPU không đủ",
-        "zh": "启动时 GPU 内存不足",
-        "zh-tw": "啟動時 GPU 記憶體不足",
-        "ko": "시작할 때 GPU 메모리가 부족했습니다",
-        "th": "ตอนเริ่มหน่วยความจำ GPU ไม่พอ",
+    "The GPU's memory is too small for all of TASlation's parts": {
+        "ja": "VRAM の容量が TASlation のすべての部分には足りません",
+        "es": "La memoria de la GPU no alcanza para todas las partes de TASlation",
+        "pt": "A memória da GPU não basta para todas as partes do TASlation",
+        "fr": "La mémoire de la GPU est trop petite pour toutes les parties de TASlation",
+        "de": "Der GPU-Speicher ist für alle Teile von TASlation zu klein",
+        "it": "La memoria della GPU è troppo piccola per tutte le parti di TASlation",
+        "nl": "Het GPU-geheugen is te klein voor alle onderdelen van TASlation",
+        "pl": "Pamięć GPU jest za mała na wszystkie części TASlation",
+        "ru": "Памяти GPU мало для всех частей TASlation",
+        "tr": "GPU belleği TASlation'ın tüm parçaları için yetersiz",
+        "id": "Memori GPU terlalu kecil untuk semua bagian TASlation",
+        "vi": "Bộ nhớ GPU quá nhỏ cho mọi phần của TASlation",
+        "zh": "GPU 内存容量不足以容纳 TASlation 的全部部分",
+        "zh-tw": "GPU 記憶體容量不足以容納 TASlation 的全部部分",
+        "ko": "GPU 메모리가 TASlation의 모든 부분을 담기에 작습니다",
+        "th": "หน่วยความจำ GPU เล็กเกินไปสำหรับทุกส่วนของ TASlation",
     },
     "The room on the GPU is not known": {
         "ja": "GPU の空きがわかりません",

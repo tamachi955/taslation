@@ -384,14 +384,14 @@ def classical_unless_asked(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_real_gpu_measured_for_the_ocr(monkeypatch):
-    """What runs on the GPU is never judged on this machine's GPU or its Ollama: the judgement's facts
-    (`ocr.place.gather`: NVML, /api/ps) are none - as without an NVIDIA GPU: no start's dialog, "auto" keeps the OCR
+    """What runs on the GPU is never judged on this machine's GPU: the judgement's facts (`ocr.place.gather`: the
+    card's capacity by NVML) are none - as without an NVIDIA GPU: no start's dialog, "auto" keeps the OCR
     readers on the CPU wherever torch has CUDA -, and each test starts with no session's plan and no failure
     (`place.reset`); a test of the judgement gives its own facts. The translation model is counted as on a server with
     a q8_0 KV cache and no full-size window cache (`ocr.place.server_cache`: never this machine's variables or its
     NVML), unless a test says otherwise."""
     place.reset()
-    monkeypatch.setattr(place, "gather", lambda settings, memory=None, own=None, ask=True: None)
+    monkeypatch.setattr(place, "gather", lambda settings=None: None)
     monkeypatch.setattr(place, "server_cache", lambda settings: ("q8_0", False))
     yield
     place.reset()

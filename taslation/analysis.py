@@ -4,7 +4,9 @@ One JSON line per page read or shown from the cache (`begin` / `end` round `Pipe
 ``<state dir>/analysis.jsonl`` (`FILE_NAME`; at `MAX_BYTES` the file starts again, the one before kept as
 ``analysis.1.jsonl``), and lines of what the person saw (``"type": "ui"``, written by the window as the next page comes:
 `ui.measure`), of each change they made (``"type": "edit"``), of each page the reader turned past (``"type":
-"turned_past"``) and of each step of the work behind the reader (``"type": "behind"``: see below). A page's line holds:
+"turned_past"``), of each step of the work behind the reader (``"type": "behind"``: see below) and of the start's
+judgement of the GPU's memory (``"type": "gpu"``: the card's capacity, each need, the MiB short as each part goes to
+the processor in turn, the plan - `ocr.place.say_judgement`). A page's line holds:
 
 * ``n`` (the page's number in the session), ``t`` / ``end`` (wall-clock ms at its start and end), ``ms`` (its wall
   time), ``outcome`` ("done", or the exception's class that stopped it), ``ahead`` (a page lettered ahead of its next

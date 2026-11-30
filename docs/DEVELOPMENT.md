@@ -413,9 +413,10 @@ without graphs on the processor through a request) for a measurement.
 
 ### The start's judgement of the GPU's memory against measurement
 
-The judgement (`taslation/ocr/place.py`) adds up each part's own peak as if all came at once, leaves the margin
-(`MARGIN_MIB`, 710: the driver's part and the most other programs were seen to rise at once) and leaves out the
-readers' CUDA graphs first, without asking, where the sum does not fit. Measured on the GTX 1660 Ti (6 GB, 6,144 MiB)
+The judgement (`taslation/ocr/place.py`) adds up each part's own peak as if all came at once, counts it against the
+card's capacity alone - other programs' memory is not read (the owner's decision, 2026-11-30) -, leaves the margin
+(`MARGIN_MIB` = `FLOOR_MIB`, 490: the driver's part of the card) and leaves out the readers' CUDA graphs first,
+without asking, where the sum does not fit. Measured on the GTX 1660 Ti (6 GB, 6,144 MiB)
 on 2026-11-28 as the card's used memory (NVML, every 10 ms) rose with each load, the window's start order, a server of
 the measurement's own with q8_0 and the full window, then pages of made-up two-page spreads at 1920 x 1032 read and
 translated as the window reads them (MiB):
@@ -435,50 +436,75 @@ translated as the window reads them (MiB):
 A page took 450-650 MiB less than the sum counts now, but the parts can come at once and then reach it (past it with
 LaMa's window at its cap, which no screen up to 1,440 px gave), so the sum stays the bound; only the rounding went:
 the translator's to the next 100 MiB (up to 99 more than any load took) and the fifth added to the layout model's
-peak for inputs not measured (it has one input size), 100 MiB in all. On the owner's starts (other programs holding
-1,356, 1,563 and 1,688 MiB: the graphs kept, dropped, dropped) the graphs are kept now where other programs hold up
-to 1,534 MiB (1,434 before) and the box comes past 1,804 (1,704); with a screen taller than 1,440 px 1,244 and 1,514
-(1,144 and 1,414); the starts at 1,563 and 1,688 still go without them, and their readers now stay on the GPU
-through the translator's requests (above). The figure `gpu_free_mb` on a page's line is torch's
+peak for inputs not measured (it has one input size), 100 MiB in all. On the 6 GB card every part counted - CPT and
+the graphs too - leaves 1,794 MiB at the peak (1,504 with a screen taller than 1,440 px): everything goes on the GPU
+at every start, whatever the desktop holds. A 4 GB card is short by 24 MiB with the graphs off and CPT on the
+processor, and asks; Start on the processor then sends the readers there too. The figure `gpu_free_mb` on a page's
+line is torch's
 `mem_get_info`, which on Windows counts this process alone (a fixed part of some 940 MiB and what this process holds:
 4,000-4,170 there while the card had 1.3-1.5 GB free), not the card's.
 
-CPT (manga-ocr-base-CPT-flex) is a part of its own (`place.CPT`), counted at `CPT_MIB`, 530 MiB - PROVISIONAL: its
-weights' 423.2 MiB in fp32 (110,935,974 parameters) and the quarter by which charspot's and nar's measured peak passed
-their weights, until it is measured on the card. Where the start is short with everything, the readers' graphs are
+CPT (manga-ocr-base-CPT-flex) is a part of its own (`place.CPT`), counted at `CPT_MIB`, 450 MiB, measured beside the
+other parts (below: torch's reserved memory at most 442 MiB more with CPT on the GPU; its weights' 423.2 MiB in fp32,
+110,935,974 parameters, among them; it was counted at 530, its weights and a quarter more, before). Where the start is
+short with everything, the readers' graphs are
 left off first, then CPT goes to the processor, both unasked (CPT read there in every session before it had a place on
 the GPU, so a start never asks where it did not ask before), and the graphs come back where the rest has room for them
 then. The order is by the loss: the graphs' is 5-13 ms on every crop the readers read on the GPU, some 150-310 ms on a
 page; CPT's is the time of its few calls - 102 of the 1,601 lines of the sample set, about one call in two pages - on
-the processor (347-723 ms a call in the owner's sessions) against the GPU's (to be measured), which only differs where
-it falls before a page's first line. On the default 6 GB card everything fits up to 1,004 MiB of other programs, CPT
-on the GPU without the graphs up to 1,274, the graphs with CPT on the processor up to 1,534, neither up to 1,804, then
-the box as before. At 1,300, 1,400 and 1,500 MiB of other programs CPT reads on the processor and the graphs are kept
-(944, 844 and 744 MiB left at the peak), at 1,600 the graphs are left off too (914 left); its weights alone do not fit
-beside the rest at 1,400 even without the graphs (404 MiB to spare). Measure it with TASlation closed, numbers only:
+the processor (347-723 ms a call in the owner's sessions; 95-102 ms on the made-up art spreads below) against the
+GPU's (35-38 ms), which only differs where it falls before a page's first line - and on those spreads it showed in
+no page's figures. CPT alone on the card, with TASlation closed, numbers only:
 
     python tools/cpt_gpu_bench.py
 
 (the card's used memory before CUDA, with the context, with CPT's copy and its highest over the reads of the sample
 pages' 12 crops, torch's reserved and allocated memory, ms a call on the GPU and on the CPU, how many lines are the
-same on both). CPT's part as the judgement counts one is the card's highest less what it held with the context alone;
-`CPT_MIB` becomes that, rounded up to 10 MiB, as the other parts' figures are.
+same on both).
 
-What a judgement by the card's capacity alone (every part on the GPU whatever other programs hold) would cost against
-the judgement as it is, with the real translator at work while made-up spreads are read, and where the card's edge
-lies with a process holding dummy memory beside it, idle or computing (numbers only, TASlation closed, a spare port):
+What the judgement by the card's capacity gives beside the desktop's programs, with the real translator at work while
+made-up spreads are read, and where the card's edge lies with a process holding dummy memory beside it, idle or
+computing (numbers only, TASlation closed, a spare port):
 
+    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --spreads 6 --pages art
+    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --spreads 6 --pages art --tall
     python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --loads 3
     python tools/gpu_room_bench.py --port 11437 --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
     python tools/gpu_room_bench.py --port 11437 --rounds B@1600c,T@1600c,B@1600c,T@1600c
 
-(A: CPT on the processor, the rest on the GPU; B: everything on the GPU; T: the judgement of the moment as a command
-settles it; @MIB a filler process holding that much on the card, c computing on it. Each round in a process of its
+(A: CPT on the processor, the rest on the GPU; B: everything on the GPU; L: everything but LaMa; T: the judgement as a
+command settles it; `--pages art` lettering over drawn and toned art, where LaMa erases; `--tall` a 3840 x 2160
+screen, LaMa counted at its tall figure; @MIB a filler process holding that much on the card, c computing on it. Each round in a process of its
 own with its plan settled before any load; per round what the card held before, its
 least free memory over the pages and each program's dedicated and shared memory then, the readers' ms a call beside a
 request or not, the requests' ms to the first piece and the server's prompt time and those that failed, each spread's
 first lettered line, each phase's seconds; `--loads` the translation model's need as `place.KNOWN_TRANSLATORS` was
 measured.)
+
+The rounds behind `CPT_MIB` and the capacity rule (GTX 1660 Ti 6 GB, driver 610.88, Ollama 0.40.19 with q8_0 and the
+full window, torch 2.14.1 cu126, 2026-11-30; the ordinary desktop beside it, 0.8-1.0 GB of the card in other
+programs' hands; 6 made-up art spreads a round at 1920 x 1080, LaMa 8 windows a spread, all 48 on the GPU; MiB and ms,
+medians of the 6 spreads; the card's least free memory by NVML over the pages; this process's dedicated GPU memory as
+Windows counts it, least and most over the pages, its shared memory 80 and the server's 2,065 dedicated and 302 shared
+in every round, from the load on):
+
+| Round | Card used before | Least free | This process | First lettered line | Page | CPT a call | Failed requests |
+|---|---|---|---|---|---|---|---|
+| A (CPT on the processor) | 965 | 1,389 | 1,059-1,429 | 820 | 4,492 | 100 (CPU) | 0 |
+| B (everything on the GPU) | 903 | 1,246 | 1,495-1,849 | 866 | 4,465 | 37 (GPU) | 0 |
+| A | 920 | 1,674 | 1,059-1,429 | 833 | 4,454 | 95 (CPU) | 0 |
+| B | 927 | 1,222 | 1,495-1,861 | 826 | 4,444 | 38 (GPU) | 0 |
+| A | 898 | 1,708 | 1,059-1,429 | 852 | 4,465 | 102 (CPU) | 0 |
+| B | 826 | 1,345 | 1,495-1,861 | 843 | 4,450 | 35 (GPU) | 0 |
+
+On a 3840 x 2160 screen (`--tall`, LaMa counted at `LAMA_TALL_MIB`; 39-42 windows a round, the largest scaled to
+768 x 768 at most) B left the card 904-1,100 MiB free at the least (A 1,458-1,550), this process at most 2,049 MiB
+(188 more than at 1920 x 1080, against 290 more counted), the first lettered line 0.93-1.01 s and a page 9.4-10.1 s
+either way, and no request failed; this process's shared memory stayed at 80 MiB in every round with CPT on the GPU,
+the server's at 302 where the tool told it apart (in four rounds it counted the window manager's memory with
+TASlation's processes: `CardWatch.tree_of` since). With every part on the GPU the card
+kept at least 904 MiB free beside the desktop, above the driver's floor: on the 6 GB card nothing needs to go to the
+processor, and CPT on the GPU costs it 430-450 MiB for nothing a page showed.
 
 The watch decides a frame whose rows of the client
 area hold the very bytes of the frame compared last, with the same sets, box and DPI, as that frame was decided,

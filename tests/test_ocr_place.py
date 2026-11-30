@@ -1,13 +1,16 @@
-"""What runs on the GPU for the session (`taslation.ocr.place`): one judgement at the start - the card's total, less what
-other programs hold, less every part the settings put on the GPU at its measured peak and this process's context, must
-leave the margin free - enough or short by N MiB; short, what does not fit goes to the processor in a fixed order
-(only as many parts as it takes, never one a setting fixed), or the window asks; nothing moves during the session but
-the one-way net of a failure on the GPU; the readers go where the plan has them; the System page and ``taslation
-doctor`` say where they are, why, and what the start found short. Everything here uses stand-ins: no GPU, no model, no
-Ollama but the fake one. (The start's dialog and the window's start: tests/test_gpu_short_dialog.py.)"""
+"""What runs on the GPU for the session (`taslation.ocr.place`): one judgement at the start - the card's capacity, less
+every part the settings put on the GPU at its measured peak and this process's context, must leave the margin free;
+nothing else is read for it (no free memory, no other program) - enough or short by N MiB; short, what does not fit
+goes to the processor in a fixed order (only as many parts as it takes, never one a setting fixed), or the window
+asks; nothing moves during the session but the one-way net of a failure on the GPU; the readers go where the plan has
+them; the System page and ``taslation doctor`` say where they are, why, and what the start found short. Everything
+here uses stand-ins: no GPU, no model, no Ollama but the fake one. (The start's dialog and the window's start:
+tests/test_gpu_short_dialog.py.)"""
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import threading
 import time
 from pathlib import Path
@@ -17,13 +20,13 @@ import pytest
 from conftest import requires_ocr
 from fake_ollama import FakeOllama
 
-from taslation import devices, netguard
+from taslation import analysis, devices, netguard
 from taslation.config import ConfigError, Settings
 from taslation.devices import stage_devices
 from taslation.ocr import place, readers
 from taslation.ocr.place import (CHARSPOT_MIB, CONTEXT_MIB, CPT, CPT_MIB, FLOOR_MIB, KNOWN_TRANSLATORS, LAMA_MIB,
                                  LAMA_TALL_MIB, LAYOUT_MIB, LAMA, LAYOUT, MARGIN_MIB, NAR_MIB, READERS,
-                                 READERS_GRAPHS_MIB, SWAY_MIB, TRANSLATOR,
+                                 READERS_GRAPHS_MIB, TRANSLATOR,
                                  DeviceModels, GpuFacts, Need, Placement, Plan, judge, left_at_peak, short_by)
 
 OCR = CHARSPOT_MIB + NAR_MIB
@@ -31,8 +34,12 @@ ASKED = (READERS, LAMA, LAYOUT, TRANSLATOR)  # (what could go to the processor, 
 PLAMO_NAME = "taslation-plamo3-translate-2b"
 PLAMO = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", False)][0]  # (a server without the window cache)
 PLAMO_WINDOW = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", True)][0]  # (the default: with it, on a 6 GB card)
+QWEN = KNOWN_TRANSLATORS[("qwen3.5:4b", 16384)][("q8_0", True)][0]  # (the chat model: Portuguese (Brazil), Turkish)
 GPU = "NVIDIA Test GPU"
 REAL_GATHER = place.gather  # (taken before conftest's stand-in is put in its place for every test)
+# the smallest card with room for `_needs()` (PLaMo with the window cache, charspot and nar, LaMa, the layout model:
+# 3530 MiB, the context 100, the margin 490): a card EDGE - N MiB is short by N
+EDGE = PLAMO_WINDOW + OCR + LAMA_MIB + LAYOUT_MIB + CONTEXT_MIB + MARGIN_MIB
 
 
 @pytest.fixture(autouse=True)
@@ -58,45 +65,101 @@ def _needs(translator=PLAMO_WINDOW, ocr=OCR, lama=LAMA_MIB, layout=LAYOUT_MIB, f
     return [Need(part, mib, part in fixed, extra) for part, mib, extra in parts if mib]
 
 
-def _card(others: int, total: int = 6144) -> GpuFacts:
-    """A card with *others* MiB held by other programs, nothing of TASlation's on it yet."""
-    return GpuFacts(total=total, used=others)
+def _every(**kw) -> list[Need]:
+    """What the default settings put on the GPU with all three readers installed: `_needs` with the readers' graphs
+    and CPT."""
+    return _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB, **kw)
+
+
+def _card(total: int = 6144) -> GpuFacts:
+    """A card of *total* MiB: all the judgement reads of it."""
+    return GpuFacts(total=total)
 
 
 # ------------------------------------------------------------------ the judgement
-def test_left_at_the_peak_is_the_card_less_other_programs_every_need_and_this_process_s_context():
-    assert left_at_peak(_card(1325), _needs()) == 6144 - 1325 - (PLAMO_WINDOW + OCR + LAMA_MIB + LAYOUT_MIB) - CONTEXT_MIB
-    assert left_at_peak(_card(1325), _needs(ocr=0, lama=0, layout=0)) == 6144 - 1325 - PLAMO_WINDOW  # (no torch part)
+def test_left_at_the_peak_is_the_card_s_capacity_less_every_need_and_this_process_s_context():
+    assert left_at_peak(_card(), _needs()) == 6144 - (PLAMO_WINDOW + OCR + LAMA_MIB + LAYOUT_MIB) - CONTEXT_MIB
+    assert left_at_peak(_card(), _needs(ocr=0, lama=0, layout=0)) == 6144 - PLAMO_WINDOW  # (no torch part)
+    assert short_by(_card(EDGE), _needs()) == 0 and short_by(_card(EDGE - 1), _needs()) == 1
 
 
-def test_other_programs_are_the_used_memory_less_what_is_taslation_s_own():
-    facts = GpuFacts(total=6144, used=4000, own=500, translator_now=1900)
-    assert facts.others == 1600
-    assert left_at_peak(facts, _needs()) == left_at_peak(_card(1600), _needs())  # (counted once, at its need)
-    assert GpuFacts(total=6144, used=100, own=500).others == 0
+def test_the_card_s_capacity_is_all_that_is_read_of_it(tmp_path, monkeypatch):
+    """Nothing of the moment goes into the judgement: not the card's used or free memory, not this process's, not what
+    Ollama holds - the same card is judged the same whatever other programs hold, before a load or after it."""
+    assert [f.name for f in dataclasses.fields(GpuFacts)] == ["total"]
+    monkeypatch.setattr(place, "_translator_need", lambda *a, **k: pytest.fail("Ollama was asked for the facts"))
+    s = _settings(tmp_path)
+    for used in (300, 2700, 5900):  # (the desktop alone, a browser and a game, a card past full)
+        monkeypatch.setattr(devices, "nvml_usage_mib", lambda used=used: (6144, used))
+        assert REAL_GATHER(s) == GpuFacts(6144) and place.card_total() == 6144
+    for gone in ("SWAY_MIB", "snapshot", "own_mib", "card_memory", "wait_freed", "FREED_S", "FREED_SHARE",
+                 "other_models", "Loaded", "say_facts"):
+        assert not hasattr(place, gone), gone
 
 
-def test_the_margin_is_the_driver_s_part_and_how_far_other_programs_rose_at_once():
-    from pathlib import Path
+def test_no_nvidia_gpu_has_no_capacity_and_no_facts(tmp_path, monkeypatch):
+    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: None)
+    monkeypatch.setattr(place.sys, "platform", "win32")  # (Windows: torch's figure is this process's alone)
+    assert place.card_total() is None and REAL_GATHER(_settings(tmp_path)) is None
 
+
+def test_the_margin_is_the_driver_s_floor_alone():
+    """Of the margin of before - the driver's floor and how far other programs' memory rose at once - the floor is
+    left: TASlation's own count is kept that far under the card's capacity; other programs are not counted."""
     manual = (Path(__file__).resolve().parents[1] / "docs" / "MANUAL.md").read_text(encoding="utf-8")
-    assert (FLOOR_MIB, SWAY_MIB, MARGIN_MIB) == (490, 220, 710)
-    assert round(MARGIN_MIB * place.MiB / 1e8) * 100 == 700 and "with about 700 MB left over" in manual
+    assert (FLOOR_MIB, MARGIN_MIB) == (490, 490)
+    assert round(MARGIN_MIB * place.MiB / 1e8) * 100 == 500 and "about 500 MB of it left free" in manual
 
 
-def test_the_default_6_gb_card_is_enough_up_to_1804_mib_of_other_programs():
-    """The machine the figures were measured on: PLaMo with the window cache, both readers, LaMa and the layout model
-    need 3530 MiB and the context 100; with the 710 MiB margin that leaves room for 1804 MiB of other programs (1704
-    before the translator was counted to 10 MiB of its measured load and the layout model at its one input's peak). One
-    MiB more is short by 1; a screen taller than 1440 px (LaMa's larger windows) moves the mark to 1514; a server
-    without the window cache to 1934."""
-    assert short_by(_card(1804), _needs()) == 0 and short_by(_card(1805), _needs()) == 1
-    assert short_by(_card(2000), _needs()) == 196
-    tall = _needs(lama=LAMA_TALL_MIB)
-    assert short_by(_card(1514), tall) == 0 and short_by(_card(1515), tall) == 1
-    plain = _needs(translator=PLAMO)
-    assert short_by(_card(1934), plain) == 0 and short_by(_card(1935), plain) == 1
-    assert short_by(_card(1804, total=8192), _needs()) == 0 and short_by(_card(3852, total=8192), _needs()) == 0
+def test_a_6_gb_card_puts_everything_on_the_gpu():
+    """The owner's card (GTX 1660 Ti, 6 GB), as the A/B rounds of 2026-11-30 found it: every part on the GPU, the
+    readers' graphs and CPT among them, nothing asked - on a screen up to 1440 px and on a taller one (LaMa's larger
+    windows); the chat model of two languages leaves the graphs off and CPT on the processor, unasked."""
+    plan = judge(_card(), _every())
+    assert plan == Plan((TRANSLATOR, READERS, CPT, LAMA, LAYOUT), (), 0, 1794, place.ROOM, place.TO_PROCESSOR)
+    assert plan.graphs and not plan.asks
+    tall = judge(_card(), _every(lama=LAMA_TALL_MIB))
+    assert tall.cpu == () and tall.graphs and tall.left == 1504 and tall.why == place.ROOM
+    plain = judge(_card(), _every(translator=PLAMO))  # (a server without the window cache)
+    assert plain.cpu == () and plain.left == 1924
+    chat = judge(_card(), _every(translator=QWEN))
+    assert chat.cpu == (CPT,) and not chat.graphs and not chat.asks and chat.why == place.ROOM and chat.left == 644
+
+
+@pytest.mark.parametrize("total", [8192, 10240, 12288, 16384, 24576])
+def test_8_gb_and_more_puts_everything_on_the_gpu(total):
+    plan = judge(_card(total), _every(lama=LAMA_TALL_MIB))
+    assert plan.cpu == () and plan.graphs and plan.why == place.ROOM and plan.short == 0
+    assert judge(_card(total), _every(translator=QWEN, lama=LAMA_TALL_MIB)).cpu == ()
+
+
+def test_a_4_gb_card_and_smaller_send_the_parts_to_the_processor_in_their_order():
+    """4 GB: the readers' graphs off and CPT on the processor unasked, still 24 MiB short - the start asks, and Start
+    on the processor sends the readers there too; smaller cards send LaMa, the layout model and at last the translation
+    model, in that order, only as many as it takes."""
+    four = judge(_card(4096), _every())
+    assert four.why == place.SHORT and four.asks and four.short == 24 and four.cpu == (CPT,) and not four.graphs
+    assert four.could == ASKED and four.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT)
+    for total, cpu in ((4096, (CPT, READERS)), (3072, (CPT, READERS, LAMA)), (2560, (CPT, READERS, LAMA, LAYOUT)),
+                       (2048, place.TO_PROCESSOR)):
+        plan = judge(_card(total), _every(), "processor")
+        assert plan.cpu == cpu and plan.why == place.PROCESSOR and not plan.asks, total
+        assert plan.gpu == tuple(p for p in (TRANSLATOR, READERS, LAMA, LAYOUT) if p not in cpu), total
+    assert devices.parts_text(judge(_card(4096), _every(), "processor").cpu) == "the OCR readers"
+
+
+def test_a_card_whose_capacity_is_not_known_starts_as_before_on_the_processor(tmp_path, monkeypatch):
+    """No figure of the card (no NVML; not Windows and torch's CUDA not up): nothing judged, nothing asked - the
+    readers on the processor (`UNKNOWN`), LaMa and the layout model as the settings say, as a start was without one."""
+    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: None)
+    monkeypatch.setattr(place.sys, "platform", "win32")
+    monkeypatch.setattr(place, "gather", REAL_GATHER)
+    monkeypatch.setattr(place, "needs", lambda *a, **k: pytest.fail("the needs were counted without a card"))
+    s = _settings(tmp_path)
+    assert place.plan_for(s) == Plan(why=place.NO_GPU) and not place.plan_for(s).asks
+    assert place.readers_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
+    assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
+    assert place.on_gpu(LAMA) and place.on_gpu(LAYOUT) and devices.plan_text() == ""
 
 
 def test_the_page_models_are_counted_at_their_measured_peaks():
@@ -110,99 +173,80 @@ def test_the_page_models_are_counted_at_their_measured_peaks():
 
 
 def test_the_readers_cuda_graphs_are_left_off_unasked_where_the_room_is_short_with_them():
-    """On the default 6 GB card the graphs have room up to 1534 MiB of other programs (1804 less their 270); with more,
-    the readers stay on the GPU without them, nothing asked, the rest judged as without graphs: still enough up to
-    1804, short beyond as ever (and asked about, short by what it lacks without them). Starts on the 6 GB card the
-    figures were measured on, by the other programs' memory they found (1356, 1563 and 1688 MiB in three starts of
-    the program, 1382 and 1454 in two measuring runs): kept in the first and the measuring runs' (before: the first and
-    1382 only), left off at 1563 and 1688."""
+    """A card with room for everything but the graphs' 270 MiB: the readers stay on the GPU without them, nothing
+    asked, the rest judged as without graphs - enough down to `EDGE`, short below it as ever (and asked about, short by
+    what it lacks without them)."""
     with_graphs = _needs(graphs=READERS_GRAPHS_MIB)
     assert READERS_GRAPHS_MIB == 270
-    room = judge(_card(1534), with_graphs)
+    room = judge(_card(EDGE + 270), with_graphs)
     assert room.graphs and room.why == place.ROOM and room.left == MARGIN_MIB and READERS in room.gpu
-    bare = judge(_card(1535), with_graphs)
+    bare = judge(_card(EDGE + 269), with_graphs)
     assert not bare.graphs and bare.why == place.ROOM and not bare.asks and READERS in bare.gpu
-    assert bare.short == 0 and bare.left == MARGIN_MIB + 1804 - 1535
-    assert judge(_card(1804), with_graphs) == Plan((TRANSLATOR, READERS, LAMA, LAYOUT), (), 0, MARGIN_MIB, place.ROOM,
+    assert bare.short == 0 and bare.left == MARGIN_MIB + 269
+    assert judge(_card(EDGE), with_graphs) == Plan((TRANSLATOR, READERS, LAMA, LAYOUT), (), 0, MARGIN_MIB, place.ROOM,
                                                    ASKED, graphs=False)
-    short = judge(_card(1805), with_graphs)
+    short = judge(_card(EDGE - 1), with_graphs)
     assert short.asks and short.short == 1 and not short.graphs
-    assert judge(_card(1805), _needs()).graphs  # (no graphs counted, none left off: a plan's default)
-    kept = [judge(_card(others), with_graphs).graphs for others in (1356, 1382, 1454, 1563, 1688)]
-    assert kept == [True, True, True, False, False]  # (the 21:06, two of today's, 21:12 and 22:02 starts' others)
+    assert judge(_card(EDGE - 1), _needs()).graphs  # (no graphs counted, none left off: a plan's default)
 
 
 def test_where_parts_go_to_the_processor_the_graphs_stay_if_the_rest_has_room_for_them():
-    moved = judge(_card(1805), _needs(graphs=READERS_GRAPHS_MIB), "processor")
+    moved = judge(_card(EDGE - 1), _needs(graphs=READERS_GRAPHS_MIB), "processor")
     assert moved.cpu == (READERS,) and not moved.graphs  # (the readers on the processor: no graphs there)
-    fixed = judge(_card(1805), _needs(graphs=READERS_GRAPHS_MIB, fixed=(READERS,)), "processor")
+    fixed = judge(_card(EDGE - 1), _needs(graphs=READERS_GRAPHS_MIB, fixed=(READERS,)), "processor")
     assert fixed.cpu == (LAMA,) and READERS in fixed.gpu and fixed.graphs  # (LaMa's room holds them)
-    assert fixed.left == left_at_peak(_card(1805), _needs(lama=0, graphs=READERS_GRAPHS_MIB))
-    tight = judge(_card(1804 + LAMA_MIB), _needs(graphs=READERS_GRAPHS_MIB, fixed=(READERS,)), "processor")
+    assert fixed.left == left_at_peak(_card(EDGE - 1), _needs(lama=0, graphs=READERS_GRAPHS_MIB))
+    tight = judge(_card(EDGE - LAMA_MIB), _needs(graphs=READERS_GRAPHS_MIB, fixed=(READERS,)), "processor")
     assert tight.cpu == (LAMA,) and not tight.graphs and tight.left == MARGIN_MIB
 
 
 def test_cpt_goes_to_the_processor_unasked_after_the_graphs_where_the_room_is_short_with_it():
-    """CPT is a part of its own at its provisional figure (its weights' 423.2 MiB and a quarter more, to be measured),
-    the first of `TO_PROCESSOR`, and goes there without asking (on the processor is how every session read with it
-    before): where the start is short with everything, the readers' graphs are left off first, then CPT goes, the
-    graphs kept after all where the rest has room for them. On the default 6 GB card: everything up to 1004 MiB of
-    other programs (1534 less CPT's 530); CPT on the GPU without the graphs up to 1274 (1804 less 530); CPT on the
-    processor with the graphs up to 1534, without them up to 1804; from 1805 short as ever, asked about by what the
-    rest lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
-    assert CPT_MIB == 530 and -(-round(110_935_974 * 4 / place.MiB * 1.25) // 10) * 10 == CPT_MIB
-    both = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
-    everything = judge(_card(1004), both)
+    """CPT is a part of its own at its measured figure (442 MiB of this process at most beside the rest, its weights'
+    423.2 among them, 2026-11-30), the first of `TO_PROCESSOR`, and goes there without asking (on the processor it
+    cost the made-up art spreads nothing measurable): where the start is short with everything, the readers' graphs are
+    left off first, then CPT goes, the graphs kept after all where the rest has room for them. Everything with 4840 MiB
+    of the card (the 6 GB card has 1304 to spare); CPT on the GPU without the graphs down to 4570; CPT on the processor
+    with the graphs down to 4390, without them down to `EDGE`; below it short as ever, asked about by what the rest
+    lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
+    assert CPT_MIB == 450 and -(-442 // 10) * 10 == CPT_MIB
+    both = _every()
+    everything = judge(_card(4840), both)
     assert everything.gpu == (TRANSLATOR, READERS, CPT, LAMA, LAYOUT) and everything.cpu == () and everything.graphs
     assert everything.left == MARGIN_MIB and everything.why == place.ROOM and everything.could == place.TO_PROCESSOR
-    for others, gpu, graphs, left in ((1005, True, False, MARGIN_MIB + 1274 - 1005),
-                                      (1274, True, False, MARGIN_MIB), (1275, False, True, MARGIN_MIB + 1534 - 1275),
-                                      (1534, False, True, MARGIN_MIB), (1535, False, False, MARGIN_MIB + 1804 - 1535),
-                                      (1804, False, False, MARGIN_MIB)):
-        plan = judge(_card(others), both)
-        assert (CPT in plan.gpu, plan.graphs, plan.left) == (gpu, graphs, left), others
-        assert plan.cpu == (() if gpu else (CPT,)) and READERS in plan.gpu and plan.why == place.ROOM, others
-        assert plan.short == 0 and not plan.asks, others
-    short = judge(_card(1805), both)
+    for total, gpu, graphs, left in ((4839, True, False, MARGIN_MIB + 269), (4570, True, False, MARGIN_MIB),
+                                     (4569, False, True, MARGIN_MIB + 179), (4390, False, True, MARGIN_MIB),
+                                     (4389, False, False, MARGIN_MIB + 269), (EDGE, False, False, MARGIN_MIB)):
+        plan = judge(_card(total), both)
+        assert (CPT in plan.gpu, plan.graphs, plan.left) == (gpu, graphs, left), total
+        assert plan.cpu == (() if gpu else (CPT,)) and READERS in plan.gpu and plan.why == place.ROOM, total
+        assert plan.short == 0 and not plan.asks, total
+    short = judge(_card(EDGE - 1), both)
     assert short.why == place.SHORT and short.short == 1 and short.asks and short.cpu == (CPT,) and not short.graphs
     assert short.could == ASKED and short.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT)
-    offer = judge(_card(1805), both, "processor")
+    offer = judge(_card(EDGE - 1), both, "processor")
     assert offer.cpu == (CPT, READERS) and offer.gpu == (TRANSLATOR, LAMA, LAYOUT) and offer.short == 1
     assert devices.parts_text(offer.cpu) == "the OCR readers"  # (all three: CPT went before them)
     assert devices.parts_text((CPT,)) == "manga-ocr-base-CPT-flex"
-
-
-def test_this_card_with_cpt_at_the_other_programs_memory_of_its_starts():
-    """The owner's 6 GB card (1,400 MiB of other programs at idle, the graphs kept up to 1,534): with CPT's
-    provisional figure CPT stays on the processor from 1,300 to 1,600 MiB, the graphs kept up to 1,500 and left off at
-    1,600, and nothing is asked. Its weights alone (424 MiB) do not fit beside the rest at 1,400 even without the
-    graphs (404 MiB to spare there)."""
-    both = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
-    table = {others: (CPT in plan.gpu, plan.graphs, plan.asks, plan.left)
-             for others, plan in ((o, judge(_card(o), both)) for o in (1300, 1400, 1500, 1600))}
-    assert table == {1300: (False, True, False, 944), 1400: (False, True, False, 844),
-                     1500: (False, True, False, 744), 1600: (False, False, False, 914)}
-    assert left_at_peak(_card(1400), _needs()) - MARGIN_MIB == 404 < 424
 
 
 def test_cpt_fixed_by_the_setting_never_goes_and_a_forced_start_leaves_it_to_the_processor():
     """``ocr_runs_on`` "gpu" fixes CPT with the readers: never sent to the processor, nothing asked, the start goes on
     short as the settings say. Forced by another part (a number of layers for the translation model), CPT not fixed
     goes to the processor unasked as ever."""
-    fixed = judge(_card(1400), _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB, fixed=(READERS, CPT)), "processor")
+    fixed = judge(_card(4524), _every(fixed=(READERS, CPT)), "processor")
     assert CPT in fixed.gpu and fixed.cpu == (LAMA,) and fixed.forced and not fixed.asks
-    forced = judge(_card(2000), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,)))
+    forced = judge(_card(EDGE - 196), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,)))
     assert forced.cpu == (CPT,) and forced.why == place.SHORT and forced.short == 196 and not forced.asks
 
 
 def test_enough_puts_everything_on_the_gpu_and_asks_nothing():
-    plan = judge(_card(1804), _needs())
+    plan = judge(_card(EDGE), _needs())
     assert plan == Plan((TRANSLATOR, READERS, LAMA, LAYOUT), (), 0, MARGIN_MIB, place.ROOM, ASKED)
     assert not plan.asks
 
 
 def test_short_asks_with_everything_where_the_settings_put_it_until_answered():
-    plan = judge(_card(2000), _needs())
+    plan = judge(_card(EDGE - 196), _needs())
     assert plan.why == place.SHORT and plan.short == 196 and plan.asks and plan.cpu == ()
     assert plan.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT)
 
@@ -215,28 +259,29 @@ def test_the_processor_takes_only_as_many_parts_as_it_takes_least_loss_first():
                          (OCR + LAMA_MIB, (READERS, LAMA)), (OCR + LAMA_MIB + 1, (READERS, LAMA, LAYOUT)),
                          (OCR + LAMA_MIB + LAYOUT_MIB + CONTEXT_MIB, (READERS, LAMA, LAYOUT)),
                          (OCR + LAMA_MIB + LAYOUT_MIB + CONTEXT_MIB + 1, (READERS, LAMA, LAYOUT, TRANSLATOR))):
-        plan = judge(_card(1804 + short), _needs(), "processor")
+        plan = judge(_card(EDGE - short), _needs(), "processor")
         assert plan.cpu == moved and plan.why == place.PROCESSOR and plan.short == short, short
         assert plan.gpu == tuple(p for p in (TRANSLATOR, READERS, LAMA, LAYOUT) if p not in moved)
         assert not plan.asks
-    everything = judge(_card(6000), _needs(), "processor")  # (nothing fits: all of it on the processor)
-    assert everything.cpu == ASKED and everything.gpu == () and everything.short == 6000 - 1804
-    with_cpt = judge(_card(6000), _needs(cpt=CPT_MIB), "processor")
-    assert with_cpt.cpu == place.TO_PROCESSOR and with_cpt.gpu == () and with_cpt.short == 6000 - 1804
+    everything = judge(_card(512), _needs(), "processor")  # (nothing fits: all of it on the processor)
+    assert everything.cpu == ASKED and everything.gpu == () and everything.short == EDGE - 512
+    with_cpt = judge(_card(512), _needs(cpt=CPT_MIB), "processor")
+    assert with_cpt.cpu == place.TO_PROCESSOR and with_cpt.gpu == () and with_cpt.short == EDGE - 512
 
 
 def test_a_part_a_setting_fixes_is_counted_and_never_sent_to_the_processor():
     """A setting that forces a part onto the GPU never asks: the start goes on short as the settings say; with
     ``gpu_short`` "processor" the other parts go to the processor as ever."""
     for fixed in ((READERS,), (TRANSLATOR,)):  # (``ocr_runs_on`` "gpu"; a number of layers in ``ollama_num_gpu``)
-        asked = judge(_card(2000), _needs(fixed=fixed))
+        asked = judge(_card(EDGE - 196), _needs(fixed=fixed))
         assert asked.why == place.SHORT and asked.short == 196 and asked.forced and not asked.asks and not asked.cpu
-    plan = judge(_card(2000), _needs(fixed=(READERS,)), "processor")
+    plan = judge(_card(EDGE - 196), _needs(fixed=(READERS,)), "processor")
     assert plan.cpu == (LAMA,) and READERS in plan.gpu and plan.could == (LAMA, LAYOUT, TRANSLATOR)
-    assert not judge(_card(2000), _needs()).forced and judge(_card(2500), _needs(ocr=0)).asks  # ("cpu" forces nothing)
+    assert not judge(_card(EDGE - 196), _needs()).forced
+    assert judge(_card(EDGE - OCR - 276), _needs(ocr=0)).asks  # ("cpu" forces nothing)
     every = _needs(fixed=(TRANSLATOR, READERS, LAMA, LAYOUT))
     for choice in ("ask", "processor"):
-        fixed = judge(_card(2000), every, choice)  # (nothing could go: nothing asked, nothing moved)
+        fixed = judge(_card(EDGE - 196), every, choice)  # (nothing could go: nothing asked, nothing moved)
         assert fixed.why == place.SHORT and fixed.short == 196 and not fixed.asks and fixed.cpu == ()
 
 
@@ -247,34 +292,46 @@ def test_no_nvidia_gpu_judges_and_asks_nothing(tmp_path):
     assert place.make_plan(_settings(tmp_path), "processor", facts=lambda s: None) == Plan(why=place.NO_GPU)
 
 
-def test_a_plan_is_made_on_the_facts_of_the_moment_and_the_needs_of_the_settings(tmp_path, monkeypatch):
+def test_a_plan_is_made_on_the_card_s_capacity_and_the_needs_of_the_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs())
     s = _settings(tmp_path)
-    assert place.make_plan(s, facts=lambda _s: _card(1804)).why == place.ROOM
-    assert place.make_plan(s, facts=lambda _s: _card(2000)).asks
-    assert place.make_plan(s, "processor", facts=lambda _s: _card(2000)).cpu == (READERS,)
+    assert place.make_plan(s, facts=lambda _s: _card(EDGE)).why == place.ROOM
+    assert place.make_plan(s, facts=lambda _s: _card(EDGE - 196)).asks
+    assert place.make_plan(s, "processor", facts=lambda _s: _card(EDGE - 196)).cpu == (READERS,)
 
 
 def test_a_judgement_says_what_it_stood_on_in_numbers(tmp_path, monkeypatch, caplog):
-    """Two starts that judged otherwise are told apart by the log alone: what other programs held, each need (LaMa's
-    tall figure, the translator's by the window cache, the readers' graphs), the context - numbers, no names."""
-    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs(graphs=READERS_GRAPHS_MIB,
-                                                                                      cpt=CPT_MIB))
-    facts = GpuFacts(total=6144, used=3700, own=0, translator_now=PLAMO_WINDOW, answered=True,
-                     loaded=(place.Loaded("someones-model:7b", 900, False),))
-    with caplog.at_level("INFO", logger="taslation.ocr.place"):
-        place.settle(place.make_plan(_settings(tmp_path), facts=lambda _s: facts))
+    """Two starts that judged otherwise are told apart by the log alone, and by the analysis log's ``gpu`` line: the
+    card's capacity, each need (LaMa's tall figure, the translator's by the window cache, the readers' graphs), the
+    context and the margin, what is left and short, and the MiB short as each part goes to the processor in turn - the
+    graphs first, then `TO_PROCESSOR`'s order -, the outcome: numbers and the program's own names."""
+    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _every())
+    analysis.start(tmp_path, "on")
+    try:
+        with caplog.at_level("INFO", logger="taslation.ocr.place"):
+            place.settle(place.make_plan(_settings(tmp_path), facts=lambda _s: _card(4524)))
+        (line,) = [r for r in analysis.records() if r.get("type") == "gpu"]
+    finally:
+        analysis.stop()
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("the GPU at the judgement")]
     assert said == [
-        f"the GPU at the judgement: total 6144 MiB, used 3700 (this process 0, the translation model {PLAMO_WINDOW}, "
-        f"other programs {3700 - PLAMO_WINDOW}; Ollama answered; other models there 900); needs translator "
-        f"{PLAMO_WINDOW}, readers {OCR + READERS_GRAPHS_MIB} (graphs {READERS_GRAPHS_MIB}), cpt {CPT_MIB}, lama "
-        f"{LAMA_MIB}, layout {LAYOUT_MIB}, the context {CONTEXT_MIB}"]
-    assert "someones-model" not in said[0]
+        f"the GPU at the judgement: capacity 4524 MiB; needs translator {PLAMO_WINDOW}, readers "
+        f"{OCR + READERS_GRAPHS_MIB} (graphs {READERS_GRAPHS_MIB}), cpt {CPT_MIB}, lama {LAMA_MIB}, layout {LAYOUT_MIB}, "
+        f"the context {CONTEXT_MIB}, the margin {MARGIN_MIB}; left 174 MiB at the peak, short by 316; short with each "
+        f"part on the processor in turn: graphs 46, cpt 0, readers 0, lama 0, layout 0, translator 0; the plan: "
+        f"translator, readers, lama, layout on the GPU, cpt on the processor (room, graphs kept, 624 MiB left)"]
+    assert {k: v for k, v in line.items() if k not in ("v", "t")} == {
+        "type": "gpu", "capacity": 4524, "context": CONTEXT_MIB, "margin": MARGIN_MIB, "choice": "ask",
+        "needs": [["translator", PLAMO_WINDOW], ["readers", OCR + READERS_GRAPHS_MIB], ["cpt", CPT_MIB],
+                  ["lama", LAMA_MIB], ["layout", LAYOUT_MIB]],
+        "graphs_mib": READERS_GRAPHS_MIB, "fixed": [], "left": 174, "short": 316,
+        "short_after": [["graphs", 46], ["cpt", 0], ["readers", 0], ["lama", 0], ["layout", 0], ["translator", 0]],
+        "gpu": ["translator", "readers", "lama", "layout"], "cpu": ["cpt"], "why": "room", "graphs": True,
+        "plan_short": 0, "plan_left": 624}
+    assert json.dumps(line)  # (numbers and names only: what the log keeps)
     settled = [r.getMessage() for r in caplog.records if r.getMessage().startswith("the GPU for this session")]
     assert settled == ["the GPU for this session: translator, readers, lama, layout on the GPU, cpt on the processor "
-                       "for the room (room); short by 0 MiB at the start, 884 MiB left at the peak; the readers "
-                       "without their CUDA graphs for the room"]
+                       "for the room (room); short by 0 MiB at the start, 624 MiB left at the peak"]
 
 
 # ------------------------------------------------------------------ what the settings put on the GPU
@@ -283,7 +340,7 @@ def page_models(monkeypatch):
     """LaMa and the layout model on the GPU by the pipeline's rules, a screen of 1080 px, PLaMo's need as measured."""
     monkeypatch.setattr(place, "page_models_on_gpu", lambda settings: (True, True))
     monkeypatch.setattr(place, "tall_screen", lambda: False)
-    monkeypatch.setattr(place, "_translator_need", lambda s, cache=None, ask=True: (PLAMO_WINDOW, 0, True))
+    monkeypatch.setattr(place, "_translator_need", lambda s, cache=None, ask=True: PLAMO_WINDOW)
 
 
 def test_the_needs_follow_the_settings(tmp_path, monkeypatch, page_models):
@@ -337,7 +394,7 @@ def test_page_models_follow_the_pipeline_s_rules(tmp_path, monkeypatch):
     assert place.page_models_on_gpu(_settings(tmp_path, erase_mode="classic", detect_model="on")) == (False, True)
 
 
-# ------------------------------------------------------------------ the facts
+# ------------------------------------------------------------------ the translation model's need
 @pytest.fixture
 def ollama():
     with FakeOllama() as fake:
@@ -349,134 +406,50 @@ def ollama():
             netguard.uninstall()
 
 
-def test_the_facts_are_the_card_s_memory_this_process_s_and_the_model_s_now(tmp_path, monkeypatch, ollama):
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, 4000))
-    monkeypatch.setattr(place, "own_mib", lambda: 500)
+def test_a_model_loaded_as_asked_needs_what_its_load_was_measured_to_add(tmp_path, ollama):
+    """/api/ps leaves out the runner's own memory (PLaMo's load added 2065 MiB to the card's used memory, /api/ps said
+    1956): a model loaded as the requests ask for it needs what a load of that size was measured to add, runner and
+    all - the same as before it loads, to the 10 MiB the need is rounded up to."""
     s = _settings(tmp_path, ollama_url=ollama.url)
+    assert place.needs(s, cuda=False) == [Need(TRANSLATOR, PLAMO)]  # (not loaded: the server's cache, q8_0 here)
     ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 1956 * place.MiB
-    facts = REAL_GATHER(s)
-    # (the model's need on the card now: what its load was measured to add with the cache of that size, runner and all)
-    assert facts == GpuFacts(total=6144, used=4000, own=500, translator_now=PLAMO_WINDOW, answered=True)
-    assert facts.others == 4000 - 500 - PLAMO_WINDOW
+    ollama.size = 2050500853  # (/api/ps's size measured with q8_0 and the full window)
+    assert place.needs(s, cuda=False) == [Need(TRANSLATOR, PLAMO_WINDOW)]
     assert not ollama.loads  # (/api/ps only: nothing was loaded to find out)
 
 
-def test_with_the_model_loaded_its_runner_s_own_memory_is_counted_once(tmp_path, monkeypatch, ollama):
-    """/api/ps leaves out the runner's own memory (PLaMo's load added 2065 MiB to the card's used memory, /api/ps said
-    1956): counted in the need and on the card as the need's, a start with the model loaded is judged as one without
-    it, to the 10 MiB the need is rounded up to - before, those 110 MiB counted again as other programs'."""
-    monkeypatch.setattr(place, "own_mib", lambda: 0)
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    others = 1500
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, others))
-    unloaded = REAL_GATHER(s)
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 2050500853  # (/api/ps's size measured with q8_0 and the full window)
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, others + 2065))  # (what the load added)
-    loaded = REAL_GATHER(s)
-    need = place.needs(s, cuda=False)
-    assert need == [Need(TRANSLATOR, PLAMO_WINDOW)] and loaded.translator_now == PLAMO_WINDOW
-    assert unloaded.others == others and others - 10 < loaded.others <= others
-    assert left_at_peak(loaded, need) >= left_at_peak(unloaded, need)
-    ollama.share = 0.5  # (split by the server: what of the need is on the card, its share)
-    on, size = int(2050500853 * 0.5) // place.MiB, 2050500853 // place.MiB
-    assert REAL_GATHER(s).translator_now == round(PLAMO_WINDOW * on / size)
-
-
-def test_other_models_ollama_holds_on_the_card_are_named_taslation_s_own_apart(tmp_path, monkeypatch, ollama):
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, 5000))
-    monkeypatch.setattr(place, "own_mib", lambda: 0)
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    ollama.loaded.update({PLAMO_NAME, "qwen3.5:4b", "someones-model:7b"})
-    ollama.sizes = {PLAMO_NAME: 1956 * place.MiB, "qwen3.5:4b": 3203 * place.MiB, "someones-model:7b": 900 * place.MiB}
-    facts = REAL_GATHER(s)
-    assert facts.loaded == (place.Loaded("qwen3.5:4b", 3203, True), place.Loaded("someones-model:7b", 900, False))
-    assert facts.releasable == ("qwen3.5:4b",)  # (TASlation's own: the one PLaMo's language does not use)
-    assert facts.others == 5000 - PLAMO_WINDOW  # (the other models are other programs' memory, counted as such)
-    named = _settings(tmp_path, ollama_url=ollama.url, ollama_model=PLAMO_NAME, target_language="English")
-    assert REAL_GATHER(named).releasable == ("qwen3.5:4b",)
-    mine = _settings(tmp_path, ollama_url=ollama.url, ollama_model="someones-model:7b")  # (named in the settings)
-    assert [m.name for m in REAL_GATHER(mine).loaded] == ["qwen3.5:4b", PLAMO_NAME]  # (its own is no other)
-    ollama.share = 0.0  # (on the processor: none of the card's memory, not named)
-    assert REAL_GATHER(s).loaded == ()
-
-
-def test_a_model_loaded_at_another_context_holds_what_ps_says_and_needs_what_a_load_adds(tmp_path, monkeypatch, ollama):
+def test_a_model_loaded_at_another_context_needs_what_a_load_adds(tmp_path, ollama):
     """Loaded by another program or another version at another context, the server loads it again for the first
-    request (`OllamaTranslator.loaded_as_asked`): what it holds now goes then, and the need is that of a load."""
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, 3000))
-    monkeypatch.setattr(place, "own_mib", lambda: 0)
+    request (`OllamaTranslator.loaded_as_asked`): the need is that of a load."""
     s = _settings(tmp_path, ollama_url=ollama.url)
     ollama.loaded.add(PLAMO_NAME)
     ollama.size = 1500 * place.MiB
     ollama.contexts[PLAMO_NAME] = 4096
-    assert place.translator_need(s) == (PLAMO, 1500)  # (as before a load; /api/ps's figure on the card)
-    assert REAL_GATHER(s).others == 3000 - 1500
-    ollama.contexts[PLAMO_NAME] = 8192  # (as asked)
-    assert place.translator_need(s) == (PLAMO, PLAMO)
+    assert place.translator_need(s) == PLAMO  # (as before a load)
+    ollama.contexts[PLAMO_NAME] = 8192  # (as asked: the smallest cache measured that holds its size)
+    assert place.translator_need(s) == PLAMO
 
 
-def test_once_released_the_card_s_used_memory_is_followed_until_it_shows_it(monkeypatch):
-    readings = iter([(6144, 4000), (6144, 3900), (6144, 2000)])
-    monkeypatch.setattr(place, "card_memory", lambda: next(readings))
-    assert place.wait_freed((6144, 4100), 2000, timeout=2.0) is True  # (fell by 2100 at the third look)
-    monkeypatch.setattr(place, "card_memory", lambda: (6144, 4000))
-    began = time.monotonic()
-    assert place.wait_freed((6144, 4100), 2000, timeout=0.3) is False and time.monotonic() - began < 1.0
-    assert place.wait_freed(None, 2000) is True and place.wait_freed((6144, 4100), 0) is True
-
-
-def test_no_nvidia_gpu_has_no_facts(tmp_path, monkeypatch):
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: None)
-    monkeypatch.setattr(place.sys, "platform", "win32")  # (Windows: torch's figure is this process's alone)
-    assert REAL_GATHER(_settings(tmp_path)) is None
-
-
-def test_the_card_and_this_process_are_read_together(monkeypatch):
-    readings, owns = iter([(6144, 2000), (6144, 2500)]), iter([0, 500, 500, 500])
-    monkeypatch.setattr(place, "card_memory", lambda: next(readings))
-    monkeypatch.setattr(place, "own_mib", lambda: next(owns))
-    assert place.snapshot() == ((6144, 2500), 500)  # (this process moved between: read again)
-
-
-def test_the_facts_say_whether_ollama_answered(tmp_path, monkeypatch):
+def test_the_card_s_capacity_comes_from_nvml(monkeypatch):
     monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, 1325))
-    monkeypatch.setattr(place, "own_mib", lambda: 0)
-    s = _settings(tmp_path, ollama_url="http://127.0.0.1:9")
-    netguard.install(allowed_ports={9}, audit_hook=False)
-    try:
-        facts = REAL_GATHER(s)
-    finally:
-        netguard.uninstall()
-    assert facts == GpuFacts(total=6144, used=1325, own=0, translator_now=0, answered=False)
-    assert place._translator_need(_settings(tmp_path, ollama_num_gpu="0")) == (0, 0, True)  # (nothing to ask)
+    assert place.card_total() == 6144 and devices.nvml_memory_mib() == 6144
 
 
-def test_ollama_is_not_asked_when_the_setup_check_found_it_down(tmp_path, monkeypatch):
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, 1325))
-    monkeypatch.setattr(place, "own_mib", lambda: 0)
+def test_ollama_is_not_asked_when_the_setup_check_found_it_down(tmp_path):
     s = _settings(tmp_path, ollama_url="http://127.0.0.1:9")  # (were it asked, the netguard would refuse it)
-    assert REAL_GATHER(s, ask=False) == GpuFacts(total=6144, used=1325)
-    assert place._translator_need(s, ask=False) == (PLAMO, 0, True)
-
-
-def test_the_card_s_memory_comes_from_nvml(monkeypatch):
-    monkeypatch.setattr(devices, "nvml_usage_mib", lambda: (6144, 1325))
-    assert place.card_memory() == (6144, 1325)
+    assert place._translator_need(s, ask=False) == PLAMO
+    assert place._translator_need(_settings(tmp_path, ollama_num_gpu="0")) == 0  # (nothing to ask)
 
 
 def test_the_translator_s_need_while_loaded_before_and_after(tmp_path, ollama):
     s = _settings(tmp_path, ollama_url=ollama.url)
-    assert place.translator_need(s) == (PLAMO, 0)  # not loaded: as measured
-    assert place._translator_need(s) == (PLAMO, 0, True)  # (Ollama answered: none loaded)
+    assert place.translator_need(s) == PLAMO  # not loaded: as measured
     ollama.loaded.add(PLAMO_NAME)
     size = 3_000_000_000 // place.MiB  # (the fake's size)
     need = round(size * place.RUNNER_SHARE)
-    assert place.translator_need(s) == (need, need)  # loaded: /api/ps, the runner's share; all of it on the card
+    assert place.translator_need(s) == need  # loaded: /api/ps, the runner's share
     ollama.loaded.clear()
-    need, now = place.translator_need(s)
-    assert now == 0 and need == round(size * place.RUNNER_SHARE)  # learnt
+    assert place.translator_need(s) == round(size * place.RUNNER_SHARE)  # learnt
     assert not ollama.loads  # nothing was loaded to find out
 
 
@@ -484,19 +457,19 @@ def test_a_known_translator_of_the_size_it_was_measured_at_needs_what_was_measur
     s = _settings(tmp_path, ollama_url=ollama.url)
     ollama.loaded.add(PLAMO_NAME)
     ollama.size = 1823 * place.MiB + 512 * 1024
-    assert place.translator_need(s) == (PLAMO, PLAMO)  # (what its load was measured to add, not its size)
+    assert place.translator_need(s) == PLAMO  # (what its load was measured to add, not its size)
     ollama.loaded.clear()
-    assert place.translator_need(s) == (PLAMO, 0)
+    assert place.translator_need(s) == PLAMO
     ollama.loaded.add(PLAMO_NAME)
     ollama.size = 1900 * place.MiB  # (a server with another cache: what that one was measured to add)
     place.translator_need(s)
     ollama.loaded.clear()
-    assert place.translator_need(s) == (PLAMO_WINDOW, 0)
+    assert place.translator_need(s) == PLAMO_WINDOW
     ollama.loaded.add(PLAMO_NAME)
     ollama.size = 2500 * place.MiB  # (another build, larger than every cache measured: its size, the runner's share)
     place.translator_need(s)
     ollama.loaded.clear()
-    assert place.translator_need(s) == (round(2500 * place.RUNNER_SHARE), 0)
+    assert place.translator_need(s) == round(2500 * place.RUNNER_SHARE)
 
 
 # what loading PLaMo added to the card's used memory and /api/ps's size, by the server's KV cache and window cache
@@ -522,19 +495,18 @@ def test_before_it_loads_plamo_needs_what_it_adds_on_the_server_it_runs_on(tmp_p
     variables say)."""
     monkeypatch.setattr(place, "server_cache", lambda settings: cache)
     s = _settings(tmp_path, ollama_url=ollama.url)
-    assert place.translator_need(s) == (place.known_translator(PLAMO_NAME, 8192, cache)[0], 0)
-    assert place._translator_need(s, ("q8_0", False)) == (PLAMO, 0, True)  # (a cache given: that one's)
+    assert place.translator_need(s) == place.known_translator(PLAMO_NAME, 8192, cache)[0]
+    assert place._translator_need(s, ("q8_0", False)) == PLAMO  # (a cache given: that one's)
 
 
 def test_a_model_of_the_reader_s_own_is_counted_by_its_file_until_seen_loaded(tmp_path, monkeypatch, ollama):
     s = _settings(tmp_path, ollama_url=ollama.url, ollama_model="someones-model:7b")
-    assert place.translator_need(s) == (None, 0)  # (its file not listed with a size: not known, not counted)
+    assert place.translator_need(s) is None  # (its file not listed with a size: not known, not counted)
     monkeypatch.setattr(place, "_file_mib", lambda translator, name: 2000)
-    assert place.translator_need(s) == (round(2000 * place.UNKNOWN_SHARE), 0)
+    assert place.translator_need(s) == round(2000 * place.UNKNOWN_SHARE)
     ollama.loaded.add("someones-model:7b")
-    ollama.share = 0.5  # (split by the server: the need is all of it, on the card its share)
-    size, need = 3_000_000_000 // place.MiB, round(3_000_000_000 // place.MiB * place.RUNNER_SHARE)
-    assert place.translator_need(s) == (need, round(need * (int(3_000_000_000 * 0.5) // place.MiB) / size))
+    ollama.share = 0.5  # (split by the server: the need is all of it)
+    assert place.translator_need(s) == round(3_000_000_000 // place.MiB * place.RUNNER_SHARE)
 
 
 def test_layers_set_by_hand_need_what_they_hold(tmp_path, ollama):
@@ -542,16 +514,16 @@ def test_layers_set_by_hand_need_what_they_hold(tmp_path, ollama):
     ollama.loaded.add(PLAMO_NAME)
     ollama.share = 0.4
     now = int(3_000_000_000 * 0.4) // place.MiB
-    assert place.translator_need(s) == (round(now * place.RUNNER_SHARE),) * 2  # (with the runner's own share)
+    assert place.translator_need(s) == round(now * place.RUNNER_SHARE)  # (with the runner's own share)
     ollama.loaded.clear()
-    assert place.translator_need(s) == (round(now * place.RUNNER_SHARE), 0)
+    assert place.translator_need(s) == round(now * place.RUNNER_SHARE)
 
 
 def test_ollama_down_is_a_model_not_loaded(tmp_path):
     s = _settings(tmp_path, ollama_url="http://127.0.0.1:9")
     netguard.install(allowed_ports={9}, audit_hook=False)
     try:
-        assert place.translator_need(s) == (PLAMO, 0)
+        assert place.translator_need(s) == PLAMO
     finally:
         netguard.uninstall()
 
@@ -587,10 +559,10 @@ def test_the_example_file_has_the_settings():
 def test_the_session_s_plan_says_what_may_run_on_the_gpu(tmp_path):
     assert place.session() is None and place.on_gpu(LAMA) and place.on_gpu(LAYOUT)  # (no plan: as the settings say)
     assert not place.translator_on_processor()
-    place.settle(judge(_card(2700), _needs(), "processor"))  # (short by 996: the readers and LaMa go)
+    place.settle(judge(_card(EDGE - 896), _needs(), "processor"))  # (short by 896: the readers and LaMa go)
     assert place.session().cpu == (READERS, LAMA)
     assert not place.on_gpu(LAMA) and place.on_gpu(LAYOUT) and not place.translator_on_processor()
-    place.settle(judge(_card(6000), _needs(), "processor"))
+    place.settle(judge(_card(512), _needs(), "processor"))
     assert place.translator_on_processor() and not place.on_gpu(LAYOUT)
     place.settle(Plan(why=place.NO_GPU))
     assert place.on_gpu(LAMA) and place.on_gpu(LAYOUT)  # (nothing judged: as the settings say)
@@ -599,11 +571,11 @@ def test_the_session_s_plan_says_what_may_run_on_the_gpu(tmp_path):
 
 
 def test_the_one_net_is_one_way_for_the_rest_of_the_session():
-    place.settle(judge(_card(1000), _needs()))
+    place.settle(judge(_card(), _needs()))
     place.failed(LAMA, "OutOfMemoryError")
     place.failed(LAMA, "RuntimeError")  # (the first failure is the one said)
     assert not place.on_gpu(LAMA) and place.failure(LAMA) == "OutOfMemoryError" and place.on_gpu(LAYOUT)
-    place.settle(judge(_card(1000), _needs()))  # (a plan never brings a part back)
+    place.settle(judge(_card(), _needs()))  # (a plan never brings a part back)
     assert not place.on_gpu(LAMA)
     place.reset()
     assert place.on_gpu(LAMA) and place.failure(LAMA) == ""
@@ -613,7 +585,7 @@ def test_a_command_takes_the_processor_s_way_without_asking_and_keeps_it(tmp_pat
     """A command or a tool cannot ask: what does not fit goes to the processor, as "Start on the processor"; judged
     once, the first time it is wanted."""
     asked = []
-    monkeypatch.setattr(place, "gather", lambda settings, memory=None, own=None, ask=True: asked.append(1) or _card(2000))
+    monkeypatch.setattr(place, "gather", lambda settings=None: asked.append(1) or _card(EDGE - 196))
     monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs())
     plan = place.plan_for(_settings(tmp_path))
     assert plan.cpu == (READERS,) and plan.why == place.PROCESSOR and place.session() is plan
@@ -621,7 +593,7 @@ def test_a_command_takes_the_processor_s_way_without_asking_and_keeps_it(tmp_pat
 
 
 def test_a_plan_that_cannot_be_judged_is_as_the_settings_say(tmp_path, monkeypatch):
-    monkeypatch.setattr(place, "gather", lambda settings, memory=None, own=None, ask=True: 1 / 0)
+    monkeypatch.setattr(place, "gather", lambda settings=None: 1 / 0)
     assert place.plan_for(_settings(tmp_path)) == Plan(why=place.NO_GPU)
 
 
@@ -632,11 +604,11 @@ def test_the_readers_go_where_the_plan_has_them(tmp_path, monkeypatch):
     for value in place.SETTING_VALUES:
         assert place.readers_placement(_settings(tmp_path, ocr_runs_on=value), cuda=False).device == "cpu"
     assert place.readers_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == Placement("gpu", place.SET)
-    place.settle(judge(_card(1000), _needs()))
+    place.settle(judge(_card(), _needs()))
     assert place.readers_placement(s, cuda=True) == Placement("gpu", place.ROOM, place.session().left)
-    place.settle(judge(_card(2000), _needs(), "processor"))
+    place.settle(judge(_card(EDGE - 196), _needs(), "processor"))
     assert place.readers_placement(s, cuda=True) == Placement("cpu", place.PROCESSOR, place.session().left)
-    place.settle(judge(_card(1000), _needs(ocr=0)))  # (set to "cpu" at the start, "auto" since: not counted)
+    place.settle(judge(_card(), _needs(ocr=0)))  # (set to "cpu" at the start, "auto" since: not counted)
     assert place.readers_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
     place.settle(Plan(why=place.NO_GPU))  # (CUDA, but no figures of the card: as before, the CPU)
     assert place.readers_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
@@ -653,16 +625,16 @@ def test_cpt_goes_where_the_plan_has_it_by_the_readers_setting_and_its_own_failu
     assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == Placement("gpu", place.SET)
     assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=False) == Placement("cpu", place.NO_CUDA)
     with_cpt = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
-    place.settle(judge(_card(1000), with_cpt))
-    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, MARGIN_MIB + 4)
-    place.settle(judge(_card(1400), with_cpt))  # (the owner's card at idle: CPT on the processor, the graphs kept)
-    assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.PROCESSOR, 844)
-    assert place.readers_placement(s, cuda=True) == Placement("gpu", place.ROOM, 844)
-    place.settle(judge(_card(1000), _needs()))  # (not counted: CPT not installed at the start, or set by hand)
+    place.settle(judge(_card(), with_cpt))
+    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, 1794)  # (the 6 GB card: all of it)
+    place.settle(judge(_card(4524), with_cpt))  # (a card of 4.4 GB: CPT on the processor, the graphs kept)
+    assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.PROCESSOR, 624)
+    assert place.readers_placement(s, cuda=True) == Placement("gpu", place.ROOM, 624)
+    place.settle(judge(_card(), _needs()))  # (not counted: CPT not installed at the start, or set by hand)
     assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
     place.settle(Plan(why=place.NO_GPU))
     assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.UNKNOWN)
-    place.settle(judge(_card(1000), with_cpt))
+    place.settle(judge(_card(), with_cpt))
     place.failed(CPT, "CudaError")
     assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == Placement(
         "cpu", place.FAILED, error="CudaError")
@@ -752,7 +724,7 @@ def test_only_the_memory_running_out_is_out_of_memory():
 def _short_start() -> Plan:
     """The session's plan of a start short of room that went on all the same (a setting forced the readers onto the
     GPU): left at the peak under the margin."""
-    return place.settle(judge(_card(2000), _needs(fixed=(READERS,))))
+    return place.settle(judge(_card(EDGE - 196), _needs(fixed=(READERS,))))
 
 
 def test_where_the_start_was_short_while_the_translator_computes_they_read_on_the_cpu_and_keep_the_gpu_s_copy(
@@ -783,13 +755,14 @@ def test_a_copy_without_graphs_reads_on_the_gpu_through_a_request_wherever_the_p
     assert place.session() is None and place.plain_beside_requests()  # (no plan: a tool's readers, a test)
     with place.translating():
         assert m.read() == "x read with net@cuda"
-    bare = place.settle(judge(_card(1535), _needs(graphs=READERS_GRAPHS_MIB)))  # (the graphs left off for the room)
+    # (the graphs left off for the room)
+    bare = place.settle(judge(_card(EDGE + 269), _needs(graphs=READERS_GRAPHS_MIB)))
     assert bare.why == place.ROOM and not bare.graphs and place.plain_beside_requests()
     with place.translating():
         assert m.read() == "x read with net@cuda" and m.device == "cuda"
-    moved = place.settle(judge(_card(1805), _needs(fixed=(READERS,)), "processor"))  # (LaMa sent there: room again)
+    moved = place.settle(judge(_card(EDGE - 1), _needs(fixed=(READERS,)), "processor"))  # (LaMa sent there: room again)
     assert moved.why == place.PROCESSOR and moved.left >= MARGIN_MIB and place.plain_beside_requests()
-    still = place.settle(judge(_card(5000), _needs(fixed=(READERS,)), "processor"))  # (all that could go went: short)
+    still = place.settle(judge(_card(768), _needs(fixed=(READERS,)), "processor"))  # (all that could go went: short)
     assert still.why == place.PROCESSOR and still.left < MARGIN_MIB and not place.plain_beside_requests()
     with place.translating():
         assert m.read() == "x read with net@cpu" and m.device == "cuda"
@@ -855,7 +828,7 @@ def test_a_copy_with_its_cuda_graphs_reads_on_the_gpu_while_the_translator_compu
                 m.graphs.drop()  # (a replay failed: the plain pass from now on)
                 assert not place.graphed(m._gpu[1]) and m.read() == "x read with net@cpu"
             assert m.read() == "x read with net@cuda"
-            place.settle(judge(_card(1000), _needs()))  # (a plan with room)
+            place.settle(judge(_card(), _needs()))  # (a plan with room)
             with place.translating():
                 assert m.read() == "x read with net@cuda"
         (unit,) = analysis.end(page, None)["read_units"]
@@ -1200,8 +1173,9 @@ def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
     every = row("gpu", place.ROOM, 714, cpt=Placement("gpu", place.ROOM, 714))
     assert every.where() == f"GPU ({GPU})" and every.note == ""
     assert every.models == tuple(f"{n} (GPU)" for n in READER_NAMES)
-    unasked = row("gpu", place.ROOM, 844, cpt=Placement("cpu", place.PROCESSOR, 844))  # (the owner's card at idle)
-    assert unasked.where() == f"GPU ({GPU})" and unasked.note == "The GPU's memory was short at the start"
+    unasked = row("gpu", place.ROOM, 624, cpt=Placement("cpu", place.PROCESSOR, 624))  # (a card of 4.4 GB)
+    assert unasked.where() == f"GPU ({GPU})"
+    assert unasked.note == "The GPU's memory is too small for all of TASlation's parts"
     assert unasked.models[2] == "manga-ocr-base-CPT-flex (CPU)"
     cpt_failed = row("gpu", place.ROOM, 714, cpt=Placement("cpu", place.FAILED, error="CudaError"))
     assert cpt_failed.note == "On the CPU since the GPU failed (CudaError)" and cpt_failed.models[0].endswith("(GPU)")
@@ -1216,7 +1190,7 @@ def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
     assert failed.where() == "CPU" and failed.models == READER_NAMES
     assert failed.note == "On the CPU since the GPU failed (CudaError)"
     short = row("cpu", place.PROCESSOR, 300)
-    assert short.where() == "CPU" and short.note == "The GPU's memory was short at the start"
+    assert short.where() == "CPU" and short.note == "The GPU's memory is too small for all of TASlation's parts"
     assert row("cpu", place.RELEASED).note == "The GPU memory was let go; the next page puts them back"
     assert row("cpu", place.UNKNOWN).note == "The room on the GPU is not known"
     assert row("cpu", place.NO_CUDA).note == "" and row("cpu", place.NO_CUDA).models == READER_NAMES
@@ -1229,7 +1203,7 @@ def test_without_loaded_readers_the_plan_is_asked_now(tmp_path, monkeypatch):
     assert _ocr_row(_settings(tmp_path, ocr_runs_on="cpu")).note == "As set in ocr_runs_on"
     assert place.session().why == place.NO_GPU  # (made by the row above: the suite's facts are none)
     place.reset()
-    monkeypatch.setattr(place, "gather", lambda settings, memory=None, own=None, ask=True: _card(1000))
+    monkeypatch.setattr(place, "gather", lambda settings=None: _card())
     monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs())
     row = _ocr_row(s)
     assert row.device == "gpu" and row.gpu == GPU
@@ -1244,10 +1218,10 @@ def test_the_page_models_rows_follow_the_plan(tmp_path, monkeypatch):
     monkeypatch.setattr(artwork, "available", lambda models_dir, setting="auto", cuda=None: True)
     monkeypatch.setattr(layout, "available", lambda models_dir: True)
     s = _settings(tmp_path)
-    place.settle(judge(_card(1000), _needs()))
+    place.settle(judge(_card(), _needs()))
     rows = stage_devices(s, SimpleNamespace(model="m", _loaded=lambda model: None), cuda=True, gpu=GPU)
     assert rows[0].device == "gpu" and rows[3].device == "gpu"
-    place.settle(judge(_card(2700), _needs(), "processor"))  # (the readers and LaMa to the processor)
+    place.settle(judge(_card(EDGE - 896), _needs(), "processor"))  # (the readers and LaMa to the processor)
     rows = stage_devices(s, SimpleNamespace(model="m", _loaded=lambda model: None), cuda=True, gpu=GPU)
     assert rows[0].device == "gpu" and rows[3].device == "cpu"
     place.failed(LAYOUT, "OutOfMemoryError")
@@ -1259,28 +1233,28 @@ def test_the_note_under_the_list_says_what_the_start_found_short_and_what_failed
     from taslation.i18n import set_language
 
     assert devices.plan_text() == ""  # (no plan)
-    place.settle(judge(_card(1000), _needs()))
+    place.settle(judge(_card(), _needs()))
     assert devices.plan_text() == ""  # (enough, nothing failed)
-    place.settle(judge(_card(2700), _needs(), "processor"))  # (short by 896 MiB: the readers and LaMa go)
+    place.settle(judge(_card(EDGE - 896), _needs(), "processor"))  # (short by 896 MiB: the readers and LaMa go)
     assert devices.plan_text() == devices.PLAN_SHORT.format(
         mb=900, parts="the OCR readers, the erase model on the art (LaMa)")
-    place.settle(judge(_card(2000), _needs(fixed=(TRANSLATOR, READERS, LAMA, LAYOUT))))
+    place.settle(judge(_card(EDGE - 196), _needs(fixed=(TRANSLATOR, READERS, LAMA, LAYOUT))))
     assert devices.plan_text() == devices.PLAN_FIXED.format(mb=200)
     place.failed(LAYOUT, "OutOfMemoryError")
     assert devices.plan_text().splitlines()[-1] == devices.PLAN_FAILED.format(parts="the layout model")
     place.failed(CPT, "CudaError")
     assert devices.plan_text().splitlines()[-1] == devices.PLAN_FAILED.format(
         parts="manga-ocr-base-CPT-flex, the layout model")
-    place.settle(judge(_card(2700), _needs(cpt=CPT_MIB), "processor"))  # (CPT unasked, then the readers and LaMa)
+    place.settle(judge(_card(EDGE - 896), _needs(cpt=CPT_MIB), "processor"))  # (CPT unasked, then the readers and LaMa)
     assert place.session().cpu == (CPT, READERS, LAMA) and devices.plan_text().splitlines()[0] == (
         devices.PLAN_SHORT.format(mb=900, parts="the OCR readers, the erase model on the art (LaMa)"))
     place.reset()
-    place.settle(judge(_card(1400), _needs(cpt=CPT_MIB, graphs=READERS_GRAPHS_MIB)))  # (CPT alone, unasked)
+    place.settle(judge(_card(4524), _needs(cpt=CPT_MIB, graphs=READERS_GRAPHS_MIB)))  # (CPT alone, unasked)
     assert devices.plan_text() == ""  # (nothing asked, nothing short: CPT's row says where it is)
-    place.settle(judge(_card(2000), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,))))  # (CPT unasked, short all the same)
+    place.settle(judge(_card(EDGE - 196), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,))))  # (CPT unasked, short anyway)
     assert place.session().cpu == (CPT,) and devices.plan_text() == devices.PLAN_FIXED.format(mb=200)
     place.reset()
-    place.settle(judge(_card(2000), _needs(fixed=(TRANSLATOR, READERS, LAMA, LAYOUT))))
+    place.settle(judge(_card(EDGE - 196), _needs(fixed=(TRANSLATOR, READERS, LAMA, LAYOUT))))
     place.failed(LAYOUT, "OutOfMemoryError")
     lines = devices.lines(_settings(tmp_path), translator=SimpleNamespace(model="m", _loaded=lambda model: None),
                           cuda=False, gpu="")  # (`taslation doctor`)
@@ -1311,7 +1285,7 @@ def test_the_new_lines_are_in_every_language():
     for key in devices.OCR_NOTES.values():
         assert sorted(ocr_on_gpu.TEXTS[key]) == sorted(FEATURE_LANGUAGES), key
     keys = (gpu_short.TEXT, gpu_short.ON_PROCESSOR, gpu_short.AGAIN, gpu_short.PROCESSOR, gpu_short.QUIT,
-            gpu_short.REMEMBER, gpu_short.OURS_LOADED, gpu_short.THEIRS_LOADED, gpu_short.MODEL_MB, gpu_short.RELEASE,
+            gpu_short.REMEMBER,
             *devices.PART_NAMES.values(), ", ", status_slot.MODELS_KEY, devices.PLAN_SHORT,
             devices.PLAN_FIXED, devices.PLAN_FAILED, system_page.GPU_SHORT_LABEL, system_page.GPU_SHORT_TEXT)
     assert sorted(gpu_start.TEXTS) == sorted(keys)

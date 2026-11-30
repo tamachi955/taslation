@@ -1,22 +1,27 @@
-"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: what a judgement of the GPU's memory by the card's capacity alone would
-cost, numbers only - the start's judgement as it is (`taslation.ocr.place`) against everything on the GPU whatever
-other programs hold, with the real translator working while made-up pages are read, and the second again beside a
-process of the tool's own that holds dummy memory on the card, idle or computing on it.
+"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: what the start's judgement of the GPU's memory by the card's capacity
+(`taslation.ocr.place`) gives beside the programs of the desktop, numbers only - with the real translator working
+while made-up pages are read, each plan alone, and beside a process of the tool's own that holds dummy memory on the
+card, idle or computing on it.
 
 The plans (each round a process of its own, as each start of the window is one; the plan settled before any model
-loads, as the window's start settles it: `place.settle`, nothing in the program changed for it):
+loads, as the window's start settles it: `place.settle`, nothing in the program changed for it; the readers' CUDA
+graphs on in A, B and L; each with its room at the peak as the judgement counts it, `place.left_at_peak`):
 
-* ``A``: as the judgement places the parts on the owner's ordinary desktop - CPT, the third reader, on the processor,
-  everything else on the GPU (the translation model, charspot and nar with their CUDA graphs, LaMa, the layout model);
-  its room at the peak as the judgement counts it (`place.left_at_peak` of the facts of the moment without CPT);
-* ``B``: every part on the GPU, CPT too, with the room a judgement by the capacity alone would find (the card's total
-  less every need and the CUDA context, other programs not counted), so that the readers read through the
-  translator's requests as they do in a plan with room (`place.plain_beside_requests`);
-* ``T``: the judgement of the moment itself, as a command settles it (what does not fit goes to the processor in the
-  judgement's order, nothing asked; the window would ask where it is short).
+* ``A``: CPT, the third reader, on the processor, everything else on the GPU (the translation model, charspot and nar
+  with their CUDA graphs, LaMa, the layout model) - as the judgement placed them on the owner's ordinary desktop while
+  it counted other programs' memory;
+* ``B``: every part on the GPU, CPT too;
+* ``L``: every part on the GPU but LaMa, which erases on the processor;
+* ``T``: the judgement itself, as a command settles it (what does not fit goes to the processor in the judgement's
+  order, nothing asked; the window would ask where it is short) - on the 6 GB card, B.
 
-What the judgement of the moment would have done is said beside each round (``today``), and what the round's plan is
-short of by today's count (``short``).
+What the judgement would have done is said beside each round (``today``), and what everything on the GPU leaves by
+its count (``counted_left``, ``counted_short``).
+
+``--pages art`` reads spreads of lettering over drawn and toned art (noise blotches, hair, white-stroked lettering on
+the drawing: `art_page`), where LaMa erases several windows a spread, instead of the layouts' plain pages; ``--tall``
+puts the spreads on a screen of 3840 x 2160 and counts LaMa at its tall figure (`place.LAMA_TALL_MIB`), as on such a
+screen.
 
 A round (``--rounds``, in the order given: ``A``, ``B``, ``B@400`` - B beside a process holding 400 MiB of dummy
 memory on the card, idle -, ``B@400c`` - the same process computing on its memory all the while, as a game or another
@@ -41,7 +46,10 @@ counters ``\\GPU Process Memory(*)\\Dedicated Usage`` and ``Shared Usage``, read
 process summed into a role by its name (``dwm`` the window manager, ``shell`` explorer, ``browser`` a browser's
 processes, ``ours:ollama`` the tool's Ollama, ``ours:python`` the round's process, ``filler``, ``ollama:other`` an
 Ollama that is not the tool's, ``others`` the rest): what the card held before each round, its peak during the pages
-(the least free memory) and what each role held then, dedicated and shared.
+(the least free memory) and what each role held then, dedicated and shared. A process that was there before the tool
+started is never one of the tool's (`CardWatch`: a process of the tool's given the number of a parent long gone - the
+desktop's own processes have such parents - would otherwise take that parent's children into its tree: on 2026-11-30
+the window manager's memory was counted as the round's and then as the server's).
 
 ``--loads N`` (after the rounds, or alone with ``--rounds ""``): the translation model loaded N times as the window
 loads it (`warm_up`, the app's options), let go between: the card's used memory before, its highest during the load
@@ -94,7 +102,7 @@ BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi")
 NO_CUDA = 2
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 MiB = 1024 * 1024
-ROUND = re.compile(r"^(?P<plan>[ABT])(?:@(?P<fill>\d+)(?P<compute>c?))?$")
+ROUND = re.compile(r"^(?P<plan>[ABLT])(?:@(?P<fill>\d+)(?P<compute>c?))?$")
 
 
 # ------------------------------------------------------------------ pure parts
@@ -113,14 +121,14 @@ class Round:
 
 
 def parse_rounds(text: str) -> list[Round]:
-    """``A,B,B@400,B@400c,T@400c`` -> the rounds; "" none. A computing filler needs memory to compute on."""
+    """``A,B,L,B@400,B@400c,T@400c`` -> the rounds; "" none. A computing filler needs memory to compute on."""
     out = []
     for token in (t.strip() for t in text.split(",")):
         if not token:
             continue
         found = ROUND.match(token)
         if found is None:
-            raise ValueError(f"a round is A, B or T, with @MIB for a filler and c for one computing: {token!r}")
+            raise ValueError(f"a round is A, B, L or T, with @MIB for a filler and c for one computing: {token!r}")
         fill, compute = int(found.group("fill") or 0), bool(found.group("compute"))
         if compute and fill <= 0:
             raise ValueError(f"a computing filler holds some memory: {token!r}")
@@ -202,24 +210,22 @@ def by_role(sample: dict[int, tuple[str, int, int]], mine: set[int], child: set[
 
 
 def plan_of(letter: str, facts: Any, wanted: Sequence[Any]) -> Any:
-    """The round's plan (`place.Plan`) for *letter* on the judgement's *facts* and needs *wanted*: "A" every part but
-    CPT on the GPU, CPT on the processor, its room as the judgement counts it; "B" every part on the GPU, its room by
-    the card's capacity alone (other programs counted as nothing), the readers' graphs on in both; "T" the judgement
-    of the moment as a command makes it (`place.judge` with "processor": what does not fit goes to the processor,
-    nothing asked - in the window the start would ask where it is short)."""
+    """The round's plan (`place.Plan`) for *letter* on the judgement's *facts* (the card's capacity) and needs
+    *wanted*, each with its room as the judgement counts it: "A" every part but CPT on the GPU, CPT on the processor;
+    "B" every part on the GPU; "L" every part but LaMa on the GPU, LaMa on the processor; the readers' graphs on in
+    all three; "T" the judgement as a command makes it (`place.judge` with "processor": what does not fit goes to the
+    processor, nothing asked - in the window the start would ask where it is short)."""
     from taslation.ocr import place
 
     if letter == "T":
         return place.judge(facts, wanted, "processor")
     parts = tuple(n.part for n in wanted)
-    if letter == "A":
-        kept = [n for n in wanted if n.part != place.CPT]
-        return place.Plan(tuple(n.part for n in kept), (place.CPT,) if place.CPT in parts else (), 0,
-                          place.left_at_peak(facts, kept), place.ROOM, (), False, True)
-    if letter == "B":
-        capacity = place.GpuFacts(facts.total, 0)
-        return place.Plan(parts, (), 0, place.left_at_peak(capacity, wanted), place.ROOM, (), False, True)
-    raise ValueError(letter)
+    away = {"A": place.CPT, "B": None, "L": place.LAMA}
+    if letter not in away:
+        raise ValueError(letter)
+    kept = [n for n in wanted if n.part != away[letter]]
+    return place.Plan(tuple(n.part for n in kept), (away[letter],) if away[letter] in parts else (), 0,
+                      place.left_at_peak(facts, kept), place.ROOM, (), False, True)
 
 
 def plan_said(plan: Any) -> dict[str, Any]:
@@ -286,18 +292,30 @@ class CardWatch(threading.Thread):
     """The card every *period* s: rows (wall s, used, free, utilisation %); and the processes started under this
     one (*mine*), looked at every 2 s (the tool's Ollama server and its runner among them)."""
 
-    def __init__(self, card: Card, period: float = CARD_S) -> None:
+    def __init__(self, card: Card, before: Iterable[int], period: float = CARD_S) -> None:
         super().__init__(name="gpu-room-card", daemon=True)
         self.card, self.period = card, period
         self.rows: list[tuple[float, int, int, int]] = []
         self.mine: set[int] = set()
         self.trees: dict[int, set[int]] = {}  # a process the tool started -> it and the processes under it
+        # *before*: the processes there before the tool started any (this one aside; `run` takes them first): never
+        # one of the tool's, nor a way into the tree of one (`tree_of`)
+        self.before: set[int] = set(before) - {os.getpid()}
         self.stop = threading.Event()
 
     def track(self, pid: int) -> set[int]:
         """The processes of *pid*'s tree from now on (a venv's python.exe starts the interpreter as a process of its
         own): the set, filled as they are seen."""
         return self.trees.setdefault(int(pid), {int(pid)})
+
+    def tree_of(self, root: int, table: Iterable[tuple[int, int]]) -> set[int]:
+        """*root* and the processes under it in *table* ((process, parent) pairs) that were not there before the tool
+        started (`before`): Windows gives a process the number of one that ended, and a process of the desktop's whose
+        parent ended long ago names that number as its parent - without this, a process of the tool's given it would
+        take the desktop's process and its children into its tree."""
+        import standin_viewer as sv
+
+        return sv.process_tree(root, [(pid, parent) for pid, parent in table if pid not in self.before])
 
     def run(self) -> None:
         import standin_viewer as sv
@@ -309,9 +327,9 @@ class CardWatch(threading.Thread):
             if time.monotonic() - looked > 1.0:
                 try:
                     table = sv.processes()
-                    self.mine |= sv.process_tree(os.getpid(), table)
+                    self.mine |= self.tree_of(os.getpid(), table)
                     for root, tree in list(self.trees.items()):
-                        tree |= sv.process_tree(root, table)
+                        tree |= self.tree_of(root, table)
                 except Exception:  # noqa: BLE001 - looked at again in a second
                     pass
                 looked = time.monotonic()
@@ -435,30 +453,105 @@ def start_server(s: Any, port: int) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ the pages (made up)
-def spreads(models_dir: Path, count: int) -> tuple[Any, list[Any], tuple[int, int, int, int]]:
-    """(the spread read first, *count* spreads, the margins): made-up pages two by two on a browser-like screen."""
+PAGES = ("plain", "art")
+TALL = (3840, 2160)  # (`--tall`) a screen taller than place.LAMA_SCREEN_PX, as a 4K one
+ART_SEED = 3000
+# (`art_page`) the lettering set on the drawing: (where in which panel, size, columns, weight, white stroke px)
+ART_LETTERING = (("tr", 300, 320, 36, 6, 800, 4), ("tl", 260, 330, 34, 6, 800, 4), ("bt", 230, 330, 40, 6, 800, 4),
+                 ("bt", 760, 405, 180, 4, 900, 9))
+ART_BIG = "ふざけるなやめろ逃げろ"  # (the largest: its window on a 3840 x 2160 screen past LaMa's largest on the GPU)
+
+
+def art_page(k: int, font_path: str) -> Any:
+    """Made-up page *k* whose lettering lies on the drawing, where the erase model fills it in (`artwork.ArtEraser`):
+    tools/audit_render.py's three panels filled with a drawing of no repeat (blotches of grey, strands of hair over
+    them: neither a flat or shaded ground, which is painted, nor a tone or hatching, painted from its repeats), invented
+    lines in a white stroke on it (`ART_LETTERING`, the largest of `ART_BIG`), and one ordinary bubble. Its RGB image."""
     import numpy as np
     from PIL import Image
 
-    import audit_render
+    import audit_render as ar
+
+    p = ar.Drawn(ART_SEED + k, font_path)
+    panels = dict(zip(("tr", "tl", "bt"), p.frame3(art=False)))
+    lines = list(ar.LINES)
+    p.rng.shuffle(lines)
+    noise = np.random.RandomState(ART_SEED + k)
+    page = np.asarray(p.img).astype(np.float32)
+    for x0, y0, x1, y1 in panels.values():
+        w, h = int(x1 - x0) - 12, int(y1 - y0) - 12
+        low = noise.uniform(70, 235, (max(2, h // 40), max(2, w // 40))).astype(np.float32)
+        page[int(y0) + 6:int(y0) + 6 + h, int(x0) + 6:int(x0) + 6 + w] = np.asarray(
+            Image.fromarray(low).resize((w, h), Image.BICUBIC), np.float32).clip(0, 255)
+    p.img = Image.fromarray(page.astype(np.uint8))
+    p._draws()
+    for i, (x0, y0, x1, y1) in enumerate(panels.values()):
+        p.within(p.box_mask((x0 + 6, y0 + 6, x1 - 6, y1 - 6)),
+                 lambda b=(x0, y0, x1, y1), down=bool(i % 2): p.hair((b[0] + 10, b[1] + 10, b[2] - 10, b[3] - 10), 26,
+                                                                      width=2, down=down))
+    for n, (panel, dx, dy, size, rows, weight, stroke) in enumerate(ART_LETTERING):
+        x0, y0 = panels[panel][:2]
+        text = ART_BIG if size > 100 else lines[2 * n] + lines[2 * n + 1]
+        p.centred(text, x0 + dx, y0 + dy, size, rows, weight=weight, kind="onpage", case="art", stroke=stroke)
+    x0, y0 = panels["tr"][:2]
+    b = p.bubble(x0 + 120, y0 + 120, 90, 80)
+    p.centred(lines[-1], x0 + 120, y0 + 120, 26, 4, weight=500, bubble=b, case="normal")
+    return np.asarray(p.img.convert("RGB"))
+
+
+def two_pages(right: Any, left: Any, tall: bool = False) -> Any:
+    """A spread of two pages (RGB) on a browser-like screen: tools/book_screens.py's (1920 x 1032), or with *tall*
+    one of `TALL` (the viewer's black ground, a bar of the same rows above), the pages as high as the content."""
+    import numpy as np
+    from PIL import Image
+
+    import audit_render as ar
     import book_screens as bs
 
-    def screen(right: str, left: str) -> Any:
-        out = bs.blank()
-        x0, x1 = bs.SPREAD
-        width = bs.GUTTER - x0
-        height = round(audit_render.PH * width / audit_render.PW)
+    if tall:
+        W, H = TALL
+        out = np.zeros((H, W, 3), np.uint8)
+        out[:bs.BAR_ROWS] = (222, 225, 230)
         top = bs.CONTENT_TOP + 1
-        for name, x in ((left, x0), (right, bs.GUTTER)):
-            page = Image.fromarray(audit_render.synthetic_page(name, models_dir)["rgb"]).resize((width, height),
-                                                                                                Image.LANCZOS)
-            out[top:top + height, x:x + width] = np.asarray(page)[:bs.H - top]
-        return out
+        height = H - top
+        width = round(ar.PW * height / ar.PH)
+        x0, gutter = W // 2 - width, W // 2
+    else:
+        out, H = bs.blank(), bs.H
+        x0, gutter = bs.SPREAD[0], bs.GUTTER
+        width = gutter - x0
+        height = round(ar.PH * width / ar.PW)
+        top = bs.CONTENT_TOP + 1
+    for rgb, x in ((left, x0), (right, gutter)):
+        page = Image.fromarray(rgb).resize((width, height), Image.LANCZOS)
+        out[top:top + height, x:x + width] = np.asarray(page)[:H - top]
+    return out
 
+
+def spreads(models_dir: Path, count: int, pages: str = "plain",
+            tall: bool = False) -> tuple[Any, list[Any], tuple[int, int, int, int]]:
+    """(the spread read first, *count* spreads, the margins): made-up pages two by two on a browser-like screen -
+    *pages* "plain" tools/audit_render.py's layouts L01.. (their lettering in bubbles, on paper, tones and gradients:
+    the erase model seldom runs), "art" `art_page`'s (it runs on most of their lettering); *tall*: on a screen of
+    `TALL`."""
+    import audit_render
+
+    if pages not in PAGES:
+        raise SystemExit(f"--pages: one of {', '.join(PAGES)}")
     if not 1 <= count <= audit_render.LAYOUTS // 2:
         raise SystemExit(f"--spreads 1 to {audit_render.LAYOUTS // 2}")
-    first = screen("S0", "S1")
-    made = [screen(f"L{2 * k + 1:02d}", f"L{2 * k + 2:02d}") for k in range(count)]
+
+    def made_up(name: str) -> Any:
+        return audit_render.synthetic_page(name, models_dir)["rgb"]
+
+    first = two_pages(made_up("S0"), made_up("S1"), tall)
+    if pages == "art":
+        font = audit_render._jp_font_path(models_dir)
+        made = [two_pages(art_page(2 * k, font), art_page(2 * k + 1, font), tall) for k in range(count)]
+    else:
+        made = [two_pages(made_up(f"L{2 * k + 1:02d}"), made_up(f"L{2 * k + 2:02d}"), tall) for k in range(count)]
+    import book_screens as bs
+
     return first, made, bs.BARS_ONLY
 
 
@@ -500,6 +593,8 @@ def child(args: argparse.Namespace) -> int:
     s = Settings()
     s.ollama_url = f"http://127.0.0.1:{args.port}"
     s.validate()
+    if args.tall:  # (the frames are as tall as a 4K screen's: LaMa counted at its tall figure, as there)
+        place.tall_screen = lambda: True
     facts = place.gather(s)
     if facts is None:
         print("no NVIDIA GPU", file=sys.stderr)
@@ -509,8 +604,7 @@ def child(args: argparse.Namespace) -> int:
     plan = place.settle(plan_of(args.child, facts, wanted))
     result: dict[str, Any] = {
         "plan": plan_said(plan), "today": plan_said(today),
-        "facts": {"total": facts.total, "used": facts.used, "own": facts.own, "others": facts.others,
-                  "translator_now": facts.translator_now},
+        "facts": {"total": facts.total},
         "needs": [[n.part, n.mib, n.extra] for n in wanted],
         "counted_left": place.left_at_peak(facts, wanted), "counted_short": place.short_by(facts, wanted),
         "margin": place.MARGIN_MIB}
@@ -524,6 +618,21 @@ def child(args: argparse.Namespace) -> int:
         original_reader(name, seconds, device, translating)
 
     analysis.reader = reader  # (`place.DeviceModels.run` calls it by the module's name)
+    from taslation.render import artwork
+
+    windows: list[list[Any]] = []  # LaMa's windows: [wall s, phase, height, width, hole px, ms, device]
+    original_fill = artwork.ArtEraser._fill
+
+    def fill(self: Any, part: Any, hole: Any) -> Any:
+        began = time.perf_counter()
+        try:
+            return original_fill(self, part, hole)
+        finally:
+            device = str(getattr(getattr(self, "_model", None), "device", "cpu"))
+            windows.append([time.time(), phase[0], int(part.shape[0]), int(part.shape[1]), int(hole.sum()),
+                            round(1000 * (time.perf_counter() - began), 1), "gpu" if "cuda" in device else "cpu"])
+
+    artwork.ArtEraser._fill = fill
 
     translator = make_translator(s)
     requests: list[dict[str, Any]] = []
@@ -584,7 +693,7 @@ def child(args: argparse.Namespace) -> int:
                         "plain_beside": place.plain_beside_requests(), "graphs": place.graphs_on()}
     done("load")
     analysis.start(state, "on")
-    first, made, margins = spreads(s.models_dir, args.spreads)
+    first, made, margins = spreads(s.models_dir, args.spreads, args.pages, args.tall)
 
     def read(rgb: Any) -> dict[str, Any]:
         pipeline.set_margins(margins)
@@ -614,7 +723,8 @@ def child(args: argparse.Namespace) -> int:
         helpers = line.get("helpers") or {}  # (name -> [ms, times]: LaMa's windows and the layout model's runs)
         return {"ms": round(ms, 1), "first_ms": round(1000 * (lettered[0] - began), 1) if lettered else None,
                 "units": units, "failed": failed, "lama": helpers.get("lama") or [0, 0],
-                "layout": helpers.get("layout_model") or [0, 0]}
+                "layout": helpers.get("layout_model") or [0, 0],
+                "lama_counts": {k: v for k, v in (line.get("counts") or {}).items() if k.startswith("lama.")}}
 
     mark("warm")
     result["warm"] = read(first)
@@ -675,7 +785,7 @@ def child(args: argparse.Namespace) -> int:
                            "reserved_mib": round(torch.cuda.memory_reserved() / MiB)}
     except Exception:  # noqa: BLE001
         result["torch"] = {}
-    result.update(phases=phases, calls=calls, requests=requests, failed_requests=failed_requests,
+    result.update(phases=phases, calls=calls, requests=requests, failed_requests=failed_requests, windows=windows,
                   failures={p: place.failure(p) for p in (place.READERS, place.CPT, place.LAMA, place.LAYOUT)
                             if place.failure(p)})
     Path(args.result).write_text(json.dumps(result), encoding="utf-8")
@@ -802,7 +912,18 @@ def round_summary(spec: Round, got: dict[str, Any], card: list[tuple[float, int,
                       "crops": sum(u["crops"] for r in rows for u in r["units"]),
                       "lama": [round(sum(float((r.get("lama") or [0, 0])[0]) for r in rows)),
                                sum(int((r.get("lama") or [0, 0])[1]) for r in rows)],
+                      "lama_spreads": sum(1 for r in rows if int((r.get("lama") or [0, 0])[1]) > 0),
                       "failed": [r["failed"] for r in rows if r.get("failed")]}
+    counted: dict[str, float] = {}
+    for r in rows:
+        for k, v in (r.get("lama_counts") or {}).items():
+            if k in ("lama.scaled", "lama.gpu_windows", "lama.cpu_windows_with_gpu") or k.startswith("lama.refused"):
+                counted[k] = counted.get(k, 0) + v
+    out["spreads"]["lama_counts"] = counted
+    windows = [w for w in got.get("windows") or [] if w[1] == "pages"]
+    out["lama_windows"] = {"n": len(windows), "ms": stats(w[5] for w in windows),
+                           "largest_px": max((w[2] * w[3] for w in windows), default=0),
+                           "devices": sorted({w[6] for w in windows})}
     return out
 
 
@@ -816,7 +937,7 @@ def say_round(r: dict[str, Any]) -> list[str]:
     f = r.get("facts") or {}
     b = r.get("before") or {}
     roles = r.get("before_roles") or {}
-    lines.append(f"   before: card used {b.get('used')} free {b.get('free')} (others at the judgement {f.get('others')});"
+    lines.append(f"   before: card used {b.get('used')} free {b.get('free')} (the card's capacity {f.get('total')});"
                  " roles ded/shared " + ", ".join(f"{k} {v[0]}/{v[1]}" for k, v in sorted(roles.items())))
     for ph in ("pages", "probe_requests"):
         p = r.get(ph)
@@ -841,8 +962,13 @@ def say_round(r: dict[str, Any]) -> list[str]:
     sp = r.get("spreads") or {}
     lines.append(f"   spreads: first lettered {said(sp.get('first_ms'))}, page {said(sp.get('ms'))}, unit 0 read "
                  f"{said(sp.get('unit0_read_ms'))}, unit 1 read {said(sp.get('unit1_read_ms'))}, crops {sp.get('crops')}"
-                 f", LaMa {(sp.get('lama') or [0, 0])[1]} times {(sp.get('lama') or [0, 0])[0]} ms"
-                 + (f", failed {sp.get('failed')}" if sp.get("failed") else ""))
+                 f", LaMa {(sp.get('lama') or [0, 0])[1]} times {(sp.get('lama') or [0, 0])[0]} ms on "
+                 f"{sp.get('lama_spreads', 0)} spreads" + (f", failed {sp.get('failed')}" if sp.get("failed") else ""))
+    lw = r.get("lama_windows") or {}
+    if lw.get("n"):
+        lines.append(f"   LaMa's windows: {lw['n']} on {'+'.join(lw.get('devices') or [])}, ms {said(lw.get('ms'))}, "
+                     f"the largest {lw.get('largest_px')} px; " + (", ".join(
+                         f"{k} {v:g}" for k, v in sorted((sp.get('lama_counts') or {}).items())) or "none scaled"))
     lines.append("   phases (s): " + ", ".join(f"{k} {v}" for k, v in (r.get("phase_s") or {}).items())
                  + "; requests that failed: " + (", ".join(f"{k} {v}" for k, v in (r.get("failed_requests") or {})
                                                            .items()) or "none"))
@@ -909,15 +1035,17 @@ def run(args: argparse.Namespace, rounds: list[Round]) -> int:
     from taslation.config import Settings
     from taslation.translate.models import wanted_name
 
+    before = [pid for pid, _parent in sv.processes()]  # (before the server: `CardWatch.tree_of`)
     state = Path(os.environ["TASLATION_STATE_DIR"])
     s = Settings()
     server = start_server(s, args.port)
     model = wanted_name(s.ollama_model, s.target_language)
     print(f"Ollama {server['version']} on port {args.port}, started in {server['start_s']} s, setup {server['setup']}; "
-          f"rounds {','.join(r.name for r in rounds) or '-'}; {args.spreads} spreads a round", flush=True)
+          f"rounds {','.join(r.name for r in rounds) or '-'}; {args.spreads} spreads a round, pages {args.pages}"
+          f"{' on a tall screen' if args.tall else ''}", flush=True)
     card = Card()
     total = card.memory()[0]
-    watch = CardWatch(card)
+    watch = CardWatch(card, before)
     watch.start()
     procs = ProcessWatch()
     env = dict(os.environ)
@@ -940,7 +1068,8 @@ def run(args: argparse.Namespace, rounds: list[Round]) -> int:
             time.sleep(SETTLE_S)
             result = state / f"round-{k + 1}.json"
             cmd = [sys.executable, str(Path(__file__).resolve()), "--child", spec.plan, "--port", str(args.port),
-                   "--spreads", str(args.spreads), "--result", str(result)]
+                   "--spreads", str(args.spreads), "--pages", args.pages, "--result", str(result)] + (
+                       ["--tall"] if args.tall else [])
             began = time.time()
             proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.PIPE, creationflags=NO_WINDOW, text=True, errors="replace")
@@ -994,9 +1123,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=0, help="the port of the tool's own Ollama (not 11434)")
     ap.add_argument("--rounds", default="A,B,A,B,A,B", help="A, B, B@MIB (an idle filler), B@MIBc (one computing)")
     ap.add_argument("--spreads", type=int, default=SPREADS, help=f"made-up spreads a round (default {SPREADS})")
+    ap.add_argument("--pages", choices=PAGES, default="plain",
+                    help="plain: tools/audit_render.py's layouts; art: lettering on the drawing (the erase model runs)")
+    ap.add_argument("--tall", action="store_true", help=f"the spreads on a {TALL[0]} x {TALL[1]} screen, LaMa "
+                                                        "counted at its tall figure")
     ap.add_argument("--loads", type=int, default=0, help="the translation model loaded so many times at the end")
     ap.add_argument("--out", type=Path, default=None, help="the numbers as JSON (a scratch file)")
-    ap.add_argument("--child", choices=("A", "B", "T"), default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--child", choices=("A", "B", "L", "T"), default=None, help=argparse.SUPPRESS)
     ap.add_argument("--result", default="", help=argparse.SUPPRESS)
     ap.add_argument("--filler", type=int, default=0, help=argparse.SUPPRESS)
     ap.add_argument("--compute", action="store_true", help=argparse.SUPPRESS)

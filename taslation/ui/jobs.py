@@ -594,29 +594,29 @@ class JobsMixin:
 
     def _judge_gpu(self, asks_ollama: bool = True) -> bool:
         """(worker, at the start, before anything is loaded) The one judgement of the session (`ocr.place`): the
-        GPU's memory for everything the settings put there. Enough, or short with ``gpu_short`` "processor" (what
-        does not fit goes to the processor), or short with nothing that could go: settled as it is. Short otherwise:
-        the window asks (the "gpu_short" event, `ui.dialogs.gpu_short`, with the other models Ollama holds on the
-        card) and this waits for the answer - Check again judges anew, Release and check again first releases
-        TASlation's own models among those (`_release_loaded`), Start on the processor sends what does not fit there
-        (and, with Do not ask again on this computer ticked, keeps ``gpu_short`` "processor" in the settings), Quit
-        closes the window. No NVIDIA GPU
-        (NVML does not answer): nothing is judged or asked. *asks_ollama*: Ollama answered the setup check (else
-        /api/ps is not asked: a server that is not there takes Windows about 2 s to refuse). Whether the start goes
-        on."""
+        card's capacity for everything the settings put on the GPU - nothing else is read of the card, neither its
+        free memory nor what other programs hold there. Enough, or short with ``gpu_short`` "processor" (what does not
+        fit goes to the processor), or short with nothing that could go: settled as it is. Short otherwise: the window
+        asks (the "gpu_short" event, `ui.dialogs.gpu_short`) and this waits for the answer - Check again judges anew
+        (the same card and the same settings: short by the same, and it asks again), Start on the processor sends what
+        does not fit there (and, with Do not ask again on this computer ticked, keeps ``gpu_short`` "processor" in the
+        settings), Quit closes the window. No NVIDIA GPU (NVML does not answer): nothing is judged or asked. Each
+        judgement is said in the log and the analysis log (`place.say_judgement`). *asks_ollama*: Ollama answered the
+        setup check (else /api/ps is not asked for the translation model's need: a server that is not there takes
+        Windows about 2 s to refuse). Whether the start goes on."""
         from ..ocr import place
 
         s = self.settings
         choice = str(getattr(s, "gpu_short", "ask") or "ask")
         while True:
             try:
-                facts = place.gather(s, ask=asks_ollama)
+                facts = place.gather(s)
                 if facts is None:  # (no NVIDIA GPU: nothing judged, nothing asked)
                     plan = place.Plan(why=place.NO_GPU)
                     break
                 needs = place.needs(s, ask=asks_ollama)
-                place.say_facts(facts, needs)
                 plan = place.judge(facts, needs, choice)
+                place.say_judgement(facts, needs, plan, choice)
             except Exception as e:  # noqa: BLE001 - nothing to judge on: as the settings say
                 LOG.info("the GPU's room could not be judged at the start (%s)", type(e).__name__)
                 plan = place.Plan(why=place.NO_GPU)
@@ -624,11 +624,9 @@ class JobsMixin:
             if not plan.asks:
                 break
             offer = place.judge(facts, needs, "processor")
-            answer, remember = self._ask_gpu_short(plan.short, offer.cpu, facts.loaded)
+            answer, remember = self._ask_gpu_short(plan.short, offer.cpu)
             if answer == "quit":
                 return False
-            if answer == "release":
-                self._release_loaded([m for m in facts.loaded if m.ours])
             if answer == "processor":
                 choice = "processor"
                 if remember:
@@ -636,12 +634,11 @@ class JobsMixin:
         place.settle(plan)
         return True
 
-    def _ask_gpu_short(self, short: int, parts: tuple[str, ...], loaded: tuple[Any, ...] = ()) -> tuple[str, bool]:
+    def _ask_gpu_short(self, short: int, parts: tuple[str, ...]) -> tuple[str, bool]:
         """(worker) The start's dialog on the GPU's memory short by *short* MiB, *parts* the ones Start on the
-        processor sends there, *loaded* the other models Ollama holds on the card (`place.Loaded`): the "gpu_short"
-        event, its answer waited for ("again", "release", "processor" or "quit"; the dialog gone without one, the
-        window closed: "quit", also when it closes before the dialog came) and whether Do not ask again on this computer
-        was ticked."""
+        processor sends there: the "gpu_short" event, its answer waited for ("again", "processor" or "quit"; the
+        dialog gone without one, the window closed: "quit", also when it closes before the dialog came) and whether
+        Do not ask again on this computer was ticked."""
         answered = threading.Event()
         reply: list[tuple[str, bool]] = []
         closed = getattr(self, "_start_load_cancel", None) or threading.Event()  # (set as the window closes)
@@ -653,31 +650,11 @@ class JobsMixin:
                     reply.append((choice, remember))
                     answered.set()
 
-        self._post("gpu_short", short=short, parts=parts, answer=answer, loaded=tuple(loaded))
+        self._post("gpu_short", short=short, parts=parts, answer=answer)
         while not answered.wait(GPU_CLOSED_S):
             if closed.is_set():  # (the window closed before its dialog came: nothing is to come)
                 answer("quit")
         return reply[0]
-
-    def _release_loaded(self, models: list[Any]) -> None:
-        """(worker) Release and check again: TASlation's own *models* among those Ollama holds on the card
-        (`place.Loaded` with *ours*) unloaded and waited for (`OllamaTranslator._release`), then the card's used memory
-        followed until it shows them gone (`place.wait_freed`), so that the judgement that follows sees the room they
-        leave. Another program's model is never asked to go. Never raises."""
-        from ..ocr import place
-        from ..translate.models import make_translator, wanted_name
-
-        s = self.settings
-        try:
-            translator = make_translator(s, wanted_name(s.ollama_model, s.target_language))
-            before = place.card_memory()
-        except Exception as e:  # noqa: BLE001 - nothing released: Check again as ever
-            LOG.info("the models could not be released at the start (%s)", type(e).__name__)
-            return
-        released = [m for m in models if m.ours and translator._release(m.name, wait=True)]
-        freed = sum(m.mib for m in released)
-        LOG.info("released at the start: %d of TASlation's models, %d MiB", len(released), freed)
-        place.wait_freed(before, freed)
 
     def _gpu_waits(self) -> bool:
         """Whether the start's dialog on the GPU's memory waits before it comes (`_show_gpu_short`): while the viewer
@@ -699,22 +676,21 @@ class JobsMixin:
             return False
 
     def _show_gpu_short(self, short: int, parts: tuple[str, ...], answer: Callable[..., None],
-                        loaded: tuple[Any, ...] = (), held: bool = False) -> None:
-        """The "gpu_short" event on the Tk thread: the start's dialog (`ui.dialogs.gpu_short.GpuShortDialog`, *loaded*
-        the other models Ollama holds on the card), kept as ``_gpu_dialog`` while it is open (a tool answers it through
-        it), the answer handed to *answer*; Quit closes the window. It never comes under the viewer chooser nor the
-        book's name: while they are due or on the screen (`_gpu_waits`) it waits (``_gpu_held``, looked at again every
-        GPU_HOLD_MS; the judgement and the loads wait with it), and comes alone once they are answered - as a box that
-        comes by itself, once the viewer is chosen (`GpuShortDialog`: the keys stay with the viewer, a click gives them
-        to it). The window closed meanwhile (Quit in the chooser) answers it Quit (`_release_model`). *held*: a look
-        again."""
+                        held: bool = False) -> None:
+        """The "gpu_short" event on the Tk thread: the start's dialog (`ui.dialogs.gpu_short.GpuShortDialog`), kept as
+        ``_gpu_dialog`` while it is open (a tool answers it through it), the answer handed to *answer*; Quit closes the
+        window. It never comes under the viewer chooser nor the book's name: while they are due or on the screen
+        (`_gpu_waits`) it waits (``_gpu_held``, looked at again every GPU_HOLD_MS; the judgement and the loads wait
+        with it), and comes alone once they are answered - as a box that comes by itself, once the viewer is chosen
+        (`GpuShortDialog`: the keys stay with the viewer, a click gives them to it). The window closed meanwhile (Quit
+        in the chooser) answers it Quit (`_release_model`). *held*: a look again."""
         from .dialogs.gpu_short import GpuShortDialog
 
         if held and self._gpu_held is not answer:
             return  # (answered meanwhile: the window closed)
         if self._gpu_waits():
             self._gpu_held = answer
-            self.after(GPU_HOLD_MS, lambda: self._show_gpu_short(short, parts, answer, loaded, held=True))
+            self.after(GPU_HOLD_MS, lambda: self._show_gpu_short(short, parts, answer, held=True))
             return
         self._gpu_held = None
 
@@ -724,7 +700,7 @@ class JobsMixin:
             if choice == "quit":
                 self.after(0, self._on_close)
 
-        self._gpu_dialog = GpuShortDialog(self, short, parts, done, loaded)
+        self._gpu_dialog = GpuShortDialog(self, short, parts, done)
 
     def _keep_gpu_short(self) -> None:
         """The "gpu_short_kept" event: Do not ask again on this computer was ticked - ``gpu_short`` "processor" kept
@@ -1208,8 +1184,7 @@ class JobsMixin:
         elif kind == "not_here":  # saved files this Windows user cannot open here, found at the start
             self._tell_not_here(int(data.get("files", 0)))
         elif kind == "gpu_short":  # the start: the GPU's memory short for everything (`_judge_gpu` waits)
-            self._show_gpu_short(int(data["short"]), tuple(data["parts"]), data["answer"],
-                                 tuple(data.get("loaded", ())))
+            self._show_gpu_short(int(data["short"]), tuple(data["parts"]), data["answer"])
         elif kind == "gpu_short_kept":
             self._keep_gpu_short()
         elif kind == "models_loading":  # the start's loads under way, or over (`_watch_loads`)

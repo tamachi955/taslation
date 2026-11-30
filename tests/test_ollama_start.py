@@ -358,7 +358,7 @@ def test_the_setting_alone_decides_the_window_cache(machine, tmp_path, monkeypat
 
     _unset(monkeypatch)
     monkeypatch.setattr(ollama_start, "window_choice", REAL_WINDOW_CHOICE)
-    monkeypatch.setattr(place, "card_memory", lambda: pytest.fail("the card was asked"))
+    monkeypatch.setattr(place, "card_total", lambda: pytest.fail("the card was asked"))
     env, _asked = _started_env(machine, tmp_path, monkeypatch, small=True,
                                settings=Settings(state_dir=tmp_path, ollama_window_cache=setting))
     assert ("LLAMA_ARG_SWA_FULL" in env) is full and env["LLAMA_ARG_CACHE_RAM"] == cache
@@ -368,7 +368,7 @@ def test_the_setting_alone_decides_the_window_cache(machine, tmp_path, monkeypat
 def test_the_ocr_s_place_and_the_card_never_change_the_window_cache(monkeypatch, tmp_path):
     from taslation.ocr import place
 
-    monkeypatch.setattr(place, "card_memory", lambda: pytest.fail("the card was asked"))
+    monkeypatch.setattr(place, "card_total", lambda: pytest.fail("the card was asked"))
     for runs_on in ("auto", "cpu", "gpu"):
         for setting, full in (("auto", True), ("on", True), ("off", False)):
             s = Settings(state_dir=tmp_path, ocr_runs_on=runs_on, ollama_window_cache=setting)

@@ -8,33 +8,35 @@ translation model where torch has CUDA.
 
 THE JUDGEMENT (`judge`), once, as the session starts (the window: `taslation.ui.jobs`, after the legal notice while
 the viewer chooser is on the screen, once TASlation's Ollama answers and before any model is loaded; a command: when
-its readers are placed, `plan_for`): the
-card's total memory, less what other programs hold now, less every part the settings put on the GPU at its measured
-peak (`Need`, `needs`) and this process's CUDA context, must leave `MARGIN_MIB` free (`left_at_peak`). The answer is
-one number: enough, or short by N MiB (`short_by`). Enough: everything is loaded at the start, where it was judged to
-go, and stays there for the session (`Plan`, `settle`). Short: the window asks (`ui.dialogs.gpu_short`, which names
-the other models Ollama holds on the card): check again (the person closed something), release TASlation's own models
-among those and check again (`GpuFacts.releasable`), start with what does not fit on the processor (`TO_PROCESSOR`,
-least loss first: only as many parts as it takes), or quit; ``gpu_short`` "processor" (the dialog's "Do not ask
-again on this computer") sends it there without asking, and a command or a tool, which cannot ask, does too. A
-setting that fixes a part (``ocr_runs_on`` "gpu" or "cpu", a number of layers in ``ollama_num_gpu``) is never moved:
-counted where it puts the part. One that forces a part onto the GPU ("gpu", a number of layers) never asks either:
-the person took the GPU into their own hands, the start goes on as the settings say, short, and the System page says
-by how much (with ``gpu_short`` "processor" the parts not fixed go to the processor as ever). The readers' CUDA graphs
-(`taslation.ocr.graphs`: charspot 46 % and nar 29 % less time a crop on the GTX 1660 Ti) are counted with them
-(`READERS_GRAPHS_MIB`) as what they can do without (`Need.extra`): where the start is short with them, they are left
-off first, nothing asked (`Plan.graphs`), and the rest is judged as above without them - the readers stay on the GPU,
-only slower. Then CPT (`CPT`, `CPT_MIB`), the first of `TO_PROCESSOR`: where the start is still short with it on the
-GPU, it reads on the processor, as it did before it had a place there, nothing asked either (`UNASKED`; the readers'
-graphs are kept after all where the rest has room for them then), and the rest is judged without it. That order, by
-what each costs (docs/DEVELOPMENT.md, docs/OFFLINE_VERIFICATION.md): without the graphs charspot and nar take some
-5-13 ms more a crop, on every crop - 18 charspot and 8 nar crops a page on the sample set, 150-310 ms a page; CPT on
-the processor reads 6 % of nar's lines (102 of 1,601 on the sample set, 0.5 a page) at 350-720 ms a call in real
-sessions (213-964 on a made-up spread, 1.8-2.2 s with the drafts' lettering and the watch at work beside it), against
-tens of ms on the GPU, not measured yet: some 150-330 ms a page, of the same order, but all of it a stall of the one
-line whose reading waits for it (and the processor it takes is the page's other work's). Where the graphs alone do
-not make enough room, CPT goes and the graphs stay: it makes twice the room they do. Asked about, CPT would make the
-start ask where it did not ask before (on the processor is how every session read with it until now).
+its readers are placed, `plan_for`): the card's capacity - its total memory, the one figure read of the card
+(`gather`) -, less every part the settings put on the GPU at its measured peak (`Need`, `needs`) and this process's
+CUDA context, must leave `MARGIN_MIB` free (`left_at_peak`). Nothing of the moment goes into it: not the card's free
+or used memory, not what other programs or Ollama hold there - what other programs take is the person's to manage
+(the owner's decision, 2026-11-30) -, and so one card with the same settings is judged the same at every start. The
+answer is one number: enough, or short by N MiB (`short_by`). Enough: everything is loaded at the start, where it was
+judged to go, and stays there for the session (`Plan`, `settle`). Short - the card's memory too small for all of
+TASlation's parts -: the window asks (`ui.dialogs.gpu_short`): check again (the same card: the same answer, and the
+box again), start with what does not fit on the processor (`TO_PROCESSOR`, least loss first: only as many parts as it
+takes), or quit; ``gpu_short`` "processor" (the dialog's "Do not ask again on this computer") sends it there without
+asking, and a command or a tool, which cannot ask, does too. A setting that fixes a part (``ocr_runs_on`` "gpu" or
+"cpu", a number of layers in ``ollama_num_gpu``) is never moved: counted where it puts the part. One that forces a part
+onto the GPU ("gpu", a number of layers) never asks either: the person took the GPU into their own hands, the start
+goes on as the settings say, short, and the System page says by how much (with ``gpu_short`` "processor" the parts not
+fixed go to the processor as ever). The readers' CUDA graphs (`taslation.ocr.graphs`: charspot 46 % and nar 29 % less
+time a crop on the GTX 1660 Ti) are counted with them (`READERS_GRAPHS_MIB`) as what they can do without
+(`Need.extra`): where the start is short with them, they are left off first, nothing asked (`Plan.graphs`), and the
+rest is judged as above without them - the readers stay on the GPU, only slower. Then CPT (`CPT`, `CPT_MIB`), the first
+of `TO_PROCESSOR`: where the start is still short with it on the GPU, it reads on the processor, nothing asked either
+(`UNASKED`; the readers' graphs are kept after all where the rest has room for them then), and the rest is judged
+without it. That order, by what each costs (docs/DEVELOPMENT.md, docs/OFFLINE_VERIFICATION.md): without the graphs
+charspot and nar take some 5-13 ms more a crop, on every crop - 18 charspot and 8 nar crops a page on the sample set,
+150-310 ms a page; CPT reads 6 % of nar's lines (102 of 1,601 on the sample set, 0.5 a page), and on the processor
+it cost nothing a page showed: on made-up spreads of lettering over drawn and toned art at 1920x1080, where LaMa
+erased 8 windows a spread (2026-11-30, `tools/gpu_room_bench.py`, three rounds each way), CPT read 15 lines of 84
+crops in 95-102 ms each on the processor against 35-38 on the GPU, the first lettered line came 820-852 ms after the
+page against 826-866 with CPT on the GPU and the pages took 4,454-4,492 ms against 4,444-4,465. Where the graphs alone
+do not make enough room, CPT goes and the graphs stay: it makes more room than they do (450 MiB against 270). Asked
+about, CPT would make the start ask where it need not.
 
 What a fuller card does (Windows' driver model; GTX 1660 Ti 6 GB, driver 610.88, Ollama 0.40.16, measured 2026-11-22
 with a process that held dummy memory, step by step, beside the model and the readers): nothing fails. No allocation
@@ -47,10 +49,15 @@ then into the computer's own, and back at their next turn: with the model loaded
 more than full, each request to the model began 0.2-0.5 s later (its cached prompt read in 0.21-0.53 s instead of
 0.01-0.07, 490-1150 MiB of the runner moved), and with another program at work on its own memory the readers read 3.5
 to 4.5 times slower (charspot 52-55 ms a crop instead of 15, nar 110-113 instead of 25 - slower than on the CPU, 28 and
-73). The judgement keeps the start from coming to that: it counts the translation model whole beside the rest, whether
-it is loaded yet or not, at the most it was measured to take, and leaves free the driver's part and the most other
-programs were seen to rise at once (`SWAY_MIB`). What other programs take later is theirs: nothing is looked at or
-moved during the session.
+73). The judgement keeps TASlation's own parts from coming to that: it counts the translation model whole beside the
+rest, whether it is loaded yet or not, at the most it was measured to take, and leaves the driver's part of the card
+free (`MARGIN_MIB`). What other programs hold, at the start or later, is theirs and is not counted: on the 6 GB card
+with the ordinary desktop beside it (0.8-1.0 GB of other programs' memory), every part on the GPU left 1.2-1.3 GB of
+the card free at the art spreads' peak, nothing of TASlation's moved into the computer's memory and no request failed
+(2026-11-30, the rounds above). Idle programs that filled the card past its size had their own memory moved (the
+desktop's window manager and shell, from some 2.4 GB of theirs), not TASlation's; a program computing on a card it
+had filled made TASlation's work crawl - requests to the model that failed, pages of a minute and more, TASlation's
+memory moved too (the same tool, 2026-11-30). That is the person's to avoid, not the judgement's.
 
 During the session nothing moves: no look at the room, no way back, no release before a load of the translation model
 (it was counted whole beside the rest, and Ollama loads it whole there: measured on the 6 GB card, 2026-11-16, PLaMo
@@ -83,29 +90,25 @@ wait at each of the translator's time slices (a crop on the GPU while PLaMo gene
 readers, against 127 on the CPU). A copy with its graphs (`graphed`) stays on the GPU there too: a replay is one
 launch. CPT's copy has no graphs: it reads as a copy without them does.
 
-What the judgement measures (`GpuFacts`, `gather`):
+What the judgement stands on (`GpuFacts`, `gather`, `needs`):
 
-* the card's memory as NVIDIA's driver library sees it (`devices.nvml_usage_mib`, nothing loaded, no CUDA context
-  made): on Windows torch's ``mem_get_info`` counts what this process holds alone (another process's 2 GB left its
-  free memory as it was, measured), so it cannot see Ollama or other programs; where there is no NVML (not Windows)
-  torch's own figure, which is the card's there. None (no NVIDIA GPU): nothing is judged, nothing asked;
-* what of the used memory is TASlation's own: the translation model's, when Ollama has it loaded as the requests ask
-  for it (/api/ps, which never loads one) - its need, below, times the share /api/ps says is on the GPU
-  (``size_vram`` / ``size``), so that the runner's own memory, which /api/ps leaves out and the card's used memory
-  has, is not counted twice (`KNOWN_TRANSLATORS`' loads: PLaMo's runner 110 MiB beside /api/ps's 1956, Qwen's 736
-  beside 3203); loaded at another context (by another program, or another version), what /api/ps says it holds,
-  which goes as the server loads it again for the first request - and this process's (torch's reserved memory and its
-  CUDA context); the rest is other programs', the other models Ollama holds there among it (`Loaded`: named by the
-  start's dialog, which offers to release TASlation's own);
-* what the translation model needs: /api/ps's ``size`` while it is loaded (``size_vram`` where ``ollama_num_gpu`` puts
-  only some layers there on purpose), with the runner's own memory that /api/ps leaves out (for a known model, what
-  it was measured to add with the server's cache whose /api/ps size is the smallest that holds it; else
-  `RUNNER_SHARE`); before it is loaded, what it was measured to add to the card's used memory (`KNOWN_TRANSLATORS`, at
-  the context the app asks for, with the KV cache type and the window cache the server has: `server_cache` - the
-  window cache at its real size, once); a model of the reader's own, by the size of its file (/api/tags) and
-  `UNKNOWN_SHARE`;
+* the card's capacity, its total memory as NVIDIA's driver library says it (`devices.nvml_memory_mib`, nothing
+  loaded, no CUDA context made; where there is no NVML, not Windows, torch's own figure of the card once CUDA is up:
+  `card_total`). None (no NVIDIA GPU, or no figure): nothing is judged, nothing asked;
+* what the translation model needs: before it is loaded, what it was measured to add to the card's used memory
+  (`KNOWN_TRANSLATORS`, at the context the app asks for, with the KV cache type and the window cache the server has:
+  `server_cache` - the window cache at its real size, once); loaded as the requests ask for it (/api/ps, which never
+  loads one), what a load of that size was measured to add, runner and all (`known_for_size`; /api/ps leaves the
+  runner's own memory out: PLaMo's runner 110 MiB beside /api/ps's 1956, Qwen's 736 beside 3203), else its
+  ``size`` (``size_vram`` where ``ollama_num_gpu`` puts only some layers there on purpose) and `RUNNER_SHARE`; a model
+  of the reader's own, by the size of its file (/api/tags) and `UNKNOWN_SHARE` - TASlation's own model's need, nothing
+  of other programs';
 * where LaMa runs on the GPU, the tallest screen's height (`tall_screen`): its window grows with the lettering's size
   in pixels, and so with the frames the viewer's window gives (`LAMA_MIB`, `LAMA_TALL_MIB`).
+
+Each judgement is said in numbers, in the log and in the analysis log's ``gpu`` line (`say_judgement`): the capacity,
+each need, the context and the margin, what is left and short, the MiB short as each part goes to the processor in
+turn, and the plan.
 
 The three readers' weights move without being read from disk again: the CPU's copy stays where it is loaded, the
 GPU's is made from it (`DeviceModels.to`) and dropped only by the net or a release.
@@ -158,15 +161,17 @@ NAR_MIB = 290
 # graphs 261-268 MiB (108 of them torch's reserved memory, the rest the driver's), nar's one graph captured into the
 # same pool after them nothing more (both 254-261 MiB; nar's alone, in a pool of its own, 96). Rounded up to 10 MiB.
 READERS_GRAPHS_MIB = 270
-# CPT on the GPU - PROVISIONAL, NOT MEASURED YET: to be measured on the owner's card (`python tools/cpt_gpu_bench.py`
-# with TASlation closed: the card's used memory with CPT's copy and its reads less with the context alone, as each
-# part above was measured, and torch's reserved memory at its peak). Its weights are 423.2 MiB in fp32 (110,935,974
-# parameters in 260 tensors, all of them used, the tied embedding one tensor on the GPU too: `cpt.CptNet.to`); a
-# crop's work and the allocator's blocks are counted as the share by which charspot's and nar's measured peak passed
-# their weights (410 MiB of torch's reserved memory against 328 of weights: a quarter more): 423.2 x 1.25, rounded up
-# to 10 MiB. Every crop is 196 patches and the decoder's slots are fixed, so any crop's peak is the largest. It is its
-# own part (`CPT`), judged after the readers' graphs and before any part that is asked about (the module's docstring).
-CPT_MIB = 530
+# CPT on the GPU: what it adds to this process beside the other parts, measured on the GTX 1660 Ti (2026-11-30, torch
+# 2.14.1 cu126, `tools/gpu_room_bench.py`: three rounds with every part on the GPU against three with CPT on the
+# processor, the same made-up spreads of lettering over drawn and toned art, LaMa erasing on them): this process's
+# dedicated GPU memory as Windows counts it 1,495-1,507 MiB against 1,059-1,065 at rest, 1,849-1,861 against 1,429 at
+# the peak, torch's reserved memory 1,242 against 800 at the end and 1,596 against 1,166 at its peak - at most 442 MiB
+# more, its weights' 423.2 (110,935,974 parameters in fp32, the tied embedding one tensor on the GPU too:
+# `cpt.CptNet.to`) among them, the same in every round. Rounded up to 10 MiB, nothing added for inputs not measured:
+# every crop is 196 patches and the decoder's slots are fixed, so any crop's peak is the largest. (It was counted at
+# its weights and a quarter more, 530, before it was measured.) It is its own part (`CPT`), judged after the readers'
+# graphs and before any part that is asked about (the module's docstring).
+CPT_MIB = 450
 # this process's CUDA context with the libraries the networks load there (Windows' dedicated memory less torch's
 # reserved): 77 MiB bare, 99 with all of them (2026-11-19); 76 bare, 86 with the readers' and the layout model's
 # (2026-11-22). The largest, rounded up to 10 MiB.
@@ -206,18 +211,20 @@ KNOWN_TRANSLATORS: dict[tuple[str, int], dict[tuple[str, bool], tuple[int, int]]
 DEFAULT_KV = "f16"  # Ollama's KV cache type where OLLAMA_KV_CACHE_TYPE is set nowhere
 RUNNER_SHARE = 1.25  # what the runner adds to /api/ps's size, at most (measured 1.06 and 1.23), for another model
 UNKNOWN_SHARE = 1.6  # a model of the reader's own never seen loaded: its file's size (/api/tags) times this
-# What the judgement leaves free at the peak (the module's docstring: what a fuller card does), measured on the 6 GB
-# card (2026-11-22). FLOOR_MIB: what NVIDIA's driver keeps free of the card - with less left, it moves the memory of a
-# process that is not computing just then into the computer's own (Ollama's runner while the OCR reads, the readers
-# while the model translates), and that process pays for it at its next turn. Filling the card step by step, it began
-# to with 337 to 484 MiB of NVML's free memory left, never with 527 or more; the highest, 484, rounded up. SWAY_MIB: how
-# far other programs' memory rose at once, followed every second for 90 minutes with the desktop in use (a browser, an
-# editor, the desktop apps), 61 rises counted (the fill tests, the 3 minutes after each and the moments the tests' own
-# memory moved left out): by 216 MiB at most within 30 s (a browser, a desktop app and the window manager within 4 s),
-# rounded up.
+# What the judgement leaves free of the card's capacity at TASlation's counted peak (the module's docstring: what a
+# fuller card does), measured on the 6 GB card (2026-11-22). FLOOR_MIB: what NVIDIA's driver keeps free of the card -
+# with less left, it moves the memory of a process that is not computing just then into the computer's own (Ollama's
+# runner while the OCR reads, the readers while the model translates), and that process pays for it at its next turn.
+# Filling the card step by step, it began to with 337 to 484 MiB of NVML's free memory left, never with 527 or more;
+# the highest, 484, rounded up. The margin is that floor alone: TASlation's own parts, counted at their peaks, never
+# take the card past it. What other programs hold is not counted (their memory is the person's to manage, the owner's
+# decision of 2026-11-30): it comes out of what is left above the floor and out of what the count holds beyond any
+# measured peak - on the 6 GB card every part counted leaves 1,794 MiB, and the art spreads' peak, measured, left the
+# card 1.2-1.3 GB free beside 0.8-1.0 GB of the desktop's (2026-11-30). (The margin also held, before, the most other
+# programs' memory was seen to rise within 30 s after the start had read it - 220 MiB; nothing is read now, and that
+# part went with it.)
 FLOOR_MIB = 490
-SWAY_MIB = 220
-MARGIN_MIB = FLOOR_MIB + SWAY_MIB  # left free at the peak with everything the plan puts on the GPU there
+MARGIN_MIB = FLOOR_MIB  # left free of the card's capacity at the peak with everything the plan puts on the GPU there
 
 # the parts (`Need.part`, `Plan.gpu`: READERS are charspot and nar, CPT the third reader), and the order they go to the
 # processor in when the room is short: the least lost first (the module's docstring; docs/OFFLINE_VERIFICATION.md, "One
@@ -246,40 +253,10 @@ class Placement:
 
 
 @dataclass(frozen=True)
-class Loaded:
-    """A model the translation program holds in the card's memory now (/api/ps) other than the one the session
-    translates with: its Ollama *name*, its MiB there (``size_vram``), and whether it is one of TASlation's own
-    (*ours*: `translate.models.MODELS`, or the model the settings name), which the start's dialog offers to release."""
-
-    name: str
-    mib: int
-    ours: bool = False
-
-
-@dataclass(frozen=True)
 class GpuFacts:
-    """What the judgement stands on, in MiB: the card's *total* and *used* memory (all programs), *own* this process's
-    now (0 without a CUDA context), *translator_now* what of the translation model's need is on the card now (its
-    share there by /api/ps, the runner's own memory with it; a load of it at another context, which the server loads
-    again, by /api/ps alone), whether Ollama *answered* /api/ps (False: taken for a model not loaded), and the other
-    models the translation program holds there (*loaded*, `Loaded`: other programs' memory, counted in `others`)."""
+    """What the judgement reads of the card: its *total* memory in MiB, its capacity - nothing of the moment."""
 
     total: int
-    used: int
-    own: int = 0
-    translator_now: int = 0
-    answered: bool = True
-    loaded: tuple[Loaded, ...] = ()
-
-    @property
-    def others(self) -> int:
-        """What other programs hold now: the used memory that is not TASlation's."""
-        return max(0, self.used - self.own - self.translator_now)
-
-    @property
-    def releasable(self) -> tuple[str, ...]:
-        """The names of TASlation's own models among *loaded*: what the start's dialog can release."""
-        return tuple(m.name for m in self.loaded if m.ours)
 
 
 @dataclass(frozen=True)
@@ -329,11 +306,11 @@ class Plan:
 
 
 def left_at_peak(facts: GpuFacts, needs: Iterable[Need]) -> int:
-    """THE JUDGEMENT's number: the MiB left on the card at TASlation's peak with *needs* on the GPU - the total, less
-    what other programs hold now, less every need and, with a part of this process's there, its CUDA context."""
+    """THE JUDGEMENT's number: the MiB of the card's capacity left at TASlation's peak with *needs* on the GPU - the
+    total, less every need and, with a part of this process's there, its CUDA context."""
     needs = list(needs)
     context = CONTEXT_MIB if any(n.part != TRANSLATOR for n in needs) else 0
-    return facts.total - facts.others - sum(n.mib for n in needs) - context
+    return facts.total - sum(n.mib for n in needs) - context
 
 
 def short_by(facts: GpuFacts, needs: Iterable[Need]) -> int:
@@ -387,31 +364,57 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
 
 def make_plan(settings: Any, choice: str = "ask", cuda: bool | None = None,
               facts: Callable[[Any], GpuFacts | None] | None = None) -> Plan:
-    """`judge` on the facts of the moment (`gather`) and the needs of *settings* (`needs`); without facts (no NVIDIA
-    GPU) nothing is judged (`NO_GPU`)."""
+    """`judge` on the card's capacity (`gather`) and the needs of *settings* (`needs`), said in numbers
+    (`say_judgement`); without a figure of the card (no NVIDIA GPU) nothing is judged (`NO_GPU`)."""
     found = (facts or gather)(settings)
     if found is None:
         return Plan(why=NO_GPU)
     wanted = needs(settings, cuda)
-    say_facts(found, wanted)
-    return judge(found, wanted, choice)
+    plan = judge(found, wanted, choice)
+    say_judgement(found, wanted, plan, choice)
+    return plan
 
 
-def say_facts(facts: GpuFacts, needs: Iterable[Need]) -> str:
-    """What a judgement stands on, said in the log, numbers only (no name of another program, no model of the
-    reader's own): the card's total and used memory, this process's, the translation model's now, what is left to
-    other programs, whether Ollama answered, the other models' MiB there, and each need with its extra (the readers'
-    graphs) - so that two starts that judged otherwise can be told apart by the line alone (what other programs held,
-    LaMa's tall figure, the window cache)."""
+def short_after(facts: GpuFacts, needs: Iterable[Need]) -> list[tuple[str, int]]:
+    """The MiB the card is short by as each part goes to the processor in turn, whether a setting fixed it or not: the
+    readers' graphs first ("graphs"), then the parts of *needs* in `TO_PROCESSOR`'s order, each with those before it
+    gone - what a judgement says of the card beside its plan."""
+    left = [n.bare() for n in needs]
+    out = [("graphs", short_by(facts, left))] if any(n.extra for n in needs) else []
+    for part in TO_PROCESSOR:
+        if any(n.part == part for n in left):
+            left = [n for n in left if n.part != part]
+            out.append((part, short_by(facts, left)))
+    return out
+
+
+def say_judgement(facts: GpuFacts, needs: Iterable[Need], plan: Plan, choice: str = "ask") -> str:
+    """A judgement said in numbers, in the log and in the analysis log's ``gpu`` line (no model's or other program's
+    name): the card's capacity, each need with its extra (the readers' graphs) and whether a setting fixed it, the
+    context and the margin, what is left at the peak and short with everything, the MiB short as each part goes to
+    the processor in turn (`short_after`), and the plan - so that two starts that judged otherwise can be told apart by
+    the line alone (another card, LaMa's tall figure, the window cache, a setting). The log's line, as said."""
+    from .. import analysis
+
     needs = list(needs)
+    context = CONTEXT_MIB if any(n.part != TRANSLATOR for n in needs) else 0
+    left, short, steps = left_at_peak(facts, needs), short_by(facts, needs), short_after(facts, needs)
     parts = ", ".join(f"{n.part} {n.mib}" + (f" (graphs {n.extra})" if n.extra else "") + (" fixed" if n.fixed else "")
                       for n in needs) or "none"
-    said = ("the GPU at the judgement: total %d MiB, used %d (this process %d, the translation model %d, other "
-            "programs %d; Ollama %s; other models there %d); needs %s, the context %d" % (
-                facts.total, facts.used, facts.own, facts.translator_now, facts.others,
-                "answered" if facts.answered else "did not answer", sum(m.mib for m in facts.loaded), parts,
-                CONTEXT_MIB if any(n.part != TRANSLATOR for n in needs) else 0))
+    said = ("the GPU at the judgement: capacity %d MiB; needs %s, the context %d, the margin %d; left %d MiB at the "
+            "peak, short by %d; short with each part on the processor in turn: %s; the plan: %s on the GPU, %s on the "
+            "processor (%s, graphs %s, %s MiB left)" % (
+                facts.total, parts, context, MARGIN_MIB, left, short,
+                ", ".join(f"{step} {mib}" for step, mib in steps) or "none", ", ".join(plan.gpu) or "nothing",
+                ", ".join(plan.cpu) or "nothing", plan.why, "kept" if plan.graphs else "off",
+                "?" if plan.left is None else plan.left))
     LOG.info("%s", said)
+    analysis.write({"type": "gpu", "capacity": facts.total, "needs": [[n.part, n.mib] for n in needs],
+                    "graphs_mib": sum(n.extra for n in needs), "fixed": [n.part for n in needs if n.fixed],
+                    "context": context, "margin": MARGIN_MIB, "left": left, "short": short,
+                    "short_after": [[step, mib] for step, mib in steps], "gpu": list(plan.gpu), "cpu": list(plan.cpu),
+                    "why": plan.why, "graphs": plan.graphs, "plan_short": plan.short, "plan_left": plan.left,
+                    "choice": choice})
     return said
 
 
@@ -587,7 +590,7 @@ def needs(settings: Any, cuda: bool | None = None, ask: bool = True) -> list[Nee
     except ValueError:
         layers = None
     if layers != 0:
-        need, _now, _answered = _translator_need(settings, ask=ask)
+        need = _translator_need(settings, ask=ask)
         if need:
             out.append(Need(TRANSLATOR, int(need), fixed=layers is not None))
     if cuda is None:
@@ -615,54 +618,11 @@ def needs(settings: Any, cuda: bool | None = None, ask: bool = True) -> list[Nee
 _learnt: dict[tuple[str, int, int | None, str, bool], int] = {}
 
 
-def gather(settings: Any, memory: tuple[int, int] | None = None, own: int | None = None,
-           ask: bool = True) -> GpuFacts | None:
-    """The facts of the moment for *settings* (the module's docstring); None when the card's memory cannot be read
-    (no NVIDIA GPU). *memory* and *own*: the card's (total, used) and this process's MiB as `snapshot` reads them
-    together (read now when None); *ask*: False counts the translation model as not loaded, Ollama not asked."""
-    if memory is None:
-        memory, own = snapshot()
-    if memory is None:
-        return None
-    total, used = memory
-    _need, now, answered, loaded = _translator_facts(settings, ask=ask)
-    own = own_mib() if own is None else own
-    return GpuFacts(total, used, own, now, answered, loaded)
-
-
-FREED_S = 3.0  # Release and check again: the card's used memory followed this long at most for what was released
-FREED_SHARE = 0.8  # ... until it fell by this share of what /api/ps said the models held (`wait_freed`)
-
-
-def wait_freed(before: tuple[int, int] | None, mib: int, timeout: float = FREED_S) -> bool:
-    """Once Ollama no longer lists the models released (*mib* of the card's memory by /api/ps), until the card's used
-    memory (`card_memory`, read as *before* the release) shows it: fallen by `FREED_SHARE` of it, *timeout* seconds at
-    most (the runner's process ends, then the driver frees its memory). Whether it did; True with nothing to wait
-    for."""
-    if before is None or mib <= 0:
-        return True
-    end = time.monotonic() + timeout
-    while True:
-        now = card_memory()
-        if now is None or before[1] - now[1] >= mib * FREED_SHARE:
-            return True
-        if time.monotonic() >= end:
-            return False
-        time.sleep(0.1)
-
-
-def snapshot(tries: int = 3) -> tuple[tuple[int, int] | None, int]:
-    """The card's (total, used) memory and this process's own (`own_mib`) read together: this process's read before
-    and after the card, and all of it again while that changed between, at most *tries* times."""
-    memory: tuple[int, int] | None = None
-    own = 0
-    for _attempt in range(tries):
-        before = own_mib()
-        memory = card_memory()
-        own = own_mib()
-        if own == before:
-            break
-    return memory, own
+def gather(settings: Any = None) -> GpuFacts | None:
+    """What the judgement reads of the card (the module's docstring): its capacity (`card_total`); None when it cannot
+    be read (no NVIDIA GPU). *settings* are not needed for it (the needs are `needs`')."""
+    total = card_total()
+    return None if total is None else GpuFacts(total)
 
 
 def server_cache(settings: Any) -> tuple[str, bool]:
@@ -701,60 +661,39 @@ def tall_screen() -> bool:
     return height is None or height > LAMA_SCREEN_PX
 
 
-def card_memory() -> tuple[int, int] | None:
-    """(total, used) MiB of the first GPU, all programs: NVML; where there is none, torch's figure once CUDA is in use
-    (the card's own where the driver is not Windows'). None when neither answers."""
-    from ..devices import nvml_usage_mib
+def card_total() -> int | None:
+    """The first GPU's total memory in MiB, its capacity: NVML (`devices.nvml_memory_mib`); where there is none, torch's
+    figure of the card once CUDA is in use (the card's own where the driver is not Windows'). None when neither
+    answers."""
+    from ..devices import nvml_memory_mib
 
-    found = nvml_usage_mib()
-    if found is not None:
+    found = nvml_memory_mib()
+    if found:
         return found
     torch = sys.modules.get("torch")
     if torch is None or sys.platform == "win32":
         return None
     try:
-        free, total = torch.cuda.mem_get_info()
+        _free, total = torch.cuda.mem_get_info()
     except Exception:  # noqa: BLE001 - no CUDA after all
         return None
-    return int(total // MiB), int((total - free) // MiB)
+    return int(total // MiB)
 
 
-def own_mib() -> int:
-    """This process's GPU memory now: torch's reserved memory and its CUDA context; 0 while it has none."""
-    torch = sys.modules.get("torch")
-    try:
-        if torch is None or not torch.cuda.is_initialized():
-            return 0
-        return CONTEXT_MIB + int(torch.cuda.memory_reserved() // MiB)
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-def translator_need(settings: Any) -> tuple[int | None, int]:
-    """(what the translation model of *settings* needs on the GPU at the peak, what of it is there now), in MiB; None
-    for a need not known. Ollama is asked /api/ps, which never loads a model; a server that does not answer is a model
+def translator_need(settings: Any) -> int | None:
+    """What the translation model of *settings* needs on the GPU at the peak, in MiB; None for a need not known (the
+    module's docstring). Ollama is asked /api/ps, which never loads a model; a server that does not answer is a model
     not loaded."""
-    need, now, _answered = _translator_need(settings)
-    return need, now
+    return _translator_need(settings)
 
 
-def _translator_need(settings: Any, cache: tuple[str, bool] | None = None,
-                     ask: bool = True) -> tuple[int | None, int, bool]:
-    """`translator_need`, and whether Ollama answered /api/ps (True where nothing was asked of it); the model counted
-    on a server with *cache* (KV type, full window; `server_cache` when None); *ask* False: as not loaded, Ollama not
-    asked."""
-    need, now, answered, _loaded = _translator_facts(settings, cache, ask)
-    return need, now, answered
-
-
-def _translator_facts(settings: Any, cache: tuple[str, bool] | None = None,
-                      ask: bool = True) -> tuple[int | None, int, bool, tuple[Loaded, ...]]:
-    """`_translator_need` and the other models the translation program holds on the card (`Loaded`), from one look
-    at /api/ps. What of the need is there now (`GpuFacts.translator_now`): with the model loaded as the requests ask
-    for it (`OllamaTranslator.loaded_as_asked`), the need times /api/ps's share of it on the GPU - the runner's own
-    memory, which /api/ps leaves out and the card's used memory has, is the need's as well, and so it is not counted
-    as other programs' memory beside it; loaded otherwise (another context: the server loads it again for the first
-    request, freeing what it holds), what /api/ps says it holds, and the need as before a load."""
+def _translator_need(settings: Any, cache: tuple[str, bool] | None = None, ask: bool = True) -> int | None:
+    """`translator_need`, the model counted on a server with *cache* (KV type, full window; `server_cache` when
+    None); *ask* False: as not loaded, Ollama not asked. From one look at /api/ps: with the model loaded as the
+    requests ask for it (`OllamaTranslator.loaded_as_asked`), what a load of its size was measured to add (the
+    runner's own memory, which /api/ps leaves out, with it), else its size and the runner's share - learnt for the
+    session; loaded otherwise (another context: the server loads it again for the first request), the need of a
+    load."""
     from ..translate import TranslationError
     from ..translate.models import make_translator, wanted_name
     from ..translate.ollama import num_gpu_value, of_model
@@ -764,13 +703,13 @@ def _translator_facts(settings: Any, cache: tuple[str, bool] | None = None,
     except ValueError:
         layers = None
     if layers == 0:
-        return 0, 0, True, ()  # (the processor only: nothing asked)
+        return 0  # (the processor only: nothing asked)
     try:
         name = wanted_name(settings.ollama_model, settings.target_language)
         translator = make_translator(settings, name)
         num_ctx = int(getattr(translator, "num_ctx", 0) or 0)
     except (TranslationError, ValueError, AttributeError):
-        return None, 0, True, ()
+        return None
     kv, full = server_cache(settings) if cache is None else cache
     key = (name, num_ctx, layers, str(kv), bool(full))
     answered, entries = True, []
@@ -778,44 +717,21 @@ def _translator_facts(settings: Any, cache: tuple[str, bool] | None = None,
         entries = translator._ps_models() if ask else []
     except (TranslationError, OSError, ValueError):
         answered = False
-    entry, held = of_model(entries, name), 0
-    loaded = other_models(settings, entries, name)
-    if entry and entry.get("size") and entry.get("size_vram") is not None:
-        on = int(entry["size_vram"]) // MiB
-        if translator.loaded_as_asked(entry):
-            base = int(entry["size"]) // MiB if layers is None else on
-            # the runner's own memory beside what /api/ps counts (in the used memory while it is loaded) is counted
-            # in: as measured for a known model with the server's cache of the size it had
-            known = known_for_size(name, num_ctx, base) if layers is None else None
-            need = _learnt[key] = known if known is not None else round(base * RUNNER_SHARE)
-            return need, (min(need, round(need * on / base)) if base > 0 else 0), True, loaded
-        held = on  # (loaded at another context: what it holds goes as the server loads it again)
+    entry = of_model(entries, name)
+    if entry and entry.get("size") and entry.get("size_vram") is not None and translator.loaded_as_asked(entry):
+        base = int(entry["size"]) // MiB if layers is None else int(entry["size_vram"]) // MiB
+        # the runner's own memory beside what /api/ps counts is counted in: as measured for a known model with the
+        # server's cache of the size it had
+        known = known_for_size(name, num_ctx, base) if layers is None else None
+        _learnt[key] = known if known is not None else round(base * RUNNER_SHARE)
+        return _learnt[key]
     if key in _learnt:
-        return _learnt[key], held, answered, loaded
+        return _learnt[key]
     measured = known_translator(name, num_ctx, (str(kv), bool(full))) if layers is None else None
     if measured:
-        return measured[0], held, answered, loaded
+        return measured[0]
     size = _file_mib(translator, name) if ask and answered else None
-    return (round(size * UNKNOWN_SHARE) if size else None), held, answered, loaded
-
-
-def other_models(settings: Any, entries: Iterable[dict[str, Any]], name: str) -> tuple[Loaded, ...]:
-    """The models of the /api/ps *entries* other than *name* that hold some of the card's memory, the largest first
-    (`Loaded`; *ours*: one of TASlation's models, or the one *settings* name)."""
-    from ..ollama_start import is_ours, own_models
-    from ..translate.ollama import entry_name, same_model
-
-    own = own_models(settings)
-    out = []
-    for entry in entries:
-        other = entry_name(entry)
-        try:
-            mib = int(entry.get("size_vram") or 0) // MiB
-        except (TypeError, ValueError):
-            mib = 0
-        if other and mib > 0 and not same_model(other, name):
-            out.append(Loaded(other, mib, is_ours(other, own)))
-    return tuple(sorted(out, key=lambda m: (-m.mib, m.name)))
+    return round(size * UNKNOWN_SHARE) if size else None
 
 
 def _file_mib(translator: Any, name: str) -> int | None:

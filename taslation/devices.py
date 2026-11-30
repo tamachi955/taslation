@@ -290,7 +290,7 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
 
 OCR_NOTES = {  # the short note under the OCR readers, by why they are where they are (`ocr.place.Placement.why`;
     # none where the GPU had room, or there is none); the 16 languages: `locales/features/ocr_on_gpu.py`
-    "processor": "The GPU's memory was short at the start",
+    "processor": "The GPU's memory is too small for all of TASlation's parts",
     "unknown": "The room on the GPU is not known",
     "failed": "On the CPU since the GPU failed ({error})",
     "released": "The GPU memory was let go; the next page puts them back",
@@ -303,8 +303,10 @@ PART_NAMES = {"readers": "the OCR readers", "lama": "the erase model on the art 
 # the parts named by a model's public name, the same in every language: CPT alone (`ocr.place.CPT`; with the readers
 # among the parts named, "the OCR readers" says all three: CPT goes to the processor before them)
 PART_MODELS = {"cpt": OCR_CPT.dirname}
-PLAN_SHORT = "At the start the GPU's memory was short by {mb} MB: {parts} run on the processor this session."
-PLAN_FIXED = "At the start the GPU's memory was short by {mb} MB; the settings fix what runs on the GPU, so nothing was moved."
+PLAN_SHORT = ("The GPU's memory is {mb} MB too small for all of TASlation's parts: {parts} run on the processor this "
+              "session.")
+PLAN_FIXED = ("The GPU's memory is {mb} MB too small for all of TASlation's parts; the settings fix what runs on the "
+              "GPU, so nothing was moved.")
 PLAN_FAILED = "After a failure on the GPU, {parts} run on the processor for the rest of this session."
 
 

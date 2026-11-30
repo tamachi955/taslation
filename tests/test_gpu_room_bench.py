@@ -25,27 +25,39 @@ def test_the_rounds_are_a_plan_a_filler_and_whether_it_computes():
             bench.parse_rounds(bad)
 
 
-def test_plan_a_keeps_cpt_off_the_gpu_and_plan_b_counts_the_card_alone():
+def test_the_plans_are_counted_on_the_cards_capacity():
     from taslation.ocr import place
 
-    facts = place.GpuFacts(6144, 1300)
+    facts = place.GpuFacts(6144)
     wanted = [place.Need(place.TRANSLATOR, 2070), place.Need(place.READERS, 690, extra=270),
-              place.Need(place.CPT, 530), place.Need(place.LAMA, 680), place.Need(place.LAYOUT, 360)]
+              place.Need(place.CPT, place.CPT_MIB), place.Need(place.LAMA, 680), place.Need(place.LAYOUT, 360)]
     a = bench.plan_of("A", facts, wanted)
     assert a.gpu == (place.TRANSLATOR, place.READERS, place.LAMA, place.LAYOUT) and a.cpu == (place.CPT,)
-    assert a.left == 6144 - 1300 - (2070 + 690 + 680 + 360) - place.CONTEXT_MIB and a.graphs and a.why == place.ROOM
+    assert a.left == 6144 - (2070 + 690 + 680 + 360) - place.CONTEXT_MIB and a.graphs and a.why == place.ROOM
     b = bench.plan_of("B", facts, wanted)
     assert b.gpu == tuple(n.part for n in wanted) and b.cpu == ()
-    assert b.left == 6144 - (2070 + 690 + 530 + 680 + 360) - place.CONTEXT_MIB and b.graphs
-    # (the judgement of today on the same facts: CPT to the processor unasked, the graphs kept - plan A)
+    assert b.left == 6144 - (2070 + 690 + place.CPT_MIB + 680 + 360) - place.CONTEXT_MIB and b.graphs
+    lama = bench.plan_of("L", facts, wanted)
+    assert lama.cpu == (place.LAMA,) and lama.left == b.left + 680
+    # (the judgement on the 6 GB card: everything on the GPU, the graphs too - plan B)
     today = place.judge(facts, wanted, "processor")
-    assert today.cpu == (place.CPT,) and today.graphs and set(today.gpu) == set(a.gpu)
+    assert today.cpu == () and today.graphs and set(today.gpu) == set(b.gpu)
     assert bench.plan_of("T", facts, wanted) == today
-    fuller = place.GpuFacts(6144, 2500)  # (other programs at 2.5 GB: the readers and LaMa go too, unasked here)
-    assert bench.plan_of("T", fuller, wanted) == place.judge(fuller, wanted, "processor")
-    assert place.READERS in bench.plan_of("T", fuller, wanted).cpu
+    smaller = place.GpuFacts(4096)  # (a 4 GB card: CPT and the readers go to the processor, unasked here)
+    assert bench.plan_of("T", smaller, wanted) == place.judge(smaller, wanted, "processor")
+    assert bench.plan_of("T", smaller, wanted).cpu == (place.CPT, place.READERS)
     with pytest.raises(ValueError):
         bench.plan_of("C", facts, wanted)
+
+
+def test_a_process_there_before_the_tool_is_never_in_one_of_its_trees():
+    # (the desktop's process 1592, whose parent 50 ended long ago, and its child 1600; the tool's server given the
+    # number 50 later, with its runner 60: the server's tree is 50 and 60 alone)
+    watch = bench.CardWatch(None, before=[1592, 1600, 4, bench.os.getpid()])
+    table = [(1592, 50), (1600, 1592), (50, bench.os.getpid()), (60, 50), (4, 0)]
+    assert watch.tree_of(50, table) == {50, 60}
+    assert watch.tree_of(bench.os.getpid(), table) == {bench.os.getpid(), 50, 60}
+    assert bench.os.getpid() not in watch.before
 
 
 def test_the_counters_are_parsed_by_sample_and_summed_by_role():
