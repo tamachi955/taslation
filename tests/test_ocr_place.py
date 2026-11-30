@@ -1284,16 +1284,17 @@ def test_the_new_lines_are_in_every_language():
     assert sorted(ocr_on_gpu.TEXTS) == sorted(devices.OCR_NOTES.values())
     for key in devices.OCR_NOTES.values():
         assert sorted(ocr_on_gpu.TEXTS[key]) == sorted(FEATURE_LANGUAGES), key
-    keys = (gpu_short.TEXT, gpu_short.ON_PROCESSOR, gpu_short.AGAIN, gpu_short.PROCESSOR, gpu_short.QUIT,
-            gpu_short.REMEMBER,
+    keys = (gpu_short.TEXT, gpu_short.ON_PROCESSOR, gpu_short.PROCESSOR, gpu_short.QUIT, gpu_short.REMEMBER,
             *devices.PART_NAMES.values(), ", ", status_slot.MODELS_KEY, devices.PLAN_SHORT,
             devices.PLAN_FIXED, devices.PLAN_FAILED, system_page.GPU_SHORT_LABEL, system_page.GPU_SHORT_TEXT)
     assert sorted(gpu_start.TEXTS) == sorted(keys)
     for key in keys:
         assert sorted(gpu_start.TEXTS[key]) == sorted(FEATURE_LANGUAGES), key
     assert gpu_start.TEXTS[gpu_short.TEXT]["ja"] == (
-        "VRAM の空き容量が {mb} MB 不足しています。GPU を使っているほかのアプリケーションを閉じて「もう一度確認」を押すか、"
-        "CPU モードで起動してください（遅くなります）。")
+        "VRAM の容量が TASlation のすべての部分を載せるには {mb} MB 足りません。一部の処理を CPU で動かすことはできますが、"
+        "遅くなります。")
+    assert "Check again" not in gpu_start.TEXTS and not any("again" in key.lower() and "ask" not in key.lower()
+                                                            for key in gpu_start.TEXTS)
     assert gpu_start.TEXTS[status_slot.MODELS_KEY]["ja"] == "モデルを読み込んでいます..."
 
 

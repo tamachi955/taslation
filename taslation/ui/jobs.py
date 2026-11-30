@@ -597,48 +597,47 @@ class JobsMixin:
         card's capacity for everything the settings put on the GPU - nothing else is read of the card, neither its
         free memory nor what other programs hold there. Enough, or short with ``gpu_short`` "processor" (what does not
         fit goes to the processor), or short with nothing that could go: settled as it is. Short otherwise: the window
-        asks (the "gpu_short" event, `ui.dialogs.gpu_short`) and this waits for the answer - Check again judges anew
-        (the same card and the same settings: short by the same, and it asks again), Start on the processor sends what
-        does not fit there (and, with Do not ask again on this computer ticked, keeps ``gpu_short`` "processor" in the
-        settings), Quit closes the window. No NVIDIA GPU (NVML does not answer): nothing is judged or asked. Each
-        judgement is said in the log and the analysis log (`place.say_judgement`). *asks_ollama*: Ollama answered the
-        setup check (else /api/ps is not asked for the translation model's need: a server that is not there takes
-        Windows about 2 s to refuse). Whether the start goes on."""
+        asks once (the "gpu_short" event, `ui.dialogs.gpu_short`) and this waits for the answer - Start on the
+        processor settles the plan that sends what does not fit there (said in numbers too; and, with Do not ask again
+        on this computer ticked, ``gpu_short`` "processor" is kept in the settings), Quit closes the window. There is
+        no second look: the same card with the same settings is short by the same. No NVIDIA GPU (NVML does not
+        answer): nothing is judged or asked. Each judgement is said in the log and the analysis log
+        (`place.say_judgement`). *asks_ollama*: Ollama answered the setup check (else /api/ps is not asked for the
+        translation model's need: a server that is not there takes Windows about 2 s to refuse). Whether the start
+        goes on."""
         from ..ocr import place
 
         s = self.settings
         choice = str(getattr(s, "gpu_short", "ask") or "ask")
-        while True:
-            try:
-                facts = place.gather(s)
-                if facts is None:  # (no NVIDIA GPU: nothing judged, nothing asked)
-                    plan = place.Plan(why=place.NO_GPU)
-                    break
-                needs = place.needs(s, ask=asks_ollama)
-                plan = place.judge(facts, needs, choice)
-                place.say_judgement(facts, needs, plan, choice)
-            except Exception as e:  # noqa: BLE001 - nothing to judge on: as the settings say
-                LOG.info("the GPU's room could not be judged at the start (%s)", type(e).__name__)
-                plan = place.Plan(why=place.NO_GPU)
-                break
-            if not plan.asks:
-                break
+        try:
+            facts = place.gather(s)
+            if facts is None:  # (no NVIDIA GPU: nothing judged, nothing asked)
+                place.settle(place.Plan(why=place.NO_GPU))
+                return True
+            needs = place.needs(s, ask=asks_ollama)
+            plan = place.judge(facts, needs, choice)
+            place.say_judgement(facts, needs, plan, choice)
+        except Exception as e:  # noqa: BLE001 - nothing to judge on: as the settings say
+            LOG.info("the GPU's room could not be judged at the start (%s)", type(e).__name__)
+            place.settle(place.Plan(why=place.NO_GPU))
+            return True
+        if plan.asks:
             offer = place.judge(facts, needs, "processor")
             answer, remember = self._ask_gpu_short(plan.short, offer.cpu)
-            if answer == "quit":
+            if answer != "processor":  # (Quit, the box closed, the window closed)
                 return False
-            if answer == "processor":
-                choice = "processor"
-                if remember:
-                    self._post("gpu_short_kept")
+            if remember:
+                self._post("gpu_short_kept")
+            plan = offer
+            place.say_judgement(facts, needs, plan, "processor")
         place.settle(plan)
         return True
 
     def _ask_gpu_short(self, short: int, parts: tuple[str, ...]) -> tuple[str, bool]:
         """(worker) The start's dialog on the GPU's memory short by *short* MiB, *parts* the ones Start on the
-        processor sends there: the "gpu_short" event, its answer waited for ("again", "processor" or "quit"; the
-        dialog gone without one, the window closed: "quit", also when it closes before the dialog came) and whether
-        Do not ask again on this computer was ticked."""
+        processor sends there: the "gpu_short" event, its answer waited for ("processor" or "quit"; the dialog gone
+        without one, the window closed: "quit", also when it closes before the dialog came) and whether Do not ask
+        again on this computer was ticked."""
         answered = threading.Event()
         reply: list[tuple[str, bool]] = []
         closed = getattr(self, "_start_load_cancel", None) or threading.Event()  # (set as the window closes)

@@ -15,10 +15,10 @@ or used memory, not what other programs or Ollama hold there - what other progra
 (the owner's decision, 2026-11-30) -, and so one card with the same settings is judged the same at every start. The
 answer is one number: enough, or short by N MiB (`short_by`). Enough: everything is loaded at the start, where it was
 judged to go, and stays there for the session (`Plan`, `settle`). Short - the card's memory too small for all of
-TASlation's parts -: the window asks (`ui.dialogs.gpu_short`): check again (the same card: the same answer, and the
-box again), start with what does not fit on the processor (`TO_PROCESSOR`, least loss first: only as many parts as it
-takes), or quit; ``gpu_short`` "processor" (the dialog's "Do not ask again on this computer") sends it there without
-asking, and a command or a tool, which cannot ask, does too. A setting that fixes a part (``ocr_runs_on`` "gpu" or
+TASlation's parts -: the window asks once (`ui.dialogs.gpu_short`): start with what does not fit on the processor
+(`TO_PROCESSOR`, least loss first: only as many parts as it takes), or quit - a second look would find the same;
+``gpu_short`` "processor" (the dialog's "Do not ask again on this computer") sends it there without asking, and a
+command or a tool, which cannot ask, does too. A setting that fixes a part (``ocr_runs_on`` "gpu" or
 "cpu", a number of layers in ``ollama_num_gpu``) is never moved: counted where it puts the part. One that forces a part
 onto the GPU ("gpu", a number of layers) never asks either: the person took the GPU into their own hands, the start
 goes on as the settings say, short, and the System page says by how much (with ``gpu_short`` "processor" the parts not

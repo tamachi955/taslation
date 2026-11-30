@@ -6513,7 +6513,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--ollama-window-cache", default="auto", choices=("auto", "off", "on"),
                     help="the setting ollama_window_cache of the window (default: the app's, auto)")
     ap.add_argument("--gpu-short-answer", default="processor",
-                    choices=("processor", "again", "quit", "none"),
+                    choices=("processor", "quit", "none"),
                     help="the start's dialog on the GPU's memory, when the window shows it (the card short for "
                          "everything at the start): answered through the window's own object with this (default: "
                          "start on the processor; none: left open), no input to the computer; noted in the report "

@@ -1,7 +1,7 @@
 """The start's dialog when the GPU's memory is short for everything TASlation puts there (`ui.dialogs.gpu_short`)
 and the window's one judgement at the start (`JobsMixin._judge_gpu`): the dialog says by how much and what would go to
-the processor, and has three ways out - Check again, Start on the processor, Quit (closing it or Escape is Quit) - and
-a box, Do not ask again on this computer, that keeps ``gpu_short`` "processor"; the start asks only when it is short,
+the processor, and has two ways out - Start on the processor, Quit (closing it or Escape is Quit) - and a box, Do
+not ask again on this computer, that keeps ``gpu_short`` "processor"; the start asks only when it is short, once,
 never without an NVIDIA GPU, with the choice remembered, or with a setting that forces a part onto the GPU. Facts and
 needs are stand-ins: no GPU, no Ollama. Every other test of the suite refuses this dialog (conftest's
 `no_gpu_dialog_unless_asked`)."""
@@ -46,28 +46,28 @@ def _dialog(root, answers, short=296, parts=(READERS,)):
     return gpu_short.GpuShortDialog(root, short, parts, lambda choice, remember: answers.append((choice, remember)))
 
 
-def test_the_dialog_says_by_how_much_and_what_would_go_and_names_its_three_ways(hidden_root, answers):
+def test_the_dialog_says_the_memory_is_too_small_what_would_go_and_names_its_two_ways(hidden_root, answers):
     d = _dialog(hidden_root, answers, 996, (READERS, LAMA))
     assert d.shown_mb == 1000 and d.parts == (READERS, LAMA)  # (MB, rounded up to 10)
-    assert d.message_text == (gpu_short.TEXT.format(mb=1000) + "\n\nOn the processor: the OCR readers, the erase model "
-                              "on the art (LaMa).")
-    assert "short by 1000 MB" in d.message_text and "(slower)" in d.message_text
-    assert [b.cget("text") for b in (d.again_btn, d.processor_btn, d.quit_btn)] == [
-        "Check again", "Start on the processor", "Quit"]
+    assert d.message_text == (
+        "The GPU's memory is 1000 MB too small for all of TASlation's parts. Part of the work can run on the processor "
+        "instead, which is slower.\n\nOn the processor: the OCR readers, the erase model on the art (LaMa).")
+    assert "close" not in d.message_text.lower() and "applications" not in d.message_text
+    assert d.buttons == (d.processor_btn, d.quit_btn) and not hasattr(d, "again_btn")
+    assert [b.cget("text") for b in d.buttons] == ["Start on the processor", "Quit"]
     assert d.title() == "TASlation" and d.remember.get() is False
-    assert str(d.again_btn.cget("default")) == "active"  # (it has the focus: Return checks again)
-    d.choose("again")
+    assert str(d.processor_btn.cget("default")) == "active"  # (it has the focus: Return starts on the processor)
+    d.choose("quit")
 
 
-def test_check_again_starts_on_the_processor_and_quit_each_answer_once_and_close_it(hidden_root, answers):
-    for button, want in (("again_btn", ("again", False)), ("processor_btn", ("processor", False)),
-                         ("quit_btn", ("quit", False))):
+def test_start_on_the_processor_and_quit_each_answer_once_and_close_it(hidden_root, answers):
+    for button, want in (("processor_btn", ("processor", False)), ("quit_btn", ("quit", False))):
         d = _dialog(hidden_root, answers)
         getattr(d, button).invoke()
         assert answers[-1] == want and not d.winfo_exists()
         d.choose("processor")  # (answered: nothing more is told)
         assert answers[-1] == want
-    assert len(answers) == 3
+    assert len(answers) == 2
 
 
 def test_do_not_ask_again_goes_with_start_on_the_processor_alone(hidden_root, answers):
@@ -75,11 +75,10 @@ def test_do_not_ask_again_goes_with_start_on_the_processor_alone(hidden_root, an
     d.remember.set(True)
     d.processor_btn.invoke()
     assert answers == [("processor", True)]
-    for way in ("again", "quit"):
-        d = _dialog(hidden_root, answers)
-        d.remember.set(True)
-        d.choose(way)
-        assert answers[-1] == (way, False)
+    d = _dialog(hidden_root, answers)
+    d.remember.set(True)
+    d.quit_btn.invoke()
+    assert answers[-1] == ("quit", False)
 
 
 def test_escape_closing_it_or_its_window_going_is_quit(hidden_root, answers):
@@ -96,20 +95,19 @@ def test_escape_closing_it_or_its_window_going_is_quit(hidden_root, answers):
 def test_return_presses_the_button_that_has_the_focus(hidden_root, answers):
     d = _dialog(hidden_root, answers)
     assert d.bind("<Return>")
-    d._on_return()  # (no other button has the focus: Check again)
+    d._on_return()  # (no other button has the focus: Start on the processor)
     d = _dialog(hidden_root, answers)
-    d.focus_get = lambda: d.processor_btn  # (the person moved the focus with Tab)
+    d.focus_get = lambda: d.quit_btn  # (the person moved the focus with Tab)
     d._on_return()
-    assert answers == [("again", False), ("processor", False)]
+    assert answers == [("processor", False), ("quit", False)]
 
 
 def test_the_dialog_in_japanese_says_the_owner_s_words(hidden_root, answers):
     set_language("ja")
     d = _dialog(hidden_root, answers, 296, (READERS,))
-    assert d.message_text.startswith("VRAM の空き容量が 300 MB 不足しています。")
-    assert d.message_text.endswith("CPU で動かすもの: OCR の読み取り。")
-    assert [b.cget("text") for b in (d.again_btn, d.processor_btn, d.quit_btn)] == ["もう一度確認", "CPU モードで起動",
-                                                                                       "終了"]
+    assert d.message_text == ("VRAM の容量が TASlation のすべての部分を載せるには 300 MB 足りません。一部の処理を CPU "
+                              "で動かすことはできますが、遅くなります。\n\nCPU で動かすもの: OCR の読み取り。")
+    assert [b.cget("text") for b in d.buttons] == ["CPU モードで起動", "終了"]
     d.choose("quit")
 
 
@@ -198,19 +196,27 @@ def test_short_asks_once_and_start_on_the_processor_sends_only_what_does_not_fit
     assert not (tmp_path / "taslation.toml").exists()  # (nothing kept: the next start asks again)
 
 
-def test_check_again_judges_anew_and_the_same_card_answers_the_same(tmp_path, card, caplog):
-    """The judgement reads the card's capacity alone: Check again judges anew - a look of its own, said in the log -
-    and, the card and the settings the same, finds it short by the same and asks again; Start on the processor then
-    sends what does not fit there, judged once more as that answer makes it and said too."""
+def test_the_card_is_looked_at_once_and_both_plans_are_said(tmp_path, card, caplog, monkeypatch):
+    """The judgement reads the card's capacity once and asks once: Start on the processor settles the plan that sends
+    what does not fit there, said in the log beside the one that asked."""
+    looked = []
     card.facts = [GpuFacts(total=EDGE - 896)]
-    w = Window(_settings(tmp_path), replies=[("again", False), ("again", False), ("processor", False)])
+    gather = place.gather
+    monkeypatch.setattr(place, "gather", lambda settings=None: looked.append(1) or gather(settings))
+    w = Window(_settings(tmp_path), replies=[("processor", False)])
     with caplog.at_level("INFO", logger="taslation.ocr.place"):
-        assert w.judge() is True and w.asked == [(896, (READERS, LAMA))] * 3
+        assert w.judge() is True and w.asked == [(896, (READERS, LAMA))] and looked == [1]
     assert place.session().why == place.PROCESSOR and place.session().cpu == (READERS, LAMA)
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("the GPU at the judgement")]
-    assert len(said) == 4 and all(s.startswith(f"the GPU at the judgement: capacity {EDGE - 896} MiB;") for s in said)
-    assert len(set(said[:3])) == 1 and said[0].endswith("nothing on the processor (short, graphs kept, -406 MiB left)")
-    assert said[3].endswith("readers, lama on the processor (processor, graphs kept, 694 MiB left)")
+    assert len(said) == 2 and all(s.startswith(f"the GPU at the judgement: capacity {EDGE - 896} MiB;") for s in said)
+    assert said[0].endswith("nothing on the processor (short, graphs kept, -406 MiB left)")
+    assert said[1].endswith("readers, lama on the processor (processor, graphs kept, 694 MiB left)")
+
+
+def test_an_answer_other_than_start_on_the_processor_ends_the_start(tmp_path, card):
+    card.facts = [GpuFacts(total=EDGE - 196)]
+    w = Window(_settings(tmp_path), replies=[("again", False)])  # (no such way any more: as Quit)
+    assert w.judge() is False and place.session() is None
 
 
 def test_quit_ends_the_start_with_no_plan(tmp_path, card):

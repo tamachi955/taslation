@@ -10,23 +10,23 @@ Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ the start's dialog (ui.dialogs.gpu_short)
-    "The GPU's memory is short by {mb} MB. Close other applications that use it and check again, or start with part of the work on the processor (slower).": {
-        "ja": "VRAM の空き容量が {mb} MB 不足しています。GPU を使っているほかのアプリケーションを閉じて「もう一度確認」を押すか、CPU モードで起動してください（遅くなります）。",
-        "es": "Faltan {mb} MB de memoria en la GPU. Cierre otras aplicaciones que la usen y pulse «Comprobar de nuevo», o inicie con parte del trabajo en el procesador (más lento).",
-        "pt": "Faltam {mb} MB de memória na GPU. Feche outros aplicativos que a usam e clique em \"Verificar de novo\", ou inicie com parte do trabalho no processador (mais lento).",
-        "fr": "Il manque {mb} Mo de mémoire sur la GPU. Fermez les autres applications qui l'utilisent et cliquez sur « Vérifier à nouveau », ou démarrez avec une partie du travail sur le processeur (plus lent).",
-        "de": "Es fehlen {mb} MB GPU-Speicher. Schließen Sie andere Anwendungen, die die GPU nutzen, und klicken Sie auf „Erneut prüfen“, oder starten Sie mit einem Teil der Arbeit auf dem Prozessor (langsamer).",
-        "it": "Mancano {mb} MB di memoria della GPU. Chiudi le altre applicazioni che la usano e premi «Controlla di nuovo», oppure avvia con parte del lavoro sul processore (più lento).",
-        "nl": "Het GPU-geheugen komt {mb} MB tekort. Sluit andere toepassingen die de GPU gebruiken en klik op \"Opnieuw controleren\", of start met een deel van het werk op de processor (trager).",
-        "pl": "Brakuje {mb} MB pamięci GPU. Zamknij inne aplikacje, które jej używają, i kliknij „Sprawdź ponownie” albo uruchom z częścią pracy na procesorze (wolniej).",
-        "ru": "Не хватает {mb} МБ памяти GPU. Закройте другие приложения, которые её используют, и нажмите «Проверить снова» или запустите с частью работы на процессоре (медленнее).",
-        "tr": "GPU belleği {mb} MB eksik. GPU'yu kullanan diğer uygulamaları kapatıp \"Yeniden denetle\" düğmesine basın ya da işin bir kısmını işlemcide yaparak başlatın (daha yavaş).",
-        "id": "Memori GPU kurang {mb} MB. Tutup aplikasi lain yang memakai GPU lalu klik \"Periksa lagi\", atau mulai dengan sebagian pekerjaan di prosesor (lebih lambat).",
-        "vi": "Bộ nhớ GPU thiếu {mb} MB. Hãy đóng các ứng dụng khác đang dùng GPU rồi bấm \"Kiểm tra lại\", hoặc khởi động với một phần công việc trên bộ xử lý (chậm hơn).",
-        "zh": "GPU 内存不足，缺 {mb} MB。请关闭其他正在使用 GPU 的应用程序后点击“再次检查”，或把部分工作放到处理器上启动（较慢）。",
-        "zh-tw": "GPU 記憶體不足，缺 {mb} MB。請關閉其他正在使用 GPU 的應用程式後按「再次檢查」，或把部分工作放到處理器上啟動（較慢）。",
-        "ko": "GPU 메모리가 {mb} MB 부족합니다. GPU를 쓰는 다른 애플리케이션을 닫고 \"다시 확인\"을 누르거나, 작업 일부를 프로세서에서 실행하며 시작하세요(느려집니다).",
-        "th": "หน่วยความจำ GPU ขาดไป {mb} MB ปิดแอปพลิเคชันอื่นที่ใช้ GPU แล้วกด “ตรวจอีกครั้ง” หรือเริ่มโดยย้ายงานบางส่วนไปทำบนโปรเซสเซอร์ (ช้าลง)",
+    "The GPU's memory is {mb} MB too small for all of TASlation's parts. Part of the work can run on the processor instead, which is slower.": {
+        "ja": "VRAM の容量が TASlation のすべての部分を載せるには {mb} MB 足りません。一部の処理を CPU で動かすことはできますが、遅くなります。",
+        "es": "A la memoria de la GPU le faltan {mb} MB para todas las partes de TASlation. Parte del trabajo puede funcionar en el procesador, que es más lento.",
+        "pt": "Faltam {mb} MB de memória na GPU para todas as partes do TASlation. Parte do trabalho pode funcionar no processador, o que é mais lento.",
+        "fr": "Il manque {mb} Mo de mémoire sur la GPU pour toutes les parties de TASlation. Une partie du travail peut tourner sur le processeur, ce qui est plus lent.",
+        "de": "Dem GPU-Speicher fehlen {mb} MB für alle Teile von TASlation. Ein Teil der Arbeit kann stattdessen auf dem Prozessor laufen, was langsamer ist.",
+        "it": "Alla memoria della GPU mancano {mb} MB per tutte le parti di TASlation. Parte del lavoro può funzionare sul processore, che è più lento.",
+        "nl": "Het GPU-geheugen komt {mb} MB tekort voor alle onderdelen van TASlation. Een deel van het werk kan in plaats daarvan op de processor draaien, wat trager is.",
+        "pl": "Pamięci GPU brakuje {mb} MB na wszystkie części TASlation. Część pracy może zamiast tego działać na procesorze, co jest wolniejsze.",
+        "ru": "Памяти GPU не хватает {mb} МБ для всех частей TASlation. Часть работы может выполняться на процессоре, но это медленнее.",
+        "tr": "GPU belleği TASlation'ın tüm parçaları için {mb} MB eksik. İşin bir kısmı bunun yerine işlemcide çalışabilir, ancak bu daha yavaştır.",
+        "id": "Memori GPU kurang {mb} MB untuk semua bagian TASlation. Sebagian pekerjaan dapat berjalan di prosesor sebagai gantinya, tetapi lebih lambat.",
+        "vi": "Bộ nhớ GPU thiếu {mb} MB cho mọi phần của TASlation. Một phần công việc có thể chạy trên bộ xử lý thay thế, nhưng sẽ chậm hơn.",
+        "zh": "GPU 内存容量不足以容纳 TASlation 的全部部分，缺 {mb} MB。可以改为在处理器上运行部分工作，但速度较慢。",
+        "zh-tw": "GPU 記憶體容量不足以容納 TASlation 的全部部分，缺 {mb} MB。可以改為在處理器上執行部分工作，但速度較慢。",
+        "ko": "GPU 메모리가 TASlation의 모든 부분을 담기에 {mb} MB 부족합니다. 작업 일부를 대신 프로세서에서 실행할 수 있지만 더 느립니다.",
+        "th": "หน่วยความจำ GPU ขาดไป {mb} MB สำหรับทุกส่วนของ TASlation งานบางส่วนทำบนโปรเซสเซอร์แทนได้ แต่จะช้ากว่า",
     },
     "On the processor: {parts}.": {
         "ja": "CPU で動かすもの: {parts}。", "es": "En el procesador: {parts}.", "pt": "No processador: {parts}.",
@@ -35,12 +35,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "tr": "İşlemcide: {parts}.", "id": "Di prosesor: {parts}.", "vi": "Trên bộ xử lý: {parts}.",
         "zh": "在处理器上运行：{parts}。", "zh-tw": "在處理器上執行：{parts}。", "ko": "프로세서에서 실행: {parts}.",
         "th": "ทำงานบนโปรเซสเซอร์: {parts}",
-    },
-    "Check again": {
-        "ja": "もう一度確認", "es": "Comprobar de nuevo", "pt": "Verificar de novo", "fr": "Vérifier à nouveau",
-        "de": "Erneut prüfen", "it": "Controlla di nuovo", "nl": "Opnieuw controleren", "pl": "Sprawdź ponownie",
-        "ru": "Проверить снова", "tr": "Yeniden denetle", "id": "Periksa lagi", "vi": "Kiểm tra lại", "zh": "再次检查",
-        "zh-tw": "再次檢查", "ko": "다시 확인", "th": "ตรวจอีกครั้ง",
     },
     "Start on the processor": {
         "ja": "CPU モードで起動", "es": "Iniciar en el procesador", "pt": "Iniciar no processador",

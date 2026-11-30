@@ -4,16 +4,17 @@ on the screen, before anything loads). It never comes under the chooser nor the 
 answered (`ui.jobs.JobsMixin._show_gpu_short`), and the start with it.
 
 TASlation's own box, as `caches.WarningBox` (its warning icon, its lines broken at `caches.WARNING_CHARS`, centred over
-the window, in front and modal), with three ways out: Check again (the person closed something: the start judges
-anew), Start on the processor (what does not fit runs there for the session, the parts it names - least loss first:
-`place.TO_PROCESSOR`) and Quit (the window closes; closing the box or Escape is Quit too); and a box to tick, Do not ask
-again on this computer (``gpu_short`` "processor": the next starts take that way without asking; Settings... >
-System changes it back). Check again has the focus; it judges the same card again, and so, with the judgement on
-the card's capacity alone (`place.gather`), finds it short by the same and the box comes again. Nothing is sent
+the window, in front and modal): the GPU's memory is too small for all of TASlation's parts, by how much, the parts
+that would run on the processor and that it is slower there. Two ways out: Start on the processor (what does not fit
+runs there for the session, the parts it names - least loss first: `place.TO_PROCESSOR`; it has the focus, so Return
+is it) and Quit (the window closes; closing the box or Escape is Quit too); and a box to tick, Do not ask again on
+this computer (``gpu_short`` "processor": the next starts take that way without asking; Settings... > System changes
+it back). There is no way to look again: the judgement counts the card's capacity alone (`place.gather`), and the same
+card with the same settings is short by the same at every look (the owner's decision, 2026-12-01). Nothing is sent
 anywhere: the figure is the card's own (NVML). With no viewer followed (a viewer named with --window, not found yet)
-it takes the keys as it shows; one that comes once a viewer is followed (chosen in the chooser just before, or later, the person reading)
-is shown without taking them while the person is in the book: topmost over the viewer, a click gives it the keys
-(`seethrough.comes_quietly`, `layout.show_quietly`).
+it takes the keys as it shows; one that comes once a viewer is followed (chosen in the chooser just before, or later,
+the person reading) is shown without taking them while the person is in the book: topmost over the viewer, a click
+gives it the keys (`seethrough.comes_quietly`, `layout.show_quietly`).
 
 The dialog never appears without an NVIDIA GPU (nothing is judged), in a command or a tool (they cannot ask: they
 take the processor's way, `place.plan_for`), or with ``gpu_short`` "processor"; the test suite's windows run without a
@@ -33,17 +34,17 @@ from ..layout import place_window, show_by_itself
 from .caches import ICONS, WARNING_CHARS, in_lines
 
 # the 16 languages: `locales/features/gpu_start.py`
-TEXT = ("The GPU's memory is short by {mb} MB. Close other applications that use it and check again, or start with "
-        "part of the work on the processor (slower).")
+TEXT = ("The GPU's memory is {mb} MB too small for all of TASlation's parts. Part of the work can run on the processor "
+        "instead, which is slower.")
 ON_PROCESSOR = "On the processor: {parts}."
-AGAIN, PROCESSOR, QUIT = "Check again", "Start on the processor", "Quit"
+PROCESSOR, QUIT = "Start on the processor", "Quit"
 REMEMBER = "Do not ask again on this computer"
 
 
 class GpuShortDialog(tk.Toplevel):
     """The dialog over *master* for the GPU's memory short by *short* MiB, *parts* what Start on the processor sends
-    there; *on_answer*(choice, remember) once: "again", "processor" or "quit", and whether Do not ask again on this
-    computer was ticked (only with "processor")."""
+    there; *on_answer*(choice, remember) once: "processor" or "quit", and whether Do not ask again on this computer was
+    ticked (only with "processor")."""
 
     def __init__(self, master: tk.Misc, short: int, parts: Sequence[str],
                  on_answer: Callable[[str, bool], None]):
@@ -77,12 +78,11 @@ class GpuShortDialog(tk.Toplevel):
         ttk.Checkbutton(frm, text=_(REMEMBER), variable=self.remember).grid(row=1, column=1, sticky="w", pady=(10, 0))
         btns = ttk.Frame(frm)
         btns.grid(row=2, column=0, columnspan=2, sticky="e", pady=(14, 0))
-        self.again_btn = ttk.Button(btns, text=_(AGAIN), command=lambda: self.choose("again"))
         self.processor_btn = ttk.Button(btns, text=_(PROCESSOR), command=lambda: self.choose("processor"))
         self.quit_btn = ttk.Button(btns, text=_(QUIT), command=lambda: self.choose("quit"))
         for i, button in enumerate(self.buttons):
             button.pack(side="left", padx=(6 if i else 0, 0))
-        first = self.buttons[0]  # (Check again)
+        first = self.buttons[0]  # (Start on the processor)
         first.configure(default="active")
         self.bind("<Return>", self._on_return)
         self.bind("<Escape>", self._on_escape)
@@ -108,10 +108,10 @@ class GpuShortDialog(tk.Toplevel):
     @property
     def buttons(self) -> tuple[ttk.Button, ...]:
         """The dialog's buttons in their order."""
-        return self.again_btn, self.processor_btn, self.quit_btn
+        return self.processor_btn, self.quit_btn
 
     def choose(self, choice: str) -> None:
-        """The answer *choice* ("again", "processor", "quit"): told once, and the box closes."""
+        """The answer *choice* ("processor", "quit"): told once, and the box closes."""
         if self.answered:
             return
         self.answered = choice
@@ -122,7 +122,8 @@ class GpuShortDialog(tk.Toplevel):
             self.on_answer(choice, remember)
 
     def _on_return(self, _event: tk.Event | None = None) -> None:
-        """Return presses the button that has the focus, the first (Check again) unless the person moved it."""
+        """Return presses the button that has the focus, the first (Start on the processor) unless the person moved
+        it."""
         try:
             focused = self.focus_get()
         except (KeyError, tk.TclError):
