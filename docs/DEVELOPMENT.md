@@ -464,6 +464,22 @@ pages' 12 crops, torch's reserved and allocated memory, ms a call on the GPU and
 same on both). CPT's part as the judgement counts one is the card's highest less what it held with the context alone;
 `CPT_MIB` becomes that, rounded up to 10 MiB, as the other parts' figures are.
 
+What a judgement by the card's capacity alone (every part on the GPU whatever other programs hold) would cost against
+the judgement as it is, with the real translator at work while made-up spreads are read, and where the card's edge
+lies with a process holding dummy memory beside it, idle or computing (numbers only, TASlation closed, a spare port):
+
+    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --loads 3
+    python tools/gpu_room_bench.py --port 11437 --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
+    python tools/gpu_room_bench.py --port 11437 --rounds B@1600c,T@1600c,B@1600c,T@1600c
+
+(A: CPT on the processor, the rest on the GPU; B: everything on the GPU; T: the judgement of the moment as a command
+settles it; @MIB a filler process holding that much on the card, c computing on it. Each round in a process of its
+own with its plan settled before any load; per round what the card held before, its
+least free memory over the pages and each program's dedicated and shared memory then, the readers' ms a call beside a
+request or not, the requests' ms to the first piece and the server's prompt time and those that failed, each spread's
+first lettered line, each phase's seconds; `--loads` the translation model's need as `place.KNOWN_TRANSLATORS` was
+measured.)
+
 The watch decides a frame whose rows of the client
 area hold the very bytes of the frame compared last, with the same sets, box and DPI, as that frame was decided,
 by a memcmp (`seethrough.same_rows`, `SeeThrough._decide`): a change of any byte there is compared at the frame that
@@ -854,7 +870,7 @@ rows' languages.
   window took its page at a new size of the stand-in is not one cancelled with its page on show (`resized_away`). The
   tool does not start while another TASlation runs on the computer - a person's own window (`pythonw.exe -m taslation
   gui`), or another run of it, of `intro_video.py` or `promo_video.py` recording, or of `screens_read.py`,
-  `still_frames.py` or `cpt_gpu_bench.py`: one line
+  `still_frames.py`, `cpt_gpu_bench.py` or `gpu_room_bench.py`: one line
   and exit code 3, nothing started (`standin_viewer.refuse_beside_running`; those tools do the same) -, unless told to
   with `--beside-a-running-one`. The tool never changes the foreground (but between its own windows with `--start-behind` and `--chooser`: below). The
   stand-in's browser opens without taking it either: started minimised and not activated (STARTUPINFO, which Chrome

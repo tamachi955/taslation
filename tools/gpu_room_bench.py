@@ -1,0 +1,1031 @@
+"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: what a judgement of the GPU's memory by the card's capacity alone would
+cost, numbers only - the start's judgement as it is (`taslation.ocr.place`) against everything on the GPU whatever
+other programs hold, with the real translator working while made-up pages are read, and the second again beside a
+process of the tool's own that holds dummy memory on the card, idle or computing on it.
+
+The plans (each round a process of its own, as each start of the window is one; the plan settled before any model
+loads, as the window's start settles it: `place.settle`, nothing in the program changed for it):
+
+* ``A``: as the judgement places the parts on the owner's ordinary desktop - CPT, the third reader, on the processor,
+  everything else on the GPU (the translation model, charspot and nar with their CUDA graphs, LaMa, the layout model);
+  its room at the peak as the judgement counts it (`place.left_at_peak` of the facts of the moment without CPT);
+* ``B``: every part on the GPU, CPT too, with the room a judgement by the capacity alone would find (the card's total
+  less every need and the CUDA context, other programs not counted), so that the readers read through the
+  translator's requests as they do in a plan with room (`place.plain_beside_requests`);
+* ``T``: the judgement of the moment itself, as a command settles it (what does not fit goes to the processor in the
+  judgement's order, nothing asked; the window would ask where it is short).
+
+What the judgement of the moment would have done is said beside each round (``today``), and what the round's plan is
+short of by today's count (``short``).
+
+A round (``--rounds``, in the order given: ``A``, ``B``, ``B@400`` - B beside a process holding 400 MiB of dummy
+memory on the card, idle -, ``B@400c`` - the same process computing on its memory all the while, as a game or another
+model would): the translation model let go on the tool's server (as at a start: TASlation's server starts with
+nothing loaded), the filler started and its memory written, then the round's process: the judgement's facts and the
+plan, the model loaded (one request), the readers and the page models loaded where the plan has them, a made-up spread
+read first (not counted: CUDA graphs, kernels), then ``--spreads`` made-up two-page spreads read and translated as the
+window reads the page on show (`Pipeline.page_on_show`: the next unit read beside, lines sent as read), ``PAUSE_S``
+between them; then the probe: the sample pages' text boxes (tests/fixtures) read by each reader alone, then again
+while the translator answers lines back to back on a thread (as docs/DEVELOPMENT.md's 2026-11-28 measurement).
+
+The pages are made up (tools/audit_render.py's layouts L01.. and tools/make_sample_page.py's page for the spread read
+first: drawn, invented lines of no book), each spread two pages of 1240 x 1754 scaled into a browser-like screen of
+1920 x 1032 (tools/book_screens.py's), its bar trimmed by the margins. Nothing of a page, a reading or a translation
+is printed or kept: the readers' calls (ms, device, whether a request was under way), the requests (ms to the first
+piece, the server's counters: prompt and answer tokens and ms, the load), each spread's first lettered line and its
+time, its units' reading.
+
+While the rounds run, the card's memory by NVIDIA's driver library every `CARD_S` s (used, free, the GPU's
+utilisation; `taslation.devices` reads the same) and Windows' per-process GPU memory every second (the performance
+counters ``\\GPU Process Memory(*)\\Dedicated Usage`` and ``Shared Usage``, read by PowerShell's Get-Counter), each
+process summed into a role by its name (``dwm`` the window manager, ``shell`` explorer, ``browser`` a browser's
+processes, ``ours:ollama`` the tool's Ollama, ``ours:python`` the round's process, ``filler``, ``ollama:other`` an
+Ollama that is not the tool's, ``others`` the rest): what the card held before each round, its peak during the pages
+(the least free memory) and what each role held then, dedicated and shared.
+
+``--loads N`` (after the rounds, or alone with ``--rounds ""``): the translation model loaded N times as the window
+loads it (`warm_up`, the app's options), let go between: the card's used memory before, its highest during the load
+(every 10 ms), after it, /api/ps's size, and after three requests - the method of `place.KNOWN_TRANSLATORS`.
+
+The tool's Ollama: TASlation's own starter on ``--port`` (never 11434, Ollama's usual port: a person's own server is
+never asked anything), stopped at the end; nothing else on the network (`taslation.netguard`). The state folder is a
+temporary one, deleted at the end. The tool does not start beside a running TASlation (`standin_viewer
+.refuse_beside_running`, before any GPU work, and again before each round: it stops where one has started).
+
+    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --out <scratch>/ab.json
+    python tools/gpu_room_bench.py --port 11437 --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
+    python tools/gpu_room_bench.py --port 11437 --rounds "" --loads 3
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = Path(__file__).resolve().parent
+for _p in (ROOT, TOOLS):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+TOOL = "gpu_room_bench.py"
+USUAL_PORT = 11434  # Ollama's usual port: a person's own server, never this tool's
+CARD_S = 0.2  # the card's memory looked at so often
+LOAD_S = 0.01  # ... while the model loads (`--loads`)
+PAUSE_S = 3.0  # between two spreads (the reader at a page)
+SETTLE_S = 4.0  # after the model was let go and the filler wrote its memory, before a round
+SPREADS = 6
+FILL_BLOCK_MIB = 32  # the filler's memory in tensors of this size, each written (resident)
+CHILD_TIMEOUT_S = 1200.0
+BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi")
+NO_CUDA = 2
+NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+MiB = 1024 * 1024
+ROUND = re.compile(r"^(?P<plan>[ABT])(?:@(?P<fill>\d+)(?P<compute>c?))?$")
+
+
+# ------------------------------------------------------------------ pure parts
+@dataclass(frozen=True)
+class Round:
+    """A round: its *plan* ("A", "B" or "T"), the MiB of dummy memory a process of the tool holds beside it (*fill*,
+    0: none) and whether that process computes on it (*compute*)."""
+
+    plan: str
+    fill: int = 0
+    compute: bool = False
+
+    @property
+    def name(self) -> str:
+        return self.plan + (f"@{self.fill}{'c' if self.compute else ''}" if self.fill or self.compute else "")
+
+
+def parse_rounds(text: str) -> list[Round]:
+    """``A,B,B@400,B@400c,T@400c`` -> the rounds; "" none. A computing filler needs memory to compute on."""
+    out = []
+    for token in (t.strip() for t in text.split(",")):
+        if not token:
+            continue
+        found = ROUND.match(token)
+        if found is None:
+            raise ValueError(f"a round is A, B or T, with @MIB for a filler and c for one computing: {token!r}")
+        fill, compute = int(found.group("fill") or 0), bool(found.group("compute"))
+        if compute and fill <= 0:
+            raise ValueError(f"a computing filler holds some memory: {token!r}")
+        out.append(Round(found.group("plan"), fill, compute))
+    return out
+
+
+def stats(values: Iterable[float]) -> dict[str, float] | None:
+    """n, median, p90 (the value at 90 % of the ordered list, rounded to the nearest place), max; None for none."""
+    ordered = sorted(float(v) for v in values)
+    if not ordered:
+        return None
+    p90 = ordered[min(len(ordered) - 1, round(0.9 * (len(ordered) - 1)))]
+    return {"n": len(ordered), "median": statistics.median(ordered), "p90": p90, "max": ordered[-1]}
+
+
+def said(found: dict[str, float] | None, digits: int = 0) -> str:
+    """median/p90 (n) of `stats`, "-" for none."""
+    if not found:
+        return "-"
+    return f"{found['median']:.{digits}f}/{found['p90']:.{digits}f} ({found['n']})"
+
+
+def role_of(pid: int, name: str, mine: set[int], child: set[int], filler: set[int]) -> str:
+    """The role of the process *pid* named *name* (its executable's name without .exe) for the tables: the round's
+    process, the filler, the tool's Ollama (any other process started under the tool, *mine*: its server, and its
+    runner whatever that is named), another Ollama, the window manager, the shell, a browser, or another program."""
+    low = (name or "").lower()
+    if pid in child:
+        return "ours:python"
+    if pid in filler:
+        return "filler"
+    if pid in mine:
+        return "ours:ollama"
+    if low.startswith("ollama"):
+        return "ollama:other"
+    if low == "dwm":
+        return "dwm"
+    if low == "explorer":
+        return "shell"
+    if low in BROWSERS:
+        return "browser"
+    return "others"
+
+
+ROLES = ("dwm", "browser", "shell", "others", "ollama:other", "ours:ollama", "ours:python", "filler")
+
+
+def parse_counter_lines(lines: Iterable[str]) -> list[tuple[float, dict[int, tuple[str, int, int]]]]:
+    """The PowerShell sampler's output (`COUNTER_SCRIPT`): a line ``S<tab>unix ms`` starts a sample, then a line
+    ``pid<tab>name<tab>dedicated bytes<tab>shared bytes`` for each process -> [(wall s, {pid: (name, dedicated MiB,
+    shared MiB)})]. Lines of anything else are left out."""
+    out: list[tuple[float, dict[int, tuple[str, int, int]]]] = []
+    for raw in lines:
+        parts = raw.rstrip("\r\n").split("\t")
+        if len(parts) == 2 and parts[0] == "S":
+            try:
+                out.append((int(parts[1]) / 1000.0, {}))
+            except ValueError:
+                continue
+        elif len(parts) == 4 and out:
+            try:
+                pid, ded, shared = int(parts[0]), int(float(parts[2])), int(float(parts[3]))
+            except ValueError:
+                continue
+            out[-1][1][pid] = (parts[1], round(ded / MiB), round(shared / MiB))
+    return out
+
+
+def by_role(sample: dict[int, tuple[str, int, int]], mine: set[int], child: set[int],
+            filler: set[int]) -> dict[str, tuple[int, int]]:
+    """A sample's processes summed by role (`role_of`): {role: (dedicated MiB, shared MiB)}."""
+    out: dict[str, list[int]] = {}
+    for pid, (name, ded, shared) in sample.items():
+        got = out.setdefault(role_of(pid, name, mine, child, filler), [0, 0])
+        got[0] += ded
+        got[1] += shared
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
+def plan_of(letter: str, facts: Any, wanted: Sequence[Any]) -> Any:
+    """The round's plan (`place.Plan`) for *letter* on the judgement's *facts* and needs *wanted*: "A" every part but
+    CPT on the GPU, CPT on the processor, its room as the judgement counts it; "B" every part on the GPU, its room by
+    the card's capacity alone (other programs counted as nothing), the readers' graphs on in both; "T" the judgement
+    of the moment as a command makes it (`place.judge` with "processor": what does not fit goes to the processor,
+    nothing asked - in the window the start would ask where it is short)."""
+    from taslation.ocr import place
+
+    if letter == "T":
+        return place.judge(facts, wanted, "processor")
+    parts = tuple(n.part for n in wanted)
+    if letter == "A":
+        kept = [n for n in wanted if n.part != place.CPT]
+        return place.Plan(tuple(n.part for n in kept), (place.CPT,) if place.CPT in parts else (), 0,
+                          place.left_at_peak(facts, kept), place.ROOM, (), False, True)
+    if letter == "B":
+        capacity = place.GpuFacts(facts.total, 0)
+        return place.Plan(parts, (), 0, place.left_at_peak(capacity, wanted), place.ROOM, (), False, True)
+    raise ValueError(letter)
+
+
+def plan_said(plan: Any) -> dict[str, Any]:
+    return {"gpu": list(plan.gpu), "cpu": list(plan.cpu), "short": plan.short, "left": plan.left, "why": plan.why,
+            "graphs": plan.graphs}
+
+
+def window(rows: Sequence[tuple[float, Any]], start: float, end: float) -> list[tuple[float, Any]]:
+    """The rows of (wall s, ...) from *start* to *end*."""
+    return [r for r in rows if start <= r[0] <= end]
+
+
+def nearest(rows: Sequence[tuple[float, Any]], t: float) -> tuple[float, Any] | None:
+    return min(rows, key=lambda r: abs(r[0] - t)) if rows else None
+
+
+def beside(spans: Sequence[tuple[float, float]], start: float, end: float) -> bool:
+    """Whether the time from *start* to *end* meets any of *spans* ((start, end) each): a reader's call made while a
+    request to the translator was under way, wherever it read (the readers' own flag counts only a GPU copy's)."""
+    return any(a < end and start < b for a, b in spans)
+
+
+# ------------------------------------------------------------------ the card (NVML) and the processes (counters)
+class _Memory(ctypes.Structure):
+    _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+
+
+class _Utilization(ctypes.Structure):
+    _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+
+
+class Card:
+    """NVIDIA's driver library held open: the first GPU's (total, used, free) MiB and its utilisation (%). No CUDA."""
+
+    def __init__(self) -> None:
+        path = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvml.dll"
+        self.lib = ctypes.WinDLL(str(path))
+        if self.lib.nvmlInit_v2() != 0:
+            raise OSError("NVML did not start")
+        self.handle = ctypes.c_void_p()
+        if self.lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(self.handle)) != 0:
+            raise OSError("no first GPU")
+        self._lock = threading.Lock()
+
+    def memory(self) -> tuple[int, int, int]:
+        m = _Memory()
+        with self._lock:
+            self.lib.nvmlDeviceGetMemoryInfo(self.handle, ctypes.byref(m))
+        return int(m.total // MiB), int(m.used // MiB), int(m.free // MiB)
+
+    def busy(self) -> int:
+        u = _Utilization()
+        with self._lock:
+            if self.lib.nvmlDeviceGetUtilizationRates(self.handle, ctypes.byref(u)) != 0:
+                return -1
+        return int(u.gpu)
+
+    def close(self) -> None:
+        with self._lock:
+            self.lib.nvmlShutdown()
+
+
+class CardWatch(threading.Thread):
+    """The card every *period* s: rows (wall s, used, free, utilisation %); and the processes started under this
+    one (*mine*), looked at every 2 s (the tool's Ollama server and its runner among them)."""
+
+    def __init__(self, card: Card, period: float = CARD_S) -> None:
+        super().__init__(name="gpu-room-card", daemon=True)
+        self.card, self.period = card, period
+        self.rows: list[tuple[float, int, int, int]] = []
+        self.mine: set[int] = set()
+        self.trees: dict[int, set[int]] = {}  # a process the tool started -> it and the processes under it
+        self.stop = threading.Event()
+
+    def track(self, pid: int) -> set[int]:
+        """The processes of *pid*'s tree from now on (a venv's python.exe starts the interpreter as a process of its
+        own): the set, filled as they are seen."""
+        return self.trees.setdefault(int(pid), {int(pid)})
+
+    def run(self) -> None:
+        import standin_viewer as sv
+
+        looked = 0.0
+        while not self.stop.is_set():
+            _total, used, free = self.card.memory()
+            self.rows.append((time.time(), used, free, self.card.busy()))
+            if time.monotonic() - looked > 1.0:
+                try:
+                    table = sv.processes()
+                    self.mine |= sv.process_tree(os.getpid(), table)
+                    for root, tree in list(self.trees.items()):
+                        tree |= sv.process_tree(root, table)
+                except Exception:  # noqa: BLE001 - looked at again in a second
+                    pass
+                looked = time.monotonic()
+            self.stop.wait(self.period)
+
+
+# Windows' per-process GPU memory every second: one sample a block, a process a line (its name looked up once). A
+# wildcard counter path is expanded once a call, so a process started after it would never be counted: the counters
+# are asked again every COUNTER_BLOCK samples.
+COUNTER_BLOCK = 3
+COUNTER_SCRIPT = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$names = @{}
+while ($true) {
+  Get-Counter -Counter '\GPU Process Memory(*)\Dedicated Usage','\GPU Process Memory(*)\Shared Usage' -SampleInterval 1 -MaxSamples BLOCK | ForEach-Object {
+    $rows = @{}
+    foreach ($s in $_.CounterSamples) {
+      if ($s.InstanceName -notmatch '^pid_(\d+)_') { continue }
+      $p = [int]$matches[1]
+      if (-not $rows.ContainsKey($p)) { $rows[$p] = @(0.0, 0.0) }
+      if ($s.Path -like '*dedicated usage') { $rows[$p][0] += $s.CookedValue } else { $rows[$p][1] += $s.CookedValue }
+    }
+    $out = "S`t" + [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+    foreach ($p in $rows.Keys) {
+      if (-not $names.ContainsKey($p)) { $n = (Get-Process -Id $p).ProcessName; if (-not $n) { $n = '?' }; $names[$p] = $n }
+      $out += "`n" + $p + "`t" + $names[$p] + "`t" + [long]$rows[$p][0] + "`t" + [long]$rows[$p][1]
+    }
+    [Console]::Out.WriteLine($out)
+    [Console]::Out.Flush()
+  }
+}
+""".replace("BLOCK", str(COUNTER_BLOCK))
+
+
+class ProcessWatch:
+    """`COUNTER_SCRIPT` running in a PowerShell of its own (no window), its samples parsed as they come."""
+
+    def __init__(self) -> None:
+        self.proc = subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", COUNTER_SCRIPT],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                     creationflags=NO_WINDOW, text=True, encoding="utf-8", errors="replace")
+        self.lines: list[str] = []
+        self.thread = threading.Thread(target=self._read, name="gpu-room-counters", daemon=True)
+        self.thread.start()
+
+    def _read(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self.lines.append(line)
+
+    def samples(self) -> list[tuple[float, dict[int, tuple[str, int, int]]]]:
+        return parse_counter_lines(list(self.lines))
+
+    def close(self) -> None:
+        try:
+            self.proc.terminate()
+            self.proc.wait(10)
+        except Exception:  # noqa: BLE001 - a PowerShell of the tool's own, nothing else
+            pass
+
+
+# ------------------------------------------------------------------ the tool's Ollama
+def http_json(url: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 120.0) -> Any:
+    import urllib.request
+
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url + path, data=data, headers={"Content-Type": "application/json"},
+                                     method="GET" if payload is None else "POST")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # (no proxy: loopback)
+    with opener.open(request, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8") or "{}")
+
+
+def loaded(url: str) -> list[dict[str, Any]]:
+    try:
+        return list(http_json(url, "/api/ps", timeout=10).get("models") or [])
+    except Exception:  # noqa: BLE001 - taken for none
+        return []
+
+
+def let_go(url: str, model: str, timeout: float = 20.0) -> bool:
+    """The model let go on the tool's server (keep_alive 0); whether /api/ps lists none within *timeout*."""
+    try:
+        http_json(url, "/api/generate", {"model": model, "keep_alive": 0}, timeout=30)
+    except Exception:  # noqa: BLE001 - not loaded
+        pass
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if not loaded(url):
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def start_server(s: Any, port: int) -> dict[str, Any]:
+    """TASlation's own starter on *port* (as `openmantra_eval.start_own_ollama`): the settings *s* name it."""
+    from taslation import health, netguard, ollama_start
+    from taslation.cli import start_ollama_for
+
+    s.ollama_url = f"http://127.0.0.1:{port}"
+    s.validate()
+    netguard.install(allowed_ports={port})
+    if health.ollama_running(s.ollama_url):
+        raise SystemExit(f"something answers on port {port} already: the tool needs a port where nothing does")
+    os.environ["OLLAMA_HOST"] = f"127.0.0.1:{port}"
+    os.environ["OLLAMA_NOPRUNE"] = "1"
+    ollama_start.DEFAULT_PORT = port  # (this process alone: the port its starter starts Ollama on)
+    t0 = time.monotonic()
+    start_ollama_for(s, quiet=True)
+    if not health.ollama_running(s.ollama_url):
+        ollama_start.finish_all()
+        raise SystemExit("the Ollama TASlation started did not answer")
+    setup = ollama_start.setup_of(s.ollama_url, s.state_dir)
+    version = ""
+    try:
+        version = str(http_json(s.ollama_url, "/api/version", timeout=10).get("version", ""))
+    except Exception:  # noqa: BLE001
+        pass
+    return {"port": port, "start_s": round(time.monotonic() - t0, 1), "version": version,
+            "setup": setup.to_record() if setup is not None else None}
+
+
+# ------------------------------------------------------------------ the pages (made up)
+def spreads(models_dir: Path, count: int) -> tuple[Any, list[Any], tuple[int, int, int, int]]:
+    """(the spread read first, *count* spreads, the margins): made-up pages two by two on a browser-like screen."""
+    import numpy as np
+    from PIL import Image
+
+    import audit_render
+    import book_screens as bs
+
+    def screen(right: str, left: str) -> Any:
+        out = bs.blank()
+        x0, x1 = bs.SPREAD
+        width = bs.GUTTER - x0
+        height = round(audit_render.PH * width / audit_render.PW)
+        top = bs.CONTENT_TOP + 1
+        for name, x in ((left, x0), (right, bs.GUTTER)):
+            page = Image.fromarray(audit_render.synthetic_page(name, models_dir)["rgb"]).resize((width, height),
+                                                                                                Image.LANCZOS)
+            out[top:top + height, x:x + width] = np.asarray(page)[:bs.H - top]
+        return out
+
+    if not 1 <= count <= audit_render.LAYOUTS // 2:
+        raise SystemExit(f"--spreads 1 to {audit_render.LAYOUTS // 2}")
+    first = screen("S0", "S1")
+    made = [screen(f"L{2 * k + 1:02d}", f"L{2 * k + 2:02d}") for k in range(count)]
+    return first, made, bs.BARS_ONLY
+
+
+# ------------------------------------------------------------------ a round (its own process)
+def child(args: argparse.Namespace) -> int:
+    import logging
+
+    state = Path(os.environ["TASLATION_STATE_DIR"])
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+    root.addHandler(logging.FileHandler(state / f"round-{os.getpid()}.log", encoding="utf-8"))
+    root.setLevel(logging.INFO)
+    logging.captureWarnings(True)
+
+    from PIL import Image
+
+    from taslation import analysis, netguard
+    from taslation.config import Settings
+    from taslation.ocr import Readers, place
+    from taslation.pipeline import Pipeline
+    from taslation.translate.models import make_translator
+
+    import audit_render
+    import cpt_gpu_bench
+
+    netguard.install(allowed_ports={args.port})
+    phases: dict[str, list[float]] = {}
+    phase = ["start"]
+
+    def mark(name: str) -> None:
+        phase[0] = name
+        phases[name] = [time.time(), 0.0]
+
+    def done(name: str) -> None:
+        phases[name][1] = time.time()
+
+    mark("load")
+    s = Settings()
+    s.ollama_url = f"http://127.0.0.1:{args.port}"
+    s.validate()
+    facts = place.gather(s)
+    if facts is None:
+        print("no NVIDIA GPU", file=sys.stderr)
+        return NO_CUDA
+    wanted = place.needs(s, cuda=True)
+    today = place.judge(facts, wanted, "processor")
+    plan = place.settle(plan_of(args.child, facts, wanted))
+    result: dict[str, Any] = {
+        "plan": plan_said(plan), "today": plan_said(today),
+        "facts": {"total": facts.total, "used": facts.used, "own": facts.own, "others": facts.others,
+                  "translator_now": facts.translator_now},
+        "needs": [[n.part, n.mib, n.extra] for n in wanted],
+        "counted_left": place.left_at_peak(facts, wanted), "counted_short": place.short_by(facts, wanted),
+        "margin": place.MARGIN_MIB}
+
+    calls: list[list[Any]] = []  # [wall s, phase, reader, ms, device, a request under way]
+    original_reader = analysis.reader
+
+    def reader(name: str, seconds: float, device: str = "cpu", translating: bool = False) -> None:
+        calls.append([time.time(), phase[0], name, round(1000 * seconds, 2), "gpu" if str(device).startswith("cuda")
+                      else "cpu", bool(translating)])
+        original_reader(name, seconds, device, translating)
+
+    analysis.reader = reader  # (`place.DeviceModels.run` calls it by the module's name)
+
+    translator = make_translator(s)
+    requests: list[dict[str, Any]] = []
+    failed_requests: list[dict[str, Any]] = []  # (a request that raised: no answer, cancelled, ...)
+    original_stream, original_request = translator._stream, translator._request
+
+    def failing(path: str, began: float, error: BaseException) -> None:
+        if path == "/api/generate":
+            failed_requests.append({"t": time.time(), "phase": phase[0], "why": type(error).__name__,
+                                    "ms": round(1000 * (time.perf_counter() - began), 1)})
+
+    def counted(path: str, data: Any, began: float, first: float | None) -> None:
+        if path != "/api/generate" or not isinstance(data, dict):
+            return
+        requests.append({"t": time.time(), "phase": phase[0], "ms": round(1000 * (time.perf_counter() - began), 1),
+                         "first_ms": None if first is None else round(1000 * (first - began), 1),
+                         "prompt_n": data.get("prompt_eval_count"),
+                         "prompt_ms": round(float(data.get("prompt_eval_duration") or 0) / 1e6, 1),
+                         "eval_n": data.get("eval_count"),
+                         "eval_ms": round(float(data.get("eval_duration") or 0) / 1e6, 1),
+                         "load_ms": round(float(data.get("load_duration") or 0) / 1e6, 1)})
+
+    def stream(path: str, payload: dict[str, Any], on_text: Any, *a: Any, **kw: Any) -> Any:
+        began, first = time.perf_counter(), [None]
+
+        def on(piece: str) -> None:
+            if first[0] is None:
+                first[0] = time.perf_counter()
+            on_text(piece)
+
+        try:
+            data = original_stream(path, payload, on, *a, **kw)
+        except BaseException as e:
+            failing(path, began, e)
+            raise
+        counted(path, data, began, first[0])
+        return data
+
+    def request(path: str, *a: Any, **kw: Any) -> Any:
+        began = time.perf_counter()
+        try:
+            data = original_request(path, *a, **kw)
+        except BaseException as e:
+            failing(path, began, e)
+            raise
+        counted(path, data, began, None)
+        return data
+
+    translator._stream, translator._request = stream, request
+    translator.translate_page(["こんにちは"])  # (the model loaded, as at the start)
+    readers = Readers(s.models_dir, s.ocr_threads, settings=s)
+    pipeline = Pipeline(s, ocr=readers, translator=translator, cache=None)
+    warming = pipeline.warm_page_models()
+    if warming is not None:
+        warming.join()
+    result["placed"] = {"readers": readers.placement.device, "cpt": readers.cpt_placement.device,
+                        "lama": place.on_gpu(place.LAMA), "layout": place.on_gpu(place.LAYOUT),
+                        "plain_beside": place.plain_beside_requests(), "graphs": place.graphs_on()}
+    done("load")
+    analysis.start(state, "on")
+    first, made, margins = spreads(s.models_dir, args.spreads)
+
+    def read(rgb: Any) -> dict[str, Any]:
+        pipeline.set_margins(margins)
+        pipeline._ocr_memo.clear()
+        pipeline._unanimous_memo.clear()
+        lettered: list[float] = []
+        before = max([int(ln.get("n") or 0) for ln in analysis.records() if ln.get("type") == "page"] or [0])
+        began = time.perf_counter()
+
+        def events(kind: str, data: Any) -> None:
+            if kind == "translated" and not lettered:
+                lettered.append(time.perf_counter())
+
+        failed = ""
+        try:
+            with pipeline.page_on_show():
+                pipeline.process(Image.fromarray(rgb), use_cache=False, cancel=threading.Event(), events=events,
+                                 progress=lambda m: None)
+        except Exception as e:  # noqa: BLE001 - said by its class
+            failed = type(e).__name__
+        ms = 1000 * (time.perf_counter() - began)
+        new = [ln for ln in analysis.records() if ln.get("type") == "page" and int(ln.get("n") or 0) > before]
+        line = new[-1] if new else {}
+        units = [{"unit": int(u.get("unit", -1)), "read_ms": float(u.get("read_ms") or 0.0),
+                  "crops": int(u.get("crops") or 0), "beside": bool(u.get("beside"))}
+                 for u in line.get("read_units") or [] if int(u.get("unit", -1)) >= 0]
+        helpers = line.get("helpers") or {}  # (name -> [ms, times]: LaMa's windows and the layout model's runs)
+        return {"ms": round(ms, 1), "first_ms": round(1000 * (lettered[0] - began), 1) if lettered else None,
+                "units": units, "failed": failed, "lama": helpers.get("lama") or [0, 0],
+                "layout": helpers.get("layout_model") or [0, 0]}
+
+    mark("warm")
+    result["warm"] = read(first)
+    done("warm")
+    time.sleep(PAUSE_S)
+    mark("pages")
+    rows = []
+    for k, rgb in enumerate(made):
+        rows.append(read(rgb))
+        if k < len(made) - 1:
+            time.sleep(PAUSE_S)
+    done("pages")
+    result["spreads"] = rows
+
+    pieces = cpt_gpu_bench.crops()
+
+    def read_all() -> None:
+        for crop in pieces:
+            readers.charspot.read_chars(crop)
+            if readers._nar is not None:
+                readers._nar.read(crop)
+            if readers._cpt is not None:
+                readers._cpt.read(crop)
+
+    time.sleep(PAUSE_S)
+    read_all()  # (each shape's first call, kernels and graphs, left out)
+    mark("probe_alone")
+    for _ in range(2):
+        read_all()
+    done("probe_alone")
+    stop = threading.Event()
+
+    def ask() -> None:
+        k = 0
+        while not stop.is_set():
+            lines = [audit_render.LINES[(k + j) % len(audit_render.LINES)] for j in range(3)]
+            try:
+                translator.translate_page(lines, cancel=threading.Event())
+            except Exception:  # noqa: BLE001 - the next lines asked
+                pass
+            k += 3
+
+    asking = threading.Thread(target=ask, name="gpu-room-ask", daemon=True)
+    mark("probe_requests")
+    asking.start()
+    time.sleep(1.0)  # (the requests under way before the reads)
+    for _ in range(3):
+        read_all()
+    stop.set()
+    asking.join(60)
+    done("probe_requests")
+    analysis.stop()
+    try:
+        import torch
+
+        result["torch"] = {"version": torch.__version__,
+                           "max_reserved_mib": round(torch.cuda.max_memory_reserved() / MiB),
+                           "reserved_mib": round(torch.cuda.memory_reserved() / MiB)}
+    except Exception:  # noqa: BLE001
+        result["torch"] = {}
+    result.update(phases=phases, calls=calls, requests=requests, failed_requests=failed_requests,
+                  failures={p: place.failure(p) for p in (place.READERS, place.CPT, place.LAMA, place.LAYOUT)
+                            if place.failure(p)})
+    Path(args.result).write_text(json.dumps(result), encoding="utf-8")
+    return 0
+
+
+# ------------------------------------------------------------------ the filler (its own process)
+def filler(args: argparse.Namespace) -> int:
+    """*args.filler* MiB held on the card in written blocks; computing on them all the while with *args.compute*;
+    until standard input closes."""
+    import torch
+
+    if not torch.cuda.is_available():
+        print("no CUDA", flush=True)
+        return NO_CUDA
+    blocks = [torch.ones(FILL_BLOCK_MIB * MiB // 4, device="cuda") for _ in range(max(1, args.filler // FILL_BLOCK_MIB))]
+    torch.cuda.synchronize()
+    stop = threading.Event()
+    threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
+    print(f"ready {len(blocks) * FILL_BLOCK_MIB}", flush=True)
+    while not stop.is_set():
+        if args.compute:
+            for b in blocks:
+                b.mul_(1.0000001).add_(1e-7)
+            torch.cuda.synchronize()
+        else:
+            stop.wait(0.5)
+    return 0
+
+
+def start_filler(spec: Round, env: dict[str, str]) -> subprocess.Popen:
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--filler", str(spec.fill)] + (
+        ["--compute"] if spec.compute else [])
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                            creationflags=NO_WINDOW, text=True)
+    assert proc.stdout is not None
+    line = proc.stdout.readline()
+    if not line.startswith("ready"):
+        proc.kill()
+        raise SystemExit("the filler did not start")
+    return proc
+
+
+def stop_filler(proc: subprocess.Popen | None) -> None:
+    if proc is None:
+        return
+    try:
+        assert proc.stdin is not None
+        proc.stdin.close()
+        proc.wait(30)
+    except Exception:  # noqa: BLE001 - the tool's own process
+        proc.kill()
+
+
+# ------------------------------------------------------------------ the summary
+def round_summary(spec: Round, got: dict[str, Any], card: list[tuple[float, int, int, int]],
+                  samples: list[tuple[float, dict[int, tuple[str, int, int]]]], mine: set[int], child_pids: set[int],
+                  filler_pids: set[int], before_t: float) -> dict[str, Any]:
+    """One round's numbers: what the card held before (NVML's median over the 3 s before, the roles' last sample),
+    its peak in the pages (least free; each role then, dedicated and shared, the nearest sample), each role's least
+    and most dedicated and most shared over the pages, the readers' ms a call by phase, the requests, the spreads."""
+    out: dict[str, Any] = {"round": spec.name, "plan": got.get("plan"), "today": got.get("today"),
+                           "facts": got.get("facts"), "counted_left": got.get("counted_left"),
+                           "counted_short": got.get("counted_short"), "placed": got.get("placed"),
+                           "failures": got.get("failures"), "torch": got.get("torch")}
+    before = window(card, before_t - 3.0, before_t)
+    if before:
+        out["before"] = {"used": statistics.median(r[1] for r in before), "free": statistics.median(r[2] for r in before)}
+    earlier = [x for x in samples if x[0] <= before_t]
+    if earlier:
+        out["before_roles"] = by_role(earlier[-1][1], mine, child_pids, filler_pids)
+    phases = got.get("phases") or {}
+    out["phase_s"] = {k: round(v[1] - v[0], 1) for k, v in phases.items() if len(v) == 2 and v[1] >= v[0]}
+    failed = got.get("failed_requests") or []
+    out["failed_requests"] = {ph: sum(1 for f in failed if f.get("phase") == ph) for ph in sorted({f.get("phase")
+                                                                                              for f in failed})}
+    for name in ("pages", "probe_requests"):
+        span = phases.get(name)
+        if not span:
+            continue
+        rows = window(card, span[0], span[1])
+        if not rows:
+            continue
+        peak = min(rows, key=lambda r: r[2])
+        got_phase: dict[str, Any] = {"min_free": peak[2], "max_used": max(r[1] for r in rows),
+                                     "busy_median": statistics.median(r[3] for r in rows)}
+        near = nearest(window(samples, span[0] - 1.0, span[1] + 1.0), peak[0])
+        if near is not None:
+            got_phase["roles_at_peak"] = by_role(near[1], mine, child_pids, filler_pids)
+        spans: dict[str, list[int]] = {}
+        for _t, sample in window(samples, span[0], span[1]):
+            for role, (ded, shared) in by_role(sample, mine, child_pids, filler_pids).items():
+                low_high = spans.setdefault(role, [ded, ded, shared])
+                low_high[0], low_high[1], low_high[2] = min(low_high[0], ded), max(low_high[1], ded), max(low_high[2],
+                                                                                                          shared)
+        got_phase["roles_span"] = spans
+        out[name] = got_phase
+    calls = got.get("calls") or []
+    reqs = got.get("requests") or []
+    spans = [(r["t"] - r["ms"] / 1000.0, r["t"]) for r in reqs if "t" in r]
+    readers: dict[str, Any] = {}
+    for ph in ("pages", "probe_alone", "probe_requests"):
+        for name in ("charspot", "nar", "cpt"):
+            mine_calls = [c for c in calls if c[1] == ph and c[2] == name]
+            met = [beside(spans, c[0] - c[3] / 1000.0, c[0]) for c in mine_calls]
+            readers[f"{ph}:{name}"] = {"all": stats(c[3] for c in mine_calls),
+                                       "beside": stats(c[3] for c, m in zip(mine_calls, met) if m),
+                                       "alone": stats(c[3] for c, m in zip(mine_calls, met) if not m),
+                                       "devices": sorted({c[4] for c in mine_calls}),
+                                       "translating": sum(1 for c in mine_calls if c[5])}
+    out["readers"] = readers
+    out["requests"] = {ph: {"first_ms": stats(r["first_ms"] for r in reqs if r["phase"] == ph and r["first_ms"]),
+                            "prompt_ms": stats(r["prompt_ms"] for r in reqs if r["phase"] == ph),
+                            "prompt_n": stats(r["prompt_n"] or 0 for r in reqs if r["phase"] == ph),
+                            "ms": stats(r["ms"] for r in reqs if r["phase"] == ph),
+                            "tok_s": stats(1000 * r["eval_n"] / r["eval_ms"] for r in reqs
+                                           if r["phase"] == ph and r.get("eval_n") and r.get("eval_ms"))}
+                       for ph in ("pages", "probe_requests")}
+    rows = got.get("spreads") or []
+    out["spreads"] = {"first_ms": stats(r["first_ms"] for r in rows if r.get("first_ms") is not None),
+                      "ms": stats(r["ms"] for r in rows),
+                      "unit0_read_ms": stats(u["read_ms"] for r in rows for u in r["units"] if u["unit"] == 0),
+                      "unit1_read_ms": stats(u["read_ms"] for r in rows for u in r["units"] if u["unit"] == 1),
+                      "crops": sum(u["crops"] for r in rows for u in r["units"]),
+                      "lama": [round(sum(float((r.get("lama") or [0, 0])[0]) for r in rows)),
+                               sum(int((r.get("lama") or [0, 0])[1]) for r in rows)],
+                      "failed": [r["failed"] for r in rows if r.get("failed")]}
+    return out
+
+
+def say_round(r: dict[str, Any]) -> list[str]:
+    """A round's lines, numbers only."""
+    lines = [f"== {r['round']}: plan gpu {','.join((r.get('plan') or {}).get('gpu') or [])} cpu "
+             f"{','.join((r.get('plan') or {}).get('cpu') or []) or '-'}, left {((r.get('plan') or {}).get('left'))}; "
+             f"today's judgement: cpu {','.join((r.get('today') or {}).get('cpu') or []) or '-'}, graphs "
+             f"{(r.get('today') or {}).get('graphs')}, short {(r.get('today') or {}).get('short')}; all on the GPU "
+             f"counted left {r.get('counted_left')} (short {r.get('counted_short')})"]
+    f = r.get("facts") or {}
+    b = r.get("before") or {}
+    roles = r.get("before_roles") or {}
+    lines.append(f"   before: card used {b.get('used')} free {b.get('free')} (others at the judgement {f.get('others')});"
+                 " roles ded/shared " + ", ".join(f"{k} {v[0]}/{v[1]}" for k, v in sorted(roles.items())))
+    for ph in ("pages", "probe_requests"):
+        p = r.get(ph)
+        if not p:
+            continue
+        lines.append(f"   {ph}: min free {p['min_free']}, max used {p['max_used']}, GPU busy median "
+                     f"{p['busy_median']:.0f} %; at the peak " + ", ".join(
+                         f"{k} {v[0]}/{v[1]}" for k, v in sorted((p.get("roles_at_peak") or {}).items())))
+        lines.append("      roles over it (ded least-most / shared most): " + ", ".join(
+            f"{k} {v[0]}-{v[1]}/{v[2]}" for k, v in sorted((p.get("roles_span") or {}).items())))
+    rd = r.get("readers") or {}
+    for ph in ("pages", "probe_alone", "probe_requests"):
+        parts = []
+        for n in ("charspot", "nar", "cpt"):
+            got = rd.get(f"{ph}:{n}", {})
+            parts.append(f"{n} {'+'.join(got.get('devices') or []) or '-'} all {said(got.get('all'), 1)}, beside a "
+                         f"request {said(got.get('beside'), 1)}, alone {said(got.get('alone'), 1)}")
+        lines.append(f"   readers {ph} (ms median/p90 (n)): " + "; ".join(parts))
+    for ph, q in (r.get("requests") or {}).items():
+        lines.append(f"   requests {ph}: first piece {said(q['first_ms'])}, prompt {said(q['prompt_ms'], 1)} ms, "
+                     f"prompt tokens {said(q['prompt_n'])}, whole {said(q['ms'])}, tokens/s {said(q['tok_s'])}")
+    sp = r.get("spreads") or {}
+    lines.append(f"   spreads: first lettered {said(sp.get('first_ms'))}, page {said(sp.get('ms'))}, unit 0 read "
+                 f"{said(sp.get('unit0_read_ms'))}, unit 1 read {said(sp.get('unit1_read_ms'))}, crops {sp.get('crops')}"
+                 f", LaMa {(sp.get('lama') or [0, 0])[1]} times {(sp.get('lama') or [0, 0])[0]} ms"
+                 + (f", failed {sp.get('failed')}" if sp.get("failed") else ""))
+    lines.append("   phases (s): " + ", ".join(f"{k} {v}" for k, v in (r.get("phase_s") or {}).items())
+                 + "; requests that failed: " + (", ".join(f"{k} {v}" for k, v in (r.get("failed_requests") or {})
+                                                           .items()) or "none"))
+    if r.get("failures"):
+        lines.append(f"   failed on the GPU: {r['failures']}")
+    return lines
+
+
+# ------------------------------------------------------------------ --loads
+def measure_loads(s: Any, card: Card, count: int, model: str) -> list[dict[str, Any]]:
+    """The translation model loaded *count* times as the window loads it, let go between (see the module)."""
+    from taslation.translate.models import make_translator
+
+    translator = make_translator(s)
+
+    def used_over(n: int) -> list[int]:  # (the card's used memory n times, 0.1 s apart)
+        found = []
+        for _k in range(n):
+            time.sleep(0.1)
+            found.append(card.memory()[1])
+        return found
+
+    out = []
+    for _ in range(count):
+        let_go(s.ollama_url, model)
+        time.sleep(SETTLE_S)
+        base = used_over(20)
+        peak = [0]
+        stop = threading.Event()
+
+        def watch() -> None:
+            while not stop.is_set():
+                peak[0] = max(peak[0], card.memory()[1])
+                stop.wait(LOAD_S)
+
+        thread = threading.Thread(target=watch, daemon=True)
+        thread.start()
+        t0 = time.monotonic()
+        translator.warm_up()
+        load_s = time.monotonic() - t0
+        time.sleep(2.0)
+        stop.set()
+        thread.join(5)
+        after = used_over(20)
+        entry = next((m for m in loaded(s.ollama_url) if str(m.get("name", "")).split(":")[0] == model.split(":")[0]),
+                     {})
+        for line in ("こんにちは", "ありがとう", "どこへ行くの"):
+            translator.translate_page([line])
+        time.sleep(1.0)
+        asked = used_over(10)
+        b, a = statistics.median(base), statistics.median(after)
+        out.append({"base": b, "peak": peak[0], "after": a, "rise": a - b, "peak_rise": peak[0] - b,
+                    "after_requests_rise": statistics.median(asked) - b, "load_s": round(load_s, 2),
+                    "ps_size_mib": round(int(entry.get("size") or 0) / MiB, 1),
+                    "ps_vram_mib": round(int(entry.get("size_vram") or 0) / MiB, 1)})
+    return out
+
+
+# ------------------------------------------------------------------ the run
+def run(args: argparse.Namespace, rounds: list[Round]) -> int:
+    import standin_viewer as sv
+
+    from taslation import ollama_start
+    from taslation.config import Settings
+    from taslation.translate.models import wanted_name
+
+    state = Path(os.environ["TASLATION_STATE_DIR"])
+    s = Settings()
+    server = start_server(s, args.port)
+    model = wanted_name(s.ollama_model, s.target_language)
+    print(f"Ollama {server['version']} on port {args.port}, started in {server['start_s']} s, setup {server['setup']}; "
+          f"rounds {','.join(r.name for r in rounds) or '-'}; {args.spreads} spreads a round", flush=True)
+    card = Card()
+    total = card.memory()[0]
+    watch = CardWatch(card)
+    watch.start()
+    procs = ProcessWatch()
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONIOENCODING"] = "utf-8"
+    summaries: list[dict[str, Any]] = []
+    loads: list[dict[str, Any]] = []
+    stopped = ""
+    try:
+        time.sleep(3.0)  # (the counters' first sample)
+        for k, spec in enumerate(rounds):
+            others = sv.others_running()
+            if others is None or others:
+                stopped = f"before round {k + 1}: another TASlation runs (or the processes could not be looked at)"
+                print(stopped, flush=True)
+                break
+            let_go(s.ollama_url, model)
+            fill = start_filler(spec, env) if spec.fill else None
+            filler_pids = watch.track(fill.pid) if fill is not None else set()
+            time.sleep(SETTLE_S)
+            result = state / f"round-{k + 1}.json"
+            cmd = [sys.executable, str(Path(__file__).resolve()), "--child", spec.plan, "--port", str(args.port),
+                   "--spreads", str(args.spreads), "--result", str(result)]
+            began = time.time()
+            proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, creationflags=NO_WINDOW, text=True, errors="replace")
+            child_pids = watch.track(proc.pid)
+            try:
+                _out, err = proc.communicate(timeout=CHILD_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                _out, err = proc.communicate()
+            stop_filler(fill)
+            if proc.returncode != 0 or not result.is_file():
+                tail = (err or "").strip().splitlines()[-1:] or ["?"]
+                print(f"round {k + 1} {spec.name}: failed (exit {proc.returncode}; {tail[0][:200]})", flush=True)
+                continue
+            got = json.loads(result.read_text(encoding="utf-8"))
+            time.sleep(1.5)  # (the counters' sample after the round)
+            summary = round_summary(spec, got, watch.rows, procs.samples(), watch.mine, child_pids, filler_pids, began)
+            summary["index"] = k + 1
+            summary["round_s"] = round(time.time() - began, 1)
+            summaries.append(summary)
+            print(f"-- round {k + 1} of {len(rounds)} in {summary['round_s']} s", flush=True)
+            for line in say_round(summary):
+                print(line, flush=True)
+        if args.loads:
+            loads = measure_loads(s, card, args.loads, model)
+            for k, row in enumerate(loads, 1):
+                print(f"load {k}: card used {row['base']:.0f} before, highest {row['peak']} during the load (+"
+                      f"{row['peak_rise']:.0f}), {row['after']:.0f} after (+{row['rise']:.0f}), after three requests "
+                      f"+{row['after_requests_rise']:.0f}; /api/ps size {row['ps_size_mib']} MiB, on the GPU "
+                      f"{row['ps_vram_mib']}; the load {row['load_s']} s", flush=True)
+    finally:
+        watch.stop.set()
+        watch.join(5)
+        procs.close()
+        card.close()
+        try:
+            let_go(s.ollama_url, model)
+        except Exception:  # noqa: BLE001
+            pass
+        ollama_start.finish_all()
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps({"server": server, "total": total, "rounds": summaries, "loads": loads,
+                                        "stopped": stopped, "card": watch.rows,
+                                        "counters": procs.samples()}, default=str), encoding="utf-8")
+    return 0 if not stopped else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--port", type=int, default=0, help="the port of the tool's own Ollama (not 11434)")
+    ap.add_argument("--rounds", default="A,B,A,B,A,B", help="A, B, B@MIB (an idle filler), B@MIBc (one computing)")
+    ap.add_argument("--spreads", type=int, default=SPREADS, help=f"made-up spreads a round (default {SPREADS})")
+    ap.add_argument("--loads", type=int, default=0, help="the translation model loaded so many times at the end")
+    ap.add_argument("--out", type=Path, default=None, help="the numbers as JSON (a scratch file)")
+    ap.add_argument("--child", choices=("A", "B", "T"), default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--result", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--filler", type=int, default=0, help=argparse.SUPPRESS)
+    ap.add_argument("--compute", action="store_true", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    if args.filler:
+        return filler(args)
+    if args.child:
+        return child(args)
+    try:
+        rounds = parse_rounds(args.rounds)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    if not args.port or args.port == USUAL_PORT:
+        raise SystemExit(f"--port: a spare port of the tool's own Ollama, never {USUAL_PORT} (a person's own server)")
+    if not rounds and not args.loads:
+        raise SystemExit("nothing to do: --rounds or --loads")
+    import standin_viewer as sv
+
+    refused = sv.refuse_beside_running(TOOL)  # (before any GPU work)
+    if refused is not None:
+        return refused
+    state = Path(tempfile.mkdtemp(prefix="taslation-gpu-room-"))
+    os.environ["TASLATION_STATE_DIR"] = str(state)
+    os.environ.pop("SELFTRANS_STATE_DIR", None)
+    try:
+        return run(args, rounds)
+    finally:
+        shutil.rmtree(state, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
