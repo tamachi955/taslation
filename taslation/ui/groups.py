@@ -19,8 +19,8 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
 * Review: Check translations (page)..., Check translations (whole book)..., Corrected translations..., Series
   dictionary... (the series sheet), Check name spellings... (`REVIEW_ENTRIES`, `SERIES_DICTIONARY`,
   `NAME_SPELLINGS`: the owner's names; each dialog is titled as its entry).
-* Tools: System... (the Settings dialog's System page), Release the model now, Open settings file, and in a source
-  checkout alone the cascade Developer measuring (`measure.menu_entries`).
+* Tools: System... (the Settings dialog's System page), Open settings file, and in a source checkout alone the
+  cascade Developer measuring (`measure.menu_entries`).
 * Help: How to use..., Legal notice..., Check for updates..., About TASlation.
 
 Every entry is always there, in its place: one that acts only while the page is edited (Reader mode off:
@@ -235,11 +235,8 @@ def review_entries(app: Any, menu: Any, facts: Facts) -> None:
 
 def tools_entries(app: Any, menu: Any, facts: Facts) -> None:
     from . import measure
-    from .gpu_release import RELEASE_ENTRY, release_now
 
     menu.add_command(label=_(SYSTEM), command=asking(app, lambda: app.open_settings("system")))
-    menu.add_separator()
-    menu.add_command(label=_(RELEASE_ENTRY), command=asking(app, lambda: release_now(app)))
     # (the file opens in the reader's own editor: the foreground is left to it a moment, `seethrough.hand_back`)
     menu.add_command(label=_(OPEN_FILE), command=asking(app, lambda: app.open_settings_file()))
     measure.menu_entries(app, menu, lambda command: asking(app, command))  # (a source checkout only)

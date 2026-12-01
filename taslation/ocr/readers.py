@@ -113,11 +113,10 @@ class Readers:
     Where they run (`taslation.ocr.place`): given the *settings* in force (here, or later by `use` / `place_with`: the
     window's own object), charspot and nar go where the session's plan has them (`place.readers_placement`: the
     judgement at the start; ``ocr_runs_on`` "cpu" or "gpu" from the next read), and stay there - placed again only
-    after Tools > Release the model now let their GPU copies go (`release_gpu`) or that setting changed. A failure on
-    the GPU puts them on the CPU for the rest of the session (`_gpu_failed`). `placement` says where they are and
-    why. CPT goes where the plan has it (`place.cpt_placement`, `cpt_placement`), by the same rules, on its own: a
-    release lets its copy go too, and its failure on the GPU puts it alone on the CPU (`_cpt_failed`). Without
-    *settings* they all stay on the CPU, as before."""
+    when that setting changed. A failure on the GPU puts them on the CPU for the rest of the session (`_gpu_failed`).
+    `placement` says where they are and why. CPT goes where the plan has it (`place.cpt_placement`, `cpt_placement`),
+    by the same rules, on its own: its failure on the GPU puts it alone on the CPU (`_cpt_failed`). Without *settings*
+    they all stay on the CPU, as before."""
 
     # (as the class has them: readers made without `__init__`, a test's, read on the CPU and decide nothing)
     settings: Any = None
@@ -209,24 +208,6 @@ class Readers:
         except Exception as e:  # noqa: BLE001 - nothing to judge on: the CPU, as before
             LOG.info("where the OCR runs could not be decided (%s): on the CPU", type(e).__name__)
             return place.Placement("cpu", place.UNKNOWN)
-
-    def release_gpu(self) -> None:
-        """The readers' GPU memory given back now (Tools > Release the model now: `Pipeline.gpu_releases`), CPT's with
-        it; they read on the CPU until the next read puts them where the plan has them again (`_check`). Never
-        raises."""
-        with self._lock:
-            self._placed_for = None
-            if self.placement.device == "gpu":
-                for engine in self._movable():
-                    engine.to("cpu")
-                self.placement = place.Placement("cpu", place.RELEASED)
-            if self.cpt_placement.device == "gpu" and isinstance(self._cpt, place.DeviceModels):
-                self._cpt.to("cpu")
-                self.cpt_placement = place.Placement("cpu", place.RELEASED)
-
-    def holds_gpu(self) -> bool:
-        """Whether any of the readers reads on the GPU now (what Release the model now gives back of them)."""
-        return self.placement.device == "gpu" or self.cpt_placement.device == "gpu"
 
     def _gpu_failed(self, reader: str, why: str) -> None:
         """Charspot or nar failed on the GPU (`place.DeviceModels.run`): both on the CPU for the rest of the session

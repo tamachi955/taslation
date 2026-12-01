@@ -799,7 +799,7 @@ def test_another_book_a_run_and_another_viewer_window_drop_it_stop_auto_and_a_re
     backlog_tick(window)
     assert "auto" in b.paused and window._jobs.empty() and b.entries  # (paused, not dropped)
     window.auto_var = SimpleNamespace(get=lambda: True)
-    p.stop_warm(wait=True)  # (Tools > Release the model now)
+    p.stop_warm(wait=True)  # (the translator's model let go: `Pipeline.release_translator`)
     backlog_tick(window)
     assert b.paused == {"release"} and b.entries
     tracking_for(window, sample_page, None)

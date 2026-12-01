@@ -175,8 +175,8 @@ class Settings:
     ollama_num_ctx: int = 16384  # the chat translator's context window (0 = server default); PLaMo has its own (8192)
     # How long Ollama keeps the model loaded after a request, in Ollama's own format: a duration ("30m", "2h") or
     # seconds ("0": unloads after every request). Every request carries it; the window's start (`load_model_at_start`)
-    # or else the first line to translate loads the model, and Tools > Release the model now or the window closed
-    # releases it; "-1": loaded at the start, before the OCR model, and never released (`translate.ollama.never_unloads`).
+    # or else the first line to translate loads the model, and the window closed releases it; "-1": loaded at the
+    # start, before the OCR model, and never released (`translate.ollama.never_unloads`).
     ollama_keep_alive: str = "5m"
     # How many of the model's layers Ollama puts on the GPU (its ``num_gpu`` option, for both translators): empty, the
     # default, sends nothing and the server decides, as before; "0": the processor only, the GPU left free for

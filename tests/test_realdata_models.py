@@ -47,7 +47,9 @@ def read_volume():
                 for n, img in screens(book) if n in numbers}
     read.pipeline = pipeline
     yield read
-    pipeline.release_gpu_models()
+    for model in (pipeline.layout, pipeline.art_eraser):
+        if model is not None:
+            model.release()
 
 
 @volume

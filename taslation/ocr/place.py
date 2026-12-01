@@ -62,10 +62,9 @@ memory moved too (the same tool, 2026-11-30). That is the person's to avoid, not
 During the session nothing moves: no look at the room, no way back, no release before a load of the translation model
 (it was counted whole beside the rest, and Ollama loads it whole there: measured on the 6 GB card, 2026-11-16, PLaMo
 came up whole beside the readers in 10 loads of 10, /api/ps 1823 of 1823 MiB; with a page read meanwhile a crop took
-43-47 ms through the load against 146-226 on the CPU with them let go, and the load 5.0-5.3 s against 5.5-6.5). Tools >
-Release the model now gives the memory back for another program; each part loads again where the plan has it when it
-is next needed. A change of a placing setting during the session counts from the next start, but a setting that fixes
-a part's place (``ocr_runs_on`` "cpu" or "gpu") takes it there from the next page.
+43-47 ms through the load against 146-226 on the CPU with them let go, and the load 5.0-5.3 s against 5.5-6.5). A change
+of a placing setting during the session counts from the next start, but a setting that fixes a part's place
+(``ocr_runs_on`` "cpu" or "gpu") takes it there from the next page.
 
 One net, one way (`failed`): a part whose work fails on the GPU (out of memory, a CUDA error: the readers'
 `DeviceModels.run`, CPT's apart from charspot's and nar's, LaMa's and the layout model's own) goes on on the processor
@@ -237,7 +236,7 @@ UNASKED = (CPT,)
 # why the session's plan is as it is (`Plan.why`)
 ROOM, SHORT, PROCESSOR, NO_GPU = "room", "short", "processor", "no_gpu"
 # why the readers are where they are (`Placement.why`)
-SET, NO_CUDA, UNKNOWN, FAILED, RELEASED, NOT_ASKED = "set", "no_cuda", "unknown", "failed", "released", "not_asked"
+SET, NO_CUDA, UNKNOWN, FAILED, NOT_ASKED = "set", "no_cuda", "unknown", "failed", "not_asked"
 
 
 @dataclass(frozen=True)

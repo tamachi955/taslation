@@ -495,27 +495,22 @@ def test_with_all_the_models_both_are_there_and_nothing_is_loaded(installed):
     p = _built(installed)
     assert p.layout is not None and p.art_eraser is not None
     assert p.layout._net is None and p.art_eraser._model is None
-    p.release_gpu_models()  # nothing to give back
 
 
-def test_both_models_let_go_before_ollamas_model_loads_and_only_the_models_in_use(installed):
+def test_the_models_made_for_other_settings_are_let_go_and_only_the_models_in_use_are_made(installed):
     from taslation.annotations import BookAnnotations
     from taslation.config import PAGE_MODELS
 
     _install(installed.models_dir, *PAGE_MODELS)
-    p = _built(installed)
-    assert p.gpu_releases == [p.layout.release, p.art_eraser.release]
-    let_go = []
-    p.layout.release, p.art_eraser.release = (lambda: let_go.append("layout")), (lambda: let_go.append("erase"))
-    p.gpu_releases[:] = [p.layout.release, p.art_eraser.release]
-    p.release_gpu_models()
-    assert let_go == ["layout", "erase"]
     book = BookAnnotations(installed.state_dir / "a.json", "a")
     book.settings = {"detect_model": "off"}
     p = _built(installed)
-    eraser = p.art_eraser
+    layout, eraser = p.layout, p.art_eraser
+    let_go = []
+    layout.release, eraser.release = (lambda: let_go.append("layout")), (lambda: let_go.append("erase"))
     p.set_annotations(book)
-    assert p.layout is None and p.gpu_releases == [p.art_eraser.release] and p.art_eraser is not eraser
+    assert let_go == ["layout", "erase"]
+    assert p.layout is None and p.art_eraser is not None and p.art_eraser is not eraser
 
 
 def test_the_layout_model_never_comes_without_the_erase_by_default(installed):
@@ -547,7 +542,6 @@ def test_the_default_settings_use_both_models_on_a_gpu_machine_that_has_them(ins
     installed.detect_model, installed.art_erase = defaults.detect_model, defaults.art_erase
     p = _built(installed)
     assert p.art_eraser is not None and p.layout is not None
-    assert p.gpu_releases == [p.layout.release, p.art_eraser.release]
 
 
 @pytest.mark.parametrize("left_out", ["both", "inpainting", "layout"])
@@ -578,10 +572,10 @@ def test_the_default_settings_detect_as_before_without_a_gpu(installed, monkeypa
     defaults = Settings()
     installed.detect_model, installed.art_erase = defaults.detect_model, defaults.art_erase
     p = _built(installed)
-    assert p.layout is None and p.art_eraser is None and p.gpu_releases == []
+    assert p.layout is None and p.art_eraser is None
     installed.detect_model, installed.art_erase = "off", "off"
     off = _built(installed)
-    assert off.layout is None and off.art_eraser is None and off.gpu_releases == []
+    assert off.layout is None and off.art_eraser is None
 
 
 def test_the_layout_model_stays_out_where_transformers_is_missing(installed, monkeypatch):
@@ -757,7 +751,9 @@ def test_the_whole_way_on_the_sample_page(sample_page):
     p = Pipeline(s, ocr=FakeOcr(), translator=None, cache=None)
     assert p.layout is not None
     rs = p.process(sample_page, translate=False, use_cache=False).regions
-    p.release_gpu_models()
+    p.layout.release()
+    if p.art_eraser is not None:
+        p.art_eraser.release()
     assert any(r.from_model for r in rs)
     assert all(r.after is None for r in rs if r.status == "untranslated")
     boxes = [r.text_box for r in rs if r.status == "untranslated"]

@@ -104,8 +104,8 @@ def test_the_layout_model_on_a_full_gpu_goes_on_on_the_cpu_after_letting_go(tmp_
 def test_the_layout_model_out_of_memory_finds_the_page_s_boxes_on_the_cpu_for_the_rest_of_the_session(
         tmp_path, monkeypatch, error):
     """The GPU runs out of memory (Ollama's load, another program): this page's boxes are found on the CPU, and the
-    next pages too, also after the model was let go (Tools > Release the model now): a part that fails on the GPU
-    stays on the processor for the rest of the session (`ocr.place`), nothing decides again."""
+    next pages too, also after the model was let go: a part that fails on the GPU stays on the processor for the rest
+    of the session (`ocr.place`), nothing decides again."""
     model = LayoutModel(tmp_path)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)

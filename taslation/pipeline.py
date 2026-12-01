@@ -1967,15 +1967,14 @@ class PageWork:
 
 class LoadAhead:
     """The translator's model loaded on a thread of its own while a page on show in the window is read
-    (`Pipeline.page_on_show`): started once the reading finds the first line to translate, so that a load (seconds,
-    when Ollama does not hold the model) is done while the rest of the page is read, and the request finds the model
-    loaded (`OllamaTranslator.ensure_loaded`: one load at a time; the page models and the OCR readers stay where they
-    are, the judgement at the start counted the model whole beside them). The page's cancel ends it; `join` waits for
-    it, so that the page lets go of the worker with no load of its own under way (Tools > Release the model now waits
-    for the page). A load that fails is left to the request, which says what is wrong as ever. A page whose frame is
-    not kept yet (*gate*, `PageGate`) loads nothing before the window has seen that frame on show after the load asked
-    (`PageGate.on_show`), as its request does; a page done before that (every line reused) loads nothing, and a frame
-    that changes meanwhile cancels the load with the page."""
+    (`Pipeline.page_on_show`): started once the reading finds the first line to translate, so that a load (seconds, when
+    Ollama does not hold the model) is done while the rest of the page is read, and the request finds the model loaded
+    (`OllamaTranslator.ensure_loaded`: one load at a time; the page models and the OCR readers stay where they are, the
+    judgement at the start counted the model whole beside them). The page's cancel ends it; `join` waits for it, so that
+    the page lets go of the worker with no load of its own under way. A load that fails is left to the request, which
+    says what is wrong as ever. A page whose frame is not kept yet (*gate*, `PageGate`) loads nothing before the window
+    has seen that frame on show after the load asked (`PageGate.on_show`), as its request does; a page done before that
+    (every line reused) loads nothing, and a frame that changes meanwhile cancels the load with the page."""
 
     def __init__(self, pipeline: "Pipeline", cancel: threading.Event, gate: PageGate | None = None):
         self.pipeline, self.cancel, self.gate = pipeline, cancel, gate
@@ -2209,8 +2208,6 @@ class Pipeline:
         self._detector_given = detector
         self.detector: BubbleDetector = detector or detector_from_settings(settings)
         self.text_detector: TextBlockDetector | None = None
-        # what lets go of a GPU model (a detector's or an inpainter's `release`, the readers'): Release the model now
-        self.gpu_releases: list[Callable[[], Any]] = []
         # this session's lettered pages from the cache and live erases, in memory only (`render.memo`): a page shown
         # again comes back without detection, erase or typesetting
         self.shown_pages = ShownPages()
@@ -2228,14 +2225,11 @@ class Pipeline:
         self.art_eraser: artwork.ArtEraser | None = None
         self.layout: LayoutModel | None = None
         self._warming: threading.Thread | None = None  # `warm_page_models`, while it loads
-        self._gpu_released = 0  # how many times `release_gpu_models` let the GPU models go
         self.shaper = Shaper()
         self._models_for: tuple[Any, ...] | None = None  # the settings `art_eraser` and `layout` were made for
         self._build_detectors()
         self.set_annotations(annotations)
         self.ocr = ocr
-        if callable(getattr(ocr, "release_gpu", None)):  # the OCR readers on the GPU go too (`Readers.release_gpu`)
-            self.gpu_releases.append(ocr.release_gpu)
         self.translator = translator
         self.cache = cache
         self._ocr_memo: dict[str, CharspotReading] = {}  # crop hash -> reading, memory only
@@ -2309,9 +2303,8 @@ class Pipeline:
         the session's plan has it (`ocr.place.on_gpu`): the window calls it at its start, with the other models, so
         that the first page waits for neither (a fresh start's first cached page 5.3 s with "auto", 3.3 s without).
         Nothing is lettered or kept but the models. The first page that comes meanwhile waits only for what is still
-        loading (each model's own lock). Release the model now (`release_gpu_models`) that comes meanwhile is done
-        once the model at hand is loaded, and ends the warm-up: what is left loads on first use. The thread, or None
-        when there is nothing to warm (or it is warming already)."""
+        loading (each model's own lock). The thread, or None when there is nothing to warm (or it is warming
+        already)."""
         running = self._warming
         if running is not None and running.is_alive():
             return None
@@ -2325,12 +2318,12 @@ class Pipeline:
         models = [m for m in (layout, eraser) if m is not None and hasattr(m, "warm")]
         if not models:
             return None
-        thread = threading.Thread(target=self._warm, args=(models, self._gpu_released), name="taslation-warm-models", daemon=True)
+        thread = threading.Thread(target=self._warm, args=(models,), name="taslation-warm-models", daemon=True)
         self._warming = thread
         thread.start()
         return thread
 
-    def _warm(self, models: Sequence[Any], released: int) -> None:
+    def _warm(self, models: Sequence[Any]) -> None:
         """(the warm-up's thread) Below normal, as work beside the reader runs - but for each model's load and first
         run, which hold the model's lock that a page waits for: those are raised to normal within it
         (`threads.at_least_normal`, `LayoutModel.detect`, `ArtEraser._fill`), so that a page that comes meanwhile waits
@@ -2342,23 +2335,9 @@ class Pipeline:
         except Exception:  # noqa: BLE001 - only a matter of speed
             pass
         for model in models:
-            if self._gpu_released != released:
-                return  # Release the model now came meanwhile: the rest loads on first use
             model.warm()
             if model is not self.layout and model is not self.art_eraser:
                 model.release()  # the settings changed meanwhile: this one is not used any more
-
-    def release_gpu_models(self) -> None:
-        """Every GPU model of `gpu_releases` lets go (Tools > Release the model now; each loads again where the
-        session's plan has it when it is next needed). One that fails keeps neither the others nor the page from going
-        on. Nothing lets go for a load of the translation model: the judgement at the start counted it whole beside
-        them (`taslation.ocr.place`)."""
-        self._gpu_released += 1  # (a warm-up under way stops: `_warm`)
-        for release in list(self.gpu_releases):
-            try:
-                release()
-            except Exception:  # noqa: BLE001 - it stays in memory, no more than that
-                pass
 
     def set_translator(self, translator: Translator | None) -> None:
         """Translate with *translator* from now on (the window's, when the target language needs another model:
@@ -2589,16 +2568,14 @@ class Pipeline:
         if key == self._models_for:
             return
         self._models_for = key
-        for old in (self.layout, self.art_eraser):  # models made for other settings: let go, and out of the list
+        for old in (self.layout, self.art_eraser):  # models made for other settings: let go
             if old is not None:
                 old.release()
-                self.gpu_releases[:] = [f for f in self.gpu_releases if getattr(f, "__self__", None) is not old]
         self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase)
                            if s.erase_mode == "fill" and artwork.available(s.models_dir, s.art_erase) else None)
         wanted = s.detect_model == "on" or (s.detect_model == "auto" and self.art_eraser is not None)
         self.layout = (LayoutModel(s.models_dir)
                        if wanted and self._detector_given is None and layout_model.available(s.models_dir) else None)
-        self.gpu_releases.extend(m.release for m in (self.layout, self.art_eraser) if m is not None)
 
     def set_annotations(self, annotations: "BookAnnotations | None") -> None:
         self.annotations = annotations

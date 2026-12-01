@@ -2829,8 +2829,8 @@ def go_on_after_silence(window: Any) -> None:
 
 
 def tick(window: Any) -> None:
-    """(the window's event pump) `Backlog.tick`; Tools > Release the model now (`Pipeline.stop_warm` with *wait*)
-    pauses it until the next page job."""
+    """(the window's event pump) `Backlog.tick`; the translator's model let go (`Pipeline.release_translator`, on
+    another model: `stop_warm` with *wait*) pauses it until the next page job."""
     backlog = backlog_of(window, make=False)
     if backlog is None:
         return

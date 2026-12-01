@@ -42,7 +42,6 @@ def stand_ins(settings, detect="auto", layout=None, eraser=None):
     pipeline = Pipeline(settings)
     pipeline.settings.detect_model = detect
     pipeline.layout, pipeline.art_eraser = layout, eraser
-    pipeline.gpu_releases[:] = [m.release for m in (layout, eraser) if m is not None]
     return pipeline
 
 
@@ -84,35 +83,6 @@ def test_one_warm_up_at_a_time(settings):
     assert layout.warmed == 1
     pipeline.warm_page_models().join(5)  # (once over, it may be asked again: what is loaded loads at once)
     assert layout.warmed == 2
-
-
-def test_a_release_before_ollamas_load_ends_the_warm_up(settings):
-    gate = threading.Event()
-    layout, eraser = Model(gate), Model()
-    pipeline = stand_ins(settings, layout=layout, eraser=eraser)
-    thread = pipeline.warm_page_models()
-    assert layout.started.wait(5)
-    pipeline.release_gpu_models()  # Ollama's model is about to load
-    gate.set()
-    thread.join(5)
-    assert layout.warmed == 1 and eraser.warmed == 0  # LaMa loads on first use, after Ollama's model
-
-
-def test_a_release_before_the_warm_up_began_leaves_everything_to_first_use(settings):
-    layout, eraser = Model(), Model()
-    pipeline = stand_ins(settings, layout=layout, eraser=eraser)
-    real_start = threading.Thread.start
-
-    def start_late(thread):  # the release comes between the call and the thread's first look
-        pipeline.release_gpu_models()
-        real_start(thread)
-    threading.Thread.start = start_late
-    try:
-        thread = pipeline.warm_page_models()
-    finally:
-        threading.Thread.start = real_start
-    thread.join(5)
-    assert layout.warmed == 0 and eraser.warmed == 0
 
 
 def test_a_model_the_settings_replaced_meanwhile_is_let_go(settings):
@@ -250,5 +220,6 @@ def test_the_real_models_are_loaded_ahead(tmp_path):
         found = pipeline.layout.detect(np.full((200, 140, 3), 255, np.uint8))
         assert isinstance(found, list)
     finally:
-        pipeline.release_gpu_models()
+        pipeline.layout.release()
+        pipeline.art_eraser.release()
     assert pipeline.layout._net is None and pipeline.art_eraser._model is None

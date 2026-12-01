@@ -938,7 +938,7 @@ def test_the_default_on_a_computer_without_a_gpu_letters_byte_for_byte_as_off(tm
                         ("the default before 0.2.0", {"detect_model": "off"})):
         s = Settings(state_dir=tmp_path / name, models_dir=tmp_path / "models", **extra)
         p = Pipeline(s, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS), cache=None)
-        assert p.art_eraser is None and p.layout is None and p.gpu_releases == [], name
+        assert p.art_eraser is None and p.layout is None, name
         page, r = _art_page()
         p.letter_region(page, r, "Hello")
         out[name] = (page.tobytes(), np.asarray(p.process(sample_page, use_cache=False).image).tobytes())
@@ -960,7 +960,7 @@ def test_the_default_where_the_page_models_were_declined_letters_byte_for_byte_a
     for name, extra in (("default", {}), ("the default before 0.2.0", {"detect_model": "off"})):
         s = Settings(state_dir=tmp_path / name, models_dir=tmp_path / "models", **extra)
         p = Pipeline(s, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS), cache=None)
-        assert p.art_eraser is None and p.layout is None and p.gpu_releases == [], name
+        assert p.art_eraser is None and p.layout is None, name
         page, r = _art_page()
         p.letter_region(page, r, "Hello")
         out[name] = (page.tobytes(), np.asarray(p.process(sample_page, use_cache=False).image).tobytes())

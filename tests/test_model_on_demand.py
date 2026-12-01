@@ -266,41 +266,24 @@ def test_a_load_with_the_old_server_s_think_refusal(ollama):
 # ---------------------------------------------------------------------------- a late load is checked
 def test_a_load_lets_none_of_the_gpu_models_go(ollama, settings):
     """The judgement at the start counted the model whole beside the page models and the readers
-    (`taslation.ocr.place`): nothing is released for its load, the first or a later one."""
+    (`taslation.ocr.place`): nothing is released for its load, the first or a later one - the pipeline has no way
+    to let them go during the session."""
     tr, _said = _translator(ollama)
     pipeline = Pipeline(settings, ocr=FakeOcr(), translator=tr)
-    assert pipeline.gpu_releases == []  # empty until a GPU model registers
-    order: list = []
-    pipeline.gpu_releases.append(lambda: order.append(("detector", ollama.loads)))
-    pipeline.gpu_releases.append(lambda: order.append(("inpainter", ollama.loads)))
+    assert not hasattr(pipeline, "release_gpu_models") and not hasattr(pipeline, "gpu_releases")
     tr.translate_page(["一"])
     tr.release()
     tr.translate_page(["二"])
-    assert ollama.loads == 2 and order == []
+    assert ollama.loads == 2
     assert not hasattr(tr, "before_load")
-
-
-def test_a_release_that_fails_does_not_stop_the_others(ollama, settings):
-    tr, _said = _translator(ollama)
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=tr)
-    done: list = []
-
-    def broken():
-        raise RuntimeError("no")
-
-    pipeline.gpu_releases.extend([broken, lambda: done.append(1)])
-    pipeline.release_gpu_models()  # (Tools > Release the model now)
-    assert done == [1] and tr.translate_page(["一"]) == ["T:一"]
 
 
 def test_a_model_that_comes_up_split_is_said_once_loaded_once_and_translates_all_the_same(ollama, settings):
     ollama.shares = [0.6, 0.6]
     tr, said = _translator(ollama)
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=tr)
-    released: list = []
-    pipeline.gpu_releases.append(lambda: released.append(ollama.loads))
+    Pipeline(settings, ocr=FakeOcr(), translator=tr)
     assert tr.translate_page(["一"]) == ["T:一"]
-    assert ollama.loads == 1 and _unloads(ollama) == [] and released == []  # no second load, nothing let go
+    assert ollama.loads == 1 and _unloads(ollama) == []  # no second load, nothing let go
     assert _codes(said) == ["ollama.loading", "ollama.loaded", "ollama.partly_on_gpu"]
     assert said[-1].params == {"model": MODEL, "percent": 60}
     tr.translate_page(["二"])

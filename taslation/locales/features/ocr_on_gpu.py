@@ -1,7 +1,7 @@
 """The window's strings for why the OCR readers run where they do (`devices.OCR_NOTES`: the short note under the
 readers' names on Tools > System..., also printed by ``taslation doctor``): the GPU's memory is too small
 for all of TASlation's parts (the card's capacity, judged once at the start: `taslation.ocr.place`), its room is not
-known, the GPU failed, its memory was let go, or the setting says so. ``ocr_runs_on`` is the setting's own name, kept
+known, the GPU failed, or the setting says so. ``ocr_runs_on`` is the setting's own name, kept
 as it is.
 
 Machine-translated; no native review."""
@@ -60,24 +60,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "GPU 出錯後改在 CPU 上執行（{error}）",
         "ko": "GPU 오류 이후 CPU에서 동작 ({error})",
         "th": "ทำงานบน CPU ตั้งแต่ GPU ขัดข้อง ({error})",
-    },
-    "The GPU memory was let go; the next page puts them back": {
-        "ja": "GPU のメモリーを返しました。次のページで元に戻します",
-        "es": "Se liberó la memoria de la GPU; la próxima página los devuelve a su sitio",
-        "pt": "A memória da GPU foi liberada; a próxima página os coloca de volta",
-        "fr": "La mémoire GPU a été rendue ; la page suivante les remet en place",
-        "de": "Der GPU-Speicher wurde freigegeben; die nächste Seite holt sie zurück",
-        "it": "La memoria della GPU è stata liberata; la prossima pagina li rimette al loro posto",
-        "nl": "Het GPU-geheugen is vrijgegeven; de volgende pagina zet ze terug",
-        "pl": "Pamięć GPU została oddana; następna strona przywróci je na miejsce",
-        "ru": "Память GPU освобождена; следующая страница вернёт их на место",
-        "tr": "GPU belleği geri verildi; sonraki sayfa onları yerine geri koyar",
-        "id": "Memori GPU sudah dilepas; halaman berikutnya mengembalikannya",
-        "vi": "Bộ nhớ GPU đã được trả lại; trang sau sẽ đưa chúng về chỗ cũ",
-        "zh": "GPU 内存已归还，下一页时放回原处",
-        "zh-tw": "GPU 記憶體已歸還，下一頁時放回原處",
-        "ko": "GPU 메모리를 돌려주었습니다. 다음 페이지에서 원래대로 돌립니다",
-        "th": "คืนหน่วยความจำ GPU แล้ว หน้าถัดไปจะนำกลับที่เดิม",
     },
     "As set in ocr_runs_on": {
         "ja": "ocr_runs_on の設定どおり",

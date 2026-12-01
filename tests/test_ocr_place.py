@@ -939,24 +939,18 @@ def test_the_readers_are_placed_where_they_load(tmp_path, fake_readers):
     assert fake_readers.asked == ["auto"] and ocr.placement == Placement("gpu", place.ROOM, 1500)
     assert ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and ocr._cpt.device == "cpu"  # (CPT: the plan)
     assert fake_readers.cpt_asked == ["auto"] and ocr.cpt_placement == Placement("cpu", place.PROCESSOR, 1500)
-    assert ocr.gpu_mib() == OCR + READERS_GRAPHS_MIB and ocr.holds_gpu()
+    assert ocr.gpu_mib() == OCR + READERS_GRAPHS_MIB
 
 
-def test_cpt_goes_to_the_gpu_on_its_own_where_the_plan_has_it_and_lets_it_go_with_the_others(tmp_path, fake_readers,
-                                                                                              given_back, caplog):
+def test_cpt_goes_to_the_gpu_on_its_own_where_the_plan_has_it(tmp_path, fake_readers, caplog):
     fake_readers.cpt = Placement("gpu", place.ROOM, 714)
     with caplog.at_level("INFO", logger="taslation.ocr.readers"):
         ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
     assert ocr._cpt.device == "cuda" and ocr.cpt_placement == Placement("gpu", place.ROOM, 714)
     assert "the OCR reader CPT runs on the GPU (room, 714 MiB left at the peak)" in caplog.messages
     assert ocr._cpt_read("x") == "x read with net@cuda" and ocr.gpu_mib() == OCR + READERS_GRAPHS_MIB
-    fake_readers.answer = Placement("cpu", place.PROCESSOR, 714)  # (the readers alone on the processor: CPT stays)
-    ocr.release_gpu()
-    assert ocr.placement.why == place.RELEASED and ocr.cpt_placement.why == place.RELEASED and not ocr.holds_gpu()
-    assert ocr._cpt.device == "cpu" and ocr.charspot.device == "cpu" and given_back
     ocr.read_chars(None)
-    assert ocr._cpt.device == "cuda" and ocr.charspot.device == "cpu" and ocr.holds_gpu()
-    assert len(fake_readers.cpt_asked) == 2
+    assert ocr._cpt.device == "cuda" and len(fake_readers.cpt_asked) == 1  # (placed once: nothing moves it)
 
 
 def test_a_failure_of_cpt_on_the_gpu_puts_it_alone_on_the_cpu_for_the_session(tmp_path, fake_readers):
@@ -970,7 +964,6 @@ def test_a_failure_of_cpt_on_the_gpu_puts_it_alone_on_the_cpu_for_the_session(tm
     assert place.failure(CPT) == "MemoryError_" and place.failure(READERS) == ""
     assert ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and ocr.placement.why == place.ROOM
     ocr._cpt.broken = False
-    ocr.release_gpu()
     ocr.read_chars(None)
     assert len(fake_readers.cpt_asked) == 1 and ocr._cpt.device == "cpu"  # (never placed again this session)
     place.reset()
@@ -1011,18 +1004,6 @@ def test_nothing_moves_them_while_reading(tmp_path, fake_readers):
     assert fake_readers.asked == ["auto"] and ocr.charspot.device == "cuda"
 
 
-def test_a_release_puts_them_on_the_cpu_and_the_next_read_back_where_the_plan_has_them(tmp_path, fake_readers,
-                                                                                       given_back):
-    ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
-    ocr.release_gpu()
-    assert ocr.placement.why == place.RELEASED and ocr.charspot.device == "cpu" and ocr._nar.device == "cpu"
-    assert given_back and len(fake_readers.asked) == 1 and not ocr.holds_gpu()
-    ocr.read_chars(None)
-    assert len(fake_readers.asked) == 2 and ocr.charspot.device == "cuda" and ocr.placement.why == place.ROOM
-    ocr.read_chars(None)
-    assert len(fake_readers.asked) == 2
-
-
 def test_a_setting_that_fixes_their_place_takes_them_there_from_the_next_read(tmp_path, fake_readers):
     from taslation.ui import app as app_mod
 
@@ -1044,21 +1025,9 @@ def test_a_failure_of_one_reader_puts_both_on_the_cpu_for_the_session(tmp_path, 
     assert ocr._nar.read("y") == "y read with net@cpu"  # that crop read on the CPU
     assert ocr.placement == Placement("cpu", place.FAILED, error=error.__name__)
     assert ocr.charspot.device == "cpu" and ocr._nar.device == "cpu" and place.failure(READERS) == error.__name__
-    ocr.release_gpu()
     ocr.settings.ocr_runs_on = "gpu"
     ocr.read_chars(None)
     assert len(fake_readers.asked) == 1 and ocr.charspot.device == "cpu"  # never placed again this session
-
-
-def test_the_pipeline_lets_the_readers_go_with_the_page_models(tmp_path, fake_readers, given_back):
-    from taslation.pipeline import Pipeline
-
-    ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
-    p = Pipeline(_settings(tmp_path, cache_enabled=False, art_erase="off", detect_model="off"), ocr=ocr,
-                 translator=SimpleNamespace(model="m"))
-    assert ocr.release_gpu in p.gpu_releases
-    p.release_gpu_models()
-    assert ocr.charspot.device == "cpu" and ocr.placement.why == place.RELEASED
 
 
 def test_a_load_of_the_translation_model_lets_nothing_go(tmp_path, fake_readers, ollama):
@@ -1191,7 +1160,6 @@ def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
     assert failed.note == "On the CPU since the GPU failed (CudaError)"
     short = row("cpu", place.PROCESSOR, 300)
     assert short.where() == "CPU" and short.note == "The GPU's memory is too small for all of TASlation's parts"
-    assert row("cpu", place.RELEASED).note == "The GPU memory was let go; the next page puts them back"
     assert row("cpu", place.UNKNOWN).note == "The room on the GPU is not known"
     assert row("cpu", place.NO_CUDA).note == "" and row("cpu", place.NO_CUDA).models == READER_NAMES
 

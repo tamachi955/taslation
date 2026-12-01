@@ -1,10 +1,10 @@
 """The translation model loaded at the window's start (``load_model_at_start``, on by default; `JobsMixin._job_init`,
 `_load_at_start`, `OllamaTranslator.ensure_loaded` *quiet*): once, while the OCR model loads, without a word of its own
 in the status line, the page models warmed beside it and "Loading the models..." (`_watch_loads`) until both are over;
-one load with the page that needs the model meanwhile (which then says that it loads); nothing with the setting off (the first line loads it, as before), with ``ollama_keep_alive`` "0",
-with Ollama down or the model missing; a load that fails says nothing; Release the model now waits for it and nothing
-loads after it; the window's close ends it. And the setting read from the file alone (the Settings dialog does not hold
-it). Against a stand-in Ollama for PLaMo: the machine's own Ollama is never asked anything."""
+one load with the page that needs the model meanwhile (which then says that it loads); nothing with the setting off (the
+first line loads it, as before), with ``ollama_keep_alive`` "0", with Ollama down or the model missing; a load that
+fails says nothing; the window's close ends it. And the setting read from the file alone (the Settings dialog does not
+hold it). Against a stand-in Ollama for PLaMo: the machine's own Ollama is never asked anything."""
 from __future__ import annotations
 
 import importlib.machinery
@@ -22,7 +22,7 @@ import pytest
 from taslation import netguard
 from taslation.config import Settings
 from taslation.translate.models import PLAMO
-from taslation.ui import gpu_release, jobs
+from taslation.ui import jobs
 from taslation.ui.dialogs import settings as dlg
 
 MODEL = PLAMO.ollama_name
@@ -118,7 +118,7 @@ def ollama():
 
 
 class Pipeline:
-    """The pipeline as the start makes it: the page models' warm-ups and releases are kept, with when they came."""
+    """The pipeline as the start makes it: the page models' warm-ups are kept, with when they came."""
 
     def __init__(self, settings, ocr=None, translator=None, log=None):
         self.ocr, self.translator, self.log = ocr, translator, log
@@ -127,22 +127,18 @@ class Pipeline:
     def warm_page_models(self):
         self.log.append("warm page models")
 
-    def release_gpu_models(self):
-        self.log.append("release page models")
-
     def release_translator(self):
         self.translator.release()
 
 
 class Window:
-    """The parts of the App that the start, the close and Release the model now use; what they post is kept."""
+    """The parts of the App that the start and the close use; what they post is kept."""
 
     _init_flow_state = jobs.JobsMixin._init_flow_state
     _job_init = jobs.JobsMixin._job_init
     _judge_gpu = jobs.JobsMixin._judge_gpu
     _watch_loads = jobs.JobsMixin._watch_loads
     _load_at_start = jobs.JobsMixin._load_at_start
-    wait_load_at_start = jobs.JobsMixin.wait_load_at_start
     _warm_page_models = jobs.JobsMixin._warm_page_models
     _revive_ollama = jobs.JobsMixin._revive_ollama
     _restart_ollama = jobs.JobsMixin._restart_ollama
@@ -387,29 +383,7 @@ def test_a_load_that_fails_says_nothing_and_the_first_page_tries_again(window):
     assert _loads(server) == 2 and w.model_lines() == ["ollama.loading", "ollama.loaded"]
 
 
-# ------------------------------------------------------------------ Release the model now, the window's close
-def test_release_the_model_now_waits_for_the_load_and_nothing_loads_after_it(window):
-    server = window.server
-    server.go.clear()
-    w = window()
-    w._job_init()
-    assert server.load_began.wait(5.0)
-    done = []
-    release = threading.Thread(target=lambda: done.append(gpu_release.release_models(w)))
-    release.start()  # (on the worker: the load at the start is under way)
-    time.sleep(0.3)
-    assert not done
-    server.go.set()
-    release.join(10.0)
-    assert done == [([MODEL], False, False)] and server.loaded == set()
-    assert server.log.index("unload") > server.log.index("load")
-    assert server.log.count("warm page models") == 1  # warmed at the start, not again after the release
-    time.sleep(0.3)
-    assert _loads(server) == 1 and server.loaded == set()  # nothing loads again by itself
-    assert w.translator.translate_page(["一行目です。"]) == ["A line."]  # until a page needs the model
-    assert _loads(server) == 2
-
-
+# ------------------------------------------------------------------ the window's close
 def test_the_window_s_close_ends_the_load_under_way(window):
     server = window.server
     server.go.clear()

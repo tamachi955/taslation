@@ -106,7 +106,7 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   * "View": "Show translation" (the left pane's switch), "Indicators" (the right pane shown or not), "Language" (TASlation's own language, see "TASlation's language") and "Appearance..." (see "Settings").
   * "Review": "Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "Series dictionary..." (these four while editing)
     and "Check name spellings...". The Series dictionary is the series sheet (see "Editing: correcting the page").
-  * "Tools": "System..." (see "Settings"), "Release the model now" (see "What runs on the GPU") and "Open settings file" (and, in a source checkout only, "Developer measuring").
+  * "Tools": "System..." (see "Settings") and "Open settings file" (and, in a source checkout only, "Developer measuring").
   * "Help": "How to use...", "Legal notice...", "Check for updates..." and "About TASlation".
 
 A pane needs room beside the page: one that would come near the page, or that the viewer's ground is too short for, hides rather than cover the page
@@ -1036,12 +1036,6 @@ While you read a page and nothing is being translated, TASlation has Ollama comp
 It sends what that request would send and keeps nothing of the answer, so the requests are what they are without it; as when Ollama computes a request from another starting point, the model can word a line slightly otherwise (on a test set about one line in ten, with about the same score). It shows nothing, is done only while the model is loaded wholly on the graphics card, and stops as soon as you turn.
 With `ollama_keep_alive = "-1"`, as before, it is loaded at start, before the OCR models, and never released.
 When only part of the loaded model fits on the graphics card, you are told so (it is not loaded again).
-To free the GPU memory at once for a game or another program, use "Tools > Release the model now". It releases the translation model TASlation loaded or used this session
-with a normal request of Ollama's API (`keep_alive` 0 for that model), and the page models (the layout model and LaMa) give their memory back too. It does so with `ollama_keep_alive = "-1"` as well.
-A model another program loaded into the same Ollama is left alone, and Ollama itself is neither stopped nor started. OCR models on the GPU go back to the processor (the next page puts them back where the check at the start put them),
-and what stays is the CUDA context PyTorch made once a page model or the OCR ran on the GPU (a few hundred MB), until TASlation quits.
-The status line says what was released (the OCR's GPU memory too, when it held some). While a page is being translated and while a translation waits to start it releases nothing and says so in the status line.
-If the model is still loading at start, it waits for that load and then releases it. The next line that needs translating loads the model again as usual.
 Ollama runs only while TASlation uses it. When it translates and Ollama is not running, TASlation starts Ollama's server (`ollama serve`)
 in a window that is never shown (never Ollama's app), and writes down that it did in `ollama-started.json` in the state folder
 (the process's number, its program, when it started and the TASlation processes that use it; no text of a book). When you quit TASlation, or when a `taslation` command that translated ends,

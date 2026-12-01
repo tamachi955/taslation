@@ -250,7 +250,7 @@ def test_ps_is_asked_again_after_the_window_after_a_failure_and_after_a_release(
     srv.failing = False
     tr.translate_page(["三です。"])
     assert srv.paths.count("/api/ps") == asked + 1  # (the failed one came in the window: not checked before it)
-    # after Release the model now: the next line looks, and loads
+    # after `release_now` (the end of a live run of tools/prompt_replay.py): the next line looks, and loads
     assert tr.release_now() == [MODEL]
     before = srv.paths.count("/api/ps")
     tr.translate_page(["四です。"])

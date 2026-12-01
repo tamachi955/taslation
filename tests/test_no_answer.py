@@ -484,7 +484,7 @@ def test_a_load_ahead_of_the_page_ends_with_the_load_it_waits_for(stand):
 
     stand.loaded, stand.load = False, "silent"
     t, _told = _translator(stand)
-    ahead = LoadAhead(SimpleNamespace(translator=t, _gpu_released=0, warm_page_models=lambda: None),
+    ahead = LoadAhead(SimpleNamespace(translator=t, warm_page_models=lambda: None),
                       threading.Event())
     _silent_soon(stand)
     ahead.start()

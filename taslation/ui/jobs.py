@@ -738,8 +738,7 @@ class JobsMixin:
         ``ollama_keep_alive`` says, as after a page. It is the one load of the model: a page that needs the model
         meanwhile waits for it and says that it loads (`ensure_loaded`, one at a time). The page models load beside it
         (the judgement counted the model whole beside them). A load that fails says nothing: the first page that needs
-        the model says what is wrong, as ever. The window's close ends it (`_release_model`); Release the model now
-        waits for it, then releases what it loaded (`wait_load_at_start`)."""
+        the model says what is wrong, as ever. The window's close ends it (`_release_model`)."""
         translator, cancel = self.translator, self._start_load_cancel
 
         def run() -> None:
@@ -750,16 +749,6 @@ class JobsMixin:
 
         self._start_load = threading.Thread(target=run, name="taslation-load-model", daemon=True)
         self._start_load.start()
-
-    def wait_load_at_start(self) -> None:
-        """(worker) Release the model now (`gpu_release.release_models`): the load at the start, when it is under
-        way, is waited for (`ollama.WARM_UP_TIMEOUT` at most), so that what it loads is released with the rest;
-        nothing loads again until a page needs the model."""
-        from ..translate.ollama import WARM_UP_TIMEOUT
-
-        thread = self._start_load
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(WARM_UP_TIMEOUT)
 
     def _warm_page_models(self) -> None:
         """The page models (layout, erase) loaded ahead of the first page, where the session's plan has them, once the
@@ -865,9 +854,6 @@ class JobsMixin:
             self._ocr_failed = True
         if ocr is not None and self.pipeline is not None:
             self.pipeline.ocr = ocr
-            releases = getattr(self.pipeline, "gpu_releases", None)  # (let go with the page models, as at the start)
-            if releases is not None and callable(getattr(ocr, "release_gpu", None)):
-                releases.append(ocr.release_gpu)
         self._post("ocr_loaded", ok=ocr is not None, error=error)
 
     def _ensure_cache(self, book: str, model: str, language: str) -> bool:

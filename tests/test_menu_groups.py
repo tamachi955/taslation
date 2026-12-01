@@ -17,7 +17,7 @@ from taslation.config import Settings
 from taslation.i18n import FEATURE_LANGUAGES, _, set_language
 from taslation.locales.features import menu_groups as words
 from taslation.ui import app as app_mod
-from taslation.ui import gpu_release, groups, report, see_edit, see_menu, seethrough
+from taslation.ui import groups, report, see_edit, see_menu, seethrough
 from taslation.ui.book_areas import IGNORE_EVERYWHERE, USE_FOR_SERIES
 from taslation.ui.dialogs import settings as dlg
 from taslation.ui.formats import FormatClip
@@ -58,7 +58,6 @@ def stand_ins(monkeypatch):
     monkeypatch.setattr(devmeasure, "available", lambda root=None: False)  # (an installed copy: no Developer measuring)
     monkeypatch.setattr(see_menu, "open_viewer", lambda a, by_itself=False: calls.append("viewer"))
     monkeypatch.setattr(see_menu, "open_book", lambda a: calls.append("book"))
-    monkeypatch.setattr(gpu_release, "release_now", lambda a: calls.append("release"))
     monkeypatch.setattr(seethrough, "toggle", lambda a: calls.append("lettering"))
     monkeypatch.setattr(seethrough, "flip_indicators", lambda a: calls.append("indicators"))
     monkeypatch.setattr(see_edit, "toggle_adding", lambda a: calls.append("adding"))
@@ -108,7 +107,7 @@ FORMAT = ["Set kind...", "Set text size...", "-", "Copy format", "Paste format",
 VIEW = ["Show translation", "Indicators", "-", "Language", "-", "Appearance..."]
 REVIEW = ["Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "-",
           "Series dictionary...", "Check name spellings..."]
-TOOLS = ["System...", "-", gpu_release.RELEASE_ENTRY, "Open settings file"]
+TOOLS = ["System...", "Open settings file"]
 HELP = ["How to use...", "Legal notice...", "-", "Check for updates...", "About TASlation"]
 ORDER = {"file": FILE, "edit": EDIT, "format": FORMAT, "view": VIEW, "review": REVIEW, "tools": TOOLS, "help": HELP}
 
@@ -223,7 +222,7 @@ def test_each_entry_reaches_its_command_and_the_ones_that_open_a_dialog_are_the_
     assert seen["tools"] == [("open_settings", "system", True), ("open_settings_file", True)]
     assert seen["help"] == [("open_help", True), ("open_notice", True), ("open_updates", True), ("open_about", True)]
     assert stand_ins == ["viewer", "book", ("report", None, False), ("report", 1, False), ("report", 1, True),
-                         "adding", "lettering", "indicators", "release"]
+                         "adding", "lettering", "indicators"]
 
 
 def test_the_language_cascade_takes_the_window_language_as_asked(hidden_root, stand_ins, monkeypatch):
@@ -309,7 +308,7 @@ def every_label(menu, seen=None):
 # parts, Open settings file is also an entry, and the switches Auto and Lettering are Auto-translate and Show
 # translation
 BEFORE = ("Viewer...", groups.SET_AREA, "Series and Volume...", groups.BOOKSHELF,
-          "Check name spellings...", gpu_release.RELEASE_ENTRY, report.COPY_REPORT, report.COPY_CHOSEN,
+          "Check name spellings...", report.COPY_REPORT, report.COPY_CHOSEN,
           report.COPY_WITH_TEXT, "Language", "How to use...", "Legal notice...", "Check for updates...",
           "About TASlation", "Undo", "Redo", "Reading order", "Skip page", "Set kind...",
           "Set text size...", "Place in reading order...", "Copy format", "Paste format",

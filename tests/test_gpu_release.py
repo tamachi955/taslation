@@ -1,28 +1,24 @@
-"""Giving the GPU back (`ui.gpu_release`, `OllamaTranslator.release_now`, ``ollama_num_gpu``): the requests of both
-translators exactly as before without the setting, and with ``num_gpu`` in every request and warm-up with it; a model
-split on purpose neither loaded again nor reported; Tools > Release the model now unloading TASlation's own model only
-(another program's model in the same server stays), also with ``keep_alive`` "-1", refused while a translation or a
-run is on, and what the status line says; the setting checked and read from the file (the Settings dialog does not
-hold it). Fake servers only: the machine's own Ollama is never asked anything."""
+"""Giving the GPU back (`OllamaTranslator.release_now`, ``ollama_num_gpu``): the requests of both translators exactly
+as before without the setting, and with ``num_gpu`` in every request and warm-up with it; a model split on purpose
+neither loaded again nor reported; `release_now` (the end of a live run of tools/prompt_replay.py) unloading
+TASlation's own model only (another program's model in the same server stays), also with ``keep_alive`` "-1"; the
+setting checked and read from the file (the Settings dialog does not hold it). Fake servers only: the machine's own
+Ollama is never asked anything."""
 from __future__ import annotations
 
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import SimpleNamespace
 
 import pytest
 from fake_ollama import FakeOllama, free_port
 
 from taslation import netguard
 from taslation.config import ConfigError, Settings
-from taslation.i18n import FEATURE_LANGUAGES, _, set_language
-from taslation.locales.features import gpu_release as texts
 from taslation.translate import OllamaTranslator
 from taslation.translate.models import PLAMO, make_translator
 from taslation.translate.ollama import NUM_GPU_MOST, num_gpu_value
 from taslation.translate.plamo import STOPS, PlamoTranslator
-from taslation.ui import gpu_release
 from taslation.ui.dialogs import settings as dlg
 
 MODEL = "qwen3.5:4b"
@@ -224,105 +220,7 @@ def test_release_now_skips_a_model_gone_already_and_a_server_that_is_down(ollama
     assert gone.release_now() == [] and gone._used == set()
 
 
-# ------------------------------------------------------------------ Tools > Release the model now
-class Window(SimpleNamespace):
-    """What `gpu_release.release_now` uses of the window: its state, the worker's queue, the status line."""
-
-    def __init__(self, translator=None, pipeline=None, **state):
-        said, jobs, posted = [], [], []
-        super().__init__(translator=translator, pipeline=pipeline, busy=False, _queued=None,
-                         said=said, jobs=jobs, posted=posted,
-                         say=lambda key, **values: said.append((key, values)),
-                         _jobs=SimpleNamespace(put=jobs.append),
-                         _post=lambda kind, **data: posted.append((kind, data)))
-        for key, value in state.items():
-            setattr(self, key, value)
-
-
-class FakeTranslator:
-    def __init__(self, names):
-        self.names, self.asked, self.num_gpu = list(names), 0, None
-
-    def release_now(self):
-        self.asked += 1
-        names, self.names = self.names, []
-        return names
-
-
-@pytest.mark.parametrize("state", [{"busy": True}, {"_queued": ("translate", ())}])
-def test_it_is_refused_while_a_translation_is_on_or_waits(state):
-    translator = FakeTranslator([MODEL])
-    w = Window(translator, **state)
-    assert gpu_release.release_now(w) is False
-    assert w.said == [(gpu_release.RELEASE_REFUSED, {})] and w.jobs == [] and translator.asked == 0
-
-
-def test_it_releases_on_the_worker_and_the_status_line_says_what(monkeypatch):
-    translator = FakeTranslator([MODEL])
-    let_go = []
-    pipeline = SimpleNamespace(translator=translator, layout=SimpleNamespace(_net="loaded"), art_eraser=None,
-                               release_gpu_models=lambda: let_go.append(True))
-    w = Window(translator, pipeline)  # (the pipeline's translator and the window's: asked once)
-    assert gpu_release.release_now(w) is True
-    assert w.said == [(gpu_release.RELEASING, {})] and translator.asked == 0  # nothing done on Tk's thread
-    w.jobs.pop()()
-    assert translator.asked == 1 and let_go == [True]
-    assert w.posted == [("status", {"key": gpu_release.RELEASED_BOTH, "values": {"model": MODEL}})]
-
-
-def test_what_the_status_line_says_for_each_case():
-    assert gpu_release.released_line([MODEL], False) == (gpu_release.RELEASED_MODEL, {"model": MODEL})
-    assert gpu_release.released_line([], True) == (gpu_release.RELEASED_PAGES, {})
-    assert gpu_release.released_line([], False) == (gpu_release.RELEASED_NOTHING, {})
-    w = Window(FakeTranslator([]), SimpleNamespace(translator=None, layout=None, art_eraser=SimpleNamespace(_model=None),
-                                                    release_gpu_models=lambda: None))
-    assert gpu_release.release_models(w) == ([], False, False)  # a page model that holds nothing: nothing to say of it
-    assert gpu_release.release_models(Window()) == ([], False, False)  # the window still starting: nothing at all
-
-
-def test_the_status_line_names_the_ocr_s_gpu_memory_when_it_held_some():
-    assert gpu_release.released_line([MODEL], True, True) == (gpu_release.RELEASED_ALL, {"model": MODEL})
-    assert gpu_release.released_line([MODEL], False, True) == (gpu_release.RELEASED_MODEL_OCR, {"model": MODEL})
-    assert gpu_release.released_line([], True, True) == (gpu_release.RELEASED_PAGES_OCR, {})
-    assert gpu_release.released_line([], False, True) == (gpu_release.RELEASED_OCR, {})
-    assert gpu_release.released_line([MODEL], True, False) == (gpu_release.RELEASED_BOTH, {"model": MODEL})
-    assert "processor" not in gpu_release.RELEASED_BOTH  # (readers on the CPU: nothing is said of them)
-
-
-def test_release_now_releases_the_ocr_on_the_gpu_and_says_so():
-    """The window's readers on the GPU (`Readers.holds_gpu`) let go with the page models (`Pipeline.release_gpu_models`,
-    whose list has their `release_gpu`), and the status line names them; on the CPU they are not named."""
-    readers = SimpleNamespace(on_gpu=True)
-    readers.holds_gpu = lambda: readers.on_gpu
-    readers.release_gpu = lambda: setattr(readers, "on_gpu", False)
-    pipeline = SimpleNamespace(translator=None, layout=None, art_eraser=None, ocr=readers,
-                               release_gpu_models=lambda: readers.release_gpu())
-    w = Window(FakeTranslator([MODEL]), pipeline)
-    assert gpu_release.release_now(w) is True
-    w.jobs.pop()()
-    assert readers.on_gpu is False
-    assert w.posted == [("status", {"key": gpu_release.RELEASED_MODEL_OCR, "values": {"model": MODEL}})]
-    assert gpu_release.release_models(Window(FakeTranslator([]), pipeline)) == ([], False, False)  # on the CPU now
-
-
-def test_the_strings_are_in_every_language():
-    from taslation.locales.features import ocr_release
-
-    for key in (gpu_release.RELEASE_ENTRY, gpu_release.RELEASE_REFUSED, gpu_release.RELEASING,
-                gpu_release.RELEASED_BOTH, gpu_release.RELEASED_MODEL, gpu_release.RELEASED_PAGES,
-                gpu_release.RELEASED_NOTHING):
-        assert sorted(texts.TEXTS[key]) == sorted(FEATURE_LANGUAGES), key
-    for key in (gpu_release.RELEASED_ALL, gpu_release.RELEASED_MODEL_OCR,
-                gpu_release.RELEASED_PAGES_OCR, gpu_release.RELEASED_OCR):
-        assert sorted(ocr_release.TEXTS[key]) == sorted(FEATURE_LANGUAGES), key
-    set_language("ja")
-    try:
-        assert _(gpu_release.RELEASE_ENTRY) == "モデルを今すぐ解放"
-    finally:
-        set_language("en")
-
-
-# ------------------------------------------------------------------ the Settings dialog and the window
+# ------------------------------------------------------------------ the Settings dialog
 @pytest.fixture
 def in_force(tmp_path, monkeypatch):
     monkeypatch.setattr(dlg, "place_window", lambda win, parent=None: None)
@@ -339,11 +237,3 @@ def test_the_layers_on_the_gpu_are_the_settings_file_s_alone(hidden_root, in_for
     assert loaded.ollama_num_gpu == "0" and loaded.ignored_keys == ()
     d = dlg.SettingsDialog(hidden_root, loaded)
     assert "ollama_num_gpu" not in d.values() and not hasattr(d.system, "num_gpu") and d.changed() == {}
-
-
-def test_tools_has_the_entry():
-    from taslation.ui import groups
-
-    with open(groups.__file__, encoding="utf-8") as f:
-        text = f.read()
-    assert "menu.add_command(label=_(RELEASE_ENTRY), command=asking(app, lambda: release_now(app)))" in text

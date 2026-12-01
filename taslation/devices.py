@@ -293,7 +293,6 @@ OCR_NOTES = {  # the short note under the OCR readers, by why they are where the
     "processor": "The GPU's memory is too small for all of TASlation's parts",
     "unknown": "The room on the GPU is not known",
     "failed": "On the CPU since the GPU failed ({error})",
-    "released": "The GPU memory was let go; the next page puts them back",
     "set": "As set in ocr_runs_on",
 }
 # the parts of `ocr.place` by name (the note under the System page's list, `plan_text`, and the start's dialog,
