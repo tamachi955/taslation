@@ -1,5 +1,6 @@
 """The comparison of two evaluation arms (tools/compare_runs.py), the seed option of the translator, and the eval's
-book mode and repeated runs (tools/openmantra_eval.py) with a fake Ollama."""
+book mode and repeated runs (tools/openmantra_eval.py) with a fake llama-server served by a fake engine
+(tests/fake_llama_server.py, tests/fake_engine.py)."""
 
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ import compare_runs  # noqa: E402
 import openmantra  # noqa: E402
 import openmantra_eval  # noqa: E402
 
-from fake_ollama import FakeOllama  # noqa: E402
+from fake_engine import FakeEngine, install_model  # noqa: E402
+from fake_llama_server import FakeLlamaServer  # noqa: E402
 from test_openmantra import write_dataset  # noqa: E402
 
 LINES = [120, 300, 250, 400, 180]
@@ -121,14 +123,14 @@ def test_runs_of_an_old_results_file():
 
 # ------------------------------------------------------------------------------------------------ the seed
 def test_the_seed_reaches_the_payload_only_when_set():
-    from taslation.translate import OllamaTranslator
+    from taslation.translate import ChatTranslator
 
-    with FakeOllama() as fake:
-        OllamaTranslator(fake.url, "qwen3.5:4b").translate_page(["こんにちは"])
-        assert "seed" not in fake.requests[-1]["options"]  # the app: no seed, a fresh draw
-        tr = OllamaTranslator(fake.url, "qwen3.5:4b", seed=41)
+    with FakeLlamaServer() as fake:
+        ChatTranslator(fake.url, "qwen3.5:4b").translate_page(["こんにちは"])
+        assert "seed" not in fake.requests[-1]  # the app: no seed, a fresh draw
+        tr = ChatTranslator(fake.url, "qwen3.5:4b", seed=41)
         tr.translate_page(["こんにちは"])
-        assert fake.requests[-1]["options"]["seed"] == 41
+        assert fake.requests[-1]["seed"] == 41
 
 
 # ------------------------------------------------------------------------------------- page by page and runs
@@ -149,33 +151,35 @@ def test_a_series_is_translated_page_by_page_as_reading_does_it(tmp_path, settin
 
 
 def test_runs_with_a_seed(tmp_path, monkeypatch):
-    from taslation import health
     from taslation.translate import models
 
     write_dataset(tmp_path / "om")
-    monkeypatch.setattr(openmantra_eval.netguard, "install", lambda: None)
-    monkeypatch.setattr(health, "installed_models", lambda url, timeout=1.0: ["qwen3.5:4b"])
-    with FakeOllama() as fake:
+    monkeypatch.setattr(openmantra_eval.netguard, "install", lambda *a, **k: None)
+    monkeypatch.setenv("TASLATION_MODELS_DIR", str(tmp_path / "models"))  # (the tool's settings: this test's folder)
+    install_model(monkeypatch, tmp_path / "models", models.QWEN)  # (Qwen installed, PLaMo not)
+    monkeypatch.setattr(models, "on_gpu", lambda settings: False)  # (no look at this computer's GPU)
+    with FakeLlamaServer() as fake:
+        engine = FakeEngine(fake)
         real = models.make_translator
 
-        def at_fake(settings, model=None, *, seed=None):
-            return real(settings.with_overrides(ollama_url=fake.url), model, seed=seed)
+        def at_fake(settings, model=None, *, seed=None, **_others):
+            return real(settings, model, seed=seed, engine=engine)  # (the app's translator, served by the fake)
 
         monkeypatch.setattr(models, "make_translator", at_fake)
         common = ["--root", str(tmp_path / "om"), "--no-ocr", "--detect-model", "off", "--model", "qwen3.5:4b",
                   "--runs", "2", "--seed", "5"]
         a_out, b_out = tmp_path / "a.json", tmp_path / "b.json"
         assert openmantra_eval.main(common + ["--out", str(a_out)]) == 0
-        seeds = {r["options"].get("seed") for r in fake.requests if "options" in r and r.get("messages")
-                 and r["options"].get("num_predict") != 1}
+        seeds = {r.get("seed") for r in fake.requests if r.get("messages")}
         assert seeds == {5, 6}  # run k: seed + k - 1
         assert not [r for r in fake.requests if r.get("messages") and "Pages:" in r["messages"][-1]["content"]]
+        assert engine.starts == 1 and engine.launches[0].model_id == "qwen3.5:4b"
         assert openmantra_eval.main(common + ["--out", str(b_out)]) == 0
 
     a = json.loads(a_out.read_text(encoding="utf-8"))
     runs = a["translation"]["run_results"]
     assert [r["seed"] for r in runs] == [5, 6] and [r["notes"] for r in runs] == ["none", "none"]
-    assert a["translation"]["translator"] == "OllamaTranslator" and runs[0]["speed"]["requests"] > 0
+    assert a["translation"]["translator"] == "ChatTranslator" and runs[0]["speed"]["requests"] > 0
     assert set(runs[0]["series"]) == {"series_a", "series_b"}
     assert "A short story" not in a_out.read_text(encoding="utf-8")
     res = compare_runs.compare(compare_runs.load_arm([a_out]), compare_runs.load_arm([b_out]), n_boot=200)

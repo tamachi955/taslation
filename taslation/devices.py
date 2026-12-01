@@ -7,8 +7,8 @@ and how many seconds a page took there on the last pages lettered (`StageTimes`:
 
 Only CUDA counts as a GPU here. Nothing is started or loaded to find out: torch's CUDA is asked for the GPU's name
 only once it is in use (asking first would take video memory the translator needs), else NVIDIA's driver library
-(NVML, ``nvml.dll`` in System32, by its full path) is asked for it; Ollama is asked ``/api/ps`` (`OllamaTranslator.
-_loaded`), which says how much of a loaded model is in video memory and never loads one. Where the stages run:
+(NVML, ``nvml.dll`` in System32, by its full path) is asked for it; the translation engine is not asked at all - what
+it serves, and where, is what it was started with (`llama_server.Engine.setup`). Where the stages run:
 
 * detection: the classical detectors on the CPU; with the layout model in use (`detect_model`, installed) the model
   runs on the GPU where torch has CUDA and the judgement at the start put it there (`ocr.place.on_gpu`), else on the
@@ -16,10 +16,11 @@ _loaded`), which says how much of a loaded model is in video memory and never lo
 * OCR: where the readers are (`ocr.Readers.placement`: charspot and nar where the judgement at the start put them,
   and why; `ocr.Readers.cpt_placement`: CPT, a part of its own there), each reader named with where it reads when
   any of them is on the GPU; without loaded readers (``taslation doctor``), where the session's plan puts them
-  (`ocr.place.readers_placement`, `ocr.place.cpt_placement`, which ask NVML and /api/ps, as above, for a plan not
-  made yet);
-* translation: Ollama's model on the GPU, the CPU or both, as /api/ps says while it is loaded, by the name the
-  reader knows it by (`translate.models.TranslatorModel.display_name`; a model of the reader's own by Ollama's name);
+  (`ocr.place.readers_placement`, `ocr.place.cpt_placement`, which ask NVML, as above, for a plan not made yet);
+* translation: the engine's model all on the GPU or all on the CPU while it is served (`ChatTranslator.gpu_share`),
+  by the name the reader knows it by (`translate.models.TranslatorModel.display_name`); a GPU the engine could not use
+  this session (`llama_server.gpu_unusable`), on the CPU with the note why (`gpu_unusable_note`, also while none is
+  served);
 * erasing: the paper fill and the tone fill (`artwork.fill_tone`) on the CPU; LaMa on the art where `art_erase` runs
   it on this computer and it is installed (`artwork.available`: "auto" only where torch has CUDA, "lama" on the CPU
   too), on the GPU where torch has CUDA and the judgement at the start put it there. What the start found short, and
@@ -256,8 +257,8 @@ def screen_height_px() -> int | None:
 # ------------------------------------------------------------------ the stages
 def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = None,
                   gpu: str | None = None, ocr: Any = None) -> list[StageDevice]:
-    """Where each of `STAGES` runs with *settings* (the settings in force), the translator *translator* (an
-    `OllamaTranslator`, the window's; one is made for the settings when None or not Ollama's) asked for its model;
+    """Where each of `STAGES` runs with *settings* (the settings in force), the translator *translator* (the window's;
+    one is made for the settings when None or not the engine's) looked at for its model;
     *cuda* and *gpu* as `artwork.has_cuda` (`cuda_available`, asked once a session) and `gpu_name` say when None.
     The erase on the art is where the pipeline has it, by the same rule (`artwork.available` with this *cuda*); the OCR
     where *ocr* (the window's readers) is (`ocr_device`)."""
@@ -336,7 +337,10 @@ def plan_text() -> str:
             lines.append(_(PLAN_SHORT).format(mb=short_mb(plan.short), parts=parts_text(plan.cpu)))
         else:  # (short as the settings went on: CPT may be on the processor, unasked - the OCR row says so)
             lines.append(_(PLAN_FIXED).format(mb=short_mb(plan.short)))
-    failed = [p for p in place.TO_PROCESSOR if place.failure(p)]
+    from .llama_server import gpu_unusable
+
+    # (the translation model among them where the engine could not use the GPU: `llama_server.gpu_unusable`)
+    failed = [p for p in place.TO_PROCESSOR if place.failure(p) or (p == place.TRANSLATOR and gpu_unusable())]
     if failed:
         lines.append(_(PLAN_FAILED).format(parts=parts_text(failed)))
     return "\n".join(lines)
@@ -390,42 +394,49 @@ def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
 
 
 def translator_name(model: str) -> str:
-    """The translation model Ollama calls *model* by the name the reader knows it by ("PLaMo 3 Translate 2B"); a
-    model of the reader's own by Ollama's name."""
+    """The translation model whose id is *model* by the name the reader knows it by ("PLaMo 3 Translate 2B"); another
+    by its id."""
     from .translate.models import by_id
 
     known = by_id(model)
     return known.display_name if known is not None else str(model or "")
 
 
-def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
-    """Where Ollama has the translator's model: all of it in video memory, none, or a part (/api/ps); not loaded now,
-    or not known, said in the note."""
-    from .translate import TranslationError
+def gpu_unusable_note() -> str:
+    """The note that the translation runs on the processor because the engine could not use the GPU this session
+    (``ollama.gpu_unusable``, in the window's language), "" while it could (`llama_server.gpu_unusable`)."""
+    from .i18n import current
+    from .llama_server import gpu_unusable
+    from .message_texts import catalog
+    from .messages import Message, render
 
+    if gpu_unusable() is None:
+        return ""
+    return render(Message("ollama.gpu_unusable"), catalog(current()))
+
+
+def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
+    """Where the translation engine serves the translator's model (*translator*, the window's; one is made for the
+    settings when None or not the engine's - nothing is started for it): all of it on the GPU or all on the processor
+    (`Engine.setup`); a GPU the engine could not use this session, the processor and the note why
+    (`gpu_unusable_note`); not served now, said in the note."""
     model = ""
     try:
-        if not callable(getattr(translator, "_loaded", None)):
+        if getattr(translator, "engine", None) is None or getattr(translator, "launch", None) is None:
             from .translate.models import make_translator, wanted_name
 
             translator = make_translator(settings, wanted_name(settings.translator_model, settings.target_language))
         model = getattr(translator, "model", "")
-        entry = translator._loaded(model)
-    except (TranslationError, OSError, AttributeError, ValueError):
-        names = (translator_name(model),) if model else ()
-        return StageDevice("translate", "", names, note=_("Ollama is not answering"))
-    names = (translator_name(model),) if model else (_("Ollama"),)
-    if entry is None:
-        return StageDevice("translate", "", names, note=_("Not loaded now"))
-    size, vram = entry.get("size"), entry.get("size_vram")
-    if not size or vram is None:
-        return StageDevice("translate", "", names, note=_("Ollama does not say"))
-    share = max(0.0, min(1.0, float(vram) / float(size)))
+        share = translator.gpu_share(model)
+    except (OSError, AttributeError, ValueError, TypeError):
+        share = None
+    names = (translator_name(model),) if model else ()
+    note = gpu_unusable_note()
+    if share is None:
+        return StageDevice("translate", "cpu" if note else "", names, note=note or _("Not loaded now"))
     if share >= 0.995:
         return StageDevice("translate", "gpu", names, gpu)
-    if share <= 0.005:
-        return StageDevice("translate", "cpu", names)
-    return StageDevice("translate", "both", names, gpu, share)
+    return StageDevice("translate", "cpu", names, note=note)
 
 
 def seconds_text(seconds: float | None) -> str:

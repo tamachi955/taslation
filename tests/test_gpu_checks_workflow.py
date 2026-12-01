@@ -148,18 +148,17 @@ def test_ollama_comes_from_its_pinned_release_checked_and_unpacked_where_taslati
     assert "Start-Process" not in helpers and "OllamaSetup" not in helpers
     assert "$OllamaHome.TrimEnd('\\') + '\\'" in helpers
     assert "$OllamaHome = Join-Path $env:LOCALAPPDATA 'Programs\\Ollama'" in helpers
-    # ... where TASlation's starter and the translator's install look for ollama.exe
+    # ... where the translator's install looks for ollama.exe
     paths = {s["with"]["path"] for job in wf["jobs"] for s in _steps(job, wf)
              if s.get("uses", "").startswith("actions/cache") and "program_key" in s["with"]["key"]}
     assert paths == {"~/AppData/Local/Programs/Ollama"}
-    from taslation import ollama_start, translator_install
+    from taslation import translator_install
 
     exe = tmp_path / "Programs" / "Ollama" / "ollama.exe"
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    assert ollama_start.find_ollama() == [str(exe), "serve"]
     assert translator_install.find_ollama() == str(exe)
 
 

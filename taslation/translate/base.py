@@ -61,7 +61,7 @@ HINT_SOMETIMES = "sometimes"  # the model is given the hint and follows it only 
 
 def hint_support(translator: Any) -> str:
     """How far the model of *translator* follows a region's hint for the model (the reader's ``note`` in ``meta``):
-    `HINT_FOLLOWS` for the chat translator (`ollama.OllamaTranslator`: the bubble's "note"), `HINT_SOMETIMES` for PLaMo
+    `HINT_FOLLOWS` for the chat translator (`chat.ChatTranslator`: the bubble's "note"), `HINT_SOMETIMES` for PLaMo
     (`plamo.PlamoTranslator.hint_support`: a line of its ``context``, followed in about half of the answers of a
     test), which the region editor says under the hint. One that does not say is taken to follow it (a test's
     stand-in, the echo)."""
@@ -70,7 +70,7 @@ def hint_support(translator: Any) -> str:
 
 def uses_room(translator: Any) -> bool:
     """Whether *translator* puts a region's room (``room`` in ``meta``: the characters of translation its bubble has
-    space for) in its request: the chat translator does (`ollama.OllamaTranslator.uses_room`: the bubble's "room"),
+    space for) in its request: the chat translator does (`chat.ChatTranslator.uses_room`: the bubble's "room"),
     PLaMo does not (`plamo.PlamoTranslator.uses_room`: a line and its context, nothing of its length). One that does
     not say is taken to (a test's stand-in, the echo): the pipeline measures the rooms before its request then."""
     return bool(getattr(translator, "uses_room", True))
@@ -269,12 +269,12 @@ class Reasked:
     stopped: bool = False
 
 
-# a failed request after which no lines are asked for again: the next request would fail the same way (Ollama not
-# running, the model missing, no translator) or wait as long (a timeout, a translation program that does not answer)
-NO_REASK_CODES = frozenset({"ollama.timeout", "ollama.unreachable", "ollama.model_missing", "health.chosen_model_missing",
-                            "translator.model_missing", "plamo.cannot_write", "ollama.not_loopback",
-                            "pipeline.no_translator", "ollama.not_answering"})
-
+# a failed request after which no lines are asked for again: the next request would fail the same way (the translation
+# engine not installed or not started, the model missing, no translator) or wait as long (a timeout, a translation
+# program that does not answer)
+NO_REASK_CODES = frozenset({"ollama.timeout", "ollama.unreachable", "ollama.model_missing", "translator.model_missing",
+                            "plamo.cannot_write", "ollama.not_loopback", "pipeline.no_translator",
+                            "ollama.not_answering", "health.ollama_not_installed", "health.ollama_no_answer"})
 
 
 # a request for lines asked for again that failed with one of these was answered, with nothing usable in it (every
@@ -286,7 +286,7 @@ def worth_asking_again(error: Any) -> bool:
     """Whether lines are worth asking for again after a request failed with *error* (a Message, or an exception
     carrying one): not when the next request would fail the same way or wait as long (`NO_REASK_CODES`)."""
     message = getattr(error, "message", error)
-    return getattr(message, "code", "") not in NO_REASK_CODES and not any(text in str(message) for text in ("reach the translation program", "cannot reach Ollama"))
+    return getattr(message, "code", "") not in NO_REASK_CODES and "reach the translation program" not in str(message)
 
 
 def reask_groups(missing: Sequence[int], size: int) -> list[list[int]]:

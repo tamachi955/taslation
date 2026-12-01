@@ -1,12 +1,11 @@
 """llama.cpp's server, ``llama-server.exe``, started by TASlation itself: one process serving one GGUF model on a port
-of 127.0.0.1, for as long as TASlation needs it - the successor of `ollama_start`, for 2.0.0's translation without
-Ollama.
-
-NOT YET USED BY THE APP. This is the first stage of that work: nothing imports this module but its tests, and nothing
-of the program behaves otherwise for it. A later stage has the translators ask the server this module starts
-(`taslation.translate.llama_http`), and deletes `ollama_start`, whose proven parts are copied here (the record of the
-server TASlation started and of who uses it, the named mutex, the adoption of a server a crashed TASlation left, the
-Win32 process helpers, the stop, the yielding of the backlog's work, `finish_all`) rather than imported from it.
+of 127.0.0.1, for as long as TASlation needs it - since 2.0.0 the translation engine of every translator (Ollama is no
+longer used). The translators (`taslation.translate.chat`, `taslation.translate.plamo`) get their engine from
+`taslation.translate.models.engine_for` (one per process and state folder) and ask the server it serves through
+`taslation.translate.llama_http`; the window and the commands end every engine with `finish_all`. What the module
+took over from the former Ollama starter (the record of the server TASlation started and of who uses it, the named
+mutex, the adoption of a server a crashed TASlation left, the Win32 process helpers, the stop, the yielding of the
+backlog's work, `finish_all`) was proven there first.
 
 The program (`find_engine`): ``llama-server.exe`` under ``<app folder>\\engine\\`` - beside it, or in a subfolder (the
 official ZIPs unpack flat, into a folder named after the build, or into ``engine`` itself) -, or the path a setting
@@ -18,9 +17,10 @@ model id (``--alias``: the name the server's answers carry, e.g. ``taslation-pla
 tokens, the GPU (all layers, ``-ngl 99``) or the processor (none, ``-ngl 0``, and ``-dev none``: no device at all, so
 that a CUDA backend that lies beside the program never offloads a large batch to a GPU the start's judgement left to
 others), the KV cache's type (``q8_0`` on a GPU of 6144 MiB or less, where the model's whole context fits in video
-memory only so, ``f16`` elsewhere and on the processor: `default_kv_cache`, by `small_gpu` as install.ps1 and
-`ollama_start` decide it), the full-size cache of the sliding-window layers (``--swa-full``: without it every request
-of PLaMo's recomputed its whole prompt, 750 ms instead of about 50, measured on 2026-12-01), the RAM prompt cache in
+memory only so, ``f16`` elsewhere and on the processor: `default_kv_cache`, by `small_gpu`, as install.ps1 and the
+Ollama starter before 2.0.0 decided it), the full-size cache of the sliding-window layers (``--swa-full``: without it
+every request of PLaMo's recomputed its whole prompt, 750 ms instead of about 50, measured on 2026-12-01), the RAM
+prompt cache in
 MiB (``--cache-ram``: 256 with the full window, 0 without, today's values: `default_cache_ram`), the chat template for
 the chat model (``--jinja`` and ``--reasoning-format none``: Qwen's answer as it comes; PLaMo is asked with raw prompts
 and needs neither) and the port. `Launch.args` builds the command line, and takes every spelling of a flag from one
@@ -51,7 +51,23 @@ among them) taken out, and ``GGML_BACKEND_PATH`` taken out as well - then set, f
 it are found so): measured on 2026-12-01, the backend in a subfolder is found that way, and without it the server
 prints "no usable GPU found" and runs on the processor without another word (`GPU_MISSING_TEXT`: `gpu_missing` and
 `Engine.setup` say so; a launch on the processor never gets the variable). A backend beside the program is found by
-llama.cpp itself and gets no variable (it would be loaded twice). The working folder is the program's own.
+llama.cpp itself and gets no variable (it would be loaded twice). The working folder is the program's own. Then the
+one variable of llama.cpp's that is passed: ``LLAMA_API_KEY`` (`API_KEY_ENV`, the environment's spelling of
+``--api-key`` in llama-server's documentation), a random key made anew at each start (`Engine.api_key`), so that the
+server answers no request without it - a page in the reader's browser, or another program on the computer, could
+otherwise send it requests on its loopback port; the client sends it as ``Authorization: Bearer`` with every request
+(`taslation.translate.llama_http.Client`). Through the environment, never the command line (which every program on
+the computer can read) nor a file of its own; the record (`RECORD_FILE`, in the person's own state folder) keeps it
+for another TASlation that joins the server. Not measured on the engine yet: a server that does not read the variable
+answers every request as before, with or without the key.
+
+The GPU found not to work (`gpu_unusable`): a launch on the GPU whose server ends by itself during its start (a CUDA
+build newer than the graphics driver: measured 2026-12-02, exit code 3221226505 and "CUDA error: the provided PTX was
+compiled with an unsupported toolchain." in its log), whose log has a "CUDA error" line (`gpu_error_in`), or that
+found no GPU it can use (`GPU_MISSING_TEXT`) is served once more on the processor (`Launch.on_processor`), and every
+launch on the GPU after it in this session is served on the processor at once - no start on the GPU again, no loop at
+every page. The reason (the log's CUDA error line, or what was seen) is kept for the session, for the window's one
+sentence, the System page, the error log and the report: the log itself is made anew at the next start.
 
 Its log (`LOG_FILE`, ``engine.log`` in the state folder, made anew at each start: the server's standard output and
 error, nothing else). llama-server's verbosity levels, as its help lists them: 0 generic output, 1 error, 2 warning,
@@ -90,10 +106,10 @@ launched or joined.
 
 Stopping (`stop_server`, `STOP_WAIT_S` then `KILL_WAIT_S`): the server is TASlation's own child, in a process group
 of its own with a console of its own that is never shown (``CREATE_NO_WINDOW``, ``CREATE_NEW_PROCESS_GROUP``, as
-`ollama_start` starts Ollama), and holds nothing that a stop could lose: no file is saved by it (no slot is saved, the
-RAM cache is memory), and the GPU's memory is given back by the driver whichever way it ends. First a graceful try: a
-Ctrl+Break to its process group through its console (`ask_to_stop`, the helper `ollama_start` used for Ollama's
-server). Ctrl+C cannot be sent: Windows turns it off for a process started in a group of its own, and
+Ollama was started before 2.0.0), and holds nothing that a stop could lose: no file is saved by it (no slot is saved,
+the RAM cache is memory), and the GPU's memory is given back by the driver whichever way it ends. First a graceful
+try: a Ctrl+Break to its process group through its console (`ask_to_stop`, the helper that stopped Ollama's server
+before 2.0.0). Ctrl+C cannot be sent: Windows turns it off for a process started in a group of its own, and
 GenerateConsoleCtrlEvent sends it to no group. Whatever llama-server does with the Break - its own handler, as far as
 its source was known, takes Ctrl+C alone, so the Break should go to Windows' default one, which ends the process
 through ExitProcess with its libraries told, as at any normal end; not verified against a live engine -, the process
@@ -109,8 +125,8 @@ class. Applied to the one process, the server (llama-server starts no runner of 
 at its lowered class while it yields). Only for a server this engine alone uses, and only on Windows.
 
 `Engine.setup` gives what the server got (`EngineSetup`: the KV type, the full window, the RAM cache, whether the GPU
-was asked for and whether the log said it found none), for the report and the System page, as `ollama_start.setup_of`
-gives Ollama's today."""
+was asked for and whether the log said it found none), for the report (`errorlog.engine_line`) and the System page
+(`ChatTranslator.gpu_share`)."""
 
 from __future__ import annotations
 
@@ -189,6 +205,9 @@ EXE_NAME = "llama-server.exe"
 ENGINE_FOLDER = "engine"  # under the app's folder
 SEARCH_DEPTH = 3  # how deep `find_engine` and `find_backend` look in their folder
 GPU_MISSING_TEXT = "no usable GPU found"  # what the server prints when no GPU backend loaded (measured 2026-12-01)
+GPU_ERROR_TEXT = "CUDA error"  # what begins the line of a CUDA failure in the server's log (measured 2026-12-02)
+GPU_ERROR_MOST = 300  # characters of that line kept (`gpu_error_in`)
+API_KEY_ENV = "LLAMA_API_KEY"  # the environment's spelling of llama-server's --api-key (its documentation's "env:")
 LOG_FILE = "engine.log"  # in the state folder: the server's output, made anew at each start
 LOG_SCAN_BYTES = 256 * 1024  # how much of the log is read for `GPU_MISSING_TEXT` (it comes before the model loads)
 RECORD_FILE = "engine-started.json"  # in the state folder: the servers TASlation started, and who uses each
@@ -223,11 +242,13 @@ CODE_NOT_STARTED = "not_started"  # Windows would not start the program
 CODE_EXITED = "exited"  # it ended before it answered (its exit code in `detail`)
 CODE_NO_ANSWER = "no_answer"  # it did not answer within LOAD_WAIT_S (it was stopped)
 
-# what came of an engine letting go of its server (`Engine.stop`, `finish_all`)
-STOPPED = "The translation engine TASlation started was stopped."
-IN_USE = "The translation engine TASlation started is left running: another TASlation still uses it."
-KEPT = ("The translation engine TASlation started did not stop within {seconds:.0f} s; it is left running, and "
-        "TASlation stops it the next time it starts the engine.").format(seconds=STOP_WAIT_S + KILL_WAIT_S)
+# what came of an engine letting go of its server (`Engine.stop`, `finish_all`): printed by the commands and doctor,
+# and kept in the log, in the words the window uses for the engine ("the translation program"; the installation's
+# check on GitHub's runners looks for STOPPED word for word)
+STOPPED = "The translation program TASlation started was stopped."
+IN_USE = "The translation program TASlation started is left running: another TASlation still uses it."
+KEPT = ("The translation program TASlation started did not stop within {seconds:.0f} s; it is left running, and "
+        "TASlation stops it the next time it starts the program.").format(seconds=STOP_WAIT_S + KILL_WAIT_S)
 
 
 class EngineFailed(RuntimeError):
@@ -304,7 +325,7 @@ def default_kv_cache(gpu: bool) -> str:
 
 def default_cache_ram(full_window: bool) -> int:
     """The RAM prompt cache of a launch, MiB: `CACHE_RAM_WITH_WINDOW` with the full-size window cache, else
-    `CACHE_RAM_OFF` (today's values, `ollama_start`'s ``LLAMA_ARG_CACHE_RAM``)."""
+    `CACHE_RAM_OFF` (the values the Ollama starter gave as ``LLAMA_ARG_CACHE_RAM`` before 2.0.0)."""
     return CACHE_RAM_WITH_WINDOW if full_window else CACHE_RAM_OFF
 
 
@@ -352,6 +373,13 @@ class Launch:
     def at(self, port: int) -> "Launch":
         """This launch on *port*."""
         return replace(self, port=port)
+
+    def on_processor(self) -> "Launch":
+        """This launch on the processor: no layer on the GPU, the KV cache's type a processor launch gets
+        (`default_kv_cache`), everything else as it is (the GPU found not to work: `gpu_unusable`)."""
+        if not self.gpu:
+            return self
+        return replace(self, gpu=False, kv_cache=default_kv_cache(False), port=0)
 
     def fits(self, other: "Launch") -> bool:
         """Whether a server started for *other* serves this launch: equal, and on this launch's port when it names
@@ -711,7 +739,7 @@ def pinned(pid: int, started: int) -> Iterator[bool]:
 # The graceful try of a stop (the module's docstring, "Stopping"): a Ctrl+Break to the server's process group through
 # its console, sent by a short-lived Python of its own - a process can attach to another's console only when it has
 # none of its own, which a command run in a terminal has -, which gives up its own console first and takes no
-# Ctrl+Break itself (about 0.1 s). `ollama_start`'s helper, unchanged.
+# Ctrl+Break itself (about 0.1 s). The Ollama starter's helper before 2.0.0, unchanged.
 _ASK_TO_STOP = r"""
 import ctypes, sys
 k = ctypes.WinDLL("kernel32")
@@ -990,6 +1018,62 @@ def gpu_missing_in(log: Path | None) -> bool | None:
     return GPU_MISSING_TEXT in head.decode("utf-8", "replace")
 
 
+def gpu_error_in(log: Path | None) -> str | None:
+    """The first line of the server's log *log* that says a CUDA error (`GPU_ERROR_TEXT`), stripped and cut to
+    `GPU_ERROR_MOST` characters; None when there is none, or no log to read. Its beginning and its end are read
+    (`LOG_SCAN_BYTES` each): the error comes as the model loads or at its first computation, and the server ends."""
+    if log is None:
+        return None
+    try:
+        with open(log, "rb") as f:
+            head = f.read(LOG_SCAN_BYTES)
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            tail = b""
+            if size > LOG_SCAN_BYTES:
+                f.seek(max(LOG_SCAN_BYTES, size - LOG_SCAN_BYTES))
+                tail = f.read(LOG_SCAN_BYTES)
+    except OSError:
+        return None
+    for line in (head + b"\n" + tail).decode("utf-8", "replace").splitlines():
+        if GPU_ERROR_TEXT in line:
+            return line.strip()[:GPU_ERROR_MOST]
+    return None
+
+
+# the GPU engine found not to work in this session (`Engine` falls back to the processor): the reason, None while it
+# works (or was never tried)
+_gpu_unusable: str | None = None
+_gpu_lock = threading.Lock()
+
+
+def gpu_unusable() -> str | None:
+    """Why the translation engine cannot use the GPU in this session - the log's CUDA error line, or what was seen
+    (it ended during its start on the GPU, it found no GPU) -, None while it can (the module's docstring). Every
+    launch on the GPU is served on the processor while it is set."""
+    return _gpu_unusable
+
+
+def mark_gpu_unusable(reason: str) -> bool:
+    """The GPU engine found not to work for *reason* (`gpu_unusable`), for the rest of the session; whether that is
+    new (said once in the log)."""
+    global _gpu_unusable
+    with _gpu_lock:
+        if _gpu_unusable is not None:
+            return False
+        _gpu_unusable = str(reason or "the engine could not use the GPU")[:GPU_ERROR_MOST]
+    LOG.warning("the translation engine could not use the GPU (%s): it runs on the processor for this session",
+                _gpu_unusable)
+    return True
+
+
+def forget_gpu_unusable() -> None:
+    """(the tests) The GPU taken to work again."""
+    global _gpu_unusable
+    with _gpu_lock:
+        _gpu_unusable = None
+
+
 def _log_name(entries: list[dict[str, Any]]) -> str:
     """The log's name for a server started beside *entries* (the live ones): `LOG_FILE`, or ``engine-2.log`` and on
     while a live server of another TASlation writes it."""
@@ -1031,6 +1115,15 @@ def _spawn(args: list[str], env: dict[str, str], cwd: Path, log: Any) -> subproc
                             cwd=str(cwd), env=env, **options)
 
 
+def _allow(port: int | None) -> None:
+    """The network guard, where it is installed, opened for the port of a server just started or joined, and for it
+    alone (`taslation.netguard.follow_port`): its health looks, and every request after them, would be refused
+    otherwise."""
+    from . import netguard
+
+    netguard.follow_port(port)
+
+
 def _is_set(cancel: Any) -> bool:
     return cancel is not None and cancel.is_set()
 
@@ -1061,7 +1154,7 @@ class EngineSetup:
 # ------------------------------------------------------------------ the engine
 class Engine:
     """The llama.cpp server TASlation runs, made to serve one launch at a time (the module's docstring): the successor
-    of `ollama_start.OllamaStarter`. *state_dir*: where the record (`RECORD_FILE`) and the log (`LOG_FILE`) go (None:
+    of the Ollama starter before 2.0.0. *state_dir*: where the record (`RECORD_FILE`) and the log (`LOG_FILE`) go (None:
     the record in memory, the output nowhere); *exe*: ``llama-server.exe`` (`find_engine`; None: every start fails with
     `CODE_NO_ENGINE`); *on_starting*() is called just before a server is launched (where the reader looks: the
     translator is being started); *on_status*(code) at each change (``STATUS_*``). Neither may raise into the engine
@@ -1095,6 +1188,10 @@ class Engine:
         self._launched_at: float | None = None
         self._started_s: float | None = None
         self._failed_at: float | None = None  # when the last start failed (`revive`'s gap)
+        self.failure: EngineFailed | None = None  # what the last start that failed raised (None once one answers)
+        self._last_log: Path | None = None  # the log of the last server this engine started (`gpu_error_in`)
+        self._busy = 0  # requests under way (`busy`): the idle timer never stops the server under them
+        self._busy_lock = threading.Lock()
         self._restarted: float | None = None
         self._keep_s: float | None = None  # the idle timer: None never
         self._touched = clock()
@@ -1145,6 +1242,37 @@ class Engine:
         value = self._entry.get("gpu_missing")
         return value if isinstance(value, bool) else None
 
+    @property
+    def api_key(self) -> str | None:
+        """The key the server served now answers with (the module's docstring), None when none is served or it was
+        started without one (by an earlier version)."""
+        key = self._entry.get("api_key") if self._entry is not None else None
+        return str(key) if key else None
+
+    def serving(self, launch: Launch) -> bool:
+        """Whether the server served now serves *launch* (on the processor where the GPU was found not to work:
+        `gpu_unusable`) and still runs - nothing asked of it (its process looked at, no request)."""
+        served = self._launch
+        if served is None or self._entry is None:
+            return False
+        if launch.gpu and _gpu_unusable is not None:
+            launch = launch.on_processor()
+        return launch.fits(served) and self._running()
+
+    @contextlib.contextmanager
+    def busy(self) -> Iterator[None]:
+        """A request under way: the idle timer counts from its start and from its end (`touch`), and never stops the
+        server while it is under way (a ``keep_alive`` of 0 stops it after the request, not during it)."""
+        with self._busy_lock:
+            self._busy += 1
+        self.touch()
+        try:
+            yield
+        finally:
+            self.touch()
+            with self._busy_lock:
+                self._busy -= 1
+
     def setup(self) -> EngineSetup | None:
         """What the server served now got (`EngineSetup`), None when none is served."""
         launch = self._launch
@@ -1166,13 +1294,65 @@ class Engine:
                 return None
             self._wanted = launch
             try:
-                url = self._serve(launch, cancel)
-            except EngineFailed:
+                url = self._serve_any(launch, cancel)
+            except EngineFailed as e:
                 self._failed_at = self._clock()
+                self.failure = e
                 raise
             if url is not None:
                 self._failed_at = None
+                self.failure = None
             return url
+
+    def _serve_any(self, launch: Launch, cancel: Any, carry: list[dict[str, Any]] | None = None) -> str | None:
+        """`_serve` for *launch*, on the processor where the GPU was found not to work (the module's docstring,
+        `gpu_unusable`): a launch on the GPU whose server ends during its start, whose log says a CUDA error, or that
+        found no GPU is served once more on the processor, and the GPU is not tried again in this session. The launch
+        served becomes the one `revive` and `restart` serve."""
+        self._note_crash()
+        if launch.gpu and _gpu_unusable is not None:
+            launch = launch.on_processor()
+        self._wanted = launch
+        try:
+            url = self._serve(launch, cancel, carry)
+        except EngineFailed as e:
+            reason = self._gpu_failure(launch, e)
+            if reason is None:
+                raise
+            mark_gpu_unusable(reason)
+            launch = launch.on_processor()
+            self._wanted = launch
+            return self._serve(launch, cancel, carry)
+        if url is not None and launch.gpu and self.gpu_missing:
+            mark_gpu_unusable(GPU_MISSING_TEXT)
+            self._let_go()
+            launch = launch.on_processor()
+            self._wanted = launch
+            return self._serve(launch, cancel, carry)
+        return url
+
+    def _gpu_failure(self, launch: Launch, error: EngineFailed) -> str | None:
+        """Why the start of *launch* that failed with *error* says the GPU engine does not work: its log's CUDA error
+        line (`gpu_error_in`), or that it ended during its start on the GPU; None for a launch on the processor, and for
+        a failure that says nothing of the GPU (no program, no model, no answer without a CUDA error)."""
+        if not launch.gpu or error.code in (CODE_NO_ENGINE, CODE_NO_MODEL, CODE_NOT_STARTED):
+            return None
+        line = gpu_error_in(self._last_log)
+        if line:
+            return line
+        if error.code == CODE_EXITED:
+            return f"it ended during its start on the GPU (exit code {error.detail or 'unknown'})"
+        return None
+
+    def _note_crash(self) -> None:
+        """A server of this engine's on the GPU that ended by itself since the last look (at a request, say), its log
+        saying a CUDA error: the GPU found not to work (`mark_gpu_unusable`)."""
+        launch = self._launch
+        if self._entry is None or self._proc is None or launch is None or not launch.gpu or self._running():
+            return
+        line = gpu_error_in(self._last_log)
+        if line:
+            mark_gpu_unusable(line)
 
     def _serve(self, launch: Launch, cancel: Any, carry: list[dict[str, Any]] | None = None) -> str | None:
         if _is_set(cancel) or self._closing.is_set():
@@ -1317,6 +1497,7 @@ class Engine:
         self._entry, self._proc = dict(entry), None
         self._launch = served.at(port) if served is not None and port is not None else served
         self._url = str(entry["url"])
+        _allow(port)
         self._launched_at = self._started_s = None
         LOG.info("the translation engine %s is used (%s)", "another TASlation started" if others else
                  "a TASlation that ended left running", self._describe(self._launch))
@@ -1333,10 +1514,13 @@ class Engine:
         launch = launch.at(launch.port or _free_port())
         args = launch.args(exe)
         env = child_env(exe, launch.gpu)
+        key = secrets.token_urlsafe(24)
+        env[API_KEY_ENV] = key  # (after child_env, which takes out every LLAMA_* the computer has)
         log_name = _log_name(entries)
+        self._last_log = self.state_dir / log_name if self.state_dir is not None else None
         self._call(self.on_starting)
         self._status(STATUS_STARTING)
-        log = _open_log(self.state_dir / log_name if self.state_dir is not None else None)
+        log = _open_log(self._last_log)
         try:
             proc = _spawn(args, env, exe.parent, log)
         except OSError as e:
@@ -1346,10 +1530,11 @@ class Engine:
                 log.close()
         self._launched_at = self._clock()
         url = url_of(launch.port)
+        _allow(launch.port)
         info = process_info(proc.pid)
         entry = {"pid": proc.pid, "exe": info.exe if info is not None else str(exe),
                  "started": info.started if info is not None else 0, "url": url, "launch": launch.to_record(),
-                 "log": log_name, "gpu_missing": None if launch.gpu else False,
+                 "log": log_name, "gpu_missing": None if launch.gpu else False, "api_key": key,
                  "users": [u for u in carry if not self._is_me(u)] + [self._me()]}
         if info is not None:  # (not recorded when it ended at once: its exit code tells)
             entries.append(entry)
@@ -1499,13 +1684,15 @@ class Engine:
             if self._failed_at is not None and self._clock() - self._failed_at < RETRY_GAP_S:
                 return False
             try:
-                url = self._serve(launch, cancel)
+                url = self._serve_any(launch, cancel)
             except EngineFailed as e:
                 self._failed_at = self._clock()
+                self.failure = e
                 LOG.warning("the translation engine could not be started again (%s)", e.code)
                 return False
             if url is not None:
                 self._failed_at = None
+                self.failure = None
             return url is not None
 
     def restart(self, cancel: Any = None, on_restarting: Callable[[], Any] | None = None) -> bool | None:
@@ -1544,9 +1731,10 @@ class Engine:
                                 "was started again")
                     return False
                 try:
-                    url = self._serve(launch, cancel, carry=carry)
+                    url = self._serve_any(launch, cancel, carry=carry)
                 except EngineFailed as e:
                     self._failed_at = self._clock()
+                    self.failure = e
                     LOG.warning("no answer: the translation engine was stopped and could not be started again (%s)",
                                 e.code)
                     return False
@@ -1571,14 +1759,14 @@ class Engine:
         had no `touch` for the time `keep` set. Never waits for a start or a stop under way (the next look comes).
         Whether it was let go of now."""
         keep = self._keep_s
-        if keep is None or self._entry is None or self._clock() - self._touched < keep:
+        if keep is None or self._entry is None or self._busy or self._clock() - self._touched < keep:
             return False
         if not self._lock.acquire(blocking=False):
             return False
         try:
             keep = self._keep_s
             idle = self._clock() - self._touched
-            if keep is None or self._entry is None or idle < keep or self._closing.is_set():
+            if keep is None or self._entry is None or idle < keep or self._busy or self._closing.is_set():
                 return False
             LOG.info("the translation engine had no request for %.0f s: let go of", idle)
             self._let_go()
@@ -1681,13 +1869,14 @@ class Engine:
             return True
 
     def _unyield(self) -> bool:
-        """The server lowered back at the class it had; whether it was set."""
+        """The server set back at the class it had, never above normal (`capped`: a server started by a TASlation of a
+        higher class would compute above the viewer until the next `level`); whether it was set."""
         with self._yield_lock:
             was, server = self._yielded, self._yielded_server
             self._yielded = self._yielded_server = None
         if was is None or server is None:
             return False
-        return set_priority_class(*server, was)
+        return set_priority_class(*server, capped(was))
 
     def _drop_yield(self) -> None:
         """What was lowered forgotten (the server is let go of: a new one starts at this process's class)."""

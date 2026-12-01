@@ -1968,13 +1968,14 @@ class PageWork:
 class LoadAhead:
     """The translator's model loaded on a thread of its own while a page on show in the window is read
     (`Pipeline.page_on_show`): started once the reading finds the first line to translate, so that a load (seconds, when
-    Ollama does not hold the model) is done while the rest of the page is read, and the request finds the model loaded
-    (`OllamaTranslator.ensure_loaded`: one load at a time; the page models and the OCR readers stay where they are, the
-    judgement at the start counted the model whole beside them). The page's cancel ends it; `join` waits for it, so that
-    the page lets go of the worker with no load of its own under way. A load that fails is left to the request, which
-    says what is wrong as ever. A page whose frame is not kept yet (*gate*, `PageGate`) loads nothing before the window
-    has seen that frame on show after the load asked (`PageGate.on_show`), as its request does; a page done before that
-    (every line reused) loads nothing, and a frame that changes meanwhile cancels the load with the page."""
+    the engine does not serve the model) is done while the rest of the page is read, and the request finds the model
+    served (`ChatTranslator.ensure_loaded`: one start at a time; the page models and the OCR readers stay where they
+    are, the judgement at the start counted the model whole beside them). The page's cancel ends it; `join` waits for
+    it, so that the page lets go of the worker with no load of its own under way. A load that fails is left to the
+    request, which says what is wrong as ever. A page whose frame is not kept yet (*gate*, `PageGate`) loads nothing
+    before the window has seen that frame on show after the load asked (`PageGate.on_show`), as its request does; a page
+    done before that (every line reused) loads nothing, and a frame that changes meanwhile cancels the load with the
+    page."""
 
     def __init__(self, pipeline: "Pipeline", cancel: threading.Event, gate: PageGate | None = None):
         self.pipeline, self.cancel, self.gate = pipeline, cancel, gate
@@ -1982,9 +1983,14 @@ class LoadAhead:
         self.thread: threading.Thread | None = None
 
     def start(self) -> None:
-        """The load begun (once; nothing for a translator without a model to load)."""
+        """The load begun (once; nothing for a translator without a model to load, nor with a ``keep_alive`` of 0: the
+        engine's idle timer of 0 would stop the server started ahead before the request came, which starts it again)."""
+        from .translate.chat import KEEP_ALIVE, unloads_at_once
+
         translator = self.pipeline.translator
         if self.thread is not None or getattr(translator, "ensure_loaded", None) is None:
+            return
+        if unloads_at_once(getattr(translator, "keep_alive", KEEP_ALIVE)):
             return
         self.thread = threading.Thread(target=self._run, args=(translator,), name="taslation-load-ahead", daemon=True)
         self.thread.start()
@@ -1999,8 +2005,8 @@ class LoadAhead:
             translator.ensure_loaded(self.cancel)
         except BaseException as e:  # noqa: BLE001 - Stop, or a load that failed: the request says it, as ever
             if getattr(getattr(e, "message", None), "code", "") == "ollama.not_answering":
-                # (a load ends by its bounds - /api/ps silent while it loads, `ollama.NoAnswer` - and so does `join`;
-                # the page's request takes it up under the rule for a request without an answer)
+                # (a load ends by its bounds - the engine's start waited for at most `llama_server.LOAD_WAIT_S` -, and
+                # so does `join`; the page's request takes it up under the rule for a request without an answer)
                 logging.getLogger(__name__).warning("no answer: the load ahead of the page's request ended after "
                                                     "%.1f s", time.monotonic() - began)
             return
@@ -2348,14 +2354,15 @@ class Pipeline:
         self.translator = translator
 
     def release_translator(self) -> None:
-        """The translator's model leaves memory now (`OllamaTranslator.release`), for a translator that has one, a
+        """The translator's model leaves memory now (`ChatTranslator.release`: its engine's server stopped), for a
+        translator that has one, a
         warming under way ended first (`stop_warm`). Never raises: the work it follows is done."""
         self.stop_warm(wait=True)
         release = getattr(self.translator, "release", None)
         if release is not None:
             try:
                 release()
-            except Exception:  # noqa: BLE001 - Ollama's keep_alive ends it all the same
+            except Exception:  # noqa: BLE001 - the engine's idle timer and TASlation's end stop it all the same
                 pass
 
     def set_cache(self, cache: BookCache | None) -> None:

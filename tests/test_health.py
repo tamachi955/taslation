@@ -1,28 +1,29 @@
-"""The health checks the window runs at the start and while a problem stands: fast, localhost only, in Messages."""
+"""The health checks the window runs at the start and while a problem stands: fast, the disk and what this process's
+translation engine last found, in Messages (nothing is started or asked for them)."""
 from __future__ import annotations
 
 import socket
 import time
 
 import pytest
-from fake_ollama import FakeOllama, free_port
+from fake_engine import FakeEngine, install_model, use_engine
+from fake_llama_server import FakeLlamaServer, free_port
 
-from taslation import health, netguard
+from taslation import health, llama_server, netguard
 from taslation.config import OCR_REQUIRED_FILES, OCR_MODEL_DIRNAME, Settings
+from taslation.llama_server import EngineFailed
+from taslation.translate.models import PLAMO, QWEN
 
 
-@pytest.fixture
-def server():
-    with FakeOllama() as fake:
-        netguard.install(allowed_ports={fake.port}, audit_hook=False)  # the checks reach nothing else
-        try:
-            yield fake
-        finally:
-            netguard.uninstall()
-
-
-def _settings(tmp_path, url: str, model: str = "qwen3.5:4b", ocr: bool = True) -> Settings:
-    s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", ollama_url=url, translator_model=model)
+def _settings(tmp_path, model: str = QWEN.id, ocr: bool = True, engine: bool = True) -> Settings:
+    """Settings whose translation program is a file of its own under *tmp_path* (``engine_path``: never this
+    computer's install) when *engine*, else a folder without one."""
+    program = tmp_path / "engine"
+    program.mkdir(parents=True)
+    if engine:
+        (program / llama_server.EXE_NAME).write_bytes(b"MZ")
+    s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", translator_model=model,
+                 engine_path=str(program))
     if ocr:
         folder = tmp_path / "models" / OCR_MODEL_DIRNAME
         folder.mkdir(parents=True)
@@ -31,26 +32,27 @@ def _settings(tmp_path, url: str, model: str = "qwen3.5:4b", ocr: bool = True) -
     return s
 
 
-def test_a_running_ollama_and_its_models(server):
-    assert health.ollama_running(server.url)
-    assert health.installed_models(server.url) == ["qwen3.5:4b", "gemma3:4b"]
-    assert health.model_installed(server.url, "qwen3.5:4b") and health.model_installed(server.url, "gemma3")
-    assert not health.model_installed(server.url, "llama3:8b")
-    assert health.check_ollama(server.url, "qwen3.5:4b") == []
-
-
 def test_has_model_follows_the_translator():
     assert health.has_model(["qwen3.5:4b"], "qwen3.5:4b") and health.has_model(["qwen3.5:4b"], "qwen3.5")
     assert not health.has_model(["qwen3.5:4b"], "qwen3.5:9b") and not health.has_model([], "qwen3.5")
 
 
-def test_nothing_listening_is_told_fast():
+def test_a_quick_get_of_the_engine_s_health_and_nothing_listening_told_fast():
+    with FakeLlamaServer() as fake:
+        netguard.install(allowed_ports={fake.port}, audit_hook=False)  # the look reaches nothing else
+        try:
+            status, body = health.get(fake.url, "/health")
+            assert status == 200 and b'"ok"' in body
+            fake.loading = True
+            assert health.get(fake.url, "/health")[0] == 503
+        finally:
+            netguard.uninstall()
     port = free_port()
     started = time.monotonic()
-    assert not health.ollama_running(f"http://127.0.0.1:{port}")
+    assert health.get(f"http://127.0.0.1:{port}", "/health") is None
     assert time.monotonic() - started < 1.5  # one attempt with a short timeout, not Windows' 2 s of retries
     started = time.monotonic()
-    assert health.installed_models(f"http://localhost:{port}", timeout=1.0) is None
+    assert health.get(f"http://localhost:{port}", "/health", timeout=1.0) is None
     assert time.monotonic() - started < 1.8  # both addresses of localhost, within the time given
 
 
@@ -59,84 +61,96 @@ def test_a_url_off_this_computer_is_never_contacted(monkeypatch):
         raise AssertionError("no connection may be attempted")
 
     monkeypatch.setattr(socket.socket, "connect", no_connect)
-    assert not health.ollama_running("http://example.com:11434")
-    assert not health.ollama_running("http://192.168.1.10:11434") and health.installed_models("ftp://127.0.0.1:1") is None
+    assert health.get("http://example.com:8080", "/health") is None
+    assert health.get("http://192.168.1.10:8080", "/health") is None and health.get("ftp://127.0.0.1:1", "/") is None
 
 
-def test_check_names_every_problem(server, tmp_path):
-    good = _settings(tmp_path / "a", server.url)
+def test_check_names_every_problem(tmp_path, monkeypatch):
+    good = _settings(tmp_path / "a")
+    install_model(monkeypatch, good.models_dir, QWEN)
     assert health.check(good) == []
-    server.models = ["gemma3:4b"]
-    (other,) = health.check(good)
-    assert other.code == "health.other_model"
-    assert dict(other.params) == {"wanted": "qwen3.5:4b", "used": "gemma3:4b"}
-    server.models = []
-    (missing,) = health.check(good)
-    assert missing.code == "health.model_missing"
-    assert dict(missing.params) == {"model": "qwen3.5:4b"}
-    no_ocr = _settings(tmp_path / "b", server.url, ocr=False)
-    server.models = ["qwen3.5:4b"]
+    no_ocr = _settings(tmp_path / "b", ocr=False)
+    install_model(monkeypatch, no_ocr.models_dir, QWEN)
     (ocr,) = health.check(no_ocr)
     assert ocr.code == "health.ocr_missing"
     assert dict(ocr.params) == {"path": str(no_ocr.ocr_model_dir)}
     assert not health.ocr_available(no_ocr.ocr_model_dir) and health.ocr_available(good.ocr_model_dir)
+    no_model = _settings(tmp_path / "c")
+    (missing,) = health.check(no_model)
+    assert missing.code == "translator.model_missing" and dict(missing.params)["model"] == QWEN.id
 
 
-def test_the_default_model_is_install_cmds_and_no_command_is_named(server, tmp_path):
-    from taslation.translate.models import PLAMO, QWEN
+def test_the_engine_missing_and_an_engine_that_did_not_start(tmp_path, monkeypatch):
+    s = _settings(tmp_path / "a", engine=False)
+    install_model(monkeypatch, s.models_dir, QWEN)
+    (missing,) = health.check(s)
+    assert missing.code == "health.ollama_not_installed" and dict(missing.params) == {}
+    assert str(missing) == "The translation program is not installed. Double-click install.cmd in the TASlation folder."
+    assert health.check_engine(s) == [missing]
+    s = _settings(tmp_path / "b")
+    install_model(monkeypatch, s.models_dir, QWEN)
+    engine = use_engine(monkeypatch, FakeEngine())
+    assert health.check(s) == []  # (an engine that never tried: nothing to say)
+    engine.failure = EngineFailed(llama_server.CODE_EXITED, "3221226505")
+    (down,) = health.check(s)
+    assert down.code == "health.ollama_no_answer"
+    assert str(down).startswith("The translation program did not start.")
+    for code in (llama_server.CODE_NO_MODEL, llama_server.CODE_NO_ENGINE):  # (the model's line, the program's line)
+        engine.failure = EngineFailed(code)
+        assert health.check_engine(s) == []
+    engine.failure = None  # (a start went through)
+    assert health.check(s) == []
 
+
+def test_the_engine_s_check_starts_nothing(tmp_path, monkeypatch):
+    s = _settings(tmp_path)
+
+    def refused(*args, **kwargs):
+        raise AssertionError("the check started an engine")
+
+    from taslation.translate import models
+
+    monkeypatch.setattr(models, "engine_for", refused)
+    assert health.check_engine(s) == []  # (no engine made yet: `known_engine` makes none)
+
+
+def test_the_default_model_is_install_cmds_and_no_command_is_named(tmp_path, monkeypatch):
     assert Settings.translator_model == "auto"  # the target language chooses (translate/models.py)
-    s = _settings(tmp_path, server.url, model="auto")
-    server.models = []
+    s = _settings(tmp_path, model="auto")
     (missing,) = health.check(s)
     assert missing.code == "translator.model_missing"
     assert str(missing) == ("The translation model for this language, PLaMo 3 Translate 2B, is not installed. Run "
                             "install.cmd again to install it.")
-    server.models = ["gemma3:4b"]  # a model of somebody else's does not stand in for the language's own
-    assert [m.code for m in health.check(s)] == ["translator.model_missing"]
-    server.models = [QWEN.id]  # Qwen does, for a language PLaMo writes: a notice
+    install_model(monkeypatch, s.models_dir, QWEN)  # Qwen stands in for a language PLaMo writes: a notice
     (other,) = health.check(s)
     assert other.code == "translator.other_model" and dict(other.params)["used"] == QWEN.display_name
     assert str(other).endswith("Run install.cmd again to install PLaMo 3 Translate 2B.")
-    server.models = [PLAMO.id]
+    install_model(monkeypatch, s.models_dir, PLAMO)
     assert health.check(s) == []
-    # one of the two asked for by name is still install.cmd's
-    named = _settings(tmp_path / "n", server.url, model=QWEN.id)
-    server.models = ["gemma3:4b"]
-    (by_name,) = health.check(named)
-    assert str(by_name) == (f"{QWEN.id} is not installed in Ollama; translating with gemma3:4b for now. "
-                            f"Run install.cmd again to install {QWEN.id}.")
-    server.models = [QWEN.id]
-    (ocr,) = health.check(_settings(tmp_path / "b", server.url, model=QWEN.id, ocr=False))
+    assert [m.code for m in health.check(s, language="Turkish")] == []  # (Qwen writes it, and is there)
+    no_ocr = _settings(tmp_path / "b", ocr=False)
+    install_model(monkeypatch, no_ocr.models_dir, PLAMO)
+    (ocr,) = health.check(no_ocr, model=PLAMO.id)
     assert str(ocr) == ("The part that reads Japanese is missing. Double-click install.cmd in the TASlation folder. "
                         "Pages already translated still show.")
-    for message in (missing, other, by_name, ocr):
-        assert "command" not in message.params and "terminal" not in str(message)
+    for message in (missing, other, ocr):
+        assert "command" not in message.params and "terminal" not in str(message) and "Ollama" not in str(message)
 
 
-def test_a_model_set_by_hand_keeps_its_command(server, tmp_path):
-    s = _settings(tmp_path, server.url, model="llama3:8b")
-    server.models = []
+def test_a_model_named_by_the_setting_is_that_one_installed_or_not(tmp_path, monkeypatch):
+    s = _settings(tmp_path, model=QWEN.id)
+    install_model(monkeypatch, s.models_dir, PLAMO)  # (PLaMo cannot stand in for the model the setting names)
     (missing,) = health.check(s)
-    assert missing.code == "health.chosen_model_missing"
-    assert dict(missing.params) == {"model": "llama3:8b", "command": "ollama pull llama3:8b"}
-    assert str(missing).endswith("Run in a terminal: ollama pull llama3:8b") and "install.cmd" not in str(missing)
-    server.models = ["gemma3:4b"]
-    (other,) = health.check(s)
-    assert other.code == "health.chosen_other_model"
-    assert dict(other.params) == {"wanted": "llama3:8b", "used": "gemma3:4b", "command": "ollama pull llama3:8b"}
-    assert str(other).endswith("run in a terminal: ollama pull llama3:8b") and "install.cmd" not in str(other)
+    assert missing.code == "translator.model_missing" and dict(missing.params)["model"] == QWEN.id
+    assert health.check(s, model=PLAMO.id) == []  # (a command's --model in its place)
 
 
-def test_ollama_down_and_the_model_asked_for(server, tmp_path):
-    port = free_port()
-    netguard.install(allowed_ports={server.port, port}, audit_hook=False)  # the guard would refuse it otherwise
-    dead = f"http://127.0.0.1:{port}"
-    s = _settings(tmp_path, dead, ocr=False)
-    started = time.monotonic()
-    problems = health.check(s)
-    assert time.monotonic() - started < 1.5
-    assert [p.code for p in problems] == ["health.ocr_missing", "health.ollama_down"]
-    assert problems[1].params["url"] == dead
-    assert str(problems[1]).startswith("The translation program is not running,")
-    assert health.check(s, model="gemma3:4b", url=server.url)[1:] == []  # another model, another URL
+@pytest.mark.parametrize("cut", [True, False])
+def test_a_model_file_of_another_size_is_not_installed(tmp_path, cut):
+    s = _settings(tmp_path, model=PLAMO.id)
+    from taslation.translate.models import model_path
+
+    path = model_path(PLAMO, s.models_dir)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"GGUF" if cut else b"")  # (a download that stopped; never the real size here)
+    assert [m.code for m in health.check(s)] == ["translator.model_missing"]

@@ -33,6 +33,8 @@ MODEL_ID = "taslation-plamo3-translate-2b"
 OTHER = (39001, 7)  # another TASlation's process, running
 REAL_HEALTH = ls.health
 REAL_FREE_PORT = ls._free_port
+REAL_SPAWN = ls._spawn  # (conftest refuses it and the stop during a test; the fake machine's tests put them back)
+REAL_STOP = ls.stop_server
 NO_GPU_LINE = b"warning: no usable GPU found, --gpu-layers option will be ignored\r\n"
 
 
@@ -192,6 +194,8 @@ class Machine:
 @pytest.fixture(autouse=True)
 def machine(monkeypatch):
     m = Machine()
+    monkeypatch.setattr(ls, "_spawn", REAL_SPAWN)  # (over the fake Popen below)
+    monkeypatch.setattr(ls, "stop_server", REAL_STOP)  # (over the fake stop and termination below)
     monkeypatch.setattr(ls.subprocess, "Popen", m.popen)
     monkeypatch.setattr(ls, "process_info", m.info)
     monkeypatch.setattr(ls, "descendants", lambda pid, started: [])
@@ -559,18 +563,156 @@ def test_no_program_no_model_and_a_refused_start(app, machine):
     assert failed.value.code == CODE_NOT_STARTED and failed.value.detail == "OSError"
 
 
-def test_the_log_is_made_anew_at_each_start_and_says_when_no_gpu_was_found(app, machine):
+def test_the_log_is_made_anew_at_each_start_and_a_gpu_launch_that_found_none_is_served_on_the_processor(app, machine):
     (app["state"] / "engine.log").write_bytes(b"what the last server wrote\n")
     engine = engine_of(app)
     engine.serve(plamo(app))
     assert (app["state"] / "engine.log").read_bytes() == b"" and engine.gpu_missing is False
     machine.log_text = b"load_backend: loaded CPU backend\r\n" + NO_GPU_LINE
+    engine.serve(plamo(app, ctx=2048))  # (it answers, on the processor: let go, and the processor's launch served)
+    assert ls.gpu_unusable() == ls.GPU_MISSING_TEXT and machine.tries == 3 and machine.asked == machine.pids[:2]
+    assert engine.launch == plamo(app, ctx=2048).on_processor() and engine.setup().gpu is False
+    assert engine.gpu_missing is False and record(app)[0]["gpu_missing"] is False
+    assert engine.serving(plamo(app, ctx=2048))  # (the GPU's launch is the processor's now)
     engine.serve(plamo(app, ctx=2048))
-    assert engine.gpu_missing is True and engine.setup().gpu_missing is True
-    assert record(app)[0]["gpu_missing"] is True
-    engine.serve(plamo(app, gpu=False))  # (the processor asked for: no GPU missing)
-    assert engine.gpu_missing is False and engine.setup().gpu is False
+    assert machine.tries == 3  # (no start on the GPU again)
+    engine.serve(plamo(app))  # (another launch on the GPU: straight to the processor)
+    assert machine.tries == 4 and engine.launch == plamo(app).on_processor()
     assert gpu_missing_in(None) is None and gpu_missing_in(app["state"] / "nothing.log") is None
+
+
+CUDA_LINE = (b"D:\\a\\llama.cpp\\ggml\\src\\ggml-cuda\\ggml-cuda.cu:97: CUDA error: the provided PTX was compiled with "
+             b"an unsupported toolchain.")
+
+
+def gpu_launches_die(machine, monkeypatch, log: bytes = b"") -> None:
+    """A server started on the GPU ends at its first look at /health, having written *log*; one on the processor
+    answers as usual and writes nothing."""
+    real = machine.popen
+
+    def popen(args, **options):
+        gpu = args[args.index(FLAGS["gpu_layers"]) + 1] != "0"
+        machine.dies_after = 1 if gpu else None
+        machine.log_text = log if gpu else b""
+        return real(args, **options)
+
+    monkeypatch.setattr(ls.subprocess, "Popen", popen)
+
+
+def test_the_first_cuda_error_line_of_a_log_is_found_at_its_beginning_or_at_its_end(tmp_path, monkeypatch):
+    log = tmp_path / "engine.log"
+    assert ls.gpu_error_in(None) is None and ls.gpu_error_in(tmp_path / "nothing.log") is None
+    log.write_bytes(b"load_backend: loaded CUDA backend\r\n" + CUDA_LINE + b"\r\nCUDA error: a second one\r\n")
+    assert ls.gpu_error_in(log) == CUDA_LINE.decode()
+    log.write_bytes(b"main: model loaded\r\nsrv  update_slots: all slots are idle\r\n")
+    assert ls.gpu_error_in(log) is None
+    log.write_bytes(b"CUDA error: " + b"e" * 1000 + b"\n")
+    assert len(ls.gpu_error_in(log)) == ls.GPU_ERROR_MOST
+    monkeypatch.setattr(ls, "LOG_SCAN_BYTES", 160)  # (a long log: the error at its end, after a middle not read)
+    log.write_bytes(b"x" * 159 + b"\n" + b"y" * 500 + b"\n" + CUDA_LINE + b"\n")
+    assert ls.gpu_error_in(log) == CUDA_LINE.decode()
+    log.write_bytes(b"x" * 159 + b"\n" + CUDA_LINE + b"\n" + b"y" * 500 + b"\n")  # (in the middle alone: not read)
+    assert ls.gpu_error_in(log) is None
+
+
+def test_a_gpu_launch_that_ends_with_a_cuda_error_is_served_once_on_the_processor_for_the_session(app, machine,
+                                                                                                 monkeypatch):
+    gpu_launches_die(machine, monkeypatch, b"load_backend: loaded CUDA backend\r\n" + CUDA_LINE + b"\r\n")
+    engine = engine_of(app)
+    url = engine.serve(plamo(app))
+    assert url == engine.url and engine.launch == plamo(app).on_processor() and machine.tries == 2
+    assert ls.gpu_unusable() == CUDA_LINE.decode() and engine.failure is None
+    assert [a[a.index("-ngl") + 1] for a, _ in machine.started] == ["99", "0"]
+    assert (app["state"] / "engine.log").read_bytes() == b""  # (the processor's server's log, made anew)
+    engine.serve(plamo(app, ctx=2048))
+    other = engine_of(app)  # (another engine of the process: the GPU is not tried again either)
+    other.serve(Launch.make(app["qwen"], "taslation-qwen", 4096, True, chat=True))
+    assert machine.tries == 4 and all(a[a.index("-ngl") + 1] == "0" for a, _ in machine.started[2:])
+
+
+def test_a_gpu_launch_that_ends_without_a_word_is_served_on_the_processor_and_a_processor_s_failure_is_raised(
+        app, machine, monkeypatch):
+    gpu_launches_die(machine, monkeypatch)
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    assert ls.gpu_unusable() == "it ended during its start on the GPU (exit code 3)" and machine.tries == 2
+    ls.forget_gpu_unusable()
+    machine.plan = ["down"]
+    monkeypatch.setattr(ls.subprocess, "Popen", machine.popen)
+    machine.dies_after, machine.log_text = 1, b""
+    with pytest.raises(EngineFailed) as failed:  # (on the processor: nothing to fall back to)
+        engine_of(app).serve(plamo(app, gpu=False, ctx=2048))
+    assert failed.value.code == CODE_EXITED and ls.gpu_unusable() is None
+
+
+def test_a_gpu_launch_whose_processor_launch_fails_too_raises_that_failure(app, machine, monkeypatch):
+    gpu_launches_die(machine, monkeypatch, CUDA_LINE + b"\n")
+    machine.error = None
+    engine = engine_of(app)
+    real = ls.subprocess.Popen
+
+    def popen(args, **options):
+        if args[args.index("-ngl") + 1] == "0":
+            raise OSError("refused")
+        return real(args, **options)
+
+    monkeypatch.setattr(ls.subprocess, "Popen", popen)
+    with pytest.raises(EngineFailed) as failed:
+        engine.serve(plamo(app))
+    assert failed.value.code == CODE_NOT_STARTED and engine.failure is failed.value
+    assert ls.gpu_unusable() == CUDA_LINE.decode()  # (the GPU still not tried again)
+
+
+def test_a_gpu_server_that_ended_later_with_a_cuda_error_sends_the_next_serve_to_the_processor(app, machine):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    (app["state"] / "engine.log").write_bytes(b"srv  log_server_r: request: POST /completion\r\n" + CUDA_LINE + b"\n")
+    machine.end(machine.pids[0])  # (it ended by itself, at its first computation)
+    engine.serve(plamo(app))
+    assert ls.gpu_unusable() == CUDA_LINE.decode() and engine.launch == plamo(app).on_processor()
+    assert machine.tries == 2
+
+
+def test_a_processor_launch_does_not_mark_the_gpu_and_a_missing_program_or_model_is_no_gpu_failure(app, machine,
+                                                                                                    monkeypatch):
+    gpu_launches_die(machine, monkeypatch, CUDA_LINE + b"\n")
+    with pytest.raises(EngineFailed):
+        engine_of(app).serve(Launch.make(app["plamo"].parent / "missing.gguf", MODEL_ID, 4096, True))
+    with pytest.raises(EngineFailed):
+        Engine(app["state"], None, idle_thread=False).serve(plamo(app))
+    assert ls.gpu_unusable() is None and machine.tries == 0
+
+
+def test_the_processor_s_launch_of_a_gpu_launch(app):
+    launch = plamo(app).at(50200)
+    cpu = launch.on_processor()
+    assert cpu.gpu is False and cpu.kv_cache == "f16" and cpu.port == 0 and cpu.model == launch.model
+    assert cpu.ctx == launch.ctx and cpu.full_window == launch.full_window and cpu == plamo(app, gpu=False)
+
+
+def test_every_start_gets_a_key_of_its_own_in_its_environment_and_its_record(app, machine):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    first = engine.api_key
+    assert first and machine.started[0][1]["env"][ls.API_KEY_ENV] == first and record(app)[0]["api_key"] == first
+    assert first not in machine.started[0][0]  # (never on the command line, which other programs can read)
+    engine.serve(plamo(app, ctx=2048))
+    assert engine.api_key and engine.api_key != first
+    joined = engine_of(app)  # (another engine of the process joins it, with its key)
+    joined.serve(plamo(app, ctx=2048))
+    assert joined.api_key == engine.api_key and machine.tries == 2
+
+
+def test_a_request_under_way_keeps_the_idle_timer_from_stopping_the_server(app, machine):
+    clock = Clock()
+    engine = engine_of(app, clock=clock)
+    engine.serve(plamo(app))
+    engine.keep(0)
+    with engine.busy():
+        clock.advance(60)
+        assert engine.idle_tick() is False and machine.asked == []
+    clock.advance(1)
+    assert engine.idle_tick() is True and machine.asked == machine.pids
 
 
 # ------------------------------------------------------------------ revive and restart

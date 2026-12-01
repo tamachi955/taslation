@@ -41,8 +41,7 @@ TEMPLATES: dict[str, str] = {
     "ollama.reported_error": "Das Übersetzungsprogramm gab eine Antwort, die TASlation nicht verwenden konnte. Drücken Sie Übersetzen, um es noch einmal zu versuchen.",
     "ollama.broke_off": "Das Übersetzungsprogramm gab eine Antwort, die TASlation nicht verwenden konnte. Drücken Sie Übersetzen, um es noch einmal zu versuchen.",
     "ollama.bad_answer": "Das Übersetzungsprogramm gab eine Antwort, die TASlation nicht verwenden konnte. Drücken Sie Übersetzen, um es noch einmal zu versuchen.",
-    "ollama.not_loopback": ("die Ollama-URL muss eine Loopback-Adresse (dieser Computer) mit http(s) sein, erhalten: "
-                            "„{url}“"),
+    "ollama.not_loopback": "die Adresse des Übersetzungsprogramms muss eine Loopback-Adresse (dieser Computer) mit http sein, erhalten: „{url}“",
     "ollama.slow": "Das Übersetzungsprogramm antwortet langsam (es lädt vielleicht noch). Stopp bricht diese Seite ab.",
     "ollama.no_answer": "Das Übersetzungsprogramm hat {seconds:.0f} s lang nicht geantwortet, daher fragt TASlation es noch einmal.",
     "ollama.restarting": "Das Übersetzungsprogramm antwortet immer noch nicht, daher startet TASlation es neu...",
@@ -50,25 +49,15 @@ TEMPLATES: dict[str, str] = {
                              "TASlation) neu und drücken Sie dann Übersetzen."),
     "ollama.loaded": "Übersetzer bereit.",
     "ollama.loading": "Übersetzer wird vorbereitet...",
-    "ollama.partly_on_gpu": "Nur {percent} % des Übersetzers passen auf die Grafikkarte, das Übersetzen wird daher langsam. Schließen Sie andere Programme, die die Grafikkarte nutzen.",
+    "ollama.gpu_unusable": "Die Übersetzung läuft auf dem Prozessor, weil das Übersetzungsprogramm die Grafikkarte nicht nutzen konnte (ihr Treiber ist vielleicht zu alt). Das Übersetzen dauert länger.",
     "translator.failed": "{detail}",
     "ocr.model_missing": ("Der Teil, der Japanisch liest, fehlt. Doppelklicken Sie auf install.cmd im TASlation-Ordner. Bereits übersetzte Seiten werden weiter angezeigt."),
     "ocr.error": "{detail}",
     "ocr.one_reader": "Das Lesen des Japanischen läuft in der einfachen Form. Ein Doppelklick auf install.cmd verbessert es.",
     "layout.classical": "Schrift auf der Zeichnung wird auf die einfache Art gesucht. Ein Doppelklick auf install.cmd findet mehr davon.",
-    "health.ollama_down": ("Das Übersetzungsprogramm läuft nicht, darum können neue Seiten nicht übersetzt werden. TASlation versucht bei der nächsten Seite, es zu starten; bleibt diese Meldung, starten Sie den PC neu. Bereits übersetzte Seiten können weiter gelesen werden."),
     "health.ollama_not_installed": ("Das Übersetzungsprogramm ist nicht installiert. Doppelklicken Sie auf install.cmd im TASlation-Ordner."),
     "health.ollama_no_answer": ("Das Übersetzungsprogramm ist nicht gestartet. Starten Sie den PC neu und öffnen Sie TASlation dann wieder. Bereits übersetzte Seiten können weiter gelesen werden."),
-    "health.model_missing": ("Das Übersetzungsmodell {model} ist nicht installiert. Führen Sie install.cmd erneut "
-                             "aus, um es zu installieren."),
-    "health.chosen_model_missing": ("Das in den Einstellungen gewählte Modell {model} ist in Ollama nicht "
-                                    "installiert. Führen Sie in einem Terminal aus: {command}"),
     "health.ocr_missing": ("Der Teil, der Japanisch liest, fehlt. Doppelklicken Sie auf install.cmd im TASlation-Ordner. Bereits übersetzte Seiten werden weiter angezeigt."),
-    "health.other_model": ("{wanted} ist in Ollama nicht installiert; vorerst wird mit {used} übersetzt. Führen Sie "
-                           "install.cmd erneut aus, um {wanted} zu installieren."),
-    "health.chosen_other_model": ("Das in den Einstellungen gewählte {wanted} ist in Ollama nicht installiert; "
-                                  "vorerst wird mit {used} übersetzt. Um {wanted} zu installieren, führen Sie in "
-                                  "einem Terminal aus: {command}"),
     "pipeline.no_text": "Kein Text auf dieser Seite.",
     "rename.unreadable": "{path} kann nicht gelesen werden. Verschieben Sie die Datei aus {folder} und versuchen Sie es noch einmal.",
     "rename.busy": "{path} kann gerade nicht geöffnet werden. Schließen Sie das Programm, das die Datei hält, und versuchen Sie es noch einmal.",

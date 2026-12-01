@@ -5,8 +5,8 @@ the book (`seethrough.comes_quietly`, `layout.show_by_itself` / `show_quietly`: 
 deiconify``; topmost by SWP_NOACTIVATE; `front_tick` brings none such to the front), a box of TASlation's too
 (`caches._box`); the region editor's closing handing the foreground back in the same call (`seethrough.closing`,
 `EditBubbleDialog._save` / ``destroy``); the lettering and the panes never activated by a press (MA_NOACTIVATE on every
-path); the server's runner put at the server's priority class, never above normal (`ollama_start.level_runners`); the
-stand-in browser started minimised and not activated, the foreground locked while it opens
+path); the translation engine's server never above normal and kept low while it yields (`llama_server.Engine.level`,
+`capped`); the stand-in browser started minimised and not activated, the foreground locked while it opens
 (`tools.standin_viewer.quiet_start`, `lock_foreground`). Fakes and a withdrawn Tk root only: nothing is shown, no key,
 no click, no process's class changed, no lock set."""
 
@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 
 import taslation.capture as capture
-from taslation import ollama_start as os_
+from taslation import llama_server as ls
 from taslation.capture import Fronted
 from taslation.capture import seethrough as cs
 from taslation.pipeline import manual_region
@@ -666,64 +666,83 @@ def test_a_press_on_the_lettering_or_a_pane_never_activates_it_on_any_path():
     assert cs._pane_proc(0, cs.WM_MOUSEACTIVATE, 0, 0) == cs.MA_NOACTIVATE
 
 
-# ------------------------------------------------------------------ the runner's priority class
+# ------------------------------------------------------------------ the engine's priority class
 def test_a_class_above_normal_is_capped_at_normal():
-    assert os_.capped(os_.ABOVE_NORMAL_PRIORITY_CLASS) == os_.NORMAL_PRIORITY_CLASS
-    assert os_.capped(os_.HIGH_PRIORITY_CLASS) == os_.NORMAL_PRIORITY_CLASS
-    for value in (os_.NORMAL_PRIORITY_CLASS, os_.BELOW_NORMAL_PRIORITY_CLASS, os_.IDLE_PRIORITY_CLASS):
-        assert os_.capped(value) == value
+    assert ls.capped(ls.ABOVE_NORMAL_PRIORITY_CLASS) == ls.NORMAL_PRIORITY_CLASS
+    assert ls.capped(ls.HIGH_PRIORITY_CLASS) == ls.NORMAL_PRIORITY_CLASS
+    for value in (ls.NORMAL_PRIORITY_CLASS, ls.BELOW_NORMAL_PRIORITY_CLASS, ls.IDLE_PRIORITY_CLASS):
+        assert ls.capped(value) == value
+
+
+SERVED = (1, 10)
+THEIRS = (39001, 7)  # another TASlation's process, running
 
 
 @pytest.fixture
 def processes(monkeypatch):
-    """A server TASlation started (1, 10) and its runner (2, 20), their classes kept here, none changed for real."""
-    classes = {(1, 10): os_.NORMAL_PRIORITY_CLASS, (2, 20): os_.ABOVE_NORMAL_PRIORITY_CLASS}
-    monkeypatch.setattr(os_.sys, "platform", "win32")
-    monkeypatch.setattr(os_, "own_server", lambda url: (1, 10) if url == "ours" else None)
-    monkeypatch.setattr(os_, "descendants", lambda pid, started: [(2, 20)] if (pid, started) == (1, 10) else [])
-    monkeypatch.setattr(os_, "priority_class", lambda pid, started: classes.get((pid, started)))
+    """An engine that serves a server (1, 10) TASlation started, its class kept here, none changed for real."""
+    classes = {SERVED: ls.ABOVE_NORMAL_PRIORITY_CLASS}
+    monkeypatch.setattr(ls.sys, "platform", "win32")
+    monkeypatch.setattr(ls, "priority_class", lambda pid, started: classes.get((pid, started)))
 
     def set_class(pid, started, value):
         classes[(pid, started)] = value
         return True
 
-    monkeypatch.setattr(os_, "set_priority_class", set_class)
-    monkeypatch.setattr(os_, "_yielded", {})
-    return classes
+    monkeypatch.setattr(ls, "set_priority_class", set_class)
+    real_info = ls.process_info
+    theirs = ls.ProcessInfo("C:/Python/python.exe", THEIRS[1])
+    monkeypatch.setattr(ls, "process_info", lambda pid: theirs if pid == THEIRS[0] else real_info(pid))
+    engine = ls.Engine(None, None, idle_thread=False)
+    engine._entry = {"pid": SERVED[0], "started": SERVED[1], "url": "http://127.0.0.1:50112", "users": [engine._me()]}
+    engine._memory = [engine._entry]
+    monkeypatch.setattr(engine, "_running", lambda: True)
+    yield engine, classes
+    engine._clear()  # (nothing stopped: the server is this fixture's)
+    engine.finish()
 
 
-def test_the_runner_goes_to_the_servers_class_never_above_normal(processes):
-    assert os_.level_runners("ours") == 1 and processes[(2, 20)] == os_.NORMAL_PRIORITY_CLASS
-    assert os_.level_runners("ours") == 0  # (at its class already)
-    processes[(1, 10)], processes[(2, 20)] = os_.BELOW_NORMAL_PRIORITY_CLASS, os_.ABOVE_NORMAL_PRIORITY_CLASS
-    assert os_.level_runners("ours") == 1 and processes[(2, 20)] == os_.BELOW_NORMAL_PRIORITY_CLASS  # (a runner's
-    # class below normal: GitHub's runners run everything there)
-    processes[(1, 10)], processes[(2, 20)] = os_.HIGH_PRIORITY_CLASS, os_.ABOVE_NORMAL_PRIORITY_CLASS
-    assert os_.level_runners("ours") == 1 and processes[(2, 20)] == os_.NORMAL_PRIORITY_CLASS  # (never above normal)
-    processes[(2, 20)] = os_.ABOVE_NORMAL_PRIORITY_CLASS
-    assert os_.level_runners("the person's own") == 0 and processes[(2, 20)] == os_.ABOVE_NORMAL_PRIORITY_CLASS
+def test_the_server_goes_to_its_class_never_above_normal(processes):
+    engine, classes = processes
+    assert engine.level() and classes[SERVED] == ls.NORMAL_PRIORITY_CLASS  # (llama-server's own class: TASlation's)
+    assert not engine.level()  # (at its class already)
+    classes[SERVED] = ls.BELOW_NORMAL_PRIORITY_CLASS
+    assert not engine.level() and classes[SERVED] == ls.BELOW_NORMAL_PRIORITY_CLASS  # (a class below normal kept:
+    # GitHub's runners run everything there)
+    classes[SERVED] = ls.HIGH_PRIORITY_CLASS
+    assert engine.level() and classes[SERVED] == ls.NORMAL_PRIORITY_CLASS  # (never above normal)
+    engine._entry["users"].append({"pid": THEIRS[0], "started": THEIRS[1], "engine": "theirs"})
+    classes[SERVED] = ls.ABOVE_NORMAL_PRIORITY_CLASS
+    assert not engine.level() and classes[SERVED] == ls.ABOVE_NORMAL_PRIORITY_CLASS  # (another TASlation's too)
 
 
-def test_a_runner_loaded_while_the_server_yields_gets_its_lowered_class_and_unyield_caps_it(processes):
-    os_._yielded[(1, 10)] = os_.NORMAL_PRIORITY_CLASS
-    assert os_.level_runners("ours") == 1 and processes[(2, 20)] == os_.BELOW_NORMAL_PRIORITY_CLASS
-    os_._yielded[(1, 10)] = os_.ABOVE_NORMAL_PRIORITY_CLASS  # (a server someone set above normal)
-    os_.unyield_server()
-    assert processes[(1, 10)] == os_.ABOVE_NORMAL_PRIORITY_CLASS and processes[(2, 20)] == os_.NORMAL_PRIORITY_CLASS
+def test_a_server_that_yields_keeps_its_lowered_class(processes):
+    engine, classes = processes
+    classes[SERVED] = ls.NORMAL_PRIORITY_CLASS
+    engine.before_request(True)
+    assert classes[SERVED] == ls.BELOW_NORMAL_PRIORITY_CLASS
+    classes[SERVED] = ls.NORMAL_PRIORITY_CLASS  # (set back by someone else while it yields)
+    assert engine.level() and classes[SERVED] == ls.BELOW_NORMAL_PRIORITY_CLASS
+    engine.before_request(False)
+    assert classes[SERVED] == ls.NORMAL_PRIORITY_CLASS and not engine.level()
 
 
-def test_the_runner_is_looked_at_as_a_computing_answer_begins_at_most_once_in_the_gap(monkeypatch):
+def test_the_server_is_looked_at_as_an_answer_begins_at_most_once_in_the_gap(processes, monkeypatch):
+    engine, _classes = processes
     looked = []
-    monkeypatch.setattr(os_.sys, "platform", "win32")
-    monkeypatch.setattr(os_, "_level_soon", lambda url: looked.append(url))
-    monkeypatch.setattr(os_, "_levelled_at", -1e9)
-    os_.after_answer("ours", "/api/tags")  # (no computing: nothing loads)
-    os_.after_answer("ours", "/api/chat")
-    os_.after_answer("ours", "/api/generate")  # (within the gap)
-    assert looked == ["ours"]
-    os_._levelled_at -= os_.LEVEL_GAP_S + 0.1
-    os_.after_answer("ours", "/api/generate")
-    assert looked == ["ours", "ours"]
+    monkeypatch.setattr(ls.Engine, "_soon", staticmethod(lambda work: looked.append(work)))
+    engine.after_answer()
+    engine.after_answer()  # (within the gap)
+    assert looked == [engine.level]
+    engine._levelled_at -= ls.LEVEL_GAP_S + 0.1
+    engine.after_answer()
+    assert looked == [engine.level, engine.level]
+    unserved = ls.Engine(None, None, idle_thread=False)
+    try:
+        unserved.after_answer()  # (no server served: nothing to look at)
+    finally:
+        unserved.finish()
+    assert len(looked) == 2
 
 
 # ------------------------------------------------------------------ the stand-in browser

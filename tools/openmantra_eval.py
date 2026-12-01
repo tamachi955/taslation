@@ -540,14 +540,11 @@ def speed_of(requests: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _loaded(tr: Any, model: str) -> dict[str, Any]:
-    """Ollama's /api/ps of *model* while it is loaded: its size and how much of it is in GPU memory."""
-    from taslation.translate import TranslationError
-
-    try:
-        entry = tr._loaded(model)
-    except TranslationError:
-        return {}
-    return {k: entry.get(k) for k in ("size", "size_vram", "context_length")} if entry else {}
+    """Where the engine serves *model* (``gpu_share``: 1.0 on the GPU, 0.0 on the processor) and its launch's context;
+    nothing while it is not served."""
+    share = tr.gpu_share(model)
+    launch = getattr(tr, "launch", None)
+    return {} if share is None else {"gpu_share": share, "context_length": launch.ctx if launch is not None else None}
 
 
 class _Stats:
@@ -957,7 +954,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("no pages")
     s = Settings()
     if args.model:
-        s.ollama_model = args.model
+        s.translator_model = args.model
     if args.url:
         s.ollama_url = args.url
         s.validate()  # (loopback only)
@@ -967,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_slant:
         s.slant_text = False
     if args.ollama_window_cache:
-        s.ollama_window_cache = args.ollama_window_cache
+        s.translator_window_cache = args.ollama_window_cache
     global REFERENCE
     REFERENCE = args.target
     if args.target == "zh":
@@ -1021,10 +1018,9 @@ def start_own_ollama(s: Settings, port: int) -> dict[str, Any]:
 def _main(args: argparse.Namespace, s: Settings, arms: list[str], scan_path: Path | None, started: datetime,
           t_start: float, groups: dict[str, Any], pages: list[Any], sheets: dict[str, Any], names: Any,
           started_server: dict[str, Any] | None) -> int:
-    from taslation import health
-    from taslation.translate.models import choose
+    from taslation.translate.models import choose, installed_ids
 
-    model_name = choose(s.ollama_model, s.target_language, health.installed_models(s.ollama_url)).name
+    model_name = choose(s.translator_model, s.target_language, installed_ids(s.models_dir)).name
     print(f"OpenMantra: {len(groups)} series, {len(pages)} pages, {sum(len(p.bubbles) for p in pages)} gold boxes; "
           f"OCR {'off' if args.no_ocr else 'on'}, translation {'off' if args.no_translate else model_name + ' (' + args.mode + ' mode, ' + args.arm + ')'}"
           + (f", a series sheet for {len(sheets)} series" if sheets else ""), flush=True)
@@ -1078,7 +1074,7 @@ def _main(args: argparse.Namespace, s: Settings, arms: list[str], scan_path: Pat
         tr = make_translator(s, model_name, seed=args.seed)  # the app's own translator for the model
         _keep_stats(tr)
         if not tr.ping():
-            translation = {"error": f"Ollama is not running at {s.ollama_url}"}
+            translation = {"error": "the translation engine did not start"}
         elif not tr.has_model(model_name):
             translation = {"error": f"the model {model_name} is not installed"}
         else:

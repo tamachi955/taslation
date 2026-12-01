@@ -491,7 +491,7 @@ def test_help_is_the_last_group_and_alone_has_the_notice(hidden_root, code, monk
 def test_help_about_opens_with_the_state_folder(tmp_path, monkeypatch):
     made = []
     monkeypatch.setattr(about, "AboutDialog", lambda master, state_dir: made.append((master, state_dir)))
-    window = SimpleNamespace(settings=Settings(state_dir=tmp_path / "state", ollama_url="http://127.0.0.1:11500"))
+    window = SimpleNamespace(settings=Settings(state_dir=tmp_path / "state"))
     app_mod.App.open_about(window)
     assert made == [(window, tmp_path / "state")]  # (the offline guard's state goes with Copy details)
 

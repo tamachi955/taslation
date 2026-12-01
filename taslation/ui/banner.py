@@ -2,7 +2,8 @@
 mode their lines come in the right pane and as a small dialog: `see_menu.show_banner`):
 
 * the setup banner (`SetupBanner`): what stands in the way of translating new pages - the Messages of
-  `taslation.health.check` (Ollama not running, the model or the OCR model missing) - one line each, in the
+  `taslation.health.check` (the translation program missing or not started, the model or the OCR model missing) -
+  one line each, in the
   window's language, until it is fixed; ``NOTICE_CODES`` are notices (translating works);
 * the band (white on dark blue): the names that the pages read render in more than one way, with Check name spellings...
   and Close (`status.StatusMixin._band_view`).
@@ -23,7 +24,7 @@ from .progress import code_of, rendered
 from .wrap import wrap_text
 
 # setup lines that only inform (translating works); translator.other_model: Qwen translates while PLaMo is not installed
-NOTICE_CODES = frozenset({"health.other_model", "health.chosen_other_model", "translator.other_model"})
+NOTICE_CODES = frozenset({"translator.other_model"})
 # the strips' colours as the light mode has them (ground, text); `theme.strip_colours` gives them in the mode the window
 # shows (dark: light text on a dark amber or blue; the band stays as it is; high contrast: Windows' colours)
 PROBLEM_COLOURS = (theme.LIGHT["problem_ground"], theme.LIGHT["banner_text"])  # a setup problem: dark text on amber

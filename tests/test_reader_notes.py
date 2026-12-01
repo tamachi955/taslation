@@ -11,7 +11,7 @@ from taslation.cache import CachedBubble, CachedPage, CacheStore
 from taslation.cli import cmd_review
 from taslation.pipeline import Pipeline
 from taslation.translate import DictTranslator
-from taslation.translate.ollama import RESPONSE_SCHEMA, SYSTEM_PROMPT
+from taslation.translate.chat import RESPONSE_SCHEMA, SYSTEM_PROMPT
 
 
 def test_the_model_is_asked_for_no_notes():

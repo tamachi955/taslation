@@ -124,7 +124,7 @@ def materials(texts: Sequence[str], meta: Sequence[dict[str, Any] | None] | None
 
 
 def scope(translator: Any, language: str) -> str:
-    """The translations a line may be reused from: those of the same translator (its kind, PLaMo or Ollama's chat)
+    """The translations a line may be reused from: those of the same translator (its kind, PLaMo or the chat: "ollama")
     and model, into the same target language."""
     parts = (str(getattr(translator, "name", "") or ""), str(getattr(translator, "model", "") or ""),
              str(language or "").strip().lower())

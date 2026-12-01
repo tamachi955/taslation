@@ -113,7 +113,7 @@ def test_without_a_correction_ask_again_sends_the_reading_as_it_was(window):
 
 
 def test_the_corrected_reading_is_written_nowhere(window, settings, sample_page, monkeypatch, caplog):
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama 0.0-test")
+    monkeypatch.setattr(errorlog, "engine_line", lambda: "Translation engine: a stand-in")
     errorlog.setup(settings, force=True)  # the session's log, in the test's own state folder
     caplog.set_level(logging.DEBUG)
     try:

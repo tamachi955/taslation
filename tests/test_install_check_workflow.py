@@ -134,9 +134,9 @@ def test_the_helper_holds_the_server_with_the_product_s_own_starter_and_lets_the
     assert "ollama_start.finish_all()" in helper and "state[\"finish\"] == [ollama_start.STOPPED]" in helper
     assert "subprocess" not in helper and "Popen" not in helper  # it starts nothing itself
     page = (HELPERS / "translate-page.py").read_text("utf-8")
-    from taslation import ollama_start
+    from taslation import llama_server
 
-    assert f'STOPPED = "{ollama_start.STOPPED}"' in page
+    assert f'STOPPED = "{llama_server.STOPPED}"' in page
     for name in ("Job summary", "Keep the console output"):
         assert _step(name)[1]["if"] == "${{ always() }}"
     upload = _step("Keep the console output")[1]
@@ -194,11 +194,11 @@ def test_the_lines_it_looks_for_are_the_scripts_own():
     model = re.search(r"^\$TranslatorModel = '([^']+)'", (HELPERS / "checks.ps1").read_text("ascii"), re.M).group(1)
     assert model in (ROOT / "setup_models.py").read_text("utf-8")
     assert "'Result: ready'" in workflow and 'print("Result:", "ready"' in (ROOT / "taslation" / "cli.py").read_text("utf-8")
-    # doctor's and the product's own lines about the Ollama they start
-    from taslation import cli, ollama_start
+    # doctor's and the product's own lines about the translation engine they start
+    from taslation import cli, llama_server
 
     assert cli.DOCTOR_STARTED.strip() in workflow.replace("\\(", "(").replace("\\)", ")")
-    assert workflow.count(f"'{ollama_start.STOPPED}'") == 2  # (doctor's step and the hold's)
+    assert workflow.count(f"'{llama_server.STOPPED}'") == 2  # (doctor's step and the hold's)
 
 
 def test_github_zip_leaves_the_checks_out():

@@ -1,86 +1,55 @@
 """Earlier pairs that only grow, cut back rarely (`taslation.translate.base.GrowingContext`): for PLaMo, whose server
 reuses the beginning of a prompt only when the next prompt extends the one before byte for byte, the pairs a page's
 request starts from grow from page to page and are cut back to the newest 20 once they pass
-60, earlier when a request would not fit after them. Checked on the final prompt strings against a stand-in server
-that keeps what a server keeps (the last prompt and its answer): every request extends the one before it but the
-first after a cut. The chat translator keeps the last pages' pairs as before, and what resets the pairs (another book,
-"Translate again") or leaves them alone (a model switch, Ask again, a corrected reading) does so as before.
-Invented lines only."""
+60, earlier when a request would not fit after them. Checked on the final prompt strings against a fake llama-server
+(tests/fake_llama_server.py) that keeps what the server keeps (the last prompt and its answer, ``held``): every
+request extends the one before it but the first after a cut, and the server takes all of that from its cache. The chat
+translator keeps the last pages' pairs as before, and what resets the pairs (another book, "Translate again") or leaves
+them alone (a model switch, Ask again, a corrected reading) does so as before. Invented lines only."""
 from __future__ import annotations
-
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
 import pytest
+from fake_llama_server import FakeLlamaServer
 
 from taslation import netguard
 from taslation.pipeline import Pipeline
 from taslation.regions import PageResult, TextRegion
 from taslation.translate.base import (CONTEXT_CUT_TO, CONTEXT_GROWS_TO, GrowingContext, SentPair, grown_pairs,
                                      grows_context)
-from taslation.translate.models import PLAMO
 from taslation.translate.plamo import BOS, PlamoTranslator
 
 LINES_A_PAGE = 7
 
 
-class Server(HTTPServer):
-    """/api/generate answering "EN:" + the line, keeping what a server keeps of the last request (its prompt and its
-    answer): ``extends`` says for every request whether its prompt began with that."""
+def _answer(srv: FakeLlamaServer):
+    """The fake's answer to a raw prompt: `english` of each line of its last input (a joined run: a line per bubble),
+    noting the prompt (``prompts``) and whether it began with what the server held of the request before it
+    (``extends``: its prompt and its answer, as the server's cache holds them)."""
 
-    prompts: list[str]
-    extends: list[bool]
-    kept: str
-
-
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-    def _send(self, code: int, obj) -> None:
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        if self.path == "/api/tags":
-            self._send(200, {"models": [{"name": PLAMO.id + ":latest"}]})
-        else:
-            self._send(404, {"error": "404 page not found"})
-
-    def do_POST(self):
-        server = self.server
-        payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
-        prompt = payload.get("prompt") or ""
-        if not prompt:
-            self._send(200, {"response": "", "done": True})
-            return
+    def answer(path, body):
+        prompt = str(body.get("prompt", ""))
         source = prompt.rsplit("<|plamo:msg|>", 2)[-2].split("<|plamo:tag|>")[0]
-        answer = "\n".join(english(part) for part in source.split("\n"))  # (a joined run: a line per bubble)
-        server.extends.append(bool(server.kept) and prompt.startswith(server.kept))
-        server.prompts.append(prompt)
-        server.kept = prompt + answer
-        self._send(200, {"response": answer, "done": True, "done_reason": "stop"})
+        srv.extends.append(bool(srv.held) and prompt.startswith(srv.held))
+        srv.prompts.append(prompt)
+        return "\n".join(english(part) for part in source.split("\n"))  # (`english` as it is now: a test may swap it)
+
+    return answer
 
 
 @pytest.fixture
 def server():
-    srv = Server(("127.0.0.1", 0), Handler)
-    srv.prompts, srv.extends, srv.kept = [], [], ""
-    port = srv.server_address[1]
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    netguard.install(allowed_ports={port}, audit_hook=False)
-    try:
-        yield srv, f"http://127.0.0.1:{port}"
-    finally:
-        netguard.uninstall()
-        srv.shutdown()
-        srv.server_close()
+    """A fake llama-server answering every line with `english`, the network guard on with its port alone: (the server,
+    its address). ``prompts``: every prompt it was asked, as sent; ``extends``: for each, whether it began with what
+    the server held."""
+    with FakeLlamaServer() as srv:
+        srv.prompts, srv.extends = [], []
+        srv.answer = _answer(srv)
+        netguard.install(allowed_ports={srv.port}, audit_hook=False)
+        try:
+            yield srv, srv.url
+        finally:
+            netguard.uninstall()
 
 
 def line(page: int, k: int) -> str:
@@ -132,9 +101,9 @@ def test_the_pairs_are_cut_earlier_when_a_request_would_not_fit_after_them():
 def test_plamo_fits_the_pairs_into_its_context_and_only_it_grows_them():
     tr = PlamoTranslator(num_ctx=8192)
     assert grows_context(tr) and not grows_context(object())
-    from taslation.translate import OllamaTranslator
+    from taslation.translate import ChatTranslator
 
-    assert not grows_context(OllamaTranslator())
+    assert not grows_context(ChatTranslator())
     few = [("短い行です。", "A short line.")] * 60
     assert tr.context_fits(few, "")
     long = [("長" * 200, "long " * 100)] * 60  # ~400 tokens reckoned high a pair
@@ -161,9 +130,11 @@ def test_each_pages_prompts_extend_the_page_befores_until_the_cut(server, settin
     assert first_after.count("<|plamo:tag|>input") == CONTEXT_CUT_TO + 1  # 20 earlier pairs and the line itself
     assert line(6, 1) in first_after and line(6, 0) not in first_after  # pairs 43-62: from page 6's second line on
     assert p._grown.cuts == 1
-    # within the bound the prompt holds every line since the book began, in order
+    # within the bound the prompt holds every line since the book began, in order (the beginning-of-sequence token
+    # left to the server)
     last_before_cut = srv.prompts[cut_at - 1]
-    assert last_before_cut.startswith(BOS) and last_before_cut.count("<|plamo:tag|>input") == 9 * LINES_A_PAGE
+    assert not last_before_cut.startswith(BOS) and last_before_cut.startswith("<|plamo:tag|>dataset")
+    assert last_before_cut.count("<|plamo:tag|>input") == 9 * LINES_A_PAGE
 
 
 def test_the_chat_translator_keeps_the_last_pages_pairs(settings):

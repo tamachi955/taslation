@@ -397,11 +397,35 @@ def stop(window: Any) -> None:
 
 
 # ---------------------------------------------------------------- Update now
+USER_ENV_KEY = "Environment"  # where Windows keeps a user's variables (HKEY_CURRENT_USER)
+MACHINE_ENV_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"  # and the computer's (HKLM)
+
+
+def stored_value(name: str) -> str | None:
+    """The variable *name* as Windows keeps it for this user, else for the computer (what a process started now would
+    get); None when neither has it, or off Windows. Read only."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    for root, key in ((winreg.HKEY_CURRENT_USER, USER_ENV_KEY), (winreg.HKEY_LOCAL_MACHINE, MACHINE_ENV_KEY)):
+        try:
+            with winreg.OpenKey(root, key) as opened:
+                value, kind = winreg.QueryValueEx(opened, name)
+        except OSError:
+            continue
+        if kind == winreg.REG_EXPAND_SZ:
+            value = winreg.ExpandEnvironmentStrings(value)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 def update_env(base: dict[str, str] | None = None, stored: Callable[[str], str | None] | None = None) -> dict[str, str]:
     """The environment update.cmd gets: this process's, with the variables the offline guard set or cleared
-    (`GUARD_VARIABLES`) as Windows keeps them for the user or the computer (`ollama_start.stored_value`)."""
+    (`GUARD_VARIABLES`) as Windows keeps them for the user or the computer (`stored_value`)."""
     if stored is None:
-        from ..ollama_start import stored_value as stored
+        stored = stored_value
     env = dict(os.environ if base is None else base)
     for name in GUARD_VARIABLES:
         value = stored(name)

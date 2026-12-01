@@ -86,14 +86,14 @@ read was over - 6.2 MB until packed, 0.15 MB packed.
 The backlog is dropped (`drop`) when the window closes, for another book and for another viewer window; pages already
 stored stay stored, and nothing more is told of a screen dropped. Auto-translate off, Stop and Tools > Release the
 model now pause it (`paused`); the next page job, or Auto-translate on, goes on with it. A translator that does not
-answer pauses it too ("no_answer", `follow_silence`: a request of any job's ended without an answer by
-the rule of `translate.ollama`, asked again and, for the server TASlation started, the server started again): it goes
-on by itself at the next answer of any request, and with F5 or Auto on (`go_on_after_silence`: asked once more, paused
-again at the next such end); a request of its own that ends so is said (``model_status``, the sentence that the
-translator does not answer), and never waits for a page job as a failure every request repeats does (`fatal`). The
-backlog's requests come under that rule as any request does: the seconds one waited without a byte count with the
-page on show's (`translate.ollama._Waits`; a turn that stops one keeps them), and its restart takes the step's
-`Preempt` as a request's cancel. What one of them tells - a load, the rule's sentences - is the backlog's, not the
+answer pauses it too ("no_answer", `follow_silence`: a request of any job's ended without an answer by the rule of
+`translate.chat`, asked again and the engine's server started again): it goes on by itself at the next answer of any
+request, and with F5 or Auto on (`go_on_after_silence`: asked once more, paused again at the next such end); a
+request of its own that ends so is said (``model_status``, the sentence that the translator does not answer), and
+never waits for a page job as a failure every request repeats does (`fatal`). The backlog's requests come under that
+rule as any request does: the seconds one waited without a byte count with the page on show's (`llama_http.Waits`,
+the translator's client's; a turn that stops one keeps them), and its restart takes the step's `Preempt` as a
+request's cancel. What one of them tells - a load, the rule's sentences - is the backlog's, not the
 page on show's (`in_step`: ``behind`` in the ``model_status`` event): the window says it in its status line only,
 never as the page's stage, its badge or its slot (`ui.jobs._model_status`).
 
@@ -133,11 +133,11 @@ busy 3 s, and the window drew the turned page 2.6 s after it had captured it). A
 two regions (between the detectors too), a translation between two line requests - the request in flight is given up,
 its connection closed -, and the lines answered by then are stored as a page turned away from stores them (the
 sequence's host `keeps_answered`: `translate.sequence`). A turn waits for no more than the step under way. A step
-that asks the translator has the server TASlation started compute at below-normal priority until the next request
-that is not the backlog's (`ollama_start.asking_behind`): the first capture of a turned page is what stops the step,
-and on a computer without a GPU the server's prompt at the desktop's priority delayed that very capture (GitHub's
-runners: 1.5-3 s, the stand-in viewer drawing 4 and 7 of 10 quick turns, with a request of 700-1000 tokens asked from
-its start right after a page was done).
+that asks the translator has the engine's server compute one priority class below its own until the next request
+that is not the backlog's (`asking_behind`: `llama_server.Engine.asking_behind`): the first capture of a turned page
+is what stops the step, and on a computer without a GPU the server's prompt at the desktop's priority delayed that
+very capture (GitHub's runners: 1.5-3 s, the stand-in viewer drawing 4 and 7 of 10 quick turns, with a request of
+700-1000 tokens asked from its start right after a page was done).
 
 Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
 reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
@@ -313,11 +313,19 @@ def _allowed(pipeline: Any) -> tuple[bool, bool]:
     return full or (bool(reads()) if callable(reads) else False), full
 
 
+def asking_behind(translator: Any) -> Any:
+    """What *translator* asks inside is work behind the reader: its engine's server computes it one priority class
+    below its own until a request that is not the backlog's (`ChatTranslator.asking_behind`,
+    `llama_server.Engine.asking_behind`); a translator without an engine (echo, a test's stand-in) asks as ever."""
+    asking = getattr(translator, "asking_behind", None)
+    return asking() if callable(asking) else nullcontext()
+
+
 class Preempt:
     """The cancel of a step of the backlog: set by `Pipeline.stop_warm` (a page to read, any job: `ui.jobs.next_job`),
     by the window at a turn and as it begins to follow the viewer (`ui.live._stop_behind`) and by Stop; and set by
-    itself while *waiting*() says a job waits for the worker. Taken where a
-    `threading.Event` is (`is_set`, `wait`): the translator's requests and its restart (`ollama_start._wait_answer`)."""
+    itself while *waiting*() says a job waits for the worker. Taken where a `threading.Event` is (`is_set`, `wait`):
+    the translator's requests and its restart (`llama_server.Engine.restart`)."""
 
     def __init__(self, waiting: Callable[[], bool] | None = None) -> None:
         self._event = threading.Event()
@@ -1744,7 +1752,7 @@ class Backlog:
 
     def follow_silence(self, pipeline: Any) -> None:
         """(`tick`) Paused ("no_answer") while the translator does not answer - a request of any job ended so (the
-        rule of `translate.ollama`) and no answer came since - unless the reader went on since its last such end
+        rule of `translate.chat`) and no answer came since - unless the reader went on since its last such end
         (`go_on_after_silence`); going on by itself once an answer comes."""
         silent, mark = self._silence_of(pipeline)
         if silent and mark != self._silence_seen:
@@ -2103,7 +2111,6 @@ class Backlog:
         what was answered by then stored. Its requests get the pairs in the order of work, as the page on show's do: a
         translator that grows them (`GrowingContext`) has them grown as it answers; for one that does not, the pairs
         answered (`_Recording`) join the pages' pairs (`Pipeline._context`) as the step ends, stopped or not."""
-        from .ollama_start import asking_behind
         from .translate.base import GrowingContext, grows_context
 
         if entry.provisional:
@@ -2130,7 +2137,7 @@ class Backlog:
                                 maxlen=max(0, int(getattr(s, "context_pairs", 40))))
         line = self._line
         try:
-            with asking_behind(getattr(translator, "base", None)):  # (computed below the desktop: `ollama_start`)
+            with asking_behind(translator):  # (computed one class below the desktop: the engine's server)
                 host._translate_units(todo, recent, notes, [], language)
         finally:  # (stopped too - `Cancelled`, the lines answered by then stored -: what was answered goes on as context)
             if isinstance(recent, _Recording) and on and context is not None and recent.added:
@@ -2164,8 +2171,6 @@ class Backlog:
         cutting them, and add nothing to them), the tally and the lines the translator counted as asked for are held
         in the entry's `_Apart` - the translator's own count put back as it was before the step -, for the check at
         the page's next showing (`check_shown`)."""
-        from .ollama_start import asking_behind
-
         apart = entry.apart
         if apart is None:
             self._finish(entry, "translate", "failed")
@@ -2193,7 +2198,7 @@ class Backlog:
         host = _ApartHost(seen, stop, threading.Lock(), apart)
         line = self._line
         try:
-            with asking_behind(getattr(translator, "base", None)):  # (computed below the desktop: `ollama_start`)
+            with asking_behind(translator):  # (computed one class below the desktop: the engine's server)
                 host._translate_units(views, recent, notes, [], language)
         finally:  # (stopped too: what was answered by then is held apart as well)
             if on:

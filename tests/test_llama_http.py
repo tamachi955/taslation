@@ -290,6 +290,40 @@ def test_the_chat_path_in_one_piece_and_streamed():
         assert streamed.cached > 0 and streamed.finish == "stop"  # (the same messages: held but the last token)
 
 
+def test_the_server_s_key_goes_with_every_request_and_a_request_without_it_is_refused():
+    with FakeLlamaServer() as fake:
+        fake.api_key = "k1"
+        refused = Client(fake.url)
+        with pytest.raises(TranslationError) as failed:
+            refused.complete("x", max_tokens=4)
+        assert code_of(failed) == "ollama.http_error" and lh.status_is(failed.value, 401)
+        assert refused.health() == "ok"  # (/health is public, as on llama-server)
+        fake.authorizations.clear()
+        client = Client(fake.url, api_key="k1")
+        client.complete("x", max_tokens=4)
+        client.complete("x", max_tokens=4, on_piece=lambda _p: None)
+        client.chat(bubbles("あ"), max_tokens=64)
+        client.props()
+        client.health()
+        assert fake.authorizations == ["Bearer k1"] * 5 and client.api_key == "k1"
+
+
+def test_set_url_points_the_client_at_a_server_started_again_with_its_new_key():
+    with FakeLlamaServer() as first, FakeLlamaServer() as second:
+        first.api_key, second.api_key = "k1", "k2"
+        client = Client(first.url, api_key="k1")
+        client.complete("x", max_tokens=4)
+        client.set_url(first.url, "k1")  # (the same server: nothing changes, the connection is kept)
+        client.complete("y", max_tokens=4)
+        assert first.connections == 1
+        client.set_url(second.url + "/", "k2")
+        assert client.base == second.url and client.api_key == "k2"
+        assert client.complete("z", max_tokens=4).text and second.authorizations == ["Bearer k2"]
+        assert len(first.requests) == 2  # (the connection kept to the first one was let go, not used)
+        with pytest.raises(TranslationError):
+            client.set_url("http://192.0.2.1:8080", "k3")  # (anything but the loopback: refused, as at the start)
+
+
 def test_a_prompt_that_extends_the_one_before_is_taken_from_the_cache():
     with FakeLlamaServer() as fake:
         client = Client(fake.url)

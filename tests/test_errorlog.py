@@ -30,12 +30,14 @@ ENGLISH = "Senpai, will you come tomorrow too?"
 TITLE = "My Secret Book Title"
 CJK = re.compile(r"[\u3000-\u9fff\uff00-\uffef]")
 ROOT = Path(__file__).resolve().parents[1]
+ENGINE_LINE = "Translation engine: a stand-in"
+ENGINE_PORT = 52011  # (the engine's port of a session: any but Ollama's usual one)
 
 
 @pytest.fixture
 def log_setup(tmp_path, monkeypatch):
-    """The log of a window session in a scratch state folder (Ollama is not asked: a stand-in answers)."""
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama 0.0-test")
+    """The log of a window session in a scratch state folder (no engine is looked at: a stand-in answers)."""
+    monkeypatch.setattr(errorlog, "engine_line", lambda: ENGINE_LINE)
     settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
     path = errorlog.setup(settings, force=True)
     yield settings, path
@@ -140,7 +142,7 @@ def test_a_failing_page_job_logs_what_failed_and_no_dialogue_title_or_path(log_s
 
 
 def test_the_log_starts_with_the_environment_and_the_changed_settings_by_name(tmp_path, monkeypatch):
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama 0.0-test")
+    monkeypatch.setattr(errorlog, "engine_line", lambda: ENGINE_LINE)
     settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", min_font_size=10,
                         font_path=str(tmp_path / "fonts" / "mine.ttf"), target_language="Japanese")
     path = errorlog.setup(settings, force=True)
@@ -200,66 +202,106 @@ def test_the_details_hold_the_environment_the_settings_and_the_last_error(log_se
         logging.getLogger("taslation.ui.jobs").exception("a job of the window failed")
     text = errorlog.details_text(settings)
     assert text.startswith("TASlation details for a report (no text, titles or file names from your books):")
-    assert "Ollama 0.0-test" in text and "uppercase = True" in text and "translation into English" in text
+    assert ENGINE_LINE in text.splitlines() and "uppercase = True" in text and "translation into English" in text
     assert "Settings file: <home>\\\u2026 (taslation.toml)" in text or "Settings file: <path> (taslation.toml)" in text
     assert "Last error (" in text and "KeyError: '\u2026'" in text
     assert TITLE not in text and str(tmp_path) not in text
 
 
 def test_without_an_error_the_details_say_so():
-    assert errorlog.details_text(Settings(), ollama=False).endswith("Last error: none in this session")
+    assert errorlog.details_text(Settings(), engine=False).endswith("Last error: none in this session")
 
 
 def test_the_details_carry_the_offline_guard_s_state_its_address_and_what_it_blocked(monkeypatch):
     from taslation import netguard
 
-    state = netguard.GuardState(allowed_ports=frozenset({11434}), installed=True)
+    state = netguard.GuardState(allowed_ports=frozenset(), installed=True)
     monkeypatch.setattr(netguard, "state", lambda: state)
-    on = ("Offline guard: on; it lets TASlation reach only Ollama on this computer (localhost:11434); "
-          "0 other connection attempt(s) blocked in this session")
+    before = ("Offline guard: on; it lets TASlation reach only its translation engine on this computer (none yet); "
+              "0 other connection attempt(s) blocked in this session")
+    assert errorlog.guard_line() == before  # (no engine started yet: no port)
+    state.allowed_ports = frozenset({ENGINE_PORT})
+    on = (f"Offline guard: on; it lets TASlation reach only its translation engine on this computer "
+          f"(localhost:{ENGINE_PORT}); 0 other connection attempt(s) blocked in this session")
     assert errorlog.guard_line() == on
-    lines = errorlog.details_text(Settings(), ollama=False).splitlines()
+    lines = errorlog.details_text(Settings(), engine=False).splitlines()
     assert on in lines and lines.index(on) == 6  # after the environment (its five lines), before the settings
-    state.blocked += ["TASlation network guard blocked connect to 203.0.113.9:443 (only loopback:11434 is allowed)"] * 2
-    text = errorlog.details_text(Settings(), ollama=False)
+    state.blocked += [f"TASlation network guard blocked connect to 203.0.113.9:443 (only loopback:{ENGINE_PORT} is "
+                      "allowed)"] * 2
+    text = errorlog.details_text(Settings(), engine=False)
     assert "2 other connection attempt(s) blocked in this session" in text
     assert "203.0.113.9" not in text  # how many, not where to
-    state.allowed_ports = frozenset({11434, 11500})
-    assert "(localhost:11434, localhost:11500)" in errorlog.guard_line()
+    state.allowed_ports = frozenset({ENGINE_PORT, 52019})
+    assert f"(localhost:{ENGINE_PORT}, localhost:52019)" in errorlog.guard_line()
     state.installed = False
     assert errorlog.guard_line() == "Offline guard: off"
     monkeypatch.setattr(netguard, "state", lambda: None)
-    assert "Offline guard: off" in errorlog.details_text(Settings(), ollama=False).splitlines()
+    assert "Offline guard: off" in errorlog.details_text(Settings(), engine=False).splitlines()
 
 
-def test_ollama_s_version_is_asked_on_this_computer_without_a_proxy(monkeypatch):
-    import io
-    import urllib.request
+def _served(monkeypatch, tmp_path, gpu: bool, gpu_fails: str | None = None):
+    """A stand-in engine of this process (`translate.models.engines`) that serves PLaMo on the GPU or the processor;
+    *gpu_fails*: a start on the GPU fails so and the processor serves it. Nothing is started or asked."""
+    from fake_engine import FakeEngine
 
-    asked = []
+    from taslation import llama_server
+    from taslation.translate import models
 
-    class Opener:
-        def open(self, url, timeout):
-            asked.append((url, timeout))
-            return io.BytesIO(b'{"version": "0.40.0"}')
+    engine = FakeEngine(SimpleNamespace(url=f"http://127.0.0.1:{ENGINE_PORT}", port=ENGINE_PORT), gpu_fails=gpu_fails)
+    monkeypatch.setattr(models, "engines", lambda: [engine])
+    kv = "q8_0" if gpu else None  # (given on the GPU: no look at this computer's card)
+    engine.serve(llama_server.Launch.make(tmp_path / "plamo.gguf", models.PLAMO.id, 8192, gpu, kv_cache=kv))
+    return engine
 
-    monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: asked.append(handlers) or Opener())
-    assert errorlog.ollama_line(11434) == "Ollama 0.40.0"
-    assert isinstance(asked[0][0], urllib.request.ProxyHandler) and asked[1] == (
-        "http://127.0.0.1:11434/api/version", errorlog.OLLAMA_TIMEOUT_S)
 
-    class Down:
-        def open(self, url, timeout):
-            raise OSError("refused")
+def test_the_engine_line_says_what_is_served_and_where_and_asks_nothing(monkeypatch, tmp_path):
+    from taslation.translate import models
 
-    monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: Down())
-    assert errorlog.ollama_line(11500) == "Ollama: not answering on localhost:11500"
+    monkeypatch.setattr(models, "engines", lambda: [])
+    assert errorlog.engine_line() == "Translation engine: not serving now"
+    engine = _served(monkeypatch, tmp_path, gpu=True)
+    line = errorlog.engine_line()
+    assert line.startswith(f"Translation engine: {models.PLAMO.id} on the GPU, context 8192, KV cache q8_0, full "
+                           "window on, started in ")
+    assert line.endswith(" s") and "could not be used" not in line
+    engine.stop()
+    assert errorlog.engine_line() == "Translation engine: not serving now"
+    _served(monkeypatch, tmp_path, gpu=False)
+    assert errorlog.engine_line().startswith(f"Translation engine: {models.PLAMO.id} on the processor, context 8192, "
+                                             "KV cache f16, full window on")
+
+
+def test_the_engine_line_says_why_the_gpu_could_not_be_used(monkeypatch, tmp_path):
+    from taslation import llama_server
+    from taslation.translate import models
+
+    reason = "CUDA error: the provided PTX was compiled with an unsupported toolchain"
+    _served(monkeypatch, tmp_path, gpu=True, gpu_fails=reason)
+    assert llama_server.gpu_unusable() == reason
+    line = errorlog.engine_line()
+    assert line.startswith(f"Translation engine: {models.PLAMO.id} on the processor, context 8192, KV cache f16")
+    assert line.endswith(f"; the GPU could not be used this session: {reason}")
+    monkeypatch.setattr(models, "engines", lambda: [])  # (the reason stays for the session, served or not)
+    assert errorlog.engine_line() == ("Translation engine: not serving now; the GPU could not be used this session: "
+                                      + reason)
+    assert errorlog.engine_line() in errorlog.details_text(Settings()).splitlines()
+    assert errorlog.engine_line() not in errorlog.details_text(Settings(), engine=False)
+
+
+def test_an_engine_line_that_fails_says_what_it_can(monkeypatch):
+    from taslation.translate import models
+
+    def broken():
+        raise RuntimeError(f"no {TITLE}")
+
+    monkeypatch.setattr(models, "engines", broken)
+    assert errorlog.engine_line() == "Translation engine: RuntimeError"
 
 
 def test_about_copies_the_details(hidden_root, tmp_path, monkeypatch):
     copied = []
     monkeypatch.setattr(copy_details, "put_on_clipboard", lambda widget, text: copied.append(text))
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama 0.0-test")
+    monkeypatch.setattr(errorlog, "engine_line", lambda: ENGINE_LINE)
     monkeypatch.setattr(about, "place_window", lambda win, parent=None: None)
     d = about.AboutDialog(hidden_root, tmp_path, root=ROOT)
     assert str(d.details_btn.cget("text")) == "Copy details"
@@ -310,7 +352,7 @@ def test_an_error_box_gets_copy_details_and_a_question_or_a_note_does_not(hidden
     monkeypatch.setattr(caches, "place_window", lambda win, parent=None: None)
     copied = []
     monkeypatch.setattr(copy_details, "put_on_clipboard", lambda widget, text: copied.append(text))
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama 0.0-test")
+    monkeypatch.setattr(errorlog, "engine_line", lambda: ENGINE_LINE)
     error = caches.WarningBox(hidden_root, "TASlation", "Something went wrong on this page.", alone=True)
     question = caches.WarningBox(hidden_root, "TASlation", "Delete?", icon="question")
     note = caches.WarningBox(hidden_root, "TASlation", "Translate a page first.", alone=True, icon="info")

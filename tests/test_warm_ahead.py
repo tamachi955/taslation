@@ -1,25 +1,31 @@
 """The beginning of the next page's first request computed while the reader reads (`PlamoTranslator.warm_prefix`,
 `Pipeline.warm_soon`, the window's `_warm_when_idle`): only when the server does not hold it in any of the prompts it
-may hold (the last ones, a cancelled one's too; none after a load), in steps that each
-extend the one before and end where a prompt's element ends, the very options a request sends and one token asked
-for, nothing drawn and nothing kept, so that the next request is what it is without it and begins with the last step;
-nothing for a model not wholly on the GPU or not loaded; ended between two steps by the next page, by any request, by
-a release (which waits for the step under way); never while a page job's changes are held, a job or a run runs, or a
-request waits. Against a stand-in Ollama; invented lines only."""
+may hold (the last ones, a cancelled one's too; none after a start of the server), in steps that each
+extend the one before and end where a prompt's element ends, the very body a request sends and one token asked for,
+nothing drawn and nothing kept, so that the next request is what it is without it and begins with the last step;
+nothing for a model the engine does not serve, or serves on the processor; ended between two steps by the next page,
+by any request, by a release (which waits for the step under way); never while a page job's changes are held, a job or
+a run runs, or a request waits. Against a fake llama-server served by a fake engine (tests/fake_llama_server.py,
+tests/fake_engine.py); invented lines only."""
 from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fake_engine import FakeEngine
 from helpers import FakeOcr
-from test_plamo import generates, stub  # noqa: F401 - the stand-in Ollama and its fixture
+from test_plamo import generates, stub  # noqa: F401 - the fake server and its fixture
 
+from taslation.llama_server import Launch
 from taslation.messages import Cancelled
 from taslation.pipeline import Pipeline
 from taslation.translate.base import CONTEXT_CUT_TO, GrowingContext, SentPair
-from taslation.translate.plamo import (HELD_KEPT, NUM_CTX, STOPS, WARM_LEAST, WARM_STEP, PlamoTranslator,
+from taslation.translate.llama_http import without_bos
+from taslation.translate.models import PLAMO
+from taslation.translate.plamo import (BOS, HELD_KEPT, NUM_CTX, STOPS, WARM_LEAST, WARM_STEP, PlamoTranslator,
                                        common_length, pfml_ends, pfml_prompt, tokens_about, warm_steps)
 from taslation.ui import jobs
 
@@ -69,12 +75,20 @@ def test_peek_is_what_take_gives_and_changes_nothing():
 
 
 # ------------------------------------------------------------------ the translator
-def _loaded(server, url, **kw):
-    tr = PlamoTranslator(url, **kw)
-    tr.translate_page(["一"])  # (the model loaded, a request made)
-    tr.gpu_share = lambda model=None: 1.0 if server.loaded else None  # (/api/ps as Ollama says it: wholly on the GPU)
+def _loaded(server, url, gpu=True, **kw):
+    """A PLaMo translator whose engine (a fake one over *server*) serves its launch - on the GPU, or with *gpu* False
+    on the processor - after one request; the server's record of requests emptied."""
+    launch = Launch.make(Path("plamo.gguf"), PLAMO.id, NUM_CTX, gpu, kv_cache="q8_0")  # (no look at this GPU)
+    tr = PlamoTranslator(None, engine=FakeEngine(server), launch=launch, **kw)
+    tr.translate_page(["一"])  # (the engine started for it, a request made)
+    assert tr.gpu_share() == (1.0 if gpu else 0.0)
     server.requests.clear()
     return tr
+
+
+def _body(request: dict) -> dict:
+    """A completion's body but its prompt and its cap."""
+    return {k: v for k, v in request.items() if k not in ("prompt", "n_predict")}
 
 
 def test_a_warming_computes_the_next_requests_beginning_in_steps(stub):  # noqa: F811
@@ -84,22 +98,22 @@ def test_a_warming_computes_the_next_requests_beginning_in_steps(stub):  # noqa:
     steps = generates(server)
     assert facts["why"] == "" and facts["steps"] == len(steps) > 1 and facts["left"] >= WARM_LEAST
     head = pfml_ends("en", "premises", PAIRS)[-1]
-    assert steps[-1]["prompt"] == head
+    assert steps[-1]["prompt"] == without_bos(head, BOS)  # (the token left to the server, as a request's)
     for a, b in zip(steps, steps[1:]):
         assert b["prompt"].startswith(a["prompt"])
-    for s in steps:  # a request's options, one token asked for, raw and in one piece
-        assert s["raw"] is True and s["stream"] is False and s["keep_alive"] == "5m"
-        assert s["options"]["num_predict"] == 1 and s["options"]["num_ctx"] == NUM_CTX
-        assert s["options"]["stop"] == list(STOPS) and s["options"]["seed"] == 7
-    assert [r for r in server.requests if not r.get("prompt")] == []  # (nothing loaded for it)
+    for s in steps:  # a request's body, one token asked for, in one piece
+        assert s["n_predict"] == 1 and s["stream"] is False and s["cache_prompt"] is True
+        assert s["stop"] == list(STOPS) and s["seed"] == 7
+    assert tr.engine.starts == 1  # (nothing started for it)
     tr.translate_page(["二"], PAIRS, notes="premises")
     request = generates(server)[-1]
-    assert request["prompt"].startswith(head)
+    assert request["prompt"].startswith(without_bos(head, BOS))
+    assert all(_body(s) == _body(request) for s in steps)  # (the sampling, the stops, the seed of a request)
     # ... and the very request a translator that never warmed sends
     other = _loaded(server, url, seed=7)
     other.translate_page(["二"], PAIRS, notes="premises")
     alone = generates(server)[-1]
-    assert alone["prompt"] == request["prompt"] and alone["options"] == request["options"]
+    assert alone == request
 
 
 def test_a_warming_sends_nothing_while_the_server_holds_the_beginning(stub):  # noqa: F811
@@ -114,13 +128,16 @@ def test_a_warming_sends_nothing_while_the_server_holds_the_beginning(stub):  # 
     assert facts["why"] == "" and facts["steps"] >= 1
 
 
-@pytest.mark.parametrize("loaded, share, why", [(False, None, "not loaded"), (True, 0.5, "not on the GPU")])
-def test_nothing_is_warmed_for_a_model_not_wholly_on_the_gpu(stub, monkeypatch, loaded, share, why):  # noqa: F811
+@pytest.mark.parametrize("served, why", [("stopped", "not loaded"), ("processor", "not on the GPU"),
+                                         ("no GPU found", "not on the GPU")])
+def test_nothing_is_warmed_for_a_model_not_on_the_gpu_or_not_served(stub, served, why):  # noqa: F811
     server, url = stub
-    tr = _loaded(server, url)
-    server.loaded = loaded
-    monkeypatch.setattr(tr, "gpu_share", lambda model=None: share)
-    assert tr.warm_prefix("", PAIRS)["why"] == why and generates(server) == []
+    tr = _loaded(server, url, gpu=served != "processor")
+    if served == "stopped":
+        tr.engine.stop()  # (its idle timer, say)
+    elif served == "no GPU found":
+        tr.engine.gpu_missing_seen = True  # (a GPU launch whose server found none: all of it on the processor)
+    assert tr.warm_prefix("", PAIRS)["why"] == why and generates(server) == [] and tr.engine.starts == 1
 
 
 def test_a_keep_alive_that_unloads_at_once_warms_nothing(stub):  # noqa: F811
@@ -152,14 +169,14 @@ def test_stop_and_any_request_end_the_warming_between_steps(stub):  # noqa: F811
     assert halt.is_set()
 
 
-def test_a_step_that_fails_ends_the_warming_and_forgets_what_the_server_holds(stub, monkeypatch):  # noqa: F811
+def test_a_step_that_fails_ends_the_warming_and_forgets_what_the_server_holds(stub):  # noqa: F811
     server, url = stub
     tr = _loaded(server, url)
     assert tr._holds
-    monkeypatch.setattr(tr, "_request_once", lambda *a, **k: (_ for _ in ()).throw(OSError("gone"))
-                        if a and a[0] == "/api/generate" else {"models": [{"name": tr.model, "size": 1, "size_vram": 1}]})
+    server.fail("error")  # (the step's answer: HTTP 500)
     facts = tr.warm_prefix("", PAIRS)
-    assert facts["why"].startswith("failed") and tr._holds == []
+    assert facts["why"].startswith("failed") and facts["steps"] == 0 and tr._holds == []
+    assert len(generates(server)) == 1  # (never sent again: the next request is)
 
 
 def test_what_the_server_may_hold_is_the_last_prompts_each_grown_in_place(stub):  # noqa: F811
@@ -189,22 +206,22 @@ def test_a_beginning_the_server_holds_before_a_request_of_another_history_is_not
     assert facts["why"] == "held" and server.requests == []
 
 
-def test_a_cancelled_requests_prompt_counts_as_held_and_a_load_holds_nothing(stub, monkeypatch):  # noqa: F811
+def test_a_cancelled_requests_prompt_counts_as_held_and_a_start_holds_nothing(stub):  # noqa: F811
     server, url = stub
     tr = _loaded(server, url)
-
-    def cancelled(*a, **k):
-        raise Cancelled()
-
-    monkeypatch.setattr(tr, "_stream", cancelled)  # (the reader turned while the line was asked)
+    server.endless = True  # (an answer that goes on: the reader turns while the line is asked)
+    cancel = threading.Event()
+    threading.Timer(0.2, cancel.set).start()
     with pytest.raises(Cancelled):
-        tr.translate_page(["二"], PAIRS, cancel=threading.Event())
-    monkeypatch.undo()
+        tr.translate_page(["二"], PAIRS, cancel=cancel)
+    server.endless = False
+    assert server.gone.wait(5.0)
     server.requests.clear()
     assert tr.warm_prefix("", PAIRS)["why"] == "held" and server.requests == []  # (the server computed that prompt)
-    tr.warm_up()  # a load: nothing of the translator's is held
+    tr.engine.stop()  # (its idle timer, say)
+    tr.warm_up()  # a start: nothing of the translator's is held
+    assert tr.engine.starts == 2
     server.requests.clear()
-    tr.gpu_share = lambda model=None: 1.0
     facts = tr.warm_prefix("", PAIRS)
     assert facts["why"] == "" and facts["steps"] >= 1
 

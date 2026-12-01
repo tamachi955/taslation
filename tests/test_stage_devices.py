@@ -1,9 +1,10 @@
 """Where each stage of a page runs (`taslation.devices`): detection, OCR, the translator and the erase on "GPU (its
 name)" or "CPU" - the layout model and LaMa on the GPU only where torch has CUDA and they are in use, the classical
-detectors on the CPU, the OCR readers where `ocr.place` puts them (tests/test_ocr_place.py), Ollama's model where
-/api/ps says it is (all, none or a part in video memory, never loaded to find out) - and the models that run there by
-their public names; the seconds a page from the last pages lettered (`StageTimes`, kept in the state folder when
-TASlation closes). Tools > System... shows where and what, `taslation doctor` prints all of it."""
+detectors on the CPU, the OCR readers where `ocr.place` puts them (tests/test_ocr_place.py), the translation model
+where the engine serves it (all on the GPU or all on the processor, `ChatTranslator.gpu_share`; nothing started to find
+out; the processor and the note why where the engine could not use the GPU) - and the models that run there by their
+public names; the seconds a page from the last pages lettered (`StageTimes`, kept in the state folder when TASlation
+closes). Tools > System... shows where and what, `taslation doctor` prints all of it."""
 
 from __future__ import annotations
 
@@ -15,10 +16,11 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from fake_ollama import FakeOllama
+from fake_engine import FakeEngine, use_engine
+from fake_llama_server import FakeLlamaServer
 from helpers import EN_TEXTS, FakeOcr
 
-from taslation import cli, devices, netguard
+from taslation import cli, devices, llama_server
 from taslation.cache import CacheStore
 from taslation.config import Settings
 from taslation.detect import layout
@@ -26,7 +28,8 @@ from taslation.devices import KEEP_PAGES, TIMINGS_FILE, StageDevice, StageTimes,
 from taslation.i18n import set_language
 from taslation.pipeline import Pipeline
 from taslation.render import artwork
-from taslation.translate import DictTranslator, OllamaTranslator, TranslationError
+from taslation.translate import DictTranslator
+from taslation.translate.models import make_translator
 from taslation.ui import theme
 from taslation.ui.dialogs import settings as dlg
 from taslation.ui.dialogs import system_page
@@ -39,16 +42,16 @@ FILL = ("The paper fill",)
 
 
 class Ps:
-    """A translator whose /api/ps says *entry* (an exception: Ollama did not answer)."""
+    """A translator its engine serves (``engine`` and ``launch``, as `ChatTranslator`'s) whose `gpu_share` says
+    *share*: 1.0 all on the GPU, 0.0 all on the processor, None not served now."""
 
-    def __init__(self, entry, model="qwen3.5:4b"):
-        self.entry, self.model = entry, model
+    def __init__(self, share, model="qwen3.5:4b"):
+        self.share, self.model = share, model
+        self.engine = self.launch = object()
 
-    def _loaded(self, model):
+    def gpu_share(self, model=None):
         assert model == self.model
-        if isinstance(self.entry, Exception):
-            raise self.entry
-        return self.entry
+        return self.share
 
 
 TRUE_AVAILABLE = artwork.__dict__["available"]  # (taken before the suite's fixture stands it down)
@@ -143,7 +146,7 @@ def test_the_list_s_seconds():
 def test_without_cuda_everything_is_on_the_cpu(tmp_path, models):
     models.update(layout=True, lama=True)
     settings = _settings(tmp_path, detect_model="on", art_erase="lama")
-    rows = _by_stage(stage_devices(settings, Ps({"size": 10, "size_vram": 0}), cuda=False))
+    rows = _by_stage(stage_devices(settings, Ps(0.0), cuda=False))
     assert [r.stage for r in stage_devices(_settings(tmp_path), Ps(None), cuda=False)] == list(devices.STAGES)
     assert {s: r.device for s, r in rows.items()} == {"detect": "cpu", "ocr": "cpu", "translate": "cpu", "erase": "cpu"}
     assert rows["detect"].models == (LAYOUT, *CLASSICAL)
@@ -182,7 +185,7 @@ def test_the_system_page_and_the_pipeline_ask_torch_the_same_question(tmp_path, 
 def test_with_cuda_the_page_models_in_use_are_on_the_gpu(tmp_path, models):
     models.update(layout=True, lama=True)
     rows = _by_stage(stage_devices(_settings(tmp_path, detect_model="on", art_erase="auto"),
-                                   Ps({"size": 100, "size_vram": 100}), cuda=True, gpu=GPU))
+                                   Ps(1.0), cuda=True, gpu=GPU))
     assert rows["detect"].where() == f"GPU ({GPU})"
     assert rows["erase"].where() == f"GPU ({GPU})"
     assert rows["translate"].where() == f"GPU ({GPU})" and rows["translate"].models == ("Qwen3.5 4B",)
@@ -208,50 +211,62 @@ def test_models_not_in_use_or_not_installed_leave_it_to_the_cpu(tmp_path, models
     assert classic["erase"].device == "cpu"  # the classic erase has no LaMa
 
 
-@pytest.mark.parametrize("entry, device, where, note", [
-    ({"size": 100, "size_vram": 100}, "gpu", f"GPU ({GPU})", ""),
-    ({"size": 100, "size_vram": 0}, "cpu", "CPU", ""),
-    ({"size": 100, "size_vram": 60}, "both", "GPU and CPU (60 % on the GPU)", ""),
-    ({"size": 100}, "", "-", "Ollama does not say"),
+@pytest.mark.parametrize("share, device, where, note", [
+    (1.0, "gpu", f"GPU ({GPU})", ""),
+    (0.0, "cpu", "CPU", ""),
     (None, "", "-", "Not loaded now"),
-    (TranslationError("down"), "", "-", "Ollama is not answering"),
 ])
-def test_ollama_s_model_is_where_api_ps_says(tmp_path, models, entry, device, where, note):
-    row = _by_stage(stage_devices(_settings(tmp_path), Ps(entry), cuda=True, gpu=GPU))["translate"]
+def test_the_translation_model_is_where_the_engine_serves_it(tmp_path, models, share, device, where, note):
+    row = _by_stage(stage_devices(_settings(tmp_path), Ps(share), cuda=True, gpu=GPU))["translate"]
     assert (row.device, row.where(), row.note, row.models) == (device, where, note, ("Qwen3.5 4B",))
 
 
+@pytest.mark.parametrize("share", [0.0, None])
+def test_a_gpu_the_engine_could_not_use_is_the_processor_and_the_note_says_why(tmp_path, models, share):
+    """(`llama_server.gpu_unusable`: a CUDA build the driver is too old for) The translator row says the processor,
+    served now or not, with ``ollama.gpu_unusable`` in the window's language as its note (`devices.gpu_unusable_note`),
+    in the System page's list and in doctor's lines."""
+    assert devices.gpu_unusable_note() == ""
+    llama_server.mark_gpu_unusable("CUDA error: the provided PTX was compiled with an unsupported toolchain.")
+    row = _by_stage(stage_devices(_settings(tmp_path), Ps(share), cuda=True, gpu=GPU))["translate"]
+    note = devices.gpu_unusable_note()
+    assert note.startswith("The translation runs on the processor, because the translation program could not use ")
+    assert (row.device, row.where(), row.note) == ("cpu", "CPU", note)
+    assert lines(_settings(tmp_path), StageTimes(), Ps(share), cuda=False)[2] == \
+        f"  Translating: CPU (Qwen3.5 4B; {note}); not timed yet"
+    set_language("ja")
+    try:
+        assert devices.gpu_unusable_note().startswith("翻訳プログラムがグラフィックボードを使えなかったため")
+    finally:
+        set_language("en")
+
+
 def test_the_translation_model_goes_by_the_name_the_reader_knows(tmp_path, models):
-    """PLaMo by its public name, not the tag TASlation gives it in Ollama; a model of the reader's own (the settings
-    name it) by Ollama's name."""
+    """PLaMo by its public name, not the id TASlation gives it (with or without the tag Ollama added), Qwen too."""
     for model, shown in (("taslation-plamo3-translate-2b", "PLaMo 3 Translate 2B"),
                          ("taslation-plamo3-translate-2b:latest", "PLaMo 3 Translate 2B"),
-                         ("qwen3.5:4b", "Qwen3.5 4B"), ("my-own-model:7b", "my-own-model:7b")):
+                         ("qwen3.5:4b", "Qwen3.5 4B")):
         row = _by_stage(stage_devices(_settings(tmp_path), Ps(None, model=model), cuda=False))["translate"]
         assert row.models == (shown,) and devices.translator_name(model) == shown
 
 
-def test_a_translator_that_is_not_ollama_s_asks_for_the_settings_model(tmp_path, models):
-    with FakeOllama() as fake:
-        netguard.install(allowed_ports={fake.port}, audit_hook=False)
-        try:
-            fake.tracks_loads = True
-            fake.loaded.add("qwen3.5:4b")
-            fake.share = 0.5
-            settings = _settings(tmp_path, ollama_url=fake.url, translator_model="qwen3.5:4b")
-            row = _by_stage(stage_devices(settings, DictTranslator(EN_TEXTS), cuda=True, gpu=GPU))["translate"]
-            assert row.device == "both" and row.share == pytest.approx(0.5)
-            fake.loaded.clear()
-            row = _by_stage(stage_devices(settings, OllamaTranslator(fake.url, "qwen3.5:4b"), cuda=False))["translate"]
-            assert row.note == "Not loaded now" and fake.loads == 0  # asking loads nothing
-            assert not fake.requests  # nor sends a request that could
-        finally:
-            netguard.uninstall()
+def test_a_translator_that_is_not_the_engine_s_asks_for_the_settings_model(tmp_path, models, monkeypatch):
+    monkeypatch.setattr(llama_server, "small_gpu", lambda: True)  # (the launch's KV cache: not this computer's NVML)
+    with FakeLlamaServer() as fake:
+        engine = use_engine(monkeypatch, FakeEngine(fake))
+        settings = _settings(tmp_path, translator_model="qwen3.5:4b", translator_device="gpu")
+        engine.serve(make_translator(settings).launch)  # (served for the window's translator)
+        row = _by_stage(stage_devices(settings, DictTranslator(EN_TEXTS), cuda=True, gpu=GPU))["translate"]
+        assert row.device == "gpu" and row.where() == f"GPU ({GPU})" and row.models == ("Qwen3.5 4B",)
+        engine.stop()
+        row = _by_stage(stage_devices(settings, None, cuda=False))["translate"]
+        assert row.note == "Not loaded now" and engine.starts == 1  # asking starts nothing
+        assert not fake.requests  # nor sends a request
 
 
 def test_the_doctor_s_lines(tmp_path, models):
     settings = _settings(tmp_path)
-    out = lines(settings, StageTimes(), Ps({"size": 1, "size_vram": 1}), cuda=False)
+    out = lines(settings, StageTimes(), Ps(1.0), cuda=False)
     assert out[0] == "  Finding the text: CPU (The classical detectors); not timed yet"
     assert out[2] == "  Translating: GPU (Qwen3.5 4B); not timed yet"  # no name known without CUDA in torch
     assert out[-1].startswith("  (seconds a page: none yet")
@@ -265,9 +280,9 @@ def test_the_doctor_s_lines(tmp_path, models):
 def test_doctor_prints_where_each_stage_runs(tmp_path, monkeypatch, capsys):
     got = []
     monkeypatch.setattr(devices, "lines", lambda settings: got.append(settings) or ["  Detection: CPU (x); not timed yet"])
-    with FakeOllama() as server:  # (doctor looks at Ollama: a fake on its own port, never the usual one's server)
-        settings = _settings(tmp_path, ollama_url=server.url)
-        cli.cmd_doctor(argparse.Namespace(), settings)
+    use_engine(monkeypatch, FakeEngine())  # (no model installed in the test's folder: doctor starts nothing)
+    settings = _settings(tmp_path)
+    cli.cmd_doctor(argparse.Namespace(), settings)
     out = capsys.readouterr().out
     assert "Where each stage runs:\n  Detection: CPU (x); not timed yet\n" in out and got == [settings]
     assert out.index("Where each stage runs:") < out.index("Result:")
@@ -326,6 +341,21 @@ def test_the_system_page_lists_the_stages_with_where_they_run_and_their_models(h
     cell = page.table.grid_slaves(row=3, column=2)[0]  # the translator's: its name, the note under it in grey
     name, line = cell.winfo_children()
     assert str(name.cget("text")) == "PLaMo 3 Translate 2B" and str(line.cget("text")) == "Not loaded now"
+    assert str(line.cget("foreground")) == str(theme.colour("note"))
+
+
+def test_the_system_page_says_why_the_translation_runs_on_the_processor(hidden_root, tmp_path, models):
+    """A GPU the engine could not use this session: the translator's row says CPU, ``ollama.gpu_unusable`` under the
+    model's name in grey."""
+    llama_server.mark_gpu_unusable("CUDA error: the provided PTX was compiled with an unsupported toolchain.")
+    settings = _settings(tmp_path)
+    page = SystemPage(hidden_root, settings, 400, look=lambda: stage_devices(settings, Ps(0.0), cuda=False))
+    page.refresh(wait=True)
+    note = devices.gpu_unusable_note()
+    assert note and page.shown_rows[2] == ("Translating", "CPU", "Qwen3.5 4B", note)
+    name, line = page.table.grid_slaves(row=3, column=2)[0].winfo_children()
+    assert str(name.cget("text")) == "Qwen3.5 4B"
+    assert str(line.cget("text")).replace("\n", " ") == note  # (wrapped to the column's width)
     assert str(line.cget("foreground")) == str(theme.colour("note"))
 
 

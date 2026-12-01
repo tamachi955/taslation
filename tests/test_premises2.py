@@ -19,7 +19,7 @@ from taslation.annotations import (
 from taslation.cache import CacheStore
 from taslation.pipeline import Pipeline
 from taslation.translate import DictTranslator
-from taslation.translate.ollama import OllamaTranslator
+from taslation.translate.chat import ChatTranslator
 
 FP_A = "a" * 80
 
@@ -80,7 +80,8 @@ def test_book_settings_override_the_readers_settings(sample_page, settings):
     ann = BookAnnotations(settings.state_dir / "ann.json", "Book")
     pipeline, _ = _pipeline(settings, annotations=ann)
     assert pipeline.settings.white_threshold == settings.white_threshold
-    applied = pipeline.set_book_settings({"white_threshold": 200, "detect_text_blocks": False, "ollama_url": "x", "bogus": 1})
+    applied = pipeline.set_book_settings({"white_threshold": 200, "detect_text_blocks": False, "engine_path": "x",
+                                          "bogus": 1})
     assert applied == {"white_threshold": 200, "detect_text_blocks": False}
     assert pipeline.settings.white_threshold == 200 and pipeline.text_detector is None
     assert pipeline.detector.cfg.white_threshold == 200
@@ -140,8 +141,8 @@ def test_series_sheet_characters_and_style(tmp_path):
     assert loaded.remove_character("ゾリ") and not loaded.remove_character("ゾリ")
 
 
-def test_ollama_messages_carry_bubble_facts():
-    tr = OllamaTranslator("http://127.0.0.1:11434", "m", 5.0, 0.2, 0, "English")
+def test_chat_messages_carry_bubble_facts():
+    tr = ChatTranslator("http://127.0.0.1:1", "m", 5.0, 0.2, 0, "English")
     messages = tr.build_messages(["あ", "い"], [], "notes", (), meta=[{"speaker": "ピヨ", "continues": True}, {}])
     user = messages[1]["content"]
     items = json.loads(user.split("Bubbles to translate:\n", 1)[1])

@@ -35,10 +35,12 @@ from taslation.ui.preview import ImageCanvas
 from taslation.ui.live import BlackViewerMixin
 
 from conftest import FIXTURES
+from fake_engine import FakeEngine, use_engine
+from taslation.translate import models
 
 VIEWER = WindowInfo(hwnd=7, title="Yomizuq - Google Chrome", class_name="Chrome_WidgetWin_1", pid=7, rect=(0, 0, 800, 600))
-URL = "http://127.0.0.1:11434"
-DOWN = Message("health.ollama_down", url=URL)
+URL = "http://127.0.0.1:50300"
+DOWN = Message("health.ollama_no_answer")  # (the translation engine did not start)
 SLOW_JA = "翻訳プログラムの応答が遅れています（読み込み中かもしれません）。「停止」でこのページを取り消せます。"
 
 
@@ -507,12 +509,12 @@ def test_a_book_file_that_cannot_be_opened_is_said_and_nothing_is_read(flow):
 def test_the_banner_is_checked_again_off_the_tk_thread_until_fixed(flow, monkeypatch):
     seen = []
 
-    def check(settings, model=None, url=None, timeout=1.0, language=None):
+    def check(settings, model=None, language=None):
         seen.append(threading.current_thread() is threading.main_thread())
         return [] if len(seen) > 1 else [DOWN]
 
     monkeypatch.setattr(health, "check", check)
-    monkeypatch.setattr(health, "installed_models", lambda url, timeout=1.0: ["qwen3.5:4b"])
+    monkeypatch.setattr(models, "installed_ids", lambda models_dir: ["qwen3.5:4b"])
     flow._handle_event("health", {"problems": [DOWN]})
     assert flow.setup_banner.texts() == [str(DOWN)] and [ms for ms, _f in flow.later] == [jobs.HEALTH_RECHECK_MS]
     for _attempt in range(2):
@@ -524,16 +526,16 @@ def test_the_banner_is_checked_again_off_the_tk_thread_until_fixed(flow, monkeyp
         flow.pump()
     assert seen == [False, False]  # never on the Tk thread
     assert flow.setup_banner.texts() == [] and flow.setup_banner.winfo_manager() == ""  # fixed: the line has gone
-    assert not flow.later and flow._models == ["qwen3.5:4b"]  # no more checks; Ollama's models are known
+    assert not flow.later and flow._models == ["qwen3.5:4b"]  # no more checks; the installed models are known
 
 
 def test_the_banner_speaks_the_windows_language_and_says_it_again_after_a_switch(flow):
     set_language("ja")
     flow._handle_event("health", {"problems": [DOWN]})
-    assert flow.setup_banner.texts()[0].startswith("翻訳プログラムが動いていないため")
+    assert flow.setup_banner.texts()[0].startswith("翻訳プログラムが起動しませんでした。")
     set_language("de")
     flow._show_banner()  # what _rebuild_ui does
-    assert flow.setup_banner.texts()[0].startswith("Das Übersetzungsprogramm läuft nicht,")
+    assert flow.setup_banner.texts()[0].startswith("Das Übersetzungsprogramm ist nicht gestartet.")
 
 
 def test_a_target_language_this_computer_cannot_shape_is_said_until_closed(flow, monkeypatch):
@@ -1655,10 +1657,10 @@ def test_the_start_goes_on_when_the_ocr_model_fails_to_load(flow, monkeypatch):
     monkeypatch.setattr(ocr, "Readers", _Boom)
     monkeypatch.setattr(charspot, "import_libraries", lambda: None)
     monkeypatch.setattr(caches, "tell", lambda *a, **k: None)
-    flow._check_setup = lambda: ([], None)
-    flow._start_keep_alive = lambda: None
-    flow._revive_ollama = lambda cancel=None: False
-    flow._restart_ollama = lambda cancel=None, on_restarting=None: None
+    use_engine(monkeypatch, FakeEngine())  # (no model installed: nothing is started)
+    flow._check_setup = lambda: ([], [])
+    flow._revive_engine = lambda cancel=None: False
+    flow._restart_engine = lambda cancel=None, on_restarting=None: None
     flow._translator_status = app_mod.App._translator_status.__get__(flow)
     flow._job_init = app_mod.App._job_init.__get__(flow)
     flow._judge_gpu = app_mod.App._judge_gpu.__get__(flow)

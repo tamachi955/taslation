@@ -3,7 +3,8 @@
 ``<state dir>/log.txt`` (`LOG_FILE`, rotating at `MAX_BYTES` with `BACKUPS` older files) holds what went wrong and on
 what: at the start the environment (`environment`: TASlation's version and date, Python, Tk, Windows; torch and its
 GPU once torch is loaded) and the settings that differ from the defaults (`settings_lines`; paths only as "set"); then
-warnings and exceptions with their tracebacks, and once after the first error the state of torch and Ollama. `setup`
+warnings and exceptions with their tracebacks, and once after the first error the state of torch and of the
+translation engine (`engine_line`). `setup`
 makes it for the window (`taslation gui`), with hooks for what nobody caught (`install_hooks`: the main thread, the
 other threads, Tk's callbacks); under pytest it writes nothing unless asked to.
 
@@ -15,7 +16,8 @@ string as ``'…'`` unless the code of the traceback names it (a key such as 'te
 window title, and no path under the reader's profile but the state folder's (by name alone) reaches the file.
 
 `details_text` is what Copy details (Help > About TASlation, an error box: `ui.copy_details`; a failed start:
-`cli._complain`) gives: the environment, Ollama's version, the offline guard's state (`guard_line`), the settings and
+`cli._complain`) gives: the environment, the translation engine (`engine_line`), the offline guard's state
+(`guard_line`), the settings and
 the last error, through the same `scrub`. File > Copy a report (`ui.report`) takes some of the same, with the commit
 of the copy (`program_commit`, from its git folder), the GPU's memory (`gpu_line`) and the session's warnings and
 errors counted by kind, their wording without their values (`problems`).
@@ -25,7 +27,6 @@ from __future__ import annotations
 
 import builtins
 import getpass
-import json
 import logging
 import logging.handlers
 import os
@@ -42,7 +43,7 @@ LOG_FILE = "log.txt"
 MAX_BYTES = 256 * 1024  # a log file this large starts the next (the oldest of BACKUPS + 1 goes)
 BACKUPS = 3
 MAX_LINE = 300  # characters of a line kept (a message, an exception's text)
-OLLAMA_TIMEOUT_S = 1.0  # how long Copy details waits for Ollama's version
+STATE_WAIT_S = 2.0  # how long the end waits for the state after the first error to be written
 PERSONAL_SETTINGS = frozenset({"state_dir", "models_dir", "font_path"})  # paths: named "set", never by value
 ELLIPSIS = "\u2026"
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -319,19 +320,34 @@ def torch_line() -> str:
         return f"torch {version}, CUDA: {type(e).__name__}"
 
 
-def ollama_line(port: int | None = None) -> str:
-    """Ollama's version from its own port on this computer (``/api/version``, `OLLAMA_TIMEOUT_S`), or that it does
-    not answer. No proxy: the request never leaves the computer."""
-    import urllib.request
+def engine_line() -> str:
+    """The translation engine as a report gives it (nothing is asked or started for it): what each engine of this
+    process serves (`translate.models.engines`, `llama_server.Engine.setup`: the model's id, the GPU or the processor,
+    the context, the KV cache, the full window, the seconds its start took) or that none is served, and why the GPU
+    could not be used this session (`llama_server.gpu_unusable`: the log's CUDA error line, or what was seen)."""
+    from . import llama_server
 
-    port = int(port or getattr(_settings, "ollama_port", 11434) or 11434)
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(f"http://127.0.0.1:{port}/api/version", timeout=OLLAMA_TIMEOUT_S) as reply:
-            version = json.loads(reply.read(4096).decode("utf-8", "replace")).get("version", "?")
-        return f"Ollama {version}"
-    except Exception:  # noqa: BLE001 - down, blocked or slow: said as such
-        return f"Ollama: not answering on localhost:{port}"
+        from .translate.models import engines
+
+        served = []
+        for engine in engines():
+            setup = engine.setup()
+            if setup is None:
+                continue
+            where = "processor" if not setup.gpu else "GPU" + (" (its log: no usable GPU found)" if setup.gpu_missing
+                                                                else "")
+            took = engine.started_s
+            served.append(f"{setup.model_id} on the {where}, context {setup.ctx}, KV cache {setup.kv_cache}, full "
+                          f"window {'on' if setup.full_window else 'off'}"
+                          + (f", started in {took:.1f} s" if took is not None else ""))
+        line = "Translation engine: " + ("; ".join(served) if served else "not serving now")
+    except Exception as e:  # noqa: BLE001 - a report says what it can
+        line = f"Translation engine: {type(e).__name__}"
+    reason = llama_server.gpu_unusable()
+    if reason:
+        line += f"; the GPU could not be used this session: {reason}"
+    return scrub(line)
 
 
 def tk_version() -> str:
@@ -343,17 +359,17 @@ def tk_version() -> str:
         return "Tk: none"
 
 
-def environment(ollama: bool = False, port: int | None = None) -> list[str]:
+def environment(engine: bool = False) -> list[str]:
     """What TASlation runs on, a line each: its version and date, Python, Tk, the system, torch (`torch_line`) and,
-    with *ollama*, Ollama's version (`ollama_line`)."""
+    with *engine*, the translation engine (`engine_line`)."""
     date = release_date()
     lines = [f"TASlation {program_version()}" + (f" (dated {date})" if date else ""),
              f"Python {platform.python_version()} ({platform.architecture()[0]}, {platform.python_implementation()})",
              tk_version(),
              f"{platform.system()} {platform.release()} ({platform.version()}, {platform.machine()})",
              torch_line()]
-    if ollama:
-        lines.append(ollama_line(port))
+    if engine:
+        lines.append(engine_line())
     return [scrub(line) for line in lines]
 
 
@@ -380,25 +396,26 @@ def last_error() -> tuple[float, str] | None:
 
 def guard_line() -> str:
     """The offline guard's state for a report (`netguard.state`): on or off, the address on this computer it lets
-    TASlation reach (Ollama's port on the loopback) and how many other connection attempts it blocked in this
-    session - their targets are left out."""
+    TASlation reach (the translation engine's port on the loopback, which changes at each start: none before the
+    first) and how many other connection attempts it blocked in this session - their targets are left out."""
     from . import netguard  # (standard library only, like this module; installing it is the entry points' work)
 
     st = netguard.state()
     if st is None or not st.installed:
         return "Offline guard: off"
-    where = ", ".join(f"localhost:{port}" for port in sorted(st.allowed_ports))
-    return (f"Offline guard: on; it lets TASlation reach only Ollama on this computer ({where}); "
+    where = ", ".join(f"localhost:{port}" for port in sorted(st.allowed_ports)) or "none yet"
+    return (f"Offline guard: on; it lets TASlation reach only its translation engine on this computer ({where}); "
             f"{len(st.blocked)} other connection attempt(s) blocked in this session")
 
 
-def details_text(settings: Any = None, port: int | None = None, ollama: bool = True) -> str:
-    """What Copy details gives, for a report: the environment, Ollama, the offline guard's state (`guard_line`), the
+def details_text(settings: Any = None, engine: bool = True) -> str:
+    """What Copy details gives, for a report: the environment, the translation engine (`engine_line`), the offline
+    guard's state (`guard_line`), the
     window's language, the target language, the translator setting and the other settings changed, the settings
     file's place by folder, and the last error - no text, title or path of the reader's."""
     settings = settings if settings is not None else _settings
     lines = ["TASlation details for a report (no text, titles or file names from your books):"]
-    lines += environment(ollama=ollama, port=port or getattr(settings, "ollama_port", None))
+    lines += environment(engine=engine)
     lines.append(guard_line())
     if settings is not None:
         lines.append(scrub(f"Window language: {getattr(settings, 'ui_language', '') or 'as chosen at the first start'}; "
@@ -445,8 +462,8 @@ def problems() -> list[tuple[str, str, str, int, float]]:
 
 class _LastError(logging.Handler):
     """Counts the warnings and errors by kind (`problems`) and keeps the last error (as `PrivacyFormatter` writes it)
-    for `details_text`; after the first, the state of torch and Ollama goes into the log once (from a thread of its
-    own: Ollama is asked over the network)."""
+    for `details_text`; after the first, the state of torch and of the translation engine goes into the log once
+    (from a thread of its own, as it always went)."""
 
     def __init__(self) -> None:
         super().__init__(logging.WARNING)
@@ -480,7 +497,7 @@ class _LastError(logging.Handler):
 
 
 def _log_state() -> None:
-    LOG.info("state after the first error: %s; %s", torch_line(), ollama_line())
+    LOG.info("state after the first error: %s; %s", torch_line(), engine_line())
 
 
 def log_path(state_dir: Path | str) -> Path:
@@ -569,7 +586,7 @@ def shutdown() -> None:
     global _last_error, _settings, _state_told
     thread = _hooks.pop("state", None)
     if thread is not None:
-        thread.join(2 * OLLAMA_TIMEOUT_S)  # its line written before the file closes
+        thread.join(STATE_WAIT_S)  # its line written before the file closes
     root = logging.getLogger()
     for handler in _installed:
         root.removeHandler(handler)

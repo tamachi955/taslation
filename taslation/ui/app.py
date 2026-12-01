@@ -44,7 +44,7 @@ from ..i18n import (
     set_language,
 )
 from ..notes import sheet_key
-from ..ollama_start import finish_all
+from ..llama_server import finish_all
 from ..translate.models import wanted_name
 from ..pagekeys import Profiles
 from ..regions import PageResult
@@ -449,7 +449,7 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
     def _build_ui(self) -> None:
         self.window_var = tk.StringVar()
         self.book_var = tk.StringVar()
-        # the Ollama model the window translates with: the one the target language needs, until Ollama's models are
+        # the model the window translates with: the one the target language needs, until the installed models are
         # known (`_choose_model`)
         self.model_var = tk.StringVar(value=wanted_name(self.settings.translator_model, self.settings.target_language))
         self.lang_var = tk.StringVar(value=self.settings.target_language)
@@ -824,9 +824,9 @@ def run_app(settings: Settings, window_query: str | None = None, book: str | Non
         app.mainloop()
     finally:
         release_awake()
-        # the window has gone (its close released the model): the Ollama it started stops now, unless another
-        # TASlation or another program still uses it (`ollama_start.finish_all`: a few seconds at most; the log says
-        # how it went)
+        # the window has gone (its close released the model): the translation engine it started stops now, unless
+        # another TASlation still uses it (`llama_server.finish_all`: a few seconds at most; the log says how it
+        # went)
         finish_all()
     return 0
 

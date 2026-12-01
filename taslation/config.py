@@ -1,7 +1,8 @@
 """Settings for TASlation.
 
 Defaults are chosen so that nothing leaves the machine and nothing that could
-be abused is left behind: translation goes to a loopback Ollama server, the OCR
+be abused is left behind: translation goes to a llama.cpp server TASlation starts on
+this computer's loopback address (`llama_server`), the OCR
 model is loaded from a local directory that ``setup_models.py`` filled in
 advance, page images only ever live in memory, and the on-disk cache holds
 translated text plus bubble geometry keyed by page fingerprints (never images,
@@ -16,7 +17,6 @@ import re
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 LOG = logging.getLogger(__name__)
 
@@ -152,7 +152,10 @@ DROPPED_SETTINGS: set[str] = {"first_page_key", "fullscreen_key", "reload_key", 
                               "notes_pages_per_request", "series_notes", "revision_flag_distance", "revision_changes_only",
                               "review_pass", "ollama_prompt_style",
                               "scan_mode", "context_mode", "chunk_bubbles", "lookahead_bubbles", "batch_max_pages",
-                              "batch_memory_mb", "flash_when_done", "sound_when_done"}
+                              "batch_memory_mb", "flash_when_done", "sound_when_done",
+                              "ollama_url", "ollama_host", "ollama_port"}
+# (the last of them: Ollama's address, which went in 2.0.0 with Ollama - TASlation starts its own server on a port that
+# changes at each start, `llama_server`)
 # the settings of TASlation's own window, removed 2026-11-24 with it (the lettering is laid over the viewer's window,
 # and every key and click is the viewer's): a file that has them loads, and the log names them once (`from_toml`)
 WINDOW_SETTINGS: frozenset[str] = frozenset({
@@ -210,7 +213,6 @@ def _aliases_noted(text: str, values: dict[str, Any]) -> str:
 @dataclass
 class Settings:
     # --- translation (a llama.cpp server TASlation starts on this computer: `llama_server`) ---
-    ollama_url: str = "http://127.0.0.1:11434"
     # "auto": the target language chooses the model (`translate.models`): PLaMo 3 Translate 2B (the PLaMo Community
     # License; 1.8 GB, raw prompts: `translate.plamo`) for every language it writes, Qwen3.5 4B (Apache-2.0, 2.7 GB,
     # the chat prompts) for Brazilian Portuguese and Turkish; or the id of one of the two ("taslation-plamo3-translate-2b",
@@ -222,7 +224,7 @@ class Settings:
     # How long the translation engine stays loaded after a request: a duration ("30m", "2h") or seconds ("0": it
     # stops after every request). The window's start (`load_model_at_start`) or else the first line to translate
     # starts it, and the window closed stops it; "-1": started at the start, before the OCR model, and never stopped
-    # (`translate.ollama.never_unloads`). The engine's idle timer (`llama_server.Engine.keep`).
+    # (`translate.chat.never_unloads`). The engine's idle timer (`llama_server.Engine.keep`).
     translator_keep_alive: str = "5m"
     # Where the translation engine runs: "" (the default) where the judgement at the start puts it (`ocr.place`: the
     # GPU when everything fits there, else the processor), "gpu" on the GPU whatever it says, "cpu" on the processor,
@@ -417,29 +419,7 @@ class Settings:
     def glossary_dir(self) -> Path:
         return Path(self.state_dir) / "glossary"
 
-    @property
-    def ollama_host(self) -> str:
-        return urlparse(self.ollama_url).hostname or "127.0.0.1"
-
-    @property
-    def ollama_port(self) -> int:
-        parsed = urlparse(self.ollama_url)
-        return parsed.port or (443 if parsed.scheme == "https" else 11434)
-
     def validate(self) -> None:
-        from .netguard import is_loopback_host
-
-        if not is_loopback_host(self.ollama_host):
-            raise ConfigError(
-                f"ollama_url must point at this machine (loopback); got {self.ollama_url!r}. "
-                "TASlation never sends text to another host."
-            )
-        try:
-            port = self.ollama_port
-        except ValueError as e:
-            raise ConfigError(f"ollama_url has an invalid port: {self.ollama_url!r}") from e
-        if not 1 <= port <= 65535:
-            raise ConfigError(f"ollama_url has an invalid port: {self.ollama_url!r}")
         if self.erase_mode not in ("fill", "inpaint", "classic"):
             raise ConfigError("erase_mode must be 'fill', 'inpaint' or 'classic'")
         if self.art_erase not in ("auto", "lama", "off"):
@@ -456,7 +436,7 @@ class Settings:
             raise ConfigError("translator_device must be empty (the judgement at the start decides), 'gpu' or 'cpu'; "
                               f"got {self.translator_device!r}")
         from .translate.models import MODELS, by_id, is_auto
-        from .translate.ollama import keep_alive_value
+        from .translate.chat import keep_alive_value
 
         if not is_auto(self.translator_model) and by_id(self.translator_model) is None:
             raise ConfigError("translator_model must be 'auto' or one of: "

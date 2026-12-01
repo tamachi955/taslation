@@ -9,13 +9,14 @@ fail loudly instead of leaking silently:
   resolve any host that is not a loopback name or address, so not even a DNS
   lookup can leak a hostname.
 * ``socket.socket.connect`` / ``connect_ex`` / ``sendto`` refuse any
-  destination that is not loopback **and** on an allowed port (the local
-  Ollama port, 11434 by default).
+  destination that is not loopback **and** on an allowed port (the port of
+  the translation engine TASlation started, which changes at each start: the
+  engine opens its new port with `follow_port`; none before it starts).
 * A CPython audit hook (``sys.addaudithook``) repeats the same checks at the C
   level, so code that bypasses the Python ``socket`` wrapper is caught too.
 * Offline environment variables are set for Hugging Face / transformers so
   model loading never consults the Hub, and proxy variables are cleared so a
-  system proxy can never see the local Ollama traffic.
+  system proxy can never see the local translation traffic.
 
 Files, pipes and the GUI are untouched. Every runtime entry point (GUI and
 CLI) installs the guard before importing anything heavy. ``setup_models.py``
@@ -33,7 +34,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-DEFAULT_ALLOWED_PORTS = frozenset({11434})
+DEFAULT_ALLOWED_PORTS: frozenset[int] = frozenset()  # none until the translation engine has a port (`follow_port`)
 
 LOOPBACK_NAMES = frozenset(
     {"localhost", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "ip6-localhost", "ip6-loopback"}
@@ -49,7 +50,7 @@ OFFLINE_ENV = {
     "DISABLE_TELEMETRY": "1",
     "DO_NOT_TRACK": "1",
     # Never route anything through a proxy. The guard would refuse the proxy
-    # connection anyway, but this keeps the Ollama request path simple.
+    # connection anyway, but this keeps the translation request path simple.
     "NO_PROXY": "*",
     "no_proxy": "*",
 }
@@ -164,8 +165,7 @@ def check_host(host: Any, port: Any, what: str) -> None:
 
 
 def _block(st: GuardState, what: str, target: str) -> None:
-    ports = ",".join(str(p) for p in sorted(st.allowed_ports))
-    msg = f"TASlation network guard blocked {what} to {target} (only loopback:{ports} is allowed)"
+    msg = f"TASlation network guard blocked {what} to {target} (only {_allowed_text(st)} is allowed)"
     st.blocked.append(msg)
     raise NetworkBlocked(msg)
 
@@ -269,6 +269,19 @@ def install(allowed_ports: int | frozenset[int] | set[int] | None = None, *, aud
         return _state
 
 
+def follow_port(port: int | None) -> None:
+    """The guard, where it is installed, allowing *port* alone from now on: the translation engine's server got a new
+    port at its start (`llama_server.Engine`), and a request to it would be refused otherwise. Nothing when the guard
+    is not installed (the tests' own servers) or *port* is None."""
+    if port is None:
+        return
+    with _lock:
+        st = _state
+        if st is None or not st.installed:
+            return
+        st.allowed_ports = frozenset({int(port)})
+
+
 def uninstall() -> None:
     """Remove the Python-level patches (tests only). An installed audit hook cannot be removed."""
     with _lock:
@@ -303,5 +316,10 @@ def describe() -> str:
     st = _state
     if st is None or not st.installed:
         return "Network guard: OFF"
-    ports = ",".join(str(p) for p in sorted(st.allowed_ports))
-    return f"Network guard: ON (loopback:{ports} only; {len(st.blocked)} attempt(s) blocked)"
+    return f"Network guard: ON ({_allowed_text(st)} only; {len(st.blocked)} attempt(s) blocked)"
+
+
+def _allowed_text(st: GuardState) -> str:
+    """What the guard lets through, for its lines: "loopback:PORT" (the translation engine's port, `follow_port`), or
+    "loopback:none yet" before the engine has one."""
+    return "loopback:" + (",".join(str(p) for p in sorted(st.allowed_ports)) or "none yet")

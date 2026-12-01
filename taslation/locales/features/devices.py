@@ -1,5 +1,6 @@
-"""The window's strings for where the models load: the status line while Ollama's model is loaded at the start,
-before the OCR model (what loaded where is said with the message catalogs: ``ocr.device``, ``ollama.loaded``)."""
+"""The window's strings for where the models load: the status line while the translation engine is started for the
+model at the start, before the OCR model (what loaded where is said with the message catalogs: ``ocr.device``,
+``ollama.loaded``)."""
 
 TEXTS: dict[str, dict[str, str]] = {
     "Getting the translator ready...": {

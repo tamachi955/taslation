@@ -8,7 +8,6 @@
 # version does not know is left out, and the window names it once.
 
 # --- translation: a llama.cpp server TASlation starts on this computer (loopback only) ---
-ollama_url = "http://127.0.0.1:11434"
 translator_model = "auto"     # "auto": PLaMo 3 Translate 2B for every language it writes, Qwen3.5 4B for Brazilian Portuguese and Turkish; or "taslation-plamo3-translate-2b" / "qwen3.5:4b" for that one whatever the language (see docs/MANUAL.md, the section on choosing the model)
 translator_timeout = 900.0
 translator_temperature = 0.2

@@ -19,10 +19,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .. import health
 from .. import translator_install as tinstall
 from ..i18n import _
-from ..translate.models import MODEL_MISSING, OTHER_MODEL, choose
+from ..translate.models import MODEL_MISSING, OTHER_MODEL, choose, installed_ids
 from .constants import LANGUAGES
 from .dialogs.caches import ask, tell
 from .dialogs.translator_model import InstallDialog, LicenceDialog
@@ -65,8 +64,8 @@ class ModelSwitchMixin:
         return state
 
     def _models_now(self) -> list[str] | None:
-        """The models Ollama has now (None: it does not answer)."""
-        return health.installed_models(self.settings.ollama_url)
+        """The ids of the translation models whose files are installed now (`translate.models.installed_ids`)."""
+        return installed_ids(self.settings.models_dir)
 
 
     def _translator_ready(self, language: str, before: str | None = None) -> bool:
@@ -144,14 +143,12 @@ class ModelSwitchMixin:
         remove = agreed
         state_dir = Path(self.settings.state_dir)
         name = tinstall.shown_name(switch.needed)
-        installer = tinstall.Installer(switch.language, self.settings.models_dir, state_dir, self.settings.ollama_url,
-                                       settings=self.settings)
+        installer = tinstall.Installer(switch.language, self.settings.models_dir, state_dir, settings=self.settings)
         after = None
         if remove and switch.unneeded is not None:
             def after() -> bool:
                 exe = tinstall.find_ollama()
-                return bool(exe) and tinstall.remove_model(exe, switch.unneeded_name, state_dir,
-                                                           self.settings.ollama_url)
+                return bool(exe) and tinstall.remove_model(exe, switch.unneeded_name, state_dir)
         state["installing"] = True
         try:
             dialog = InstallDialog(self, name, installer, after)

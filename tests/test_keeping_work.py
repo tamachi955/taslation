@@ -18,8 +18,12 @@ from taslation.config import Settings
 from taslation.messages import Message
 from taslation.notes import is_temporary_name, series_key
 from taslation.pipeline import Pipeline
-from taslation.translate import DictTranslator, OllamaTranslator
+from taslation import llama_server
+from taslation.llama_server import EngineFailed
+from taslation.translate import DictTranslator
 from taslation.translate.base import worth_asking_again
+from taslation.translate.chat import failed_message
+from taslation.translate.models import QWEN
 from taslation.ui import app as app_mod
 from taslation.ui import jobs, translator as translator_mod
 from taslation.ui.history import EditHistory
@@ -202,7 +206,7 @@ def test_translate_again_with_the_model_gone_keeps_them_and_shows_them(settings,
 
     class Down(DictTranslator):
         def translate_page(self, *_a, **_k):
-            raise TranslationError(Message("ollama.unreachable", url="http://127.0.0.1:11434"))
+            raise TranslationError(Message("ollama.unreachable", url="http://127.0.0.1:50400"))
 
     p.translator = Down({})
     w = Again(p, result)
@@ -335,18 +339,18 @@ def test_a_cached_page_keeps_the_readers_order(settings, sample_page):
     assert again.cache_hits and [r.bbox for r in again.regions] == [r.bbox for r in wanted]
 
 
-# ------------------------------------------------------------------ a model that is not installed
-MISSING = b'{"error":"model \'x\' not found"}'
+# ------------------------------------------------------------------ a model or an engine that is not installed
+def test_a_model_not_installed_goes_to_install_cmd(settings):
+    error = failed_message(EngineFailed(llama_server.CODE_NO_MODEL), "qwen3.5:4b")
+    assert error.code == "ollama.model_missing" and "install.cmd" in str(error)
+    assert fatal(error) and not worth_asking_again(error)  # the next request fails the same
+    chosen = failed_message(EngineFailed(llama_server.CODE_NO_MODEL), QWEN.id, QWEN, "Turkish")  # (by the language)
+    assert chosen.code == "translator.model_missing" and "install.cmd" in str(chosen) and fatal(chosen)
 
 
-def test_a_model_of_the_readers_gets_the_pull_command(settings):
-    tr = OllamaTranslator(model="some-other:1b")
-    error = tr._http_failure(404, MISSING, "/api/chat").message
-    assert error.code == "health.chosen_model_missing" and "ollama pull some-other:1b" in str(error)
-    assert "install.cmd" not in str(error)
-    assert fatal(error) and not worth_asking_again(error)  # as for the default model: the next request fails the same
-
-
-def test_the_default_model_goes_to_install_cmd(settings):
-    error = OllamaTranslator(model="qwen3.5:4b")._http_failure(404, MISSING, "/api/chat").message
-    assert error.code == "ollama.model_missing" and "install.cmd" in str(error) and fatal(error)
+def test_an_engine_not_installed_or_that_does_not_start_ends_the_run(settings):
+    for code, said in ((llama_server.CODE_NO_ENGINE, "health.ollama_not_installed"),
+                       (llama_server.CODE_EXITED, "health.ollama_no_answer"),
+                       (llama_server.CODE_NO_ANSWER, "health.ollama_no_answer")):
+        error = failed_message(EngineFailed(code), QWEN.id)
+        assert error.code == said and fatal(error) and not worth_asking_again(error)

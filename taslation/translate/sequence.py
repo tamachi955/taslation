@@ -30,16 +30,16 @@ from .base import (REASK_GROUP, GrowingContext, TranslationError, accepts, ask_a
 from .continuation import facts_of
 
 # A failed request with one of these means the next ones fail too: the translation ends there instead of
-# retrying in halves (Ollama not running, the model missing, no translator, a translation program that does not
-# answer even after it was asked again and, when TASlation started it, started again).
-FATAL_CODES = frozenset({"ollama.unreachable", "ollama.model_missing", "health.chosen_model_missing",
-                         "translator.model_missing", "plamo.cannot_write", "ollama.not_loopback",
-                         "pipeline.no_translator", "ollama.not_answering"})
+# retrying in halves (the translation engine not installed or not started, the model missing, no translator, a
+# translation program that does not answer even after it was asked again and started again).
+FATAL_CODES = frozenset({"ollama.unreachable", "ollama.model_missing", "translator.model_missing", "plamo.cannot_write",
+                         "ollama.not_loopback", "pipeline.no_translator", "ollama.not_answering",
+                         "health.ollama_not_installed", "health.ollama_no_answer"})
 
 
 def fatal(error: Any) -> bool:
     """Whether the failure *error* (a Message, or the text of one) means that every later request fails too."""
-    return getattr(error, "code", "") in FATAL_CODES or any(text in str(error) for text in ("reach the translation program", "cannot reach Ollama"))
+    return getattr(error, "code", "") in FATAL_CODES or "reach the translation program" in str(error)
 
 
 def translate_units(host: Any, units: list[ScannedUnit], recent: "deque[tuple[str, str]] | GrowingContext",

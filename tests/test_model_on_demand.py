@@ -1,7 +1,8 @@
-"""Ollama's model in GPU memory only while it is needed (`OllamaTranslator.ensure_loaded`, `release`, `gpu_share`): loaded
-by the first request that wants it, never for a page in the cache, released at the end of a batch and at the window's
-close, kept for good with ``keep_alive`` "-1"; a late load checked, and the pipeline's GPU models let go before it. A
-fake Ollama keeps the model as the real one does."""
+"""The translation model in memory only while it is needed (`ChatTranslator.ensure_loaded`, `release`, `gpu_share`):
+the engine's server started by the first request that wants it, never for a page in the cache, stopped at the window's
+close and by its idle timer (``keep_alive``), kept for good with ``keep_alive`` "-1"; a start that fails, takes long or
+is stopped; a GPU the engine could not use said once in the status line. A fake engine over a fake llama-server: no
+process is started."""
 from __future__ import annotations
 
 import json
@@ -9,55 +10,69 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from fake_ollama import FakeOllama, free_port
+from fake_engine import FakeEngine
+from fake_llama_server import CHAT, FakeLlamaServer, free_port
 from helpers import FakeOcr
 
-from taslation import i18n, netguard
+from taslation import i18n, llama_server, netguard
 from taslation.cache import CacheStore
 from taslation.config import Settings
+from taslation.llama_server import Launch
 from taslation.message_texts import catalog
 from taslation.messages import Cancelled, Message
 from taslation.pipeline import Pipeline
-from taslation.translate import OllamaTranslator, TranslationError
-from taslation.translate import ollama as ollama_module
-from taslation.translate.ollama import never_unloads, partly_on_gpu, same_model, unloads_at_once
+from taslation.translate import ChatTranslator, TranslationError
+from taslation.translate import chat as chat_module
+from taslation.translate.chat import never_unloads, unloads_at_once
 from taslation.ui import jobs
 from taslation.ui.dialogs import caches
 from taslation.ui.progress import progress_line, reads_page, rendered
 
 MODEL = "qwen3.5:4b"
+CUDA_TOO_NEW = "CUDA error: the provided PTX was compiled with an unsupported toolchain."
 
 
 @pytest.fixture
-def ollama():
-    with FakeOllama() as fake:
-        fake.tracks_loads = True
-        netguard.install(allowed_ports={fake.port}, audit_hook=False)
+def fake():
+    with FakeLlamaServer() as server:
+        netguard.install(allowed_ports={server.port}, audit_hook=False)
         try:
-            yield fake
+            yield server
         finally:
             netguard.uninstall()
 
 
-def _english(items: list[dict], _request: dict) -> str | None:
+@pytest.fixture
+def engine(fake):
+    e = FakeEngine(fake)
+    yield e
+    if e.hold is not None:
+        e.hold.set()
+
+
+@pytest.fixture
+def launch(tmp_path):
+    """The chat model's launch on the GPU (its file a few bytes: nothing reads it)."""
+    path = tmp_path / "models" / "qwen.gguf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"GGUF")
+    return Launch.make(path, MODEL, 8192, True, chat=True, kv_cache="q8_0")
+
+
+def _english(path: str, body: dict) -> str | None:
     """A reply a page keeps: the fake's usual one holds the Japanese, a line left untranslated to the reply gates."""
-    return json.dumps({"translations": [{"id": it["id"], "text": f"Line {it['id']} in English."} for it in items]}) \
-        if items else None
+    if path != CHAT:
+        return None
+    content = str(body["messages"][-1]["content"])
+    items = json.loads(next(line for line in reversed(content.splitlines()) if line.startswith("[{")))
+    return json.dumps({"translations": [{"id": it["id"], "text": f"Line {it['id']} in English."} for it in items]})
 
 
-def _translator(fake: FakeOllama, keep_alive="5m", **kw) -> tuple[OllamaTranslator, list]:
+def _translator(engine, launch, keep_alive="5m", **kw) -> tuple[ChatTranslator, list]:
     said: list = []
-    tr = OllamaTranslator(fake.url, MODEL, timeout=10.0, keep_alive=keep_alive, **kw)
+    tr = ChatTranslator(None, MODEL, timeout=10.0, keep_alive=keep_alive, engine=engine, launch=launch, **kw)
     tr.on_status = said.append
     return tr, said
-
-
-def _warm_ups(fake: FakeOllama) -> list[dict]:
-    return [r for r in fake.requests if r["messages"] and r["messages"][-1]["content"] == "Hi"]
-
-
-def _unloads(fake: FakeOllama) -> list[dict]:
-    return [r for r in fake.requests if not r["messages"]]
 
 
 def _codes(said: list) -> list[str]:
@@ -76,167 +91,133 @@ def test_which_keep_alive_is_which():
         assert not unloads_at_once(not_at_once)
 
 
-def test_a_model_s_name_may_leave_out_its_tag():
-    assert same_model("qwen3.5:4b", "qwen3.5:4b") and same_model("foo:latest", "foo")
-    assert not same_model("foo:7b", "foo") and not same_model("qwen3.5:9b", "qwen3.5:4b")
-
-
-def test_a_model_is_split_when_part_of_it_is_on_the_gpu():
-    assert partly_on_gpu(0.55) and partly_on_gpu(0.98)
-    assert not partly_on_gpu(1.0) and not partly_on_gpu(None)
-    assert not partly_on_gpu(0.0)  # a machine with no GPU for Ollama, as it was
-
-
 # ---------------------------------------------------------------------------- the first line that needs it
-def test_nothing_is_loaded_until_a_line_needs_translating_and_the_load_is_said(ollama):
-    tr, said = _translator(ollama)
-    assert ollama.loaded == set() and ollama.requests == []
+def test_nothing_is_started_until_a_line_needs_translating_and_the_start_is_said(fake, engine, launch):
+    tr, said = _translator(engine, launch)
+    assert engine.asked == [] and fake.requests == []
     assert tr.translate_page(["はい"]) == ["T:はい"]
-    assert ollama.loaded == {MODEL} and ollama.loads == 1
+    assert engine.starts == 1 and engine.served == launch
     assert _codes(said) == ["ollama.loading", "ollama.loaded"]
     assert said[0].params["model"] == MODEL
-    assert ollama.requests[0]["options"]["num_predict"] == 1 and ollama.requests[0]["keep_alive"] == "5m"
+    assert len(fake.requests) == 1 and engine.kept == 300.0  # (no warm-up request: the start loads it; 5 minutes)
 
 
-def test_a_model_that_is_loaded_is_not_loaded_again_and_the_requests_keep_it(ollama):
-    tr, said = _translator(ollama)
+def test_a_model_that_is_served_is_not_started_again_and_the_requests_keep_it(engine, launch):
+    tr, said = _translator(engine, launch)
     for page in ("一", "二", "三"):
         tr.translate_page([page])
-    assert ollama.loads == 1 and len(_warm_ups(ollama)) == 1 and len(said) == 2
-    assert all(r["keep_alive"] == "5m" for r in ollama.requests)  # each one starts the idle time again
+    assert engine.starts == 1 and len(said) == 2
+    assert engine.touches == 3  # (each request starts the idle time again)
 
 
-def test_a_model_loaded_as_asked_is_only_looked_at_one_loaded_otherwise_is_loaded_again_once(ollama):
-    """Loaded at another context (another program, another version), the server would load it again at the first
-    request: it is loaded again by `ensure_loaded` - at the window's start rather than the first page - and once."""
-    ollama.reloads_on_context = True
-    tr, said = _translator(ollama, num_ctx=16384)
-    ollama.loaded.add(MODEL)
-    ollama.contexts[MODEL] = 16384  # (as asked)
+def test_a_server_of_another_launch_is_started_again_for_this_one_once(engine, launch):
+    """The engine serving the model at another context (another translator's launch): this translator's is started
+    by `ensure_loaded` - at the window's start rather than the first page - and once."""
+    tr, said = _translator(engine, launch)
+    engine.serve(Launch.make(launch.model, MODEL, 4096, True, chat=True, kv_cache="q8_0"))
     tr.ensure_loaded(quiet=True)
-    assert ollama.requests == [] and ollama.loads == 0 and said == []
-    ollama.contexts[MODEL] = 4096
+    assert engine.starts == 2 and engine.served == launch and said == []
     tr._unsure()
-    tr.ensure_loaded()
-    assert ollama.loads == 1 and ollama.contexts[MODEL] == 16384 and _codes(said) == ["ollama.loading", "ollama.loaded"]
-    tr._unsure()
-    tr.ensure_loaded()  # (now as asked: looked at, no more)
-    assert ollama.loads == 1 and len(_warm_ups(ollama)) == 1
+    tr.ensure_loaded()  # (served as asked: looked at, no more)
+    assert engine.starts == 2 and said == []
 
 
-def test_loaded_as_asked_is_the_requests_context_and_the_processor_where_they_ask_for_it(ollama):
-    tr, _said = _translator(ollama, num_ctx=8192)
-    entry = {"name": MODEL, "size": 100, "size_vram": 100}
-    assert tr.loaded_as_asked(entry)  # (an older server that does not say the context: as asked)
-    assert tr.loaded_as_asked({**entry, "context_length": 8192})
-    assert tr.loaded_as_asked({**entry, "context_length": 16384})  # (a server's parallel slots: twice the context)
-    assert not tr.loaded_as_asked({**entry, "context_length": 4096})
-    assert not tr.loaded_as_asked({**entry, "context_length": 12000}) and not tr.loaded_as_asked(None)
-    cpu, _said = _translator(ollama, num_ctx=8192, num_gpu="0")
-    assert not cpu.loaded_as_asked(entry) and cpu.loaded_as_asked({**entry, "size_vram": 0})
-    layers, _said = _translator(ollama, num_ctx=8192, num_gpu="12")
-    assert layers.loaded_as_asked({**entry, "size_vram": 40})  # (layers set by hand: /api/ps does not say them)
+def test_served_for_good_is_keep_alive_minus_one(engine, launch):
+    tr, _said = _translator(engine, launch, keep_alive="-1")
+    assert not tr.has_loaded() and not tr.has_loaded(for_good=True)  # (not served)
+    tr.warm_up()
+    assert tr.has_loaded() and tr.has_loaded(for_good=True) and engine.kept is None  # (no idle timer)
+    five, _said = _translator(engine, launch)
+    assert five.has_loaded() and not five.has_loaded(for_good=True)
+    assert not five.has_loaded("another-model")
 
 
-def test_kept_for_good_is_an_expiry_centuries_ahead(ollama):
-    assert ollama_module.kept_for_good({"expires_at": "2318-02-25T09:12:46.4356053+09:00"})
-    for entry in ({"expires_at": "2026-11-25T09:17:46.43+09:00"}, {"expires_at": ""}, {}, None, {"expires_at": "soon"}):
-        assert not ollama_module.kept_for_good(entry)
-    tr, _said = _translator(ollama, keep_alive="-1")
-    assert not tr.has_loaded() and not tr.has_loaded(for_good=True)  # (not loaded)
-    ollama.loaded.add(MODEL)
-    ollama.expires_at = "2026-11-25T09:17:46+09:00"
-    assert tr.has_loaded() and not tr.has_loaded(for_good=True)
-    ollama.expires_at = "2318-02-25T09:12:46+09:00"
-    assert tr.has_loaded(for_good=True) and ollama.requests == []  # (/api/ps only)
-
-
-def test_after_the_idle_time_the_next_line_loads_it_again(ollama, monkeypatch):
-    tr, said = _translator(ollama)
+def test_after_the_idle_time_the_next_line_starts_it_again(engine, launch, monkeypatch):
+    tr, said = _translator(engine, launch)
     tr.translate_page(["一"])
-    ollama.loaded.clear()  # Ollama's keep_alive has run out ...
-    # ... minutes after the request: long past the time a model that answered counts as loaded (`PS_RECHECK_S`)
-    monkeypatch.setattr(ollama_module, "PS_RECHECK_S", 0.0)
+    engine.stop()  # the engine's idle timer has run out ...
+    # ... minutes after the request: long past the time a model that answered counts as served (`PS_RECHECK_S`)
+    monkeypatch.setattr(chat_module, "PS_RECHECK_S", 0.0)
     tr._answered(tr.model)
     tr.translate_page(["二"])
-    assert ollama.loads == 2
+    assert engine.starts == 2
     assert _codes(said) == ["ollama.loading", "ollama.loaded"] * 2
 
 
-def test_a_page_in_the_cache_never_loads_it(ollama, sample_page, settings, monkeypatch):
-    ollama.answer = _english
+def test_a_page_in_the_cache_never_starts_it(fake, engine, launch, sample_page, settings):
+    fake.answer = _english
     cache = CacheStore(settings.cache_dir).open("Book", MODEL)
-    translator, _said = _translator(ollama)
+    translator, _said = _translator(engine, launch)
     first = Pipeline(settings, ocr=FakeOcr(), translator=translator, cache=cache)
     first.process(sample_page)
-    assert ollama.loads == 1
+    assert engine.starts == 1
     translator.release()
-    ollama.requests.clear()
+    asked, requests = len(engine.asked), len(fake.requests)
     result = first.process(sample_page)
-    assert result.cache_hits > 0 and ollama.requests == [] and ollama.loaded == set()
+    assert result.cache_hits > 0 and len(fake.requests) == requests and len(engine.asked) == asked
+    assert engine.served is None
 
 
-def test_a_translator_set_to_unload_after_every_request_is_left_to_it(ollama):
-    tr, said = _translator(ollama, keep_alive="0")
-    tr.translate_page(["はい"])
-    assert _warm_ups(ollama) == [] and said == []
+def test_a_translator_set_to_stop_after_every_request_has_the_idle_timer_at_zero(engine, launch):
+    tr, _said = _translator(engine, launch, keep_alive="0")
+    assert tr.translate_page(["はい"]) == ["T:はい"]
+    assert engine.kept == 0.0
 
 
-def test_a_load_may_take_longer_than_a_request(ollama, monkeypatch):
-    tr, said = _translator(ollama)
+def test_a_start_may_take_longer_than_a_request(engine, launch):
+    tr, said = _translator(engine, launch)
     tr.timeout = 0.3  # a reader's short request timeout
-    ollama.before_first = 0.6  # the model comes up after that time
-    cancel = threading.Event()
-    seen: list[float] = []
-    real = tr.warm_up
-
-    def warm_up(model=None, keep_alive=None, timeout=None, cancel=None, on_slow=None):
-        seen.append(timeout)
-        ollama.before_first = 0.6
-        out = real(model, keep_alive, timeout, cancel, on_slow)
-        ollama.before_first = 0.0  # the request itself is quick
-        return out
-
-    monkeypatch.setattr(tr, "warm_up", warm_up)
-    assert tr.translate_page(["はい"], cancel=cancel) == ["T:はい"]
-    assert seen == [ollama_module.WARM_UP_TIMEOUT]
+    engine.start_s = 0.6  # the model comes up after that time (`llama_server.LOAD_WAIT_S` bounds a start)
+    assert tr.translate_page(["はい"], cancel=threading.Event()) == ["T:はい"]
     assert _codes(said) == ["ollama.loading", "ollama.loaded"]
 
 
-def test_stop_ends_a_load(ollama):
-    tr, _said = _translator(ollama)
-    ollama.before_first = 30.0
+def test_stop_ends_a_start(engine, launch):
+    tr, _said = _translator(engine, launch)
+    engine.hold = threading.Event()
     cancel = threading.Event()
     threading.Timer(0.2, cancel.set).start()
     with pytest.raises(Cancelled):
         tr.translate_page(["はい"], cancel=cancel)
-    assert ollama.gone.wait(3.0)
+    assert engine.starts == 0 and engine.served is None
 
 
-def test_a_slow_load_is_said_as_a_slow_request_is(ollama):
-    tr, _said = _translator(ollama)
+def test_a_slow_start_is_said_as_a_slow_request_is(engine, launch):
+    tr, _said = _translator(engine, launch)
     tr.slow_after = 0.1
-    ollama.before_first = 0.3
+    engine.start_s = 0.3
     slow: list[float] = []
     tr.translate_page(["はい"], on_slow=slow.append)
     assert slow
 
 
-# ---------------------------------------------------------------------------- when Ollama fails
-def test_the_model_missing_fails_with_the_same_message(ollama):
-    tr, said = _translator(ollama)
-    ollama.chat_error = (404, {"error": f"model '{MODEL}' not found"})
+# ---------------------------------------------------------------------------- when the engine fails
+def test_the_model_missing_fails_with_the_same_message(engine, launch):
+    engine.fail_with = llama_server.CODE_NO_MODEL
+    tr, said = _translator(engine, launch)
     with pytest.raises(TranslationError) as e:
         tr.translate_page(["はい"])
     assert e.value.message.code == "ollama.model_missing"
     assert _codes(said) == ["ollama.loading"]
 
 
-def test_ollama_down_fails_with_the_same_message_and_is_revived_once(tmp_path):
+def test_an_engine_that_does_not_start_fails_with_the_setup_s_message(engine, launch):
+    engine.fail_with = llama_server.CODE_EXITED
+    tr, _said = _translator(engine, launch)
+    with pytest.raises(TranslationError) as e:
+        tr.translate_page(["はい"])
+    assert e.value.message.code == "health.ollama_no_answer"
+    engine.fail_with = llama_server.CODE_NO_ENGINE
+    with pytest.raises(TranslationError) as e:
+        tr.translate_page(["はい"])
+    assert e.value.message.code == "health.ollama_not_installed"
+
+
+def test_a_server_that_is_gone_fails_with_the_same_message_and_is_revived_once():
     port = free_port()
     netguard.install(allowed_ports={port}, audit_hook=False)
     try:
-        tr = OllamaTranslator(f"http://127.0.0.1:{port}", MODEL, timeout=5.0)
+        tr = ChatTranslator(f"http://127.0.0.1:{port}", MODEL, timeout=5.0)
         asked: list = []
         tr.revive = lambda cancel: asked.append(cancel) or False
         with pytest.raises(TranslationError) as e:
@@ -246,108 +227,81 @@ def test_ollama_down_fails_with_the_same_message_and_is_revived_once(tmp_path):
         netguard.uninstall()
 
 
-def test_a_server_without_api_ps_translates_as_it_did(ollama):
-    ollama.tracks_loads = False
-    tr, said = _translator(ollama)
-    assert tr.translate_page(["はい"]) == ["T:はい"]
-    assert _warm_ups(ollama) == [] and said == []
-
-
-def test_a_load_with_the_old_server_s_think_refusal(ollama):
-    def refuse(_items, request):
-        return (400, {"error": "think is not supported"}) if "think" in request else None
-
-    ollama.answer = refuse
-    tr, _said = _translator(ollama)
-    assert tr.translate_page(["はい"]) == ["T:はい"]
-    assert tr._supports_think is False
-
-
-# ---------------------------------------------------------------------------- a late load is checked
-def test_a_load_lets_none_of_the_gpu_models_go(ollama, settings):
+# ---------------------------------------------------------------------------- the GPU
+def test_a_start_lets_none_of_the_gpu_models_go(engine, launch, settings):
     """The judgement at the start counted the model whole beside the page models and the readers
-    (`taslation.ocr.place`): nothing is released for its load, the first or a later one - the pipeline has no way
+    (`taslation.ocr.place`): nothing is released for its start, the first or a later one - the pipeline has no way
     to let them go during the session."""
-    tr, _said = _translator(ollama)
+    tr, _said = _translator(engine, launch)
     pipeline = Pipeline(settings, ocr=FakeOcr(), translator=tr)
     assert not hasattr(pipeline, "release_gpu_models") and not hasattr(pipeline, "gpu_releases")
     tr.translate_page(["一"])
     tr.release()
     tr.translate_page(["二"])
-    assert ollama.loads == 2
+    assert engine.starts == 2
     assert not hasattr(tr, "before_load")
 
 
-def test_a_model_that_comes_up_split_is_said_once_loaded_once_and_translates_all_the_same(ollama, settings):
-    ollama.shares = [0.6, 0.6]
-    tr, said = _translator(ollama)
-    Pipeline(settings, ocr=FakeOcr(), translator=tr)
-    assert tr.translate_page(["一"]) == ["T:一"]
-    assert ollama.loads == 1 and _unloads(ollama) == []  # no second load, nothing let go
-    assert _codes(said) == ["ollama.loading", "ollama.loaded", "ollama.partly_on_gpu"]
-    assert said[-1].params == {"model": MODEL, "percent": 60}
-    tr.translate_page(["二"])
-    assert ollama.loads == 1 and len(said) == 3  # it stays as it is
-
-
-def test_a_machine_without_a_gpu_for_ollama_loads_once(ollama):
-    ollama.shares = [0.0]
-    tr, said = _translator(ollama)
+def test_a_launch_on_the_processor_starts_once(engine, launch):
+    tr, said = _translator(engine, launch.on_processor())
     tr.translate_page(["一"])
-    assert ollama.loads == 1 and _codes(said) == ["ollama.loading", "ollama.loaded"]
+    assert engine.starts == 1 and not engine.served.gpu and _codes(said) == ["ollama.loading", "ollama.loaded"]
+    assert tr.gpu_share() == 0.0
 
 
-def test_gpu_share_reads_api_ps(ollama):
-    ollama.shares = [0.5]
-    tr, _said = _translator(ollama)
-    assert tr.gpu_share() is None  # not loaded
+def test_gpu_share_is_all_or_nothing(fake, launch):
+    engine = FakeEngine(fake)
+    tr, _said = _translator(engine, launch)
+    assert tr.gpu_share() is None  # not served
     tr.warm_up()
-    assert tr.gpu_share() == pytest.approx(0.5)
-    ollama.tracks_loads = False
-    assert tr.gpu_share() is None  # the server does not say
+    assert tr.gpu_share() == 1.0
+    missing = FakeEngine(fake, gpu_missing=True)  # (the server's log: no usable GPU found)
+    tr, _said = _translator(missing, launch)
+    tr.warm_up()
+    assert tr.gpu_share() == 0.0
+
+
+def test_a_gpu_the_engine_cannot_use_is_said_once_and_the_model_runs_on_the_processor(fake, launch):
+    engine = FakeEngine(fake, gpu_fails=CUDA_TOO_NEW)
+    tr, said = _translator(engine, launch)
+    assert tr.translate_page(["一"]) == ["T:一"]
+    assert engine.asked[0].gpu and not engine.served.gpu and tr.gpu_share() == 0.0
+    assert _codes(said) == ["ollama.loading", "ollama.gpu_unusable", "ollama.loaded"]
+    other, said_too = _translator(engine, launch)  # (another translator of the session: said once only)
+    tr.release()
+    other.translate_page(["二"])
+    assert _codes(said_too) == ["ollama.loading", "ollama.loaded"] and not engine.launches[-1].gpu
 
 
 # ---------------------------------------------------------------------------- release
-def test_release_unloads_what_this_translator_used_and_only_that(ollama):
-    tr, _said = _translator(ollama)
+def test_release_stops_what_this_translator_used_and_only_that(engine, launch):
+    tr, _said = _translator(engine, launch)
+    engine.serve(launch)  # (served for another translator)
     tr.release()
-    assert ollama.requests == []  # nothing used: another program's model is left alone
+    assert engine.stops == 0  # nothing used: another's server is left alone
     tr.translate_page(["一"])
     tr.release()
-    assert ollama.loaded == set()
-    (unload,) = _unloads(ollama)
-    assert unload["model"] == MODEL and unload["keep_alive"] == 0 and unload["messages"] == []
+    assert engine.stops == 1 and engine.served is None
     tr.release()
-    assert len(_unloads(ollama)) == 1
+    assert engine.stops == 1
 
 
-def test_release_covers_the_model_the_box_changed_away_from(ollama):
-    tr, _said = _translator(ollama)
+def test_release_with_the_server_gone_says_nothing_and_starts_nothing(engine, launch):
+    tr, said = _translator(engine, launch)
     tr.translate_page(["一"])
-    tr.model = "gemma3:4b"
-    tr.translate_page(["二"])
+    engine.served = None  # (the server ended by itself)
+    tr.revive = lambda cancel: pytest.fail("a release starts nothing")
     tr.release()
-    assert ollama.loaded == set() and sorted(r["model"] for r in _unloads(ollama)) == ["gemma3:4b", MODEL]
+    assert engine.stops == 0 and engine.revived == 0 and len(said) == 2
 
 
-def test_release_with_ollama_down_says_nothing_and_starts_nothing():
-    port = free_port()
-    netguard.install(allowed_ports={port}, audit_hook=False)
-    try:
-        tr = OllamaTranslator(f"http://127.0.0.1:{port}", MODEL, timeout=5.0)
-        tr.revive = lambda cancel: pytest.fail("a release starts nothing")
-        tr._used.add(MODEL)
-        tr.release()
-    finally:
-        netguard.uninstall()
-
-
-def test_never_unload_stays_as_it_was(ollama):
-    tr, _said = _translator(ollama, keep_alive="-1")
+def test_never_unload_stays_as_it_was(engine, launch):
+    tr, _said = _translator(engine, launch, keep_alive="-1")
     tr.warm_up()
     tr.translate_page(["一"])
     tr.release()
-    assert ollama.loaded == {MODEL} and _unloads(ollama) == [] and ollama.requests[-1]["keep_alive"] == -1
+    assert engine.served == launch and engine.stops == 0 and engine.kept is None
+    assert tr.release_now() == [MODEL] and engine.stops == 1  # (whatever keep_alive says)
 
 
 def test_a_translator_without_a_model_has_nothing_to_release(settings):
@@ -355,10 +309,9 @@ def test_a_translator_without_a_model_has_nothing_to_release(settings):
     Pipeline(settings, ocr=FakeOcr(), translator=SimpleNamespace()).release_translator()
 
 
-# ---------------------------------------------------------------------------- a batch
 # ---------------------------------------------------------------------------- the window
 class Window:
-    """The parts of the App that say a load and release the model."""
+    """The parts of the App that say a start and release the model."""
 
     _model_status = jobs.JobsMixin._model_status
     _release_model = jobs.JobsMixin._release_model
@@ -381,12 +334,13 @@ class Window:
 @pytest.fixture
 def window(monkeypatch):
     w = Window()
-    w._handle_event = lambda kind, data: w.events.append((kind, data["text"]))  # the page's stage is its own test
+    # (the page's stage is its own test; the banner's line on the processor kept as it comes)
+    w._handle_event = lambda kind, data: w.events.append((kind, data["text"] if kind == "progress" else data))
     monkeypatch.setattr(caches, "tell", lambda _parent, text, **_k: w.events.append(("popup", text)))
     return w
 
 
-def test_the_load_shows_as_the_page_s_stage_and_hands_back(window):
+def test_the_start_shows_as_the_page_s_stage_and_hands_back(window):
     translating = Message("pipeline.stage_translating", bubbles=3, translator="ollama")
     window._progress = translating
     window._model_status(Message("ollama.loading", model=MODEL))
@@ -395,7 +349,7 @@ def test_the_load_shows_as_the_page_s_stage_and_hands_back(window):
     assert window.events[1][1] is translating and window._before_loading is None
 
 
-def test_a_load_for_a_dialog_s_request_says_it_is_done(window):
+def test_a_start_for_a_dialog_s_request_says_it_is_done(window):
     window._model_status(Message("ollama.loading", model=MODEL))
     done = Message("ollama.loaded", model=MODEL, seconds=3.4)
     window._model_status(done)
@@ -427,8 +381,9 @@ def test_a_request_without_an_answer_is_said_in_the_status_line(window):
 
 
 def test_what_a_request_of_the_backlog_tells_is_said_in_the_status_line_only(window):
-    """(a page turned past, read on behind the reader: ``behind``) Its load, the rule's sentences and its end go to the
-    status line; the page on show's stage, the stage a load of the page's interrupted and its badge stay as they are."""
+    """(a page turned past, read on behind the reader: ``behind``) Its start, the rule's sentences and its end go to
+    the status line; the page on show's stage, the stage a start of the page's interrupted and its badge stay as they
+    are."""
     translating = Message("pipeline.stage_translating", bubbles=3, translator="ollama")
     window._progress = translating
     said = [Message("ollama.loading", model=MODEL), Message("ollama.no_answer", seconds=30.0),
@@ -438,14 +393,13 @@ def test_what_a_request_of_the_backlog_tells_is_said_in_the_status_line_only(win
         jobs.JobsMixin._handle_event(window, "model_status", {"message": message, "behind": True})
     assert window.statuses == said and window.events == []  # (no stage of the page's: `_handle_event` "progress")
     assert window._progress is translating and window._before_loading is None
-    window._model_status(Message("ollama.loading", model=MODEL))  # (a load of the page's own shows as its stage)
+    window._model_status(Message("ollama.loading", model=MODEL))  # (a start of the page's own shows as its stage)
     window._model_status(Message("ollama.no_answer", seconds=30.0), behind=True)
     assert window._before_loading is translating  # (and a sentence of the backlog's leaves what it interrupted)
-    split = Message("ollama.partly_on_gpu", model=MODEL, percent=55)
-    window._model_status(split, behind=True)
-    window._model_status(split)
-    assert window.statuses[-2:] == [split, split]  # (said in the status line, whoever loaded: no popup over the book)
-    assert "popup" not in [e[0] for e in window.events]
+    unusable = Message("ollama.gpu_unusable")
+    window._model_status(unusable, behind=True)  # (whoever started it: said in the status line, no popup)
+    assert window.statuses[-1] is unusable and window._before_loading is translating
+    assert window.events[-1] == ("compute", {"where": "cpu"}) and "popup" not in [e[0] for e in window.events]
 
 
 def test_the_translator_tells_the_window_whether_its_request_is_the_backlogs(monkeypatch):
@@ -461,21 +415,20 @@ def test_the_translator_tells_the_window_whether_its_request_is_the_backlogs(mon
                       ("model_status", {"message": loading, "behind": True})]
 
 
-def test_a_split_model_is_said_in_the_status_line_and_no_popup_comes_up(window):
-    message = Message("ollama.partly_on_gpu", model=MODEL, percent=55)
+def test_a_gpu_the_engine_cannot_use_is_said_in_the_status_line_and_no_popup_comes_up(window):
+    message = Message("ollama.gpu_unusable")
     window._model_status(message)
-    window._model_status(message)
-    assert window.statuses == [message, message] and window.events == []
-    assert "55%" in rendered(message) and "graphics card" in rendered(message)
+    assert window.statuses == [message] and window.events == [("compute", {"where": "cpu"})]
+    assert "processor" in rendered(message) and "graphics card" in rendered(message)
 
 
-def test_the_window_s_close_cancels_the_page_and_releases(ollama, settings, window):
-    tr, _said = _translator(ollama)
+def test_the_window_s_close_cancels_the_page_and_releases(engine, launch, settings, window):
+    tr, _said = _translator(engine, launch)
     window.pipeline = Pipeline(settings, ocr=FakeOcr(), translator=tr)
     window._page_cancel = threading.Event()
     tr.translate_page(["一"])
     window._release_model()
-    assert window._page_cancel.is_set() and ollama.loaded == set()
+    assert window._page_cancel.is_set() and engine.served is None and engine.stops == 1
 
 
 def test_closing_a_window_that_never_finished_starting(window):
@@ -493,12 +446,11 @@ def test_the_new_messages_are_in_every_language():
     assert FEATURE_LANGUAGES
     for lang in FEATURE_LANGUAGES:
         texts = catalog(lang)
-        for code, fields in (("ollama.loading", ()), ("ollama.partly_on_gpu", ("{percent}",))):
-            assert all(f in texts[code] for f in fields), (lang, code)
+        for code in ("ollama.loading", "ollama.gpu_unusable"):
             assert texts[code] != catalog("en")[code], (lang, code)
 
 
-@pytest.mark.parametrize("code", ["ollama.loading", "ollama.partly_on_gpu"])
+@pytest.mark.parametrize("code", ["ollama.loading", "ollama.gpu_unusable"])
 def test_the_new_messages_are_plain_words(code):
     from test_plain_words import ALL, JARGON
 
@@ -507,13 +459,14 @@ def test_the_new_messages_are_plain_words(code):
         assert not any(word in text for word in JARGON), (lang, code, text)
 
 
-# ---------------------------------------------------------------------------- only Ollama
-def test_a_load_and_a_release_go_nowhere_but_to_ollama_under_the_guard(ollama):
+# ---------------------------------------------------------------------------- only the engine on this computer
+def test_a_start_and_a_release_go_nowhere_but_to_the_engine_under_the_guard(engine, launch):
     # (the guard's list of what it blocked is the process's: earlier tests' entries are not this test's)
     before = len(netguard.state().blocked)
-    with pytest.raises(TranslationError):
-        OllamaTranslator("http://example.com:11434", MODEL)
-    tr, _said = _translator(ollama)
+    with pytest.raises(TranslationError) as e:
+        ChatTranslator("http://example.com:8080", MODEL)
+    assert e.value.message.code == "ollama.not_loopback"
+    tr, _said = _translator(engine, launch)
     tr.translate_page(["一"])
     tr.release()
     state = netguard.state()
@@ -521,4 +474,4 @@ def test_a_load_and_a_release_go_nowhere_but_to_ollama_under_the_guard(ollama):
 
 
 def test_the_settings_default_is_the_translator_s():
-    assert Settings().translator_keep_alive == ollama_module.KEEP_ALIVE == "5m"
+    assert Settings().translator_keep_alive == chat_module.KEEP_ALIVE == "5m"

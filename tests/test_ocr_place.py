@@ -4,7 +4,7 @@ nothing else is read for it (no free memory, no other program) - enough or short
 goes to the processor in a fixed order (only as many parts as it takes, never one a setting fixed), or the window
 asks; nothing moves during the session but the one-way net of a failure on the GPU; the readers go where the plan has
 them; the System page and ``taslation doctor`` say where they are, why, and what the start found short. Everything
-here uses stand-ins: no GPU, no model, no Ollama but the fake one. (The start's dialog and the window's start:
+here uses stand-ins: no GPU, no model, no engine but the stand-in one. (The start's dialog and the window's start:
 tests/test_gpu_short_dialog.py.)"""
 
 from __future__ import annotations
@@ -18,9 +18,8 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import requires_ocr
-from fake_ollama import FakeOllama
 
-from taslation import analysis, devices, netguard
+from taslation import analysis, devices, llama_server
 from taslation.config import ConfigError, Settings
 from taslation.devices import stage_devices
 from taslation.ocr import place, readers
@@ -32,21 +31,15 @@ from taslation.ocr.place import (CHARSPOT_MIB, CONTEXT_MIB, CPT, CPT_MIB, FLOOR_
 OCR = CHARSPOT_MIB + NAR_MIB
 ASKED = (READERS, LAMA, LAYOUT, TRANSLATOR)  # (what could go to the processor, asked, with CPT not among the needs)
 PLAMO_NAME = "taslation-plamo3-translate-2b"
-PLAMO = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", False)][0]  # (a server without the window cache)
-PLAMO_WINDOW = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", True)][0]  # (the default: with it, on a 6 GB card)
-QWEN = KNOWN_TRANSLATORS[("qwen3.5:4b", 16384)][("q8_0", True)][0]  # (the chat model: Portuguese (Brazil), Turkish)
+PLAMO = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", False)]  # (a server without the window cache)
+PLAMO_WINDOW = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)][("q8_0", True)]  # (the default: with it, on a 6 GB card)
+QWEN = KNOWN_TRANSLATORS[("qwen3.5:4b", 16384)][("q8_0", True)]  # (the chat model: Portuguese (Brazil), Turkish)
 GPU = "NVIDIA Test GPU"
 REAL_GATHER = place.gather  # (taken before conftest's stand-in is put in its place for every test)
+REAL_SERVER_CACHE = place.server_cache  # (likewise)
 # the smallest card with room for `_needs()` (PLaMo with the window cache, charspot and nar, LaMa, the layout model:
 # 3530 MiB, the context 100, the margin 490): a card EDGE - N MiB is short by N
 EDGE = PLAMO_WINDOW + OCR + LAMA_MIB + LAYOUT_MIB + CONTEXT_MIB + MARGIN_MIB
-
-
-@pytest.fixture(autouse=True)
-def nothing_learnt():
-    place._learnt.clear()
-    yield
-    place._learnt.clear()
 
 
 def _settings(tmp_path: Path, **kw) -> Settings:
@@ -85,9 +78,10 @@ def test_left_at_the_peak_is_the_card_s_capacity_less_every_need_and_this_proces
 
 def test_the_card_s_capacity_is_all_that_is_read_of_it(tmp_path, monkeypatch):
     """Nothing of the moment goes into the judgement: not the card's used or free memory, not this process's, not what
-    Ollama holds - the same card is judged the same whatever other programs hold, before a load or after it."""
+    the translation engine holds - the same card is judged the same whatever other programs hold, before a start or
+    after it."""
     assert [f.name for f in dataclasses.fields(GpuFacts)] == ["total"]
-    monkeypatch.setattr(place, "_translator_need", lambda *a, **k: pytest.fail("Ollama was asked for the facts"))
+    monkeypatch.setattr(place, "_translator_need", lambda *a, **k: pytest.fail("the translator was counted as a fact"))
     s = _settings(tmp_path)
     for used in (300, 2700, 5900):  # (the desktop alone, a browser and a game, a card past full)
         monkeypatch.setattr(devices, "nvml_usage_mib", lambda used=used: (6144, used))
@@ -114,16 +108,16 @@ def test_the_margin_is_the_driver_s_floor_alone():
 def test_a_6_gb_card_puts_everything_on_the_gpu():
     """The owner's card (GTX 1660 Ti, 6 GB), as the A/B rounds of 2026-11-30 found it: every part on the GPU, the
     readers' graphs and CPT among them, nothing asked - on a screen up to 1440 px and on a taller one (LaMa's larger
-    windows); the chat model of two languages leaves the graphs off and CPT on the processor, unasked."""
+    windows); with the figures measured for the engine (2026-12-02) the chat model of two languages too."""
     plan = judge(_card(), _every())
-    assert plan == Plan((TRANSLATOR, READERS, CPT, LAMA, LAYOUT), (), 0, 1794, place.ROOM, place.TO_PROCESSOR)
+    assert plan == Plan((TRANSLATOR, READERS, CPT, LAMA, LAYOUT), (), 0, 1894, place.ROOM, place.TO_PROCESSOR)
     assert plan.graphs and not plan.asks
     tall = judge(_card(), _every(lama=LAMA_TALL_MIB))
-    assert tall.cpu == () and tall.graphs and tall.left == 1504 and tall.why == place.ROOM
+    assert tall.cpu == () and tall.graphs and tall.left == 1604 and tall.why == place.ROOM
     plain = judge(_card(), _every(translator=PLAMO))  # (a server without the window cache)
     assert plain.cpu == () and plain.left == 1924
     chat = judge(_card(), _every(translator=QWEN))
-    assert chat.cpu == (CPT,) and not chat.graphs and not chat.asks and chat.why == place.ROOM and chat.left == 644
+    assert chat.cpu == () and chat.graphs and not chat.asks and chat.why == place.ROOM and chat.left == 734
 
 
 @pytest.mark.parametrize("total", [8192, 10240, 12288, 16384, 24576])
@@ -134,18 +128,21 @@ def test_8_gb_and_more_puts_everything_on_the_gpu(total):
 
 
 def test_a_4_gb_card_and_smaller_send_the_parts_to_the_processor_in_their_order():
-    """4 GB: the readers' graphs off and CPT on the processor unasked, still 24 MiB short - the start asks, and Start
-    on the processor sends the readers there too; smaller cards send LaMa, the layout model and at last the translation
-    model, in that order, only as many as it takes."""
+    """4 GB: the readers' graphs off and CPT on the processor unasked, room for the rest; 100 MiB less, still 24 MiB
+    short - the start asks, and Start on the processor sends the readers there too; smaller cards send LaMa, the layout
+    model and at last the translation model, in that order, only as many as it takes."""
     four = judge(_card(4096), _every())
-    assert four.why == place.SHORT and four.asks and four.short == 24 and four.cpu == (CPT,) and not four.graphs
-    assert four.could == ASKED and four.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT)
-    for total, cpu in ((4096, (CPT, READERS)), (3072, (CPT, READERS, LAMA)), (2560, (CPT, READERS, LAMA, LAYOUT)),
+    assert four.why == place.ROOM and not four.asks and four.short == 0 and four.cpu == (CPT,) and not four.graphs
+    assert four.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT) and four.left == MARGIN_MIB + 76
+    less = judge(_card(3996), _every())
+    assert less.why == place.SHORT and less.asks and less.short == 24 and less.cpu == (CPT,) and not less.graphs
+    assert less.could == ASKED and less.gpu == (TRANSLATOR, READERS, LAMA, LAYOUT)
+    for total, cpu in ((3996, (CPT, READERS)), (3072, (CPT, READERS, LAMA)), (2560, (CPT, READERS, LAMA, LAYOUT)),
                        (2048, place.TO_PROCESSOR)):
         plan = judge(_card(total), _every(), "processor")
         assert plan.cpu == cpu and plan.why == place.PROCESSOR and not plan.asks, total
         assert plan.gpu == tuple(p for p in (TRANSLATOR, READERS, LAMA, LAYOUT) if p not in cpu), total
-    assert devices.parts_text(judge(_card(4096), _every(), "processor").cpu) == "the OCR readers"
+    assert devices.parts_text(judge(_card(3996), _every(), "processor").cpu) == "the OCR readers"
 
 
 def test_a_card_whose_capacity_is_not_known_starts_as_before_on_the_processor(tmp_path, monkeypatch):
@@ -204,18 +201,20 @@ def test_cpt_goes_to_the_processor_unasked_after_the_graphs_where_the_room_is_sh
     """CPT is a part of its own at its measured figure (442 MiB of this process at most beside the rest, its weights'
     423.2 among them, 2026-11-30), the first of `TO_PROCESSOR`, and goes there without asking (on the processor it
     cost the made-up art spreads nothing measurable): where the start is short with everything, the readers' graphs are
-    left off first, then CPT goes, the graphs kept after all where the rest has room for them. Everything with 4840 MiB
-    of the card (the 6 GB card has 1304 to spare); CPT on the GPU without the graphs down to 4570; CPT on the processor
-    with the graphs down to 4390, without them down to `EDGE`; below it short as ever, asked about by what the rest
-    lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
+    left off first, then CPT goes, the graphs kept after all where the rest has room for them. Everything with 4740 MiB
+    of the card (`EDGE` + 720; the 6 GB card has 1404 to spare); CPT on the GPU without the graphs down to 4470; CPT on
+    the processor with the graphs down to 4290, without them down to `EDGE`; below it short as ever, asked about by
+    what the rest lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
     assert CPT_MIB == 450 and -(-442 // 10) * 10 == CPT_MIB
+    assert EDGE == 4020  # (PLaMo with the window cache as measured with the engine, 1970)
     both = _every()
-    everything = judge(_card(4840), both)
+    everything = judge(_card(EDGE + 720), both)
     assert everything.gpu == (TRANSLATOR, READERS, CPT, LAMA, LAYOUT) and everything.cpu == () and everything.graphs
     assert everything.left == MARGIN_MIB and everything.why == place.ROOM and everything.could == place.TO_PROCESSOR
-    for total, gpu, graphs, left in ((4839, True, False, MARGIN_MIB + 269), (4570, True, False, MARGIN_MIB),
-                                     (4569, False, True, MARGIN_MIB + 179), (4390, False, True, MARGIN_MIB),
-                                     (4389, False, False, MARGIN_MIB + 269), (EDGE, False, False, MARGIN_MIB)):
+    for total, gpu, graphs, left in ((EDGE + 719, True, False, MARGIN_MIB + 269), (EDGE + 450, True, False, MARGIN_MIB),
+                                     (EDGE + 449, False, True, MARGIN_MIB + 179),
+                                     (EDGE + 270, False, True, MARGIN_MIB),
+                                     (EDGE + 269, False, False, MARGIN_MIB + 269), (EDGE, False, False, MARGIN_MIB)):
         plan = judge(_card(total), both)
         assert (CPT in plan.gpu, plan.graphs, plan.left) == (gpu, graphs, left), total
         assert plan.cpu == (() if gpu else (CPT,)) and READERS in plan.gpu and plan.why == place.ROOM, total
@@ -233,7 +232,7 @@ def test_cpt_fixed_by_the_setting_never_goes_and_a_forced_start_leaves_it_to_the
     """``ocr_runs_on`` "gpu" fixes CPT with the readers: never sent to the processor, nothing asked, the start goes on
     short as the settings say. Forced by another part (a number of layers for the translation model), CPT not fixed
     goes to the processor unasked as ever."""
-    fixed = judge(_card(4524), _every(fixed=(READERS, CPT)), "processor")
+    fixed = judge(_card(EDGE + 404), _every(fixed=(READERS, CPT)), "processor")
     assert CPT in fixed.gpu and fixed.cpu == (LAMA,) and fixed.forced and not fixed.asks
     forced = judge(_card(EDGE - 196), _needs(cpt=CPT_MIB, fixed=(TRANSLATOR,)))
     assert forced.cpu == (CPT,) and forced.why == place.SHORT and forced.short == 196 and not forced.asks
@@ -293,7 +292,7 @@ def test_no_nvidia_gpu_judges_and_asks_nothing(tmp_path):
 
 
 def test_a_plan_is_made_on_the_card_s_capacity_and_the_needs_of_the_settings(tmp_path, monkeypatch):
-    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs())
+    monkeypatch.setattr(place, "needs", lambda settings, cuda=None: _needs())
     s = _settings(tmp_path)
     assert place.make_plan(s, facts=lambda _s: _card(EDGE)).why == place.ROOM
     assert place.make_plan(s, facts=lambda _s: _card(EDGE - 196)).asks
@@ -305,23 +304,23 @@ def test_a_judgement_says_what_it_stood_on_in_numbers(tmp_path, monkeypatch, cap
     card's capacity, each need (LaMa's tall figure, the translator's by the window cache, the readers' graphs), the
     context and the margin, what is left and short, and the MiB short as each part goes to the processor in turn - the
     graphs first, then `TO_PROCESSOR`'s order -, the outcome: numbers and the program's own names."""
-    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _every())
+    monkeypatch.setattr(place, "needs", lambda settings, cuda=None: _every())
     analysis.start(tmp_path, "on")
     try:
         with caplog.at_level("INFO", logger="taslation.ocr.place"):
-            place.settle(place.make_plan(_settings(tmp_path), facts=lambda _s: _card(4524)))
+            place.settle(place.make_plan(_settings(tmp_path), facts=lambda _s: _card(EDGE + 404)))
         (line,) = [r for r in analysis.records() if r.get("type") == "gpu"]
     finally:
         analysis.stop()
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("the GPU at the judgement")]
     assert said == [
-        f"the GPU at the judgement: capacity 4524 MiB; needs translator {PLAMO_WINDOW}, readers "
+        f"the GPU at the judgement: capacity {EDGE + 404} MiB; needs translator {PLAMO_WINDOW}, readers "
         f"{OCR + READERS_GRAPHS_MIB} (graphs {READERS_GRAPHS_MIB}), cpt {CPT_MIB}, lama {LAMA_MIB}, layout {LAYOUT_MIB}, "
         f"the context {CONTEXT_MIB}, the margin {MARGIN_MIB}; left 174 MiB at the peak, short by 316; short with each "
         f"part on the processor in turn: graphs 46, cpt 0, readers 0, lama 0, layout 0, translator 0; the plan: "
         f"translator, readers, lama, layout on the GPU, cpt on the processor (room, graphs kept, 624 MiB left)"]
     assert {k: v for k, v in line.items() if k not in ("v", "t")} == {
-        "type": "gpu", "capacity": 4524, "context": CONTEXT_MIB, "margin": MARGIN_MIB, "choice": "ask",
+        "type": "gpu", "capacity": EDGE + 404, "context": CONTEXT_MIB, "margin": MARGIN_MIB, "choice": "ask",
         "needs": [["translator", PLAMO_WINDOW], ["readers", OCR + READERS_GRAPHS_MIB], ["cpt", CPT_MIB],
                   ["lama", LAMA_MIB], ["layout", LAYOUT_MIB]],
         "graphs_mib": READERS_GRAPHS_MIB, "fixed": [], "left": 174, "short": 316,
@@ -340,7 +339,7 @@ def page_models(monkeypatch):
     """LaMa and the layout model on the GPU by the pipeline's rules, a screen of 1080 px, PLaMo's need as measured."""
     monkeypatch.setattr(place, "page_models_on_gpu", lambda settings: (True, True))
     monkeypatch.setattr(place, "tall_screen", lambda: False)
-    monkeypatch.setattr(place, "_translator_need", lambda s, cache=None, ask=True: PLAMO_WINDOW)
+    monkeypatch.setattr(place, "_translator_need", lambda s, cache=None: PLAMO_WINDOW)
 
 
 def test_the_needs_follow_the_settings(tmp_path, monkeypatch, page_models):
@@ -395,39 +394,18 @@ def test_page_models_follow_the_pipeline_s_rules(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ the translation model's need
-@pytest.fixture
-def ollama():
-    with FakeOllama() as fake:
-        netguard.install(allowed_ports={fake.port}, audit_hook=False)
-        try:
-            fake.tracks_loads = True
-            yield fake
-        finally:
-            netguard.uninstall()
+def test_the_translator_s_need_is_what_its_launch_was_measured_to_add_and_nothing_is_asked(tmp_path, monkeypatch):
+    """The need is the figure measured for the engine's launch (`KNOWN_TRANSLATORS` by `server_cache`: q8_0 without
+    the window cache in the tests), the same before a start and after it: no engine is asked or started for it."""
+    from taslation.translate import models
 
-
-def test_a_model_loaded_as_asked_needs_what_its_load_was_measured_to_add(tmp_path, ollama):
-    """/api/ps leaves out the runner's own memory (PLaMo's load added 2065 MiB to the card's used memory, /api/ps said
-    1956): a model loaded as the requests ask for it needs what a load of that size was measured to add, runner and
-    all - the same as before it loads, to the 10 MiB the need is rounded up to."""
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    assert place.needs(s, cuda=False) == [Need(TRANSLATOR, PLAMO)]  # (not loaded: the server's cache, q8_0 here)
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 2050500853  # (/api/ps's size measured with q8_0 and the full window)
-    assert place.needs(s, cuda=False) == [Need(TRANSLATOR, PLAMO_WINDOW)]
-    assert not ollama.loads  # (/api/ps only: nothing was loaded to find out)
-
-
-def test_a_model_loaded_at_another_context_needs_what_a_load_adds(tmp_path, ollama):
-    """Loaded by another program or another version at another context, the server loads it again for the first
-    request (`OllamaTranslator.loaded_as_asked`): the need is that of a load."""
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 1500 * place.MiB
-    ollama.contexts[PLAMO_NAME] = 4096
-    assert place.translator_need(s) == PLAMO  # (as before a load)
-    ollama.contexts[PLAMO_NAME] = 8192  # (as asked: the smallest cache measured that holds its size)
-    assert place.translator_need(s) == PLAMO
+    monkeypatch.setattr(models, "engine_for", lambda settings: pytest.fail("an engine was made for the need"))
+    monkeypatch.setattr(llama_server, "_spawn", lambda *a, **k: pytest.fail("an engine was started for the need"))
+    s = _settings(tmp_path)
+    assert place.needs(s, cuda=False) == [Need(TRANSLATOR, PLAMO)]  # (the server's cache, q8_0 here)
+    assert place.translator_need(s) == PLAMO == 1940
+    assert place.translator_need(_settings(tmp_path, target_language="Turkish")) == QWEN == 3130  # (the chat model)
+    assert place.needs(_settings(tmp_path, translator_device="gpu"), cuda=False) == [Need(TRANSLATOR, PLAMO, True)]
 
 
 def test_the_card_s_capacity_comes_from_nvml(monkeypatch):
@@ -435,87 +413,67 @@ def test_the_card_s_capacity_comes_from_nvml(monkeypatch):
     assert place.card_total() == 6144 and devices.nvml_memory_mib() == 6144
 
 
-def test_ollama_is_not_asked_when_the_setup_check_found_it_down(tmp_path):
-    s = _settings(tmp_path, ollama_url="http://127.0.0.1:9")  # (were it asked, the netguard would refuse it)
-    assert place._translator_need(s, ask=False) == PLAMO
-    assert place._translator_need(_settings(tmp_path, translator_device="cpu")) == 0  # (nothing to ask)
-
-
-def test_the_translator_s_need_while_loaded_before_and_after(tmp_path, ollama):
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    assert place.translator_need(s) == PLAMO  # not loaded: as measured
-    ollama.loaded.add(PLAMO_NAME)
-    size = 3_000_000_000 // place.MiB  # (the fake's size)
-    need = round(size * place.RUNNER_SHARE)
-    assert place.translator_need(s) == need  # loaded: /api/ps, the runner's share
-    ollama.loaded.clear()
-    assert place.translator_need(s) == round(size * place.RUNNER_SHARE)  # learnt
-    assert not ollama.loads  # nothing was loaded to find out
-
-
-def test_a_known_translator_of_the_size_it_was_measured_at_needs_what_was_measured(tmp_path, ollama):
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 1823 * place.MiB + 512 * 1024
-    assert place.translator_need(s) == PLAMO  # (what its load was measured to add, not its size)
-    ollama.loaded.clear()
-    assert place.translator_need(s) == PLAMO
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 1900 * place.MiB  # (a server with another cache: what that one was measured to add)
-    place.translator_need(s)
-    ollama.loaded.clear()
-    assert place.translator_need(s) == PLAMO_WINDOW
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.size = 2500 * place.MiB  # (another build, larger than every cache measured: its size, the runner's share)
-    place.translator_need(s)
-    ollama.loaded.clear()
-    assert place.translator_need(s) == round(2500 * place.RUNNER_SHARE)
-
-
-# what loading PLaMo added to the card's used memory and /api/ps's size, by the server's KV cache and window cache
-# (Ollama 0.40.16, measured 2026-11-20): (KV type, full window) -> (MiB added, /api/ps bytes)
-MEASURED = {("q8_0", False): (1933, 1912550194), ("q8_0", True): (2065, 2050500853),
-            ("f16", False): (2009, 1972759429), ("f16", True): (2229, 2203446149)}
+def test_the_translator_needs_nothing_on_the_processor_or_with_a_gpu_the_engine_could_not_use(tmp_path):
+    """``translator_device`` "cpu", or a GPU the engine found it could not use this session
+    (`llama_server.gpu_unusable`: every later launch on the processor): the model needs nothing on the card, and the
+    judgement counts none."""
+    s = _settings(tmp_path)
+    assert place._translator_need(_settings(tmp_path, translator_device="cpu")) == 0
+    assert place.needs(_settings(tmp_path, translator_device="cpu"), cuda=False) == []
+    assert place.translator_need(s) == PLAMO and not place.translator_on_processor()
+    llama_server.mark_gpu_unusable("CUDA error: the provided PTX was compiled with an unsupported toolchain")
+    assert place.translator_need(s) == 0 and place._translator_need(s, ("f16", True)) == 0
+    assert place.needs(s, cuda=False) == [] and TRANSLATOR not in [n.part for n in place.needs(s, cuda=False)]
+    assert place.needs(_settings(tmp_path, translator_device="gpu"), cuda=False) == []  # (the GPU asked for: none)
+    assert place.translator_on_processor()  # (`translate.models.on_gpu` gives its launches the processor)
+    llama_server.forget_gpu_unusable()
+    assert place.translator_need(s) == PLAMO and not place.translator_on_processor()
 
 
 def test_plamo_is_counted_as_measured_for_each_kv_cache_and_window_cache():
-    for cache, (added, size) in MEASURED.items():
-        counted, ps = place.known_translator(PLAMO_NAME, 8192, cache)
-        assert added <= counted < added + 10 and counted % 10 == 0, cache  # (rounded up to 10 MiB, no further)
-        assert size // place.MiB < ps and ps - size / place.MiB < 1, cache  # (/api/ps's size, rounded up)
-    assert place.known_translator(PLAMO_NAME, 8192, ("q4_0", True)) == (2230, 2102)  # (a type not measured: f16's)
+    """The figures measured with the engine (q8_0 and the full window: 1,967 MiB) and those kept from Ollama's loads
+    until measured again, rounded up to 10 MiB; a KV type not measured counts as the model's largest."""
+    table = KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)]
+    assert table == {("q8_0", True): 1970, ("q8_0", False): 1940, ("f16", False): 2010, ("f16", True): 2230}
+    for cache, mib in table.items():
+        assert place.known_translator(PLAMO_NAME, 8192, cache) == mib and mib % 10 == 0, cache
+    assert place.known_translator(PLAMO_NAME, 8192, ("q4_0", True)) == 2230  # (a type not measured: the largest)
     assert place.known_translator(PLAMO_NAME, 4096, ("q8_0", False)) is None  # (another context: not measured)
-    for cache in MEASURED:
-        assert place.known_translator("qwen3.5:4b", 16384, cache) == (3940, 3203)  # (no windowed layers)
+    assert place.known_translator("someones-model:7b", 8192, ("q8_0", True)) is None
+    for cache in table:
+        assert place.known_translator("qwen3.5:4b", 16384, cache) == 3130  # (no windowed layers: the same)
 
 
-@pytest.mark.parametrize("cache", list(MEASURED))
-def test_before_it_loads_plamo_needs_what_it_adds_on_the_server_it_runs_on(tmp_path, monkeypatch, ollama, cache):
-    """The window cache counted once, at its real size: the server's own (as TASlation started it, else as its
-    variables say)."""
+@pytest.mark.parametrize("cache", list(KNOWN_TRANSLATORS[(PLAMO_NAME, 8192)]))
+def test_plamo_needs_what_its_launch_adds_with_the_engine_s_caches(tmp_path, monkeypatch, cache):
+    """The window cache counted once, at its real size: the launch's own (`server_cache`)."""
     monkeypatch.setattr(place, "server_cache", lambda settings: cache)
-    s = _settings(tmp_path, ollama_url=ollama.url)
-    assert place.translator_need(s) == place.known_translator(PLAMO_NAME, 8192, cache)[0]
+    s = _settings(tmp_path)
+    assert place.translator_need(s) == place.known_translator(PLAMO_NAME, 8192, cache)
     assert place._translator_need(s, ("q8_0", False)) == PLAMO  # (a cache given: that one's)
 
 
-def test_a_model_of_the_reader_s_own_is_counted_by_its_file_until_seen_loaded(tmp_path, monkeypatch, ollama):
-    s = _settings(tmp_path, ollama_url=ollama.url, translator_model="someones-model:7b")
-    assert place.translator_need(s) is None  # (its file not listed with a size: not known, not counted)
-    monkeypatch.setattr(place, "_file_mib", lambda translator, name: 2000)
-    assert place.translator_need(s) == round(2000 * place.UNKNOWN_SHARE)
-    ollama.loaded.add("someones-model:7b")
-    ollama.share = 0.5  # (split by the server: the need is all of it)
-    assert place.translator_need(s) == round(3_000_000_000 // place.MiB * place.RUNNER_SHARE)
+def test_the_server_cache_is_the_engine_s_launch_on_the_gpu(tmp_path, monkeypatch):
+    """q8_0 on a GPU of 6 GB or less, f16 above (`llama_server.default_kv_cache`), the full window unless
+    ``translator_window_cache`` is "off" - as `llama_server.Launch.make` decides them."""
+    for small, kv in ((True, "q8_0"), (False, "f16")):
+        monkeypatch.setattr(llama_server, "small_gpu", lambda small=small: small)
+        assert REAL_SERVER_CACHE(_settings(tmp_path)) == (kv, True)
+        assert REAL_SERVER_CACHE(_settings(tmp_path, translator_window_cache="on")) == (kv, True)
+        assert REAL_SERVER_CACHE(_settings(tmp_path, translator_window_cache="off")) == (kv, False)
 
 
-def test_ollama_down_is_a_model_not_loaded(tmp_path):
-    s = _settings(tmp_path, ollama_url="http://127.0.0.1:9")
-    netguard.install(allowed_ports={9}, audit_hook=False)
-    try:
-        assert place.translator_need(s) == PLAMO
-    finally:
-        netguard.uninstall()
+def test_a_context_not_measured_is_counted_by_the_model_s_file(tmp_path):
+    """The chat model at a context of the person's own (``translator_num_ctx``) was not measured: its file's size times
+    `UNKNOWN_SHARE`; a model of the person's own is not served (the target language's model is counted)."""
+    from taslation.translate.models import QWEN as CHAT
+
+    s = _settings(tmp_path, target_language="Turkish", translator_num_ctx=32768)
+    assert place.translator_need(s) == round(CHAT.size_bytes / place.MiB * place.UNKNOWN_SHARE)
+    assert place.translator_need(_settings(tmp_path, target_language="Turkish", translator_num_ctx=16384)) == QWEN
+    assert place.translator_need(_settings(tmp_path, translator_model="someones-model:7b")) == PLAMO
+    for gone in ("_learnt", "known_for_size", "RUNNER_SHARE", "_file_mib"):
+        assert not hasattr(place, gone), gone
 
 
 # ------------------------------------------------------------------ the settings
@@ -576,7 +534,7 @@ def test_a_command_takes_the_processor_s_way_without_asking_and_keeps_it(tmp_pat
     once, the first time it is wanted."""
     asked = []
     monkeypatch.setattr(place, "gather", lambda settings=None: asked.append(1) or _card(EDGE - 196))
-    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs())
+    monkeypatch.setattr(place, "needs", lambda settings, cuda=None: _needs())
     plan = place.plan_for(_settings(tmp_path))
     assert plan.cpu == (READERS,) and plan.why == place.PROCESSOR and place.session() is plan
     assert place.plan_for(_settings(tmp_path)) is plan and asked == [1]
@@ -616,8 +574,8 @@ def test_cpt_goes_where_the_plan_has_it_by_the_readers_setting_and_its_own_failu
     assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=False) == Placement("cpu", place.NO_CUDA)
     with_cpt = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
     place.settle(judge(_card(), with_cpt))
-    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, 1794)  # (the 6 GB card: all of it)
-    place.settle(judge(_card(4524), with_cpt))  # (a card of 4.4 GB: CPT on the processor, the graphs kept)
+    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, 1894)  # (the 6 GB card: all of it)
+    place.settle(judge(_card(EDGE + 404), with_cpt))  # (a card of 4424 MiB: CPT on the processor, the graphs kept)
     assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.PROCESSOR, 624)
     assert place.readers_placement(s, cuda=True) == Placement("gpu", place.ROOM, 624)
     place.settle(judge(_card(), _needs()))  # (not counted: CPT not installed at the start, or set by hand)
@@ -1020,52 +978,57 @@ def test_a_failure_of_one_reader_puts_both_on_the_cpu_for_the_session(tmp_path, 
     assert len(fake_readers.asked) == 1 and ocr.charspot.device == "cpu"  # never placed again this session
 
 
-def test_a_load_of_the_translation_model_lets_nothing_go(tmp_path, fake_readers, ollama):
-    """The model was counted whole beside the rest at the start, and Ollama loads it whole there: nothing is let go
-    before a load, nothing decided after it."""
+@pytest.fixture
+def engine(monkeypatch):
+    """A fake llama-server and the stand-in engine over it (tests/fake_engine.py): nothing is started; what it saw."""
+    from fake_engine import FakeEngine
+    from fake_llama_server import FakeLlamaServer
+
+    monkeypatch.setattr(llama_server, "small_gpu", lambda: True)  # (no look at this computer's card)
+    with FakeLlamaServer() as fake:
+        yield FakeEngine(fake)
+
+
+def _translator(tmp_path, engine, model: str):
+    from taslation.translate.models import make_translator
+
+    return make_translator(_settings(tmp_path, translator_device="gpu"), model, engine=engine)
+
+
+def test_a_start_of_the_translation_model_lets_nothing_go(tmp_path, fake_readers, engine):
+    """The model was counted whole beside the rest at the start, and the engine starts it whole there: nothing is let
+    go before a start, nothing decided after it."""
     from taslation.pipeline import Pipeline
-    from taslation.translate import OllamaTranslator
 
     ocr = readers.Readers(tmp_path, 0, settings=_settings(tmp_path))
-    tr = OllamaTranslator(ollama.url, "qwen3.5:4b", timeout=10.0)
+    tr = _translator(tmp_path, engine, "qwen3.5:4b")
     p = Pipeline(_settings(tmp_path, cache_enabled=False, art_erase="off", detect_model="off"), ocr=ocr, translator=tr)
     assert p.translator is tr and not hasattr(tr, "before_load")
     tr.ensure_loaded()
-    assert ollama.loads and ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and fake_readers.asked == ["auto"]
+    assert engine.starts == 1 and engine.launches[0].gpu
+    assert ocr.charspot.device == "cuda" and ocr._nar.device == "cuda" and fake_readers.asked == ["auto"]
 
 
-def test_a_streamed_request_is_a_request_to_its_end(tmp_path, ollama):
-    from taslation.translate import OllamaTranslator
-
-    ollama.between = 0.02
-    tr = OllamaTranslator(ollama.url, "qwen3.5:4b", timeout=10.0)
+def test_a_streamed_request_is_a_request_to_its_end(tmp_path, engine):
+    engine.fake.between = 0.02
+    tr = _translator(tmp_path, engine, "qwen3.5:4b")
     seen = []
     tr.translate_page(["はい", "いいえ", "そう"], on_item=lambda i, text: seen.append(place._translating),
                       cancel=threading.Event())
     assert seen == [1, 1, 1] and place._translating == 0
 
 
-def test_plamo_s_lines_are_requests_and_its_warm_up_none(monkeypatch):
-    from taslation.translate.plamo import PlamoTranslator
-
-    tr = PlamoTranslator("http://127.0.0.1:9", timeout=1.0)
+def test_plamo_s_lines_are_requests_and_its_warm_up_none(tmp_path, engine):
+    """Counted as the server computes them (`place.translating`): each of PLaMo's requests, in one piece or streamed;
+    its warm-up starts the engine and sends nothing."""
+    tr = _translator(tmp_path, engine, PLAMO_NAME)
     seen = []
-
-    def request(path, payload=None, timeout=None):
-        seen.append((bool(payload.get("prompt")), place._translating))
-        return {"response": "EN", "done": True}
-
-    def stream(path, payload, on_text, cancel=None, on_slow=None, timeout=None, **_bounds):
-        seen.append((bool(payload.get("prompt")), place._translating))
-        return {"message": {"content": "EN"}, "done": True}
-
-    monkeypatch.setattr(tr, "_request", request)
-    monkeypatch.setattr(tr, "_stream", stream)
-    monkeypatch.setattr(tr, "ensure_loaded", lambda cancel=None, on_slow=None, quiet=False: None)
+    engine.fake.answer = lambda path, body: seen.append((path, place._translating)) or "EN"
     tr.warm_up()
-    tr._generate("a prompt", 16)
-    tr._generate("a prompt", 16, cancel=threading.Event())
-    assert seen == [(False, 0), (True, 1), (True, 1)] and place._translating == 0
+    assert engine.starts == 1 and seen == []
+    assert tr._generate("a prompt", 16) == "EN"
+    assert tr._generate("a prompt", 16, cancel=threading.Event()) == "EN"
+    assert seen == [("/completion", 1), ("/completion", 1)] and place._translating == 0
 
 
 # ------------------------------------------------------------------ where it is said
@@ -1162,7 +1125,7 @@ def test_without_loaded_readers_the_plan_is_asked_now(tmp_path, monkeypatch):
     assert place.session().why == place.NO_GPU  # (made by the row above: the suite's facts are none)
     place.reset()
     monkeypatch.setattr(place, "gather", lambda settings=None: _card())
-    monkeypatch.setattr(place, "needs", lambda settings, cuda=None, ask=True: _needs())
+    monkeypatch.setattr(place, "needs", lambda settings, cuda=None: _needs())
     row = _ocr_row(s)
     assert row.device == "gpu" and row.gpu == GPU
     old = SimpleNamespace(settings=None)  # (readers loaded without settings, as a caller of before)
@@ -1450,45 +1413,49 @@ def test_the_readers_read_the_same_on_either_device(device, real_readers, sample
             assert abs(ca.score - cb.score) < 1e-4
 
 
-# ------------------------------------------------------------------ the window cache of the Ollama TASlation starts
+# ------------------------------------------------------------------ the window cache of the engine TASlation starts
 def test_the_window_cache_is_the_settings_file_s_alone_and_the_report_says_what_the_server_got(hidden_root, tmp_path,
                                                                                                monkeypatch):
     """``translator_window_cache`` left the System page: a file that sets it loads and the dialog neither shows nor writes
     it; what the server TASlation started got is in Copy a report's server line (`ui.report`), not on the page."""
-    from taslation import errorlog, ollama_start
-    from taslation.ollama_start import WHY_SET, WHY_SETTING, ServerSetup
+    from fake_engine import FakeEngine
+
+    from taslation.translate import models
     from taslation.ui import report
     from taslation.ui.dialogs import settings as dlg
 
     monkeypatch.setattr(dlg, "place_window", lambda win, parent=None: None)
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama: not asked in the tests")
-    monkeypatch.setattr(ollama_start, "own_server", lambda url: None)
+    monkeypatch.setattr(llama_server, "small_gpu", lambda: True)  # (no look at this computer's card)
     path = tmp_path / "taslation.toml"
     path.write_text('translator_window_cache = "off"\n', encoding="utf-8")
     in_force = Settings.from_toml(path).with_overrides(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
     assert in_force.translator_window_cache == "off" and in_force.ignored_keys == ()
     d = dlg.SettingsDialog(hidden_root, in_force)
     assert "translator_window_cache" not in d.values() and not hasattr(d.system, "window_cache")
-    s = _settings(tmp_path)
-    translator = SimpleNamespace(model="m", _loaded=lambda model: None)
-    app = SimpleNamespace(settings=s, pipeline=None)
-    for setup, said in ((None, "its own settings"),
-                        (ServerSetup("q8_0", True, "256", WHY_SETTING), "cloud features off; window cache on"),
-                        (ServerSetup("f16", False, "0", WHY_SETTING), "cloud features off; window cache off"),
-                        (ServerSetup("f16", False, "0", WHY_SET), "cloud features off; window cache off"),
-                        (ServerSetup("q8_0", False, "0", "readers"), "cloud features off; window cache off")):
-        monkeypatch.setattr(ollama_start, "setup_of", lambda url, state_dir=None, setup=setup: setup)
-        assert devices._translator_device(s, translator, GPU).models == ("m",)  # (the page names the model alone)
-        server = next(line for line in report.program_lines(app) if line.startswith("server = "))
-        assert f"; {said}; " in server, server
+    for window, said in (("auto", "full window on"), ("on", "full window on"), ("off", "full window off")):
+        s = _settings(tmp_path / window, translator_window_cache=window, translator_device="gpu")
+        engine = FakeEngine(SimpleNamespace(url="http://127.0.0.1:52011", port=52011))
+        monkeypatch.setattr(models, "engines", lambda engine=engine: [engine])
+        translator = models.make_translator(s, PLAMO_NAME, engine=engine)
+        engine.serve(translator.launch)  # (served: nothing is started)
+        row = devices._translator_device(s, translator, GPU)
+        assert row.models == (devices.translator_name(PLAMO_NAME),) and row.device == "gpu"  # (the model alone)
+        server = next(line for line in report.program_lines(SimpleNamespace(settings=s, pipeline=None))
+                      if line.startswith("server = "))
+        assert f" on the GPU, context 8192, KV cache q8_0, {said}" in server, server
 
 
 def test_the_window_cache_is_the_setting_s_alone_and_counted_at_its_real_size(tmp_path, monkeypatch):
-    """The server's window cache is never dropped for the room: it is as ``translator_window_cache`` says (or the
-    computer's own variable), and the judgement at the start counts the model with it."""
-    from taslation import ollama_start
+    """The server's window cache is never dropped for the room: it is as ``translator_window_cache`` says, in the
+    engine's launch and in the judgement at the start, which counts the model with it."""
+    from taslation.translate.models import PLAMO as MODEL, launch_for
 
     monkeypatch.setattr(place, "gather", lambda *a, **k: pytest.fail("the room was asked for the window cache"))
-    assert ollama_start.window_choice(_settings(tmp_path)) is True
-    assert ollama_start.window_choice(_settings(tmp_path, translator_window_cache="on")) is True
-    assert ollama_start.window_choice(_settings(tmp_path, translator_window_cache="off")) is False
+    monkeypatch.setattr(llama_server, "small_gpu", lambda: True)  # (a card of 6 GB or less: q8_0)
+    monkeypatch.setattr(place, "server_cache", REAL_SERVER_CACHE)
+    for window, full, need in (("auto", True, PLAMO_WINDOW), ("on", True, PLAMO_WINDOW), ("off", False, PLAMO)):
+        s = _settings(tmp_path, translator_window_cache=window)
+        assert launch_for(s, MODEL, gpu=True).full_window is full
+        assert launch_for(s, MODEL, gpu=True).cache_ram_mib == (llama_server.CACHE_RAM_WITH_WINDOW if full
+                                                                 else llama_server.CACHE_RAM_OFF)
+        assert place.translator_need(s) == need

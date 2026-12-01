@@ -44,8 +44,7 @@ TEMPLATES: dict[str, str] = {
     "ollama.reported_error": "Le programme de traduction a donné une réponse que TASlation n'a pas pu utiliser. Appuyez sur Traduire pour réessayer.",
     "ollama.broke_off": "Le programme de traduction a donné une réponse que TASlation n'a pas pu utiliser. Appuyez sur Traduire pour réessayer.",
     "ollama.bad_answer": ("Le programme de traduction a donné une réponse que TASlation n'a pas pu utiliser. Appuyez sur Traduire pour réessayer."),
-    "ollama.not_loopback": ("l'URL d'Ollama doit être une adresse http(s) de bouclage (cet ordinateur) ; reçu : "
-                            "« {url} »"),
+    "ollama.not_loopback": "l'adresse du programme de traduction doit être une adresse http de bouclage (cet ordinateur) ; reçu : « {url} »",
     "ollama.slow": "Le programme de traduction tarde à répondre (il se charge peut-être encore). Arrêter annule cette page.",
     "ollama.no_answer": "Le programme de traduction n'a pas répondu pendant {seconds:.0f} s ; TASlation lui redemande.",
     "ollama.restarting": "Le programme de traduction ne répond toujours pas ; TASlation le redémarre...",
@@ -53,25 +52,15 @@ TEMPLATES: dict[str, str] = {
                              "redémarrez TASlation), puis appuyez sur Traduire."),
     "ollama.loaded": "Traducteur prêt.",
     "ollama.loading": "Préparation du traducteur...",
-    "ollama.partly_on_gpu": "Seuls {percent} % du traducteur tiennent sur la carte graphique : la traduction sera lente. Fermez les autres programmes qui utilisent la carte graphique.",
+    "ollama.gpu_unusable": "La traduction tourne sur le processeur, car le programme de traduction n'a pas pu utiliser la carte graphique (son pilote est peut-être trop ancien). La traduction est plus lente.",
     "translator.failed": "{detail}",
     "ocr.model_missing": ("La partie qui lit le japonais est absente. Double-cliquez sur install.cmd dans le dossier de TASlation. Les pages déjà traduites s'affichent toujours."),
     "ocr.error": "{detail}",
     "ocr.one_reader": "La lecture du japonais fonctionne en version de base. Double-cliquez sur install.cmd pour l'améliorer.",
     "layout.classical": "Le texte sur le dessin est recherché de façon basique. Double-cliquez sur install.cmd pour en trouver davantage.",
-    "health.ollama_down": ("Le programme de traduction ne tourne pas, les nouvelles pages ne peuvent donc pas être traduites. TASlation essaie de le démarrer à la page suivante ; si cela persiste, redémarrez le PC. Les pages déjà traduites restent lisibles."),
     "health.ollama_not_installed": "Le programme de traduction n'est pas installé. Double-cliquez sur install.cmd dans le dossier de TASlation.",
     "health.ollama_no_answer": ("Le programme de traduction n'a pas démarré. Redémarrez le PC, puis rouvrez TASlation. Les pages déjà traduites restent lisibles."),
-    "health.model_missing": ("Le modèle de traduction {model} n'est pas installé. Exécutez de nouveau install.cmd "
-                             "pour l'installer."),
-    "health.chosen_model_missing": ("Le modèle {model} choisi dans les réglages n'est pas installé dans Ollama. "
-                                    "Exécutez dans un terminal : {command}"),
     "health.ocr_missing": ("La partie qui lit le japonais est absente. Double-cliquez sur install.cmd dans le dossier de TASlation. Les pages déjà traduites s'affichent toujours."),
-    "health.other_model": ("{wanted} n'est pas installé dans Ollama ; traduction avec {used} en attendant. Exécutez "
-                           "de nouveau install.cmd pour installer {wanted}."),
-    "health.chosen_other_model": ("{wanted}, choisi dans les réglages, n'est pas installé dans Ollama ; traduction "
-                                  "avec {used} en attendant. Pour installer {wanted}, exécutez dans un terminal : "
-                                  "{command}"),
     "pipeline.no_text": "Pas de texte sur cette page.",
     "rename.unreadable": "{path} ne peut pas être lu. Sortez-le de {folder}, puis réessayez.",
     "rename.busy": "{path} ne peut pas être ouvert pour l'instant. Fermez le programme qui le retient, puis réessayez.",

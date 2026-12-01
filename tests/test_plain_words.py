@@ -28,9 +28,10 @@ ALL = ("en", *LANGUAGES)
 SEEN_BY_EVERY_READER = ("pipeline.from_cache", "pipeline.translated",
                         "pipeline.to_review", "pipeline.no_content", "pipeline.no_text", "ollama.unreachable", "ollama.http_error",
                         "ollama.timeout", "ollama.connection_failed", "ollama.bad_json", "ollama.reported_error", "ollama.broke_off",
-                        "ollama.bad_answer", "ollama.slow", "ollama.loaded", "ocr.model_missing", "health.ocr_missing", "health.ollama_down",
-                        "health.ollama_not_installed", "health.ollama_no_answer", "viewer.gone", "viewer.no_area", "viewer.api_failed",
-                        "viewer.window_api_failed", "viewer.empty_rect")
+                        "ollama.bad_answer", "ollama.slow", "ollama.loaded", "ollama.gpu_unusable", "ocr.model_missing",
+                        "health.ocr_missing", "health.ollama_not_installed", "health.ollama_no_answer",
+                        "translator.model_missing", "translator.other_model", "viewer.gone", "viewer.no_area",
+                        "viewer.api_failed", "viewer.window_api_failed", "viewer.empty_rect")
 JARGON = ("ollama", "ocr", "cache", "http", "json", "fingerprint", "hwnd", "printwindow", "{call}", "{path}", "{url}", "{pid}", "pip ")
 
 

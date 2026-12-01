@@ -514,20 +514,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "ru": "Заливка бумагой", "tr": "Kâğıt dolgusu", "id": "Isian kertas", "vi": "Tô màu giấy", "zh": "纸色填充",
         "zh-tw": "紙色填充", "ko": "종이색 채우기", "th": "เติมสีกระดาษ",
     },
-    "Ollama": {"ja": "Ollama", "es": "Ollama", "pt": "Ollama", "fr": "Ollama", "de": "Ollama", "it": "Ollama", "nl": "Ollama", "pl": "Ollama", "ru": "Ollama", "tr": "Ollama", "id": "Ollama", "vi": "Ollama", "zh": "Ollama", "zh-tw": "Ollama", "ko": "Ollama", "th": "Ollama"},
-    "Ollama is not answering": {
-        "ja": "Ollama が応答しません", "es": "Ollama no responde", "pt": "O Ollama não responde", "fr": "Ollama ne répond pas",
-        "de": "Ollama antwortet nicht", "it": "Ollama non risponde", "nl": "Ollama antwoordt niet", "pl": "Ollama nie odpowiada",
-        "ru": "Ollama не отвечает", "tr": "Ollama yanıt vermiyor", "id": "Ollama tidak menjawab", "vi": "Ollama không phản hồi",
-        "zh": "Ollama 没有响应", "zh-tw": "Ollama 沒有回應", "ko": "Ollama가 응답하지 않습니다", "th": "Ollama ไม่ตอบสนอง",
-    },
-    "Ollama does not say": {
-        "ja": "Ollama からはわかりません", "es": "Ollama no lo dice", "pt": "O Ollama não informa", "fr": "Ollama ne le dit pas",
-        "de": "Ollama sagt es nicht", "it": "Ollama non lo dice", "nl": "Ollama zegt het niet", "pl": "Ollama tego nie podaje",
-        "ru": "Ollama не сообщает", "tr": "Ollama bunu söylemiyor", "id": "Ollama tidak memberi tahu",
-        "vi": "Ollama không cho biết", "zh": "Ollama 没有提供", "zh-tw": "Ollama 沒有提供", "ko": "Ollama가 알려 주지 않습니다",
-        "th": "Ollama ไม่ได้บอก",
-    },
     "Not loaded now": {
         "ja": "今は読み込まれていません", "es": "No está cargado ahora", "pt": "Não está carregado agora",
         "fr": "Pas chargé pour l'instant", "de": "Jetzt nicht geladen", "it": "Non caricato ora", "nl": "Nu niet geladen",

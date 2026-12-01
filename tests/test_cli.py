@@ -174,16 +174,6 @@ def test_cache_path(capsys, tmp_path):
     assert str(tmp_path) in capsys.readouterr().out
 
 
-def test_non_loopback_ollama_url_is_a_config_error(capsys):
-    assert main(["--ollama-url", "http://example.com:11434", "cache", "list"]) == 2
-    assert "loopback" in capsys.readouterr().err
-
-
-def test_bad_port_is_a_config_error(capsys):
-    assert main(["--ollama-url", "http://127.0.0.1:abc", "cache", "list"]) == 2
-    assert "port" in capsys.readouterr().err
-
-
 def test_guard_is_installed_by_main():
     main(["cache", "list"])
     assert netguard.is_installed()
@@ -194,17 +184,32 @@ def test_windows_command(capsys):
     assert main(["windows"]) == 0
 
 
-def test_doctor_runs(capsys):
-    """Doctor's look at Ollama goes to a fake server on a port of its own (with the default URL it went to Ollama's
-    usual port on this computer, the person's own server there)."""
-    from fake_ollama import FakeOllama
+def test_doctor_runs(tmp_path, monkeypatch, capsys):
+    """Doctor's look at the translation engine goes to a stand-in (tests/fake_engine.py) over a fake server on a port
+    of its own, its program a file of its own (``engine_path``): nothing is started, and this computer's install is
+    never looked at."""
+    from fake_engine import FakeEngine, install_model, use_engine
+    from fake_llama_server import FakeLlamaServer
 
-    with FakeOllama() as server:
-        rc = main(["--ollama-url", server.url, "doctor"])
+    from taslation import llama_server
+    from taslation.translate.models import PLAMO
+
+    program = tmp_path / "engine" / llama_server.EXE_NAME
+    program.parent.mkdir()
+    program.write_bytes(b"MZ")
+    config = tmp_path / "taslation.toml"
+    config.write_text(f"engine_path = '{program}'\ntranslator_device = \"cpu\"\n", encoding="utf-8")
+    install_model(monkeypatch, tmp_path / "models", PLAMO)
+    with FakeLlamaServer() as server:
+        engine = use_engine(monkeypatch, FakeEngine(server))
+        monkeypatch.setattr(llama_server, "finish_all", lambda: [line for line in (engine.finish(),) if line])
+        rc = main(["--config", str(config), "--models-dir", str(tmp_path / "models"), "doctor"])
     out = capsys.readouterr().out
     assert rc in (0, 1)
-    assert "Network guard: ON" in out and f"Ollama: reachable at {server.url}" in out
-    assert not any("messages" in r for r in server.requests)  # (a look: nothing translated)
+    assert "Network guard: ON (loopback:none yet only; 0 attempt(s) blocked)" in out
+    assert f"Translation program: {program}" in out and f"  answers: {PLAMO.id!r} on the processor, started in " in out
+    assert out.splitlines()[-2] == llama_server.STOPPED and engine.starts == engine.stops == 1
+    assert not server.requests  # (a look: nothing translated)
 
 
 def test_the_window_starts_with_auto_on_unless_told_otherwise(monkeypatch):

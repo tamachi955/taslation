@@ -1339,9 +1339,9 @@ def foot_rows(app: Any) -> list[pn.Row]:
     """The right pane's foot (`right_rows`), from its top down, each row of one height whatever it says
     (`pn.Row.alike`): the line of the page filling in ("This page: 3 of 8 lines"; its room kept, empty, while no page
     fills in), the mode (TASlation's own window hidden: editing or Reader mode), where the translator runs - and the
-    readers, where they run elsewhere - ("not loaded yet" until Ollama's log said), the viewer followed (its title
-    shortened in the middle to one line) or none, then - a spare row, left out where the band is short - the target
-    language and the book's name (shortened in the middle)."""
+    readers, where they run elsewhere - ("not loaded yet" until the engine serves the model), the viewer followed (its
+    title shortened in the middle to one line) or none, then - a spare row, left out where the band is short - the
+    target language and the book's name (shortened in the middle)."""
     from . import see_edit
 
     dpi = int(getattr(app, "_see_dpi", st.BASE_DPI))

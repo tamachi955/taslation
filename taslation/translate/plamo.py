@@ -1,27 +1,29 @@
-"""Translation with PLaMo 3 Translate 2B (Preferred Networks) through the local Ollama: TASlation's default translator
-for every target language it writes (`taslation.translate.models`).
+"""Translation with PLaMo 3 Translate 2B (Preferred Networks) through the translation engine TASlation starts
+(`taslation.llama_server`): TASlation's default translator for every target language it writes
+(`taslation.translate.models`).
 
 PLaMo 3 Translate is a translation model, not an instruction model. It takes one text at a time in its own prompt
 format, PFML3 (its README, "PFML3 Prompt Format"): a ``translation`` dataset tag, optional reference ``context``,
 earlier source/translation pairs, a ``glossary`` for the text, then the text and the language to write, and it answers
-with the bare translation. Ollama renders the model's own chat template for /api/chat; the template in the file of the
-revision pinned first could not be given the target language that way (it fell back to Japanese), and the one in the
-file pinned since 2026-11-14 takes it from a ``[plamo-translate]`` system message and builds the same prompt as
-`pfml_prompt` (checked for plain, context, history and glossary inputs). The prompt is built here by hand all the same
-and sent to /api/generate with ``raw: true``, as PFN recommend for applications, so no template is used; the
-beginning-of-sequence token, which raw mode does not add, comes first, and the answer is stopped at the next
-``<|plamo:tag|>`` or ``<|plamo:bos|>``.
+with the bare translation. The model's own chat template (in the file pinned since 2026-11-14 it takes the target
+language from a ``[plamo-translate]`` system message and builds the same prompt as `pfml_prompt`, checked for plain,
+context, history and glossary inputs) is not used: the prompt is built here by hand, as PFN recommend for
+applications, and sent to the server's raw completion (``POST /completion``, `llama_http.Client.complete`), which
+renders no template. `pfml_prompt` begins with the beginning-of-sequence token, as the model's prompt does; the server
+puts that token before every prompt itself, so it is taken off at the send (`llama_http.without_bos`) and the model
+sees it once. The answer is stopped at the next ``<|plamo:tag|>`` or ``<|plamo:bos|>``. Every request carries the
+model's sampling (`models.SAMPLING`: Ollama's defaults, which the requests had before).
 
 What the pipeline hands a translator maps to it like this:
 
 * the premises (the reader's series sheet as text: `Pipeline.premises`) -> ``context``, the same for every line of a
-  request, so that Ollama reuses the cached beginning of the prompt; a speaker the reader gave a line is added to it
+  request, so that the server reuses the cached beginning of the prompt; a speaker the reader gave a line is added to it
   for that line;
 * the earlier bubbles (the ``context`` pairs, the book's own lines before these) and the lines of this request done so
   far -> the earlier pairs, the oldest left out first when the prompt would not fit (`PROMPT_SHARE`). The pipeline and
   the backlog give it pairs that only grow, cut back rarely (``grows_context``, `base.GrowingContext`, cut
   earlier when a request would not fit after them: `context_fits`), so that a request's first prompt extends the
-  last prompt of the request before, which Ollama then does not compute again. A line done holds its pair as its
+  last prompt of the request before, which the server then does not compute again. A line done holds its pair as its
   request computed it (`_computed`, `base.SentPair`): a joined run one pair, a line per bubble, and the answer as the
   model wrote it; the request's ``computed`` list hands them to the caller's pairs (`base.grown_pairs`, which puts in
   the page's own line where the page sets it otherwise than by spaces and stray asterisks: a name respelt as the
@@ -40,7 +42,7 @@ What the pipeline hands a translator maps to it like this:
   (`FOLLOW_ALONE`: the next two), never past its page; not for the others, whose ``context`` stays the same from line
   to line;
 * a region's hint for the model (the facts' ``note``) -> a paragraph of its own in the ``context`` of that line,
-  after the speaker (`_hint`; that line's prompt then begins otherwise, and Ollama works it out anew);
+  after the speaker (`_hint`; that line's prompt then begins otherwise, and the server works it out anew);
   ``hint_support`` "sometimes", which the region editor says under the hint. Only the
   request of the line itself carries it: a run of bubbles joined into one request carries none (it would be the
   reference of the run's other bubbles as well), but when the joined answer does not split back and each bubble is
@@ -74,13 +76,13 @@ shortening and no alternatives (removed 2026-11-06). A line whose reply copied t
 for again by the pipeline (`base.ask_for_missing`); every request for a line this translator was asked for before goes
 with another sampling seed (`_draw`), so that it is a new draw, not the same answer again.
 
-Everything else is `OllamaTranslator`'s: the loopback-only connection without proxies, the model loaded on demand and
-released (`ensure_loaded`, `release`, `release_now`, `warm_up`, `gpu_share`, ``on_status``,
-``keep_alive``, the layers on the GPU ``num_gpu`` in every request and warm-up when it is set), Ollama
-started again when a request finds it gone (``revive``), the fixed ``seed`` of the evaluation tools, and the same
-`TranslationError` message codes; a model that is not installed is ``translator.model_missing`` when the target
-language chose it (``auto_model``). A request given ``cancel`` or ``on_slow`` is streamed, so that Stop ends it at
-once and a model still loading is noticed. No text of a book is ever put into an error.
+Everything else is `ChatTranslator`'s: the loopback-only connection without proxies, the engine serving the model
+on demand and stopped after it (`ensure_loaded`, `release`, `release_now`, `warm_up`, `gpu_share`, ``on_status``,
+``keep_alive``), the server started again when a request finds it gone (``revive``), the fixed ``seed`` of the
+evaluation tools, and the same `TranslationError` message codes; a model that is not installed is
+``translator.model_missing`` when the target language chose it (``auto_model``). A request given ``cancel`` or
+``on_slow`` is streamed, so that Stop ends it at once and a server that stopped answering is noticed. No text of a book
+is ever put into an error.
 """
 
 from __future__ import annotations
@@ -95,18 +97,19 @@ from .. import analysis
 from ..messages import Cancelled, Message
 from ..ocr import place as ocr_place
 from .base import CONTEXT_GROWS_TO, HINT_SOMETIMES, SentPair, TranslationError
+from .chat import KEEP_ALIVE, ChatTranslator, unloads_at_once
 from .continuation import MAX_JOINED, joined, runs, split_back
+from .llama_http import Answer, without_bos
 from .models import PLAMO, plamo_code
-from .ollama import KEEP_ALIVE, OllamaTranslator, _ignore
 from .renderings import learn, names_of
 
 TAG, MSG, KEY, VAL = "<|plamo:tag|>", "<|plamo:msg|>", "<|plamo:key|>", "<|plamo:val|>"
 INDEX, ITEM, BOS = "<|plamo:index|>", "<|plamo:item|>", "<|plamo:bos|>"
 STOPS = [TAG, BOS]  # where an answer ends: the next element, or the next sequence
 SOURCE_LANG = "ja"
-NUM_CTX = 8192  # Ollama's context for PLaMo: a line's prompt is ~1,200 tokens with 40 earlier pairs (1.9 GB in all)
+NUM_CTX = 8192  # PLaMo's context (its launch's): a line's prompt is ~1,200 tokens with 40 earlier pairs (1.9 GB in all)
 # the earlier pairs a request starts from, at most; the lines of the request done so far are added to them, never one
-# taken off the front: the prompts of a request then share their beginning, which Ollama computes once (cutting the
+# taken off the front: the prompts of a request then share their beginning, which the server computes once (cutting the
 # oldest pair at every line made each prompt new: prompt processing fell from 5,800 to 900 tokens a second). The
 # pipeline and the backlog give it pairs that only grow from request to request and are cut back rarely
 # (`base.GrowingContext`, ``grows_context``), never more than this
@@ -123,7 +126,7 @@ PROMPT_SHARE = 0.9
 ASKED_KEPT = 4096  # how many lines `_draw` remembers having been asked for (then it starts again)
 # the Japanese after a line given as its ``context`` (`_following`): the next line for a line that goes on in the
 # next bubble and was not joined with it, the next two for a line asked for alone (asked again); none for the
-# other lines, so that their ``context`` stays the same and Ollama reuses the prompt's beginning (a context that
+# other lines, so that their ``context`` stays the same and the server reuses the prompt's beginning (a context that
 # changed from line to line made the run 2.2 times as slow on OpenMantra). Tried there for the subjects and the
 # addressees a line leaves out, and not kept: the page's lines as every line's context (+0.20 chrF, 95 % interval
 # -0.37 to +0.81, the model's time per page 2.29 -> 4.54 s) and the next two lines as every line's (7 times as slow)
@@ -140,12 +143,12 @@ WARM_LEAST = 256
 WARM_STEP = 128
 WARM_STEP_MOST_S = 0.6  # a step that took longer (a slower machine): the warming stops after it
 # ... and what the server may hold is reckoned from this many of the translator's last prompts (`_held_now`): the
-# server keeps earlier prompts in RAM (``LLAMA_ARG_CACHE_RAM``, `ollama_start`) and computes a request from the one it
+# server keeps earlier prompts in RAM (``--cache-ram``, `llama_server.Launch`) and computes a request from the one it
 # shares most with; a warming where it held the beginning in one of them made the turn after it slower. A server that
 # keeps none (its settings unknown) is warmed less often than it could be, never more
 HELD_KEPT = 16
 WARM_TIMEOUT = 10.0  # seconds a warming step may take at most
-# the time a request's prompt is expected to take (`_expected_s`, the first byte's bound `ollama.NO_ANSWER_TIMES` it):
+# the time a request's prompt is expected to take (`_expected_s`, the first event's bound `chat.NO_ANSWER_TIMES` it):
 # the tokens the server does not hold of it times the seconds a prompt token took, the slowest of the last RATES_KEPT
 # requests that computed RATE_LEAST_TOKENS tokens or more
 RATES_KEPT = 8
@@ -326,7 +329,8 @@ def warm_steps(ends: Sequence[str], held: int, step: int = WARM_STEP) -> list[st
 def pfml_prompt(source: str, target: str, context: str = "", history: Sequence[tuple[str, str]] = (),
                 glossary: Sequence[tuple[str, str]] = (), source_lang: str = SOURCE_LANG) -> str:
     """The PFML3 prompt the model's chat template builds for these inputs, with the beginning-of-sequence token first
-    (Ollama's raw mode does not add it): *source* to translate into the language *target* (PLaMo's code, "en"), the
+    (as the model's prompt has it; the server puts it in itself, so the request takes it off: `without_bos`): *source*
+    to translate into the language *target* (PLaMo's code, "en"), the
     reference *context*, the earlier (source, translation) pairs *history* and the (source, rendering) pairs of the
     *glossary*. A pair with an empty side is left out. It begins with the last of `pfml_ends`."""
     parts = [BOS, TAG, "dataset", MSG, "translation"]
@@ -385,28 +389,30 @@ def glossary_for(notes: str, source: str, speaker: str = "") -> list[tuple[str, 
     return [p for p in sorted(out, key=lambda p: -len(p[0])) if not (p in seen or seen.add(p))]
 
 
-class PlamoTranslator(OllamaTranslator):
-    """PLaMo 3 Translate through raw PFML3 prompts (see the module's docstring). Takes what `OllamaTranslator` takes,
+class PlamoTranslator(ChatTranslator):
+    """PLaMo 3 Translate through raw PFML3 prompts (see the module's docstring). Takes what `ChatTranslator` takes,
     with its own context size (`NUM_CTX`); *history_pairs*: the earlier pairs a line carries at most."""
 
     name = "plamo"
     hint_support = HINT_SOMETIMES  # a region's hint is in its line's context, followed about half the time (above)
     uses_room = False  # a line goes with its context alone: nothing of a bubble's room (`translate_page`)
-    # the earlier pairs it is given only grow and are cut back rarely (`base.GrowingContext`): Ollama reuses a prompt's
-    # beginning only for a prompt that extends the one before it
+    # the earlier pairs it is given only grow and are cut back rarely (`base.GrowingContext`): the server reuses a
+    # prompt's beginning only for a prompt that extends the one before it
     grows_context = True
 
-    def __init__(self, url: str = "http://127.0.0.1:11434", model: str = PLAMO.id, timeout: float = 900.0,
+    def __init__(self, url: str | None = None, model: str = PLAMO.id, timeout: float = 900.0,
                  temperature: float = 0.2, num_ctx: int = NUM_CTX, target_language: str = "English",
                  slow_after: float = 20.0, keep_alive: Any = KEEP_ALIVE, seed: int | None = None,
-                 history_pairs: int = HISTORY_PAIRS, num_gpu: int | None = None):
+                 history_pairs: int = HISTORY_PAIRS, engine: Any = None, launch: Any = None,
+                 sampling: dict[str, Any] | None = None):
         super().__init__(url, model, timeout, temperature, num_ctx or NUM_CTX, target_language, slow_after, keep_alive,
-                         seed, num_gpu)
+                         seed, engine=engine, launch=launch, sampling=sampling)
         self.history_pairs = history_pairs
         self._asked: dict[str, int] = {}  # line -> how often it was asked for (`_draw`)
         self._asked_lock = threading.Lock()
         self._wrote = threading.local()  # (the last answer of this thread's request, as the model wrote it: `_written`)
-        # the evaluation tools' record of every request (Ollama's statistics): None in the app, a list to fill there
+        # the evaluation tools' record of every request (its statistics, in Ollama's keys and units): None in the
+        # app, a list to fill there
         self.stats_log: list[dict[str, Any]] | None = None
         # what the server may hold of this translator's requests, as far as it can tell (`_held_now`): the prompts of
         # the last HELD_KEPT of them that did not extend the one before, each with the answer the server wrote (a
@@ -450,73 +456,70 @@ class PlamoTranslator(OllamaTranslator):
         with self._asked_lock:
             self._asked = dict(draws)
 
-    def _options(self, max_tokens: int, offset: int = 0) -> dict[str, Any]:
-        options: dict[str, Any] = {"temperature": self.temperature,
-                                   "stop": list(STOPS), "num_predict": int(max_tokens)}
-        if self.num_ctx:
-            options["num_ctx"] = self.num_ctx
-        self._gpu_option(options)  # (only with ``num_gpu`` set: the server decides otherwise)
+    def _seed(self, offset: int = 0) -> int | None:
+        """The sampling seed of a request: the fixed ``seed`` plus *offset* (the tools), else none for the first draw
+        of a line and a random one for a line asked for again (another draw than the one before, whatever the server's
+        default)."""
         if self.seed is not None:
-            options["seed"] = int(self.seed) + int(offset)
-        elif offset:
-            options["seed"] = random.randrange(1, 2**31)  # another draw than the one before, whatever Ollama's default
-        return options
+            return int(self.seed) + int(offset)
+        if offset:
+            return random.randrange(1, 2**31)
+        return None
 
     def _generate(self, prompt: str, max_tokens: int, offset: int = 0, cancel: threading.Event | None = None,
                   on_slow: Callable[[float], None] | None = None) -> str:
-        """The model's answer to the raw *prompt*, at most *max_tokens* tokens, reserved tokens taken out. Streamed
-        when there is a *cancel* or an *on_slow* to serve (as `OllamaTranslator._chat` does)."""
+        """The model's answer to the raw *prompt*, at most *max_tokens* tokens, reserved tokens taken out (``POST
+        /completion``, the prompt's beginning-of-sequence token left to the server: `without_bos`). Streamed when
+        there is a *cancel* or an *on_slow* to serve (as `ChatTranslator._chat` does)."""
         halt = self._warm_halt
         if halt is not None:
             halt.set()  # (a request: a warming under way sends no more steps, `warm_prefix`)
-        self._used.add(self.model)
-        payload: dict[str, Any] = {"model": self.model, "prompt": prompt, "raw": True,
-                                   "options": self._options(max_tokens, offset),
-                                   "keep_alive": self.keep_alive}
-        sent = [False]  # (whether the prompt went out after the last load: what the server may hold of it)
+        seed = self._seed(offset)
+        sent = [False]  # (whether the prompt went out after the last start: what the server may hold of it)
 
         def load() -> None:
             sent[0] = False
             self.ensure_loaded(cancel, on_slow)
 
-        def send() -> tuple[dict[str, Any], str]:
+        def send() -> Answer:
             sent[0] = True
-            with ocr_place.translating():  # (counted as the model computes, to its end: `place.plain_beside_requests`)
-                if cancel is not None or on_slow is not None:
-                    data = self._stream("/api/generate", {**payload, "stream": True}, _ignore, cancel, on_slow,
-                                        first=self._no_answer_after(self._expected_s(prompt)),
-                                        between=self._silent_after())
-                    return data, str((data.get("message") or {}).get("content") or "")
-                data = self._request("/api/generate", {**payload, "stream": False})
-                return data, str(data.get("response") or "")
+            streamed = cancel is not None or on_slow is not None
+            # (counted as the model computes, to its end: `place.plain_beside_requests`)
+            with ocr_place.translating(), self._busy():
+                return self.client.complete(
+                    without_bos(prompt, BOS), max_tokens=int(max_tokens), temperature=self.temperature, seed=seed,
+                    stop=STOPS, sampling=self.sampling, cancel=cancel, on_slow=on_slow,
+                    first=self._no_answer_after(self._expected_s(prompt)) if streamed else None,
+                    between=self._silent_after() if streamed else None)
 
         try:
-            # (the model made sure of first; no answer: both asked again as the module `ollama` says)
-            data, raw = self._answer(send, cancel, load=load)
+            # (the model made sure of first; no answer: asked again as the module `chat` says)
+            answer = self._answer(send, cancel, load=load)
         except TranslationError:
             self._held_now(None)
-            self._unsure()  # (the next request asks Ollama whether the model is loaded)
+            self._unsure()  # (the next request looks at the server)
             raise
         except BaseException:
             if sent[0]:  # (cancelled: the server computes a prompt it has to its end, WARM_STEP)
                 self._held_now(prompt, prompt)
             raise
+        raw = answer.text
         self._held_now(prompt + raw, prompt)
         self._answered(self.model)
-        self.last_stats = {k: data.get(k) for k in ("prompt_eval_count", "eval_count", "prompt_eval_duration",
-                                                    "eval_duration", "total_duration", "done_reason")}
-        self._learn_rate(data)
+        self.last_stats = dict(answer.stats)
+        self._learn_rate(answer)
         if self.stats_log is not None:
             self.stats_log.append(dict(self.last_stats))
         self._wrote.text = clean(raw)
         # each line's spaces made one; the line breaks kept (a joined request answers one line per bubble)
         return "\n".join(" ".join(line.split()) for line in clean(raw).splitlines() if line.strip())
 
-    def _learn_rate(self, data: dict[str, Any]) -> None:
-        """The seconds a prompt token took in a request's statistics (*data*), kept for `_expected_s` when it computed
-        `RATE_LEAST_TOKENS` or more."""
+    def _learn_rate(self, answer: Answer) -> None:
+        """The seconds a prompt token took in a request (*answer*: the tokens the server computed, not the whole
+        prompt, and its time for them), kept for `_expected_s` when it computed `RATE_LEAST_TOKENS` or more."""
         try:
-            count, ns = int(data.get("prompt_eval_count") or 0), float(data.get("prompt_eval_duration") or 0)
+            count = int(answer.computed or 0)
+            ns = float(answer.stats.get("prompt_eval_duration") or 0)
         except (TypeError, ValueError):
             return
         if count >= RATE_LEAST_TOKENS and ns > 0:
@@ -532,8 +535,12 @@ class PlamoTranslator(OllamaTranslator):
         return tokens_about(prompt[self.held_of(prompt):]) * max(rates)
 
     def _lost(self) -> None:
-        """(`OllamaTranslator._lost`) And nothing is taken to be held by the server any more (`_holds`)."""
+        """(`ChatTranslator._lost`) And nothing is taken to be held by the server any more (`_holds`)."""
         super()._lost()
+        self._held_now(None)
+
+    def _started(self) -> None:
+        """(`ChatTranslator._started`) A server started anew holds no prompt of this translator's."""
         self._held_now(None)
 
     def _written(self) -> str:
@@ -642,8 +649,8 @@ class PlamoTranslator(OllamaTranslator):
         """What the server may hold after a request of this translator (`_holds`): *state* (the request's *prompt*, or
         all of *state* when not given, and what the server wrote after it) beside what it held before - in place of
         the last one when *prompt* extends it (the server's prompt grew) -, HELD_KEPT at most, the oldest going first
-        (as Ollama keeps a few earlier prompts in memory and computes a request from the one it shares most with); None:
-        nothing (a load, a request that failed)."""
+        (as the server keeps a few earlier prompts in RAM and computes a request from the one it shares most with);
+        None: nothing (a start, a request that failed)."""
         with self._holds_lock:
             if state is None:
                 self._holds = []
@@ -673,12 +680,9 @@ class PlamoTranslator(OllamaTranslator):
         longer one it held (measured: a turn's first request computed in full, 1.2 to 3.3 s). Its prompt and its answer are what they are without it: the warming sends
         what any request sends, asks for one token and keeps nothing of it, and draws nothing (`_draw`). In steps
         (`warm_steps`): *stop* set ends it before the next step, and the step under way, which the server computes to
-        its end whatever is done, is never waited for by anything but the warming. Only for a model Ollama holds
-        wholly on the GPU (nothing is loaded for it, and none is warmed on the processor) and a ``keep_alive`` that
-        keeps it after a request. What it did, for the tools: why it did nothing (``why``), or its steps; never
-        raises."""
-        from .ollama import FULL_GPU_SHARE, unloads_at_once
-
+        its end whatever is done, is never waited for by anything but the warming. Only for a model the engine serves
+        on the GPU (nothing is started for it, and none is warmed on the processor) and a ``keep_alive`` that keeps it
+        after a request. What it did, for the tools: why it did nothing (``why``), or its steps; never raises."""
         facts: dict[str, Any] = {"why": "", "steps": 0, "tokens": 0, "left": 0, "ms": 0.0}
         stop = stop if stop is not None else threading.Event()
         self._warm_halt = stop  # (a request of this translator's sets it: `_generate`)
@@ -699,8 +703,8 @@ class PlamoTranslator(OllamaTranslator):
             if self.silent:  # (a request was ended for want of an answer, and none came since: nothing is sent)
                 facts["why"] = "not answering"
                 return facts
-            share = self.gpu_share()  # (/api/ps: nothing is loaded for a warming)
-            if share is None or share < FULL_GPU_SHARE:
+            share = self.gpu_share()  # (the engine's: nothing is started for a warming)
+            if share is None or share < 1.0:
                 facts["why"] = "not loaded" if share is None else "not on the GPU"
                 return facts
             for prompt in warm_steps(ends, held):
@@ -722,64 +726,32 @@ class PlamoTranslator(OllamaTranslator):
         return facts
 
     def _warm_step(self, prompt: str) -> dict[str, Any]:
-        """One step of `warm_prefix`: *prompt* to /api/generate as a request sends it (the same options, so that the
-        model is never loaded again for it), one token asked for and nothing kept but what the server holds now. On
-        this thread's own connection, never sent again (a server gone is left to the next request, which starts it).
-        Ollama's counts of it and its time."""
+        """One step of `warm_prefix`: *prompt* to the raw completion as a request sends it (`llama_http.Client.warm`:
+        the same sampling, one token asked for - 0 still wrote text, measured on the engine 2026-12-02 -) and nothing
+        kept but what the server holds now. On this thread's own connection, never sent again (a server gone is left to
+        the next request, which starts it). The server's counts of it (the tokens it computed: `Answer.computed`) and
+        its time."""
         import time
 
-        options = self._options(1)
-        payload = {"model": self.model, "prompt": prompt, "raw": True, "stream": False, "options": options,
-                   "keep_alive": self.keep_alive}
         t0 = time.monotonic()
         try:
-            with ocr_place.translating():  # (as any request: `place.plain_beside_requests`)
-                data = self._request_once("/api/generate", payload, WARM_TIMEOUT)
+            with ocr_place.translating(), self._busy():  # (as any request: `place.plain_beside_requests`)
+                answer = self.client.warm(without_bos(prompt, BOS), temperature=self.temperature,
+                                          seed=self._seed(0), stop=STOPS, sampling=self.sampling,
+                                          timeout=WARM_TIMEOUT)
         except BaseException as e:
             self._held_now(None)
             self._unsure()
             if isinstance(e, TranslationError) and e.message.code == "ollama.timeout":
                 # (no answer: a silence of the incident, said as any; the warming is not asked again, the next
-                # request is - `ollama.OllamaTranslator._after_silence`)
+                # request is - `chat.ChatTranslator._after_silence`)
                 self._silence(time.monotonic() - t0, "warming step", "without an answer")
             raise
-        self._held_now(prompt + str(data.get("response") or ""), prompt)
+        self._held_now(prompt + answer.text, prompt)
         self._answered(self.model)
-        return {"ms": (time.monotonic() - t0) * 1000.0, "prompt_n": data.get("prompt_eval_count"),
-                "prompt_ms": float(data.get("prompt_eval_duration") or 0) / 1e6,
-                "answer_n": data.get("eval_count")}
-
-    def warm_up(self, model: str | None = None, keep_alive: Any = None, timeout: float | None = None,
-                cancel: threading.Event | None = None, on_slow: Callable[[float], None] | None = None) -> float:
-        """*model* (default: this translator's) loaded in Ollama now: an empty prompt to /api/generate, which loads it
-        and writes nothing, with the context size the requests ask for. As `OllamaTranslator.warm_up` otherwise."""
-        import time
-
-        from .ollama import WARM_UP_TIMEOUT, keep_alive_value
-
-        options: dict[str, Any] = self._gpu_option({"num_ctx": self.num_ctx} if self.num_ctx else {})
-        payload: dict[str, Any] = {"model": model or self.model, "prompt": "", "options": options,
-                                   "keep_alive": self.keep_alive if keep_alive is None else keep_alive_value(keep_alive)}
-        self._used.add(payload["model"])
-        self._held_now(None)  # (a load: the server holds no prompt of this translator's)
-        limit = timeout or min(self.timeout, WARM_UP_TIMEOUT)
-        start = time.monotonic()
-        if cancel is None and on_slow is None:
-            self._request("/api/generate", {**payload, "stream": False}, limit)
-        else:  # (the server looked at while it loads: `OllamaTranslator.warm_up`)
-            self._stream("/api/generate", {**payload, "stream": True}, _ignore, cancel, on_slow, limit,
-                         alive=self._ps_answers)
-        if payload["keep_alive"] == self.keep_alive:
-            self._answered(payload["model"])
-        return time.monotonic() - start
-
-    def _unload(self, name: str) -> None:
-        """Ollama unloads *name* now: /api/generate with ``keep_alive`` 0 and no prompt (the chat would render the
-        model's template, which wants a message)."""
-        from .ollama import RELEASE_TIMEOUT
-
-        self._held_now(None)
-        self._request_once("/api/generate", {"model": name, "keep_alive": 0, "stream": False}, RELEASE_TIMEOUT)
+        return {"ms": (time.monotonic() - t0) * 1000.0, "prompt_n": answer.computed,
+                "prompt_ms": float(answer.stats.get("prompt_eval_duration") or 0) / 1e6,
+                "answer_n": answer.stats.get("eval_count")}
 
     # --- the translator's interface ----------------------------------------------------------------------------
     def translate_page(self, texts: Sequence[str], context: Sequence[tuple[str, str]] = (), notes: str = "",
@@ -794,7 +766,7 @@ class PlamoTranslator(OllamaTranslator):
         (see the module's docstring); *upcoming* is context for a line asked alone (`_following`). *computed*, a list
         when given, gets the earlier pairs this request added, in order: what the caller's next request starts from
         after *context*, so that its first prompt extends this request's last one. Once *cancel* is set `Cancelled`
-        is raised, between two lines or during one; *on_slow* as for `OllamaTranslator.translate_page`.
+        is raised, between two lines or during one; *on_slow* as for `ChatTranslator.translate_page`.
         ``ollama.bad_answer`` when not one line got a translation."""
         if not texts:
             return []

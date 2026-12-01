@@ -7,19 +7,17 @@ viewer):
   then too); the viewer's window minimised, or black - Show viewer (`show_viewer`: a minimised window shown
   again behind TASlation's, as choosing it does, `viewers.show_minimised`; else the viewer's window put in front of
   the others, not activated, so that the person can click the book and reload it).
-* the setup (`health.check`'s Messages): Ollama not running - Start translator again (the window's
-  `restart_translator`); the translation model the language needs not installed - Download model
+* the setup (`health.check`'s Messages): the translation engine that did not start - Start translator again (the
+  window's `restart_translator`); the translation model the language needs not installed - Download model
   (`ModelSwitchMixin.download_model`), with the window's own words for the line instead of "run install.cmd"
   (`setup_line`).
-* the translator on the processor: one line at the start with about how long a page takes (`ollama_compute` reads
-  the inference devices the running Ollama server wrote at its start in its log; `CPU_LINE`)."""
+* the translator on the processor: one line at the start with about how long a page takes (`engine_compute`: where the
+  engine's launch runs it - the processor by the settings, the judgement at the start, or a GPU the engine could not
+  use; `cpu_line`), and again when the engine is found unable to use the GPU later in the session."""
 
 from __future__ import annotations
 
 import dataclasses
-import os
-import re
-from pathlib import Path
 from typing import Any, Callable
 
 from ..capture import lower_window, raise_window, window_exists, window_minimised
@@ -31,14 +29,12 @@ from .viewers import show_minimised
 TROUBLE_LOOK_S = 0.5  # how often the event pump looks at the viewer for the banner's line
 LINES_PER_PAGE = 8  # a manga page's lines, about: what the seconds a page come from
 CPU_SECONDS_PER_LINE = 4.0  # PLaMo 3 Translate 2B on a laptop's processor, about
-LOG_HEAD = 256 * 1024  # bytes of Ollama's server log read: the devices are written at its start
 
 CLOSED, MINIMISED, BLACK = "closed", "minimised", "black"
 CHOOSE, SHOW = "choose", "show"
 TROUBLE_ACTIONS = {CLOSED: CHOOSE, MINIMISED: SHOW, BLACK: SHOW}
-DOWN_CODES = frozenset({"health.ollama_down", "health.ollama_no_answer"})
-MODEL_CODES = frozenset({"translator.model_missing", "translator.other_model", "health.model_missing",
-                         "health.other_model"})
+DOWN_CODES = frozenset({"health.ollama_no_answer"})  # the engine did not start: Start translator again
+MODEL_CODES = frozenset({"translator.model_missing", "translator.other_model"})  # Download model
 
 
 def viewer_trouble(window: Any) -> str | None:
@@ -80,11 +76,6 @@ def setup_line(message: Any) -> str:
     if code == "translator.other_model":
         return _("The translation model for this language, {name}, is not installed; translating with {used} for now. Press Download model to install it.").format(
             name=params.get("name", ""), used=params.get("used", ""))
-    if code == "health.model_missing":
-        return _("The translation model {model} is not installed. Press Download model to install it.").format(model=params.get("model", ""))
-    if code == "health.other_model":
-        return _("{wanted} is not installed; translating with {used} for now. Press Download model to install it.").format(
-            wanted=params.get("wanted", ""), used=params.get("used", ""))
     return rendered(message)
 
 
@@ -144,35 +135,16 @@ def front(hwnd: int) -> bool:
 
 
 # ------------------------------------------------------------------ the translator on the processor
-def ollama_log() -> Path | None:
-    """The log of the running Ollama server (``%LOCALAPPDATA%\\Ollama\\server.log``, the one Ollama's own app writes),
-    None outside Windows or when there is none."""
-    base = os.environ.get("LOCALAPPDATA", "")
-    path = Path(base) / "Ollama" / "server.log" if base else None
-    return path if path is not None and path.is_file() else None
+def engine_compute(settings: Any) -> str:
+    """Where the translation engine translates for *settings*: "cpu" where its launch runs on the processor (no NVIDIA
+    GPU, ``translator_device`` "cpu", the judgement at the start, or a GPU the engine could not use this session:
+    `translate.models.on_gpu`), else "gpu". Nothing is asked or started."""
+    from ..translate.models import on_gpu
 
-
-_COMPUTE = re.compile(r'msg="inference compute".*?\blibrary=(\w+)')
-
-
-def ollama_compute(log: Path | None = None) -> str:
-    """Where the Ollama server translates, from the devices its log names at its start (only the first `LOG_HEAD`
-    bytes are read; no book text is ever in it): "gpu" (a CUDA, ROCm, Vulkan or Metal device), "cpu" (no GPU, or
-    only the processor), "" when that cannot be told."""
-    path = log if log is not None else ollama_log()
-    if path is None:
-        return ""
     try:
-        with open(path, "rb") as f:
-            head = f.read(LOG_HEAD).decode("utf-8", "replace")
-    except OSError:
+        return "gpu" if on_gpu(settings) else "cpu"
+    except Exception:  # noqa: BLE001 - not known: no line on the banner
         return ""
-    libraries = [m.group(1).lower() for line in head.splitlines() for m in [_COMPUTE.search(line)] if m]
-    if any(lib != "cpu" for lib in libraries):
-        return "gpu"
-    if libraries or "no compatible GPUs" in head:
-        return "cpu"
-    return ""
 
 
 def cpu_page_seconds() -> int:

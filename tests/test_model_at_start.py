@@ -1,120 +1,34 @@
 """The translation model loaded at the window's start (``load_model_at_start``, on by default; `JobsMixin._job_init`,
-`_load_at_start`, `OllamaTranslator.ensure_loaded` *quiet*): once, while the OCR model loads, without a word of its own
-in the status line, the page models warmed beside it and "Loading the models..." (`_watch_loads`) until both are over;
-one load with the page that needs the model meanwhile (which then says that it loads); nothing with the setting off (the
-first line loads it, as before), with ``translator_keep_alive`` "0", with Ollama down or the model missing; a load that
-fails says nothing; the window's close ends it. And the setting read from the file alone (the Settings dialog does not
-hold it). Against a stand-in Ollama for PLaMo: the machine's own Ollama is never asked anything."""
+`_load_at_start`, `ChatTranslator.ensure_loaded` *quiet*): the engine's server started once, while the OCR model loads,
+without a word of its own in the status line, the page models warmed beside it and "Loading the models..."
+(`_watch_loads`) until both are over; one start with the page that needs the model meanwhile (which then says that it
+loads); nothing with the setting off (the first line starts it, as before), with ``translator_keep_alive`` "0", or with
+the model not installed; a start that fails says nothing; the window's close ends it. A GPU the engine could not use is
+said once in the status line, the banner's line on the processor with it. And the setting read from the file alone (the
+Settings dialog does not hold it). Against a fake engine over a fake llama-server: no process is started."""
 from __future__ import annotations
 
 import importlib.machinery
-import json
 import queue
 import sys
 import threading
 import time
 import types
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
+from fake_engine import FakeEngine, install_model, use_engine
+from fake_llama_server import FakeLlamaServer
 
-from taslation import netguard
+from taslation import llama_server, netguard
 from taslation.config import Settings
+from taslation.messages import Message
 from taslation.translate.models import PLAMO
 from taslation.ui import jobs
 from taslation.ui.dialogs import settings as dlg
 
 MODEL = PLAMO.id
-
-
-class Server(ThreadingHTTPServer):
-    """/api/generate (a load: no prompt; an unload: ``keep_alive`` 0; else a line) and /api/ps."""
-
-    daemon_threads = True
-
-
-class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *args):
-        pass
-
-    def _send(self, code: int, obj) -> None:
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _answer(self, payload: dict, text: str) -> None:
-        last = {"response": text, "done": True, "done_reason": "stop"}
-        if not payload.get("stream"):
-            self._send(200, last)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "application/x-ndjson")
-        self.send_header("Transfer-Encoding", "chunked")
-        self.end_headers()
-        data = (json.dumps(last) + "\n").encode("utf-8")
-        self.wfile.write(b"%x\r\n%s\r\n0\r\n\r\n" % (len(data), data))
-        self.wfile.flush()
-
-    def do_GET(self):
-        server = self.server
-        server.log.append(self.path)
-        if self.path == "/api/ps":
-            self._send(200, {"models": [{"name": n, "model": n, "size": 10, "size_vram": 10}
-                                        for n in sorted(server.loaded)]})
-        elif self.path == "/api/tags":
-            self._send(200, {"models": [{"name": MODEL}]})
-        else:
-            self._send(200, {"version": "0.40-stand-in"})
-
-    def do_POST(self):
-        server = self.server
-        payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
-        if payload.get("keep_alive") == 0:
-            server.log.append("unload")
-            server.loaded.discard(payload["model"])
-            self._send(200, {"response": "", "done": True, "done_reason": "unload"})
-            return
-        if not payload.get("prompt"):
-            server.log.append("load")
-            server.load_began.set()
-            if not server.go.wait(10.0):
-                return
-            if server.fail_loads:
-                self._send(500, {"error": "the model could not be loaded"})
-                return
-            server.loaded.add(payload["model"])
-            try:
-                self._answer(payload, "")
-            except OSError:  # (the client went: the window closed)
-                pass
-            return
-        server.log.append("line")
-        server.loaded.add(payload["model"])
-        self._answer(payload, "A line.")
-
-
-@pytest.fixture
-def ollama():
-    server = Server(("127.0.0.1", 0), Handler)
-    server.log, server.loaded, server.fail_loads = [], set(), False
-    server.load_began, server.go = threading.Event(), threading.Event()
-    server.go.set()
-    threading.Thread(target=lambda: server.serve_forever(poll_interval=0.05), daemon=True).start()
-    port = server.server_address[1]
-    netguard.install(allowed_ports={port}, audit_hook=False)
-    try:
-        yield server, f"http://127.0.0.1:{port}"
-    finally:
-        server.go.set()
-        netguard.uninstall()
-        server.shutdown()
-        server.server_close()
+CUDA_TOO_NEW = "CUDA error: the provided PTX was compiled with an unsupported toolchain."
 
 
 class Pipeline:
@@ -140,9 +54,11 @@ class Window:
     _watch_loads = jobs.JobsMixin._watch_loads
     _load_at_start = jobs.JobsMixin._load_at_start
     _warm_page_models = jobs.JobsMixin._warm_page_models
-    _revive_ollama = jobs.JobsMixin._revive_ollama
-    _restart_ollama = jobs.JobsMixin._restart_ollama
+    _engine = jobs.JobsMixin._engine
+    _revive_engine = jobs.JobsMixin._revive_engine
+    _restart_engine = jobs.JobsMixin._restart_engine
     _translator_status = jobs.JobsMixin._translator_status
+    _model_status = jobs.JobsMixin._model_status
     _loaded_line = jobs.JobsMixin._loaded_line
     _tell_protection = jobs.JobsMixin._tell_protection
     _release_model = jobs.JobsMixin._release_model
@@ -155,9 +71,21 @@ class Window:
         self.translator = self.pipeline = None
         self.selected = object()  # a viewer is chosen: the page models may be warmed
         self._status_render = None
+        self._progress = ""
+        self.said: list = []  # what the status line said (`status`), and the events handled on the Tk thread
+        self.handled: list[tuple[str, dict]] = []
 
     def _check_setup(self):
         return [], self.models
+
+    def _check_in_background(self):
+        self.said.append("checked again")
+
+    def status(self, message):
+        self.said.append(message)
+
+    def _handle_event(self, kind, data):
+        self.handled.append((kind, data))
 
     def events(self) -> list[tuple[str, dict]]:
         out = []
@@ -184,76 +112,92 @@ def _loading(events) -> list[bool]:
 
 
 @pytest.fixture
-def window(ollama, monkeypatch, tmp_path):
+def engine(monkeypatch):
+    """The engine every translator of the test is served by, over a fake llama-server the network guard lets through
+    (as the window runs it); what it was asked is kept in ``log`` beside the start's own steps."""
+    with FakeLlamaServer() as fake:
+        e = use_engine(monkeypatch, FakeEngine(fake))
+        e.log = []
+        e.on_serve = lambda launch: e.log.append("load")
+        netguard.install(allowed_ports={fake.port}, audit_hook=False)
+        try:
+            yield e
+        finally:
+            if e.hold is not None:
+                e.hold.set()
+            netguard.uninstall()
+
+
+@pytest.fixture
+def window(engine, monkeypatch, tmp_path):
     """make(**settings): a stand-in window whose start loads the OCR model in a thread of its own, and lets it end
-    once the stand-in Ollama has had the load asked (or, without one, at once), so that the two overlap."""
+    once the engine was asked to start (or, without that, at once), so that the two overlap. PLaMo is installed."""
     import taslation.ocr
     import taslation.pipeline
 
-    server, url = ollama
     overlap = {"wait": 2.0}
 
     def readers(path, threads=0):
-        server.load_began.wait(overlap["wait"])  # (the model's load is asked while the OCR model loads)
-        server.log.append("ocr loaded")
+        engine.began.wait(overlap["wait"])  # (the model's start is asked while the OCR model loads)
+        engine.log.append("ocr loaded")
         return SimpleNamespace(missing=[])
 
     monkeypatch.setattr(taslation.ocr, "Readers", readers)
     monkeypatch.setattr(taslation.pipeline, "Pipeline",
-                        lambda settings, ocr=None, translator=None: Pipeline(settings, ocr, translator, server.log))
-    monkeypatch.setattr(jobs, "ollama_compute", lambda log=None: "")
+                        lambda settings, ocr=None, translator=None: Pipeline(settings, ocr, translator, engine.log))
+    monkeypatch.setattr(jobs, "engine_compute", lambda settings: "")
+    monkeypatch.setattr(llama_server, "small_gpu", lambda: True)  # (the launch's KV cache: never this computer's NVML)
+    install_model(monkeypatch, tmp_path / "models", PLAMO)
 
     def make(models=(MODEL,), overlap_wait=True, **settings) -> Window:
         overlap["wait"] = 2.0 if overlap_wait else 0.0
-        s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", ollama_url=url,
-                     cache_enabled=False, art_erase="off", **settings)
-        return Window(s, list(models) if models is not None else None)
+        settings.setdefault("translator_device", "gpu")  # (never this computer's NVML)
+        s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", cache_enabled=False,
+                     art_erase="off", **settings)
+        return Window(s, list(models))
 
-    make.server = server
+    make.engine = engine
     return make
-
-
-def _loads(server) -> int:
-    return server.log.count("load")
 
 
 # ------------------------------------------------------------------ the load at the start
 def test_the_model_loads_once_at_the_start_beside_the_ocr_model_and_says_nothing(window):
-    server = window.server
+    engine = window.engine
     w = window()
     assert w.settings.load_model_at_start is True  # (the default)
     w._job_init()
     w.loaded()
-    assert _loads(server) == 1 and server.loaded == {MODEL}
-    assert server.log.index("load") < server.log.index("ocr loaded")  # asked while the OCR model loaded
-    assert server.log.count("warm page models") == 1  # warmed at the start, beside it (the judgement counted both)
+    assert engine.starts == 1 and engine.served.model_id == MODEL and engine.served.gpu
+    assert engine.log.index("load") < engine.log.index("ocr loaded")  # asked while the OCR model loaded
+    assert engine.log.count("warm page models") == 1  # warmed at the start, beside it (the judgement counted both)
     events = w.events()
     assert [d["message"].code for k, d in events if k == "model_status"] == []  # no "Loading the model", no "Loaded"
     assert _loading(events) == [True, False]  # "Loading the models..." from before the load to after it
-    asked = server.log.count("/api/ps")
-    assert w.translator.translate_page(["一行目です。"]) == ["A line."]  # the first page: the model is there
-    assert _loads(server) == 1 and server.log.count("/api/ps") == asked  # not loaded again, not even looked for
+    asked = len(engine.asked)
+    assert w.translator.translate_page(["一行目です。"]) == ["T:一行目です。"]  # the first page: the model is there
+    assert engine.starts == 1 and len(engine.asked) == asked  # not started again, not even asked for
+    assert w.translator.revive == w._revive_engine and w.translator.restart == w._restart_engine
 
 
 def test_a_page_that_needs_the_model_meanwhile_waits_for_that_load_and_says_so(window):
-    server = window.server
-    server.go.clear()  # the load takes its time
+    engine = window.engine
+    engine.hold = threading.Event()  # the start takes its time
     w = window()
     w._job_init()  # (ready without waiting for the model)
-    assert server.load_began.wait(5.0)
+    assert engine.began.wait(5.0)
     events = w.events()
     assert "ready" in [k for k, _d in events] and _loading(events) == [True]  # usable; the indicator on
     got = []
     page = threading.Thread(target=lambda: got.append(w.translator.translate_page(["一行目です。"])))
     page.start()
     time.sleep(0.4)
-    assert not got and server.log.count("warm page models") == 1  # waits; the page models loaded beside the load
+    assert not got and engine.log.count("warm page models") == 1  # waits; the page models loaded beside the load
     meanwhile = w.events()
     assert _loading(meanwhile) == []  # (still loading: the indicator stays)
-    server.go.set()
+    engine.hold.set()
     page.join(10.0)
     w.loaded()
-    assert got == [["A line."]] and _loads(server) == 1  # one load for both
+    assert got == [["T:一行目です。"]] and engine.starts == 1  # one start for both
     events = meanwhile + w.events()
     assert [d["message"].code for k, d in events if k == "model_status"] == ["ollama.loading", "ollama.loaded"]
     assert _loading(events) == [False]  # the indicator goes once the load is over
@@ -343,13 +287,13 @@ def test_no_layout_code_is_imported_at_the_start_when_the_model_is_not_used(wind
 
 
 def test_with_the_setting_off_the_start_is_as_before_and_the_first_line_loads_the_model(window):
-    server = window.server
+    engine = window.engine
     w = window(load_model_at_start=False, overlap_wait=False)
     w._job_init()
-    assert w._start_load is None and _loads(server) == 0 and server.loaded == set()
-    assert "ocr loaded" in server.log and server.log.count("warm page models") == 1  # warmed at the start, as before
-    assert w.translator.translate_page(["一行目です。"]) == ["A line."]
-    assert _loads(server) == 1 and w.model_lines() == ["ollama.loading", "ollama.loaded"]
+    assert w._start_load is None and engine.starts == 0 and engine.served is None
+    assert "ocr loaded" in engine.log and engine.log.count("warm page models") == 1  # warmed at the start, as before
+    assert w.translator.translate_page(["一行目です。"]) == ["T:一行目です。"]
+    assert engine.starts == 1 and w.model_lines() == ["ollama.loading", "ollama.loaded"]
 
 
 @pytest.mark.parametrize("keep_alive", ["0", "-1"])
@@ -357,45 +301,78 @@ def test_no_load_of_its_own_with_a_keep_alive_of_zero_or_for_good(window, keep_a
     w = window(translator_keep_alive=keep_alive, overlap_wait=False)
     w._job_init()
     assert w._start_load is None  # "0": nothing loaded ahead would stay; "-1": loaded at the start as ever
-    assert _loads(window.server) == (1 if keep_alive == "-1" else 0)
+    assert window.engine.starts == (1 if keep_alive == "-1" else 0)
     assert jobs.loads_at_start(w.settings) is False
 
 
-@pytest.mark.parametrize("models", [None, []])  # Ollama down; the model not installed
-def test_nothing_is_tried_while_ollama_is_down_or_lacks_the_model(window, models):
-    w = window(models=models, overlap_wait=False)
+def test_nothing_is_tried_while_the_model_is_not_installed(window):
+    w = window(models=[], overlap_wait=False)
     w._job_init()
-    assert w._start_load is None and _loads(window.server) == 0
-    assert not any(k in ("model_status", "error", "ollama_failed") for k, _d in w.events())
+    assert w._start_load is None and window.engine.asked == []
+    assert not any(k in ("model_status", "error") for k, _d in w.events())
 
 
 def test_a_load_that_fails_says_nothing_and_the_first_page_tries_again(window):
-    server = window.server
-    server.fail_loads = True
+    engine = window.engine
+    engine.fail_with = [llama_server.CODE_EXITED]  # (the first start: the server ended as it started)
     w = window()
     w._job_init()
     w.loaded()
-    assert _loads(server) == 1 and server.loaded == set()
-    assert [k for k, _d in w.events() if k in ("model_status", "error", "ollama_failed")] == []
-    assert "warm page models" in server.log  # the page models are warmed all the same
-    server.fail_loads = False
-    assert w.translator.translate_page(["一行目です。"]) == ["A line."]
-    assert _loads(server) == 2 and w.model_lines() == ["ollama.loading", "ollama.loaded"]
+    assert len(engine.asked) == 1 and engine.starts == 0 and engine.served is None
+    assert [k for k, _d in w.events() if k in ("model_status", "error")] == []
+    assert "warm page models" in engine.log  # the page models are warmed all the same
+    assert w.translator.translate_page(["一行目です。"]) == ["T:一行目です。"]
+    assert engine.starts == 1 and w.model_lines() == ["ollama.loading", "ollama.loaded"]
+
+
+# ------------------------------------------------------------------ a GPU the engine could not use
+def test_a_gpu_the_engine_cannot_use_is_said_once_in_the_status_line_with_the_processor_s_line(window):
+    """A CUDA build the driver is too old for: the start on the GPU fails, the model is served on the processor
+    (`Engine._serve_any`), the GPU marked unusable for the session. Said once - quietly at the start too, in the status
+    line (no box over the book) - and the banner's line on the processor comes ("compute" "cpu")."""
+    engine = window.engine
+    engine.gpu_fails = CUDA_TOO_NEW
+    w = window()
+    w._job_init()
+    w.loaded()
+    assert engine.asked[0].gpu and not engine.served.gpu  # (asked for the GPU, served on the processor)
+    assert llama_server.gpu_unusable() is not None
+    statuses = [d["message"] for k, d in w.events() if k == "model_status"]
+    assert [m.code for m in statuses] == ["ollama.gpu_unusable"]  # (the start's one word, though it was quiet)
+    for message in statuses:  # (the Tk thread's handling of the event)
+        w._model_status(message)
+    assert [m.code for m in w.said if isinstance(m, Message)] == ["ollama.gpu_unusable"]
+    assert w.handled == [("compute", {"where": "cpu"})]
+    assert w.translator.translate_page(["一行目です。"]) == ["T:一行目です。"]  # (translated on the processor)
+    w._release_model()  # (the server stopped: the next start goes to the processor at once, and says nothing more)
+    assert w.translator.translate_page(["二行目です。"]) == ["T:二行目です。"]
+    assert engine.starts == 2 and not engine.launches[-1].gpu
+    assert [d["message"].code for k, d in w.events() if k == "model_status"] == ["ollama.loading", "ollama.loaded"]
 
 
 # ------------------------------------------------------------------ the window's close
 def test_the_window_s_close_ends_the_load_under_way(window):
-    server = window.server
-    server.go.clear()
+    engine = window.engine
+    engine.hold = threading.Event()
     w = window()
     w._job_init()
-    assert server.load_began.wait(5.0)
+    assert engine.began.wait(5.0)
     began = time.monotonic()
     w._release_model()
     w.loaded()
     assert time.monotonic() - began < 2.0  # ended at once (Stop), not waited for
-    assert server.log.count("warm page models") == 1 and w.model_lines() == []  # (warmed at the start, beside it)
-    assert "unload" in server.log  # what was asked to load goes with the window
+    assert engine.log.count("warm page models") == 1 and w.model_lines() == []  # (warmed at the start, beside it)
+    assert engine.starts == 0 and engine.served is None  # what was asked to start goes with the window
+
+
+def test_the_window_s_close_stops_the_server_it_started(window):
+    engine = window.engine
+    w = window()
+    w._job_init()
+    w.loaded()
+    assert engine.served is not None
+    w._release_model()
+    assert engine.stops == 1 and engine.served is None
 
 
 # ------------------------------------------------------------------ the setting and its row

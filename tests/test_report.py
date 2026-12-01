@@ -80,7 +80,7 @@ def _app(tmp_path, result=None, why=None, editing=False):
     regions = list(result.regions)
     state = tmp_path / "MARKBOOK state"
     settings = Settings(state_dir=state, models_dir=tmp_path / "models", hover_delay_ms=300,
-                        font_path=str(tmp_path / "MARKFONT.ttf"), ollama_url="http://127.0.0.1:11999")
+                        font_path=str(tmp_path / "MARKFONT.ttf"))
     said = []
     app = SimpleNamespace(
         settings=settings, last_result=result, pipeline=None, _see_through=_Over(result.original, why),
@@ -98,8 +98,10 @@ def _app(tmp_path, result=None, why=None, editing=False):
 
 @pytest.fixture(autouse=True)
 def _no_server(monkeypatch):
-    """No report of a test asks a translation program (the person's own is never reached)."""
-    monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama: not asked in the tests")
+    """No report of a test sees a translation engine but the one the test gives (`translate.models.engines`)."""
+    from taslation.translate import models
+
+    monkeypatch.setattr(models, "engines", lambda: [])
 
 
 @pytest.fixture
@@ -197,26 +199,29 @@ def test_the_report_keeps_its_sections_and_keys(tmp_path):
     assert dict(sections)["page"].count("region") == 2
 
 
-def test_the_server_line_says_whether_ollama_s_cloud_features_are_off(tmp_path, monkeypatch):
-    """TASlation tells only the server it starts not to use Ollama's cloud features; a server it did not start runs
-    with its own settings (English, as every value of the report)."""
-    from taslation import ollama_start
-    from taslation.ollama_start import ServerSetup
+def test_the_server_line_says_what_the_engine_serves_and_why_the_gpu_could_not_be_used(tmp_path, monkeypatch):
+    """The translation engine TASlation started (`errorlog.engine_line`): what it serves, where, its caches, and the
+    reason the GPU could not be used this session (English, as every value of the report); nothing is asked of it."""
+    from fake_engine import FakeEngine
+
+    from taslation import llama_server
+    from taslation.translate import models
 
     app = _app(tmp_path)
-    asked: list[tuple] = []
-    for ours, setup, said in ((None, None, "not started by TASlation; its own settings; Ollama: not asked in the tests"),
-                              ((1, 2), ServerSetup("f16", True, "256", "setting"),
-                               "started by TASlation; cloud features off; window cache on; Ollama: not asked in the "
-                               "tests"),
-                              ((1, 2), ServerSetup("f16", False, "0", "setting", no_cloud=False),
-                               "started by TASlation; cloud features not turned off; window cache off; Ollama: not "
-                               "asked in the tests")):
-        monkeypatch.setattr(ollama_start, "own_server", lambda url, ours=ours: ours)
-        monkeypatch.setattr(ollama_start, "setup_of", lambda url, state=None, setup=setup: asked.append((url, state))
-                            or setup)
-        assert _values(report.report_text(app), "program")["server"] == said
-    assert asked[0] == (app.settings.ollama_url, app.settings.state_dir)
+    assert _values(report.report_text(app), "program")["server"] == "Translation engine: not serving now"
+    reason = "CUDA error: no kernel image is available for execution on the device"
+    for gpu_fails, kv, said in ((None, "q8_0", "on the GPU, context 16384, KV cache q8_0, full window on, started in "),
+                                (reason, "f16", "on the processor, context 16384, KV cache f16, full window on, "
+                                                "started in ")):
+        engine = FakeEngine(SimpleNamespace(url="http://127.0.0.1:52011", port=52011), gpu_fails=gpu_fails)
+        monkeypatch.setattr(models, "engines", lambda engine=engine: [engine])
+        engine.serve(llama_server.Launch.make(tmp_path / "qwen.gguf", models.QWEN.id, 16384, True, chat=True,
+                                              kv_cache="q8_0"))
+        server = _values(report.report_text(app), "program")["server"]
+        assert server.startswith(f"Translation engine: {models.QWEN.id} {said}"), server
+        assert server.endswith(f"; the GPU could not be used this session: {reason}" if gpu_fails else " s")
+    monkeypatch.setattr(errorlog, "engine_line", lambda: 1 / 0)
+    assert _values(report.report_text(app), "program")["server"] == "Translation engine: not known"
 
 
 def test_the_stage_seconds_are_this_session_s_else_those_kept(tmp_path):

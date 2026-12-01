@@ -437,9 +437,11 @@ A page took 450-650 MiB less than the sum counts now, but the parts can come at 
 LaMa's window at its cap, which no screen up to 1,440 px gave), so the sum stays the bound; only the rounding went:
 the translator's to the next 100 MiB (up to 99 more than any load took) and the fifth added to the layout model's
 peak for inputs not measured (it has one input size), 100 MiB in all. On the 6 GB card every part counted - CPT and
-the graphs too - leaves 1,794 MiB at the peak (1,504 with a screen taller than 1,440 px): everything goes on the GPU
-at every start, whatever the desktop holds. A 4 GB card is short by 24 MiB with the graphs off and CPT on the
-processor, and asks; Start on the processor then sends the readers there too. The figure `gpu_free_mb` on a page's
+the graphs too - leaves 1,894 MiB at the peak (1,604 with a screen taller than 1,440 px; the translator counted as the
+engine's launch was measured to add, `place.KNOWN_TRANSLATORS`): everything goes on the GPU at every start, whatever
+the desktop holds. A 4 GB card has room with the graphs off and CPT on the processor (566 MiB left at the peak) and
+asks nothing; a card 100 MiB smaller is short by 24 MiB, and asks; Start on the processor then sends the readers there
+too. The figure `gpu_free_mb` on a page's
 line is torch's
 `mem_get_info`, which on Windows counts this process alone (a fixed part of some 940 MiB and what this process holds:
 4,000-4,170 there while the card had 1.3-1.5 GB free), not the card's.

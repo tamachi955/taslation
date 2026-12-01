@@ -1,6 +1,6 @@
 """How to use TASlation: Help > How to use... (`HelpWindow`: short topics, one string per paragraph, in the window's
 language; texts in `locales/features/help_guide.py`, `locales/features/one_mode.py` and the tables of the features a
-paragraph tells of there: `fitting.py`, `report.py`, `store_protection.py`, `plain_words.py`, `ollama_start.py`,
+paragraph tells of there: `fitting.py`, `report.py`, `store_protection.py`, `plain_words.py`, `engine_start.py`,
 `shortcut_keys.py`), and
 the "?" button that opens one explanation in a box of its own (`explain_button`, `ExplainBox`). Neither holds anything
 up: TASlation goes on reading behind them. The topics name the left pane's rows and the menus' entries in their own
@@ -54,7 +54,7 @@ TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs)
         "TASlation finds no page, or reads too much of the window: File > Set the reading area by hand... lets you mark the page yourself.",
         "Nothing happens: read the lines in the right pane (View > Indicators on). Check File > Viewer... and that Auto-translate is on.",
         "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if that does not help, restart your PC.",
-        "When you close TASlation, it stops the translation program it started, unless another program is using it. If you started the translation program yourself, TASlation leaves it running.",
+        "When you close TASlation, it stops the translation program it started, unless another program is using it.",
         "With a viewer in a browser, the book's tab must be the one in front.",
         "A name comes out wrong all through the book: while editing, Edit > Find and replace... changes it on every page at once.",
         "To report a problem: File > Copy a report puts what TASlation knows of the page on show on the clipboard, numbers and states with no text of the page and no titles, ready to paste where you ask for help. While editing, Copy a report of this region in the region editor does it for that region; only With this region's text adds its Japanese and its translation. Nothing is sent anywhere.",

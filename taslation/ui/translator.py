@@ -644,7 +644,7 @@ class TranslatorMixin:
     def retranslate_page(self) -> None:
         """Translator mode's "Translate again": the page is translated again with the premises as they
         are now, and what that translates replaces its cached translations; a job that translates nothing (Stop, a new
-        page, Ollama down) leaves them as they were (`_job_translate`). The lines the person corrected
+        page, the engine down) leaves them as they were (`_job_translate`). The lines the person corrected
         (`CachedBubble.edited`) stay as they are, and the model is not asked for them, unless the question's box
         "Replace the lines I corrected too" is ticked (it is asked only on a page that has some). The page may have
         moved on, or a job begun, while the question was up. Ctrl+Z puts the translations it replaced back."""

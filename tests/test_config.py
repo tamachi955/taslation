@@ -61,21 +61,23 @@ def test_config_comes_first_and_must_exist(places, tmp_path):
     assert "not found" in cli._config_line(tmp_path / "missing.toml")
 
 
-def test_doctor_names_the_file_it_read(places, capsys, monkeypatch):
-    """(doctor looks at Ollama too: at a fake on a port of its own - the file's address -, never at the server on
-    Ollama's usual port)"""
-    from fake_ollama import FakeOllama
+def test_doctor_names_the_file_it_read(places, tmp_path, capsys, monkeypatch):
+    """(doctor looks at the translation engine too: the program under the checkout root, none here - nothing is
+    started, and this computer's install is never looked at)"""
+    from taslation import llama_server
 
-    _work, _root, state = places
-    monkeypatch.setattr(cli, "build_translator", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("no Ollama here")))
-    with FakeOllama() as server:
-        path = _write(state, "qwen3.5:4b", f'ollama_url = "{server.url}"\n')
-        try:
-            cli.main(["doctor"])
-        finally:
-            cli.netguard.uninstall()
+    _work, root, state = places
+    monkeypatch.setenv("TASLATION_MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setattr(cli, "build_translator",
+                        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("no engine here")))
+    path = _write(state, "qwen3.5:4b")
+    try:
+        cli.main(["doctor"])
+    finally:
+        cli.netguard.uninstall()
     out = capsys.readouterr().out
-    assert f"Config file: {path}" in out and f"(loopback:{server.port} only;" in out  # (the file's address)
+    assert f"Config file: {path}" in out and "(loopback:none yet only;" in out  # (no engine started: no port)
+    assert cli.ENGINE_MISSING.format(folder=root / llama_server.ENGINE_FOLDER) in out.splitlines()
 
 
 @pytest.mark.parametrize("style", ["chat", "mt", "index"])

@@ -40,8 +40,7 @@ TEMPLATES: dict[str, str] = {
     "ollama.reported_error": "O programa de tradução deu uma resposta que o TASlation não pôde usar. Clique em Traduzir para tentar de novo.",
     "ollama.broke_off": "O programa de tradução deu uma resposta que o TASlation não pôde usar. Clique em Traduzir para tentar de novo.",
     "ollama.bad_answer": ("O programa de tradução deu uma resposta que o TASlation não pôde usar. Clique em Traduzir para tentar de novo."),
-    "ollama.not_loopback": ("a URL do Ollama deve ser um endereço http(s) de loopback (este computador); recebido: "
-                            "“{url}”"),
+    "ollama.not_loopback": "o endereço do programa de tradução deve ser um endereço http de loopback (este computador); recebido: “{url}”",
     "ollama.slow": "O programa de tradução está demorando a responder (talvez ainda esteja carregando). Parar cancela esta página.",
     "ollama.no_answer": "O programa de tradução não respondeu por {seconds:.0f} s, então o TASlation pergunta de novo.",
     "ollama.restarting": "O programa de tradução ainda não responde, então o TASlation o inicia de novo...",
@@ -49,24 +48,15 @@ TEMPLATES: dict[str, str] = {
                              "TASlation) e depois clique em Traduzir."),
     "ollama.loaded": "Tradutor pronto.",
     "ollama.loading": "Preparando o tradutor...",
-    "ollama.partly_on_gpu": "Só {percent}% do tradutor cabe na placa de vídeo, então a tradução ficará lenta. Feche outros programas que usam a placa de vídeo.",
+    "ollama.gpu_unusable": "A tradução está rodando no processador, porque o programa de tradução não conseguiu usar a placa de vídeo (o driver dela pode estar desatualizado). Traduzir fica mais lento.",
     "translator.failed": "{detail}",
     "ocr.model_missing": ("Falta a parte que lê japonês. Clique duas vezes em install.cmd na pasta do TASlation. As páginas já traduzidas continuam aparecendo."),
     "ocr.error": "{detail}",
     "ocr.one_reader": "A leitura do japonês funciona na forma básica. Clique duas vezes em install.cmd para melhorá-la.",
     "layout.classical": "O texto sobre o desenho é procurado da forma básica. Clique duas vezes em install.cmd para encontrar mais.",
-    "health.ollama_down": ("O programa de tradução não está em execução, então as páginas novas não podem ser traduzidas. O TASlation tenta iniciá-lo na próxima página; se isto continuar, reinicie o PC. As páginas já traduzidas ainda podem ser lidas."),
     "health.ollama_not_installed": "O programa de tradução não está instalado. Clique duas vezes em install.cmd na pasta do TASlation.",
     "health.ollama_no_answer": ("O programa de tradução não iniciou. Reinicie o PC e abra o TASlation de novo. As páginas já traduzidas ainda podem ser lidas."),
-    "health.model_missing": ("O modelo de tradução {model} não está instalado. Execute install.cmd novamente para "
-                             "instalá-lo."),
-    "health.chosen_model_missing": ("O modelo {model} escolhido nas configurações não está instalado no Ollama. "
-                                    "Execute em um terminal: {command}"),
     "health.ocr_missing": ("Falta a parte que lê japonês. Clique duas vezes em install.cmd na pasta do TASlation. As páginas já traduzidas continuam aparecendo."),
-    "health.other_model": ("{wanted} não está instalado no Ollama; por enquanto a tradução usa {used}. Execute "
-                           "install.cmd novamente para instalar {wanted}."),
-    "health.chosen_other_model": ("{wanted}, escolhido nas configurações, não está instalado no Ollama; por enquanto "
-                                  "a tradução usa {used}. Para instalar {wanted}, execute em um terminal: {command}"),
     "pipeline.no_text": "Não há texto nesta página.",
     "rename.unreadable": "{path} não pode ser lido. Tire-o de {folder} e tente de novo.",
     "rename.busy": "{path} não pode ser aberto agora. Feche o programa que o está usando e tente de novo.",

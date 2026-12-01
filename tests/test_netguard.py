@@ -126,16 +126,21 @@ def test_is_loopback_host():
 
 def test_no_test_reaches_ollama_s_usual_port_and_none_leaves_the_guard_on():
     """tests/conftest.py refuses a connection to this computer's port 11434 - the person's own server there - as on a
-    computer where nothing listens on it, and notes it (the test that tried fails); and puts the guard back as it was
-    after each test (a guard left on blocked a later test's fake server on its own port on the runners, by their
-    order). Its hook is asked here as Python asks it, never with a real connection."""
+    computer where nothing listens on it, and to any address that is not this computer's loopback, and notes it (the
+    test that tried fails); and puts the guard back as it was after each test (a guard left on blocked a later test's
+    fake server on its own port on the runners, by their order). Its hook is asked here as Python asks it, never with
+    a real connection."""
     import conftest
 
     before = len(conftest._usual_port_tried)
     for host in ("127.0.0.1", "localhost", "::1"):
         with pytest.raises(ConnectionRefusedError):
             conftest._usual_port_refused("socket.connect", (None, (host, conftest.USUAL_PORT)))
-    assert conftest._usual_port_tried[before:] == ["127.0.0.1:11434", "localhost:11434", "::1:11434"]
+    for host, port in (("203.0.113.9", 443), ("example.com", 80), ("192.168.1.2", 8080)):
+        with pytest.raises(ConnectionRefusedError):
+            conftest._usual_port_refused("socket.connect", (None, (host, port)))
+    assert conftest._usual_port_tried[before:] == ["127.0.0.1:11434", "localhost:11434", "::1:11434",
+                                                    "203.0.113.9:443", "example.com:80", "192.168.1.2:8080"]
     del conftest._usual_port_tried[before:]  # (this test's own: not a test that tried)
     for event, args in (("socket.connect", (None, ("127.0.0.1", 11435))), ("socket.connect", (None, r"\\.\pipe\x")),
                         ("socket.getaddrinfo", ("127.0.0.1", 11434, 0, 0, 0, 0))):

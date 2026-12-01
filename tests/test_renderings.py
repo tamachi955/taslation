@@ -1,14 +1,14 @@
 """Names held fixed through a book (`taslation.translate.renderings`): which words the book itself shows to be names
 (a name before an honorific, as the name helper finds it, rendered with its honorific; a reading in brackets), the
 rendering each keeps, and the glossary a line gets from them and from the series sheet (`plamo.glossary_for`,
-`ollama.request_terms`)."""
+`chat.request_terms`)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from taslation.annotations import CharacterSheet, Glossary, Premises
-from taslation.translate.ollama import request_terms
+from taslation.translate.chat import request_terms
 from taslation.translate.plamo import glossary_for
 from taslation.translate.renderings import (BookNames, NamedPremises, bracketed_readings, honorific_names, reads_as,
                                             romaji)

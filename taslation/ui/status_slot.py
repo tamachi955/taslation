@@ -65,8 +65,9 @@ def reader_role(window: Any) -> bool:
 
 
 def stage_key(window: Any) -> str:
-    """What the page waits for, by the job's latest progress: the models (a request waiting for them, Ollama loading
-    its model), the reading of the page (finding the bubbles, reading their text, nothing told yet), the translation."""
+    """What the page waits for, by the job's latest progress: the models (a request waiting for them, the translation
+    engine starting for its model), the reading of the page (finding the bubbles, reading their text, nothing told
+    yet), the translation."""
     progress = getattr(window, "_progress", "")
     code = code_of(progress)
     if (getattr(window, "_queued", None) is not None and not getattr(window, "ready", True)) or progress == LOADING \

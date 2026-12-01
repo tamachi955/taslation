@@ -3,7 +3,7 @@ and the window's one judgement at the start (`JobsMixin._judge_gpu`): the dialog
 the processor, and has two ways out - Start on the processor, Quit (closing it or Escape is Quit) - and a box, Do
 not ask again on this computer, that keeps ``gpu_short`` "processor"; the start asks only when it is short, once,
 never without an NVIDIA GPU, with the choice remembered, or with a setting that forces a part onto the GPU. Facts and
-needs are stand-ins: no GPU, no Ollama. Every other test of the suite refuses this dialog (conftest's
+needs are stand-ins: no GPU, no translation engine. Every other test of the suite refuses this dialog (conftest's
 `no_gpu_dialog_unless_asked`)."""
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from taslation.ui.dialogs import gpu_short
 
 pytestmark = pytest.mark.usefixtures("gpu_dialog_allowed")
 
-PLAMO_WINDOW = place.KNOWN_TRANSLATORS[("taslation-plamo3-translate-2b", 8192)][("q8_0", True)][0]
+PLAMO_WINDOW = place.KNOWN_TRANSLATORS[("taslation-plamo3-translate-2b", 8192)][("q8_0", True)]
 # the smallest card with room for `_needs()`: one of EDGE - N MiB is short by N
 EDGE = PLAMO_WINDOW + CHARSPOT_MIB + NAR_MIB + LAMA_MIB + LAYOUT_MIB + place.CONTEXT_MIB + place.MARGIN_MIB
 
@@ -148,9 +148,9 @@ class Window:
                 self.offered.append(sorted(data))  # (what the event holds: no other program's models)
                 data["answer"](*self.replies.pop(0))
 
-    def judge(self, asks_ollama=True) -> bool:
+    def judge(self) -> bool:
         try:
-            return self._judge_gpu(asks_ollama)
+            return self._judge_gpu()
         finally:
             self._stop.set()
             self._pump.join(2)
@@ -159,14 +159,14 @@ class Window:
 @pytest.fixture
 def card(monkeypatch):
     """The facts the start reads (the card's capacity), one per judgement (the last one again), and the default
-    settings' needs, with whether Ollama was asked for the translation model's."""
-    seen = SimpleNamespace(facts=[GpuFacts(total=6144)], needs=_needs(), asked_ollama=[])
+    settings' needs, with how many times they were counted."""
+    seen = SimpleNamespace(facts=[GpuFacts(total=6144)], needs=_needs(), counted=0)
 
     def gather(settings=None):
         return seen.facts.pop(0) if len(seen.facts) > 1 else seen.facts[0]
 
-    def needs(settings, cuda=None, ask=True):
-        seen.asked_ollama.append(ask)
+    def needs(settings, cuda=None):
+        seen.counted += 1
         return seen.needs
 
     monkeypatch.setattr(place, "gather", gather)
@@ -258,9 +258,12 @@ def test_without_an_nvidia_gpu_nothing_is_judged_or_asked(tmp_path, card, monkey
     assert devices.plan_text() == ""
 
 
-def test_ollama_down_at_the_setup_check_is_not_asked_by_the_judgement(tmp_path, card):
+def test_the_judgement_counts_the_needs_once_and_makes_no_engine(tmp_path, card, monkeypatch):
+    from taslation.translate import models
+
+    monkeypatch.setattr(models, "engine_for", lambda settings: pytest.fail("an engine was made for the judgement"))
     w = Window(_settings(tmp_path))
-    assert w.judge(asks_ollama=False) is True and card.asked_ollama == [False]
+    assert w.judge() is True and card.counted == 1 and not w.asked
 
 
 def test_the_window_shows_the_dialog_keeps_it_while_open_and_quit_closes_the_window(hidden_root):

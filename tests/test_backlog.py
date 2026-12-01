@@ -832,8 +832,8 @@ def test_no_step_begins_while_the_window_follows_the_viewer(settings, sample_pag
 
 
 class Silent(DictTranslator):
-    """A translator whose server does not answer, as `translate.ollama`'s rule leaves it: each request ends with
-    ``ollama.not_answering`` (asked again and, for the server TASlation started, the server started again, before),
+    """A translator whose server does not answer, as `translate.chat`'s rule leaves it: each request ends with
+    ``ollama.not_answering`` (asked again and the engine's server started again, before),
     ``silent`` the incident and ``endings`` counted, until *answers* is set: then it answers again."""
 
     def __init__(self, mapping):
@@ -919,7 +919,7 @@ def test_another_job_s_request_without_an_answer_pauses_it_until_f5_or_auto_on(s
 class Telling(DictTranslator):
     """Notes, in each request, whether its thread runs a step of the backlog's (`backlog.in_step`) - and whether
     another thread is taken for one meanwhile -, and waits on its cancel as the translator's restart does
-    (`ollama_start._wait_answer`: ``cancel.wait``)."""
+    (`llama_server.Engine._await`: ``cancel.wait``)."""
 
     def __init__(self, mapping):
         super().__init__(mapping)
@@ -936,7 +936,7 @@ class Telling(DictTranslator):
 
 
 def test_what_a_request_of_the_backlogs_tells_is_the_backlogs_and_its_cancel_waits_as_an_event(settings, sample_page):
-    """(the rule for a request without an answer, `translate.ollama`) A request of the backlog's is known for one in
+    """(the rule for a request without an answer, `translate.chat`) A request of the backlog's is known for one in
     its thread while its step runs (the window says what it tells in the status line only: `ui.jobs._model_status`),
     never in another thread nor after the step; its cancel (`Preempt`) is waited on where the restart waits on a
     request's cancel - it had no ``wait``, and the restart of a server for a request of the backlog's failed."""
@@ -953,7 +953,7 @@ def test_what_a_request_of_the_backlogs_tells_is_the_backlogs_and_its_cancel_wai
 
 
 def test_the_backlogs_cancel_is_waited_on_as_a_threading_event_and_a_restart_waits_on_it(monkeypatch):
-    from taslation import health, ollama_start
+    from taslation import llama_server
 
     stop = Preempt()
     began = time.monotonic()
@@ -965,12 +965,18 @@ def test_the_backlogs_cancel_is_waited_on_as_a_threading_event_and_a_restart_wai
     assert turned.wait(5.0) is True and time.monotonic() - began < 2.0 and turned.set_at is not None
     stop.set()
     assert stop.wait() is True and stop.wait(0) is True
-    # (the restart's wait for a server started again: `_wait_answer` with a step's cancel)
-    monkeypatch.setattr(health, "ollama_running", lambda url: False)
-    monkeypatch.setattr(ollama_start, "START_WAIT_S", 0.2)
-    monkeypatch.setattr(ollama_start, "POLL_S", 0.02)
-    assert ollama_start._wait_answer("http://127.0.0.1:1", Preempt()).code == "health.ollama_no_answer"
-    assert ollama_start._wait_answer("http://127.0.0.1:1", Preempt(lambda: True)).code == "health.ollama_down"
+    # (the restart's wait for a server started again: the engine's wait for its answer, `Engine._await`, with a step's
+    # cancel - a server that keeps loading, never a process)
+    monkeypatch.setattr(llama_server, "health", lambda url: llama_server.LOADING)
+    monkeypatch.setattr(llama_server, "LOAD_WAIT_S", 0.2)
+    monkeypatch.setattr(llama_server, "POLL_S", 0.02)
+    engine = llama_server.Engine(None, None, idle_thread=False)
+    monkeypatch.setattr(engine, "_running", lambda: True)
+    try:
+        assert engine._await(Preempt()) == llama_server.CODE_NO_ANSWER
+        assert engine._await(Preempt(lambda: True)) == "cancelled"
+    finally:
+        engine.finish()
 
 
 def test_a_drop_tells_the_window_at_once_and_the_numbering_starts_at_1_again(settings, sample_page):

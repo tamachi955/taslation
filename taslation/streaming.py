@@ -167,7 +167,7 @@ class _Either:
 
     def wait(self, timeout: float | None = None) -> bool:
         """As `threading.Event.wait`, as the restart of a server that gave a request no answer waits on the request's
-        cancel (`ollama_start._wait_answer`; without it that restart failed on a run's request, 2026-11-23): True
+        cancel (`llama_server.Engine.restart`; without it that restart failed on a run's request, 2026-11-23): True
         once either is set - the page's looked at every EITHER_STEP_S -, False when *timeout* seconds went by."""
         end = None if timeout is None else time.monotonic() + max(0.0, float(timeout))
         while not self.is_set():

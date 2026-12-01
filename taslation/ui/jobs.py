@@ -4,14 +4,17 @@ while the models load or a job runs (`_queue`, `_run_queued`).
 
 Around them:
 
-* Ollama started when it does not answer (`taslation.ollama_start`), at the start of the window and when a request
-  finds it gone (`_revive_ollama`). At the start a failure is said
-  in a popup, once (the "ollama_failed" event); the window stays usable, and the banner says what stands. An Ollama
-  the window started is stopped once the window has closed (`run_app`), unless another TASlation or another program
-  still uses it;
-* Ollama's model in memory only while pages need it (`taslation.translate.ollama`): loaded at the start, while the OCR
-  model loads (``load_model_at_start``: `_load_at_start`, which says nothing), or else by the first page that needs it,
-  which the status line and the badge say (`_model_status`); the window's close releases it (`_release_model`);
+* the translation engine (`taslation.llama_server`: a llama.cpp server TASlation starts for the one model it serves,
+  `translate.models.engine_for`) started when a page needs its model, and again when a request finds it gone
+  (`_revive_engine`) or gets no answer (`_restart_engine`); what stands in the way is on the banner (`health.check`:
+  not installed, not started), with Start translator again (`restart_translator`). The engine the window started is
+  stopped once the window has closed (`run_app`: `llama_server.finish_all`), unless another TASlation still uses it.
+  A GPU the engine could not use is said once, in the status line, and the banner's line on the processor comes
+  (`_model_status`: ``ollama.gpu_unusable``);
+* the model in memory only while pages need it (`taslation.translate.chat`): its engine started at the start, while
+  the OCR model loads (``load_model_at_start``: `_load_at_start`, which says nothing), or else by the first page that
+  needs it, which the status line and the badge say (`_model_status`); the window's close stops it
+  (`_release_model`);
 * the setup checks: `health.check` at the start and, while a problem stands, every `HEALTH_RECHECK_MS` in a thread
   of their own (never on the Tk thread); the setup banner shows what they find and loses a line by itself once it is
   fixed (`_set_health`);
@@ -62,7 +65,6 @@ from ..i18n import _, load_ui_table, save_ui_entry
 from ..messages import Cancelled, Message, message_of
 from ..name_variants import PageLines, find_variants
 from ..notes import is_temporary_name, sheet_key
-from ..ollama_start import POPUP_CODES, OllamaStarter, count_as_own, own_models
 from ..backlog import (drop_backlog, go_on_after_silence, holds_warming, in_step as in_backlog_step, pause_backlog,
                        reading_event, tick as backlog_tick, tracking_for)
 from ..pipeline import keeps_answered, turn_away
@@ -73,7 +75,7 @@ from .dialogs.rename_review import RenameReviewDialog
 from .dialogs.review import review_rows
 from .book_fields import kept_name, offer_standard_name
 from .dialogs.start import ColophonOffer, StandardNameOffer, StartDialog
-from .trouble import DOWN_CODES, cpu_page_seconds, ollama_compute
+from .trouble import DOWN_CODES, cpu_page_seconds, engine_compute
 from .turnfollow import pump as turns_pump
 from .progress import LOADING, SLOW, Filling, asks_model, code_of, progress_line, reads_page, rendered
 
@@ -84,7 +86,7 @@ HEALTH_RECHECK_MS = 10_000  # while a setup problem stands, it is looked at agai
 # chooser, looked at again so often (`JobsMixin._show_gpu_short`, `_ask_book`)
 GPU_HOLD_MS = 200
 GPU_CLOSED_S = 0.5  # the start waiting for that dialog's answer looks so often whether the window closed meanwhile
-# what a request without an answer says (`OllamaTranslator`'s rule), in the status line (`JobsMixin._model_status`)
+# what a request without an answer says (`ChatTranslator`'s rule), in the status line (`JobsMixin._model_status`)
 NO_ANSWER_CODES = frozenset({"ollama.no_answer", "ollama.restarting", "ollama.not_answering"})
 # ui.json: how many saved files this Windows user cannot open here the window last said in a box ("not_here"), so
 # that the box comes again only when that number changes (`JobsMixin._tell_not_here`)
@@ -302,7 +304,7 @@ def loads_at_start(settings: Any) -> bool:
     """Whether the window loads the translation model at its start (``load_model_at_start``, `JobsMixin._load_at_start`):
     the setting on, and an ``translator_keep_alive`` that neither unloads it after every request (nothing loaded ahead
     would stay) nor keeps it for good (that one is loaded at the start already, before the OCR model, as ever)."""
-    from ..translate.ollama import never_unloads, unloads_at_once
+    from ..translate.chat import never_unloads, unloads_at_once
 
     keep = getattr(settings, "translator_keep_alive", "5m")
     try:
@@ -335,8 +337,7 @@ class JobsMixin:
     def _init_flow_state(self) -> None:
         """The state of the setup checks, a book's start, the band and a page translation that can be cancelled (made
         by `App.__init__`, and by a test's stand-in)."""
-        self._ollama: OllamaStarter | None = None  # starts Ollama when it does not answer (made by `_job_init`)
-        self._before_loading: Any = None  # what the page was doing when Ollama's model began to load
+        self._before_loading: Any = None  # what the page was doing when the translation engine began to start
         self._start_load: threading.Thread | None = None  # the model's load at the start (`_load_at_start`)
         self._start_load_cancel = threading.Event()  # ends that load (the window closes)
         self._models_loading = False  # what loads at the start is under way ("Loading the models...": `_watch_loads`)
@@ -396,69 +397,86 @@ class JobsMixin:
             finally:
                 self._post("idle")
 
-    def _check_setup(self) -> tuple[list[Message], list[str] | None]:
-        """`health.check` of the settings and, when Ollama answers, the models it has (None when it does not)."""
+    def _check_setup(self) -> tuple[list[Message], list[str]]:
+        """`health.check` of the settings and the ids of the translation models whose files are installed
+        (`translate.models.installed_ids`): the disk alone, nothing started or asked."""
+        from ..translate.models import installed_ids
+
         s = self.settings
         problems = health.check(s, language=getattr(self, "_check_language", "") or None)
-        down = any(code_of(m) == "health.ollama_down" for m in problems)
-        return problems, None if down else health.installed_models(s.ollama_url)
+        return problems, installed_ids(s.models_dir)
 
-    def _revive_ollama(self, cancel: threading.Event | None = None) -> bool:
-        """A request found Ollama gone (`OllamaTranslator.revive`, in the thread of the request): it is started
-        (`OllamaStarter.start`: not more often than that allows). Whether it answers again; when it does not, the banner
-        says so from now on, and what asked fails as it always did."""
-        if self._ollama.revive(cancel):
+    def _engine(self) -> Any:
+        """The translation engine of the window's settings (`translate.models.engine_for`: one for the process, the
+        one every translator the window makes is served by)."""
+        from ..translate.models import engine_for
+
+        return engine_for(self.settings)
+
+    def _revive_engine(self, cancel: threading.Event | None = None) -> bool:
+        """A request found the engine's server gone (`ChatTranslator.revive`, in the thread of the request): it is
+        started again (`Engine.revive`: one try a minute at most after a failed one). Whether it answers again; when it
+        does not, the setup is checked again (the banner says so from now on), and what asked fails as it always
+        did."""
+        if self._engine().revive(cancel):
             return True
         self._check_in_background()
         return False
 
-    def _restart_ollama(self, cancel: threading.Event | None = None,
+    def _restart_engine(self, cancel: threading.Event | None = None,
                         on_restarting: Callable[[], Any] | None = None) -> bool | None:
-        """A request got no answer twice, or /api/ps none either (`OllamaTranslator.restart`, in the thread of the
-        request): the server TASlation started is stopped and started again (`OllamaStarter.restart`: at most once in
-        ten minutes, *on_restarting* called once it is under way; a server the person runs is left as it is: None).
-        Whether it answers again; when it was not started again, or did not come back, the setup is checked again (the
-        banner)."""
-        starter = self._ollama
-        if starter is None:
-            return None
-        done = starter.restart(cancel, on_restarting)
+        """A request got no answer twice, or the server was silent (`ChatTranslator.restart`, in the thread of the
+        request): the engine's server is stopped and started again (`Engine.restart`: at most once in ten minutes,
+        *on_restarting* called once it is under way; None when it serves nothing). Whether it answers again; when it
+        was not started again, or did not come back, the setup is checked again (the banner)."""
+        done = self._engine().restart(cancel, on_restarting)
         if done is False:
             self._check_in_background()
         return done
 
     def restart_translator(self) -> None:
-        """The banner's Start translator again: Ollama started now (`OllamaStarter`: a starter of its own, so that the
-        person's press is not held back by the gap between the window's own tries), in a thread of its own; the setup
-        is checked again after it, and the status line says how it went ("translator_restarted")."""
+        """The banner's Start translator again: the engine made to serve the translator's model now (its
+        `ensure_loaded`, quietly: `Engine.serve` starts it whatever the gap between the window's own tries), in a
+        thread of its own; the setup is checked again after it, and the status line says how it went
+        ("translator_restarted")."""
         if getattr(self, "_restarting", False):
             return
         self._restarting = True
         self.say("Starting the translation program...")
-        s = self.settings
+        translator = getattr(self, "translator", None)
 
         def run() -> None:
+            from ..translate import TranslationError
+
+            failed = None
             try:
-                failed = OllamaStarter(s.ollama_url, state_dir=s.state_dir, own=own_models(s), settings=s).start()
+                ensure = getattr(translator, "ensure_loaded", None)
+                if callable(ensure):
+                    ensure(quiet=True)
+            except TranslationError as e:  # said; the banner stays
+                failed = e.message
+            except Cancelled:
+                pass
             except Exception as e:  # noqa: BLE001 - said; the banner stays
                 failed = message_of(f"{type(e).__name__}: {e}")
             self._post("translator_restarted", message=failed)
             self._check_in_background()
 
-        threading.Thread(target=run, name="taslation-start-ollama", daemon=True).start()
+        threading.Thread(target=run, name="taslation-start-engine", daemon=True).start()
 
     def _job_init(self) -> None:
         """The start, behind the viewer chooser (on the screen at the window's first tick: `see_menu.chooser_tick`;
         the person chooses the viewer, and is asked the book's name, while all of this runs): the right pane says
         "Loading the models..." from the first moment until all of it is loaded (`_watch_loads`). The OCR model loads
-        in a thread of its own (`load_readers`) while, in this order, Ollama is started when it does not answer (what
-        stands in the way said in a popup, once), the setup is checked (the banner from the start on) and the GPU's
+        in a thread of its own (`load_readers`) while, in this order, the setup is checked (the banner from the start
+        on: the disk alone) and the GPU's
         memory is judged for everything TASlation puts there (`_judge_gpu`: short, the start asks first - once the
         chooser and the book's name are answered, `_show_gpu_short`). Then everything loads where the judgement put
         it, the window usable all the while: the start waits for the OCR model, says what went wrong with it as ever,
         and makes the pipeline (the window is ready: a page asked for meanwhile is read now, `_run_queued`); the
-        translation model, when Ollama runs and has it (``load_model_at_start``, on by default: `_load_at_start`; with
-        the setting off it is left for the first page that needs it, `OllamaTranslator.ensure_loaded`, its room
+        translation model, when its file is installed (``load_model_at_start``, on by default: `_load_at_start`, the
+        engine started for it; with the setting off it is left for the first page that needs it,
+        `ChatTranslator.ensure_loaded`, its room
         counted all the same), and the page models (`_warm_page_models`) load on threads of their own. An
         ``translator_keep_alive`` that keeps the model for good loads it here, and once ready the status line says what
         loaded where; one that unloads it after every request loads nothing ahead. Quit at the GPU's dialog, or the
@@ -466,8 +484,8 @@ class JobsMixin:
         from ..ocr import ModelNotInstalled
         from ..pipeline import Pipeline
         from ..translate import TranslationError
+        from ..translate.chat import loaded_message, never_unloads
         from ..translate.models import choose, make_translator
-        from ..translate.ollama import loaded_message, never_unloads
 
         s = self.settings
         closed = getattr(self, "_start_load_cancel", None) or threading.Event()  # (set as the window closes)
@@ -475,17 +493,11 @@ class JobsMixin:
         placed = threading.Event()  # the judgement is made: the readers go where it put them (`load_readers`)
         readers = load_readers(s, placed)
         prepare_layout_code(s)  # (beside the OCR model's load: the CPU's work alone)
-        self._ollama = OllamaStarter(s.ollama_url,
-                                     lambda: self._post("status", key="Starting the translation program..."),
-                                     state_dir=s.state_dir, own=own_models(s), settings=s)
         going = True
         try:
-            failed = self._ollama.start()
-            if failed is not None and failed.code in POPUP_CODES:
-                self._post("ollama_failed", message=failed)
             problems, models = self._check_setup()  # the setup banner from the start on (nothing is loaded for it)
             self._post("health", problems=problems)
-            going = not closed.is_set() and self._judge_gpu(asks_ollama=models is not None)
+            going = not closed.is_set() and self._judge_gpu()
         finally:
             placed.set()
         if not going or closed.is_set():  # Quit at the GPU's dialog or in the chooser: the window closes, nothing loads
@@ -495,14 +507,14 @@ class JobsMixin:
         # translator follows the language from here on (`_use_model`)
         chosen = choose(s.translator_model, s.target_language, models)
         self.translator = make_translator(s, chosen.name)
-        self.translator.revive = self._revive_ollama
-        self.translator.restart = self._restart_ollama
+        self.translator.revive = self._revive_engine
+        self.translator.restart = self._restart_engine
         self.translator.on_status = self._translator_status
         loaded: list[Message] = []  # what loaded where: said once, when the window is ready
-        model = chosen.name if models and health.has_model(models, chosen.name) else None
+        model = chosen.name if chosen.name in models else None
         if model and never_unloads(s.translator_keep_alive):
             self._post("status", key="Getting the translator ready...")
-            try:  # (a model Ollama holds as asked, and for good, already is only looked at)
+            try:  # (an engine another TASlation keeps serving the model for good is only looked at)
                 kept = self.translator.has_loaded(model, for_good=True)
                 loaded.append(loaded_message(model, 0.0 if kept else self.translator.warm_up(model)))
             except TranslationError:
@@ -530,7 +542,7 @@ class JobsMixin:
         self._post("ready", ocr=ocr is not None)
         self._tell_protection(loaded)  # (after ready: opening each protected file to count takes a moment)
         if not problems or not any(code_of(m) in DOWN_CODES for m in problems):
-            self._post("compute", where=ollama_compute())  # the translator on the processor: one line at the start
+            self._post("compute", where=engine_compute(s))  # the translator on the processor: one line at the start
         if getattr(ocr, "missing", ()):
             loaded.append(Message("ocr.one_reader"))
         if health.page_models_missing(s):
@@ -592,7 +604,7 @@ class JobsMixin:
         if taken:
             self._warn_unasked(rendered(Message("store.set_aside", path=", ".join(str(t.copy) for t in taken))))
 
-    def _judge_gpu(self, asks_ollama: bool = True) -> bool:
+    def _judge_gpu(self) -> bool:
         """(worker, at the start, before anything is loaded) The one judgement of the session (`ocr.place`): the
         card's capacity for everything the settings put on the GPU - nothing else is read of the card, neither its
         free memory nor what other programs hold there. Enough, or short with ``gpu_short`` "processor" (what does not
@@ -602,9 +614,7 @@ class JobsMixin:
         on this computer ticked, ``gpu_short`` "processor" is kept in the settings), Quit closes the window. There is
         no second look: the same card with the same settings is short by the same. No NVIDIA GPU (NVML does not
         answer): nothing is judged or asked. Each judgement is said in the log and the analysis log
-        (`place.say_judgement`). *asks_ollama*: Ollama answered the setup check (else /api/ps is not asked for the
-        translation model's need: a server that is not there takes Windows about 2 s to refuse). Whether the start
-        goes on."""
+        (`place.say_judgement`). Nothing is asked or started for it. Whether the start goes on."""
         from ..ocr import place
 
         s = self.settings
@@ -614,7 +624,7 @@ class JobsMixin:
             if facts is None:  # (no NVIDIA GPU: nothing judged, nothing asked)
                 place.settle(place.Plan(why=place.NO_GPU))
                 return True
-            needs = place.needs(s, ask=asks_ollama)
+            needs = place.needs(s)
             plan = place.judge(facts, needs, choice)
             place.say_judgement(facts, needs, plan, choice)
         except Exception as e:  # noqa: BLE001 - nothing to judge on: as the settings say
@@ -733,8 +743,8 @@ class JobsMixin:
 
     def _load_at_start(self) -> None:
         """(worker, at the start) The translation model loaded on a thread of its own while the OCR model loads
-        (`loads_at_start`), Ollama started and found to have it, where the judgement at the start put it; nothing of
-        it is said but a model partly on the CPU (`OllamaTranslator.ensure_loaded` *quiet*), and it goes as
+        (`loads_at_start`), its file installed, its engine started where the judgement at the start put it; nothing
+        of it is said but a GPU the engine could not use (`ChatTranslator.ensure_loaded` *quiet*), and it goes as
         ``translator_keep_alive`` says, as after a page. It is the one load of the model: a page that needs the model
         meanwhile waits for it and says that it loads (`ensure_loaded`, one at a time). The page models load beside it
         (the judgement counted the model whole beside them). A load that fails says nothing: the first page that needs
@@ -780,21 +790,26 @@ class JobsMixin:
 
         return line
 
-    # ------------------------------------------------------------------ Ollama's model
+    # ------------------------------------------------------------------ the translation engine
     def _translator_status(self, message: Message) -> None:
-        """(`OllamaTranslator.on_status`, in the thread of the request) The "model_status" event; *behind* when the
+        """(`ChatTranslator.on_status`, in the thread of the request) The "model_status" event; *behind* when the
         request is one of the backlog's (`backlog.in_step`): what it tells is then no page on show's."""
         self._post("model_status", message=message, behind=in_backlog_step())
 
     def _model_status(self, message: Message, behind: bool = False) -> None:
-        """What a load of Ollama's model says (`OllamaTranslator.on_status`, the "model_status" event), on the Tk
-        thread: the load shows as the page's stage and hands back to the stage it interrupted; a model partly on the
-        CPU is said in the status line (no box comes up over the book: `_warn_unasked`). A
-        request without an answer (`OllamaTranslator`'s rule: asked again, the server started again, or the sentence
+        """What a start of the translation engine says (`ChatTranslator.on_status`, the "model_status" event), on the
+        Tk thread: the start shows as the page's stage and hands back to the stage it interrupted; a GPU the engine
+        could not use (``ollama.gpu_unusable``, said once in the session) is said in the status line (no box comes up
+        over the book: `_warn_unasked`), and the banner's line on the processor comes ("compute"). A
+        request without an answer (`ChatTranslator`'s rule: asked again, the server started again, or the sentence
         that it does not answer) is said in the status line; the page's own line comes back with its next step. What a
         request of the backlog's tells (*behind*: a page turned past, read on behind the reader) is said in the status
         line alone - never as the page on show's stage, badge or slot, nor in place of the stage a load interrupted."""
         code = code_of(message)
+        if code == "ollama.gpu_unusable":
+            self.status(message)
+            self._handle_event("compute", {"where": "cpu"})
+            return
         if behind:
             self.status(message)
             return
@@ -806,8 +821,6 @@ class JobsMixin:
         if code == "ollama.loading":
             self._before_loading = self._progress
             self._handle_event("progress", {"text": message})
-        elif code == "ollama.partly_on_gpu":
-            self.status(message)
         else:
             earlier, self._before_loading = self._before_loading, None
             if earlier:
@@ -817,11 +830,11 @@ class JobsMixin:
                 self.status(message)
 
     def _release_model(self) -> None:
-        """The window closes: a page being translated is cancelled, and Ollama lets go of the model. Takes a moment at
-        most (`ollama.RELEASE_TIMEOUT`). The model the window translated with counts as TASlation's own when the
-        Ollama the window started is stopped after the window has gone (`ollama_start.finish_all`, `run_app`): a
-        model named in the settings during the session is not another program's. The start's dialog on the GPU's
-        memory, waiting for the viewer chooser (Quit there: `_show_gpu_short`), is answered Quit: nothing loads."""
+        """The window closes: a page being translated is cancelled, and the engine's server is stopped (the
+        translator's `release`; a server another TASlation still uses is left to it). Takes a moment at most
+        (`llama_server.STOP_WAIT_S` and `KILL_WAIT_S`); what is left is ended after the window has gone
+        (`llama_server.finish_all`, `run_app`). The start's dialog on the GPU's memory, waiting for the viewer chooser
+        (Quit there: `_show_gpu_short`), is answered Quit: nothing loads."""
         if self._page_cancel is not None:
             self._page_cancel.set()
         cancel = getattr(self, "_start_load_cancel", None)
@@ -830,8 +843,6 @@ class JobsMixin:
         held, self._gpu_held = getattr(self, "_gpu_held", None), None
         if held is not None:
             held("quit", False)
-        count_as_own(getattr(getattr(self, "translator", None), "model", ""),
-                     *own_models(getattr(self, "settings", None)))
         if self.pipeline is not None:
             self.pipeline.release_translator()
 
@@ -903,7 +914,7 @@ class JobsMixin:
                        gate: Any = None) -> None:
         """The page *image* read and translated, in the worker. *again* (a page's `PageResult`): "Translate again",
         every line asked of the model (none reused: `linememo`), its cached translations forgotten first and put back
-        when this translates nothing new: Stop, a new page, Ollama down, a job that fails. They may be the reader's
+        when this translates nothing new: Stop, a new page, the engine down, a job that fails. They may be the reader's
         own, and no undo brings them back. The lines the person corrected (`CachedBubble.edited`) stay and are not
         asked for (`Pipeline.forget_page`'s *keep_edited*), unless *replace_edited*. A save that failed is said after
         the page (`Pipeline.save_error`). The page is shown first and saved right after (`Pipeline.saves_held`).
@@ -1098,7 +1109,7 @@ class JobsMixin:
         self._handle_event("result", held)
 
     def _warn_unasked(self, text: str, said: bool = False) -> None:
-        """A warning nobody asked for (the worker's: a page that failed, a model partly on the CPU, Ollama not
+        """A warning nobody asked for (the worker's: a page that failed, a GPU the engine could not use, the engine not
         started). The reader reads in the viewer: no box comes up over the book to take its keys; the status line
         says it (*said*: it says it already), which the right side pane shows (`seethrough.right_rows`)."""
         if not said:
@@ -1128,7 +1139,7 @@ class JobsMixin:
             self._busy_shown = self._busy_shown or reads_page(self._progress)
             if self._busy_shown:
                 self._show_badge()
-        elif kind == "model_status":  # Ollama's model is being loaded
+        elif kind == "model_status":  # the translation engine is being started
             self._model_status(data["message"], bool(data.get("behind", False)))
         elif kind == "slow":  # the model has said nothing for a while: the badge says so, and that Stop cancels
             if self._page_cancel is None:
@@ -1164,8 +1175,6 @@ class JobsMixin:
             else:
                 self.status(text.splitlines()[0] if text else "")
             self._warn_unasked(text, said=True)
-        elif kind == "ollama_failed":  # Ollama could not be started at the window's start: what to do, said once
-            self._warn_unasked(rendered(data["message"]))
         elif kind == "not_here":  # saved files this Windows user cannot open here, found at the start
             self._tell_not_here(int(data.get("files", 0)))
         elif kind == "gpu_short":  # the start: the GPU's memory short for everything (`_judge_gpu` waits)
@@ -1322,12 +1331,12 @@ class JobsMixin:
                 self._offer_colophon()
             offer_standard_name(self)  # a book kept under an older spelling of its name (`book_fields`)
             self._run_queued()
-        elif kind == "compute":  # where Ollama translates, from its log: the processor gets a line on the banner
+        elif kind == "compute":  # where the engine translates: the processor gets a line on the banner
             self._compute_where = str(data.get("where") or "")  # (see-through mode's indicators say it too)
             if data.get("where") == "cpu":
                 self._on_cpu = cpu_page_seconds()
                 self._show_banner()
-        elif kind == "translator_restarted":  # Start translator again: Ollama answers, or what stands in the way
+        elif kind == "translator_restarted":  # Start translator again: the engine answers, or what stands in the way
             self._restarting = False
             failed = data.get("message")
             if failed is None:
@@ -1390,15 +1399,15 @@ class JobsMixin:
 
     # ------------------------------------------------------------------ the setup checks
     def _take_models(self, models: list[str]) -> None:
-        """The models Ollama has: the model the window translates with follows them (`_choose_model`)."""
+        """The models whose files are installed (ids): the model the window translates with follows them
+        (`_choose_model`)."""
         self._models = list(models)
         self._choose_model()
 
     def _choose_model(self) -> None:
         """The model the window translates with (the Model variable every job takes, on the Tk thread): what
         `translate.models.choose` makes of the setting ``translator_model``, the target language of the "To:" box and the
-        models Ollama has - the language's own model, Qwen standing in for a PLaMo not installed yet, or (a model of
-        the reader's own) the first Ollama has while it lacks that one."""
+        models installed - the language's own model, or Qwen standing in for a PLaMo not installed yet."""
         from ..translate.models import choose
 
         language = self.lang_var.get().strip() or "English"
@@ -1423,7 +1432,7 @@ class JobsMixin:
             threading.Thread(target=self._check_in_background, name="taslation-setup-check", daemon=True).start()
 
     def _use_model(self, model: str, language: str) -> None:
-        """In the worker, before a job translates: the translator is the one for the Ollama model *model* (the Model
+        """In the worker, before a job translates: the translator is the one for the model *model* (its id: the Model
         variable when the job was asked for) and the target language *language*: the same one with its model set,
         or a new one when the model needs the other kind (PLaMo's raw prompts or the chat), which the pipeline takes
         (`translate.models.follow`, `Pipeline.set_translator`: the old one's model leaves the GPU)."""
@@ -1453,8 +1462,8 @@ class JobsMixin:
             self._health_after = self.after(HEALTH_RECHECK_MS, self._health_tick)
 
     def _health_tick(self) -> None:
-        """While a setup problem stands: the setup is checked again in a thread of its own (it may wait for an Ollama
-        that does not answer); its result comes back as a "health" event."""
+        """While a setup problem stands: the setup is checked again in a thread of its own (never on the Tk thread);
+        its result comes back as a "health" event."""
         self._health_after = None
         if not self._health or self._health_checking:
             return

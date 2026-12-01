@@ -98,7 +98,7 @@ def check_model_dir(model_dir: Path) -> list[str]:
 
 
 def import_libraries() -> None:
-    """Import what loading the model needs (for a thread to do while Ollama's model loads). Touches no GPU."""
+    """Import what loading the model needs (for a thread to do while the translation engine starts). Touches no GPU."""
     import safetensors.torch  # noqa: F401
     import torch  # noqa: F401
 

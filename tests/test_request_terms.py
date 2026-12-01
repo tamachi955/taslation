@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from taslation.annotations import Glossary, Premises
-from taslation.translate import OllamaTranslator
-from taslation.translate.ollama import REQUEST_TERMS_HEADING
+from taslation.translate import ChatTranslator
+from taslation.translate.chat import REQUEST_TERMS_HEADING
 
 SHEET = {"entries": [{"term": f"用語{n:03d}", "rendering": f"Term {n}"} for n in range(150)]
          + [{"term": "魔法少女", "rendering": "magical girl"}]}
@@ -20,8 +20,8 @@ def sheet() -> Glossary:
     return g
 
 
-def translator() -> OllamaTranslator:
-    return OllamaTranslator("http://127.0.0.1:1", "m", 1.0, 0.0, 4096, "English")
+def translator() -> ChatTranslator:
+    return ChatTranslator("http://127.0.0.1:1", "m", 1.0, 0.0, 4096, "English")
 
 
 def premises() -> Premises:

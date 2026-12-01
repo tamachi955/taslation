@@ -83,10 +83,11 @@ def _model_class() -> Any:
 
 def prepare() -> bool:
     """The model's code imported ahead (`_model_class`), on the calling thread: nothing is loaded and no GPU memory
-    taken, so it may run beside anything, Ollama's load too. The window's start does it on a thread of its own while
-    the OCR model loads (`ui.jobs.prepare_layout_code`), so that the first page that needs the model pays for its
-    weights and its first run alone (about 1 s): before, a page turned as the window became ready waited 5.2 s in its
-    detection, where no cancel reaches it, and the page after it as long. Never raises: whether it worked."""
+    taken, so it may run beside anything, the translation engine's start too. The window's start does it on a thread of
+    its own while the OCR model loads (`ui.jobs.prepare_layout_code`), so that the first page that needs the model
+    pays for its weights and its first run alone (about 1 s): before, a page turned as the window became ready waited
+    5.2 s in its detection, where no cancel reaches it, and the page after it as long. Never raises: whether it
+    worked."""
     try:
         _model_class()
     except Exception as e:  # noqa: BLE001 - the first page imports it, and says what is wrong

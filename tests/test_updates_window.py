@@ -803,6 +803,58 @@ def test_update_cmd_gets_the_environment_windows_keeps_not_the_guard_s():
     assert set(updates.GUARD_VARIABLES) >= set(netguard.OFFLINE_ENV) | set(netguard.PROXY_ENV)
 
 
+class _Registry:
+    """winreg's reading side as `updates.stored_value` uses it, over *values*: {(root, key): {name: (value, kind)}};
+    a key or a value not there raises FileNotFoundError, as Windows does."""
+
+    def __init__(self, values):
+        import winreg
+
+        self.values = values
+        self.HKEY_CURRENT_USER, self.HKEY_LOCAL_MACHINE = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
+        self.REG_SZ, self.REG_EXPAND_SZ = winreg.REG_SZ, winreg.REG_EXPAND_SZ
+        self.ExpandEnvironmentStrings = winreg.ExpandEnvironmentStrings
+
+    def OpenKey(self, root, key):
+        import contextlib
+
+        if (root, key) not in self.values:
+            raise FileNotFoundError(key)
+        return contextlib.nullcontext((root, key))
+
+    def QueryValueEx(self, opened, name):
+        try:
+            return self.values[opened][name]
+        except KeyError:
+            raise FileNotFoundError(name) from None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("user, machine, expected", [("intranet.example", "corp.example", "intranet.example"),
+                                                     (None, "corp.example", "corp.example"), (None, None, None),
+                                                     ("%TASLATION_TEST_HOSTS%", None, "hosts.example")])
+def test_the_value_windows_keeps_is_the_user_s_then_the_computer_s(monkeypatch, user, machine, expected):
+    import winreg
+
+    monkeypatch.setenv("TASLATION_TEST_HOSTS", "hosts.example")
+    kind = winreg.REG_EXPAND_SZ if user and "%" in user else winreg.REG_SZ
+    values = {(winreg.HKEY_CURRENT_USER, updates.USER_ENV_KEY): {} if user is None else {"NO_PROXY": (user, kind)},
+              (winreg.HKEY_LOCAL_MACHINE, updates.MACHINE_ENV_KEY): ({} if machine is None
+                                                                     else {"NO_PROXY": (machine, winreg.REG_SZ)})}
+    monkeypatch.setitem(sys.modules, "winreg", _Registry(values))
+    assert updates.stored_value("NO_PROXY") == expected
+    assert updates.stored_value("HTTPS_PROXY") is None  # (kept by neither)
+    assert updates.USER_ENV_KEY == "Environment"
+    assert updates.MACHINE_ENV_KEY == r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+
+
+def test_a_variable_windows_does_not_keep_is_none(monkeypatch):
+    """(Windows' own registry, read only; off Windows nothing is read)"""
+    assert updates.stored_value("TASLATION_TEST_NO_SUCH_VARIABLE_7F3A") is None
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert updates.stored_value("PATH") is None
+
+
 class Closing:
     def __init__(self):
         self.closed = []

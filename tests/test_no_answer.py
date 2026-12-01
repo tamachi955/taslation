@@ -1,189 +1,95 @@
-"""A request to the translator that gets no answer (`taslation.translate.ollama`, `NoAnswer`), against a stand-in
-server on loopback that takes a request and sends nothing, goes silent in the middle of a stream, answers after the
-client's new connection, keeps writing slowly, or whose /api/ps is silent too: the request is ended at its bound, the
-connection closed, the window told once (``ollama.no_answer``), the same request asked once more on a new connection
-after one /api/ps look; no answer a second time, or /api/ps silent, has the server TASlation started started again
-once (`OllamaTranslator.restart`) and the request asked again, and a server the person runs is never touched: the
-request ends with ``ollama.not_answering`` and the client says it does not answer (``silent``) until the next answer.
-A stream that keeps writing is left alone; a load whose server stops answering /api/ps ends as no answer (a request's
-own load is then taken up by the rule, and the load ahead of a page ends, and its join with it), one whose server
-answers it is waited for; a request waiting for a load under way gets its slow note. The log names the incident
-without any line of the book."""
+"""A request to the translator that gets no answer (`taslation.translate.chat`, `llama_http.NoAnswer`), against the
+fake llama-server on loopback made to take a request and send nothing, go silent in the middle of a stream, answer
+after the client's new connection, keep writing slowly, or leave /health silent too: the request is ended at its
+bound, the connection closed, the window told once (``ollama.no_answer``), the same request asked once more on a new
+connection after one look at /health; no answer a second time, or /health silent, has the server started again once
+(`ChatTranslator.restart`, by default the engine's) and the request asked again, and where there is nothing to start
+again (or the restart did not bring it back) the request ends with ``ollama.not_answering`` and the client says it does
+not answer (``silent``) until the next answer. A stream that keeps writing is left alone; a start that fails ends the
+load ahead of a page, and its join with it; a request waiting for a start under way gets its slow note. The log names
+the incident without any line of the book."""
 from __future__ import annotations
 
-import json
 import logging
-import select
-import socket
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+import fake_llama_server
 import pytest
+from fake_engine import FakeEngine
+from fake_llama_server import COMPLETION, FakeLlamaServer
 
-from taslation import netguard
+from taslation import llama_server, netguard
+from taslation.llama_server import Launch
 from taslation.messages import Message
 from taslation.translate import TranslationError
-from taslation.translate import ollama as ollama_mod
+from taslation.translate import chat as chat_mod
+from taslation.translate import llama_http
 from taslation.translate.models import PLAMO
 from taslation.translate.plamo import PlamoTranslator
 
 LINE = "こんにちは"
+ANSWER = "T:" + LINE  # (the fake's answer to a line: "T:" and the line)
 BOUND_S = 0.6  # the no-answer bound for these tests (NO_ANSWER_S)
 WAIT_S = 8.0  # how long a test waits for a request to end: without the rule it waits 900 s
+HANG_S = 30.0  # how long a silent request or a silent /health keeps silent at most (until the client goes)
 
 
-class Stand(ThreadingHTTPServer):
-    """The stand-in: *plan* says what each request with a prompt does, in order ("answer", "silent": the request
-    taken and nothing sent, "mid": the headers and two pieces, then nothing, "slow": a piece every *gap* seconds);
-    *ps* "answer" or "silent"; *load* what a load does ("answer", "silent", or seconds to take)."""
+class _StandHandler(fake_llama_server._Handler):
+    """The fake's handler, a request's *mode* taken from the server's plan as it comes, and /health silent when the
+    server says so."""
 
-    daemon_threads = True
-    allow_reuse_address = False
-
-    def __init__(self) -> None:
-        super().__init__(("127.0.0.1", 0), _Handler)
-        self.plan: list[str] = []
-        self.ps = "answer"
-        self.load: Any = "answer"
-        self.loaded = True
-        self.gap = 0.25
-        self.pieces = 10
-        self.requests: list[dict[str, Any]] = []  # each generate with a prompt: its client port and mode
-        self.gone = 0  # handlers that saw their client go
-        self.ps_asked = 0
-        self.release = threading.Event()  # ends every silent handler (the test's end)
-        self.port = self.server_address[1]
-        self.url = f"http://127.0.0.1:{self.port}"
-
-
-class _Handler(BaseHTTPRequestHandler):
-    server: Stand
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *args: Any) -> None:
-        pass
-
-    def _hang(self) -> None:
-        """Nothing sent until the client goes (or the test ends)."""
-        while not self.server.release.is_set():
-            readable, _, _ = select.select([self.connection], [], [], 0.02)
-            if readable:
-                try:
-                    if self.connection.recv(1, socket.MSG_PEEK) == b"":
-                        self.server.gone += 1
-                        break
-                except OSError:
-                    self.server.gone += 1
-                    break
-        self.close_connection = True
-
-    def _json(self, obj: Any) -> None:
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _begin_stream(self) -> None:
-        self.send_response(200)
-        self.send_header("Content-Type", "application/x-ndjson")
-        self.send_header("Transfer-Encoding", "chunked")
-        self.end_headers()
-        self.wfile.flush()
-
-    def _piece(self, obj: Any) -> None:
-        data = (json.dumps(obj) + "\n").encode("utf-8")
-        self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
-        self.wfile.flush()
-
-    def _end_stream(self) -> None:
-        self.wfile.write(b"0\r\n\r\n")
-        self.wfile.flush()
+    server: "Stand"
 
     def do_GET(self) -> None:
-        if self.path == "/api/ps":
-            self.server.ps_asked += 1
-            if self.server.ps == "silent":
-                self._hang()
-                return
-            self._json({"models": [{"name": PLAMO.id + ":latest", "size": 10, "size_vram": 10}]
-                        if self.server.loaded else []})
-        elif self.path == "/api/tags":
-            self._json({"models": [{"name": PLAMO.id + ":latest"}]})
-        else:
-            self._json({"version": "0.40-stand"})
+        if self.path.split("?", 1)[0] == "/health" and self.server.health == "silent":
+            self.server.paths.append("/health")
+            self._wait(HANG_S)  # nothing sent until the client goes (or the test ends)
+            self.close_connection = True
+            return
+        super().do_GET()
 
     def do_POST(self) -> None:
         server = self.server
-        payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
-        if not payload.get("prompt"):  # a load (or, keep_alive 0, an unload)
-            if payload.get("keep_alive") == 0:
-                server.loaded = False
-                self._json({"response": "", "done": True, "done_reason": "unload"})
-                return
-            if server.load == "silent":
-                self._hang()
-                return
-            if isinstance(server.load, (int, float)) and not isinstance(server.load, bool):
-                time.sleep(float(server.load))
-            server.loaded = True
-            if payload.get("stream"):
-                self._begin_stream()
-                self._piece({"response": "", "done": True, "done_reason": "load"})
-                self._end_stream()
-            else:
-                self._json({"response": "", "done": True, "done_reason": "load"})
-            return
-        mode = server.plan.pop(0) if server.plan else "answer"
-        server.requests.append({"port": self.client_address[1], "mode": mode})
-        line = payload["prompt"].rsplit("<|plamo:msg|>", 2)[-2].split("<|plamo:tag|>")[0]
-        text = "EN:" + line
-        if mode in ("silent", "unload"):  # ("unload": the model gone from /api/ps as well, as a hung process makes it)
-            if mode == "unload":
-                server.loaded = False
-            self._hang()
-            return
-        if not payload.get("stream"):
-            self._json({"response": text, "done": True, "done_reason": "stop", "eval_count": 3})
-            return
-        self._begin_stream()
-        if mode == "mid":
-            self._piece({"response": "Half", "done": False})
-            self._piece({"response": " way", "done": False})
-            self._hang()
-            return
-        if mode == "slow":
-            for i in range(server.pieces):
-                time.sleep(server.gap)
-                self._piece({"response": text if i == 0 else "", "done": False})
-        else:
-            for i in range(0, len(text), 3):
-                self._piece({"response": text[i:i + 3], "done": False})
-        self._piece({"response": "", "done": True, "done_reason": "stop", "eval_count": 3, "prompt_eval_count": 80,
-                     "prompt_eval_duration": 80_000_000})
-        self._end_stream()
-        self.close_connection = False
+        with server._lock:
+            mode = server.plan.pop(0) if server.plan else "answer"
+            server.modes.append(mode)
+        if mode == "silent":  # the request taken and nothing sent, not even the headers
+            server.fail("stall", seconds=HANG_S)
+        elif mode == "mid":  # the headers and two pieces, then nothing
+            server.fail("stall", seconds=HANG_S, after=2)
+        super().do_POST()
+
+
+class Stand(FakeLlamaServer):
+    """The fake llama-server, with *plan*: what each request does, in order ("answer", "silent": the request taken
+    and nothing sent, "mid": the headers and two pieces, then nothing); *health* "answer" or "silent"; *modes*: what
+    each request did."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.RequestHandlerClass = _StandHandler
+        self.plan: list[str] = []
+        self.modes: list[str] = []
+        self.health = "answer"
+
+    def health_asked(self) -> int:
+        return self.paths.count("/health")
 
 
 @pytest.fixture
 def stand(monkeypatch):
-    server = Stand()
-    threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True).start()
+    server = Stand().start()
     netguard.install(allowed_ports={server.port}, audit_hook=False)
-    monkeypatch.setattr(ollama_mod, "NO_ANSWER_S", BOUND_S, raising=False)
-    monkeypatch.setattr(ollama_mod, "NO_ANSWER_CPU_S", 2 * BOUND_S, raising=False)
-    monkeypatch.setattr(ollama_mod, "ALIVE_EVERY_S", 0.2, raising=False)
-    monkeypatch.setattr(ollama_mod, "PS_TIMEOUT", 0.5)
+    monkeypatch.setattr(chat_mod, "NO_ANSWER_S", BOUND_S)
+    monkeypatch.setattr(chat_mod, "NO_ANSWER_CPU_S", 2 * BOUND_S)
+    monkeypatch.setattr(llama_http, "ANSWERS_TIMEOUT", 0.5)
     try:
         yield server
     finally:
-        server.release.set()
         netguard.uninstall()
-        server.shutdown()
-        server.server_close()
+        server.close()
 
 
 def _translator(stand: Stand, restart: Any = None) -> tuple[PlamoTranslator, list[Message]]:
@@ -222,8 +128,8 @@ def _codes(told: list[Message]) -> list[str]:
 
 
 class Restarts:
-    """A stand-in for `OllamaStarter.restart`: what it returns, how often it was asked, and what it does to the server
-    (a server started again answers)."""
+    """A stand-in for `Engine.restart`: what it returns, how often it was asked, and what it does to the server (a
+    server started again answers: its plan forgotten, /health answering)."""
 
     def __init__(self, stand: Stand, gives: Any):
         self.stand, self.gives, self.calls = stand, gives, 0
@@ -234,8 +140,7 @@ class Restarts:
             on_restarting()
         if self.gives:
             self.stand.plan.clear()
-            self.stand.ps, self.stand.load = "answer", "answer"
-            self.stand.loaded = False  # (a new server holds no model)
+            self.stand.health = "answer"
         return self.gives
 
 
@@ -243,14 +148,11 @@ def test_a_request_the_server_takes_and_never_answers_ends_at_its_bound_and_is_a
     stand.plan = ["silent", "answer"]
     t, told = _translator(stand)
     out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
+    assert out["ended"] and out.get("result") == [ANSWER], out
     assert out["seconds"] < BOUND_S + 3.0
-    assert [r["mode"] for r in stand.requests] == ["silent", "answer"]
-    assert stand.requests[0]["port"] != stand.requests[1]["port"]  # (a new connection)
-    deadline = time.monotonic() + 2.0
-    while stand.gone < 1 and time.monotonic() < deadline:  # (the connection of the first was closed)
-        time.sleep(0.02)
-    assert stand.gone >= 1
+    assert stand.modes == ["silent", "answer"] and stand.paths.count(COMPLETION) == 2
+    assert stand.gone.wait(2.0)  # (the connection of the first was closed: the second went on a new one)
+    assert stand.health_asked() == 1  # (one look at /health before it was asked again)
     assert _codes(told).count("ollama.no_answer") == 1 and t.silent == 0
 
 
@@ -284,7 +186,7 @@ def test_a_reader_who_turns_before_the_bound_has_the_rule_fire_once_the_waits_ad
     after 6 to 7 s, and the 30 s bound of a request was never reached) The seconds without a byte are counted over the
     requests in a row that got none, the gaps with no request under way left out: the rule fires once they reach the
     bound, the window told of the seconds waited in all."""
-    monkeypatch.setattr(ollama_mod, "POLL_S", 0.02)
+    monkeypatch.setattr(llama_http, "POLL_S", 0.02)
     stand.plan = ["silent"] * 60
     t, told = _translator(stand)
     turns = _reader_turning(t, told, most=15, gap=BOUND_S / 2)
@@ -302,7 +204,7 @@ def test_the_backlogs_requests_stopped_by_a_turn_are_counted_with_the_page_on_sh
     from taslation.backlog import Preempt
     from taslation.messages import Cancelled
 
-    monkeypatch.setattr(ollama_mod, "POLL_S", 0.02)
+    monkeypatch.setattr(llama_http, "POLL_S", 0.02)
     stand.plan = ["silent"] * 60
     t, told = _translator(stand)
     kinds: list[str] = []
@@ -333,81 +235,108 @@ def test_the_backlogs_requests_stopped_by_a_turn_are_counted_with_the_page_on_sh
 
 def test_any_answer_between_the_turns_starts_the_count_again(stand, monkeypatch):
     """(the guard of the count: three pages turned before their answer, the fourth answered - 0.4 s in a row at most)"""
-    monkeypatch.setattr(ollama_mod, "POLL_S", 0.02)
+    monkeypatch.setattr(llama_http, "POLL_S", 0.02)
     stand.plan = ["silent", "silent", "silent", "answer"] * 4
     t, told = _translator(stand)
     assert _reader_turning(t, told, most=16, gap=0.05) == 16
-    assert "ollama.no_answer" not in _codes(told) and len(stand.requests) == 16
+    assert "ollama.no_answer" not in _codes(told) and len(stand.modes) == 16
 
 
 def test_a_stream_silent_in_the_middle_is_no_answer_and_what_came_of_it_is_not_kept(stand):
     stand.plan = ["mid", "answer"]
     t, told = _translator(stand)
     out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
-    assert [r["mode"] for r in stand.requests] == ["mid", "answer"]
+    assert out["ended"] and out.get("result") == [ANSWER], out
+    assert stand.modes == ["mid", "answer"]
     assert _codes(told).count("ollama.no_answer") == 1
 
 
 def test_a_slow_stream_that_keeps_writing_is_left_alone(stand):
     """(the guard of the rule: a stream that writes more slowly than the bound in all, but never pauses that long)"""
-    stand.plan, stand.gap, stand.pieces = ["slow"], BOUND_S / 2, 8  # (2.4 s of writing, a piece every 0.3 s)
+    stand.between = BOUND_S / 2  # (a piece every 0.3 s)
+    stand.script.append(ANSWER + " " * (8 * fake_llama_server.PIECE - len(ANSWER)))  # (8 pieces: 2.4 s of writing)
     t, told = _translator(stand)
     out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
-    assert out["seconds"] > 2 * BOUND_S and [r["mode"] for r in stand.requests] == ["slow"]
+    assert out["ended"] and out.get("result") == [ANSWER], out
+    assert out["seconds"] > 2 * BOUND_S and stand.modes == ["answer"]
     assert "ollama.no_answer" not in _codes(told)
 
 
-def test_no_answer_twice_has_the_server_taslation_started_started_again_once_and_the_request_asked_again(stand):
+def test_no_answer_twice_has_the_server_started_again_once_and_the_request_asked_again(stand):
     stand.plan = ["silent", "silent", "answer"]
     restart = Restarts(stand, True)
     t, told = _translator(stand, restart)
     out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
-    assert restart.calls == 1 and [r["mode"] for r in stand.requests] == ["silent", "silent", "answer"]
+    assert out["ended"] and out.get("result") == [ANSWER], out
+    assert restart.calls == 1 and stand.modes == ["silent", "silent", "answer"]
     assert _codes(told).count("ollama.no_answer") == 1 and "ollama.restarting" in _codes(told)
-    assert stand.loaded  # (the model loaded on the server started again before the request)
     assert t.silent == 0
 
 
-def test_ps_silent_too_goes_to_the_restart_at_once(stand):
-    stand.plan, stand.ps = ["silent", "answer"], "silent"
+def test_no_answer_twice_has_the_engine_start_its_server_again(stand, tmp_path):
+    """(the restart by default: the engine's, `Engine.restart`; the client pointed at the server it serves then)"""
+    stand.plan = ["silent", "silent", "answer"]
+    engine = FakeEngine(stand)
+    told: list[Message] = []
+    t = PlamoTranslator(slow_after=0.3, engine=engine, launch=Launch.make(tmp_path / "plamo.gguf", PLAMO.id, 8192,
+                                                                          gpu=False))
+    t.on_status = told.append
+    out = _asked(t)
+    assert out["ended"] and out.get("result") == [ANSWER], out
+    assert engine.restarted == 1 and engine.starts == 2 and stand.modes == ["silent", "silent", "answer"]
+    assert "ollama.restarting" in _codes(told) and t.silent == 0
+
+
+def test_with_an_engine_the_silences_in_a_row_stay_one_incident_and_end_the_request(stand, tmp_path):
+    """(the engine making sure of its server before the request asked again is no answer of the model's: the incident
+    goes on, and a restart that does not bring the server back ends the request, no loop)"""
+    stand.plan = ["silent"] * 6
+    told: list[Message] = []
+    t, engine = _engine_translator(stand, tmp_path)
+    engine.restart_ok = False
+    t.on_status = told.append
+    out = _asked(t)
+    assert out["ended"] and out.get("error") == "ollama.not_answering", out
+    assert engine.restarted == 1 and len(stand.modes) == 2 and t.silent != 0
+    assert _codes(told).count("ollama.no_answer") == 1
+
+
+def test_health_silent_too_goes_to_the_restart_at_once(stand):
+    stand.plan, stand.health = ["silent", "answer"], "silent"
     restart = Restarts(stand, True)
     t, told = _translator(stand, restart)
     out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
-    assert restart.calls == 1 and [r["mode"] for r in stand.requests] == ["silent", "answer"]
+    assert out["ended"] and out.get("result") == [ANSWER], out
+    assert restart.calls == 1 and stand.modes == ["silent", "answer"]
 
 
 @pytest.mark.parametrize("gives", [None, False])
-def test_a_server_the_person_runs_or_a_restart_that_failed_ends_the_request_with_the_sentence_and_no_loop(stand,
-                                                                                                         gives):
-    """None: the server is not one TASlation started (never stopped, started again or reconfigured); False: the
-    restart did not bring it back (or one was made within ten minutes)."""
+def test_nothing_to_restart_or_a_restart_that_failed_ends_the_request_with_the_sentence_and_no_loop(stand, gives):
+    """None: there is nothing to start again (no engine serves it); False: the restart did not bring it back (or one
+    was made within ten minutes)."""
     stand.plan = ["silent", "silent", "silent", "silent"]
     restart = Restarts(stand, gives)
     t, told = _translator(stand, restart)
     out = _asked(t)
     assert out["ended"] and out.get("error") == "ollama.not_answering", out
-    assert restart.calls == 1 and len(stand.requests) == 2  # (asked again once, then the restart asked once)
-    # (that it is started again is said only of a restart under way: never of a server the person runs)
+    assert restart.calls == 1 and len(stand.modes) == 2  # (asked again once, then the restart asked once)
+    # (that it is started again is said only of a restart under way: never when there is nothing to start again)
     assert ("ollama.restarting" in _codes(told)) is (gives is False)
     assert t.silent != 0 and t.endings == 1  # (the backlog pauses while it is so)
     out = _asked(t)  # F5: no answer since - the incident goes on, the request ends after its bound
     assert out["ended"] and out.get("error") == "ollama.not_answering", out
-    assert len(stand.requests) == 3 and restart.calls == 2 and t.endings == 2  # (a backlog let go pauses again)
+    assert len(stand.modes) == 3 and restart.calls == 2 and t.endings == 2  # (a backlog let go pauses again)
     assert _codes(told).count("ollama.no_answer") == 1  # (once per incident)
     stand.plan = ["answer"]
-    assert _asked(t).get("result") == ["EN:" + LINE] and t.silent == 0  # (an answer ends the incident)
+    assert _asked(t).get("result") == [ANSWER] and t.silent == 0  # (an answer ends the incident)
 
 
-def test_without_a_way_to_restart_ps_silent_ends_the_request_at_once(stand):
-    stand.plan, stand.ps = ["silent", "answer"], "silent"
+def test_without_a_way_to_restart_health_silent_ends_the_request_at_once(stand):
+    stand.plan, stand.health = ["silent", "answer"], "silent"
     t, told = _translator(stand)
     out = _asked(t)
     assert out["ended"] and out.get("error") == "ollama.not_answering", out
-    assert len(stand.requests) == 1
+    assert len(stand.modes) == 1
 
 
 def test_a_cancel_during_the_incident_ends_it_as_a_cancel(stand):
@@ -433,97 +362,37 @@ def test_a_cancel_during_the_incident_ends_it_as_a_cancel(stand):
 def test_the_log_names_the_incident_and_never_a_line(stand, caplog):
     stand.plan = ["silent", "answer"]
     t, _told = _translator(stand)
-    with caplog.at_level(logging.INFO, logger="taslation.translate.ollama"):
-        assert _asked(t).get("result") == ["EN:" + LINE]
+    with caplog.at_level(logging.INFO, logger="taslation.translate.chat"):
+        assert _asked(t).get("result") == [ANSWER]
     text = "\n".join(r.getMessage() for r in caplog.records)
     assert "no answer" in text and "asked again" in text and LINE not in text
 
 
-def test_a_load_whose_server_stops_answering_ends_as_no_answer(stand):
-    stand.loaded, stand.load, stand.ps = False, "silent", "answer"
-    t, _told = _translator(stand)
-    cancel = threading.Event()
-    out: dict[str, Any] = {}
-
-    def run() -> None:
-        try:
-            t.ensure_loaded(cancel)
-        except TranslationError as e:
-            out["error"] = e.message.code
-
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    time.sleep(0.3)
-    stand.ps = "silent"  # (the server stops answering anything while the model loads)
-    thread.join(WAIT_S)
-    cancel.set()
-    assert not thread.is_alive() and out.get("error") == "ollama.not_answering"
-    assert not t._loading.locked()
+def _engine_translator(stand: Stand, tmp_path, **engine: Any) -> tuple[PlamoTranslator, FakeEngine]:
+    fake_engine = FakeEngine(stand, **engine)
+    launch = Launch.make(tmp_path / "plamo.gguf", PLAMO.id, 8192, gpu=False)
+    return PlamoTranslator(slow_after=0.3, engine=fake_engine, launch=launch), fake_engine
 
 
-def _silent_soon(stand: Stand, after: float = 0.3) -> None:
-    """/api/ps silent from *after* seconds on (the server stops answering anything while the model loads)."""
-    threading.Timer(after, lambda: setattr(stand, "ps", "silent")).start()
-
-
-def test_a_request_whose_load_gets_no_answer_has_the_server_started_again_and_is_answered(stand):
-    stand.loaded, stand.load = False, "silent"
-    restart = Restarts(stand, True)
-    t, told = _translator(stand, restart)
-    _silent_soon(stand)
-    out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
-    assert restart.calls == 1 and [r["mode"] for r in stand.requests] == ["answer"]
-    assert _codes(told).count("ollama.no_answer") == 1 and t.silent == 0
-
-
-def test_a_load_ahead_of_the_page_ends_with_the_load_it_waits_for(stand):
+def test_a_load_ahead_of_the_page_ends_with_the_start_it_waits_for(stand, tmp_path):
     from types import SimpleNamespace
 
     from taslation.pipeline import LoadAhead
 
-    stand.loaded, stand.load = False, "silent"
-    t, _told = _translator(stand)
-    ahead = LoadAhead(SimpleNamespace(translator=t, warm_page_models=lambda: None),
-                      threading.Event())
-    _silent_soon(stand)
+    t, engine = _engine_translator(stand, tmp_path, start_s=0.3, fail_with=llama_server.CODE_NO_ANSWER)
+    ahead = LoadAhead(SimpleNamespace(translator=t, warm_page_models=lambda: None), threading.Event())
     ahead.start()
     joined = threading.Thread(target=ahead.join, daemon=True)
     joined.start()
     joined.join(WAIT_S)
     assert not joined.is_alive() and not t._loading.locked()
+    assert engine.failure is not None and engine.starts == 0
 
 
-def test_a_load_after_a_silence_that_gets_no_answer_while_ps_answers_ends_at_its_bound_and_the_server_is_restarted(
-        stand, monkeypatch):
-    """(a model process that hangs, on a real server: the server loads the model again and again while /api/ps
-    answers, and the load of the request asked again was waited for 300 s and ended as a timeout, the server never
-    started again; 2026-11-21) Within an incident a load's first byte has a bound too: past it, a silence."""
-    monkeypatch.setattr(ollama_mod, "NO_ANSWER_LOAD_S", 2 * BOUND_S, raising=False)
-    stand.plan, stand.load = ["unload"], "silent"
-    restart = Restarts(stand, True)
-    t, told = _translator(stand, restart)
-    out = _asked(t)
-    assert out["ended"] and out.get("result") == ["EN:" + LINE], out
-    assert restart.calls == 1 and [r["mode"] for r in stand.requests] == ["unload", "answer"]
-    assert _codes(told).count("ollama.no_answer") == 1 and _codes(told).count("ollama.restarting") == 1
-    assert out["seconds"] < BOUND_S + 2 * BOUND_S + 3.0 and t.silent == 0
-
-
-def test_a_load_is_waited_for_while_its_server_answers_ps(stand, monkeypatch):
-    # (no incident under way: a load from a slow disk keeps its time, whatever the bound of one within an incident)
-    monkeypatch.setattr(ollama_mod, "NO_ANSWER_LOAD_S", BOUND_S, raising=False)
-    stand.loaded, stand.load = False, 1.5  # (longer than ALIVE_MISSES looks at it)
-    t, _told = _translator(stand)
-    t0 = time.monotonic()
-    t.ensure_loaded(threading.Event())
-    assert stand.loaded and time.monotonic() - t0 >= 1.4 and stand.ps_asked >= 3
-
-
-def test_a_request_waiting_for_a_load_under_way_gets_its_slow_note(stand):
-    t, _told = _translator(stand)
+def test_a_request_waiting_for_a_start_under_way_gets_its_slow_note(stand, tmp_path):
+    t, engine = _engine_translator(stand, tmp_path)
     slow: list[float] = []
-    assert t._loading.acquire(timeout=1)  # (another thread's load under way)
+    assert t._loading.acquire(timeout=1)  # (another thread's start under way)
     try:
         cancel = threading.Event()
         thread = threading.Thread(target=lambda: t.ensure_loaded(cancel, slow.append), daemon=True)
@@ -535,16 +404,21 @@ def test_a_request_waiting_for_a_load_under_way_gets_its_slow_note(stand):
     finally:
         t._loading.release()
     thread.join(3.0)
-    assert not thread.is_alive()
+    assert not thread.is_alive() and engine.starts == 1
 
 
-def test_the_first_byte_may_take_three_times_the_expected_prompt_time_and_never_less_than_the_bound(monkeypatch):
+def test_the_first_byte_may_take_three_times_the_expected_prompt_time_and_never_less_than_the_bound(tmp_path):
     t = PlamoTranslator("http://127.0.0.1:1")
-    assert t._no_answer_after(None) == ollama_mod.NO_ANSWER_S == 30.0
+    assert t._no_answer_after(None) == chat_mod.NO_ANSWER_S == 30.0
     assert t._no_answer_after(4.0) == 30.0 and t._no_answer_after(20.0) == 60.0
-    t.num_gpu = 0  # (every layer on the processor, nothing known of the time)
-    assert t._no_answer_after(None) == ollama_mod.NO_ANSWER_CPU_S == 60.0
-    t.num_gpu = None
+    t.launch = Launch.make(tmp_path / "plamo.gguf", PLAMO.id, 8192, gpu=False)  # (on the processor: nothing known)
+    assert t._no_answer_after(None) == chat_mod.NO_ANSWER_CPU_S == 60.0
+    t.launch = Launch.make(tmp_path / "plamo.gguf", PLAMO.id, 8192, gpu=True)
+    assert t._no_answer_after(None) == 30.0
+    llama_server.mark_gpu_unusable("a test")  # (the GPU found not to work: the processor serves it)
+    assert t._no_answer_after(None) == 60.0
+    llama_server.forget_gpu_unusable()
+    t.launch = None
     assert t._expected_s("x" * 900) is None  # (no request measured yet)
     t._rates.extend([0.001, 0.004])  # (seconds a prompt token took: the slowest counts)
     assert t._expected_s("x" * 900) == pytest.approx(0.004 * 300)  # (`tokens_about`: 900 ASCII characters)

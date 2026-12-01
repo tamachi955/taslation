@@ -122,7 +122,21 @@ def test_rendering_never_breaks():
     assert str(Message("pipeline.translated", bubbles=1, seconds="soon", review=0, error="")) == "1 line(s) translated in soon s."  # wrong type: as text
     assert str(Message("no.such_code", a=1)) == "no.such_code (a=1)" and str(Message("no.such_code")) == "no.such_code"
     assert str(Message("ollama.not_loopback", url="http://x")) == (
-        "Ollama URL must be a loopback http(s) address, got 'http://x'")  # a conversion
+        "The translation program's address must be a loopback http address (this computer), got 'http://x'")  # (!r)
+
+
+def test_the_engine_s_codes_and_those_gone_with_ollama():
+    """A GPU the translation engine could not use is said without a parameter; the codes of what went with Ollama
+    (a model partly on the GPU, its server down, a model to pull) are gone from the table and the texts."""
+    from taslation.messages import PARAMS, TEMPLATES
+
+    assert PARAMS["ollama.gpu_unusable"] == () and str(Message("ollama.gpu_unusable")) == (
+        "The translation runs on the processor, because the translation program could not use the graphics card (its "
+        "driver may be too old). Translating is slower.")
+    for gone in ("ollama.partly_on_gpu", "health.ollama_down", "health.model_missing", "health.chosen_model_missing",
+                 "health.other_model", "health.chosen_other_model"):
+        assert gone not in PARAMS and gone not in TEMPLATES, gone
+    assert "Ollama" not in "".join(TEMPLATES.values())
 
 
 def test_follow_ups_come_only_when_their_param_is_set():
@@ -142,7 +156,7 @@ def test_follow_ups_come_only_when_their_param_is_set():
 def test_a_window_renders_with_its_own_catalog():
     catalog = {"pipeline.translated": "{bubbles} Zeile(n) übersetzt", "pipeline.to_review": "{review} ansehen"}
     m = Message("pipeline.translated", bubbles=3, seconds=4.0, cached=0, new=1, review=1,
-                error=Message("ollama.unreachable", url="http://127.0.0.1:11434"))
+                error=Message("ollama.unreachable", url="http://127.0.0.1:52011"))
     assert render(m, catalog) == ("3 Zeile(n) übersetzt - 1 ansehen - TASlation could not reach the translation program. "
                                   "Press Translate in a moment; it starts it by itself.")  # no entry: English
     assert render(m) == str(m) and render("plain") == "plain"
@@ -153,11 +167,12 @@ def test_exceptions_carry_their_message():
     from taslation.ocr import ModelNotInstalled
     from taslation.translate import TranslationError
 
-    plain = TranslationError("Ollama timed out after 900s")
-    assert str(plain) == "Ollama timed out after 900s" == str(plain.message) and plain.message.code == "translator.failed"
-    coded = TranslationError(Message("ollama.unreachable", url="http://127.0.0.1:11434"))
+    plain = TranslationError("the engine timed out after 900s")
+    assert str(plain) == "the engine timed out after 900s" == str(plain.message)
+    assert plain.message.code == "translator.failed"
+    coded = TranslationError(Message("ollama.unreachable", url="http://127.0.0.1:52011"))
     assert str(coded) == str(coded.message) == "TASlation could not reach the translation program. Press Translate in a moment; it starts it by itself."
-    assert coded.message.code == "ollama.unreachable" and coded.message.params["url"] == "http://127.0.0.1:11434"
+    assert coded.message.code == "ollama.unreachable" and coded.message.params["url"] == "http://127.0.0.1:52011"
     assert pickle.loads(pickle.dumps(coded)).message.code == "ollama.unreachable"
     covered = ViewerCovered()  # (said nowhere: the last good frame stays, `ui.live`)
     assert covered.message.code == "viewer.error" and str(covered) == "the viewer draws nothing behind a dialog of TASlation"

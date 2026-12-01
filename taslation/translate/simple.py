@@ -14,7 +14,7 @@ def _check(cancel: threading.Event | None) -> None:
 
 
 class EchoTranslator:
-    """Returns the source text unchanged (useful to check detection/OCR without Ollama)."""
+    """Returns the source text unchanged (useful to check detection/OCR without a translation model)."""
 
     name = "echo"
 

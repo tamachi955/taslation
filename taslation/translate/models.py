@@ -28,6 +28,7 @@ Nothing here starts a server or talks to one; `make_translator` hands the transl
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, NamedTuple
@@ -113,12 +114,18 @@ def model_file(model: TranslatorModel, models_dir: Path | str) -> Path | None:
     short by a download that stopped, or another revision's, is no model to start a server with. (The installer checks
     the SHA-256 when it fetches the file; the app does not read 2 GB to start.)"""
     path = model_path(model, models_dir)
+    return path if path.is_file() and has_size(path, model.size_bytes) else None
+
+
+def has_size(path: Path, size: int | None) -> bool:
+    """Whether the file *path* has *size* bytes (None: any size); False when it cannot be looked at. The one check of a
+    model file's size, `model_file`'s and the translator's before a start (`ChatTranslator._file_fits`)."""
+    if size is None:
+        return True
     try:
-        if path.is_file() and path.stat().st_size == model.size_bytes:
-            return path
-    except OSError:
-        pass
-    return None
+        return Path(path).stat().st_size == int(size)
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 def installed(models_dir: Path | str) -> list[TranslatorModel]:
@@ -245,31 +252,117 @@ def choose(setting: Any, target_language: str, installed: Iterable[str] | None) 
     return Choice(wanted.id, wanted, missing_message(wanted, target_language))
 
 
-def make_translator(settings: Any, model: TranslatorModel | str | None = None, *, seed: int | None = None) -> Any:
-    """The translator for *model* (a `TranslatorModel` or its id; default: the one the settings want for their target
-    language, `wanted_name`), set up from *settings* (timeout, temperature, keep_alive, the device - the processor
-    where ``translator_device`` says "cpu" or the judgement at the start sent the model there,
-    `ocr.place.translator_on_processor` -, target language): a `PlamoTranslator` for PLaMo, the chat translator for
-    Qwen. A model chosen by the language carries it as ``auto_model``, so that a missing model is said as
-    ``translator.model_missing``. *seed*: the sampling seed for every request (the evaluation tools; the app sends
-    none)."""
+_engines: dict[tuple[str, str], Any] = {}
+_engines_lock = threading.Lock()
+
+
+def engine_for(settings: Any) -> Any:
+    """The translation engine of this process for *settings* (`llama_server.Engine`): one per state folder and
+    program, made at the first call - every translator of the process, the window's and its checks, uses it, so that
+    one server runs at a time. The program is the one installed with TASlation (``<program folder>\\engine``) unless
+    ``engine_path`` names another (`llama_server.find_engine`); none found, every start fails with
+    ``engine_missing``."""
+    from .. import llama_server
+    from ..config import REPO_DIR
+
+    exe = llama_server.find_engine(REPO_DIR, getattr(settings, "engine_path", "") or None)
+    key = (str(getattr(settings, "state_dir", "") or ""), str(exe or ""))
+    with _engines_lock:
+        engine = _engines.get(key)
+        if engine is None:
+            engine = _engines[key] = llama_server.Engine(getattr(settings, "state_dir", None), exe)
+        return engine
+
+
+def known_engine(settings: Any) -> Any:
+    """The engine `engine_for` made for *settings*, None when none was made yet (nothing is made here: the setup checks
+    read what it last found, `health.check_engine`)."""
+    from .. import llama_server
+    from ..config import REPO_DIR
+
+    exe = llama_server.find_engine(REPO_DIR, getattr(settings, "engine_path", "") or None)
+    with _engines_lock:
+        return _engines.get((str(getattr(settings, "state_dir", "") or ""), str(exe or "")))
+
+
+def engines() -> list[Any]:
+    """Every engine `engine_for` made in this process (the report's and the System page's look at what they serve)."""
+    with _engines_lock:
+        return list(_engines.values())
+
+
+def forget_engines() -> None:
+    """(the tests) The engines `engine_for` made forgotten (finished first: nothing they serve is left running)."""
+    with _engines_lock:
+        engines = list(_engines.values())
+        _engines.clear()
+    for engine in engines:
+        try:
+            engine.finish()
+        except Exception:  # noqa: BLE001 - a test's engine that will not finish is let go all the same
+            pass
+
+
+def on_gpu(settings: Any) -> bool:
+    """Whether the translation engine runs on the GPU for *settings*: ``translator_device`` "gpu" always, "cpu"
+    never; else (the default) where this computer has an NVIDIA GPU (`devices.nvml_memory_mib`) and the judgement at
+    the start did not send the model to the processor (`ocr.place.translator_on_processor`, which a GPU the engine
+    could not use makes true too: `llama_server.gpu_unusable`)."""
     from ..ocr import place
-    from .ollama import OllamaTranslator
+
+    device = place.translator_device(settings)
+    if device in ("gpu", "cpu"):
+        return device == "gpu"
+    from ..devices import nvml_memory_mib
+
+    return nvml_memory_mib() > 0 and not place.translator_on_processor()
+
+
+def launch_for(settings: Any, model: TranslatorModel, gpu: bool | None = None) -> Any:
+    """The `llama_server.Launch` of *model* for *settings*: its file under the models folder (`model_path`: there or
+    not - a start without it fails with ``model_missing``), its context (the chat model's ``translator_num_ctx``, 0 or
+    nothing for its own), on the GPU or the processor (*gpu*, else `on_gpu`), the window cache as
+    ``translator_window_cache`` says ("off": none), the chat template for the chat model."""
+    from .. import llama_server
+
+    ctx = model.ctx
+    if model.chat:
+        try:
+            ctx = int(getattr(settings, "translator_num_ctx", 0) or 0) or model.ctx
+        except (TypeError, ValueError):
+            ctx = model.ctx
+    full = str(getattr(settings, "translator_window_cache", "auto") or "auto").strip().lower() != "off"
+    return llama_server.Launch.make(model_path(model, settings.models_dir), model.id, ctx,
+                                    on_gpu(settings) if gpu is None else bool(gpu), chat=model.chat, full_window=full)
+
+
+def make_translator(settings: Any, model: TranslatorModel | str | None = None, *, seed: int | None = None,
+                    engine: Any = None) -> Any:
+    """The translator for *model* (a `TranslatorModel` or its id; default: the one the settings want for their target
+    language, `wanted_name`), set up from *settings* (timeout, temperature, keep_alive, target language) with the
+    engine that serves it (*engine*, else the process's: `engine_for`) and its launch (`launch_for`): a
+    `PlamoTranslator` for PLaMo, the chat translator (`chat.ChatTranslator`) for Qwen. A model chosen by the language
+    carries it as ``auto_model``, so that a missing model is said as ``translator.model_missing``. *seed*: the
+    sampling seed for every request (the evaluation tools; the app sends none). Nothing is started here."""
+    from .chat import ChatTranslator
     from .plamo import PlamoTranslator
 
     if model is None:
         model = wanted_name(settings.translator_model, settings.target_language)
     known = model if isinstance(model, TranslatorModel) else by_id(model)
-    name = model.id if isinstance(model, TranslatorModel) else str(model)
-    layers = 0 if getattr(settings, "translator_device", "") == "cpu" or place.translator_on_processor() else None
+    if known is None:  # (no model of one's own: the settings refuse any other, `Settings.validate`)
+        known = model_for_language(settings.target_language)
+    launch = launch_for(settings, known)
     common = dict(timeout=settings.translator_timeout, temperature=settings.translator_temperature,
                   target_language=settings.target_language, keep_alive=settings.translator_keep_alive, seed=seed,
-                  num_gpu=layers)
+                  engine=engine if engine is not None else engine_for(settings), launch=launch,
+                  sampling=sampling_of(known))
     if known is PLAMO:
-        translator: Any = PlamoTranslator(settings.ollama_url, name, **common)
+        translator: Any = PlamoTranslator(None, known.id, **common)
     else:
-        translator = OllamaTranslator(settings.ollama_url, name, num_ctx=settings.translator_num_ctx, **common)
+        translator = ChatTranslator(None, known.id, num_ctx=launch.ctx, **common)
     translator.auto_model = known if is_auto(settings.translator_model) else None
+    translator.model_size = known.size_bytes  # (a file of another size is no model to start: `ChatTranslator`)
     return translator
 
 
@@ -277,12 +370,12 @@ def kind_of(translator: Any) -> str:
     """"plamo" for a PLaMo translator, "ollama" for the chat translator (its name, kept from before: the lines kept
     for reuse are filed under it), else the translator's name ("echo", "none", a stand-in's): whether a model change
     needs another translator (`needs_rebuild`)."""
-    from .ollama import OllamaTranslator
+    from .chat import ChatTranslator
     from .plamo import PlamoTranslator
 
     if isinstance(translator, PlamoTranslator):
         return "plamo"
-    if isinstance(translator, OllamaTranslator):
+    if isinstance(translator, ChatTranslator):
         return "ollama"
     return str(getattr(translator, "name", type(translator).__name__))
 
@@ -311,9 +404,11 @@ def follow(translator: Any, settings: Any, name: str, target_language: str) -> A
 
 def needs_rebuild(translator: Any, name: str) -> bool:
     """Whether translating with the model *name* needs another translator than *translator*: one of the models' whose
-    class is not the one for *name* (PLaMo or the chat prompts). Any other translator (echo, a test's stand-in) is
-    left alone, its ``model`` set as before."""
+    class is not the one for *name* (PLaMo or the chat prompts), or that serves another model (its engine's launch is
+    its model's). Any other translator (echo, a test's stand-in) is left alone, its ``model`` set as before."""
     kind = kind_of(translator)
     if kind not in ("plamo", "ollama"):
         return False
+    if getattr(translator, "launch", None) is not None and by_id(name) is not by_id(getattr(translator, "model", "")):
+        return True
     return (kind == "plamo") != (by_id(name) is PLAMO)

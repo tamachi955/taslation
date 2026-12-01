@@ -1,7 +1,7 @@
 """Lines a reply left without a usable translation are asked for again, a few consecutive ones at a time with their
 neighbours as context, then each on its own (`taslation.translate.base.ask_for_missing`); a reply that is almost JSON is
-repaired rather than thrown away (`taslation.translate.ollama.parse_translations`); a line of punctuation
-alone is its own translation. Through the fake Ollama for the live page: every failure
+repaired rather than thrown away (`taslation.translate.chat.parse_translations`); a line of punctuation
+alone is its own translation. Through the fake llama-server for the live page: every failure
 kind a reply can have, a line the model never translates, a Stop while a line is asked for again."""
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ import threading
 import time
 
 import pytest
-from fake_ollama import FakeOllama
+from fake_llama_server import FakeLlamaServer
 from helpers import EN_TEXTS, JA_TEXTS, FakeOcr
 
 from taslation import netguard
 from taslation.cache import CacheStore
 from taslation.messages import Cancelled, Message
 from taslation.pipeline import Pipeline, is_real_translation
-from taslation.translate import OllamaTranslator, TranslationError
+from taslation.translate import ChatTranslator, TranslationError
 from taslation.translate.base import ask_for_missing, reask_groups, worth_asking_again
-from taslation.translate.ollama import drop_trailing_commas, parse_translations
+from taslation.translate.chat import drop_trailing_commas, parse_translations
 
 
 # ------------------------------------------------------------------------------------------- ask_for_missing itself
@@ -99,7 +99,8 @@ def test_failures_are_handed_over_and_can_stop_the_asking():
 
     def boom(texts, n):
         if n == 1:
-            raise TranslationError(Message("ollama.http_error", status=500, path="/api/chat", detail="runner died"))
+            raise TranslationError(Message("ollama.http_error", status=500, path="/v1/chat/completions",
+                                           detail="runner died"))
         return [english(t) for t in texts]
 
     got = ask_for_missing(Scripted(boom), SOURCES, outputs, usable_for(SOURCES),
@@ -162,10 +163,11 @@ def test_items_handed_over_while_written_go_to_their_lines():
 
 def test_which_failures_are_worth_asking_again_after():
     assert worth_asking_again(Message("ollama.bad_answer", chars=10))
-    assert worth_asking_again(TranslationError(Message("ollama.http_error", status=500, path="/api/chat", detail="x")))
+    assert worth_asking_again(TranslationError(Message("ollama.http_error", status=500, path="/v1/chat/completions",
+                                                       detail="x")))
     assert not worth_asking_again(Message("ollama.timeout", seconds=900.0))
-    assert not worth_asking_again(Message("ollama.unreachable", url="http://127.0.0.1:11434"))
-    assert not worth_asking_again(TranslationError("cannot reach Ollama (test)"))
+    assert not worth_asking_again(Message("ollama.unreachable", url="http://127.0.0.1:8080"))
+    assert not worth_asking_again(TranslationError("cannot reach the translation program (test)"))
 
 
 # ------------------------------------------------------------------------------- the copy check, the replies
@@ -218,10 +220,10 @@ def test_commas_are_dropped_only_outside_strings():
     assert drop_trailing_commas('[1, 2,]') == "[1, 2]" and drop_trailing_commas('{"a": "x,]",}') == '{"a": "x,]"}'
 
 
-# ------------------------------------------------------------------------------------ through the fake Ollama
+# ---------------------------------------------------------------------------- through the fake llama-server
 @pytest.fixture
 def server():
-    with FakeOllama() as fake:
+    with FakeLlamaServer() as fake:
         netguard.install(allowed_ports={fake.port}, audit_hook=False)  # nothing but the fake may be reached
         try:
             yield fake
@@ -240,6 +242,18 @@ def _reply(rows) -> str:
 def _translations(payload) -> bool:
     """Whether a request to the fake is one for translations (not a warm-up)."""
     return "Bubbles to translate:" in payload["messages"][-1]["content"]
+
+
+def _answering(server: FakeLlamaServer, answer) -> None:
+    """The fake's answers given by *answer*(the request's bubbles, its body): a text, an (HTTP status, body) pair, or
+    None for the fake's own."""
+
+    def given(_path, body):
+        content = str(body["messages"][-1]["content"])
+        items = json.loads(next(line for line in reversed(content.splitlines()) if line.startswith("[{")))
+        return answer(items, body)
+
+    server.answer = given
 
 
 def _defective(kind: str, items):
@@ -266,7 +280,7 @@ def _defective(kind: str, items):
     if kind == "prefix_trailing_comma":
         return "Sure! " + _reply(rows)[:-2] + ",]}"
     if kind == "http_500":
-        return (500, {"error": "llama runner process has terminated"})
+        return (500, {"error": {"code": 500, "message": "the model's process has ended", "type": "server_error"}})
     raise AssertionError(kind)
 
 
@@ -284,15 +298,12 @@ def test_a_live_page_is_complete_whatever_the_first_reply_got_wrong(server, samp
             return None
         if not first:
             first.append(True)
-            if kind == "cut_off":
-                server.done_reason = "length"
             return _defective(kind, items)
-        server.done_reason = "stop"
         return _reply(_english(items))
 
-    server.answer = answer
+    _answering(server, answer)
     cache = CacheStore(settings.cache_dir).open(f"Defect {kind}", "fake")
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=OllamaTranslator(server.url, timeout=10), cache=cache)
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=ChatTranslator(server.url, timeout=10), cache=cache)
     result = pipeline.process(sample_page, cancel=threading.Event())
     translated = [r for r in result.regions if r.status == "translated"]
     assert len(translated) == 6 and {r.translated_text for r in translated} == set(EN_TEXTS.values())
@@ -309,9 +320,9 @@ def test_a_line_the_model_never_translates_is_asked_alone_once_then_left(server,
         return _reply([{"id": it["id"], "text": it["ja"]} if it["ja"] == never else r
                        for it, r in zip(items, _english(items))])
 
-    server.answer = answer
+    _answering(server, answer)
     cache = CacheStore(settings.cache_dir).open("Never", "fake")
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=OllamaTranslator(server.url, timeout=10), cache=cache)
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=ChatTranslator(server.url, timeout=10), cache=cache)
     result = pipeline.process(sample_page)
     assert sum(1 for r in result.regions if r.status == "translated") == 5
     assert [r.status for r in result.regions if r.source_text == never] == ["untranslated"]
@@ -332,11 +343,11 @@ def test_punctuation_copied_is_kept_without_asking_again(server, settings):
             return None
         return _reply([{"id": it["id"], "text": EN_TEXTS.get(it["ja"], it["ja"])} for it in items])
 
-    server.answer = answer
+    _answering(server, answer)
     regions = [TextRegion(x0=0, y0=40 * i, x1=200, y1=40 * i + 36, mask=np.full((36, 200), 255, np.uint8),
                           text_box=(10, 40 * i + 4, 190, 40 * i + 32), source_text=t, status="untranslated")
                for i, t in enumerate(JA_TEXTS[:3] + ["……！？"])]
-    pipeline = Pipeline(settings, ocr=None, translator=OllamaTranslator(server.url, timeout=10))
+    pipeline = Pipeline(settings, ocr=None, translator=ChatTranslator(server.url, timeout=10))
     assert pipeline._translate_regions(regions, lambda _m: None) == ""
     assert [r.status for r in regions] == ["translated"] * 4 and regions[3].translated_text == "……！？"
     assert sum(1 for p in server.requests if _translations(p)) == 1
@@ -351,9 +362,9 @@ def test_a_cancel_while_a_line_is_asked_again_ends_at_once_and_caches_nothing(se
         server.between, server.endless = 0.05, True  # the line asked again: the model never stops writing
         return None
 
-    server.answer = answer
+    _answering(server, answer)
     cache = CacheStore(settings.cache_dir).open("Cancelled again", "fake")
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=OllamaTranslator(server.url, timeout=30), cache=cache)
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=ChatTranslator(server.url, timeout=30), cache=cache)
     events: list[str] = []
     cancel = threading.Event()
     threading.Timer(1.0, cancel.set).start()
@@ -366,9 +377,9 @@ def test_a_cancel_while_a_line_is_asked_again_ends_at_once_and_caches_nothing(se
 
 
 def test_a_live_request_that_timed_out_is_not_asked_again(server, sample_page, settings):
-    server.before_headers = 2.0  # nothing comes within the client's timeout
+    server.before_first = 2.0  # nothing comes within the client's timeout
     cache = CacheStore(settings.cache_dir).open("Timed out", "fake")
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=OllamaTranslator(server.url, timeout=0.5), cache=cache)
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=ChatTranslator(server.url, timeout=0.5), cache=cache)
     result = pipeline.process(sample_page)
     assert result.error.code == "ollama.timeout" and len(cache) == 0
     assert len(server.requests) == 1  # a timeout is not fanned out into more requests that would wait as long

@@ -209,7 +209,7 @@ def test_save_writes_what_changed_and_hands_it_on(hidden_root, in_force):
     changed = {"min_font_size": 10, "uppercase": True, "see_through_indicators": False, "gpu_short": "processor"}
     assert got == [changed] and d.message_var.get() == "Saved. The changes apply now."
     text = in_force.config_path.read_text(encoding="utf-8")
-    assert text.startswith(NEW_FILE_HEADER) and '# ollama_url = "http://127.0.0.1:11434"' in text
+    assert text.startswith(NEW_FILE_HEADER) and '# state_dir = "~/.taslation"' in text
     loaded = Settings.from_toml(in_force.config_path)
     assert {key: getattr(loaded, key) for key in changed} == changed
     assert d.save() is True and d.message_var.get() == "Nothing changed." and len(got) == 1

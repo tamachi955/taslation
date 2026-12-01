@@ -41,8 +41,7 @@ TEMPLATES: dict[str, str] = {
     "ollama.reported_error": "Het vertaalprogramma gaf een antwoord waar TASlation niets mee kon. Druk op Vertalen om het opnieuw te proberen.",
     "ollama.broke_off": "Het vertaalprogramma gaf een antwoord waar TASlation niets mee kon. Druk op Vertalen om het opnieuw te proberen.",
     "ollama.bad_answer": "Het vertaalprogramma gaf een antwoord waar TASlation niets mee kon. Druk op Vertalen om het opnieuw te proberen.",
-    "ollama.not_loopback": ("de URL van Ollama moet een loopback-adres (deze computer) met http(s) zijn, gekregen: "
-                            "'{url}'"),
+    "ollama.not_loopback": "het adres van het vertaalprogramma moet een loopback-adres (deze computer) met http zijn, gekregen: '{url}'",
     "ollama.slow": "Het vertaalprogramma reageert traag (het is misschien nog aan het laden). Stop annuleert deze pagina.",
     "ollama.no_answer": "Het vertaalprogramma heeft {seconds:.0f} s niet gereageerd, dus TASlation vraagt het opnieuw.",
     "ollama.restarting": "Het vertaalprogramma reageert nog steeds niet, dus TASlation start het opnieuw...",
@@ -50,25 +49,15 @@ TEMPLATES: dict[str, str] = {
                              "TASlation opnieuw) en druk daarna op Vertalen."),
     "ollama.loaded": "Vertaler klaar.",
     "ollama.loading": "Vertaler wordt klaargezet...",
-    "ollama.partly_on_gpu": "Slechts {percent}% van de vertaler past op de videokaart, dus vertalen wordt traag. Sluit andere programma's die de videokaart gebruiken.",
+    "ollama.gpu_unusable": "De vertaling draait op de processor, omdat het vertaalprogramma de videokaart niet kon gebruiken (het stuurprogramma is misschien te oud). Vertalen gaat trager.",
     "translator.failed": "{detail}",
     "ocr.model_missing": ("Het deel dat Japans leest ontbreekt. Dubbelklik op install.cmd in de TASlation-map. Al vertaalde pagina's blijven zichtbaar."),
     "ocr.error": "{detail}",
     "ocr.one_reader": "Het lezen van Japans draait in de basisvorm. Dubbelklik op install.cmd om het te verbeteren.",
     "layout.classical": "Tekst op de tekening wordt op de basismanier gezocht. Dubbelklik op install.cmd om er meer te vinden.",
-    "health.ollama_down": ("Het vertaalprogramma draait niet, dus nieuwe pagina's kunnen niet worden vertaald. TASlation probeert het bij de volgende pagina te starten; blijft dit staan, start uw pc dan opnieuw op. Al vertaalde pagina's kunnen nog worden gelezen."),
     "health.ollama_not_installed": "Het vertaalprogramma is niet geïnstalleerd. Dubbelklik op install.cmd in de TASlation-map.",
     "health.ollama_no_answer": ("Het vertaalprogramma is niet gestart. Start uw pc opnieuw op en open TASlation daarna weer. Al vertaalde pagina's kunnen nog worden gelezen."),
-    "health.model_missing": ("Het vertaalmodel {model} is niet geïnstalleerd. Voer install.cmd opnieuw uit om het te "
-                             "installeren."),
-    "health.chosen_model_missing": ("Het in de instellingen gekozen model {model} is niet geïnstalleerd in Ollama. "
-                                    "Voer in een terminal uit: {command}"),
     "health.ocr_missing": ("Het deel dat Japans leest ontbreekt. Dubbelklik op install.cmd in de TASlation-map. Al vertaalde pagina's blijven zichtbaar."),
-    "health.other_model": ("{wanted} is niet geïnstalleerd in Ollama; voorlopig wordt met {used} vertaald. Voer "
-                           "install.cmd opnieuw uit om {wanted} te installeren."),
-    "health.chosen_other_model": ("Het in de instellingen gekozen {wanted} is niet geïnstalleerd in Ollama; "
-                                  "voorlopig wordt met {used} vertaald. Voer om {wanted} te installeren in een "
-                                  "terminal uit: {command}"),
     "pipeline.no_text": "Geen tekst op deze pagina.",
     "rename.unreadable": "{path} kan niet worden gelezen. Haal het uit {folder} en probeer het opnieuw.",
     "rename.busy": "{path} kan nu niet worden geopend. Sluit het programma dat het vasthoudt en probeer het opnieuw.",

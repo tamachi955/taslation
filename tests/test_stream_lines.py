@@ -14,13 +14,18 @@ import numpy as np
 import pytest
 from helpers import EN_TEXTS, FakeOcr
 from test_early_start_pipeline import _state
+# (the engine's fake machine; imported with the module, before any test's fixture stands in for the real start)
+from test_llama_server import REAL_SPAWN, REAL_STOP, Clock, Machine
 
+from taslation import llama_server as ls
 from taslation import pipeline as pipeline_mod
 from taslation import streaming
 from taslation.cache import CacheStore
+from taslation.llama_server import Engine, Launch
 from taslation.messages import Cancelled
 from taslation.pipeline import PageGate, Pipeline
 from taslation.regions import TextRegion
+from taslation.translate.models import PLAMO
 from taslation.translate.plamo import PlamoTranslator
 
 NAME_LINE = "芦藤（あしふじ）が来た。"  # (a name with its reading: the book's names learn it from any answer)
@@ -489,11 +494,35 @@ def test_a_unit_that_asks_nothing_after_all_takes_back_every_run_sent_and_says_w
     assert log["why_taken_back"] == "nothing asked: every line reused"
 
 
-def test_a_runs_cancel_is_waited_on_as_an_event_and_a_restart_waits_on_it(monkeypatch):
-    """(the rule for a request without an answer, `translate.ollama`) A run's request's cancel is waited on where the
-    restart of a server that gave no answer waits on it: it had no ``wait``, and that restart failed for a run."""
-    from taslation import health, ollama_start
+def _fake_machine(monkeypatch) -> Machine:
+    """This computer as `llama_server` sees it, faked as tests/test_llama_server.py fakes it (its `Machine`): no process
+    is started, stopped or looked at, no server asked."""
+    m = Machine()
+    monkeypatch.setattr(ls, "_spawn", REAL_SPAWN)  # (over the fake Popen below: conftest refuses the real one)
+    monkeypatch.setattr(ls, "stop_server", REAL_STOP)
+    for name, fake in (("process_info", m.info), ("descendants", lambda pid, started: []), ("ask_to_stop", m.ask),
+                       ("wait_exit", m.wait), ("terminate", m.terminate), ("pinned", m.pinned),
+                       ("priority_class", m.get_class), ("set_priority_class", m.set_class), ("health", m.health),
+                       ("_free_port", m.free_port), ("small_gpu", lambda: True), ("_register_exit", lambda: None)):
+        monkeypatch.setattr(ls, name, fake)
+    monkeypatch.setattr(ls.subprocess, "Popen", m.popen)
+    monkeypatch.setattr(ls, "LOAD_WAIT_S", 5.0)
+    monkeypatch.setattr(ls, "POLL_S", 0.001)
+    return m
 
+
+def _forget(engine) -> None:
+    """*engine* forgotten, never stopped (its processes are the fake machine's), as tests/test_llama_server.py does."""
+    engine._closing.set()
+    engine._clear()
+    ls._live_tokens.discard(engine._token)
+    ls._engines.discard(engine)
+
+
+def test_a_runs_cancel_is_waited_on_as_an_event_and_a_restart_waits_on_it(monkeypatch, tmp_path):
+    """(the rule for a request without an answer, `translate.chat`) A run's request's cancel is waited on where the
+    restart of a server that gave no answer waits on it (`llama_server.Engine.restart`: its wait for the server it
+    started again): it had no ``wait``, and that restart failed for a run. On a fake machine: nothing started."""
     page, own = threading.Event(), threading.Event()
     either = streaming._Either(page, own)
     began = time.monotonic()
@@ -504,9 +533,26 @@ def test_a_runs_cancel_is_waited_on_as_an_event_and_a_restart_waits_on_it(monkey
     alone = streaming._Either(None, own)
     threading.Timer(0.05, own.set).start()
     assert alone.wait() is True and alone.wait(0) is True
-    monkeypatch.setattr(health, "ollama_running", lambda url: False)
-    monkeypatch.setattr(ollama_start, "START_WAIT_S", 0.2)
-    monkeypatch.setattr(ollama_start, "POLL_S", 0.02)
-    quiet = streaming._Either(threading.Event(), threading.Event())
-    assert ollama_start._wait_answer("http://127.0.0.1:1", quiet).code == "health.ollama_no_answer"
-    assert ollama_start._wait_answer("http://127.0.0.1:1", either).code == "health.ollama_down"
+
+    machine = _fake_machine(monkeypatch)
+    exe, model = tmp_path / "engine" / "llama-server.exe", tmp_path / "plamo.gguf"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    model.write_bytes(b"")
+    clock = Clock()
+    engine = Engine(tmp_path / "state", exe, clock=clock, idle_thread=False)
+    try:
+        assert engine.serve(Launch.make(model, PLAMO.id, 4096, True)) is not None
+        machine.plan = ["loading"]  # (the server started again never comes)
+        page, own = threading.Event(), threading.Event()
+        threading.Timer(0.3, page.set).start()  # (the page's cancel, while the restart waits for the new server)
+        began = time.monotonic()
+        assert engine.restart(streaming._Either(page, own)) is False and engine.failure is None  # (cancelled)
+        assert 0.25 <= time.monotonic() - began < 2.0 and len(machine.started) == 2
+        clock.advance(ls.RESTART_GAP_S + 1)
+        clock.step = 1.0  # (the machine's time runs: the start's bound, LOAD_WAIT_S, comes)
+        quiet = streaming._Either(threading.Event(), threading.Event())
+        assert engine.restart(quiet) is False and engine.failure.code == ls.CODE_NO_ANSWER  # (waited to its bound)
+        assert len(machine.started) == 3
+    finally:
+        _forget(engine)

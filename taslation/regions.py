@@ -293,7 +293,7 @@ class PageResult:
     cache_misses: int = 0
     fingerprints: list[str] = field(default_factory=list)  # one per page unit, the page read first first
     units: list[Any] = field(default_factory=list)  # the page units (fingerprint.PageUnit), memory only
-    error: str = ""  # e.g. Ollama unreachable; regions are then left untranslated
+    error: str = ""  # e.g. the translation engine unreachable; regions are then left untranslated
     analysis_n: int = 0  # its page's number in the session's analysis log (`taslation.analysis`; 0: none), memory only
 
     @property

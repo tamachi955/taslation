@@ -1,17 +1,17 @@
-"""Talking to llama.cpp's ``llama-server`` over HTTP: the transport the translators are to use once TASlation starts
-that server itself (2.0.0, in place of Ollama). NOT YET USED BY THE APP: the translators still talk to Ollama
-(`taslation.translate.ollama`, `taslation.translate.plamo`); a later stage switches them over to this module and the
-Ollama transport goes. Nothing here starts, stops or watches a process (`taslation.llama_server` is that side): the
+"""Talking to llama.cpp's ``llama-server`` over HTTP: the transport of the translators (`taslation.translate.chat`,
+`taslation.translate.plamo`) to the server TASlation starts itself (since 2.0.0, in place of Ollama). Nothing here
+starts, stops or watches a process (`taslation.llama_server` is that side, and the translators point their client at
+the server it serves: `Client.set_url`, with its key): the
 server is one model in one process, its context and its layers on the GPU fixed when it was started, so a request
 names no model, no context size, no layers and no keep-alive, and there is nothing to load or release by a request.
 
 What it gives, all of it on the loopback alone:
 
 * `Client` (*url*: a loopback http address, anything else refused as ``ollama.not_loopback``): one HTTP/1.1
-  connection kept per thread that talks to the server (`Client._held`, as `OllamaTranslator._held`: a new one costs
-  ~15 ms, a kept one 0.2), straight to the address over ``http.client``, no proxy ever. A connection the server closed
-  meanwhile - llama-server's HTTP library closes one idle for a few seconds, and a server started again closes them
-  all - is noticed before the request goes when the socket already says so, and otherwise met as the request finds
+  connection kept per thread that talks to the server (`Client._held`, as the Ollama client's before 2.0.0: a new one
+  costs ~15 ms, a kept one 0.2), straight to the address over ``http.client``, no proxy ever. A connection the server
+  closed meanwhile - llama-server's HTTP library closes one idle for a few seconds, and a server started again closes
+  them all - is noticed before the request goes when the socket already says so, and otherwise met as the request finds
   it closed before anything of the answer came (`_stale`): the request is sent once more on a new one, silently.
 * `Client.complete`: the raw path, ``POST /completion`` (PLaMo's PFML3 prompts): *prompt*, ``n_predict``,
   ``temperature``, `SAMPLING`, ``seed`` (only when given: the server draws one otherwise), ``stop``, ``cache_prompt``
@@ -23,7 +23,7 @@ What it gives, all of it on the loopback alone:
   the schema, and from then on once that went through (`Client.schema_refused`) -, ``chat_template_kwargs``
   ``enable_thinking`` false (the model answers without a reasoning block, as Ollama's ``think: false``), and
   ``stream_options.include_usage`` when streamed, so that the last chunk carries the counts.
-* An `Answer`: the text, ``stats`` in the keys and units of `OllamaTranslator.last_stats` (`STATS_KEYS`: counts in
+* An `Answer`: the text, ``stats`` in the keys and units of `ChatTranslator.last_stats` (`STATS_KEYS`: counts in
   tokens, durations in nanoseconds as Ollama gave them - the server's milliseconds times a million -,
   ``prompt_eval_count`` the whole prompt as Ollama counted it, ``total_duration`` the time from the request's sending
   to its last object as the client measured it, a wait for the server's slot in it as Ollama's had; ``done_reason``
@@ -43,7 +43,7 @@ What it gives, all of it on the loopback alone:
   raised; ``on_slow(seconds)`` is called once when nothing came for ``slow_after`` seconds. An answer read
   to its end leaves its connection kept for the next request (the end of the body is waited for `TAIL_WAIT_S` at
   most); any other end closes it.
-* The bounds of an answer that does not come (`NoAnswer`, ``ollama.not_answering``, as the module ``ollama`` defines
+* The bounds of an answer that does not come (`NoAnswer`, ``ollama.not_answering``, as the module ``chat`` defines
   them; *first*, *between*, *alive* of a streamed request): no first event within *first* seconds - counted over the
   requests in a row that got none (`Waits`, one for a client, `Client.waits`) -, a stream silent *between* seconds
   once it began, and *alive* (`Client.answers`: /health within `ANSWERS_TIMEOUT`, any status) asked every
@@ -52,27 +52,27 @@ What it gives, all of it on the loopback alone:
   anything (llama-server's code did so before it came to hold them back until its first result, so that an error can
   still be a status) would otherwise count the time of the prompt as a silence of a stream that began. What is done
   about an answer that does not come (asked again, the server started again) stays the translators'
-  (`OllamaTranslator._answer`).
+  (`ChatTranslator._answer`).
 * `Client.warm`: a completion of ``n_predict`` `WARM_PREDICT` with ``cache_prompt``, not streamed and never sent
   again, for the prompt cache between pages (`PlamoTranslator.warm_prefix`, `_warm_step`). The server's documentation
-  says a ``n_predict`` of 0 evaluates the prompt into the cache and generates nothing; one token, as the warming asks
-  of Ollama today, is kept until a live server has shown 0 to do the same (``timings.prompt_n`` of the step, and the
-  ``cache_n`` of the request after it).
+  says a ``n_predict`` of 0 evaluates the prompt into the cache and generates nothing; one token, as the warming asked
+  of Ollama before 2.0.0, is kept until a live server has shown 0 to do the same (``timings.prompt_n`` of the step,
+  and the ``cache_n`` of the request after it).
 * `Client.health`: /health, "ok" (200) or "loading" (503 while the model loads); `Client.answers`: whether the server
   answers at all, on a connection of its own (a stream may be reading this thread's); `Client.props`: /props.
 
-What goes wrong is a `TranslationError` whose ``.message`` keeps today's codes (the codes keep their names for now; a
-later stage changes their texts): ``ollama.timeout`` {seconds}, ``ollama.unreachable`` {url} (refused: no server
-there), ``ollama.connection_failed`` {url} (reset, closed, a body cut short), ``ollama.http_error`` {status, path,
-detail} (detail: the ``message`` of the server's ``error`` object, 300 characters at most), ``ollama.reported_error``
-{path, detail} (an ``error`` object in a stream or in an answer of status 200), ``ollama.bad_json`` {path},
-``ollama.broke_off`` {path}, and `Loading` (``ollama.loading`` {model}) for a 503 - the server still loads its model:
-the callers say so and wait; never the operating system's own error text, never a text of a book. ``revive`` (None, or
-a function given the request's cancel event that brings the server back and says whether it did): a request that finds
-no server there (``ollama.unreachable``) is sent once more after it, as `OllamaTranslator._request` does.
-``before_request`` (*path*) and ``answer_began`` (*url*, *path*): hooks for the process side, called before each
-request and as its answer begins (Ollama's ``ollama_start.before_request`` / ``after_answer``); a hook that fails
-changes nothing.
+What goes wrong is a `TranslationError` whose ``.message`` keeps the codes of before (their names are kept from the time
+Ollama served the models; their texts name no program): ``ollama.timeout`` {seconds}, ``ollama.unreachable`` {url}
+(refused: no server there), ``ollama.connection_failed`` {url} (reset, closed, a body cut short), ``ollama.http_error``
+{status, path, detail} (detail: the ``message`` of the server's ``error`` object, 300 characters at most),
+``ollama.reported_error`` {path, detail} (an ``error`` object in a stream or in an answer of status 200),
+``ollama.bad_json`` {path}, ``ollama.broke_off`` {path}, and `Loading` (``ollama.loading`` {model}) for a 503 - the
+server still loads its model: the callers say so and wait; never the operating system's own error text, never a text of
+a book. ``revive`` (None, or a function given the request's cancel event that brings the server back and says whether it
+did): a request that finds no server there (``ollama.unreachable``) is sent once more after it, as
+`ChatTranslator._request` does. ``before_request`` (*path*) and ``answer_began`` (*url*, *path*): hooks for the process
+side, called before each request and as its answer begins (`llama_server.Engine.before_request` / `after_answer`); a
+hook that fails changes nothing.
 """
 
 from __future__ import annotations
@@ -100,12 +100,12 @@ PROPS_PATH = "/props"
 DONE = "[DONE]"  # the data of the event that ends a chat stream
 HEALTH_OK, HEALTH_LOADING = "ok", "loading"  # what `Client.health` says
 FINISH_STOP, FINISH_LENGTH = "stop", "length"  # how an answer ended (`Answer.finish`, ``done_reason``)
-# the keys of `Answer.stats`: those of `OllamaTranslator.last_stats`, in its units (tokens; nanoseconds)
+# the keys of `Answer.stats`: those of `ChatTranslator.last_stats`, in its units (tokens; nanoseconds)
 STATS_KEYS = ("prompt_eval_count", "eval_count", "prompt_eval_duration", "eval_duration", "total_duration",
               "done_reason")
-# what both paths send besides the temperature: Ollama's own defaults, which the requests had (llama-server's are
-# top_p 0.95 and min_p 0.05, and Ollama's repeat_penalty was 1.1 against the server's 1.0: whether those are to be sent
-# too is a matter for the stage that switches the translators, measured against today's answers)
+# what both paths send besides the temperature when the caller gives no sampling of its own (``sampling=None``: a
+# request of a tool or a test): Ollama's top_k and top_p. The translators always give theirs, the model's table
+# (`translate.models.SAMPLING`, ``ChatTranslator(sampling=...)``: min_p and the repeat penalty too), which replaces this
 SAMPLING: dict[str, Any] = {"top_k": 40, "top_p": 0.9}
 POLL_S = 0.1  # how often a streamed request looks at its cancel event while it waits for the answer
 TAIL_WAIT_S = 2.0  # how long the end of a streamed answer is waited for after its last object (it follows at once)
@@ -113,7 +113,7 @@ READ_SIZE = 65536  # bytes read from a stream at most at a time (as many as have
 HEALTH_TIMEOUT = 3.0  # seconds /health and /props may take
 ANSWERS_TIMEOUT = 3.0  # seconds `Client.answers` waits for /health (a look during a silence, as /api/ps was)
 # a streamed request given *alive* asks it this often while nothing comes, and ends as no answer when the server is
-# silent ALIVE_MISSES times in a row (as the module ``ollama`` does with /api/ps)
+# silent ALIVE_MISSES times in a row (as the Ollama client did with /api/ps before 2.0.0)
 ALIVE_EVERY_S = 10.0
 ALIVE_MISSES = 2
 WARM_TIMEOUT = 10.0  # seconds a warming step may take at most
@@ -228,7 +228,7 @@ def chat_body(messages: Sequence[dict[str, Any]], *, max_tokens: int = 0, temper
 @dataclass(frozen=True)
 class Answer:
     """What the server answered a request: *text* (the whole answer, its pieces joined when streamed), *stats* (the
-    keys and units of `OllamaTranslator.last_stats`: `STATS_KEYS`), *cached* (the prompt's tokens the server took
+    keys and units of `ChatTranslator.last_stats`: `STATS_KEYS`), *cached* (the prompt's tokens the server took
     from its cache), *finish* (`FINISH_STOP`, or `FINISH_LENGTH` for an answer cut at its cap) and *timings* (the
     server's own, as it sent them: cache_n, prompt_n, prompt_ms, predicted_n, predicted_ms, ...)."""
 
@@ -487,21 +487,14 @@ class StreamReader:
 class Client:
     """One llama-server at *url* (loopback only: anything else is ``ollama.not_loopback``), as the module's docstring
     says. *timeout*: the seconds a request may wait for a byte (a streamed one: for an event, then a byte);
-    *slow_after*: the seconds without one before a streamed request's ``on_slow``; *model*: the name `Loading` gives.
-    One client serves every thread of a translator: each thread has a connection of its own."""
+    *slow_after*: the seconds without one before a streamed request's ``on_slow``; *model*: the name `Loading` gives;
+    *api_key*: the key the server was started with, sent as ``Authorization: Bearer`` with every request (None: none
+    sent). One client serves every thread of a translator: each thread has a connection of its own. A server started
+    again is on another port with another key: `set_url` points the client there."""
 
-    def __init__(self, url: str, timeout: float = 900.0, slow_after: float = 20.0, model: str = ""):
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not is_loopback_host(parsed.hostname):
-            raise TranslationError(Message("ollama.not_loopback", url=url))
-        try:
-            self._port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        except ValueError as e:
-            raise TranslationError(Message("ollama.not_loopback", url=url)) from e
-        self.base = url.rstrip("/")
-        self._scheme = parsed.scheme
-        self._host = parsed.hostname or "127.0.0.1"
-        self._prefix = parsed.path.rstrip("/")
+    def __init__(self, url: str, timeout: float = 900.0, slow_after: float = 20.0, model: str = "",
+                 api_key: str | None = None):
+        self._point(url, api_key)
         self.timeout = timeout
         self.slow_after = slow_after
         self.model = model
@@ -515,6 +508,32 @@ class Client:
         # No proxies, ever: the requests go straight to the loopback address over http.client, one connection kept per
         # thread that talks to the server (`_held`)
         self._local = threading.local()
+
+    def _point(self, url: str, api_key: str | None) -> None:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not is_loopback_host(parsed.hostname):
+            raise TranslationError(Message("ollama.not_loopback", url=url))
+        try:
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        except ValueError as e:
+            raise TranslationError(Message("ollama.not_loopback", url=url)) from e
+        self._scheme, self._host, self._port = parsed.scheme, parsed.hostname or "127.0.0.1", port
+        self._prefix = parsed.path.rstrip("/")
+        self.base = url.rstrip("/")
+        self.api_key = api_key or None
+
+    def set_url(self, url: str, api_key: str | None = None) -> None:
+        """The client pointed at the server at *url* with *api_key* (a server started again: another port, another
+        key). A thread's connection kept to the server before is let go at that thread's next request (`_held`)."""
+        if url.rstrip("/") == self.base and (api_key or None) == self.api_key:
+            return
+        self._point(url, api_key)
+
+    def _headers(self, headers: dict[str, str]) -> dict[str, str]:
+        """*headers* with the server's key (``Authorization: Bearer``) when the client has one."""
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
 
     # --- the two paths --------------------------------------------------------------------------------------------
     def complete(self, prompt: str, *, max_tokens: int, temperature: float = 0.2, seed: int | None = None,
@@ -647,6 +666,7 @@ class Client:
         if payload is not None:
             data = json.dumps(payload).encode("utf-8")
             headers["Content-Type"] = "application/json"
+        self._headers(headers)
         limit = timeout or self.timeout
         for _attempt in range(2):
             conn, kept = self._held(limit)
@@ -703,7 +723,7 @@ class Client:
             raise Cancelled()
         self._before(path)
         data = json.dumps(payload).encode("utf-8")
-        headers = {"Accept": "text/event-stream", "Content-Type": "application/json"}
+        headers = self._headers({"Accept": "text/event-stream", "Content-Type": "application/json"})
         timeout = timeout or self.timeout
         for _attempt in range(2):
             watch = _Watch(cancel, on_slow, self.slow_after, timeout, first, between, alive, self.waits)
@@ -777,7 +797,7 @@ class Client:
         conn = self._connection()
         conn.timeout = timeout
         try:
-            conn.request("GET", self._prefix + path, headers={"Accept": "application/json"})
+            conn.request("GET", self._prefix + path, headers=self._headers({"Accept": "application/json"}))
             resp = conn.getresponse()
             return resp.status, resp.read()
         except (OSError, http.client.HTTPException) as e:
@@ -793,6 +813,9 @@ class Client:
         earlier request (a new one connects with the request). One whose socket says the server closed it (it can be
         read from while no answer is due: its end) is let go first. Never shared between threads."""
         conn = getattr(self._local, "conn", None)
+        if conn is not None and (conn.host, conn.port) != (self._host, self._port):
+            self._drop()  # (kept to a server the client no longer points at: `set_url`)
+            conn = None
         if conn is not None and conn.sock is not None and _closed_by_peer(conn.sock):
             self._drop()
             conn = None
@@ -887,7 +910,7 @@ class Waits:
     seconds cancels each request before its own bound, and the server that takes them and answers none is found all
     the same -, the time with none waiting not counted. Back to nothing at any answer of any request (`came`), and when
     the count was served (`clear`: a request ended as no answer, a server started again). One for a client, shared by
-    its threads (as `ollama._Waits` is for a translator)."""
+    its threads: a translator's requests share their client's (`ChatTranslator._waits`)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

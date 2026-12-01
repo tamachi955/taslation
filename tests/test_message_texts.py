@@ -127,11 +127,16 @@ def test_the_placeholders_are_those_of_the_english_template(lang):
 
 @pytest.mark.parametrize("lang", ALL)
 def test_what_install_cmd_provides_is_never_a_command(lang):
+    """The translation program, the translation models and the reader all come with install.cmd: every line that says
+    one is missing names it, and none a command (the pull commands went with Ollama)."""
     cat = catalog(lang)
-    for code in ("health.model_missing", "health.other_model", "health.ocr_missing"):
+    for code in ("health.ollama_not_installed", "health.ocr_missing", "ollama.model_missing",
+                 "translator.model_missing", "translator.other_model"):
         assert "install.cmd" in cat[code] and "{command}" not in cat[code], (lang, code)
-    for code in ("health.chosen_model_missing", "health.chosen_other_model"):
-        assert "install.cmd" not in cat[code] and "{command}" in cat[code], (lang, code)
+    for gone in ("health.model_missing", "health.other_model", "health.chosen_model_missing",
+                 "health.chosen_other_model", "health.ollama_down", "ollama.partly_on_gpu"):
+        assert gone not in cat, (lang, gone)
+    assert "{" not in cat["ollama.gpu_unusable"], lang  # (no parameter: the reason is the log's)
 
 
 @pytest.mark.parametrize("lang", ALL)

@@ -17,7 +17,7 @@ from taslation import pipeline as pipeline_mod
 from taslation.cache import CacheStore
 from taslation.messages import Cancelled
 from taslation.pipeline import Pipeline
-from taslation.translate import DictTranslator, OllamaTranslator
+from taslation.translate import ChatTranslator, DictTranslator
 from taslation.translate.base import uses_room
 from taslation.translate.plamo import PlamoTranslator
 
@@ -103,7 +103,7 @@ def test_the_drafts_beside_send_and_keep_what_the_drafts_in_line_did(which, writ
 
 
 def test_a_translator_without_rooms_is_asked_before_they_are_measured(settings, sample_page, monkeypatch):
-    assert uses_room(DictTranslator({})) and uses_room(OllamaTranslator()) and not uses_room(PlamoTranslator())
+    assert uses_room(DictTranslator({})) and uses_room(ChatTranslator()) and not uses_room(PlamoTranslator())
     measured: list[int] = []
     real = pipeline_mod.translation_room
 

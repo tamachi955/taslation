@@ -37,8 +37,12 @@ What it answers (one token is one character here):
 * Knobs that stay: ``before_first`` (seconds before every POST's headers), ``between`` (seconds between pieces),
   ``endless`` (pieces of "x" until the client goes), ``close_after`` (each connection closed after its answer,
   unsaid, as an idle close).
-* What it saw: ``requests`` (the POST bodies, in order), ``paths`` (every request's path), ``connections`` (opened to
-  it), ``pieces_sent``, ``gone`` (set when a client went away in the middle of an answer).
+* ``api_key``: when set, every request but ``/health`` without ``Authorization: Bearer <key>`` is answered HTTP 401
+  with llama-server's error object ("Invalid API Key", an "authentication_error"), as a server started with
+  ``--api-key`` (its ``LLAMA_API_KEY``) answers it; /health stays public, as there.
+* What it saw: ``requests`` (the POST bodies, in order), ``paths`` (every request's path), ``authorizations`` (every
+  request's Authorization header, "" for none), ``connections`` (opened to it), ``pieces_sent``, ``gone`` (set when
+  a client went away in the middle of an answer).
 * ``FakeLlamaServer(port=p)``: one on that port (a server started again); ``close()`` (and the end of the ``with``)
   ends its connections too, kept ones included, as a process that ends does. ``free_port()``: a loopback port nothing
   listens on.
@@ -82,8 +86,10 @@ class FakeLlamaServer(ThreadingHTTPServer):
         self.props: dict[str, Any] = {"model_path": "models/fake.gguf", "total_slots": 1, "build_info": "fake",
                                       "default_generation_settings": {"n_ctx": 8192}}
         self.held = ""  # the server's cache: the last prompt and its answer
+        self.api_key: str | None = None  # every request but /health wants "Authorization: Bearer <it>" (else 401)
         self.requests: list[dict[str, Any]] = []
         self.paths: list[str] = []
+        self.authorizations: list[str] = []
         self.connections = 0
         self.pieces_sent = 0
         self.gone = threading.Event()
@@ -222,10 +228,22 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server.close_after:
             self.close_connection = True  # (no "Connection: close": the client finds out at its next request)
 
+    def _refused(self, path: str) -> bool:
+        """The request's Authorization header noted; answered 401 (True) when the server wants a key it lacks."""
+        server = self.server
+        given = self.headers.get("Authorization", "") or ""
+        server.authorizations.append(given)
+        if server.api_key is None or path == "/health" or given == f"Bearer {server.api_key}":
+            return False
+        self._send(401, {"error": {"code": 401, "message": "Invalid API Key", "type": "authentication_error"}})
+        return True
+
     def do_GET(self) -> None:
         server = self.server
         path = self.path.split("?", 1)[0]
         server.paths.append(path)
+        if self._refused(path):
+            return
         if path == "/health":
             self._send(503, LOADING) if server._health_loading() else self._send(200, {"status": "ok"})
         elif server.is_loading:
@@ -240,6 +258,8 @@ class _Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         server.paths.append(path)
+        if self._refused(path):
+            return
         try:
             body = json.loads(raw.decode("utf-8"))
         except ValueError:

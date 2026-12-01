@@ -724,18 +724,9 @@ def program_lines(app: Any) -> list[str]:
               else "not editing")
     for key, value in _models(app).items():
         lines.add(key, value)
-    from ..ollama_start import own_server, setup_of
-
-    url = getattr(settings, "ollama_url", "")
-    ours = _get(lambda: own_server(url), None)
-    port = _get(lambda: settings.ollama_port, None)
-    setup = _get(lambda: setup_of(url, getattr(settings, "state_dir", None)), None)
-    cloud = ("its own settings" if setup is None else "cloud features off" if setup.no_cloud
-             else "cloud features not turned off")  # (TASlation tells only the server it starts: `ollama_start`)
-    if setup is not None:  # (what the server got of the window cache: ``translator_window_cache``)
-        cloud += f"; window cache {'on' if setup.full_window else 'off'}"
-    lines.add("server", f"{'started by TASlation' if ours else 'not started by TASlation'}; {cloud}; "
-                        f"{_get(lambda: errorlog.ollama_line(port), 'not asked')}")
+    # the translation engine TASlation started (`llama_server`): what it serves, where, its caches, and why the GPU
+    # could not be used this session (the log's CUDA error line: `errorlog.engine_line`)
+    lines.add("server", _get(errorlog.engine_line, "Translation engine: not known"))
     lines.add("offline_guard", errorlog.guard_line())
     changed = errorlog.settings_lines(settings)
     lines.add("settings_changed", ", ".join(changed) if changed else "none")

@@ -36,7 +36,8 @@ JOINER = " - "  # between a message and its follow-ups
 
 # --- the registry ----------------------------------------------------------------------------------------
 # code -> the params its producers always supply. Grouped by producer: translate/sequence.py, capture, pipeline.py,
-# translate/ollama.py, translate/base.py, ocr/charspot.py, health.py.
+# translate/chat.py and translate/llama_http.py (the ``ollama.*`` codes keep the names they had while Ollama served
+# the models), translate/base.py, ocr/charspot.py, health.py.
 PARAMS: dict[str, tuple[str, ...]] = {
     # translate/sequence.py: a reply that could not be used, and the notes of the requests (the codes' names are older
     # than the backlog)
@@ -86,7 +87,7 @@ PARAMS: dict[str, tuple[str, ...]] = {
     "ollama.not_answering": (),
     "ollama.loaded": ("model", "seconds"),
     "ollama.loading": ("model",),
-    "ollama.partly_on_gpu": ("model", "percent"),
+    "ollama.gpu_unusable": (),
     "translator.failed": ("detail",),
     # the model the target language chooses (translate/models.py, health.check, translate/plamo.py)
     "translator.model_missing": ("model", "name", "language"),
@@ -98,14 +99,9 @@ PARAMS: dict[str, tuple[str, ...]] = {
     "ocr.one_reader": (),
     "layout.classical": (),
     # health checks (health.check)
-    "health.ollama_down": ("url",),
     "health.ollama_not_installed": (),
     "health.ollama_no_answer": (),
-    "health.model_missing": ("model",),
-    "health.chosen_model_missing": ("model", "command"),
     "health.ocr_missing": ("path",),
-    "health.other_model": ("wanted", "used"),
-    "health.chosen_other_model": ("wanted", "used", "command"),
     # a rename refused (RenameRefused.message)
     "rename.unreadable": ("path", "folder"),
     "rename.busy": ("path",),
@@ -160,7 +156,8 @@ TEMPLATES: dict[str, str] = {
     "ollama.reported_error": "The translation program gave an answer TASlation could not use. Press Translate to try again.",
     "ollama.broke_off": "The translation program gave an answer TASlation could not use. Press Translate to try again.",
     "ollama.bad_answer": "The translation program gave an answer TASlation could not use. Press Translate to try again.",
-    "ollama.not_loopback": "Ollama URL must be a loopback http(s) address, got {url!r}",
+    "ollama.not_loopback": ("The translation program's address must be a loopback http address (this computer), got "
+                            "{url!r}"),
     "ollama.slow": "The translation program is slow to answer (it may still be loading). Stop cancels this page.",
     "ollama.no_answer": "The translation program did not answer for {seconds:.0f} s, so TASlation asks it again.",
     "ollama.restarting": "The translation program still does not answer, so TASlation starts it again...",
@@ -168,7 +165,8 @@ TEMPLATES: dict[str, str] = {
                              "TASlation), then press Translate."),
     "ollama.loaded": "Translator ready.",
     "ollama.loading": "Getting the translator ready...",
-    "ollama.partly_on_gpu": "Only {percent}% of the translator fits on the graphics card, so translating will be slow. Close other programs that use the graphics card.",
+    "ollama.gpu_unusable": ("The translation runs on the processor, because the translation program could not use "
+                            "the graphics card (its driver may be too old). Translating is slower."),
     "translator.failed": "{detail}",
     "translator.model_missing": ("The translation model for this language, {name}, is not installed. Run install.cmd "
                                  "again to install it."),
@@ -181,22 +179,12 @@ TEMPLATES: dict[str, str] = {
     "ocr.error": "{detail}",
     "ocr.one_reader": "The Japanese reader is running in its basic form. Double-click install.cmd to read better.",
     "layout.classical": "Lettering on the drawing is looked for in the basic way. Double-click install.cmd to find more of it.",
-    "health.ollama_down": ("The translation program is not running, so new pages cannot be translated. TASlation "
-                           "tries to start it at the next page; if this stays, restart your PC. Pages already "
-                           "translated can still be read."),
     "health.ollama_not_installed": ("The translation program is not installed. Double-click install.cmd in the "
                                     "TASlation folder."),
     "health.ollama_no_answer": ("The translation program did not start. Restart your PC, then open TASlation again. "
                                 "Pages already translated can still be read."),
-    "health.model_missing": "The translation model {model} is not installed. Run install.cmd again to install it.",
-    "health.chosen_model_missing": ("The model {model} chosen in the settings is not installed in Ollama. Run in a "
-                                    "terminal: {command}"),
     "health.ocr_missing": ("The part that reads Japanese is missing. Double-click install.cmd in the TASlation folder. "
                            "Pages already translated still show."),
-    "health.other_model": ("{wanted} is not installed in Ollama; translating with {used} for now. Run install.cmd "
-                           "again to install {wanted}."),
-    "health.chosen_other_model": ("{wanted}, chosen in the settings, is not installed in Ollama; translating with "
-                                  "{used} for now. To install {wanted}, run in a terminal: {command}"),
     "rename.unreadable": "{path} cannot be read. Move it out of {folder}, then try again.",
     "rename.busy": "{path} cannot be opened now. Close the program that holds it, then try again.",
     "rename.in_way": "{path} is in the way. Move it out of {folder}, then try again.",

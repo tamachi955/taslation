@@ -1,7 +1,8 @@
 """Command line entry points.
 
 The network guard is installed first, before any heavy library is imported, so
-nothing that follows can reach anything but the local Ollama port.
+nothing that follows can reach anything but the port of the translation engine
+TASlation starts on this computer (`llama_server`, `netguard.follow_port`).
 """
 
 from __future__ import annotations
@@ -75,16 +76,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="taslation",
         description="Manga translation on this computer, for books you own. While it reads, the only network peer "
-                    "is the local Ollama server; a translation model is downloaded only when you agree.",
+                    "is the translation program TASlation starts on this computer; a translation model is downloaded "
+                    "only when you agree.",
     )
     p.add_argument("--version", action="version", version=f"taslation {__version__}")
     p.add_argument("--config", type=Path, help="path to taslation.toml (default: ./taslation.toml, else the one in the state "
                                                 "folder, ~/.taslation, when present)")
     p.add_argument("--models-dir", type=Path, help="where setup_models.py put the models")
-    p.add_argument("--model", help="Ollama model name (default from the configuration, translator_model = \"auto\": the "
-                                   "target language chooses, PLaMo 3 Translate 2B for most, Qwen3.5 4B for Brazilian "
-                                   "Portuguese and Turkish)")
-    p.add_argument("--ollama-url", help="Ollama URL; must be a loopback address")
+    p.add_argument("--model", help="translation model (default from the configuration, translator_model = \"auto\": "
+                                   "the target language chooses, PLaMo 3 Translate 2B for most, Qwen3.5 4B for "
+                                   "Brazilian Portuguese and Turkish)")
     p.add_argument("--margins", help="pixels of the capture to ignore: left,top,right,bottom")
     p.add_argument("--font", help="TTF/OTF font for the rendered text")
     p.add_argument("--uppercase", action="store_true", help="render translations in capitals (scanlation style)")
@@ -110,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "default: the page's regions edited over the viewer, which takes the keys only)")
 
     sub.add_parser("windows", help="list capturable windows")
-    sub.add_parser("doctor", help="check models, fonts, Ollama and the network guard")
+    sub.add_parser("doctor", help="check models, fonts, the translation program and the network guard")
     nt = sub.add_parser("notice", help="print the legal notice shown at the start (--reset: show it again on the next start)")
     nt.add_argument("--country", metavar="CODE",
                     help="print the part for this country: a two-letter code such as JP, GB or US, or 'other' "
@@ -207,7 +208,6 @@ def load_settings(args: argparse.Namespace) -> Settings:
     overrides: dict[str, Any] = {
         "models_dir": args.models_dir,
         "translator_model": args.model,
-        "ollama_url": args.ollama_url,
         "margins": args.margins,
         "font_path": args.font,
         "target_language": args.language or None,
@@ -227,8 +227,9 @@ def load_settings(args: argparse.Namespace) -> Settings:
 # --- helpers -------------------------------------------------------------------
 
 def build_translator(settings: Settings, kind: str, model: str | None = None):
-    """The translator *kind* ("ollama", "echo", "none") for the settings; for Ollama with *model* (the Ollama name
-    `translation_model` chose; asked for here when not given)."""
+    """The translator *kind* ("ollama": the translation model's, "echo", "none") for the settings; for the model with
+    *model* (the id `translation_model` chose; decided here when not given). Nothing is started (the engine starts
+    with the first request, `ChatTranslator.ensure_loaded`)."""
     from .translate import EchoTranslator, NullTranslator
     from .translate.models import make_translator
 
@@ -242,12 +243,11 @@ def build_translator(settings: Settings, kind: str, model: str | None = None):
 def translation_model(settings: Settings) -> Any:
     """What `taslation.translate.models.choose` makes of the settings: the model to translate with (with ``"auto"``,
     the one the target language needs, or Qwen standing in for a PLaMo not installed yet) and what to say of it
-    (``translator.model_missing``, ``translator.other_model``). Ollama is asked for its models once, briefly; when it
-    does not answer, the wanted model (the request then says what is wrong)."""
-    from . import health
-    from .translate.models import choose
+    (``translator.model_missing``, ``translator.other_model``), from the models whose files are installed
+    (`translate.models.installed_ids`: the disk alone)."""
+    from .translate.models import choose, installed_ids
 
-    return choose(settings.translator_model, settings.target_language, health.installed_models(settings.ollama_url))
+    return choose(settings.translator_model, settings.target_language, installed_ids(settings.models_dir))
 
 
 TRANSLATING_COMMANDS = ("translate", "read")  # the commands --language gives a translator model to
@@ -270,13 +270,13 @@ def ensure_translator(settings: Settings, language: str) -> bool:
     time, `translator_install`): the person is asked, in plain words, to download it (its size) and to have the one
     no longer needed removed (the room freed; a model they had before is asked about on its own, default keep);
     PLaMo's licence comes first. The install is setup_models.py's, in a process of its own (this one stays offline).
-    Whether the model is there now; when not, the command translates nothing."""
-    from . import health
+    Whether the model is there now; when not, the command translates nothing. (What is installed is read from the
+    model files, `translate.models.installed_ids`; the download and the removal are `translator_install`'s.)"""
     from . import translator_install as ti
+    from .translate.models import installed_ids
 
     state_dir = Path(settings.state_dir)
-    start_ollama_for(settings, quiet=True)  # (Ollama says which models it has; the command says it when it is down)
-    switch = ti.plan(language, health.installed_models(settings.ollama_url), state_dir, settings.translator_model)
+    switch = ti.plan(language, installed_ids(settings.models_dir), state_dir, settings.translator_model)
     if switch is None:
         return True
     name = ti.shown_name(switch.needed)
@@ -312,8 +312,7 @@ def ensure_translator(settings: Settings, language: str) -> bool:
         elif data.get("phase") in ("check", "import"):
             print(f"  {data['phase']} ...", flush=True)
 
-    installer = ti.Installer(language, settings.models_dir, state_dir, settings.ollama_url, on_progress=progress,
-                             where="console")
+    installer = ti.Installer(language, settings.models_dir, state_dir, on_progress=progress, where="console")
     print(f"Installing {name} (Ctrl+C stops; nothing is left half done) ...", flush=True)
     try:
         outcome = installer.run()
@@ -333,7 +332,7 @@ def ensure_translator(settings: Settings, language: str) -> bool:
     print(f"{name} is installed.")
     if remove and switch.unneeded is not None:
         exe = ti.find_ollama()
-        if exe and ti.remove_model(exe, switch.unneeded_name, state_dir, settings.ollama_url):
+        if exe and ti.remove_model(exe, switch.unneeded_name, state_dir):
             print(f"{ti.shown_name(switch.unneeded)} was removed, freeing about {ti.size_text(switch.freed_gb)} GB.")
     return True
 
@@ -355,23 +354,23 @@ def build_ocr(settings: Settings):
         raise SystemExit(f"error: {e}") from e
 
 
-def warm_ollama(settings: Settings, translator: Any) -> bool:
-    """Ollama's model loaded now (`OllamaTranslator.warm_up`), when Ollama runs and has the configured model: before
-    the OCR model, for a reader whose ``translator_keep_alive`` keeps it for good (anyone else's model is loaded by the
-    first request that needs it). How long it took is said on stderr; nothing when Ollama is down or lacks the model
-    (the command says so itself when it needs them); meanwhile the OCR's libraries are imported.
-    Whether the model was loaded."""
+def warm_translator(settings: Settings, translator: Any) -> bool:
+    """The translator's engine started for its model now (`ChatTranslator.warm_up`), when the model's file is
+    installed: before the OCR model, for a reader whose ``translator_keep_alive`` keeps it for good (anyone else's is
+    started by the first request that needs it). How long it took is said on stderr; nothing when the model or the
+    engine is missing (the command says so itself when it needs them); meanwhile the OCR's libraries are imported.
+    Whether the model was started."""
     import threading
 
-    from . import health
     from .ocr.charspot import import_libraries
     from .translate import TranslationError
-    from .translate.ollama import loaded_message, never_unloads
+    from .translate.chat import loaded_message, never_unloads
 
     if not never_unloads(settings.translator_keep_alive):
         return False
     model = getattr(translator, "model", "")
-    if not model or not health.model_installed(settings.ollama_url, model):
+    has_model = getattr(translator, "has_model", None)
+    if not model or not callable(has_model) or not has_model(model):
         return False
     importing = threading.Thread(target=import_libraries, name="taslation-import", daemon=True)
     importing.start()
@@ -385,106 +384,97 @@ def warm_ollama(settings: Settings, translator: Any) -> bool:
     return True
 
 
-def start_ollama_for(settings: Settings, translator: Any = None, quiet: bool = False) -> Any:
-    """Before a command translates: Ollama started when it does not answer (said on stderr, and what stands in the
-    way unless *quiet*; the command goes on and says it itself when it needs Ollama), and - given the *translator* -
-    started again once when a request finds it gone (`OllamaTranslator.revive`). An Ollama started so is TASlation's
-    (recorded in the state folder) and stops when the command ends (`main`: `ollama_start.finish_all`), unless another
-    TASlation or another program still uses it. `build_translator` alone starts nothing. The `OllamaStarter`, to hand
-    a translator made afterwards (`attach_starter`)."""
-    from .ollama_start import OllamaStarter, own_models
-
-    starter = OllamaStarter(settings.ollama_url, lambda: _note("Starting the translation program..."),
-                            state_dir=settings.state_dir, own=own_models(settings), settings=settings)
-    failed = starter.start()
-    if failed is not None and not quiet:
-        _note(failed)
-    if translator is not None:
-        attach_starter(translator, starter)
-    return starter
-
-
-def attach_starter(translator: Any, starter: Any) -> None:
-    """*translator* starts Ollama again through *starter* when a request finds it gone, and the server TASlation
-    started when a request gets no answer (`OllamaTranslator.restart`), and says on stderr what a load of its model
-    says (`OllamaTranslator.ensure_loaded`) and what a request without an answer does."""
-    translator.revive = starter.revive
-    translator.restart = getattr(starter, "restart", None)
+def attach_notes(translator: Any) -> None:
+    """*translator* says on stderr what a start of its engine says (`ChatTranslator.ensure_loaded`: a GPU the engine
+    could not use, ``ollama.gpu_unusable``) and what a request without an answer does; a server found gone is started
+    again, and one that gives no answer restarted, by the engine itself (`Engine.revive`, `Engine.restart`). A server
+    started so is TASlation's (recorded in the state folder) and stops when the command ends (`main`:
+    `llama_server.finish_all`), unless another TASlation still uses it."""
     translator.on_status = _note
 
 
-def ollama_down_line(url: str, tried: bool = False) -> str:
-    """Doctor's line when nothing answers at *url*, with what to do; *tried*: doctor started Ollama for its check, and
-    it did not answer."""
-    from .ollama_start import find_ollama, startable
-
-    if not startable(url):
-        return f"Ollama: not running at {url} (TASlation starts it only at its default address)"
-    if find_ollama() is None:
-        return "Ollama: not installed. Run install.cmd again to install it."
-    if tried:
-        return (f"Ollama: not running at {url}, and it did not answer when it was started for this check. Restart "
-                "your PC, then run this check again; if it still does not answer, run install.cmd again.")
-    return (f"Ollama: not running at {url}. TASlation starts it when it translates; if that fails, restart your PC, "
-            "then open TASlation again.")
-
-
+# doctor's lines on the translation engine (`doctor_engine`); install.ps1's final check and the installation's check on
+# GitHub's runners read the first
 DOCTOR_STARTED = "  (it was not running: it was started for this check, and is stopped again when the check ends)"
-# doctor's line on the server's own settings (`server_settings_line`; no word "Ollama" in them: install.ps1's final
-# check shows a failed doctor's lines that have it)
-SERVER_NO_CLOUD = "  started by TASlation, told not to use the cloud features (OLLAMA_NO_CLOUD=1)"
-SERVER_WITH_CLOUD = ("  started by TASlation without OLLAMA_NO_CLOUD (by an earlier version, or for a pull): the next one "
-                     "TASlation starts is told not to use the cloud features")
-SERVER_THEIRS = ("  not started by TASlation: it runs with its own settings (TASlation tells only the server it starts not "
-                 "to use the cloud features)")
+ENGINE_MISSING = "Translation program: MISSING (llama-server.exe under {folder}) -> run install.cmd again"
+MODEL_LINE = "  translation model {model!r} {which}: {state}"
+MODEL_MISSING_HOW = "NOT INSTALLED -> run install.cmd again"
 
 
-def server_settings_line(settings: Settings) -> str:
-    """Doctor's line on the server that answers: one TASlation started (this check's, the window's, another
-    command's: the record says) and whether it was told not to use Ollama's cloud features, or one TASlation did not
-    start, whose settings are its own."""
-    from .ollama_start import setup_of
+def doctor_engine(settings: Settings) -> bool:
+    """Doctor's look at the translation engine: its program (`llama_server.find_engine`: ``<program folder>\\engine``
+    or ``engine_path``), the translation model the target language needs and the ones installed (their files), and -
+    both there - the engine started for the model as a command that translates would (`ChatTranslator.ensure_loaded`),
+    so that the check says whether translating works on this computer and where (the GPU, or the processor: the GPU
+    asked not for, missing, or the engine unable to use it, `llama_server.gpu_unusable`). A server started for the
+    check is stopped again when doctor ends (`main`: `llama_server.finish_all`); one another TASlation runs for the
+    same model is joined and left to it. Whether translating would work."""
+    from . import llama_server
+    from .config import REPO_DIR
+    from .messages import Cancelled
+    from .translate import TranslationError
+    from .translate.models import choose, installed_ids, is_auto, wanted_name
 
-    setup = setup_of(settings.ollama_url, settings.state_dir)
-    if setup is None:
-        return SERVER_THEIRS
-    return SERVER_NO_CLOUD if setup.no_cloud else SERVER_WITH_CLOUD
-
-
-def doctor_ollama(settings: Settings) -> bool:
-    """Doctor's look at Ollama starts it when it does not answer, as a command that translates would
-    (`start_ollama_for`), so that the check says whether translating would work; an Ollama started so is stopped
-    again when doctor ends (`main`), which leaves it as it was. Whether it was started for the check."""
-    from . import health
-    from .ollama_start import find_ollama, startable
-
-    if (health.ollama_running(settings.ollama_url) or not startable(settings.ollama_url)
-            or find_ollama() is None):
+    explicit = getattr(settings, "engine_path", "") or None
+    exe = llama_server.find_engine(REPO_DIR, explicit)
+    if exe is None:  # (where it was looked for: the setting's path, else the program folder's engine folder)
+        print(ENGINE_MISSING.format(folder=explicit or Path(REPO_DIR) / llama_server.ENGINE_FOLDER))
+    else:
+        print(f"Translation program: {exe}")
+    installed = installed_ids(settings.models_dir)
+    wanted = wanted_name(settings.translator_model, settings.target_language)
+    which = (f"for {settings.target_language} (translator_model \"auto\")" if is_auto(settings.translator_model)
+             else "configured")
+    have = wanted in installed
+    print(MODEL_LINE.format(model=wanted, which=which, state="installed" if have else MODEL_MISSING_HOW))
+    chosen = choose(settings.translator_model, settings.target_language, installed)
+    if not have and chosen.name != wanted and chosen.name in installed:
+        print(f"  translating with {chosen.name!r} for now")
+    if installed:
+        print("  installed: " + ", ".join(installed))
+    if exe is None or chosen.name not in installed:
         return False
-    start_ollama_for(settings, quiet=True)
-    return True
+    translator = build_translator(settings, "ollama", chosen.name)
+    attach_notes(translator)
+    joined = translator.has_loaded(chosen.name)
+    began = time.monotonic()
+    try:
+        translator.ensure_loaded(quiet=True)
+    except (TranslationError, Cancelled) as e:
+        print(f"  it did not start: {getattr(e, 'message', None) or e}")
+        return False
+    where = "the GPU" if translator.gpu_share(chosen.name) == 1.0 else "the processor"
+    if joined:
+        print(f"  answers: {chosen.name!r} on {where} (started by another TASlation)")
+    else:
+        print(f"  answers: {chosen.name!r} on {where}, started in {time.monotonic() - began:.1f} s")
+        print(DOCTOR_STARTED)
+    reason = llama_server.gpu_unusable()
+    if reason:
+        print(f"  the GPU could not be used: {reason}")
+    return have
 
 
 def build_pipeline(settings: Settings, translator_kind: str = "ollama", book: str | None = None, with_ocr: bool = True,
                    series: str | None = None, warm_first: bool = False):
-    """The pipeline a command runs: the translator (with the Ollama translator, Ollama started first when it does not
-    answer: `start_ollama_for`), the OCR engine (*with_ocr*), the book's stores. *warm_first*: a model the settings keep
-    for good is loaded before the OCR model (`warm_ollama`; the Ollama translator only)."""
+    """The pipeline a command runs: the translator (the model's, chosen from the models installed: `translation_model`;
+    its engine starts with its first request), the OCR engine (*with_ocr*), the book's stores. *warm_first*: a model
+    the settings keep for good is started before the OCR model (`warm_translator`; the model's translator only)."""
     from .cache import CacheStore
     from .notes import sheet_key
     from .pipeline import Pipeline
 
-    starter = None
+    name = None
     if translator_kind == "ollama":
-        starter = start_ollama_for(settings)  # first: the model is chosen from the models Ollama has
         chosen = translation_model(settings)
+        name = chosen.name
         if chosen.problem is not None:
             _note(chosen.problem)
-    translator = build_translator(settings, translator_kind, chosen.name if starter is not None else None)
-    if starter is not None:
-        attach_starter(translator, starter)
+    translator = build_translator(settings, translator_kind, name)
+    if translator_kind == "ollama":
+        attach_notes(translator)
     if warm_first and with_ocr and translator_kind == "ollama":
-        warm_ollama(settings, translator)
+        warm_translator(settings, translator)
     ocr = build_ocr(settings) if with_ocr else None
     cache = None
     store = CacheStore(settings.cache_dir)
@@ -650,7 +640,7 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     import importlib
 
     from .capture import capture_route
-    from .health import is_default_model, page_models_missing, pull_command
+    from .health import page_models_missing
     from .config import OCR_SECOND_READERS
     from .ocr.charspot import check_model_dir
     from .ocr.readers import missing_readers
@@ -689,33 +679,10 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     font = find_font(settings.font_path, settings.fonts_dir)
     print(f"Font: {font if font else 'Pillow default (run install.cmd again, or set font_path)'}")
     try:
-        tried = doctor_ollama(settings)
-        tr = build_translator(settings, "ollama")
-        if tr.ping():
-            from .translate.models import is_auto, wanted_name
-
-            models = tr.list_models()
-            wanted = wanted_name(settings.translator_model, settings.target_language)
-            have = tr.has_model(wanted)
-            print(f"Ollama: reachable at {settings.ollama_url} (v{tr.version()}); {len(models)} model(s) installed")
-            if tried:
-                print(DOCTOR_STARTED)
-            print(server_settings_line(settings))
-            how = "run install.cmd again" if is_default_model(wanted) else pull_command(wanted)
-            which = (f"for {settings.target_language} (translator_model \"auto\")" if is_auto(settings.translator_model)
-                     else "configured")
-            print(f"  translation model {wanted!r} {which}: {'installed' if have else 'NOT INSTALLED -> ' + how}")
-            if not have and tr.model != wanted:
-                print(f"  translating with {tr.model!r} for now")
-            if models:
-                print("  available: " + ", ".join(models))
-            ok = ok and have
-        else:
-            ok = False
-            print(ollama_down_line(settings.ollama_url, tried))
+        ok = doctor_engine(settings) and ok
     except Exception as e:
         ok = False
-        print(f"Ollama: error {e}")
+        print(f"Translation program: error {e}")
     from .cache import CacheStore
 
     books = CacheStore(settings.cache_dir).list()
@@ -735,9 +702,9 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
             print(line)
     except Exception as e:  # pragma: no cover - said, never fatal
         print(f"Where each stage runs: could not look ({type(e).__name__})")
-    from .ollama_start import finish_all
+    from .llama_server import finish_all
 
-    for line in finish_all():  # (the Ollama started for the check, stopped before the last line)
+    for line in finish_all():  # (the engine started for the check, stopped before the last line)
         print(line)
     print("Result:", "ready" if ok else "something is missing (see above)")
     return 0 if ok else 1
@@ -1440,8 +1407,9 @@ def main(argv: list[str] | None = None) -> int:
 
     viewerparts.use(settings.state_dir)  # what was learned of the viewers on this computer (`_book_name`)
     bookname.use(settings.state_dir)  # the books whose two fields the reader split unlike the parser
-    # Nothing but the local Ollama port, from here on.
-    netguard.install(settings.ollama_port)
+    # Nothing but the loopback port of the translation engine TASlation starts, from here on (none until it has one:
+    # `netguard.follow_port`).
+    netguard.install()
     try:
         _protect_at_start(args, settings)
         if (args.command in TRANSLATING_COMMANDS and args.language and getattr(args, "translator", "ollama") == "ollama"
@@ -1454,13 +1422,13 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     finally:
-        _finish_ollama(args.command)
+        _finish_engine(args.command)
 
 
-def _finish_ollama(command: str) -> None:
-    """The command ends (Ctrl+C included): the Ollama it started stopped when nothing else uses it
-    (`ollama_start.finish_all`), said on stderr; the window's end is in its log. Never raises."""
-    from .ollama_start import finish_all
+def _finish_engine(command: str) -> None:
+    """The command ends (Ctrl+C included): the translation engine it started stopped when no other TASlation uses it
+    (`llama_server.finish_all`), said on stderr; the window's end is in its log. Never raises."""
+    from .llama_server import finish_all
 
     try:
         said = finish_all()

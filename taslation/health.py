@@ -1,32 +1,30 @@
-"""Quick checks of what translating needs: Ollama running, the translation model installed, the OCR model on disk.
+"""Quick checks of what translating needs: the translation engine and the translation model installed, the OCR model
+on disk, and whether the engine started at its last try.
 
-Meant to run when the window starts and every few seconds while a problem stands. They only ever talk to the configured
-Ollama on this computer (a URL whose host is not a loopback address counts as "not running", and nothing is sent to it),
-with one short GET request at most, and they are quick when Ollama is not running: on Windows a refused connection takes
-about 2 s to be reported (the system tries twice more before it gives up), so every address gets a single connection
-attempt with a short timeout (`CONNECT_TIMEOUT`) instead; a server on this computer accepts at once.
+Meant to run when the window starts and every few seconds while a problem stands. They read the disk, and what this
+process's engine last found (`translate.models.known_engine`): nothing is started for them and no server is asked (the
+engine TASlation starts serves the model when a page needs it, `taslation.llama_server`). `get` is the one quick GET
+of a loopback address the engine's look at ``/health`` uses: on Windows a refused connection takes about 2 s to be
+reported (the system tries twice more before it gives up), so every address gets a single connection attempt with a
+short timeout (`CONNECT_TIMEOUT`) instead; a server on this computer accepts at once.
 
 `check` says what is wrong as `taslation.messages.Message` objects:
 
 * ``health.ocr_missing`` {path}: the OCR model is not in its folder (install.cmd fetches it);
-* ``health.ollama_down`` {url}: nothing answers at the Ollama URL;
-* with ``translator_model = "auto"`` (the default: the target language chooses the model, `taslation.translate.models`):
-  ``translator.model_missing`` {model, name, language}: the model the language needs is not installed and nothing
-  can stand in for it; ``translator.other_model`` {model, name, language, used}: PLaMo is not installed and Qwen
-  translates meanwhile (a notice). ``model`` is the Ollama name of the model to install, ``name`` the one the reader
-  knows;
-* ``health.model_missing`` {model}: Ollama runs but has no model at all (install.cmd fetches the default one);
-* ``health.other_model`` {wanted, used}: Ollama lacks the default model and the window would use ``used`` (the first
-  one Ollama lists) instead (a default model asked for by name);
-* ``health.chosen_model_missing`` {model, command}, ``health.chosen_other_model`` {wanted, used, command}: the same for
-  a model other than the default, set by hand in a settings file: install.cmd does not help, ``command`` does
-  (``ollama pull``). Only this person ever reads of a command.
+* ``health.ollama_not_installed``: the translation engine (``llama-server.exe``, `llama_server.find_engine`: under the
+  program folder's ``engine``, or ``engine_path``) is not installed (install.cmd puts it there);
+* ``health.ollama_no_answer``: the engine did not start at its last try in this process (`llama_server.Engine.failure`:
+  it ended, or did not answer within its wait), until a start goes through;
+* the translation model, as `taslation.translate.models.choose` makes of the setting ``translator_model`` and the
+  models whose files are installed (`models.installed_ids`): ``translator.model_missing`` {model, name, language} - the
+  model the language needs, or the one the setting names, is not installed and nothing can stand in for it -;
+  ``translator.other_model`` {model, name, language, used}: PLaMo is not installed and Qwen translates meanwhile (a
+  notice). ``model`` is the id of the model to install, ``name`` the one the reader knows.
 """
 
 from __future__ import annotations
 
 import http.client
-import json
 import socket
 import ssl
 import time
@@ -41,20 +39,6 @@ from .ocr.charspot import check_model_dir
 
 CONNECT_TIMEOUT = 0.5  # seconds for one connection attempt: a local server accepts at once
 MAX_BODY = 1 << 20  # what is read of an answer at most
-PULL_COMMAND = "ollama pull {model}"  # how a model is installed (see the README)
-
-
-def pull_command(model: str) -> str:
-    """The command that installs *model* in Ollama."""
-    return PULL_COMMAND.format(model=model)
-
-
-def is_default_model(model: str) -> bool:
-    """Whether *model* is one install.cmd installs: the default of the settings (``"auto"``) or one of the models the
-    target language chooses from (`taslation.translate.models.MODELS`)."""
-    from .translate.models import by_id  # (the translate package imports this module)
-
-    return model == Settings.translator_model or by_id(model) is not None
 
 
 def _endpoint(url: str) -> tuple[str, str, int, str] | None:
@@ -70,7 +54,7 @@ def _endpoint(url: str) -> tuple[str, str, int, str] | None:
 
 
 def _addresses(host: str, port: int) -> list[tuple[Any, ...]]:
-    """Where *host* is, IPv4 first (Ollama listens on 127.0.0.1 unless told otherwise)."""
+    """Where *host* is, IPv4 first (the engine listens on 127.0.0.1)."""
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
@@ -114,8 +98,9 @@ class _Quick(http.client.HTTPConnection):
 
 
 def get(url: str, path: str, timeout: float = 1.0) -> tuple[int, bytes] | None:
-    """GET *path* of the Ollama at *url*: (status, body), or None when nothing answers within *timeout* seconds
-    (or the URL is not a loopback one)."""
+    """GET *path* of the server at *url* (the engine's ``/health``: `llama_server.health`): (status, body), or None
+    when nothing answers within *timeout* seconds (or the URL is not a loopback one). Public paths alone: it carries
+    no key."""
     endpoint = _endpoint(url)
     if endpoint is None:
         return None
@@ -131,50 +116,12 @@ def get(url: str, path: str, timeout: float = 1.0) -> tuple[int, bytes] | None:
         conn.close()
 
 
-def ollama_running(url: str, timeout: float = 1.0) -> bool:
-    """Whether Ollama answers at *url*."""
-    answer = get(url, "/api/version", timeout)
-    return answer is not None and answer[0] == 200
-
-
-def installed_models(url: str, timeout: float = 1.0) -> list[str] | None:
-    """The models Ollama at *url* has (`/api/tags`), in its order; None when it does not answer as Ollama does."""
-    return _names(url, "/api/tags", timeout)
-
-
-def loaded_models(url: str, timeout: float = 1.0) -> list[str] | None:
-    """The models Ollama at *url* has loaded now (`/api/ps`: it only looks, nothing is loaded); None when it does not
-    answer as Ollama does."""
-    return _names(url, "/api/ps", timeout)
-
-
-def _names(url: str, path: str, timeout: float) -> list[str] | None:
-    """The ``name`` of each entry of ``models`` in Ollama's answer to *path*."""
-    answer = get(url, path, timeout)
-    if answer is None or answer[0] != 200:
-        return None
-    try:
-        data = json.loads(answer[1].decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return None
-    models = data.get("models") if isinstance(data, dict) else None
-    if not isinstance(models, list):
-        return None
-    return [str(m.get("name")) for m in models if isinstance(m, dict) and m.get("name")]
-
-
 def has_model(models: list[str], wanted: str) -> bool:
-    """Whether *wanted* is among *models*: by its full name, or a name without a tag by any of its tags (as
-    `OllamaTranslator.has_model` decides)."""
+    """Whether *wanted* is among *models* (ids, `translate.models.installed_ids`): by its full name, or a name without
+    a tag by any of its tags."""
     if wanted in models:
         return True
     return ":" not in wanted and any(m.split(":", 1)[0] == wanted for m in models)
-
-
-def model_installed(url: str, model: str, timeout: float = 1.0) -> bool:
-    """Whether Ollama at *url* runs and has *model*."""
-    models = installed_models(url, timeout)
-    return models is not None and has_model(models, model)
 
 
 def ocr_available(model_dir: str | Path | None = None) -> bool:
@@ -207,57 +154,38 @@ def page_models_missing(settings: Any) -> bool:
             or (wants_layout and not layout.available(settings.models_dir)))
 
 
-def check_ollama(url: str, model: str, timeout: float = 1.0, known: Any = None, language: str = "") -> list[Message]:
-    """What stands in the way of translating with *model* at *url*: Ollama not running, the model not installed
-    (with another one to use instead, or none at all; the messages for the default model send the reader to
-    install.cmd, those for another one give the command); empty when all is well. *known*: the
-    `taslation.translate.models.TranslatorModel` the target language *language* chose (a translator's
-    ``auto_model``): missing, it is ``translator.model_missing``, since no other model stands in for a translator
-    already made for it."""
-    models = installed_models(url, timeout)
-    if models is None:
-        return [Message("health.ollama_down", url=url)]
-    if has_model(models, model):
-        return []
-    if known is not None:
-        from .translate.models import missing_message
+def check_engine(settings: Any) -> list[Message]:
+    """What stands in the way of the translation engine: ``health.ollama_not_installed`` when its program is not where
+    it is looked for (`llama_server.find_engine`), ``health.ollama_no_answer`` when it did not start at its last try in
+    this process (its engine's ``failure``: it ended, or did not answer; a model's file missing is the model's line,
+    `check_translation_model`); empty when all is well. Nothing is started, nothing asked."""
+    from . import llama_server
+    from .config import REPO_DIR
+    from .translate.models import known_engine
 
-        return [missing_message(known, language)]
-    default = is_default_model(model)
-    if models:
-        if default:
-            return [Message("health.other_model", wanted=model, used=models[0])]
-        return [Message("health.chosen_other_model", wanted=model, used=models[0], command=pull_command(model))]
-    if default:
-        return [Message("health.model_missing", model=model)]
-    return [Message("health.chosen_model_missing", model=model, command=pull_command(model))]
+    if llama_server.find_engine(REPO_DIR, getattr(settings, "engine_path", "") or None) is None:
+        return [Message("health.ollama_not_installed")]
+    engine = known_engine(settings)
+    failure = getattr(engine, "failure", None) if engine is not None else None
+    if failure is not None and failure.code not in (llama_server.CODE_NO_MODEL, llama_server.CODE_NO_ENGINE):
+        return [Message("health.ollama_no_answer")]
+    return []
 
 
-def check_translation_model(url: str, setting: str, language: str, timeout: float = 1.0) -> list[Message]:
-    """What stands in the way of translating into *language* with the setting ``translator_model`` *setting*: for
-    ``"auto"``, Ollama not running, or what `taslation.translate.models.choose` says of the models it has
-    (``translator.model_missing``, ``translator.other_model``); for a model set by hand, `check_ollama`."""
-    from .translate.models import choose, is_auto
+def check_translation_model(settings: Any, language: str, model: str | None = None) -> list[Message]:
+    """What stands in the way of translating into *language* with the setting ``translator_model`` (*model*: that
+    one in its place, a command's ``--model``): what `taslation.translate.models.choose` makes of it and the models
+    whose files are installed (``translator.model_missing``, ``translator.other_model``); empty when all is well."""
+    from .translate.models import choose, installed_ids
 
-    if not is_auto(setting):
-        return check_ollama(url, str(setting).strip(), timeout)
-    models = installed_models(url, timeout)
-    if models is None:
-        return [Message("health.ollama_down", url=url)]
-    problem = choose(setting, language, models).problem
+    problem = choose(model or settings.translator_model, language, installed_ids(settings.models_dir)).problem
     return [problem] if problem is not None else []
 
 
-def check(settings: Any, model: str | None = None, url: str | None = None, timeout: float = 1.0,
-          language: str | None = None) -> list[Message]:
-    """Everything translating new pages needs, in the order the pipeline needs it: the OCR model, then Ollama
-    and the model (*model* and *url*, by default the settings' ``translator_model`` and ``ollama_url``; with
-    ``"auto"``, the model the target language - *language*, by default the settings' - needs:
-    `check_translation_model`). Empty when all is well; at most one second or so when Ollama is not running."""
-    problems = check_ocr(settings.ocr_model_dir)
-    url = url or settings.ollama_url
-    if model:
-        problems += check_ollama(url, model, timeout)
-    else:
-        problems += check_translation_model(url, settings.translator_model, language or settings.target_language, timeout)
-    return problems
+def check(settings: Any, model: str | None = None, language: str | None = None) -> list[Message]:
+    """Everything translating new pages needs, in the order the pipeline needs it: the OCR model, the translation
+    engine (`check_engine`), then the model (*model*, by default the settings' ``translator_model``; with ``"auto"``,
+    the model the target language - *language*, by default the settings' - needs: `check_translation_model`). Empty
+    when all is well; the disk alone is read."""
+    return (check_ocr(settings.ocr_model_dir) + check_engine(settings)
+            + check_translation_model(settings, language or settings.target_language, model))

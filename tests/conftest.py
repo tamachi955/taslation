@@ -7,12 +7,36 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from taslation import bookname, health, names, netguard, ollama_start, protect, viewerparts
+
+def _no_other_checkouts_modules() -> None:
+    """An editable install of another checkout (a git worktree's tests run with the main folder's virtual environment,
+    whose setuptools finder maps ``taslation`` to the main folder) never lends this checkout a module it does not have:
+    the finder looks a submodule of ``taslation`` up in its folder when this checkout has none, so that a module
+    deleted here was imported from there and its tests passed where they fail on a fresh install. The finder is taken
+    off ``sys.meta_path`` when it maps the package elsewhere than this checkout (its own folder first on ``sys.path``,
+    as the editable finder put it, for the package itself)."""
+    here = Path(__file__).resolve().parents[1]
+    for finder in list(sys.meta_path):
+        mapping = getattr(sys.modules.get(getattr(finder, "__module__", "") or ""), "MAPPING", None)
+        if not isinstance(mapping, dict) or "taslation" not in mapping:
+            continue
+        try:
+            elsewhere = Path(mapping["taslation"]).resolve() != here / "taslation"
+        except (OSError, TypeError, ValueError):
+            continue
+        if elsewhere:
+            sys.meta_path.remove(finder)
+            if str(here) not in sys.path:
+                sys.path.insert(0, str(here))
+
+
+_no_other_checkouts_modules()
+
+from taslation import bookname, health, llama_server, names, netguard, protect, viewerparts  # noqa: E402
 from taslation.config import Settings
 from taslation.detect import layout
 from taslation.ocr import place
 from taslation.ocr.charspot import check_model_dir
-from taslation.ollama_start import OllamaStarter
 from taslation.render import artwork
 from taslation.ui import live, order, viewers
 
@@ -32,24 +56,33 @@ _usual_port_tried: list[str] = []
 
 def _usual_port_refused(event: str, args: tuple) -> None:
     """(an audit hook of the whole session: every thread, whatever patches a test made) A connection to Ollama's usual
-    port on this computer is refused before it is made - as on a computer where nothing listens there, so that a test
-    behaves the same on each - and noted: the test it came in fails (`no_test_reaches_the_usual_port`)."""
+    port on this computer, or to any address that is not this computer's loopback, is refused before it is made - as
+    on a computer where nothing listens there, so that a test behaves the same on each - and noted: the test it came
+    in fails (`no_test_reaches_the_usual_port`). The tests' servers (the fake llama-server's, a fake viewer's) listen
+    on loopback ports of their own."""
     if event != "socket.connect":
         return
     try:
-        host, port = args[1][0], args[1][1]
+        address = args[1]
+        if not isinstance(address, tuple) or not isinstance(address[0], str):
+            return  # (no address of a host and a port: a local pipe's, a Unix socket's)
+        host, port = address[0], address[1]
     except (IndexError, TypeError, KeyError):
-        return  # (no address of a host and a port: a local pipe's)
-    if port == USUAL_PORT and netguard.is_loopback_host(host):
+        return
+    loopback = netguard.is_loopback_host(host)
+    if port == USUAL_PORT and loopback:
         _usual_port_tried.append(f"{host}:{port}")
         raise ConnectionRefusedError(10061, "refused by tests/conftest.py: no test reaches Ollama's usual port")
+    if not loopback:
+        _usual_port_tried.append(f"{host}:{port}")
+        raise ConnectionRefusedError(10061, "refused by tests/conftest.py: no test reaches another computer")
 
 
 sys.addaudithook(_usual_port_refused)
 
 
 def _installed_ollama() -> frozenset[str]:
-    """This computer's own ollama.exe, where `ollama_start.find_ollama` and `translator_install.find_ollama` look -
+    """This computer's own ollama.exe, where `translator_install.find_ollama` looks -
     found before any test changes the environment (on the runners none: Ollama is not installed there)."""
     import os
     import shutil
@@ -114,15 +147,16 @@ sys.addaudithook(_installed_ollama_refused)
 
 @pytest.fixture(autouse=True)
 def no_test_reaches_the_usual_port():
-    """No test - nor the code it runs, on any thread - reaches the server on Ollama's usual port: on the developer's
-    computer that is the person's own (`_usual_port_refused` refuses it; the test that tried fails here), nor runs
-    the ollama command installed on this computer, which would talk to it (`_installed_ollama_refused`)."""
+    """No test - nor the code it runs, on any thread - reaches the server on Ollama's usual port (on the developer's
+    computer that is the person's own) or another computer (`_usual_port_refused` refuses it; the test that tried
+    fails here), nor runs the ollama command installed on this computer, which would talk to it
+    (`_installed_ollama_refused`)."""
     before, before_run = len(_usual_port_tried), len(_installed_ollama_run)
     yield
     tried = sorted(set(_usual_port_tried[before:]))
     if tried:
-        pytest.fail(f"the test tried Ollama's usual port on this computer ({', '.join(tried)}): use a fake server on a "
-                    "port of its own (tests/fake_ollama.py) or a closed one")
+        pytest.fail(f"the test tried Ollama's usual port on this computer or another computer ({', '.join(tried)}): "
+                    "use a fake server on a loopback port of its own (tests/fake_llama_server.py) or a closed one")
     ran = sorted(set(_installed_ollama_run[before_run:]))
     if ran:
         pytest.fail(f"the test ran this computer's own ollama command ({', '.join(ran)}): give it a fake one "
@@ -153,29 +187,41 @@ def _guard_back(was: tuple[bool, frozenset[int] | None]) -> None:
 
 
 @pytest.fixture(autouse=True)
-def nothing_starts_ollama(monkeypatch):
-    """No test starts a real Ollama, or asks whether one runs, by way of the window's start or a command, and none
-    stops a process or changes its priority: the start, the request to stop, the termination, the stop itself and a
-    change of priority class fail the test where a test reaches them (tests/test_ollama_start.py and
-    tests/test_server_yields.py put the real thing back, with fakes under it). What a test claimed, and a server it
-    lowered (`ollama_start.yield_server`), is forgotten after it, so that nothing is stopped at the interpreter's
-    exit."""
+def nothing_starts_an_engine(monkeypatch):
+    """No test starts a real translation engine (llama-server) by way of the window's start, a command or a
+    translator's first request, and none stops a process or changes its priority: the start of a process, the request
+    to stop, the termination, the stop itself and a change of priority class fail the test where a test reaches them
+    (tests/test_llama_server.py and tests/test_server_yields.py put the real thing back, with fakes under it).
+    Nothing a test made is stopped at the interpreter's exit (`llama_server._register_exit`)."""
 
     def refused(what):
         def fail(*_args, **_kwargs):
-            pytest.fail(f"a test reached the real {what} of Ollama (tests/conftest.py)")
+            pytest.fail(f"a test reached the real {what} of the translation engine (tests/conftest.py)")
         return fail
 
-    monkeypatch.setattr(OllamaStarter, "start", lambda self, cancel=None: None)
-    monkeypatch.setattr(ollama_start, "launch", refused("start"))
-    monkeypatch.setattr(ollama_start, "ask_to_stop", refused("request to stop"))
-    monkeypatch.setattr(ollama_start, "terminate", refused("termination"))
-    monkeypatch.setattr(ollama_start, "stop_server", refused("stop"))
-    monkeypatch.setattr(ollama_start, "set_priority_class", refused("change of priority"))
-    monkeypatch.setattr(ollama_start, "_yielded", {})
-    monkeypatch.setattr(ollama_start, "_setups", {})  # (nor what a server a test started got: `setup_of`)
+    monkeypatch.setattr(llama_server, "_spawn", refused("start"))
+    monkeypatch.setattr(llama_server, "ask_to_stop", refused("request to stop"))
+    monkeypatch.setattr(llama_server, "terminate", refused("termination"))
+    monkeypatch.setattr(llama_server, "stop_server", refused("stop"))
+    monkeypatch.setattr(llama_server, "set_priority_class", refused("change of priority"))
+    monkeypatch.setattr(llama_server, "_register_exit", lambda: None)
     yield
-    ollama_start._claims.clear()
+
+
+@pytest.fixture(autouse=True)
+def engine_state_forgotten():
+    """What one test taught the process about the translation engine is forgotten before and after it: a GPU found
+    not to work (`llama_server.gpu_unusable`, which sends every later launch to the processor, and that it was said:
+    `translate.chat._gpu_told`) and the engines `translate.models.engine_for` made (finished first: nothing a test's
+    engine serves is left running)."""
+    from taslation.translate import chat, models
+
+    llama_server.forget_gpu_unusable()
+    chat._gpu_told.clear()
+    yield
+    models.forget_engines()
+    llama_server.forget_gpu_unusable()
+    chat._gpu_told.clear()
 
 
 @pytest.fixture(autouse=True)
