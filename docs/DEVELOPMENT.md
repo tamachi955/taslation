@@ -1245,7 +1245,8 @@ when the weekly run fails, and stops weekly runs after 60 days without activity.
 "Download ZIP" gives it (`git archive`, so `.gitattributes` applies), hides the runner's own Python from the installer
 (the input `hide_python`), and runs `install.cmd -Yes` in it. Then it checks, one step each, what the installer made
 (`.venv`, the three OCR models, the translation model's file in `models\translators` at its size, the translation
-program `engine\llama-server.exe` with the stamp of the release `engine-pin.json` names in its CPU build, and the
+program `engine\llama-server.exe` with the stamp of the release `engine-pin.json` names in its CPU build (the
+installer's line that the runner has no GPU it can use, beside the display adapters Windows lists there), and the
 licence files that folder holds, kept for the summary; no Ollama installed and none mentioned in the installer's
 output, no process of the translation program and no record of a server left, neither `LLAMA_ARG_CACHE_RAM` for the
 user nor a marker of 1.x's, the Start-menu shortcut), `taslation doctor` (ready, the translation program found in the
@@ -1260,7 +1261,7 @@ with 401; then it lets the helper end, which must say that it stopped the server
 and that it stopped the one it started), `uninstall.cmd -DryRun -Yes` and `uninstall.cmd -Yes` (the translation
 program's folder among what goes, nothing of 1.x to undo). The job summary lists every check, the installer's step
 times and the sizes, the translation program's release and licence files, and what the check does not cover (a GPU and
-the CUDA build of the translation program, the questions a person answers, the move from 1.x, a real viewer, Windows
+the CUDA and Vulkan builds of the translation program, the questions a person answers, the move from 1.x, a real viewer, Windows
 10 and 11); the console output and the translation program's log are kept as the artifact `install-check-output`. Its
 helpers are in `.github/install-check/`. `.gitattributes` leaves `.github` out of GitHub's ZIP, and `update.ps1`
 never copies it. `tests/test_install_check_workflow.py` checks the workflow without running it.

@@ -276,6 +276,11 @@ jobs:
           if ($stamp) { $built = "llama.cpp $($stamp['tag']), $($stamp['variant'])" }
           Add-Check $step "it is llama.cpp $($pin['tag']) in its CPU build, the release engine-pin.json names" ($stamp -and $stamp['tag'] -eq $pin['tag'] -and $stamp['variant'] -eq 'cpu') $built
           Add-Check $step 'the installer says it put it in place' ($log.Contains("ok: translation program ready (llama.cpp $($pin['tag']), cpu)"))
+          # the runner's display adapters (a virtual machine's: no NVIDIA GPU, and none that install.ps1's
+          # Get-VulkanGpu takes for a GPU of another maker), and the line in which the installer says so
+          $adapters = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) [$($_.AdapterCompatibility); $($_.PNPDeviceID)]" })
+          Write-Host "Display adapters Windows lists: $(if ($adapters) { $adapters -join '; ' } else { 'none' })"
+          Add-Check $step 'the installer chose the CPU build: no GPU the translation program can use' ($log.Contains('This computer has no GPU the translation program can use, so it comes in its CPU build.')) ($adapters -join '; ')
           $licences = @()
           if (Test-Path -LiteralPath $EngineDir) {
               $licences = @(Get-ChildItem -LiteralPath $EngineDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(LICEN[CS]E|COPYING|NOTICE)' } | ForEach-Object { $_.FullName.Substring($EngineDir.Length + 1) })
@@ -591,7 +596,7 @@ jobs:
           $md.Add('')
           $md.Add('## What this check does not cover')
           $md.Add('')
-          $md.Add('* A GPU: the runner has none, so the GPU build of PyTorch (about 2.6 GB), its check on the GPU and the fall-back to the CPU build, the CUDA build of the translation program (with CUDA''s libraries, about 0.66 GB to download), what the installer says when the graphics driver is too old for it, the KV cache `q8_0` on a GPU of 6 GB or less, the layout and inpainting models'' default (Enter is yes on a GPU) and LaMa on the GPU are not checked.')
+          $md.Add('* A GPU: the runner has none, so the GPU build of PyTorch (about 2.6 GB), its check on the GPU and the fall-back to the CPU build, the CUDA build of the translation program (with CUDA''s libraries, about 0.66 GB to download) and its Vulkan build for a GPU of another maker (about 0.04 GB), what the installer says when the graphics driver is too old for them, the KV cache `q8_0` on a GPU of 6 GB or less, the layout and inpainting models'' default (Enter is yes on a GPU) and LaMa on the GPU are not checked.')
           $md.Add('* The questions a person answers: `-Yes` takes the language offered and answers the rest, the licences are agreed through the variables, and the layout and inpainting models are left out (`-Yes` does not answer that question). Enter''s defaults, a "no", and the questions in Japanese are covered by `tests/test_install_scripts.py` only.')
           $md.Add('* A real viewer window: capturing a page, turning pages, the full screen of TASlation itself (only the command line translates a page here).')
           $md.Add('* A computer that had TASlation 1.x, which translated through Ollama: the move away from it (TASlation''s models removed from Ollama, the settings 1.x made cleared, an Ollama 1.x installed uninstalled, the question about one that was there before) and a server of the translation program another TASlation still uses: covered by `tests/test_install_scripts.py` and `tests/test_llama_server.py` only.')

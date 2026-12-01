@@ -113,6 +113,10 @@ def test_the_steps_run_in_an_order_that_shows_what_the_install_left_running():
     # the release and build engine-pin.json names (the CPU build: a runner has no NVIDIA GPU), and its licence files
     assert "(Join-Path $InstallDir 'engine-pin.json')" in made and "$stamp['variant'] -eq 'cpu'" in made
     assert "Set-Fact 'engine' ([ordered]@{ built = $built; licence_files = $licences })" in made
+    # ... which the installer chose and said: a runner's adapters (a virtual machine's) are no GPU for the Vulkan build
+    cpu_chosen = "This computer has no GPU the translation program can use, so it comes in its CPU build."
+    assert f"$log.Contains('{cpu_chosen}')" in made
+    assert f"(T '{cpu_chosen}')" in (ROOT / "install.ps1").read_text("ascii")
     doctor = _step("taslation doctor")[1]["run"]
     assert "'no process of the translation program is left running after doctor'" in doctor
     held = _step("prompt cache")[1]["run"]

@@ -101,7 +101,8 @@ def _sandbox(script: Path, tmp: Path) -> None:
     shortcut, the Startup folder and Ollama's model folder are in the temporary folder, the Ollama it would ask is
     nobody, any disk has room and any folder is short enough; the data folder is TASLATION_STATE_DIR or none, this PC's
     language FAKE_UI_CULTURE; the wait before a download's next attempt is only written down (its seconds, into
-    ``waits.txt``); a translation model's file is whole at `MODEL_BYTES` (`_model_there`)."""
+    ``waits.txt``); a translation model's file is whole at `MODEL_BYTES` (`_model_there`); the display adapters Windows
+    lists are the ones ``display-adapters.json`` lists (`_adapters`; none without it)."""
     menu = tmp / "start menu"
     menu.mkdir(exist_ok=True)
     (tmp / "startup").mkdir(exist_ok=True)
@@ -116,6 +117,9 @@ def _sandbox(script: Path, tmp: Path) -> None:
               "function Get-StateDir { $v = [Environment]::GetEnvironmentVariable('TASLATION_STATE_DIR'); "
               f"if ($v) {{ return $v }}; return '{tmp / 'no state'}' }}",
               "function Get-UiCulture { return [Environment]::GetEnvironmentVariable('FAKE_UI_CULTURE') }",
+              f"function Get-DisplayAdapters {{ $f = '{tmp / 'display-adapters.json'}'; "
+              "if (-not (Test-Path -LiteralPath $f)) { return @() }; "
+              "$a = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json; return @($a) }",
               "$OllamaUrl = 'http://127.0.0.1:9'",
               "$MaxRootLength = 100000",
               "function Get-FreeGB([string]$Path) { return 9999.0 }",
@@ -216,6 +220,27 @@ def _translation_there(co: Path, kind: str = "plamo") -> None:
 
 
 GPU = "Fake GPU, 4096 MiB, 610.88, 7.5"  # what nvidia-smi says of an NVIDIA GPU the GPU build runs on
+
+
+def _adapter(name: str, maker: str, device: str, problem: int | None = 0) -> dict:
+    """A display adapter as install.ps1's Get-DisplayAdapters gives it (Win32_VideoController's Name,
+    AdapterCompatibility, PNPDeviceID and ConfigManagerErrorCode)."""
+    return {"Name": name, "Maker": maker, "DeviceId": device, "Problem": problem}
+
+
+# display adapters as Windows lists them
+AMD = _adapter("AMD Radeon RX 7600", "Advanced Micro Devices, Inc.",
+               "PCI\\VEN_1002&DEV_7480&SUBSYS_24161462&REV_CF\\6&1")
+INTEL = _adapter("Intel(R) UHD Graphics 770", "Intel Corporation",
+                 "PCI\\VEN_8086&DEV_4680&SUBSYS_7D251462&REV_0C\\3&1")
+NVIDIA = _adapter("NVIDIA GeForce RTX 4060", "NVIDIA", "PCI\\VEN_10DE&DEV_2882&SUBSYS_51611458&REV_A1\\4&1")
+BASIC = _adapter("Microsoft Basic Display Adapter", "(Standard display types)",  # (an AMD GPU without its driver)
+                 "PCI\\VEN_1002&DEV_7480&SUBSYS_0&REV_CF\\6&1")
+
+
+def _adapters(tmp: Path, *adapters: dict) -> None:
+    """The display adapters a sandboxed copy's Get-DisplayAdapters lists (`_sandbox`)."""
+    (tmp / "display-adapters.json").write_text(json.dumps(list(adapters)), "utf-8")
 
 
 def _tools(tmp: Path, *, python: bool = True, winget: bool = True, gpu: str | None = GPU,
@@ -1025,7 +1050,8 @@ def test_without_a_gpu_enter_leaves_the_page_models_out_and_the_cpu_build_comes(
     assert "asked:   " + PAGE_MODELS_QUESTION + " [y/N] = " in out and "Enter here means yes" not in out
     assert "--skip-page-models" in (co / "setup-args.txt").read_text().splitlines()[0]
     assert _pip_calls(tmp_path) == [CPU_TORCH]  # exactly as before
-    assert "GPU" not in out and "TASlation is installed." in out
+    # nothing of a GPU but the one line on the translation program's build (CPU_CHOSEN)
+    assert out.count(CPU_CHOSEN) == 1 and "GPU" not in out.replace(CPU_CHOSEN, "") and "TASlation is installed." in out
 
 
 @needs_venv
@@ -1402,22 +1428,30 @@ GPU_UNUSABLE = ("Translation program: C:\\x\\engine\\llama-server.exe\n"
                 "Result: ready")
 
 
+DRIVER_ADVICE = ["The translation program could not use the GPU:",
+                 "The {0} graphics driver may be too old for it. Until then TASlation translates on the processor, "
+                 "which is slower.",
+                 "Updating the {0} graphics driver lets it use the GPU; run install.cmd again afterwards to check."]
+
+
 @needs_venv
 @pytest.mark.parametrize("culture", ["", "ja-JP"])
-def test_a_translation_program_that_could_not_use_the_gpu_is_said_once_with_the_driver(tmp_path, culture):
+@pytest.mark.parametrize("build", ["cuda", "vulkan"], ids=["the CUDA build there", "the Vulkan build for an AMD GPU"])
+def test_a_translation_program_that_could_not_use_the_gpu_is_said_once_with_the_driver(tmp_path, culture, build):
+    """The graphics driver named is that of the GPU the build is for: NVIDIA's for the CUDA build (here one kept on
+    a computer without nvidia-smi, where the CPU build is wanted), the GPU maker's for the Vulkan build."""
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path, doctor=GPU_UNUSABLE)
     env["FAKE_UI_CULTURE"] = culture
     _translation_there(co)
+    if build == "vulkan":
+        _adapters(tmp_path, INTEL, AMD)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    said = ["The translation program could not use the GPU:",
-            "The NVIDIA graphics driver may be too old for it. Until then TASlation translates on the processor, "
-            "which is slower.",
-            "Updating the NVIDIA graphics driver lets it use the GPU; run install.cmd again afterwards to check."]
-    if culture:
-        said = [_texts()[line]["ja"] for line in said]
+    maker = "NVIDIA" if build == "cuda" else "AMD"
+    said = [_texts()[line]["ja"] if culture else line for line in DRIVER_ADVICE]
+    said = [line.replace("{0}", maker) for line in said]
     lines = _lines(out)
     at = lines.index(said[0])
     assert lines[at:at + 4] == [said[0], "CUDA error: the provided PTX was compiled with an unsupported toolchain.",
@@ -2367,16 +2401,31 @@ def _processes(tmp: Path, *lines: tuple[int, Path | str, int]) -> None:
     (tmp / "processes.txt").write_text("".join(f"{p}\t{exe}\t{s}\n" for p, exe, s in lines), "utf-8")
 
 
-@pytest.mark.parametrize("gpu", [None, GPU], ids=["no GPU", "an NVIDIA GPU"])
-def test_the_translation_program_comes_in_the_build_for_this_computer(tmp_path, gpu):
-    """The CUDA build with an NVIDIA GPU (whatever its driver: doctor says when it cannot use the GPU), else the CPU
-    build, with its download's size from engine-pin.json, in the disk step's list too."""
+CUDA_CHOSEN = "This computer has an NVIDIA GPU, so the translation program comes in its CUDA build."
+CPU_CHOSEN = "This computer has no GPU the translation program can use, so it comes in its CPU build."
+
+
+@pytest.mark.parametrize("gpu, adapters, variant, said", [
+    (None, (), "cpu", CPU_CHOSEN),
+    (None, (BASIC,), "cpu", CPU_CHOSEN),
+    (GPU, (), "cuda", CUDA_CHOSEN),
+    (GPU, (INTEL, NVIDIA), "cuda", CUDA_CHOSEN),
+    (None, (AMD,), "vulkan",
+     "This computer has a GPU of AMD (AMD Radeon RX 7600), so the translation program comes in its Vulkan build."),
+], ids=["no GPU", "Windows' basic display adapter alone", "an NVIDIA GPU", "an NVIDIA GPU beside Intel's",
+        "an AMD GPU"])
+def test_the_translation_program_comes_in_the_build_for_this_computer(tmp_path, gpu, adapters, variant, said):
+    """The CUDA build with an NVIDIA GPU (whatever its driver: doctor says when it cannot use the GPU; also beside an
+    integrated GPU of another maker), the Vulkan build with another maker's GPU, else the CPU build, said in one line
+    with why, with its download's size from engine-pin.json, in the disk step's list too."""
     co = _fake_checkout(tmp_path)
     shutil.rmtree(co / ".venv")  # (its python does not run: a dry run plans a new one)
     _model_there(co)
+    _adapters(tmp_path, *adapters)
     r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=gpu))
     assert r.returncode == 0, r.stdout + r.stderr
-    variant = "cuda" if gpu else "cpu"
+    assert said in _lines(r.stdout) and r.stdout.count("so the translation program comes in its") + r.stdout.count(
+        "so it comes in its CPU build") == 1
     pin = json.loads((ROOT / PIN).read_text("utf-8"))
     size = sum(f["bytes"] for f in pin["variants"][variant]) / 1e9
     assert (f"The translation program (llama.cpp's server, MIT licence) is downloaded from llama.cpp's releases on "
@@ -2440,13 +2489,105 @@ def test_a_translation_program_left_running_is_stopped_before_it_is_replaced(tmp
         assert "--engine cpu" in (co / "setup-args.txt").read_text()
 
 
-def test_the_pin_names_the_files_of_both_builds_and_nothing_else_names_the_release():
+def test_the_pin_names_the_files_of_every_build_and_nothing_else_names_the_release():
     pin = json.loads((ROOT / PIN).read_text("utf-8"))
     tag = pin["tag"]
-    assert set(pin["variants"]) == {"cpu", "cuda"} and pin["base_url"].endswith(f"/download/{tag}/")
+    assert set(pin["variants"]) == {"cpu", "cuda", "vulkan"} and pin["base_url"].endswith(f"/download/{tag}/")
     for name in ("install.ps1", "update.ps1", "uninstall.ps1"):
         assert tag not in (ROOT / name).read_text(encoding="ascii"), name
     assert "$EnginePin = Join-Path $Root 'engine-pin.json'" in (ROOT / "install.ps1").read_text(encoding="ascii")
+
+
+# the computers the variant is chosen for: (nvidia-smi's GPU or None, Windows' display adapters) -> variant, maker, GPU
+VARIANT_CASES = {
+    "no adapter": (None, [], ("cpu", "", "")),
+    "Windows' basic display adapter alone": (None, [BASIC], ("cpu", "", "")),
+    "Windows' basic render driver": (None, [_adapter("Microsoft Basic Render Driver", "(Standard display types)",
+                                                     "ROOT\\BasicRender\\0000")], ("cpu", "", "")),
+    "an AMD card": (None, [AMD], ("vulkan", "AMD", "AMD Radeon RX 7600")),
+    "Intel's integrated GPU": (None, [INTEL], ("vulkan", "Intel", "Intel(R) UHD Graphics 770")),
+    "Intel's integrated GPU beside an AMD card": (None, [INTEL, AMD], ("vulkan", "AMD", "AMD Radeon RX 7600")),
+    "an NVIDIA GPU beside Intel's": ("NVIDIA GeForce RTX 4060", [INTEL, NVIDIA], ("cuda", "NVIDIA",
+                                                                                  "NVIDIA GeForce RTX 4060")),
+    "an NVIDIA adapter nvidia-smi does not answer for": (None, [NVIDIA], ("cpu", "", "")),
+    "virtual machines' adapters": (None, [
+        _adapter("Microsoft Hyper-V Video", "Microsoft Corporation", "VMBUS\\{da0a7802-e377-4aac-8e77-0558eb1073f8}"),
+        _adapter("Microsoft Hyper-V S3 Cap", "Microsoft Corporation", "PCI\\VEN_5333&DEV_8811&SUBSYS_00000000"),
+        _adapter("VMware SVGA 3D", "VMware, Inc.", "PCI\\VEN_15AD&DEV_0405&SUBSYS_040515AD&REV_00\\3&1"),
+        _adapter("VirtualBox Graphics Adapter (WDDM)", "Oracle Corporation", "PCI\\VEN_80EE&DEV_BEEF&SUBSYS_0"),
+        _adapter("Red Hat QXL controller", "Red Hat, Inc.", "PCI\\VEN_1B36&DEV_0100&SUBSYS_11001AF4&REV_05\\3&1"),
+        _adapter("Red Hat VirtIO GPU DOD controller", "Red Hat, Inc.", "PCI\\VEN_1AF4&DEV_1050&SUBSYS_11001AF4"),
+    ], ("cpu", "", "")),
+    "remote, virtual and USB displays": (None, [
+        _adapter("Microsoft Remote Display Adapter", "Microsoft", "SWD\\REMOTEDISPLAYENUM\\RDPIDD_INDIRECTDISPLAY&1"),
+        _adapter("Virtual Display Adapter", "Some Vendor, Inc.", "ROOT\\DISPLAY\\0000"),
+        _adapter("USB Display Device", "Some Vendor, Inc.", "USB\\VID_17E9&PID_6000&MI_00\\7&1"),
+    ], ("cpu", "", "")),
+    "an AMD card whose device does not work": (None, [{**AMD, "Problem": 43}], ("cpu", "", "")),
+    "an AMD card, nothing said of its state": (None, [{**AMD, "Problem": None}],
+                                               ("vulkan", "AMD", "AMD Radeon RX 7600")),
+    "another maker's GPU": (None, [_adapter("MTT S80", "Moore Threads", "PCI\\VEN_1ED5&DEV_0300&SUBSYS_0")],
+                            ("vulkan", "Moore Threads", "MTT S80")),
+    "a device id in lower case": (None, [{**AMD, "DeviceId": AMD["DeviceId"].lower()}],
+                                  ("vulkan", "AMD", "AMD Radeon RX 7600")),
+}
+
+
+def test_the_build_of_the_translation_program_follows_the_gpu_windows_and_nvidia_smi_find(tmp_path):
+    """install.ps1's rule (Get-VulkanGpu, Select-EngineVariant), on made-up computers: the CUDA build where nvidia-smi
+    answers, also beside another GPU; the Vulkan build for a GPU of another maker on the PCI bus with its maker's own
+    driver, working - a card before Intel's integrated GPU; else the CPU build: Windows' basic display adapter, an
+    NVIDIA adapter nvidia-smi does not answer for, a virtual machine's adapter, a remote, virtual or USB display."""
+    text = (ROOT / "install.ps1").read_text(encoding="ascii")
+    constants = "".join(line + "; " for line in text.splitlines() if line.startswith(("$NotVulkanVendors =",
+                                                                                     "$GpuMakers =")))
+    assert constants.count("=") >= 2
+    command = _functions("Get-VulkanGpu", "Select-EngineVariant") + constants
+    for n, (name, (nvidia, adapters, _)) in enumerate(VARIANT_CASES.items()):
+        (tmp_path / f"case-{n}.json").write_text(json.dumps(adapters), "utf-8")
+        gpu = "$null" if nvidia is None else f"([pscustomobject]@{{ Name = '{nvidia}' }})"
+        command += (f"$a = Get-Content -LiteralPath '{tmp_path / f'case-{n}.json'}' -Raw | ConvertFrom-Json; "
+                    f"$c = Select-EngineVariant {gpu} (Get-VulkanGpu @($a)); "
+                    f"Write-Output ('{n}|' + $c.Variant + '|' + $c.Maker + '|' + $c.Gpu); ")
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0, r.stderr
+    got = {int(line.split("|")[0]): tuple(line.split("|")[1:]) for line in r.stdout.splitlines() if "|" in line}
+    for n, (name, (_, _, want)) in enumerate(VARIANT_CASES.items()):
+        assert got.get(n) == want, name
+
+
+def test_a_gpu_build_there_serves_where_the_cpu_build_is_wanted_and_never_for_the_other_gpu(tmp_path):
+    """install.ps1's Get-EngineState and setup_models.py's engine_serves keep one rule: the build wanted, or a GPU build
+    (one the pin names) where the CPU build is wanted - it runs on the processor too -, never CUDA's for Vulkan's or
+    Vulkan's for CUDA's, nor a build the pin does not name."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("setup_models_rule", ROOT / "setup_models.py")
+    setup_models = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup_models)
+    tag = _pin_tag()
+    builds = ("cpu", "cuda", "vulkan", "metal")
+    command = _functions("Get-EngineState", "Get-EngineFiles") + (
+        f"$Pin = Get-Content -LiteralPath '{ROOT / PIN}' -Raw -Encoding UTF8 | ConvertFrom-Json; "
+        "$EngineExe = 'llama-server.exe'; $EngineStamp = 'engine-installed.json'; ")
+    for there in builds:
+        engine = tmp_path / there / "engine"
+        engine.mkdir(parents=True)
+        (engine / "llama-server.exe").write_bytes(b"MZ")
+        (engine / "engine-installed.json").write_text(json.dumps({"tag": tag, "variant": there}), "utf-8")
+        for wanted in builds[:3]:
+            command += (f"$EngineDir = '{engine}'; "
+                        f"Write-Output ('{there}|{wanted}|' + (Get-EngineState $Pin '{wanted}').Current); ")
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0, r.stderr
+    got = {tuple(line.split("|")[:2]): line.split("|")[2] == "True" for line in r.stdout.splitlines() if "|" in line}
+    want = {("cpu", "cpu"): True, ("cuda", "cpu"): True, ("vulkan", "cpu"): True, ("cuda", "cuda"): True,
+            ("vulkan", "vulkan"): True}
+    for there in builds:
+        for wanted in builds[:3]:
+            expected = want.get((there, wanted), False)
+            assert got[(there, wanted)] == expected, (there, wanted)
+            assert setup_models.engine_serves(there, wanted) == expected, (there, wanted)
 
 
 # ---- what the uninstall does of the translation program and of what 1.x left

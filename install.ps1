@@ -27,7 +27,8 @@ profile). Nothing is set for your user and nothing starts with Windows.
 
 The translation program is llama.cpp's server (llama-server.exe, MIT licence),
 from the release that engine-pin.json in this folder names: its CUDA build on
-a computer with an NVIDIA GPU, else its CPU build. Its files are checked
+a computer with an NVIDIA GPU, its Vulkan build on one with a GPU of another
+maker (AMD, Intel, ...), else its CPU build. Its files are checked
 against the sizes and SHA-256 in engine-pin.json before anything is unpacked,
 unpacked into a folder of their own and put in place as the folder engine only
 when complete, without the other programs the release comes with (their
@@ -63,8 +64,9 @@ What it downloads, and from where:
     instead when it does not run there; else its CPU build (about 0.13 GB);
   * the translation program from llama.cpp's releases on GitHub
     (github.com/ggml-org/llama.cpp): the CUDA build with NVIDIA's CUDA runtime
-    on a computer with an NVIDIA GPU, else the CPU build (the sizes are in
-    engine-pin.json, and the disk step says them);
+    on a computer with an NVIDIA GPU, the Vulkan build on one with a GPU of
+    another maker, else the CPU build (the sizes are in engine-pin.json, and
+    the disk step says them);
   * the three OCR models from Hugging Face, about 700 MB, once you have agreed
     to their licence, and the OFL fonts from the google/fonts repository on GitHub (by setup_models.py);
   * the layout and inpainting models from Hugging Face (about 170 and 200 MB),
@@ -93,15 +95,20 @@ TASlation can translate yet); 1 when it stopped, a download that failed three
 times among the reasons; 3 when it stopped at an answer, with nothing
 installed; 5 when a server refused a download.
 
-The GPU is what nvidia-smi, which comes with NVIDIA's driver, says of it;
-nothing is fetched to find it, and there is no question about it. AMD and
-Intel GPUs count as none (PyTorch's GPU build and the translation program's
-CUDA build run only on NVIDIA's). A CUDA build of PyTorch already installed is
-kept; a CPU build on a computer with an NVIDIA GPU is replaced by the GPU
-build, except in the run after update.cmd, which keeps it and says how to get
-the GPU build. When the final check finds that the translation program could
-not use the GPU, the run says so: TASlation then translates on the processor,
-and an NVIDIA driver too old for the CUDA build is the usual cause.
+The NVIDIA GPU is what nvidia-smi, which comes with NVIDIA's driver, says of
+it; a GPU of another maker is a display adapter Windows lists with its maker's
+own driver (on the PCI bus, not a virtual machine's or a remote or virtual
+display's adapter, not Windows' Basic Display Adapter). Nothing is fetched to
+find them, and there is no question about them. A computer with an NVIDIA GPU
+and another one gets the CUDA build. PyTorch's GPU build runs only on NVIDIA's
+GPUs: on others the program files are its CPU build. A CUDA build of PyTorch
+already installed is kept; a CPU build on a computer with an NVIDIA GPU is
+replaced by the GPU build, except in the run after update.cmd, which keeps it
+and says how to get the GPU build. When the final check finds that the
+translation program could not use the GPU, the run says so: TASlation then
+translates on the processor, and a graphics driver too old for the build is
+the usual cause (NVIDIA's for the CUDA build, the GPU maker's for the Vulkan
+build).
 
 Automated checks of the installation (a run with -Yes that nobody watches) are
 the one case where a licence can be agreed to without its question: whoever
@@ -177,8 +184,17 @@ $EngineDir = Join-Path $Root 'engine'
 $EngineExe = 'llama-server.exe'
 $EngineStamp = 'engine-installed.json'
 $EngineWork = @('.engine-download', '.engine-new', '.engine-old')
-# room for the unpacked files, as a multiple of the downloads (setup_models.ENGINE_UNPACKED_FACTOR; an estimate)
-$EngineUnpackedFactor = 2.5
+# room for the unpacked files, as a multiple of the downloads (setup_models.ENGINE_UNPACKED_FACTOR; an estimate,
+# above the Vulkan build's 2.75 measured before the pruning)
+$EngineUnpackedFactor = 3.0
+# The display adapters that are no GPU for the translation program's Vulkan build, by their PCI vendor: NVIDIA's (10DE:
+# an NVIDIA GPU gets the CUDA build, which nvidia-smi decides; one nvidia-smi does not answer for has no working
+# driver), and the adapters virtual machines make up - Microsoft's Hyper-V (1414), VMware (15AD), VirtualBox (80EE),
+# QEMU's standard VGA (1234), Red Hat's QXL and virtio (1B36, 1AF4) and Parallels (1AB8). Every other PCI vendor counts
+# (AMD 1002, Intel 8086 and any other), with its maker's own driver (Get-VulkanGpu).
+$NotVulkanVendors = @('10DE', '1414', '15AD', '80EE', '1234', '1B36', '1AF4', '1AB8')
+# the GPU makers by PCI vendor, as the installer names them (others by the driver's maker as Windows has it)
+$GpuMakers = @{ '1002' = 'AMD'; '8086' = 'Intel' }
 # Where an update keeps the translation program it replaces (update.cmd -Back puts it back): beside the program files
 # update.ps1 keeps there, when it kept them.
 $PreviousEngine = Join-Path $Root '.previous\engine'
@@ -838,6 +854,69 @@ function Get-NvidiaGpu {
     return $null
 }
 
+# The display adapters Windows lists (Win32_VideoController; no network): Name, Maker (AdapterCompatibility, the maker
+# of its driver as Windows has it: "(Standard display types)" for Windows' own stand-in), DeviceId (PNPDeviceID:
+# "PCI\VEN_1002&DEV_..." for a card or an integrated GPU on the PCI bus; "ROOT\..." for an adapter a driver makes up,
+# a virtual or indirect display; "SWD\..." for a remote session's, "VMBUS\..." for Hyper-V's, "USB\..." for a
+# display on a USB dock) and Problem (ConfigManagerErrorCode: 0 while the device works). None when Windows cannot be
+# asked.
+function Get-DisplayAdapters {
+    try {
+        return @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop | ForEach-Object {
+            [pscustomobject]@{ Name = [string]$_.Name; Maker = [string]$_.AdapterCompatibility
+                               DeviceId = [string]$_.PNPDeviceID; Problem = $_.ConfigManagerErrorCode }
+        })
+    } catch { return @() }
+}
+
+# The GPU of another maker than NVIDIA that the translation program's Vulkan build is for, among *Adapters*
+# (Get-DisplayAdapters): one on the PCI bus (DeviceId "PCI\VEN_xxxx"; an adapter of ROOT\, SWD\, VMBUS\, USB\ or
+# anything else is a virtual, remote or indirect display and never one) of a vendor not in $NotVulkanVendors, that runs
+# with its maker's own driver (not Windows' "Microsoft Basic Display Adapter" or "Microsoft Basic Render Driver", whose
+# maker is "(Standard display types)" or Microsoft: a GPU without its driver has no Vulkan) and works (Problem 0 or not
+# said). Name, Maker (AMD and Intel by their vendor, $GpuMakers; else the driver's maker; else the adapter's name) and
+# Vendor; a GPU of another maker before Intel's (a card beside an integrated GPU); $null when there is none.
+function Get-VulkanGpu([object[]]$Adapters) {
+    $found = @(foreach ($a in @($Adapters)) {
+        if ($null -eq $a -or "$($a.DeviceId)" -notlike 'PCI\VEN_????*') { continue }
+        $vendor = "$($a.DeviceId)".Substring(8, 4).ToUpperInvariant()
+        if ($vendor -notmatch '^[0-9A-F]{4}$') { continue }
+        if ($NotVulkanVendors -contains $vendor) { continue }
+        $maker = "$($a.Maker)".Trim()
+        $name = "$($a.Name)".Trim()
+        if ($maker -eq '(Standard display types)' -or $maker -like 'Microsoft*' -or $name -like 'Microsoft Basic *') { continue }
+        if ($null -ne $a.Problem -and "$($a.Problem)" -ne '' -and [int]$a.Problem -ne 0) { continue }
+        $shown = $GpuMakers[$vendor]
+        if (-not $shown) { $shown = $maker }
+        if (-not $shown) { $shown = $name }
+        [pscustomobject]@{ Name = $name; Maker = $shown; Vendor = $vendor }
+    })
+    $first = @($found | Where-Object { $_.Vendor -ne '8086' }) + @($found | Where-Object { $_.Vendor -eq '8086' })
+    if ($first.Count -eq 0) { return $null }
+    return $first[0]
+}
+
+# The build of the translation program for this computer: Variant 'cuda' with an NVIDIA GPU (*NvidiaGpu*,
+# Get-NvidiaGpu; also beside a GPU of another maker), 'vulkan' with a GPU of another maker (*VulkanGpu*, Get-VulkanGpu),
+# else 'cpu'; Maker, whose graphics driver the final check names when the build could not use the GPU ('' for 'cpu'),
+# and Gpu, the GPU's name.
+function Select-EngineVariant($NvidiaGpu, $VulkanGpu) {
+    if ($NvidiaGpu) { return [pscustomobject]@{ Variant = 'cuda'; Maker = 'NVIDIA'; Gpu = $NvidiaGpu.Name } }
+    if ($VulkanGpu) { return [pscustomobject]@{ Variant = 'vulkan'; Maker = $VulkanGpu.Maker; Gpu = $VulkanGpu.Name } }
+    return [pscustomobject]@{ Variant = 'cpu'; Maker = ''; Gpu = '' }
+}
+
+# The one line that says which build of the translation program this computer gets, and why.
+function Show-EngineChoice($Choice) {
+    if ($Choice.Variant -eq 'cuda') {
+        Write-Info (T 'This computer has an NVIDIA GPU, so the translation program comes in its CUDA build.')
+    } elseif ($Choice.Variant -eq 'vulkan') {
+        Write-Info ((T 'This computer has a GPU of {0} ({1}), so the translation program comes in its Vulkan build.') -f $Choice.Maker, $Choice.Gpu)
+    } else {
+        Write-Info (T 'This computer has no GPU the translation program can use, so it comes in its CPU build.')
+    }
+}
+
 # The GPU build of PyTorch for *Gpu* (Get-NvidiaGpu): the last of $TorchCudaBuilds whose compute capability it reaches,
 # the first when nvidia-smi does not say, as Build with Why ''; else Build $null and Why 'none' (no NVIDIA GPU), 'gpu'
 # (older than any build has kernels for) or 'driver' (a driver older than the build needs). Need: the driver the build
@@ -998,8 +1077,10 @@ function Get-EngineFiles($Pin, [string]$Variant) {
 }
 
 # What the engine folder holds: Exe (llama-server.exe is at its top, as setup_models.py puts it), Tag and Variant (its
-# stamp, empty without one) and Current: the pinned release in *Variant*, or its CUDA build where the CPU build is
-# wanted (that one runs on the processor too, as a CUDA build of PyTorch does, and is kept).
+# stamp, empty without one) and Current: the pinned release in *Variant*, or in a GPU build (another variant the pin
+# names) where the CPU build is wanted - a GPU build runs on the processor too, and is kept, as setup_models.py's
+# engine_serves rules; a GPU build never stands in for another GPU's build (CUDA's for Vulkan's, or Vulkan's for
+# CUDA's).
 function Get-EngineState($Pin, [string]$Variant) {
     $state = [pscustomobject]@{ Exe = $false; Tag = ''; Variant = ''; Current = $false }
     $state.Exe = Test-Path -LiteralPath (Join-Path $EngineDir $EngineExe) -PathType Leaf
@@ -1008,8 +1089,9 @@ function Get-EngineState($Pin, [string]$Variant) {
         $state.Tag = [string]$stamp.tag
         $state.Variant = [string]$stamp.variant
     } catch { }
-    $state.Current = $state.Exe -and $state.Tag -eq [string]$Pin.tag -and
-                     ($state.Variant -eq $Variant -or ($Variant -eq 'cpu' -and $state.Variant -eq 'cuda'))
+    $serves = ($state.Variant -eq $Variant) -or
+              ($Variant -eq 'cpu' -and $state.Variant -and @(Get-EngineFiles $Pin $state.Variant).Count -gt 0)
+    $state.Current = $state.Exe -and $state.Tag -eq [string]$Pin.tag -and $serves
     return $state
 }
 
@@ -1554,6 +1636,12 @@ if ($gpu) {
 $torch = Get-TorchBuild
 $torchPlan = Get-TorchPlan $torch $gpu $FromUpdate
 Show-TorchPlan $torchPlan $gpu
+# ... and the translation program's build for it: CUDA's with an NVIDIA GPU, Vulkan's with another maker's (Windows'
+# list of display adapters, asked only without an NVIDIA GPU), else the CPU build
+$vulkanGpu = $null
+if (-not $gpu) { $vulkanGpu = Get-VulkanGpu (Get-DisplayAdapters) }
+$engineChoice = Select-EngineVariant $gpu $vulkanGpu
+Show-EngineChoice $engineChoice
 
 # The layout and inpainting models are a person's choice too, and a no leaves TASlation as it was before them. Where
 # TASlation will run on this GPU it uses both by default (art_erase and detect_model "auto"), so Enter means yes there;
@@ -1615,10 +1703,9 @@ $pin = Read-EnginePin
 if ($null -eq $pin) {
     Stop-Install "engine-pin.json, which names the translation program to install, is missing or cannot be read. Unpack the whole ZIP of TASlation again and run install.cmd."
 }
-# the CUDA build with an NVIDIA GPU (on a driver too old for it, the translation program runs on the processor, which
-# the final check says), else the CPU build
-$engineVariant = 'cpu'
-if ($gpu) { $engineVariant = 'cuda' }
+# the build chosen in step 1 (on a driver too old for it, the translation program runs on the processor, which the
+# final check says)
+$engineVariant = $engineChoice.Variant
 $engineFiles = @(Get-EngineFiles $pin $engineVariant)
 if ($engineFiles.Count -eq 0) { Stop-Install "engine-pin.json names no $engineVariant build of the translation program. Unpack the whole ZIP of TASlation again." }
 $engineDownloadGB = [math]::Round((($engineFiles | Measure-Object -Property bytes -Sum).Sum) / 1e9, 2)
@@ -1992,15 +2079,22 @@ if ($DryRun) {
         Write-Info (T 'Not ready yet:')
         foreach ($line in $missing) { Write-Info "  $($line.Trim())" }
     }
-    # the CUDA build that could not use the GPU (doctor: "the GPU could not be used: <the CUDA error line>"): TASlation
-    # translates on the processor meanwhile; said once, with what helps
+    # the GPU build that could not use the GPU (doctor: "the GPU could not be used: <the error line>"): TASlation
+    # translates on the processor meanwhile; said once, with what helps - the graphics driver of the GPU's maker for
+    # the build in the engine folder (NVIDIA's for the CUDA build, also one kept where the CPU build is wanted; AMD's,
+    # Intel's or another's for the Vulkan build; "the GPU graphics driver" when the maker is not known)
     $gpuLine = @($r.Out | Where-Object { $_ -cmatch '^\s*the GPU could not be used:' }) | Select-Object -First 1
     if ($gpuLine) {
+        $builtVariant = $engineVariant
+        if ($engine.Current -and $engine.Variant) { $builtVariant = $engine.Variant }
+        $driverOf = 'GPU'
+        if ($builtVariant -eq 'cuda') { $driverOf = 'NVIDIA' }
+        elseif ($builtVariant -eq $engineChoice.Variant -and $engineChoice.Maker) { $driverOf = $engineChoice.Maker }
         Write-Host ''
         Write-Host ('  ' + (T 'The translation program could not use the GPU:')) -ForegroundColor Yellow
         Write-Host ('    ' + ($gpuLine.Trim() -replace '^the GPU could not be used:\s*', '')) -ForegroundColor Yellow
-        Write-Host ('  ' + (T 'The NVIDIA graphics driver may be too old for it. Until then TASlation translates on the processor, which is slower.')) -ForegroundColor Yellow
-        Write-Host ('  ' + (T 'Updating the NVIDIA graphics driver lets it use the GPU; run install.cmd again afterwards to check.')) -ForegroundColor Yellow
+        Write-Host ('  ' + ((T 'The {0} graphics driver may be too old for it. Until then TASlation translates on the processor, which is slower.') -f $driverOf)) -ForegroundColor Yellow
+        Write-Host ('  ' + ((T 'Updating the {0} graphics driver lets it use the GPU; run install.cmd again afterwards to check.') -f $driverOf)) -ForegroundColor Yellow
     }
 }
 $hasShortcut = (Get-ShortcutTarget) -ieq $VenvPyw

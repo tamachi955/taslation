@@ -23,8 +23,9 @@ script you run once, by hand. It fetches:
   (Brazil) and Turkish Qwen3.5 4B (lmstudio-community/Qwen3.5-4B-GGUF, Apache-2.0, about 2.7 GB): one GGUF file at a
   fixed revision, checked against its size and SHA-256 and put at ``<models>\\translators\\<folder>\\<file>``
   (`taslation.translate.models`), where TASlation's translation program reads it;
-* with ``--engine cpu|cuda``, the translation program: llama.cpp's server from the release ``engine-pin.json`` names
-  (llama.cpp's own GitHub releases), the variant's files checked against their size and SHA-256, unpacked into a
+* with ``--engine cpu|cuda|vulkan``, the translation program: llama.cpp's server from the release ``engine-pin.json``
+  names (llama.cpp's own GitHub releases) in that build (CUDA's for an NVIDIA GPU, Vulkan's for another maker's, else
+  the CPU build: install.ps1 chooses), the variant's files checked against their size and SHA-256, unpacked into a
   folder of its own and put in place as ``<app folder>\\engine`` only when complete, without the programs TASlation
   never runs (`install_engine`).
 
@@ -656,10 +657,16 @@ ENGINE_STAMP = "engine-installed.json"  # in the engine folder: the release and 
 ENGINE_DOWNLOADS = ".engine-download"  # under the app folder: the release's files while they come, taken up from there
 ENGINE_NEW = ".engine-new"  # ... unpacked there until complete
 ENGINE_OLD = ".engine-old"  # ... the engine it replaces, there until deleted
-# room for the unpacked files beside the downloads, as a multiple of the downloads (an estimate: compressed DLLs come
-# to about 2.5 times their zip; not measured on the pinned release)
-ENGINE_UNPACKED_FACTOR = 2.5
-ENGINE_VARIANTS = ("cpu", "cuda")
+# room for the unpacked files beside the downloads, as a multiple of the downloads (an estimate: the Vulkan build's zip
+# of the pinned release unpacks to about 2.75 times its size before the pruning; the others are not measured)
+ENGINE_UNPACKED_FACTOR = 3.0
+# The builds: "cuda" for an NVIDIA GPU, "vulkan" for a GPU of another maker (AMD, Intel, ...), "cpu" without either
+# (install.ps1 chooses). Each GPU build carries the CPU backends too, and TASlation runs it on the processor where its
+# start's judgement says so ("-dev none"): an engine of a GPU build serves where the CPU build is wanted, never where
+# the other GPU build is (`engine_serves`).
+ENGINE_VARIANTS = ("cpu", "cuda", "vulkan")
+# the backend a GPU build must hold (looked for at the top of the unpacked files, or below it as llama_server finds it)
+ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": "ggml-vulkan.dll"}
 
 
 def _say_first(text: str) -> str:
@@ -699,11 +706,33 @@ def engine_stamp(engine_dir: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def engine_serves(installed: Any, wanted: str) -> bool:
+    """Whether an engine of the build *installed* (its stamp's variant) serves where *wanted* is: the same build, or a
+    GPU build (`ENGINE_VARIANTS`) where the CPU build is wanted - it runs on the processor too. A GPU build never stands
+    in for the other one: CUDA's runs on NVIDIA's GPUs alone, Vulkan's is what another maker's GPU needs. (install.ps1's
+    Get-EngineState keeps the same rule.)"""
+    return installed == wanted or (wanted == "cpu" and installed in ENGINE_VARIANTS)
+
+
 def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str) -> bool:
-    """Whether *engine_dir* holds the pinned release in *variant* (its stamp says so, and llama-server.exe is there)."""
+    """Whether *engine_dir* holds the pinned release in a build that serves *variant* (`engine_serves`: its stamp says
+    so) and llama-server.exe is there."""
     stamp = engine_stamp(engine_dir) or {}
-    return (stamp.get("tag") == pin["tag"] and stamp.get("variant") == variant
+    return (stamp.get("tag") == pin["tag"] and engine_serves(stamp.get("variant"), variant)
             and (Path(engine_dir) / llama_server.EXE_NAME).is_file())
+
+
+def engine_backend(folder: Path, variant: str) -> Path | None:
+    """The backend *variant*'s build must hold (`ENGINE_BACKENDS`) in *folder*: at its top (the official ZIPs unpack
+    flat), else in a subfolder at most `llama_server.SEARCH_DEPTH` levels down, the shallowest first. None when it is
+    not there, and for the CPU build, which has none of its own."""
+    name = ENGINE_BACKENDS.get(variant)
+    if name is None:
+        return None
+    folder = Path(folder)
+    found = [p for p in folder.rglob(name) if p.is_file()
+             and len(p.relative_to(folder).parts) <= llama_server.SEARCH_DEPTH + 1]
+    return min(found, key=lambda p: (len(p.parts), str(p).lower())) if found else None
 
 
 def _unpack(archive: Path, folder: Path) -> None:
@@ -764,15 +793,17 @@ def _swap_engine(new: Path, engine_dir: Path, old: Path, keep_previous: Path | N
 def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None = None,
                    keep_previous: Path | None = None, keep_partial: bool = False,
                    cancel: threading.Event | None = None) -> int:
-    """The translation program in *variant* ("cpu", "cuda") of the release the pin file names (`read_engine_pin`),
-    installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks): each of the variant's files
-    downloaded into `ENGINE_DOWNLOADS` (taken up from where it stopped) and checked against its pinned size and SHA-256
-    before anything is unpacked, all of them unpacked together into `ENGINE_NEW`, the programs TASlation never runs
-    deleted (`prune_engine`), llama-server.exe (and for "cuda" ggml-cuda.dll) looked for, the release and variant
-    written into it (`ENGINE_STAMP`), and only then put in place (`_swap_engine`; the engine there goes to
-    *keep_previous* when given, update.ps1's way back). An engine that is the pinned release in *variant* already is
-    left as it is. The downloads are deleted at the end; after a failure with *keep_partial* (install.ps1's attempts)
-    they stay for the next try, unless the server refused them. The exit code: 0, 1, CANCELLED, NO_ROOM, REFUSED."""
+    """The translation program in *variant* (`ENGINE_VARIANTS`: "cpu", "cuda", "vulkan") of the release the pin file
+    names (`read_engine_pin`), installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks):
+    each of the variant's files downloaded into `ENGINE_DOWNLOADS` (taken up from where it stopped) and checked against
+    its pinned size and SHA-256 before anything is unpacked, all of them unpacked together into `ENGINE_NEW`, the
+    programs TASlation never runs deleted (`prune_engine`), llama-server.exe (and a GPU build's backend,
+    `ENGINE_BACKENDS`: ggml-cuda.dll, ggml-vulkan.dll) looked for, the release and variant written into it
+    (`ENGINE_STAMP`), and only then put in place (`_swap_engine`; the engine there goes to *keep_previous* when given,
+    update.ps1's way back). An engine of the pinned release that serves *variant* already (`engine_current`: the same
+    build, or a GPU build where the CPU build is wanted) is left as it is. The downloads are deleted at the end; after a
+    failure with *keep_partial* (install.ps1's attempts) they stay for the next try, unless the server refused them.
+    The exit code: 0, 1, CANCELLED, NO_ROOM, REFUSED."""
     app_dir = Path(app_dir)
     pin_file = Path(pin_path) if pin_path else app_dir / ENGINE_PIN
     try:
@@ -787,7 +818,12 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     engine_dir = app_dir / llama_server.ENGINE_FOLDER
     what = f"the translation program (llama.cpp {pin['tag']}, {variant})"
     if engine_current(engine_dir, pin, variant):
-        print(f"{_say_first(what)} is already installed.")
+        there = (engine_stamp(engine_dir) or {}).get("variant")
+        if there == variant:
+            print(f"{_say_first(what)} is already installed.")
+        else:  # (a GPU build where the CPU build is wanted)
+            print(f"The translation program (llama.cpp {pin['tag']}, {there}) is already installed; it runs on the "
+                  "processor too.")
         return 0
     total = sum(item["bytes"] for item in files)
     short = _room(total * (1 + ENGINE_UNPACKED_FACTOR) / 1e9 + 0.1, app_dir)
@@ -820,8 +856,8 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
         exe = new / llama_server.EXE_NAME
         if not exe.is_file():
             raise OSError(f"the release's files hold no {llama_server.EXE_NAME} at their top")
-        if variant == "cuda" and llama_server.find_backend(exe) is None:
-            raise OSError(f"the release's files hold no {llama_server.BACKEND_DLL}")
+        if variant in ENGINE_BACKENDS and engine_backend(new, variant) is None:
+            raise OSError(f"the release's files hold no {ENGINE_BACKENDS[variant]}")
         stamp = {"tag": pin["tag"], "variant": variant, "files": [item["file"] for item in files],
                  "installed": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         (new / ENGINE_STAMP).write_text(json.dumps(stamp, indent=1) + "\n", encoding="utf-8")
@@ -864,8 +900,15 @@ def check_engine(app_dir: Path) -> None:
     elif stamp is None:
         print(f"Translation program: {engine_dir}, of no known release")
     else:
-        newer = "" if stamp.get("tag") == pin["tag"] else f"; this version of TASlation names {pin['tag']}"
-        print(f"Translation program: llama.cpp {stamp.get('tag')} ({stamp.get('variant')}){newer}")
+        variant = stamp.get("variant")
+        notes = []
+        if variant not in ENGINE_VARIANTS:
+            notes.append("a build this version of TASlation does not know")
+        elif variant in ENGINE_BACKENDS and engine_backend(engine_dir, variant) is None:
+            notes.append(f"its {ENGINE_BACKENDS[variant]} is missing")
+        if stamp.get("tag") != pin["tag"]:
+            notes.append(f"this version of TASlation names {pin['tag']}")
+        print(f"Translation program: llama.cpp {stamp.get('tag')} ({variant})" + "".join("; " + n for n in notes))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -888,7 +931,8 @@ def main(argv: list[str] | None = None) -> int:
                          "Qwen3.5 4B")
     ap.add_argument("--engine", choices=ENGINE_VARIANTS,
                     help="only install the translation program (llama.cpp's server, the release engine-pin.json "
-                         "names) in this variant: cuda for an NVIDIA GPU, else cpu")
+                         "names) in this variant: cuda for an NVIDIA GPU, vulkan for a GPU of another maker (AMD, "
+                         "Intel, ...), else cpu")
     ap.add_argument("--app-dir", type=Path, default=APP_DIR, help=argparse.SUPPRESS)  # (the tests: another folder)
     # update.ps1's run of install.ps1: the engine replaced goes there (update.cmd -Back puts it back)
     ap.add_argument("--engine-keep", type=Path, default=None, help=argparse.SUPPRESS)

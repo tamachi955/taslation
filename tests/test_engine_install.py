@@ -57,6 +57,8 @@ CPU_FILES = {"llama-server.exe": b"MZ server", "llama-cli.exe": b"MZ cli", "rpc-
              "llama.dll": b"dll", "ggml.dll": b"dll", "ggml-cpu-haswell.dll": b"dll", "LICENSE-LLVM-OpenMP": b"lic"}
 CUDA_FILES = {**{k: v for k, v in CPU_FILES.items() if k != "ggml-cpu-haswell.dll"}, "ggml-cuda.dll": b"cuda"}
 CUDART_FILES = {"cudart64_13.dll": b"rt", "cublas64_13.dll": b"blas"}
+VULKAN_FILES = {**{k: v for k, v in CPU_FILES.items() if k != "ggml-cpu-haswell.dll"}, "ggml-cpu-x64.dll": b"dll",
+                "ggml-vulkan.dll": b"vulkan"}
 
 
 @pytest.fixture
@@ -66,14 +68,16 @@ def release(tmp_path, monkeypatch):
     store.mkdir()
     archives = {"llama-b1-bin-win-cpu-x64.zip": _zip(store / "cpu.zip", CPU_FILES),
                 "llama-b1-bin-win-cuda-x64.zip": _zip(store / "cuda.zip", CUDA_FILES),
-                "cudart-llama-bin-win-cuda-x64.zip": _zip(store / "cudart.zip", CUDART_FILES)}
+                "cudart-llama-bin-win-cuda-x64.zip": _zip(store / "cudart.zip", CUDART_FILES),
+                "llama-b1-bin-win-vulkan-x64.zip": _zip(store / "vulkan.zip", VULKAN_FILES)}
 
     def item(name):
         return {"file": name, "bytes": len(archives[name]), "sha256": hashlib.sha256(archives[name]).hexdigest()}
 
     pin = {"tag": "b1", "base_url": BASE,
            "variants": {"cpu": [item("llama-b1-bin-win-cpu-x64.zip")],
-                        "cuda": [item("llama-b1-bin-win-cuda-x64.zip"), item("cudart-llama-bin-win-cuda-x64.zip")]}}
+                        "cuda": [item("llama-b1-bin-win-cuda-x64.zip"), item("cudart-llama-bin-win-cuda-x64.zip")],
+                        "vulkan": [item("llama-b1-bin-win-vulkan-x64.zip")]}}
     app = tmp_path / "app"
     app.mkdir()
     (app / setup_models.ENGINE_PIN).write_text(json.dumps(pin), "utf-8")
@@ -112,9 +116,9 @@ def _names(folder: Path) -> list[str]:
 # ---- the pin file
 
 
-def test_the_pin_file_of_the_checkout_is_read_and_names_both_variants():
+def test_the_pin_file_of_the_checkout_is_read_and_names_every_variant():
     pin = setup_models.read_engine_pin(ROOT / "engine-pin.json")
-    assert set(pin["variants"]) == {"cpu", "cuda"}
+    assert set(pin["variants"]) == set(setup_models.ENGINE_VARIANTS) == {"cpu", "cuda", "vulkan"}
     assert pin["base_url"] == f"https://github.com/ggml-org/llama.cpp/releases/download/{pin['tag']}/"
     for files in pin["variants"].values():
         for item in files:
@@ -122,6 +126,8 @@ def test_the_pin_file_of_the_checkout_is_read_and_names_both_variants():
             assert re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
             assert pin["tag"] in item["file"] or item["file"].startswith("cudart-")
     assert [i["file"].startswith("cudart-") for i in pin["variants"]["cuda"]] == [False, True]
+    # the Vulkan build is one archive of the same release (its DLLs, the CPU backends among them, and the server)
+    assert [i["file"] for i in pin["variants"]["vulkan"]] == [f"llama-{pin['tag']}-bin-win-vulkan-x64.zip"]
 
 
 def test_the_pin_file_is_ascii_with_lf_line_ends():
@@ -191,6 +197,32 @@ def test_the_cuda_variant_brings_both_archives_together(release):
     assert setup_models.engine_stamp(release.engine)["variant"] == "cuda"
 
 
+def test_the_vulkan_variant_comes_with_its_backend(release, capsys):
+    assert setup_models.install_engine("vulkan", release.app) == 0
+    assert release.asked == [BASE + "llama-b1-bin-win-vulkan-x64.zip"]
+    assert {"ggml-vulkan.dll", "ggml-cpu-x64.dll", "llama-server.exe"} <= set(_names(release.engine))
+    assert setup_models.engine_backend(release.engine, "vulkan") == release.engine / "ggml-vulkan.dll"
+    assert setup_models.engine_stamp(release.engine)["variant"] == "vulkan"
+    assert "The translation program (llama.cpp b1, vulkan) is installed." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("there, wanted, kept", [
+    ("cuda", "cpu", True), ("vulkan", "cpu", True), ("cuda", "vulkan", False), ("vulkan", "cuda", False),
+    ("cpu", "vulkan", False),
+])
+def test_a_gpu_build_serves_where_the_cpu_build_is_wanted_and_never_for_the_other_gpu(release, capsys, there, wanted,
+                                                                                       kept):
+    assert setup_models.install_engine(there, release.app) == 0
+    release.asked.clear()
+    capsys.readouterr()
+    assert setup_models.install_engine(wanted, release.app) == 0
+    assert (release.asked == []) == kept
+    assert setup_models.engine_stamp(release.engine)["variant"] == (there if kept else wanted)
+    if kept:
+        assert (f"The translation program (llama.cpp b1, {there}) is already installed; it runs on the processor too."
+                in capsys.readouterr().out)
+
+
 def test_the_pinned_release_in_its_variant_is_left_as_it_is(release, capsys):
     assert setup_models.install_engine("cpu", release.app) == 0
     release.asked.clear()
@@ -241,10 +273,12 @@ def test_the_command_line_installs_only_the_engine(release, monkeypatch):
 
 
 def test_an_unknown_variant_is_refused(release, capsys):
-    assert setup_models.install_engine("vulkan", release.app) == 1
-    assert "has no variant 'vulkan'" in capsys.readouterr().out
+    assert setup_models.install_engine("metal", release.app) == 1
+    assert "has no variant 'metal'" in capsys.readouterr().out
     with pytest.raises(SystemExit):
-        setup_models.main(["--engine", "vulkan", "--app-dir", str(release.app)])
+        setup_models.main(["--engine", "metal", "--app-dir", str(release.app)])
+    # (and the command line takes the three builds)
+    assert setup_models.main(["--engine", "vulkan", "--app-dir", str(release.app)]) == 0
 
 
 # ---- nothing half done
@@ -326,11 +360,12 @@ def test_an_archive_with_a_name_outside_its_folder_is_not_unpacked(release, tmp_
     assert _names(release.app) == [setup_models.ENGINE_PIN]
 
 
-def test_a_release_without_the_server_or_the_cuda_backend_is_not_put_in_place(release, tmp_path, capsys):
+def test_a_release_without_the_server_or_the_gpu_backend_is_not_put_in_place(release, tmp_path, capsys):
     store = tmp_path / "other"
     store.mkdir()
     for variant, files, missing in (("cpu", {"llama-cli.exe": b"MZ"}, "llama-server.exe"),
-                                    ("cuda", {"llama-server.exe": b"MZ"}, "ggml-cuda.dll")):
+                                    ("cuda", {"llama-server.exe": b"MZ"}, "ggml-cuda.dll"),
+                                    ("vulkan", {"llama-server.exe": b"MZ", "ggml-cuda.dll": b"x"}, "ggml-vulkan.dll")):
         data = _zip(store / f"{variant}.zip", files)
         item = release.pin["variants"][variant][0]
         release.served[BASE + item["file"]] = data
@@ -380,3 +415,18 @@ def test_check_says_what_the_engine_folder_holds_against_the_pin(release, capsys
     release.write_pin()
     setup_models.check_engine(release.app)
     assert "this version of TASlation names b2" in capsys.readouterr().out
+
+
+def test_check_says_when_a_gpu_build_lacks_its_backend_or_is_unknown(release, capsys):
+    assert setup_models.install_engine("vulkan", release.app) == 0
+    capsys.readouterr()
+    setup_models.check_engine(release.app)
+    assert capsys.readouterr().out.strip() == "Translation program: llama.cpp b1 (vulkan)"
+    (release.engine / "ggml-vulkan.dll").unlink()
+    setup_models.check_engine(release.app)
+    assert (capsys.readouterr().out.strip()
+            == "Translation program: llama.cpp b1 (vulkan); its ggml-vulkan.dll is missing")
+    stamp = setup_models.engine_stamp(release.engine)
+    (release.engine / setup_models.ENGINE_STAMP).write_text(json.dumps({**stamp, "variant": "metal"}), "utf-8")
+    setup_models.check_engine(release.app)
+    assert "(metal); a build this version of TASlation does not know" in capsys.readouterr().out
