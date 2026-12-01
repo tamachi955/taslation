@@ -127,6 +127,66 @@ def test_the_keys_after_the_start_and_each_turn_are_judged_on_who_was_in_front_a
     assert standin_e2e.keys_report(SimpleNamespace(), events, 0.0, turns, 0.0, lambda t: t) is None
 
 
+def test_a_window_of_another_process_in_front_is_told_with_its_moment():
+    """(`standin_e2e.keys_report`: each "other" in front comes with the description the watch noted at the look that
+    saw it, `standin_seethrough.SeeWatch.other_fronts`; a moment without one carries none)"""
+    t0 = 1000.0
+    console = {"class": "ConsoleWindowClass", "visible": True, "size": [993, 519], "image": "conhost.exe",
+               "whose": "ours", "title": "C:\\engine\\llama-server.exe"}
+    search = {"class": "Windows.UI.Core.CoreWindow", "visible": True, "size": [1024, 768], "image": "SearchHost.exe",
+              "whose": "foreign"}
+    see = SimpleNamespace(front_kinds=[((t0 + 2.0) * 1000, "other"), ((t0 + 2.5) * 1000, "standin"),
+                                       ((t0 + 11.5) * 1000, "other"), ((t0 + 13.0) * 1000, "standin")],
+                          other_fronts=[((t0 + 2.0) * 1000, console), ((t0 + 11.5) * 1000, search),
+                                        ((t0 + 12.0) * 1000, console)])
+    director = SimpleNamespace(see=see, chooser_rows=[{"answered_t": t0 * 1000}],
+                               notes=SimpleNamespace(app_events=[]))
+    events = [{"ev": "keys", "on": "1", "t": (t0 + 2.5) * 1000}, {"ev": "end", "t": (t0 + 20.0) * 1000}]
+    turns = [{"why": "next", "soft_t": (t0 + 10.0) * 1000}]
+    out = standin_e2e.keys_report(director, events, 0.0, turns, (t0 + 30) * 1000, lambda t: t)
+    start, turn = out["moments"]
+    assert start["in_front"] == ["other", "standin"] and not start["ok"] and start["other_windows"] == [console]
+    # (one window after another while "other" stays in front: both, in their order)
+    assert turn["in_front"] == ["standin", "other"] and turn["other_windows"] == [search, console]
+    assert [d for _t, d in out["other_fronts"]] == [console, search, console]
+    see.front_kinds, see.other_fronts = [((t0 + 2.0) * 1000, "standin")], []
+    assert all("other_windows" not in m for m in
+               standin_e2e.keys_report(director, events, 0.0, turns, (t0 + 30) * 1000, lambda t: t)["moments"])
+
+
+def test_a_window_in_front_is_described_by_class_size_program_and_whose_and_a_foreign_one_never_by_its_title(
+        monkeypatch):
+    """(`standin_seethrough.describe_front`, `whose_process`: names from the process table alone; the title is read
+    only of a window of a process this run started, never of a program of the computer's own)"""
+    import standin_seethrough as ss
+
+    own = 100
+    table = [(own, 1, "python.exe"), (200, own, "llama-server.exe"), (201, own, "python.exe"),
+             (210, 200, "conhost.exe"), (300, own, "chrome.exe"), (301, 300, "chrome.exe"), (400, 2, "SearchHost.exe")]
+    browser = {300, 301}
+    assert ss.whose_process(200, own, browser, table) == ("engine", "llama-server.exe")
+    assert ss.whose_process(201, own, browser, table) == ("ours", "python.exe")
+    assert ss.whose_process(210, own, browser, table) == ("ours", "conhost.exe")  # (under the engine: the run's)
+    assert ss.whose_process(301, own, browser, table) == ("browser", "chrome.exe")
+    assert ss.whose_process(400, own, browser, table) == ("foreign", "SearchHost.exe")
+    assert ss.whose_process(999, own, browser, table) == ("foreign", "")  # (gone before the look)
+    pids = {11: 400, 12: 200, 13: 210}
+    asked: list[int] = []
+    monkeypatch.setattr(ss, "window_pid", lambda hwnd: pids[hwnd])
+    monkeypatch.setattr(ss, "_class_of", lambda hwnd: "ConsoleWindowClass")
+    monkeypatch.setattr(ss, "_size_of", lambda hwnd: [640, 480])
+    monkeypatch.setattr(ss, "_title_of", lambda hwnd: asked.append(hwnd) or "a title")
+    monkeypatch.setattr(ss, "_user32", SimpleNamespace(IsWindowVisible=lambda hwnd: hwnd != 13))
+    assert ss.describe_front(11, own, browser, table) == {
+        "class": "ConsoleWindowClass", "visible": True, "size": [640, 480], "image": "SearchHost.exe",
+        "whose": "foreign"}
+    assert asked == []  # (a foreign program's window: its title is never read)
+    engine = ss.describe_front(12, own, browser, table)
+    assert (engine["whose"], engine["title"]) == ("engine", "a title") and asked == [12]
+    hidden = ss.describe_front(13, own, browser, table)
+    assert (hidden["visible"], hidden["whose"], hidden["title"]) == (False, "ours", "a title")
+
+
 def test_the_start_clock_times_the_chooser_the_book_s_name_and_the_gpu_s_dialog_from_the_window_s_making():
     """(`standin_e2e.start_clock`: the driver's first chooser row, the first book's-name dialog as it was on the
     screen, the GPU's dialog where it came; None for what did not come)"""

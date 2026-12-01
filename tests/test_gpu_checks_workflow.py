@@ -1094,6 +1094,18 @@ def test_the_foreground_after_the_start_and_each_turn_is_judged_in_scenario_fg_a
                             "the keys, unless a dialog of TASlation's was open"]
     assert failed({**good, "moments": good["moments"][:1]}) == ["the start and a page turn were looked at"]
     assert failed({**good, "page_said_keys": False}) == ["the stand-in's page said where its keys were"]
+    # a window of another process in front: the verdict's "seen" says what it was (`standin_seethrough.describe_front`)
+    seen: list[object] = []
+    other = {**good["moments"][0], "in_front": ["other", "standin"], "ok": False, "other_windows": [
+        {"class": "ConsoleWindowClass", "visible": True, "size": [993, 519], "image": "conhost.exe", "whose": "ours",
+         "title": "engine"},
+        {"class": "Shell_TrayWnd", "visible": True, "size": [1024, 48], "image": "explorer.exe", "whose": "foreign"},
+        {"error": "OSError"}]}
+    s._keys_correctness({"keys": {**good, "moments": [other, good["moments"][1]]}}, ["fg"],
+                        lambda _scenario, criterion, ok, said=None: seen.append(said) if not ok else None)
+    assert seen == [[["start", ["other", "standin"], 0, [
+        "ConsoleWindowClass visible 993x519 conhost.exe (ours) 'engine'",
+        "Shell_TrayWnd visible 1024x48 explorer.exe (foreign)", "not described (OSError)"]]]]
 
 
 def test_editing_on_the_page_is_judged_on_what_a_press_does_and_its_jobs_times_are_reported(tmp_path):
@@ -1378,6 +1390,23 @@ def test_a_benchmark_title_fails_when_a_score_leaves_its_tolerance(tmp_path):
     assert s.main(args) == 0 and s.main([*args, "--check"]) == 1
     path.write_text(json.dumps(_results()), encoding="utf-8")
     assert s.main([*args, "--check"]) == 0
+
+
+def test_a_benchmark_s_summary_says_how_the_engine_was_launched_and_what_its_requests_sent():
+    """(``translation.server_started.launch``, `openmantra_eval.launch_record`: two runs that score differently can
+    be told apart from their summaries)"""
+    s = _summarise()
+    launch = {"args": ["llama-server.exe", "-m", "plamo.gguf", "-c", "8192", "-ngl", "0", "-dev", "none"],
+              "sampling": {"temperature": 0.2, "top_k": 40, "seed": 1},
+              "backends": [["CPU", "ggml-cpu-haswell.dll"]],
+              "system": ["system info: n_threads = 4", "system_info: n_threads = 4 | CPU : AVX2 = 1"]}
+    out = s.bench(_results(server_started={"setup": {"ctx": 8192}, "launch": launch}), "", {}, "5")
+    assert out["launch"] == launch and out["server_started"] == {"ctx": 8192}
+    text = s.bench_md(out)
+    assert ("* the engine's launch: llama-server.exe -m plamo.gguf -c 8192 -ngl 0 -dev none; sampling "
+            "{'temperature': 0.2, 'top_k': 40, 'seed': 1}; backends [['CPU', 'ggml-cpu-haswell.dll']]; "
+            "system info: n_threads = 4 / system_info: n_threads = 4 | CPU : AVX2 = 1") in text
+    assert "the engine's launch" not in s.bench_md(s.bench(_results(), "", {}, "5"))  # (a run before the record)
 
 
 def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_the_caches(tmp_path, capsys):

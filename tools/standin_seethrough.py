@@ -231,6 +231,58 @@ def _class_of(hwnd: int) -> str:
     return name.value
 
 
+ENGINE_IMAGE = "llama-server.exe"  # the translation program TASlation starts (`llama_server`), by its file name
+OTHERS_KEPT = 50  # the descriptions of other programs' windows in front kept (`SeeWatch.other_fronts`), the first
+
+
+def whose_process(pid: int, own_pid: int, browser: set[int], table: list[tuple[int, int, str]]) -> tuple[str, str]:
+    """Whose the process *pid* is, by *table* ((process, parent, file name) of every process,
+    `standin_viewer.process_names`): "browser" one of the stand-in browser's processes (*browser*), "engine" the
+    translation program a process of this run started (`ENGINE_IMAGE`, under *own_pid*), "ours" another process this
+    run's process started, "foreign" any other (a program of the computer's own); and its file name ("" not found).
+    Names only: nothing of the process is opened."""
+    import standin_viewer
+
+    image = next((name for p, _parent, name in table if p == int(pid)), "")
+    if int(pid) in browser:
+        return "browser", image
+    if int(pid) != int(own_pid) and int(pid) in standin_viewer.process_tree(own_pid, [(p, q) for p, q, _ in table]):
+        return ("engine" if image.lower() == ENGINE_IMAGE else "ours"), image
+    return "foreign", image
+
+
+def _title_of(hwnd: int) -> str:
+    """The title of the window *hwnd* - asked only of a window of a process this run started (`describe_front`)."""
+    title = ctypes.create_unicode_buffer(256)
+    _user32.GetWindowTextW(hwnd, title, 256)
+    return title.value
+
+
+def _size_of(hwnd: int) -> list[int]:
+    rect = wintypes.RECT()
+    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return [int(rect.right - rect.left), int(rect.bottom - rect.top)]
+
+
+def describe_front(hwnd: int, own_pid: int, browser: set[int] | None = None,
+                   table: list[tuple[int, int, str]] | None = None) -> dict[str, Any]:
+    """What the window *hwnd* of another process in front is (`SeeWatch._front_kind` "other"): its class, whether it is
+    visible, its size, its program's file name and whose that is (`whose_process`: "engine" the translation program
+    this run's TASlation started, "ours" another process this run started, "browser" the stand-in's, "foreign"), and its
+    title only for a process this run started (never a foreign program's window's title)."""
+    import standin_viewer
+
+    pid = window_pid(hwnd)
+    table = standin_viewer.process_names() if table is None else table
+    whose, image = whose_process(pid, own_pid, set(browser or ()), table)
+    out: dict[str, Any] = {"class": _class_of(hwnd), "visible": bool(_user32.IsWindowVisible(hwnd)),
+                           "size": _size_of(hwnd), "image": image, "whose": whose}
+    tree = standin_viewer.process_tree(own_pid, [(p, q) for p, q, _ in table])
+    if pid != int(own_pid) and pid in tree:
+        out["title"] = _title_of(hwnd)
+    return out
+
+
 def _own_dialogs_shown(pid: int, besides: set[int]) -> bool:
     """Whether a window of the process *pid* of a dialog's class (`DIALOG_CLASSES`) is on the screen, but those in
     *besides* (TASlation's hidden window, the lettering, the side panes)."""
@@ -515,6 +567,10 @@ class SeeWatch:
         # (ms since the epoch, `_front_kind`) at each change, every 10 ms: TASlation's hidden window, its dialogs and
         # its menus told apart (`standin_e2e.keys_report`); the hidden window's Tk child, read on the Tk thread
         self.front_kinds: list[tuple[float, str]] = []
+        # (ms since the epoch, `describe_front`) each window of another process that came in front ("other"), as it
+        # came - the first OTHERS_KEPT
+        self.other_fronts: list[tuple[float, dict[str, Any]]] = []
+        self._other_hwnd = 0
         self.root_child = 0
         # (every 10 ms) the looks at which the window had a pick on trial (`ui.viewers.ViewerMixin._pick_trial`) and
         # at which its right pane said that no page is found in the tab (`_pick_nothing`), and the first of each
@@ -698,6 +754,22 @@ class SeeWatch:
         mine = {root, int(getattr(over, "hwnd", 0) or 0), *panes}
         return kind + "+dialog" if _own_dialogs_shown(self.own_pid, mine) else kind
 
+    def _note_other(self, hwnd: int, looked: float) -> None:
+        """(the watch's thread) A window of another process in front (*hwnd*; 0: none now) described once as it comes
+        (`describe_front`, into ``other_fronts`` at the time of the look that saw it, *looked*: that of its kind in
+        ``front_kinds``), so that a run's "other" says what it was."""
+        if not hwnd:
+            self._other_hwnd = 0
+            return
+        if hwnd == self._other_hwnd or len(self.other_fronts) >= OTHERS_KEPT:
+            return
+        self._other_hwnd = hwnd
+        try:
+            browser = set(self.viewer_pids()) if self.viewer_pids is not None else set()
+            self.other_fronts.append((looked, describe_front(hwnd, self.own_pid, browser)))
+        except Exception as e:  # noqa: BLE001 - the watch goes on; said by its type
+            self.other_fronts.append((looked, {"error": type(e).__name__}))
+
     def _run(self) -> None:
         next_hit = next_cpu = next_copy = 0.0
         next_gpu = time.monotonic() + GPU_EVERY_S
@@ -705,14 +777,16 @@ class SeeWatch:
         while not self.stop.wait(0.01):
             now = time.monotonic()
             front = int(_user32.GetForegroundWindow() or 0)
+            looked = time.time() * 1000  # (one time for the look: a kind and its window's description go together)
             who = self._who(front)
             if who != last_front:
-                self.fronts.append((time.time() * 1000, who))
+                self.fronts.append((looked, who))
                 last_front = who
             kind = self._front_kind(front)
             if kind != last_kind:
-                self.front_kinds.append((time.time() * 1000, kind))
+                self.front_kinds.append((looked, kind))
                 last_kind = kind
+            self._note_other(front if kind == "other" else 0, looked)
             self.over()  # (kept)
             for what, on in (("trial", getattr(self.app, "_pick_trial", None) is not None),
                              ("no_page", bool(getattr(self.app, "_pick_nothing", False)))):

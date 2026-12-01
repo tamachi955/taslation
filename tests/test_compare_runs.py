@@ -181,6 +181,9 @@ def test_runs_with_a_seed(tmp_path, monkeypatch):
     started = a["translation"]["server_started"]  # (the engine made to serve the model before the first page)
     assert started["setup"]["model_id"] == "qwen3.5:4b" and started["setup"]["gpu"] is False
     assert started["port"] == fake.port and started["start_s"] >= 0 and "error" not in started
+    # (what every request sent besides its prompt, the seed at the start; the fake engine has no program, no log)
+    assert started["launch"]["sampling"] == {"temperature": 0.2, **models.sampling_of(models.QWEN), "seed": 5}
+    assert started["launch"]["args"] is None and started["launch"]["backends"] is None
     assert isinstance(a["translation"]["engine"], str) and "ollama" not in a["translation"]
     assert [r["seed"] for r in runs] == [5, 6] and [r["notes"] for r in runs] == ["none", "none"]
     assert a["translation"]["translator"] == "ChatTranslator" and runs[0]["speed"]["requests"] > 0
@@ -246,3 +249,39 @@ def test_the_engine_release_is_read_from_the_installers_record(tmp_path):
     assert openmantra_eval.engine_release(s) == "llama.cpp b00001 (cpu)"
     s.engine_path = str(tmp_path / "nowhere")
     assert openmantra_eval.engine_release(s) == ""
+
+
+def test_the_launch_is_recorded_with_file_names_alone_the_sampling_sent_and_the_backends_the_log_names(tmp_path):
+    """``translation.server_started.launch`` (`openmantra_eval.launch_record`): the server's command line as the
+    engine builds it, the program's and the model's file names without their folders; the temperature, the model's
+    sampling and the seed every request sends; the backends and the processor's line from the server's log, file
+    names alone. Nothing of a log for a server this engine did not start."""
+    from types import SimpleNamespace
+
+    from taslation import llama_server
+
+    log = tmp_path / "engine.log"
+    log.write_text("build: 1 (abc) with a compiler for x86_64\n"
+                   "load_backend: loaded RPC backend from C:\\Users\\someone\\engine\\ggml-rpc.dll\n"
+                   "load_backend: loaded CPU backend from C:\\Users\\someone\\engine\\ggml-cpu-haswell.dll\n"
+                   "system info: n_threads = 4, n_threads_batch = 4, total_threads = 4\n"
+                   "system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | AVX2 = 1 | \n",
+                   encoding="utf-8")
+    launch = llama_server.Launch.make(tmp_path / "someone" / "models" / "plamo.gguf", "taslation-plamo3-translate-2b",
+                                      8192, False).at(50123)
+    engine = SimpleNamespace(exe=tmp_path / "someone" / "engine" / "llama-server.exe", launch=launch, _last_log=log)
+    tr = SimpleNamespace(temperature=0.2, sampling={"top_k": 40, "top_p": 0.9, "min_p": 0.0}, seed=5)
+    out = openmantra_eval.launch_record(tr, engine)
+    assert out["args"] == [Path(a).name if k in (0, 2) else a for k, a in enumerate(launch.args(engine.exe))]
+    assert out["args"][:3] == ["llama-server.exe", llama_server.FLAGS["model"], "plamo.gguf"]
+    assert "50123" in out["args"] and llama_server.FLAGS["device"] in out["args"]
+    assert out["sampling"] == {"temperature": 0.2, "top_k": 40, "top_p": 0.9, "min_p": 0.0, "seed": 5}
+    assert out["backends"] == [["RPC", "ggml-rpc.dll"], ["CPU", "ggml-cpu-haswell.dll"]]
+    assert out["system"] == ["system info: n_threads = 4, n_threads_batch = 4, total_threads = 4",
+                             "system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | AVX2 = 1 |"]
+    assert "someone" not in json.dumps(out) and str(tmp_path) not in json.dumps(out)
+    # a server another TASlation started (no log of this engine's), and no engine at all
+    joined = openmantra_eval.launch_record(tr, SimpleNamespace(exe=engine.exe, launch=launch, _last_log=None))
+    assert joined["args"] == out["args"] and joined["backends"] is None and joined["system"] is None
+    none = openmantra_eval.launch_record(SimpleNamespace(temperature=0.2, sampling=None, seed=None), None)
+    assert none == {"args": None, "sampling": {"temperature": 0.2, "seed": None}, "backends": None, "system": None}

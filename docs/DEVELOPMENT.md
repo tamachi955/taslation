@@ -1076,8 +1076,12 @@ rows' languages.
   and the longest spell of the stand-in in front without its page having the keys (the stand-in's page says so by
   itself every KEYS_LOOK_MS, `keys on=`: nothing is pressed for it); a moment is ok when only the stand-in, a dialog
   or a menu of TASlation's - or anything while a dialog of TASlation's is on the screen - was in front and the page
-  never without its keys for KEYS_LAG_MS. `--standin-bars-held MS` has a stand-in with a profile come with its bars up for MS ms (with
-  `--standin-option bar_key_hide=0` its turns leave them up). The side panes are looked at every 0.25 s (wanted,
+  never without its keys for KEYS_LAG_MS. A window of another process in front ("other") is described with its
+  moment and in the verdict's line (`other_windows`, `standin_seethrough.describe_front`: its class, visible or not,
+  its size, its program's file name and whose - the engine TASlation started, another process of the run's, the
+  stand-in's browser or a foreign program -, the title only of a process the run started). `--standin-bars-held MS`
+  has a stand-in with a profile come with its bars up for MS ms (with `--standin-option bar_key_hide=0` its turns
+  leave them up). The side panes are looked at every 0.25 s (wanted,
   shown, visible, topmost, above the stand-in; their ground and the room beside the page; the lettering; the windows
   over the viewer; who is in front) and `run.behind` keeps them as they changed, with the time from back in sight to
   both panes on the screen (`panes_back_ms`). These are the only times the tool moves the foreground, between its own
@@ -1378,11 +1382,13 @@ that no turn comes under its drags and the jobs they start. And five
 benchmark jobs (a title a job, `--series`; at most five at a time) run beside `tests.yml`'s eight, each restoring the
 caches, fetching OpenMantra from its publisher (never cached, never uploaded) and starting the translation program as
 TASlation starts it (`openmantra_eval.py` starts the engine before the first page and stops it at the end; its record
-and log in the step's scratch `TASLATION_STATE_DIR`). The stand-in jobs' window starts its own as in a person's
-session, and their summary fails a run that left one. Scenario k runs in a short form there, `--k-turns 6 --k-read 3`
-(6 pages flipped past at each pace, 3 read back): each pace waits until the backlog has nothing left, and on the CPU a
-caught page takes some 20 to 30 s to read and translate, so that 20 pages at the 2 s pace would take near the scenario's
-`--timeout`. A stand-in
+and log in the step's scratch `TASLATION_STATE_DIR`; the results' `translation.server_started.launch` and the job's
+summary say the server's command line with file names alone, the sampling each request sends and the backends and
+processor lines its log names, so that two runs that score differently can be told apart). The stand-in jobs'
+window starts its own as in a person's session, and their summary fails a run that left one. Scenario k runs in a
+short form there, `--k-turns 6 --k-read 3` (6 pages flipped past at each pace, 3 read back): each pace waits until
+the backlog has nothing left, and on the CPU a caught page takes some 20 to 30 s to read and translate, so that 20
+pages at the 2 s pace would take near the scenario's `--timeout`. A stand-in
 job fails when a criterion of correctness fails, and only then (`.github/gpu-checks/summarise.py`'s `correctness`: the
 run went through, the window chose the stand-in alone, nothing was kept or shown from a frame that was not the sharp
 one where the sharp frame came in time, no request was sent for nothing outside x and k - in k only page jobs' asked
