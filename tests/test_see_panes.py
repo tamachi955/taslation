@@ -542,7 +542,7 @@ def test_a_ground_kept_from_an_older_page_never_puts_a_pane_on_the_page_on_show(
     on_show(app, COVER)
     ui.panes_tick(app)
     assert from_page(shown(app), SPREAD) == (pn.GAP, pn.GAP)
-    on_show(app, (100, 0, FRAME[0] - 100, FRAME[1]))  # a page wider than any room: hidden, never over it
+    on_show(app, (60, 0, FRAME[0] - 60, FRAME[1]))  # a page wider than any room (even cut): hidden, never over it
     ui.panes_tick(app)
     assert shown(app) == (None, None) and not any(app._see_pane_over.values())  # (no room: as ever)
 
@@ -1516,7 +1516,7 @@ def test_panes_tick_tells_the_see_through_window_why_it_asks_for_no_pane_before_
     on_show(app, None)  # (the frame on show has no page box: both hidden, `_clear_of_page`)
     ui.panes_tick(app)
     assert order[-2] == ("why", "no_box", "no_box")
-    on_show(app, (100, 0, FRAME[0] - 100, FRAME[1]))  # (a page wider than any room)
+    on_show(app, (60, 0, FRAME[0] - 60, FRAME[1]))  # (a page wider than any room, even cut)
     ui.panes_tick(app)
     assert order[-2] == ("why", "no_room", "no_room")
     on_show(app, SPREAD)

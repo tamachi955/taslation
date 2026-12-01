@@ -650,6 +650,23 @@ def test_the_setup_banners_lines_come_as_a_dialog_that_follows_them_and_stays_cl
     assert app._see_banner is None and app._see_banner_closed == ()
 
 
+def test_the_note_of_the_controls_with_no_room_comes_by_itself_with_close(hidden_root, keys):
+    app = FakeApp(hidden_root)
+    text = ui.NO_ROOM.format(key="Ctrl+F2")
+    note = sm.show_note(app, text)
+    assert note is not None and note.by_itself and note.text == text and keys == [note]  # (the keys left as they are)
+    labels = [w for w in note.frame.winfo_children() if isinstance(w, ttk.Label)]
+    assert [" ".join(str(w.cget("text")).split()) for w in labels] == [text]
+    buttons = [w for frame in note.frame.winfo_children() for w in frame.winfo_children() if isinstance(w, ttk.Button)]
+    assert [b.cget("text") for b in buttons] == ["Close"]
+    buttons[0].invoke()
+    assert not note.winfo_exists()
+    note = sm.show_note(app, text)
+    assert note.bind("<Escape>")  # (Esc closes it too: the window never mapped here takes no key to try it)
+    note.tk.call(note.protocol("WM_DELETE_WINDOW"))  # (its own close)
+    assert not note.winfo_exists()
+
+
 def banner_window(**more):
     shown = []
     window = SimpleNamespace(_health=[], _trouble=None, _on_cpu=None, lang_var=None, _unshaped_closed=True,

@@ -60,8 +60,14 @@ where no window lies over it - and the viewer the keys alone.
   middle), and the target language with the book where the band has room (`foot_rows`) - the window's words as they
   are: they name the panes' controls and the menus' entries, no key. The right pane takes a click on the block's
   plates alone; with the indicators switched off the block goes with them. `panes_tick` (every TICK_MS) acts on the
-  clicks on the panes and draws a pane again only when what it says changed. A pane that would come near the page
-  hides (`panes.place`); the right one leaves the bubble's block out where it does not fit with the foot.
+  clicks on the panes and draws a pane again only when what it says changed. Where the ground beside the page is
+  narrower than a pane's rows ask, the pane is as wide as the ground (`panes.width_for`'s *cut*): the left one's
+  words cut with an ellipsis, the whole words in a tip beside the pane once the pointer rests on a row cut
+  (`tip_tick`), the right one's wrapped narrower (its bubble's block only with its buttons whole). A pane that would
+  come near the page even so hides (`panes.place`); the right one leaves the bubble's block out where it does not
+  fit with the foot. The left one hidden so a while with a page on show brings a note, once a session, of Open the
+  menu's key; the right one hidden so a while sends the setup's lines to their dialog, as with the indicators off
+  (`room_tick`).
 * TASlation's own window is never on the screen in this mode (`hidden`): the Tk root stays the host of the widgets
   and the dialogs, mapped in its normal state - so that its widgets are laid out at their sizes, and its dialogs (Tk
   transients of it) show: Tk keeps a transient of a withdrawn or minimised window hidden - but off every monitor
@@ -1226,10 +1232,13 @@ def left_rows(app: Any) -> list[pn.Row]:
     """The left pane: the controls a click acts on - Translate (Stop while a page can be stopped) with its circular
     arrow, Auto-translate, the target language, Show translation, Reader mode (with TASlation's window hidden) -,
     then a row for each group of the menus (`groups.GROUPS`: File, Edit, Format, View, Review, Tools, Help), a click
-    on which opens that group's menu beside the row (`see_menu.group_at_pane`)."""
+    on which opens that group's menu beside the row (`see_menu.group_at_pane`). The first row keeps the room of both
+    its words (`pn.Row.alike`), so that the pane is cut or hidden alike whether it says Translate or Stop."""
     over = getattr(app, "_see_through", None)
     again = {"square": "again", "square_enabled": again_enabled(app)}
-    first = pn.Row("stop", _("Stop"), **again) if _stoppable(app) else pn.Row("translate", _("Translate"), **again)
+    translate, stop = _("Translate"), _("Stop")
+    first = (pn.Row("stop", stop, alike=(translate,), **again) if _stoppable(app)
+             else pn.Row("translate", translate, alike=(stop,), **again))
     from . import see_edit
 
     reader = [pn.Row("edit", _(see_edit.READER_MODE), "toggle", on=see_edit.reader_mode(app))] if hidden(app) else []
@@ -1402,12 +1411,12 @@ def _drop_order(app: Any, rows: list[pn.Row]) -> tuple[int, ...]:
 
 def _picture(app: Any, side: str, rows: list[pn.Row], room: int, language: str, dpi: int,
              scheme: pn.Colours) -> pn.Picture | None:
-    """The picture of the pane *side* of *rows* in the *room* its ground leaves (None: it does not fit), made again
-    only when what it is made of changed. The right one is as wide as the room lets it (MAX_W at the most), whatever
-    it says: only its height changes with its words."""
+    """The picture of the pane *side* of *rows* in the *room* its ground leaves (None: it does not fit even cut,
+    `pn.width_for`'s *cut*), made again only when what it is made of changed. The right one is as wide as the room
+    lets it (MAX_W at the most), whatever it says: only its height changes with its words."""
     if not rows:
         return None
-    width = pn.width_for(rows, language, dpi, room, fill=side in ("right", "bubble"))
+    width = pn.width_for(rows, language, dpi, room, fill=side in ("right", "bubble"), cut=True)
     if width is None:
         return None
     key = (tuple(rows), width, language, dpi, scheme)
@@ -1424,11 +1433,14 @@ def _column(app: Any, side: str, block: list[pn.Row], changing: list[pn.Row], fo
             scheme: pn.Colours) -> pn.Picture | None:
     """The right pane's picture (`pn.render_column`: the bubble's *block* and the *changing* rows from the top, the
     *foot* at the bottom of the column *height* px high) in the *room* its ground leaves (None: it does not fit, or
-    has nothing to say), made again only when what it is made of changed."""
+    has nothing to say), made again only when what it is made of changed. Its words alone fit a room narrower than
+    their width, down to `pn.TEXT_LEAST` (`pn.width_for`'s *cut*: wrapped to it); the bubble's *block* only where its
+    three buttons fit whole - cut, "Copy the Japanese" and "Copy the translation" would say the same - else the
+    caller shows the indicators alone."""
     rows = [*block, *changing, *foot]
     if not rows:
         return None
-    width = pn.width_for(rows, language, dpi, room, fill=True)
+    width = pn.width_for(rows, language, dpi, room, fill=True, cut=not block)
     if width is None:
         return None
     key = (tuple(block), tuple(changing), tuple(foot), drop, width, height, language, dpi, scheme)
@@ -1473,11 +1485,17 @@ def panes_tick(app: Any) -> None:
     the same (`_pick_ground`), the right one saying so - nothing else would. The right one is a column as high as
     the band (`pn.column_height`): the bubble's block and the changing rows from its top down, its foot at the
     bottom, the foot's rows where they stay (`right_rows`); the bubble's block only where it fits with the foot, else
-    the indicators alone; its plates' boxes go with it (the window lets it take a click there alone)."""
+    the indicators alone; its plates' boxes go with it (the window lets it take a click there alone). A ground
+    narrower than a pane's rows ask whole still takes the pane, as wide as the ground (`pn.width_for`'s *cut*: the
+    left one's words cut with an ellipsis, a tip with the whole words over a row cut, `tip_tick`; the right one's
+    words wrapped narrower, its block only with its buttons whole) - by the same widest page, so a pane cut stays as
+    it is while the reader turns pages; a pane that has had no room even so for a while brings a note or a dialog
+    (`room_tick`)."""
     over = getattr(app, "_see_through", None)
     if over is None:
         return
     for side, x, y, _t in over.take_clicks():
+        hide_tip(app)  # (a click on a pane ends a tip, as a press ends a tooltip)
         pane_click(app, side, x, y)
         if not on(app):
             return  # (File > Quit chosen in a group's menu: the window has gone)
@@ -1493,6 +1511,8 @@ def panes_tick(app: Any) -> None:
         why = "no_frame_yet" if getattr(app, "_see_frame_seen", None) is None else "no_ground"
         _tell_why(over, why, why)
         over.set_panes(None, None)
+        room_tick(app, (why, why), False)
+        tip_tick(app, over)
         return
     size, page, band, colour, columns = ground
     dpi = getattr(app, "_see_dpi", st.BASE_DPI)
@@ -1516,8 +1536,9 @@ def panes_tick(app: Any) -> None:
     if made_up:
         seen, before = (None, None), None  # (no page: the made-up one neither goes by nor leaves a page seen)
     indicators = [*changing, *foot]
-    fits = (lambda room: pn.width_for(rows, language, dpi, room) is not None,
-            lambda room: bool(indicators) and pn.width_for(indicators, language, dpi, room, fill=True) is not None)
+    fits = (lambda room: pn.width_for(rows, language, dpi, room, cut=True) is not None,
+            lambda room: bool(indicators) and pn.width_for(indicators, language, dpi, room, fill=True,
+                                                           cut=True) is not None)
     reach = pn.reaches(size, page, seen, fits, dpi, columns)
     wide = (page[0] if reach[0] is None else reach[0], page[1], page[2] if reach[1] is None else reach[1], page[3])
     room_left, room_right = pn.rooms(size, wide, dpi, columns)
@@ -1548,11 +1569,14 @@ def panes_tick(app: Any) -> None:
         memo = app._see_pane_memo.get(side)
         if memo is not None:
             app._see_pane_memo[side] = (memo[0], memo[1], box if picture is not None else None)
-    _tell_why(over, *(_pane_why(app, side, picture, placed[k], cleared[k], (box_left, box_right)[k])
-                      for k, (side, picture) in enumerate((("left", left), ("right", right)))))
+    whys = tuple(_pane_why(app, side, picture, placed[k], cleared[k], (box_left, box_right)[k])
+                 for k, (side, picture) in enumerate((("left", left), ("right", right))))
+    _tell_why(over, *whys)
     over.set_panes((left.bgra, box_left) if left is not None and box_left is not None else None,
                    (right.bgra, box_right, tuple(b for _name, b in right.hits))
                    if right is not None and box_right is not None else None)
+    room_tick(app, whys, not made_up and settled is not None and settled[0] is not None)
+    tip_tick(app, over)
 
 
 def _pane_why(app: Any, side: str, picture: Any, placed: Any, cleared: Any, final: Any) -> str:
@@ -1577,6 +1601,128 @@ def _tell_why(over: Any, left: str, right: str) -> None:
     tell = getattr(over, "set_pane_why", None)
     if callable(tell):
         tell(left, right)
+
+
+# ------------------------------------------------------------------ a pane with no room, a row cut
+NO_ROOM_S = 5.0  # a pane hidden for lack of room beside the page so long (`room_tick`): the left one's note, the right
+# one's setup lines in their dialog - not for a moment's lack (a window being sized, a wide page shown a moment)
+NO_ROOM = "The controls have no room beside the page. Press {key} for the menu."
+NO_ROOM_BUTTON = "The controls have no room beside the page. Click TASlation's button on the taskbar for the menu."
+
+
+def room_tick(app: Any, whys: tuple[str, str], on_show: bool) -> None:
+    """(`panes_tick`, every tick) What a pane hidden for lack of room beside the page brings - *whys*: each pane's
+    reason (`_pane_why`, "no_room" for that); *on_show*: a page of the viewer's is on show, at rest. Once the left one
+    has been so hidden NO_ROOM_S with a page on show, a note says where the menu is, once a session (`room_note`,
+    `see_menu.show_note`: a dialog that comes by itself and leaves the keys with the viewer). While the right one has
+    been so hidden NO_ROOM_S (the indicators switched on), the setup's lines come in their own dialog as with the
+    indicators switched off (`right_says`, `StatusMixin._show_banner`), and go back to the pane once it shows again;
+    its other lines - the status line, the page's progress - are not said elsewhere then, as with the indicators
+    off."""
+    now = time.monotonic()
+    since: dict[str, float] = app.__dict__.setdefault("_see_no_room", {})
+    for side, why in zip(("left", "right"), whys):
+        if why == "no_room":
+            since.setdefault(side, now)
+        else:
+            since.pop(side, None)
+    right = "right" in since and now - since["right"] >= NO_ROOM_S
+    if right != bool(getattr(app, "_see_right_no_room", False)):
+        app._see_right_no_room = right
+        log.info("see-through: the right pane %s", "has had no room beside the page: the setup's lines in their "
+                 "dialog" if right else "has room again")
+        banner = getattr(app, "_show_banner", None)
+        if banner is not None:
+            try:
+                banner()
+            except tk.TclError:
+                pass
+    if "left" in since and now - since["left"] >= NO_ROOM_S and on_show and not getattr(app, "_see_room_noted", False):
+        app._see_room_noted = True
+        log.info("see-through: the left pane has had no room beside the page for %.0f s: the note said", NO_ROOM_S)
+        from . import see_menu
+
+        see_menu.show_note(app, room_note(app))
+
+
+def right_says(app: Any) -> bool:
+    """Whether the right pane says the setup's lines: switched on (`indicators_on`), and not hidden for lack of room
+    beside the page NO_ROOM_S (`room_tick`) - else they come in their own dialog (`see_menu.show_banner`)."""
+    return indicators_on(app) and not getattr(app, "_see_right_no_room", False)
+
+
+def room_note(app: Any) -> str:
+    """The note of the left pane with no room (`room_tick`): Open the menu's key as the reader has it
+    (`shortcuts.current`, its first key named as the keyboard names it); the taskbar button instead where the action
+    has no key, or another program holds it (`SeeThrough.key_state`: "refused")."""
+    from . import shortcuts
+
+    keys = shortcuts.current().of("open_menu")
+    state_of = getattr(getattr(app, "_see_through", None), "key_state", None)
+    try:
+        state = state_of("open_menu") if callable(state_of) else ""
+    except Exception:  # noqa: BLE001 - (not known: the key as it is)
+        state = ""
+    if not keys or state == "refused":
+        return _(NO_ROOM_BUTTON)
+    return _(NO_ROOM).format(key=shortcuts.key_text(keys[0]))
+
+
+def tip_tick(app: Any, over: Any) -> None:
+    """(`panes_tick`, every tick) The whole words of a pane's row cut with an ellipsis (`pn.Picture.cuts`) in a tip
+    beside the pane, once the pointer has rested on that row `tooltip.TIP_DELAY_MS` (`tooltip.ScreenTip`: shown
+    without being activated - the viewer keeps the keys and the foreground -, beside the pane and never on it: a
+    window over a pane hides the pane); gone as the pointer leaves the row, at a click on a pane, while a menu is up
+    and with the pane. The panes are no Tk widgets (the see-through window's layered windows), so a row of theirs has
+    no tip of Tk's own (`tooltip.Tooltip` follows a widget's events): the pointer is read here at every tick
+    (`capture.seethrough.cursor_pos`, as the lettering's window reads it: no hook, no input taken)."""
+    from .tooltip import TIP_DELAY_MS
+
+    shown_at = getattr(over, "pane_shown", None)
+    point = window.cursor_pos() if callable(shown_at) and not menu_up(app) else None
+    found = None
+    memos = getattr(app, "_see_pane_memo", None) or {}
+    for side, memo in (("left", memos.get("left")), ("right", memos.get(getattr(app, "_see_right_used", "right")))):
+        if point is None or memo is None or memo[2] is None or not memo[1].cuts:
+            continue
+        box = shown_at(side)
+        if box is None or not (box[0] <= point[0] < box[2] and box[1] <= point[1] < box[3]):
+            continue
+        at = memo[1].cut_at(point[0] - box[0], point[1] - box[1])
+        if at is not None:  # (the row's height, the pane's width: the tip goes beside the pane)
+            found = (at[1], (box[0], box[1] + at[0][1], box[2], box[1] + at[0][3]))
+        break
+    held = getattr(app, "_see_tip", None)  # (its words, the row's box on the screen, since when, the tip or None)
+    if found is None:
+        hide_tip(app)
+        return
+    now = time.monotonic()
+    if held is None or tuple(held[:2]) != found:
+        hide_tip(app)
+        app._see_tip = (*found, now, None)
+    elif held[3] is None and now - held[2] >= TIP_DELAY_MS / 1000:
+        app._see_tip = (*found, held[2], show_tip(app, *found))
+
+
+def show_tip(app: Any, words: str, box: tuple[int, int, int, int]) -> Any:
+    """A tip of *words* beside the pane's row at *box* (the screen's px) (`tip_tick`); None where it cannot be made."""
+    from .tooltip import ScreenTip
+
+    try:
+        return ScreenTip(app, words, box)
+    except tk.TclError:
+        return None
+
+
+def hide_tip(app: Any) -> None:
+    """The tip of a row cut (`tip_tick`) gone, and the pointer's rest on a row forgotten."""
+    held = getattr(app, "_see_tip", None)
+    app._see_tip = None
+    if held is not None and held[3] is not None:
+        try:
+            held[3].hide()
+        except tk.TclError:
+            pass
 
 
 def _pick_ground(app: Any) -> Any:
