@@ -617,6 +617,18 @@ def _edit_correctness(run: dict[str, Any], check: Any) -> None:
                for k, v in wake.items() if isinstance(v, dict)} or wake)
 
 
+def _window_text(d: dict[str, Any]) -> str:
+    """A window of another process that was in front (`standin_seethrough.describe_front`), in one line: its class,
+    visible or hidden, size, program's file name and whose ("engine", "ours", "browser", "foreign"), and the title the
+    tool kept only for a process the run started."""
+    if "error" in d:
+        return f"not described ({d['error']})"
+    size = d.get("size") or [0, 0]
+    text = (f"{d.get('class')} {'visible' if d.get('visible') else 'hidden'} {size[0]}x{size[1]} "
+            f"{d.get('image') or '?'} ({d.get('whose')})")
+    return text + (f" {d['title']!r}" if "title" in d else "")
+
+
 def _keys_correctness(run: dict[str, Any], names: list[str], check: Any) -> None:
     """Scenario fg (by its name only: the start and one turn, then 20 s with no other; with --chooser and
     --book-asked): after the start and each page turn the window in front was the viewer's - the stand-in's, its page
@@ -629,7 +641,9 @@ def _keys_correctness(run: dict[str, Any], names: list[str], check: Any) -> None
     what = [str(m.get("what")) for m in moments]
     check("fg", "the start and a page turn were looked at", "start" in what and any(w.startswith("turn") for w in what),
           what)
-    bad = [[m.get("what"), m.get("in_front"), m.get("standin_without_keys_ms")] for m in moments if not m.get("ok")]
+    bad = [[m.get("what"), m.get("in_front"), m.get("standin_without_keys_ms"),
+            *([[_window_text(d) for d in m["other_windows"] if isinstance(d, dict)]] if m.get("other_windows") else [])]
+           for m in moments if not m.get("ok")]
     check("fg", "after the start and each page turn the window in front was the viewer's, its page with the keys, "
           "unless a dialog of TASlation's was open", bool(moments) and not bad, bad)
     check("fg", "the stand-in's page said where its keys were", keys.get("page_said_keys") is True,
@@ -1252,6 +1266,7 @@ def bench(results: Any, console: str, facts: dict[str, Any], title: str,
         "engine": translation.get("engine"), "error": translation.get("error"),
         "detect_model": (results.get("settings") or {}).get("detect_model"),
         "server_started": (translation.get("server_started") or {}).get("setup"),
+        "launch": (translation.get("server_started") or {}).get("launch"),
     })
     if expected is not None:
         want = (expected.get("titles") or {}).get(str(title))
@@ -1288,6 +1303,12 @@ def bench_md(b: dict[str, Any]) -> str:
             lines.append(f"* against the expected scores: {_scores_md(b['expected'])}")
         if b.get("error"):
             lines.append(f"* translation error: {b['error']}")
+        launch = b.get("launch")
+        if isinstance(launch, dict):  # (`openmantra_eval.launch_record`: how two runs that score differently differ)
+            args, system = launch.get("args"), launch.get("system")
+            lines.append(f"* the engine's launch: {' '.join(map(str, args)) if isinstance(args, list) else args}; "
+                         f"sampling {launch.get('sampling')}; backends {launch.get('backends')}; "
+                         f"{' / '.join(map(str, system)) if isinstance(system, list) and system else 'no system line'}")
     progress = b.get("progress") or {}
     lines.append(f"* console: {progress.get('pages_read')} pages read in {progress.get('detection_ocr_s')} s"
                  + (f"; page {progress['translation']['pages_done']} of {progress['translation']['pages']} "

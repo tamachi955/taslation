@@ -5764,11 +5764,15 @@ def keys_report(director: Any, events: list[dict[str, Any]], offset: float, turn
     its page having the keyboard focus (its page's ``keys on=`` looks: nothing is pressed for them). A moment is ok
     when nothing but the stand-in, a dialog or a menu of TASlation's - or anything while a dialog of TASlation's is on
     the screen ("+dialog") - was in front and the stand-in never without its keys for KEYS_LAG_MS (a page that says
-    nothing of its keys: not judged on them). None without the watch."""
+    nothing of its keys: not judged on them). A window of another process in front ("other") is told with the moment
+    (``other_windows``: `standin_seethrough.describe_front` - its class, visible or not, size, program's file name and
+    whose, the title only of a process this run started). None without the watch."""
     see = getattr(director, "see", None)
     if see is None:
         return None
     kinds = [(float(t), str(k)) for t, k in list(getattr(see, "front_kinds", []) or [])]
+    # (what each window of another process in front was, `standin_seethrough.describe_front`: told with the moment)
+    others = [(float(t), d) for t, d in list(getattr(see, "other_fronts", []) or [])]
     page = [(float(e["t"]) + offset, e.get("on") == "1") for e in events if e.get("ev") == "keys"]
     end = next((float(e["t"]) + offset for e in events if e.get("ev") == "end"), ended)
     answered = [r["answered_t"] for r in getattr(director, "chooser_rows", []) if r.get("answered_t") is not None]
@@ -5788,21 +5792,29 @@ def keys_report(director: Any, events: list[dict[str, Any]], offset: float, turn
         lo, hi = t + KEYS_GRACE_MS, moments[k + 1][1] if k + 1 < len(moments) else end
         if hi <= lo:
             continue
-        cuts = sorted({lo, hi, *[w for w, _k in kinds if lo < w < hi], *[w for w, _v in page if lo < w < hi]})
+        cuts = sorted({lo, hi, *[w for w, _k in kinds if lo < w < hi], *[w for w, _v in page if lo < w < hi],
+                       *[w for w, _d in others if lo < w < hi]})
         seen: list[str] = []
+        other_windows: list[dict[str, Any]] = []
         longest = spell = 0.0
         for a, b in zip(cuts, cuts[1:]):
             kind, keys = at(kinds, a), at(page, a)
             if kind is not None and kind not in seen:
                 seen.append(kind)
+            if kind == "other":
+                described = at(others, a)
+                if described is not None and described not in other_windows:
+                    other_windows.append(described)
             spell = spell + (b - a) if kind == "standin" and keys is False else 0.0
             longest = max(longest, spell)
         bad = [s for s in seen if s not in KEYS_FINE and not s.endswith("+dialog")]
         rows.append({"what": what, "t_s": rel(t), "until_s": rel(hi), "in_front": seen,
-                     "standin_without_keys_ms": round(longest), "ok": not bad and longest < KEYS_LAG_MS})
+                     "standin_without_keys_ms": round(longest), "ok": not bad and longest < KEYS_LAG_MS,
+                     **({"other_windows": other_windows} if other_windows else {})})
     return {"moments": rows, "page_said_keys": bool(page),
             "page_keys": [[rel(w), int(v)] for w, v in page][:KEYS_KEPT],
-            "front_kinds": [[rel(w), k] for w, k in kinds][:KEYS_KEPT]}
+            "front_kinds": [[rel(w), k] for w, k in kinds][:KEYS_KEPT],
+            "other_fronts": [[rel(w), d] for w, d in others][:KEYS_KEPT]}
 
 
 def capture_route(notes: Notes) -> dict[str, Any]:

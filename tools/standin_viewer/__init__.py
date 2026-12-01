@@ -410,7 +410,13 @@ class _ProcessEntry(ctypes.Structure):
 
 
 def processes() -> list[tuple[int, int]]:
-    """(process, parent) of every process now (a snapshot of the system's list; names are not read)."""
+    """(process, parent) of every process now (`process_names` without the names)."""
+    return [(pid, parent) for pid, parent, _image in process_names()]
+
+
+def process_names() -> list[tuple[int, int, str]]:
+    """(process, parent, the program's file name - its base name alone, as the system's list has it) of every process
+    now (a snapshot of the system's list)."""
     snap = _kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if not snap or snap == wintypes.HANDLE(-1).value:
         return []
@@ -420,7 +426,7 @@ def processes() -> list[tuple[int, int]]:
         entry.dwSize = ctypes.sizeof(_ProcessEntry)
         ok = _kernel32.Process32FirstW(snap, ctypes.byref(entry))
         while ok:
-            out.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
+            out.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID), Path(entry.szExeFile).name))
             ok = _kernel32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         _kernel32.CloseHandle(snap)

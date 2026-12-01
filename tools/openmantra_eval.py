@@ -67,11 +67,12 @@ The translator is the app's own, served by the engine TASlation starts (`models.
 program installed with TASlation, in the ``engine`` folder of its own, or the one ``engine_path`` names, on a free
 loopback port with a key of its own), started before the first page with the settings' launch (``--window-cache``:
 the setting ``translator_window_cache``) and stopped at the end (`llama_server.finish_all`); what it served and how
-long its start took go into the results (``translation.server_started``), the program's release into
-``translation.engine``. The engine writes its record and its log into the settings' state folder
-(``engine-started.json``, ``engine.log``): give TASLATION_STATE_DIR a folder of its own, so that a TASlation running
-beside the tool neither shares its server nor finds its record. A run that cannot start it (no program, no model
-file) ends with ``translation.error``.
+long its start took go into the results (``translation.server_started``, with its command line, the sampling every
+request sends and the backends its log names, so that two runs that score differently can be told apart:
+``launch``), the program's release into ``translation.engine``. The engine writes its record and its log into the
+settings' state folder (``engine-started.json``, ``engine.log``): give TASLATION_STATE_DIR a folder of its own, so
+that a TASlation running beside the tool neither shares its server nor finds its record. A run that cannot start it
+(no program, no model file) ends with ``translation.error``.
 
     TASLATION_STATE_DIR=<scratch> python tools/openmantra_eval.py --geometry-scan g.pkl --seed 1 --window-cache off
 
@@ -1008,8 +1009,9 @@ def start_engine(tr: Any, s: Settings) -> dict[str, Any]:
     request (`ChatTranslator.ensure_loaded`, quietly, as the window's start does), for the results
     (``translation.server_started``): the start's seconds as the tool waited for it and as the engine measured it (None
     when it joined a server another TASlation runs), its port, what the server got (`EngineSetup.to_record`), why the
-    engine cannot use the GPU in this session (None while it can) and the program's release (`engine_release`).
-    ``{"error": ...}`` when the model's file is not there or the start fails (the engine's own code)."""
+    engine cannot use the GPU in this session (None while it can), the program's release (`engine_release`) and its
+    command line, the sampling the requests send and the backends its log names (`launch_record`). ``{"error": ...}``
+    when the model's file is not there or the start fails (the engine's own code)."""
     from taslation import llama_server
     from taslation.translate.base import Cancelled, TranslationError
 
@@ -1028,9 +1030,72 @@ def start_engine(tr: Any, s: Settings) -> dict[str, Any]:
               "started_s": round(started_s, 1) if started_s is not None else None,
               "port": engine.port if engine is not None else None,
               "setup": setup.to_record() if setup is not None else None,
-              "gpu_unusable": llama_server.gpu_unusable(), "program": engine_release(s)}
+              "gpu_unusable": llama_server.gpu_unusable(), "program": engine_release(s),
+              "launch": launch_record(tr, engine)}
     print(f"the translation engine TASlation starts serves {tr.model}: {record}", flush=True)
     return record
+
+
+# what the server's log says of the backends it loaded and of the processor (the wording of llama.cpp's source:
+# ggml's "load_backend: loaded CPU backend from <path>", the server's "system info: n_threads = ..." and
+# "system_info: n_threads = ... | CPU : AVX2 = 1 | ..."; not measured here). A processor build of llama.cpp loads the
+# one of its ggml-cpu-<features>.dll the processor can run, and two of them may round differently, as two thread
+# counts may: two runners of the same image then draw other tokens from one seed.
+BACKEND_LINE = re.compile(r"\bloaded (\S+) backend from (.+?)\s*$")
+SYSTEM_LINE = re.compile(r"\bsystem[_ ]info: .*$")
+SYSTEM_MOST = 600  # characters of a system line kept ...
+SYSTEM_KEPT = 3  # ... and how many of them
+BACKENDS_KEPT = 8
+
+
+def launch_record(tr: Any, engine: Any) -> dict[str, Any]:
+    """What the server served now was started with and what each request of *tr* sends besides its prompt, so that two
+    runs can be told apart (``translation.server_started.launch``): *args*, the server's command line as
+    `llama_server.Launch.args` builds it, the program's and the model's file names alone (no folder of the computer's);
+    *sampling*, the temperature, the model's sampling (`models.SAMPLING`, as `llama_http.completion_body` adds it) and
+    the seed at the start (run k sends the ``--seed`` + k - 1, and a line PLaMo is asked for again adds its draw;
+    None: the server draws); *backends*, the backends the server's log says it loaded (`BACKEND_LINE`: the name and
+    the file's name alone) and *system*, its lines about the processor's features and threads (`SYSTEM_LINE`). What
+    cannot be said is None (no server, a server another TASlation started and logged), or ``{"error": ...}``."""
+    out: dict[str, Any] = {"args": None, "sampling": None, "backends": None, "system": None}
+    try:
+        out["sampling"] = {"temperature": float(tr.temperature), **dict(getattr(tr, "sampling", None) or {}),
+                           "seed": tr.seed}
+    except Exception as e:  # (a record, never the run's end)
+        out["sampling"] = {"error": type(e).__name__}
+    launch = getattr(engine, "launch", None)
+    if launch is not None and getattr(engine, "exe", None) is not None:
+        try:
+            args = list(launch.args(engine.exe))
+            args[0] = Path(args[0]).name
+            from taslation import llama_server
+
+            at = args.index(llama_server.FLAGS["model"]) + 1
+            args[at] = Path(args[at]).name
+            out["args"] = args
+        except Exception as e:
+            out["args"] = {"error": type(e).__name__}
+    log = getattr(engine, "_last_log", None)  # (the log of the server this engine started; None when it joined one)
+    if log is not None:
+        try:
+            from taslation import llama_server
+
+            with open(log, "rb") as f:
+                head = f.read(llama_server.LOG_SCAN_BYTES).decode("utf-8", "replace")
+        except OSError as e:
+            out["backends"] = {"error": type(e).__name__}
+        else:
+            backends: list[list[str]] = []
+            system: list[str] = []
+            for line in head.splitlines():
+                found = BACKEND_LINE.search(line)
+                if found and len(backends) < BACKENDS_KEPT:
+                    backends.append([found.group(1), re.split(r"[\\/]", found.group(2).strip().strip('"'))[-1]])
+                seen = SYSTEM_LINE.search(line)
+                if seen and len(system) < SYSTEM_KEPT:
+                    system.append(seen.group(0).strip()[:SYSTEM_MOST])
+            out["backends"], out["system"] = backends, system
+    return out
 
 
 def finish_engine() -> list[str]:
