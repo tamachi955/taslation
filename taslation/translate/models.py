@@ -67,11 +67,6 @@ class TranslatorModel:
     ctx: int
     chat: bool
 
-    @property
-    def ollama_name(self) -> str:
-        """The former name of `id`, for the installer's code until it has moved over (to be removed then)."""
-        return self.id
-
 
 PLAMO = TranslatorModel(kind="plamo", id="taslation-plamo3-translate-2b", display_name="PLaMo 3 Translate 2B",
                         licence="PLaMo-Community-License", size_gb=1.8, folder="plamo-3-translate-2b",
@@ -197,9 +192,6 @@ def by_id(model_id: Any) -> TranslatorModel | None:
         if text == model.id or (":" not in model.id and text == f"{model.id}:latest"):
             return model
     return None
-
-
-by_ollama_name = by_id  # the former name, for the installer's code until it has moved over (to be removed then)
 
 
 def wanted_name(setting: Any, target_language: str) -> str:

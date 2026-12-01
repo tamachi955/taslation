@@ -266,23 +266,23 @@ def _console_yes(question: str) -> bool:
 
 
 def ensure_translator(settings: Settings, language: str) -> bool:
-    """--language asks for a language whose translator model is not installed (only one of PLaMo and Qwen is at a
+    """--language asks for a language whose translation model is not installed (only one of PLaMo and Qwen is at a
     time, `translator_install`): the person is asked, in plain words, to download it (its size) and to have the one
-    no longer needed removed (the room freed; a model they had before is asked about on its own, default keep);
-    PLaMo's licence comes first. The install is setup_models.py's, in a process of its own (this one stays offline).
-    Whether the model is there now; when not, the command translates nothing. (What is installed is read from the
-    model files, `translate.models.installed_ids`; the download and the removal are `translator_install`'s.)"""
+    no longer needed removed (the room freed); PLaMo's licence comes first. The install is setup_models.py's, in a
+    process of its own (this one stays offline). Whether the model is there now; when not, the command translates
+    nothing. (What is installed is read from the model files, `translate.models.installed_ids`; the download and the
+    removal are `translator_install`'s.)"""
     from . import translator_install as ti
     from .translate.models import installed_ids
 
     state_dir = Path(settings.state_dir)
-    switch = ti.plan(language, installed_ids(settings.models_dir), state_dir, settings.translator_model)
+    switch = ti.plan(language, installed_ids(settings.models_dir), settings.translator_model)
     if switch is None:
         return True
     name = ti.shown_name(switch.needed)
     print(f"Translating into {language} needs the translation model {name}, which is not installed: about "
           f"{ti.size_text(switch.needed.size_gb)} GB to download.")
-    if switch.unneeded is not None and switch.ours:
+    if switch.unneeded is not None:
         print(f"{ti.shown_name(switch.unneeded)} is not needed for {language} and is then removed, which frees about "
               f"{ti.size_text(switch.freed_gb)} GB.")
     missing = f"Translation is off: {language} needs {name}, which is not installed."
@@ -297,11 +297,6 @@ def ensure_translator(settings: Settings, language: str) -> bool:
             print(off)
             return False
         ti.record_agreement(state_dir, "console")
-    remove = switch.ours
-    if switch.unneeded is not None and not switch.ours:
-        remove = _console_yes(f"{ti.shown_name(switch.unneeded)} was on this computer before TASlation installed "
-                              f"anything, and {language} does not need it. Remove it too, to free about "
-                              f"{ti.size_text(switch.freed_gb)} GB? [y/N]")
     shown = [-1]
 
     def progress(data: dict[str, Any]) -> None:
@@ -309,10 +304,11 @@ def ensure_translator(settings: Settings, language: str) -> bool:
         if total and int(20 * done / total) != shown[0]:
             shown[0] = int(20 * done / total)
             print(f"  {data['phase']}: {int(100 * done / total):3d} %", flush=True)
-        elif data.get("phase") in ("check", "import"):
+        elif data.get("phase") == "check":
             print(f"  {data['phase']} ...", flush=True)
 
-    installer = ti.Installer(language, settings.models_dir, state_dir, on_progress=progress, where="console")
+    installer = ti.Installer(language, settings.models_dir, state_dir, on_progress=progress, where="console",
+                             settings=settings)
     print(f"Installing {name} (Ctrl+C stops; nothing is left half done) ...", flush=True)
     try:
         outcome = installer.run()
@@ -330,10 +326,13 @@ def ensure_translator(settings: Settings, language: str) -> bool:
         print(missing if outcome.state == "refused" else off)  # (running it again would not help then)
         return False
     print(f"{name} is installed.")
-    if remove and switch.unneeded is not None:
-        exe = ti.find_ollama()
-        if exe and ti.remove_model(exe, switch.unneeded_name, state_dir):
+    if switch.unneeded is not None:
+        if ti.remove_model(switch.unneeded, settings.models_dir):
             print(f"{ti.shown_name(switch.unneeded)} was removed, freeing about {ti.size_text(switch.freed_gb)} GB.")
+        else:
+            print(f"{ti.shown_name(switch.unneeded)} could not be removed now: a translation program still uses its "
+                  f"file. To free about {ti.size_text(switch.freed_gb)} GB, delete the folder "
+                  f"{ti.model_dir(switch.unneeded, settings.models_dir)} once no TASlation runs.")
     return True
 
 

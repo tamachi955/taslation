@@ -17,16 +17,16 @@ script you run once, by hand. It fetches:
 * optionally (``--font``) the OFL-licensed Comic Neue Bold and Bold Italic fonts from the
   google/fonts repository on GitHub, for nicer lettering, and (``--fonts``)
   the Noto Sans family for non-Latin target languages;
-* with ``--translator-for LANGUAGE``, the translator model translating into LANGUAGE needs, and nothing else: PLaMo 3
+* with ``--translator-for LANGUAGE``, the translation model translating into LANGUAGE needs, and nothing else: PLaMo 3
   Translate 2B (pfnet/plamo-3-translate-2b-GGUF, the PLaMo Community License, about 1.8 GB) for every language but two,
-  after a person agreed to its licence: one GGUF file at a fixed revision (its licence texts, saved beside it, from
-  the same revision), checked against its SHA256, imported into
-  Ollama as ``taslation-plamo3-translate-2b`` and then deleted (Ollama's copy is the one used); for Portuguese (Brazil)
-  and Turkish, Qwen3.5 4B (Apache-2.0, about 3.3 GB) with ``ollama pull``. What it installed is written down in the
-  data folder (``translator_models.json``, `taslation.translator_install`), so that TASlation never removes a model
-  the person had before;
-* optionally (``--ollama-model [NAME]``) runs ``ollama pull NAME`` for you; without NAME (or with ``auto``) it
-  installs the translator model the configured target language needs, as ``--translator-for`` does.
+  after a person agreed to its licence (its licence texts, from the same revision, saved beside it), or for Portuguese
+  (Brazil) and Turkish Qwen3.5 4B (lmstudio-community/Qwen3.5-4B-GGUF, Apache-2.0, about 2.7 GB): one GGUF file at a
+  fixed revision, checked against its size and SHA-256 and put at ``<models>\\translators\\<folder>\\<file>``
+  (`taslation.translate.models`), where TASlation's translation program reads it;
+* with ``--engine cpu|cuda``, the translation program: llama.cpp's server from the release ``engine-pin.json`` names
+  (llama.cpp's own GitHub releases), the variant's files checked against their size and SHA-256, unpacked into a
+  folder of its own and put in place as ``<app folder>\\engine`` only when complete, without the programs TASlation
+  never runs (`install_engine`).
 
 The TASlation application itself never imports this file and never touches the
 network; it loads the model from the local directory this script fills.
@@ -37,24 +37,28 @@ from __future__ import annotations
 import argparse
 import hashlib
 import http.client
+import json
+import os
 import shutil
-import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from taslation import ollama_start  # noqa: E402
+APP_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP_DIR))
+from taslation import llama_server  # noqa: E402
 from taslation import translator_install as tinstall  # noqa: E402
 from taslation.config import (OCR_MODELS, PAGE_MODELS, ConfigError, OcrModel, PagedModel, Settings,  # noqa: E402
                               default_models_dir, default_state_dir)
-from taslation.health import has_model  # noqa: E402
-from taslation.translate.models import AUTO, PLAMO, is_auto, model_for_language  # noqa: E402
+from taslation.translate.models import (AUTO, MODELS, PLAMO, TranslatorModel, by_id, model_file,  # noqa: E402
+                                        model_for_language, model_path, wanted_name)
 
 OCR_TERMS = f"""The OCR models ({', '.join(m.dirname for m in OCR_MODELS)}; about {sum(m.mb for m in OCR_MODELS) // 100 * 100} MB) are free for non-commercial use only.
 Their weights are licensed under CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
@@ -434,24 +438,7 @@ def download_noto_fonts(models_dir: Path) -> None:
     _say("Noto Sans fonts installed (SIL Open Font License 1.1; license text saved alongside).")
 
 
-def pull_ollama(model: str) -> None:
-    exe = shutil.which("ollama")
-    if not exe:
-        sys.exit("ollama was not found on PATH. Install it from https://ollama.com and run: ollama pull " + model)
-    print(f"Running: ollama pull {model}")
-    state_dir, url, _language = _settings_for_translator()
-    served = url or Settings.ollama_url
-    with ollama_start.held(served, state_dir):  # (as `install_translator`, and its pull as Qwen's)
-        try:
-            with ollama_start.pull_server(served, state_dir, on_end=_pull_server_ended) as server:
-                _pull_server_started(server)
-                subprocess.run([exe, "pull", model], check=False,
-                               env=tinstall.ollama_env(server.url) if server.own else None)
-        except ollama_start.PullServerFailed as e:
-            print(f"{e}. Nothing was downloaded.")
-
-
-# ---------------------------------------------------------------- the translator model
+# ---------------------------------------------------------------- the translation model
 
 
 _progress = False  # the window's run: progress lines (`tinstall.progress_line`) and "cancel" on stdin
@@ -464,22 +451,6 @@ class Cancelled(Exception):
 def _report(phase: str, done: float = 0, total: float = 0, **extra) -> None:
     if _progress:
         print(tinstall.progress_line(phase, done, total, **extra), flush=True)
-
-
-def _pull_server_started(server: ollama_start.PullServer) -> None:
-    """What the console is told when a pull goes to a server of its own (`ollama_start.pull_server`)."""
-    if server.own:
-        print("Ollama was started for the download on a port of its own, without OLLAMA_NO_CLOUD (the server in use "
-              "keeps it); it is stopped after the download.", flush=True)
-
-
-def _pull_server_ended(server: ollama_start.PullServer) -> None:
-    """That server's end, for the installer's log (`tinstall.PULL_SERVER_PHASE`: this process's own log goes
-    nowhere) and the console."""
-    _report(tinstall.PULL_SERVER_PHASE, url=server.url, stopped=server.stopped, seconds=round(server.seconds, 1))
-    if not server.stopped:
-        print("The Ollama started for the download did not stop; it is stopped at the next download or install.",
-              flush=True)
 
 
 def _watch_for_cancel() -> threading.Event:
@@ -505,8 +476,7 @@ def agreed_to_plamo() -> bool:
     print(tinstall.PLAMO_TERMS)
     if not sys.stdin.isatty():
         return False
-    return input("Do you agree to the PLaMo Community License? [y/N] ").strip().lower() in (
-        "y", "yes", "ｙ", "ｙｅｓ", "はい")
+    return input("Do you agree to the PLaMo Community License? [y/N] ").strip().lower() in YES
 
 
 def _check(path: Path, sha: str, what: str) -> None:
@@ -515,67 +485,60 @@ def _check(path: Path, sha: str, what: str) -> None:
         raise OSError(f"{what} failed its checksum and was removed")
 
 
-def download_plamo(models_dir: Path, cancel: threading.Event) -> Path:
-    """PLaMo's licence texts and its GGUF into its folder, each checked against its SHA256; the GGUF arrives as a
-    ``.part`` file first, hashed as it comes (a connection that drops is taken up from where it stopped: `_download`),
-    with its percent and MB, and is put in place only whole and right. *cancel* stops it between two pieces
-    (`Cancelled`; the ``.part`` file is removed by the caller, as after a failure: nothing is left half done)."""
-    folder = tinstall.plamo_dir(models_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    for path, sha, name in tinstall.PLAMO_LICENCE_FILES:
-        target = folder / name
-        if not target.is_file() or sha256_of(target) != sha:
-            target.unlink(missing_ok=True)
-            _fetch(tinstall.plamo_url(path), target)
-            _check(target, sha, name)
-    gguf = folder / tinstall.PLAMO_FILE
-    part = gguf.with_name(gguf.name + ".part")
-    total = tinstall.PLAMO_BYTES
-    print(f"Downloading {tinstall.PLAMO_FILE} ({total / 1e9:.1f} GB) from {tinstall.PLAMO_REPO} at "
-          f"{tinstall.PLAMO_REVISION[:10]} ...", flush=True)
-    shown = _Shown(step=5)
+def _download_checked(url: str, target: Path, size: int, sha: str, cancel: threading.Event | None, step: int,
+                      on_bytes: Callable[[int], None] | None = None) -> None:
+    """*url* into *target* through ``<target>.part``, hashed as it comes (a connection that drops is taken up from
+    where it stopped, the part hashed again first: `_download`), with its percent and MB (`_Shown`), and put in place
+    only with the *size* bytes and the SHA-256 *sha* pinned for it; else the part is removed and OSError says why.
+    *cancel* stops it between two pieces (`Cancelled`: the part stays, for the caller to remove or keep)."""
+    part = target.with_name(target.name + ".part")
+    shown = _Shown(step=step)
 
-    def progress(done: int, _size: int | None) -> None:
-        _report("download", done, total)
-        shown.update(done, total)
+    def progress(done: int, _total: int | None) -> None:
+        if on_bytes is not None:
+            on_bytes(done)
+        shown.update(done, size)
 
-    try:  # a dropped connection is taken up from where it stopped (the part hashed again first)
-        done, h = _download(tinstall.plamo_url(tinstall.PLAMO_FILE), part, progress, cancel, hashing=True)
+    try:
+        done, h = _download(url, part, progress, cancel, hashing=True)
     finally:
         shown.end()
     assert h is not None
-    if done != total:
+    if done != size:
         part.unlink(missing_ok=True)
-        raise OSError(f"{tinstall.PLAMO_FILE} arrived incomplete ({done:,d} of {total:,d} bytes)")
+        raise OSError(f"{target.name} arrived with {done:,d} bytes, not the {size:,d} pinned for it, and was removed")
     _report("check", 0, 0)
-    if h.hexdigest() != tinstall.PLAMO_SHA256:
+    if h.hexdigest() != sha:
         part.unlink(missing_ok=True)
-        raise OSError(f"{tinstall.PLAMO_FILE} failed its checksum and was removed")
-    part.replace(gguf)
-    (folder / "Modelfile").write_text(tinstall.modelfile_text(), encoding="utf-8")
-    return gguf
+        raise OSError(f"{target.name} failed its checksum and was removed")
+    part.replace(target)
 
 
-def _ollama_progress(phase: str) -> Callable[[str], None]:
-    """What ``ollama pull`` / ``ollama create`` say, passed on: to the window as progress lines (`_report`), by hand as
-    it is, and in install.ps1's run as percent and MB (`_Shown`), so that a long pull is seen to go on."""
-    shown = _Shown()
+def download_model(model: TranslatorModel, models_dir: Path, cancel: threading.Event | None = None) -> Path:
+    """*model*'s GGUF into its folder, ``<models>\\translators\\<folder>\\<file>`` (`translate.models.model_path`),
+    checked against its pinned size and SHA-256 (`_download_checked`); for PLaMo its licence texts beside it first,
+    each checked against its SHA-256. A stop or a failure leaves the ``.part`` file; the caller removes it (or keeps it
+    for its next try: `install_translator`'s *keep_partial*)."""
+    target = model_path(model, models_dir)
+    folder = target.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    if model.id == PLAMO.id:
+        for path, sha, name in tinstall.PLAMO_LICENCE_FILES:
+            licence = folder / name
+            if not licence.is_file() or sha256_of(licence) != sha:
+                licence.unlink(missing_ok=True)
+                _fetch(tinstall.plamo_url(path), licence)
+                _check(licence, sha, name)
+    print(f"Downloading {model.file} ({model.size_bytes / 1e9:.1f} GB) from {model.repo} at {model.revision[:10]} ...",
+          flush=True)
+    _download_checked(tinstall.model_url(model), target, model.size_bytes, model.sha256, cancel, 5,
+                      lambda done: _report("download", done, model.size_bytes))
+    return target
 
-    def seen(text: str) -> None:
-        share = tinstall.percent_of(text)
-        if share is not None:
-            _report(phase, round(share * 1000), 1000)
-        if _progress:
-            return
-        if not _brief:
-            print(f"  {text.strip()}", flush=True)
-            return
-        if share is not None:
-            sizes = tinstall.sizes_of(text)
-            shown.show(round(share * 100), *(sizes or (None, None)))
 
-    seen.end = shown.end  # type: ignore[attr-defined]
-    return seen
+def download_plamo(models_dir: Path, cancel: threading.Event | None = None) -> Path:
+    """PLaMo's file and licence texts (`download_model`)."""
+    return download_model(PLAMO, models_dir, cancel)
 
 
 def _room(needed_gb: float, *folders: Path) -> str | None:
@@ -591,114 +554,60 @@ def _room(needed_gb: float, *folders: Path) -> str | None:
     return None
 
 
-def install_translator(language: str, models_dir: Path, state_dir: Path, url: str | None = None,
-                       ollama_exe: str | None = None, agreed: str | None = None,
-                       cancel: threading.Event | None = None, keep_partial: bool = False) -> int:
-    """The translator model translating into *language* needs, installed (`tinstall`): PLaMo after the person agreed
-    to its licence (*agreed*: where they did, "install" or "window", or "TASLATION_AGREE_PLAMO_LICENCE" for an
-    automated check's install whose variable said so; else asked here), downloaded, checked, imported
-    into Ollama, its GGUF then deleted; Qwen3.5 4B pulled. A model that is there already is left as it is. Nothing is
-    left half done: a stopped or failed install removes its download and an import Ollama did not finish - but with
-    *keep_partial* (install.ps1, which tries a failed download again) a failure that is no refusal keeps the part of
-    PLaMo's file downloaded so far, and the next try goes on from there. The exit
-    code: 0 ready, 1 failed, CANCELLED, NO_ROOM, REFUSED (the server refused the file or no longer has it: running
-    this again does not help, `refused_text`). Ollama's server is started first when it does not answer, as TASlation
-    starts it (an ``ollama`` command that finds none would start Ollama's tray app, and with it Ollama's start with
-    Windows), told not to use Ollama's cloud features (OLLAMA_NO_CLOUD=1) as every server TASlation starts, and stopped
-    again at the end (`taslation.ollama_start.held`); a server that answers already - the window's, install.ps1's, the
-    person's - is used as it is. Qwen's ``ollama pull`` goes where `taslation.ollama_start.pull_server` says: to a
-    server of its own, without the variable, for the pull alone, where the one that answers is TASlation's and has it
-    (a pull was never tried with it set); else to that one."""
-    with ollama_start.held(url or Settings.ollama_url, state_dir):
-        return _install_translator(language, models_dir, state_dir, url, ollama_exe, agreed, cancel, keep_partial)
+def model_needed(language: str, setting: Any = AUTO) -> TranslatorModel:
+    """The translation model translating into *language* needs, with the setting ``translator_model`` (*setting*:
+    ``"auto"``, or one of TASlation's two by id; a model TASlation does not know counts as ``"auto"`` here)."""
+    return by_id(wanted_name(setting, language)) or model_for_language(language)
 
 
-def _install_translator(language: str, models_dir: Path, state_dir: Path, url: str | None, ollama_exe: str | None,
-                        agreed: str | None, cancel: threading.Event | None, keep_partial: bool = False) -> int:
+def install_translator(language: str, models_dir: Path, state_dir: Path, agreed: str | None = None,
+                       cancel: threading.Event | None = None, keep_partial: bool = False, setting: Any = AUTO) -> int:
+    """The translation model translating into *language* needs (`model_needed`), installed as a file
+    (`download_model`): PLaMo after the person agreed to its licence (*agreed*: where they did, "install" or
+    "window", or "TASLATION_AGREE_PLAMO_LICENCE" for an automated check's install whose variable said so; else asked
+    here), Qwen3.5 4B as it is. A model whose file is there with its pinned size is left as it is. Nothing is left half
+    done: a stopped or failed install removes its ``.part`` file - but with *keep_partial* (install.ps1, which tries a
+    failed download again) a failure that is no refusal keeps it, and the next try goes on from there. The exit code:
+    0 ready, 1 failed, CANCELLED, NO_ROOM, REFUSED (the server refused the file or no longer has it: running this again
+    does not help, `refused_text`). Nothing here starts the translation program."""
     cancel = cancel or threading.Event()
-    needed = model_for_language(language)
+    needed = model_needed(language, setting)
     name = tinstall.shown_name(needed)
-    exe = ollama_exe or tinstall.find_ollama()
-    if not exe:
-        print("Ollama was not found. Install it from https://ollama.com and run this again.")
-        _report("error", text="ollama_missing")
-        return 1
-    before = tinstall.listed(exe, url)
-    if before is None:
-        print("Ollama does not answer. Start it (or restart the PC) and run this again.")
-        _report("error", text="ollama_down")
-        return 1
-    if has_model(before, needed.ollama_name):
+    if model_file(needed, models_dir) is not None:
         print(f"{name} is already installed.")
-        if needed.ollama_name == PLAMO.ollama_name:
-            tinstall.mark_installed(state_dir, needed)
         _report("done", already=True)
         return 0
     try:
-        if needed.ollama_name == PLAMO.ollama_name:
+        if needed.id == PLAMO.id:
             if not agreed and not tinstall.has_agreed(state_dir):
                 if not agreed_to_plamo():
-                    print("Not agreed: PLaMo was not downloaded. TASlation cannot translate without a translator model.")
+                    print("Not agreed: PLaMo was not downloaded. TASlation cannot translate without a translation "
+                          "model.")
                     return 1
                 agreed = "console"
             tinstall.record_agreement(state_dir, agreed or "console")
-            short = _room(tinstall.PLAMO_ROOM_GB, models_dir, tinstall.ollama_models_dir())
-            if short:
-                print(f"Too little disk space for {name}: {short}. Nothing was downloaded.")
-                _report("error", text=short)
-                return tinstall.NO_ROOM
-            _report("download", 0, tinstall.PLAMO_BYTES)
-            download_plamo(models_dir, cancel)
-            print(f"Importing {name} into Ollama as {needed.ollama_name} ...", flush=True)
-            _report("import", 0, 0)
-            watch = _ollama_progress("import")
-            code = tinstall.run_watched([exe, "create", needed.ollama_name, "-f",
-                                         str(tinstall.plamo_dir(models_dir) / "Modelfile")],
-                                        cancel, watch, tinstall.ollama_env(url))
-            watch.end()  # type: ignore[attr-defined]
-        else:
-            short = _room(needed.size_gb + 0.2, tinstall.ollama_models_dir())
-            if short:
-                print(f"Too little disk space for {name}: {short}. Nothing was downloaded.")
-                _report("error", text=short)
-                return tinstall.NO_ROOM
-            print(f"Running: ollama pull {needed.ollama_name}", flush=True)
-            _report("pull", 0, 1000)
-            try:
-                with ollama_start.pull_server(url or Settings.ollama_url, state_dir, cancel,
-                                              on_end=_pull_server_ended) as server:
-                    _pull_server_started(server)
-                    watch = _ollama_progress("pull")
-                    code = tinstall.run_watched([exe, "pull", needed.ollama_name], cancel, watch,
-                                                tinstall.ollama_env(server.url if server.own else url))
-                    watch.end()  # type: ignore[attr-defined]
-            except ollama_start.PullServerFailed:
-                if cancel.is_set():
-                    raise Cancelled() from None
-                raise
-        if code is None:
-            raise Cancelled()
-        now = tinstall.listed(exe, url)
-        if code != 0 or now is None or not has_model(now, needed.ollama_name):
-            raise OSError(f"Ollama could not install {name} (exit code {code})")
-    except Cancelled:
-        _undo(exe, url, needed, before, models_dir, state_dir)
+        short = _room(tinstall.room_gb(needed), models_dir)
+        if short:
+            print(f"Too little disk space for {name}: {short}. Nothing was downloaded.")
+            _report("error", text=short)
+            return tinstall.NO_ROOM
+        _report("download", 0, needed.size_bytes)
+        download_model(needed, models_dir, cancel)
+    except (Cancelled, KeyboardInterrupt) as e:
+        tinstall.remove_leftovers(models_dir, needed)
         print("Stopped: nothing was left behind.")
-        _report("cancelled")
+        if isinstance(e, Cancelled):
+            _report("cancelled")
         return tinstall.CANCELLED
-    except KeyboardInterrupt:
-        _undo(exe, url, needed, before, models_dir, state_dir)
-        print("Stopped: nothing was left behind.")
-        return tinstall.CANCELLED
-    except (OSError, http.client.HTTPException, subprocess.SubprocessError) as e:
+    except (OSError, http.client.HTTPException) as e:
         refused = refused_code(e)
         # a refused file does not come on a next try: its part goes too
-        _undo(exe, url, needed, before, models_dir, state_dir, keep_parts=keep_partial and refused is None)
+        tinstall.remove_leftovers(models_dir, needed, keep_parts=keep_partial and refused is None)
         if refused is not None:  # the file this version names is gone: a newer TASlation names the current one
             print(refused_text(name, refused))
             _report("error", text=f"HTTP {refused}", refused=refused)
             return tinstall.REFUSED
-        folder = tinstall.plamo_dir(models_dir)
+        folder = tinstall.model_dir(needed, models_dir)
         if keep_partial and folder.is_dir() and any(folder.glob("*.part")):
             print(f"{name} was not installed: {e}. What was downloaded is kept, and the next try goes on from there; "
                   "check the network and the disk space.")
@@ -707,37 +616,264 @@ def _install_translator(language: str, models_dir: Path, state_dir: Path, url: s
                   "run this again.")
         _report("error", text=str(e))
         return 1
-    tinstall.remove_leftovers(models_dir)  # the GGUF: Ollama's copy is the one used
-    tinstall.mark_installed(state_dir, needed)
     print(f"{name} is installed.")
     _report("done")
     return 0
 
 
-def _undo(exe: str, url: str | None, needed, before: list[str], models_dir: Path, state_dir: Path,
-          keep_parts: bool = False) -> None:
-    """What a stopped or failed install began, removed: its download (but for its ``.part`` files with *keep_parts*),
-    and the model if Ollama has it only now."""
-    tinstall.remove_leftovers(models_dir, keep_parts=keep_parts)
-    now = tinstall.listed(exe, url)
-    if now is not None and has_model(now, needed.ollama_name) and not has_model(before, needed.ollama_name):
-        tinstall.remove_model(exe, needed.ollama_name, state_dir, url)
+def check_translators(models_dir: Path) -> None:
+    """--check: each translation model whose file is there, checked against its pinned size and SHA-256 (the whole
+    file read: what the app itself never does, `translate.models.model_file`)."""
+    for model in MODELS:
+        path = model_path(model, models_dir)
+        name = tinstall.shown_name(model)
+        if not path.is_file():
+            print(f"{name}: not installed")
+        elif path.stat().st_size != model.size_bytes:
+            print(f"{name}: {path.name} has {path.stat().st_size:,d} bytes, not the {model.size_bytes:,d} pinned; run "
+                  "the install again")
+        elif sha256_of(path) != model.sha256:
+            print(f"{name}: {path.name} failed its checksum; delete it and run the install again")
+        else:
+            print(f"{name}: ready ({path.name}, checksum right)")
 
 
-def _settings_for_translator() -> tuple[Path, str | None, str]:
-    """The data folder, Ollama's URL and the target language of the settings (the defaults when they do not load)."""
+def _settings_for_translator() -> tuple[Path, Any, str]:
+    """The data folder, the setting ``translator_model`` and the target language of the settings (the defaults when
+    they do not load)."""
     try:
         settings = Settings.load()
-        return Path(settings.state_dir), settings.ollama_url, settings.target_language
+        return Path(settings.state_dir), settings.translator_model, settings.target_language
     except (ConfigError, OSError, ValueError):
-        return default_state_dir(), None, Settings.target_language
+        return default_state_dir(), AUTO, Settings.target_language
+
+
+# ---------------------------------------------------------------- the translation program (llama.cpp's server)
+
+
+ENGINE_PIN = "engine-pin.json"  # beside this script: the release of llama.cpp TASlation installs, and its files
+ENGINE_STAMP = "engine-installed.json"  # in the engine folder: the release and variant installed (install.ps1 reads it)
+ENGINE_DOWNLOADS = ".engine-download"  # under the app folder: the release's files while they come, taken up from there
+ENGINE_NEW = ".engine-new"  # ... unpacked there until complete
+ENGINE_OLD = ".engine-old"  # ... the engine it replaces, there until deleted
+# room for the unpacked files beside the downloads, as a multiple of the downloads (an estimate: compressed DLLs come
+# to about 2.5 times their zip; not measured on the pinned release)
+ENGINE_UNPACKED_FACTOR = 2.5
+ENGINE_VARIANTS = ("cpu", "cuda")
+
+
+def _say_first(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def read_engine_pin(path: Path) -> dict[str, Any]:
+    """The pin file (`ENGINE_PIN`): ``tag``, ``base_url`` (an https address that ends with ``/``) and ``variants``,
+    each a list of files with ``file``, ``bytes`` and ``sha256``; ValueError when it is not so."""
+    data = json.loads(Path(path).read_text("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("tag"), str) or not data["tag"]:
+        raise ValueError(f"{Path(path).name}: no tag")
+    base = data.get("base_url")
+    if not isinstance(base, str) or not base.startswith("https://") or not base.endswith("/"):
+        raise ValueError(f"{Path(path).name}: base_url is no https address ending with /")
+    variants = data.get("variants")
+    if not isinstance(variants, dict) or not variants:
+        raise ValueError(f"{Path(path).name}: no variants")
+    for variant, files in variants.items():
+        if not isinstance(files, list) or not files:
+            raise ValueError(f"{Path(path).name}: variant {variant} has no files")
+        for item in files:
+            ok = (isinstance(item, dict) and isinstance(item.get("file"), str) and item["file"]
+                  and "/" not in item["file"] and "\\" not in item["file"] and isinstance(item.get("bytes"), int)
+                  and item["bytes"] > 0 and isinstance(item.get("sha256"), str) and len(item["sha256"]) == 64)
+            if not ok:
+                raise ValueError(f"{Path(path).name}: variant {variant} has a file without its name, bytes or sha256")
+    return data
+
+
+def engine_stamp(engine_dir: Path) -> dict[str, Any] | None:
+    """What the engine folder says it holds (`ENGINE_STAMP`: ``tag`` and ``variant``); None without a readable one."""
+    try:
+        data = json.loads((Path(engine_dir) / ENGINE_STAMP).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str) -> bool:
+    """Whether *engine_dir* holds the pinned release in *variant* (its stamp says so, and llama-server.exe is there)."""
+    stamp = engine_stamp(engine_dir) or {}
+    return (stamp.get("tag") == pin["tag"] and stamp.get("variant") == variant
+            and (Path(engine_dir) / llama_server.EXE_NAME).is_file())
+
+
+def _unpack(archive: Path, folder: Path) -> None:
+    """*archive* into *folder*; an archive with a name that would land outside it (an absolute path, a drive, ``..``)
+    is refused before anything of it is unpacked."""
+    root = folder.resolve()
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            name = info.filename.replace("\\", "/")
+            outside = (name.startswith("/") or ":" in name or ".." in name.split("/")
+                       or not (root / name).resolve().is_relative_to(root))
+            if outside:
+                raise OSError(f"{archive.name} holds a file outside its folder ({info.filename}); nothing was unpacked")
+        zf.extractall(folder)
+
+
+def prune_engine(folder: Path) -> list[str]:
+    """Every program in *folder* that TASlation never runs deleted: every ``.exe`` but llama-server.exe (the release
+    comes with about 25 other tools, a server for remote computation among them). The DLLs, the licence files and
+    everything else stay. The names deleted."""
+    gone = []
+    for path in sorted(Path(folder).rglob("*")):
+        if path.is_file() and path.suffix.lower() == ".exe" and path.name.lower() != llama_server.EXE_NAME.lower():
+            path.unlink()
+            gone.append(path.name)
+    return gone
+
+
+class EngineInUse(OSError):
+    """The engine folder could not be moved: a program in it runs (TASlation, or a server it left running)."""
+
+
+def _swap_engine(new: Path, engine_dir: Path, old: Path, keep_previous: Path | None) -> None:
+    """*new* put in place as *engine_dir*: the engine there moved aside first - to *keep_previous* (update.ps1's way
+    back, ``.previous\\engine``) when given and free, else to *old*, deleted after - and put back when *new* cannot
+    take its place. `EngineInUse` when the engine there cannot be moved."""
+    aside: Path | None = None
+    if engine_dir.exists():
+        aside = keep_previous if keep_previous is not None and not keep_previous.exists() else old
+        if aside == old and old.exists():
+            shutil.rmtree(old)
+        aside.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(engine_dir, aside)
+        except OSError as e:
+            raise EngineInUse(f"the translation program in {engine_dir} is in use ({e.strerror or e}): close "
+                              "TASlation and run this again") from e
+    try:
+        os.replace(new, engine_dir)
+    except OSError:
+        if aside is not None:
+            os.replace(aside, engine_dir)
+        raise
+    if aside == old:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None = None,
+                   keep_previous: Path | None = None, keep_partial: bool = False,
+                   cancel: threading.Event | None = None) -> int:
+    """The translation program in *variant* ("cpu", "cuda") of the release the pin file names (`read_engine_pin`),
+    installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks): each of the variant's files
+    downloaded into `ENGINE_DOWNLOADS` (taken up from where it stopped) and checked against its pinned size and SHA-256
+    before anything is unpacked, all of them unpacked together into `ENGINE_NEW`, the programs TASlation never runs
+    deleted (`prune_engine`), llama-server.exe (and for "cuda" ggml-cuda.dll) looked for, the release and variant
+    written into it (`ENGINE_STAMP`), and only then put in place (`_swap_engine`; the engine there goes to
+    *keep_previous* when given, update.ps1's way back). An engine that is the pinned release in *variant* already is
+    left as it is. The downloads are deleted at the end; after a failure with *keep_partial* (install.ps1's attempts)
+    they stay for the next try, unless the server refused them. The exit code: 0, 1, CANCELLED, NO_ROOM, REFUSED."""
+    app_dir = Path(app_dir)
+    pin_file = Path(pin_path) if pin_path else app_dir / ENGINE_PIN
+    try:
+        pin = read_engine_pin(pin_file)
+    except (OSError, ValueError) as e:
+        print(f"The translation program was not installed: its pin file cannot be read ({e}).")
+        return 1
+    if variant not in pin["variants"]:
+        print(f"The translation program was not installed: {pin_file.name} has no variant {variant!r}.")
+        return 1
+    files = pin["variants"][variant]
+    engine_dir = app_dir / llama_server.ENGINE_FOLDER
+    what = f"the translation program (llama.cpp {pin['tag']}, {variant})"
+    if engine_current(engine_dir, pin, variant):
+        print(f"{_say_first(what)} is already installed.")
+        return 0
+    total = sum(item["bytes"] for item in files)
+    short = _room(total * (1 + ENGINE_UNPACKED_FACTOR) / 1e9 + 0.1, app_dir)
+    if short:
+        print(f"Too little disk space for {what}: {short}. Nothing was downloaded.")
+        return tinstall.NO_ROOM
+    downloads = app_dir / ENGINE_DOWNLOADS
+    new = app_dir / ENGINE_NEW
+    cancel = cancel or threading.Event()
+    try:
+        downloads.mkdir(parents=True, exist_ok=True)
+        archives = []
+        for item in files:
+            target = downloads / item["file"]
+            whole = (target.is_file() and target.stat().st_size == item["bytes"]
+                     and sha256_of(target) == item["sha256"])
+            if not whole:
+                target.unlink(missing_ok=True)
+                print(f"Downloading {item['file']} ({item['bytes'] / 1e6:,.0f} MB) from llama.cpp's release "
+                      f"{pin['tag']} ...", flush=True)
+                _download_checked(pin["base_url"] + item["file"], target, item["bytes"], item["sha256"], cancel, 10)
+            archives.append(target)
+        if new.exists():
+            shutil.rmtree(new)
+        new.mkdir(parents=True)
+        for archive in archives:
+            _unpack(archive, new)
+        pruned = prune_engine(new)
+        _say(f"Left out {len(pruned)} programs TASlation never runs: {', '.join(pruned) or 'none'}")
+        exe = new / llama_server.EXE_NAME
+        if not exe.is_file():
+            raise OSError(f"the release's files hold no {llama_server.EXE_NAME} at their top")
+        if variant == "cuda" and llama_server.find_backend(exe) is None:
+            raise OSError(f"the release's files hold no {llama_server.BACKEND_DLL}")
+        stamp = {"tag": pin["tag"], "variant": variant, "files": [item["file"] for item in files],
+                 "installed": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        (new / ENGINE_STAMP).write_text(json.dumps(stamp, indent=1) + "\n", encoding="utf-8")
+        _swap_engine(new, engine_dir, app_dir / ENGINE_OLD, keep_previous)
+    except (Cancelled, KeyboardInterrupt):
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.rmtree(downloads, ignore_errors=True)
+        print("Stopped: nothing was left behind.")
+        return tinstall.CANCELLED
+    except (OSError, http.client.HTTPException, zipfile.BadZipFile) as e:
+        shutil.rmtree(new, ignore_errors=True)
+        refused = refused_code(e)
+        if refused is not None:
+            shutil.rmtree(downloads, ignore_errors=True)
+            print(refused_text(_say_first(what), refused))
+            return tinstall.REFUSED
+        if keep_partial and not isinstance(e, EngineInUse):
+            print(f"{_say_first(what)} was not installed: {e}. What was downloaded is kept, and the next try goes on "
+                  "from there.")
+        else:
+            shutil.rmtree(downloads, ignore_errors=True)
+            print(f"{_say_first(what)} was not installed: {e}.")
+        return 1
+    shutil.rmtree(downloads, ignore_errors=True)
+    print(f"{_say_first(what)} is installed.")
+    return 0
+
+
+def check_engine(app_dir: Path) -> None:
+    """--check: what the engine folder holds against the pin file (no network; nothing read but the stamp)."""
+    engine_dir = Path(app_dir) / llama_server.ENGINE_FOLDER
+    try:
+        pin = read_engine_pin(Path(app_dir) / ENGINE_PIN)
+    except (OSError, ValueError) as e:
+        print(f"Translation program: the pin file cannot be read ({e})")
+        return
+    stamp = engine_stamp(engine_dir)
+    if not (engine_dir / llama_server.EXE_NAME).is_file():
+        print(f"Translation program: not installed (no {llama_server.EXE_NAME} in {engine_dir})")
+    elif stamp is None:
+        print(f"Translation program: {engine_dir}, of no known release")
+    else:
+        newer = "" if stamp.get("tag") == pin["tag"] else f"; this version of TASlation names {pin['tag']}"
+        print(f"Translation program: llama.cpp {stamp.get('tag')} ({stamp.get('variant')}){newer}")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--models-dir", type=Path, default=None,
                     help=f"where to put the models (default: {default_models_dir()}; env TASLATION_MODELS_DIR)")
-    ap.add_argument("--check", action="store_true", help="only verify what is installed (no network)")
+    ap.add_argument("--check", action="store_true",
+                    help="only verify what is installed (no network; the translation models' checksums are read)")
     ap.add_argument("--skip-ocr", action="store_true", help="do not download the OCR models")
     ap.add_argument("--skip-page-models", action="store_true", help="do not download the layout and inpainting models")
     ap.add_argument("--agreed", action="store_true", help=argparse.SUPPRESS)  # install.ps1: the person has agreed there
@@ -746,18 +882,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fonts", action="store_true",
                     help="also download Noto Sans (OFL-1.1) for Chinese, Korean, Thai, Arabic, Hebrew, Hindi, Bengali, "
                          "Cyrillic, Greek and Vietnamese targets (~55 MB)")
-    ap.add_argument("--ollama-model", metavar="NAME", nargs="?", const=AUTO,
-                    help="also run `ollama pull NAME`; without NAME (or with \"auto\"), install the translator model "
-                         "the configured target language needs (as --translator-for)")
     ap.add_argument("--translator-for", metavar="LANGUAGE",
-                    help="only install the translator model for translating into LANGUAGE (English, Turkish, ...): "
+                    help="only install the translation model for translating into LANGUAGE (English, Turkish, ...): "
                          "PLaMo 3 Translate 2B, after you agree to its licence, or for Portuguese (Brazil) and Turkish "
                          "Qwen3.5 4B")
+    ap.add_argument("--engine", choices=ENGINE_VARIANTS,
+                    help="only install the translation program (llama.cpp's server, the release engine-pin.json "
+                         "names) in this variant: cuda for an NVIDIA GPU, else cpu")
+    ap.add_argument("--app-dir", type=Path, default=APP_DIR, help=argparse.SUPPRESS)  # (the tests: another folder)
+    # update.ps1's run of install.ps1: the engine replaced goes there (update.cmd -Back puts it back)
+    ap.add_argument("--engine-keep", type=Path, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--plamo-agreed", metavar="WHERE", nargs="?", const="install",
                     help=argparse.SUPPRESS)  # install.ps1 or the window: the person agreed to PLaMo's licence there
     ap.add_argument("--progress", action="store_true", help=argparse.SUPPRESS)  # the window: progress lines, cancel
-    ap.add_argument("--ollama-exe", help=argparse.SUPPRESS)  # install.ps1: the ollama.exe winget just installed
-    # install.ps1, which tries a failed download again: the part of PLaMo's file downloaded so far stays for that try
+    # install.ps1, which tries a failed download again: what was downloaded so far stays for that try
     ap.add_argument("--keep-partial", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     global _brief, _progress
@@ -771,10 +909,13 @@ def main(argv: list[str] | None = None) -> int:
 
     models_dir = (args.models_dir or default_models_dir()).expanduser().resolve()
 
+    if args.engine:
+        return install_engine(args.engine, args.app_dir, keep_previous=args.engine_keep, keep_partial=args.keep_partial)
+
     if args.translator_for:
-        state_dir, url, _language = _settings_for_translator()
-        return install_translator(args.translator_for, models_dir, state_dir, url, args.ollama_exe, args.plamo_agreed,
-                                  _watch_for_cancel(), args.keep_partial)
+        state_dir, setting, _language = _settings_for_translator()
+        return install_translator(args.translator_for, models_dir, state_dir, args.plamo_agreed, _watch_for_cancel(),
+                                  args.keep_partial, setting)
 
     if args.check:
         ok = all([report_dir(model, models_dir) for model in OCR_MODELS])
@@ -783,6 +924,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{paged.dirname}: " + (f"not installed ({', '.join(lacking)}); TASlation works without it" if lacking else "ready"))
         fonts = sorted((models_dir / "fonts").glob("*.ttf")) if (models_dir / "fonts").is_dir() else []
         print(f"Fonts in {models_dir / 'fonts'}: {', '.join(f.name for f in fonts) or '(none; system fonts will be used)'}")
+        check_translators(models_dir)
+        check_engine(args.app_dir)
         return 0 if ok else 1
 
     _say("TASlation model setup - this step uses the network; nothing else in TASlation does.")
@@ -816,12 +959,6 @@ def main(argv: list[str] | None = None) -> int:
             return tinstall.REFUSED
         print(f"The download failed: {e}. Check the network and the disk space, and run this again.")
         return 1
-    if args.ollama_model and is_auto(args.ollama_model):
-        state_dir, url, language = _settings_for_translator()
-        if install_translator(language, models_dir, state_dir, url, args.ollama_exe, args.plamo_agreed) != 0:
-            return 1
-    elif args.ollama_model:
-        pull_ollama(args.ollama_model)
     _say("\nDone. You can go offline now; TASlation itself never needs the network again.")
     return 0
 

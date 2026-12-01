@@ -82,8 +82,9 @@ sys.addaudithook(_usual_port_refused)
 
 
 def _installed_ollama() -> frozenset[str]:
-    """This computer's own ollama.exe, where `translator_install.find_ollama` looks -
-    found before any test changes the environment (on the runners none: Ollama is not installed there)."""
+    """This computer's own ollama.exe, where TASlation 1.x looked for it (install.ps1's migration from 1.x still runs
+    it, to remove 1.x's models) - found before any test changes the environment (on the runners none: Ollama is not
+    installed there)."""
     import os
     import shutil
 

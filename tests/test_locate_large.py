@@ -446,7 +446,7 @@ def test_plamos_request_beside_a_page_keeps_nothing(settings):
             self.wfile.write(body)
 
         def do_GET(self):
-            self._send({"models": [{"name": PLAMO.ollama_name + ":latest"}]})
+            self._send({"models": [{"name": PLAMO.id + ":latest"}]})
 
         def do_POST(self):
             payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))

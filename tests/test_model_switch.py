@@ -1,8 +1,7 @@
-"""The window's offer of the translator model a language needs (`ui.model_switch`): the question in plain words (the
-size to download, the room freed), PLaMo's licence agreed to first, a model the person had before asked about on its
-own with keeping it the default, the language put back after a no, the setup check's ``translator.model_missing``
-leading to the offer once; and the two dialogs (`ui.dialogs.translator_model`), TASlation's
-own, no system message box."""
+"""The window's offer of the translation model a language needs (`ui.model_switch`): the question in plain words (the
+size to download, the room freed), PLaMo's licence agreed to first, the model no longer needed removed after the
+install, the language put back after a no, the setup check's ``translator.model_missing`` leading to the offer once;
+and the two dialogs (`ui.dialogs.translator_model`), TASlation's own, no system message box."""
 
 from __future__ import annotations
 
@@ -36,8 +35,7 @@ class Window(ms.ModelSwitchMixin):
     """The parts of the window the offer uses: the settings, the "To:" box, the status line, `after`."""
 
     def __init__(self, tmp: Path, models: list[str] | None, language: str = "English"):
-        self.settings = SimpleNamespace(translator_model="auto", state_dir=tmp / "state", models_dir=tmp / "models",
-                                        ollama_url="http://127.0.0.1:11434")
+        self.settings = SimpleNamespace(translator_model="auto", state_dir=tmp / "state", models_dir=tmp / "models")
         self.models = models
         self.lang_var = Var(language)
         self.statuses: list[str] = []
@@ -63,8 +61,10 @@ class Window(ms.ModelSwitchMixin):
 @pytest.fixture
 def boxes(monkeypatch):
     """The questions asked and told (answered from ``answers`` by a piece of their text, else no), the licence (agreed
-    or not), the install (its outcome; *after* run as the dialog runs it)."""
-    seen = SimpleNamespace(asked=[], told=[], answers={}, agree=True, outcome="done", installs=[], removed=[])
+    or not), the install (its outcome; *after* run as the dialog runs it), the models removed (``removable`` False:
+    their files are held)."""
+    seen = SimpleNamespace(asked=[], told=[], answers={}, agree=True, outcome="done", installs=[], removed=[],
+                           removable=True)
 
     def ask(_parent, text, yes=None, no=None, *, no_first=False, **_k):
         seen.asked.append((text, yes, no, no_first))
@@ -87,16 +87,17 @@ def boxes(monkeypatch):
     monkeypatch.setattr(ms, "tell", tell)
     monkeypatch.setattr(ms, "LicenceDialog", Licence)
     monkeypatch.setattr(ms, "InstallDialog", Install)
-    monkeypatch.setattr(ti, "find_ollama", lambda: "ollama.exe")
-    monkeypatch.setattr(ti, "remove_model", lambda exe, name, state_dir, url=None: seen.removed.append(name) or True)
+
+    def remove(model, models_dir):
+        if seen.removable:
+            seen.removed.append(model.id)
+        return seen.removable
+
+    monkeypatch.setattr(ti, "remove_model", remove)
     return seen
 
 
-PLAMO_TAG = PLAMO.id + ":latest"
-
-
-def test_from_qwen_of_taslation_s_to_plamo_one_question_and_the_licence(tmp_path, boxes):
-    ti.mark_installed(tmp_path / "state", QWEN)
+def test_from_qwen_to_plamo_one_question_and_the_licence(tmp_path, boxes):
     w = Window(tmp_path, [QWEN.id], "English")
     boxes.answers = {"needs the translation model": True}
     assert w._translator_ready("English", "Turkish")
@@ -110,37 +111,28 @@ def test_from_qwen_of_taslation_s_to_plamo_one_question_and_the_licence(tmp_path
     assert w.statuses[-1].startswith("PLaMo 3 Translate 2B is installed.") and "Qwen3.5 4B was removed" in w.statuses[-1]
 
 
-def test_a_qwen_the_person_had_is_asked_about_and_kept_by_default(tmp_path, boxes):
+def test_a_model_file_still_held_is_not_said_to_be_removed(tmp_path, boxes):
+    """(a server of another TASlation serving it: the file stays, and the status line does not say it went)"""
     w = Window(tmp_path, [QWEN.id], "English")
     boxes.answers = {"needs the translation model": True}
+    boxes.removable = False
     assert w._translator_ready("English", "Turkish")
-    offer, theirs = boxes.asked
-    assert "is then removed" not in offer[0]
-    assert "was on this computer before TASlation installed anything" in theirs[0]
-    assert theirs[1:] == ("Remove it", "Keep it", True)  # Keep it has the focus
-    assert boxes.removed == []  # (no answer: kept)
-    assert "was removed" not in w.statuses[-1]
-
-
-def test_its_own_yes_removes_the_person_s_model(tmp_path, boxes):
-    w = Window(tmp_path, [QWEN.id], "English")
-    boxes.answers = {"needs the translation model": True, "before TASlation": True}
-    assert w._translator_ready("English", "Turkish")
-    assert boxes.removed == [QWEN.id]
+    assert len(boxes.asked) == 1 and boxes.removed == []
+    assert w.statuses[-1].startswith("PLaMo 3 Translate 2B is installed.") and "was removed" not in w.statuses[-1]
 
 
 def test_to_turkish_plamo_goes_with_the_one_yes_and_no_licence(tmp_path, boxes):
-    w = Window(tmp_path, [PLAMO_TAG], "Turkish")
+    w = Window(tmp_path, [PLAMO.id], "Turkish")
     boxes.answers = {"needs the translation model": True}
     boxes.agree = False  # (never shown: Qwen has no licence step)
     assert w._translator_ready("Turkish", "English")
     assert "Qwen3.5 4B" in boxes.asked[0][0] and "about 2.7 GB" in boxes.asked[0][0]
     assert "PLaMo 3 Translate 2B is not needed for Turkish" in boxes.asked[0][0]
-    assert boxes.removed == [PLAMO_TAG] and len(boxes.asked) == 1
+    assert boxes.removed == [PLAMO.id] and len(boxes.asked) == 1
 
 
 def test_a_no_puts_the_language_before_back(tmp_path, boxes):
-    w = Window(tmp_path, [PLAMO_TAG], "Turkish")
+    w = Window(tmp_path, [PLAMO.id], "Turkish")
     assert not w._translator_ready("Turkish", "English")
     assert w.lang_var.get() == "English" and w.kept == ["English"]
     assert w.statuses == ["The language stays English: Turkish needs Qwen3.5 4B, which is not installed."]
@@ -148,7 +140,7 @@ def test_a_no_puts_the_language_before_back(tmp_path, boxes):
 
 
 def test_a_no_with_nothing_to_go_back_to_says_translation_is_off(tmp_path, boxes):
-    w = Window(tmp_path, ["gemma3:4b"], "German")
+    w = Window(tmp_path, [], "German")
     assert not w._translator_ready("German", "French")  # French has no model either
     assert w.lang_var.get() == "German"
     assert w.statuses[-1].startswith("Translation is off: German needs PLaMo 3 Translate 2B")
@@ -183,8 +175,8 @@ def test_one_offer_when_the_box_and_the_setup_check_both_find_the_model_missing(
     assert len(boxes.asked) == 1
 
 
-def test_a_model_of_the_person_s_own_in_the_settings_is_never_offered(tmp_path, boxes):
-    w = Window(tmp_path, ["gemma3:4b"], "English")
+def test_a_model_taslation_does_not_know_in_the_settings_is_never_offered(tmp_path, boxes):
+    w = Window(tmp_path, [], "English")
     w.settings.translator_model = "gemma3:4b"
     assert w._translator_ready("Turkish", "English")
     w._model_missing_seen([_missing("Turkish")])
@@ -206,7 +198,7 @@ def test_a_licence_agreed_before_is_not_shown_again(tmp_path, boxes, monkeypatch
                                            ("no_room", "too little disk space"),
                                            ("refused", "Trying again will not help: update TASlation")])
 def test_an_install_that_did_not_end_well_says_so_and_puts_the_language_back(tmp_path, boxes, outcome, said):
-    w = Window(tmp_path, [PLAMO_TAG], "Turkish")
+    w = Window(tmp_path, [PLAMO.id], "Turkish")
     boxes.answers = {"needs the translation model": True}
     boxes.outcome = outcome
     assert not w._translator_ready("Turkish", "English")
@@ -216,8 +208,8 @@ def test_an_install_that_did_not_end_well_says_so_and_puts_the_language_back(tmp
         assert "network" not in boxes.told[-1] and "issues page" in boxes.told[-1]
 
 
-def test_a_model_that_is_there_or_an_ollama_that_does_not_answer_asks_nothing(tmp_path, boxes):
-    assert Window(tmp_path, [PLAMO_TAG])._translator_ready("French", "English")
+def test_a_model_that_is_there_or_a_models_folder_not_looked_at_asks_nothing(tmp_path, boxes):
+    assert Window(tmp_path, [PLAMO.id])._translator_ready("French", "English")
     assert Window(tmp_path, None)._translator_ready("Turkish", "English")  # (the request will say what is wrong)
     assert boxes.asked == []
 
@@ -230,7 +222,7 @@ def _missing(language: str) -> Message:
 
 
 def test_the_setup_check_leads_to_the_offer_once(tmp_path, boxes):
-    w = Window(tmp_path, ["gemma3:4b"], "English")
+    w = Window(tmp_path, [], "English")
     w._model_missing_seen([_missing("English")])
     w._model_missing_seen([_missing("English")])
     assert len(w.later) == 1
@@ -327,25 +319,26 @@ def _wait(dialog, root, seconds=10.0):
 
 
 def test_the_install_dialog_shows_how_far_and_ends_with_the_outcome(hidden_root):
-    gb = ti.PLAMO_BYTES
+    gb = PLAMO.size_bytes
     installer = FakeInstaller([{"phase": "download", "done": gb // 2, "total": gb}, {"phase": "check"},
-                               {"phase": "import"}])
+                               {"phase": "done"}])
     after = []
     dialog = tm.InstallDialog(hidden_root, "PLaMo 3 Translate 2B", installer, after=lambda: after.append(1) or True)
     _wait(dialog, hidden_root)
     assert not dialog.winfo_exists() and dialog.outcome.state == "done" and dialog.after_result is True
-    assert dialog.lines == ["Downloading PLaMo 3 Translate 2B: 0.9 of 1.8 GB", "Checking the download...",
-                            "Putting PLaMo 3 Translate 2B into Ollama..."]
+    assert dialog.lines == ["Downloading PLaMo 3 Translate 2B: 0.9 of 1.8 GB", "Checking the download..."]
 
 
 def test_cancel_stops_the_install_and_the_dialog_waits_for_its_cleanup(hidden_root):
-    installer = FakeInstaller([{"phase": "pull", "done": 300, "total": 1000}], hold=threading.Event())
+    total = QWEN.size_bytes
+    installer = FakeInstaller([{"phase": "download", "done": total * 3 // 10, "total": total}],
+                              hold=threading.Event())
     dialog = tm.InstallDialog(hidden_root, "Qwen3.5 4B", installer, after=lambda: pytest.fail("after a cancel"))
     hidden_root.update()
     dialog.cancel_btn.invoke()
     assert installer.cancelled.is_set() and str(dialog.cancel_btn.cget("state")) == "disabled"
     _wait(dialog, hidden_root)
-    assert dialog.outcome.state == "cancelled" and dialog.lines[0] == "Downloading Qwen3.5 4B: 30 %"
+    assert dialog.outcome.state == "cancelled" and dialog.lines[0] == "Downloading Qwen3.5 4B: 0.8 of 2.7 GB"
 
 
 def test_the_dialogs_are_taslation_s_own():

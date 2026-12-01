@@ -126,7 +126,7 @@ def test_it_runs_for_a_ci_branch_main_or_by_hand_with_read_only_rights_and_bound
             assert "inputs." not in step.get("run", ""), step.get("name")
 
 
-def test_ollama_comes_from_its_pinned_release_checked_and_unpacked_where_taslation_looks(tmp_path, monkeypatch):
+def test_ollama_comes_from_its_pinned_release_checked_and_unpacked_where_its_installer_puts_it():
     wf = _workflow()
     pinned = wf["env"]["OLLAMA_PINNED"]
     assert pinned == "v0.40.17" == _on(wf)["workflow_dispatch"]["inputs"]["ollama_version"]["default"]
@@ -148,18 +148,10 @@ def test_ollama_comes_from_its_pinned_release_checked_and_unpacked_where_taslati
     assert "Start-Process" not in helpers and "OllamaSetup" not in helpers
     assert "$OllamaHome.TrimEnd('\\') + '\\'" in helpers
     assert "$OllamaHome = Join-Path $env:LOCALAPPDATA 'Programs\\Ollama'" in helpers
-    # ... where the translator's install looks for ollama.exe
+    # ... where Ollama's own installer puts it
     paths = {s["with"]["path"] for job in wf["jobs"] for s in _steps(job, wf)
              if s.get("uses", "").startswith("actions/cache") and "program_key" in s["with"]["key"]}
     assert paths == {"~/AppData/Local/Programs/Ollama"}
-    from taslation import translator_install
-
-    exe = tmp_path / "Programs" / "Ollama" / "ollama.exe"
-    exe.parent.mkdir(parents=True)
-    exe.write_bytes(b"")
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    monkeypatch.setattr(shutil, "which", lambda name: None)
-    assert translator_install.find_ollama() == str(exe)
 
 
 def test_the_caches_are_made_on_main_only_and_read_elsewhere():

@@ -1,0 +1,17 @@
+{
+ "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, else cpu); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets).",
+ "tag": "b12894",
+ "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12894/",
+ "variants": {
+  "cpu": [
+   {"file": "llama-b12894-bin-win-cpu-x64.zip", "bytes": 25430926,
+    "sha256": "98ce6d0a8b081afd9fc5b89f2af9ead030fc4ea9d54957eddd778e573c7ae52f"}
+  ],
+  "cuda": [
+   {"file": "llama-b12894-bin-win-cuda-13.5-x64.zip", "bytes": 234052424,
+    "sha256": "a8fdf61ce0a9db79844be792d74a1e660f19dcffa6cd1a0d1140637e89e1c170"},
+   {"file": "cudart-llama-bin-win-cuda-13.5-x64.zip", "bytes": 426314199,
+    "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"}
+  ]
+ }
+}

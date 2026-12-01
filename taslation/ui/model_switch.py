@@ -1,14 +1,15 @@
-"""The translator model the target language needs, offered by the window (a part of `app.App`): only one of PLaMo 3
+"""The translation model the target language needs, offered by the window (a part of `app.App`): only one of PLaMo 3
 Translate 2B and Qwen3.5 4B is installed at a time (`translator_install`). When the "To:" box is left with a language
 whose model is not installed (`_translator_ready`), or a setup check says so (``translator.model_missing``,
 `_model_missing_seen`), the window asks, in plain words, whether to download it (its size) and to remove the one no
-longer needed (the room freed); a model TASlation did not install is the person's own and is asked about on its own,
-keeping it the default. PLaMo's licence is agreed to first (`LicenceDialog`), and the install runs with how far it
-is and Cancel (`InstallDialog`). A no puts the language back when the one before still has its model, else the
+longer needed (the room freed: every model file under ``models\\translators`` is TASlation's own). PLaMo's licence is
+agreed to first (`LicenceDialog`), and the install runs with how far it is and Cancel (`InstallDialog`); the model no
+longer needed is removed after it (`translator_install.remove_model`, which first stops this window's translation
+program when it serves that file). A no puts the language back when the one before still has its model, else the
 status line says that translating is off and why.
 
 One offer at a time, and one per language: the "To:" box and the setup check that follows it (`JobsMixin._follow_target`) find the same missing model, and only the first
-asks. A setting ``translator_model`` naming a model of the person's own is theirs: nothing is offered then
+asks. A setting ``translator_model`` naming a model TASlation does not know: nothing is offered then
 (`translator_install.plan`).
 
 The setup banner's Download model (`download_model`) makes the same offer for the language in the "To:" box
@@ -40,18 +41,11 @@ def offer_text(switch: tinstall.Switch) -> str:
     text = _("Translating into {language} needs the translation model {model}, which is not on this computer yet. TASlation can download it now: about {size} GB.").format(
         language=_shown(switch.language), model=tinstall.shown_name(switch.needed),
         size=tinstall.size_text(switch.needed.size_gb))
-    if switch.unneeded is not None and switch.ours:
+    if switch.unneeded is not None:
         text += "\n\n" + _("{old} is not needed for {language} and is then removed, which frees about {freed} GB.").format(
             old=tinstall.shown_name(switch.unneeded), language=_shown(switch.language),
             freed=tinstall.size_text(switch.freed_gb))
     return text
-
-
-def theirs_text(switch: tinstall.Switch) -> str:
-    assert switch.unneeded is not None
-    return _("{old} was on this computer before TASlation installed anything, and {language} does not need it. Remove it too, to free about {freed} GB?").format(
-        old=tinstall.shown_name(switch.unneeded), language=_shown(switch.language),
-        freed=tinstall.size_text(switch.freed_gb))
 
 
 class ModelSwitchMixin:
@@ -80,7 +74,7 @@ class ModelSwitchMixin:
         return self._offer_switch(switch, before)
 
     def _plan(self, language: str) -> tinstall.Switch | None:
-        return tinstall.plan(language, self._models_now(), Path(self.settings.state_dir), self.settings.translator_model)
+        return tinstall.plan(language, self._models_now(), self.settings.translator_model)
 
     def download_model(self) -> None:
         """The setup banner's Download model: the offer for the language in the "To:" box (`_offer_switch`: its size,
@@ -127,8 +121,8 @@ class ModelSwitchMixin:
             self._offer_switch(switch, None)
 
     def _offer_switch(self, switch: tinstall.Switch, before: str | None) -> bool:
-        """The offer of *switch*: the question, PLaMo's licence when it was not agreed to yet, whether to remove a
-        model of the person's own, then the install and the removal. Whether the model is there now."""
+        """The offer of *switch*: the question, PLaMo's licence when it was not agreed to yet, then the install and the
+        removal of the model no longer needed. Whether the model is there now."""
         state = self._model_state()
         state["asked"].add(switch.language)
         state["offered"].add(switch.language)
@@ -137,18 +131,17 @@ class ModelSwitchMixin:
             agreed = self._agreed_to(switch)
         finally:
             state["offering"] = False
-        if agreed is None:
+        if not agreed:
             self._switch_declined(switch, before)
             return False
-        remove = agreed
         state_dir = Path(self.settings.state_dir)
         name = tinstall.shown_name(switch.needed)
         installer = tinstall.Installer(switch.language, self.settings.models_dir, state_dir, settings=self.settings)
         after = None
-        if remove and switch.unneeded is not None:
+        unneeded = switch.unneeded
+        if unneeded is not None:
             def after() -> bool:
-                exe = tinstall.find_ollama()
-                return bool(exe) and tinstall.remove_model(exe, switch.unneeded_name, state_dir)
+                return tinstall.remove_model(unneeded, self.settings.models_dir)
         state["installing"] = True
         try:
             dialog = InstallDialog(self, name, installer, after)
@@ -180,21 +173,19 @@ class ModelSwitchMixin:
             threading.Thread(target=recheck, name="taslation-setup-check", daemon=True).start()
         return True
 
-    def _agreed_to(self, switch: tinstall.Switch) -> bool | None:
-        """The questions before an install: the offer, PLaMo's licence when it was not agreed to yet, and whether to
-        remove the person's own model. None for a no; else whether the one no longer needed goes."""
+    def _agreed_to(self, switch: tinstall.Switch) -> bool:
+        """The questions before an install: the offer (whose yes also removes the model no longer needed) and PLaMo's
+        licence when it was not agreed to yet. Whether both were yes."""
         state_dir = Path(self.settings.state_dir)
         if not ask(self, offer_text(switch), _("Download"), _("Not now")):
-            return None
+            return False
         if switch.needed.id == tinstall.PLAMO.id and not tinstall.has_agreed(state_dir):
             dialog = LicenceDialog(self)
             self.wait_window(dialog)
             if not dialog.agreed:
-                return None
+                return False
             tinstall.record_agreement(state_dir, "window")
-        if switch.unneeded is not None and not switch.ours:
-            return ask(self, theirs_text(switch), _("Remove it"), _("Keep it"), no_first=True)
-        return switch.ours
+        return True
 
     def _off_text(self, language: str) -> str:
         model = tinstall.shown_name(tinstall.model_for_language(language))
@@ -208,7 +199,7 @@ class ModelSwitchMixin:
         models = self._models_now()
         stand_in = choose(self.settings.translator_model, switch.language, models).problem
         back = before and before != switch.language and tinstall.plan(
-            before, models, Path(self.settings.state_dir), self.settings.translator_model) is None
+            before, models, self.settings.translator_model) is None
         if code_of(stand_in) == OTHER_MODEL:  # translating is not off: the banner says the same
             self.status(stand_in)
         elif back:

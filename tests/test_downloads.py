@@ -3,6 +3,7 @@ file taken up from where it stopped (HTTP Range) - after a dropped connection in
 earlier run left - with its checksum over the whole of it; a server that ignores Range starts the file anew."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
 import io
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from taslation import translator_install as ti
+from taslation.translate.models import PLAMO, model_path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = bytes(range(256)) * 400  # 102,400 bytes
@@ -225,31 +227,34 @@ def test_the_window_s_run_gets_no_progress_text_of_ours(sm, server, tmp_path, ca
     assert "%" not in capsys.readouterr().out
 
 
-# ---- PLaMo: taken up again, its checksum over the whole file
+# ---- a translation model: taken up again, its checksum over the whole file
 
 @pytest.fixture
-def plamo(server, monkeypatch, tmp_path):
+def plamo(sm, server, monkeypatch, tmp_path):
+    """PLaMo's licence text and file on the small server, pinned to them (`setup_models.PLAMO`)."""
     licence = b"licence\n"
-    server.files.update({"LICENSE/en": licence, ti.PLAMO_FILE: DATA})
-    monkeypatch.setattr(ti, "plamo_url", lambda name: server.url(name))
+    server.files.update({"LICENSE/en": licence, PLAMO.file: DATA})
+    monkeypatch.setattr(ti, "model_url", lambda model, name=None: server.url(name or model.file))
     monkeypatch.setattr(ti, "PLAMO_LICENCE_FILES", (("LICENSE/en", hashlib.sha256(licence).hexdigest(), "LICENSE"),))
-    monkeypatch.setattr(ti, "PLAMO_BYTES", len(DATA))
-    monkeypatch.setattr(ti, "PLAMO_SHA256", hashlib.sha256(DATA).hexdigest())
+    monkeypatch.setattr(sm, "PLAMO", dataclasses.replace(PLAMO, size_bytes=len(DATA),
+                                                         sha256=hashlib.sha256(DATA).hexdigest()))
     return server
 
 
 def test_plamo_taken_up_after_a_drop_passes_its_checksum(sm, plamo, tmp_path, capsys):
     plamo.drops = [40_000]
     gguf = sm.download_plamo(tmp_path / "models", threading.Event())
+    assert gguf == model_path(PLAMO, tmp_path / "models")
     assert gguf.read_bytes() == DATA and not list(gguf.parent.glob("*.part"))
-    assert [r for p, r in plamo.asked if p == ti.PLAMO_FILE] == [None, "bytes=40000-"]
+    assert (gguf.parent / "LICENSE").read_bytes() == b"licence\n"
+    assert [r for p, r in plamo.asked if p == PLAMO.file] == [None, "bytes=40000-"]
     assert "the connection broke off" in capsys.readouterr().out
 
 
 def test_plamo_from_a_part_of_another_file_fails_its_checksum_and_is_removed(sm, plamo, tmp_path):
-    folder = ti.plamo_dir(tmp_path / "models")
+    folder = ti.model_dir(PLAMO, tmp_path / "models")
     folder.mkdir(parents=True)
-    (folder / (ti.PLAMO_FILE + ".part")).write_bytes(b"\x00" * 50_000)  # not the start of this file
+    (folder / (PLAMO.file + ".part")).write_bytes(b"\x00" * 50_000)  # not the start of this file
     with pytest.raises(OSError, match="failed its checksum"):
         sm.download_plamo(tmp_path / "models", threading.Event())
     assert not list(folder.glob("*.part")) and not list(folder.glob("*.gguf"))
@@ -260,40 +265,6 @@ def test_plamo_s_progress_says_percent_and_mb(sm, plamo, tmp_path, capsys, monke
     sm.download_plamo(tmp_path / "models", threading.Event())
     shown = [line for line in capsys.readouterr().out.splitlines() if "%" in line]
     assert shown[-1] == "  100 %  (0.1 of 0.1 MB)" and len(shown) >= 15  # (every 5 %)
-
-
-# ---- ollama's own progress in install.ps1's run
-
-def test_the_installer_s_run_shows_ollama_s_percent_and_mb(sm, capsys, monkeypatch):
-    monkeypatch.setattr(sm, "_brief", True)
-    seen = sm._ollama_progress("pull")
-    for line in ("pulling manifest", "pulling 4f2b: 10% |##  | 330 MB/3.3 GB", "pulling 4f2b: 10% |##  | 340 MB/3.3 GB",
-                 "pulling 4f2b: 55% |#####| 1.8 GB/3.3 GB", "verifying sha256 digest"):
-        seen(line)
-    seen.end()
-    lines = capsys.readouterr().out.splitlines()
-    assert lines == ["   10 %  (330.0 of 3,300.0 MB)", "   55 %  (1,800.0 of 3,300.0 MB)"]
-
-
-def test_by_hand_ollama_s_lines_are_passed_on_as_they_are(sm, capsys, monkeypatch):
-    monkeypatch.setattr(sm, "_brief", False)
-    seen = sm._ollama_progress("pull")
-    seen("pulling 4f2b: 10% 330 MB/3.3 GB")
-    assert capsys.readouterr().out == "  pulling 4f2b: 10% 330 MB/3.3 GB\n"
-
-
-@pytest.mark.parametrize(("text", "sizes"), [
-    ("pulling 4f2b: 45% 1.5 GB/3.3 GB", (1500.0, 3300.0)),
-    ("12 MB / 27 MB", (12.0, 27.0)),
-    ("512 KiB/1 MiB", (0.524288, 1.048576)),
-    ("pulling manifest", None),
-])
-def test_sizes_of_ollama_s_lines(text, sizes):
-    found = ti.sizes_of(text)
-    if sizes is None:
-        assert found is None
-    else:
-        assert found == pytest.approx(sizes)
 
 
 def test_progress_text():

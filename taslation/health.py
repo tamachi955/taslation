@@ -116,14 +116,6 @@ def get(url: str, path: str, timeout: float = 1.0) -> tuple[int, bytes] | None:
         conn.close()
 
 
-def has_model(models: list[str], wanted: str) -> bool:
-    """Whether *wanted* is among *models* (ids, `translate.models.installed_ids`): by its full name, or a name without
-    a tag by any of its tags."""
-    if wanted in models:
-        return True
-    return ":" not in wanted and any(m.split(":", 1)[0] == wanted for m in models)
-
-
 def ocr_available(model_dir: str | Path | None = None) -> bool:
     """Whether the OCR model's files are in *model_dir* (the test `taslation.ocr.charspot` makes before loading; by
     default the folder of the default settings, ``Settings().ocr_model_dir``)."""

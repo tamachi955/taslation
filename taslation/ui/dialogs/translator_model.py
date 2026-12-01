@@ -100,13 +100,8 @@ def phase_text(data: dict[str, Any], model: str) -> str:
     if phase == "download" and total:
         return _("Downloading {model}: {done} of {total} GB").format(model=model, done=f"{done / 1e9:.1f}",
                                                                      total=f"{total / 1e9:.1f}")
-    if phase == "pull":
-        return _("Downloading {model}: {percent} %").format(model=model,
-                                                           percent=int(100 * done / total) if total else 0)
     if phase == "check":
         return _("Checking the download...")
-    if phase == "import":
-        return _("Putting {model} into Ollama...").format(model=model)
     return ""
 
 
@@ -193,7 +188,7 @@ class InstallDialog(tk.Toplevel):
                 self.bar.stop()
                 self.bar.configure(mode="determinate")
             self.bar.configure(value=1000 * min(1.0, done / total))
-        elif data.get("phase") in ("check", "import"):
+        elif data.get("phase") == "check":
             if str(self.bar.cget("mode")) != "indeterminate":
                 self.bar.configure(mode="indeterminate")
                 self.bar.start(15)

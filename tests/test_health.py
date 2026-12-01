@@ -32,11 +32,6 @@ def _settings(tmp_path, model: str = QWEN.id, ocr: bool = True, engine: bool = T
     return s
 
 
-def test_has_model_follows_the_translator():
-    assert health.has_model(["qwen3.5:4b"], "qwen3.5:4b") and health.has_model(["qwen3.5:4b"], "qwen3.5")
-    assert not health.has_model(["qwen3.5:4b"], "qwen3.5:9b") and not health.has_model([], "qwen3.5")
-
-
 def test_a_quick_get_of_the_engine_s_health_and_nothing_listening_told_fast():
     with FakeLlamaServer() as fake:
         netguard.install(allowed_ports={fake.port}, audit_hook=False)  # the look reaches nothing else
