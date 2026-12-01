@@ -63,8 +63,9 @@ MEANT_TO_SHOW = {
         "update.cmd in a console window of its own on purpose (CREATE_NEW_CONSOLE), after the person's Update now: it "
         "shows the update's progress and outlives the window",
     ("errorlog.py", "settle_platform", "platform.uname"):
-        "asked once at the start with subprocess.Popen adding CREATE_NO_WINDOW (`_NoWindow`): the standard library's "
-        "cmd /c ver has no window then, and every later caller - torch's import among them - gets the kept answer",
+        "asked once at the start with subprocess.Popen adding CREATE_NO_WINDOW (`no_window_popen`): the standard "
+        "library's cmd /c ver has no window then, and every later caller - torch's import among them - gets the kept "
+        "answer",
 }
 # starts the walk must find, each with nothing missing (the walk is not blind)
 KNOWN_QUIET = frozenset({("llama_server.py", "_spawn", "subprocess.Popen"),

@@ -413,24 +413,23 @@ def settle_platform() -> None:
     the start, where no console window can come of it: Python asks Windows' WMI, and where WMI does not answer it runs
     ``cmd /c ver`` (``platform._syscmd_ver``) without creation flags, which from the window's pythonw.exe puts a console
     window on the screen (Windows Terminal's, on Windows 11) in front of the viewer. Asked here, that start gets
-    CREATE_NO_WINDOW (subprocess.Popen in place for this one call is `_NoWindow`, which adds it where a caller gives no
-    flags); every later caller - torch's import among them (``platform.machine``) - gets the kept answer and starts
-    nothing. Called by `setup` at the window's start, before TASlation starts a thread; nothing done elsewhere than on
-    Windows."""
+    CREATE_NO_WINDOW (subprocess.Popen in place for this one call is `no_window_popen`, which adds it where a caller
+    gives no flags: a function, whatever subprocess.Popen is); every later caller - torch's import among them
+    (``platform.machine``) - gets the kept answer and starts nothing. Never raises. Called by `setup` at the window's
+    start, before TASlation starts a thread; nothing done elsewhere than on Windows."""
     import subprocess
 
-    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    if sys.platform != "win32" or not no_window:
+    flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if sys.platform != "win32" or not flag:
         return
     plain = subprocess.Popen
 
-    class _NoWindow(plain):  # type: ignore[valid-type, misc]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            if len(args) < 14 and not kwargs.get("creationflags"):  # (creationflags: Popen's 14th argument)
-                kwargs["creationflags"] = no_window
-            super().__init__(*args, **kwargs)
+    def no_window_popen(*args: Any, **kwargs: Any) -> Any:
+        if len(args) < 14 and not kwargs.get("creationflags"):  # (creationflags: Popen's 14th argument)
+            kwargs["creationflags"] = flag
+        return plain(*args, **kwargs)
 
-    subprocess.Popen = _NoWindow  # type: ignore[misc]
+    subprocess.Popen = no_window_popen  # type: ignore[misc, assignment]
     try:
         platform.uname()
     except Exception:  # noqa: BLE001 - nothing kept: a later caller asks as Python does

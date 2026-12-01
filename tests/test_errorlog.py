@@ -239,6 +239,73 @@ def test_the_details_carry_the_offline_guard_s_state_its_address_and_what_it_blo
     assert "Offline guard: off" in errorlog.details_text(Settings(), engine=False).splitlines()
 
 
+FOREIGN_NAME = "fv-az123-456.internal.example"  # (a computer's name as a runner's resolver knows it, never loopback)
+
+
+@pytest.fixture
+def foreign_network(monkeypatch):
+    """The network guard installed as a command installs it (its socket patches and its audit hook), on a computer
+    whose name is not a loopback one and whose resolver answers nothing, as a foreign one would (GitHub's runners'):
+    a call that asks for a lookup is counted by the guard (`netguard.check_host`) before it would fail. The guard's
+    state, its lists of what it blocked and let through emptied for this test alone (other tests of this process may
+    have added to them) and the latter kept."""
+    import socket
+
+    from taslation import netguard
+
+    def unanswered(*_args, **_kwargs):
+        raise socket.gaierror(11001, "no answer (a foreign resolver)")
+
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo"):
+        monkeypatch.setattr(socket, name, unanswered)
+    monkeypatch.setattr(socket, "gethostname", lambda: FOREIGN_NAME)
+    netguard.uninstall()
+    state = netguard.install()
+    monkeypatch.setattr(state, "blocked", [])
+    monkeypatch.setattr(state, "allowed", [])
+    monkeypatch.setattr(state, "record_allowed", True)
+    yield state
+    netguard.uninstall()  # (before the socket module's own functions come back)
+
+
+@pytest.mark.parametrize("wmi", ["answers", "fails"])
+def test_the_log_s_start_asks_the_network_nothing_where_no_resolver_answers(foreign_network, monkeypatch, tmp_path,
+                                                                             wmi):
+    """`errorlog.setup` (the window's start: `settle_platform` with Python's answer on the system asked anew, the
+    computer's name for `scrub`, the log's environment lines) and `environment` and `details_text` make no call the
+    network guard counts or lets through - with Windows' WMI answering, and failing (Python's fallback, ``cmd /c
+    ver``, refused here: nothing is run)."""
+    import platform
+    import subprocess
+
+    from taslation import netguard
+
+    monkeypatch.setattr(errorlog, "engine_line", lambda: ENGINE_LINE)
+    if hasattr(platform, "_uname_cache"):
+        monkeypatch.setattr(platform, "_uname_cache", None)
+    if wmi == "fails":
+        if not hasattr(platform, "_wmi"):
+            pytest.skip("Python's platform module asks no WMI here")
+
+        def refused(*_args, **_kwargs):
+            raise OSError("not started in this test")
+
+        monkeypatch.setattr(platform, "_wmi", None)
+        monkeypatch.setattr(subprocess, "Popen", refused)
+    settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
+    try:
+        assert errorlog.setup(settings, force=True) == tmp_path / "state" / "log.txt"
+        lines = errorlog.environment(engine=True)
+        text = errorlog.details_text(settings)
+        assert errorlog.scrub(f"seen on {FOREIGN_NAME}") == "seen on <computer>"  # (its name read, and hidden)
+    finally:
+        errorlog.shutdown()
+    assert foreign_network.blocked == [] and foreign_network.allowed == []
+    assert netguard.describe() == "Network guard: ON (loopback:none yet only; 0 attempt(s) blocked)"
+    assert ENGINE_LINE in lines and "0 other connection attempt(s) blocked in this session" in text
+    assert FOREIGN_NAME not in _read(tmp_path / "state" / "log.txt") + text
+
+
 def _served(monkeypatch, tmp_path, gpu: bool, gpu_fails: str | None = None):
     """A stand-in engine of this process (`translate.models.engines`) that serves PLaMo on the GPU or the processor;
     *gpu_fails*: a start on the GPU fails so and the processor serves it. Nothing is started or asked."""
