@@ -1336,7 +1336,7 @@ def test_scenario_k_is_judged_on_what_the_pages_turned_past_guarantee_and_its_fi
         _k_report(wasted_requests={"count": 1, "by_segment": {"a": 1}, "list": []}), "", {}, "k", 600)))
 
 
-def _results(f1: float = 0.9705, cer: float = 0.0325, chrf: float = 38.01, pages: int = 54,
+def _results(f1: float = 0.9705, cer: float = 0.0325, chrf: float = 38.02, pages: int = 54,
              series: str = "rasetugari", **more) -> dict:
     return {"tool": "openmantra_eval", "dataset": {"series": [series], "pages": pages},
             "settings": {"detect_model": "on"},
@@ -1356,15 +1356,30 @@ def test_the_expected_benchmark_figures_are_the_runners_own_per_title():
     for t in (*titles.values(), expected["pooled"]):
         assert 0 < t["f1"] <= 1 and 0 <= t["cer"] < 1 and 0 < t["chrf"] < 100
     runs = expected["measured"]["runs"]
-    assert len(runs) == len(set(runs)) >= 2 and "runners" in expected["measured"]["note"]
-    # the spread seen so far: each run's figures in the order of the runs, the first run's the expected ones, and
-    # each within its tolerance (tightened only once more runs show the spread)
+    note = expected["measured"]["note"]
+    assert len(runs) == len(set(runs)) >= 3 and "runners" in note and "mean of three runs" in note
+    # measured with the translation program TASlation starts, named by its pin alone (the release's tag lives in
+    # engine-pin.json, tests/test_engine_install.py), with its launch and sampling said
+    assert "engine-pin.json" in note and not re.search(r"\bb\d{3,}\b", note) and "Ollama" not in note
+    assert "-ngl 0 -dev none" in note and "temperature 0.2" in note and "seed 1" in note
+    # the spread seen so far: each run's figures in the order of the runs, their mean the expected one (chrF to two
+    # decimals, F1 and CER the same in every run), each within its tolerance (kept until more runs show the spread)
     for part, figures in (*(("title", t) for t in titles.values()), ("pooled", expected["pooled"])):
         tolerance = expected["tolerance"][part]
         assert sorted(figures["seen"]) == ["cer", "chrf", "f1"]
         for name, seen in figures["seen"].items():
-            assert len(seen) == len(runs) and seen[0] == figures[name]
+            assert len(seen) == len(runs) and round(sum(seen) / len(seen), 2 if name == "chrf" else 4) == figures[name]
             assert all(abs(v - figures[name]) <= tolerance[name] + 1e-9 for v in seen), (part, name, seen)
+    # the pooled chrF of each run: the titles' weighted by their lines, as the joined results pool them
+    lines = [333, 314, 308, 273, 358]
+    for k, pooled in enumerate(expected["pooled"]["seen"]["chrf"]):
+        mean = sum(n * titles[str(t + 1)]["seen"]["chrf"][k] for t, n in enumerate(lines)) / sum(lines)
+        assert abs(mean - pooled) <= 0.005, (k, mean, pooled)
+    # the earlier server's figures kept as history, beside the runs they came from
+    earlier = expected["measured"]["earlier"]
+    assert "through the earlier server: 38.96 / 43.69 / 44.32 / 41.7 / 38.01" in earlier["note"]
+    assert [earlier["chrf"][t][0] for t in titles] == [38.96, 43.69, 44.32, 41.7, 38.01]
+    assert all(len(seen) == len(earlier["runs"]) for seen in earlier["chrf"].values())
 
 
 def test_a_benchmark_title_fails_when_a_score_leaves_its_tolerance(tmp_path):
@@ -1372,11 +1387,11 @@ def test_a_benchmark_title_fails_when_a_score_leaves_its_tolerance(tmp_path):
     expected = json.loads((HELPERS / "benchmark-expected.json").read_text("utf-8"))
     out = s.bench(_results(), "", {}, "5", expected)
     assert out["verdict"] == "pass" and out["expected"]["compared"] and out["expected"]["ok"]
-    near = s.bench(_results(f1=0.9705 - 0.009, cer=0.0325 + 0.004, chrf=38.01 + 1.9), "", {}, "5", expected)
+    near = s.bench(_results(f1=0.9705 - 0.009, cer=0.0325 + 0.004, chrf=38.02 + 1.9), "", {}, "5", expected)
     assert near["verdict"] == "pass"
     low = s.bench(_results(chrf=35.0), "", {}, "5", expected)
     assert low["verdict"] == "fail" and not low["expected"]["scores"]["chrf"]["ok"]
-    assert "chrf 35.0 vs 38.01 (+-2.0) OUTSIDE" in s.bench_md(low)
+    assert "chrf 35.0 vs 38.02 (+-2.0) OUTSIDE" in s.bench_md(low)
     assert s.bench(_results(cer=0.05), "", {}, "5", expected)["verdict"] == "fail"
     # a run of fewer pages (--pages), another title or another detect_model is not compared
     short = s.bench(_results(pages=10, chrf=20.0), "", {}, "5", expected)
@@ -1441,8 +1456,8 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
         "utf-8")
     merged = tmp_path / "merged.json"
     pooled = expected["pooled"]
-    assert pooled["chrf"] == 41.2
-    merged.write_text(json.dumps({**_results(f1=pooled["f1"], cer=pooled["cer"], chrf=39.7, pages=pooled["pages"]),
+    assert pooled["chrf"] == 40.73
+    merged.write_text(json.dumps({**_results(f1=pooled["f1"], cer=pooled["cer"], chrf=39.5, pages=pooled["pages"]),
                                   "dataset": {"series": ["a", "b", "c", "d", "e"], "pages": pooled["pages"]}}), "utf-8")
     assert s.main(["table", str(tmp_path / "artifacts"), "--jobs", str(jobs), "--caches", str(caches),
                    "--merged", str(merged), "--out", str(tmp_path / "summary.md")]) == 0
@@ -1458,9 +1473,9 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     assert "| c | PASS | 0 | works | Windows.Graphics.Capture | 400/30/4, 0, 0 |" in text
     assert "| d | FAIL | 1 | no frames |" in text
     assert "Failed criteria:\n* d:\n  * all: the window captured the stand-in's frames" in text
-    assert "| 5 rasetugari | PASS | 54 | 100.0 | 900.0 | 1000.0 | 0.9705 | 0.0325 | 38.01 | 7.5 |" in text
+    assert "| 5 rasetugari | PASS | 54 | 100.0 | 900.0 | 1000.0 | 0.9705 | 0.0325 | 38.02 | 7.5 |" in text
     rows = [line for line in text.splitlines() if line.startswith("| all, pooled (5 titles) |")]
-    assert len(rows) == 1 and "chrf 39.7 vs 41.2 (+-1.0) OUTSIDE" in rows[0] and "f1 0.9719 vs 0.9719" in rows[0]
+    assert len(rows) == 1 and "chrf 39.5 vs 40.73 (+-1.0) OUTSIDE" in rows[0] and "f1 0.9719 vs 0.9719" in rows[0]
     # the summary job's warning finds that row
     step = _step("summary", "The run's tables")["run"]
     pattern = re.search(r"-Pattern '([^']+)'", step).group(1)
