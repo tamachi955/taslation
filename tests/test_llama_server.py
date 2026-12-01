@@ -1,0 +1,854 @@
+"""llama.cpp's server started and stopped by TASlation itself (`taslation.llama_server`, not yet used by the app), with
+fakes under it: no process is started, stopped or reprioritised, and no server is asked but a fake one of this test's
+own on an ephemeral port of 127.0.0.1. The command line (GPU, processor, chat, plain, the full window; every spelling
+from the one table; nothing that fetches; 127.0.0.1 alone), the child's environment (scrubbed; the CUDA backend in a
+subfolder), where the program and its backend are found, serving (start, reuse, another launch, cancel, a server that
+loads, dies or never answers), revive and restart, the idle timer, the yielding of the backlog's work, the record of
+the servers TASlation started (adoption after a crash, a server another TASlation uses, two engines of one process,
+the end), and the log's line that says no GPU was found."""
+from __future__ import annotations
+
+import contextlib
+import http.server
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from conftest import windows_only
+
+from taslation import llama_server as ls
+from taslation.llama_server import (BELOW_NORMAL_PRIORITY_CLASS as BELOW, CODE_EXITED, CODE_NO_ANSWER,
+                                    CODE_NO_ENGINE, CODE_NO_MODEL, CODE_NOT_STARTED, FLAGS, IDLE_PRIORITY_CLASS as IDLE,
+                                    IN_USE, KEPT, NEVER_PASSED, NORMAL_PRIORITY_CLASS as NORMAL, STOPPED, Engine,
+                                    EngineFailed, Launch, ProcessInfo, child_env, find_backend, find_engine,
+                                    finish_all, gpu_missing_in, port_of)
+
+ME = os.getpid()
+MODEL_ID = "taslation-plamo3-translate-2b"
+OTHER = (39001, 7)  # another TASlation's process, running
+REAL_HEALTH = ls.health
+REAL_FREE_PORT = ls._free_port
+NO_GPU_LINE = b"warning: no usable GPU found, --gpu-layers option will be ignored\r\n"
+
+
+class Clock:
+    """The engine's clock, moved by hand (*step*: moved by so much at every look as well)."""
+
+    def __init__(self, step: float = 0.0):
+        self.now = 1000.0
+        self.step = step
+
+    def __call__(self) -> float:
+        self.now += self.step
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeProc:
+    """What `subprocess.Popen` gives back: a server process of the `Machine`'s."""
+
+    def __init__(self, machine: "Machine", pid: int):
+        self.machine = machine
+        self.pid = pid
+        self.returncode: int | None = None
+
+    def poll(self):
+        if self.pid in self.machine.procs:
+            return None
+        if self.returncode is None:
+            self.returncode = self.machine.exit_code
+        return self.returncode
+
+    def terminate(self):
+        self.machine.end(self.pid)
+
+    def wait(self, timeout=None):
+        return self.poll()
+
+
+class Machine:
+    """This computer as the module sees it: the processes running (number -> program and start time: this one among
+    them), the servers started (address -> process, what /health answers at each look, after how many looks it
+    ends), what was done to stop them, their priority classes, and what a server writes to its log as it starts."""
+
+    def __init__(self):
+        self.procs: dict[int, ProcessInfo] = {ME: ProcessInfo(sys.executable, 1)}
+        self.clock = 1000
+        self.started: list[tuple[list[str], dict]] = []
+        self.pids: list[int] = []
+        self.error: OSError | None = None
+        self.tries = 0
+        self.plan = ["down", "loading", "ok"]  # what a server started answers at its looks, the last one repeated
+        self.dies_after: int | None = None  # looks after which a server started ends
+        self.exit_code = 3
+        self.servers: dict[str, dict] = {}
+        self.looks: dict[str, int] = {}
+        self.log_text = b""
+        self.obeys = True  # a server sent the Ctrl+Break ends
+        self.killable = True
+        self.asked: list[int] = []
+        self.terminated: list[int] = []
+        self.classes: dict[tuple[int, int], int] = {}
+        self.sets: list[tuple[tuple[int, int], int]] = []
+        self.port = 50000
+        self.first_look = threading.Event()
+
+    def popen(self, args, **options):
+        self.tries += 1
+        if self.error is not None:
+            raise self.error
+        self.started.append((list(args), options))
+        self.clock += 1
+        pid = 40000 + self.clock
+        self.procs[pid] = ProcessInfo(str(args[0]), self.clock)
+        self.pids.append(pid)
+        out = options.get("stdout")
+        if hasattr(out, "write") and self.log_text:
+            out.write(self.log_text)
+            out.flush()
+        port = int(args[args.index(FLAGS["port"]) + 1])
+        self.add_server(port, pid, list(self.plan), self.dies_after)
+        return FakeProc(self, pid)
+
+    def add_server(self, port: int, pid: int, plan: list[str], dies_after: int | None = None) -> str:
+        url = f"http://127.0.0.1:{port}"
+        self.servers[url] = {"pid": pid, "plan": plan, "dies_after": dies_after}
+        self.looks[url] = 0
+        self.classes.setdefault((pid, self.procs[pid].started), NORMAL)
+        return url
+
+    def spawn(self, exe: str) -> int:
+        """A process running that the module did not start (another TASlation's server)."""
+        self.clock += 1
+        pid = 40000 + self.clock
+        self.procs[pid] = ProcessInfo(exe, self.clock)
+        return pid
+
+    def health(self, url):
+        self.first_look.set()
+        server = self.servers.get(url)
+        if server is None or server["pid"] not in self.procs:
+            return "down"
+        n = self.looks[url] = self.looks.get(url, 0) + 1
+        if server["dies_after"] is not None and n > server["dies_after"]:
+            self.end(server["pid"])
+            return "down"
+        plan = server["plan"]
+        return plan[min(n - 1, len(plan) - 1)]
+
+    def free_port(self) -> int:
+        self.port += 1
+        return self.port
+
+    def info(self, pid):
+        return self.procs.get(pid)
+
+    def end(self, pid):
+        self.procs.pop(pid, None)
+
+    def ask(self, pid):
+        self.asked.append(pid)
+        delivered = pid in self.procs
+        if self.obeys:
+            self.end(pid)
+        return delivered
+
+    def wait(self, pid, started, seconds):
+        info = self.procs.get(pid)
+        return info is None or info.started != started
+
+    def terminate(self, pid, started):
+        info = self.procs.get(pid)
+        if info is None or info.started != started:
+            return False
+        self.terminated.append(pid)
+        if self.killable:
+            self.end(pid)
+        return True
+
+    @contextlib.contextmanager
+    def pinned(self, pid, started):
+        info = self.procs.get(pid)
+        yield info is not None and info.started == started
+
+    def get_class(self, pid, started):
+        return self.classes.get((pid, started)) if pid in self.procs else None
+
+    def set_class(self, pid, started, value):
+        if (pid, started) not in self.classes or pid not in self.procs:
+            return False
+        self.sets.append(((pid, started), value))
+        self.classes[(pid, started)] = value
+        return True
+
+
+@pytest.fixture(autouse=True)
+def machine(monkeypatch):
+    m = Machine()
+    monkeypatch.setattr(ls.subprocess, "Popen", m.popen)
+    monkeypatch.setattr(ls, "process_info", m.info)
+    monkeypatch.setattr(ls, "descendants", lambda pid, started: [])
+    monkeypatch.setattr(ls, "ask_to_stop", m.ask)
+    monkeypatch.setattr(ls, "wait_exit", m.wait)
+    monkeypatch.setattr(ls, "terminate", m.terminate)
+    monkeypatch.setattr(ls, "pinned", m.pinned)
+    monkeypatch.setattr(ls, "priority_class", m.get_class)
+    monkeypatch.setattr(ls, "set_priority_class", m.set_class)
+    monkeypatch.setattr(ls, "health", m.health)
+    monkeypatch.setattr(ls, "_free_port", m.free_port)
+    monkeypatch.setattr(ls, "small_gpu", lambda: True)  # (never this computer's NVML)
+    monkeypatch.setattr(ls, "_register_exit", lambda: None)  # (nothing of a test's is stopped at the exit)
+    monkeypatch.setattr(ls, "LOAD_WAIT_S", 5.0)
+    monkeypatch.setattr(ls, "POLL_S", 0.001)
+    yield m
+    for engine in list(ls._engines):  # (forgotten, never stopped: their processes are the fake's)
+        engine._closing.set()
+        engine._clear()
+        ls._live_tokens.discard(engine._token)
+        ls._engines.discard(engine)
+
+
+@pytest.fixture
+def app(tmp_path):
+    """An app folder with the program in ``engine``, two model files and a state folder."""
+    exe = tmp_path / "app" / "engine" / "llama-server.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    models = tmp_path / "models"
+    models.mkdir()
+    for name in ("plamo.gguf", "qwen.gguf"):
+        (models / name).write_bytes(b"")
+    state = tmp_path / "state"
+    state.mkdir()
+    return {"exe": exe, "plamo": models / "plamo.gguf", "qwen": models / "qwen.gguf", "state": state}
+
+
+def plamo(app, **changes) -> Launch:
+    return Launch.make(app["plamo"], MODEL_ID, changes.pop("ctx", 4096), changes.pop("gpu", True), **changes)
+
+
+def engine_of(app, clock=None, **kwargs) -> Engine:
+    return Engine(app["state"], app["exe"], clock=clock or Clock(), idle_thread=False, **kwargs)
+
+
+def record(app) -> list[dict]:
+    path = app["state"] / ls.RECORD_FILE
+    return json.loads(path.read_text("utf-8"))["servers"] if path.is_file() else []
+
+
+def write_record(app, entries: list[dict]) -> None:
+    (app["state"] / ls.RECORD_FILE).write_text(json.dumps({"servers": entries}), "utf-8")
+
+
+def left_server(machine: Machine, app, launch: Launch, users: list[dict], plan=("ok",), log="engine.log") -> dict:
+    """A server some TASlation started and recorded, running: its record entry."""
+    pid = machine.spawn(str(app["exe"]))
+    port = machine.free_port()
+    url = machine.add_server(port, pid, list(plan))
+    return {"pid": pid, "exe": str(app["exe"]), "started": machine.procs[pid].started, "url": url,
+            "launch": launch.at(port).to_record(), "log": log, "gpu_missing": None, "users": users}
+
+
+# ------------------------------------------------------------------ the command line
+def test_the_command_line_on_the_gpu_for_plamo(app):
+    launch = plamo(app).at(50123)
+    assert launch.kv_cache == "q8_0" and launch.full_window and launch.cache_ram_mib == 256  # (a small GPU)
+    assert launch.args(app["exe"]) == [
+        str(app["exe"]), "-m", str(app["plamo"]), "--alias", MODEL_ID, "--host", "127.0.0.1", "--port", "50123",
+        "-c", "4096", "-np", "1", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--swa-full",
+        "--cache-ram", "256", "--no-ui", "--no-slots", "--offline", "-lv", "3"]
+
+
+def test_the_command_line_on_the_processor_for_the_chat_model_without_the_full_window(app):
+    launch = Launch.make(app["qwen"], "taslation-qwen", 8192, False, chat=True, full_window=False).at(50124)
+    assert launch.kv_cache == "f16" and launch.cache_ram_mib == 0  # (the processor: no small GPU's rule)
+    args = launch.args(app["exe"])
+    assert args[args.index("-ngl") + 1] == "0" and args[args.index("-dev") + 1] == "none"
+    assert args[args.index("-ctk") + 1] == args[args.index("-ctv") + 1] == "f16"
+    assert "--swa-full" not in args and args[args.index("--cache-ram") + 1] == "0"
+    assert args[-3:] == ["--jinja", "--reasoning-format", "none"]
+
+
+def test_a_large_gpu_gets_llama_server_s_own_kv_cache_and_plamo_no_chat_template(app, monkeypatch):
+    monkeypatch.setattr(ls, "small_gpu", lambda: False)
+    launch = plamo(app).at(50125)
+    args = launch.args(app["exe"])
+    assert launch.kv_cache == "f16" and "-dev" not in args and "--jinja" not in args
+    assert "--reasoning-format" not in args
+
+
+def test_every_spelling_comes_from_the_one_table(app, monkeypatch):
+    for launch in (plamo(app), plamo(app, gpu=False, chat=True), plamo(app, full_window=False)):
+        args = launch.at(50126).args(app["exe"])
+        flags = [a for i, a in enumerate(args[1:], 1) if a.startswith("-") and args[i - 1] not in ("-m", "--alias")]
+        assert set(flags) <= set(FLAGS.values())
+    monkeypatch.setitem(FLAGS, "no_ui", "--no-webui")  # (an upstream rename followed in the table alone)
+    assert "--no-webui" in plamo(app).at(50126).args(app["exe"])
+
+
+def test_no_flag_that_fetches_and_127_0_0_1_alone(app, monkeypatch):
+    for launch in (plamo(app), plamo(app, gpu=False, chat=True)):
+        args = launch.at(50127).args(app["exe"])
+        assert not set(args) & NEVER_PASSED and not any(a.endswith("-default") for a in args)
+        assert args[args.index("--host") + 1] == "127.0.0.1" and args.count("--host") == 1
+        assert "--offline" in args and "--no-slots" in args
+    for wrong in ("--hf-repo", "--model-url", "--gpt-oss-20b-default", "--slot-save-path", "--log-prompts-dir"):
+        monkeypatch.setitem(FLAGS, "offline", wrong)  # (a table changed for the worse is refused)
+        with pytest.raises(ValueError):
+            plamo(app).at(50127).args(app["exe"])
+
+
+def test_what_a_launch_refuses(app):
+    with pytest.raises(ValueError):
+        plamo(app).at(11434)  # (Ollama's port: never)
+    with pytest.raises(ValueError):
+        plamo(app).args(app["exe"])  # (no port yet)
+    for model_id in ("a,b", "two words", "-m", ""):
+        with pytest.raises(ValueError):
+            Launch.make(app["plamo"], model_id, 4096, True)
+    with pytest.raises(ValueError):
+        plamo(app, ctx=0)
+    with pytest.raises(ValueError):
+        plamo(app, kv_cache="q9_9")
+
+
+def test_launches_are_equal_whatever_their_port_and_differ_by_model_context_and_device(app):
+    a = plamo(app)
+    assert a == a.at(50001) and a.fits(a.at(50001)) and not a.at(50002).fits(a.at(50001))
+    assert a != plamo(app, ctx=8192) and a != plamo(app, gpu=False) and a != plamo(app, full_window=False)
+    assert a != Launch.make(app["qwen"], MODEL_ID, 4096, True)
+    again = Launch.from_record(a.at(50003).to_record())
+    assert again == a and again.port == 50003
+    assert Launch.from_record({"model": "x"}) is None and Launch.from_record("x") is None
+
+
+# ------------------------------------------------------------------ the environment
+def test_the_child_s_environment_is_scrubbed_and_names_the_backend_in_a_subfolder(tmp_path):
+    exe = tmp_path / "engine" / "llama-server.exe"
+    dll = tmp_path / "engine" / "cuda_v13" / "ggml-cuda.dll"
+    base = {"LLAMA_ARG_CACHE_RAM": "8192", "LLAMA_ARG_SWA_FULL": "0", "LLAMA_API_KEY": "k", "LLAMA_CACHE": "c",
+            "OLLAMA_HOST": "0.0.0.0", "OLLAMA_NO_CLOUD": "1", "HF_TOKEN": "t", "HF_HUB_OFFLINE": "1",
+            "HUGGINGFACE_HUB_CACHE": "h", "HUGGING_FACE_HUB_TOKEN": "t", "ggml_backend_path": "C:/old/ggml-cuda.dll",
+            "Path": r"C:\Windows", "SYSTEMROOT": r"C:\Windows", "CUDA_PATH": r"C:\CUDA"}
+    env = child_env(exe, True, base, backend=dll)
+    assert env == {"Path": str(dll.parent) + os.pathsep + r"C:\Windows", "SYSTEMROOT": r"C:\Windows",
+                   "CUDA_PATH": r"C:\CUDA", "GGML_BACKEND_PATH": str(dll)}
+    assert child_env(exe, False, base, backend=dll) == {"Path": r"C:\Windows", "SYSTEMROOT": r"C:\Windows",
+                                                       "CUDA_PATH": r"C:\CUDA"}  # (the processor: no backend)
+    beside = child_env(exe, True, base, backend=exe.parent / "ggml-cuda.dll")
+    assert "GGML_BACKEND_PATH" not in beside and beside["Path"] == r"C:\Windows"  # (found by llama.cpp itself)
+
+
+def test_the_child_s_environment_is_this_process_s_without_the_variables(monkeypatch, tmp_path):
+    monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", "8192")  # (what an older install.ps1 left for the user)
+    monkeypatch.setenv("OLLAMA_KV_CACHE_TYPE", "q8_0")
+    monkeypatch.setenv("TASLATION_TEST_KEPT", "1")
+    env = child_env(tmp_path / "llama-server.exe", True)  # (no backend: none found)
+    assert "LLAMA_ARG_CACHE_RAM" not in env and "OLLAMA_KV_CACHE_TYPE" not in env and "GGML_BACKEND_PATH" not in env
+    assert env["TASLATION_TEST_KEPT"] == "1"
+
+
+# ------------------------------------------------------------------ where the program is
+def touch(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    return path
+
+
+def test_the_program_is_found_beside_or_in_a_subfolder_of_engine(tmp_path):
+    app = tmp_path / "app"
+    assert find_engine(None) is None and find_engine(app) is None  # (no engine folder)
+    (app / "engine").mkdir(parents=True)
+    assert find_engine(app) is None
+    late = touch(app / "engine" / "llama-b9-bin-win-cuda-x64" / "llama-server.exe")
+    touch(app / "engine" / "z" / "deep" / "llama-server.exe")
+    assert find_engine(app) == late  # (the shallowest)
+    early = touch(app / "engine" / "llama-b1-bin-win-cpu-x64" / "llama-server.exe")
+    assert find_engine(app) == early  # (then by name)
+    flat = touch(app / "engine" / "llama-server.exe")
+    assert find_engine(app) == flat
+    too_deep = tmp_path / "other"
+    touch(too_deep / "engine" / "a" / "b" / "c" / "d" / "llama-server.exe")
+    assert find_engine(too_deep) is None  # (at most three folders down)
+
+
+def test_a_setting_names_the_program_or_its_folder(tmp_path):
+    exe = touch(tmp_path / "elsewhere" / "llama-server.exe")
+    assert find_engine(tmp_path / "app", exe) == exe
+    assert find_engine(tmp_path / "app", exe.parent) == exe
+    assert find_engine(tmp_path / "app", tmp_path / "missing.exe") is None
+
+
+def test_the_cuda_backend_is_found_beside_the_program_or_in_the_newest_subfolder(tmp_path):
+    exe = touch(tmp_path / "engine" / "llama-server.exe")
+    assert find_backend(exe) is None
+    touch(tmp_path / "engine" / "cuda_v12" / "ggml-cuda.dll")
+    v13 = touch(tmp_path / "engine" / "cuda_v13" / "ggml-cuda.dll")
+    assert find_backend(exe) == v13
+    beside = touch(tmp_path / "engine" / "ggml-cuda.dll")
+    assert find_backend(exe) == beside
+
+
+# ------------------------------------------------------------------ health and ports
+class _Health(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - http.server's name
+        codes = self.server.codes
+        self.server.asked.append(self.path)
+        code = codes.pop(0) if len(codes) > 1 else codes[0]
+        self.send_response(code)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *_args):
+        pass
+
+
+def test_health_says_loading_then_ok_and_asks_127_0_0_1_alone():
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Health)
+    server.codes, server.asked = [503, 200, 500], []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    url = f"http://127.0.0.1:{port}"
+    try:
+        assert [REAL_HEALTH(url), REAL_HEALTH(url), REAL_HEALTH(url)] == ["loading", "ok", "down"]
+        assert server.asked == ["/health"] * 3
+        assert REAL_HEALTH(f"http://localhost:{port}") == "down"  # (not 127.0.0.1: never asked)
+        assert REAL_HEALTH(None) == "down" and REAL_HEALTH("http://127.0.0.1:11434") == "down"
+        assert server.asked == ["/health"] * 3
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert REAL_HEALTH(url) == "down"  # (nothing listens)
+
+
+def test_ports_of_127_0_0_1_alone_and_never_11434():
+    assert port_of("http://127.0.0.1:50001") == 50001
+    for url in ("http://localhost:50001", "http://127.0.0.1:11434", "https://127.0.0.1:50001", "http://10.0.0.1:5",
+                "http://127.0.0.1", "nonsense", None):
+        assert port_of(url) is None
+    port = REAL_FREE_PORT()  # (an ephemeral port of 127.0.0.1, bound and let go at once)
+    assert 0 < port < 65536 and port != 11434
+
+
+# ------------------------------------------------------------------ serving
+def test_a_server_is_started_waited_for_and_recorded(app, machine, monkeypatch):
+    monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", "8192")
+    statuses, starting = [], []
+    engine = engine_of(app, on_status=statuses.append, on_starting=lambda: starting.append(1))
+    launch = plamo(app)
+    assert engine.serve(launch) == "http://127.0.0.1:50001"
+    assert statuses == ["starting", "loading", "ready"] and starting == [1]
+    (args, options), = machine.started
+    assert args == launch.at(50001).args(app["exe"])
+    assert options["cwd"] == str(app["exe"].parent) and options["shell"] is False
+    assert options["stdin"] == subprocess.DEVNULL and options["stderr"] == subprocess.STDOUT
+    assert Path(options["stdout"].name) == app["state"] / "engine.log"
+    assert "LLAMA_ARG_CACHE_RAM" not in options["env"]
+    if sys.platform == "win32":
+        assert options["creationflags"] == subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    assert engine.url == "http://127.0.0.1:50001" and engine.port == 50001 and engine.launch == launch
+    assert engine.launch.port == 50001 and engine.own_pid == machine.pids[0] and engine.started_s is not None
+    entry, = record(app)
+    assert entry["pid"] == machine.pids[0] and entry["url"] == engine.url and entry["log"] == "engine.log"
+    assert Launch.from_record(entry["launch"]) == launch
+    assert entry["users"] == [{"pid": ME, "started": 1, "engine": engine._token}]
+    assert engine.setup() == ls.EngineSetup(MODEL_ID, 4096, "q8_0", True, 256, True, False, False)
+
+
+def test_the_backend_in_a_subfolder_is_named_for_the_gpu_only(app, machine):
+    dll = touch(app["exe"].parent / "cuda_v13" / "ggml-cuda.dll")
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    assert machine.started[-1][1]["env"]["GGML_BACKEND_PATH"] == str(dll)
+    engine.serve(plamo(app, gpu=False))
+    assert "GGML_BACKEND_PATH" not in machine.started[-1][1]["env"]
+
+
+def test_the_running_server_is_reused_for_an_equal_launch(app, machine):
+    engine = engine_of(app)
+    url = engine.serve(plamo(app))
+    assert engine.serve(plamo(app)) == url and len(machine.started) == 1
+    assert engine.serve(plamo(app).at(50001)) == url and len(machine.started) == 1  # (its own port named)
+
+
+@pytest.mark.parametrize("other", [dict(ctx=8192), dict(gpu=False), dict(full_window=False)])
+def test_another_launch_stops_the_server_and_starts_one_for_it(app, machine, other):
+    engine = engine_of(app)
+    first = engine.serve(plamo(app))
+    second = engine.serve(plamo(app, **other))
+    assert second != first and len(machine.started) == 2 and machine.asked == [machine.pids[0]]
+    assert [e["pid"] for e in record(app)] == [machine.pids[1]] and engine.launch == plamo(app, **other)
+
+
+def test_another_model_stops_the_server_too(app, machine):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    engine.serve(Launch.make(app["qwen"], "taslation-qwen", 4096, True, chat=True))
+    assert machine.asked == [machine.pids[0]] and len(machine.started) == 2
+
+
+class CancelAfter:
+    """A cancel (as the backlog's and a line stream's: ``is_set`` and ``wait``) that is set at its *n*-th wait."""
+
+    def __init__(self, n: int):
+        self.n = n
+        self.flag = False
+
+    def is_set(self) -> bool:
+        return self.flag
+
+    def wait(self, timeout=None) -> bool:
+        self.n -= 1
+        self.flag = self.flag or self.n <= 0
+        return self.flag
+
+
+def test_a_cancelled_wait_leaves_the_server_loading_for_the_next_call(app, machine):
+    machine.plan = ["loading"]
+    engine = engine_of(app)
+    assert engine.serve(plamo(app), CancelAfter(3)) is None
+    pid, = machine.pids
+    assert pid in machine.procs and not machine.asked and record(app)[0]["pid"] == pid
+    machine.servers[engine.url]["plan"] = ["ok"]
+    assert engine.serve(plamo(app)) == "http://127.0.0.1:50001" and len(machine.started) == 1
+    ready = threading.Event()
+    ready.set()
+    assert engine_of(app).serve(plamo(app, ctx=1024), ready) is None and len(machine.started) == 1  # (set before)
+
+
+def test_a_server_that_dies_while_loading_fails_with_its_exit_code(app, machine):
+    machine.plan, machine.dies_after = ["loading"], 2
+    statuses = []
+    engine = engine_of(app, on_status=statuses.append)
+    with pytest.raises(EngineFailed) as failed:
+        engine.serve(plamo(app))
+    assert failed.value.code == CODE_EXITED and failed.value.detail == "3"
+    assert statuses[-1] == "failed" and record(app) == [] and engine.url is None
+
+
+def test_a_server_that_never_answers_is_stopped(app, machine):
+    machine.plan = ["loading"]
+    engine = engine_of(app, clock=Clock(step=1.0))
+    with pytest.raises(EngineFailed) as failed:
+        engine.serve(plamo(app))
+    assert failed.value.code == CODE_NO_ANSWER and machine.asked == machine.pids and record(app) == []
+
+
+def test_no_program_no_model_and_a_refused_start(app, machine):
+    with pytest.raises(EngineFailed) as failed:
+        Engine(app["state"], None, idle_thread=False).serve(plamo(app))
+    assert failed.value.code == CODE_NO_ENGINE
+    with pytest.raises(EngineFailed) as failed:
+        Engine(app["state"], app["exe"].parent / "missing.exe", idle_thread=False).serve(plamo(app))
+    assert failed.value.code == CODE_NO_ENGINE
+    with pytest.raises(EngineFailed) as failed:
+        engine_of(app).serve(Launch.make(app["plamo"].parent / "missing.gguf", MODEL_ID, 4096, True))
+    assert failed.value.code == CODE_NO_MODEL and machine.tries == 0
+    machine.error = OSError("refused")
+    with pytest.raises(EngineFailed) as failed:
+        engine_of(app).serve(plamo(app))
+    assert failed.value.code == CODE_NOT_STARTED and failed.value.detail == "OSError"
+
+
+def test_the_log_is_made_anew_at_each_start_and_says_when_no_gpu_was_found(app, machine):
+    (app["state"] / "engine.log").write_bytes(b"what the last server wrote\n")
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    assert (app["state"] / "engine.log").read_bytes() == b"" and engine.gpu_missing is False
+    machine.log_text = b"load_backend: loaded CPU backend\r\n" + NO_GPU_LINE
+    engine.serve(plamo(app, ctx=2048))
+    assert engine.gpu_missing is True and engine.setup().gpu_missing is True
+    assert record(app)[0]["gpu_missing"] is True
+    engine.serve(plamo(app, gpu=False))  # (the processor asked for: no GPU missing)
+    assert engine.gpu_missing is False and engine.setup().gpu is False
+    assert gpu_missing_in(None) is None and gpu_missing_in(app["state"] / "nothing.log") is None
+
+
+# ------------------------------------------------------------------ revive and restart
+def test_revive_starts_a_server_that_has_gone_and_tries_again_only_after_the_gap(app, machine):
+    clock = Clock()
+    engine = engine_of(app, clock=clock)
+    assert engine.revive() is False and machine.tries == 0  # (nothing asked for yet)
+    first = engine.serve(plamo(app))
+    assert engine.revive() is True and machine.tries == 1  # (it answers: nothing done)
+    machine.end(machine.pids[0])
+    assert engine.revive() is True and engine.url != first and machine.tries == 2
+    machine.end(machine.pids[1])
+    machine.error = OSError("refused")
+    assert engine.revive() is False and machine.tries == 3
+    machine.error = None
+    clock.advance(ls.RETRY_GAP_S - 1)
+    assert engine.revive() is False and machine.tries == 3  # (no start in a loop)
+    clock.advance(2)
+    assert engine.revive() is True and machine.tries == 4
+
+
+def test_restart_stops_and_starts_the_server_at_most_once_in_the_gap(app, machine):
+    clock = Clock()
+    engine = engine_of(app, clock=clock)
+    told = []
+    assert engine.restart(on_restarting=lambda: told.append(1)) is None and not told  # (nothing to restart)
+    first = engine.serve(plamo(app))
+    assert engine.restart(on_restarting=lambda: told.append(1)) is True and told == [1]
+    assert machine.asked == [machine.pids[0]] and engine.url != first and len(machine.started) == 2
+    clock.advance(ls.RESTART_GAP_S - 1)
+    assert engine.restart(on_restarting=lambda: told.append(1)) is False and told == [1]
+    clock.advance(2)
+    machine.obeys = machine.killable = False
+    assert engine.restart() is False  # (it would not stop)
+
+
+def test_restart_carries_the_other_users_and_stops_their_server_too(app, machine):
+    machine.procs[OTHER[0]] = ProcessInfo("C:/Python/python.exe", OTHER[1])
+    other = {"pid": OTHER[0], "started": OTHER[1], "engine": "theirs"}
+    entry = left_server(machine, app, plamo(app), [other])
+    write_record(app, [entry])
+    engine = engine_of(app)
+    assert engine.serve(plamo(app)) == entry["url"] and not machine.started  # (joined)
+    assert engine.restart() is True and machine.asked == [entry["pid"]]
+    new, = record(app)
+    assert new["pid"] == machine.pids[0] and new["users"][0] == other and len(new["users"]) == 2
+
+
+# ------------------------------------------------------------------ the idle timer
+def test_the_idle_timer_stops_the_server_and_the_next_request_starts_it_at_once(app, machine):
+    clock = Clock()
+    statuses = []
+    engine = engine_of(app, clock=clock, on_status=statuses.append)
+    engine.serve(plamo(app))
+    assert engine.idle_tick() is False  # (no time set: never)
+    engine.keep(300)
+    clock.advance(299)
+    assert engine.idle_tick() is False
+    engine.touch()
+    clock.advance(299)
+    assert engine.idle_tick() is False
+    clock.advance(2)
+    assert engine.idle_tick() is True and machine.asked == [machine.pids[0]] and statuses[-1] == "idle"
+    assert engine.url is None and record(app) == [] and engine.idle_tick() is False
+    assert engine.revive() is True and len(machine.started) == 2  # (no gap: it was no failure)
+
+
+@pytest.mark.parametrize("never", [None, -1])
+def test_the_idle_timer_can_be_off(app, never):
+    clock = Clock()
+    engine = engine_of(app, clock=clock)
+    engine.serve(plamo(app))
+    engine.keep(never)
+    clock.advance(10 ** 6)
+    assert engine.idle_tick() is False and engine.url is not None
+
+
+def test_an_idle_engine_leaves_a_server_another_taslation_uses_running(app, machine):
+    machine.procs[OTHER[0]] = ProcessInfo("C:/Python/python.exe", OTHER[1])
+    other = {"pid": OTHER[0], "started": OTHER[1], "engine": "theirs"}
+    entry = left_server(machine, app, plamo(app), [other])
+    write_record(app, [entry])
+    clock = Clock()
+    engine = engine_of(app, clock=clock)
+    engine.serve(plamo(app))
+    engine.keep(60)
+    clock.advance(61)
+    assert engine.idle_tick() is True and not machine.asked and record(app)[0]["users"] == [other]
+
+
+def test_the_idle_thread_runs_while_a_time_is_set_and_ends_with_the_engine(app, monkeypatch):
+    monkeypatch.setattr(ls, "IDLE_POLL_S", 0.01)
+    engine = Engine(app["state"], app["exe"], clock=Clock())
+    engine.serve(plamo(app))
+    assert engine._idle_thread is None
+    engine.keep(0)
+    deadline = time.monotonic() + 5
+    while engine.url is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert engine.url is None
+    engine.finish()
+    engine._idle_thread.join(5)
+    assert not engine._idle_thread.is_alive()
+
+
+# ------------------------------------------------------------------ yielding
+@windows_only
+def test_the_backlog_s_requests_are_computed_one_class_lower_until_another_s(app, machine):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    server = (machine.pids[0], machine.procs[machine.pids[0]].started)
+    with engine.asking_behind():
+        assert machine.classes[server] == BELOW and engine.server_yields()
+        engine.before_request()  # (the backlog's own request: it stays low)
+        assert machine.classes[server] == BELOW
+    assert machine.classes[server] == BELOW  # (not as the step ends: its request given up may compute on)
+    engine.before_request()  # (the page on show's first request)
+    assert machine.classes[server] == NORMAL and not engine.server_yields()
+    engine.before_request(True)
+    assert machine.classes[server] == BELOW
+    engine.before_request(False)
+    assert machine.classes[server] == NORMAL
+
+
+@windows_only
+def test_a_server_at_below_normal_yields_to_idle_and_one_at_idle_stays(app, machine):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    server = (machine.pids[0], machine.procs[machine.pids[0]].started)
+    machine.classes[server] = BELOW
+    engine.before_request(True)
+    assert machine.classes[server] == IDLE
+    engine.before_request(False)
+    assert machine.classes[server] == BELOW
+    machine.classes[server] = IDLE
+    engine.before_request(True)
+    assert machine.classes[server] == IDLE and not engine.server_yields()
+
+
+@windows_only
+def test_a_server_another_taslation_uses_is_not_lowered(app, machine):
+    machine.procs[OTHER[0]] = ProcessInfo("C:/Python/python.exe", OTHER[1])
+    entry = left_server(machine, app, plamo(app), [{"pid": OTHER[0], "started": OTHER[1], "engine": "theirs"}])
+    write_record(app, [entry])
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    engine.before_request(True)
+    assert not machine.sets and not engine.server_yields()
+
+
+@windows_only
+def test_the_server_never_computes_above_normal(app, machine, monkeypatch):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    server = (machine.pids[0], machine.procs[machine.pids[0]].started)
+    machine.classes[server] = ls.ABOVE_NORMAL_PRIORITY_CLASS
+    assert engine.level() is True and machine.classes[server] == NORMAL
+    assert engine.level() is False
+    engine.before_request(True)
+    machine.classes[server] = NORMAL  # (set back by someone else while it yields)
+    assert engine.level() is True and machine.classes[server] == BELOW
+    ran = []
+    monkeypatch.setattr(Engine, "_soon", staticmethod(lambda work: ran.append(work())))
+    engine.after_answer()
+    engine.after_answer()  # (within LEVEL_GAP_S: no second look)
+    assert len(ran) == 1
+
+
+# ------------------------------------------------------------------ the record: adoption, others, the end
+def test_a_server_a_crashed_taslation_left_with_this_launch_is_adopted(app, machine):
+    entry = left_server(machine, app, plamo(app), [{"pid": 39999, "started": 3, "engine": "gone"}])
+    write_record(app, [entry])
+    engine = engine_of(app)
+    assert engine.serve(plamo(app)) == entry["url"] and not machine.started
+    assert engine.own_pid == entry["pid"] and engine.started_s is None
+    assert record(app)[0]["users"] == [{"pid": ME, "started": 1, "engine": engine._token}]
+    assert finish_all() == [STOPPED] and machine.asked == [entry["pid"]] and record(app) == []
+
+
+def test_a_server_a_crashed_taslation_left_with_another_launch_is_ended(app, machine):
+    entry = left_server(machine, app, plamo(app, ctx=1024), [])
+    dead = left_server(machine, app, plamo(app), [])
+    machine.end(dead["pid"])  # (and one that has ended since: dropped)
+    write_record(app, [entry, dead])
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    assert machine.asked == [entry["pid"]] and [e["pid"] for e in record(app)] == machine.pids
+
+
+def test_a_server_another_taslation_uses_is_joined_or_left_alone(app, machine):
+    machine.procs[OTHER[0]] = ProcessInfo("C:/Python/python.exe", OTHER[1])
+    other = {"pid": OTHER[0], "started": OTHER[1], "engine": "theirs"}
+    theirs = left_server(machine, app, plamo(app, ctx=1024), [other])
+    write_record(app, [theirs])
+    engine = engine_of(app)
+    engine.serve(plamo(app))  # (another launch: started beside it, with a log of its own)
+    assert not machine.asked and len(record(app)) == 2
+    assert Path(machine.started[0][1]["stdout"].name).name == "engine-2.log"
+    second = engine_of(app)
+    assert second.serve(plamo(app, ctx=1024)) == theirs["url"] and len(machine.started) == 1  # (joined)
+    assert second.stop() == IN_USE and not machine.asked
+    assert next(e for e in record(app) if e["pid"] == theirs["pid"])["users"] == [other]
+
+
+def test_a_joined_server_that_ends_while_loading_is_replaced_by_one_of_the_engine_s_own(app, machine):
+    machine.procs[OTHER[0]] = ProcessInfo("C:/Python/python.exe", OTHER[1])
+    entry = left_server(machine, app, plamo(app), [{"pid": OTHER[0], "started": OTHER[1], "engine": "theirs"}],
+                        plan=("loading",))
+    machine.servers[entry["url"]]["dies_after"] = 2
+    write_record(app, [entry])
+    engine = engine_of(app)
+    assert engine.serve(plamo(app)) == "http://127.0.0.1:50002" and len(machine.started) == 1
+    assert [e["pid"] for e in record(app)] == machine.pids
+
+
+def test_a_joined_server_that_never_answers_is_left_to_the_taslation_that_uses_it(app, machine):
+    machine.procs[OTHER[0]] = ProcessInfo("C:/Python/python.exe", OTHER[1])
+    other = {"pid": OTHER[0], "started": OTHER[1], "engine": "theirs"}
+    entry = left_server(machine, app, plamo(app), [other], plan=("loading",))
+    write_record(app, [entry])
+    engine = engine_of(app, clock=Clock(step=1.0))
+    with pytest.raises(EngineFailed) as failed:
+        engine.serve(plamo(app))
+    assert failed.value.code == CODE_NO_ANSWER and not machine.asked and record(app)[0]["users"] == [other]
+
+
+def test_two_engines_of_one_process_are_two_users(app, machine):
+    a, b = engine_of(app), engine_of(app)
+    a.serve(plamo(app))
+    b.serve(plamo(app, gpu=False))
+    assert not machine.asked and len(record(app)) == 2  # (b's look does not end a's server)
+    assert b.serve(plamo(app)) == a.url and machine.asked == [machine.pids[1]]
+    assert a.stop() == IN_USE and not machine.asked[1:]
+    assert b.stop() == STOPPED and machine.asked == machine.pids[::-1] and record(app) == []
+
+
+def test_finish_all_stops_what_this_process_started_and_keeps_what_would_not_stop(app, machine):
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    machine.obeys = machine.killable = False
+    assert finish_all() == [KEPT]
+    entry, = record(app)
+    assert entry["users"] == [] and machine.terminated == machine.pids
+    assert engine.serve(plamo(app)) is None  # (ended: nothing served after it)
+    machine.obeys = True
+    later = engine_of(app)
+    later.serve(plamo(app, gpu=False))  # (the next start's look ends it)
+    assert machine.asked[-1] == entry["pid"] and [e["pid"] for e in record(app)] == [machine.pids[1]]
+
+
+def test_finish_all_gives_up_a_start_under_way(app, machine):
+    machine.plan = ["loading"]
+    engine = Engine(app["state"], app["exe"], idle_thread=False)
+    result = {}
+    worker = threading.Thread(target=lambda: result.setdefault("url", engine.serve(plamo(app))))
+    worker.start()
+    assert machine.first_look.wait(5)
+    finish_all()
+    worker.join(5)
+    assert not worker.is_alive() and result == {"url": None}
+    assert machine.asked == machine.pids and record(app) == []
+
+
+def test_without_a_state_folder_the_record_is_the_engine_s_own(app, machine):
+    engine = Engine(None, app["exe"], clock=Clock(), idle_thread=False)
+    assert engine.serve(plamo(app)) == "http://127.0.0.1:50001"
+    assert machine.started[0][1]["stdout"] == subprocess.DEVNULL and not (app["state"] / ls.RECORD_FILE).exists()
+    assert engine.stop() == STOPPED and machine.asked == machine.pids
+
+
+# ------------------------------------------------------------------ stopping
+def test_the_stop_is_a_ctrl_break_then_terminate(app, machine, monkeypatch):
+    waits = []
+    monkeypatch.setattr(ls, "wait_exit", lambda pid, started, seconds: waits.append(seconds) or machine.wait(
+        pid, started, seconds))
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    machine.obeys = False
+    assert engine.stop() == STOPPED
+    assert machine.asked == machine.pids and machine.terminated == machine.pids
+    assert waits[:2] == [ls.STOP_WAIT_S, ls.KILL_WAIT_S] and ls.STOP_WAIT_S + ls.KILL_WAIT_S <= 5
