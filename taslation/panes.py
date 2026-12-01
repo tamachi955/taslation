@@ -19,10 +19,18 @@ ground, and their pictures (`ui.seethrough` fills them, `capture.seethrough` sho
 * A pane's width (`width_for`): the left one as wide as its widest row asks (the text at FONT_PX, a toggle's box, the
   mark of a list, a row's square button, PAD each side), between MIN_W and MAX_W; the right one INDICATORS_W
   whatever its words say (a width that does not change with them); either no wider than its ground leaves (*room*).
-  The words of a text row are wrapped to it, a control's never are, so the least a pane needs is its widest control,
-  or MIN_W for words alone. In English at 100 % the controls take some 130-150 px (some 165 px in German), the words
-  120 px at the least: the ground beside a spread in a 1920 x 1080 window (about 294 px) and on its full screen (about
-  198 px) both give that and two gaps; a narrower ground (a narrow window, a wide page) hides the pane.
+  The words of a text row are wrapped to it, a control's are not, so a pane needs its widest control whole, or MIN_W
+  for words alone: in English at 100 % 129 px (149 in German, 120 in Japanese). Where its ground leaves less, the pane
+  is as wide as the ground (*cut*, the panes' own rule): a control row's words are cut with an ellipsis to its plate,
+  CUT_CHARS characters of them at the least (a row's square button, a toggle's box and a list's arrowhead stay whole;
+  `Picture.cuts` keeps the whole words of each row cut, for a tip over it: `ui.seethrough.tip_tick`), a text row's
+  wrapped to it, TEXT_LEAST px wide at the least; less than that hides the pane. Beside a two-page spread on a whole
+  screen the ground leaves a pane (less its gaps), in px at 100 %, from 118 (1920 x 1080 at 150 %) to 251 on the
+  16:9 screens - the left pane whole from some 145 up, cut below (and on 1366 x 768 in ten of the seventeen
+  languages) - and 61 to 100 on the 16:10 ones, where the panes are cut but for 2560 x 1600 at 200 % (61: both
+  hidden) and, in ten of the seventeen languages, 2880 x 1800 at 200 % (71: the left one hidden), where the first
+  row's square button leaves no room for two characters of both Translate and Stop (tests/test_pane_room.py has the
+  table).
 * A pane's picture (`render`): each row a rounded plate, the rows apart by ROW_GAP of nothing (alpha 0: where the
   viewer's ground shows, a click goes to the viewer); a row may end in a square plate of its own, a button drawn as a
   glyph (`Row.square`: the circular arrow of "translate this page again"); the colours follow the ground's
@@ -67,6 +75,21 @@ ALPHA = 225  # the plates' opacity (of 255)
 TEXT_LINES = 4  # the right pane's status text is wrapped into at most so many lines
 FOOT_SHARE = 0.5  # the right pane's foot leaves its spare rows out where it would take more of the column than this
 LIST_LEAST = 72  # px of a list's words at the least (a longer name is cut with an ellipsis to the pane's width)
+# A pane whose ground is narrower than its rows ask whole is as wide as the ground (`width_for`'s *cut*), its control
+# rows' words cut with an ellipsis down to their first CUT_CHARS characters (or their whole words where those are
+# narrower): two, in every script - in Chinese, Japanese and Korean two characters are a word, in a Latin or Cyrillic
+# script the least that still tells the rows apart, beside the square button, the toggle's box and the arrowhead
+# that stay whole, the whole words in a tip. At 100 % a row then takes some 70-75 px with the square button (the
+# first: Translate and Stop), 55-68 a toggle, 52-65 a list. Three would hide the left pane beside a spread on a whole
+# 2880 x 1800 screen at 200 % in every language but Thai (its first row then needs some 150 px of the 142 the ground
+# leaves); with two it stays there in seven of the seventeen languages. Fewer than two (a letter and the
+# ellipsis) say nothing of the control, and are not offered: such a ground hides the pane (2560 x 1600 at 200 %).
+CUT_CHARS = 2
+# The least width of a pane of words (the right one, its rows wrapped to it): four characters of a script with no
+# spaces a line (FONT_PX each) and the plate's pads - a line still says a word in Japanese or Chinese, some eight
+# Latin letters in English; a longer word is broken at a character (`wrap`). Narrower, the indicators would be
+# fragments: the pane hides then, and the setup's lines come in their own dialog (`ui.seethrough.room_tick`).
+TEXT_LEAST = 4 * FONT_PX + 2 * PAD  # 68 px
 
 # the window's language -> the system's fonts for its script (Windows; the first found); others: Segoe UI
 FONTS = {"ja": ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"), "zh": ("msyh.ttc", "simsun.ttc"),
@@ -88,7 +111,9 @@ class Row:
     pane's foot (`render_column`) keeps its height whatever it says: *alike* holds the other texts it may say, and
     its plate is as high as the longest of them all wraps to; one whose *text* is "" keeps its room with nothing
     drawn (the line of the page filling in, while none is); a *spare* one is left out where the foot would take
-    more than FOOT_SHARE of the column."""
+    more than FOOT_SHARE of the column. A control row's *alike* are the other words it may say (Translate's Stop):
+    the room the pane needs for it is the most any of them asks (`width_for`), so that the pane is cut or hidden
+    alike whichever it says."""
 
     name: str
     text: str
@@ -131,11 +156,20 @@ def colours(ground: tuple[int, int, int] | None) -> Colours:
 class Picture:
     """A pane's picture: premultiplied BGRA (H, W, 4) and the hit boxes of its controls, (name, box) in its pixels;
     for the right pane's column (`render_column`) the boxes of its foot's rows too, from the top down (*foot*: each
-    row's room, whether it says anything now or not)."""
+    row's room, whether it says anything now or not); *cuts*: (its plate's box, its whole words) of each control row
+    whose words were cut with an ellipsis (a tip says them: `ui.seethrough.tip_tick`)."""
 
     bgra: np.ndarray
     hits: tuple[tuple[str, Box], ...]
     foot: tuple[Box, ...] = ()
+    cuts: tuple[tuple[Box, str], ...] = ()
+
+    def cut_at(self, x: int, y: int) -> tuple[Box, str] | None:
+        """The row cut at (*x*, *y*) of the picture: (its plate's box, its whole words); None for none."""
+        for box, words in self.cuts:
+            if box[0] <= x < box[2] and box[1] <= y < box[3]:
+                return box, words
+        return None
 
     @property
     def size(self) -> tuple[int, int]:
@@ -196,33 +230,50 @@ def row_height(face: Any, dpi: float, lines: int = 1) -> int:
     return lines * (ascent + descent) + 2 * scaled(ROW_PAD, dpi)
 
 
-def width_for(rows: list[Row], language: str, dpi: float, room: int | None = None, fill: bool = False) -> int | None:
+def cut_least(face: Any, text: str) -> int:
+    """The px *text* takes at *face* cut as far as a control row's words are cut (`cut`): its first CUT_CHARS
+    characters and the ellipsis, or the whole text where that is narrower."""
+    return min(_text_w(face, text), _text_w(face, text[:CUT_CHARS].rstrip() + "..."))
+
+
+def width_for(rows: list[Row], language: str, dpi: float, room: int | None = None, fill: bool = False,
+              cut: bool = False) -> int | None:
     """The width a pane of *rows* takes (at *dpi*): its widest row (its text, a toggle's box, a list's mark, a
     square button, PAD each side), between MIN_W and MAX_W - with *fill*, INDICATORS_W whatever its rows say (the
     indicators: a width that does not change with what they say) -, and no wider than *room* (the px its ground leaves
-    it; None: any). A text row's
-    words are wrapped to the width, a control's are not: so the least it needs is its widest control row, or MIN_W -
-    None when *room* is less than that (the pane hides)."""
+    it; None: any). A text row's words are wrapped to the width, a control's are not: so the least it needs is its
+    widest control row (each with the most its `Row.alike` words ask), or MIN_W - None when *room* is less than that
+    (the pane hides). With *cut* (the panes' rule, `ui.seethrough.panes_tick`), a *room* less than that still takes the
+    pane, as wide as the room, where it is no less than its least: each control row's first CUT_CHARS characters (or
+    its whole words, where narrower) with the ellipsis and the rest of the row whole (`cut_least`; `render` cuts the
+    words to it), and TEXT_LEAST for a pane with text rows. Where the room is enough for the rows whole, *cut*
+    changes nothing."""
     face = font(language, scaled(FONT_PX, dpi))
     widest = 0
     need = scaled(MIN_W, dpi)
+    least = scaled(TEXT_LEAST, dpi) if any(row.kind == "text" for row in rows) else 0
+    pads = 2 * scaled(PAD, dpi)
     square = row_height(face, dpi) + scaled(ROW_GAP, dpi)  # (a row's square button and the gap before it)
     for row in rows:
-        text = _text_w(font(row.lang, scaled(FONT_PX, dpi)) if row.lang else face, row.text)
+        row_face = font(row.lang, scaled(FONT_PX, dpi)) if row.lang else face
         extra = _lead(row, dpi) + (scaled(LIST_MARK_PX, dpi) if row.kind == "list" else 0) + \
             (square if row.square else 0)
-        width = text + extra + 2 * scaled(PAD, dpi)
+        width = _text_w(row_face, row.text) + extra + pads
         widest = max(widest, width)
+        if row.kind == "text":
+            continue
+        whole = max([width] + [_text_w(row_face, text) + extra + pads for text in row.alike])
         if row.kind == "list":  # (a long name before the mark is cut: "Portuguese (Bra...")
-            need = max(need, min(width, extra + 2 * scaled(PAD, dpi) + scaled(LIST_LEAST, dpi)))
-        elif row.kind != "text":
-            need = max(need, width)
+            need = max(need, min(whole, extra + pads + scaled(LIST_LEAST, dpi)))
+        else:
+            need = max(need, whole)
+        least = max(least, extra + pads + max(cut_least(row_face, text) for text in (row.text, *row.alike)))
     width = max(need, scaled(INDICATORS_W, dpi) if fill else min(scaled(MAX_W, dpi), widest))
-    if room is not None:
-        if room < need:
-            return None
-        width = min(width, room)
-    return width
+    if room is None:
+        return width
+    if room >= need:
+        return min(width, room)
+    return room if cut and room >= least else None
 
 
 def rooms(size: tuple[int, int], page: Box, dpi: float, columns: tuple[int, int] | None = None) -> tuple[int, int]:
@@ -246,6 +297,12 @@ def wrap(face: Any, text: str, width: int, most: int = TEXT_LINES) -> list[str]:
                 line = piece.lstrip()
             else:
                 line = trial
+            while len(line.rstrip()) > 1 and _text_w(face, line.rstrip()) > width:  # (a word wider than a line)
+                head = line.rstrip()
+                while len(head) > 1 and _text_w(face, head) > width:
+                    head = head[:-1]
+                lines.append(head)
+                line = line[len(head):]
         lines.append(line.rstrip())
     if len(lines) > most:
         lines = lines[:most]
@@ -345,23 +402,26 @@ def _stacked(plates: list[Plate], gap: int) -> int:
     return sum(h for _r, _f, _l, h in plates) + gap * max(0, len(plates) - 1)
 
 
-def _picture_of(image: Image.Image, hits: list[tuple[str, Box]], foot: tuple[Box, ...] = ()) -> Picture:
+def _picture_of(image: Image.Image, hits: list[tuple[str, Box]], foot: tuple[Box, ...] = (),
+                cuts: list[tuple[Box, str]] | None = None) -> Picture:
     rgba = np.asarray(image, dtype=np.uint8)
     alpha = rgba[..., 3:4].astype(np.uint16)
     bgra = np.empty_like(rgba)
     bgra[..., :3] = (rgba[..., 2::-1].astype(np.uint16) * alpha // 255).astype(np.uint8)  # premultiplied
     bgra[..., 3] = rgba[..., 3]
-    return Picture(np.ascontiguousarray(bgra), tuple(hits), foot)
+    return Picture(np.ascontiguousarray(bgra), tuple(hits), foot, tuple(cuts or ()))
 
 
 def render(rows: list[Row], width: int, language: str, dpi: float, scheme: Colours) -> Picture:
-    """The picture of a pane of *rows*, *width* px wide (`width_for`), at *dpi*, in *scheme*'s colours."""
+    """The picture of a pane of *rows*, *width* px wide (`width_for`), at *dpi*, in *scheme*'s colours: a control
+    row's words cut with an ellipsis where the width leaves them less room than they ask (`Picture.cuts`)."""
     plates = _measure(rows, width, language, dpi)
     gap = scaled(ROW_GAP, dpi)
     image = Image.new("RGBA", (width, max(1, _stacked(plates, gap))), (0, 0, 0, 0))
     hits: list[tuple[str, Box]] = []
-    _draw(image, plates, 0, width, dpi, scheme, hits)
-    return _picture_of(image, hits)
+    cuts: list[tuple[Box, str]] = []
+    _draw(image, plates, 0, width, dpi, scheme, hits, cuts)
+    return _picture_of(image, hits, cuts=cuts)
 
 
 def column_height(size: tuple[int, int], band: tuple[int, int], dpi: float) -> int:
@@ -404,15 +464,18 @@ def render_column(top: list[Row], changing: list[Row], foot: list[Row], width: i
     total = height if feet else _stacked(upper, gap)
     image = Image.new("RGBA", (width, max(1, total)), (0, 0, 0, 0))
     hits: list[tuple[str, Box]] = []
-    _draw(image, upper, 0, width, dpi, scheme, hits)
-    boxes = _draw(image, feet, total - _stacked(feet, gap), width, dpi, scheme, hits)
-    return _picture_of(image, hits, tuple(boxes))
+    cuts: list[tuple[Box, str]] = []
+    _draw(image, upper, 0, width, dpi, scheme, hits, cuts)
+    boxes = _draw(image, feet, total - _stacked(feet, gap), width, dpi, scheme, hits, cuts)
+    return _picture_of(image, hits, tuple(boxes), cuts)
 
 
 def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: float, scheme: Colours,
-          hits: list[tuple[str, Box]]) -> list[Box]:
+          hits: list[tuple[str, Box]], cuts: list[tuple[Box, str]] | None = None) -> list[Box]:
     """*plates* drawn on *image* one under the other from *y* down, ROW_GAP apart; the controls' hit boxes added to
-    *hits*. A text row of no words keeps its room with nothing drawn. Each plate's box (its room), in order."""
+    *hits*. A text row of no words keeps its room with nothing drawn; a control row's words are cut with an ellipsis
+    to its plate (`cut`; whole where they fit, as they do wherever the width is what `width_for` asks for them whole),
+    each row cut added to *cuts* with its whole words. Each plate's box (its room), in order."""
     draw = ImageDraw.Draw(image)
     pad, gap = scaled(PAD, dpi), scaled(ROW_GAP, dpi)
     radius = scaled(RADIUS, dpi)
@@ -456,6 +519,10 @@ def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: floa
             right = plate_w - pad
             draw.polygon([(right - half, mid - half), (right - half, mid + half), (right, mid)], fill=(*ink, 255))
             lines = [cut(face, row.text, plate_w - 2 * pad - mark)]
+        elif row.kind != "text":  # (a button's, a toggle's: cut after the box, before the plate's end)
+            lines = [cut(face, row.text, plate_w - pad - x)]
+        if row.kind != "text" and cuts is not None and lines[0] != row.text:
+            cuts.append(((0, y, plate_w, y + h), row.text))
         for i, line in enumerate(lines):
             draw.text((x, top + i * line_h), line, font=face, fill=(*ink, 255))
         if row.kind in ("button", "toggle", "list") and row.enabled and row.name:

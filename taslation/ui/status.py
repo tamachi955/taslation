@@ -162,8 +162,9 @@ class StatusMixin:
         a target language whose script this computer cannot shape (`render.shaping.letter_by_letter`, with Close:
         once a session). In see-through mode, where the window is never on the screen, the same lines come in the
         right side pane (``_see_banner_rows``, `seethrough.right_rows`) with their buttons first in File
-        (`see_menu.banner_actions`, `groups.file_entries`) - or, with that pane switched off, in a dialog of their
-        own (`see_menu.show_banner`)."""
+        (`see_menu.banner_actions`, `groups.file_entries`) - or, with that pane switched off or hidden a while for
+        lack of room beside the page (`seethrough.right_says`, `seethrough.room_tick`), in a dialog of their own
+        (`see_menu.show_banner`)."""
         rows: list[tuple[str, tuple[str, str], Any]] = [
             (trouble.setup_line(m), NOTICE_COLOURS if is_notice(m) else PROBLEM_COLOURS, trouble.setup_button(self, m))
             for m in self._health]
@@ -187,7 +188,7 @@ class StatusMixin:
             from . import see_menu, seethrough
 
             self._see_banner_rows = list(rows)
-            see_menu.show_banner(self, [] if seethrough.indicators_on(self) else rows)
+            see_menu.show_banner(self, [] if seethrough.right_says(self) else rows)
 
     def _close_cpu_line(self) -> None:
         """The processor's notice closed: not said again this session."""

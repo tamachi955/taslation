@@ -3,7 +3,9 @@ the control and never on it (a tip under the pointer would take the pointer off 
 monitor's work area (`tip_place`, no Tk). The text is broken by hand at about 320 pixels (`wrap.wrap_text`), so a
 Japanese or Thai line wraps too; the colours are the system's for tooltips, else those of the ttk theme's labels. A
 control that is greyed out still shows its tip (its pointer events come as ever): with *disabled*, the line that says
-why it is greyed out, asked at the moment the tip shows, so the code that greys it out need not know."""
+why it is greyed out, asked at the moment the tip shows, so the code that greys it out need not know. A side pane's
+row cut with an ellipsis has its whole words in a `ScreenTip` beside the pane (`tip_beside`), which
+`seethrough.tip_tick` shows and hides as it reads the pointer: the panes are no Tk widgets."""
 
 from __future__ import annotations
 
@@ -107,8 +109,7 @@ class Tooltip:
 
     def lines(self) -> str:
         """The text broken into lines at about `TIP_WRAP_PX` pixels."""
-        measure = tkfont.nametofont("TkDefaultFont").measure
-        return "\n".join(line.rstrip(" ") for part in wrap_text(self.current(), TIP_WRAP_PX, measure) for line in part)
+        return broken(self.current())
 
     def show(self) -> None:
         """The tip, placed while still withdrawn so that it never shows first somewhere else."""
@@ -120,13 +121,7 @@ class Tooltip:
             tip.withdraw()
             tip.overrideredirect(True)
             tip.attributes("-topmost", True)  # the dialogs come up over the viewer, topmost (`layout.dialog_area`)
-            back, fore = tip_colours(widget)
-            # (dark: an edge of its own colour; Tk draws a solid relief in a shade of the ground, unseen there)
-            edge = ({"borderwidth": 0, "highlightthickness": 1, "highlightbackground": theme.colour("tip_border"),
-                     "highlightcolor": theme.colour("tip_border")} if theme.is_dark() else
-                    {"borderwidth": 1, "relief": "solid"})
-            tk.Label(tip, text=self.lines(), justify="left", font="TkDefaultFont", background=back, foreground=fore,
-                     padx=6, pady=3, **edge).pack()
+            _label(tip, widget, self.lines())
             tip.update_idletasks()
             pointer = widget.winfo_pointerxy()
             x, y = widget.winfo_rootx(), widget.winfo_rooty()
@@ -142,6 +137,78 @@ class Tooltip:
     @staticmethod
     def _reveal(tip: tk.Toplevel) -> None:
         tip.deiconify()
+
+    def hide(self) -> None:
+        tip, self.tip = self.tip, None
+        if tip is not None:
+            try:
+                tip.destroy()
+            except tk.TclError:
+                pass
+
+
+def broken(text: str) -> str:
+    """*text* broken into lines at about `TIP_WRAP_PX` pixels of the tips' font."""
+    measure = tkfont.nametofont("TkDefaultFont").measure
+    return "\n".join(line.rstrip(" ") for part in wrap_text(text, TIP_WRAP_PX, measure) for line in part)
+
+
+def _label(tip: tk.Toplevel, widget: tk.Misc, text: str) -> tk.Label:
+    """The tip's words on *tip* in the tips' colours (`tip_colours` of *widget*), its edge."""
+    back, fore = tip_colours(widget)
+    # (dark: an edge of its own colour; Tk draws a solid relief in a shade of the ground, unseen there)
+    edge = ({"borderwidth": 0, "highlightthickness": 1, "highlightbackground": theme.colour("tip_border"),
+             "highlightcolor": theme.colour("tip_border")} if theme.is_dark() else
+            {"borderwidth": 1, "relief": "solid"})
+    label = tk.Label(tip, text=text, justify="left", font="TkDefaultFont", background=back, foreground=fore,
+                     padx=6, pady=3, **edge)
+    label.pack()
+    return label
+
+
+def tip_beside(size: tuple[int, int], box: Box, work: Box) -> tuple[int, int]:
+    """Where a tip of *size* goes for a row at *box* (left, top, right, bottom on the screen) of a side pane, its
+    width the pane's, on the work area *work*: right of the pane TIP_GAP px off, its top level with the row's; left
+    of it where the work area ends first; kept on the area, never on the pane (a window over a side pane hides the
+    pane)."""
+    width, height = size
+    left, top, right, bottom = work
+    x = box[2] + TIP_GAP
+    if x + width > right:
+        x = max(left, box[0] - TIP_GAP - width)
+    return x, max(top, min(box[1], bottom - height))
+
+
+class ScreenTip:
+    """The tip of a side pane's row cut with an ellipsis (`seethrough.tip_tick`, which follows the pointer: a pane is
+    no Tk widget, so `Tooltip` has no events of it): its whole *text* in a borderless topmost window beside the row's
+    screen *box* (`tip_beside`), in the tips' look (`_label`), shown without being activated (`layout.show_quietly`:
+    the viewer keeps the keyboard and the foreground; `_reveal`, which the tests replace - nothing is mapped there).
+    ``tip`` is that window until `hide`."""
+
+    def __init__(self, master: tk.Misc, text: str, box: Box):
+        self.text = text
+        self.tip: tk.Toplevel | None = None
+        tip = tk.Toplevel(master)
+        try:
+            tip.withdraw()
+            tip.overrideredirect(True)
+            _label(tip, master, broken(text))
+            tip.update_idletasks()
+            place = tip_beside((tip.winfo_reqwidth(), tip.winfo_reqheight()), box,
+                               layout.work_area(master, box[0], box[1]))
+            tip.geometry(f"+{place[0]}+{place[1]}")
+            tip._placed_at = place  # type: ignore[attr-defined] - (`layout.show_quietly` moves it there once mapped)
+            self.tip = tip
+            self._reveal(tip)
+        except tk.TclError:
+            self.tip = tip
+            self.hide()
+            raise
+
+    @staticmethod
+    def _reveal(tip: tk.Toplevel) -> None:
+        layout.show_quietly(tip)
 
     def hide(self) -> None:
         tip, self.tip = self.tip, None

@@ -32,9 +32,12 @@ hosts the dialogs), in places of their own.
   topmost; at the start it takes the keys as it shows, after a viewer was closed only while TASlation's window has
   them (`layout.dialog_keys`: a click gives it the keys).
 * The setup banner's lines (`StatusMixin._show_banner`): in the right side pane, their buttons in File; with that
-  pane switched off, as a small dialog of their own while there is something to say (`show_banner`, `BannerDialog`),
-  with the buttons the banner has (Start translator again, Download model, Show viewer, Close). The lines that ask to
-  choose a viewer are left to the chooser. Closed by the reader, the dialog stays closed until its lines change."""
+  pane switched off, or hidden a while for lack of room beside the page (`seethrough.right_says`), as a small dialog
+  of their own while there is something to say (`show_banner`, `BannerDialog`), with the buttons the banner has
+  (Start translator again, Download model, Show viewer, Close). The lines that ask to choose a viewer are left to the
+  chooser. Closed by the reader, the dialog stays closed until its lines change.
+* A note that comes by itself in the same manner (`show_note`, `NoteDialog`): the left pane with no room beside the
+  page, once a session (`seethrough.room_tick`)."""
 
 from __future__ import annotations
 
@@ -802,6 +805,32 @@ def show_banner(app: Any, rows: Sequence[Row]) -> None:
     except tk.TclError:
         pass
     app._see_banner = BannerDialog(app, rows)
+
+
+class NoteDialog(_Dialog):
+    """A note that came by itself, in the manner of the banner's dialog (on the viewer's monitor, topmost, the keys
+    left with the viewer until it is clicked): its line and Close (Esc too). The left pane with no room beside the
+    page says so once a session (`seethrough.room_tick`)."""
+
+    def __init__(self, app: Any, text: str):
+        super().__init__(app, by_itself=True)
+        self.text = text
+        self.wrapped(self.frame, text).pack(anchor="w")
+        buttons = ttk.Frame(self.frame)
+        buttons.pack(fill="x", pady=(12, 0))
+        ttk.Button(buttons, text=_("Close"), command=self.destroy).pack(side="right")
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.show()
+
+
+def show_note(app: Any, text: str) -> NoteDialog | None:
+    """*text* in a note of its own that came by itself (`NoteDialog`); None where it could not be made (the window
+    going)."""
+    try:
+        return NoteDialog(app, text)
+    except tk.TclError:
+        return None
 
 
 def _banner_again(app: Any) -> None:
