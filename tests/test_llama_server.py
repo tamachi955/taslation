@@ -615,6 +615,17 @@ def test_the_first_cuda_error_line_of_a_log_is_found_at_its_beginning_or_at_its_
     assert ls.gpu_error_in(log) is None
 
 
+def test_the_cuda_error_line_that_says_the_cause_comes_before_the_one_that_names_the_error_alone(tmp_path):
+    # as a driver too old for the build wrote it (2026-12-02): ggml's abort names the error, the logger the cause,
+    # with the time and the level's letter first
+    log = tmp_path / "engine.log"
+    log.write_bytes(b"D:\\a\\llama.cpp\\llama.cpp\\ggml\\src\\ggml-cuda\\ggml-cuda.cu:116: CUDA error\r\n"
+                    b"0.00.437.552 E CUDA error: the provided PTX was compiled with an unsupported toolchain.\r\n")
+    assert ls.gpu_error_in(log) == "CUDA error: the provided PTX was compiled with an unsupported toolchain."
+    log.write_bytes(b"D:\\a\\llama.cpp\\llama.cpp\\ggml\\src\\ggml-cuda\\ggml-cuda.cu:116: CUDA error\r\n")
+    assert ls.gpu_error_in(log) == "D:\\a\\llama.cpp\\llama.cpp\\ggml\\src\\ggml-cuda\\ggml-cuda.cu:116: CUDA error"
+
+
 def test_a_gpu_launch_that_ends_with_a_cuda_error_is_served_once_on_the_processor_for_the_session(app, machine,
                                                                                                  monkeypatch):
     gpu_launches_die(machine, monkeypatch, b"load_backend: loaded CUDA backend\r\n" + CUDA_LINE + b"\r\n")

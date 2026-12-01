@@ -136,6 +136,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -1018,10 +1019,19 @@ def gpu_missing_in(log: Path | None) -> bool | None:
     return GPU_MISSING_TEXT in head.decode("utf-8", "replace")
 
 
+# the beginning llama.cpp's logger gives a line when it prints with prefixes: the time since the start
+# (minutes.seconds.milliseconds.microseconds) and the level's letter, as in "0.00.437.552 E CUDA error: ..."
+_LOG_PREFIX = re.compile(r"^\s*(?:\d+\.\d+\.\d+\.\d+\s+)?(?:[IWED]\s+)?")
+
+
 def gpu_error_in(log: Path | None) -> str | None:
-    """The first line of the server's log *log* that says a CUDA error (`GPU_ERROR_TEXT`), stripped and cut to
-    `GPU_ERROR_MOST` characters; None when there is none, or no log to read. Its beginning and its end are read
-    (`LOG_SCAN_BYTES` each): the error comes as the model loads or at its first computation, and the server ends."""
+    """The line of the server's log *log* that says a CUDA error (`GPU_ERROR_TEXT`), stripped (also of the time and
+    the level's letter llama.cpp's logger may put first) and cut to `GPU_ERROR_MOST` characters; None when there is
+    none, or no log to read. The first line that says what the error is ("CUDA error: <text>") comes before one that
+    names it alone: ggml's abort prints ``<file>:<line>: CUDA error`` and the logger the cause on a line of its own
+    (measured 2026-12-02 with a driver too old for the build), and the cause is what a person can act on. Its
+    beginning and its end are read (`LOG_SCAN_BYTES` each): the error comes as the model loads or at its first
+    computation, and the server ends."""
     if log is None:
         return None
     try:
@@ -1035,9 +1045,11 @@ def gpu_error_in(log: Path | None) -> str | None:
                 tail = f.read(LOG_SCAN_BYTES)
     except OSError:
         return None
-    for line in (head + b"\n" + tail).decode("utf-8", "replace").splitlines():
-        if GPU_ERROR_TEXT in line:
-            return line.strip()[:GPU_ERROR_MOST]
+    found = [_LOG_PREFIX.sub("", line).strip() for line in (head + b"\n" + tail).decode("utf-8", "replace").splitlines()
+             if GPU_ERROR_TEXT in line]
+    told = [line for line in found if line.partition(GPU_ERROR_TEXT + ":")[2].strip()]
+    for line in told or found:
+        return line[:GPU_ERROR_MOST]
     return None
 
 
