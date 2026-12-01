@@ -132,7 +132,9 @@ def test_the_model_is_asked_once_the_window_sees_the_frame_and_the_page_is_kept_
     assert p.ocr.calls and p.translator.calls == [] and job.thread.is_alive()  # read, and waiting at the gate
     gate.seen(time.monotonic())  # the window's next look: the frame is on show still
     assert _asked(p) and job.thread.is_alive()  # asked at once, not confirmed: the page waits for its frame ...
-    time.sleep(0.2)
+    end = time.monotonic() + 5.0  # (the storing follows the asking on the job's thread: waited for, not timed)
+    while not len(p.cache) and time.monotonic() < end:
+        time.sleep(0.02)
     assert len(p.cache) == 1 and not p.cache.dirty and not p.cache.path.exists()  # ... stored, and held
     assert gate.confirm()  # the window: the frame stayed
     job.join()
