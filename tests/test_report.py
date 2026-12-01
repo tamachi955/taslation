@@ -390,32 +390,41 @@ def test_dark_kept_counts_the_original_s_dark_pixels_the_lettered_page_shows_as_
     assert report.dark_kept(original, lettered, region) is None
 
 
-def test_the_menu_has_copy_a_report_and_while_editing_with_regions_chosen_two_more(tmp_path, monkeypatch):
+def test_file_has_copy_a_report_and_its_two_entries_for_the_regions_chosen_greyed_until_they_act(tmp_path,
+                                                                                                    monkeypatch):
+    """File's report entries (`groups.file_entries`): always the three, the two for the regions chosen greyed unless
+    regions are chosen while editing (*chosen* as the menu was built) and, with this region's text, one alone."""
     from taslation.i18n import _
     from taslation.ui import copy_details
+    from taslation.ui.translator import chosen_regions
 
     monkeypatch.setattr(copy_details, "put_on_clipboard", lambda widget, text: None)
     added = []
-    menu = SimpleNamespace(add_command=lambda label, command: added.append((label, command)))
+    menu = SimpleNamespace(add_command=lambda label, command, state="normal": added.append((label, command, state)))
+    labels = [_(report.COPY_REPORT), _(report.COPY_CHOSEN), _(report.COPY_WITH_TEXT)]
     app = _app(tmp_path)
     report.menu_entries(app, menu)
-    assert [label for label, _c in added] == [_(report.COPY_REPORT)]
+    assert [(label, state) for label, _c, state in added] == list(zip(labels, ("normal", "disabled", "disabled")))
     added.clear()
     app = _app(tmp_path, editing=True)
     first, second = app.last_result.regions
     app._chosen_region = first
-    report.menu_entries(app, menu)
-    assert [label for label, _c in added] == [_(report.COPY_REPORT), _(report.COPY_CHOSEN), _(report.COPY_WITH_TEXT)]
+    report.menu_entries(app, menu, chosen_regions(app))
+    assert [(label, state) for label, _c, state in added] == list(zip(labels, ("normal",) * 3))
     texts = []
     monkeypatch.setattr(report, "report_text", lambda app, regions=None, with_text=False, result=None:
                         texts.append((list(regions or ()), with_text)) or "```\nx\n```")
-    for _label, command in added:
+    for _label, command, _state in added:
         command()
     assert texts == [([], False), ([first], False), ([first], True)]
     added.clear()
     app._also_chosen = [second]
-    report.menu_entries(app, menu)
-    assert [label for label, _c in added] == [_(report.COPY_REPORT), _(report.COPY_CHOSEN)]  # (two: no text)
+    report.menu_entries(app, menu, chosen_regions(app))
+    assert [state for _l, _c, state in added] == ["normal", "normal", "disabled"]  # (two: no one region's text)
+    app._chosen_region, app._also_chosen = None, []  # (none left as an entry acts: the page's report alone)
+    texts.clear()
+    added[1][1]()
+    assert texts == [([], False)]
 
 
 def test_the_region_editor_copies_a_report_of_its_region_with_its_text_only_when_checked(hidden_root):

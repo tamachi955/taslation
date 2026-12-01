@@ -28,9 +28,9 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "abgebrochen",
     "pipeline.from_cache": "{bubbles:Zeile|Zeilen} aus früheren Übersetzungen angezeigt.",
     "pipeline.translated": "{bubbles:Zeile|Zeilen} in {seconds:.0f} s übersetzt.",
-    "pipeline.to_review": "{review:Zeile ist|Zeilen sind} einen Blick wert (Lesermodus aus, dann Menü > Durchsehen...).",
+    "pipeline.to_review": "{review:Zeile ist|Zeilen sind} einen Blick wert (Lesermodus aus, dann Durchsehen > Übersetzungen prüfen (Seite)...).",
     "pipeline.page_error": "{error}",
-    "pipeline.no_content": "Keine Seite im Viewer gefunden. Prüfen Sie, ob das Buch offen ist, oder verwenden Sie Bereich festlegen... im Menü.",
+    "pipeline.no_content": "Keine Seite im Viewer gefunden. Prüfen Sie, ob das Buch offen ist, oder verwenden Sie Datei > Lesebereich von Hand festlegen...",
     "ollama.unreachable": "TASlation konnte das Übersetzungsprogramm nicht erreichen. Drücken Sie gleich Übersetzen; es startet von selbst.",
     "ollama.model_missing": ("Das Übersetzungsmodell {model} ist nicht installiert. Führen Sie install.cmd erneut "
                              "aus, um es zu installieren."),
@@ -77,8 +77,8 @@ TEMPLATES: dict[str, str] = {
     "rename.same_name": "Das Buch heißt bereits {book}.",
     "store.protected": "{files:gespeicherte Datei|gespeicherte Dateien} geschützt: Ab jetzt kann nur dieser Windows-Benutzer sie öffnen, auf diesem Computer.",
     "store.not_protected": "Noch nicht geschützt: {files:gespeicherte Datei|gespeicherte Dateien}, die ein anderes Programm geöffnet hat. TASlation versucht es beim nächsten Start erneut.",
-    "store.not_here": "Dieser Windows-Benutzer kann {files:gespeicherte Datei|gespeicherte Dateien} auf diesem Computer nicht öffnen: gespeichert von einem anderen Windows-Benutzer oder auf einem anderen Computer, oder beschädigt. TASlation überschreibt sie nie: Ein solches Buch beginnt neu, und seine Datei bleibt unter einem neuen Namen daneben liegen. Um die Übersetzungen eines Buchs hierher zu holen, exportieren Sie sie dort, wo sie gespeichert wurden (Menü > Gespeicherte Übersetzungen... > Exportieren (verschlüsselt)...), und importieren Sie diese Datei hier (Importieren...).",
-    "store.set_aside": "Dieser Windows-Benutzer kann eine gespeicherte Datei dieses Buchs auf diesem Computer nicht öffnen: Sie wurde von einem anderen Windows-Benutzer oder auf einem anderen Computer gespeichert, oder sie ist beschädigt. Sie bleibt als {path} erhalten, und das Buch beginnt hier neu. Um seine Übersetzungen hierher zu holen, exportieren Sie sie dort, wo sie gespeichert wurden (Menü > Gespeicherte Übersetzungen... > Exportieren (verschlüsselt)...), und importieren Sie diese Datei hier (Importieren...).",
+    "store.not_here": "Dieser Windows-Benutzer kann {files:gespeicherte Datei|gespeicherte Dateien} auf diesem Computer nicht öffnen: gespeichert von einem anderen Windows-Benutzer oder auf einem anderen Computer, oder beschädigt. TASlation überschreibt sie nie: Ein solches Buch beginnt neu, und seine Datei bleibt unter einem neuen Namen daneben liegen. Um die Übersetzungen eines Buchs hierher zu holen, exportieren Sie sie dort, wo sie gespeichert wurden (Datei > Übersetzungsregal... > Exportieren (verschlüsselt)...), und importieren Sie diese Datei hier (Importieren...).",
+    "store.set_aside": "Dieser Windows-Benutzer kann eine gespeicherte Datei dieses Buchs auf diesem Computer nicht öffnen: Sie wurde von einem anderen Windows-Benutzer oder auf einem anderen Computer gespeichert, oder sie ist beschädigt. Sie bleibt als {path} erhalten, und das Buch beginnt hier neu. Um seine Übersetzungen hierher zu holen, exportieren Sie sie dort, wo sie gespeichert wurden (Datei > Übersetzungsregal... > Exportieren (verschlüsselt)...), und importieren Sie diese Datei hier (Importieren...).",
     # the translation model the target language chooses (translate/models.py, translate/plamo.py)
     "translator.model_missing": "Das Übersetzungsmodell für diese Sprache, {name}, ist nicht installiert. Führen Sie install.cmd erneut aus, um es zu installieren.",
     "translator.other_model": "Das Übersetzungsmodell für diese Sprache, {name}, ist nicht installiert; vorerst wird mit {used} übersetzt. Führen Sie install.cmd erneut aus, um {name} zu installieren.",

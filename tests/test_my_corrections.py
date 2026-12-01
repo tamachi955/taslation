@@ -2,7 +2,7 @@
 (Ctrl+Z takes the mark back with the text), cleared by the model's answer to Ask again saved as it came, left as they
 are by a spelling made consistent (the series sheet's "Apply to the n lines", a name's fix); kept through a merging
 save, a refresh, a backup's export and import and a file of an earlier version; kept by "Translate again" unless
-the person asks for them to go too; listed in "My corrections" (from the
+the person asks for them to go too; listed in "Corrected translations" (from the
 cache alone: a row selected sends nothing to the viewer) and by `taslation review --corrections`. Invented lines."""
 from __future__ import annotations
 
@@ -236,9 +236,9 @@ def test_the_question_has_a_box_to_tick(tick, hidden_root, monkeypatch):
     assert plain.answer and not plain.chosen
 
 
-# ------------------------------------------------------------------ "My corrections"
+# ------------------------------------------------------------------ "Corrected translations"
 class Listing(FindWindow):
-    """Find and replace's stand-in window, with "My corrections" and its refresh on the "find" event."""
+    """Find and replace's stand-in window, with "Corrected translations" and its refresh on the "find" event."""
 
     _corrections = None
     open_corrections = app_mod.App.open_corrections

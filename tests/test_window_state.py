@@ -346,11 +346,11 @@ def test_a_tool_never_acts_on_a_page_that_is_not_on_show(tool, monkeypatch):
 def test_skip_and_finish_order_under_a_generic_name_say_so():
     w = Tools(SimpleNamespace(original="page", units=[]), kept=False)
     w.toggle_skip()
-    assert w.said == ["Give the book a name first (Menu > Series and Volume...)."] and not w.read
+    assert w.said == ["Give the book a name first (File > Series and Volume...)."] and not w.read
     w.said.clear()
     w._ordering = ["a region"]
     w.toggle_order()
-    assert w.said == ["Give the book a name first (Menu > Series and Volume...)."] and w._ordering is None
+    assert w.said == ["Give the book a name first (File > Series and Volume...)."] and w._ordering is None
 
 
 def test_edit_with_nothing_selected_says_so(hidden_root):

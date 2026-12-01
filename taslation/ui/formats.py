@@ -32,20 +32,20 @@ Box = tuple[int, int, int, int]
 # what the status line says
 FORMAT_COPIED = "Formatting copied: Paste format puts it on the selected region."
 NOTHING_COPIED = "Nothing copied yet: select a region and choose Copy format to copy its formatting."
-FORMAT_PASTED = "Formatting pasted on {n} region(s). Menu > Undo takes it back."
+FORMAT_PASTED = "Formatting pasted on {n} region(s). Edit > Undo takes it back."
 FORMAT_SAME = "The region already has this formatting."
 SELECT_FIRST = "Select a region first (click it)."
-NO_BOOK = "Could not store the formatting: give the book a name first (Menu > Series and Volume...)."
+NO_BOOK = "Could not store the formatting: give the book a name first (File > Series and Volume...)."
 # Page > Paste format on every region of this kind...: the question, its button, and what is said
 KIND_QUESTION = ("Put the copied formatting on every region of the kind {kinds} in this book: {n} region(s) on {pages} "
-                 "page(s)? Menu > Undo takes it back.")
+                 "page(s)? Edit > Undo takes it back.")
 KIND_APPLY = "Paste on {n} region(s)"
 KIND_NONE = "Every region of this kind in the book already has this formatting."
-KIND_DONE = "Formatting pasted on {n} region(s) on {pages} page(s). Menu > Undo takes it back."
+KIND_DONE = "Formatting pasted on {n} region(s) on {pages} page(s). Edit > Undo takes it back."
 KIND_BACK = "Formatting across the book taken back on {pages} page(s)."
 KIND_AGAIN = "Formatting across the book made again on {pages} page(s)."
 SAVE_FAILED = "Could not save the change: {error}"
-# Copy region and Paste region (Menu > Page): a region itself, its box and formatting, onto another page laid out alike
+# Copy region and Paste region (Edit): a region itself, its box and formatting, onto another page laid out alike
 REGION_COPIED = "Region copied: Paste region adds it, box and formatting, at the same place on another page laid out alike."
 NO_REGION_COPIED = "Nothing copied yet: select a region and choose Copy region to copy it."
 REGION_THERE = "A region is already there: Paste format puts the copied formatting on it."

@@ -27,10 +27,11 @@ BAND = (142, 832)  # the steady band: the capture area less its top 15 % and bot
 
 
 def controls():
-    return [pn.Row("translate", "Translate", square="again"), pn.Row("auto", "Auto", "toggle", on=True),
-            pn.Row("language", "English", "list"), pn.Row("lettering", "Lettering", "toggle", on=True),
-            pn.Row("indicators", "Indicators", "toggle", on=True), pn.Row("settings", "Settings..."),
-            pn.Row("menu", "Menu"), pn.Row("quit", "Quit")]
+    return [pn.Row("translate", "Translate", square="again"), pn.Row("auto", "Auto-translate", "toggle", on=True),
+            pn.Row("language", "English", "list"), pn.Row("lettering", "Show translation", "toggle", on=True),
+            pn.Row("edit", "Reader mode", "toggle"),
+            *(pn.Row("group_" + name.lower(), name, "list")
+              for name in ("File", "Edit", "Format", "View", "Review", "Tools", "Help"))]
 
 
 def words():
@@ -212,7 +213,7 @@ def test_a_pane_is_plates_with_nothing_between_and_its_controls_are_hit_where_th
     middle = (first[0] + first[2]) // 2
     assert picture.hit(middle, (first[1] + first[3]) // 2) == "translate"
     assert picture.hit(middle, gap_row) == ""
-    assert alpha[(first[1] + first[3]) // 2, middle] == pn.ALPHA
+    assert alpha[(first[1] + first[3]) // 2, first[0] + 2] == pn.ALPHA  # (the plate before its words)
     # the language: one plate a click opens the list on, its words from the left, an arrowhead at its right end
     language = [(name, box) for name, box in picture.hits if name.startswith("language")]
     assert [name for name, _box in language] == ["language"]
@@ -757,9 +758,9 @@ def test_the_right_pane_shows_the_window_s_words_as_they_are(tmp_path):
     line = "Stopped: this page was not translated, and nothing of it was kept. Translate translates it again."
     app = fake_app(tmp_path, status_var=Var(line))
     assert line in [r.text for r in ui.right_rows(app)[0]]
-    app.status_var = Var("Read 4 bubbles - 3 worth a look (with Reader mode off, Menu > Review...).")
-    assert "Read 4 bubbles - 3 worth a look (with Reader mode off, Menu > Review...)." in [
-        r.text for r in ui.right_rows(app)[0]]
+    shown = "Read 4 bubbles - 3 worth a look (with Reader mode off, Review > Check translations (page)...)."
+    app.status_var = Var(shown)
+    assert shown in [r.text for r in ui.right_rows(app)[0]]
     assert not hasattr(pn, "without_keys") and not hasattr(pn, "pane_words")
 
 
@@ -774,7 +775,7 @@ def test_see_through_mode_holds_no_hot_key_but_insert_and_delete(tmp_path, monke
     calls = re.findall(r"_user32\.RegisterHotKey\(([^)]*)\)", source)
     assert calls == ["self.hwnd, ident, MOD_NOREPEAT, vk"]  # (one place, `_hold_key`, each key alone)
     held = re.findall(r"_hold_key\(\"(\w+)\", (\w+), (\w+),", source)
-    # (Insert alone, Add area; Delete alone, while a region is chosen: `test_see_add`)
+    # (Insert alone, Edit > Add a place to translate; Delete alone, while a region is chosen: `test_see_add`)
     assert held == [("key", "HOTKEY_ID", "VK_INSERT"), ("delete", "DELETE_ID", "VK_DELETE")]
     assert ui.window.VK_INSERT == 0x2D and ui.window.VK_DELETE == 0x2E and "SetWindowsHookEx" not in source
     monkeypatch.setattr(ui.window, "viewer_dpi", lambda hwnd: 96)
@@ -784,17 +785,17 @@ def test_see_through_mode_holds_no_hot_key_but_insert_and_delete(tmp_path, monke
     ui.tick(app)
     for name in ("HOTKEY", "HOTKEY_VK", "_hotkey", "HotKeys"):
         assert not hasattr(ui, name)
-    assert [r.text for r in ui.left_rows(app) if r.name == "lettering"] == ["Lettering"]
+    assert [r.text for r in ui.left_rows(app) if r.name == "lettering"] == ["Show translation"]
 
 
 def test_the_indicators_switch_is_kept_in_the_settings_file_for_the_next_starts(tmp_path):
     app = fake_app(tmp_path)
     assert Settings().see_through_indicators is True and ui.indicators_on(app)
-    ui._flip_indicators(app)
+    ui.flip_indicators(app)  # (View > Indicators)
     assert not ui.indicators_on(app)
     again = Settings.load(tmp_path / "taslation.toml")
     assert again.see_through_indicators is False
-    ui._flip_indicators(app)
+    ui.flip_indicators(app)
     assert Settings.load(tmp_path / "taslation.toml").see_through_indicators is True and app.said == []
 
 
@@ -816,16 +817,17 @@ def test_a_language_clicked_in_the_list_is_taken_at_once_and_the_one_in_force_ch
     assert not hasattr(ui, "LANGUAGE_SETTLE_MS") and not hasattr(ui, "_pick_language")
 
 
-def test_the_left_pane_ends_with_menu_and_quit_and_offers_no_way_to_taslations_window(tmp_path):
+def test_the_left_pane_ends_with_the_groups_and_offers_no_way_to_taslations_window(tmp_path):
+    from taslation.ui import groups
+
     app = fake_app(tmp_path)
     names = [r.name for r in ui.left_rows(app)]
-    assert names[-3:] == ["settings", "menu", "quit"] and "window" not in names
-    assert "area" not in names and "area" not in ui.PANE_ACTIONS  # (Set area... is in the Menu: `see_menu.build`)
+    assert names[-7:] == [groups.row_name(n) for n in groups.NAMES] and "window" not in names
+    # (File > Set the reading area by hand...: `groups.file_entries`)
+    assert "area" not in names and "area" not in ui.PANE_ACTIONS
     assert "window" not in ui.PANE_ACTIONS and not hasattr(ui, "window_up") and not hasattr(ui, "aside")
-    opened = []
-    app.open_settings = lambda: opened.append(("settings", app._see_asked))
-    ui.PANE_ACTIONS["settings"](app)
-    assert [n for n, _t in opened] == ["settings"] and all(t > 0 for _n, t in opened)  # (asked for)
+    for gone in ("settings", "menu", "quit", "indicators", "add_area"):
+        assert gone not in names and gone not in ui.PANE_ACTIONS
 
 
 def test_the_pane_windows_are_layered_topmost_and_never_activated_the_right_one_click_through():

@@ -1,11 +1,12 @@
 """The window's strings for see-through mode's side panes (`ui.seethrough`, a prototype behind ``see_through``): the
-controls left of the page (Stop while a page is translated, the indicators' switch, the Menu row and the two entries
-of its menu that stand in for the toolbar of TASlation's own window, which this mode never shows: the viewer chooser
-and the book's Series and Volume) and the indicators right of it (how far the page on show is, and the foot's rows:
-the mode, where the translator and the OCR run, the viewer followed or none). The other words of the panes and of the menu are the window's own (Translate, Auto, Lettering - the Settings
-dialog's, ja 「写植」 -, Set area..., Settings..., Quit, the status line, the indicator's lines, the menu's entries);
-the processor is worded as in the System page's (ja 「CPU」); the viewer as in the toolbar's "Viewer:" (ja 「ビューア」),
-the book's two fields as in their labels (ja 「シリーズ」「巻」).
+controls left of the page (Stop while a page is translated, the indicators' switch, the former Menu row - its entries
+are in the groups' menus now (`menu_groups`) - and the two entries that stand in for the toolbar of TASlation's own
+window, which this mode never shows: the viewer chooser and the book's Series and Volume) and the indicators right of it
+(how far the page on show is, and the foot's rows: the mode, where the translator and the OCR run, the viewer followed
+or none). The other words of the panes and of the menus are the window's own or the groups' (Translate, Auto-translate,
+Show translation, Set the reading area by hand..., Quit, the status line, the indicator's lines, the menus' entries);
+the processor is worded as in the System page's (ja 「CPU」); the viewer as in the toolbar's "Viewer:" (ja 「ビューア」), the
+book's two fields as in their labels (ja 「シリーズ」「巻」).
 
 Machine-translated; no native review."""
 

@@ -703,7 +703,7 @@ class LiveViewMixin(BlackViewerMixin):
             self._area_hinted = True
             title = win.title
             self.status(lambda: _("Viewer: {title}").format(title=title) + "  " + _(
-                "No area is set for this viewer: Set area... in the Menu lets you drag a rectangle around the page."))
+                "No area is set for this viewer: File > Set the reading area by hand... lets you drag a rectangle around the page."))
 
     def _hand_set(self) -> tuple[int, int, int, int]:
         """The chosen viewer's capture area as the reader set it (``_hand_area``; a window without that record - a
@@ -737,7 +737,7 @@ class LiveViewMixin(BlackViewerMixin):
 
     def _area_hint_due(self) -> bool:
         """Once a session: the chosen viewer has no area of the reader's, and its frames were looked at without a
-        page panel found - Set area... is the way then."""
+        page panel found - File > Set the reading area by hand... is the way then."""
         if self._area_hinted or self.selected is None or self._manual_area:
             return False
         known = self._page_areas.get(viewer_key(self.selected))

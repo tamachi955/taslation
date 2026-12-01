@@ -1,6 +1,6 @@
 """The window's strings for the name check of the pages read one by one (`ui.name_check.keep_page_found`,
 `JobsMixin._offer_page_names`): the band's line that offers the names found, and the line when nothing was found. The
-names' own words (Review names..., the dialog) are the name helper's (`names_helper`), and so is the wording of
+names' own words (Check name spellings..., the dialog) are the name helper's (`names_helper`), and so is the wording of
 "rendered in more than one way".
 
 Machine-translated; no native review."""

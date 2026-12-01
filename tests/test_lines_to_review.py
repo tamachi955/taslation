@@ -1,7 +1,7 @@
-"""Translator mode's "Lines to review": every line of the book worth a look (flagged as it was translated, or with a
-note for the reader), page by page, built from the cache alone (`dialogs.review_list`), the reasons in the words of
-"Review this page" with the checks of the lettering of the page on show, narrowed to one reason or sorted by it, a
-row selected only saying its page (nothing is sent to the viewer); the list made again after a page's result and a
+"""Review > Check translations (whole book)...: every line of the book worth a look (flagged as it was translated, or
+with a note for the reader), page by page, built from the cache alone (`dialogs.review_list`), the reasons in the words
+of "Check translations (page)" with the checks of the lettering of the page on show, narrowed to one reason or sorted by
+it, a row selected only saying its page (nothing is sent to the viewer); the list made again after a page's result and a
 change of the translations. Invented lines."""
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def test_the_lines_come_page_by_page_with_their_reasons_and_a_page_without_a_pla
     rows = book_lines(cache)
     assert [(r.page, r.bubble, r.text, r.codes) for r in rows] == [
         (1, 0, "Tiny.", ("small", "ocr")), (1, 1, "A pun.", ("note",)), (3, 1, "Far too\nlong a line.", ("long",)),
-        (0, 0, "Placeless.", ("revised",))]  # numbered as `taslation review` and "My corrections" number pages
+        (0, 0, "Placeless.", ("revised",))]  # numbered as `taslation review` and "Corrected translations" number pages
     assert rows[0].fingerprint == fingerprint(1) and rows[2].box == BOX2
     assert worth_a_look(CachedBubble(BOX, "Fine.")) == () and lines_on_page(cache.pages[1]) == 2
     assert worth_a_look(CachedBubble(BOX, "x", flags=["long", "long"], note="  ")) == ("long",)
@@ -220,7 +220,8 @@ def test_the_window_opens_the_books_cache_and_makes_the_list_again_after_a_chang
 def test_the_lists_strings_are_in_every_language():
     keys = [review_mod.TITLE, review_mod.EMPTY, review_mod.COUNTED, review_mod.FILTERED, review_mod.SHOW,
             review_mod.ALL_REASONS, review_mod.SHOW_TIP, review_mod.EXPLAIN, review_mod.NOTE_WORDS,
-            "Lines to review...", "List the lines of the whole book that are worth a look, page by page."]
+            "Check translations (whole book)...",
+            "List the lines of the whole book that are worth a look, page by page."]
     for code, catalog in CATALOGS.items():
         if code != "en":
             assert all(k in catalog for k in keys), (code, [k for k in keys if k not in catalog])

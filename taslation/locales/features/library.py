@@ -1,9 +1,10 @@
-"""The window's strings for the library of saved translations ("Saved translations...": the Size column and the total
+"""The window's strings for the library of saved translations ("Translation bookshelf...": the Size column and the total
 under the list, Delete of several rows at once, Rename... and the new name it asks for, the export of several books
 with their page information and series sheets) and for the review an import shows before it writes anything (the
 books a file holds, the counts, the reader's corrections, page information and sheet values kept or taken).
 
-"Saved translations" is worded as the dialog's title (ja 「保存した翻訳」), the series sheet as its window (ja
+the saved translations as the thing they are (ja 「保存した翻訳」; the dialog is the Translation bookshelf, ja
+「翻訳本棚」), the series sheet as its window (ja
 「シリーズ設定」, de „Serienblatt“), the Recycle Bin as Delete says it (ja 「ごみ箱」), export and import as the
 buttons (ja 「書き出し」「取り込み」), "page information" as the manual (ja 「ページ情報」).
 

@@ -1,7 +1,7 @@
 """The window's side of the name consistency helper: the names that the pages read in this session rendered in more
 than one way (`taslation.name_variants`; `keep_page_found`: the lines kept in the worker's memory only,
 `jobs.keep_page_names` - their translations and where each is stored, never their Japanese), offered quietly on the
-band, once for a name new to the book in this session (`JobsMixin._offer_page_names`), and from Menu > Names rendered
+band, once for a name new to the book in this session (`JobsMixin._offer_page_names`), and from Review > Names rendered
 in more than one way..., and the change the reader chooses in `dialogs.names.NamesDialog`.
 
 A change is the replace machinery's (`ReplaceMixin`): the lines' texts through `BookCache.put_texts` (only a bubble
@@ -103,14 +103,14 @@ def _sheet_put(window: Any, book: str, language: str, name: str, rendering: str 
 def _can_change(window: Any, found: Found | None) -> Any:
     """The cache to change, when the window can change it now; else None, and the status line says why."""
     if found is None:
-        window.say("Choose the book first (Menu > Series and Volume...).")
+        window.say("Choose the book first (File > Series and Volume...).")
         return None
     if window.pipeline is None or window.busy:
         window.say("TASlation is at work on a page. Try again when it is done.")
         return None
     cache = window._book_cache()
     if cache is None:
-        window.say("Choose the book first (Menu > Series and Volume...).")
+        window.say("Choose the book first (File > Series and Volume...).")
     return cache
 
 

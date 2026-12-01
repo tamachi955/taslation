@@ -43,7 +43,8 @@ APP_NAME = "TASlation"
 APP_EXPANSION = "Tool Assisting Self-translation of manga"  # TAS as in the tool-assisted speedrun: the tool assists, you translate
 APP_TITLE = f"{APP_NAME} - {APP_EXPANSION}"  # the main window's title; dialogs keep the short name
 
-READY = "Ready. Turn the pages in the viewer: with Auto on, each page you turn is lettered in your language."
+READY = ("Ready. Turn the pages in the viewer: with Auto-translate on, each page you turn is lettered in your "
+         "language.")
 # A browser window minimised after it was chosen: its frames are blank, and it is not restored again by itself
 BROWSER_MINIMISED = "Waiting: the browser window with the book is minimised. Click it on the taskbar to bring it back."
 VIEWER_RESTORED = "Viewer: {title}  (restored from the taskbar)"  # the viewer chosen was minimised: it is shown again
@@ -65,7 +66,7 @@ TAB_FOLLOW_MS = 250
 # viewer's (`TAB_AWAY`), the line under it
 PICK_NOTHING_S = 5.0
 PICK_NO_PAGE = ("No page with text found in this tab. If the book is in another tab, bring it to the front, then "
-                "choose the window again in Menu > Viewer...")
-PICK_AGAIN = "To read the tab in front, choose the window again in Menu > Viewer..."
+                "choose the window again in File > Viewer...")
+PICK_AGAIN = "To read the tab in front, choose the window again in File > Viewer..."
 FIRST_PAGE = "Translate a page first: press Translate."  # the page tools with no page translated
 THIS_PAGE = "Translate this page first: press Translate."  # ... and with another page on show than the one translated

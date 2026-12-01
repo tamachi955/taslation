@@ -59,19 +59,20 @@ taking every click and key itself.
   click gives a press up (and a region to add: an "add" with no box), and the release is kept for the Tk thread
   (`take_edits`: a click, a double click - the second press on the same box within the system's double-click time and
   reach, `double_click`: the class has no CS_DBLCLKS -, a plate, a move, a resize, a rectangle drawn - "draw", or "add"
-  for Add area -, a click on the ground), which acts on it. In Reader mode, marks of no box while a region is to be
-  added (`Marks.adding`) have the whole page take the mouse for that rectangle alone. The box in the editor and one
-  being dragged keep their patches whatever the frame says; the one whose original is shown has none. A press the window
-  holds is no press on the viewer (`pressing`: frames go on being taken). The thread then waits for its messages too
-  (``MsgWaitForMultipleObjectsEx``; `_poke` posts one to its own window), so a drag follows the pointer at once. It
+  for Add a place to translate -, a click on the ground), which acts on it. In Reader mode, marks of no box while a
+  region is to be added (`Marks.adding`) have the whole page take the mouse for that rectangle alone. The box in the
+  editor and one being dragged keep their patches whatever the frame says; the one whose original is shown has none. A
+  press the window holds is no press on the viewer (`pressing`: frames go on being taken). The thread then waits for its
+  messages too (``MsgWaitForMultipleObjectsEx``; `_poke` posts one to its own window), so a drag follows the pointer at
+  once. It
   sends, posts and presses nothing to another window. Since a click on the page never reaches the viewer then, a
   press (a button, the wheel) on the lettering's window or on a side pane while the viewer is not the window in
   front - another program has the keys, or none, or TASlation's hidden window; not a dialog, the region editor, the
   place entry, a box or a menu of TASlation's - first makes the viewer the foreground window (`wakes_viewer`,
   `_wake_viewer`: the process has just received the input), then does what it does; one on the empty ground does
   nothing else. In Reader mode the lettering's window is click-through, and a click reaches the viewer itself.
-* The Insert key (`set_add_key`: ``Settings.add_area_key``; the Tk thread's Add area, `ui.see_edit`) and the Delete
-  key (`set_delete_key`: wanted only while editing with a region chosen; the Tk thread drops it) are the keys
+* The Insert key (`set_add_key`: ``Settings.add_area_key``; the Tk thread's Add a place to translate, `ui.see_edit`) and
+  the Delete key (`set_delete_key`: wanted only while editing with a region chosen; the Tk thread drops it) are the keys
   TASlation takes: hot keys of the lettering's window (``RegisterHotKey``, each alone - Shift+Insert, Ctrl+Insert,
   Shift+Delete and the like stay the viewer's - with MOD_NOREPEAT), held only while wanted and the viewer is the
   window in front and not minimised (`_key_tick`, at every look: never a keyboard hook), let go at the look that finds
@@ -81,10 +82,10 @@ taking every click and key itself.
   up there and then. A registration that fails (another program holds the key) is harmless: counted, logged once,
   and not tried again until the key is let go of and wanted once more.
 * Topmost, but never above a menu of TASlation's own: shown again or moved, the lettering's window and the panes go
-  just under the lowest popup menu of this process's that is open (`own_menu`, `_raise`: the left pane's Menu, the
-  one the taskbar button opens and their submenus), since a window made topmost again comes above every other topmost
-  one, an open menu too. (A menu over the viewer is a window above it as well: the patches and the panes it meets are
-  left out meanwhile, `cover_rects`.)
+  just under the lowest popup menu of this process's that is open (`own_menu`, `_raise`: a group's menu the left
+  pane opens, the one the taskbar button opens and their submenus), since a window made topmost again comes above
+  every other topmost one, an open menu too. (A menu over the viewer is a window above it as well: the patches and
+  the panes it meets are left out meanwhile, `cover_rects`.)
 
 What it shows is decided by one rule (`taslation.seethrough`): the patches of a reading belong to the page they were
 made from, and show whole while the frame on show is that page (`visible`), but where a bar of the viewer's lies."""
@@ -693,7 +694,7 @@ def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int
 
 def own_menu() -> int:
     """The lowest popup menu of this process's that is on the screen (Windows' menu class, MENU_CLASS: the
-    notification-area icon's menu, the left pane's Menu, a submenu of theirs), 0 while none is."""
+    notification-area icon's menu, a group's menu of the left pane, a submenu of theirs), 0 while none is."""
     if not IS_WINDOWS:
         return 0
     me, lowest, hwnd = os.getpid(), 0, None
@@ -1381,10 +1382,10 @@ class SeeThrough:
     def take_edits(self) -> list[dict[str, Any]]:
         """The presses on the page since the last call, the oldest first: dicts with "kind" ("click", "double" - the
         second click of a double click on a box, its first handed as a "click" before it - and "plate" - a click on a
-        box's number plate -: "index", "shift"; "move" and "resize": "boxes", index -> the box it was dragged
-        to; "add" - Add area's rectangle - and "draw" - one drawn on the empty ground while editing -: "box", None when the
-        drag drew nothing; "ground": a click on the empty ground), "press" (their serial, which `Marks.seen` gives
-        back), "marks" (the serial of the marks the press was made on, 0 for none) and "key" (their page)."""
+        box's number plate -: "index", "shift"; "move" and "resize": "boxes", index -> the box it was dragged to; "add"
+        - Add a place to translate's rectangle - and "draw" - one drawn on the empty ground while editing -: "box", None
+        when the drag drew nothing; "ground": a click on the empty ground), "press" (their serial, which `Marks.seen`
+        gives back), "marks" (the serial of the marks the press was made on, 0 for none) and "key" (their page)."""
         out = []
         while self._edits:
             try:
@@ -1841,19 +1842,19 @@ class SeeThrough:
         self._note(name + "_failed", error=int(error))
         if name == "key" and not self._key_logged:
             self._key_logged = True
-            log.info("the Insert key could not be taken for Add area (Windows error %s; another program may hold "
-                     "it): Add area in the left pane still works", error)
+            log.info("the Insert key could not be taken for Add a place to translate (Windows error %s; another "
+                     "program may hold it): Edit > Add a place to translate still works", error)
         elif name == "delete" and not self._del_logged:
             self._del_logged = True
             log.info("the Delete key could not be taken for the region chosen (Windows error %s; another program "
-                     "may hold it): Menu > Page > Drop the chosen regions still works", error)
+                     "may hold it): Edit > Drop the chosen regions still works", error)
         return False, True
 
     def _hot_key(self, ident: int) -> None:
         """(the window thread: ``WM_HOTKEY`` to the lettering's window) Insert pressed while the viewer was in front:
-        kept for the Tk thread (`take_keys`), whose Add area it starts or gives up; a rectangle being drawn to add a
-        region is given up there and then. Delete: kept for the Tk thread (`take_deletes`), which drops the region
-        chosen; a box held is let go of there and then (nothing done with it)."""
+        kept for the Tk thread (`take_keys`), whose Add a place to translate it starts or gives up; a rectangle being
+        drawn to add a region is given up there and then. Delete: kept for the Tk thread (`take_deletes`), which drops
+        the region chosen; a box held is let go of there and then (nothing done with it)."""
         if ident == DELETE_ID:
             self.counts["deletes"] += 1
             if self._press is not None:
@@ -2130,9 +2131,10 @@ class SeeThrough:
     def _edit_release(self, point: tuple[int, int]) -> None:
         """The press let go: what it did kept for the Tk thread (`take_edits`) - a click (on a number plate: "plate";
         the second of a double click: "double"), a box moved or resized (the others chosen with it), a rectangle drawn
-        (Add area's, or none: a press without a drag gives adding up; one on the empty ground, "draw"), a click on the
-        empty ground -, the boxes it changed outlined at their new places until the Tk thread's marks have seen it
-        (`Marks.seen`). A click on a box is remembered for a double click (`_double`); anything else forgets it."""
+        (Add a place to translate's, or none: a press without a drag gives adding up; one on the empty ground, "draw"),
+        a click on the empty ground -, the boxes it changed outlined at their new places until the Tk thread's marks
+        have seen it (`Marks.seen`). A click on a box is remembered for a double click (`_double`); anything else
+        forgets it."""
         press, self._press = self._press, None
         if IS_WINDOWS:
             _user32.ReleaseCapture()

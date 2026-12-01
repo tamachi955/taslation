@@ -241,7 +241,7 @@ class ReplaceMixin:
             return [], _("Starting...")
         book, language = self.book_var.get().strip(), self.lang_var.get().strip() or "English"
         if not book or generic_book_name(book):
-            return [], _("Give the book a name first (Menu > Series and Volume...).")
+            return [], _("Give the book a name first (File > Series and Volume...).")
         cache = self._book_cache()
         if cache is None:
             if self._find_asked != (book, language):
@@ -286,7 +286,7 @@ class ReplaceMixin:
                 lines = self._stored(pipeline, result, step.edits)
                 elsewhere = also() if also is not None else []  # (the other volumes: saved at once)
                 if step.edits and not lines:
-                    lines.append(("Replaced in {n} text area(s) on {pages} page(s). Menu > Undo takes it back.",
+                    lines.append(("Replaced in {n} text area(s) on {pages} page(s). Edit > Undo takes it back.",
                                   {"n": len(step.edits), "pages": len({e.fingerprint for e in step.edits})}))
                     rendering = sheet_rendering(pipeline.check_sheet(), query) if len(chosen) == len(hits) else None
                     if rendering is not None and text.strip():

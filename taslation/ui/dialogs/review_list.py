@@ -1,15 +1,15 @@
-"""Translator mode's "Lines to review": every line of the book of the Book field that is worth a look, page by page,
-built from its cache alone (no page image, no Japanese): the lines flagged as they were translated (`CachedBubble.flags`,
-the codes of `review.REASONS`) and those with a note for the reader, each with its reasons in the words of "Review
-this page" (`review.reason_label`, `dialogs.review.FIT_REASONS`). The checks of a lettering (`TextRegion.letter_flags`:
-letters touching the bubble's edge, a word split with a hyphen, ...) are worked out as a page is lettered and never
-kept: they are added for the page on show only (`with_lettering`). The list can show one reason only (Show:) and be
-sorted by page or by reason (a click on a column's heading).
+"""Review > Check translations (whole book)...: every line of the book of the Book field that is worth a look, page by
+page, built from its cache alone (no page image, no Japanese): the lines flagged as they were translated
+(`CachedBubble.flags`, the codes of `review.REASONS`) and those with a note for the reader, each with its reasons in the
+words of "Check translations (page)" (`review.reason_label`, `dialogs.review.FIT_REASONS`). The checks of a lettering
+(`TextRegion.letter_flags`: letters touching the bubble's edge, a word split with a hyphen, ...) are worked out as a
+page is lettered and never kept: they are added for the page on show only (`with_lettering`). The list can show one
+reason only (Show:) and be sorted by page or by reason (a click on a column's heading).
 
 Selecting a row says in a line which page it is on; nothing goes to the viewer, no key is pressed: turning to the page
-is the person's, and "Review this page" there opens the region's editor. The second use of the window's list of lines
-by page (`page_list.PageListDialog`); "My corrections" is the first. The window makes the list again after a page's
-result and after a change of the translations (`TranslatorMixin._refresh_corrections`)."""
+is the person's, and "Check translations (page)" there opens the region's editor. The second use of the window's list of
+lines by page (`page_list.PageListDialog`); "Corrected translations" is the first. The window makes the list again after
+a page's result and after a change of the translations (`TranslatorMixin._refresh_corrections`)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from ..tooltip import tip
 from .page_list import FAR, PageListDialog, one_line
 from .review import FIT_REASONS
 
-TITLE = "Lines to review"
+TITLE = "Check translations (whole book)"
 EMPTY = ("No line of this book is flagged for a look yet. A line flagged as it is translated, or with a note for the "
          "reader, is listed here.")
 COUNTED = "{n} line(s) worth a look."
@@ -35,16 +35,16 @@ ALL_REASONS = "All reasons"
 SHOW_TIP = "Only the lines with this reason. A click on a column's heading sorts the list by it."
 EXPLAIN = ("The lines of this book flagged for a look as they were translated, and those with a note for the reader, "
            "page by page, from the saved translations alone; for the page on show, what the checks of its lettering "
-           "found too. Select one to see which page it is on, then turn to it in your viewer: Menu > Review... opens "
-           "its editor.")
+           "found too. Select one to see which page it is on, then turn to it in your viewer: "
+           "Review > Check translations (page)... opens its editor.")
 NOTE = "note"  # a line with a note for the reader (no flag of its own: the cache keeps the note)
-NOTE_WORDS = "note for the reader"  # (as "Review this page" says it)
+NOTE_WORDS = "note for the reader"  # (as "Check translations (page)" says it)
 
 
 class LineToReview(NamedTuple):
-    """A line worth a look: its page's number (its sequence number from 1, as `taslation review` and "My corrections"
-    number pages; 0 for a page with none), the page's fingerprint, the line's index on it, its translation, its box
-    and its reasons (codes: of `review.REASONS`, of `dialogs.review.FIT_REASONS`, or `NOTE`)."""
+    """A line worth a look: its page's number (its sequence number from 1, as `taslation review` and "Corrected
+    translations" number pages; 0 for a page with none), the page's fingerprint, the line's index on it, its
+    translation, its box and its reasons (codes: of `review.REASONS`, of `dialogs.review.FIT_REASONS`, or `NOTE`)."""
 
     page: int
     fingerprint: str
@@ -55,7 +55,7 @@ class LineToReview(NamedTuple):
 
 
 def reason_words(code: str) -> str:
-    """A reason as "Review this page" says it, in the window's language; a code it does not know as it is."""
+    """A reason as "Check translations (page)" says it, in the window's language; a code it does not know as it is."""
     if code == NOTE:
         return _(NOTE_WORDS)
     if code in FIT_REASONS:
@@ -118,7 +118,7 @@ def with_lettering(rows: Iterable[LineToReview], cache: Any, result: Any, settin
     """*rows* (`book_lines` of *cache*) with what the checks of the lettering found on the page on show (*result*:
     its regions' `letter_flags`), each region's added to the reasons of the cached line that holds its translation (a
     line of its own when it had none); *result* None: *rows* as they are. A region dropped or made "erase only" is
-    never one, as in "Review this page"."""
+    never one, as in "Check translations (page)"."""
     rows = list(rows)
     if result is None or cache is None:
         return rows

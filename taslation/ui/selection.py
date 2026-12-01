@@ -8,13 +8,13 @@ them and the others are `_also_chosen`; `translator.chosen_regions` names them a
 framed without handles, and these act on all of them, each one change that Undo takes back and that selects them all
 again: Drop the chosen regions (`_drop_regions`), Text direction (`_restyle_regions`), Paste format
 (`formats.FormatMixin._format_targets`), a drag of any of them (`_move_regions`: the same move for each, stopping where
-the first meets the page's edge), and the Menu's Page > Set kind... (`set_kind_of_selection`) and Set text size...
+the first meets the page's edge), and Format > Set kind... (`set_kind_of_selection`) and Set text size...
 (`set_size_of_selection`). A click on one of them without a drag selects it alone, as a click elsewhere and Esc do.
 
 Each region's place in the page's reading order (`_page_regions`) shows in a small badge beside its box
 (`_draw_order_badges`, `preview.ImageCanvas.draw_badges`: placed as a label is, clear of the neighbouring regions),
 unless an earlier version's View > Reading-order numbers turned them off (ui.json `ORDER_HIDDEN`, still read). While
-the reading order is set by clicks the labels carry the numbers instead. Page > Place in reading order... puts the
+the reading order is set by clicks the labels carry the numbers instead. Edit > Place in reading order... puts the
 selected regions at one place of the page's order without clicking the whole page again (`place_in_order`), each on
 its own page of a spread, as a place typed on a region's plate does; every new order - the reading order tool's
 too - is taken alike (`_order_taken`): stored per page unit, the lines whose context changed translated again, one
@@ -41,17 +41,17 @@ log = logging.getLogger(__name__)
 
 ORDER_HIDDEN = "order_numbers_hidden"  # ui.json: the reader turned the reading-order badges off
 # what the status line says
-SEVERAL = "{n} regions selected: a drag and the entries of Menu > Page act on all of them."
+SEVERAL = "{n} regions selected: a drag and the entries of Edit and Format act on all of them."
 NOTHING_TO_CHANGE = "Nothing to change: the selected region(s) have it already."
-DROPPED = "{n} regions dropped; Menu > Undo brings them back."
-KIND_SET = "Kind set on {n} region(s). Menu > Undo takes it back."
-SIZE_SET = "Text size set on {n} region(s). Menu > Undo takes it back."
-PLACED = "Put at place {place} of {total} in the reading order. Menu > Undo takes it back."
+DROPPED = "{n} regions dropped; Edit > Undo brings them back."
+KIND_SET = "Kind set on {n} region(s). Edit > Undo takes it back."
+SIZE_SET = "Text size set on {n} region(s). Edit > Undo takes it back."
+PLACED = "Put at place {place} of {total} in the reading order. Edit > Undo takes it back."
 PLACED_ALREADY = "The selected region(s) are at that place in the reading order already."
 PLACED_ASKED = ("Put at place {place} of {total} in the reading order; {n} line(s) after it translated again. "
-                "Menu > Undo takes it all back.")
-ORDERING = "Reading order: click the bubbles in the order they are read, then choose Finish order in the Menu."
-NAME_FIRST = "Give the book a name first (Menu > Series and Volume...)."
+                "Edit > Undo takes it all back.")
+ORDERING = "Reading order: click the bubbles in the order they are read, then choose Edit > Finish order."
+NAME_FIRST = "Give the book a name first (File > Series and Volume...)."
 # the changes on several regions, taken back and made again (`TranslatorMixin._step_through` says them)
 UNDONE = {"drops": "The dropped regions are back.", "kind": "Kind taken back.", "size": "Text size taken back."}
 REDONE = {"drops": "Regions dropped again.", "kind": "Kind set again.", "size": "Text size set again."}
@@ -271,7 +271,7 @@ class SelectionMixin:
                     box = (r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy)
                     ok = pipeline.move_region(result, r, box, progress=lambda m: self._post("progress", text=m)) or ok
                 if not ok:
-                    self._post("status", key="Could not record the rectangle: give the book a name first (Menu > Series and Volume...).")
+                    self._post("status", key="Could not record the rectangle: give the book a name first (File > Series and Volume...).")
                 step.settle(pipeline, ok)
                 self._post("result", result=result)
             finally:
@@ -348,12 +348,12 @@ class SelectionMixin:
     def _order_taken(self, result: Any, shown: Sequence[Any], before: list, kept: str, asked: str,
                      values: dict[str, Any]) -> None:
         """A reading order just stored for the page *result* (*shown*: its regions in the order they had; *before*:
-        the stores before it), whichever tool made it - the Menu's Reading order clicked through
+        the stores before it), whichever tool made it - Edit > Reading order clicked through
         (`TranslatorMixin.toggle_order`), Place in reading order... (`place_in_order`) or a place typed on a region's
         plate (`_place_regions`): the page shows it at once, and the lines whose context the change made another -
         from the first place whose region changed on, as the translator is given them: the page's lines before each
         one in reading order - are asked of the translator again (`_ask_after_order`), but those the person
-        corrected; the order and their new translations are one "order" change, which Menu > Undo takes back whole.
+        corrected; the order and their new translations are one "order" change, which Edit > Undo takes back whole.
         Said once done: *asked* with *values* and {n}, how many were translated again; *kept* with *values* where
         nothing was asked (the same order, no line translated after the change, no translator)."""
         pipeline = self.pipeline

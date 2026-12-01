@@ -4,7 +4,7 @@
 
 This is a translation. The Japanese text, [MANUAL.ja.md](MANUAL.ja.md), is the original, and it prevails where the two differ.
 
-Everyday use is explained in the app, under "Menu > Help > How to use...". This manual gathers the detailed explanations: the settings, the command line and so on.
+Everyday use is explained in the app, under "Help > How to use...". This manual gathers the detailed explanations: the settings, the command line and so on.
 
 TASlation does real-time translation: you read the book in its viewer as it is, and each page you turn there is lettered in your language over the viewer's window.
 There is no account to make and no limit on the pages it translates. Nothing of your books leaves this computer: the pages are read and translated on it
@@ -23,17 +23,17 @@ There is no account to make and no limit on the pages it translates. Nothing of 
    When none looks like one, nothing is selected and "OK" is greyed until you choose the viewer's window in the list. "List again" lists the windows again
    (a window opened while the dialog is up comes into the list by itself too), and "Quit" ends TASlation. Nothing of any window is followed, shown or read
    before you press "OK"; then the right pane's foot says "Viewer: <title>" for as long as that window is followed. When the viewer's window is closed, the lettering and the side panes go
-   and the same dialog comes again, saying so: a new window of the same viewer is selected in it, not chosen by itself. "Menu > Viewer..." opens the dialog
+   and the same dialog comes again, saying so: a new window of the same viewer is selected in it, not chosen by itself. "File > Viewer..." opens the dialog
    to choose another window (its last button is then "Close"). A browser window is judged by its tab title without the browser's name. In a browser-based reader,
-   the part that is the page, without the tabs, the address bar and the reader's own frame, is found automatically, and only that part is read. If that does not work, use "Menu" > "Set area..." once
+   the part that is the page, without the tabs, the address bar and the reader's own frame, is found automatically, and only that part is read. If that does not work, use "File > Set the reading area by hand..." once
    and drag a rectangle around the page on the picture it shows (it is remembered per window). The area you set is treated as an outer frame,
    and the page part is looked for and read inside it as well (the part found is shown with a dashed line). The rectangle is resized with its eight handles, moved by dragging inside it,
    and drawn again by dragging outside it. Enter confirms, Esc cancels, and "Clear area" goes back to finding the page automatically.
 4. Read in the viewer as it is: turn the pages there, with its own keys, buttons or clicks. TASlation presses no key and sends no click to the viewer,
-   turns no page by itself, and reads only the page the viewer shows. "Auto" is on from the start: each page you turn is translated, or lettered from the cache.
+   turns no page by itself, and reads only the page the viewer shows. "Auto-translate" in the left pane is on from the start: each page you turn is translated, or lettered from the cache.
    "Translate" in the left pane processes the page on show by hand (when the page is in the cache, it is lettered from there); the circular arrow at the right end of its row
    translates it again without using the cache (see "Editing: correcting the page"). If you press Translate while the OCR model is still loading, for example, it runs as soon as it can.
-   "Lettering" hides TASlation's lettering, so that the page shows as the viewer has it, and shows it again.
+   "Show translation" unchecked hides TASlation's lettering, so that the page shows as the viewer has it; checked again, it shows it again.
 
 The lettering lies in a window of its own over the viewer's. In Reader mode it takes no click and no key: every click and key goes to the viewer, as without TASlation,
 Insert alone excepted, which adds a text area while the viewer is in front. While editing (as TASlation starts), the mouse over the viewer's window is TASlation's and the keys
@@ -71,48 +71,62 @@ A line goes to the translator as soon as it is read, before the rest of the page
 a bubble translated that early may be replaced (for example when the reading order turned out different): it shows without lettering for a moment and is lettered again. At the end,
 names spelled differently from the series sheet are made consistent mechanically, so a few bubbles may change. A translation that does not fit its bubble is set in smaller letters
 (the model is not asked to shorten it).
-The right pane (with "Indicators" on) says how far the page is ("This page: 3 of 7 lines"). Only when no bubble is lettered 1 second after you look at the page
+The right pane (with "View > Indicators" on) says how far the page is ("This page: 3 of 7 lines"). Only when no bubble is lettered 1 second after you look at the page
 does it also say "Loading the model...", "Reading the page..." or "Translating...", and that goes when the first bubble is lettered. A page that could not be translated
 gets "This page could not be translated." there while that page is on show (Translate tries again), and a page with nothing to read gets "Nothing to read on this page." for 4 seconds.
 
 ### The side panes
 
 TASlation's controls and indicators lie in two panes on the viewer's ground beside the page, at the left and right edges of the capture area, or nearer the page where that edge is far from it: a pane is never more than 300 pixels (at 100 % scaling) from the widest page shown in that window, on an ultrawide monitor too.
-Where you set the capture area yourself ("Set area...") and it leaves room beyond its left or right edge, the pane on that side stands outside the area, never inside it.
+Where you set the capture area yourself ("Set the reading area by hand...") and it leaves room beyond its left or right edge, the pane on that side stands outside the area, never inside it.
 A pane never lies over the page on show: one that would hides until there is room for it beside that page.
 The panes stand still while you read: once a two-page spread has been shown, they stay where the spread put them on single pages too, however far a single page is from them. Only a page wider than any shown before in a window of that size (the first spread after a cover) moves them, once, and only as far as it must; a window of another size starts afresh.
 They take their colours from that ground (light on a dark ground, dark on a light one) and their size from the scaling of the viewer's monitor, and they move with the viewer's window.
 
 * **The left pane** holds the controls: "Translate" ("Stop" while a page is being translated), with the circular arrow at the right end of its row that translates the page on show again;
-  "Auto"; the target language (a click lists every language at the right side of the pane, and a click on one takes it at once; a click elsewhere, or Esc, closes the list with no change); "Lettering"; "Indicators"; "Reader mode" (checked: the mouse is the viewer's; unchecked: editing);
-  "Add area" (or Insert while the viewer is in front; see "Editing: correcting the page"); "Settings..."; "Menu"; "Quit". A click on a control never takes the keyboard from the viewer, and in Reader mode a click between the rows goes to the viewer.
-* **The right pane** (while "Indicators" is on) shows, at its top, the bubble last under the pointer (see "The bubble under the pointer"); under it what changes: the lines of the setup
+  "Auto-translate" (checked: each page you turn is translated); the target language (a click lists every language at the right side of the pane, and a click on one takes it at once; a click elsewhere, or Esc, closes the list with no change);
+  "Show translation" (checked: the translation over the page; unchecked: the page as the viewer has it); "Reader mode" (checked: the mouse is the viewer's; unchecked: editing);
+  then the seven groups of the menus: "File", "Edit", "Format", "View", "Review", "Tools" and "Help" (below). A click on a control never takes the keyboard from the viewer, and in Reader mode a click between the rows goes to the viewer.
+* **The right pane** (while "View > Indicators" is on) shows, at its top, the bubble last under the pointer (see "The bubble under the pointer"); under it what changes: the lines of the setup
   (what is missing and how to fix it), the status line and how many pages turned past are still to do. Its foot keeps its rows in their places whatever the rest says:
   how far the page on show is, the mode ("Editing: turn pages with the keys" or "Reader mode"), where the translator runs (on the GPU or the processor; and the OCR, where it runs elsewhere),
   the viewer followed ("Viewer: <title>", a long title shortened in the middle), and, where there is room, the target language with the book's name. What does not fit above the foot is left out,
-  the oldest lines first and the warnings last. In Reader mode, clicks on it go to the viewer, except on the bubble's three buttons. With "Indicators" off ("Indicators at the right of the viewer" in "Settings...", `see_through_indicators`),
+  the oldest lines first and the warnings last. In Reader mode, clicks on it go to the viewer, except on the bubble's three buttons. With "View > Indicators" off (or "Indicators at the right of the viewer" in "View > Appearance...", `see_through_indicators`; the choice is kept for the next starts),
   the right pane is not shown, and the lines of the setup come in a small dialog of their own while there is something to say.
-* **"Menu"** opens the rest: "Viewer...", "Set area...", "Series and Volume...", "Saved translations...", "Names rendered in more than one way...", "Release the model now",
-  "Copy a report" (see "Reporting a problem"), "Language" and "Help" ("How to use...", "Legal notice...", "Check for updates...", "About TASlation"). While editing, the editing comes first (see "Editing: correcting the page").
-  While the setup has something TASlation can fix for you ("Start translator again", "Download model", "Show viewer"), those buttons come first in the Menu.
+* **The menus**: a click on a group's row opens its menu at the right edge of the pane, level with the row; a click on an entry acts, and a click elsewhere, or Esc, closes the menu with nothing done.
+  Every entry is always in its place: an entry that acts only while editing ("Reader mode" unchecked), on the regions chosen or on something copied is greyed until it can act, never hidden.
+  An entry that opens a dialog gives the dialog the keys while it is open; an entry that acts at once leaves them with the viewer. The groups hold, in this order:
+  * "File": "Viewer..." (another window as the viewer, see "How to use"), "Set the reading area by hand...", "Series and Volume...", "Book settings..." (while editing), "Translation bookshelf...",
+    "Copy a report", "Copy a report of the chosen regions" and "Copy a report with this region's text" (see "Reporting a problem"), and "Quit".
+    While the setup has something TASlation can fix for you ("Start translator again", "Download model", "Show viewer"), those buttons come first in "File".
+  * "Edit" (see "Editing: correcting the page"): "Undo", "Redo", "Copy region", "Paste region", "Drop the chosen regions", "Ignore this area on all pages of this book",
+    "Add a place to translate" (checked while a text area is to be added; in Reader mode too), "Reading order" ("Finish order" while the order is being clicked), "Cancel the reading order",
+    "Place in reading order...", "Skip page", "Use these areas for the series" and "Find and replace...".
+  * "Format": "Set kind...", "Set text size...", "Copy format", "Paste format", "Paste format on every region of this kind..." and "Lettering settings..." (see "Settings").
+  * "View": "Show translation" (the left pane's switch), "Indicators" (the right pane shown or not), "Language" (TASlation's own language, see "TASlation's language") and "Appearance..." (see "Settings").
+  * "Review": "Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "Series dictionary..." (these four while editing)
+    and "Check name spellings...". The Series dictionary is the series sheet (see "Editing: correcting the page").
+  * "Tools": "System..." (see "Settings"), "Release the model now" (see "What runs on the GPU") and "Open settings file" (and, in a source checkout only, "Developer measuring").
+  * "Help": "How to use...", "Legal notice...", "Check for updates..." and "About TASlation".
 
 A pane needs room beside the page: one that would come near the page, or that the viewer's ground is too short for, hides rather than cover the page
 (beside a two-page spread in a 1920 x 1080 window there is room; in a narrow window, or beside a wide page, there may be none). The panes also hide while the viewer is minimised or hidden,
 and where another window lies over them.
-Once the viewer is in sight again and there is room beside the page, the panes come back within about half a second, with no page turned (a viewer brought in front with its bars over the page too). While the left pane has no room, a click on TASlation's button on the taskbar opens the Menu at the pointer,
-with the left pane's controls ("Translate", "Auto", "Translate into" (the list of the target languages), "Lettering", "Add area"), "Settings..." and "Quit" added. The taskbar button is the way to the program at any time;
-closing it there (from the button's menu, or with Alt+F4) quits TASlation as "Quit" does.
+Once the viewer is in sight again and there is room beside the page, the panes come back within about half a second, with no page turned (a viewer brought in front with its bars over the page too). While the left pane has no room, a click on TASlation's button on the taskbar opens a menu at the pointer
+with the left pane's controls ("Translate", "Auto-translate", "Translate into" (the list of the target languages), "Reader mode"), then the seven groups, each a cascade with the same entries as its row's menu
+("Show translation" is in "View", "Add a place to translate" in "Edit"). The taskbar button is the way to the program at any time;
+closing it there (from the button's menu, or with Alt+F4) quits TASlation as "File > Quit" does.
 
 TASlation's dialogs open over the viewer, on the viewer's monitor. A dialog you asked for takes the keys while it is open; once it closes, the keys go back to the viewer at once.
 A dialog that comes by itself while you read (a warning, a question after a change of the series sheet, the name of a book you opened, the box about the GPU's memory) stays in sight over the viewer but leaves the keys with it: the keys keep turning the pages, and a click on the dialog gives it the keys to answer.
 
 ### The bubble under the pointer: the original, and copying the Japanese
 
-Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 milliseconds by default; "Delay under the pointer" in "Settings...", 0 to 3000, 0 at once)
+Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 milliseconds by default; "Delay under the pointer" in "View > Appearance...", 0 to 3000, 0 at once)
 its lettering gives way to the original lettering in its place. The lettering comes back once the pointer leaves the bubble.
 The pointer is only read: the viewer keeps the keyboard, and in Reader mode a click there goes to the viewer as ever (while editing, the bubble's box gets a stronger outline and its lettering gives way to the original in the same way; a click selects it, a double click opens the region editor).
 
-With "Indicators" on, the right pane shows that bubble at its top: "Copy the Japanese", "Copy the translation" and "Ask again", then its Japanese and its translation
+With "View > Indicators" on, the right pane shows that bubble at its top: "Copy the Japanese", "Copy the translation" and "Ask again", then its Japanese and its translation
 (up to five lines each). It stays after the pointer has left the bubble, so that the pointer can go to the pane, until another bubble is under the pointer or the viewer shows another page.
 "Ask again" asks the translator for that bubble's line alone, anew, and letters the answer (as the model's answer, not as your correction).
 The translation of a target language written from right to left or shaped (Arabic, Hebrew, Hindi, Bengali) is not shown in the pane; "Copy the translation" copies it all the same.
@@ -152,16 +166,16 @@ TASlation's taskbar button is wherever Windows shows it (with one taskbar, on th
 While you drag an edge or a corner of the viewer's window, the lettering and the panes hide and nothing is taken from the viewer. Once you let go, they come back at the new size: the panes a moment later, the lettering at once where the page was shown at that size before, else within a second or two.
 Snapping the window to half the screen, maximising it and restoring it work the same way.
 An open region editor stays where it is and goes on with its bubble at the new size; should it now lie over the bubble, it moves beside it.
-When the window becomes too narrow for the panes beside the page, they hide and the Menu comes from a click on TASlation's taskbar button; make it wider and they come back.
+When the window becomes too narrow for the panes beside the page, they hide and the menus come from a click on TASlation's taskbar button ("The side panes"); make it wider and they come back.
 
 ### Starting a book: the setup and the book's name
 
-Each page is translated when you open it (what "Auto" and "Translate" do), with only the few pages just before it as context, and the pages you turn past go on being read and translated in the background ("Pages you turn past" above).
+Each page is translated when you open it (what "Auto-translate" and "Translate" do), with only the few pages just before it as context, and the pages you turn past go on being read and translated in the background ("Pages you turn past" above).
 
 When something translating needs is missing (Ollama not running, the model or the OCR models not installed),
-the right pane says what is missing and how to fix it, and checks again every 10 seconds until it is fixed (with "Indicators" off, a small dialog says it).
+the right pane says what is missing and how to fix it, and checks again every 10 seconds until it is fixed (with "View > Indicators" off, a small dialog says it).
 
-**The buttons of the setup's lines.** A line gets a button when it is something TASlation can fix for you; the buttons are the Menu's first entries (and the small dialog's).
+**The buttons of the setup's lines.** A line gets a button when it is something TASlation can fix for you; the buttons are the first entries of "File" (and the small dialog's).
 
 | The line says | Button | Pressing it |
 |---|---|---|
@@ -171,13 +185,13 @@ the right pane says what is missing and how to fix it, and checks again every 10
 | The viewer stays black | Show viewer | Brings the viewer's window in front of the other windows. Click the book and reload it |
 
 If, at start, translation turns out to run on the processor (CPU) (judged by whether Ollama's log names a graphics card),
-the right pane shows once roughly how many seconds a page takes to translate. Its "Close" in the Menu removes it for the rest of that session.
+the right pane shows once roughly how many seconds a page takes to translate. Its "Close" in "File" removes it for the rest of that session.
 
 When the viewer window's title gives the book no name, a small dialog asks for the book's name on its first page.
 At the start it comes as soon as the viewer is chosen and its page is seen, while the models are still loading; the page is read once they are there.
 The cache and the series sheet are saved under this name. Some viewers read in a browser have a tab title that is only the viewer's name, whatever book is open,
 and with such a title it always asks (a viewer's or a browser's name is never used as the book's name).
-Which part of a title is the viewer's name is learned on this computer: when you choose a second book in the same viewer, or type the book's name without the viewer's part in "Menu > Series and Volume...". From then on that part is left out of the book's name. For the first book the whole title may show in the "Series" field; correct the name there. A browser-based viewer whose tab shows only its own name asks for the book's name first, and your answer teaches it that the title names no book.
+Which part of a title is the viewer's name is learned on this computer: when you choose a second book in the same viewer, or type the book's name without the viewer's part in "File > Series and Volume...". From then on that part is left out of the book's name. For the first book the whole title may show in the "Series" field; correct the name there. A browser-based viewer whose tab shows only its own name asks for the book's name first, and your answer teaches it that the title names no book.
 What is learned (the titles and program file names of the windows you chose as the viewer, and which parts of titles are a viewer's or a book's) is kept only in `~/.taslation/viewers.json` on this computer. It never goes into a cache export or a log, and it is never sent anywhere. Deleting the file only means choosing the viewer once more.
 A book you have named once is recognised from its translated pages, whatever capture area you read it with, and its name is filled in. If several books look alike, the candidates are offered in the box's list,
 and if it cannot tell, the name last given with the same viewer is filled in ("Last time with this viewer: ...").
@@ -185,11 +199,11 @@ Even after you resize the viewer's window, the book is recognised from its pages
 Closing the dialog without a name reads nothing, and it asks again on the next page, since nothing can be kept without a name.
 
 The pages you translate are also checked for the same character's name written more than one way in the translations ("竜司" split into "Ryuji" and "Ryūji", for example).
-"Menu > Names rendered in more than one way..." lists such names.
+"Review > Check name spellings..." lists such names.
 Each name is listed with its spellings and how many lines use each; choose the spelling to keep, or type one in "Other:", and press "Apply": the lines with the other spellings are changed to it.
 If "Keep it in the series sheet" is ticked (the default), it also goes into the character's rendering in the series sheet, and later translations use that spelling.
 Nothing is changed until you press "Apply". Only the name itself is changed, and only in the lines whose Japanese has that name; the rest of the line, the review flags, the notes to the reader and the positions stay as they are.
-"Take back" restores both the lines and the series sheet (while editing, "Undo" in the Menu can also take back the lines alone; pressing "Take back" after that restores the series sheet too).
+"Take back" restores both the lines and the series sheet (while editing, "Edit > Undo" can also take back the lines alone; pressing "Take back" after that restores the series sheet too).
 The names are found by fixed rules; no model is used. Only names that carry an honorific such as "さん", "くん" or "様" in the Japanese (2 or more katakana, or 2 to 4 kanji) are considered,
 and a name is listed only when the translations write it in two or more ways, each in separate lines, that look like spellings of the same name (missing a case is preferred to making a wrong suggestion).
 It lists nothing for translations in languages without capital letters (Chinese, Korean, Thai and so on).
@@ -226,13 +240,13 @@ A viewer read in a browser can get stuck on its loading screen, or stay black. W
 1. **Wait**: loading may just be slow, so it waits for `black_wait_s` (30 seconds by default). After about 8 seconds it says the viewer is "still loading".
    Meanwhile it only checks in memory, about once a second, whether a new frame has arrived (when capturing with PrintWindow, it captures once every 2 seconds).
 2. **Tell you**: if it is still black, it tells you, once, in the right pane, to reload the book in its own window: click the book, then press that window's reload key
-   (F5 in a browser). "Show viewer" in the Menu brings the viewer's window in front of the other windows.
+   (F5 in a browser). "Show viewer" in "File" brings the viewer's window in front of the other windows.
 
 TASlation goes on waiting, and when a page appears, it continues from the page shown at that moment. It never translates or caches a black screen. A page that really is all black cannot be told from a stalled loading screen, so it is treated the same way.
 
 ### The book's name: series and volume
 
-A book's name is given in two fields, "Series" and "Volume" (in "Menu > Series and Volume...", in the dialog at the start of a book, and in the colophon's offer).
+A book's name is given in two fields, "Series" and "Volume" (in "File > Series and Volume...", in the dialog at the start of a book, and in the colophon's offer).
 The translations, the information attached to pages and the series sheet are saved under the one name these two make. As they are joined in only one way,
 "3巻", "３" and "第三巻" no longer make three books that differ only in how the volume was written.
 
@@ -285,21 +299,21 @@ and the files in the way are shown.
 ### TASlation's language
 
 At the first start, it asks which country you are in and TASlation's language (see "The notice at start"), and remembers them in `~/.taslation/notice.json` and
-`~/.taslation/ui.json`. The language can be changed at any time in "Menu > Language",
-and the country with "Menu > Help > Legal notice...". They can also be set with `--ui-language ja` or with
+`~/.taslation/ui.json`. The language can be changed at any time in "View > Language",
+and the country with "Help > Legal notice...". They can also be set with `--ui-language ja` or with
 `ui_language` in the settings file.
 
 There are 17 built-in languages: English, 日本語, Español, Português (Brasil), Français, Deutsch,
 Italiano, Nederlands, Polski, Русский, Türkçe, Bahasa Indonesia, Tiếng Việt, 简体中文,
 繁體中文, 한국어, ไทย. This is the language of the panes, the menus, the dialogs and the messages, not of the translations.
 Translations can be into any of the 20 languages of the left pane's language row.
-"Menu > Help > About TASlation" shows the version, the licence,
+"Help > About TASlation" shows the version, the licence,
 the folder where the cache, series sheets and settings are kept, and where the README and docs/THIRD_PARTY.md are.
 
 ### Editing: correcting the page
 
 TASlation starts editing. "Reader mode" in the left pane (checked: you only read) switches editing off, and unchecked again, on. It stays as you left it for each book (a book you have not chosen for
-starts editing, or in Reader mode with "Start in Reader mode" in "Settings...", `--role reader` or `role = "reader"` in the settings file); until the book's choice is known,
+starts editing, or in Reader mode with "Start in Reader mode" in "View > Appearance...", `--role reader` or `role = "reader"` in the settings file); until the book's choice is known,
 a moment after its name is, the lettering takes no clicks and shows no boxes. While editing, every region of the page on show
 is outlined over the viewer in its colour, with its number in the reading order on a small plate of that colour (green: translated, orange: not translated, blue: a region you marked yourself,
 red: translated but flagged for review). A translated region whose lettering is not on the screen at the moment (the picture on show is not quite the page that was read,
@@ -308,14 +322,14 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
 * **The viewer takes the keys only**: while editing, the mouse over the viewer's window is TASlation's, and the keys stay the viewer's (Insert excepted, "Adding a text area", and Delete while a region is selected, "The mouse on the boxes", below).
   Turn the pages with the keys; to use the mouse in the viewer (its buttons, its page slider, the wheel), check "Reader mode". The wheel reaches nothing while editing,
   and the viewer's bars do not come up under the pointer (bars already up go when the viewer hides them by itself). While a dialog of TASlation's (the region editor among them) is open, the keys are the dialog's.
-* **Adding a text area** works while editing and in Reader mode: press "Add area" in the left pane (it shows pressed), or Insert while the viewer is in front,
+* **Adding a text area** works while editing and in Reader mode: choose "Edit > Add a place to translate" (it shows checked), or press Insert while the viewer is in front,
   and drag a rectangle around text that was not detected. It is read, translated and added to the page (later readings use it too), and the page goes back to
-  reading as before. Until the rectangle is drawn, the whole page takes the mouse; a click without a drag, a right click, Insert again or "Add area" again gives it up.
-  A text area can be added once the page on show is translated, with "Lettering" on and the book named (the status line says what is missing).
-  While editing, a rectangle dragged on the page's empty ground adds a text area in the same way, and "Add a text area" in the Menu's "Page" does the same as "Add area".
+  reading as before. Until the rectangle is drawn, the whole page takes the mouse; a click without a drag, a right click, Insert again or "Edit > Add a place to translate" again gives it up.
+  A text area can be added once the page on show is translated, with "Show translation" on and the book named (the status line says what is missing).
+  While editing, a rectangle dragged on the page's empty ground adds a text area in the same way.
   TASlation takes Insert only while the viewer is the window in front: not while another program or a dialog of TASlation's is, nor while the viewer
-  is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "Insert adds a text area" in "Settings..." (`add_area_key`) turns it off,
-  and Insert then stays the viewer's. Where another program holds Insert already, the key does nothing and "Add area" still works (the log says so once).
+  is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "Insert adds a text area" in "View > Appearance..." (`add_area_key`) turns it off,
+  and Insert then stays the viewer's. Where another program holds Insert already, the key does nothing and "Edit > Add a place to translate" still works (the log says so once).
   The only other key TASlation takes is Delete, in the same way and only while a region is selected ("The mouse on the boxes", below).
 
 * **The mouse on the boxes**: a click on a box selects it: it gets a stronger outline with its corner handles. A double click opens the region editor beside it.
@@ -332,12 +346,13 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   On a spread, a region stays on its own page: a place that belongs to the facing page puts it first or last on its own page, whichever is nearer
   (the order is kept page by page, so the next reading keeps it).
   A region added later to a page whose order you set by hand takes its place by its position, the others keeping the order you gave.
-  "Reading order" (click the regions in order) and "Place in reading order..." stay in the Menu and work the same way: the lines whose earlier lines changed are translated again,
+  "Edit > Reading order" (click the regions in order) and "Edit > Place in reading order..." work the same way: the lines whose earlier lines changed are translated again,
   and "Undo" takes it all back in one step.
-* **The Menu** has the editing while editing: "Undo" and "Redo"; "Page" ("Reading order", "Add a text area", "Skip page"; then, for the chosen regions, "Set kind...",
-  "Set text size...", "Place in reading order...", "Copy format", "Paste format", "Paste format on every region of this kind...", "Copy region", "Paste region",
-  "Drop the chosen regions" and "Ignore this area on all pages of this book"; and "Use these areas for the series"); and "Review...", "My corrections...", "Lines to review...",
-  "Find and replace...", "Series sheet..." and "Book settings...", each a dialog of its own. A click on a box chooses that region.
+* **The menus** hold the editing (every entry is listed in "The side panes"): "Edit" has "Undo" and "Redo", the tools for the page and the chosen regions ("Copy region", "Paste region",
+  "Drop the chosen regions", "Ignore this area on all pages of this book", "Add a place to translate", "Reading order", "Place in reading order...", "Skip page",
+  "Use these areas for the series") and "Find and replace..."; "Format" has, for the chosen regions, "Set kind...", "Set text size...", "Copy format", "Paste format" and
+  "Paste format on every region of this kind..."; "Review" has "Check translations (page)...", "Check translations (whole book)...", "Corrected translations..." and "Series dictionary..."; "File" has "Book settings...".
+  An entry that ends in "..." opens a dialog of its own. The entries that need editing, or regions chosen, are greyed until then. A click on a box chooses that region.
 
 * **Copying and pasting formatting**: as with a word processor's format painter, "Copy format" remembers the formatting of the chosen region (font, size, bold and italic,
   alignment, line and letter spacing, slant, text direction, text colour and outline), and "Paste format" gives it to the regions chosen then
@@ -348,7 +363,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   "Copy region" remembers the chosen region itself (frame and formatting), and "Paste region" on another page with the same layout
   adds a region at the same place, then reads and translates it (it does not add one where there already is a region, or when the page's size differs).
 
-* **Regions**: every text region has a box with its number (a region of your own is added with "Add area": "Adding a text area", above).
+* **Regions**: every text region has a box with its number (a region of your own is added with "Edit > Add a place to translate": "Adding a text area", above).
   On the drawing, only the lettering inside a region is erased and the drawing under it filled in (by the inpainting model where it runs, otherwise from the drawing around the strokes);
   in a bubble or on a flat box, the rectangle is wiped on its paper, and the outline and the drawing beyond it stay.
   A slant is set in the region editor ("Slant"); a slanted region keeps its slant when it is moved or resized.
@@ -374,7 +389,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   With the kind set to "Erase only", the region's original lettering is only erased, and nothing is lettered there (as soon as you choose it, the lettering over the viewer shows it erased).
   It is not sent for translation, and it is counted neither as flagged for review nor as untranslated. The earlier translation stays in the cache, so setting the kind back letters it again.
   The change can be taken back with "Undo".
-  Where the original letters part of the bubble larger than the rest and that part was found in the translation ("Settings...", `size_emphasis`), those words show larger in the translation's box.
+  Where the original letters part of the bubble larger than the rest and that part was found in the translation ("Format > Lettering settings...", `size_emphasis`), those words show larger in the translation's box.
   They follow your typing; an edit that touches them letters the bubble at one size again. "Set larger" and "One size" on the formatting bar set and clear them.
   "Ask again" looks for the part in the new answer too.
   At the top of the editor, the region as it originally looks is shown, cut out of the captured screen (an image in memory only, saved nowhere); "Show original", held down,
@@ -395,11 +410,11 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   saved in this computer's ui.json), **Size** ("Auto" is the largest size that fits; a fixed size is not shrunk,
   and text that does not fit is cut off at the bubble's edge, which is shown), "Condense to fit" (automatic under 14 points),
   "Set larger" (the words selected in the translation are lettered larger than the rest, as many times larger as the original's larger part where it was measured, else 1.5 times; the box shows them larger) and "One size" (the whole translation at one size),
-  align left, centre and right, and align top, middle and bottom, **Line spacing**, **Letter spacing**, **Slant** (the angle, anticlockwise; "Auto" keeps the original lettering's slant), **Text direction** (as in a Word text box: Auto (across; in a tall, narrow bubble where across would come out small, the line turned as Rotate all text 90° turns it, as "Fitting lettering into bubbles" in "Settings..." says), Horizontal, Rotate all text 90° (reads from the top down, the direction of an English book's spine), Rotate all text 270° (reads from the bottom up), and Stacked (vertical writing: the letters are stacked downward, and the columns run from right to left; the long-vowel mark "ー", dashes, "…" and brackets take their vertical forms, small kana and punctuation sit in their vertical positions, and Latin letters are stacked upright one at a time; horizontal-in-vertical (tate-chū-yoko) and ruby are not supported); combined with a slant, the text in the chosen direction is slanted together with its frame), **Text colour** and **Outline colour** (Auto, Black, White, Custom...; with Custom, you choose any colour in Windows' colour dialog, and clicking the colour swatch beside it lets you choose again; nothing is asked of the network), **Outline** (Auto, With outline, No outline), and "Reset formatting". "Auto" for the colours and the outline follows the colour and outline the series sheet set for that kind; if it set none, the text is black or white to suit the background, the outline is drawn only on art and screentone, and the outline colour is the opposite of the text's. Colours and outlines do not change the text's size or line breaks. "Copy format" (Ctrl+Shift+C) remembers the bar's formatting, and "Paste format" (Ctrl+Shift+V) puts it into the bar of another region's editor (confirmed with "Save").
+  align left, centre and right, and align top, middle and bottom, **Line spacing**, **Letter spacing**, **Slant** (the angle, anticlockwise; "Auto" keeps the original lettering's slant), **Text direction** (as in a Word text box: Auto (across; in a tall, narrow bubble where across would come out small, the line turned as Rotate all text 90° turns it, as "Fitting lettering into bubbles" in "Format > Lettering settings..." says), Horizontal, Rotate all text 90° (reads from the top down, the direction of an English book's spine), Rotate all text 270° (reads from the bottom up), and Stacked (vertical writing: the letters are stacked downward, and the columns run from right to left; the long-vowel mark "ー", dashes, "…" and brackets take their vertical forms, small kana and punctuation sit in their vertical positions, and Latin letters are stacked upright one at a time; horizontal-in-vertical (tate-chū-yoko) and ruby are not supported); combined with a slant, the text in the chosen direction is slanted together with its frame), **Text colour** and **Outline colour** (Auto, Black, White, Custom...; with Custom, you choose any colour in Windows' colour dialog, and clicking the colour swatch beside it lets you choose again; nothing is asked of the network), **Outline** (Auto, With outline, No outline), and "Reset formatting". "Auto" for the colours and the outline follows the colour and outline the series sheet set for that kind; if it set none, the text is black or white to suit the background, the outline is drawn only on art and screentone, and the outline colour is the opposite of the text's. Colours and outlines do not change the text's size or line breaks. "Copy format" (Ctrl+Shift+C) remembers the bar's formatting, and "Paste format" (Ctrl+Shift+V) puts it into the bar of another region's editor (confirmed with "Save").
   After a change, the lettering over the viewer follows a moment later. The formatting is saved with the book's page information.
 * **Into the series sheet**: when your edit replaces a name or term that the series sheet renders differently, it asks whether to make yours the series sheet's rendering,
   and replaces it on the pages already translated as well (replacing the translations is one change that "Undo" takes back; the series sheet's rendering does not go back).
-* "Reading order": when the order decided automatically is wrong, choose "Reading order" and click the boxes in reading order, then choose "Finish order" in the Menu
+* "Reading order": when the order decided automatically is wrong, choose "Reading order" and click the boxes in reading order, then choose "Edit > Finish order"
   ("Cancel the reading order" leaves the order as it was). Split sentences, and who answers whom, are decided by this order.
   To correct the place of a single region, choose that region and, with "Place in reading order...",
   enter which place it should have (with several chosen, they are put at that place in their present order; the order of the other regions
@@ -408,15 +423,15 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   "Skip page" marks a page with nothing to translate, such as an advertisement or the viewer's own panel, and the circular arrow (not using the cache) translates the page again with the current premises.
   The translations you corrected yourself (in the editor, or with Find and replace) stay as they are and are not sent to the model;
   tick "Replace the lines I corrected too" in its question to have them translated again as well.
-* "My corrections..." lists the translations you corrected yourself in this book, page by page, from the saved translations alone.
+* "Corrected translations..." lists the translations you corrected yourself in this book, page by page, from the saved translations alone.
   Selecting one says which page it is on; nothing is sent to the viewer, so you turn to that page yourself.
   The model's answer to "Ask again", saved as it came, is not your correction; a spelling made consistent by the series sheet or the name check leaves a line as it was.
-* "Lines to review..." lists every line of this book worth a look, page by page, from the saved translations alone: the lines flagged for review as they were translated
-  (the reasons are those of "Review...", as `taslation review` lists them) and those with a note to the reader. For the page on show it also lists what the checks of its lettering found
+* "Check translations (whole book)..." lists every line of this book worth a look, page by page, from the saved translations alone: the lines flagged for review as they were translated
+  (the reasons are those of "Check translations (page)...", as `taslation review` lists them) and those with a note to the reader. For the page on show it also lists what the checks of its lettering found
   (those are worked out as a page is lettered and are not saved, so other pages show only their flags). "Show:" narrows the list to one reason, and a click on the
-  "Page" or "Why" heading sorts it. Selecting a line says which page it is on; nothing is sent to the viewer, so you turn to that page yourself and edit it there with "Review...".
+  "Page" or "Why" heading sorts it. Selecting a line says which page it is on; nothing is sent to the viewer, so you turn to that page yourself and edit it there with "Check translations (page)...".
   The list follows each translated page and each change.
-* "Review..." lists the regions on that page worth a look (flagged for review, untranslated, or with a note to the reader).
+* "Check translations (page)..." lists the regions on that page worth a look (flagged for review, untranslated, or with a note to the reader).
   It also lists the regions whose automatic lettering could not be set well: letters touching the bubble's edge, the text
   off the bubble's centre (as when one translation for two joined bubbles is set in one of them), a word split with a
   hyphen, a short word alone on a line, a line much narrower than those round it, or letters hard to see on their ground.
@@ -427,7 +442,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Its word lists are an optional extra that TASlation does not install: the Python package `pyspellchecker` (MIT licence; word lists for English, Spanish, French, Portuguese, German, Italian, Russian and Dutch, kept on disk),
   and the check runs only where it has been added to TASlation's Python. The series sheet's names and renderings are exempt.
   When the setting is on but the word lists are not installed, the editor says so once, the first time you open it, with where to turn the setting off
-  ("Open settings file" in "Settings..."). Nothing is fetched from the network.
+  ("Tools > Open settings file"). Nothing is fetched from the network.
 * "Undo" takes back the changes to the page on show, newest first (edits of translations and notes; moving, resizing, adding and removing regions (a change made to several regions at once
   counts as one); saved formatting; setting kinds and text sizes;
   "Skip page"; setting the reading order; translating the page again),
@@ -462,7 +477,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   to take the change back, replace the other way round in all volumes, or put that copy back in place of the file. The lines replaced there are marked as your corrections too.
   "Replace selected" always stays in this book.
 * "Book settings..." saves the detection and OCR values that suit this book (thresholds, text-block detection, sound effects) and this book's lettering size
-  ("Lettering size" and "Largest size"; "As in Settings" and an empty box mean the values in "Settings..."), together with the book's premises,
+  ("Lettering size" and "Largest size"; "As in Lettering settings" and an empty box mean the values in "Format > Lettering settings..."), together with the book's premises,
   without changing your own settings. "Apply to this book" re-sets the page on show from the cache (nothing is translated again).
   "Reading direction" says which page of a two-page spread and which bubble come first: "Right to left (Japanese books)", the default,
   or "Left to right"; "Clear all" leaves it as it is.
@@ -472,12 +487,12 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   removes the selected area at once (text is looked for there again). "Undo" takes back the last thing done in this dialog (Clear all, or removing an area).
 
   The volumes of a series can share these values. "Save as the series' default" applies the values shown to this book and keeps them (the choices, the sizes, the other settings and the reading direction) as its series' defaults;
-  "Use these areas for the series", beside the areas (and in "Page" in the Menu, greyed while the book has no series), keeps the areas listed as the series' areas. A volume opened for the first time (nothing of its own kept yet) starts from its series' defaults and follows them wherever it has no value of its own:
+  "Use these areas for the series", beside the areas (and in "Edit", greyed while the book has no series), keeps the areas listed as the series' areas. A volume opened for the first time (nothing of its own kept yet) starts from its series' defaults and follows them wherever it has no value of its own:
   such a value is marked "(the series' default)", "As the series' default" or "(series' default: ...)", a value set for the volume always wins, and "Clear all" goes back to the series' defaults (your own settings where the series has none).
   The areas are the series' list as a whole until you remove or add one in the volume; then the volume keeps its own list. The series is the Series field of a book that has a volume number (letter case and spaces aside);
   a book without a volume has no series defaults, and a book whose annotations were kept before goes by its own values as before. Areas are kept relative to the page and its shape, so they fit a volume captured at another size,
   and a volume whose pages have another shape is left alone. The series' defaults are kept in `~/.taslation/annotations/series/`, protected as the annotations are.
-* "Series sheet..." keeps, for each series, terms (the term and its rendering or spelling), characters (gender, age, first-person pronoun, way of speaking, role, how they address other characters)
+* "Series dictionary..." keeps, for each series, terms (the term and its rendering or spelling), characters (gender, age, first-person pronoun, way of speaking, role, how they address other characters)
   and a style guide (the policy on honorifics, tone, house rules, the lettering font the series suggests, and per kind the typeface and the text colour, outline and outline colour). The colours and outline per kind become "Auto" for the regions of that kind, and a colour and outline set for a region in the editor take precedence over them. Everything except the typefaces
   is told to the model before it translates. Only facts go in, never the book's dialogue. The lettering font is given by its family name, such as Comic
   Neue (it can also be set with `taslation glossary font`; the lettering-font and per-kind typeface boxes can also be chosen from a list,
@@ -487,7 +502,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   "Undo" at the bottom takes back the last change made in this dialog (an addition, update, removal or saved style guide), one step.
   When you change the rendering or spelling of a term or character (also when you bring one back with "Undo"), it shows how many translated lines use the old rendering,
   and asks whether to give them the new one. "Apply to the {n} line(s)" replaces it, word by word, in that book's translations in that language in the cache (changing "Miyu"
-  leaves "Miyuki" alone; the page on show is lettered again at once). The replacement is one change as a whole, and "Undo" in the Menu takes it back, as with Find and replace.
+  leaves "Miyuki" alone; the page on show is lettered again at once). The replacement is one change as a whole, and "Edit > Undo" takes it back, as with Find and replace.
   If a page is being processed, it asks once that is over.
   When other volumes of the series kept in the same language use the old rendering too, the question lists them with their lines, and its box
   "All volumes of the series" (unticked at first) gives them the new one as well; when only other volumes use it, it asks about them alone.
@@ -526,7 +541,7 @@ changes with every page you turn, and a change of title does not make it wait. O
 does the status line say so and wait for it to come back.
 
 If the window shows another tab even so, nothing of that tab is captured, lettered, cached or learned.
-The side panes stay, and the right pane says in one line "The viewer's window shows another tab." (with "Auto" on, the status line says so too).
+The side panes stay, and the right pane says in one line "The viewer's window shows another tab." (with "Auto-translate" on, the status line says so too).
 Once the book's tab is in front again, the reading goes on by itself. A page of the book that was being translated is finished meanwhile.
 A tab with another book of the same viewer (its title starts or ends with the viewer's name, or ends as a window chosen before did, with another book before that) is read as the book's tab, under the name its title gives.
 When you drag the book's tab out into a window of its own, TASlation finds that window and reads on there, under the same book name.
@@ -535,11 +550,11 @@ In the dialog that chooses the viewer, a browser window is listed by the title o
 Bring the book's tab to the front first, then press "List again" (the line under the list says so). A window chosen while another tab is in front is taken with that tab as the book's,
 but only on trial: nothing of that tab is read until the picture it shows looks like a page of a book -
 drawings in panels, with text in speech bubbles - and nothing of the window is remembered for the next start until text on such a page has been read in the tab chosen.
-A viewer known on this computer is never on trial: one you set a capture area for ("Menu" > "Set area..."), or one a book was read in before (its tab's title was chosen before, or starts or ends with a viewer's name learned, or ends as a window chosen before did).
+A viewer known on this computer is never on trial: one you set a capture area for ("File > Set the reading area by hand..."), or one a book was read in before (its tab's title was chosen before, or starts or ends with a viewer's name learned, or ends as a window chosen before did).
 This is judged from the picture alone, before anything is read: only a blank tab or a page of text with no picture is taken for no page of a book at once.
 Where one page cannot tell (no panels, no bubbles, a page in colour, a black page, a picture, a shop's grid of items), TASlation waits for the next page you turn to; "Translate" reads the page on show whatever it looks like, and when text is read and lettered there, the trial ends.
 Until then, a tab you bring to the front that looks like a reader (it starts or ends with a viewer's name learned before, it was chosen before, or its title has a word such as "book") is taken as the book's tab in its place.
-If the tab chosen shows no page of a book, the right pane says "No page with text found in this tab." and how to choose the window again in "Menu" > "Viewer..." - at once,
+If the tab chosen shows no page of a book, the right pane says "No page with text found in this tab." and how to choose the window again in "File > Viewer..." - at once,
 or after about 5 seconds where the page cannot tell or looks like a page still loading (a pale or blank page). The side panes stand in the viewer's window then, even with no page to stand beside.
 With another tab in front meanwhile, the right pane says how to have that tab read.
 
@@ -553,8 +568,8 @@ is left as it is. A paragraph set across (an explanation page, a foreword) is re
 ### The translation cache and backups
 
 The cache is in `~/.taslation/cache/<book>.json`,
-one file per target language (the book's name comes from the viewer window's title and can be changed in "Menu > Series and Volume..."; books that give the same file name, such as "My:Book 1" and "My
-Book 1", get `<book>-<hash>.json`). "Menu > Saved translations..."
+one file per target language (the book's name comes from the viewer window's title and can be changed in "File > Series and Volume..."; books that give the same file name, such as "My:Book 1" and "My
+Book 1", get `<book>-<hash>.json`). "File > Translation bookshelf..."
 lists and deletes caches (the list shows each book as its series and volume, with its pages, bubbles, the file's size, language and last change,
 and under it how many files, pages and bytes there are in all). A click on a heading sorts the list by that column, a second click the other way round;
 at first it goes by series, volume and language. Ctrl+click and Shift+click choose several rows, Ctrl+A all of them. "Delete" moves only the files of the chosen rows' books, each in its row's language, to the Windows Recycle Bin
@@ -563,7 +578,7 @@ at first it goes by series, volume and language. Ctrl+click and Shift+click choo
 "Rename..." gives the one book chosen a new name in its Series and Volume fields; the rename then goes as every rename of a book does (the review first where the series sheets
 say otherwise), its translations in every language, page information and series sheet moving along, and the list follows once it is done. A file holds the translations, the normalised shapes and positions of the bubbles, the page fingerprints and the notes to the reader (and, for a bubble with a part set larger, that part's place in its translation),
 what the colophon says of the book (title, volume, author, publisher, ISBN) and the translations of short lines kept for reuse, each under a keyed hash of the line's Japanese, never the Japanese itself ("Reusing short lines"); it holds no page image.
-Everything TASlation keeps is listed in "Menu > Help > How to use..." under "Your data".
+Everything TASlation keeps is listed in "Help > How to use..." under "Your data".
 The model never writes notes about the story to keep (note files that an old version wrote in
 `~/.taslation/series` are left as they are, unread; delete them if you do not need them).
 
@@ -581,11 +596,11 @@ It is kept beside as `<name>.unreadable-<date>.json`, a line is printed on the c
 When there are files that cannot be opened on this computer, TASlation says at its start how many and how to move the translations (only when the number changes).
 Deleting the book or the series deletes such copies too.
 
-A book's cache can be made into a file encrypted with a passphrase, as a backup for yourself or to move it to another computer of your own ("Saved translations...",
+A book's cache can be made into a file encrypted with a passphrase, as a backup for yourself or to move it to another computer of your own ("Translation bookshelf...",
 or `taslation cache export` and `taslation cache import`). The file contains the translations, with the book's page information
 (the rectangles you added or skipped, speakers and notes, the book's settings and the order of its pages), the series sheet the book reads in that language
 and its series' defaults (one copy for all the volumes of a series in the file), so keep it to yourself. Without the passphrase, no one, TASlation included, can open it, and a forgotten passphrase cannot be recovered.
-One file can hold several books: in "Saved translations...", every row chosen; on the command line, a whole series (`--series NAME`: every cached volume of the series in the target language) or every book (`--all`).
+One file can hold several books: in "Translation bookshelf...", every row chosen; on the command line, a whole series (`--series NAME`: every cached volume of the series in the target language) or every book (`--all`).
 It holds no page images and no line read from the pages, only what the saved files themselves hold.
 Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information, series sheets and series' defaults.
 When an administrator resets your Windows password (changing it yourself is fine), when you move to a new Windows profile,
@@ -603,7 +618,7 @@ it says the file comes from a newer version and imports nothing. Imported files 
   how many pages it adds and replaces, and how many of your corrections it keeps.
 * Page information you already have here stays unless you take the file's, and so do series' defaults you already have here. A series sheet you already have is joined with the file's,
   as a rename joins two sheets: what the file adds is added, and where the two say different things, yours stays unless you take the file's.
-* In "Saved translations...", an import of a file that holds several books, or that meets corrections, page information, series' defaults or sheet values of your own,
+* In "Translation bookshelf...", an import of a file that holds several books, or that meets corrections, page information, series' defaults or sheet values of your own,
   first shows what the file holds and what the import would do, and nothing is written until you press "Import": you choose the books,
   "Keep my corrections" (the default) or "Take the file as it is", "Keep mine" or "Take the file's" for the page information and for the series' defaults, and for each place where the series sheets differ.
 * `cache import FILE --list` lists the books a file holds without importing anything, and `--book NAME` (again for several) imports only those.
@@ -631,7 +646,7 @@ read -rs TASLATION_PASSPHRASE && export TASLATION_PASSPHRASE   # bash, zsh
 
 A short line already translated in the same book, or in another volume of the same series, gets that translation again
 without the model being asked (the setting `reuse_lines`, on by default; "Reuse the translation of a short line seen
-before" in "Settings..."). The same cry, reply or name called out comes back page after page: reusing its
+before" in "View > Appearance..."). The same cry, reply or name called out comes back page after page: reusing its
 translation saves a request and keeps the line the same each time. It applies to lines of at most 10 characters, once
 differences that change no reading are evened out (full-width and half-width forms, spaces, "……" and "...", "〜" and
 "ー", "!?" and "！？！", a final "。"). A line whose sentence goes on in the next bubble or comes from the one before, and a
@@ -642,7 +657,7 @@ series sheet goes by: the Series field, so a volume still kept under a name type
 3巻") shares its lines with "Some Title 4".
 
 * A translation you corrected yourself wins: later identical lines get your text. "Ask again" in the editor
-  asks the model; its answer, once saved, counts as your correction here (not in "My corrections"). When a translation
+  asks the model; its answer, once saved, counts as your correction here (not in "Corrected translations"). When a translation
   was reused from an earlier identical line, the editor says so. "Undo" on a correction also takes back the line it kept.
 * Translating the page again (the circular arrow) asks the model for every line but those you corrected (unless you
   ask for them to go too), and the new answers replace the model's earlier ones (never your corrections).
@@ -663,7 +678,7 @@ carried by the encrypted export and brought back by an import (an import into a 
 the lines it lacks). Since the key is in the file, whoever can open the file (your Windows user, or anyone with an
 export and its passphrase) can test whether a line they guess was in the book, and a short exclamation is easy to
 guess. With the setting off nothing is reused or kept from then on; what was kept stays in the cache until the book's
-translations are deleted. The report ("Menu > Copy a report", "Reporting a problem") counts the lines this session reused.
+translations are deleted. The report ("File > Copy a report", "Reporting a problem") counts the lines this session reused.
 
 ### Translating into other languages
 
@@ -681,7 +696,7 @@ the letter next to theirs.
 
 ```
 taslation                      start TASlation over the viewer (the same as `taslation gui`)
-taslation gui --window "<title>"   start with the viewer chosen (Auto on; --no-auto starts with it off)
+taslation gui --window "<title>"   start with the viewer chosen (Auto-translate on; --no-auto starts with it off)
 taslation windows              list the windows that can be captured
 taslation doctor               check the models, fonts, Ollama, the network guard, and whether each stage runs on the GPU or the CPU
 taslation notice [--country CODE] [--reset]   show the legal notice of the start for a country (ISO code); --reset shows it again at the next start
@@ -756,7 +771,7 @@ On the command line, `--language` asks the same, and `python setup_models.py --t
 When `ollama_model` names a model of your own, nothing is offered.
 When PLaMo is not installed but Qwen is, it translates with Qwen meanwhile, and the right pane says so.
 When the model the target language needs is not installed and there is nothing to stand in for it, the right pane says that model is not installed. In both cases,
-"Download model" in the Menu installs it there and then, without running install.cmd again.
+"Download model" in "File" installs it there and then, without running install.cmd again.
 If `ollama_model` names another model, that model is used with the chat prompts (what follows is the record of such choices).
 
 Both models only translate. No further requests are made of the model, such as writing translation notes on the volume, reviewing translations, shortening translations that are too long,
@@ -811,10 +826,15 @@ Switch models with `--model NAME` or `ollama_model` in the settings file (`"auto
 
 ### Settings
 
-The settings you change often are in "Settings..." in the left pane. Its "General" page has, under "Lettering", the largest lettering size; the size below which a translation is put on the list for a second look (Review);
+The settings you change often are in three dialogs, each opened from its own menu entry and holding settings of its own: "Format > Lettering settings..." (the lettering),
+"View > Appearance..." (the dialogs' look, the right pane, the delay under the pointer, the Insert key, Reader mode at the start and reusing short lines) and
+"Tools > System..." (where the work runs, and the look for a new version). The three share no setting: each one's "Save"
+writes only what was changed among its own settings, so two of them can be open at once and each saves apart. Each has "Open settings file" (below), as "Tools" has.
+
+"Lettering settings" has, under "Lettering", the largest lettering size; the size below which a translation is put on the list for a second look (Review);
 the lettering size (80 to 200 %; 100 % keeps the largest size that fits the bubble, and 90 % sets every translation a tenth smaller;
 above 100 %, nothing goes past the bubble or the largest size, and only translations that were held back to keep sizes even on the page get larger;
-in the settings file it is `text_scale`, and a book's own value is in "Book settings...", in the Menu while editing); whether to letter in capitals; whether to set slanted lettering at the same slant; and whether to set larger what the original sets larger.
+in the settings file it is `text_scale`, and a book's own value is in "File > Book settings...", while editing); whether to letter in capitals; whether to set slanted lettering at the same slant; and whether to set larger what the original sets larger.
 Under "Fitting lettering into bubbles" it has what is tried where a translation would be lettered small or with a hyphen, from the top down (the arrows beside each row change the order), and the smallest lettering size.
 The translation itself is never shortened or asked again to fit. The rows (`fit_tries`, `["turn", "condense", "hyphenate"]` by default, in the order tried):
 "Turn the line 90 degrees" (`turn`, on by default): in a bubble at least 1.2 times as tall as it is wide, whose text direction is Auto, with no formatting and no part set larger, the line is set across and turned to read from the top down, the tops of the letters to the right (as "Rotate all text 90°" in the region editor turns it).
@@ -825,18 +845,18 @@ On, a word too wide for its bubble even at the smallest size is split as a last 
 Off, no word takes a hyphen at all: such a word is set whole at the smallest size and runs past its room, and the review list says "letters touch the bubble's edge" for it.
 "Run over the bubble's outline" (`overrun`, off by default): where the lettering would still be small and this sets it larger by the same margin as for the turned line, the bubble's room is grown by 6 pixels (at the page's scale) over its outline, and the letters get an outline in the paper's colour (it shows where they cross the bubble's line).
 A row unticked is not tried; with none ticked, the lettering is set at the size that fits with whole words (a word too wide even at the smallest size stays whole and runs past its room). The report of a region ("Copy a report of this region") says "turned" or "over the outline" when the lettering took one of these rooms.
-Under "Dialogs" it has the size of the dialogs' text, the dialogs' colours (light, dark, or as Windows is set), reusing the translation of a short line seen before,
-"Indicators at the right of the viewer" (`see_through_indicators`, the same as "Indicators" in the left pane), "Delay under the pointer" (`hover_delay_ms`: 0 to 3000 milliseconds, 450 by default; a number out of these bounds is not saved),
+"Appearance" has, under "Dialogs", the size of the dialogs' text, the dialogs' colours (light, dark, or as Windows is set), reusing the translation of a short line seen before,
+"Indicators at the right of the viewer" (`see_through_indicators`, the same as "View > Indicators"), "Delay under the pointer" (`hover_delay_ms`: 0 to 3000 milliseconds, 450 by default; a number out of these bounds is not saved),
 "Insert adds a text area" (`add_area_key`, on by default; off, Insert stays the viewer's) and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
-"Set larger what the original sets larger" (`size_emphasis`, on by default): where the original letters part of a bubble larger than the rest (its characters are measured as they are read: a part at least 1.25 times the size of the rest, in whole lines),
+"Set larger what the original sets larger" (`size_emphasis`, on by default, in "Lettering settings"): where the original letters part of a bubble larger than the rest (its characters are measured as they are read: a part at least 1.25 times the size of the rest, in whole lines),
 that part is looked for in the translation once the page's translations are final, and no word of the translation changes. First the Japanese part is translated alone and looked for in the translation;
 where it is not found, the bubble's line is asked once more with the part marked, and the answer only points at the words in the translation (kept only where their share of the translation fits the Japanese part's share and the part's own translation bears them out).
 These are one or two short requests beside the page's, only for such a bubble (on the test volume about one bubble in ten pages, and about half a second for each such bubble). Measured with stand-in parts on a test set, the words it found were the right ones about 11 times in 12, and it found some for about half of the parts.
 The part found is lettered larger (never more times larger than in the original, and at most twice the size; the rest never smaller than the readable size `readable_font_size`, nor than four fifths of the size the whole translation gets at one size). Where the bubble cannot hold both sizes so, the part is set less larger first, and under 1.15 times the rest the bubble is lettered at one size; where nothing is found, the bubble is lettered as before.
 The translation cache keeps the part as its place in the translation (no Japanese), so a page from the cache asks nothing. With the setting off, every translation is lettered at one size. The right pane and copying keep the plain text.
-The two page models are not chosen in "Settings": TASlation decides by the GPU.
+The two page models are not chosen in the settings dialogs: TASlation decides by the GPU.
 The inpainting (erasing lettering on the drawing with LaMa and filling in the drawing) is used only on a computer where the model is installed and there is a GPU TASlation can use (an NVIDIA GPU with CUDA, one that PyTorch can use with CUDA).
-On other computers, erasing is done without it, and the model is not even loaded (the erase row of the System page then names the paper fill alone).
+On other computers, erasing is done without it, and the model is not even loaded (the erase row of "System" then names the paper fill alone).
 Without it too, lettering on a screentone, a hatching or another pattern that repeats itself is painted over with that pattern (no model takes part in that).
 Lettering in a bubble the layout model found and the usual detection could not outline, drawn see-through over the drawing (the drawing's lines cross the lettering), counts as lettering on the drawing too. Where the inpainting is not used, the straight lines of the drawing through it are kept.
 `install.cmd` installs PyTorch's GPU build (the CUDA build) on a computer with an NVIDIA GPU, so there it is used as it is.
@@ -845,19 +865,20 @@ On a computer where an installation before this version put in the CPU build, ru
 In the settings file, `art_erase` says the same: `"auto"` (the default) is the rule above, `"lama"` uses it even without a GPU, but it takes about 4 seconds a screen (about 0.6 seconds on a GPU), and `"off"` never uses it.
 The layout model (it finds lettering on the drawing that the usual detection misses) is used on a computer that uses the inpainting, so on a computer without a GPU, or without the two models, detection works as before.
 In the settings file it is `detect_model`: `"auto"` (the default) is that rule, `"on"` always uses it and `"off"` never does.
-Before version 0.2.0 the default was off. A settings file that says `detect_model = "off"` (a copy of the old `taslation.toml.example` has that line too) keeps it off, and so does one where an earlier version's "Settings" saved a choice for either model: it loads and works as before.
+Before version 0.2.0 the default was off. A settings file that says `detect_model = "off"` (a copy of the old `taslation.toml.example` has that line too) keeps it off, and so does one where an earlier version's settings dialog saved a choice for either model: it loads and works as before.
 Neither model makes clear where the images used to train it come from (`docs/THIRD_PARTY.md`).
 The two models are installed together, with one question (`install.cmd` tells you about their origin before it asks). On a computer where TASlation uses LaMa on the GPU (one where the GPU build of PyTorch is being or has been installed),
 Enter installs them ([Y/n]); elsewhere Enter does not ([y/N]). A run without a console installs them on neither (`-Yes` does not answer this question either).
 Running `python setup_models.py` by hand asks the same way, and what Enter means is decided by whether PyTorch can use a CUDA GPU (the same judgement as `art_erase = "auto"`). With `--agreed`, it installs them without asking.
-"Save" writes to `taslation.toml` and takes effect at once (the page on show is re-set from the cache). The file's comments and other lines stay as they are.
+"Save" writes what was changed in its dialog to `taslation.toml` and takes effect at once (after a change in "Lettering settings", the page on show is re-set from the cache); with nothing changed, it says so and writes nothing. The file's comments and other lines stay as they are.
 The dialogs' text size and colours change as soon as you save.
 The dialogs' colours are "As Windows is set" (the default: the app mode in Windows' colour settings, looked at when TASlation starts), "Light" (Windows' own look) or "Dark"
 (dark grounds with light text in the dialogs and their title bars).
 The side panes take their colours from the viewer's ground and their size from the scaling of the viewer's monitor, whatever these two settings say. While Windows' high contrast is on, the dialogs use Windows' colours whatever this setting says (the row says so).
 In the settings file it is `theme` (`"system"`, `"light"` or `"dark"`).
 
-"Open settings file" opens `taslation.toml`, with every setting in it, in a text editor. If there is no file, it first makes one from `taslation.toml.example`.
+"Open settings file", in each of the three dialogs and as "Tools > Open settings file", opens `taslation.toml`, with every setting in it, in a text editor. If there is no file, it first makes one from `taslation.toml.example`.
+What happened is said in the dialog's message line, or for "Tools > Open settings file" in the status line (in a box when the file cannot be opened).
 In the file it makes, every setting is a description with `#` at the start of the line, and removing the `#` turns that setting on (no default value is written in, so if a later version changes a default, you get the new default).
 It is made where the settings are read from (the file that was read, or else `taslation.toml` in the state folder; the state folder survives updates).
 Updating with `update.cmd` does not overwrite `taslation.toml` in the TASlation folder (docs/INSTALL.md, "Updating").
@@ -867,7 +888,7 @@ TASlation has no keys of its own to set: every key goes to the viewer, except In
 ("Insert adds a text area" turns it off), and Delete, which drops the selected regions while editing ("Editing: correcting the page"). In the region editor, "Previous" and "Next" are Alt+↑ and Alt+↓, and copying and pasting formatting
 Ctrl+Shift+C and Ctrl+Shift+V. Keys an earlier version saved for these in `shortcuts.json` in the state folder still apply, but there is no page to change them any more.
 
-The "System" page of "Settings" lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
+"System" ("Tools > System...") lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
 For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and runs where Ollama loaded it,
 and when only part of it is in video memory, it shows something like "GPU and CPU (60 % on the GPU)" (when no model is loaded, it says "Not loaded now").
 For erasing, the paper fill runs on the CPU, and when the inpainting is used, LaMa erases the part on the drawing on the GPU (on the CPU with `art_erase = "lama"` and no GPU). Only NVIDIA GPUs with CUDA are counted as GPUs,
@@ -877,8 +898,8 @@ Under the list, the box "When the GPU's memory is short at the start, start with
 Off (the default), it says by how much and asks; on, it starts with what does not fit on the processor. It applies from the next start.
 Under it, the box "Look for a new version once a day when TASlation starts" (`update_check`: `"off"`, the default, or `"daily"`; the installer asks once) makes TASlation, at a start a day or more after the last look,
 30 seconds or more after TASlation is ready and while no page is read or translated, run a program of its own, `check_update.py`, which asks GitHub for the first 16 KB of `CHANGELOG.md`.
-A newer version is named in the "Check for updates..." item of "Menu > Help" and in one line on the status line (no dialog). When it could not ask, it says nothing. It applies from the next start.
-"Menu > Help > Check for updates..." asks when you choose it, whether the box is on or off; chosen again within a minute of an answer, it shows that answer again and asks nothing (after "could not ask" it asks again at once). It shows this version and the new one with their dates and what changed; "Update now" closes TASlation,
+A newer version is named in the "Check for updates..." item of "Help" and in one line on the status line (no dialog). When it could not ask, it says nothing. It applies from the next start.
+"Help > Check for updates..." asks when you choose it, whether the box is on or off; chosen again within a minute of an answer, it shows that answer again and asks nothing (after "could not ask" it asks again at once). It shows this version and the new one with their dates and what changed; "Update now" closes TASlation,
 and `update.cmd` downloads the new version, updates and starts TASlation again (docs/INSTALL.md, "Updating"). The same box is in that window too.
 The time of the last look and the newest version it found are kept in `update-check.json` in the state folder (nothing else is written there). In a git clone there is no look at the start.
 
@@ -886,7 +907,7 @@ The other settings of where the work runs are in the settings file alone (an ear
 `ollama_num_gpu` decides how much of the translation model Ollama puts on the GPU, for both translators (PLaMo and Qwen).
 Empty (the default) leaves it to Ollama, and the requests are exactly as before. `"0"` runs it on the processor only and leaves the GPU free (translating several times slower); a number up to 999 puts that many of the model's layers on the GPU and the rest on the processor.
 It is sent as the `num_gpu` option of Ollama's requests. With a number of layers set, a model split between the GPU and the processor is neither loaded again nor reported (it was asked for).
-`ocr_runs_on` chooses where the OCR readers run: `"auto"` (the default: the GPU when it has room), `"cpu"` (the processor) or `"gpu"` (see "What runs on the GPU", below); where they run, and why, is in the OCR row of the System page.
+`ocr_runs_on` chooses where the OCR readers run: `"auto"` (the default: the GPU when it has room), `"cpu"` (the processor) or `"gpu"` (see "What runs on the GPU", below); where they run, and why, is in the OCR row of "System" ("Tools > System...").
 `load_model_at_start` (on by default) loads the translation model at the start ("What runs on the GPU", below), and `ollama_window_cache` decides whether the Ollama TASlation starts keeps the cache of the translation model's whole window
 (`"auto"`, the default, or `"on"`: with it; `"off"`: without it; below). It applies from the next start of Ollama; the report's `server` line says whether the Ollama running now has it.
 
@@ -927,7 +948,7 @@ see_through_indicators = true  # the right pane: the bubble under the pointer, h
 hover_delay_ms = 450         # the wait before a bubble under the pointer gives way to the original (0-3000; 0: at once)
 role = "translator"          # at the start: "translator" (editing) or "reader" (Reader mode); a book keeps its own choice ("Start in Reader mode")
 add_area_key = true          # Insert adds a text area while the viewer is in front (taken only then); false: Insert stays the viewer's
-update_check = "off"         # "daily": at the start, look for a new version at most once a day (check_update.py asks GitHub); "off": only Menu > Help > Check for updates...
+update_check = "off"         # "daily": at the start, look for a new version at most once a day (check_update.py asks GitHub); "off": only Help > Check for updates...
 ```
 
 The size of the dialogs' text can be changed with `ui_scale` (1.0 follows Windows' scaling; 0.5 to 3.0).
@@ -949,7 +970,7 @@ The lettering on the page is read by three OCR models (about 700 MB in all). man
 it is strong on long lines, but it also tries to read something from drawings with no text. So TASlation first checks this model's confidence
 (the product of the mean likelihood of character centres and the mean certainty of telling the characters apart; `ocr_min_confidence`, 0.65 by default),
 that the text is at most three times the page's usual character size, and that it has 2 characters or more; what fails is treated as not text.
-That is why a line of a single character is skipped. In that case, add the region by hand ("Add area" in the left pane, or Insert). A region added by hand
+That is why a line of a single character is skipped. In that case, add the region by hand ("Edit > Add a place to translate", or Insert). A region added by hand
 is never put through this check.
 
 A region that passes the check is also read by manga-ocr-nar-small. If the two readings are the same, that reading is taken. If not, manga-ocr-base-CPT-flex reads it too,
@@ -993,15 +1014,15 @@ Everything stays where it was put for the session: nothing is looked at again, a
 When it does not fit, a box comes before anything loads, once the viewer is chosen (and the book's name given, when it is asked for): it never comes over those dialogs, nothing is read until it is answered, and over the viewer it leaves the keys to the viewer until you click it. It says: "The GPU's memory is N MB too small for all of TASlation's parts. Part of the work can run on the processor instead, which is slower." Under that, it says what would run on the processor.
 "Start on the processor" (Enter) starts with only what does not fit on the processor: the OCR readers first, then LaMa, then the layout model, and the translation model last. "Quit" (Esc, or closing the box) closes TASlation. As the check counts only the card's memory and TASlation's own parts, checking again would come to the same answer, so the box does not offer it.
 The order puts first what loses the least time: the OCR reads beside the translation (a page about 1.2 s on the CPU, about 0.6 s on the GPU), LaMa erases only lettering on the drawing (about 1.7 s a place on the CPU, about 0.2 s on the GPU), the layout model works on every page before its first bubble (about 0.5 s a page unit on the CPU, about 0.06 s on the GPU), and the translation model translates about four times slower on the CPU.
-With "Do not ask again on this computer" ticked, the next starts do so without asking (`gpu_short = "processor"`; the box "When the GPU's memory is short at the start, start with part of the work on the processor without asking" on the System page of "Settings..." is that setting).
-The System page then says, under its list, by how much the start was short and what runs on the processor this session.
+With "Do not ask again on this computer" ticked, the next starts do so without asking (`gpu_short = "processor"`; the box "When the GPU's memory is short at the start, start with part of the work on the processor without asking" in "Tools > System..." is that setting).
+"System" ("Tools > System...") then says, under its list, by how much the start was short and what runs on the processor this session.
 On a 6 GB card with the default settings (PLaMo, both page models, a screen up to 1440 pixels high), everything goes on the GPU, and at their peak TASlation's parts leave about 1.8 GB of the card (about 1.5 GB with a taller screen): other programs can use that less the 500 MB before the driver begins to move memory. On a 4 GB card the box comes at every start, and "Start on the processor" puts the OCR readers on the CPU. The larger translation model (Qwen3.5 4B) goes on a 6 GB card too, with the third OCR reader on the CPU and the first two a little slower, but leaves only about 650 MB of it: about 150 MB for other programs.
 
 A computer without an NVIDIA GPU never sees the box. Neither do the `taslation` commands and the developer's tools, which cannot ask: they do as "Start on the processor" does.
-`ocr_runs_on`'s `"cpu"` and `"gpu"`, and a number of layers in `ollama_num_gpu`, put those parts there whatever the room. With a part put on the GPU that way, the start never asks: it starts as the settings say and shows on the System page by how much it is short.
+`ocr_runs_on`'s `"cpu"` and `"gpu"`, and a number of layers in `ollama_num_gpu`, put those parts there whatever the room. With a part put on the GPU that way, the start never asks: it starts as the settings say and shows in "System" by how much it is short.
 
-The memory other programs take is theirs: TASlation does not count it, at the start or later. On Windows a card used past its memory gives no error; it gets slower, because the driver moves memory to and fro and the reading and the translation wait for it (on the 6 GB card a request began 0.2 to 0.5 s later, and with another program computing on a card it had filled, the OCR read more slowly than on the CPU and some requests to the translation model got no answer). The System page still says GPU meanwhile. Close the other program.
-When a part fails on the GPU (its memory runs out, a CUDA error), it goes on on the CPU until the session ends, the page comes out as usual, and the System page says so. The readings are the same on both.
+The memory other programs take is theirs: TASlation does not count it, at the start or later. On Windows a card used past its memory gives no error; it gets slower, because the driver moves memory to and fro and the reading and the translation wait for it (on the 6 GB card a request began 0.2 to 0.5 s later, and with another program computing on a card it had filled, the OCR read more slowly than on the CPU and some requests to the translation model got no answer). "System" still says GPU meanwhile. Close the other program.
+When a part fails on the GPU (its memory runs out, a CUDA error), it goes on on the CPU until the session ends, the page comes out as usual, and "System" says so. The readings are the same on both.
 While the translation model answers (the next page of a spread is read meanwhile, for one), the OCR readers on the GPU go on reading there (the first two about 0.02 to 0.05 s a line; on the CPU meanwhile, shared with the page's other work, about 0.2 to 0.5 s). Only when a part was put on the GPU by a setting and the start was short of memory do they read on the CPU meanwhile.
 
 Ollama's model is put in GPU memory only while it is needed. TASlation loads it at start, while the OCR models load (`load_model_at_start = true`, the default,
@@ -1015,7 +1036,7 @@ While you read a page and nothing is being translated, TASlation has Ollama comp
 It sends what that request would send and keeps nothing of the answer, so the requests are what they are without it; as when Ollama computes a request from another starting point, the model can word a line slightly otherwise (on a test set about one line in ten, with about the same score). It shows nothing, is done only while the model is loaded wholly on the graphics card, and stops as soon as you turn.
 With `ollama_keep_alive = "-1"`, as before, it is loaded at start, before the OCR models, and never released.
 When only part of the loaded model fits on the graphics card, you are told so (it is not loaded again).
-To free the GPU memory at once for a game or another program, use "Menu > Release the model now". It releases the translation model TASlation loaded or used this session
+To free the GPU memory at once for a game or another program, use "Tools > Release the model now". It releases the translation model TASlation loaded or used this session
 with a normal request of Ollama's API (`keep_alive` 0 for that model), and the page models (the layout model and LaMa) give their memory back too. It does so with `ollama_keep_alive = "-1"` as well.
 A model another program loaded into the same Ollama is left alone, and Ollama itself is neither stopped nor started. OCR models on the GPU go back to the processor (the next page puts them back where the check at the start put them),
 and what stays is the CUDA context PyTorch made once a page model or the OCR ran on the GPU (a few hundred MB), until TASlation quits.
@@ -1057,13 +1078,13 @@ warnings, and errors with where they happened (the program's file name and line)
 It does not write the page's text, OCR results, translations, book titles or window titles. For file locations, it writes only the state folder and the models folder, by name (`<state dir>` and the like),
 and replaces the file names beyond them, and any other place, with `<path>`. Quotations in error messages, and characters that are not ASCII (Japanese and so on), are replaced with `…`.
 
-"Copy details", in "Menu > Help > About TASlation" and on the screens that report an error, puts the same content (environment, changed settings, the last error) on the clipboard,
+"Copy details", in "Help > About TASlation" and on the screens that report an error, puts the same content (environment, changed settings, the last error) on the clipboard,
 with the offline guard's state added (on or off, the address of Ollama on this computer it can reach, and how many connection attempts it blocked).
 Paste it when you report a problem. It sends nothing anywhere. On the screen shown when it could not start, too, "Yes" copies it.
 
 ### Reporting a problem
 
-"Menu > Copy a report" puts a report of the page on show on the clipboard, ready to paste where you ask for help (an issue, a message).
+"File > Copy a report" puts a report of the page on show on the clipboard, ready to paste where you ask for help (an issue, a message).
 It holds numbers and states only: no text of the page, no title of a book or of the viewer's window, none of your file names and no pictures, and its first line says so.
 Nothing is written to disk and nothing is sent anywhere; you paste it yourself. After copying, the right pane says how many lines went to the clipboard.
 
@@ -1076,7 +1097,7 @@ It is plain text between two lines of three backquotes, in sections with English
 - the program: its version and commit, Python, Windows, torch and the GPU with its memory free, the languages, the mode, the models and where each runs, how many short lines this session reused, the seconds a page each stage took, the translation program (with whether the Ollama TASlation started has the window cache), the offline guard, the settings changed and the last error;
 - the log: the kinds of warnings and errors of this session and how many, without their values.
 
-While editing, with regions chosen, the Menu also has "Copy a report of the chosen regions" (those first and in full) and, with one region chosen, "Copy a report with this region's text".
+Under it, "File" has "Copy a report of the chosen regions" (those first and in full) and "Copy a report with this region's text", greyed until regions are chosen while editing (the second, until one alone is).
 In the region editor, "Copy a report of this region" does it for its region; check "With this region's text" first to add that region's Japanese and translation. No other region's text goes in, and never a title.
 
 ## Checking for yourself that it works offline
@@ -1088,7 +1109,7 @@ and to translate the lines TASlation sends (`/api/generate`, `/api/chat`, `/api/
 and removes one no longer needed when you agree (`ollama list`, `ollama rm`); and the downloader asks it to fetch or import a translation model
 (`ollama pull`, `ollama create`). What else Ollama does is not under TASlation's control.
 The downloader (`setup_models.py`, which TASlation and the command line run as a separate process when you agree to download a model) and the installer (`install.cmd`, which `update.cmd` also runs) run without the guard: they download.
-The third is `check_update.py`, the program that looks for a new version: TASlation runs it as a process of its own when you choose "Menu > Help > Check for updates..." and, when you turned on the look at the start, once a day;
+The third is `check_update.py`, the program that looks for a new version: TASlation runs it as a process of its own when you choose "Help > Check for updates..." and, when you turned on the look at the start, once a day;
 `update.cmd` runs it when it is asked to look for and download a new version. It runs without the guard too, and the TASlation package never imports it.
 It asks GitHub's three hosts only: raw.githubusercontent.com for the first 16 KB of `CHANGELOG.md` (a Range header asks for that part only, so the request stays this small however long the file grows), and github.com for that version's ZIP, with an HTTPS GET
 (the ZIP is tried up to three times when a download breaks off or what came is not a whole ZIP, every entry of it read back: a broken one is downloaded whole again); github.com sends the ZIP on to codeload.github.com. Sent on to any other address, it stops without asking there.
@@ -1101,7 +1122,7 @@ Open PowerShell in that folder (with the folder open in File Explorer, type `pow
 
 1. `.\.venv\Scripts\taslation.exe doctor` prints, among its lines,
    `Network guard: ON (loopback:11434 only; 0 attempt(s) blocked)`.
-   In TASlation, "Copy details" in "Menu > Help > About TASlation" copies the same state, as a line `Offline guard: on; ...`. The right pane shows something
+   In TASlation, "Copy details" in "Help > About TASlation" copies the same state, as a line `Offline guard: on; ...`. The right pane shows something
    only when the guard has blocked an attempt to connect (it then stays until you quit TASlation).
 2. `.\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png --translator echo`
    runs detection and OCR on a sample page that comes with TASlation, with a stand-in translator that sends nothing, and lists every network connection the process made.

@@ -6617,8 +6617,10 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                          "mode: what editing alone costs)")
     ap.add_argument("--see-add", action="store_true",
                     help="adding text areas measured in place of both (run.see_through.add), editing with --see-edit "
-                         "and Reader mode without: once a page is done, the left pane's Add area and the Insert key's "
-                         "message, each with a rectangle dragged on the page's empty space, then each way of giving "
+                         "and Reader mode without: once a page is done, the Insert key's message (Edit > Add a "
+                         "place to translate: a menu the tool does not open) and the left pane's row in a window that "
+                         "has it, "
+                         "each with a rectangle dragged on the page's empty space, then each way of giving "
                          "it up, all posted to TASlation's own windows, and who is in front against whether the key "
                          "is held (read only); on the first page done, the first scenario released once that is "
                          "over; best with scenario g")

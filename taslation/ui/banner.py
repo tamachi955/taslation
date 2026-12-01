@@ -4,8 +4,8 @@ mode their lines come in the right pane and as a small dialog: `see_menu.show_ba
 * the setup banner (`SetupBanner`): what stands in the way of translating new pages - the Messages of
   `taslation.health.check` (Ollama not running, the model or the OCR model missing) - one line each, in the
   window's language, until it is fixed; ``NOTICE_CODES`` are notices (translating works);
-* the band (white on dark blue): the names that the pages read render in more than one way, with Review names... and
-  Close (`status.StatusMixin._band_view`).
+* the band (white on dark blue): the names that the pages read render in more than one way, with Check name spellings...
+  and Close (`status.StatusMixin._band_view`).
 
 Also about how long a time is in each window language (`duration_text`) and the text broken into lines by hand
 (`break_lines`: Tk itself breaks lines only at spaces)."""

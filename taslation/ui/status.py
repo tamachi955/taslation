@@ -161,8 +161,9 @@ class StatusMixin:
         Choose viewer, Show viewer); the translator on the processor (`_on_cpu`, with Close);
         a target language whose script this computer cannot shape (`render.shaping.letter_by_letter`, with Close:
         once a session). In see-through mode, where the window is never on the screen, the same lines come in the
-        right side pane (``_see_banner_rows``, `seethrough.right_rows`) with their buttons in the Menu
-        (`see_menu.build`) - or, with that pane switched off, in a dialog of their own (`see_menu.show_banner`)."""
+        right side pane (``_see_banner_rows``, `seethrough.right_rows`) with their buttons first in File
+        (`see_menu.banner_actions`, `groups.file_entries`) - or, with that pane switched off, in a dialog of their
+        own (`see_menu.show_banner`)."""
         rows: list[tuple[str, tuple[str, str], Any]] = [
             (trouble.setup_line(m), NOTICE_COLOURS if is_notice(m) else PROBLEM_COLOURS, trouble.setup_button(self, m))
             for m in self._health]
@@ -213,9 +214,10 @@ class StatusMixin:
 
     def _band_view(self) -> tuple[list[str], list[tuple[str, Callable[[], None]]]]:
         """What the band shows for its state (`_band`): the names that the pages read render in more than one way
-        (`_offer_page_names`), with Review names... and Close."""
+        (`_offer_page_names`), with Check name spellings... (Review's entry, `groups.NAME_SPELLINGS`) and Close."""
         return ([_("{n} name(s) rendered in more than one way in the pages read so far.").format(
-            n=self._band["page_names"])], [(_("Review names..."), self.review_names), (_("Close"), self.close_band)])
+            n=self._band["page_names"])], [(_("Check name spellings..."), self.review_names),
+                                           (_("Close"), self.close_band)])
 
     def _show_band(self) -> None:
         """The band for its state (`_band`; None: away)."""

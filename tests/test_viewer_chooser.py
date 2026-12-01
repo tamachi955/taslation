@@ -121,7 +121,7 @@ def test_quit_ends_taslation_while_no_viewer_is_followed_and_close_leaves_the_vi
     dialog = sm.open_viewer(app)
     dialog.close()  # Quit (Escape and the dialog's own close do the same)
     assert app.closed == 1 and not dialog.winfo_exists() and app._see_chooser is None
-    app.selected = NOTEPAD  # (Menu > Viewer... while a viewer is followed)
+    app.selected = NOTEPAD  # (File > Viewer... while a viewer is followed)
     dialog = sm.open_viewer(app)
     assert dialog.last_button.cget("text") == "Close" and dialog.box.current() == 1  # the viewer followed
     dialog.close()

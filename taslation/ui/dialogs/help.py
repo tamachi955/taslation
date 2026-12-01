@@ -1,8 +1,9 @@
-"""How to use TASlation: Menu > Help > How to use... (`HelpWindow`: short topics, one string per paragraph, in the
-window's language; texts in `locales/features/help_guide.py`, `locales/features/one_mode.py` and, for the turned
-line, `locales/features/fitting.py`), and the "?" button
-that opens one explanation in a box of its own (`explain_button`, `ExplainBox`). Neither holds anything up: TASlation
-goes on reading behind them."""
+"""How to use TASlation: Help > How to use... (`HelpWindow`: short topics, one string per paragraph, in the window's
+language; texts in `locales/features/help_guide.py`, `locales/features/one_mode.py` and the tables of the features a
+paragraph tells of there: `fitting.py`, `report.py`, `store_protection.py`, `plain_words.py`, `ollama_start.py`), and
+the "?" button that opens one explanation in a box of its own (`explain_button`, `ExplainBox`). Neither holds anything
+up: TASlation goes on reading behind them. The topics name the left pane's rows and the menus' entries in their own
+words (`seethrough.left_rows`, `ui.groups`), an entry as its group's name and its own ("Edit > Undo")."""
 
 from __future__ import annotations
 
@@ -20,46 +21,46 @@ from .notice import NoticeDialog
 TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs): the keys of the window's catalogs
     ("Getting started", (
         "Open your book in its viewer. A viewer in a browser works best in a browser window of its own.",
-        "At every start TASlation asks which window shows your book; the viewer you chose before comes first in the list. Choose it and press OK or Enter (Quit ends TASlation). It lays its lettering over that window; Menu > Viewer... chooses another one.",
+        "At every start TASlation asks which window shows your book; the viewer you chose before comes first in the list. Choose it and press OK or Enter (Quit ends TASlation). It lays its lettering over that window; File > Viewer... chooses another one.",
         "Choose your language in the left pane: a click on its row lists them all, and a click on one takes it. The first time, TASlation may ask for the book's name.",
-        "Read in the viewer as it is: turn the pages there, with its own keys, buttons or clicks. TASlation presses no key and sends no click to the viewer, turns no page by itself and reads only the page the viewer shows. With Auto on, each page you turn is lettered in your language.",
-        "Translate translates the page on show now; the circular arrow beside it translates it again, asking every line anew. Lettering hides the translation, so that the page shows as the viewer has it, and shows it again.",
+        "Read in the viewer as it is: turn the pages there, with its own keys, buttons or clicks. TASlation presses no key and sends no click to the viewer, turns no page by itself and reads only the page the viewer shows. With Auto-translate on, each page you turn is lettered in your language.",
+        "Translate translates the page on show now; the circular arrow beside it translates it again, asking every line anew. Show translation shows the translation over the page; unchecked, the page shows as the viewer has it.",
     )),
     ("The side panes", (
-        "Left of the page: Translate (Stop while a page is being translated), Auto, your language, Lettering, Indicators, Reader mode, Add area, Settings..., Menu and Quit.",
-        "Right of the page, while Indicators is on: the bubble last under the pointer, its Japanese and its translation, with Copy the Japanese, Copy the translation and Ask again, then what TASlation is doing. At the bottom, in places that do not move: how much of the page is done, the mode, where the translator runs, the viewer followed, and your language with the book's name.",
+        "Left of the page: Translate (Stop while a page is being translated), Auto-translate, your language, Show translation, Reader mode, then File, Edit, Format, View, Review, Tools and Help: a click on one of these opens its menu beside it.",
+        "Right of the page, while View > Indicators is on: the bubble last under the pointer, its Japanese and its translation, with Copy the Japanese, Copy the translation and Ask again, then what TASlation is doing. At the bottom, in places that do not move: how much of the page is done, the mode, where the translator runs, the viewer followed, and your language with the book's name.",
         "Rest the pointer on a bubble to see the original lettering in its place. TASlation puts nothing on the clipboard by itself: only Copy the Japanese and Copy the translation do.",
-        "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. TASlation's taskbar button then opens the Menu with the left pane's controls.",
+        "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. TASlation's taskbar button then opens a menu with the left pane's controls and the seven menus from File to Help.",
     )),
     ("Editing", (
-        "TASlation starts editing: the page's regions are outlined boxes with numbers in the reading order. Click a box to select it, double-click it to open it in the region editor, drag it to move it, drag a corner to resize it; Shift+click selects several, and Delete drops those selected (Menu > Undo brings them back). A click on empty space clears the selection; a drag there adds a text area.",
-        "While editing, the viewer takes the keys only: turn the pages with the keys. To use the mouse in the viewer, check Reader mode in the left pane; Settings... can start TASlation in Reader mode.",
-        "Click a box's number to type its place in the reading order, then press Enter: the numbers follow, and the lines after it are translated again. Menu > Undo takes it all back.",
-        "Add area in the left pane, or Insert while the viewer is in front, adds a text area in Reader mode too: drag a rectangle over the text, and it is read and translated. A right click, Insert or Add area again gives it up. Insert, and Delete while a box is selected, are the only keys TASlation takes (Settings... turns Insert off).",
-        "The numbers' colours: green translated, orange not translated, blue your own region, red worth a look (Review...).",
-        "In a tall, narrow bubble where the lettering across would come out small, the line is turned 90 degrees to read from the top down. Settings..., Fitting lettering into bubbles, says what is tried and in what order; Text direction in the region editor sets one bubble's own.",
-        "While editing, the Menu has the editing: Undo and Redo, the page's tools (Reading order, Add a text area, Skip page), and Review..., My corrections..., Lines to review..., Find and replace..., Series sheet... and Book settings... as dialogs of their own.",
+        "TASlation starts editing: the page's regions are outlined boxes with numbers in the reading order. Click a box to select it, double-click it to open it in the region editor, drag it to move it, drag a corner to resize it; Shift+click selects several, and Delete drops those selected (Edit > Undo brings them back). A click on empty space clears the selection; a drag there adds a text area.",
+        "While editing, the viewer takes the keys only: turn the pages with the keys. To use the mouse in the viewer, check Reader mode in the left pane; View > Appearance... can start TASlation in Reader mode.",
+        "Click a box's number to type its place in the reading order, then press Enter: the numbers follow, and the lines after it are translated again. Edit > Undo takes it all back.",
+        "Edit > Add a place to translate, or Insert while the viewer is in front, adds a text area in Reader mode too: drag a rectangle over the text, and it is read and translated. A right click, Insert or Add a place to translate again gives it up. Insert, and Delete while a box is selected, are the only keys TASlation takes (View > Appearance... turns Insert off).",
+        "The numbers' colours: green translated, orange not translated, blue your own region, red worth a look (Review > Check translations (page)...).",
+        "In a tall, narrow bubble where the lettering across would come out small, the line is turned 90 degrees to read from the top down. Format > Lettering settings..., Fitting lettering into bubbles, says what is tried and in what order; Text direction in the region editor sets one bubble's own.",
+        "The menus hold the editing: Edit has Undo and Redo, the page's tools (Add a place to translate, Reading order, Skip page) and Find and replace...; Format sets the kind and text size of the boxes selected (Set kind..., Set text size...); Review has Check translations (page)..., Check translations (whole book)..., Corrected translations... and Series dictionary...; Book settings... is in File. Entries that need editing, or boxes selected, are greyed until then.",
     )),
     ("When something goes wrong", (
         "The viewer's page reads black: TASlation waits for it to load and, after a while, says so in the right pane. Reload the book in the viewer; TASlation goes on with the page it shows then.",
         "Some viewers do not allow their window to be read and always show black. TASlation leaves that as it is. Such a viewer cannot be used with TASlation.",
-        "A bubble stays untranslated: press Translate. If it is still empty, press Add area in the left pane (or Insert) and drag a rectangle over the text; if a box is already there, drag or resize it while editing.",
+        "A bubble stays untranslated: press Translate. If it is still empty, choose Edit > Add a place to translate (or press Insert) and drag a rectangle over the text; if a box is already there, drag or resize it while editing.",
         "A line of one character, or lettering far larger than the rest, is not read by itself: add it by hand.",
-        "TASlation finds no page, or reads too much of the window: Set area... in the Menu lets you mark the page yourself.",
-        "Nothing happens: read the lines in the right pane (Indicators on). Check Menu > Viewer... and that Auto is on.",
+        "TASlation finds no page, or reads too much of the window: File > Set the reading area by hand... lets you mark the page yourself.",
+        "Nothing happens: read the lines in the right pane (View > Indicators on). Check File > Viewer... and that Auto-translate is on.",
         "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if that does not help, restart your PC.",
         "When you close TASlation, it stops the translation program it started, unless another program is using it. If you started the translation program yourself, TASlation leaves it running.",
         "With a viewer in a browser, the book's tab must be the one in front.",
-        "A name comes out wrong all through the book: while editing, Find and replace... in the Menu changes it on every page at once.",
-        "To report a problem: Menu > Copy a report puts what TASlation knows of the page on show on the clipboard, numbers and states with no text of the page and no titles, ready to paste where you ask for help. While editing, Copy a report of this region in the region editor does it for that region; only With this region's text adds its Japanese and its translation. Nothing is sent anywhere.",
+        "A name comes out wrong all through the book: while editing, Edit > Find and replace... changes it on every page at once.",
+        "To report a problem: File > Copy a report puts what TASlation knows of the page on show on the clipboard, numbers and states with no text of the page and no titles, ready to paste where you ask for help. While editing, Copy a report of this region in the region editor does it for that region; only With this region's text adds its Japanese and its translation. Nothing is sent anywhere.",
     )),
     ("Your data", (
-        "While you read, TASlation sends nothing anywhere but to the translation program on this computer. The network is used only when you install or update TASlation, when you agree to download a translation model, which TASlation offers when the model for the language you translate into is not installed, and, only if you turn it on or choose Menu > Help > Check for updates..., to look for a new version: then check_update.py, a program of its own, asks GitHub for one small file.",
+        "While you read, TASlation sends nothing anywhere but to the translation program on this computer. The network is used only when you install or update TASlation, when you agree to download a translation model, which TASlation offers when the model for the language you translate into is not installed, and, only if you turn it on or choose Help > Check for updates..., to look for a new version: then check_update.py, a program of its own, asks GitHub for one small file.",
         "It keeps the translated text with the place of each bubble, matched to each page by a short code made from its picture, what the book's colophon says of it (title, volume, author, publisher, ISBN), a code made with a secret key from each short line it reuses, and your corrections, series sheets and notes. The book's name is in the names of those files and, with the title of the viewer's window (and its program's name, for an app), in settings files that are not protected.",
         "No page image is ever kept, nor the Japanese lines, and there is no way to save a page. A translation shows only over its page in the viewer.",
-        "Menu > Saved translations... lists the translations and deletes them. Series sheets, page marks, the viewers' and TASlation's settings, an error log with no text of a book and the time of the last look for a new version, with the newest version found, are kept too, in the folder named in Menu > Help > About TASlation.",
+        "File > Translation bookshelf... lists the translations and deletes them. Series sheets, page marks, the viewers' and TASlation's settings, an error log with no text of a book and the time of the last look for a new version, with the newest version found, are kept too, in the folder named in Help > About TASlation.",
         "The translations, series sheets and notes are protected for your Windows user on this computer: copied to another computer, or opened by another Windows user, they cannot be read. Programs you run yourself can still read them.",
-        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in Menu > Saved translations...; series sheets and notes stay on this computer. If the translations matter to you, keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled Windows leaves the saved files unreadable.",
+        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in File > Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter to you, keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled Windows leaves the saved files unreadable.",
     )),
 )
 EXPLAIN_WRAP = 600  # pixels: a "?" box's text is broken into lines this wide
@@ -79,7 +80,7 @@ def modal_up(window: tk.Misc) -> bool:
 
 
 class HelpWindow(tk.Toplevel):
-    """Menu > Help > How to use...: `TOPICS` in the window's language in a resizable, scrolling window that holds
+    """Help > How to use...: `TOPICS` in the window's language in a resizable, scrolling window that holds
     nothing else up. The box never wraps by itself; `wrap_line` breaks the text for the box's width, again whenever
     the window is resized (Tk breaks lines only at spaces: not Japanese, not Thai), so it can still be selected; a
     heading at the top stays there when the text is broken again (`topics`: where each heading starts)."""

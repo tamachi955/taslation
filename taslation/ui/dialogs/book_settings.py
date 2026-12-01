@@ -44,7 +44,7 @@ UNDO_TIP = "Put back the choices Clear all dropped (while this window is open)."
 AREAS_HEADING = "Areas ignored on all pages of this book (watermarks, page numbers, banners):"
 AREA_ROW = "{pages}: {x0}-{x1} % across, {y0}-{y1} % down"
 SIDE_WORDS = {"": "All pages", "right": "Right-hand pages", "left": "Left-hand pages"}
-NO_AREAS = "None yet: while editing, Menu > Page > Ignore this area on all pages of this book adds one."
+NO_AREAS = "None yet: while editing, Edit > Ignore this area on all pages of this book adds one."
 REMOVE_AREA = "Remove area"
 REMOVE_AREA_TIP = "Look for text in the selected area again on every page of this book (Delete in the list)."
 AREA_REMOVED = "Area removed: text is looked for there again. Undo puts it back."
@@ -79,7 +79,7 @@ def area_line(area: Any) -> str:
     """An area as the list names it: the pages it applies to, and where it lies on them in hundredths of the page."""
     x0, y0, x1, y1 = (max(0, min(100, round(float(v) * 100))) for v in area.box)
     return _(AREA_ROW).format(pages=_(SIDE_WORDS.get(area.side, SIDE_WORDS[""])), x0=x0, x1=x1, y0=y0, y1=y1)
-SIZE_ROWS = ("text_scale", "max_font_size")  # the book's lettering size and largest size ("As in Settings", empty: none)
+SIZE_ROWS = ("text_scale", "max_font_size")  # the book's lettering size and largest size (first choice, empty: none)
 # the book's reading direction (`BookAnnotations.reading_direction`; "" is read right to left): the row's label, its
 # two choices, and its tip. It is no setting of the reader's own, so Clear all leaves it as it is.
 DIRECTION_LABEL = "Reading direction:"
@@ -92,7 +92,7 @@ DIRECTION_TIP = ("Which page of a two-page spread is read first, and the order o
 class BookSettingsDialog(tk.Toplevel):
     """Settings that suit this book, kept with its premises (`annotations.BOOK_SETTING_KEYS`): `CHOICES` as checkboxes,
     which start as this book has them or else as the reader's own setting; the lettering size and the largest size
-    (`SIZE_ROWS`: "As in Settings" and an empty box are the reader's own, Settings...); the book's reading
+    (`SIZE_ROWS`: "As in Lettering settings" and an empty box are the reader's own); the book's reading
     direction (`DIRECTIONS`, with annotations that keep one: `Pipeline.set_reading_direction`, which Clear all leaves
     alone); only with `settings.debug` the other keys, as raw values (empty: the reader's own setting). Without it
     those stay as the book has them. Applied, the page on show is lettered again (`App._after_book_settings`), its
@@ -143,7 +143,7 @@ class BookSettingsDialog(tk.Toplevel):
         self.scale_box = ttk.Combobox(grid, textvariable=self.scale_var, values=shown_scales, state="readonly",
                                       width=max(len(s) for s in shown_scales) + 2)
         self.scale_box.grid(row=row, column=1, columnspan=2, sticky="w", padx=(6, 10), pady=(6, 1))
-        tip(_("This book's translations lettered smaller or larger by so much. As in Settings: the size in Settings..."), name, self.scale_box)
+        tip(_("This book's translations lettered smaller or larger by so much. As in Lettering settings: the size in Format > Lettering settings..."), name, self.scale_box)
         name = ttk.Label(grid, text=_("Largest size (pixels):"))
         name.grid(row=row + 1, column=0, sticky="w", pady=1)
         self.top_var = tk.StringVar(self, value=str(current["max_font_size"]) if "max_font_size" in current else "")
@@ -152,7 +152,7 @@ class BookSettingsDialog(tk.Toplevel):
         self.sides: dict[str, ttk.Label] = {}  # beside a box: the value it gives when left empty
         self.sides["max_font_size"] = ttk.Label(grid, text=self._side_text("max_font_size"))
         self.sides["max_font_size"].grid(row=row + 1, column=2, sticky="w")
-        tip(_("No translation of this book is lettered larger than this. Empty: the largest size in Settings..."), name, box)
+        tip(_("No translation of this book is lettered larger than this. Empty: the largest size in Format > Lettering settings..."), name, box)
         self.direction_var: tk.StringVar | None = None  # (annotations that keep no direction: no row)
         self.direction_box: ttk.Combobox | None = None
         self.series_direction_word: str | None = None  # the direction row's "As the series' default" (None: none)
@@ -226,7 +226,7 @@ class BookSettingsDialog(tk.Toplevel):
         Settings."""
         if "text_scale" in self.series_values:
             return _(AS_SERIES).format(value=percent(self.series_values["text_scale"]))
-        return _("As in Settings ({value})").format(value=percent(self.pipeline._base_settings.text_scale))
+        return _("As in Lettering settings ({value})").format(value=percent(self.pipeline._base_settings.text_scale))
 
     def _scales(self, current: dict[str, Any]) -> list[str]:
         return [self.yours_scale, *text_scale_choices(current.get("text_scale", self._fallback("text_scale")))]

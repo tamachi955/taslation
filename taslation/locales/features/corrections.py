@@ -1,6 +1,7 @@
 """The window's strings for a person's corrections: the region editor's "Read as:" field, where a misreading of the
 Japanese is corrected for the model (in memory only, never saved); "Translate again" on a page with lines the person
-corrected, which keeps them unless the box is ticked; and the "My corrections" list of the Translator role's tools.
+corrected, which keeps them unless the box is ticked; and the "Corrected translations" list of the Translator
+role's tools.
 
 "Ask again" is worded as the editor's button is (ja 「もう一度訳す」, de „Noch einmal übersetzen“), "Translate again"
 as the page's (ja 「訳し直す」, de „Neu übersetzen“), the region editor as its window's title (ja 「領域の編集」) and
@@ -56,18 +57,18 @@ TEXTS: dict[str, dict[str, str]] = {
         "id": "Ganti juga baris yang saya koreksi", "vi": "Thay cả những dòng tôi đã sửa", "zh": "我改过的行也替换",
         "zh-tw": "我改過的行也取代", "ko": "내가 고친 줄도 바꾸기", "th": "แทนที่บรรทัดที่ฉันแก้ไขด้วย",
     },
-    # ------------------------------------------------------------------ "My corrections"
-    "My corrections...": {
-        "ja": "自分の修正...", "es": "Mis correcciones...", "pt": "Minhas correções...", "fr": "Mes corrections...",
-        "de": "Meine Korrekturen...", "it": "Le mie correzioni...", "nl": "Mijn correcties...", "pl": "Moje poprawki...",
-        "ru": "Мои исправления...", "tr": "Düzeltmelerim...", "id": "Koreksi saya...", "vi": "Bản sửa của tôi...",
-        "zh": "我的修改...", "zh-tw": "我的修改...", "ko": "내 수정...", "th": "การแก้ไขของฉัน...",
+    # ------------------------------------------------------------------ "Corrected translations"
+    "Corrected translations...": {
+        "ja": "訳文修正箇所...", "es": "Traducciones corregidas...", "pt": "Traduções corrigidas...", "fr": "Traductions corrigées...",
+        "de": "Korrigierte Übersetzungen...", "it": "Traduzioni corrette...", "nl": "Gecorrigeerde vertalingen...", "pl": "Poprawione tłumaczenia...",
+        "ru": "Исправленные переводы...", "tr": "Düzeltilen çeviriler...", "id": "Terjemahan yang dikoreksi...", "vi": "Bản dịch đã sửa...",
+        "zh": "已修改的译文...", "zh-tw": "已修改的譯文...", "ko": "수정한 번역...", "th": "คำแปลที่แก้ไขแล้ว...",
     },
-    "My corrections": {
-        "ja": "自分の修正", "es": "Mis correcciones", "pt": "Minhas correções", "fr": "Mes corrections",
-        "de": "Meine Korrekturen", "it": "Le mie correzioni", "nl": "Mijn correcties", "pl": "Moje poprawki",
-        "ru": "Мои исправления", "tr": "Düzeltmelerim", "id": "Koreksi saya", "vi": "Bản sửa của tôi",
-        "zh": "我的修改", "zh-tw": "我的修改", "ko": "내 수정", "th": "การแก้ไขของฉัน",
+    "Corrected translations": {
+        "ja": "訳文修正箇所", "es": "Traducciones corregidas", "pt": "Traduções corrigidas", "fr": "Traductions corrigées",
+        "de": "Korrigierte Übersetzungen", "it": "Traduzioni corrette", "nl": "Gecorrigeerde vertalingen", "pl": "Poprawione tłumaczenia",
+        "ru": "Исправленные переводы", "tr": "Düzeltilen çeviriler", "id": "Terjemahan yang dikoreksi", "vi": "Bản dịch đã sửa",
+        "zh": "已修改的译文", "zh-tw": "已修改的譯文", "ko": "수정한 번역", "th": "คำแปลที่แก้ไขแล้ว",
     },
     "List the translations you corrected in this book, page by page.": {
         "ja": "この本で自分で直した訳文を、ページごとに一覧にします。",

@@ -273,7 +273,8 @@ def test_a_dialog_the_reader_asked_for_takes_the_keys_as_it_shows_and_the_others
 def menu_app(root, **more):
     done = []
     app = SimpleNamespace(ui_lang_var=tk.StringVar(root, value="en"), done=done, _see_hidden=True,
-                          auto_var=tk.BooleanVar(root, value=True), _see_through=None)
+                          auto_var=tk.BooleanVar(root, value=True), _see_through=None,
+                          settings=SimpleNamespace(see_through_indicators=True))
     for name in ("open_caches", "review_names", "open_help", "open_notice", "open_updates", "open_about",
                  "open_settings", "_on_ui_language", "_on_close", "translate_now", "set_area"):
         setattr(app, name, lambda _n=name: done.append((_n, getattr(app, "_see_asked", None))))
@@ -290,84 +291,22 @@ def entries(menu):
     return out
 
 
-def test_the_menu_has_the_windows_entries_that_still_mean_something_and_each_is_asked_for(hidden_root, monkeypatch):
+def test_the_menus_have_no_entry_of_the_old_window(hidden_root, monkeypatch):
+    """What only the window's own page and canvas had is in no group (the groups' entries, their order and states:
+    tests/test_menu_groups.py)."""
     from taslation import devmeasure
-    from taslation.ui import gpu_release
+    from taslation.ui import groups
 
-    monkeypatch.setattr(devmeasure, "available", lambda root=None: False)  # (an installed copy: test_analysis_log has
-    # the checkout's Developer measuring)
+    monkeypatch.setattr(devmeasure, "available", lambda root=None: False)
     app = menu_app(hidden_root)
-    opened = []
-    monkeypatch.setattr(sm, "open_viewer", lambda a, by_itself=False: opened.append(("viewer", a._see_asked)))
-    monkeypatch.setattr(sm, "open_book", lambda a: opened.append(("book", a._see_asked)))
-    monkeypatch.setattr(gpu_release, "release_now", lambda a: opened.append(("release", a._see_asked)))
-    menu, language, help_menu = (tk.Menu(hidden_root, tearoff=0) for _ in range(3))
-    sm.build(app, menu, language, help_menu)
-    assert entries(menu) == ["Viewer...", "Set area...", "Series and Volume...", "-", "Saved translations...",
-                             "Names rendered in more than one way...", gpu_release.RELEASE_ENTRY, "-", "Copy a report",
-                             "-", "Language", "Help"]  # (Set area...: the left pane's row before)
-    assert entries(help_menu) == ["How to use...", "Legal notice...", "-", "Check for updates...", "About TASlation"]
-    assert len(entries(language)) == len(sm.UI_LANGUAGES)
-    for i in (0, 1, 2, 4, 5, 6):
-        menu.invoke(i)
-    for i in (0, 1, 3, 4):
-        help_menu.invoke(i)
-    language.invoke(1)
-    assert [n for n, _t in opened] == ["viewer", "book", "release"]
-    assert [n for n, _t in app.done] == ["set_area", "open_caches", "review_names", "open_help", "open_notice",
-                                         "open_updates", "open_about", "_on_ui_language"]
-    assert all(t is not None for _n, t in opened + app.done)  # (each the reader's asking: its dialog takes the keys)
-    assert app.ui_lang_var.get() == list(sm.UI_LANGUAGES)[1]
-    # what only the window's own page and canvas had is not there
+    labels = []
+    for name in groups.NAMES:
+        menu = tk.Menu(hidden_root, tearoff=0)
+        groups.build(app, name, menu)
+        labels += entries(menu)
     for gone in ("Show original", "Always on top", "Over the full-screen viewer", "Reading-order numbers", "Keys...",
-                 "Page keys...", "Settings...", "Quit", "Full screen (F11)"):
-        assert gone not in entries(menu) + entries(help_menu)
-    # built again, the same entries (each opening fills the menu anew)
-    sm.build(app, menu, language, help_menu)
-    assert entries(menu)[-1] == "Help" and len(entries(language)) == len(sm.UI_LANGUAGES)
-
-
-def test_the_buttons_menu_adds_the_left_panes_controls_settings_and_quit_and_quit_is_no_asking(hidden_root,
-                                                                                                 monkeypatch):
-    # (the taskbar button opens it while the left pane has no room beside the page: it has what the left pane has)
-    from taslation.ui import see_edit
-
-    toggled, adding = [], []
-    monkeypatch.setattr(ui, "toggle", lambda a: toggled.append(a))
-    monkeypatch.setattr(see_edit, "toggle_adding", lambda a: adding.append(a._see_asked))
-    taken = []
-    monkeypatch.setattr(ui, "take_language", lambda a, language: taken.append(language))
-    app = menu_app(hidden_root)
-    menu, language, help_menu = (tk.Menu(hidden_root, tearoff=0) for _ in range(3))
-    sm.build(app, menu, language, help_menu, full=True)
-    assert entries(menu)[:8] == ["Translate", "Auto", "Translate into", "Lettering", "Add area", "-", "Viewer...",
-                                 "Set area..."]  # (once, where the pane's Menu has it)
-    assert entries(menu).count("Set area...") == 1 and entries(menu)[-4:] == ["Help", "-", "Settings...", "Quit"]
-    menu.invoke(len(entries(menu)) - 1)
-    assert app.done == [("_on_close", None)]
-    menu.invoke(len(entries(menu)) - 2)
-    assert app.done[-1][0] == "open_settings" and app.done[-1][1] is not None
-    menu.invoke(0)
-    menu.invoke(7)
-    assert [n for n, _t in app.done[-2:]] == ["translate_now", "set_area"] and app.done[-1][1] is not None
-    menu.invoke(1)
-    assert app.auto_var.get() is False
-    menu.invoke(3)
-    assert toggled == [app]
-    app._see_asked = None
-    menu.invoke(4)  # (Add area, as the left pane's: the Insert key can be switched off; no dialog, no asking)
-    assert adding == [None]
-    # Translate into: the target languages as the left pane's list has them, a click taking one at once
-    targets = menu.nametowidget(menu.entrycget(2, "menu"))
-    assert entries(targets) == [ui.language_label(n) for n in ui.languages(app)]
-    targets.invoke(3)
-    assert taken == [ui.languages(app)[3]] and app._see_asked is None  # (no dialog of its own: no asking)
-    app._see_adding = True
-    sm.build(app, menu, language, help_menu, full=True)
-    assert menu._see_adding.get() is True  # (ticked while a text area is to be added)
-    pane_menu = tk.Menu(hidden_root, tearoff=0)
-    sm.build(app, pane_menu, tk.Menu(pane_menu, tearoff=0), tk.Menu(pane_menu, tearoff=0))
-    assert "Translate" not in entries(pane_menu)  # (the pane's own Menu: the controls are beside it)
+                 "Page keys...", "Settings...", "Menu", "Full screen (F11)", "Page"):
+        assert gone not in labels
 
 
 class FakeMenu:
@@ -382,14 +321,16 @@ class FakeMenu:
 
 
 def test_a_menu_opens_with_the_hidden_window_in_front_and_is_taken_to_be_up_until_it_ended(monkeypatch):
+    from taslation.ui import groups
+
     popped, fronts, later = [], [], []
     app = SimpleNamespace(_see_hidden=True, _own_hwnd=lambda: 77, after=lambda ms, f: later.append((ms, f)))
-    monkeypatch.setattr(sm, "menu_for", lambda a, kind: (FakeMenu(a, popped), None, None))
-    monkeypatch.setattr(sm, "build", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "menu_for", lambda a, kind: FakeMenu(a, popped))
+    monkeypatch.setattr(groups, "build", lambda *a, **k: None)
     monkeypatch.setattr(sm, "_front", lambda hwnd: fronts.append(hwnd) or True)
     shown = [True]
     monkeypatch.setattr(sm, "_menus_shown", lambda: shown[0])
-    sm.popup(app, 300, 400, "pane")
+    sm.popup(app, 300, 400, "file")
     assert popped == [(300, 400, True)] and fronts == [77] and ui.menu_up(app)
     (ms, down), = later
     assert ms == sm.MENU_GRACE_MS
@@ -397,21 +338,23 @@ def test_a_menu_opens_with_the_hidden_window_in_front_and_is_taken_to_be_up_unti
     assert ui.menu_up(app) and len(later) == 2
     shown[0] = False
     later[-1][1]()
-    assert not ui.menu_up(app) and [k for _t, k in app._see_menu_opened] == ["pane"]
+    assert not ui.menu_up(app) and [k for _t, k in app._see_menu_opened] == ["file"]
     assert ui.recently_closed(app)  # (the window in front now is Windows' doing: no click on its button)
 
 
-def test_the_menu_row_opens_the_menu_at_the_panes_right_edge_level_with_the_row(monkeypatch):
+def test_a_group_row_opens_its_menu_at_the_panes_right_edge_level_with_the_row(monkeypatch):
     popped = []
     monkeypatch.setattr(sm, "popup", lambda app, x, y, kind: popped.append((x, y, kind)))
-    picture = SimpleNamespace(hits=(("area", (0, 200, 120, 230)), ("menu", (0, 280, 120, 310))))
+    picture = SimpleNamespace(hits=(("auto", (0, 200, 120, 230)), ("group_file", (0, 280, 120, 310)),
+                                    ("group_help", (0, 400, 120, 430))))
     app = SimpleNamespace(_see_through=SimpleNamespace(pane_shown=lambda side: (8, 100, 128, 500)),
                           _see_pane_memo={"left": (None, picture, (8, 100, 128, 500))})
-    assert sm.popup_at_pane(app) is True and popped == [(128, 380, "pane")]
-    ui.PANE_ACTIONS["menu"](app)
-    assert popped[-1] == (128, 380, "pane")
+    assert sm.group_at_pane(app, "file") is True and popped == [(128, 380, "file")]
+    ui.PANE_ACTIONS["group_help"](app)
+    assert popped[-1] == (128, 500, "help")
+    assert sm.group_at_pane(app, "edit") is False and len(popped) == 2  # (a row not drawn: nothing opens)
     app._see_through = SimpleNamespace(pane_shown=lambda side: None)  # (the pane hidden meanwhile)
-    assert sm.popup_at_pane(app) is False and len(popped) == 2
+    assert sm.group_at_pane(app, "file") is False and len(popped) == 2
 
 
 def test_the_target_languages_list_has_them_all_by_the_rows_names_the_one_in_force_ticked(hidden_root, monkeypatch):
@@ -582,7 +525,7 @@ def test_a_dialog_gone_is_noted_and_the_dialogs_on_show_are_the_ones_with_a_fram
         tip.destroy()
 
 
-def test_the_hidden_window_is_titled_for_its_taskbar_button_and_its_close_quits_as_quit_does():
+def test_the_hidden_window_is_titled_for_its_taskbar_button_and_its_close_quits_as_quit_does(hidden_root):
     import inspect
 
     root = Root()
@@ -599,12 +542,17 @@ def test_the_hidden_window_is_titled_for_its_taskbar_button_and_its_close_quits_
     for name in ("title", "wm_title"):
         assert getattr(app_mod.App, name) is getattr(ui.HiddenWindowMixin, name), name
     # the button's Close, its thumbnail's X and Alt+F4 send WM_CLOSE, which Tk turns into WM_DELETE_WINDOW: the
-    # window's close, as the left pane's Quit and the Menu's Quit
+    # window's close, as File > Quit
     source = inspect.getsource(app_mod.App)
     assert 'self.protocol("WM_DELETE_WINDOW", self._on_close)' in source
+    from taslation.ui import groups
+
     calls = []
-    ui.PANE_ACTIONS["quit"](SimpleNamespace(_on_close=lambda: calls.append("close")))
-    assert calls == ["close"]
+    menu = tk.Menu(hidden_root, tearoff=0)
+    window = SimpleNamespace(_on_close=lambda: calls.append("close"), _see_hidden=True, _see_through=None)
+    groups.build(window, "file", menu)
+    menu.invoke(menu.index("end"))
+    assert menu.entrycget("end", "label") == "Quit" and calls == ["close"]
 
 
 # ------------------------------------------------------------------ the viewer chooser, Series and Volume, the banner
@@ -914,7 +862,9 @@ def test_the_banners_lines_and_the_guards_warning_are_in_the_right_pane_and_thei
     for name in ("open_caches", "review_names", "open_help", "open_notice", "open_updates", "open_about",
                  "_on_ui_language"):
         setattr(window, name, lambda: None)
-    sm.build(window, menu, tk.Menu(menu, tearoff=0), tk.Menu(menu, tearoff=0))
+    from taslation.ui import groups
+
+    groups.build(window, "file", menu)
     labels = entries(menu)
     assert labels[0] == "Start translator again" and labels[1].startswith("Close: ") and labels[2] == "-"
     menu.invoke(0)

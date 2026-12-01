@@ -52,8 +52,8 @@ JA: dict[str, str] = {
     "Starting...": "起動中...",
     "Window capture needs Windows; use `taslation translate IMAGE` on this OS.":
         "ウィンドウのキャプチャは Windows 専用です。この OS では `taslation translate 画像` を使ってください。",
-    "Pick the viewer window first (open your e-book viewer, then choose it in Menu > Viewer...).":
-        "先にビューアのウィンドウを選んでください（電子書籍ビューアを開いてから「メニュー」>「ビューア...」で選びます）。",
+    "Pick the viewer window first (open your e-book viewer, then choose it in File > Viewer...).":
+        "先にビューアのウィンドウを選んでください（電子書籍ビューアを開いてから「ファイル」>「ビューア...」で選びます）。",
     "Getting the Japanese reader ready (the first time takes a few seconds)...": "日本語の読み取り機能を準備しています（初回は数秒かかります）...",
     "\n\nPages already translated still show; new pages cannot be read.":
         "\n\n翻訳済みのページは表示できますが、新しいページは読めません。",
@@ -68,13 +68,13 @@ JA: dict[str, str] = {
     "Translate this page again? Its present translations are replaced.":
         "このページを訳し直しますか？ 今の訳文は置き換えられます。",
     "Translate a page first (the book needs a name).": "先にページを翻訳してください（書名が必要です）。",
-    "Could not record the rectangle: give the book a name first (Menu > Series and Volume...).":
-        "矩形を記録できません: 先に本の名前を入力してください（「メニュー」>「シリーズと巻...」）。",
+    "Could not record the rectangle: give the book a name first (File > Series and Volume...).":
+        "矩形を記録できません: 先に本の名前を入力してください（「ファイル」>「シリーズと巻...」）。",
     "Text rectangle added; reading and translating it...": "文字の矩形を追加しました。読み取って翻訳します...",
-    "Could not keep the translation: give the book a name first (Menu > Series and Volume...).":
-        "訳文を保存できません: 先に本の名前を入力してください（「メニュー」>「シリーズと巻...」）。",
-    "Give the book a name first (Menu > Series and Volume...).":
-        "先に本の名前を入力してください（「メニュー」>「シリーズと巻...」）。",
+    "Could not keep the translation: give the book a name first (File > Series and Volume...).":
+        "訳文を保存できません: 先に本の名前を入力してください（「ファイル」>「シリーズと巻...」）。",
+    "Give the book a name first (File > Series and Volume...).":
+        "先に本の名前を入力してください（「ファイル」>「シリーズと巻...」）。",
     # buttons
     "Cancel": "キャンセル",
     "Close": "閉じる",

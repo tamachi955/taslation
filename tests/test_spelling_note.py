@@ -67,7 +67,7 @@ def test_a_settings_file_that_turns_it_on_gets_the_line_once(tmp_path, monkeypat
 def test_the_line_says_what_to_do_without_a_command_line():
     line = translator.SPELLING_OFF
     assert "pip" not in line and "pyspellchecker" not in line  # nothing a person without Python could run
-    assert "not install" in line and "open Settings..." in line and "Open settings file" in line
+    assert "not install" in line and "Tools > Open settings file" in line
     assert "spellcheck = false" in line
 
 
@@ -99,4 +99,5 @@ def test_the_note_is_in_every_language():
             text = catalog[translator.SPELLING_OFF]
             assert "pip" not in text and "pyspellchecker" not in text, code
             assert "spellcheck = true" in text and "spellcheck = false" in text, code
-            assert catalog["Open settings file"] in text, code  # the button as the window names it
+            assert catalog["Open settings file"] in text, code  # the entry as the window names it
+            assert catalog["Tools"] in text, code  # and its group

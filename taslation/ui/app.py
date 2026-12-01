@@ -1,10 +1,10 @@
 """The program's Tk root, never on the screen: TASlation is the lettering laid over the viewer's own window and the two
-side panes beside its page (`seethrough`, `capture.seethrough`), with the Menu of the left pane (`see_menu`) and the
-dialogs. The root hosts the dialogs and holds the state the panes and the dialogs share - the viewer chosen, the
-target language, Auto, the book's Series and Volume, the page's regions while editing (`see_edit`) - in widgets of its own
-that are laid out but never seen (the toolbar's boxes, the page's canvas, the status line). All heavy work runs in one
-worker thread; Tk only draws. Page images live in memory only; nothing is written to disk except the text-only
-translation cache and the per-window capture margins.
+side panes beside its page (`seethrough`, `capture.seethrough`), with the menus of the left pane's groups (`groups`,
+`see_menu`) and the dialogs. The root hosts the dialogs and holds the state the panes and the dialogs share - the
+viewer chosen, the target language, Auto-translate, the book's Series and Volume, the page's regions while editing
+(`see_edit`) - in widgets of its own that are laid out but never seen (the toolbar's boxes, the page's canvas, the
+status line). All heavy work runs in one worker thread; Tk only draws. Page images live in memory only; nothing is
+written to disk except the text-only translation cache and the per-window capture margins.
 
 The program is put together here (`App`, `run_app`); its parts are the modules beside this one: the mixins `App`
 is made of (`status`, `live`, `jobs`, `translator`, `viewers`), the dialogs (`dialogs/`), and what they
@@ -70,7 +70,8 @@ from .dialogs.book_settings import BookSettingsDialog
 from .book_areas import AreaMixin
 from .book_fields import BookFields, fields_committed, kept_name, refused_line
 from .font_memory import FontMemory
-from .dialogs.settings import PAGE_SETTINGS, SettingsDialog, warn_ignored
+from .dialogs.settings import (PAGE_SETTINGS, PART_LETTERING, SettingsDialog, open_settings_file, settings_file,
+                               warn_ignored)
 from .history import EditHistory
 from .jobs import JobsMixin
 from .layout import (
@@ -290,7 +291,7 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         self._lettered_memo: tuple[Image.Image, Image.Image, Image.Image] | None = None  # (page, frame, both)
         self._mask_memo: tuple[Image.Image, np.ndarray, np.ndarray] | None = None  # (page, where its lettering is, its pixels)
         self._queued: tuple[str, tuple[Any, ...]] | None = None  # a request waiting for the models or for a job
-        self._help: HelpWindow | None = None  # Menu > Help > How to use..., while it is open
+        self._help: HelpWindow | None = None  # Help > How to use..., while it is open
         # the setup checks and their banner, a book's start, the scan band, a page translation that can be cancelled
         self._init_flow_state()
         if not seethrough.start(self):  # the lettering over the viewer's own window: where it cannot be, nothing runs
@@ -385,7 +386,7 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         self._rebuild_ui()
 
     def open_notice(self) -> None:
-        """Menu > Help > Legal notice...: the legal notice again, modal over the window; a language chosen there relabels the
+        """Help > Legal notice...: the legal notice again, modal over the window; a language chosen there relabels the
         window as the Language menu does (the dialog has saved it, and the country)."""
         before = self.ui_lang_var.get()
         dialog = NoticeDialog(self, Path(self.settings.state_dir), before, startup=False)
@@ -590,8 +591,8 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
             self._start_translate(self.last_result.original, complete=True)
 
     def open_glossary(self) -> None:
-        """Series sheet... on translator mode's strip: the sheet of the book's series. A Book box that names no book gets its name first
-        (`_ask_name`): no series sheet is ever kept under such a name."""
+        """Review > Series dictionary... (and translator mode's strip): the sheet of the book's series. A Book box that
+        names no book gets its name first (`_ask_name`): no series sheet is ever kept under such a name."""
         if self._name_needed():
             self._ask_name(lambda _name: self.open_glossary(), getattr(self, "_live", None))
             return
@@ -610,15 +611,27 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
                      on_changed=lambda book: self._jobs.put(lambda: self._job_forget_cache(book)),
                      on_status=self.status)
 
-    def open_settings(self) -> None:
-        """The Menu's Settings...: the settings a reader changes most (`dialogs.settings`), or the dialog already open
-        brought to the front."""
-        dialog = getattr(self, "_settings_dialog", None)
+    def open_settings(self, part: str = PART_LETTERING) -> None:
+        """Format > Lettering settings..., View > Appearance..., Tools > System...: the settings of *part*
+        (`dialogs.settings.PARTS`), one dialog each (``_settings_dialogs``: the parts never share a setting, so two
+        may be open at once and save apart), or the dialog of that part already open brought to the front."""
+        dialogs: dict[str, Any] = self.__dict__.setdefault("_settings_dialogs", {})
+        dialog = dialogs.get(part)
         if dialog is not None and dialog.winfo_exists():
             dialog.lift()
             return
-        self._settings_dialog = SettingsDialog(self, self.settings, on_saved=self._settings_saved,
-                                               pipeline=lambda: getattr(self, "pipeline", None))
+        dialogs[part] = SettingsDialog(self, self.settings, on_saved=self._settings_saved,
+                                       pipeline=lambda: getattr(self, "pipeline", None), part=part)
+
+    def open_settings_file(self) -> None:
+        """Tools > Open settings file: the settings file in the reader's editor, made first where there is none, as the
+        settings dialogs' button does (`dialogs.settings.open_settings_file`); what happened said in the status line,
+        a failure in a box."""
+        text, failed = open_settings_file(settings_file(self.settings))
+        if failed:
+            boxes.tell(self, text, wait=False)
+        else:
+            self.status(text)
 
     def _handle_event(self, kind: str, data: dict[str, Any]) -> None:
         """A worker's event (`JobsMixin._handle_event`: normal reading's own go to the right pane's counts,
@@ -676,14 +689,14 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         warn_ignored(self, self.settings, boxes.tell)
 
     def open_about(self) -> None:
-        """Menu > Help > About TASlation: the version, the licence and where its data is kept, modal (the offline
+        """Help > About TASlation: the version, the licence and where its data is kept, modal (the offline
         guard's state goes with its Copy details: `errorlog.guard_line`)."""
         from .dialogs.about import AboutDialog
 
         AboutDialog(self, Path(self.settings.state_dir))
 
     def open_updates(self) -> None:
-        """Menu > Help > Check for updates...: asks GitHub for the newest version now, in a process of its own
+        """Help > Check for updates...: asks GitHub for the newest version now, in a process of its own
         (`dialogs.updates.UpdateDialog`); its Update now closes the window for update.cmd (`updates.update_now`)."""
         from .dialogs.updates import UpdateDialog
 

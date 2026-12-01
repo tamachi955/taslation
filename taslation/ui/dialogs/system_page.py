@@ -1,4 +1,4 @@
-"""The System page of Settings... (`SystemPage`): what each stage of a page runs on (`devices.stage_devices`:
+"""The System page, Tools > System... (`SystemPage`): what each stage of a page runs on (`devices.stage_devices`:
 detection, OCR, the translator, the erase; "GPU (its name)" or "CPU") and the models that run there, by their public
 names (`devices.StageDevice.models`, with a short note in grey where there is something to say: why the OCR readers
 are where they are, that the translation model is not loaded now). It looks when the page is first shown and on Look
@@ -41,8 +41,8 @@ GPU_SHORT_TEXT = ("Off: a box at the start asks. On: what does not fit runs on t
 # languages: `locales/features/updates.py`
 UPDATE_CHECK_LABEL = "Look for a new version once a day when TASlation starts"
 UPDATE_CHECK_TEXT = ("On: TASlation asks GitHub for one small file, at most once a day. Nothing about you or your "
-                     "books is sent; GitHub sees your IP address. A newer version is named in Menu > Help. From the "
-                     "next start.")
+                     "books is sent; GitHub sees your IP address. A newer version is named in Help. From the next "
+                     "start.")
 POLL_MS = 100  # how often the page looks whether the thread is done
 NOTE_COLOUR = theme.LIGHT["note"]  # the notes under the rows (light: `theme.colour("note")`)
 SHARES = (0.25, 0.33, 0.42)  # of the page's width: the stage, where it runs, the models

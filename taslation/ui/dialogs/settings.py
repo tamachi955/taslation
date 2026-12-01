@@ -1,21 +1,26 @@
-"""The Settings dialog (Settings... in the left pane): the settings a reader changes most, written into taslation.toml with the
-file's notes and other lines kept (`config.write_settings`) and applied at once (`on_saved`, `App._settings_saved`);
-an "Open settings file" button for all the others, which makes the file first where there is none (`config.
-create_settings_file`, at the place the settings are read from: `config.settings_file`).
+"""The Settings dialog: the settings a reader changes most, written into taslation.toml with the file's notes and other
+lines kept (`config.write_settings`) and applied at once (`on_saved`, `App._settings_saved`); an "Open settings file"
+button for all the others, which makes the file first where there is none (`config.create_settings_file`, at the place
+the settings are read from: `config.settings_file`; Tools > Open settings file does the same, `open_settings_file`).
 
-What it holds (`KEYS`): the lettering's largest size and the size under which a translation is listed
-for review, the lettering size (`text_scale`, `TEXT_SCALES`, 80-200 %; a book may have its own: `book_settings`), capitals,
-slanted lettering; Fitting lettering into bubbles (``fit_tries``, `FIT_ROWS`: the line turned 90 degrees, narrower
-letters, hyphens and running over the bubble's outline, each ticked or not, in the order tried, moved with the arrows
-beside it) with the smallest size under them; the dialogs' text size (`ui_scale`, `ui.scaling`) and colours (`theme`,
-`ui.theme`: as Windows is set, light or dark, said to wait while Windows' high contrast is on). Save writes only what
-was changed, so a choice never made is never written and a later default applies to it.
-
-Two pages (a notebook): General, those settings; System, what each stage of a page runs on and with which models
-(`system_page.SystemPage`, looked at when first shown), what a start short of GPU memory does (``gpu_short``) and
-whether the window looks for a new version at its start (``update_check``), saved with the others. Each page scrolls
-where the whole dialog would be taller than the screen leaves room for (`ScrolledPage`), so that Save and Close stay
-on the screen.
+It opens on one part of the settings (`PARTS`, `App.open_settings`), each from its own entry of the menus
+(`ui.groups`) and titled as it: "lettering" (Format > Lettering settings...: the lettering's largest size and the
+size under which a translation is listed for review, the lettering size - `text_scale`, `TEXT_SCALES`, 80-200 %; a
+book may have its own: `book_settings` -, capitals, slanted lettering, the rows of `EXTRA_ROWS` and `NUMBER_ROWS` in
+the section "lettering", which change the lettered page; Fitting lettering into bubbles - ``fit_tries``, `FIT_ROWS`:
+the line turned 90 degrees, narrower letters, hyphens and running over the bubble's outline, each ticked or not, in
+the order tried, moved with the arrows beside it - with the smallest size under them), "appearance" (View >
+Appearance...: the dialogs' text size - `ui_scale`, `ui.scaling` - and colours - `theme`, `ui.theme`: as Windows is
+set, light or dark, said to wait while Windows' high contrast is on -, and the rows of the section "window": the
+indicators and the delay under the pointer, the Insert key, the start in Reader mode, reusing short lines) and
+"system" (Tools > System...: what each stage of a page runs on and with which models, `system_page.SystemPage`,
+looked at when first shown; what a start short of GPU memory does, ``gpu_short``; whether the window looks for a new
+version at its start, ``update_check``). With no part (None) it has them all, as one dialog had them before the
+menus' groups - General (lettering and window) and System in a notebook: the tests' and the tools' view. Save writes
+only what was changed among the settings the dialog shows, so a choice never made is never written and a later
+default applies to it; the parts never share a setting (`PART_KEYS`), so two of them open at once save apart. Each
+page scrolls where the whole dialog would be taller than the screen leaves room for (`ScrolledPage`), so that Save
+and Close stay on the screen.
 
 The optional page models (``detect_model``, ``art_erase``) are not chosen here: the program uses them where the
 computer has a GPU TASlation can use and they are installed (the defaults, "auto"), and the settings file may say
@@ -24,9 +29,10 @@ the start (``load_model_at_start``), where the OCR readers run (``ocr_runs_on``)
 TASlation starts (``ollama_window_cache``): the file alone holds them, and a file that has them loads as ever.
 
 Another part's setting is one line in `EXTRA_ROWS` (a `SettingRow`: a checkbox, or a list of choices), shown where
-`Settings` has the key, written and applied like the others. A whole number is one line in `NUMBER_ROWS` (a
-`NumberRow`: a box with arrows, checked on Save): the delay under the pointer (``hover_delay_ms``), under the
-indicators' row.
+`Settings` has the key, written and applied like the others; its *section* says the dialog's part ("lettering": the
+lettering part, "window": the appearance part, `SECTION_PART`). A whole number is one line in `NUMBER_ROWS` (a
+`NumberRow`: a box with arrows, checked on Save), in its section likewise: the delay under the pointer
+(``hover_delay_ms``), under the indicators' row.
 
 `warn_ignored`: the keys of the file this version does not know, named once in a box of the window's own (the names
 only; the same names are not named again: ``ui.json``).
@@ -63,7 +69,6 @@ from .caches import box_chars, in_lines
 from .system_page import SystemPage
 
 
-
 @dataclass(frozen=True)
 class SettingRow:
     """One more setting in the dialog (`EXTRA_ROWS`): the `Settings` field *key*; *label* and *tip* in English, keys
@@ -96,10 +101,9 @@ class SettingRow:
 # and tip need the 16 languages (`locales/features/settings_dialog.py`; `tests/test_settings_rows.py` checks them).
 SEE_INDICATORS_TIP = ("The pane at the right of the viewer's page: the bubble last under the pointer (its Japanese "
                       "and its translation, to copy or to ask the model again), what TASlation is doing, how far the "
-                      "page on show is, the pages turned past. Off: none of these. Also the Indicators switch in the "
-                      "controls at the left.")
-ADD_KEY_TIP = ("While the viewer is in front, the Insert key starts adding a text area, as Add area in the controls "
-               "at the left does; Insert again gives it up. Off: Insert stays the viewer's. The only other key "
+                      "page on show is, the pages turned past. Off: none of these. Also View > Indicators.")
+ADD_KEY_TIP = ("While the viewer is in front, the Insert key starts adding a text area, as Edit > Add a place to "
+               "translate does; Insert again gives it up. Off: Insert stays the viewer's. The only other key "
                "TASlation takes is Delete, while a bubble is selected in editing, to drop it.")
 START_READER_TIP = ("TASlation starts in Reader mode, every click going to the viewer, for a book you have not "
                     "switched Reader mode on or off for; a book keeps the choice you made for it. Off: it starts "
@@ -172,11 +176,24 @@ def whole_number(text: str) -> int | str:
 
 SHOWN_ROWS = shown_rows()
 SHOWN_NUMBERS = tuple(row for row in NUMBER_ROWS if row.key in FIELDS)
-# (gpu_short and update_check: on the System page, `system_page.SystemPage.gpu_short` and `update_check`)
-KEYS = ("min_font_size", "max_font_size", "readable_font_size", "text_scale", "uppercase", "slant_text",
-        "fit_tries", "ui_scale", "theme", *(row.key for row in SHOWN_ROWS),
-        *dict.fromkeys(row.key for row in SHOWN_NUMBERS), "gpu_short", "update_check")
 SIZE_KEYS = ("min_font_size", "max_font_size", "readable_font_size")
+# the dialog's parts, each opened from its own entry of the menus (`ui.groups`) and titled as it (the window's words)
+PART_LETTERING, PART_APPEARANCE, PART_SYSTEM = "lettering", "appearance", "system"
+PARTS: dict[str, str] = {PART_LETTERING: "Lettering settings", PART_APPEARANCE: "Appearance", PART_SYSTEM: "System"}
+SECTION_PART = {"lettering": PART_LETTERING, "window": PART_APPEARANCE}  # an extra row's or number row's section
+# what each part holds and saves (gpu_short and update_check: on the System page, `system_page.SystemPage.gpu_short`
+# and `update_check`)
+PART_KEYS: dict[str, tuple[str, ...]] = {
+    PART_LETTERING: (*SIZE_KEYS, "text_scale", "uppercase", "slant_text", "fit_tries",
+                     *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_LETTERING),
+                     *dict.fromkeys(row.key for row in SHOWN_NUMBERS if SECTION_PART[row.section] == PART_LETTERING)),
+    PART_APPEARANCE: ("ui_scale", "theme",
+                      *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_APPEARANCE),
+                      *dict.fromkeys(row.key for row in SHOWN_NUMBERS
+                                     if SECTION_PART[row.section] == PART_APPEARANCE)),
+    PART_SYSTEM: ("gpu_short", "update_check"),
+}
+KEYS = tuple(key for part in PARTS for key in PART_KEYS[part])  # (every part's: the dialog with no part)
 # what changes the page: the page on show is lettered again (from the cache, nothing translated anew) once they are set
 PAGE_SETTINGS = frozenset({*SIZE_KEYS, "text_scale", "uppercase", "slant_text", "fit_tries",
                            *(row.key for row in SHOWN_ROWS if row.page)})
@@ -339,115 +356,65 @@ class ScrolledPage(ttk.Frame):
 
 
 class SettingsDialog(tk.Toplevel):
-    """The settings of `KEYS` for *settings* (the window's own object: what is saved is set on it by *on_saved*, the
-    changed settings by name) on the General page, where the stages run on the System page (*pipeline* gives the
-    window's pipeline, for its translator and its OCR readers), the file the settings are written to
-    (`config.settings_file`) in a read-only line, Open settings file, Save and Close. ``message`` holds what the last Save or Open said. Not
-    modal: the window goes on behind it. Where the whole dialog would be taller than the screen's work area under
-    the window, the pages scroll (`ScrolledPage`, `_fit`), so that the buttons stay on the screen."""
+    """The settings of *part* (`PARTS`; None: all of them, General and System in a notebook) for *settings* (the
+    window's own object: what is saved is set on it by *on_saved*, the changed settings by name): the lettering's, the
+    appearance's, or where the stages run (the System page: *pipeline* gives the window's pipeline, for its translator
+    and its OCR readers); under them the file the settings are written to (`config.settings_file`) in a read-only
+    line, Open settings file, Save and Close. ``message`` holds what the last Save or Open said. Not modal: the window
+    goes on behind it. Where the whole dialog would be taller than the screen's work area under the window, the pages
+    scroll (`ScrolledPage`, `_fit`), so that the buttons stay on the screen."""
 
     def __init__(self, master: tk.Misc, settings: Settings, on_saved: Callable[[dict[str, Any]], None] | None = None,
-                 pipeline: Callable[[], Any] | None = None):
+                 pipeline: Callable[[], Any] | None = None, part: str | None = None):
         super().__init__(master)
         self.withdraw()  # measured and placed before it first shows
         self._room = self._others = 0  # (`_fit`)
         self.settings = settings
         self.on_saved = on_saved
+        self.part = part
+        if part is not None and part not in PARTS:
+            raise ValueError(f"no such part of the settings: {part}")
+        self.shows: tuple[str, ...] = tuple(PARTS) if part is None else (part,)  # (the parts it holds)
         self.path = settings_file(settings)
-        self.title(_("Settings"))
+        self.title(_("Settings") if part is None else _(PARTS[part]))
         self.transient(master)
         self.resizable(False, False)
         zero = max(1, tkfont.nametofont("TkDefaultFont").measure("0"))
         self.text_width = TEXT_CHARS * zero
         frm = ttk.Frame(self, padding=12)
         frm.pack(fill="both", expand=True)
-        self.pages = ttk.Notebook(frm)
-        self.pages.pack(fill="both", expand=True)
-        self.general_tab, self.system_tab = (ScrolledPage(self.pages) for _i in range(2))
-        general = ttk.Frame(self.general_tab.canvas, padding=8)
-        self.pages.add(self.general_tab, text=_("General"))
-
-        letters = ttk.LabelFrame(general, text=_("Lettering"), padding=8)
-        letters.pack(fill="x")
         self.sizes: dict[str, tk.StringVar] = {}
-        self._size_row(letters, 0, "max_font_size", "Largest size (pixels):", MAX_SIZE_TIP)
-        self._size_row(letters, 1, "readable_font_size", "List for review below (pixels, 0: never):", READABLE_TIP)
-        name = ttk.Label(letters, text=_("Lettering size:"))
-        name.grid(row=2, column=0, sticky="w", pady=1)
-        self.text_scale = tk.StringVar(self, value=percent(settings.text_scale))
-        box = ttk.Combobox(letters, textvariable=self.text_scale, values=text_scale_choices(settings.text_scale),
-                           state="readonly", width=7)
-        box.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=1)
-        tip(_("Every translation lettered smaller or larger by so much (100 %: as large as its bubble allows), never past its bubble or the largest size. A book can have its own: Book settings... in the Menu while editing."), name, box)
-        self.uppercase = tk.BooleanVar(self, value=bool(settings.uppercase))
-        check = ttk.Checkbutton(letters, text=_("Capital letters"), variable=self.uppercase)
-        check.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        tip(_("Letter the translations in capitals, as many comics in English are."), check)
-        self.slant = tk.BooleanVar(self, value=bool(settings.slant_text))
-        check = ttk.Checkbutton(letters, text=_("Slanted lettering: read upright and lettered at its slant"),
-                                variable=self.slant)
-        check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
-        tip(_("Lettering set at a slant is turned upright to be read, and the translation is lettered at the same slant. Off: everything upright."), check)
         self.extra: dict[str, tk.Variable] = {}
         self.numbers: dict[str, tk.StringVar] = {}  # (the boxes of `SHOWN_NUMBERS`)
-        self._extra_rows(letters, "lettering", 5)
-
-        fitting = ttk.LabelFrame(general, text=_(FIT_TITLE), padding=8)
-        fitting.pack(fill="x", pady=(10, 0))
-        ttk.Label(fitting, text=in_lines(_(FIT_TEXT), self.text_width), justify="left").grid(
-            row=0, column=0, columnspan=2, sticky="w")
-        self.fit_frame = ttk.Frame(fitting)
-        self.fit_frame.grid(row=1, column=0, columnspan=2, sticky="we", pady=(4, 0))
-        self.fit_order = fit_order(tuple(settings.fit_tries))  # (the rows' order, top first)
-        self.fit_ticked: dict[str, tk.BooleanVar] = {}
-        self.fit_rows: dict[str, tuple[ttk.Frame, ttk.Checkbutton, ttk.Button, ttk.Button]] = {}
-        for key in FIT_TRIES:
-            label, hint = FIT_ROWS[key]
-            line = ttk.Frame(self.fit_frame)
-            self.fit_ticked[key] = tk.BooleanVar(self, value=key in settings.fit_tries)
-            check = ttk.Checkbutton(line, text=_(label).format(percent=FIT_PERCENT), variable=self.fit_ticked[key])
-            down = ttk.Button(line, text="▼", width=2, command=lambda k=key: self.move_try(k, 1))
-            up = ttk.Button(line, text="▲", width=2, command=lambda k=key: self.move_try(k, -1))
-            down.pack(side="right")
-            up.pack(side="right", padx=(8, 2))
-            check.pack(side="left")
-            tip(_(hint).format(percent=FIT_PERCENT), check)
-            tip(_(MOVE_UP), up)
-            tip(_(MOVE_DOWN), down)
-            self.fit_rows[key] = (line, check, up, down)
-        self._lay_tries()
-        self._size_row(fitting, 2, "min_font_size", "Smallest size (pixels):", MIN_SIZE_TIP, pady=(6, 1))
-
-        window = ttk.LabelFrame(general, text=_("Dialogs"), padding=8)
-        window.pack(fill="x", pady=(10, 0))
-        name = ttk.Label(window, text=_("Text size:"))
-        name.grid(row=0, column=0, sticky="w")
-        scales = [scale_label(s) for s in UI_SCALES]
-        current = scale_label(settings.ui_scale)
-        if current not in scales:
-            scales = sorted(set(scales) | {current}, key=scale_of)
-        self.scale = tk.StringVar(self, value=current)
-        box = ttk.Combobox(window, textvariable=self.scale, values=scales, state="readonly", width=7)
-        box.grid(row=0, column=1, sticky="w", padx=(8, 0))
-        tip(_("The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it)."), name, box)
-        name = ttk.Label(window, text=_("Colours:"))
-        name.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self.colours_var = tk.StringVar(self, value=self._shown(THEME_CHOICES, getattr(settings, "theme", "system")))
-        shown = [_(label) for _value, label in THEME_CHOICES]
-        box = ttk.Combobox(window, textvariable=self.colours_var, values=shown, state="readonly",
-                           width=box_chars(shown))
-        box.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
-        tip(_(THEME_TIP), name, box)
-        if theme.high_contrast():  # the choice waits while Windows' high contrast is on (`theme.effective`)
-            ttk.Label(window, text=in_lines(_(CONTRAST_TEXT), self.text_width), justify="left").grid(
-                row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
-        self._extra_rows(window, "window", 4)
-
-        self.general_tab.hold(general)
-        self.system = SystemPage(self.system_tab.canvas, settings, self.text_width, pipeline=pipeline)
-        self.system_tab.hold(self.system)
-        self.pages.add(self.system_tab, text=_("System"))
-        self.pages.bind("<<NotebookTabChanged>>", self._page_shown)
+        self.pages: ttk.Notebook | None = None  # (the dialog with no part: General and System)
+        self.general_tab: ScrolledPage | None = None
+        self.system_tab: ScrolledPage | None = None
+        self.system: SystemPage | None = None
+        if part is None:
+            self.pages = ttk.Notebook(frm)
+            self.pages.pack(fill="both", expand=True)
+            self.general_tab, self.system_tab = (ScrolledPage(self.pages) for _i in range(2))
+        elif part == PART_SYSTEM:
+            self.system_tab = ScrolledPage(frm)
+            self.system_tab.pack(fill="both", expand=True)
+        else:
+            self.general_tab = ScrolledPage(frm)
+            self.general_tab.pack(fill="both", expand=True)
+        if self.general_tab is not None:
+            general = ttk.Frame(self.general_tab.canvas, padding=8)
+            if self.pages is not None:
+                self.pages.add(self.general_tab, text=_("General"))
+            if PART_LETTERING in self.shows:
+                self._lettering_frames(general)
+            if PART_APPEARANCE in self.shows:
+                self._window_frame(general)
+            self.general_tab.hold(general)
+        if self.system_tab is not None:
+            self.system = SystemPage(self.system_tab.canvas, settings, self.text_width, pipeline=pipeline)
+            self.system_tab.hold(self.system)
+        if self.pages is not None:
+            self.pages.add(self.system_tab, text=_("System"))
+            self.pages.bind("<<NotebookTabChanged>>", self._page_shown)
 
         where = ttk.Frame(frm)
         where.pack(fill="x", pady=(10, 0))
@@ -475,6 +442,86 @@ class SettingsDialog(tk.Toplevel):
         place_window(self, master)
         if master.winfo_viewable():  # (a window not on the screen, as the tests' root: it stays out of sight)
             self.deiconify()
+            if part == PART_SYSTEM:  # (the System page alone: shown at once, it looks)
+                self.system.shown()
+
+    def _lettering_frames(self, general: ttk.Frame) -> None:
+        """The lettering's frame and Fitting lettering into bubbles (`PART_LETTERING`)."""
+        letters = ttk.LabelFrame(general, text=_("Lettering"), padding=8)
+        letters.pack(fill="x")
+        self._size_row(letters, 0, "max_font_size", "Largest size (pixels):", MAX_SIZE_TIP)
+        self._size_row(letters, 1, "readable_font_size", "List for review below (pixels, 0: never):", READABLE_TIP)
+        name = ttk.Label(letters, text=_("Lettering size:"))
+        name.grid(row=2, column=0, sticky="w", pady=1)
+        self.text_scale = tk.StringVar(self, value=percent(self.settings.text_scale))
+        box = ttk.Combobox(letters, textvariable=self.text_scale, values=text_scale_choices(self.settings.text_scale),
+                           state="readonly", width=7)
+        box.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=1)
+        tip(_("Every translation lettered smaller or larger by so much (100 %: as large as its bubble allows), never past its bubble or the largest size. A book can have its own: File > Book settings..., while editing."), name, box)
+        self.uppercase = tk.BooleanVar(self, value=bool(self.settings.uppercase))
+        check = ttk.Checkbutton(letters, text=_("Capital letters"), variable=self.uppercase)
+        check.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        tip(_("Letter the translations in capitals, as many comics in English are."), check)
+        self.slant = tk.BooleanVar(self, value=bool(self.settings.slant_text))
+        check = ttk.Checkbutton(letters, text=_("Slanted lettering: read upright and lettered at its slant"),
+                                variable=self.slant)
+        check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        tip(_("Lettering set at a slant is turned upright to be read, and the translation is lettered at the same slant. Off: everything upright."), check)
+        self._extra_rows(letters, "lettering", 5)
+
+        fitting = ttk.LabelFrame(general, text=_(FIT_TITLE), padding=8)
+        fitting.pack(fill="x", pady=(10, 0))
+        ttk.Label(fitting, text=in_lines(_(FIT_TEXT), self.text_width), justify="left").grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        self.fit_frame = ttk.Frame(fitting)
+        self.fit_frame.grid(row=1, column=0, columnspan=2, sticky="we", pady=(4, 0))
+        self.fit_order = fit_order(tuple(self.settings.fit_tries))  # (the rows' order, top first)
+        self.fit_ticked: dict[str, tk.BooleanVar] = {}
+        self.fit_rows: dict[str, tuple[ttk.Frame, ttk.Checkbutton, ttk.Button, ttk.Button]] = {}
+        for key in FIT_TRIES:
+            label, hint = FIT_ROWS[key]
+            line = ttk.Frame(self.fit_frame)
+            self.fit_ticked[key] = tk.BooleanVar(self, value=key in self.settings.fit_tries)
+            check = ttk.Checkbutton(line, text=_(label).format(percent=FIT_PERCENT), variable=self.fit_ticked[key])
+            down = ttk.Button(line, text="▼", width=2, command=lambda k=key: self.move_try(k, 1))
+            up = ttk.Button(line, text="▲", width=2, command=lambda k=key: self.move_try(k, -1))
+            down.pack(side="right")
+            up.pack(side="right", padx=(8, 2))
+            check.pack(side="left")
+            tip(_(hint).format(percent=FIT_PERCENT), check)
+            tip(_(MOVE_UP), up)
+            tip(_(MOVE_DOWN), down)
+            self.fit_rows[key] = (line, check, up, down)
+        self._lay_tries()
+        self._size_row(fitting, 2, "min_font_size", "Smallest size (pixels):", MIN_SIZE_TIP, pady=(6, 1))
+
+    def _window_frame(self, general: ttk.Frame) -> None:
+        """The dialogs' frame: their text size and colours, and the rows of the section "window" (`PART_APPEARANCE`)."""
+        window = ttk.LabelFrame(general, text=_("Dialogs"), padding=8)
+        window.pack(fill="x", pady=(10, 0) if PART_LETTERING in self.shows else 0)
+        name = ttk.Label(window, text=_("Text size:"))
+        name.grid(row=0, column=0, sticky="w")
+        scales = [scale_label(s) for s in UI_SCALES]
+        current = scale_label(self.settings.ui_scale)
+        if current not in scales:
+            scales = sorted(set(scales) | {current}, key=scale_of)
+        self.scale = tk.StringVar(self, value=current)
+        box = ttk.Combobox(window, textvariable=self.scale, values=scales, state="readonly", width=7)
+        box.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        tip(_("The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it)."), name, box)
+        name = ttk.Label(window, text=_("Colours:"))
+        name.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.colours_var = tk.StringVar(self, value=self._shown(THEME_CHOICES, getattr(self.settings, "theme",
+                                                                                     "system")))
+        shown = [_(label) for _value, label in THEME_CHOICES]
+        box = ttk.Combobox(window, textvariable=self.colours_var, values=shown, state="readonly",
+                           width=box_chars(shown))
+        box.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
+        tip(_(THEME_TIP), name, box)
+        if theme.high_contrast():  # the choice waits while Windows' high contrast is on (`theme.effective`)
+            ttk.Label(window, text=in_lines(_(CONTRAST_TEXT), self.text_width), justify="left").grid(
+                row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        self._extra_rows(window, "window", 4)
 
     # ------------------------------------------------------------------ the pages' height
     def _fit(self, master: tk.Misc) -> None:
@@ -504,7 +551,7 @@ class SettingsDialog(tk.Toplevel):
             page.fit()
 
     def scrolled_pages(self) -> tuple[ScrolledPage, ...]:
-        return self.general_tab, self.system_tab
+        return tuple(page for page in (self.general_tab, self.system_tab) if page is not None)
 
     def _wheel(self, event: tk.Event) -> None:
         """The mouse wheel anywhere over the dialog scrolls the page in front where it scrolls; not over a box, a list
@@ -513,8 +560,9 @@ class SettingsDialog(tk.Toplevel):
         try:
             if isinstance(widget, tk.Misc) and widget.bind_class(widget.winfo_class(), "<MouseWheel>"):
                 return
-            page = self.nametowidget(self.pages.select())
-        except (tk.TclError, KeyError):
+            page = (self.nametowidget(self.pages.select()) if self.pages is not None  # (a part: its one page)
+                    else self.scrolled_pages()[0])
+        except (tk.TclError, KeyError, IndexError):
             return
         if isinstance(page, ScrolledPage) and page.scrolls() and event.delta:
             steps = max(1, abs(int(event.delta)) // 40)  # (three lines a notch, as Windows has it)
@@ -533,7 +581,7 @@ class SettingsDialog(tk.Toplevel):
     def _page_shown(self, _event: Any = None) -> None:
         """A page came to the front: the System page looks the first time."""
         try:
-            if self.pages.select() == str(self.system_tab):
+            if self.pages is not None and self.system is not None and self.pages.select() == str(self.system_tab):
                 self.system.shown()
         except tk.TclError:
             pass
@@ -630,30 +678,39 @@ class SettingsDialog(tk.Toplevel):
         return next((v for v, label in choices if _(label) == shown), choices[0][0])
 
     def values(self) -> dict[str, Any]:
-        """What the fields say, by setting; ValueError for a size that is no whole number."""
+        """What the fields of the parts the dialog holds say, by setting (`PART_KEYS` of `shows`: nothing of another
+        part, which another dialog may be changing); ValueError for a size that is no whole number."""
         out: dict[str, Any] = {key: int(var.get().strip()) for key, var in self.sizes.items()}
-        out["text_scale"] = percent_of(self.text_scale.get())
-        out["uppercase"] = bool(self.uppercase.get())
-        out["slant_text"] = bool(self.slant.get())
-        out["fit_tries"] = self.fit_tries()
-        out["ui_scale"] = scale_of(self.scale.get())
-        out["theme"] = self._value(THEME_CHOICES, self.colours_var.get())
-        for spec in SHOWN_ROWS:  # (a row not shown: as it is in force)
+        if PART_LETTERING in self.shows:
+            out["text_scale"] = percent_of(self.text_scale.get())
+            out["uppercase"] = bool(self.uppercase.get())
+            out["slant_text"] = bool(self.slant.get())
+            out["fit_tries"] = self.fit_tries()
+        if PART_APPEARANCE in self.shows:
+            out["ui_scale"] = scale_of(self.scale.get())
+            out["theme"] = self._value(THEME_CHOICES, self.colours_var.get())
+        for spec in SHOWN_ROWS:  # (a row of a part held but not shown: as it is in force)
+            if SECTION_PART[spec.section] not in self.shows:
+                continue
             var = self.extra.get(spec.key)
             if var is None:
                 out[spec.key] = getattr(self.settings, spec.key)
                 continue
             out[spec.key] = self._value(spec.choices, var.get()) if spec.choices else spec.value_of(bool(var.get()))
         for spec in SHOWN_NUMBERS:  # (as typed when it is no whole number: `number_problem` says so on Save)
+            if SECTION_PART[spec.section] not in self.shows:
+                continue
             var = self.numbers.get(spec.key)
             out[spec.key] = getattr(self.settings, spec.key) if var is None else whole_number(var.get())
-        out["gpu_short"] = self.system.gpu_short_value()
-        out["update_check"] = self.system.update_check_value()
+        if self.system is not None:
+            out["gpu_short"] = self.system.gpu_short_value()
+            out["update_check"] = self.system.update_check_value()
         return out
 
     def number_problem(self, values: dict[str, Any]) -> str | None:
         """What is wrong with the number boxes' *values* (`number_problem`), the first one; None when nothing is."""
-        return next((p for p in (number_problem(spec, values.get(spec.key)) for spec in SHOWN_NUMBERS) if p), None)
+        return next((p for p in (number_problem(spec, values[spec.key]) for spec in SHOWN_NUMBERS
+                                 if spec.key in values) if p), None)
 
     def changed(self) -> dict[str, Any]:
         """The fields that differ from the settings in force."""
@@ -674,7 +731,9 @@ class SettingsDialog(tk.Toplevel):
         except ValueError:
             problem = size_problem(-1, -1, -1)
         else:
-            problem = (size_problem(values["min_font_size"], values["max_font_size"], values["readable_font_size"])
+            sizes = all(key in values for key in SIZE_KEYS)  # (the lettering's part only)
+            problem = ((sizes and size_problem(values["min_font_size"], values["max_font_size"],
+                                               values["readable_font_size"]))
                        or self.number_problem(values))
         if problem:
             self._say(problem, error=True)
@@ -700,16 +759,23 @@ class SettingsDialog(tk.Toplevel):
 
     def open_file(self) -> Path | None:
         """The settings file in the reader's editor, made from the example first when there is none; the file, None
-        when it could not be made or opened (said in the message line)."""
-        try:
-            made = create_settings_file(self.path)
-            open_in_editor(self.path)
-        except OSError as e:
-            self._say(_("Could not open the file: {error}").format(error=e.strerror or type(e).__name__), error=True)
-            return None
-        self._say(_("The file was made: every setting in it is a note until you delete its \"#\".") if made
-                  else _("Changes made in the file apply at the next start."))
-        return self.path
+        when it could not be made or opened (said in the message line: `open_settings_file`)."""
+        text, failed = open_settings_file(self.path)
+        self._say(text, error=failed)
+        return None if failed else self.path
+
+
+def open_settings_file(path: Path) -> tuple[str, bool]:
+    """The settings file *path* in the reader's editor, made from the example first when there is none (the dialog's
+    Open settings file, and Tools > Open settings file: `App.open_settings_file`): what to say of it, in the window's
+    language, and whether it failed."""
+    try:
+        made = create_settings_file(path)
+        open_in_editor(path)
+    except OSError as e:
+        return _("Could not open the file: {error}").format(error=e.strerror or type(e).__name__), True
+    return (_("The file was made: every setting in it is a note until you delete its \"#\".") if made
+            else _("Changes made in the file apply at the next start.")), False
 
 
 def ignored_note(settings: Settings) -> str | None:
@@ -717,7 +783,7 @@ def ignored_note(settings: Settings) -> str | None:
     names = tuple(getattr(settings, "ignored_keys", ()) or ())
     if not names:
         return None
-    return _("TASlation does not know these settings in taslation.toml and leaves them out: {names}. Settings... opens the file.").format(
+    return _("TASlation does not know these settings in taslation.toml and leaves them out: {names}. Tools > Open settings file opens it.").format(
         names=", ".join(names))
 
 

@@ -341,9 +341,9 @@ def test_the_layers_on_the_gpu_are_the_settings_file_s_alone(hidden_root, in_for
     assert "ollama_num_gpu" not in d.values() and not hasattr(d.system, "num_gpu") and d.changed() == {}
 
 
-def test_the_menu_has_the_entry():
-    from taslation.ui import see_menu
+def test_tools_has_the_entry():
+    from taslation.ui import groups
 
-    with open(see_menu.__file__, encoding="utf-8") as f:
+    with open(groups.__file__, encoding="utf-8") as f:
         text = f.read()
-    assert "menu.add_command(label=_(RELEASE_ENTRY), command=_asking(app, lambda: release_now(app)))" in text
+    assert "menu.add_command(label=_(RELEASE_ENTRY), command=asking(app, lambda: release_now(app)))" in text

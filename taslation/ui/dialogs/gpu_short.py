@@ -8,7 +8,7 @@ the window, in front and modal): the GPU's memory is too small for all of TASlat
 that would run on the processor and that it is slower there. Two ways out: Start on the processor (what does not fit
 runs there for the session, the parts it names - least loss first: `place.TO_PROCESSOR`; it has the focus, so Return
 is it) and Quit (the window closes; closing the box or Escape is Quit too); and a box to tick, Do not ask again on
-this computer (``gpu_short`` "processor": the next starts take that way without asking; Settings... > System changes
+this computer (``gpu_short`` "processor": the next starts take that way without asking; Tools > System... changes
 it back). There is no way to look again: the judgement counts the card's capacity alone (`place.gather`), and the same
 card with the same settings is short by the same at every look (the owner's decision, 2026-12-01). Nothing is sent
 anywhere: the figure is the card's own (NVML). With no viewer followed (a viewer named with --window, not found yet)

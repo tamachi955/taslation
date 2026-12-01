@@ -140,19 +140,22 @@ def test_the_window_has_no_mode_box_and_the_toolbar_holds_only_the_shared_state(
 
 
 def _edit_menu(root, app):
-    from taslation.ui import see_edit
+    """The state of Edit > Use these areas for the series as Edit is built while editing (`ui.groups`)."""
+    from taslation.ui import groups
 
-    menu, page = tk.Menu(root, tearoff=0), tk.Menu(root, tearoff=0)
-    see_edit.build_menu(app, menu, page)
-    entry = next(i for i in range(int(page.index("end")) + 1)
-                 if page.type(i) == "command" and page.entrycget(i, "label") == "Use these areas for the series")
-    state = str(page.entrycget(entry, "state"))
+    menu = tk.Menu(root, tearoff=0)
+    groups.build(app, "edit", menu)
+    entry = next(i for i in range(int(menu.index("end")) + 1)
+                 if menu.type(i) == "command" and menu.entrycget(i, "label") == "Use these areas for the series")
+    state = str(menu.entrycget(entry, "state"))
     menu.destroy()
-    page.destroy()
     return state
 
 
-def test_use_these_areas_for_the_series_is_greyed_until_the_book_has_a_series(hidden_root):
+def test_use_these_areas_for_the_series_is_greyed_until_the_book_has_a_series(hidden_root, monkeypatch):
+    from taslation.ui import see_edit
+
+    monkeypatch.setattr(see_edit, "on", lambda app: True)  # (editing: Edit's entries act)
     w = Bars(hidden_root)
     w.build("en")
     w._ordering = None
@@ -180,8 +183,9 @@ def test_translator_tools_follow_the_role_on_the_strip(hidden_root):
     w.build("en")
     assert not w._tool_strip.winfo_manager()  # the reader role: translator mode's strip is not there
     assert [str(b.cget("text")) for b in w.tool_btns] == [
-        "Reading order", "Skip page", "Translate again", "Book settings...", "Series sheet...", "Review...",
-        "My corrections...", "Lines to review...", "Find and replace...", "Text direction", "Undo", "Redo"]
+        "Reading order", "Skip page", "Translate again", "Book settings...", "Series dictionary...",
+        "Check translations (page)...", "Corrected translations...", "Check translations (whole book)...",
+        "Find and replace...", "Text direction", "Undo", "Redo"]
     assert all(str(b.cget("state")) == "disabled" for b in w.tool_btns)
     w.role_var.set("translator")
     w._sync_tools()

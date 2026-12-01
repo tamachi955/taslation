@@ -1,14 +1,15 @@
-"""Add area in the one mode (`ui.see_edit`'s adding, `capture.seethrough.SeeThrough`'s Insert key): the key held as
-the lettering's window's hot key only while it is wanted and the viewer is in front (`_key_tick`, `viewer_in_front`),
-let go otherwise, a registration that fails counted and logged once; a press of it handed to the Tk thread
-(``WM_HOTKEY``, `take_keys`), which starts or gives up adding; a right click while adding gives it up; adding with
-in Reader mode (marks of no box, the rectangle stored and read); the left pane's Add area row; the two Settings rows (Insert
-adds a text area, Start in Reader mode). A fake user32 only: no key is taken from this machine and nothing is sent to
-another program."""
+"""Adding a region in the one mode (Edit > Add a place to translate) (`ui.see_edit`'s adding,
+`capture.seethrough.SeeThrough`'s Insert key): the key held as the lettering's window's hot key only while it is wanted
+and the viewer is in front (`_key_tick`, `viewer_in_front`), let go otherwise, a registration that fails counted and
+logged once; a press of it handed to the Tk thread (``WM_HOTKEY``, `take_keys`), which starts or gives up adding; a
+right click while adding gives it up; adding with in Reader mode (marks of no box, the rectangle stored and read);
+Edit's Add a place to translate switch; the two rows of View > Appearance... (Insert adds a text area, Start in Reader
+mode). A fake user32 only: no key is taken from this machine and nothing is sent to another program."""
 
 from __future__ import annotations
 
 import logging
+import tkinter as tk
 from types import SimpleNamespace
 
 import numpy as np
@@ -354,48 +355,29 @@ def test_where_no_area_can_be_added_the_status_says_why_and_nothing_begins(chang
     assert app.said == [said] and not see_edit.adding(app) and app._see_through.marks == []
 
 
-def test_the_menu_entry_begins_adding_and_never_gives_it_up():
-    app = add_app(role="translator")
-    see_edit.add_region(app)
-    see_edit.add_region(app)
-    assert see_edit.adding(app) and app.said == [see_edit.ADDING]
-
-
-# ------------------------------------------------------------------ the left pane's row
-def test_the_left_pane_has_add_area_after_edit_while_hidden_and_it_shows_pressed_while_adding(tmp_path):
+# ------------------------------------------------------------------ Edit > Add a place to translate
+def test_add_area_is_edits_switch_ticked_while_adding_and_no_row_of_the_left_pane(tmp_path, hidden_root):
     from test_see_panes import fake_app
 
-    app = fake_app(tmp_path, role_var=Var("reader"))
-    assert "add_area" not in [r.name for r in ui.left_rows(app)]  # (the window shown: not the one mode)
-    app._see_hidden = True
-    names = [r.name for r in ui.left_rows(app)]
-    assert names.index("add_area") == names.index("edit") + 1
-    row = {r.name: r for r in ui.left_rows(app)}["add_area"]
-    assert row.text == "Add area" and row.kind == "button" and row.on is False  # (the key named elsewhere only)
+    from taslation.ui import groups
+
+    app = fake_app(tmp_path, role_var=Var("reader"), _see_hidden=True)
+    assert "add_area" not in [r.name for r in ui.left_rows(app)] and "add_area" not in ui.PANE_ACTIONS
+    app.ui_lang_var = tk.StringVar(hidden_root, value="en")
+    menu = tk.Menu(hidden_root, tearoff=0)
+    groups.build(app, "edit", menu)
+    labels = [menu.entrycget(i, "label") if menu.type(i) != "separator" else "-"
+              for i in range(int(menu.index("end")) + 1)]
+    at = labels.index(see_edit.ADD_AREA)
+    assert menu.type(at) == "checkbutton" and menu.entrycget(at, "state") == "normal"  # (in Reader mode too)
+    assert menu._see_vars["adding"].get() is False
     app._see_adding = True
-    assert {r.name: r for r in ui.left_rows(app)}["add_area"].on is True
-    assert ui.PANE_ACTIONS["add_area"] is ui._add_area
-
-
-@pytest.mark.parametrize("dpi", [96, 144])
-def test_the_add_area_row_makes_the_left_pane_no_wider_in_any_language(tmp_path, dpi):
-    from test_see_panes import fake_app
-
-    from taslation.i18n import set_language
-
-    try:
-        for code in ("en", *FEATURE_LANGUAGES):
-            set_language(code)
-            rows = ui.left_rows(fake_app(tmp_path, role_var=Var("reader"), _see_hidden=True))
-            assert "add_area" in [r.name for r in rows]
-            without = [r for r in rows if r.name != "add_area"]
-            assert pn.width_for(rows, code, dpi) == pn.width_for(without, code, dpi), code
-    finally:
-        set_language("en")
+    groups.build(app, "edit", menu)
+    assert menu._see_vars["adding"].get() is True  # (ticked while a text area is to be added)
 
 
 def test_a_pressed_button_is_drawn_on_the_accent_plate():
-    rows = [pn.Row("add_area", "Add area"), pn.Row("add_area", "Add area", on=True)]
+    rows = [pn.Row("lettering", "Show translation"), pn.Row("lettering", "Show translation", on=True)]
     picture = pn.render(rows, 160, "en", 96, pn.DARK)
     (_n, plain), (_m, pressed) = picture.hits
     colour = []
@@ -412,12 +394,13 @@ def test_the_new_words_are_in_every_language_and_name_the_controls_as_the_window
     new = (see_edit.ADD_AREA, see_edit.ADDING, see_edit.ADD_NOT_NOW, see_edit.ADD_NO_LETTERING)
     for english in new:
         assert sorted(edit_texts.TEXTS[english]) == sorted(FEATURE_LANGUAGES), english
-    assert "Add area (Insert)" not in edit_texts.TEXTS  # (the row names no key: the pane keeps its width)
+    for gone in ("Add area (Insert)", "Add area", "Add a text area"):  # (no key named; the two entries one now)
+        assert gone not in edit_texts.TEXTS, gone
     for code in FEATURE_LANGUAGES:
         catalog = CATALOGS[code]
         area = catalog[see_edit.ADD_AREA]
         assert area.lower() in catalog[see_edit.ADDING].lower(), code
-        assert catalog["Lettering"].lower() in catalog[see_edit.ADD_NO_LETTERING].lower(), code
+        assert catalog["Show translation"].lower() in catalog[see_edit.ADD_NO_LETTERING].lower(), code
     for english in ("Insert adds a text area", dlg.ADD_KEY_TIP, "Start in Reader mode", dlg.START_READER_TIP):
         assert sorted(settings_texts.TEXTS[english]) == sorted(FEATURE_LANGUAGES), english
     for code in FEATURE_LANGUAGES:

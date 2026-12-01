@@ -61,7 +61,7 @@ without the guard.
    and `setup_models.py`, which the installer runs and which TASlation and
    the command line run as a separate process when the person agrees to
    download a translation model, and `check_update.py`, which TASlation
-   (Menu > Help > Check for updates..., and at most once a day at its start for who
+   (Help > Check for updates..., and at most once a day at its start for who
    turned that on) and `update.cmd` run as a separate process to ask GitHub
    for the newest version and, when the person updates, to download that
    version's ZIP ("Looking for a new version and updating (2026-11-21)");

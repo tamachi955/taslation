@@ -141,7 +141,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="target language of the cache (default: the configured one)")
     rv.add_argument("--notes", action="store_true", help="also list the notes for the reader kept with the translations")
     rv.add_argument("--corrections", action="store_true",
-                    help="list the translations you corrected yourself instead (the window's \"My corrections\")")
+                    help="list the translations you corrected yourself instead "
+                         "(the window's \"Corrected translations\")")
     c = sub.add_parser("cache", help="list, delete, export or import translation caches (text only, never images); "
                                      "protect: protect the saved files still in plain text, and count them")
     c.add_argument("action", choices=["list", "delete", "path", "export", "import", "protect"])

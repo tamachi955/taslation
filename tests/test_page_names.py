@@ -103,7 +103,7 @@ def test_a_name_rendered_two_ways_on_two_pages_read_one_by_one_is_offered_once(d
     assert w._band == {"kind": "names", "page_names": 1} and w.bands[-1] == w._band  # quietly, on the band
     lines, buttons = w._band_view()
     assert lines == ["1 name(s) rendered in more than one way in the pages read so far."]
-    assert [label for label, _do in buttons] == ["Review names...", "Close"]
+    assert [label for label, _do in buttons] == ["Check name spellings...", "Close"]
     found = w._names_found
     assert found.book == "Book" and found.language == "English"
     (v,) = found.variants
@@ -229,6 +229,6 @@ def test_the_names_the_pages_found_are_offered_on_the_band(desk):
     w._offer_page_names(3)
     lines, buttons = w._band_view()
     assert lines == ["3 name(s) rendered in more than one way in the pages read so far."]
-    assert [label for label, _do in buttons] == ["Review names...", "Close"]
+    assert [label for label, _do in buttons] == ["Check name spellings...", "Close"]
     assert "keep_page_names(self, result" in inspect.getsource(app_mod.App._job_translate)
     assert '"{n} name(s) rendered in more than one way in the pages read so far."' in inspect.getsource(status)

@@ -412,9 +412,9 @@ class TextEdit(NamedTuple):
 
 
 class Correction(NamedTuple):
-    """A translation a person wrote (`CachedBubble.edited`), as "My corrections" lists it: its page's number (its
-    sequence number from 1, as `taslation review` numbers pages; 0 for a page with none), the page's fingerprint, the
-    bubble's index on it, its text and its box."""
+    """A translation a person wrote (`CachedBubble.edited`), as "Corrected translations" lists it: its page's number
+    (its sequence number from 1, as `taslation review` numbers pages; 0 for a page with none), the page's fingerprint,
+    the bubble's index on it, its text and its box."""
 
     page: int
     fingerprint: str

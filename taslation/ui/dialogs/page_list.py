@@ -1,8 +1,9 @@
 """A list of lines of the book of the Book field, page by page, built from its cache alone (`PageListDialog`): the
-window's "My corrections" (`dialogs.corrections`) and "Lines to review" (`dialogs.review_list`) are two uses of it. No
-page image, no Japanese: a row is a page's number (its sequence number from 1, as `taslation review` numbers pages; 0
-for a page with none, shown as "?"), the line's translation and what the use adds. Selecting a row says in a line
-which page it is on; nothing goes to the viewer, no key is pressed (turning to the page is the person's)."""
+window's "Corrected translations" (`dialogs.corrections`) and "Check translations (whole book)" (`dialogs.review_list`)
+are two uses of it. No page image, no Japanese: a row is a page's number (its sequence number from 1, as `taslation
+review` numbers pages; 0 for a page with none, shown as "?"), the line's translation and what the use adds. Selecting a
+row says in a line which page it is on; nothing goes to the viewer, no key is pressed (turning to the page is the
+person's)."""
 
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ class PageListDialog(tk.Toplevel):
 
     TITLE = ""
     EMPTY = ""
-    NO_BOOK = "Give the book a name first (Menu > Series and Volume...)."  # (the window's own line: `locales.keys`)
+    NO_BOOK = "Give the book a name first (File > Series and Volume...)."  # (the window's own line: `locales.keys`)
     COUNTED = ""
     EXPLAIN = ""
     COLUMNS: tuple[tuple[str, str, int], ...] = (("text", "Translation", 590),)  # (id, heading key, width)

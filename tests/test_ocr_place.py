@@ -1028,7 +1028,7 @@ def test_a_setting_that_fixes_their_place_takes_them_there_from_the_next_read(tm
 
     s = _settings(tmp_path)
     ocr = readers.Readers(tmp_path, 0, settings=s)
-    app_mod.App._settings_saved(SimpleNamespace(settings=s), {"ocr_runs_on": "cpu"})  # (Settings... > Save)
+    app_mod.App._settings_saved(SimpleNamespace(settings=s), {"ocr_runs_on": "cpu"})  # (Tools > System... > Save)
     fake_readers.answer = Placement("cpu", place.SET)
     ocr.read_chars(None)
     assert fake_readers.asked[-1] == "cpu" and ocr.charspot.device == "cpu" and ocr._nar.device == "cpu"

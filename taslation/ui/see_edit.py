@@ -18,7 +18,7 @@
   (`open_editor`, `editor_place`: alone, on the viewer's monitor, taking the keys; the foreground back to the viewer
   once it closes; following its page taken again at another size of the viewer's window, and beside the box again
   should it now lie over it, `editor_beside`), Shift+click chooses several (`SelectionMixin._toggle_chosen`), the
-  Delete key drops those chosen (`_drop_chosen`: Menu > Undo brings them back; the key is TASlation's only while a
+  Delete key drops those chosen (`_drop_chosen`: Edit > Undo brings them back; the key is TASlation's only while a
   region is chosen, `delete_wanted`), a drag moves the box (those chosen with it: `_move_regions`), a drag on a
   corner resizes it (`_move_region`), a click on its plate types its place in the reading order (`PlaceEntry`: the
   region kept on its own page of a spread, the order made again, the lines whose context changed translated again,
@@ -26,16 +26,17 @@
   add, a click there drops the choice; while the reading order is clicked, a click numbers the region. A region in
   the editor keeps its patches whatever the frame says; the editor's Show original, held, shows the original under
   it (`set_bare`).
-* Adding a text area, editing or in Reader mode (`toggle_adding`): the left pane's Add area, the Insert key while
-  the viewer is in front (``Settings.add_area_key``, `capture.seethrough.SeeThrough.set_add_key`; Delete, while a
-  region is chosen, is the only other key TASlation takes) and the Menu's Add a text area (editing) - once the page
-  on show is the last translated one, no job at work, the lettering shown and the book named (`why_not_adding`).
+* Adding a text area, editing or in Reader mode (`toggle_adding`): Edit > Add a place to translate (`ADD_AREA`, the
+  one entry that adds a region) and the Insert key while the viewer is in front (``Settings.add_area_key``,
+  `capture.seethrough.SeeThrough.set_add_key`; Delete, while a region is chosen, is the only other key TASlation
+  takes) - once the page on show is the last translated one, no job at work, the lettering shown and the book named
+  (`why_not_adding`).
   The next drag on the page draws the region (the whole page takes the mouse until then: `marks_for`'s marks, of no
   box in Reader mode), which is read and translated (`_add_region`); a click without a drag, a right click, Insert
-  or Add area again gives it up. In Reader mode every click is the viewer's again after it.
-* The Menu has the rest while editing (`build_menu`): Undo and Redo, the page's tools (Reading order, Add a text
-  area, Skip page; what the window's Page menu does to the regions chosen), and the lists and sheets (Review..., My
-  corrections..., Lines to review..., Find and replace..., Series sheet..., Book settings...), each a dialog alone.
+  or Add a place to translate again gives it up. In Reader mode every click is the viewer's again after it.
+* The menus have the rest (`groups`): Undo and Redo, what acts on the regions chosen, the page's tools (Reading
+  order, Skip page) in Edit and Format, the lists and sheets in Review, Book settings... in File,
+  each a dialog alone; while the page is not edited they are greyed, in their places.
   Every key goes to the viewer - Insert excepted, while it adds a text area, and Delete while a region is chosen -,
   but inside TASlation's own dialogs and the plate's place entry."""
 
@@ -58,15 +59,16 @@ PLACE_ASK = "Type the bubble's place in the reading order (1 to {n}) and press E
 # (... on a spread: the bubble stays on its own page, `selection.placed_order`)
 PLACE_ASK_SPREAD = ("Type the bubble's place in the reading order (1 to {n}) and press Enter; Esc gives it up. It "
                     "stays on its own page: a place on the facing page puts it first or last there.")
-ORDERING = "Reading order: click the bubbles in the order they are read, then choose Finish order in the Menu."
-ADD_ENTRY = "Add a text area"
-ADD_AREA = "Add area"  # (the left pane's row: the Insert key is named in the help and the manual, the pane no wider)
-ADDING = ("Drag a rectangle over the text to add it. A click without a drag, a right click or Add area again gives "
-          "it up.")
+ORDERING = "Reading order: click the bubbles in the order they are read, then choose Edit > Finish order."
+# (Edit's one entry that adds a region, ticked while one is to be added - the Insert key's too, named in the help and
+# the manual; its name here alone)
+ADD_AREA = "Add a place to translate"
+ADDING = ("Drag a rectangle over the text to add it. A click without a drag, a right click or Add a place to translate "
+          "again gives it up.")
 ADD_GIVEN_UP = "No text area was added."
 ADD_NOT_NOW = "A text area can be added once the page on show is translated."
-ADD_NO_LETTERING = "Turn Lettering on to add a text area."
-ADD_NO_BOOK = "Could not record the rectangle: give the book a name first (Menu > Series and Volume...)."
+ADD_NO_LETTERING = "Check Show translation to add a text area."
+ADD_NO_BOOK = "Could not record the rectangle: give the book a name first (File > Series and Volume...)."
 CANCEL_ORDER = "Cancel the reading order"
 DROP_CHOSEN = "Drop the chosen regions"
 # the plates' colours (RGB), as the window outlined the regions (`LiveViewMixin._overlay_items`)
@@ -355,7 +357,8 @@ def act(app: Any, event: dict[str, Any]) -> None:
         app._see_pending = (tuple(int(v) for v in box),)
         app._add_region(tuple(int(v) for v in box))
         return
-    if kind == "draw":  # (a rectangle drawn on the empty ground while editing: a region added as Add area adds one)
+    # (a rectangle drawn on the empty ground while editing: a region added as Edit > Add a place to translate adds one)
+    if kind == "draw":
         box = event.get("box")
         if box is None or not on(app):
             return
@@ -714,16 +717,10 @@ def set_bare(app: Any, region: Any, shown: bool) -> None:
         over.set_edit(marks_for(app))
 
 
-# ------------------------------------------------------------------ the Menu while editing
-def _asking(app: Any, command: Callable[[], Any]) -> Callable[[], None]:
-    def run() -> None:
-        seethrough.asked(app)
-        command()
-    return run
-
-
+# ------------------------------------------------------------------ adding a text area, the reading order (Edit)
 def adding(app: Any) -> bool:
-    """Whether a region is to be added: the next drag on the page draws it (the left pane's Add area shows pressed)."""
+    """Whether a region is to be added: the next drag on the page draws it (Edit > Add a place to translate shows
+    ticked)."""
     return bool(getattr(app, "_see_adding", False))
 
 
@@ -748,9 +745,10 @@ def why_not_adding(app: Any) -> str | None:
 
 
 def start_adding(app: Any) -> bool:
-    """A region of the reader's to be added on the page on show, editing or in Reader mode: the next drag on the page draws it
-    (the whole page takes the mouse until then, `marks_for`); a click without a drag, a right click, Insert or Add
-    area again gives it up. Where none can be added now, the status says why (`why_not_adding`). Whether it began."""
+    """A region of the reader's to be added on the page on show, editing or in Reader mode: the next drag on the page
+    draws it (the whole page takes the mouse until then, `marks_for`); a click without a drag, a right click, Insert or
+    Add a place to translate again gives it up. Where none can be added now, the status says why (`why_not_adding`).
+    Whether it began."""
     why = why_not_adding(app)
     if why is not None:
         app.say(why)
@@ -762,24 +760,18 @@ def start_adding(app: Any) -> bool:
 
 
 def give_up_adding(app: Any) -> None:
-    """The region to be added given up (Add area again, Insert again): nothing is added."""
+    """The region to be added given up (Add a place to translate again, Insert again): nothing is added."""
     app._see_adding = False
     app.say(ADD_GIVEN_UP)
     _hand_over(app)
 
 
 def toggle_adding(app: Any) -> None:
-    """The left pane's Add area and the Insert key: a region to add begun (`start_adding`), or given up while one is
-    to be added (`give_up_adding`)."""
+    """Edit > Add a place to translate and the Insert key: a region to add begun (`start_adding`), or given up while
+    one is to be added (`give_up_adding`)."""
     if adding(app):
         give_up_adding(app)
     else:
-        start_adding(app)
-
-
-def add_region(app: Any) -> None:
-    """The Menu's Add a text area (editing): as the left pane's Add area begins it (`start_adding`)."""
-    if not adding(app):
         start_adding(app)
 
 
@@ -790,53 +782,8 @@ def cancel_order(app: Any) -> None:
 
 
 def toggle_order(app: Any) -> None:
-    """The Menu's Reading order and Finish order (`TranslatorMixin.toggle_order`), the line saying how here."""
+    """Edit > Reading order and Finish order (`TranslatorMixin.toggle_order`), the line saying how here."""
     starting = getattr(app, "_ordering", None) is None
     app.toggle_order()
     if starting and getattr(app, "_ordering", None) is not None:
         app.say(ORDERING)
-
-
-def build_menu(app: Any, menu: Any, page: Any) -> None:
-    """The Menu's entries while editing, at its top (`see_menu.build`): Undo, Redo, the cascade Page (*page*: the
-    reading order - Finish order and Cancel the reading order while it is being clicked -, Add a text area, Skip page;
-    then what the window's Page menu does to the regions chosen: Set kind..., Set text size..., Place in reading
-    order..., Copy format, Paste format, Paste format on every region of this kind..., Copy region, Paste region, Drop
-    the chosen regions, Ignore this area on all pages of this book; and Use these areas for the series), and the
-    editing lists and sheets. Every entry that opens a dialog counts as the reader asking (`seethrough.asked`)."""
-    from .book_areas import IGNORE_EVERYWHERE, USE_FOR_SERIES
-
-    page.delete(0, "end")
-    menu.add_command(label=_("Undo"), command=app.undo_edit)
-    menu.add_command(label=_("Redo"), command=app.redo_edit)
-    if getattr(app, "_ordering", None) is not None:
-        page.add_command(label=_("Finish order"), command=lambda: toggle_order(app))
-        page.add_command(label=_(CANCEL_ORDER), command=lambda: cancel_order(app))
-    else:
-        page.add_command(label=_("Reading order"), command=lambda: toggle_order(app))
-    page.add_command(label=_(ADD_ENTRY), command=lambda: add_region(app))
-    page.add_command(label=_("Skip page"), command=app.toggle_skip)
-    page.add_separator()
-    page.add_command(label=_("Set kind..."), command=_asking(app, app.set_kind_of_selection))
-    page.add_command(label=_("Set text size..."), command=_asking(app, app.set_size_of_selection))
-    page.add_command(label=_("Place in reading order..."), command=_asking(app, app.place_in_order))
-    page.add_command(label=_("Copy format"), command=app.copy_format)
-    page.add_command(label=_("Paste format"), command=app.paste_format)
-    page.add_command(label=_("Paste format on every region of this kind..."),
-                     command=_asking(app, app.paste_format_on_kind))
-    page.add_command(label=_("Copy region"), command=app.copy_region)
-    page.add_command(label=_("Paste region"), command=app.paste_region)
-    page.add_command(label=_(DROP_CHOSEN), command=app._drop_chosen)
-    page.add_command(label=_(IGNORE_EVERYWHERE), command=_asking(app, app.ignore_area_everywhere))
-    page.add_separator()
-    ready = getattr(app, "series_areas_ready", None)
-    page.add_command(label=_(USE_FOR_SERIES), command=app.use_areas_for_series_now,
-                     state="normal" if ready is not None and ready() else "disabled")
-    menu.add_cascade(label=_("Page"), menu=page)
-    menu.add_separator()
-    for label, command in (("Review...", app.open_review), ("My corrections...", app.open_corrections),
-                           ("Lines to review...", app.open_lines_to_review),
-                           ("Find and replace...", app.open_find_replace), ("Series sheet...", app.open_glossary),
-                           ("Book settings...", app.open_book_settings)):
-        menu.add_command(label=_(label), command=_asking(app, command))
-    menu.add_separator()

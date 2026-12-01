@@ -7,6 +7,7 @@ program and the pointer is never moved."""
 
 from __future__ import annotations
 
+import tkinter as tk
 from types import SimpleNamespace
 
 import numpy as np
@@ -711,20 +712,20 @@ def test_a_text_area_is_added_only_when_asked_for_and_edit_off_keeps_the_adding(
     app = edit_app()
     hand(app, kind="add", box=(10, 10, 60, 60))
     assert app.calls == []  # (not asked for)
-    see_edit.add_region(app)
+    see_edit.toggle_adding(app)  # (Edit > Add a place to translate)
     assert app._see_adding is True and app.said == [see_edit.ADDING] and see_edit.marks_for(app).adding
     hand(app, kind="add", box=None)
     assert app.said[-1] == see_edit.ADD_GIVEN_UP and app._see_adding is False and app.calls == []
-    see_edit.add_region(app)
+    see_edit.toggle_adding(app)  # (Edit > Add a place to translate)
     hand(app, kind="add", box=(10, 10, 60, 60))
     assert app.calls == [("add", (10, 10, 60, 60))] and app._see_pending == ((10, 10, 60, 60),)
     app.busy = False
-    see_edit.add_region(app)
-    app.role_var.set("reader")  # (Reader mode: the adding kept, marks of no box - Add area works in Reader mode)
+    see_edit.toggle_adding(app)  # (Edit > Add a place to translate)
+    app.role_var.set("reader")  # (Reader mode: the adding kept, marks of no box - adding works in Reader mode)
     see_edit.tick(app, app._see_through)
     marks = app._see_through.marks[-1]
     assert app._see_adding is True and marks.adding and marks.boxes == ()
-    see_edit.toggle_adding(app)  # (Add area again)
+    see_edit.toggle_adding(app)  # (the entry again)
     assert app._see_adding is False and app._see_through.marks[-1] is None
 
 
@@ -812,7 +813,7 @@ def test_the_delete_key_is_wanted_only_while_a_region_is_chosen_and_drops_the_ch
     over = app._see_through = DeleteOver()
     a = app.last_result.regions[0]
     dropped = []
-    # (the window's own drop, as Menu > Page > Drop the chosen regions: the choice goes, Undo brings them back)
+    # (the window's own drop, as Edit > Drop the chosen regions: the choice goes, Undo brings them back)
     app._drop_chosen = lambda: (dropped.append(app._chosen_region), setattr(app, "_chosen_region", None))
     see_edit.tick(app, over)
     assert over.wanted[-1] is False  # (none chosen: the viewer's own Delete)
@@ -1103,50 +1104,48 @@ def test_the_editor_s_show_original_and_its_place_from_its_size(hidden_root):
     plain.destroy()
 
 
-# ------------------------------------------------------------------ the Menu while Edit is on
-class Menu:
-    def __init__(self):
-        self.entries = []
-
-    def delete(self, first, last):
-        self.entries.clear()
-
-    def add_command(self, label, command, state="normal"):
-        self.entries.append((label, command, state))
-
-    def add_separator(self):
-        self.entries.append(("-", None, None))
-
-    def add_cascade(self, label, menu):
-        self.entries.append((label, menu, None))
+# ------------------------------------------------------------------ Edit and Review while editing
+def _entries(menu):
+    end = menu.index("end")
+    return [("-" if menu.type(i) == "separator" else menu.entrycget(i, "label"))
+            for i in range(0 if end is None else int(end) + 1)]
 
 
-def test_the_menu_has_the_editing_while_edit_is_on_and_its_dialogs_take_the_keys():
+def _invoke(menu, label):
+    menu.invoke(_entries(menu).index(label))
+
+
+def test_edit_and_review_have_the_editing_while_edit_is_on_and_their_dialogs_take_the_keys(hidden_root):
+    """The editing's entries in Edit and Review (`ui.groups`, the whole of each group: tests/test_menu_groups.py):
+    a dialog's entry is the reader asking, the reading order begun and cancelled there."""
+    from taslation.ui import groups
+
     app = edit_app()
+    app.ui_lang_var = tk.StringVar(hidden_root, value="en")
     opened = []
-    for name in ("undo_edit", "redo_edit", "toggle_skip", "set_kind_of_selection", "set_size_of_selection",
-                 "place_in_order", "copy_format", "paste_format", "paste_format_on_kind", "copy_region",
-                 "paste_region", "_drop_chosen", "ignore_area_everywhere", "use_areas_for_series_now", "open_review",
+    for name in ("undo_edit", "redo_edit", "toggle_skip", "place_in_order", "copy_region", "paste_region",
+                 "_drop_chosen", "ignore_area_everywhere", "use_areas_for_series_now", "open_review",
                  "open_corrections", "open_lines_to_review", "open_find_replace", "open_glossary",
-                 "open_book_settings"):
+                 "open_book_settings", "review_names"):
         setattr(app, name, lambda name=name: opened.append((name, getattr(app, "_see_asked", None))))
     app.toggle_order = lambda: setattr(app, "_ordering", [])
     app._end_order = lambda: (setattr(app, "_ordering", None), True)[1]
     app.series_areas_ready = lambda: False
-    menu, page = Menu(), Menu()
-    see_edit.build_menu(app, menu, page)
-    labels = [e[0] for e in menu.entries]
-    assert labels == ["Undo", "Redo", "Page", "-", "Review...", "My corrections...", "Lines to review...",
-                      "Find and replace...", "Series sheet...", "Book settings...", "-"]
-    page_labels = [e[0] for e in page.entries]
-    assert page_labels[:3] == ["Reading order", see_edit.ADD_ENTRY, "Skip page"]
-    assert see_edit.DROP_CHOSEN in page_labels and page.entries[-1][2] == "disabled"  # (no areas to use yet)
-    dict((e[0], e[1]) for e in menu.entries)["Review..."]()
+    edit, review = tk.Menu(hidden_root, tearoff=0), tk.Menu(hidden_root, tearoff=0)
+    groups.build(app, "edit", edit)
+    groups.build(app, "review", review)
+    labels = _entries(edit)
+    assert labels[:2] == ["Undo", "Redo"] and labels[-1] == "Find and replace..."
+    assert _entries(review)[:3] == [
+        "Check translations (page)...", "Check translations (whole book)...", "Corrected translations..."]
+    use = labels.index("Use these areas for the series")
+    assert edit.entrycget(use, "state") == "disabled"  # (no areas to use yet)
+    _invoke(review, "Check translations (page)...")
     assert opened[-1][0] == "open_review" and opened[-1][1] is not None  # (asked for: its dialog takes the keys)
-    dict((e[0], e[1]) for e in page.entries)["Reading order"]()
+    _invoke(edit, "Reading order")
     assert app._ordering == [] and app.said[-1] == see_edit.ORDERING
-    see_edit.build_menu(app, menu, page)
-    page_labels = [e[0] for e in page.entries]
-    assert page_labels[:2] == ["Finish order", see_edit.CANCEL_ORDER] and "Reading order" not in page_labels
-    dict((e[0], e[1]) for e in page.entries)[see_edit.CANCEL_ORDER]()
+    groups.build(app, "edit", edit)
+    labels = _entries(edit)
+    assert "Finish order" in labels and "Reading order" not in labels
+    _invoke(edit, see_edit.CANCEL_ORDER)
     assert app._ordering is None and app.said[-1] == "Reading order cancelled."

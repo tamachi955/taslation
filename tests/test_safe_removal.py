@@ -90,7 +90,7 @@ def test_the_recycle_bin_passes_missing_files_by_and_moves_nothing_without_one(t
     assert recycle.FLAGS & recycle.FOF_ALLOWUNDO and recycle.FLAGS & recycle.FOF_WANTNUKEWARNING
 
 
-# ------------------------------------------------------------------ the Saved translations dialog
+# ------------------------------------------------------------------ the Translation bookshelf
 def _dialog(hidden_root, store, monkeypatch, answer=True):
     asked = []
     monkeypatch.setattr(caches, "ask", lambda _parent, text, *a, **k: asked.append((text, a, k)) or answer)

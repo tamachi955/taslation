@@ -93,7 +93,7 @@ class GlossaryDialog(tk.Toplevel):
         self.font_boxes: list[ttk.Combobox] = []
         self.glossary = store.open(series, language)
         self._undo: dict[str, Any] | None = None  # the sheet before the last change (`Glossary.to_json`), for Undo
-        self.title(_("Series sheet - {series} [{language}]").format(series=series, language=language))
+        self.title(_("Series dictionary - {series} [{language}]").format(series=series, language=language))
         self.geometry("860x560")
         self.transient(master)
         outer = ttk.Frame(self, padding=8)

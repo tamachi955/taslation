@@ -1,7 +1,7 @@
 """The window's strings for a translation model that follows a region's hint only now and then: the line under "Hint
 for the model" in the region editor when the model in use is given the hint but follows it in about half of the
 answers of a test (PLaMo 3 Translate: `translate.base.hint_support` "sometimes", `ui.dialogs.review.HINT_SOMETIMES`).
-"Hint" and "series sheet" are worded as the editor's Hint for the model: field and the Series sheet... button are in
+"Hint" and "series sheet" are worded as the editor's Hint for the model: field and the Series dictionary... entry are in
 each language."""
 
 TEXTS: dict[str, dict[str, str]] = {

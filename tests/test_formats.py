@@ -151,7 +151,7 @@ def test_paste_format_on_every_region_of_a_kind_across_the_book_and_take_it_back
     w.paste_format_on_kind()  # declined: nothing changes
     assert asked == [(
         "Put the copied formatting on every region of the kind Shout in this book: 2 region(s) on 2 page(s)? "
-        "Menu > Undo takes it back.", "Paste on 2 region(s)")]
+        "Edit > Undo takes it back.", "Paste on 2 region(s)")]
     assert here.style is None and _notes(p, second) == before_second and not len(w.history)
     monkeypatch.setattr(formats.boxes, "ask", lambda *a, **kw: True)
     w.paste_format_on_kind()

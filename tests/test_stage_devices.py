@@ -3,7 +3,7 @@ name)" or "CPU" - the layout model and LaMa on the GPU only where torch has CUDA
 detectors on the CPU, the OCR readers where `ocr.place` puts them (tests/test_ocr_place.py), Ollama's model where
 /api/ps says it is (all, none or a part in video memory, never loaded to find out) - and the models that run there by
 their public names; the seconds a page from the last pages lettered (`StageTimes`, kept in the state folder when
-TASlation closes). Settings... > System shows where and what, `taslation doctor` prints all of it."""
+TASlation closes). Tools > System... shows where and what, `taslation doctor` prints all of it."""
 
 from __future__ import annotations
 
@@ -296,7 +296,7 @@ def test_the_stage_names_are_in_the_window_s_language(tmp_path, models):
         set_language("en")
 
 
-# ------------------------------------------------------------------ Settings... > System
+# ------------------------------------------------------------------ Tools > System...
 OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT-flex (CPU)")
 
 

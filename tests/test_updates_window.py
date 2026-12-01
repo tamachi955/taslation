@@ -250,7 +250,7 @@ class Window:
         return ms
 
     def label(self):
-        """The label Menu > Help gives Check for updates... as the Menu is built (`see_menu`)."""
+        """The label Help gives Check for updates... as its menu is built (`groups.help_entries`)."""
         return updates.menu_label(self)
 
 
@@ -290,7 +290,7 @@ def test_a_newer_version_found_at_the_start_shows_in_the_help_menu_and_one_quiet
     assert fake_check.made == 1
     w.run_later()  # its answer, as `watch` polls for it
     assert w.label() == "Check for updates... (0.9.0 is available)"
-    assert w.status_var.get() == "TASlation 0.9.0 is available: Menu > Help > Check for updates..."
+    assert w.status_var.get() == "TASlation 0.9.0 is available: Help > Check for updates..."
     assert not [c for c in hidden_root.winfo_children()
                 if isinstance(c, tk.Toplevel) and c not in before]  # no dialog, no popup
     assert updates.recent(w) is None  # (the start's look is not the dialog's answer: Help > Check asks anew)
@@ -383,7 +383,7 @@ def test_a_look_under_way_ends_with_the_window(state):
 # ---------------------------------------------------------------- the Help menu
 def test_check_for_updates_is_in_the_help_menu_before_about(tmp_path, hidden_root, state, monkeypatch):
     from taslation import devmeasure
-    from taslation.ui import see_menu
+    from taslation.ui import groups
 
     monkeypatch.setattr(devmeasure, "available", lambda root=None: False)  # (an installed copy's cascades)
     called = []
@@ -392,21 +392,18 @@ def test_check_for_updates_is_in_the_help_menu_before_about(tmp_path, hidden_roo
     for name in ("open_help", "open_notice", "open_updates", "open_about", "open_caches", "review_names",
                  "_on_ui_language"):
         setattr(app, name, lambda name=name: called.append(name))
-    menu, language, help_menu = (tk.Menu(hidden_root, tearoff=0) for _i in range(3))
-    see_menu.build(app, menu, language, help_menu)
+    help_menu = tk.Menu(hidden_root, tearoff=0)
+    groups.build(app, "help", help_menu)
     labels = [str(help_menu.entrycget(i, "label")) if help_menu.type(i) != "separator" else "-"
               for i in range(int(help_menu.index("end")) + 1)]
     assert labels == ["How to use...", "Legal notice...", "-", "Check for updates... (0.9.0 is available)",
                       "About TASlation"]
     help_menu.invoke(3)
     assert called == ["open_updates"]
-    cascades = [str(menu.entrycget(i, "label")) for i in range(int(menu.index("end")) + 1) if menu.type(i) == "cascade"]
-    assert cascades == ["Language", "Help"]
     app._update_known = None
-    see_menu.build(app, menu, language, help_menu)  # (filled anew before each opening)
+    groups.build(app, "help", help_menu)  # (filled anew before each opening)
     assert str(help_menu.entrycget(3, "label")) == "Check for updates..."
-    for each in (menu, language, help_menu):
-        each.destroy()
+    help_menu.destroy()
 
 
 # ---------------------------------------------------------------- the dialog

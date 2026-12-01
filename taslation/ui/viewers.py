@@ -448,8 +448,8 @@ class ViewerMixin:
     # ------------------------------------------------------------------ a browser window picked, on trial
     def _known_viewer(self, win: WindowInfo) -> str:
         """Whether the browser window *win* is a viewer known on this computer - then a pick of it is never on trial
-        (`_on_window_selected`): "area" where an area was set by hand for it (Set area..., or the command line: its
-        capture profile in profiles.json, under the viewer's name its title gives, holds margins:
+        (`_on_window_selected`): "area" where an area was set by hand for it (File > Set the reading area by hand..., or
+        the command line: its capture profile in profiles.json, under the viewer's name its title gives, holds margins:
         `pagekeys.Profiles.margins_for`); "read" where a book was read in it before by what viewers.json remembers
         (`viewerparts.remembered`: its tab title is one chosen before - a browser window picked is remembered only
         once lettering was read under its tab, `_pick_read` - or a segment at its start or end is a viewer's part
@@ -633,14 +633,14 @@ class ViewerMixin:
             self._viewer_gone()
             self.refresh_windows()
         if self.selected is None:
-            boxes.tell(self, _("Pick the viewer window first (open your e-book viewer, then choose it in Menu > Viewer...)."), icon="info")
+            boxes.tell(self, _("Pick the viewer window first (open your e-book viewer, then choose it in File > Viewer...)."), icon="info")
         return self.selected
 
     # ------------------------------------------------------------------ the area set by hand
     def set_area(self, then: Callable[[], None] | None = None) -> None:
-        """Set area...: the area dialog over a fresh capture - the reader's own area, else the page found so far -
-        with the page panel found inside the rectangle shown dashed (`page_area.panel_inside`: what is read of it);
-        once an area is chosen or cleared (its Clear area: `clear_area`), *then()*."""
+        """File > Set the reading area by hand...: the area dialog over a fresh capture - the reader's own area, else
+        the page found so far - with the page panel found inside the rectangle shown dashed (`page_area.panel_inside`:
+        what is read of it); once an area is chosen or cleared (its Clear area: `clear_area`), *then()*."""
         win = self._current_window()
         if win is None:
             return

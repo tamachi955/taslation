@@ -84,9 +84,9 @@ kept: the page is then read again when shown). A page caught on sight costs what
 20 KB of mark: on the 1240 x 1754 test page 0.27 MB of masks read whole, or its frame - a page turned past before its
 read was over - 6.2 MB until packed, 0.15 MB packed.
 The backlog is dropped (`drop`) when the window closes, for another book and for another viewer window; pages already
-stored stay stored, and nothing more is told of a screen dropped. Auto off, Stop
-and Menu > Release the model now pause it (`paused`); the next page job, or Auto on, goes on with it. A translator
-that does not answer pauses it too ("no_answer", `follow_silence`: a request of any job's ended without an answer by
+stored stay stored, and nothing more is told of a screen dropped. Auto-translate off, Stop and Tools > Release the
+model now pause it (`paused`); the next page job, or Auto-translate on, goes on with it. A translator that does not
+answer pauses it too ("no_answer", `follow_silence`: a request of any job's ended without an answer by
 the rule of `translate.ollama`, asked again and, for the server TASlation started, the server started again): it goes
 on by itself at the next answer of any request, and with F5 or Auto on (`go_on_after_silence`: asked once more, paused
 again at the next such end); a request of its own that ends so is said (``model_status``, the sentence that the
@@ -2829,7 +2829,7 @@ def go_on_after_silence(window: Any) -> None:
 
 
 def tick(window: Any) -> None:
-    """(the window's event pump) `Backlog.tick`; Menu > Release the model now (`Pipeline.stop_warm` with *wait*)
+    """(the window's event pump) `Backlog.tick`; Tools > Release the model now (`Pipeline.stop_warm` with *wait*)
     pauses it until the next page job."""
     backlog = backlog_of(window, make=False)
     if backlog is None:

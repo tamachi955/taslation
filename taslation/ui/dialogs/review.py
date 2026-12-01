@@ -61,7 +61,7 @@ DIRECTION_WORDS = {"": AUTO, "horizontal": "Horizontal", "down": "Rotate all tex
 DIRECTION_TIP = ("Which way the lines run. Horizontal: across. Rotate all text 90°: turned to read from the top down, "
                  "as an English book's spine. Rotate all text 270°: turned to read from the bottom up. Stacked: "
                  "vertical writing, the letters one below the other in columns from right to left. Auto: across, or "
-                 "turned 90° in a tall, narrow bubble where across would be small (Settings...).")
+                 "turned 90° in a tall, narrow bubble where across would be small (Format > Lettering settings...).")
 AUTOMATIC_FONT = "(automatic)"  # the font list's first entry: the lettering the series sheet gives the region's kind
 # the ink: the text colour and the outline's, each Auto, black, white or a colour of the reader's (`InkChoice`), and
 # the outline Auto, on or off; the region's own Auto is its kind's in the series sheet, else the automatic one
@@ -394,7 +394,7 @@ class ReviewDialog(tk.Toplevel):
 
     def __init__(self, master: tk.Misc, rows: list[tuple[Any, str, str]], on_edit: Callable[[Any], None]):
         super().__init__(master)
-        self.title(_("Review this page"))
+        self.title(_("Check translations (page)"))
         self.transient(master)
         self.geometry("780x380")
         self.on_edit = on_edit
@@ -619,7 +619,7 @@ class EditBubbleDialog(tk.Toplevel):
         btns.pack(fill="x", pady=(8, 0))
         self.drop_btn = ttk.Button(btns, text=_("Drop this region"), command=lambda: (self.destroy(), on_drop()))
         self.drop_btn.pack(side="left")
-        tip(_("Take this box off the page: the book shows as it is here. Menu > Undo brings it back."), self.drop_btn)
+        tip(_("Take this box off the page: the book shows as it is here. Edit > Undo brings it back."), self.drop_btn)
         self.ask_btns: list[ttk.Button] = []
         if on_ask is not None and (region.source_text or on_read is not None):  # (with no Japanese: read first)
             for text, mode, explanation in ((_("Ask again"), "again", _("Ask the model for this line once more.")),):

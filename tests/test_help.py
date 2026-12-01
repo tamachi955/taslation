@@ -1,4 +1,4 @@
-"""How to use TASlation: the help window (Menu > Help > How to use...), its topics in every language, the tooltips
+"""How to use TASlation: the help window (Help > How to use...), its topics in every language, the tooltips
 and the "?" buttons. Everything here stays on the shared hidden root: nothing is ever mapped."""
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def test_the_guide_names_no_store_or_viewer_and_no_technical_term():
 def test_the_guide_says_nothing_of_going_back_to_page_one_nor_of_a_key_of_the_old_window():
     text = " ".join(_guide_keys()).lower()
     assert "page 1" not in text and "first page key" not in text
-    assert not re.search(r"\bf\d{1,2}\b", text)  # (the panes and the Menu: no function key to press)
+    assert not re.search(r"\bf\d{1,2}\b", text)  # (the panes and the menus: no function key to press)
     for gone in ("full screen", "reader role", "page keys", "toolbar", "over the book"):
         assert gone not in text, gone
 
@@ -134,38 +134,63 @@ def _guide(start: str) -> str:
     return found[0]
 
 
-NAMED = (  # (the start of a topic paragraph, the window's words it names)
-    ("At every start TASlation asks", ("OK", "Quit", "Menu", "Viewer...")),
-    ("Translate translates the page", ("Translate", "Lettering")),
-    ("Left of the page:", ("Translate", "Stop", "Auto", "Lettering", "Indicators", "Reader mode", "Add area",
-                           "Settings...", "Menu", "Quit")),
-    ("Right of the page,", ("Indicators", "Copy the Japanese", "Copy the translation", "Ask again")),
+NAMED = (  # (the start of a topic paragraph, the window's words it names: every control, group and entry)
+    ("At every start TASlation asks", ("OK", "Quit", "File", "Viewer...")),
+    ("Read in the viewer as it is", ("Auto-translate",)),
+    ("Translate translates the page", ("Translate", "Show translation")),
+    ("Left of the page:", ("Translate", "Stop", "Auto-translate", "Show translation", "Reader mode", "File", "Edit",
+                           "Format", "View", "Review", "Tools", "Help")),
+    ("Right of the page,", ("View", "Indicators", "Copy the Japanese", "Copy the translation", "Ask again")),
     ("Rest the pointer", ("Copy the Japanese", "Copy the translation")),
-    ("The panes lie", ("Menu",)),
-    ("While editing, the viewer", ("Reader mode", "Settings...")),
-    ("Add area in the left pane", ("Add area", "Reader mode", "Settings...")),
-    ("The numbers' colours", ("Review...",)),
-    ("While editing, the Menu", ("Menu", "Undo", "Redo", "Reading order", "Add a text area", "Skip page",
-                           "Review...", "My corrections...", "Lines to review...", "Find and replace...",
-                           "Series sheet...", "Book settings...")),
-    ("A bubble stays untranslated", ("Translate", "Add area")),
-    ("TASlation finds no page", ("Set area...", "Menu")),
-    ("Nothing happens", ("Indicators", "Menu", "Viewer...", "Auto")),
-    ("A name comes out wrong", ("Find and replace...", "Menu")),
-    ("While you read,", ("Menu", "Help", "Check for updates...")),
-    ("Menu > Saved translations...", ("Menu", "Saved translations...", "Help", "About TASlation")),
-    ("To keep a spare", ("Menu", "Saved translations...")),
+    ("The panes lie", ("File", "Help")),
+    ("TASlation starts editing", ("Edit", "Undo")),
+    ("While editing, the viewer", ("Reader mode", "View", "Appearance...")),
+    ("Click a box's number", ("Edit", "Undo")),
+    ("Edit > Add a place to translate, or Insert", ("Edit", "Add a place to translate", "Reader mode", "View",
+                                                     "Appearance...")),
+    ("The numbers' colours", ("Review", "Check translations (page)...")),
+    ("In a tall, narrow bubble", ("Format", "Lettering settings...", "Fitting lettering into bubbles",
+                                  "Text direction")),
+    ("The menus hold the editing", ("Edit", "Undo", "Redo", "Add a place to translate", "Reading order", "Skip page",
+                                    "Find and replace...", "Format", "Set kind...", "Set text size...", "Review",
+                                    "Check translations (page)...", "Check translations (whole book)...",
+                                    "Corrected translations...", "Series dictionary...",
+                                    "Book settings...", "File")),
+    ("A bubble stays untranslated", ("Translate", "Edit", "Add a place to translate")),
+    ("TASlation finds no page", ("File", "Set the reading area by hand...")),
+    ("Nothing happens", ("View", "Indicators", "File", "Viewer...", "Auto-translate")),
+    ("A name comes out wrong", ("Edit", "Find and replace...")),
+    ("To report a problem", ("File", "Copy a report", "Copy a report of this region", "With this region's text")),
+    ("While you read,", ("Help", "Check for updates...")),
+    ("File > Translation bookshelf...", ("File", "Translation bookshelf...", "Help", "About TASlation")),
+    ("To keep a spare", ("File", "Translation bookshelf...")),
 )
+# the words of the window before the menus' groups (the left pane's rows Indicators, Add area, Settings..., Menu and
+# Quit; the switches Auto and Lettering) and the entries the owner renamed (Set area..., Saved translations..., Add area
+# and Add a text area, Review's five): no topic names them as controls any more
+GONE = (r"\bMenu\b", r"Settings\.\.\.", r"\bAuto\b(?!-)", r"\bLettering\b(?! settings)", r"Set area\.\.\.",
+        r"Saved translations", r"\bAdd area\b", r"Add a text area", r"Review\.\.\.", r"Lines to review",
+        r"My corrections", r"Names rendered in more than one way", r"Series sheet\.\.\.")
 
 
 def test_the_guide_names_the_controls_by_the_panes_and_the_menus_own_words():
-    from taslation.ui import see_edit, seethrough
+    from taslation.ui import groups, see_edit, seethrough
 
-    assert see_edit.READER_MODE == "Reader mode" and see_edit.ADD_ENTRY == "Add a text area" and see_edit.ADD_AREA == "Add area"
+    assert see_edit.READER_MODE == "Reader mode" and see_edit.ADD_AREA == "Add a place to translate"
+    assert not hasattr(see_edit, "ADD_ENTRY")  # (Add area and Add a text area did the same: one entry now)
+    assert (groups.SET_AREA, groups.BOOKSHELF) == ("Set the reading area by hand...", "Translation bookshelf...")
+    assert [label for label, _step in groups.REVIEW_ENTRIES] == [
+        "Check translations (page)...", "Check translations (whole book)...", "Corrected translations..."]
+    assert (groups.SERIES_DICTIONARY, groups.NAME_SPELLINGS) == ("Series dictionary...", "Check name spellings...")
     assert (seethrough.COPY_JAPANESE, seethrough.COPY_TRANSLATION) == ("Copy the Japanese", "Copy the translation")
+    assert (groups.AUTO_TRANSLATE, groups.SHOW_TRANSLATION) == ("Auto-translate", "Show translation")
+    assert (groups.LETTERING_SETTINGS, groups.APPEARANCE) == ("Lettering settings...", "Appearance...")
+    assert [label for _name, label in groups.GROUPS] == ["File", "Edit", "Format", "View", "Review", "Tools", "Help"]
     for start, words in NAMED:
         key = _guide(start)
         assert all(word in key for word in words), (start, [w for w in words if w not in key])
+    for key in _guide_keys():
+        assert not any(re.search(gone, key) for gone in GONE), (key[:60], [g for g in GONE if re.search(g, key)])
 
 
 @pytest.mark.parametrize("code", sorted(FEATURE_LANGUAGES))
@@ -266,7 +291,7 @@ def test_the_help_keeps_its_place_when_wrapped_anew(tmp_path, hidden_root):
 
 
 def test_help_is_the_first_entry_of_the_menus_help(tmp_path, hidden_root):
-    from taslation.ui import see_menu
+    from taslation.ui import groups
 
     called = []
     app = SimpleNamespace(ui_lang_var=tk.StringVar(hidden_root, value="en"), _see_hidden=True, _see_through=None,
@@ -274,13 +299,12 @@ def test_help_is_the_first_entry_of_the_menus_help(tmp_path, hidden_root):
     for name in ("open_caches", "review_names", "open_help", "open_notice", "open_updates", "open_about",
                  "open_settings", "_on_ui_language", "_on_close", "translate_now", "set_area"):
         setattr(app, name, lambda _n=name: called.append(_n))
-    menu, language, help_menu = (tk.Menu(hidden_root, tearoff=0) for _ in range(3))
-    see_menu.build(app, menu, language, help_menu)
+    help_menu = tk.Menu(hidden_root, tearoff=0)
+    groups.build(app, "help", help_menu)
     assert str(help_menu.entrycget(0, "label")) == "How to use..."
     help_menu.invoke(0)
     assert called == ["open_help"]
-    for each in (menu, language, help_menu):
-        each.destroy()
+    help_menu.destroy()
 
 
 def test_a_legal_notice_or_a_grab_holds_the_window(tmp_path, hidden_root, monkeypatch):

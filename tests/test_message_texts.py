@@ -25,8 +25,10 @@ BUTTONS = {
     **{code: ("Translate",) for code in ("ollama.unreachable", "ollama.http_error", "ollama.timeout",
                                          "ollama.connection_failed", "ollama.bad_json", "ollama.reported_error",
                                          "ollama.broke_off", "ollama.bad_answer", "ollama.not_answering")},
-    "pipeline.no_content": ("Set area...",),
-    "pipeline.to_review": ("Reader mode", "Menu", "Review..."),
+    "pipeline.no_content": ("File", "Set the reading area by hand..."),
+    "pipeline.to_review": ("Reader mode", "Review", "Check translations (page)..."),
+    **{code: ("File", "Translation bookshelf...", "Export (encrypted)...")
+       for code in ("store.not_here", "store.set_aside")},
 }
 
 MESSAGE_PARAMS = {"error"}
@@ -225,7 +227,7 @@ def test_japanese_reads_as_the_review_asked():
     page = dict(cached=1, new=0, review=0, error="")
     assert render(Message("pipeline.from_cache", bubbles=6, seconds=0.1, **page), ja) == "6 行を以前の翻訳から表示しました。"
     assert render(Message("pipeline.translated", bubbles=6, seconds=2.1, **{**page, "review": 2}), ja) == (
-        "6 行を翻訳しました（2 秒）。" + JOINER + "確認するとよいものが 2 件あります（「読者モード」をオフにして「メニュー」>「レビュー...」）。")
+        "6 行を翻訳しました（2 秒）。" + JOINER + "確認するとよいものが 2 件あります（「読者モード」をオフにして「レビュー」>「訳文確認（ページ）...」）。")
     assert ja["translator.model_missing"].startswith("この言語の翻訳モデル")
 
 

@@ -599,7 +599,7 @@ stood in for (`tests/test_turn_follow.py`).
 ## Developer measuring
 
 A switch on top of the analysis log, for the owner's own measurements on their own computer, and the one exception to
-"no page image and no page text on disk": Menu > Developer measuring > Measure (`ui/measure.py`,
+"no page image and no page text on disk": Tools > Developer measuring > Measure (`ui/measure.py`,
 `taslation/devmeasure.py`). It exists only in a source checkout: an installed copy has no entry for it and
 `devmeasure.Session` refuses to start there (`devmeasure.Refused`; tested on a folder with no `.git`). Its words are
 English and Japanese only, never put into the 16 languages: no reader of an installed copy sees them. It is off at
@@ -678,21 +678,21 @@ of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines
 * **Never read again, never sent, never exported.** The program never reads the folder afterwards; the offline guard
   holds as ever; an export of the books never includes it (`backup.NEVER_EXPORTED`; tested). The tools never open the
   kept pictures or texts: `tools/analysis_summary.py` reads `analysis.jsonl` and `input.jsonl` alone.
-* Menu > Developer measuring > Open the folder, and Delete all sessions... (asked first; the session under way stays);
+* Tools > Developer measuring > Open the folder, and Delete all sessions... (asked first; the session under way stays);
   `python tools/dev_measure.py list | delete NAME... | delete --all | open` does the same from a shell.
 * `tools/standin_e2e.py --dev-measure` switches it on at the start with nothing asked (the stand-in's made-up pages
   only) and moves the session's folder into its `--out` folder. Its turns are posted to the stand-in, never typed, so
   the hooks see none of them and such a session has no turns to time (the summary says so).
 
-## A setting in the Settings dialog
+## A setting in a settings dialog
 
-Settings... (`taslation/ui/dialogs/settings.py`) takes another part's setting in one line of `EXTRA_ROWS`:
+The settings dialogs (`taslation/ui/dialogs/settings.py`: Format > Lettering settings..., View > Appearance...) take another part's setting in one line of `EXTRA_ROWS`:
 `SettingRow(key, label, tip, section="window", choices=(), page=False)`, with *key* a field of `config.Settings`
 (also in `taslation.toml.example`), *label* and *tip* in English with their 16 languages in
-`taslation/locales/features/settings_dialog.py`, *section* "lettering" or "window" (the section labelled Dialogs),
+`taslation/locales/features/settings_dialog.py`, *section* "lettering" (Lettering settings) or "window" (Appearance, its frame labelled Dialogs: `SECTION_PART`),
 *choices* `((value, label), ...)`
 for a list instead of a checkbox, and *page* when a change must letter the page on show again. The row shows only
-where `Settings` has the key, Save writes it into taslation.toml and sets it on the running program's settings at once
+where `Settings` has the key, in its dialog alone (`PART_KEYS`); that dialog's Save writes it into taslation.toml when changed and sets it on the running program's settings at once
 (`App._settings_saved`); the part reads `settings.<key>` whenever it acts. `tests/test_settings_rows.py` checks the
 rows' languages.
 
@@ -864,7 +864,7 @@ rows' languages.
   the page snapped back 400 ms after the release, as a viewer on a busy computer answers it (the job of the page on
   show must go on: `live.RELEASE_ANSWER_MS`) -, to the other edge, and a slow slide held long. The tool's own pointer and button follow
   each slide (`SeeWatch._follow_slides`: the window reads them, the real ones never move), and on the hold of the
-  slide to the left the press is moved over the left pane's lettering plate and let go there (posted to TASlation's
+  slide to the left the press is moved over the left pane's Show translation row and let go there (posted to TASlation's
   own pane). The report's `see_through.slides` gives per slide the panes' hidden spells from the press and why, the
   panes' draws while pressed, the patches of slide frames shown after the release and the plate's probe (nothing may
   fire, nothing stay stuck), and the jobs, requests and pictures made of slide frames (none should be). The
@@ -916,7 +916,7 @@ rows' languages.
   says it in a line (a window later than 10 s, or a second start, among the speed notes). A run thus starts with
   the person's window in front: whatever needs the stand-in in front gets it where TASlation gives the viewer the
   foreground (a region editor's closing) or by the tool's guarded steps below. The run's end waits for a scene the
-  see-through watch is acting (`SeeWatch.acting`: the pointer on a bubble, editing's clicks and drags, Add area), so that
+  see-through watch is acting (`SeeWatch.acting`: the pointer on a bubble, editing's clicks and drags, a text area being added), so that
   its measures are not cut.
   `--scale 1.5` draws the stand-in as on a display
   of that scale (the browser's `--force-device-scale-factor`) and sets TASlation's text size (its dialogs') to it; no system setting
@@ -1017,7 +1017,7 @@ rows' languages.
   seen at a tick; `guarded`: how often the guard of the keys gave the foreground back, by what was in front, and
   `woke`: how often a press on the lettering or a pane made the viewer the foreground window), what the window being
   in front gave instead (`front`: a dialog brought up, the chooser, the
-  Menu at the pointer, the viewer - after a click on its taskbar button, which only the owner's own click makes),
+  taskbar button's menu at the pointer, the viewer - after a click on its taskbar button, which only the owner's own click makes),
   how many dialogs of the process were on a monitor at each look, and when the viewer chooser and the banner's
   dialog came and went). The tools choose the stand-in with `App(settings, window_query=browser.token, ...)`, as
   `gui --window` does: a viewer named that way brings no viewer chooser (the dialog the person chooses the viewer in
@@ -1096,12 +1096,15 @@ rows' languages.
   scenario `f2` on the edge pages, the bubble touching the page's top was "differs:top" on 4 pages when each patch
   was compared by its own margin, and every region shown after.
   `--see-add` measures adding text areas in place of both (`add`; editing with `--see-edit`, Reader mode without; best with
-  scenario `g`, one page held long): once a page is done and on show, the left pane's Add area and the Insert key
-  (its WM_HOTKEY POSTED to the lettering's own window: no key of the system's is pressed), each followed by a
-  rectangle dragged on the page's empty space - the ms until the row shows pressed and the whole page takes the mouse,
+  scenario `g`, one page held long): once a page is done and on show, the Insert key
+  (its WM_HOTKEY POSTED to the lettering's own window: no key of the system's is pressed) - and in a window from before
+  the menus' groups the left pane's add row first; Edit > Add a place to translate the tool does not open, a menu running
+  modal -,
+  each followed by a rectangle dragged on the page's empty space - the ms until the row (where there is one) shows
+  pressed and the whole page takes the mouse,
   which window `WindowFromPoint` gives there, the drag handed over as an "add", the ms until the page has a region of
   the reader's there, and in Reader mode until every click is the viewer's again -, then each way of giving it up (the
-  row again, the key again, a right click); meanwhile who is in front every 50 ms against whether the key is held
+  row again where there is one, the key again, a right click); meanwhile who is in front every 50 ms against whether the key is held
   (read only: the tool moves no foreground) and the hot key's registrations, releases, failures and presses
   (`SeeThrough.counts`);
   each time the
@@ -1127,7 +1130,7 @@ rows' languages.
   spread once a spread was seen; one move at the first spread after a single page) and their sizes, and which
   window `WindowFromPoint` gives on the right pane (the stand-in: click-through), on a control of the left one (the
   pane) and between two of its rows (the stand-in); some 8 s in,
-  the lettering's switch on the left pane is clicked twice by a press and a release POSTED to the pane's own window
+  the left pane's Show translation switch is clicked twice by a press and a release POSTED to the pane's own window
   (no input of the system's: the lettering off and on again), with the time until it changed and the window in front
   looked at every 5 ms meanwhile (the stand-in throughout). The see-through window's reading of the pointer is the
   tool's for the whole run (`capture.seethrough.cursor_pos` put in its place: none, so the real pointer, wherever it
@@ -1154,12 +1157,12 @@ rows' languages.
   changed (`tools/standin_monitors.py`): m, the window where it starts (m0), moved to the other monitor (m1), with its
   middle on the edge the two share (m2), maximised on the second (m3) and back where it started (m4), each place
   with every dialog and menu opened through its own object and measured (the viewer chooser, the region editor,
-  Settings, the Menu and the language list, the GPU box, the legal notice, the book-name dialog, a plate's place
+  Lettering settings, File's menu and the language list, the GPU box, the legal notice, the book-name dialog, a plate's place
   entry: the monitor each lies on against the viewer's, the scale it took), the foreground locked meanwhile and who
   is in front read before and after each; and resize, the window resized as a drag of its edge gives it (the tool's
   own button held from before its first size to after its last, 45 sizes over 1.5 s): narrower (r1; with
   `--editing` the region editor open on the page's first region), wider (r2), taller (r3), by its corner to too little
-  room for the panes beside a spread (r4, then the Menu from a click on the taskbar button, `seethrough.front_tick`),
+  room for the panes beside a spread (r4, then the taskbar button's menu from a click on that button, `seethrough.front_tick`),
   and without a button half the screen (r5), maximised (r6), restored (r7) and by its corner (r8). A sampler looks
   at the stand-in and TASlation's windows every 50 ms (15 ms while the window changes); the report's
   `run.monitors` gives per step the lettering's offset from the client area and its looks at a stale place or

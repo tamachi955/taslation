@@ -175,7 +175,7 @@ class Settings:
     ollama_num_ctx: int = 16384  # the chat translator's context window (0 = server default); PLaMo has its own (8192)
     # How long Ollama keeps the model loaded after a request, in Ollama's own format: a duration ("30m", "2h") or
     # seconds ("0": unloads after every request). Every request carries it; the window's start (`load_model_at_start`)
-    # or else the first line to translate loads the model, and Menu > Release the model now or the window closed
+    # or else the first line to translate loads the model, and Tools > Release the model now or the window closed
     # releases it; "-1": loaded at the start, before the OCR model, and never released (`translate.ollama.never_unloads`).
     ollama_keep_alive: str = "5m"
     # How many of the model's layers Ollama puts on the GPU (its ``num_gpu`` option, for both translators): empty, the
@@ -315,7 +315,8 @@ class Settings:
     # regions take the mouse, the viewer the keys only) | "reader" (Reader mode: every click and the wheel the
     # viewer's); a book's own choice, kept as it is switched, comes first (the Settings dialog's "Start in Reader mode")
     role: str = "translator"
-    # the Insert key adds a text area, as the left pane's Add area does (`ui.see_edit`): held only while the viewer
+    # the Insert key adds a text area, as Edit > Add a place to translate does (`ui.see_edit`): held only while the
+    # viewer
     # is the window in front (`capture.seethrough.SeeThrough.set_add_key`); off, the viewer's (Delete, the only other
     # key TASlation takes, is held while a region is selected in editing whatever this says: `set_delete_key`)
     add_area_key: bool = True
@@ -335,7 +336,7 @@ class Settings:
     # (`capture.seethrough.SeeThrough.set_hover_delay`): 0, at once; HOVER_DELAY_RANGE
     hover_delay_ms: int = 450
     follow: str = "events"  # how the viewer is followed: "events" (Windows: every auto_interval_ms only while the viewer itself is in front, never while neither is) | "poll" (every auto_interval_ms)
-    # whether the window looks for a new version when it starts (`ui.updates`): "off" (the default: only Menu > Help > Check
+    # whether the window looks for a new version when it starts (`ui.updates`): "off" (the default: only Help > Check
     # for updates... asks, when it is chosen) or "daily" (at most once a day, by check_update.py in a process of its
     # own, which asks GitHub for one small file; the window's own process stays offline). install.ps1 asks once.
     update_check: str = "off"
@@ -552,7 +553,8 @@ _ACTIVE_KEY = re.compile(r"^(?P<lead>[ \t]*)(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P<
 _COMMENTED_KEY = re.compile(r"^(?P<lead>[ \t]*)#[ \t]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P<eq>[ \t]*=[ \t]*)(?P<rest>.*)$")
 _TABLE = re.compile(r"^[ \t]*\[\[?[ \t]*(?P<name>[^\]]+?)[ \t]*\]\]?[ \t]*(#.*)?$")
 
-NEW_FILE_HEADER = """# TASlation's settings. Settings... changes the common ones; this file has them all.
+NEW_FILE_HEADER = """# TASlation's settings. Format > Lettering settings..., View > Appearance... and Tools > System...
+# change the common ones; this file has them all.
 # A line that starts with "#" is a note, or a setting left at its default: delete the "#" before a setting
 # to change it. TASlation reads this file when it starts.
 """

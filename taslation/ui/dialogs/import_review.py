@@ -1,5 +1,5 @@
 """What an import of an export file would do, shown before anything is written (`ImportReviewDialog`, opened by the
-Saved translations dialog's Import when there is something to choose: `caches.CachesDialog`): the books the file
+Translation bookshelf's Import when there is something to choose: `caches.CachesDialog`): the books the file
 holds, each with its series, volume, language and pages, and whether it is new here or joins the cache here - all of
 them chosen at first, the reader picks some or all -; a line of counts for the books chosen (pages added, pages
 replaced, the reader's own corrections kept); where the reader corrected translations here that the file has

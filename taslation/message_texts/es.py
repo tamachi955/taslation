@@ -27,9 +27,9 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "cancelado",
     "pipeline.from_cache": "{bubbles:línea mostrada|líneas mostradas} de traducciones anteriores.",
     "pipeline.translated": "{bubbles:línea traducida|líneas traducidas} en {seconds:.0f} s.",
-    "pipeline.to_review": "{review:línea merece|líneas merecen} un vistazo (con Modo lector desactivado, Menú > Revisar...).",
+    "pipeline.to_review": "{review:línea merece|líneas merecen} un vistazo (con Modo lector desactivado, Revisar > Revisar traducciones (página)...).",
     "pipeline.page_error": "{error}",
-    "pipeline.no_content": "No se encontró ninguna página en el visor. Comprueba que el libro esté abierto o usa Definir área... en el Menú.",
+    "pipeline.no_content": "No se encontró ninguna página en el visor. Comprueba que el libro esté abierto o usa Archivo > Establecer a mano el área de lectura...",
     "ollama.unreachable": "TASlation no pudo conectar con el programa de traducción. Pulsa Traducir dentro de un momento; arranca solo.",
     "ollama.model_missing": ("El modelo de traducción {model} no está instalado. Ejecuta install.cmd de nuevo para "
                              "instalarlo."),
@@ -75,8 +75,8 @@ TEMPLATES: dict[str, str] = {
     "rename.same_name": "El libro ya se llama {book}.",
     "store.protected": "Se protegieron {files:archivo guardado|archivos guardados}: desde ahora solo este usuario de Windows puede abrirlos, en este equipo.",
     "store.not_protected": "Aún no se pudieron proteger {files:archivo guardado|archivos guardados}: otro programa los está usando. TASlation lo intentará de nuevo en el próximo inicio.",
-    "store.not_here": "Este usuario de Windows no puede abrir en este equipo {files:archivo guardado|archivos guardados}: se guardaron con otro usuario de Windows o en otro equipo, o están dañados. TASlation nunca los sobrescribe: un libro así empieza de cero, y su archivo se conserva al lado con un nombre nuevo. Para traer aquí las traducciones de un libro, expórtalas donde se guardaron (Menú > Traducciones guardadas... > Exportar (cifrado)...) e importa aquí ese archivo (Importar...).",
-    "store.set_aside": "Este usuario de Windows no puede abrir en este equipo un archivo guardado de este libro: se guardó con otro usuario de Windows o en otro equipo, o está dañado. Se conserva como {path}, y el libro empieza de cero aquí. Para traer aquí sus traducciones, expórtalas donde se guardaron (Menú > Traducciones guardadas... > Exportar (cifrado)...) e importa aquí ese archivo (Importar...).",
+    "store.not_here": "Este usuario de Windows no puede abrir en este equipo {files:archivo guardado|archivos guardados}: se guardaron con otro usuario de Windows o en otro equipo, o están dañados. TASlation nunca los sobrescribe: un libro así empieza de cero, y su archivo se conserva al lado con un nombre nuevo. Para traer aquí las traducciones de un libro, expórtalas donde se guardaron (Archivo > Estantería de traducciones... > Exportar (cifrado)...) e importa aquí ese archivo (Importar...).",
+    "store.set_aside": "Este usuario de Windows no puede abrir en este equipo un archivo guardado de este libro: se guardó con otro usuario de Windows o en otro equipo, o está dañado. Se conserva como {path}, y el libro empieza de cero aquí. Para traer aquí sus traducciones, expórtalas donde se guardaron (Archivo > Estantería de traducciones... > Exportar (cifrado)...) e importa aquí ese archivo (Importar...).",
     # the translation model the target language chooses (translate/models.py, translate/plamo.py)
     "translator.model_missing": "El modelo de traducción para este idioma, {name}, no está instalado. Ejecuta install.cmd de nuevo para instalarlo.",
     "translator.other_model": "El modelo de traducción para este idioma, {name}, no está instalado; por ahora se traduce con {used}. Ejecuta install.cmd de nuevo para instalar {name}.",

@@ -635,9 +635,9 @@ class Tour:
             widget = see_menu.open_viewer(app)
         elif name == "book":
             widget = see_menu.open_book(app)
-        elif name == "settings":
-            app.open_settings()
-            widget = getattr(app, "_settings_dialog", None)
+        elif name == "settings":  # (Format > Lettering settings...: the settings' part most rows are in)
+            app.open_settings("lettering")
+            widget = (getattr(app, "_settings_dialogs", None) or {}).get("lettering")
         elif name == "notice":
             from pathlib import Path
 
@@ -767,10 +767,10 @@ class Tour:
             watch.fake_point = None
 
     def _menu(self, item: dict[str, Any], opener: Callable[[], bool] | None = None) -> None:
-        """The Menu or the list of target languages at the left pane, as its click posts it (`see_menu`; *opener*:
-        another way it comes): measured MENU_LOOK_MS after it is up (Windows' menu window of this process) and ended
-        (`EndMenu`, from Tk's timer that runs while the menu is; Escape posted to the menu's own window after
-        ESC_AFTER_S should it still be up)."""
+        """A group's menu (File) or the list of target languages at the left pane, as its click posts it
+        (`see_menu`; *opener*: another way it comes): measured MENU_LOOK_MS after it is up (Windows' menu window of
+        this process) and ended (`EndMenu`, from Tk's timer that runs while the menu is; Escape posted to the menu's
+        own window after ESC_AFTER_S should it still be up)."""
         from taslation.ui import see_menu
 
         app, row = self.app, item["row"]
@@ -793,7 +793,7 @@ class Tour:
         job = app.after(MENU_LOOK_MS, look)
         t = time.monotonic()
         if opener is None:
-            opener = (lambda: see_menu.popup_at_pane(app)) if item["name"] == "menu" else (
+            opener = (lambda: see_menu.group_at_pane(app, "file")) if item["name"] == "menu" else (
                 lambda: see_menu.languages_at_pane(app))
         opened = opener()
         if not opened:

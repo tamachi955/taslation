@@ -324,7 +324,7 @@ def test_the_new_words_are_in_every_language_of_the_window():
             dlg.MOVE_DOWN, dlg.MIN_SIZE_TIP, dlg.MAX_SIZE_TIP, dlg.READABLE_TIP, review.DIRECTION_TIP]
     keys.append(next(p for _h, ps in help_dialog.TOPICS for p in ps if "Fitting lettering into bubbles" in p))
     assert review.DIRECTION_TIP.endswith("Auto: across, or turned 90° in a tall, narrow bubble where across would "
-                                         "be small (Settings...).")
+                                         "be small (Format > Lettering settings...).")
     for key in keys:
         for code in FEATURE_LANGUAGES:
             text = CATALOGS[code].get(key, "")

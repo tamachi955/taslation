@@ -77,9 +77,9 @@ LATIN_FONTS = ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
 @dataclass(frozen=True)
 class Row:
     """A row of a pane: *name* what a click on it does ("" for none), *text* its words; *kind* "button" (drawn pressed
-    when *on* - its plate in the accent colour: what it began is under way, Add area), "toggle" (a box ticked when
-    *on*), "list" (a button that opens a list - the target languages -, its plate ending in a small arrowhead that
-    says so: `LIST_MARK_PX`; a long text is cut with an ellipsis) or "text" (words only); a row not
+    when *on* - its plate in the accent colour: what it began is under way), "toggle" (a box ticked when *on*), "list"
+    (a button that opens a list - the target languages, or a group's menu: File, Edit, ... -, its plate ending in a
+    small arrowhead that says so: `LIST_MARK_PX`; a long text is cut with an ellipsis) or "text" (words only); a row not
     *enabled* is drawn dim and takes no click; a *warn* row's words are orange (the page that could not be
     translated). *square*: the name of a button at the row's right end, a square plate of the row's height with a
     glyph (`GLYPHS`) and no words ("" for none), dim and taking no click when not *square_enabled*. *lang*: the

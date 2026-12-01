@@ -13,7 +13,7 @@
   and the ms from the viewer's choice to its first show, ``left.first_shown_ms``); the guard's hand-backs, the
   foreground's changes and the see-through window's counts since the line before (``counts``); the times the window
   took outside any page (``loose``).
-* Developer measuring (a source checkout only: `devmeasure.available`): the Menu's cascade Developer measuring
+* Developer measuring (a source checkout only: `devmeasure.available`): Tools' cascade Developer measuring
   (`menu_entries`) - Measure (ticked while on: `switch_on` asks once, in a plain box that says what is kept and where,
   then starts a `devmeasure.Session`; again, `switch_off`), Open the folder, Delete all sessions... (asked first). While
   it is on, the right pane's lasting rows begin with DEV (`seethrough.foot_rows`), the pipeline reads as in normal
@@ -261,7 +261,7 @@ def on(app: Any) -> bool:
 
 
 def menu_entries(app: Any, menu: Any, asking: Callable[[Callable[[], Any]], Callable[[], None]]) -> None:
-    """The Menu's cascade Developer measuring (a source checkout only; nothing in an installed copy): Measure (ticked
+    """Tools' cascade Developer measuring (a source checkout only; nothing in an installed copy): Measure (ticked
     while on), Open the folder, Delete all sessions.... *asking* wraps a command that opens a box (the reader asked)."""
     if not devmeasure.available():
         return
@@ -279,7 +279,7 @@ def menu_entries(app: Any, menu: Any, asking: Callable[[Callable[[], Any]], Call
 
 
 def toggle(app: Any) -> bool:
-    """Measure in the Menu: on when off (asked first), off when on. Whether it is on now."""
+    """Tools > Developer measuring > Measure: on when off (asked first), off when on. Whether it is on now."""
     if on(app):
         switch_off(app)
         return False

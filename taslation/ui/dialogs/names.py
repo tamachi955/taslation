@@ -1,5 +1,5 @@
 """The names rendered in more than one way in the pages read (`NamesDialog`, from the band above the page or
-Menu > Names rendered in more than one way...): each name as the Japanese writes it, its renderings and how many
+Review > Check name spellings...): each name as the Japanese writes it, its renderings and how many
 lines hold each (`taslation.name_variants`). The reader picks one rendering, or types one, and Apply changes the
 lines with another rendering to it (only lines whose Japanese has the name) and keeps it in the series sheet when
 that box is ticked; Take back undoes both. Nothing is changed before Apply, and one name at a time.
@@ -36,7 +36,7 @@ class NamesDialog(tk.Toplevel):
                  on_apply: Callable[[NameVariants, str, bool], bool], on_take_back: Callable[[NameVariants], bool],
                  chosen: dict[str, str] | None = None):
         super().__init__(master)
-        self.title(_("Names rendered in more than one way"))
+        self.title(_("Check name spellings"))
         self.transient(master)
         self.variants = list(variants)
         self.on_apply, self.on_take_back = on_apply, on_take_back

@@ -111,7 +111,7 @@ What the PLaMo Community License, as revised on November 9, 2026, means here, in
 * the user is responsible for having the rights, permissions and consents needed for what they put into it and for
   what comes out, and the licence gives no licence to anyone else's rights in them (article 9): the agreement step
   says so; for a book, that is what the legal notice is about;
-* "Built with PLaMo" is shown where TASlation is described: Menu > Help > About TASlation and the README. Article 4 asks it,
+* "Built with PLaMo" is shown where TASlation is described: Help > About TASlation and the README. Article 4 asks it,
   with a copy of the licence and "PLaMo" in a model's name, of whoever provides the model or a model made from it to
   others (since the revision, no longer of whoever provides outputs). TASlation provides neither, as each computer
   downloads the file from Hugging Face itself, and keeps the credit all the same;

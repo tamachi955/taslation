@@ -28,9 +28,9 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "geannuleerd",
     "pipeline.from_cache": "{bubbles:regel|regels} getoond uit eerdere vertalingen.",
     "pipeline.translated": "{bubbles:regel|regels} vertaald in {seconds:.0f} s.",
-    "pipeline.to_review": "{review:regel is|regels zijn} een blik waard (zet Lezersmodus uit, dan Menu > Nakijken...).",
+    "pipeline.to_review": "{review:regel is|regels zijn} een blik waard (zet Lezersmodus uit, dan Nakijken > Vertalingen controleren (pagina)...).",
     "pipeline.page_error": "{error}",
-    "pipeline.no_content": "Geen pagina gevonden in de viewer. Controleer of het boek open is, of gebruik Gebied instellen... in het Menu.",
+    "pipeline.no_content": "Geen pagina gevonden in de viewer. Controleer of het boek open is, of gebruik Bestand > Leesgebied handmatig instellen...",
     "ollama.unreachable": "TASlation kon het vertaalprogramma niet bereiken. Druk zo meteen op Vertalen; het start vanzelf.",
     "ollama.model_missing": ("Het vertaalmodel {model} is niet geïnstalleerd. Voer install.cmd opnieuw uit om het te "
                              "installeren."),
@@ -77,8 +77,8 @@ TEMPLATES: dict[str, str] = {
     "rename.same_name": "Het boek heet al {book}.",
     "store.protected": "{files:bewaard bestand|bewaarde bestanden} beveiligd: voortaan kan alleen deze Windows-gebruiker ze openen, op deze computer.",
     "store.not_protected": "Nog niet beveiligd: {files:bewaard bestand|bewaarde bestanden}, geopend door een ander programma. TASlation probeert het bij de volgende start opnieuw.",
-    "store.not_here": "Deze Windows-gebruiker kan {files:bewaard bestand|bewaarde bestanden} op deze computer niet openen: bewaard door een andere Windows-gebruiker of op een andere computer, of beschadigd. TASlation overschrijft ze nooit: zo'n boek begint opnieuw, en het bestand blijft ernaast staan onder een nieuwe naam. Om de vertalingen van een boek hierheen te halen, exporteert u ze waar ze bewaard zijn (Menu > Bewaarde vertalingen... > Exporteren (versleuteld)...) en importeert u dat bestand hier (Importeren...).",
-    "store.set_aside": "Deze Windows-gebruiker kan een bewaard bestand van dit boek op deze computer niet openen: het is bewaard door een andere Windows-gebruiker of op een andere computer, of het is beschadigd. Het blijft bewaard als {path}, en het boek begint hier opnieuw. Om de vertalingen hierheen te halen, exporteert u ze waar ze bewaard zijn (Menu > Bewaarde vertalingen... > Exporteren (versleuteld)...) en importeert u dat bestand hier (Importeren...).",
+    "store.not_here": "Deze Windows-gebruiker kan {files:bewaard bestand|bewaarde bestanden} op deze computer niet openen: bewaard door een andere Windows-gebruiker of op een andere computer, of beschadigd. TASlation overschrijft ze nooit: zo'n boek begint opnieuw, en het bestand blijft ernaast staan onder een nieuwe naam. Om de vertalingen van een boek hierheen te halen, exporteert u ze waar ze bewaard zijn (Bestand > Boekenkast met vertalingen... > Exporteren (versleuteld)...) en importeert u dat bestand hier (Importeren...).",
+    "store.set_aside": "Deze Windows-gebruiker kan een bewaard bestand van dit boek op deze computer niet openen: het is bewaard door een andere Windows-gebruiker of op een andere computer, of het is beschadigd. Het blijft bewaard als {path}, en het boek begint hier opnieuw. Om de vertalingen hierheen te halen, exporteert u ze waar ze bewaard zijn (Bestand > Boekenkast met vertalingen... > Exporteren (versleuteld)...) en importeert u dat bestand hier (Importeren...).",
     # the translation model the target language chooses (translate/models.py, translate/plamo.py)
     "translator.model_missing": "Het vertaalmodel voor deze taal, {name}, is niet geïnstalleerd. Voer install.cmd opnieuw uit om het te installeren.",
     "translator.other_model": "Het vertaalmodel voor deze taal, {name}, is niet geïnstalleerd; voorlopig wordt met {used} vertaald. Voer install.cmd opnieuw uit om {name} te installeren.",

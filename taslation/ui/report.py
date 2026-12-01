@@ -1,4 +1,4 @@
-"""A report of what TASlation knows of the page on show, for a person to paste where they ask for help: Menu > Copy a
+"""A report of what TASlation knows of the page on show, for a person to paste where they ask for help: File > Copy a
 report (the whole page), Copy a report of the chosen regions and Copy a report with this region's text (editing, with
 regions chosen: `menu_entries`), and the region editor's Copy a report of this region (`EditBubbleDialog`'s
 *on_report*). After copying, the right pane says how many lines went to the clipboard (`COPIED`).
@@ -14,7 +14,7 @@ then, while the session's analysis log is on (`taslation.analysis`, a source che
 Numbers and states only: no text of the page, no title (of the book, of the viewer's window), no name of a file of
 the reader's, no pixels; every value passes `errorlog.scrub` (characters beyond ASCII as ``…``, paths as ``<path>``),
 and the first line says so (`HEAD`). Only the person's own act adds the reading and the translation of the one region
-reported (*with_text*: the editor's With this region's text, the Menu's Copy a report with this region's text), never
+reported (*with_text*: the editor's With this region's text, File's Copy a report with this region's text), never
 another region's, and the first line says that instead (`HEAD_WITH_TEXT`). Nothing is written to disk or sent anywhere:
 the text goes to the clipboard alone (`copy_report`). Gathered when asked, from what the window keeps anyway - the
 see-through window's last look (`SeeThrough.report_facts`, `why_not_shown`; `seethrough.unshown` and the per-region
@@ -833,17 +833,17 @@ def copy_report(app: Any, regions: Iterable[Any] | None = None, with_text: bool 
     return n
 
 
-def menu_entries(app: Any, menu: Any) -> None:
-    """The Menu's report entries: Copy a report (the page on show); while editing with regions chosen, Copy a report of
-    the chosen regions, and with one chosen, Copy a report with this region's text. No dialog: the foreground goes
-    back to the viewer as the menu ends."""
-    from . import see_edit
+def menu_entries(app: Any, menu: Any, chosen: Sequence[Any] = ()) -> None:
+    """File's report entries (`groups.file_entries`): Copy a report (the page on show), Copy a report of the chosen
+    regions - greyed unless regions are chosen while editing (*chosen*: those, as the menu was built) - and Copy a
+    report with this region's text, greyed unless one alone is. Each takes the regions chosen as it acts: none left
+    by then (the page changed while the menu was up), the page's report with no region's text (`report_text`). No
+    dialog: the foreground goes back to the viewer as the menu ends."""
     from .translator import chosen_regions
 
     menu.add_command(label=_(COPY_REPORT), command=lambda: copy_report(app))
-    chosen = chosen_regions(app) if _get(lambda: see_edit.on(app), False) else []
-    if chosen:
-        menu.add_command(label=_(COPY_CHOSEN), command=lambda: copy_report(app, chosen_regions(app)))
-    if len(chosen) == 1:
-        menu.add_command(label=_(COPY_WITH_TEXT),
-                         command=lambda: copy_report(app, chosen_regions(app)[:1], with_text=True))
+    menu.add_command(label=_(COPY_CHOSEN), command=lambda: copy_report(app, chosen_regions(app)),
+                     state="normal" if chosen else "disabled")
+    menu.add_command(label=_(COPY_WITH_TEXT),
+                     command=lambda: copy_report(app, chosen_regions(app)[:1], with_text=True),
+                     state="normal" if len(chosen) == 1 else "disabled")

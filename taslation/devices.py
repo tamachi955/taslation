@@ -1,7 +1,7 @@
 """What each stage of a page runs on - detection, OCR, the translator and the erase - "GPU (its name)" or "CPU", the
 models that run there by their public names (`StageDevice.models`, with a short note where there is something to say),
 and how many seconds a page took there on the last pages lettered (`StageTimes`: numbers alone, kept in
-``<state dir>/timings.json`` when the window closes). Settings... > System shows where and what
+``<state dir>/timings.json`` when the window closes). Tools > System... shows where and what
 (`ui.dialogs.system_page`), `taslation doctor` prints all of it (`lines`), and Copy a report gives the seconds
 (``stage_seconds``, `ui.report`).
 

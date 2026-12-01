@@ -226,8 +226,8 @@ SCENES: tuple[Scene, ...] = (
           follows=cites(MANUAL, "TASlation's controls and indicators lie in two panes on the viewer's ground beside "
                                 "the page, at the left and right edges of the capture area",
                         "**The left pane** holds the controls",
-                        "**The right pane** (while \"Indicators\" is on) shows, at its top, the bubble last under the "
-                        "pointer")),
+                        "**The right pane** (while \"View > Indicators\" is on) shows, at its top, the bubble last "
+                        "under the pointer")),
     Scene("foot", "The right pane's foot",
           "The foot of the right pane keeps its rows in their places: how far the page on show is, the mode, where "
           "the translator runs and the viewer followed.", 4.0, present=panes_present,
@@ -246,11 +246,11 @@ SCENES: tuple[Scene, ...] = (
           "Rest the pointer on a bubble: its lettering gives way to the original lettering in its place, and the right "
           "pane shows that bubble's Japanese and its translation.", 7.0, present=panes_present,
           follows=cites(MANUAL, "Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 milliseconds "
-                                "by default; \"Delay under the pointer\" in \"Settings...\", 0 to 3000, 0 at once) its "
-                                "lettering gives way to the original lettering in its place.",
-                        "With \"Indicators\" on, the right pane shows that bubble at its top: \"Copy the Japanese\", "
-                        "\"Copy the translation\" and \"Ask again\", then its Japanese and its translation (up to five "
-                        "lines each).")),
+                                "by default; \"Delay under the pointer\" in \"View > Appearance...\", 0 to 3000, 0 at "
+                                "once) its lettering gives way to the original lettering in its place.",
+                        "With \"View > Indicators\" on, the right pane shows that bubble at its top: \"Copy the "
+                        "Japanese\", \"Copy the translation\" and \"Ask again\", then its Japanese and its translation "
+                        "(up to five lines each).")),
     Scene("edit", "Editing",
           "Uncheck Reader mode to edit. A click on a box selects it, with its corner handles; a double click opens "
           "the region editor beside it. Drag a box to move it; a click on its number opens a field for its place in "
@@ -1378,7 +1378,7 @@ def scenes_program(director: Any, run: Run) -> Iterator[Any]:
         raise SceneFailed("a side pane has no room beside the page")
     run.begin("panes")
     yield 0.3
-    for name in ("translate", "auto", "language", "lettering", "indicators", "edit"):
+    for name in ("translate", "auto", "language", "lettering", "edit"):  # (the left pane's controls above the groups)
         at = pane_point(app, o, "left", name)
         if at is not None:
             yield from glide(run, at[0], 0.35)

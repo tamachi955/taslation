@@ -96,7 +96,7 @@ log lines (log.txt); and the kind of each key pressed and the presses and wheel 
 was in front (input.jsonl: the kind of key only, never a character).
 
 These files hold pages of your books and their text: keep them private. Delete a session's folder, or this whole
-folder, at any time (Menu > Developer measuring > Delete all sessions..., or tools/dev_measure.py).
+folder, at any time (Tools > Developer measuring > Delete all sessions..., or tools/dev_measure.py).
 """
 
 # the keys recorded by name; every other key is "other" (`key_kind`)

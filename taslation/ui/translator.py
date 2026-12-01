@@ -52,9 +52,9 @@ DIRECTION_CYCLE = ("", "down", "up", "stacked")
 # does not install. Where it is missing the editor says so once (ui.json SPELLING_SAID), and where the setting is
 # turned off - no command line, never anything online
 SPELLING_OFF = ("Spelling is not checked: the spellcheck setting is on, but the word lists it needs are an optional "
-                "extra that TASlation does not install. To turn the setting off, open Settings..., press Open "
-                "settings file and change spellcheck = true to spellcheck = false; it applies at the next start. This "
-                "is said only once.")
+                "extra that TASlation does not install. To turn the setting off, choose Tools > Open settings file "
+                "and change spellcheck = true to spellcheck = false; it applies at the next start. This is said only "
+                "once.")
 SPELLING_SAID = "spelling_unavailable_said"
 # the editor of a region whose translation was reused from an identical line before it (`linememo`), not asked for
 REUSED_NOTE = "This translation was reused from an earlier identical line; the model was not asked. Ask again gives a fresh one."
@@ -85,17 +85,17 @@ MADE_AGAIN = {"edit": "Edit made again.", "move": "Move made again.", "resize": 
 REREAD_KINDS = frozenset({"add", "skip", "order", "again"})
 # Finish order: the order the reader clicked stored (`SelectionMixin._order_taken`: the lines whose context changed
 # translated again), as a place typed on a plate or Place in reading order... is ({total}: the regions clicked)
-ORDER_SAVED = "Reading order saved for {total} region(s). Menu > Undo takes it back."
+ORDER_SAVED = "Reading order saved for {total} region(s). Edit > Undo takes it back."
 ORDER_SAVED_ASKED = ("Reading order saved for {total} region(s); {n} line(s) after the first change translated again. "
-                     "Menu > Undo takes it all back.")
+                     "Edit > Undo takes it all back.")
 PREVIEW_POLL_MS = 40  # how often the window looks for the editor's preview, while one is being lettered
 NO_REGION = "This region is no longer on the page: nothing was changed."
 # a rendering changed in the series sheet: the offer to give the lines already translated the new one, its buttons,
 # and what is said once it is done
-SHEET_OFFER = "{n} line(s) already translated use the series sheet's earlier rendering ({changes}). Give them the new one? Menu > Undo takes it back."
+SHEET_OFFER = "{n} line(s) already translated use the series sheet's earlier rendering ({changes}). Give them the new one? Edit > Undo takes it back."
 SHEET_APPLY = "Apply to the {n} line(s)"
 SHEET_LEAVE = "Leave them as they are"
-SHEET_APPLIED = "Applied to {n} translated line(s) on {pages} page(s). Menu > Undo takes it back."
+SHEET_APPLIED = "Applied to {n} translated line(s) on {pages} page(s). Edit > Undo takes it back."
 # "Translate again" on a page with lines the person corrected (`CachedBubble.edited`): the question and its box to
 # tick (`locales.features.corrections`)
 AGAIN_KEEPS = ("Translate this page again? Its present translations are replaced, but for the {n} line(s) you "
@@ -104,12 +104,12 @@ REPLACE_MINE_TOO = "Replace the lines I corrected too"
 # ... and when other volumes of the series use the earlier rendering too (`_ask_sheet_renames`): under the offer, the
 # volumes with their lines and the box that takes them too (with its button); or the offer for them alone
 SHEET_OTHERS_TOO = ("Other volumes of the series use it too:\n{volumes}\n\nTick the box to give them the new one as "
-                    "well. They are saved at once, and Menu > Undo does not reach them; a copy of each file as it was is kept "
+                    "well. They are saved at once, and Edit > Undo does not reach them; a copy of each file as it was is kept "
                     "beside it (<file>.before-replace.<date>.json). To take it back, change the rendering back here and "
                     "apply it to all volumes, or put that copy back.")
 SHEET_GIVE = "Give them the new one"
 SHEET_OTHERS_ONLY = ("No line of this book uses the series sheet's earlier rendering ({changes}), but other volumes of "
-                     "the series do:\n{volumes}\n\nGive them the new one? They are saved at once, and Menu > Undo does not "
+                     "the series do:\n{volumes}\n\nGive them the new one? They are saved at once, and Edit > Undo does not "
                      "reach them; a copy of each file as it was is kept beside it (<file>.before-replace.<date>.json). "
                      "To take it back, change the rendering back here, or put that copy back.")
 SHEET_WAIT_MS = 300  # how often the offer looks whether the window is free (a page at work) or the cache is open
@@ -154,8 +154,8 @@ def shift_held(event: Any) -> bool:
 def chosen_regions(window: Any) -> list[Any]:
     """The regions selected on the page in translator mode: the selected one (`_chosen_region`, the one the editor
     opens on) first, then those Shift+click added (`_also_chosen`) that are still on the page on show; none while
-    nothing is selected. With several, Drop the chosen regions, Text direction, Paste format, a drag and the Menu's
-    Page > Set kind... and Set text size... act on all of them, each as one change (`selection`)."""
+    nothing is selected. With several, Drop the chosen regions, Text direction, Paste format, a drag and
+    Format > Set kind... and Set text size... act on all of them, each as one change (`selection`)."""
     primary = getattr(window, "_chosen_region", None)
     if primary is None:
         return []
@@ -486,9 +486,9 @@ class TranslatorMixin:
     # ------------------------------------------------------------------ the tools
     def _build_translator_tools(self, parent: tk.Misc) -> None:
         """Translator mode's strip under the hidden toolbar: its tools in groups (reading order, skip page, translate
-        again; book settings, series sheet, review, my corrections, lines to review; find and replace, the selected
-        region's text direction, undo, redo), never seen - the Menu has them while editing (`see_edit`) -, kept for
-        the state they hold (`_sync_tools`, enabled in the Translator role)."""
+        again; book settings, series dictionary; the checks of the page, corrected translations, the checks of the whole
+        book; find and replace, the selected region's text direction, undo, redo), never seen - the groups have them
+        while editing (`see_edit`) -, kept for the state they hold (`_sync_tools`, enabled in the Translator role)."""
         strip = ttk.Frame(parent)
         ttk.Separator(strip, orient="horizontal").pack(fill="x", padx=8)
         tools = FlowBar(strip, gap=TOOLBAR_GAP)
@@ -499,12 +499,13 @@ class TranslatorMixin:
                    (_("Translate again"), self.retranslate_page,
                     _("Replace this page's kept translations with new ones."))),
                   ((_("Book settings..."), self.open_book_settings, _("Settings that apply to this book only.")),
-                   (_("Series sheet..."), self.open_glossary,
-                    _("The names, terms and style the translations of this series keep to.")),
-                   (_("Review..."), self.open_review, _("List the text areas of this page that are worth a look.")),
-                   (_("My corrections..."), self.open_corrections,
+                   (_("Series dictionary..."), self.open_glossary,
+                    _("The names, terms and style the translations of this series keep to."))),
+                  ((_("Check translations (page)..."), self.open_review,
+                    _("List the text areas of this page that are worth a look.")),
+                   (_("Corrected translations..."), self.open_corrections,
                     _("List the translations you corrected in this book, page by page.")),
-                   (_("Lines to review..."), self.open_lines_to_review,
+                   (_("Check translations (whole book)..."), self.open_lines_to_review,
                     _("List the lines of the whole book that are worth a look, page by page."))),
                   ((_("Find and replace..."), self.open_find_replace,
                     _("Search this book's translations and replace a word on every page.")),
@@ -574,7 +575,7 @@ class TranslatorMixin:
             self._ordering = []
             self._chosen_region = None
             self._label_order(_("Finish order"))
-            self.say("Reading order: click the bubbles in the order they are read, then choose Finish order in the Menu.")
+            self.say("Reading order: click the bubbles in the order they are read, then choose Edit > Finish order.")
             self._redisplay()
             return
         ordered = self._ordering
@@ -588,7 +589,7 @@ class TranslatorMixin:
         if pipeline.set_reading_order(result, ordered):
             self._order_taken(result, shown, before, ORDER_SAVED, ORDER_SAVED_ASKED, {"total": len(ordered)})
             return
-        self.say("Give the book a name first (Menu > Series and Volume...).")  # (nothing kept under no book's name)
+        self.say("Give the book a name first (File > Series and Volume...).")  # (nothing kept under no book's name)
         self._redisplay()
 
     def _kept_at_once(self, kind: str, result: Any, before: list) -> Step:
@@ -638,7 +639,7 @@ class TranslatorMixin:
             else:
                 self._jobs.put(lambda: self._post("status", key="Page no longer skipped."))
         else:  # nothing can be kept under a name that names no book
-            self.say("Give the book a name first (Menu > Series and Volume...).")
+            self.say("Give the book a name first (File > Series and Volume...).")
 
     def retranslate_page(self) -> None:
         """Translator mode's "Translate again": the page is translated again with the premises as they
@@ -1508,7 +1509,7 @@ class TranslatorMixin:
         self._review = ReviewDialog(self, rows, on_edit=self._open_editor)
 
     def open_corrections(self) -> None:
-        """Translator mode's "My corrections...": the translations the person wrote in the book of the Book field,
+        """Review > Corrected translations...: the translations the person wrote in the book of the Book field,
         page by page (`dialogs.corrections.CorrectionsDialog`), from its cache alone; the list already open is made
         again and brought to the front. Selecting a row only says its page: nothing goes to the viewer."""
         from .dialogs import corrections
@@ -1516,11 +1517,11 @@ class TranslatorMixin:
         self._open_book_list("_corrections", lambda: corrections.CorrectionsDialog(self, self._correction_rows))
 
     def open_lines_to_review(self) -> None:
-        """Translator mode's "Lines to review...": every line of the book of the Book field worth a look, page by page
-        (`dialogs.review_list.LinesToReviewDialog`: flagged as it was translated, or with a note for the reader), from
-        its cache alone, with what the checks of the lettering found on the page on show; as "My corrections", the
-        list already open is made again and brought to the front, and selecting a row only says its page: nothing goes
-        to the viewer."""
+        """Review > Check translations (whole book)...: every line of the book of the Book field worth a look, page by
+        page (`dialogs.review_list.LinesToReviewDialog`: flagged as it was translated, or with a note for the reader),
+        from its cache alone, with what the checks of the lettering found on the page on show; as "Corrected
+        translations", the list already open is made again and brought to the front, and selecting a row only says its
+        page: nothing goes to the viewer."""
         from .dialogs import review_list
 
         self._open_book_list("_to_review", lambda: review_list.LinesToReviewDialog(self, self._review_list_rows))
@@ -1543,8 +1544,8 @@ class TranslatorMixin:
             self._jobs.put(lambda: (self._ensure_cache(book, model, language), self._post("find")))
 
     def _correction_rows(self) -> list[Any] | None:
-        """The rows of "My corrections" (`BookCache.corrections`): of the cache of the book and language in the boxes
-        (`ReplaceMixin._book_cache`); none while it is being opened; None while the Book field names no book."""
+        """The rows of "Corrected translations" (`BookCache.corrections`): of the cache of the book and language in the
+        boxes (`ReplaceMixin._book_cache`); none while it is being opened; None while the Book field names no book."""
         book = self.book_var.get().strip()
         if not book or generic_book_name(book):
             return None
@@ -1552,9 +1553,9 @@ class TranslatorMixin:
         return cache.corrections() if cache is not None else []
 
     def _review_list_rows(self) -> list[Any] | None:
-        """The rows of "Lines to review" (`review_list.book_lines`): of the cache of the book and language in the
-        boxes, with what the checks of the lettering found on the page on show when it is a page of that cache
-        (`review_list.with_lettering`; those are kept nowhere); none while it is being opened; None while the Book
+        """The rows of "Check translations (whole book)" (`review_list.book_lines`): of the cache of the book and
+        language in the boxes, with what the checks of the lettering found on the page on show when it is a page of that
+        cache (`review_list.with_lettering`; those are kept nowhere); none while it is being opened; None while the Book
         field names no book."""
         from .dialogs.review_list import book_lines, with_lettering
 
@@ -1573,7 +1574,7 @@ class TranslatorMixin:
 
     def _refresh_corrections(self) -> None:
         """The translations may have changed (a page's result, an edit, a replacement, its undo): the open lists of
-        the book's lines - "My corrections", "Lines to review" - are made again."""
+        the book's lines - "Corrected translations", "Check translations (whole book)" - are made again."""
         for attr in ("_corrections", "_to_review"):
             shown = getattr(self, attr, None)
             try:
@@ -1599,7 +1600,7 @@ class TranslatorMixin:
         if self.role_var.get() != "translator" or self.pipeline is None or self.busy:
             return
         if self._ordering is not None:
-            self.say("Reading order: click the bubbles in the order they are read, then choose Finish order in the Menu.")
+            self.say("Reading order: click the bubbles in the order they are read, then choose Edit > Finish order.")
             return
         result, pipeline = self.last_result, self.pipeline
         wide = self.history.book_step(owner(pipeline), undone=not back)
@@ -1681,7 +1682,7 @@ class TranslatorMixin:
             return
         result, pipeline = self.last_result, self.pipeline
         if pipeline.annotations is None:
-            self.say("Could not record the rectangle: give the book a name first (Menu > Series and Volume...).")
+            self.say("Could not record the rectangle: give the book a name first (File > Series and Volume...).")
             return
         if not result.units:
             return
@@ -1723,7 +1724,7 @@ class TranslatorMixin:
                 step.begin(pipeline, [region])
                 ok = pipeline.move_region(result, region, box, progress=lambda m: self._post("progress", text=m))
                 if not ok:
-                    self._post("status", key="Could not record the rectangle: give the book a name first (Menu > Series and Volume...).")
+                    self._post("status", key="Could not record the rectangle: give the book a name first (File > Series and Volume...).")
                 step.settle(pipeline, ok)
                 self._post("result", result=result)
             finally:
@@ -1771,7 +1772,7 @@ class TranslatorMixin:
                     pipeline.set_reader_note(result, region, reader_note)
                 if isinstance(style, RegionStyle) and style != (getattr(region, "style", None) or RegionStyle()):
                     if not pipeline.set_region_style(result, region, style):  # before the page is lettered again
-                        self._post("status", key="Could not store the formatting: give the book a name first (Menu > Series and Volume...).")
+                        self._post("status", key="Could not store the formatting: give the book a name first (File > Series and Volume...).")
                 # the part of the translation set larger, as the editor has it (an editor of before: as it follows)
                 large = data["large"] if "large" in data else ...
                 if text and text != region.translated_text:
@@ -1780,7 +1781,7 @@ class TranslatorMixin:
                     # as it came ("asked")
                     if not pipeline.set_translation(result, region, text, edited=not data.get("asked"),
                                                     **({} if large is ... else {"large": large})):
-                        self._post("status", key="Could not keep the translation: give the book a name first (Menu > Series and Volume...).")
+                        self._post("status", key="Could not keep the translation: give the book a name first (File > Series and Volume...).")
                         pipeline.rerender(result)  # the page as it is stored, not as the editor's preview showed it
                     else:
                         changes = rendering_changes(pipeline.check_sheet(), region.source_text, old, text, region.speaker)
@@ -1789,7 +1790,7 @@ class TranslatorMixin:
                 elif (text and large is not ... and large != getattr(region, "large", None)
                       and hasattr(pipeline, "set_large")):  # only the part set larger changed: the text stays whose it is
                     if not pipeline.set_large(result, region, large):
-                        self._post("status", key="Could not keep the translation: give the book a name first (Menu > Series and Volume...).")
+                        self._post("status", key="Could not keep the translation: give the book a name first (File > Series and Volume...).")
                         pipeline.rerender(result)
                 else:
                     pipeline.rerender(result)
@@ -1826,7 +1827,7 @@ class TranslatorMixin:
                 step.settle(pipeline, ok)
                 self._post("result", result=result, edited=True)
                 if ok:
-                    self._post("status", key="Region dropped; Menu > Undo brings it back.")
+                    self._post("status", key="Region dropped; Edit > Undo brings it back.")
             finally:
                 if step.state == "pending":
                     step.state = "failed"

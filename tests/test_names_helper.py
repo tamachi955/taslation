@@ -229,12 +229,13 @@ def test_nothing_is_asked_while_the_window_is_at_work(window, cache):
 def test_the_band_offers_the_names_the_pages_found():
     source = inspect.getsource(status)
     assert '"{n} name(s) rendered in more than one way in the pages read so far."' in source
-    assert '_("Review names..."), self.review_names' in source
+    assert '_("Check name spellings..."), self.review_names' in source  # (Review's entry, worded once)
     assert "keep_page_found" in inspect.getsource(jobs)
-    from taslation.ui import see_menu  # (the Menu: the left pane's and the taskbar button's, since 2.0.0)
+    from taslation.ui import groups  # (Review: the left pane's row and the taskbar button's cascade)
 
-    assert ('_("Names rendered in more than one way..."), command=_asking(app, app.review_names)'
-            in inspect.getsource(see_menu.build))
+    assert groups.NAME_SPELLINGS == "Check name spellings..."
+    assert ('_(NAME_SPELLINGS), command=asking(app, lambda: app.review_names())'
+            in inspect.getsource(groups.review_entries))
 
 
 # ------------------------------------------------------------------ the dialog

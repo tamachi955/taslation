@@ -1,5 +1,5 @@
 """The window's strings for why the OCR readers run where they do (`devices.OCR_NOTES`: the short note under the
-readers' names on Tools > Settings... > System, also printed by ``taslation doctor``): the GPU's memory is too small
+readers' names on Tools > System..., also printed by ``taslation doctor``): the GPU's memory is too small
 for all of TASlation's parts (the card's capacity, judged once at the start: `taslation.ocr.place`), its room is not
 known, the GPU failed, its memory was let go, or the setting says so. ``ocr_runs_on`` is the setting's own name, kept
 as it is.

@@ -6,11 +6,11 @@ where no window lies over it - and the viewer the keys alone.
 
 * `start` makes the see-through window at the window's start (Windows; and asks the capture for frames up to every
   `wgc.FAST_UPDATE_MS`); where it cannot be made the program says so and ends (`could_not_start`); `close` ends it. `tick` (every TICK_MS) tells it which viewer to lie over and
-  hands it the page's patches when they changed (`present`; `_redisplay` asks for that too). The mode's keys are
-  Insert, held only while the viewer is in front and only while ``Settings.add_area_key`` is on (`tick`:
-  `SeeThrough.set_add_key`; Add area, `see_edit`), and Delete, held only while a region is selected in editing
-  (`see_edit.tick`: `SeeThrough.set_delete_key`): every other key goes to the viewer, and the lettering is hidden
-  and shown again with the left pane's switch.
+  hands it the page's patches when they changed (`present`; `_redisplay` asks for that too). The mode's keys are Insert,
+  held only while the viewer is in front and only while ``Settings.add_area_key`` is on (`tick`:
+  `SeeThrough.set_add_key`; Add a place to translate, `see_edit`), and Delete, held only while a region is selected in
+  editing (`see_edit.tick`: `SeeThrough.set_delete_key`): every other key goes to the viewer, and the lettering is
+  hidden and shown again with the left pane's switch.
 * The patches are where the lettered page differs from the frame it was read from - the page filling in (drafts,
   then the final page) and the last translated page -, made by a thread of their own once per change of the page
   (`Patcher`; the Tk thread only notes the change, `present`) and handed over as immutable arrays. Whether a patch
@@ -33,14 +33,14 @@ where no window lies over it - and the viewer the keys alone.
   it must (`note_frame` keeps the page box at rest, the area's columns, the steady band and the ground's colour),
   LEFT the controls - Translate (Stop while a page can be stopped) with, at the row's right end, a square button drawn
   as a circular arrow that has the page on show translated again (`_again`: the window's Translate again, its lines
-  asked of the translator anew; dim until a page was lettered and while the window's Translate is), Auto, the target
-  language (a click lists every target language at the pane's right side, `see_menu.languages_at_pane`; one clicked
-  there is taken at once, `take_language`), the lettering's switch, the indicators' switch (kept in the settings
-  file: ``see_through_indicators``), Reader mode (with TASlation's window hidden; unchecked, the page's regions are
-  edited on the overlay, `see_edit`), Add area (a text area drawn on the page, editing or in Reader mode:
-  `see_edit.toggle_adding`; pressed while one is to be added; "(Insert)" while that key adds one), Settings...,
-  Menu (`see_menu`: what the hidden root's controls offer that still means something here, Set area... among it),
-  Quit -,
+  asked of the translator anew; dim until a page was lettered and while the window's Translate is), Auto-translate,
+  the target language (a click lists every target language at the pane's right side, `see_menu.languages_at_pane`;
+  one clicked there is taken at once, `take_language`), Show translation (the lettering's switch), Reader mode
+  (with TASlation's window hidden; unchecked, the page's regions are edited on the overlay, `see_edit`), then a row
+  for each group of the menus -
+  File, Edit, Format, View, Review, Tools, Help (`groups`: a click opens the group's menu beside the row,
+  `see_menu.group_at_pane`; the indicators' switch is in View, Add a place to translate in Edit, the Settings dialog's
+  parts in Format, View and Tools, Quit in File) -,
   RIGHT the indicators, a column as high as the steady band (`panes.render_column`) by one rule: what changes
   above, what lasts below (`right_rows`). From the top: the bubble last under the pointer (`bubble_rows`: Copy the
   Japanese, Copy the translation and Ask again, then its Japanese and its translation; kept once the pointer has
@@ -53,7 +53,7 @@ where no window lies over it - and the viewer the keys alone.
   (lines lettered of the lines read; its room kept while none fills in), the mode (editing or Reader mode), where
   the translator runs (the readers too where they run elsewhere), the viewer followed (its title shortened in the
   middle), and the target language with the book where the band has room (`foot_rows`) - the window's words as they
-  are: they name the panes' controls and the Menu's entries, no key. The right pane takes a click on the block's
+  are: they name the panes' controls and the menus' entries, no key. The right pane takes a click on the block's
   plates alone; with the indicators switched off the block goes with them. `panes_tick` (every TICK_MS) acts on the
   clicks on the panes and draws a pane again only when what it says changed. A pane that would come near the page
   hides (`panes.place`); the right one leaves the bubble's block out where it does not fit with the foot.
@@ -70,8 +70,8 @@ where no window lies over it - and the viewer the keys alone.
   minimised one at once, `_unmapped`, without activating it). Whenever the window is in front (`front_tick`): a
   dialog of its own on show comes to the front instead; else, the reader having clicked the button (the pointer on
   a taskbar or a button's thumbnails, `capture.seethrough.shell_at`, and no dialog nor menu of TASlation's gone just
-  before, CLOSED_S), the viewer chooser while no viewer is chosen, the Menu with the left pane's controls, Settings...
-  and Quit at the pointer while the left pane has no room beside the page (`see_menu.popup`, "button"); and
+  before, CLOSED_S), the viewer chooser while no viewer is chosen, a menu with the left pane's controls and the
+  seven groups at the pointer while the left pane has no room beside the page (`see_menu.popup`, "button"); and
   otherwise the foreground goes back to the viewer (`hand_back`: a dialog of its own closed, a menu ended, the button
   clicked with the panes on the screen). Its dialogs come up alone, over the viewer (`dialog_centre`,
   `layout.dialog_area`), on the viewer's monitor (`layout.book_monitor`); one the reader asked for (from a pane, the
@@ -124,6 +124,7 @@ from ..capture import wgc
 from ..i18n import _
 from ..i18n import current as ui_language
 from ..render.lettering import strip_marks
+from . import groups
 from .constants import PICK_AGAIN, PICK_NO_PAGE, TAB_AWAY, TAB_WAITING
 
 log = logging.getLogger(__name__)
@@ -435,10 +436,10 @@ def front_tick(app: Any, clicked: bool = False) -> str:
     """The hidden window in front (every tick), or minimised by a click on its taskbar button (*clicked*): what the
     reader is to get instead (see the module's notes) - a dialog of the window's on show comes to the front
     ("dialog"); after a click on the button (the pointer on a taskbar or a button's thumbnails, and no dialog nor menu
-    of TASlation's gone just before: CLOSED_S) the viewer chooser while no viewer is chosen ("chooser"), the Menu at
-    the pointer while the left pane has no room beside the page ("menu"); else the foreground back to the viewer
-    (`hand_back`, "viewer"). Not while a menu of TASlation's is up, nor just after the reader asked for a dialog. ""
-    when nothing was done."""
+    of TASlation's gone just before: CLOSED_S) the viewer chooser while no viewer is chosen ("chooser"), the taskbar
+    button's menu at the pointer while the left pane has no room beside the page ("menu": `see_menu.build_button`);
+    else the foreground back to the viewer (`hand_back`, "viewer"). Not while a menu of TASlation's is up, nor just
+    after the reader asked for a dialog. "" when nothing was done."""
     if not hidden(app) or menu_up(app) or _recently_asked(app, HAND_BACK_WAIT_S):
         return ""
     from ..capture import foreground_window, give_foreground, window_exists
@@ -1079,7 +1080,7 @@ def tick(app: Any) -> None:
     if set_root is not None:  # (a press on the page with it in front makes the viewer the foreground window)
         set_root(root_hwnd(app) if hidden(app) else 0)
     set_add_key = getattr(over, "set_add_key", None)
-    if set_add_key is not None:  # (the Insert key: Add area while the viewer is in front, `see_edit`)
+    if set_add_key is not None:  # (the Insert key: Add a place to translate while the viewer is in front, `see_edit`)
         set_add_key(hidden(app) and bool(getattr(getattr(app, "settings", None), "add_area_key", True)))
     present(app)
     unshown_tick(app)
@@ -1113,7 +1114,7 @@ def hover_delay(app: Any) -> int:
 
 
 def toggle(app: Any) -> None:
-    """The left pane's Lettering: the lettering over the viewer hidden, or shown again."""
+    """The left pane's Show translation (and View's): the lettering over the viewer hidden, or shown again."""
     over = getattr(app, "_see_through", None)
     if over is not None:
         over.set_on(not over.on)
@@ -1183,23 +1184,22 @@ def again_enabled(app: Any) -> bool:
 
 
 def left_rows(app: Any) -> list[pn.Row]:
-    """The left pane: what the window offers a reader in the Reader role, the controls a click acts on."""
+    """The left pane: the controls a click acts on - Translate (Stop while a page can be stopped) with its circular
+    arrow, Auto-translate, the target language, Show translation, Reader mode (with TASlation's window hidden) -,
+    then a row for each group of the menus (`groups.GROUPS`: File, Edit, Format, View, Review, Tools, Help), a click
+    on which opens that group's menu beside the row (`see_menu.group_at_pane`)."""
     over = getattr(app, "_see_through", None)
     again = {"square": "again", "square_enabled": again_enabled(app)}
     first = pn.Row("stop", _("Stop"), **again) if _stoppable(app) else pn.Row("translate", _("Translate"), **again)
     from . import see_edit
 
-    edit = [pn.Row("edit", _(see_edit.READER_MODE), "toggle", on=see_edit.reader_mode(app)),
-            pn.Row("add_area", _(see_edit.ADD_AREA), on=see_edit.adding(app))] if hidden(app) else []
+    reader = [pn.Row("edit", _(see_edit.READER_MODE), "toggle", on=see_edit.reader_mode(app))] if hidden(app) else []
     return [first,
-            pn.Row("auto", _("Auto"), "toggle", on=bool(_get(getattr(app, "auto_var", None), False))),
+            pn.Row("auto", _(groups.AUTO_TRANSLATE), "toggle", on=bool(_get(getattr(app, "auto_var", None), False))),
             pn.Row("language", _language_shown(app), "list"),
-            pn.Row("lettering", _("Lettering"), "toggle", on=bool(over is None or over.on)),
-            pn.Row("indicators", _("Indicators"), "toggle", on=indicators_on(app)),
-            *edit,
-            pn.Row("settings", _("Settings...")),
-            pn.Row("menu", _("Menu")),
-            pn.Row("quit", _("Quit"))]
+            pn.Row("lettering", _(groups.SHOW_TRANSLATION), "toggle", on=bool(over is None or over.on)),
+            *reader,
+            *(pn.Row(groups.row_name(name), _(label), "list") for name, label in groups.GROUPS)]
 
 
 MODE_EDITING = "Editing: turn pages with the keys"  # (the right pane's foot; Reader mode: `see_edit.READER_MODE`)
@@ -1217,7 +1217,7 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
     """The right pane's words: (the changing rows, the foot's rows). The changing ones, each only when it has
     something to say, grow down from the pane's top (under the bubble's block): the setup banner's lines (the setup's
     problems and notices, what keeps TASlation from reading the viewer: `StatusMixin._show_banner`; what their
-    buttons do is in the Menu, `see_menu.build`) and the offline guard's warning, which TASlation's window would
+    buttons do is in File, `see_menu.banner_actions`) and the offline guard's warning, which TASlation's window would
     show; while the viewer's window shows another tab, a line that says so (`viewers.ViewerMixin._tab_seen`; the
     status line's waiting line left out then; a browser window picked whose tab gave no page yet: how to have the tab
     in front read, `PICK_AGAIN`), and while a browser window picked shows no page with text under its tab, one that
@@ -1228,7 +1228,7 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
     (`foot_rows`) stay at the pane's bottom, where they are whatever the rest says: the line of the page filling in
     (its room kept while none is), the mode, where the translator runs (and the readers where they run elsewhere),
     the viewer followed, the target language and the book where there is room. In the window's words as they are
-    (they name the panes' controls and the Menu's entries, no key). The reader's notes on a page (`_show_notes`, the
+    (they name the panes' controls and the menus' entries, no key). The reader's notes on a page (`_show_notes`, the
     window's strip under the page) are left out."""
     from . import status_slot
     from .banner import PROBLEM_COLOURS
@@ -1408,7 +1408,7 @@ def pane_on_screen(box: tuple[int, int, int, int] | None, origin: tuple[int, int
     """A side pane's *box* (frame pixels) while the whole of it lies on the monitors - its four corners each on one,
     the viewer's client area at *origin* on the screen -; None where part of it is off them (a viewer dragged partly
     off the screen, past an outer edge or into a gap between monitors): it hides, as one with no room beside the page
-    does, and the Menu comes from the taskbar button (`left_room`). As it is where the viewer's place is not known,
+    does, and the menus come from the taskbar button (`left_room`). As it is where the viewer's place is not known,
     and outside Windows."""
     if box is None or origin is None or not window.IS_WINDOWS:
         return box
@@ -1439,8 +1439,9 @@ def panes_tick(app: Any) -> None:
     if over is None:
         return
     for side, x, y, _t in over.take_clicks():
-        if pane_click(app, side, x, y) == "quit":
-            return  # (the window has gone)
+        pane_click(app, side, x, y)
+        if not on(app):
+            return  # (File > Quit chosen in a group's menu: the window has gone)
     bubble_tick(app, over)
     rest_tick(app)
     ground = getattr(app, "_see_ground", None)
@@ -1581,7 +1582,7 @@ def _language_list(app: Any) -> None:
 
 
 def take_language(app: Any, language: str) -> None:
-    """*language*, clicked in the list of target languages (the left pane's, the taskbar button's Menu), taken at
+    """*language*, clicked in the list of target languages (the left pane's, the taskbar button's menu), taken at
     once as the "To:" box takes one chosen there (`_target_picked`: the page on show asked for again in it); a
     language whose model is not there is offered in a dialog of the window's, which takes the keys as it shows: the
     reader asked for it (`asked`). The language in force: nothing happens."""
@@ -1602,9 +1603,9 @@ def take_language(app: Any, language: str) -> None:
         picked()
 
 
-def _flip_indicators(app: Any) -> None:
-    """The indicators' switch: the right pane shown or not, the choice kept in the settings file for the next starts
-    (as the window's other choices are: `config.write_settings`)."""
+def flip_indicators(app: Any) -> None:
+    """View > Indicators: the right pane shown or not, the choice kept in the settings file for the next starts (as
+    the window's other choices are: `config.write_settings`)."""
     value = not indicators_on(app)
     app.settings.see_through_indicators = value
     banner = getattr(app, "_show_banner", None)
@@ -1621,19 +1622,13 @@ def _flip_indicators(app: Any) -> None:
             say(NOT_KEPT, error=getattr(e, "strerror", None) or str(e))
 
 
-def _dialog(step: str) -> Any:
-    """An action that opens a dialog of the window's: it comes up alone and takes the keys (`asked`)."""
+def _group(name: str) -> Any:
+    """A group's row: its menu at the pane's right edge, level with the row (`see_menu.group_at_pane`)."""
     def act(app: Any) -> None:
-        asked(app)
-        getattr(app, step)()
+        from . import see_menu
+
+        see_menu.group_at_pane(app, name)
     return act
-
-
-def _menu(app: Any) -> None:
-    """The left pane's Menu: the menu at the pane's right edge, level with the row (`see_menu.popup`)."""
-    from . import see_menu
-
-    see_menu.popup_at_pane(app)
 
 
 def _flip_auto(app: Any) -> None:
@@ -1646,13 +1641,6 @@ def _edit(app: Any) -> None:
     from . import see_edit
 
     see_edit.toggle(app)
-
-
-def _add_area(app: Any) -> None:
-    """The left pane's Add area: a text area to add begun, or given up (`see_edit.toggle_adding`), editing or in Reader mode."""
-    from . import see_edit
-
-    see_edit.toggle_adding(app)
 
 
 def _again(app: Any) -> None:
@@ -1867,7 +1855,7 @@ def ask_bubble(app: Any, result: Any, region: Any) -> bool:
                 analysis.edited("ask", result, [(before, region)])
                 app._post("result", result=result, edited=True, quiet=True)
             else:
-                app._post("status", key="Could not keep the translation: give the book a name first (Menu > Series and Volume...).")
+                app._post("status", key="Could not keep the translation: give the book a name first (File > Series and Volume...).")
         except TranslationError as e:
             app._post("status", key="No answer from the model: {error}", values={"error": rendered(message_of(e))})
         except Exception:  # noqa: BLE001 - the page stays as it was
@@ -1886,12 +1874,8 @@ PANE_ACTIONS: dict[str, Any] = {
     "auto": _flip_auto,
     "language": _language_list,  # (every target language listed beside the pane: `see_menu.languages_at_pane`)
     "lettering": toggle,
-    "indicators": _flip_indicators,
-    "settings": _dialog("open_settings"),
-    "menu": _menu,
     "edit": lambda app: _edit(app),  # (Reader mode: the Reader role, or editing on the overlay, `see_edit`)
-    "add_area": _add_area,  # (Add area: a text area drawn on the page, editing or in Reader mode)
-    "quit": lambda app: app._on_close(),
+    **{groups.row_name(name): _group(name) for name in groups.NAMES},  # (File ... Help: the group's menu)
     "bubble_source": _copy_source,  # (the right pane: the bubble last under the pointer)
     "bubble_translation": _copy_translation,
     "bubble_again": _ask_bubble,

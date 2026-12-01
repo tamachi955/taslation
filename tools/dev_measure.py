@@ -1,5 +1,5 @@
 """DEVELOPER TOOL, NOT PART OF THE APPLICATION: the kept sessions of developer measuring (`taslation.devmeasure`,
-``<state dir>/dev-measure``), as the Menu's Developer measuring has them.
+``<state dir>/dev-measure``), as Tools > Developer measuring has them.
 
     python tools/dev_measure.py list                 # each session: its name, its pages (and the steps of the work
                                                      # behind the reader), its size

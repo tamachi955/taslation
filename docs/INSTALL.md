@@ -40,9 +40,9 @@ The computer used for the measurements has an Intel Core i7-9700F (8 cores), 48 
    (choose it in the list and press OK; the viewer you chose before comes first, already selected), then lays the translation
    over the page the viewer shows (real-time translation). You turn the pages in the viewer as always.
    TASlation starts editing: the page's regions are outlined over the viewer, the mouse there is TASlation's, and the keys stay the viewer's, so turn the pages with the viewer's keys.
-   Check "Reader mode" in the left pane to give the mouse back to the viewer ("Start in Reader mode" in "Settings..." starts that way).
+   Check "Reader mode" in the left pane to give the mouse back to the viewer ("Start in Reader mode" in View > "Appearance..." starts that way).
    There is no account and no limit on the pages you translate, and nothing of the book leaves this computer.
-   Menu > Help > "How to use..." explains the rest.
+   Help > "How to use..." explains the rest.
 
 PyTorch (the component TASlation uses for the OCR and LaMa) is installed as the GPU build (the CUDA build; a download of about 2.6 GB, or about 2.0 GB for the newest GPUs such as the RTX 50 series) on a computer with an NVIDIA GPU,
 and as the CPU build (about 0.13 GB) on a computer without one. Whether there is a GPU is found out only by asking `nvidia-smi`, which comes with NVIDIA's driver (no network is used), and you are asked nothing about it.
@@ -84,7 +84,7 @@ With it, llama.cpp keeps the cache of the translation model's whole window, so t
 and keeps 256 MB of earlier requests in RAM. `"auto"` (the default) and `"on"` use it, `"off"` does not.
 The check of the GPU's memory as TASlation starts counts the translation model with the window cache (docs/MANUAL.md, "What runs on the GPU"):
 on a 6 GB GPU with the default settings everything goes on the GPU, about 1.8 GB of it left at the peak; on a 4 GB GPU it asks at every start.
-The report (Menu > Copy a report) says in its `server` line whether the Ollama TASlation started has it.
+The report (File > "Copy a report") says in its `server` line whether the Ollama TASlation started has it.
 
 For an Ollama you run yourself, neither the installer nor TASlation sets these two variables. To use the window cache there,
 set `LLAMA_ARG_SWA_FULL=1` and `LLAMA_ARG_CACHE_RAM=256` for your account as above and restart Ollama; they apply to every model that Ollama runs.
@@ -113,7 +113,7 @@ its last line says so, and what to do. Any warnings are listed before it.
 
 The network is used during the installation: Python, Ollama and the translation model are downloaded, with your agreement, if they are missing.
 After that, TASlation connects to nothing outside this computer, except to download a translation model when you agree to it (TASlation offers this when the language you translate into needs a model that is not installed),
-and to look for a new version only if you turn that on or choose Menu > Help > "Check for updates..." (then `check_update.py`, a program of its own, asks GitHub; see "Updating" below).
+and to look for a new version only if you turn that on or choose Help > "Check for updates..." (then `check_update.py`, a program of its own, asks GitHub; see "Updating" below).
 
 All the questions come first. Once you have answered them, you can leave the computer. Depending on your connection, it takes about 15 to 60 minutes.
 Download progress is shown in percent and MB. If the connection breaks partway, it goes on from where it broke off.
@@ -139,7 +139,7 @@ If it does not start, the shortcut is removed, and the installation makes it aga
 
 ## Updating
 
-The easiest way is Menu > Help > "Check for updates..." in TASlation. Only when you choose it, a program of its own, `check_update.py`, asks GitHub (raw.githubusercontent.com) for the first 16 KB of one file, `CHANGELOG.md`: the request stays this small however long the list of changes grows.
+The easiest way is Help > "Check for updates..." in TASlation. Only when you choose it, a program of its own, `check_update.py`, asks GitHub (raw.githubusercontent.com) for the first 16 KB of one file, `CHANGELOG.md`: the request stays this small however long the list of changes grows.
 Nothing about you, this computer, the installed version or your books is sent; GitHub sees your IP address and the time, as any site you open does.
 It shows this version and the new one with their dates, and what changed. "Update now" closes TASlation, and `update.cmd` runs in a window of its own:
 it downloads the new version's ZIP (about 5 MB) from GitHub, keeps the files it replaces or deletes in the folder `.previous`, copies the new files,
@@ -148,9 +148,9 @@ The window of `update.cmd` stays open so that you can read what it did (Enter cl
 When `update.cmd` cannot be started, TASlation says so and stays open.
 
 When you install, the installer asks once whether TASlation should look for a new version when it starts (the default is No). With Yes, it asks at most once a day,
-30 seconds or more after TASlation is ready and while no page is read or translated. A newer version is named in the item of Menu > Help (as "Check for updates... (0.9.0 is available)")
-and in one status line of the right pane (while Indicators is on): no dialog, and nothing on the page. When it could not ask, it says nothing.
-Nothing is downloaded or installed without asking you. Settings... > System, or the box in the "Check for updates..." window, changes it later
+30 seconds or more after TASlation is ready and while no page is read or translated. A newer version is named in the item of Help (as "Check for updates... (0.9.0 is available)")
+and in one status line of the right pane (while View > "Indicators" is on): no dialog, and nothing on the page. When it could not ask, it says nothing.
+Nothing is downloaded or installed without asking you. Tools > "System...", or the box in the "Check for updates..." window, changes it later
 (`update_check` in `taslation.toml`). In a git clone there is no look at the start, and "Check for updates..." only says to update it with git.
 
 A double-click on `update.cmd` first asks whether to look on GitHub for the newest version (the default is No). With Yes, it shows the versions and what changed, asks once to confirm,
@@ -181,7 +181,7 @@ The installation after an update also makes the Ollama settings above (so an Oll
 `update.cmd` uses the network only when it is asked to look for and download a new version ("Update now", a Yes to its first question, `-Download`):
 then `check_update.py` asks raw.githubusercontent.com for the first 16 KB of `CHANGELOG.md` and downloads that version's ZIP from github.com (GitHub sends it on to codeload.github.com).
 Given a ZIP or a folder, it uses no network and reads only what it was given.
-You can also check the current version and its date under Menu > Help > "About TASlation".
+You can also check the current version and its date under Help > "About TASlation".
 
 To copy by hand, close TASlation, copy the **contents** of the `taslation-main` folder in the ZIP into the folder that holds `install.cmd`
 (do not copy the folder itself; when asked, choose "Replace"), and run `install.cmd`.

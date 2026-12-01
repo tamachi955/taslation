@@ -1,23 +1,24 @@
-"""The window's strings for "Lines to review": the Translator role's list of every line of the book worth a look,
-page by page, from the saved translations alone (`ui.dialogs.review_list`). The reasons themselves are those of "Review this page" (`locales.features.review_reasons` and
-the window's lists); "Review..." is named as its button is (ja 「レビュー...」, de „Durchsehen...“).
+"""The window's strings for "Check translations (whole book)": the Translator role's list of every line of the book
+worth a look, page by page, from the saved translations alone (`ui.dialogs.review_list`). The reasons themselves are
+those of "Check translations (page)" (`locales.features.review_reasons` and the window's lists), and that entry is
+named as it is (ja 「訳文確認（ページ）...」, de „Übersetzungen prüfen (Seite)...“).
 
 Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    "Lines to review...": {
-        "ja": "要確認の行...", "es": "Líneas por revisar...", "pt": "Linhas a revisar...", "fr": "Lignes à relire...",
-        "de": "Zeilen zum Durchsehen...", "it": "Righe da rivedere...", "nl": "Na te kijken regels...",
-        "pl": "Wiersze do przeglądu...", "ru": "Строки для проверки...", "tr": "Gözden geçirilecek satırlar...",
-        "id": "Baris untuk ditinjau...", "vi": "Dòng cần rà soát...", "zh": "待检查的行...", "zh-tw": "待檢查的行...",
-        "ko": "검토할 줄...", "th": "บรรทัดที่ควรตรวจทาน...",
+    "Check translations (whole book)...": {
+        "ja": "訳文確認（本全体）...", "es": "Revisar traducciones (libro entero)...", "pt": "Verificar traduções (livro inteiro)...", "fr": "Vérifier les traductions (livre entier)...",
+        "de": "Übersetzungen prüfen (ganzes Buch)...", "it": "Controlla traduzioni (libro intero)...", "nl": "Vertalingen controleren (hele boek)...",
+        "pl": "Sprawdź tłumaczenia (cała książka)...", "ru": "Проверить переводы (вся книга)...", "tr": "Çevirileri denetle (tüm kitap)...",
+        "id": "Periksa terjemahan (seluruh buku)...", "vi": "Kiểm tra bản dịch (cả cuốn)...", "zh": "检查译文（整本书）...", "zh-tw": "檢查譯文（整本書）...",
+        "ko": "번역 확인(책 전체)...", "th": "ตรวจคำแปล (ทั้งเล่ม)...",
     },
-    "Lines to review": {
-        "ja": "要確認の行", "es": "Líneas por revisar", "pt": "Linhas a revisar", "fr": "Lignes à relire",
-        "de": "Zeilen zum Durchsehen", "it": "Righe da rivedere", "nl": "Na te kijken regels",
-        "pl": "Wiersze do przeglądu", "ru": "Строки для проверки", "tr": "Gözden geçirilecek satırlar",
-        "id": "Baris untuk ditinjau", "vi": "Dòng cần rà soát", "zh": "待检查的行", "zh-tw": "待檢查的行",
-        "ko": "검토할 줄", "th": "บรรทัดที่ควรตรวจทาน",
+    "Check translations (whole book)": {
+        "ja": "訳文確認（本全体）", "es": "Revisar traducciones (libro entero)", "pt": "Verificar traduções (livro inteiro)", "fr": "Vérifier les traductions (livre entier)",
+        "de": "Übersetzungen prüfen (ganzes Buch)", "it": "Controlla traduzioni (libro intero)", "nl": "Vertalingen controleren (hele boek)",
+        "pl": "Sprawdź tłumaczenia (cała książka)", "ru": "Проверить переводы (вся книга)", "tr": "Çevirileri denetle (tüm kitap)",
+        "id": "Periksa terjemahan (seluruh buku)", "vi": "Kiểm tra bản dịch (cả cuốn)", "zh": "检查译文（整本书）", "zh-tw": "檢查譯文（整本書）",
+        "ko": "번역 확인(책 전체)", "th": "ตรวจคำแปล (ทั้งเล่ม)",
     },
     "List the lines of the whole book that are worth a look, page by page.": {
         "ja": "本全体で確認したほうがよい行を、ページごとに一覧にします。",
@@ -102,22 +103,22 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "이 이유가 있는 줄만 보여 줍니다. 열 머리글을 누르면 그 열로 정렬합니다.",
         "th": "เฉพาะบรรทัดที่มีเหตุผลนี้ คลิกหัวคอลัมน์เพื่อเรียงรายการตามคอลัมน์นั้น",
     },
-    "The lines of this book flagged for a look as they were translated, and those with a note for the reader, page by page, from the saved translations alone; for the page on show, what the checks of its lettering found too. Select one to see which page it is on, then turn to it in your viewer: Menu > Review... opens its editor.": {
-        "ja": "訳したときに確認の印が付いた行と、読者への訳注がある行を、保存された訳文だけからページごとに並べます。表示中のページについては、写植のチェックで見つかったことも載ります。選ぶとどのページにあるかが分かるので、ビューアでそのページを開き、「メニュー」>「レビュー...」から編集してください。",
-        "es": "Las líneas de este libro marcadas para revisar al traducirse, y las que llevan una nota para el lector, página por página, solo a partir de las traducciones guardadas; para la página mostrada, también lo que encontraron las comprobaciones de su rotulación. Seleccione una para ver en qué página está y vaya a ella en su visor: Menú > Revisar... abre su editor.",
-        "pt": "As linhas deste livro marcadas para revisão ao serem traduzidas, e as que têm uma nota para o leitor, página por página, só a partir das traduções guardadas; para a página exibida, também o que as verificações da sua letragem encontraram. Selecione uma para ver em que página está e vá até ela no seu visualizador: Menu > Revisar... abre o seu editor.",
-        "fr": "Les lignes de ce livre signalées à relire lors de leur traduction, et celles qui portent une note pour le lecteur, page par page, à partir des seules traductions enregistrées ; pour la page affichée, aussi ce qu'ont trouvé les vérifications de son lettrage. Sélectionnez-en une pour voir sur quelle page elle se trouve, puis allez-y dans votre liseuse : Menu > Relire... ouvre son éditeur.",
-        "de": "Die Zeilen dieses Buchs, die beim Übersetzen zum Durchsehen markiert wurden, und die mit einer Anmerkung für die Leser, Seite für Seite, allein aus den gespeicherten Übersetzungen; für die angezeigte Seite auch, was die Prüfungen ihres Letterings gefunden haben. Wählen Sie eine aus, um zu sehen, auf welcher Seite sie steht, und blättern Sie im Viewer dorthin: Menü > Durchsehen... öffnet ihren Editor.",
-        "it": "Le righe di questo libro segnalate da rivedere durante la traduzione, e quelle con una nota per il lettore, pagina per pagina, solo dalle traduzioni salvate; per la pagina mostrata, anche ciò che hanno trovato i controlli del suo lettering. Selezionane una per vedere in quale pagina si trova, poi raggiungila nel tuo visualizzatore: Menu > Rivedi... apre il suo editor.",
-        "nl": "De regels van dit boek die bij het vertalen gemarkeerd zijn om na te kijken, en die met een opmerking voor de lezer, pagina voor pagina, alleen uit de bewaarde vertalingen; voor de getoonde pagina ook wat de controles van de belettering vonden. Selecteer er een om te zien op welke pagina die staat en ga ernaartoe in uw viewer: Menu > Nakijken... opent de editor.",
-        "pl": "Wiersze tej książki oznaczone do przeglądu przy tłumaczeniu oraz te z przypisem dla czytelnika, strona po stronie, tylko z zapisanych tłumaczeń; dla pokazanej strony także to, co znalazły kontrole jej liternictwa. Zaznacz jeden, aby zobaczyć, na której stronie jest, i przejdź do niej w czytniku: Menu > Przegląd... otwiera jego edytor.",
-        "ru": "Строки этой книги, отмеченные для проверки при переводе, и строки с примечанием для читателя, по страницам, только по сохранённым переводам; для показанной страницы ещё и то, что нашли проверки её леттеринга. Выберите строку, чтобы увидеть, на какой она странице, и откройте эту страницу в просмотрщике: «Меню» > «Проверить...» открывает её редактор.",
-        "tr": "Bu kitapta çevrilirken bakılması için işaretlenen satırlar ve okura notu olanlar, sayfa sayfa, yalnızca kaydedilen çevirilerden; gösterilen sayfa için ayrıca yazı yerleşiminin denetimlerinin bulduğu şeyler. Hangi sayfada olduğunu görmek için birini seçin ve görüntüleyicinizde o sayfaya gidin: Menü > Gözden geçir... düzenleyicisini açar.",
-        "id": "Baris di buku ini yang ditandai untuk ditinjau saat diterjemahkan, dan yang punya catatan untuk pembaca, halaman demi halaman, hanya dari terjemahan yang tersimpan; untuk halaman yang tampil, juga temuan pemeriksaan teksnya. Pilih satu untuk melihat di halaman mana letaknya, lalu buka halaman itu di penampil Anda: Menu > Tinjau... membuka penyuntingnya.",
-        "vi": "Những dòng trong cuốn sách này được đánh dấu cần xem lại khi dịch, và những dòng có chú thích cho người đọc, theo từng trang, chỉ từ các bản dịch đã lưu; với trang đang hiện, còn có cả những gì các bước kiểm tra chữ tìm thấy. Chọn một dòng để xem nó ở trang nào, rồi mở trang đó trong trình xem: Menu > Rà soát... mở trình sửa của nó.",
-        "zh": "按页列出这本书翻译时被标记为需要检查的行，以及带读者注的行，只根据已保存的译文；对于正在显示的页面，还包括排字检查发现的问题。选中一行即可看到它在哪一页，然后在阅读器中翻到那一页：用“菜单 > 检查...”打开它的编辑器。",
-        "zh-tw": "按頁列出這本書翻譯時被標記為需要檢查的行，以及帶讀者註的行，只根據已儲存的譯文；對於正在顯示的頁面，還包括排字檢查發現的問題。選取一行即可看到它在哪一頁，然後在閱讀器中翻到那一頁：用「選單 > 檢查...」開啟它的編輯器。",
-        "ko": "번역할 때 검토 표시가 된 줄과 독자 주석이 있는 줄을, 저장된 번역만으로 페이지별로 보여 줍니다. 표시 중인 페이지는 식자 검사에서 찾은 것도 함께 나옵니다. 하나를 고르면 어느 페이지에 있는지 알 수 있으니, 뷰어에서 그 페이지로 가서 메뉴 > 검토...로 편집기를 여세요.",
-        "th": "บรรทัดในหนังสือเล่มนี้ที่ถูกทำเครื่องหมายให้ตรวจดูตอนแปล และบรรทัดที่มีหมายเหตุสำหรับผู้อ่าน ทีละหน้า จากคำแปลที่บันทึกไว้เท่านั้น สำหรับหน้าที่แสดงอยู่ จะมีสิ่งที่การตรวจการจัดตัวอักษรพบด้วย เลือกรายการหนึ่งเพื่อดูว่าอยู่หน้าไหน แล้วเปิดหน้านั้นในโปรแกรมอ่าน เมนู > ตรวจทาน... จะเปิดตัวแก้ไขของบรรทัดนั้น",
+    "The lines of this book flagged for a look as they were translated, and those with a note for the reader, page by page, from the saved translations alone; for the page on show, what the checks of its lettering found too. Select one to see which page it is on, then turn to it in your viewer: Review > Check translations (page)... opens its editor.": {
+        "ja": "訳したときに確認の印が付いた行と、読者への訳注がある行を、保存された訳文だけからページごとに並べます。表示中のページについては、写植のチェックで見つかったことも載ります。選ぶとどのページにあるかが分かるので、ビューアでそのページを開き、「レビュー」>「訳文確認（ページ）...」から編集してください。",
+        "es": "Las líneas de este libro marcadas para revisar al traducirse, y las que llevan una nota para el lector, página por página, solo a partir de las traducciones guardadas; para la página mostrada, también lo que encontraron las comprobaciones de su rotulación. Seleccione una para ver en qué página está y vaya a ella en su visor: Revisar > Revisar traducciones (página)... abre su editor.",
+        "pt": "As linhas deste livro marcadas para revisão ao serem traduzidas, e as que têm uma nota para o leitor, página por página, só a partir das traduções guardadas; para a página exibida, também o que as verificações da sua letragem encontraram. Selecione uma para ver em que página está e vá até ela no seu visualizador: Revisar > Verificar traduções (página)... abre o seu editor.",
+        "fr": "Les lignes de ce livre signalées à relire lors de leur traduction, et celles qui portent une note pour le lecteur, page par page, à partir des seules traductions enregistrées ; pour la page affichée, aussi ce qu'ont trouvé les vérifications de son lettrage. Sélectionnez-en une pour voir sur quelle page elle se trouve, puis allez-y dans votre liseuse : Relire > Vérifier les traductions (page)... ouvre son éditeur.",
+        "de": "Die Zeilen dieses Buchs, die beim Übersetzen zum Durchsehen markiert wurden, und die mit einer Anmerkung für die Leser, Seite für Seite, allein aus den gespeicherten Übersetzungen; für die angezeigte Seite auch, was die Prüfungen ihres Letterings gefunden haben. Wählen Sie eine aus, um zu sehen, auf welcher Seite sie steht, und blättern Sie im Viewer dorthin: Durchsehen > Übersetzungen prüfen (Seite)... öffnet ihren Editor.",
+        "it": "Le righe di questo libro segnalate da rivedere durante la traduzione, e quelle con una nota per il lettore, pagina per pagina, solo dalle traduzioni salvate; per la pagina mostrata, anche ciò che hanno trovato i controlli del suo lettering. Selezionane una per vedere in quale pagina si trova, poi raggiungila nel tuo visualizzatore: Rivedi > Controlla traduzioni (pagina)... apre il suo editor.",
+        "nl": "De regels van dit boek die bij het vertalen gemarkeerd zijn om na te kijken, en die met een opmerking voor de lezer, pagina voor pagina, alleen uit de bewaarde vertalingen; voor de getoonde pagina ook wat de controles van de belettering vonden. Selecteer er een om te zien op welke pagina die staat en ga ernaartoe in uw viewer: Nakijken > Vertalingen controleren (pagina)... opent de editor.",
+        "pl": "Wiersze tej książki oznaczone do przeglądu przy tłumaczeniu oraz te z przypisem dla czytelnika, strona po stronie, tylko z zapisanych tłumaczeń; dla pokazanej strony także to, co znalazły kontrole jej liternictwa. Zaznacz jeden, aby zobaczyć, na której stronie jest, i przejdź do niej w czytniku: Przegląd > Sprawdź tłumaczenia (strona)... otwiera jego edytor.",
+        "ru": "Строки этой книги, отмеченные для проверки при переводе, и строки с примечанием для читателя, по страницам, только по сохранённым переводам; для показанной страницы ещё и то, что нашли проверки её леттеринга. Выберите строку, чтобы увидеть, на какой она странице, и откройте эту страницу в просмотрщике: «Проверка» > «Проверить переводы (страница)...» открывает её редактор.",
+        "tr": "Bu kitapta çevrilirken bakılması için işaretlenen satırlar ve okura notu olanlar, sayfa sayfa, yalnızca kaydedilen çevirilerden; gösterilen sayfa için ayrıca yazı yerleşiminin denetimlerinin bulduğu şeyler. Hangi sayfada olduğunu görmek için birini seçin ve görüntüleyicinizde o sayfaya gidin: Gözden geçir > Çevirileri denetle (sayfa)... düzenleyicisini açar.",
+        "id": "Baris di buku ini yang ditandai untuk ditinjau saat diterjemahkan, dan yang punya catatan untuk pembaca, halaman demi halaman, hanya dari terjemahan yang tersimpan; untuk halaman yang tampil, juga temuan pemeriksaan teksnya. Pilih satu untuk melihat di halaman mana letaknya, lalu buka halaman itu di penampil Anda: Tinjau > Periksa terjemahan (halaman)... membuka penyuntingnya.",
+        "vi": "Những dòng trong cuốn sách này được đánh dấu cần xem lại khi dịch, và những dòng có chú thích cho người đọc, theo từng trang, chỉ từ các bản dịch đã lưu; với trang đang hiện, còn có cả những gì các bước kiểm tra chữ tìm thấy. Chọn một dòng để xem nó ở trang nào, rồi mở trang đó trong trình xem: Rà soát > Kiểm tra bản dịch (trang)... mở trình sửa của nó.",
+        "zh": "按页列出这本书翻译时被标记为需要检查的行，以及带读者注的行，只根据已保存的译文；对于正在显示的页面，还包括排字检查发现的问题。选中一行即可看到它在哪一页，然后在阅读器中翻到那一页：用“检查 > 检查译文（页面）...”打开它的编辑器。",
+        "zh-tw": "按頁列出這本書翻譯時被標記為需要檢查的行，以及帶讀者註的行，只根據已儲存的譯文；對於正在顯示的頁面，還包括排字檢查發現的問題。選取一行即可看到它在哪一頁，然後在閱讀器中翻到那一頁：用「檢查 > 檢查譯文（頁面）...」開啟它的編輯器。",
+        "ko": "번역할 때 검토 표시가 된 줄과 독자 주석이 있는 줄을, 저장된 번역만으로 페이지별로 보여 줍니다. 표시 중인 페이지는 식자 검사에서 찾은 것도 함께 나옵니다. 하나를 고르면 어느 페이지에 있는지 알 수 있으니, 뷰어에서 그 페이지로 가서 검토 > 번역 확인(페이지)...로 편집기를 여세요.",
+        "th": "บรรทัดในหนังสือเล่มนี้ที่ถูกทำเครื่องหมายให้ตรวจดูตอนแปล และบรรทัดที่มีหมายเหตุสำหรับผู้อ่าน ทีละหน้า จากคำแปลที่บันทึกไว้เท่านั้น สำหรับหน้าที่แสดงอยู่ จะมีสิ่งที่การตรวจการจัดตัวอักษรพบด้วย เลือกรายการหนึ่งเพื่อดูว่าอยู่หน้าไหน แล้วเปิดหน้านั้นในโปรแกรมอ่าน ตรวจทาน > ตรวจคำแปล (หน้า)... จะเปิดตัวแก้ไขของบรรทัดนั้น",
     },
 }

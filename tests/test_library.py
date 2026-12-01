@@ -1,4 +1,4 @@
-"""The library of saved translations ("Saved translations..."): the Size column and the total under the list, sorting
+"""The library of saved translations ("Translation bookshelf..."): the Size column and the total under the list, sorting
 by a click on a heading, several rows at once for Delete (one question naming how many) and Export (one file, with
 the books' page information and series sheets), Ctrl+A, Rename... through the window's rename, and the review an
 import shows when the file holds several books or meets the reader's own corrections, page information or sheet

@@ -1,23 +1,14 @@
 """What TASlation offers beyond the side panes, with no window of its own (the hidden Tk root, `seethrough.hidden`,
 hosts the dialogs), in places of their own.
 
-* The menu (`build`, `popup`): the left pane's Menu row opens it at the pane's right edge, level with the row
-  (`popup_at_pane`), and a click on TASlation's taskbar button while the left pane has no room beside the page opens
-  it at the pointer (`seethrough.front_tick`, "button"), with the left pane's controls (Translate, Auto, Translate
-  into - the target languages as a cascade -, Lettering, Add area) and Settings... and Quit added. While
-  the setup banner has buttons
-  (Start translator again, Download model, Show viewer, Close), they come first (`banner_actions`: their lines are
-  in the right pane). Its entries: the viewer chooser, Set area... (the capture area's dialog, `ViewerMixin.set_area`:
-  the left pane had it as a row before) and the book's Series and Volume (`ViewerDialog`,
-  `BookDialog`, small dialogs), Saved translations..., Names rendered in more than one way..., Release the model now,
-  Copy a report (and, while editing with regions chosen, Copy a report of the chosen regions and, with one, Copy a
-  report with this region's text: `report.menu_entries`, the clipboard alone), in a source checkout alone the cascade
-  Developer measuring (`measure.menu_entries`), TASlation's language, and Help (How to
-  use..., Legal notice..., Check for updates..., About TASlation). While the
-  page is being edited (Reader mode off), the editing comes first (`see_edit.build_menu`: Undo, Redo, the cascade Page with the
-  page's tools and what acts on the regions chosen, then Review..., My corrections..., Lines to review..., Find
-  and replace..., Series sheet..., Book settings...). Every entry but Quit counts as the reader asking
-  (`seethrough.asked`): a dialog it opens takes the keys.
+* The menus (`popup`): the left pane's seven group rows - File, Edit, Format, View, Review, Tools, Help - each open
+  their group's menu at the pane's right edge, level with the row (`group_at_pane`; the entries, their states and
+  what counts as the reader asking: `groups`), and a click on TASlation's taskbar button while the left pane has no
+  room beside the page opens a menu at the pointer (`seethrough.front_tick`, "button": `build_button`) with the left
+  pane's controls that are in no group (Translate, Auto-translate, Translate into - the target languages as a
+  cascade -, Reader mode) and the seven groups as cascades, filled by the same builders. While the setup banner has
+  buttons (Start translator again, Download model, Show viewer, Close), they come first in File (`banner_actions`:
+  their lines are in the right pane).
 * The target languages (`languages_at_pane`, `build_targets`): the left pane's language row lists every one at the
   pane's right edge, level with the row, in a menu of the same kind - Windows' popup menu of this process's, so the
   lettering and the panes stay under it (`capture.seethrough.own_menu`), a click on one takes it at once
@@ -38,7 +29,7 @@ hosts the dialogs), in places of their own.
   Enter or OK chooses it, Quit ends TASlation. Centred over the window preselected, else on the primary monitor,
   topmost; at the start it takes the keys as it shows, after a viewer was closed only while TASlation's window has
   them (`layout.dialog_keys`: a click gives it the keys).
-* The setup banner's lines (`StatusMixin._show_banner`): in the right side pane, their buttons in the Menu; with that
+* The setup banner's lines (`StatusMixin._show_banner`): in the right side pane, their buttons in File; with that
   pane switched off, as a small dialog of their own while there is something to say (`show_banner`, `BannerDialog`),
   with the buttons the banner has (Start translator again, Download model, Show viewer, Close). The lines that ask to
   choose a viewer are left to the chooser. Closed by the reader, the dialog stays closed until its lines change."""
@@ -54,7 +45,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Any, Callable, Sequence
 
-from ..i18n import UI_LANGUAGES, _
+from ..i18n import _
 from . import seethrough
 from .banner import break_lines
 from .constants import CHOOSER_TAB, VIEWER_CLOSED, WINDOW_WATCH_MS
@@ -64,7 +55,7 @@ VIEWER_LIST_CHARS = 48  # the chooser's list, in "0" widths: its entries are sho
 WRAP_PX = 460  # the dialogs' lines are broken this wide (px at the window's scale)
 BOOK_CHARS = 30  # the book dialog's Series field
 BANNER_LATER_MS = 500  # the banner's lines before Tk has shown the window: their dialog comes so much later
-CLOSE_CHARS = 32  # a banner line's Close in the Menu names so many of its first characters
+CLOSE_CHARS = 32  # a banner line's Close in File names so many of its first characters
 TRANSLATE_INTO = "Translate into"  # the taskbar button's menu: the target languages' cascade
 TARGET_ENTRY_PX = 20  # (px at 96 DPI) a target language's entry in the list, a little over what Windows draws (19 px
 # at 100 %, measured): one column while the viewer is as tall as all of them, else two
@@ -75,7 +66,7 @@ IS_WINDOWS = sys.platform == "win32"
 
 def init(app: Any) -> None:
     """The state of this module's parts, at see-through mode's start."""
-    app._see_menus = {}  # kind ("pane", "button") -> (its menu, the Language menu, the Help menu), kept and refilled
+    app._see_menus = {}  # kind (a group's name, "button") -> its menu, kept and refilled (`menu_for`)
     app._see_targets_menu = None  # the left pane's list of the target languages, kept and refilled
     app._see_menu_opened = []  # (when, kind) of each menu opened, for the tools
     app._see_chooser = None  # the viewer chooser while it is open
@@ -93,7 +84,7 @@ def _asking(app: Any, command: Callable[[], Any]) -> Callable[[], None]:
 
 
 def banner_actions(app: Any) -> list[tuple[str, Callable[[], None]]]:
-    """What the setup banner's buttons do (Start translator again, Download model, Show viewer, Close), as the Menu's
+    """What the setup banner's buttons do (Start translator again, Download model, Show viewer, Close), as File's
     first entries while their lines are in the right pane (``_see_banner_rows``, `StatusMixin._show_banner`): a
     Close names its line's first words."""
     out: list[tuple[str, Callable[[], None]]] = []
@@ -108,98 +99,56 @@ def banner_actions(app: Any) -> list[tuple[str, Callable[[], None]]]:
     return out
 
 
-def build(app: Any, menu: tk.Menu, language: tk.Menu, help_menu: tk.Menu, full: bool = False) -> None:
-    """*menu* filled anew with the entries (see the module's notes), its cascades *language* and *help_menu* too;
-    *full*: the taskbar button's menu, with the left pane's controls first (Translate, Auto, Translate into - the
-    target languages, `build_targets` -, Lettering, Add area: the left pane is not on the screen) and
-    Settings... and Quit at its end. The setup banner's buttons come first while it has some (`banner_actions`)."""
-    from . import updates
-    from .gpu_release import RELEASE_ENTRY, release_now
+def build_button(app: Any, menu: tk.Menu) -> None:
+    """The taskbar button's menu (the left pane is not on the screen) filled anew: the left pane's controls that are
+    in no group - Translate, Auto-translate, Translate into (the target languages, `build_targets`) and Reader mode
+    -, then the seven groups as cascades, each filled by its one builder (`groups.build`, the left pane's rows' too):
+    Show translation in View, Add a place to translate in Edit, Quit in File."""
+    from . import groups, see_edit
 
-    for each in (menu, language, help_menu):
-        each.delete(0, "end")
-    actions = banner_actions(app)
-    for text, command in actions:
-        menu.add_command(label=text, command=_asking(app, command))
-    if actions:
-        menu.add_separator()
-    from . import see_edit
-
-    if see_edit.on(app):  # (editing: Undo, Redo, the page's tools, the editing lists; a cascade kept with the menu)
-        page = getattr(menu, "_see_page", None)
-        if page is None:
-            page = menu._see_page = tk.Menu(menu, tearoff=0)
-        see_edit.build_menu(app, menu, page)
-    if full:
-        over = getattr(app, "_see_through", None)
-        menu.add_command(label=_("Translate"), command=_asking(app, app.translate_now))
-        menu.add_checkbutton(label=_("Auto"), variable=app.auto_var)
-        targets = getattr(menu, "_see_targets", None)  # (a cascade kept with the menu, filled anew)
-        if targets is None:
-            targets = menu._see_targets = tk.Menu(menu, tearoff=0)
-        build_targets(app, targets)
-        menu.add_cascade(label=_(TRANSLATE_INTO), menu=targets)
-        menu._see_lettering = tk.BooleanVar(menu, value=bool(over is None or over.on))  # (kept: Tk's variable)
-        menu.add_checkbutton(label=_("Lettering"), command=lambda: seethrough.toggle(app),
-                             variable=menu._see_lettering)
-        # (Add area as the left pane has it - the Insert key can be switched off -, ticked while a text area is to be
-        # added; no dialog, so not the reader asking: the foreground goes back to the viewer as the menu ends)
-        menu._see_adding = tk.BooleanVar(menu, value=see_edit.adding(app))
-        menu.add_checkbutton(label=_(see_edit.ADD_AREA), command=lambda: see_edit.toggle_adding(app),
-                             variable=menu._see_adding)
-        menu.add_separator()
-    menu.add_command(label=_("Viewer..."), command=_asking(app, lambda: open_viewer(app)))
-    menu.add_command(label=_("Set area..."), command=_asking(app, lambda: app.set_area()))
-    menu.add_command(label=_("Series and Volume..."), command=_asking(app, lambda: open_book(app)))
+    menu.delete(0, "end")
+    menu.add_command(label=_("Translate"), command=_asking(app, lambda: app.translate_now()))
+    menu.add_checkbutton(label=_(groups.AUTO_TRANSLATE), variable=app.auto_var)
+    targets = groups.kept(menu, "targets")
+    build_targets(app, targets)
+    menu.add_cascade(label=_(TRANSLATE_INTO), menu=targets)
+    if seethrough.hidden(app):  # (as the left pane has it: checked, every click is the viewer's)
+        menu._see_reader = tk.BooleanVar(menu, value=see_edit.reader_mode(app))  # (kept: Tk's variable)
+        menu.add_checkbutton(label=_(see_edit.READER_MODE), variable=menu._see_reader,
+                             command=lambda: see_edit.toggle(app))
     menu.add_separator()
-    menu.add_command(label=_("Saved translations..."), command=_asking(app, app.open_caches))
-    menu.add_command(label=_("Names rendered in more than one way..."), command=_asking(app, app.review_names))
-    menu.add_command(label=_(RELEASE_ENTRY), command=_asking(app, lambda: release_now(app)))
-    menu.add_separator()
-    from . import report
-
-    report.menu_entries(app, menu)  # (Copy a report...: the clipboard alone, no dialog)
-    from . import measure
-
-    measure.menu_entries(app, menu, lambda command: _asking(app, command))  # (a source checkout only)
-    menu.add_separator()
-    for code, name in UI_LANGUAGES.items():
-        language.add_radiobutton(label=name, value=code, variable=app.ui_lang_var,
-                                 command=_asking(app, app._on_ui_language))
-    menu.add_cascade(label=_("Language"), menu=language)
-    help_menu.add_command(label=_("How to use..."), command=_asking(app, app.open_help))
-    help_menu.add_command(label=_("Legal notice..."), command=_asking(app, app.open_notice))
-    help_menu.add_separator()
-    help_menu.add_command(label=updates.menu_label(app), command=_asking(app, app.open_updates))
-    help_menu.add_command(label=_("About TASlation"), command=_asking(app, app.open_about))
-    menu.add_cascade(label=_("Help"), menu=help_menu)
-    if full:
-        menu.add_separator()
-        menu.add_command(label=_("Settings..."), command=_asking(app, app.open_settings))
-        menu.add_command(label=_("Quit"), command=app._on_close)
+    facts = groups.Facts(app)
+    for name, label in groups.GROUPS:
+        sub = groups.kept(menu, name)
+        groups.build(app, name, sub, facts)
+        menu.add_cascade(label=_(label), menu=sub)
 
 
-def menu_for(app: Any, kind: str) -> tuple[tk.Menu, tk.Menu, tk.Menu]:
-    """The menu of *kind* ("pane" or "button") with its two cascades, made once and filled anew before each opening
-    (`build`): a menu is never destroyed while one of its commands may still be on its way."""
+def menu_for(app: Any, kind: str) -> tk.Menu:
+    """The menu of *kind* (a group's name, or "button"), made once and filled anew before each opening (`popup`): a
+    menu is never destroyed while one of its commands may still be on its way."""
     menus = app.__dict__.setdefault("_see_menus", {})
     made = menus.get(kind)
     try:
-        if made is not None and all(m.winfo_exists() for m in made):
+        if made is not None and made.winfo_exists():
             return made
     except tk.TclError:
         pass
-    menu = tk.Menu(app, tearoff=0)
-    made = (menu, tk.Menu(menu, tearoff=0), tk.Menu(menu, tearoff=0))
-    menus[kind] = made
+    made = menus[kind] = tk.Menu(app, tearoff=0)
     return made
 
 
 def popup(app: Any, x: int, y: int, kind: str) -> None:
-    """The menu of *kind* at the screen point (*x*, *y*), the hidden window in front while it is up (see the module's
-    notes). On Windows Tk's menu runs until it ends (Tk's timers go on meanwhile)."""
-    menu, language, help_menu = menu_for(app, kind)
-    build(app, menu, language, help_menu, full=kind == "button")
+    """The menu of *kind* - a group's (`groups.NAMES`), or the taskbar button's ("button": `build_button`) - at the
+    screen point (*x*, *y*), the hidden window in front while it is up (see the module's notes). On Windows Tk's menu
+    runs until it ends (Tk's timers go on meanwhile)."""
+    from . import groups
+
+    menu = menu_for(app, kind)
+    if kind == "button":
+        build_button(app, menu)
+    else:
+        groups.build(app, kind, menu)
     _track(app, menu, x, y, kind)
 
 
@@ -237,16 +186,19 @@ def _menu_down(app: Any) -> None:
     app._see_closed_at = time.monotonic()
 
 
-def popup_at_pane(app: Any) -> bool:
-    """The left pane's Menu: the menu at the pane's right edge, its top level with the Menu row's. Whether it
-    opened."""
+def group_at_pane(app: Any, group: str) -> bool:
+    """A group's row of the left pane (`groups.row_name`): the group's menu at the pane's right edge, its top level with
+    the row's. Whether it opened."""
+    from . import groups
+
     over = getattr(app, "_see_through", None)
     memo = getattr(app, "_see_pane_memo", {}).get("left")
     box = over.pane_shown("left") if over is not None else None
-    if box is None or memo is None:
+    row = groups.row_name(group)
+    hit = next((hit for name, hit in memo[1].hits if name == row), None) if memo is not None else None
+    if box is None or hit is None:
         return False
-    top = next((hit[1] for name, hit in memo[1].hits if name == "menu"), 0)
-    popup(app, box[2], box[1] + top, "pane")
+    popup(app, box[2], box[1] + hit[1], group)
     return True
 
 
@@ -438,7 +390,7 @@ class ViewerDialog(_Dialog):
     front, so the book's tab comes to the front first (`CHOOSER_TAB`). OK (Enter) chooses the window as a pick in the
     toolbar does
     (`ViewerMixin._on_window_selected`, *picked*: remembered in viewers.json, followed from then on). The last button
-    is Quit while no viewer is followed - TASlation then has nothing to do: it ends, as the left pane's Quit does -,
+    is Quit while no viewer is followed - TASlation then has nothing to do: it ends, as File > Quit does -,
     else Close (the viewer stays as it is); Escape and the dialog's own close do what it does. Nothing is followed,
     shown or read of any window before OK."""
 
@@ -607,7 +559,7 @@ class ViewerDialog(_Dialog):
         self.destroy()
 
     def close(self) -> None:
-        """Quit while no viewer is followed (TASlation ends, as the left pane's Quit ends it), else Close."""
+        """Quit while no viewer is followed (TASlation ends, as File > Quit ends it), else Close."""
         quits = getattr(self.app, "selected", None) is None
         if not quits:
             self._back()

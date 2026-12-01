@@ -431,11 +431,12 @@ def test_the_package_gone_after_the_dialog_opened_is_said_in_the_windows_languag
     set_language("en")
 
 
-# ------------------------------------------------------------------ the Menu's Help and About
+# ------------------------------------------------------------------ Help and About
 def _menu_app(root, calls: list[str]) -> SimpleNamespace:
-    """The window as the Menu (`see_menu.build`) sees it, each command recording its name."""
+    """The window as the groups (`ui.groups`) see it, each command recording its name."""
     app = SimpleNamespace(ui_lang_var=tk.StringVar(root, value="en"), _see_hidden=True, _see_through=None,
-                          auto_var=tk.BooleanVar(root, value=True))
+                          auto_var=tk.BooleanVar(root, value=True),
+                          settings=SimpleNamespace(see_through_indicators=True))
     for name in ("open_caches", "review_names", "open_help", "open_notice", "open_updates", "open_about",
                  "open_settings", "_on_ui_language", "_on_close", "translate_now", "set_area"):
         setattr(app, name, lambda _n=name: calls.append(_n))
@@ -455,28 +456,35 @@ def _invoke(calls: list[str], menu: tk.Menu, label: str) -> str:
 
 
 @pytest.mark.parametrize("code", ["en", "ja", "de"])
-def test_the_help_menu_comes_after_language_and_alone_has_the_notice(hidden_root, code):
-    from taslation.ui import see_menu
+def test_help_is_the_last_group_and_alone_has_the_notice(hidden_root, code, monkeypatch):
+    from taslation import devmeasure
+    from taslation.ui import groups, see_menu
 
+    monkeypatch.setattr(devmeasure, "available", lambda root=None: False)
     set_language(code)
     calls: list[str] = []
     app = _menu_app(hidden_root, calls)
-    menu, language, help_menu = (tk.Menu(hidden_root, tearoff=0) for _ in range(3))
-    see_menu.build(app, menu, language, help_menu)
-    assert [label for _kind, label in _entries(menu)][-2:] == [_("Language"), _("Help")]
+    menu = tk.Menu(hidden_root, tearoff=0)
+    see_menu.build_button(app, menu)
+    assert [label for _kind, label in _entries(menu)][-2:] == [_("Tools"), _("Help")]
+    help_menu = menu.nametowidget(menu.entrycget("end", "menu"))
+    others = []
+    for name in groups.NAMES[:-1]:
+        other = tk.Menu(hidden_root, tearoff=0)
+        groups.build(app, name, other)
+        others += _entries(other)
+        other.destroy()
     assert _entries(help_menu) == [("command", _("How to use...")), ("command", _("Legal notice...")),
                                    ("separator", ""), ("command", _("Check for updates...")),
                                    ("command", _("About TASlation"))]
     assert _invoke(calls, help_menu, _("How to use...")) == "open_help"
     assert _invoke(calls, help_menu, _("Legal notice...")) == "open_notice"
     assert _invoke(calls, help_menu, _("Check for updates...")) == "open_updates"
-    assert all(_("Legal notice...") != label for _kind, label in _entries(menu) + _entries(language))
-    assert ("separator", "") not in _entries(language)
+    assert all(_("Legal notice...") != label for _kind, label in _entries(menu) + others)
     assert _invoke(calls, help_menu, _("About TASlation")) == "open_about"
     if code == "ja":
         assert _("Help") == "ヘルプ" and _("About TASlation") == "TASlation について"
-    for each in (menu, language, help_menu):
-        each.destroy()
+    menu.destroy()
     set_language("en")
 
 

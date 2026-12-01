@@ -1,16 +1,16 @@
-"""Translator mode's "My corrections": the translations a person wrote in the book of the Book field
+"""Review > Corrected translations...: the translations a person wrote in the book of the Book field
 (`cache.BookCache.corrections`: those marked `CachedBubble.edited` - the region editor's Save, Find and replace), page
 by page, built from the cache alone: no page image, no Japanese. Selecting a row says in a line which page it is on;
 nothing goes to the viewer, no key is pressed (turning to the page is the person's). One use of the window's list of
-lines by page (`page_list.PageListDialog`); "Lines to review" is the other (`review_list`)."""
+lines by page (`page_list.PageListDialog`); "Check translations (whole book)" is the other (`review_list`)."""
 
 from __future__ import annotations
 
 from .page_list import ON_PAGE, PLACE_UNKNOWN, PageListDialog, one_line
 
-TITLE = "My corrections"
+TITLE = "Corrected translations"
 EMPTY = "You have corrected no translation in this book yet. A translation you change in the region editor or with Find and replace is listed here."
-NO_BOOK = "Give the book a name first (Menu > Series and Volume...)."  # (the window's own line: `locales.keys`)
+NO_BOOK = "Give the book a name first (File > Series and Volume...)."  # (the window's own line: `locales.keys`)
 COUNTED = "{n} translation(s) you corrected."
 EXPLAIN = ("The translations you wrote yourself: the circular arrow beside Translate keeps them unless you ask for "
            "them to be replaced. Select one to see which page it is on.")

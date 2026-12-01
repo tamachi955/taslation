@@ -1,5 +1,5 @@
 """The viewer the person chose kept directly under TASlation's windows in the order of the windows while a window of
-TASlation's (a dialog, the Menu) is the window in front.
+TASlation's (a dialog, a menu) is the window in front.
 
 Why: a browser that windows hiding what lies under them cover wholly stops drawing (the occlusion tracking of
 Chromium and Firefox), and TASlation then gets no new frame of it: no page turned is seen. TASlation's see-through

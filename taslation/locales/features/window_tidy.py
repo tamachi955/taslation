@@ -1,27 +1,27 @@
-"""The window's strings for one place per command: the hint that says where Set area... is (the left pane), the region editor's
+"""The window's strings for one place per command: the hint that says where Set the reading area by hand... is (File), the region editor's
 fold of its formatting bar, the help's lines on where things went, and the 20 target languages by their names in the
 window's language (the "To:" box: what is kept and what the model is told stay the English names, `constants.LANGUAGES`).
 
 Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    "No area is set for this viewer: Set area... in the Menu lets you drag a rectangle around the page.": {
-        "ja": "このビューアには範囲が設定されていません。「メニュー」の「範囲設定...」でページの周りに矩形をドラッグして指定できます。",
-        "es": "Este visor no tiene área definida: Definir área..., en el Menú, te deja arrastrar un rectángulo alrededor de la página.",
-        "pt": "Este visualizador não tem área definida: Definir área..., no Menu, deixa você arrastar um retângulo em volta da página.",
-        "fr": "Aucune zone n'est définie pour cette visionneuse : Définir la zone..., dans le Menu, permet de tracer un rectangle autour de la page.",
-        "de": "Für diesen Viewer ist kein Bereich gesetzt: Mit „Bereich festlegen...“ im Menü ziehen Sie ein Rechteck um die Seite.",
-        "it": "Per questo visualizzatore non è impostata un'area: Imposta area..., nel Menu, ti fa trascinare un rettangolo attorno alla pagina.",
-        "nl": "Voor deze viewer is geen gebied ingesteld: met Gebied instellen... in het Menu sleept u een rechthoek om de pagina.",
-        "pl": "Dla tego czytnika nie ustawiono obszaru: Ustaw obszar... w Menu pozwala przeciągnąć prostokąt wokół strony.",
-        "ru": "Для этого просмотрщика область не задана: «Задать область...» в «Меню» позволяет обвести страницу прямоугольником.",
-        "tr": "Bu görüntüleyici için alan belirlenmedi: Menü'deki Alan belirle... ile sayfanın etrafına bir dikdörtgen sürükleyebilirsiniz.",
-        "id": "Belum ada area untuk penampil ini: Atur area... di Menu memungkinkan Anda menyeret persegi di sekitar halaman.",
-        "vi": "Trình xem này chưa đặt vùng: Đặt vùng... trong Menu cho phép kéo một hình chữ nhật quanh trang.",
-        "zh": "此查看器尚未设置区域：用“菜单”中的“设置区域...”可在页面周围拖出矩形。",
-        "zh-tw": "此檢視器尚未設定區域：用「選單」中的「設定區域...」可在頁面周圍拖出矩形。",
-        "ko": "이 뷰어에는 영역이 설정되지 않았습니다. 메뉴의 영역 설정...으로 페이지 주위에 사각형을 드래그할 수 있습니다.",
-        "th": "ยังไม่ได้กำหนดพื้นที่สำหรับโปรแกรมอ่านนี้: “กำหนดพื้นที่...” ในเมนูให้คุณลากสี่เหลี่ยมล้อมรอบหน้าได้",
+    "No area is set for this viewer: File > Set the reading area by hand... lets you drag a rectangle around the page.": {
+        "ja": "このビューアには範囲が設定されていません。「ファイル」>「読み取る範囲を手動で設定...」でページの周りに矩形をドラッグして指定できます。",
+        "es": "Este visor no tiene área definida: Archivo > Establecer a mano el área de lectura... te deja arrastrar un rectángulo alrededor de la página.",
+        "pt": "Este visualizador não tem área definida: Arquivo > Definir manualmente a área de leitura... deixa você arrastar um retângulo em volta da página.",
+        "fr": "Aucune zone n'est définie pour cette visionneuse : Fichier > Définir à la main la zone de lecture... permet de tracer un rectangle autour de la page.",
+        "de": "Für diesen Viewer ist kein Bereich gesetzt: Mit Datei > Lesebereich von Hand festlegen... ziehen Sie ein Rechteck um die Seite.",
+        "it": "Per questo visualizzatore non è impostata un'area: File > Imposta a mano la zona di lettura... ti fa trascinare un rettangolo attorno alla pagina.",
+        "nl": "Voor deze viewer is geen gebied ingesteld: met Bestand > Leesgebied handmatig instellen... sleept u een rechthoek om de pagina.",
+        "pl": "Dla tego czytnika nie ustawiono obszaru: Plik > Ustaw ręcznie obszar odczytu... pozwala przeciągnąć prostokąt wokół strony.",
+        "ru": "Для этого просмотрщика область не задана: «Файл» > «Задать область чтения вручную...» позволяет обвести страницу прямоугольником.",
+        "tr": "Bu görüntüleyici için alan belirlenmedi: Dosya > Okuma alanını elle ayarla... ile sayfanın etrafına bir dikdörtgen sürükleyebilirsiniz.",
+        "id": "Belum ada area untuk penampil ini: Berkas > Atur area baca secara manual... memungkinkan Anda menyeret persegi di sekitar halaman.",
+        "vi": "Trình xem này chưa đặt vùng: Tệp > Đặt vùng đọc thủ công... cho phép kéo một hình chữ nhật quanh trang.",
+        "zh": "此查看器尚未设置区域：用“文件 > 手动设置读取区域...”可在页面周围拖出矩形。",
+        "zh-tw": "此檢視器尚未設定區域：用「檔案 > 手動設定讀取區域...」可在頁面周圍拖出矩形。",
+        "ko": "이 뷰어에는 영역이 설정되지 않았습니다. 파일 > 읽을 영역 직접 설정...으로 페이지 주위에 사각형을 드래그할 수 있습니다.",
+        "th": "ยังไม่ได้กำหนดพื้นที่สำหรับโปรแกรมอ่านนี้: ไฟล์ > กำหนดพื้นที่อ่านด้วยตนเอง... ให้คุณลากสี่เหลี่ยมล้อมรอบหน้าได้",
     },
     "Formatting": {
         "ja": "書式",

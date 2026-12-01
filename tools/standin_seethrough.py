@@ -631,8 +631,8 @@ class SeeWatch:
         self.thread.start()
 
     def acting(self) -> bool:
-        """Whether a scene of the watch's own (the pointer on a bubble, editing's clicks and drags, Add area) is being
-        acted now: the run's end waits for it (`standin_e2e.Director.step`), so that its measures are not cut."""
+        """Whether a scene of the watch's own (the pointer on a bubble, editing's clicks and drags, adding a region) is
+        being acted now: the run's end waits for it (`standin_e2e.Director.step`), so that its measures are not cut."""
         thread = self.hover_thread
         return thread is not None and thread.is_alive()
 
@@ -1806,14 +1806,15 @@ class SeeWatch:
 
     def _add_measure(self) -> None:
         """(a thread of its own, from HOVER_AFTER_S on, with *add*) Adding text areas, editing or in Reader mode as
-        *edit* has it, by messages POSTED to TASlation's own windows only (the left pane, the lettering's window; the pointer
-        the window reads is this tool's, and its look at the physical button - which a posted press does not hold - is
-        left out, `SeeThrough._edit_held`). Once a page is done and on show, each way of asking in turn - the left
-        pane's Add area row ("row") and the Insert key's message (``WM_HOTKEY``, "key"); a window that has neither gets
-        what the Menu's entry sets ("flag") -, then a rectangle of ADD_BOX px dragged on the page's empty space: how
-        long until the row shows pressed and the sheet is drawn (the whole page takes the mouse), which window
-        `WindowFromPoint` gives there, the drag handed over as an "add", the job, the page with a region of the
-        reader's at the rectangle (its status), and in Reader mode how long until every click is the viewer's again.
+        *edit* has it, by messages POSTED to TASlation's own windows only (the left pane, the lettering's window; the
+        pointer the window reads is this tool's, and its look at the physical button - which a posted press does not
+        hold - is left out, `SeeThrough._edit_held`). Once a page is done and on show, each way of asking in turn - the
+        left pane's add row of a window before the menus' groups ("row") and the Insert key's message (``WM_HOTKEY``,
+        "key"); a window that has neither gets what Edit > Add a place to translate sets ("flag") -, then a rectangle of
+        ADD_BOX px dragged on the page's empty space: how long until the row shows pressed and the sheet is drawn (the
+        whole page takes the mouse), which window `WindowFromPoint` gives there, the drag handed over as an "add", the
+        job, the page with a region of the reader's at the rectangle (its status), and in Reader mode how long until
+        every click is the viewer's again.
         Then the ways of giving it up (the row again, the key again, a right click: how long until nothing is to be
         added and the page lets the mouse through). Meanwhile, every 50 ms, who is in front (the stand-in, a window of
         TASlation's, another program: read only, the tool moves no foreground) against whether the key is held; and
@@ -1823,8 +1824,12 @@ class SeeWatch:
         from taslation.ui import seethrough as ui
 
         app = self.app
-        new = "add_area" in getattr(ui, "PANE_ACTIONS", {})
-        out: dict[str, Any] = {"edit_on": self.edit, "row_and_key": new}
+        # the ways it is asked for: the left pane's add row (before the menus' groups; Edit > Add a place to translate
+        # since, which the tool does not open - a menu runs modal), the Insert key, and in a window with neither the
+        # flag
+        has_row = "add_area" in getattr(ui, "PANE_ACTIONS", {})
+        new = has_row or hasattr(window, "HOTKEY_ID")
+        out: dict[str, Any] = {"edit_on": self.edit, "row_and_key": new, "row": has_row}
         self.add_result = out
 
         def wait(until: Callable[[], bool], limit: float) -> float | None:
@@ -1879,7 +1884,7 @@ class SeeWatch:
             _user32.PostMessageW(over.hwnd, WM_HOTKEY, int(getattr(window, "HOTKEY_ID", 0)), VK_INSERT << 16)
             return True
 
-        def flag() -> bool:  # (what the Menu's Add a text area sets, in a window without the row or the key)
+        def flag() -> bool:  # (what Edit > Add a place to translate sets, in a window without the row or the key)
             app._see_adding = True
             return True
 
@@ -1930,7 +1935,7 @@ class SeeWatch:
         out["key_held_at_start"] = held() if new else None
         rounds: list[dict[str, Any]] = []
         out["rounds"] = rounds
-        for how in (("row", "key") if new else ("flag",)):
+        for how in ((("row",) if has_row else ()) + ("key",) if new else ("flag",)):
             r: dict[str, Any] = {"how": how}
             rounds.append(r)
             r["idle_ms"] = wait(idle, 30.0)
@@ -1944,7 +1949,7 @@ class SeeWatch:
                 r["asked"] = False
                 continue
             r["armed_ms"] = wait(adding, 2.0)
-            r["row_pressed_ms"] = wait(lambda: row_on() is True, 1.0) if new else None
+            r["row_pressed_ms"] = wait(lambda: row_on() is True, 1.0) if has_row else None
             r["sheet_ms"] = wait(sheet, 3.0)
             style = int(window._user32.GetWindowLongW(over.hwnd, GWL_EXSTYLE)) & 0xFFFFFFFF
             r["takes_the_mouse"] = not style & WS_EX_TRANSPARENT
@@ -1972,14 +1977,14 @@ class SeeWatch:
             regions = made()
             r["region_status"] = regions[0].status if regions else None
             r["adding_after"] = adding()
-            r["row_pressed_after"] = row_on() if new else None
+            r["row_pressed_after"] = row_on() if has_row else None
             r["back_to_reading_ms"] = None if self.edit else wait(lambda: not over._edit_takes, 3.0)
         if new:
-            for how in ("row", "key", "right"):
+            for how in (("row",) if has_row else ()) + ("key", "right"):
                 r = {"how": how + " cancel"}
                 rounds.append(r)
                 r["idle_ms"] = wait(idle, 30.0)
-                ask["row" if how == "right" else how]()
+                ask[("row" if has_row else "key") if how == "right" else how]()
                 r["armed_ms"] = wait(adding, 2.0)
                 r["sheet_ms"] = wait(sheet, 3.0)
                 serial, t = over._edit_serial, time.monotonic()
@@ -1991,7 +1996,7 @@ class SeeWatch:
                 else:
                     ask[how]()
                 r["given_up_ms"] = wait(let_through, 3.0)
-                r["row_released_ms"] = wait(lambda: row_on() is False, 1.0)
+                r["row_released_ms"] = wait(lambda: row_on() is False, 1.0) if has_row else None
                 notes = [n for n in list(over.notes)[-50:] if n["ev"] == "edit_add" and n.get("press", 0) > serial
                          and n["t"] >= t]
                 r["added"] = any(not n.get("given_up") for n in notes)  # (a rectangle handed over: none expected)

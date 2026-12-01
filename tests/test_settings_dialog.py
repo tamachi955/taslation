@@ -144,7 +144,7 @@ def test_unknown_keys_are_named_once_by_name_alone(tmp_path, hidden_root):
 
     assert dlg.warn_ignored(hidden_root, settings, tell) is True
     assert told == [("TASlation does not know these settings in taslation.toml and leaves them out: a_key, b_key. "
-                     "Settings... opens the file.", {"icon": "info", "wait": False})]
+                     "Tools > Open settings file opens it.", {"icon": "info", "wait": False})]
     assert "a title of mine" not in told[0][0]
     assert dlg.warn_ignored(hidden_root, settings, tell) is False and len(told) == 1  # (the next start too)
     other = settings.with_overrides(ignored_keys=("c_key",))
@@ -152,7 +152,7 @@ def test_unknown_keys_are_named_once_by_name_alone(tmp_path, hidden_root):
     assert dlg.warn_ignored(hidden_root, Settings(state_dir=tmp_path), tell) is False
     set_language("ja")
     note = dlg.ignored_note(settings)
-    assert "設定..." in note and "ツール" not in note and "a_key, b_key" in note
+    assert "「ツール」>「設定ファイルを開く」" in note and "a_key, b_key" in note
 
 
 def test_the_command_line_names_unknown_keys_and_not_their_values(tmp_path, monkeypatch, capsys):
@@ -446,7 +446,7 @@ def test_the_worker_makes_the_page_models_for_the_new_settings(tmp_path, monkeyp
 def test_settings_opens_one_dialog(tmp_path, monkeypatch):
     made = []
 
-    def dialog(master, settings, on_saved=None, pipeline=None):
+    def dialog(master, settings, on_saved=None, pipeline=None, part=None):
         made.append((on_saved, pipeline().stage_times))
         return SimpleNamespace(winfo_exists=lambda: True, lift=lambda: made.append("lift"))
 

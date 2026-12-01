@@ -221,7 +221,8 @@ def test_a_dropped_region_comes_back_whole_and_its_spot_is_text_again(window):
     at = next(i for i, r in enumerate(w.last_result.regions) if r is victim)
     w._drop_region(victim)
     dropped = w.state()
-    assert all(r is not victim for r in w.last_result.regions) and w.said[-1] == "Region dropped; Menu > Undo brings it back."
+    assert all(r is not victim for r in w.last_result.regions)
+    assert w.said[-1] == "Region dropped; Edit > Undo brings it back."
     assert len(dropped[0][1]) == 1 and len(dropped[1]) == len(start[1]) - 1  # remembered as not text; its bubble gone
     assert [r.order for r in w.last_result.regions] == list(range(len(w.last_result.regions)))
     w.undo_edit()
@@ -444,7 +445,7 @@ def test_a_rectangle_not_written_leaves_nothing_behind(window, monkeypatch):
     assert w.said[-1].startswith("Could not save the rectangle:") and w.state() == start and not len(w.history)
     w.pipeline.annotations = None
     w._add_region((10, 10, 60, 60))
-    assert w.said[-1] == "Could not record the rectangle: give the book a name first (Menu > Series and Volume...)."
+    assert w.said[-1] == "Could not record the rectangle: give the book a name first (File > Series and Volume...)."
 
 
 # ------------------------------------------------------------------ the stores carried back and forth

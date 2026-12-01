@@ -484,9 +484,10 @@ def test_the_chooser_says_to_bring_the_book_s_tab_to_the_front_first():
     assert CHOOSER_TAB in viewer_tab.TEXTS and TAB_AWAY in viewer_tab.TEXTS
     assert PICK_NO_PAGE in viewer_tab.TEXTS and PICK_AGAIN in viewer_tab.TEXTS
     see = __import__("taslation.locales.features.see_through", fromlist=["TEXTS"]).TEXTS
-    for line in (PICK_NO_PAGE, PICK_AGAIN):  # (the Menu's entry named as it is in each language)
+    groups = __import__("taslation.locales.features.menu_groups", fromlist=["TEXTS"]).TEXTS
+    for line in (PICK_NO_PAGE, PICK_AGAIN):  # (File's entry named as it is in each language)
         for lang, text in viewer_tab.TEXTS[line].items():
-            assert see["Viewer..."][lang] in text and see["Menu"][lang] in text, (lang, line)
+            assert see["Viewer..."][lang] in text and groups["File"][lang] in text, (lang, line)
     for text in viewer_tab.TEXTS.values():
         assert len(text) == 16 and all(v.strip() for v in text.values())
     from taslation.locales.features import viewer_choice

@@ -178,7 +178,7 @@ def test_the_book_dialog_sets_the_book_s_own_size_and_largest_size(hidden_root, 
     pipeline, applied = _book_pipeline(in_force, {"detect_model": "on"})
     changed = []
     d = book_dlg.BookSettingsDialog(hidden_root, pipeline, on_change=lambda: changed.append(True))
-    assert d.scale_var.get() == "As in Settings (100 %)" and d.top_var.get() == "" and d.sizes() == {}
+    assert d.scale_var.get() == "As in Lettering settings (100 %)" and d.top_var.get() == "" and d.sizes() == {}
     d.scale_var.set("85 %")
     d.top_var.set("30")
     assert d.sizes() == {"text_scale": 0.85, "max_font_size": 30}

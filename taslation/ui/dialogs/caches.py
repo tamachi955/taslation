@@ -423,7 +423,7 @@ class PassphraseDialog(tk.Toplevel):
 
 class RenameBookDialog(tk.Toplevel):
     """The new name of *book*, in the Series and Volume fields the toolbar has (`book_fields.BookFields`), over the
-    Saved translations dialog: Rename (or Enter) gives it to *on_rename* when it is another name than *book* (the
+    Translation bookshelf: Rename (or Enter) gives it to *on_rename* when it is another name than *book* (the
     window's rename then plans it, asks where the sheets say otherwise, and moves the files); Cancel, Esc and closing
     it give nothing. A Volume field that holds no volume says why under the fields (`book_fields.refused_line`)."""
 
@@ -522,7 +522,7 @@ class CachesDialog(tk.Toplevel):
         self.recycle = to_recycle_bin  # where Delete puts a cache's files (tests put them elsewhere)
         self._explanations: list[ttk.Label] = []
         self._backup_ready = self.crypto_available()  # export and import need the cryptography package
-        self.title(_("Saved translations"))
+        self.title(_("Translation bookshelf"))
         self.transient(master)
         frm = ttk.Frame(self, padding=8)
         frm.pack(fill="both", expand=True)

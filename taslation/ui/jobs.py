@@ -18,7 +18,7 @@ Around them:
 * the start of a book (`_begin_book`, from Auto's first page of a book whose Book box names no book): the start
   dialog asks for the book's name;
 * the book's name: a Book box that names no book (`bookid.generic_book_name`: a viewer's name, a browser, nothing) never
-  reaches a store - `_ensure_cache` opens none for it, and F5, Series sheet... and Book settings... ask for the
+  reaches a store - `_ensure_cache` opens none for it, and F5, Series dictionary... and Book settings... ask for the
   name first (`_ask_name`); the start dialog offers the books whose caches hold the page on screen
   (`bookid.recognise`, looked for in the worker: `_recognise_then`; the dialog opens once they are known), and the
   colophon of the book, found on a page with no text to translate (`_look_for_colophon`), offers its name once
@@ -1208,10 +1208,11 @@ class JobsMixin:
                 self.say("Could not load the OCR model: {error}", error=data.get("error") or "?")
         elif kind == "ready":
             self.ready = True
-            if self._area_hint_due():  # the chosen viewer's frames showed no page panel: Set area... is the way
+            # the chosen viewer's frames showed no page panel: File > Set the reading area by hand... is the way
+            if self._area_hint_due():
                 self._area_hinted = True
                 self.status(lambda: _(READY) + "\n"
-                            + _("No area is set for this viewer: Set area... in the Menu lets you drag a rectangle around the page."))
+                            + _("No area is set for this viewer: File > Set the reading area by hand... lets you drag a rectangle around the page."))
             else:
                 self.say(READY)
             self._load_ocr_if_due()
@@ -1275,7 +1276,7 @@ class JobsMixin:
                 self._review.fill(review_rows(self.last_result.regions))
             if getattr(self, "_find", None) is not None:
                 self._refresh_find()
-            refresh = getattr(self, "_refresh_corrections", None)  # ("My corrections": an edit, a page again)
+            refresh = getattr(self, "_refresh_corrections", None)  # ("Corrected translations": an edit, a page again)
             if refresh is not None:
                 refresh()
         elif kind == "page_cancelled":  # Stop, or a new page: the page was not translated
@@ -1309,7 +1310,8 @@ class JobsMixin:
             self._offer_page_names(name_check.keep_page_found(self, data))
         elif kind == "find":  # the book's text changed, or its cache is there: what the list of matches shows
             self._book_text_changed(data.get("lines", ()))
-            refresh = getattr(self, "_refresh_corrections", None)  # (and "My corrections": a replacement, its undo)
+            # (and "Corrected translations": a replacement, its undo)
+            refresh = getattr(self, "_refresh_corrections", None)
             if refresh is not None:
                 refresh()
         elif kind == "colophon":  # a page of the book was its colophon: its name is offered (once the window can)
@@ -1512,7 +1514,7 @@ class JobsMixin:
     def _ask_book(self) -> None:
         """The start dialog: the book's name, while the Book box names none (offering the books recognised by the
         page: `_recognise_then`); a book with a name goes on at once."""
-        if self._start_dialog is not None:  # the name is being asked for (Series sheet..., F5): the start waits
+        if self._start_dialog is not None:  # the name is being asked for (Series dictionary..., F5): the start waits
             self._start_waits = True
             return
         if not self._name_needed():
@@ -1635,7 +1637,7 @@ class JobsMixin:
             name = kept_name(self, name)  # the one spelling, or an older one the book's files are kept under
             if choice is None or (generic_book_name(name) and not viewerparts.held(name)):
                 self._start_pending, self._start_waits = None, False  # the start that waited asks at the next page
-                self.say("Give the book a name first (Menu > Series and Volume...).")
+                self.say("Give the book a name first (File > Series and Volume...).")
                 return
             before = self.book_var.get().strip()
             self._book_named(name)  # (a name held back for the title's is released: the reader's answer stands)
@@ -2153,13 +2155,13 @@ class JobsMixin:
 
     # ------------------------------------------------------------------ the names
     def review_names(self) -> None:
-        """The band's Review names... and the Menu's Names rendered in more than one way...: the names the pages read
+        """The band's Check name spellings... and Review > Check name spellings...: the names the pages read
         of the book in the boxes rendered in more than one way, to make one (`name_check`)."""
         name_check.review_names(self)
 
     def _offer_page_names(self, names: int) -> None:
         """*names* names (0: none new) found rendered in more than one way in the pages read one by one: offered
-        quietly on the band, with Review names... No box opens, and the focus stays where it is."""
+        quietly on the band, with Check name spellings... No box opens, and the focus stays where it is."""
         if not names:
             return
         self._band = {"kind": "names", "page_names": names}
