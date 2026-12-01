@@ -446,28 +446,40 @@ def no_real_gpu_measured_for_the_ocr(monkeypatch):
 
 @pytest.fixture
 def gpu_dialog_allowed():
-    """A test that shows the start's dialog on the GPU's memory on purpose (tests/test_gpu_short_dialog.py)."""
+    """A test that shows the start's dialog on the GPU's memory, or the one on the graphics driver, on purpose
+    (tests/test_gpu_short_dialog.py, tests/test_gpu_driver_dialog.py)."""
     return True
 
 
 @pytest.fixture(autouse=True)
 def no_gpu_dialog_unless_asked(request, monkeypatch):
-    """The start's dialog on the GPU's memory (`ui.dialogs.gpu_short`) never comes up in a test that does not ask for
-    it (`gpu_dialog_allowed`): one that would show it fails, whatever thread or callback made it."""
+    """The start's dialog on the GPU's memory (`ui.dialogs.gpu_short`) and the one on a graphics driver the
+    translation program could not use (`ui.dialogs.gpu_driver`) never come up in a test that does not ask for them
+    (`gpu_dialog_allowed`): one that would show either fails, whatever thread or callback made it."""
     if "gpu_dialog_allowed" in request.fixturenames:
         yield
         return
-    from taslation.ui.dialogs import gpu_short
+    from taslation.ui.dialogs import gpu_driver, gpu_short
 
     shown: list[int] = []
 
     def refused(self, *args, **kwargs):
         shown.append(1)
-        raise RuntimeError("the start's GPU dialog came up in a test that does not ask for it")
+        raise RuntimeError("a GPU dialog of the start came up in a test that does not ask for it")
 
     monkeypatch.setattr(gpu_short.GpuShortDialog, "__init__", refused)
+    monkeypatch.setattr(gpu_driver.GpuDriverDialog, "__init__", refused)
     yield
-    assert not shown, "the start's dialog on the GPU's memory came up in a test that does not ask for it"
+    assert not shown, "a dialog on the GPU's memory or the graphics driver came up in a test that does not ask for it"
+
+
+@pytest.fixture(autouse=True)
+def no_real_driver_version(monkeypatch):
+    """No test reads this machine's graphics driver's version (`devices.nvml_driver_version`, held once read for the
+    process): none is known, as on GitHub's runners; a test that wants one gives its own."""
+    from taslation import devices
+
+    monkeypatch.setattr(devices, "nvml_driver_version", lambda: "")
 
 
 @pytest.fixture(scope="session")

@@ -17,7 +17,7 @@ import pytest
 from taslation import cli
 from taslation.config import (NEW_FILE_HEADER, ConfigError, Settings, create_settings_file, edit_settings_text,
                               new_settings_text, setting_names, settings_file, toml_value, write_settings)
-from taslation.devices import StageDevice
+from taslation.devices import EngineFacts, StageDevice
 from taslation.i18n import UI_LANGUAGES, _, set_language
 from taslation.pipeline import Pipeline
 from taslation.render import artwork
@@ -347,6 +347,12 @@ def _shown_rows():
             StageDevice("erase", "cpu", ("The paper fill",))]
 
 
+# the translation program's group with every row and the longest note: a driver the GPU could not be used with
+SHOWN_FACTS = EngineFacts("C:/app/engine/llama-server.exe", "b1", "cuda", "b2", "NVIDIA Test GPU", 6144, "610.88",
+                          True, "13", "processor", "unusable",
+                          "CUDA error: the provided PTX was compiled with an unsupported toolchain.")
+
+
 @pytest.mark.parametrize("code", sorted(UI_LANGUAGES))
 def test_on_a_low_screen_the_pages_scroll_and_the_dialog_with_its_buttons_stays_on_it(hidden_root, in_force, screen,
                                                                                        code):
@@ -360,8 +366,9 @@ def test_on_a_low_screen_the_pages_scroll_and_the_dialog_with_its_buttons_stays_
         assert d.tk.splitlist(page.canvas.cget("scrollregion"))[3] == str(height)
     assert d.general_tab.scrolls()  # (the System page, two settings under its list, may fit whole)
     d.system.look = _shown_rows  # the System page with its rows, as when it is shown
+    d.system.engine_look = lambda: SHOWN_FACTS  # ... and the translation program's group at its tallest
     d.system.refresh(wait=True)
-    assert len(d.system.shown_rows) == 4 and _outer_height(d) <= LOW[3]
+    assert len(d.system.shown_rows) == 4 and len(d.system.engine_rows) == 6 and _outer_height(d) <= LOW[3]
     d._say(" ".join(["A message that takes several lines."] * 8), error=True)
     assert str(d.message_var.get()).count("\n") >= 3 and _outer_height(d) <= LOW[3]
     font = tkfont.nametofont("TkDefaultFont")  # every box of choices shows its longest choice whole

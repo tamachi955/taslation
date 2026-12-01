@@ -25,7 +25,8 @@ from taslation.cache import CacheStore
 from taslation.config import Settings
 from taslation.detect import layout
 from taslation.devices import KEEP_PAGES, TIMINGS_FILE, StageDevice, StageTimes, lines, stage_devices
-from taslation.i18n import set_language
+from taslation.i18n import CATALOGS, set_language
+from taslation.ocr import place
 from taslation.pipeline import Pipeline
 from taslation.render import artwork
 from taslation.translate import DictTranslator
@@ -428,9 +429,11 @@ def test_the_system_page_looks_on_a_thread_once_shown(hidden_root, tmp_path):
 
 def test_the_settings_dialog_has_a_system_page_that_looks_when_chosen(hidden_root, tmp_path, monkeypatch):
     monkeypatch.setattr(dlg, "place_window", lambda win, parent=None: None)
-    looked = []
+    looked, program = [], []
     monkeypatch.setattr(devices, "stage_devices",
                         lambda settings, translator=None, ocr=None: looked.append((translator, ocr)) or _rows())
+    monkeypatch.setattr(devices, "engine_facts",
+                        lambda settings, translator=None: program.append(translator) or devices.EngineFacts())
     settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models",
                         config_path=tmp_path / "taslation.toml")
     window_translator, window_ocr = object(), object()
@@ -443,3 +446,219 @@ def test_the_settings_dialog_has_a_system_page_that_looks_when_chosen(hidden_roo
     assert d.system.looked
     d.system._thread.join(5)
     assert looked == [(window_translator, window_ocr)]  # the window's own translator is asked, and its OCR readers
+    assert program == [window_translator]  # (the translation program's group: the same translator, the same look)
+
+
+# ------------------------------------------------------------------ Tools > System...: the translation program
+PIN, OLDER = "b2", "b1"  # made-up releases (never the pinned one's name: tests/test_engine_install.py)
+PTX = "CUDA error: the provided PTX was compiled with an unsupported toolchain."
+ADVICE = ("Update the NVIDIA graphics driver, with the NVIDIA app or from NVIDIA's driver download page, then start "
+          "TASlation again.")
+
+
+def _app(tmp_path, monkeypatch, program=True, stamp=(PIN, "cuda"), pin=PIN, backend=True,
+         libraries=("cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll")):
+    """An app folder of the test's own as the installer leaves it (`config.REPO_DIR`): the pin file naming *pin*, the
+    engine folder with the program, the installer's stamp (*stamp*: release, variant; None none), the CUDA backend and
+    the CUDA libraries beside it - each there or not as the test says."""
+    app = tmp_path / "app"
+    engine = app / llama_server.ENGINE_FOLDER
+    engine.mkdir(parents=True)
+    if program:
+        (engine / llama_server.EXE_NAME).write_bytes(b"MZ")
+    if stamp is not None:
+        (engine / llama_server.STAMP_FILE).write_text(json.dumps(
+            {"tag": stamp[0], "variant": stamp[1], "files": [], "installed": "2026-12-02T00:00:00Z"}), "utf-8")
+    if pin:
+        (app / llama_server.PIN_FILE).write_text(json.dumps({"tag": pin, "variants": {}}), "utf-8")
+    if backend:
+        (engine / llama_server.BACKEND_DLL).write_bytes(b"MZ")
+        for name in libraries:
+            (engine / name).write_bytes(b"MZ")
+    monkeypatch.setattr("taslation.config.REPO_DIR", app)
+    return app
+
+
+def _facts(tmp_path, share=1.0, gpu=GPU, mib=6144, driver="621.47", **kw):
+    """The facts of the test's app folder for a translator served *share* on the GPU (`Ps`), a card of *gpu* and *mib*
+    (none: "" and 0) and a driver of *driver* - NVML never asked."""
+    return devices.engine_facts(_settings(tmp_path, **kw), Ps(share), gpu=gpu, gpu_mib=mib, driver=driver)
+
+
+def test_the_group_says_the_program_its_release_the_card_the_driver_its_gpu_support_and_this_session(tmp_path,
+                                                                                                  monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    facts = _facts(tmp_path)
+    assert facts == devices.EngineFacts(str(app / "engine" / llama_server.EXE_NAME), PIN, "cuda", PIN, GPU, 6144,
+                                        "621.47", True, "13", "gpu", "", "")
+    assert devices.engine_rows(facts) == [
+        ("Program", "Installed", ""),
+        ("Release", "installed b2 (CUDA), expected b2", ""),
+        ("Graphics card", f"{GPU}, 6 GB", ""),
+        ("Graphics driver", "621.47", ""),
+        ("GPU support", "Present (CUDA 13)", ""),
+        ("This session", "On the GPU", "")]
+    assert devices.memory_gb(5939) == "5.8" and devices.memory_gb(8192) == "8"
+
+
+def test_a_translator_not_served_yet_is_not_started_yet(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    facts = _facts(tmp_path, share=None)
+    assert facts.state == "" and devices.engine_rows(facts)[-1] == ("This session", "Not started yet", "")
+
+
+def test_without_the_installer_s_stamp_the_release_is_unknown(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch, stamp=None)  # (an engine unpacked by hand)
+    facts = _facts(tmp_path)
+    assert (facts.installed, facts.variant) == ("", "")
+    assert devices.engine_rows(facts)[1] == ("Release", "installed unknown, expected b2", "")
+
+
+def test_a_release_other_than_the_pinned_one_is_said(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch, stamp=(OLDER, "cuda"))
+    assert devices.engine_rows(_facts(tmp_path))[1] == ("Release", "installed b1 (CUDA), expected b2",
+                                                        "Not the release this version of TASlation expects.")
+    _app(tmp_path / "nopin", monkeypatch, pin="")  # (no pin file: nothing to set against)
+    assert devices.engine_rows(_facts(tmp_path))[1] == ("Release", "installed b2 (CUDA), expected unknown", "")
+
+
+def test_a_program_without_its_gpu_part_says_so(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch, stamp=(PIN, "cpu"), backend=False)  # (the processor's build)
+    facts = _facts(tmp_path, share=0.0)
+    assert not facts.backend and facts.cuda == ""
+    rows = dict((what, value) for what, value, _note in devices.engine_rows(facts))
+    assert rows["Release"] == "installed b2 (CPU), expected b2" and rows["GPU support"] == "Not installed"
+
+
+@pytest.mark.parametrize("libraries", [(), ("cudart64_110.dll",), ("cudart64_12.dll", "cublas64_13.dll")])
+def test_the_cuda_version_is_left_out_where_the_libraries_do_not_say_one(tmp_path, monkeypatch, libraries):
+    _app(tmp_path, monkeypatch, libraries=libraries)
+    facts = _facts(tmp_path)
+    assert facts.backend and facts.cuda == ""
+    assert devices.engine_rows(facts)[4] == ("GPU support", "Present", "")
+
+
+def test_a_missing_program_is_missing_and_has_no_gpu_support_row(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch, program=False, stamp=None, backend=False)
+    facts = _facts(tmp_path, share=None)
+    assert facts.program == "" and not facts.backend
+    assert [what for what, _v, _n in devices.engine_rows(facts)] == ["Program", "Release", "Graphics card",
+                                                                     "Graphics driver", "This session"]
+    assert devices.engine_rows(facts)[0] == ("Program", "Missing", "")
+
+
+def test_without_an_nvidia_gpu_no_driver_is_read_and_the_session_says_why(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+
+    def never():
+        raise AssertionError("the driver is read without an NVIDIA GPU")
+
+    monkeypatch.setattr(devices, "nvml_driver_version", never)
+    facts = devices.engine_facts(_settings(tmp_path), Ps(0.0), gpu="", gpu_mib=0)
+    assert (facts.state, facts.why, facts.driver) == ("processor", devices.WHY_NO_GPU, "")
+    rows = devices.engine_rows(facts)
+    assert [what for what, _v, _n in rows] == ["Program", "Release", "Graphics card", "GPU support", "This session"]
+    assert rows[2] == ("Graphics card", "No NVIDIA GPU found", "")
+    assert rows[-1] == ("This session", "On the processor", "No NVIDIA GPU found")
+
+
+def test_a_driver_whose_version_is_not_known_is_unknown(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(devices, "nvml_driver_version", lambda: "")  # (conftest's: as NVML that does not say)
+    facts = devices.engine_facts(_settings(tmp_path), Ps(1.0), gpu=GPU, gpu_mib=6144)
+    assert devices.engine_rows(facts)[3] == ("Graphics driver", "unknown", "")
+    monkeypatch.setattr(devices, "nvml_driver_version", lambda: "621.47")
+    assert devices.engine_facts(_settings(tmp_path), Ps(1.0), gpu=GPU, gpu_mib=6144).driver == "621.47"
+
+
+def test_the_processor_by_the_setting_and_for_the_gpu_s_memory(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    facts = _facts(tmp_path, share=0.0, translator_device="cpu")
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", "As set in translator_device")
+    place.settle(place.Plan(gpu=("readers",), cpu=("translator",), short=300, why=place.PROCESSOR))
+    facts = _facts(tmp_path, share=0.0)
+    assert facts.why == devices.WHY_SHORT
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor",
+                                              "The GPU's memory is too small for all of TASlation's parts")
+
+
+def test_a_gpu_that_could_not_be_used_gives_the_reason_and_for_the_driver_the_advice(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    llama_server.mark_gpu_unusable(PTX)
+    facts = _facts(tmp_path, share=0.0, driver="610.88")
+    assert (facts.state, facts.why, facts.reason, facts.driver_fault) == ("processor", devices.WHY_GPU_UNUSABLE, PTX,
+                                                                          True)
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor",
+                                              f"The graphics card could not be used: {PTX}\n{ADVICE}")
+    assert ADVICE == devices.DRIVER_ADVICE
+    llama_server.forget_gpu_unusable()
+    llama_server.mark_gpu_unusable("CUDA error: out of memory")  # (not the driver's matter: no advice)
+    facts = _facts(tmp_path, share=0.0)
+    assert not facts.driver_fault and devices.engine_rows(facts)[-1] == (
+        "This session", "On the processor", "The graphics card could not be used: CUDA error: out of memory")
+
+
+def test_the_group_in_japanese(tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch, stamp=(OLDER, "cuda"))
+    llama_server.mark_gpu_unusable(PTX)
+    set_language("ja")
+    try:
+        rows = devices.engine_rows(_facts(tmp_path, share=0.0, driver="610.88"))
+    finally:
+        set_language("en")
+    assert CATALOGS["ja"][devices.ENGINE_GROUP] == "翻訳プログラム"
+    assert rows == [
+        ("プログラム", "インストール済み", ""),
+        ("リリース", "インストール済み: b1 (CUDA)、想定: b2", "この版の TASlation が想定しているリリースではありません。"),
+        ("グラフィックボード", f"{GPU}、6 GB", ""),
+        ("グラフィックドライバー", "610.88", ""),
+        ("GPU 対応", "あり（CUDA 13）", ""),
+        ("この起動中", "CPU で動作", f"グラフィックボードを使えませんでした: {PTX}\nNVIDIA アプリ、または NVIDIA のドライバー"
+                                    "ダウンロードページから NVIDIA のグラフィックドライバーを更新し、TASlation を起動し直してください。")]
+
+
+def test_the_system_page_shows_the_group_under_the_list(hidden_root, tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    settings = _settings(tmp_path)
+    page = SystemPage(hidden_root, settings, 400, look=_rows, engine_look=lambda: _facts(tmp_path))
+    page.refresh(wait=True)
+    assert page.engine_rows == devices.engine_rows(page.facts) and len(page.engine_rows) == 6
+    heading = page.engine_box.grid_slaves(row=0, column=0)[0]
+    assert str(heading.cget("text")) == "Translation program" and str(heading.cget("font")) == page.bold.name
+    shown = []
+    for n in range(1, 7):
+        what = page.engine_box.grid_slaves(row=n, column=0)[0]
+        value, *note = page.engine_box.grid_slaves(row=n, column=1)[0].winfo_children()
+        shown.append((str(what.cget("text")), str(value.cget("text")), [str(x.cget("text")) for x in note]))
+    assert shown[0] == ("Program", "Installed", []) and shown[-1] == ("This session", "On the GPU", [])
+    page.update_idletasks()
+    assert page.engine_box.winfo_reqwidth() <= 400  # (laid out in the page's width, as the list)
+    page.engine_look = lambda: None  # (could not be found: no group, the list stays)
+    page.refresh(wait=True)
+    assert page.engine_rows == [] and not page.engine_box.grid_slaves() and len(page.shown_rows) == 4
+
+
+def test_the_group_says_once_that_the_gpu_could_not_be_used_and_the_list_does_not_repeat_it(hidden_root, tmp_path,
+                                                                                         monkeypatch, models):
+    _app(tmp_path, monkeypatch)
+    llama_server.mark_gpu_unusable(PTX)
+    settings = _settings(tmp_path)
+    page = SystemPage(hidden_root, settings, 400, look=lambda: stage_devices(settings, Ps(0.0), cuda=False),
+                      engine_look=lambda: _facts(tmp_path, share=0.0, driver="610.88"))
+    page.refresh(wait=True)
+    assert page.shown_rows[2] == ("Translating", "CPU", "Qwen3.5 4B", "")  # (no note of its own: the group says it)
+    assert page.note_var.get().replace("\n", " ") == ("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to "
+                                                      "find out.")
+    what, value, note = page.engine_rows[-1]
+    assert (what, value) == ("This session", "On the processor") and note.endswith(ADVICE) and PTX in note
+    cell = page.engine_box.grid_slaves(row=len(page.engine_rows), column=1)[0]
+    _value, note_label = cell.winfo_children()
+    assert str(note_label.cget("foreground")) == str(theme.colour("note"))
+    assert str(note_label.cget("text")).replace("\n", " ").endswith(ADVICE.replace("\n", " "))
+
+    def broken():
+        raise OSError("no")
+
+    page.engine_look = broken  # (the facts could not be read: said in the log, no group)
+    page.refresh(wait=True)
+    assert page.engine_rows == [] and page.shown_rows[2][3] == devices.gpu_unusable_note()  # (the row says it again)

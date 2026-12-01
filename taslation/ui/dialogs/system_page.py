@@ -1,11 +1,21 @@
 """The System page, Tools > System... (`SystemPage`): what each stage of a page runs on (`devices.stage_devices`:
 detection, OCR, the translator, the erase; "GPU (its name)" or "CPU") and the models that run there, by their public
 names (`devices.StageDevice.models`, with a short note in grey where there is something to say: why the OCR readers
-are where they are, that the translation model is not loaded now, that it runs on the processor because the
-translation engine could not use the GPU: `devices.gpu_unusable_note`). It looks when the page is first shown and on
+are where they are, that the translation model is not loaded now). It looks when the page is first shown and on
 Look again, on a thread of its own (NVML and torch are asked, which may take a moment), so the dialog never waits. Under
 the list, a note: only an NVIDIA GPU with CUDA counts, and what the judgement at the start found short and sent to
 the processor (`devices.plan_text`).
+
+Under the note, the translation program's group ("Translation program": `devices.engine_facts`, `devices.engine_rows`,
+looked at with the list, on the same thread), read-only rows in the list's manner: the program installed or missing,
+its release against the one this version of TASlation expects, the graphics card's name and memory, the graphics
+driver's version, the program's GPU support (and the CUDA it was built for, where the names of its libraries say), and
+where it translates this session and why - on the GPU, on the processor (no NVIDIA GPU, the setting, the GPU's memory,
+or the graphics card that could not be used, with the engine's reason and, where that is the driver's matter, the
+advice to update it), or not started yet. The translator's row of the list then carries no note of its own that the
+GPU could not be used, nor the note under the list (`devices.plan_text` without the translator): the group says it
+once. Nothing is started, run or asked over the network for it; the page has no Copy (the report, Help > Copy a
+report, carries the engine's line).
 
 The list is a grid of labels broken to their column's width (`caches.in_lines`), not a fixed-width table: a GPU's
 name, a model's or a longer language's words then take another line instead of being cut off.
@@ -19,6 +29,7 @@ alone."""
 
 from __future__ import annotations
 
+import logging
 import threading
 import tkinter as tk
 import tkinter.font as tkfont
@@ -32,6 +43,7 @@ from .. import theme
 from ..tooltip import tip
 from .caches import in_lines
 
+LOG = logging.getLogger(__name__)
 # what a start that is short of GPU memory does (``gpu_short``, `taslation.ocr.place`, `ui.dialogs.gpu_short`); the
 # 16 languages: `locales/features/gpu_start.py`
 GPU_SHORT_LABEL = ("When the GPU's memory is short at the start, start with part of the work on the processor "
@@ -59,22 +71,30 @@ def column_widths(width: int) -> list[int]:
 class SystemPage(ttk.Frame):
     """Where the stages run for *settings*. *pipeline* gives the window's pipeline (None before it has one): its
     translator is the one asked where its model is, and its OCR readers say where they read (`devices.ocr_device`).
-    *look* is what finds the devices (`devices.stage_devices`; the tests give their own); the page is laid out in
-    *width* pixels."""
+    *look* is what finds the devices (`devices.stage_devices`; the tests give their own), *engine_look* what finds the
+    translation program's facts (`devices.engine_facts`, the window's translator asked; None from it: no group - with
+    a *look* of the tests' own and none given, so); the page is laid out in *width* pixels."""
 
     def __init__(self, master: tk.Misc, settings: Any, width: int, pipeline: Callable[[], Any] | None = None,
-                 look: Callable[[], list[devices.StageDevice]] | None = None):
+                 look: Callable[[], list[devices.StageDevice]] | None = None,
+                 engine_look: Callable[[], devices.EngineFacts | None] | None = None):
         super().__init__(master, padding=8)
         self.settings = settings
         self.pipeline = pipeline or (lambda: None)
+        if engine_look is None:
+            engine_look = (lambda: None) if look is not None else (
+                lambda: devices.engine_facts(settings, getattr(self.pipeline(), "translator", None)))
         self.look = look or (lambda: devices.stage_devices(settings, getattr(self.pipeline(), "translator", None),
                                                            ocr=getattr(self.pipeline(), "ocr", None)))
+        self.engine_look = engine_look
         self.width = width
         self.bold = tkfont.nametofont("TkDefaultFont").copy()  # the headings' face, kept while the page lives
         self.bold.configure(weight="bold")
         self.widths = column_widths(width)
         self.rows: list[devices.StageDevice] = []
         self.shown_rows: list[tuple[str, str, str, str]] = []  # (stage, where, models a line each, note) as shown
+        self.facts: devices.EngineFacts | None = None  # the translation program's, as last found
+        self.engine_rows: list[tuple[str, str, str]] = []  # (what, what it is, note) of its group as shown
         self._result: list[Any] = []
         self._thread: threading.Thread | None = None
         self.table = ttk.Frame(self)
@@ -95,6 +115,13 @@ class SystemPage(ttk.Frame):
         self.note_var = tk.StringVar(self, value="")
         ttk.Label(self, textvariable=self.note_var, justify="left", foreground=theme.colour("note")).pack(
             anchor="w", pady=(8, 0))
+        # the translation program's group (`_engine_group`): two columns, the first as wide as the list's first
+        self.engine_box = ttk.Frame(self)
+        self.engine_box.pack(fill="x", anchor="w", pady=(12, 0))
+        self.engine_widths = [self.widths[0], self.widths[1] + GAP + self.widths[2]]
+        for column, minimum in enumerate(self.engine_widths):
+            self.engine_box.columnconfigure(column, minsize=minimum)
+        self._engine_cells: list[tk.Widget] = []
         below = ttk.Frame(self)
         below.pack(fill="x", anchor="w", pady=(12, 0))
         self.gpu_short = tk.BooleanVar(self, value=str(getattr(settings, "gpu_short", "ask")) == "processor")
@@ -132,11 +159,19 @@ class SystemPage(ttk.Frame):
         self._thread.start()
         self.after(POLL_MS, self._poll)
 
-    def _find(self) -> list[devices.StageDevice] | Exception:
+    def _find(self) -> tuple[list[devices.StageDevice] | Exception, devices.EngineFacts | None]:
+        """(the page's thread) The stages' devices - or what kept them from being found - and the translation
+        program's facts (None when they could not be found: the group is left out, said in the log)."""
         try:
-            return self.look()
+            rows: list[devices.StageDevice] | Exception = self.look()
         except Exception as e:  # noqa: BLE001 - said on the page, never raised into Tk
-            return e
+            rows = e
+        try:
+            facts = self.engine_look()
+        except Exception as e:  # noqa: BLE001 - the group is left out, the list stays
+            LOG.warning("the translation program's facts could not be read: %s", type(e).__name__)
+            facts = None
+        return rows, facts
 
     def _poll(self) -> None:
         if not self.winfo_exists():
@@ -146,27 +181,61 @@ class SystemPage(ttk.Frame):
             return
         self._found(self._result.pop())
 
-    def _found(self, rows: list[devices.StageDevice] | Exception) -> None:
+    def _found(self, found: tuple[list[devices.StageDevice] | Exception, devices.EngineFacts | None]) -> None:
+        rows, facts = found
         self.again_btn.configure(state="normal")
         self.state_var.set("")
         for cell in self._cells:
             cell.destroy()
         self._cells = []
         self.shown_rows = []
+        self._engine_group(facts)
         if isinstance(rows, Exception):
             self.rows = []
             self.state_var.set(_("Could not look: {error}").format(error=type(rows).__name__))
             return
         self.rows = rows
+        # (a GPU the engine could not use: the group says it, with the engine's reason - not the translator's row too)
+        said = facts is not None and facts.why == devices.WHY_GPU_UNUSABLE
+        unusable = devices.gpu_unusable_note() if said else ""
         for n, r in enumerate(rows, start=1):
-            shown = (_(STAGE_NAMES[r.stage]), r.where(), "\n".join(r.models), r.note)
+            note = "" if said and r.stage == "translate" and r.note == unusable else r.note
+            shown = (_(STAGE_NAMES[r.stage]), r.where(), "\n".join(r.models), note)
             self.shown_rows.append(shown)
             self._row(n, shown)
         note = _("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out.")
-        planned = devices.plan_text()  # (the judgement at the start: short, and what went to the processor)
+        # (the judgement at the start: short, and what went to the processor; the translator's failure in the group)
+        planned = devices.plan_text(translator=facts is None)
         if planned:
             note += "\n" + planned
         self.note_var.set(in_lines(note, self.width))
+
+    def _engine_group(self, facts: devices.EngineFacts | None) -> None:
+        """The translation program's group drawn anew from *facts* (`devices.engine_rows`): its heading, then a row
+        each - what, and what it is with its note in grey under it; nothing without facts."""
+        for cell in self._engine_cells:
+            cell.destroy()
+        self._engine_cells = []
+        self.facts = facts
+        self.engine_rows = devices.engine_rows(facts) if facts is not None else []
+        if not self.engine_rows:
+            return
+        head = ttk.Label(self.engine_box, text=in_lines(_(devices.ENGINE_GROUP), self.width, self.bold.name),
+                         font=self.bold, justify="left")
+        head.grid(row=0, column=0, columnspan=2, sticky="nw", pady=(0, 4))
+        self._engine_cells.append(head)
+        first, second = (w - LABEL_PAD for w in self.engine_widths)
+        for n, (what, value, note) in enumerate(self.engine_rows, start=1):
+            pad = (4, 0) if n > 1 else (0, 0)
+            name = ttk.Label(self.engine_box, text=in_lines(what, first), justify="left")
+            name.grid(row=n, column=0, sticky="nw", padx=(0, GAP), pady=pad)
+            cell = ttk.Frame(self.engine_box)
+            cell.grid(row=n, column=1, sticky="nw", pady=pad)
+            ttk.Label(cell, text=in_lines(value, second), justify="left").pack(anchor="w")
+            if note:
+                ttk.Label(cell, text="\n".join(in_lines(line, second) for line in note.splitlines()), justify="left",
+                          foreground=theme.colour("note")).pack(anchor="w")
+            self._engine_cells += [name, cell]
 
     def _row(self, n: int, shown: tuple[str, str, str, str]) -> None:
         """A stage's row: its name, where it runs, and the models that run there, a line each, with the note under them

@@ -67,7 +67,17 @@ compiled with an unsupported toolchain." in its log), whose log has a "CUDA erro
 found no GPU it can use (`GPU_MISSING_TEXT`) is served once more on the processor (`Launch.on_processor`), and every
 launch on the GPU after it in this session is served on the processor at once - no start on the GPU again, no loop at
 every page. The reason (the log's CUDA error line, or what was seen) is kept for the session, for the window's one
-sentence, the System page, the error log and the report: the log itself is made anew at the next start.
+sentence, the System page, the error log and the report: the log itself is made anew at the next start. A server that
+found no GPU keeps, beside `GPU_MISSING_TEXT`, the line of its log that says why the CUDA runtime did not start, when
+there is one (`gpu_missing_reason`). Whether a reason is the graphics driver's matter - a driver older than the CUDA
+build, which an update of the driver mends - is `driver_fault`: the window then shows its dialog
+(`ui.dialogs.gpu_driver`) and doctor its advice; any other reason (out of memory, the program ended without a CUDA
+error line, the backend not there at all) is said as before.
+
+What the System page says of the program (`devices.engine_facts`), read from the files alone, nothing run: the
+release the installer wrote into the engine folder (`installed_release`, setup_models.py's ``engine-installed.json``),
+the one this version of TASlation names (`pinned_release`, ``engine-pin.json`` in the app's folder), and the CUDA
+major version its backend was built for, as the names of the CUDA libraries beside it say (`backend_cuda`).
 
 Its log (`LOG_FILE`, ``engine.log`` in the state folder, made anew at each start: the server's standard output and
 error, nothing else). llama-server's verbosity levels, as its help lists them: 0 generic output, 1 error, 2 warning,
@@ -208,6 +218,26 @@ SEARCH_DEPTH = 3  # how deep `find_engine` and `find_backend` look in their fold
 GPU_MISSING_TEXT = "no usable GPU found"  # what the server prints when no GPU backend loaded (measured 2026-12-01)
 GPU_ERROR_TEXT = "CUDA error"  # what begins the line of a CUDA failure in the server's log (measured 2026-12-02)
 GPU_ERROR_MOST = 300  # characters of that line kept (`gpu_error_in`)
+# what ggml prints when the CUDA runtime does not start ("ggml_cuda_init: failed to initialize CUDA: <the runtime's
+# error>"; from ggml's source, not measured with this engine): the server then finds no GPU (`gpu_missing_reason`)
+CUDA_INIT_TEXT = "failed to initialize CUDA"
+# The CUDA runtime's own words (cudaGetErrorString) for a graphics driver older than, or not matching, the CUDA build
+# that runs on it - a matter an update of the NVIDIA driver mends (`driver_fault`). The first was measured on
+# 2026-12-02 (the pinned CUDA build on driver 610.88: the server's start ended with it; driver 621.47 ran it); the
+# others are the runtime's texts for the same cause (cudaErrorInsufficientDriver, cudaErrorCallRequiresNewerDriver,
+# cudaErrorSystemDriverMismatch), not seen with this engine. No driver's version is compared anywhere: which driver
+# a build needs is not known here, only what the runtime said.
+DRIVER_TEXTS = (
+    "the provided PTX was compiled with an unsupported toolchain",
+    "CUDA driver version is insufficient for CUDA runtime version",
+    "API call is not supported in the installed CUDA driver",
+    "system has unsupported display driver / cuda driver combination",
+)
+STAMP_FILE = "engine-installed.json"  # in the engine folder: the release and variant installed (setup_models.py)
+PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of TASlation installs (setup_models.py)
+# the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
+# ``cublas64_13.dll``; CUDA 11's ``cudart64_110.dll`` has three digits and is not taken: `backend_cuda`)
+_CUDA_DLL = re.compile(r"(?:cudart|cublas)64_(\d{2})\.dll", re.IGNORECASE)
 API_KEY_ENV = "LLAMA_API_KEY"  # the environment's spelling of llama-server's --api-key (its documentation's "env:")
 LOG_FILE = "engine.log"  # in the state folder: the server's output, made anew at each start
 LOG_SCAN_BYTES = 256 * 1024  # how much of the log is read for `GPU_MISSING_TEXT` (it comes before the model loads)
@@ -282,6 +312,57 @@ def find_backend(exe: Path | str) -> Path | None:
     its folder, the shallowest first and then the last by name (``cuda_v13`` before ``cuda_v12``: the newer CUDA).
     None for a build without one."""
     return _find(Path(exe).parent, BACKEND_DLL, newest=True)
+
+
+def backend_cuda(backend: Path | str | None) -> str:
+    """The major version of CUDA the backend *backend* (`find_backend`) was built for, as the CUDA libraries beside it
+    are named (``cudart64_13.dll``, ``cublas64_13.dll``: "13"); "" when none lies there, or they name more than one -
+    nothing is loaded or run for it, and nothing is guessed."""
+    if backend is None:
+        return ""
+    try:
+        names = [p.name for p in Path(backend).parent.iterdir() if p.is_file()]
+    except OSError:
+        return ""
+    found = {m.group(1) for m in (_CUDA_DLL.fullmatch(name) for name in names) if m}
+    return found.pop() if len(found) == 1 else ""
+
+
+def installed_release(exe: Path | str | None, app_dir: Path | str | None = None) -> tuple[str, str]:
+    """(release, variant) the installer wrote into the engine folder (`STAMP_FILE`, setup_models.py's: ``tag``, the
+    release's name, ``variant`` "cpu" or "cuda") of the program *exe*: the stamp beside it, else in
+    ``<app_dir>\\engine`` when the program lies in that folder; ("", "") where there is none, or it cannot be read (an
+    engine unpacked by hand)."""
+    if exe is None:
+        return "", ""
+    exe = Path(exe)
+    folders = [exe.parent]
+    if app_dir:
+        engine = Path(app_dir) / ENGINE_FOLDER
+        if engine in exe.parents and engine not in folders:
+            folders.append(engine)
+    for folder in folders:
+        try:
+            data = json.loads((folder / STAMP_FILE).read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            tag, variant = data.get("tag"), data.get("variant")
+            return (tag if isinstance(tag, str) else "", variant if isinstance(variant, str) else "")
+    return "", ""
+
+
+def pinned_release(app_dir: Path | str | None) -> str:
+    """The release of llama.cpp this version of TASlation installs (``tag`` of `PIN_FILE` in *app_dir*), "" where the
+    file is not there or names none."""
+    if not app_dir:
+        return ""
+    try:
+        data = json.loads((Path(app_dir) / PIN_FILE).read_text("utf-8"))
+    except (OSError, ValueError):
+        return ""
+    tag = data.get("tag") if isinstance(data, dict) else None
+    return tag if isinstance(tag, str) else ""
 
 
 def _find(folder: Path, name: str, newest: bool = False) -> Path | None:
@@ -1053,6 +1134,37 @@ def gpu_error_in(log: Path | None) -> str | None:
     return None
 
 
+def gpu_missing_reason(log: Path | None) -> str:
+    """Why a server asked for the GPU found none: `GPU_MISSING_TEXT`, followed by the line of its log *log* that says
+    why the CUDA runtime did not start (`CUDA_INIT_TEXT`, ggml's "ggml_cuda_init: failed to initialize CUDA: <the
+    runtime's error>", stripped as `gpu_error_in` strips) in brackets, when it has one: the backend was there, and the
+    runtime refused - a graphics driver older than the build among the causes (`driver_fault`). Without such a line
+    (the backend not there at all, the installer's matter), or without a log, the text alone. Cut to
+    `GPU_ERROR_MOST`."""
+    if log is not None:
+        try:
+            with open(log, "rb") as f:
+                head = f.read(LOG_SCAN_BYTES)
+        except OSError:
+            head = b""
+        for line in head.decode("utf-8", "replace").splitlines():
+            if CUDA_INIT_TEXT in line:
+                return f"{GPU_MISSING_TEXT} ({_LOG_PREFIX.sub('', line).strip()})"[:GPU_ERROR_MOST]
+    return GPU_MISSING_TEXT
+
+
+def driver_fault(reason: str | None) -> bool:
+    """Whether *reason* (`gpu_unusable`'s) says the GPU could not be used for a matter of the graphics driver - one of
+    the CUDA runtime's `DRIVER_TEXTS` in it (a CUDA error line of the log, or the line a server that found no GPU kept:
+    `gpu_missing_reason`) -, which an update of the NVIDIA driver mends. False for every other reason: out of memory,
+    another CUDA error, a server that ended without a CUDA error line ("it ended during its start on the GPU"), a
+    backend not there at all (`GPU_MISSING_TEXT` alone), none."""
+    if not reason:
+        return False
+    text = str(reason).casefold()
+    return any(words.casefold() in text for words in DRIVER_TEXTS)
+
+
 # the GPU engine found not to work in this session (`Engine` falls back to the processor): the reason, None while it
 # works (or was never tried)
 _gpu_unusable: str | None = None
@@ -1336,7 +1448,7 @@ class Engine:
             self._wanted = launch
             return self._serve(launch, cancel, carry)
         if url is not None and launch.gpu and self.gpu_missing:
-            mark_gpu_unusable(GPU_MISSING_TEXT)
+            mark_gpu_unusable(gpu_missing_reason(self._served_log()))  # (why CUDA did not start, when its log says)
             self._let_go()
             launch = launch.on_processor()
             self._wanted = launch
@@ -1355,6 +1467,14 @@ class Engine:
         if error.code == CODE_EXITED:
             return f"it ended during its start on the GPU (exit code {error.detail or 'unknown'})"
         return None
+
+    def _served_log(self) -> Path | None:
+        """The log of the server served now, as its record names it (this engine's start, or another TASlation's);
+        None without one or a state folder."""
+        entry = self._entry
+        if entry is None or self.state_dir is None:
+            return None
+        return self.state_dir / str(entry.get("log") or LOG_FILE)
 
     def _note_crash(self) -> None:
         """A server of this engine's on the GPU that ended by itself since the last look (at a request, say), its log

@@ -24,11 +24,19 @@ it serves, and where, is what it was started with (`llama_server.Engine.setup`).
 * erasing: the paper fill and the tone fill (`artwork.fill_tone`) on the CPU; LaMa on the art where `art_erase` runs
   it on this computer and it is installed (`artwork.available`: "auto" only where torch has CUDA, "lama" on the CPU
   too), on the GPU where torch has CUDA and the judgement at the start put it there. What the start found short, and
-  what it sent to the processor, is `plan_text`."""
+  what it sent to the processor, is `plan_text`.
+
+The System page's group on the translation program (`engine_facts`, `engine_rows`): the program found or missing, the
+release its installer wrote beside it against the one this version names, the graphics card (name and memory) and the
+graphics driver's version (NVML: `nvml_driver_version`, read once a session and held), the program's GPU support and
+the CUDA it was built for (the names of the libraries beside it), and where it translates this session and why - the
+engine's reason where the GPU could not be used, with the advice to update the driver where that is the driver's
+matter (`llama_server.driver_fault`). Read from files and values already held: nothing is started or run for it."""
 
 from __future__ import annotations
 
 import ctypes
+import functools
 import json
 import os
 import sys
@@ -192,6 +200,21 @@ def nvml_usage_mib() -> tuple[int, int] | None:
     return (int(memory.total // (1024 * 1024)), int(memory.used // (1024 * 1024))) if found else None
 
 
+NVML_VERSION_CHARS = 80  # NVML_SYSTEM_DRIVER_VERSION_BUFFER_SIZE: room for the driver's version
+
+
+@functools.lru_cache(maxsize=1)
+def nvml_driver_version() -> str:
+    """The NVIDIA graphics driver's version as its driver library says it ("621.47": NVML's
+    nvmlSystemGetDriverVersion, as `nvml_name` asks - ``System32\\nvml.dll`` by its full path; no program is started,
+    no console comes up), read once a session and held (the dialog on a driver the translation program could not use,
+    `ui.dialogs.gpu_driver`, and the System page, `engine_facts`); "" where there is no NVIDIA GPU or it does not
+    say."""
+    version = ctypes.create_string_buffer(NVML_VERSION_CHARS)
+    found = _nvml_first(lambda nvml, handle: nvml.nvmlSystemGetDriverVersion(version, NVML_VERSION_CHARS) == 0)
+    return version.value.decode("ascii", "replace").strip() if found else ""
+
+
 def _nvml_first(ask: Any) -> bool:
     """*ask* (nvml, the first GPU's handle) -> whether it answered, run with NVML open; False without NVML or a GPU."""
     if sys.platform != "win32":
@@ -324,10 +347,11 @@ def parts_text(parts: Iterable[str]) -> str:
     return _(", ").join(named)
 
 
-def plan_text() -> str:
+def plan_text(translator: bool = True) -> str:
     """The note on the session's GPU plan (`ocr.place.session`), in the window's language: how much the start was short
-    by and what went to the processor for it, or that the settings fixed it; what failed on the GPU since (the net);
-    "" when the start had room and nothing failed, or no plan was made."""
+    by and what went to the processor for it, or that the settings fixed it; what failed on the GPU since (the net;
+    the translation model among them only with *translator* - the System page says that in the translation program's
+    group, `engine_rows`); "" when the start had room and nothing failed, or no plan was made."""
     from .ocr import place
 
     plan = place.session()
@@ -340,7 +364,8 @@ def plan_text() -> str:
     from .llama_server import gpu_unusable
 
     # (the translation model among them where the engine could not use the GPU: `llama_server.gpu_unusable`)
-    failed = [p for p in place.TO_PROCESSOR if place.failure(p) or (p == place.TRANSLATOR and gpu_unusable())]
+    failed = [p for p in place.TO_PROCESSOR if (translator or p != place.TRANSLATOR)
+              and (place.failure(p) or (p == place.TRANSLATOR and gpu_unusable()))]
     if failed:
         lines.append(_(PLAN_FAILED).format(parts=parts_text(failed)))
     return "\n".join(lines)
@@ -415,11 +440,10 @@ def gpu_unusable_note() -> str:
     return render(Message("ollama.gpu_unusable"), catalog(current()))
 
 
-def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
-    """Where the translation engine serves the translator's model (*translator*, the window's; one is made for the
-    settings when None or not the engine's - nothing is started for it): all of it on the GPU or all on the processor
-    (`Engine.setup`); a GPU the engine could not use this session, the processor and the note why
-    (`gpu_unusable_note`); not served now, said in the note."""
+def _served_share(settings: Any, translator: Any) -> tuple[str, float | None]:
+    """(the translator's model, how much of it the engine serves on the GPU: 1.0, 0.0, None when not served now) for
+    *translator* (the window's; one is made for the settings when None or not the engine's - nothing is started for
+    it: `ChatTranslator.gpu_share`)."""
     model = ""
     try:
         if getattr(translator, "engine", None) is None or getattr(translator, "launch", None) is None:
@@ -427,9 +451,17 @@ def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
 
             translator = make_translator(settings, wanted_name(settings.translator_model, settings.target_language))
         model = getattr(translator, "model", "")
-        share = translator.gpu_share(model)
+        return model, translator.gpu_share(model)
     except (OSError, AttributeError, ValueError, TypeError):
-        share = None
+        return model, None
+
+
+def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
+    """Where the translation engine serves the translator's model (*translator*, the window's; one is made for the
+    settings when None or not the engine's - nothing is started for it): all of it on the GPU or all on the processor
+    (`Engine.setup`); a GPU the engine could not use this session, the processor and the note why
+    (`gpu_unusable_note`); not served now, said in the note."""
+    model, share = _served_share(settings, translator)
     names = (translator_name(model),) if model else ()
     note = gpu_unusable_note()
     if share is None:
@@ -437,6 +469,153 @@ def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
     if share >= 0.995:
         return StageDevice("translate", "gpu", names, gpu)
     return StageDevice("translate", "cpu", names, note=note)
+
+
+# ------------------------------------------------------------------ the translation program (the System page's group)
+# its words; the 16 languages: `locales/features/engine_facts.py` (DRIVER_ADVICE: `locales/features/gpu_driver.py`,
+# the dialog's own)
+ENGINE_GROUP = "Translation program"
+ENGINE_LABELS = {"program": "Program", "release": "Release", "card": "Graphics card", "driver": "Graphics driver",
+                 "backend": "GPU support", "session": "This session"}
+PROGRAM_FOUND, PROGRAM_MISSING = "Installed", "Missing"
+RELEASE_TEXT = "installed {installed}, expected {expected}"
+RELEASE_OTHER = "Not the release this version of TASlation expects."
+UNKNOWN = "unknown"
+CARD_TEXT = "{name}, {memory} GB"
+NO_NVIDIA = "No NVIDIA GPU found"
+BACKEND_CUDA, BACKEND_FOUND, BACKEND_MISSING = "Present (CUDA {version})", "Present", "Not installed"
+ON_GPU, ON_PROCESSOR, NOT_STARTED = "On the GPU", "On the processor", "Not started yet"
+SET_TEXT = "As set in translator_device"
+UNUSABLE_TEXT = "The graphics card could not be used: {reason}"
+DRIVER_ADVICE = ("Update the NVIDIA graphics driver, with the NVIDIA app or from NVIDIA's driver download page, then "
+                 "start TASlation again.")
+VARIANT_NAMES = {"cuda": "CUDA", "cpu": "CPU"}  # the installer's variants (setup_models.py), as the page names them
+# why the translation runs on the processor this session (`EngineFacts.why`)
+WHY_NO_GPU, WHY_BY_SETTING, WHY_SHORT, WHY_GPU_UNUSABLE = "no_gpu", "set", "short", "unusable"
+
+
+@dataclass(frozen=True)
+class EngineFacts:
+    """What the System page says of the translation program (`engine_facts`, `engine_rows`), each read from a file or
+    a value already held - nothing is started, run or asked over the network for it: the program (*program*, its path;
+    "" missing), the release the installer wrote into its folder and its variant (*installed*, *variant*: the
+    release's tag, "cuda"; "" not known), the release this version of TASlation names (*expected*), the GPU's name and
+    memory (*gpu*, *gpu_mib*: NVML; "" and 0 without an NVIDIA GPU), the graphics driver's version (*driver*: NVML,
+    read once a session; "" not known), the program's GPU part (*backend*: ``ggml-cuda.dll`` beside it,
+    `llama_server.find_backend`) and the CUDA major version it was built for (*cuda*: `llama_server.backend_cuda`; ""
+    not known), and where it translates this session (*state*: "gpu", "processor", "" not started yet; *why*, for the
+    processor: `WHY_NO_GPU`, `WHY_BY_SETTING`, `WHY_SHORT`, `WHY_GPU_UNUSABLE` or ""; *reason*: the engine's reason the
+    GPU could not be used, `llama_server.gpu_unusable`)."""
+
+    program: str = ""
+    installed: str = ""
+    variant: str = ""
+    expected: str = ""
+    gpu: str = ""
+    gpu_mib: int = 0
+    driver: str = ""
+    backend: bool = False
+    cuda: str = ""
+    state: str = ""
+    why: str = ""
+    reason: str = ""
+
+    @property
+    def driver_fault(self) -> bool:
+        """Whether the GPU could not be used for a matter of the graphics driver (`llama_server.driver_fault`)."""
+        from .llama_server import driver_fault
+
+        return self.why == WHY_GPU_UNUSABLE and driver_fault(self.reason)
+
+
+def engine_facts(settings: Any, translator: Any = None, gpu: str | None = None, gpu_mib: int | None = None,
+                 driver: str | None = None) -> EngineFacts:
+    """The translation program's facts for *settings* (`EngineFacts`): the program where the window and doctor look
+    for it (`llama_server.find_engine`: the app's engine folder, or ``engine_path``), the installer's stamp beside it
+    and the pin file of the app's folder, its backend and the CUDA libraries beside that, the GPU's name and memory and
+    the driver's version (NVML, as `gpu_name` and `nvml_memory_mib`; *gpu*, *gpu_mib*, *driver* stand in for them), and
+    where *translator* (the window's: `_served_share`) is served now and why there. Files and values already held only:
+    nothing is started or run for it."""
+    from . import llama_server
+    from .config import REPO_DIR
+    from .ocr import place
+
+    exe = llama_server.find_engine(REPO_DIR, getattr(settings, "engine_path", "") or None)
+    installed, variant = llama_server.installed_release(exe, REPO_DIR)
+    backend = llama_server.find_backend(exe) if exe is not None else None
+    name = gpu_name() if gpu is None else gpu
+    mib = nvml_memory_mib() if gpu_mib is None else gpu_mib
+    version = (nvml_driver_version() if name or mib else "") if driver is None else driver
+    reason = llama_server.gpu_unusable() or ""
+    _model, share = _served_share(settings, translator)
+    state, why = "", ""
+    if reason:
+        state, why = "processor", WHY_GPU_UNUSABLE
+    elif share is not None and share >= 0.995:
+        state = "gpu"
+    elif share is not None:
+        state = "processor"
+        plan = place.session()
+        if place.translator_device(settings) == "cpu":
+            why = WHY_BY_SETTING
+        elif plan is not None and place.TRANSLATOR in plan.cpu:
+            why = WHY_SHORT
+        elif not (name or mib):
+            why = WHY_NO_GPU
+    return EngineFacts(str(exe or ""), installed, variant, llama_server.pinned_release(REPO_DIR), name, int(mib or 0),
+                       version, backend is not None, llama_server.backend_cuda(backend), state, why, reason)
+
+
+def memory_gb(mib: int) -> str:
+    """*mib* of video memory as the page says it: GB to one decimal, a whole number without it ("6", "5.8")."""
+    return f"{round(int(mib) / 1024, 1):g}"
+
+
+def engine_rows(facts: EngineFacts) -> list[tuple[str, str, str]]:
+    """The translation program's rows of the System page, in the window's language: (what, what it is, a note in grey
+    or ""), in this order - the program (installed or missing), its release against the one this version names (the
+    note when they differ), the graphics card (name and memory, or none found), the graphics driver's version (with an
+    NVIDIA GPU), the program's GPU support (with the program: present, for which CUDA when its libraries say, or not
+    installed), and where it translates this session with why (the processor: no NVIDIA GPU, the setting, the GPU's
+    memory, or the graphics card that could not be used with the engine's reason - and, where that is the driver's
+    matter, `DRIVER_ADVICE`). Facts only: the advice comes only with a GPU that could not be used."""
+    label = {key: _(text) for key, text in ENGINE_LABELS.items()}
+    rows = [(label["program"], _(PROGRAM_FOUND) if facts.program else _(PROGRAM_MISSING), "")]
+    installed = facts.installed or _(UNKNOWN)
+    if facts.installed and facts.variant:
+        installed += f" ({VARIANT_NAMES.get(facts.variant, facts.variant)})"
+    other = bool(facts.installed and facts.expected and facts.installed != facts.expected)
+    rows.append((label["release"], _(RELEASE_TEXT).format(installed=installed, expected=facts.expected or _(UNKNOWN)),
+                 _(RELEASE_OTHER) if other else ""))
+    nvidia = bool(facts.gpu or facts.gpu_mib)
+    if not nvidia:
+        card = _(NO_NVIDIA)
+    elif facts.gpu_mib:
+        card = _(CARD_TEXT).format(name=facts.gpu or "NVIDIA", memory=memory_gb(facts.gpu_mib))
+    else:
+        card = facts.gpu
+    rows.append((label["card"], card, ""))
+    if nvidia:
+        rows.append((label["driver"], facts.driver or _(UNKNOWN), ""))
+    if facts.program:
+        if not facts.backend:
+            backend = _(BACKEND_MISSING)
+        else:
+            backend = _(BACKEND_CUDA).format(version=facts.cuda) if facts.cuda else _(BACKEND_FOUND)
+        rows.append((label["backend"], backend, ""))
+    if facts.state == "gpu":
+        rows.append((label["session"], _(ON_GPU), ""))
+    elif facts.state == "processor":
+        notes = {WHY_NO_GPU: NO_NVIDIA, WHY_BY_SETTING: SET_TEXT, WHY_SHORT: OCR_NOTES["processor"]}
+        why = _(notes[facts.why]) if facts.why in notes else ""
+        if facts.why == WHY_GPU_UNUSABLE:
+            why = _(UNUSABLE_TEXT).format(reason=facts.reason)
+            if facts.driver_fault:
+                why += "\n" + _(DRIVER_ADVICE)
+        rows.append((label["session"], _(ON_PROCESSOR), why))
+    else:
+        rows.append((label["session"], _(NOT_STARTED), ""))
+    return rows
 
 
 def seconds_text(seconds: float | None) -> str:
