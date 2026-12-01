@@ -234,18 +234,32 @@ def test_a_profile_draws_sharp_at_once_unless_asked():
     assert sv.parse_options(args.standin_option) == {"bars": "move", "jump": "plain"}
 
 
-def test_the_translators_server_is_never_ollamas_usual_port_unless_that_is_meant():
-    # the person's own server is likely on 11434: the default is a second server's port, 11434 only with --usual-port
+def test_the_translator_is_taslations_own_engine_with_the_windows_settings_or_the_canned_one(monkeypatch, tmp_path):
+    # the window's own engine with two of its settings; no address, no port, nothing of a server the tool would start
     plain = standin_e2e.parse([])
-    assert plain.ollama_url == "http://127.0.0.1:11435" and not plain.usual_port
-    for argv in (["--ollama-url", "http://127.0.0.1:11434"], ["--ollama-url", "http://localhost:11434/"],
-                 ["--start-ollama", "11434"]):
+    assert plain.window_cache == "auto" and plain.translator_device == "" and not plain.canned
+    told = standin_e2e.parse(["--translator-device", "cpu", "--window-cache", "off"])
+    assert told.translator_device == "cpu" and told.window_cache == "off"
+    for argv in (["--ollama-url", "http://127.0.0.1:11435"], ["--start-ollama", "11435"], ["--usual-port"],
+                 ["--ollama-num-gpu", "0"], ["--ollama-window-cache", "on"], ["--translator-device", "npu"]):
         with pytest.raises(SystemExit):
             standin_e2e.parse(argv)
-        assert standin_e2e.parse(argv + ["--usual-port"]).usual_port
-    assert standin_e2e.parse(["--start-ollama", "11436"]).start_ollama == 11436
-    assert standin_e2e.parse(["--ollama-url", "http://127.0.0.1:11439"]).ollama_url.endswith(":11439")
-    assert standin_e2e.url_port("http://127.0.0.1:11435") == 11435 and standin_e2e.url_port("nonsense") is None
+    # canned when asked, or where the program or PLaMo's file is not here (the report says which); else the real one
+    from types import SimpleNamespace
+
+    from taslation import llama_server
+    from taslation.translate import models
+
+    program, plamo = tmp_path / "llama-server.exe", tmp_path / "plamo.gguf"
+    monkeypatch.setattr(llama_server, "find_engine", lambda root: program)
+    monkeypatch.setattr(models, "model_file", lambda model, folder: plamo if model is models.PLAMO else None)
+    assert standin_e2e.translator_mode(SimpleNamespace(canned=True), tmp_path) == "canned"
+    assert standin_e2e.translator_mode(SimpleNamespace(canned=False), tmp_path) == standin_e2e.REAL_TRANSLATOR
+    monkeypatch.setattr(models, "model_file", lambda model, folder: None)
+    assert standin_e2e.translator_mode(SimpleNamespace(canned=False), tmp_path) == "canned (no PLaMo file here)"
+    monkeypatch.setattr(llama_server, "find_engine", lambda root: None)
+    assert standin_e2e.translator_mode(SimpleNamespace(canned=False), tmp_path) == \
+        "canned (no translation program here)"
 
 
 # ---------------------------------------------------------------------------------------------------- the self-check

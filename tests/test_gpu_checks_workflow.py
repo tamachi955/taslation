@@ -1,10 +1,11 @@
 """.github/workflows/gpu-checks.yml, the GPU computer's checks on GitHub's runners, and its helpers: what it may do (a
 push to ci/... or main, or a start by hand, read-only rights, bounded jobs and times, at most 20 jobs at once with
 tests.yml's), that the caches are made on main only and read elsewhere, that the stand-in's jobs run every scenario
-once and the benchmark's every title, that Ollama comes from its pinned release, checked, where TASlation looks for
-it, where PLaMo's licence is agreed (one step, install.ps1's exact sentence, the owner's agreement beside it), that no
-cache and no artifact holds the dataset or a picture, and what its summaries and verdicts make of the tools' reports.
-Nothing here runs the workflow, Ollama or a model; GitHub's ZIP has no .github, so a copy unpacked from it skips these.
+once and the benchmark's every title, that the translation program and model are installed by setup_models.py with
+install.ps1's own switches, keyed by their pins, where TASlation looks for them, where PLaMo's licence is agreed (one
+step, install.ps1's exact sentence, the owner's agreement beside it), that no cache and no artifact holds the dataset or
+a picture, and what its summaries and verdicts make of the tools' reports. Nothing here runs the workflow, the
+translation program or a model; GitHub's ZIP has no .github, so a copy unpacked from it skips these.
 """
 
 from __future__ import annotations
@@ -25,6 +26,9 @@ WORKFLOW = ROOT / ".github" / "workflows" / "gpu-checks.yml"
 TESTS = ROOT / ".github" / "workflows" / "tests.yml"
 HELPERS = ROOT / ".github" / "gpu-checks"
 ON_MAIN = "github.ref == 'refs/heads/main'"
+# a run that makes the caches it misses: on main, or a push to a ci branch whose commit message holds "[caches]"
+MAKE_CACHES = ("${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && "
+               "startsWith(github.ref, 'refs/heads/ci/') && contains(github.event.head_commit.message, '[caches]')) }}")
 
 pytestmark = pytest.mark.skipif(not WORKFLOW.is_file(), reason="no .github here (GitHub's ZIP leaves it out)")
 
@@ -115,7 +119,7 @@ def test_it_runs_for_a_ci_branch_main_or_by_hand_with_read_only_rights_and_bound
     assert sum(parallel) + len(shards) <= 20
     # an input reaches a script only through the environment, and is checked there
     inputs = on["workflow_dispatch"]["inputs"]
-    assert len(inputs) == 10 and text.count("${{ inputs.") == len(inputs)
+    assert len(inputs) == 9 and text.count("${{ inputs.") == len(inputs)
     for name, spec in inputs.items():
         if name == "checks":  # (a push to main runs no check: the caches alone)
             assert f"${{{{ inputs.checks || ({ON_MAIN} && 'none') || 'both' }}}}" in text
@@ -126,64 +130,115 @@ def test_it_runs_for_a_ci_branch_main_or_by_hand_with_read_only_rights_and_bound
             assert "inputs." not in step.get("run", ""), step.get("name")
 
 
-def test_ollama_comes_from_its_pinned_release_checked_and_unpacked_where_its_installer_puts_it():
+def test_the_translation_program_and_model_are_installed_as_install_ps1_installs_them():
+    """setup_models.py with install.ps1's own switches (one way to install: no second copy of the logic here), the
+    program into engine (where TASlation looks for llama-server.exe), the model into models/translators; Ollama is
+    neither installed, nor started, nor looked for anywhere in the workflow or its helpers."""
     wf = _workflow()
-    pinned = wf["env"]["OLLAMA_PINNED"]
-    assert pinned == "v0.40.17" == _on(wf)["workflow_dispatch"]["inputs"]["ollama_version"]["default"]
-    assert wf["env"]["OLLAMA_VERSION"] == f"${{{{ inputs.ollama_version || '{pinned}' }}}}"
-    assert re.fullmatch(r"[0-9a-f]{64}", wf["env"]["OLLAMA_PINNED_ZIP_SHA256"])
-    download = _step("prepare", "Download Ollama's files", wf)
-    assert "$env:OLLAMA_PINNED_ZIP_SHA256" in download["run"] and "-eq $env:OLLAMA_PINNED" in download["run"]
-    assert "Install-OllamaFiles $release $pinned" in download["run"]
+    text = WORKFLOW.read_text("utf-8")
     helpers = (HELPERS / "helpers.ps1").read_text("ascii")
-    # the release's standalone zip, checked against every SHA-256 there is for it (one at least) and its size
-    assert "$OllamaZip = 'ollama-windows-amd64.zip'" in helpers
-    for words in ("$wanted = [ordered]@{ pinned = $Pinned; github = $Release.digest }", "$wanted['sha256sum.txt']",
-                  "does not match the SHA-256 of $name", "no SHA-256 to check", "is not the size the release gives",
-                  "holds no ollama.exe at its top"):
-        assert words in helpers, words
-    body = helpers[helpers.index("function Install-OllamaFiles"):]
-    assert body.index("no SHA-256 to check") < body.index("ExtractToDirectory")  # (nothing unpacked unchecked)
-    # no installer, nothing started: only Ollama's own processes stopped (its program folder)
-    assert "Start-Process" not in helpers and "OllamaSetup" not in helpers
-    assert "$OllamaHome.TrimEnd('\\') + '\\'" in helpers
-    assert "$OllamaHome = Join-Path $env:LOCALAPPDATA 'Programs\\Ollama'" in helpers
-    # ... where Ollama's own installer puts it
-    paths = {s["with"]["path"] for job in wf["jobs"] for s in _steps(job, wf)
-             if s.get("uses", "").startswith("actions/cache") and "program_key" in s["with"]["key"]}
-    assert paths == {"~/AppData/Local/Programs/Ollama"}
+    assert "ollama" not in text.lower() and "ollama" not in helpers.lower() and "11434" not in text
+    install = (ROOT / "install.ps1").read_text("ascii")
+    assert "$engineArgs = @('-u', $setup, '--engine', $engineVariant, '--brief'" in install
+    assert "$translatorArgs = @('-u', $setup, '--translator-for', $language.Name, '--brief'" in install
+    program = _step("prepare", "Install the translation program", wf)
+    assert "& $env:PY -u setup_models.py --engine cpu --brief" in program["run"]
+    model = _step("prepare", "Download the translation model", wf)
+    assert ("& $env:PY -u setup_models.py --models-dir models --translator-for English --brief --plamo-agreed "
+            "TASLATION_AGREE_PLAMO_LICENCE") in model["run"]
+    assert model["env"]["TASLATION_STATE_DIR"] == "${{ runner.temp }}\\taslation-state"  # (its agreement's record)
+    # the model after the models are kept: their cache never holds it (its own keeps it)
+    names = [s.get("name", "") for s in _steps("prepare", wf)]
+    assert names.index("Keep the models") < names.index("Download the translation model")
+    # each where TASlation looks: the program in engine (`llama_server.find_engine`), the model in
+    # <models>/translators (`translate.models.model_path`)
+    from taslation import llama_server
+    from taslation.translate import models
+
+    assert llama_server.ENGINE_FOLDER == "engine" and models.TRANSLATORS_DIRNAME == "translators"
+    paths = {key: {s["with"]["path"] for job in wf["jobs"] for s in _steps(job, wf)
+                   if s.get("uses", "").startswith("actions/cache") and key in s["with"]["key"]}
+             for key in ("engine_key", "translator_key")}
+    assert paths == {"engine_key": {"engine"}, "translator_key": {"models/translators"}}
+    # the facts: the program's stamp, never the program run
+    assert "function Get-EngineFacts" in helpers and "engine-installed.json" in helpers
+    assert "Start-Process" not in helpers and "llama-server.exe'" in helpers
 
 
-def test_the_caches_are_made_on_main_only_and_read_elsewhere():
+@needs_pwsh
+def test_the_keys_pins_are_read_as_python_reads_them(tmp_path):
+    """Get-EnginePin and Get-PlamoPin (the caches' keys) give engine-pin.json's tag and PLaMo's SHA-256 as the program
+    has them; Get-EngineFacts reads the stamp setup_models.py writes."""
+    import setup_models
+    from taslation.translate import models
+
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    (engine / "llama-server.exe").write_bytes(b"")
+    (engine / setup_models.ENGINE_STAMP).write_text(json.dumps({"tag": "b1", "variant": "cpu"}), "utf-8")
+    script = (f". '{HELPERS / 'helpers.ps1'}'\n"
+              "$facts = Get-EngineFacts '" + str(engine) + "'\n"
+              "[ordered]@{ tag = (Get-EnginePin).tag; plamo = Get-PlamoPin; facts = $facts } "
+              "| ConvertTo-Json -Compress")
+    path = tmp_path / "pins.ps1"
+    path.write_text(script, "utf-8")
+    import os
+
+    r = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path)], capture_output=True, text=True,
+                       timeout=120, stdin=subprocess.DEVNULL, cwd=ROOT,
+                       env={**os.environ, "RUNNER_TEMP": str(tmp_path)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    pin = json.loads((ROOT / "engine-pin.json").read_text("utf-8"))
+    assert got["tag"] == pin["tag"] and got["plamo"] == models.PLAMO.sha256
+    assert (got["facts"]["tag"], got["facts"]["variant"]) == ("b1", "cpu")
+
+
+def test_the_caches_are_made_on_main_or_with_the_caches_marker_and_read_elsewhere():
     wf = _workflow()
     caches = [(job, s) for job in wf["jobs"] for s in _steps(job, wf) if s.get("uses", "").startswith("actions/cache")]
     assert all(s["uses"] in ("actions/cache/restore@v5", "actions/cache/save@v5") for _, s in caches)
     saves = [s for job, s in caches if s["uses"].startswith("actions/cache/save")]
     assert sorted(s["with"]["key"].split(".")[-1].rstrip(" }") for s in saves) == [
-        "models_key", "pip_key", "program_key", "store_key"]
+        "engine_key", "models_key", "pip_key", "translator_key"]
     assert all(job == "prepare" for job, s in caches if s["uses"].startswith("actions/cache/save"))
+    # what makes and keeps a cache runs where the gate says so, on main or with "[caches]" (MAKE_CACHES), each step
+    # once, each cache only when its lookup missed: no other ci branch downloads the program, the models or PLaMo
+    assert wf["env"]["MAKE_CACHES"] == MAKE_CACHES
+    kinds = {"engine_key": "engine", "translator_key": "translator", "models_key": "models", "pip_key": "pip"}
     for step in saves:
-        assert step["if"].startswith(ON_MAIN + " && "), step["name"]
-    # what makes a cache runs on main only (a ci branch never downloads Ollama, the models or PLaMo for one)
-    for name in ("Download Ollama's files", "Ollama's files from the cache", "Python 3.13", "pip's downloads from",
-                 "Install the packages", "Download the models", "Import the translation model"):
-        assert _step("prepare", name, wf)["if"].startswith(ON_MAIN + " && "), name
+        kind = kinds[step["with"]["key"].split(".")[-1].rstrip(" }")]
+        assert step["if"] == f"steps.gate.outputs.make_{kind} == 'true'", step["name"]
+    for name, output in (("Install the translation program", "make_engine"), ("Python 3.13", "make_any"),
+                         ("pip's downloads from", "pip_restore"), ("Install the packages", "make_any"),
+                         ("Download the models", "make_models"), ("Download the translation model", "make_translator")):
+        assert _step("prepare", name, wf)["if"] == f"steps.gate.outputs.{output} == 'true'", name
+    gate = _step("prepare", "The caches a run on main makes", wf)
+    assert gate["id"] == "gate" and "$env:MAKE_CACHES -eq 'true'" in gate["run"]
+    assert all("github.ref" not in str(s.get("if", "")) for s in _steps("prepare", wf))  # (the gate's alone)
+    names = [s.get("name", "") for s in _steps("prepare", wf)]
+    assert names.index("The caches a run on main makes") < names.index("Python 3.13")
     # one path for each key, everywhere (a cache is found only under the paths it was kept with)
     paths: dict[str, set[str]] = {}
     for _, s in caches:
         paths.setdefault(s["with"]["key"].split(".")[-1].rstrip(" }"), set()).add(s["with"]["path"])
-    assert paths == {"program_key": {"~/AppData/Local/Programs/Ollama"}, "store_key": {"~/.ollama/models"},
+    assert paths == {"engine_key": {"engine"}, "translator_key": {"models/translators"},
                      "models_key": {"models"}, "pip_key": {"~/AppData/Local/pip/Cache"}}
-    # the jobs restore them, the three that are needed or nothing
+    # the jobs restore them, the three that are needed or nothing; the program and the model never another release's
+    # or another model's (no restore-keys), the models first (the model goes into their folder)
     for job in ("standin", "benchmark"):
         restores = {s["with"]["key"]: s for j, s in caches if j == job}
         assert sorted(restores) == sorted(f"${{{{ needs.prepare.outputs.{k} }}}}"
-                                          for k in ("program_key", "store_key", "models_key", "pip_key"))
+                                          for k in ("engine_key", "translator_key", "models_key", "pip_key"))
         for key, s in restores.items():
             assert s["with"].get("fail-on-cache-miss") is (None if "pip_key" in key else True), key
+            if "engine_key" in key or "translator_key" in key:
+                assert "restore-keys" not in s["with"], key
         assert restores["${{ needs.prepare.outputs.pip_key }}"]["with"]["restore-keys"] == "pip-Windows-py3.13-"
+        order = [s["with"]["path"] for j, s in caches if j == job]
+        assert order.index("models") < order.index("models/translators")
         for s in _steps(job, wf):
-            assert "Install-OllamaFiles" not in s.get("run", "") and "setup_models.py" not in s.get("run", "")
+            assert "setup_models.py" not in s.get("run", "")
     # no step saves on its own (setup-python's pip cache saves for the branch it runs on)
     for job in wf["jobs"]:
         for s in _steps(job, wf):
@@ -191,11 +246,16 @@ def test_the_caches_are_made_on_main_only_and_read_elsewhere():
                 assert set(s["with"]) == {"python-version"}, (job, s["name"])
     lookups = [s for s in _steps("prepare", wf) if (s.get("with") or {}).get("lookup-only") is True]
     assert len(lookups) == 4
+    pinned = ("engine", "models/translators")
+    assert all("restore-keys" not in s["with"] for s in lookups if s["with"]["path"] in pinned)
     gate = _step("prepare", "The caches a run on main makes", wf)["run"]
     assert "::error title=Caches::" in gate and "Run this workflow on main first" in gate
     plan = _step("prepare", "Which checks", wf)
     assert 'pip_key = "pip-Windows-py3.13-$env:PIP_HASH"' in plan["run"]
     assert 'models_key = "models-$env:MODELS_HASH"' in plan["run"]
+    assert 'engine_key = "engine-$tag-cpu-$($env:ENGINE_HASH.Substring(0, 16))"' in plan["run"]
+    assert 'translator_key = "translator-plamo-$($plamo.Substring(0, 16))"' in plan["run"]
+    assert plan["env"]["ENGINE_HASH"] == "${{ hashFiles('engine-pin.json') }}"
     assert plan["env"]["MODELS_HASH"] == "${{ hashFiles('setup_models.py') }}"
     assert plan["env"]["PIP_HASH"] == "${{ hashFiles('pyproject.toml') }}"
 
@@ -307,17 +367,20 @@ def test_the_stand_in_jobs_run_every_scenario_once_and_the_benchmark_every_title
     choice = _on(_workflow())["workflow_dispatch"]["inputs"]["groups"]["description"]
     assert ",".join(groups) in choice
     run = _step("standin", "Run: tools/standin_e2e.py")
-    for flag in ("'--start-ollama', $env:OLLAMA_PORT", "'--seed', '1'", "'--timeout', $env:SCENARIO_TIMEOUT",
+    for flag in ("'--seed', '1'", "'--timeout', $env:SCENARIO_TIMEOUT",
                  "'--cancel-soft-ms', $env:CANCEL_SOFT_MS", "'--scenario', $env:SCENARIOS",
                  "if ($env:WAIT_DONE -ne '0') { $arguments += @('--wait-done', $env:WAIT_DONE) }"):
         assert flag in run["run"], flag
     assert "'--canned'" not in run["run"] and run["env"]["SCENARIOS"] == "${{ matrix.scenarios }}"
+    # the translator: the engine the window starts, as in a person's session (no server of the tool's own)
+    assert "--start-engine" not in run["run"] and "--start-ollama" not in run["run"] and "_PORT" not in run["run"]
+    assert not standin_e2e.parse([]).canned  # (its default: the real engine, where it is installed)
     bench = _step("benchmark", "Run: tools/openmantra_eval.py")["run"]
-    for flag in ("'--series', $env:SERIES", "'--seed', '1'", "'--start-ollama', $env:OLLAMA_PORT",
-                 "'--detect-model', $env:DETECT_MODEL"):
+    for flag in ("'--series', $env:SERIES", "'--seed', '1'", "'--detect-model', $env:DETECT_MODEL"):
         assert flag in bench, flag
     assert "--dump" not in bench and "--scan" not in bench and "--geometry-scan" not in bench  # (text, masks)
-    assert _workflow()["env"]["OLLAMA_PORT"] not in ("11434", "")
+    assert "--start-" not in bench and "--url" not in bench and "_PORT" not in bench  # (the engine TASlation starts)
+    assert _step("benchmark", "Run: tools/openmantra_eval.py")["env"]["TASLATION_STATE_DIR"]  # (its record and log)
     # each job's verdict is its exit code: the summary's --check
     for job, words in (("standin", "summarise.py standin"), ("benchmark", "summarise.py bench")):
         verdict = _step(job, "The verdict")
@@ -402,8 +465,8 @@ def _run_step(job: str, name_part: str, env: dict[str, str], tmp_path: Path) -> 
     downloaded or started): its exit code, its output and what it wrote to GITHUB_OUTPUT."""
     import os
 
-    stubs = ("function Resolve-OllamaRelease([string]$Asked) { return [ordered]@{ tag = $(if ($Asked -eq 'latest') "
-             "{ 'v9.9.9' } else { $Asked }) } }\nfunction Set-Fact($Name, $Value) { }\n"
+    stubs = ("function Get-EnginePin { return [ordered]@{ tag = 'b00001' } }\n"
+             "function Get-PlamoPin { return 'f' * 64 }\nfunction Set-Fact($Name, $Value) { }\n"
              "function Get-MachineFacts { return @{} }\n")
     script = _step(job, name_part)["run"].replace(". .github/gpu-checks/helpers.ps1\n", stubs)
     assert "helpers.ps1" not in script
@@ -421,15 +484,15 @@ def _run_step(job: str, name_part: str, env: dict[str, str], tmp_path: Path) -> 
 
 @needs_pwsh
 def test_the_plan_gives_the_jobs_asked_for(tmp_path):
-    base = {"CHECKS": "both", "WANTED_GROUPS": "all", "WANTED_TITLES": "all", "OLLAMA_VERSION": "v0.40.17",
-            "MODELS_HASH": "m" * 64, "TRANSLATOR_HASH": "t" * 64, "PIP_HASH": "p" * 64}
+    base = {"CHECKS": "both", "WANTED_GROUPS": "all", "WANTED_TITLES": "all",
+            "ENGINE_HASH": "e" * 64, "MODELS_HASH": "m" * 64, "PIP_HASH": "p" * 64}
     code, said, out = _run_step("prepare", "Which checks", base, tmp_path)
     assert code == 0, said
     assert json.loads(out["standin_matrix"]) == [{"group": g, **s} for g, s in _groups().items()]
     assert json.loads(out["titles"]) == [1, 2, 3, 4, 5]
     assert (out["standin"], out["benchmark"]) == ("true", "true")
-    assert out["program_key"] == "ollama-program-v0.40.17-windows-amd64"
-    assert out["store_key"] == "ollama-store-v0.40.17-" + "t" * 16
+    assert out["engine_tag"] == "b00001" and out["engine_key"] == "engine-b00001-cpu-" + "e" * 16
+    assert out["translator_key"] == "translator-plamo-" + "f" * 16
     assert (out["models_key"], out["pip_key"]) == ("models-" + "m" * 64, "pip-Windows-py3.13-" + "p" * 64)
     code, said, out = _run_step("prepare", "Which checks", {**base, "CHECKS": "stand-in", "WANTED_GROUPS": "d-e-x-f2",
                                                             "WANTED_TITLES": "3"}, tmp_path)
@@ -446,11 +509,10 @@ def test_the_plan_gives_the_jobs_asked_for(tmp_path):
         bad = json.dumps({**groups, "g-see-edit": {**groups["g-see-edit"], **wrong}})
         code, said, out = _run_step("prepare", "Which checks", {**base, "STANDIN_GROUPS": bad}, tmp_path)
         assert code != 0 and not out and "measure" in said, wrong
-    code, said, out = _run_step("prepare", "Which checks", {**base, "CHECKS": "benchmark", "WANTED_TITLES": "5, 1,1",
-                                                            "OLLAMA_VERSION": "latest"}, tmp_path)
+    code, said, out = _run_step("prepare", "Which checks", {**base, "CHECKS": "benchmark", "WANTED_TITLES": "5, 1,1"},
+                                tmp_path)
     assert code == 0, said
     assert (out["standin"], out["benchmark"], json.loads(out["titles"])) == ("false", "true", [1, 5])
-    assert out["program_key"] == "ollama-program-v9.9.9-windows-amd64"
     code, said, out = _run_step("prepare", "Which checks", {**base, "CHECKS": "none"}, tmp_path)
     assert code == 0 and (out["standin"], out["benchmark"]) == ("false", "false"), said
     for wrong in ({"CHECKS": "all"}, {"WANTED_GROUPS": "c-a-b,q"}, {"WANTED_TITLES": "6"}, {"WANTED_TITLES": "1;2"}):
@@ -460,32 +522,72 @@ def test_the_plan_gives_the_jobs_asked_for(tmp_path):
 
 @needs_pwsh
 def test_a_ci_branch_without_mains_caches_stops_at_once_and_says_what_to_run(tmp_path):
-    found = {"PROGRAM": "true", "STORE": "true", "MODELS": "true", "PIP": "true"}
-    ci = {"GITHUB_REF": "refs/heads/ci/some-work", "CHECKS": "both"}
-    assert _run_step("prepare", "The caches a run on main makes", {**found, **ci}, tmp_path)[0] == 0
-    code, said, _ = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "STORE": ""}, tmp_path)
-    assert code == 1 and "::error title=Caches::not in main's caches: store." in said
-    code, said, _ = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "PIP": "false"}, tmp_path)
-    assert code == 0 and "::notice title=Caches::" in said  # (pip's downloads: only slower)
+    found = {"ENGINE": "true", "TRANSLATOR": "true", "MODELS": "true", "MODELS_EXACT": "true", "PIP": "true"}
+    ci = {"GITHUB_REF": "refs/heads/ci/some-work", "CHECKS": "both", "MAKE_CACHES": "false"}
+    code, _, out = _run_step("prepare", "The caches a run on main makes", {**found, **ci}, tmp_path)
+    assert code == 0 and out["make_any"] == "false"
+    code, said, out = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "TRANSLATOR": ""},
+                                tmp_path)
+    assert code == 1 and "::error title=Caches::not in main's caches: translator." in said
+    assert "put [caches] in the commit message" in said and out["make_translator"] == "false"
+    code, said, _ = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "ENGINE": "false"}, tmp_path)
+    assert code == 1 and "::error title=Caches::not in main's caches: engine." in said
+    code, said, out = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "PIP": "false"}, tmp_path)
+    assert code == 0 and "::notice title=Caches::" in said and out["make_pip"] == "false"  # (pip's: only slower)
     nothing = {k: "" for k in found}
-    assert _run_step("prepare", "The caches a run on main makes",
-                     {**nothing, "GITHUB_REF": "refs/heads/main", "CHECKS": "both"}, tmp_path)[0] == 0
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**nothing, "GITHUB_REF": "refs/heads/main", "CHECKS": "both", "MAKE_CACHES": "true"},
+                             tmp_path)
+    assert code == 0 and all(out[f"make_{k}"] == "true" for k in ("engine", "translator", "models", "pip", "any"))
+    assert out["pip_restore"] == "false"
     assert _run_step("prepare", "The caches a run on main makes", {**nothing, **ci, "CHECKS": "none"}, tmp_path)[0] == 0
 
 
-def test_plamos_licence_is_agreed_in_the_import_step_only_with_install_ps1s_exact_sentence():
+@needs_pwsh
+def test_the_caches_marker_makes_on_a_ci_branch_what_is_missing_and_nothing_else(tmp_path):
+    """"[caches]" in a ci branch's commit message (MAKE_CACHES true there): no stop, and each cache made only when its
+    lookup missed - the models only when none of main's serve (the jobs restore them by their prefix), where main
+    makes them again when its exact key misses."""
+    found = {"ENGINE": "true", "TRANSLATOR": "true", "MODELS": "true", "MODELS_EXACT": "true", "PIP": "true"}
+    marked = {"GITHUB_REF": "refs/heads/ci/new-engine", "CHECKS": "both", "MAKE_CACHES": "true"}
+    # a new engine-pin.json and PLaMo's pin before main has them; setup_models.py changed too (main's models serve)
+    code, said, out = _run_step("prepare", "The caches a run on main makes",
+                                {**found, **marked, "ENGINE": "", "TRANSLATOR": "false", "MODELS_EXACT": "false"},
+                                tmp_path)
+    assert code == 0 and "::error" not in said, said
+    assert {k: out[k] for k in out if k.startswith("make_") or k == "pip_restore"} == {
+        "make_engine": "true", "make_translator": "true", "make_models": "false", "make_pip": "false",
+        "make_any": "true", "pip_restore": "true"}
+    # no models of main's at all: made too
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**found, **marked, "MODELS": "false", "MODELS_EXACT": "false"}, tmp_path)
+    assert code == 0 and out["make_models"] == "true" and out["make_engine"] == "false"
+    # everything there: nothing made, nothing installed for it
+    code, _, out = _run_step("prepare", "The caches a run on main makes", {**found, **marked}, tmp_path)
+    assert code == 0 and out["make_any"] == "false" and out["pip_restore"] == "false"
+    # main makes the models again when its exact key misses
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**found, **marked, "GITHUB_REF": "refs/heads/main", "MODELS_EXACT": "false"}, tmp_path)
+    assert code == 0 and out["make_models"] == "true" and out["make_any"] == "true"
+    # the steps that make them are the ones main runs (one copy), PLaMo's licence passed there exactly as on main
+    step = _step("prepare", "Download the translation model")
+    assert step["if"] == "steps.gate.outputs.make_translator == 'true'"
+    assert step["env"]["TASLATION_AGREE_PLAMO_LICENCE"] == "I agree to the PLaMo Community License"
+
+
+def test_plamos_licence_is_agreed_in_the_model_s_download_step_only_with_install_ps1s_exact_sentence():
     plamo = _install_ps1("PlamoConsentVar")
     assert plamo == "TASLATION_AGREE_PLAMO_LICENCE"
     wf = _workflow()
     assert plamo not in wf["env"] and all(plamo not in (job.get("env") or {}) for job in wf["jobs"].values())
     with_consent = [s for job in wf["jobs"] for s in _steps(job, wf) if plamo in (s.get("env") or {})]
-    step = _step("prepare", "Import the translation model", wf)
+    step = _step("prepare", "Download the translation model", wf)
     assert with_consent == [step]
     assert step["env"][plamo] == _install_ps1("PlamoConsentText") == "I agree to the PLaMo Community License"
     assert "--plamo-agreed TASLATION_AGREE_PLAMO_LICENCE" in step["run"]
     assert "-cne 'I agree to the PLaMo Community License'" in step["run"]
-    # only on main, and only when the store is not kept already
-    assert step["if"] == f"{ON_MAIN} && steps.store.outputs.cache-hit != 'true'"
+    # only where the caches are made (main, or a ci branch with "[caches]"), and only when the model is not kept
+    assert step["if"] == "steps.gate.outputs.make_translator == 'true'"
     assert "TASLATION_AGREE_OCR_LICENCE" not in WORKFLOW.read_text("utf-8")  # (the models as tests.yml: --agreed)
     text = WORKFLOW.read_text("utf-8")
     above = text[:text.index(f"{plamo}: ")]
@@ -506,7 +608,7 @@ def test_no_cache_and_no_artifact_holds_the_dataset_or_a_picture():
     assert kept and all(not any(f in p.lower() for f in forbidden) for p in kept), kept
     caches = {s["with"]["path"] for job in wf["jobs"] for s in _steps(job, wf)
               if s.get("uses", "").startswith("actions/cache")}
-    assert caches == {"~/AppData/Local/Programs/Ollama", "~/.ollama/models", "models", "~/AppData/Local/pip/Cache"}
+    assert caches == {"engine", "models/translators", "models", "~/AppData/Local/pip/Cache"}
     # the artifacts are named files (numbers only), never a folder that could hold the tool's pictures
     for job in ("standin", "benchmark"):
         upload = _step(job, "Keep the numbers", wf)
@@ -621,11 +723,13 @@ def _report(**run) -> dict:
             "incidents": {"stale_overlays": [{"from_s": 22.0, "seen_ms": 420}]},
             "ocr": {"placements": [{"engines": ["cpu"], "t": 1.0}]}}
     base.update(run)
-    return {"scenarios": ["c", "a", "x"], "translator": "real (the server TASlation starts)", "browser": "chrome",
+    return {"scenarios": ["c", "a", "x"], "translator": "real (the engine TASlation starts)", "browser": "chrome",
             "pages": "dataset", "run": base,
             "cleanup": {"log": {"lines": {}, "exception_types": {}}, "state_deleted": True,
                         "cache_pages_incomplete": 2},
-            "server_started": {"setup": {"full_window": True, "cache_ram": "256"}, "stopped": True}}
+            "server_started": {"setup": {"model_id": "taslation-plamo3-translate-2b", "ctx": 8192, "kv_cache": "q8_0",
+                                         "full_window": True, "cache_ram_mib": 256, "gpu": False, "gpu_missing": False,
+                                         "chat": False}, "stopped": True}}
 
 
 def _failed(out: dict) -> list[str]:
@@ -749,11 +853,11 @@ def test_a_stand_in_run_fails_on_a_fault_and_only_on_one():
     assert hung["verdict"] == "fail" and any(c.startswith("the window came to rest") for c in _failed(hung))
     assert not any("mode" in key for key in hung["speed"])
     report = _report()
-    report["server_started"] = None  # (no server of its own: the canned translator, or one already running)
+    report["server_started"] = None  # (no engine started: the canned translator)
     assert s.standin(report, "", {}, "c", 600)["verdict"] == "pass"
     report = _report()
     report["server_started"]["stopped"] = False
-    assert "the Ollama TASlation started was stopped at the end" in _failed(s.standin(report, "", {}, "c"))
+    assert "the translation program TASlation started was stopped at the end" in _failed(s.standin(report, "", {}, "c"))
     report = _report()
     report["cleanup"]["log"]["exception_types"] = {"RuntimeError": 1}
     assert "no traceback, error or exception in the window's log" in _failed(s.standin(report, "", {}, "c"))
@@ -1225,7 +1329,8 @@ def _results(f1: float = 0.9705, cer: float = 0.0325, chrf: float = 38.01, pages
     return {"tool": "openmantra_eval", "dataset": {"series": [series], "pages": pages},
             "settings": {"detect_model": "on"},
             "summary": {"all": {"f1": f1, "ocr_gold": {"corpus": cer}, "translation": {"chrf": chrf, "lines": 7}}},
-            "translation": {"ollama": "0.40.17", "run_results": [{"speed": {"eval_tok_per_s": 7.5}}], **more},
+            "translation": {"engine": "llama.cpp b00001 (cpu)", "run_results": [{"speed": {"eval_tok_per_s": 7.5}}],
+                            **more},
             "seconds": {"detection_ocr": 100.0, "translation": 900.0, "total": 1000.0}}
 
 
@@ -1289,8 +1394,8 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     (two / "summary.json").write_text(json.dumps(s.bench(_results(), "", {}, "5", expected)), encoding="utf-8")
     prepare = tmp_path / "artifacts" / "prepare"
     prepare.mkdir(parents=True)
-    (prepare / "facts.json").write_text(json.dumps({"ollama_tag": "v0.40.17", "found": {
-        "program": True, "store": True, "models": True, "pip": False}}), encoding="utf-8-sig")
+    (prepare / "facts.json").write_text(json.dumps({"engine_tag": "b00001", "found": {
+        "engine": True, "translator": True, "models": True, "pip": False}}), encoding="utf-8-sig")
     jobs = tmp_path / "jobs.jsonl"
     job = {"name": "Stand-in c", "conclusion": "success", "created_at": "2026-11-22T10:00:00Z",
            "started_at": "2026-11-22T10:00:30Z", "completed_at": "2026-11-22T10:20:30Z",
@@ -1302,8 +1407,8 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     caches = tmp_path / "caches.jsonl"
     caches.write_text("\n".join(json.dumps(c) for c in (
         {"key": "models-ab", "ref": "refs/heads/main", "size_in_bytes": 1_100_000_000},
-        {"key": "ollama-store-v0.40.17-cd", "ref": "refs/heads/main", "size_in_bytes": 1_810_000_000},
-        {"key": "ollama-program-v0.40.17-windows-amd64", "ref": "refs/heads/main", "size_in_bytes": 1_600_000_000})),
+        {"key": "translator-plamo-1ffd9073afcc70e3", "ref": "refs/heads/main", "size_in_bytes": 1_810_000_000},
+        {"key": "engine-b00001-cpu-0123456789abcdef", "ref": "refs/heads/main", "size_in_bytes": 30_000_000})),
         "utf-8")
     merged = tmp_path / "merged.json"
     pooled = expected["pooled"]
@@ -1317,8 +1422,10 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     assert text.startswith("# GPU checks on runners\n")
     assert "| Stand-in c | success | 0:30 | 8:00 | 11:00 | 1:00 | 20:00 | the packages 180 |" in text
     assert "Summary |" not in text
-    assert "Ollama v0.40.17; main's caches found: program, store, models, missing: pip; none made by this run." in text
-    assert "4.51 GB in 3 caches, of the 10 GB" in text and "ollama-program 1.6 GB (1)" in text
+    assert ("Translation program llama.cpp b00001; main's caches found: engine, translator, models, missing: pip; "
+            "none made by this run.") in text
+    assert "2.94 GB in 3 caches, of the 10 GB" in text and "engine 0.03 GB (1)" in text
+    assert "translator 1.81 GB (1)" in text
     assert "| c | PASS | 0 | works | Windows.Graphics.Capture | 400/30/4, 0, 0 |" in text
     assert "| d | FAIL | 1 | no frames |" in text
     assert "Failed criteria:\n* d:\n  * all: the window captured the stand-in's frames" in text

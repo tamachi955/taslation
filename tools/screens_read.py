@@ -9,7 +9,7 @@ analysis log's numbers printed (`taslation.analysis`): per screen its time and i
 time from the first unit's last request to the next unit's first, the readers' calls on the processor and on the
 GPU; then the summary's tables of the page units and of the watch (`analysis.unit_lines`, `analysis.watch_lines`).
 
-    python tools/screens_read.py FOLDER --glob "p*-frame.png" --pick 12,30,7 --margins beside --port 11436
+    python tools/screens_read.py FOLDER --glob "p*-frame.png" --pick 12,30,7 --margins beside --engine
     python tools/screens_read.py a.png b.png --margins 0,85,0,0 --canned 300 --watch compare
 
 NUMBERS ONLY. No reading, no translation and no file's name is printed or kept by the tool: a screen is named by its
@@ -19,9 +19,12 @@ cache. The pictures are read by the program alone, never shown.
 
 * --margins: the capture area's margins (left,top,right,bottom), or "beside": each picture's from the measuring
   session's page file beside it (``pNNNN.json``: its analysis line's ``margins``), else the settings' default.
-* the translator: an Ollama server of the tool's own on --port (started for the run with the models of this computer's
-  Ollama, stopped after; never Ollama's usual port, 11434), or --canned MS (a stand-in that answers each line after
-  MS ms, no model: what the readers do while a request is under way, without the model's work on the GPU).
+* the translator, one of two: --engine, TASlation's own engine as the window has it (`translate.models.engine_for`
+  with the tool's state folder: llama-server started for the run by the translator's first request, on a free
+  loopback port of its own, with the program and the model installed on this computer; stopped at the end by
+  `llama_server.finish_all`, as TASlation's own end stops it), or --canned MS (`tools/canned_engine.py`: a canned
+  server in its place that answers each line after MS ms, no model - what the readers do while a request is under
+  way, without the model's work on the GPU).
 * --watch compare|same|off: a thread doing the see-through window's look at the screen on show --watch-rate times a
   second while each screen is read, each time with a fresh copy of the frame as the capture makes it: "compare" -
   `seethrough.visible` of the last three screens' signs at every look; "same" - the window's own look
@@ -53,7 +56,6 @@ for _p in (ROOT, TOOLS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-USUAL_PORT = 11434  # Ollama's usual port: a person's own server, never this tool's
 GATE_STALE_S = 900.0
 REAL_STATES = (".taslation", ".selftrans", ".cleantrans")  # the program's own state folders: never the tool's
 NUMBER = re.compile(r"\d+")
@@ -275,8 +277,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--margins", type=margins_arg, default=None, metavar="L,T,R,B|beside")
     ap.add_argument("--order", default="given,reversed", help="given, reversed or both (default)")
     ap.add_argument("--reps", type=int, default=1)
-    ap.add_argument("--port", type=int, default=0, help="an Ollama server of the tool's own on this port")
-    ap.add_argument("--canned", type=int, default=0, metavar="MS", help="a stand-in translator answering after MS ms")
+    ap.add_argument("--engine", action="store_true",
+                    help="TASlation's own engine (llama-server, started for the run and stopped at its end)")
+    ap.add_argument("--canned", type=int, default=0, metavar="MS",
+                    help="a canned engine answering each line after MS ms (tools/canned_engine.py)")
     ap.add_argument("--ocr-runs-on", default="auto", choices=("auto", "cpu", "gpu"))
     ap.add_argument("--models", type=Path, default=None, help="the models folder (default: TASLATION_MODELS_DIR, "
                                                               "else the program's own)")
@@ -290,11 +294,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="read while another TASlation runs on this computer (a person's own window, another run of "
                          "a tool): without it the tool does not start then (exit code 3)")
     args = ap.parse_args(argv)
-    if bool(args.port) == bool(args.canned):
-        raise SystemExit("one translator: --port PORT (an Ollama server of the tool's own) or --canned MS")
-    if args.port == USUAL_PORT:
-        raise SystemExit(f"never Ollama's usual port ({USUAL_PORT}): a person's own server")
-    pick = [int(v) for v in args.pick.split(",") if v.strip()]
+    if args.canned < 0 or bool(args.engine) == bool(args.canned):
+        raise SystemExit("one translator: --engine (TASlation's own engine) or --canned MS")
+    pick =[int(v) for v in args.pick.split(",") if v.strip()]
     screens = screens_of(args.screens, args.glob, pick)
     orders = [o.strip() for o in args.order.split(",") if o.strip()]
     if not orders or any(o not in ("given", "reversed") for o in orders):
@@ -325,10 +327,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _run(args, screens, orders, state, name)
     finally:
-        try:
-            from taslation import ollama_start
+        try:  # (the engine's server stopped as TASlation's own end stops it: --engine's; nothing with --canned)
+            from taslation import llama_server
 
-            ollama_start.finish_all()
+            llama_server.finish_all()
         except Exception:  # noqa: BLE001 - nothing of the tool's own left to stop
             pass
         if args.gate is not None:
@@ -345,28 +347,31 @@ def _run(args: argparse.Namespace, screens: list[Path], orders: list[str], state
     from taslation.config import Settings
     from taslation.ocr import Readers
     from taslation.pipeline import Pipeline
+    from taslation.translate import models
     from taslation.translate.models import make_translator
 
     s = Settings(ocr_runs_on=args.ocr_runs_on, **({"models_dir": args.models} if args.models else {}))
     s.validate()
     default_margins = tuple(s.margins)
-    canned = None
-    if args.canned:
-        from standin_e2e import Canned
+    canned: Any = None
+    undo: Any = None
+    if args.canned:  # (the canned engine in the place of the process's engine: every translator of the run uses it)
+        import canned_engine
 
-        canned = Canned(0.0, args.canned)
-        s.ollama_url = canned.url
-        netguard.install(allowed_ports={canned.port})
-    else:
-        from taslation import ollama_start
-        from taslation.cli import start_ollama_for
+        canned = canned_engine.CannedEngine(canned_engine.CannedServer(args.canned), load_s=0.0)
+        undo = canned_engine.use(canned)
+    else:  # (the program and the model said missing at once, before the readers load: the start would fail on them)
+        from taslation import llama_server
+        from taslation.config import REPO_DIR
 
-        s.ollama_url = f"http://127.0.0.1:{args.port}"
-        os.environ["OLLAMA_HOST"] = f"127.0.0.1:{args.port}"
-        os.environ["OLLAMA_NOPRUNE"] = "1"
-        ollama_start.DEFAULT_PORT = args.port
-        netguard.install(allowed_ports={args.port})
-        start_ollama_for(s, quiet=True)
+        if llama_server.find_engine(REPO_DIR, getattr(s, "engine_path", "") or None) is None:
+            raise SystemExit("--engine: the translation program is not installed on this computer")
+        wanted = models.by_id(models.wanted_name(s.translator_model, s.target_language))
+        if wanted is None or models.model_file(wanted, s.models_dir) is None:
+            raise SystemExit("--engine: the translation model's file is not in the models folder")
+    # nothing but the engine's port on this computer (none until its server has one: `netguard.follow_port`, which
+    # the engine and the canned one call at their start)
+    netguard.install()
     try:
         translator = make_translator(s)
         translator.translate_page(["こんにちは"])  # (the model loaded before the first screen)
@@ -374,7 +379,7 @@ def _run(args: argparse.Namespace, screens: list[Path], orders: list[str], state
         pipeline = Pipeline(s, ocr=readers, translator=translator, cache=None)
         analysis.start(state, "on")
         print(f"{len(screens)} screens; readers on {getattr(readers, 'placement', None)}; translator "
-              f"{'canned ' + str(args.canned) + ' ms' if canned else 'port ' + str(args.port)}; watch {args.watch}",
+              f"{'canned ' + str(args.canned) + ' ms' if canned is not None else 'engine'}; watch {args.watch}",
               flush=True)
         watch = Watch(args.watch, args.watch_rate) if args.watch != "off" else None
         if watch is not None:
@@ -433,7 +438,9 @@ def _run(args: argparse.Namespace, screens: list[Path], orders: list[str], state
     finally:
         analysis.stop()
         if canned is not None:
-            canned.stop()
+            canned.finish()
+            canned.server.stop()
+            undo()
 
 
 if __name__ == "__main__":

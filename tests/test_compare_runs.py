@@ -118,7 +118,7 @@ def test_runs_of_an_old_results_file():
         "x": {"translation": {"lines": 10, "chrf": 30.5}}, "y": {"pages": 1}}}}
     assert compare_runs.runs_of(old) == [{"seed": None, "series": {"x": {"lines": 10, "chrf": 30.5}}}]
     with pytest.raises(ValueError):
-        compare_runs.runs_of({"translation": {"error": "Ollama is not running"}})
+        compare_runs.runs_of({"translation": {"error": "the translation engine did not start"}})
 
 
 # ------------------------------------------------------------------------------------------------ the seed
@@ -178,6 +178,10 @@ def test_runs_with_a_seed(tmp_path, monkeypatch):
 
     a = json.loads(a_out.read_text(encoding="utf-8"))
     runs = a["translation"]["run_results"]
+    started = a["translation"]["server_started"]  # (the engine made to serve the model before the first page)
+    assert started["setup"]["model_id"] == "qwen3.5:4b" and started["setup"]["gpu"] is False
+    assert started["port"] == fake.port and started["start_s"] >= 0 and "error" not in started
+    assert isinstance(a["translation"]["engine"], str) and "ollama" not in a["translation"]
     assert [r["seed"] for r in runs] == [5, 6] and [r["notes"] for r in runs] == ["none", "none"]
     assert a["translation"]["translator"] == "ChatTranslator" and runs[0]["speed"]["requests"] > 0
     assert set(runs[0]["series"]) == {"series_a", "series_b"}
@@ -186,3 +190,59 @@ def test_runs_with_a_seed(tmp_path, monkeypatch):
     assert res["same_seeds"] and res["called"] and not res["significant"]  # the same fixed seeds: called
     assert res["bootstrap"]["diff"] == 0.0  # the fake answers alike
     assert compare_runs.main([str(a_out), str(b_out)]) == 0
+
+
+# --------------------------------------------------------------------------------------- the engine of the eval
+def test_the_eval_takes_no_server_of_its_own_any_more():
+    """The engine TASlation starts is the eval's only server: the address of another and a starter's port are gone."""
+    for old in (["--url", "http://127.0.0.1:11435"], ["--start-ollama", "11436"], ["--ollama-window-cache", "off"]):
+        with pytest.raises(SystemExit):
+            openmantra_eval.main(["--no-translate", *old])
+
+
+def test_a_start_that_fails_is_the_translation_error():
+    """No model file: nothing is started and the error says so; a start that fails: the error with the code of what
+    the translator said."""
+    from taslation.config import Settings
+    from taslation.messages import Message
+    from taslation.translate.base import TranslationError
+
+    class Translator:
+        model = "taslation-plamo3-translate-2b"
+        engine = None
+        present = False
+        started = 0
+
+        def has_model(self, name):
+            return self.present
+
+        def ensure_loaded(self, cancel=None, on_slow=None, quiet=False):
+            self.started += 1
+            raise TranslationError(Message("translator.model_missing"))
+
+    tr = Translator()
+    assert openmantra_eval.start_engine(tr, Settings()) == {"error": f"the model {tr.model} is not installed"}
+    assert tr.started == 0  # (nothing started for a model that is not there)
+    tr.present = True
+    assert openmantra_eval.start_engine(tr, Settings()) == {
+        "error": "the translation engine did not start (translator.model_missing)"}
+
+
+def test_the_engine_release_is_read_from_the_installers_record(tmp_path):
+    """``translation.engine``: the release the installer wrote into the engine folder (`setup_models.ENGINE_STAMP`),
+    looked for up from the program's folder; the program's name alone without it, nothing without a program."""
+    sys.path.insert(0, str(ROOT))
+    import setup_models
+    from taslation.config import Settings
+
+    assert openmantra_eval.ENGINE_STAMP == setup_models.ENGINE_STAMP
+    engine = tmp_path / "engine"
+    (engine / "llama-b1-bin-win-cpu-x64").mkdir(parents=True)
+    (engine / "llama-b1-bin-win-cpu-x64" / "llama-server.exe").write_bytes(b"")
+    s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
+    s.engine_path = str(engine)
+    assert openmantra_eval.engine_release(s) == "llama-server.exe (no installer's record)"
+    (engine / setup_models.ENGINE_STAMP).write_text(json.dumps({"tag": "b00001", "variant": "cpu"}), encoding="utf-8")
+    assert openmantra_eval.engine_release(s) == "llama.cpp b00001 (cpu)"
+    s.engine_path = str(tmp_path / "nowhere")
+    assert openmantra_eval.engine_release(s) == ""

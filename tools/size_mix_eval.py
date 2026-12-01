@@ -46,8 +46,9 @@ without the OCR; ``--translate`` reads the pages again for their text, which sta
     python tools/size_mix_eval.py --translate --target German --pages 4 --seed 1 --json <scratch>/tr-de.json
 
 Page images and crops stay in memory but for the picture sheets (``--sheets``: a scratch folder, never the
-repository). Nothing goes over the network but the local Ollama server with ``--translate`` (the socket guard is
-installed first); the state folder should be a scratch one (``TASLATION_STATE_DIR``): nothing is written to it.
+repository). Nothing goes over the network but the server of the engine TASlation starts with ``--translate``
+(`models.engine_for`, on a free loopback port with a key of its own; the socket guard is installed first); the state
+folder should be a scratch one (``TASLATION_STATE_DIR``): nothing is written to it but the engine's record and log.
 """
 
 from __future__ import annotations
@@ -1586,6 +1587,17 @@ def load_or_scan(args: Any, items: list[Item], log: Any = print) -> dict[str, An
 
 
 def main(argv: list[str] | None = None) -> int:
+    """`_main`, and TASlation's own end after it (`llama_server.finish_all`): the server the engine started for the
+    translator (``--translate``, ``--locate``, ``--shipped``), if any, stopped."""
+    from taslation import llama_server
+
+    try:
+        return _main(argv)
+    finally:
+        llama_server.finish_all()
+
+
+def _main(argv: list[str] | None = None) -> int:
     netguard.install()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", type=Path, default=openmantra.DEFAULT_ROOT)

@@ -1,7 +1,7 @@
 """The browser-type stand-in viewer (tools/standin_viewer) and its driver's plan (tools/standin_e2e.py), with no
-browser, no GPU and no Ollama: the script's format, the page with nothing to fetch from anywhere, its files written
-in the scratch folder alone, the window found only in the tree the tool started with its token, the guard on the
-window TASlation chose, the band's code read back from a frame, and no run beside another TASlation."""
+browser, no GPU and no translation engine: the script's format, the page with nothing to fetch from anywhere, its
+files written in the scratch folder alone, the window found only in the tree the tool started with its token, the
+guard on the window TASlation chose, the band's code read back from a frame, and no run beside another TASlation."""
 
 from __future__ import annotations
 
@@ -838,7 +838,7 @@ def test_requests_sent_for_nothing_are_told_with_what_they_cost():
     wasted = standin_e2e.wasted_requests(requests, jobs, [1200, 1450], 5000)
     assert [(w["job"], w["why"], w["ran_ms"], w["ran_on_after_cancel_ms"]) for w in wasted] == [
         (1, "soft", 150, 50), (2, "dropped", 80, 30)]
-    # the wait is the exchange less the model's work, not less Ollama's total, which takes in a wait behind another
+    # the wait is the exchange less the model's work, not less the server's total, which takes in a wait behind another
     assert wasted[0]["next_real_after_ms"] == 350 and wasted[0]["next_real_server_wait_ms"] == 240
     assert standin_e2e.server_wait(_request(1600, 3, 1900, server=250.0, http=1610)) is None
     # the page's job is the last one on its screen whose result came and was kept
@@ -849,22 +849,31 @@ def test_requests_sent_for_nothing_are_told_with_what_they_cost():
 
 
 def test_the_watch_tells_what_the_server_answers_on_a_dump(monkeypatch):
+    # the engine's /health on a connection of the watch's own (public: no key): ready, its model loading, another
+    # status, no answer, or not asked at all (no server, or the window's network guard in the way)
     assert standin_e2e.server_says(None) == "server: not asked"
-    answers = {"/api/version": {"version": "0.40.0"},
-               "/api/ps": {"models": [{"name": "plamo:2b", "size_vram": 3 * 2 ** 30, "expires_at": "12:00"}]}}
-    monkeypatch.setattr(standin_e2e, "ollama_get", lambda url, path, timeout=3.0: answers.get(path))
-    said = standin_e2e.server_says("http://127.0.0.1:11435")
-    assert said.startswith("server: version 0.40.0 in ") and "plamo:2b (3072 MiB on the GPU, expires 12:00)" in said
-    answers["/api/ps"] = {"models": []}
-    assert "nothing loaded" in standin_e2e.server_says("http://127.0.0.1:11435")
+    answers: dict[str, tuple[int, bytes] | None] = {"/health": (200, b'{"status":"ok"}')}
+    asked: list[tuple[str, str]] = []
+
+    def get(url, path, timeout):
+        asked.append((url, path))
+        return answers.get(path)
+
+    monkeypatch.setattr(standin_e2e, "engine_get", get)
+    said = standin_e2e.server_says("http://127.0.0.1:52011")
+    assert said.startswith("server: /health ok in ") and said.endswith(" ms")
+    assert asked == [("http://127.0.0.1:52011", "/health")]
+    answers["/health"] = (503, b'{"error":{"message":"Loading model"}}')
+    assert standin_e2e.server_says("http://127.0.0.1:52011").startswith("server: /health loading in ")
+    answers["/health"] = (500, b"")
+    assert standin_e2e.server_says("http://127.0.0.1:52011").startswith("server: /health status 500 in ")
     answers.clear()
-    assert "version no answer" in standin_e2e.server_says("http://x:1") and "ps no answer" in \
-        standin_e2e.server_says("http://x:1")
+    assert standin_e2e.server_says("http://x:1").startswith("server: /health no answer in ")
 
     def blocked(*_a, **_k):
         raise RuntimeError("blocked")
 
-    monkeypatch.setattr(standin_e2e, "ollama_get", blocked)
+    monkeypatch.setattr(standin_e2e, "engine_get", blocked)
     assert standin_e2e.server_says("http://x:1") == "server: not asked (RuntimeError)"
 
 
@@ -875,22 +884,23 @@ def test_the_log_tap_keeps_each_line_of_the_rule_for_no_answer_with_what_the_ser
 
     notes = SimpleNamespace(lock=threading.Lock(), ocr_log=[])
     monkeypatch.setattr(standin_e2e, "server_says", lambda url: f"server: asked at {url}")
-    tap = standin_e2e.LogTap(notes, "http://127.0.0.1:11435")
-    log = logging.getLogger("taslation.translate.ollama")
+    # (the engine's address asked when the line comes: it changes at every start)
+    tap = standin_e2e.LogTap(notes, lambda: "http://127.0.0.1:52011")
+    log = logging.getLogger("taslation.translate.chat")
 
     def emit(msg, *args):
         tap.emit(log.makeRecord(log.name, logging.WARNING, __file__, 1, msg, args, None))
 
     emit("no answer: %s (%s), %.1f s %s (incident %d, silence %d)", "request", "taslation-worker", 30.0,
          "without a byte", 1, 1)
-    emit("no answer: %s asked again on a new connection (/api/ps answers)", "request")
+    emit("no answer: %s asked again on a new connection (the server answers /health)", "request")
     emit("a line of something else")
     deadline = time.monotonic() + 2.0
     while "server_says" not in tap.no_answer[0] and time.monotonic() < deadline:
         time.sleep(0.01)
     assert [n["line"][:28] for n in tap.no_answer] == ["no answer: request (taslatio", "no answer: request asked aga"]
-    assert tap.no_answer[0]["server_says"] == "server: asked at http://127.0.0.1:11435"  # (the silence's line only)
-    assert "server_says" not in tap.no_answer[1] and tap.levels["WARNING taslation.translate.ollama"] == 3
+    assert tap.no_answer[0]["server_says"] == "server: asked at http://127.0.0.1:52011"  # (the silence's line only)
+    assert "server_says" not in tap.no_answer[1] and tap.levels["WARNING taslation.translate.chat"] == 3
 
 
 def test_the_log_tap_keeps_the_windows_lines_of_the_viewer_kept_under_it(monkeypatch, capsys):

@@ -124,7 +124,7 @@ def console_facts(text: str) -> dict[str, Any]:
 def _run_facts(facts: dict[str, Any]) -> dict[str, Any]:
     run = facts.get("run") or {}
     return {"exit_code": run.get("exit_code"), "run_step_s": run.get("seconds"), "machine": facts.get("machine"),
-            "screen": facts.get("screen"), "ollama": facts.get("ollama")}
+            "screen": facts.get("screen"), "engine": facts.get("engine")}
 
 
 # ------------------------------------------------------------------------------------------------- the stand-in
@@ -821,8 +821,8 @@ def correctness(report: dict[str, Any], timeout_s: float | None = None) -> list[
               not low, low[:5])
     server = report.get("server_started")
     if isinstance(server, dict):
-        check("all", "the Ollama TASlation started was stopped at the end", server.get("stopped") is True,
-              server.get("stopped"))
+        check("all", "the translation program TASlation started was stopped at the end", server.get("stopped") is True,
+              server.get("left") or server.get("stopped"))
     check("all", "the scratch state was deleted at the end", cleanup.get("state_deleted") is not False,
           cleanup.get("state_deleted"))
     released = {k: v for k, v in (run.get("released") or {}).items() if isinstance(v, dict)}
@@ -1249,7 +1249,7 @@ def bench(results: Any, console: str, facts: dict[str, Any], title: str,
         "speed": {k: speed_.get(k) for k in ("requests", "eval_tokens", "eval_tok_per_s", "prompt_tokens",
                                              "prompt_tok_per_s", "eval_s", "prompt_s", "s_per_page")},
         "requests_failed": translation.get("requests_failed"), "pages_incomplete": translation.get("pages_incomplete"),
-        "ollama_version": translation.get("ollama"), "error": translation.get("error"),
+        "engine": translation.get("engine"), "error": translation.get("error"),
         "detect_model": (results.get("settings") or {}).get("detect_model"),
         "server_started": (translation.get("server_started") or {}).get("setup"),
     })
@@ -1281,7 +1281,8 @@ def bench_md(b: dict[str, Any]) -> str:
                   f"{o.get('matched_corpus')}); chrF {t.get('chrf')} over {t.get('lines')} lines ({t.get('real')} "
                   f"translated, flagged {t.get('flagged_share')})",
                   f"* translation: {p.get('requests')} requests, generation {p.get('eval_tok_per_s')} tok/s, prompt "
-                  f"{p.get('prompt_tok_per_s')} tok/s ({p.get('s_per_page')} s a page); Ollama {b.get('ollama_version')}"
+                  f"{p.get('prompt_tok_per_s')} tok/s ({p.get('s_per_page')} s a page); "
+                  f"{b.get('engine') or 'program not said'}"
                   f"; failed requests {b.get('requests_failed')}, incomplete pages {b.get('pages_incomplete')}"]
         if b.get("expected"):
             lines.append(f"* against the expected scores: {_scores_md(b['expected'])}")
@@ -1355,7 +1356,7 @@ def read_lines(path: Path | None) -> list[dict[str, Any]]:
 
 def caches_line(caches: list[dict[str, Any]]) -> str:
     """The repository's caches (GitHub's list of them): their sum against the limit, by branch and by kind (the key
-    up to its first dash and a word: models, ollama-program, ollama-store, pip, ...)."""
+    up to its first dash: engine, translator, models, pip, ...)."""
     if not caches:
         return ""
     gb = lambda items: round(sum(int(c.get("size_in_bytes") or 0) for c in items) / 1e9, 2)  # noqa: E731
@@ -1364,7 +1365,7 @@ def caches_line(caches: list[dict[str, Any]]) -> str:
     for c in caches:
         refs.setdefault(str(c.get("ref")), []).append(c)
         key = str(c.get("key") or "")
-        kind = "-".join(key.split("-")[:2]) if key.startswith("ollama-") else key.split("-")[0]
+        kind = key.split("-")[0]
         kinds.setdefault(kind, []).append(c)
     return (f"The repository's caches: {gb(caches)} GB in {len(caches)} caches, of the {CACHE_LIMIT_GB} GB GitHub keeps; by "
             "branch " + ", ".join(f"{ref} {gb(items)} GB" for ref, items in sorted(refs.items())) + "; by kind "
@@ -1390,7 +1391,8 @@ def table(artifacts: Path, jobs_file: Path | None, merged: Any, caches_file: Pat
         found = p["found"]
         missing = [k for k, v in found.items() if not v]
         made = p.get("made") if isinstance(p.get("made"), dict) else {}
-        out.append(f"Ollama {p.get('ollama_tag')}; main's caches found: {', '.join(k for k, v in found.items() if v) or 'none'}"
+        out.append(f"Translation program llama.cpp {p.get('engine_tag')}; main's caches found: "
+                   f"{', '.join(k for k, v in found.items() if v) or 'none'}"
                    + (f", missing: {', '.join(missing)}" if missing else "")
                    + ("; made by this run, in GB: " + ", ".join(f"{k} {v}" for k, v in made.items()) if made
                       else "; none made by this run") + ".")

@@ -477,9 +477,8 @@ def test_record_refuses_before_anything_starts(tmp_path, monkeypatch):
     started = []
     monkeypatch.setitem(sys.modules, "standin_e2e", None)  # (an import of the stand-in run would fail loudly)
     monkeypatch.setattr(iv, "Run", lambda *a, **k: started.append(a))
-    with pytest.raises(SystemExit) as port:
-        iv.main(record_args(tmp_path, "--start-ollama", "11434"))
-    assert "usual port" in str(port.value)
+    with pytest.raises(SystemExit):  # (no port to give: the translator is the engine TASlation starts itself)
+        iv.main(record_args(tmp_path, "--start-ollama", "11435"))
     with pytest.raises(SystemExit):
         iv.main(["record", "--out", str(ROOT / "intro.zip")])  # (never into a repository)
     with pytest.raises(SystemExit):
@@ -537,16 +536,16 @@ def test_only_the_windows_of_other_programs_that_meet_a_place_are_found():
 
 def test_the_stand_in_run_it_asks_for():
     args = iv.parse(["record", "--out", "x.zip"])
-    assert args.start_ollama == iv.RECORD_PORT == 11435 and args.fps == iv.RECORD_FPS
+    assert args.fps == iv.RECORD_FPS and not hasattr(args, "start_ollama")
     argv = iv.e2e_argv(args, Path("work"))
     assert argv[-2:] == ["--editing", "--chooser"]  # (TASlation starting editing, and asking for the viewer)
     pairs = dict(zip(argv[:-2:2], argv[1:-2:2]))
-    assert pairs["--scenario"] == iv.SCENARIO and pairs["--soft-first"] == "off"
-    assert pairs["--start-ollama"] == "11435" and pairs["--out"] == "work"
+    assert pairs["--scenario"] == iv.SCENARIO and pairs["--soft-first"] == "off" and pairs["--out"] == "work"
     assert pairs["--standin-size"] == iv.STANDIN_SIZE and pairs["--first"] == str(iv.FIRST_PAGE)
     assert pairs["--standin-monitor"] == str(iv.STANDIN_MONITOR) == "2"
     assert "--see-edit" not in argv and "--see-truth" not in argv and "--see-pane-shot" not in argv
-    assert "11434" not in argv
+    # the translator the engine TASlation starts itself (no port, no server of the run's own), never a canned one
+    assert not any("ollama" in a or "port" in a for a in argv) and "--canned" not in argv
 
 
 def test_the_e2e_run_places_its_stand_in_where_the_tool_looked():
@@ -555,6 +554,7 @@ def test_the_e2e_run_places_its_stand_in_where_the_tool_looked():
     parsed = e2e.parse(iv.e2e_argv(iv.parse(["record", "--out", "x.zip"]), Path("work")))
     assert parsed.standin_monitor == iv.STANDIN_MONITOR and parsed.standin_size == iv.STANDIN_SIZE
     assert parsed.chooser is True and parsed.editing is True and parsed.soft_first == "off"
+    assert not parsed.canned and parsed.translator_device == "" and parsed.window_cache == "auto"
 
 
 def test_its_scenario_holds_until_the_first_scene_turns_once_and_holds_to_the_end(monkeypatch):
