@@ -25,7 +25,7 @@ from taslation.cache import CacheStore
 from taslation.config import Settings
 from taslation.detect import layout
 from taslation.devices import KEEP_PAGES, TIMINGS_FILE, StageDevice, StageTimes, lines, stage_devices
-from taslation.i18n import CATALOGS, set_language
+from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
 from taslation.ocr import place
 from taslation.pipeline import Pipeline
 from taslation.render import artwork
@@ -365,7 +365,8 @@ def test_below_the_list_only_the_start_short_of_memory_and_the_update_check(hidd
     checks = [w for w in _all(page) if w.winfo_class() == "TCheckbutton"]
     assert [str(c.cget("text")).replace("\n", " ") for c in checks] == [system_page.GPU_SHORT_LABEL,
                                                                         system_page.UPDATE_CHECK_LABEL]
-    assert not [w for w in _all(page) if w.winfo_class() in ("TCombobox", "TEntry", "TSpinbox")]
+    # (the one box of choices: Translate on, under the translation program's group)
+    assert [w for w in _all(page) if w.winfo_class() in ("TCombobox", "TEntry", "TSpinbox")] == [page.device_box]
     assert (page.gpu_short_value(), page.update_check_value()) == ("processor", "off")
 
 
@@ -574,7 +575,7 @@ def test_a_driver_whose_version_is_not_known_is_unknown(tmp_path, monkeypatch):
 def test_the_processor_by_the_setting_and_for_the_gpu_s_memory(tmp_path, monkeypatch):
     _app(tmp_path, monkeypatch)
     facts = _facts(tmp_path, share=0.0, translator_device="cpu")
-    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", "As set in translator_device")
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", 'As chosen in "Translate on"')
     place.settle(place.Plan(gpu=("readers",), cpu=("translator",), short=300, why=place.PROCESSOR))
     facts = _facts(tmp_path, share=0.0)
     assert facts.why == devices.WHY_SHORT
@@ -728,3 +729,91 @@ def test_the_note_under_the_list_says_the_vulkan_build_is_not_limited_to_nvidia(
     _app(tmp_path / "cuda", monkeypatch)
     page.refresh(wait=True)
     assert "Vulkan" not in page.note_var.get() and page.facts.kind == "cuda"
+
+
+# ------------------------------------------------------------------ Translate on (``translator_device``)
+def _choice(page):
+    """Translate on as the page shows it: its name, the choice shown, the choices offered, and its line."""
+    box = page.device_box
+    name = box.master.grid_slaves(row=0, column=0)[0]
+    line = box.master.grid_slaves(row=1, column=1)[0]
+    return (str(name.cget("text")), page.device_var.get(), list(page.tk.splitlist(box.cget("values"))),
+            str(line.cget("text")))
+
+
+def test_translate_on_is_under_the_group_with_automatic_and_the_processor_and_its_line(hidden_root, tmp_path):
+    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows)
+    name, shown, offered, line = _choice(page)
+    assert (name, shown, offered) == ("Translate on", "Automatic", ["Automatic", "The processor"])
+    assert line.replace("\n", " ") == system_page.DEVICE_TEXT == (
+        "Automatic: on the GPU where TASlation can use it, else on the processor. The processor: for a graphics card "
+        "that translates more slowly than the processor. From the next start of TASlation.")
+    label = page.device_box.master.grid_slaves(row=1, column=1)[0]
+    assert str(label.cget("foreground")) == str(theme.colour("note"))
+    assert str(page.device_box.cget("state")) == "readonly" and page.translator_device_value() == ""
+    packed = page.pack_slaves()
+    assert packed.index(page.device_box.master) == packed.index(page.engine_box) + 1  # (right under the group's rows)
+    page.device_var.set("The processor")
+    assert page.translator_device_value() == "cpu"
+    page.device_var.set("Automatic")
+    assert page.translator_device_value() == ""
+    on_cpu = SystemPage(hidden_root, _settings(tmp_path, translator_device="cpu"), 400, look=_rows)
+    assert on_cpu.device_var.get() == "The processor" and on_cpu.translator_device_value() == "cpu"
+    saved = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows, device="cpu")  # (saved this session)
+    assert saved.device_var.get() == "The processor" and saved.translator_device_value() == "cpu"
+
+
+def test_the_settings_file_s_gpu_is_shown_as_it_is_never_offered_and_kept_while_left_alone(hidden_root, tmp_path):
+    page = SystemPage(hidden_root, _settings(tmp_path, translator_device="gpu"), 400, look=_rows)
+    _name, shown, offered, _line = _choice(page)
+    assert shown == system_page.DEVICE_GPU == "The GPU (as the settings file says)"
+    assert offered == ["Automatic", "The processor"] and page.translator_device_value() == "gpu"
+    page.device_var.set("The processor")
+    assert page.translator_device_value() == "cpu"
+    page.device_var.set("Automatic")
+    assert page.translator_device_value() == ""
+
+
+def test_the_choice_stays_as_the_group_is_drawn_anew(hidden_root, tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows, engine_look=lambda: _facts(tmp_path))
+    page.device_var.set("The processor")
+    page.refresh(wait=True)
+    page.refresh(wait=True)
+    assert len(page.engine_rows) == 6 and page.device_box.winfo_exists() and page.translator_device_value() == "cpu"
+
+
+def test_the_session_s_reason_names_translate_on_in_every_language(tmp_path, monkeypatch):
+    """Where the processor is this session's by the setting, the group's reason names the page's choice, not the file's
+    key: in every language with the choice's own name, as Save's sentences do; its line names the two choices."""
+    _app(tmp_path, monkeypatch)
+    facts = _facts(tmp_path, share=0.0, translator_device="cpu")
+    assert facts.why == devices.WHY_BY_SETTING
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", 'As chosen in "Translate on"')
+    said = (devices.SET_TEXT, dlg.NEXT_START_TEXT, dlg.SAVED_NEXT_START)
+    for code in FEATURE_LANGUAGES:
+        catalog = CATALOGS[code]
+        name = catalog[system_page.DEVICE_LABEL]
+        assert all(name in catalog[text] and "translator_device" not in catalog[text] for text in said), code
+        assert all(catalog[label] in catalog[system_page.DEVICE_TEXT] for _v, label in system_page.DEVICE_CHOICES), code
+    set_language("ja")
+    try:
+        row = devices.engine_rows(facts)[-1]
+    finally:
+        set_language("en")
+    assert row == ("この起動中", "CPU で動作", "「翻訳の実行場所」の選択どおり")
+
+
+def test_translate_on_in_japanese(hidden_root, tmp_path):
+    set_language("ja")
+    try:
+        page = SystemPage(hidden_root, _settings(tmp_path, translator_device="cpu"), 400, look=_rows)
+        name, shown, offered, line = _choice(page)
+        value = page.translator_device_value()
+        gpu = SystemPage(hidden_root, _settings(tmp_path, translator_device="gpu"), 400, look=_rows).device_var.get()
+    finally:
+        set_language("en")
+    assert (name, shown, offered, value, gpu) == ("翻訳の実行場所", "CPU", ["自動", "CPU"], "cpu", "GPU（設定ファイルの指定）")
+    assert "".join(line.split()) == "".join((
+        "自動: TASlation が GPU を使える場合は GPU、使えない場合は CPU で翻訳します。CPU: CPU より翻訳が遅いグラフィック"
+        "ボード向けです。TASlation の次の起動から適用されます。").split())

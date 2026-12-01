@@ -16,7 +16,9 @@ indicators and the delay under the pointer, the key of Add a place to translate,
 short lines) and
 "system" (Tools > System...: what each stage of a page runs on and with which models, `system_page.SystemPage`,
 looked at when first shown; what a start short of GPU memory does, ``gpu_short``; whether the window looks for a new
-version at its start, ``update_check``). With no part (None) it has them all, as one dialog had them before the
+version at its start, ``update_check``; where the translation program translates, ``translator_device``, as Translate
+on - Automatic or The processor -, from the next start of TASlation: `NEXT_START_KEYS`). With no part (None) it has
+them all, as one dialog had them before the
 menus' groups - General (lettering and window) and System in a notebook: the tests' and the tools' view. Save writes
 only what was changed among the settings the dialog shows, so a choice never made is never written and a later
 default applies to it; the parts never share a setting (`PART_KEYS`), so two of them open at once save apart. Each
@@ -25,9 +27,10 @@ and Close stay on the screen.
 
 The optional page models (``detect_model``, ``art_erase``) are not chosen here: the program uses them where the
 computer has a GPU TASlation can use and they are installed (the defaults, "auto"), and the settings file may say
-otherwise (taslation.toml.example). Nor are where the translation engine runs (``translator_device``), its load at
-the start (``load_model_at_start``), where the OCR readers run (``ocr_runs_on``) and the engine's window cache
-(``translator_window_cache``): the file alone holds them, and a file that has them loads as ever.
+otherwise (taslation.toml.example). Nor are the translation engine's load at the start (``load_model_at_start``),
+where the OCR readers run (``ocr_runs_on``) and the engine's window cache (``translator_window_cache``), nor
+``translator_device`` "gpu" (the System page keeps it while its choice is left alone): the file alone holds them,
+and a file that has them loads as ever.
 
 Another part's setting is one line in `EXTRA_ROWS` (a `SettingRow`: a checkbox, or a list of choices), shown where
 `Settings` has the key, written and applied like the others; its *section* says the dialog's part ("lettering": the
@@ -184,8 +187,8 @@ SIZE_KEYS = ("min_font_size", "max_font_size", "readable_font_size")
 PART_LETTERING, PART_APPEARANCE, PART_SYSTEM = "lettering", "appearance", "system"
 PARTS: dict[str, str] = {PART_LETTERING: "Lettering settings", PART_APPEARANCE: "Appearance", PART_SYSTEM: "System"}
 SECTION_PART = {"lettering": PART_LETTERING, "window": PART_APPEARANCE}  # an extra row's or number row's section
-# what each part holds and saves (gpu_short and update_check: on the System page, `system_page.SystemPage.gpu_short`
-# and `update_check`)
+# what each part holds and saves (gpu_short, update_check and translator_device: on the System page,
+# `system_page.SystemPage.gpu_short`, `update_check` and `device_var`)
 PART_KEYS: dict[str, tuple[str, ...]] = {
     PART_LETTERING: (*SIZE_KEYS, "text_scale", "uppercase", "slant_text", "fit_tries",
                      *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_LETTERING),
@@ -194,9 +197,18 @@ PART_KEYS: dict[str, tuple[str, ...]] = {
                       *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_APPEARANCE),
                       *dict.fromkeys(row.key for row in SHOWN_NUMBERS
                                      if SECTION_PART[row.section] == PART_APPEARANCE)),
-    PART_SYSTEM: ("gpu_short", "update_check"),
+    PART_SYSTEM: ("gpu_short", "update_check", "translator_device"),
 }
 KEYS = tuple(key for part in PARTS for key in PART_KEYS[part])  # (every part's: the dialog with no part)
+# the settings a Save writes for the next start of TASlation alone: the window's settings keep the value the session
+# started with (`App._settings_saved`; the one judgement of the GPU at the start counted the translator where that value
+# put it, `ocr.place`, and the translator's launch was made from it), and the dialog compares the field with the value
+# saved last this session instead (`SettingsDialog.kept`, `saved`)
+NEXT_START_KEYS = frozenset({"translator_device"})
+# what Save says where one of them was saved: with other settings, after "Saved. The changes apply now."; alone, as
+# the whole message (the 16 languages: `locales/features/engine_facts.py`)
+NEXT_START_TEXT = '"Translate on" takes effect from the next start of TASlation.'
+SAVED_NEXT_START = 'Saved. "Translate on" takes effect from the next start of TASlation.'
 # what changes the page: the page on show is lettered again (from the cache, nothing translated anew) once they are set
 PAGE_SETTINGS = frozenset({*SIZE_KEYS, "text_scale", "uppercase", "slant_text", "fit_tries",
                            *(row.key for row in SHOWN_ROWS if row.page)})
@@ -365,14 +377,18 @@ class SettingsDialog(tk.Toplevel):
     and its OCR readers); under them the file the settings are written to (`config.settings_file`) in a read-only
     line, Open settings file, Save and Close. ``message`` holds what the last Save or Open said. Not modal: the window
     goes on behind it. Where the whole dialog would be taller than the screen's work area under the window, the pages
-    scroll (`ScrolledPage`, `_fit`), so that the buttons stay on the screen."""
+    scroll (`ScrolledPage`, `_fit`), so that the buttons stay on the screen. *saved*: the values of `NEXT_START_KEYS`
+    saved this session (the window's record, `App.open_settings`; the dialog's own when None), which their fields
+    start from and are compared with (`kept`), and which a Save adds to."""
 
     def __init__(self, master: tk.Misc, settings: Settings, on_saved: Callable[[dict[str, Any]], None] | None = None,
-                 pipeline: Callable[[], Any] | None = None, part: str | None = None):
+                 pipeline: Callable[[], Any] | None = None, part: str | None = None,
+                 saved: dict[str, Any] | None = None):
         super().__init__(master)
         self.withdraw()  # measured and placed before it first shows
         self._room = self._others = 0  # (`_fit`)
         self.settings = settings
+        self.saved: dict[str, Any] = saved if saved is not None else {}
         self.on_saved = on_saved
         self.part = part
         if part is not None and part not in PARTS:
@@ -413,7 +429,8 @@ class SettingsDialog(tk.Toplevel):
                 self._window_frame(general)
             self.general_tab.hold(general)
         if self.system_tab is not None:
-            self.system = SystemPage(self.system_tab.canvas, settings, self.text_width, pipeline=pipeline)
+            self.system = SystemPage(self.system_tab.canvas, settings, self.text_width, pipeline=pipeline,
+                                     device=self.kept("translator_device"))
             self.system_tab.hold(self.system)
         if self.pages is not None:
             self.pages.add(self.system_tab, text=_("System"))
@@ -708,7 +725,13 @@ class SettingsDialog(tk.Toplevel):
         if self.system is not None:
             out["gpu_short"] = self.system.gpu_short_value()
             out["update_check"] = self.system.update_check_value()
+            out["translator_device"] = self.system.translator_device_value()
         return out
+
+    def kept(self, key: str) -> Any:
+        """What the field of *key* is compared with to say whether it changed: the value saved this session for a
+        setting of `NEXT_START_KEYS` (*saved*), else the one in force."""
+        return self.saved[key] if key in NEXT_START_KEYS and key in self.saved else getattr(self.settings, key)
 
     def number_problem(self, values: dict[str, Any]) -> str | None:
         """What is wrong with the number boxes' *values* (`number_problem`), the first one; None when nothing is."""
@@ -716,8 +739,9 @@ class SettingsDialog(tk.Toplevel):
                                  if spec.key in values) if p), None)
 
     def changed(self) -> dict[str, Any]:
-        """The fields that differ from the settings in force."""
-        return {key: value for key, value in self.values().items() if getattr(self.settings, key) != value}
+        """The fields that differ from the settings in force (`kept`: for a setting of `NEXT_START_KEYS`, from the value
+        saved this session)."""
+        return {key: value for key, value in self.values().items() if self.kept(key) != value}
 
     def _say(self, text: str, error: bool = False) -> None:
         self.message_var.set(in_lines(text, self.text_width) if text else "")
@@ -741,7 +765,7 @@ class SettingsDialog(tk.Toplevel):
         if problem:
             self._say(problem, error=True)
             return False
-        changed = {key: value for key, value in values.items() if getattr(self.settings, key) != value}
+        changed = {key: value for key, value in values.items() if self.kept(key) != value}
         if not changed:
             self._say(_("Nothing changed."))
             return True
@@ -752,11 +776,15 @@ class SettingsDialog(tk.Toplevel):
             why = getattr(e, "strerror", None) or str(e)
             self._say(_("Not saved: {error}").format(error=why), error=True)
             return False
+        self.saved.update({key: value for key, value in changed.items() if key in NEXT_START_KEYS})
         if self.on_saved is not None:
             self.on_saved(dict(changed))
-        text = _("Saved. The changes apply now.")
+        later = set(changed) & NEXT_START_KEYS  # (from the next start alone: said so, never "apply now" for them only)
+        text = _(SAVED_NEXT_START) if later == set(changed) else _("Saved. The changes apply now.")
         if "ui_scale" in changed:
             text += " " + _("The new text size shows in full after a restart.")
+        if later and later != set(changed):
+            text += " " + _(NEXT_START_TEXT)
         self._say(text)
         return True
 

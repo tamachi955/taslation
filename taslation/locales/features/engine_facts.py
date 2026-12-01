@@ -3,8 +3,9 @@ System...): its heading and what each row is - the program, its release, the gra
 GPU support, this session -, the values (installed or missing, the release installed against the one expected,
 unknown, no NVIDIA GPU found, present - with CUDA's version, or Vulkan - or not installed, on the GPU, on the
 processor, not started yet), the note under the list with the Vulkan build, and the notes why it is on the processor
-(``translator_device`` is the setting's own name, kept as it is; the GPU's memory is `ocr_on_gpu.py`'s note; the
-advice to update the driver is the dialog's, `gpu_driver.py`). The words are the ones of
+(the setting's is named by its choice, Translate on; the GPU's memory is `ocr_on_gpu.py`'s note; the advice to update
+the driver is the dialog's, `gpu_driver.py`); the group's one setting, Translate on (``translator_device``), its
+choices, the settings file's "gpu" as shown, its line and the sentence after Saved. The words are the ones of
 the rest of the window: the translation program, the graphics card (ja 「グラフィックボード」), the graphics driver (ja
 「グラフィックドライバー」), the processor (ja 「CPU」), this session (ja 「この起動中」).
 
@@ -156,15 +157,15 @@ TEXTS: dict[str, dict[str, str]] = {
         "th": "ยังไม่ได้เริ่ม",
     },
     # ------------------------------------------------------------------ why on the processor
-    "As set in translator_device": {
-        "ja": "translator_device の設定どおり", "es": "Como indica translator_device",
-        "pt": "Como indica translator_device", "fr": "Comme le veut translator_device",
-        "de": "Wie in translator_device eingestellt", "it": "Come impostato in translator_device",
-        "nl": "Zoals ingesteld in translator_device", "pl": "Jak ustawiono w translator_device",
-        "ru": "Как задано в translator_device", "tr": "translator_device ayarına göre",
-        "id": "Sesuai pengaturan translator_device", "vi": "Theo thiết lập translator_device",
-        "zh": "按 translator_device 的设置", "zh-tw": "依 translator_device 的設定", "ko": "translator_device 설정대로",
-        "th": "ตามที่ตั้งไว้ใน translator_device",
+    'As chosen in "Translate on"': {
+        "ja": "「翻訳の実行場所」の選択どおり", "es": "Como se eligió en «Traducir en»",
+        "pt": 'Como escolhido em "Traduzir em"', "fr": "Comme choisi dans « Traduire sur »",
+        "de": "Wie unter „Übersetzen auf“ gewählt", "it": "Come scelto in «Tradurre su»",
+        "nl": 'Zoals gekozen bij "Vertalen op"', "pl": "Jak wybrano w „Tłumaczenie na”",
+        "ru": "Как выбрано в «Где переводить»", "tr": '"Çeviri yeri" seçimine göre',
+        "id": 'Sesuai pilihan "Terjemahkan di"', "vi": 'Theo lựa chọn "Dịch trên"',
+        "zh": "按“翻译运行于”的选择", "zh-tw": "依「翻譯執行於」的選擇", "ko": "'번역 실행 위치'에서 선택한 대로",
+        "th": 'ตามที่เลือกใน "แปลบน"',
     },
     "The graphics card could not be used: {reason}": {
         "ja": "グラフィックボードを使えませんでした: {reason}", "es": "No se pudo usar la tarjeta gráfica: {reason}",
@@ -196,5 +197,87 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "翻譯程式透過 Vulkan 使用 GPU，Vulkan 不限於 NVIDIA。",
         "ko": "번역 프로그램은 Vulkan으로 GPU를 사용하며, Vulkan은 NVIDIA에 한정되지 않습니다.",
         "th": "โปรแกรมแปลใช้ GPU ผ่าน Vulkan ซึ่งไม่จำกัดเฉพาะ NVIDIA",
+    },
+    # ------------------------------------------------------------------ Translate on, under the group's rows
+    "Translate on": {
+        "ja": "翻訳の実行場所", "es": "Traducir en", "pt": "Traduzir em", "fr": "Traduire sur", "de": "Übersetzen auf",
+        "it": "Tradurre su", "nl": "Vertalen op", "pl": "Tłumaczenie na", "ru": "Где переводить", "tr": "Çeviri yeri",
+        "id": "Terjemahkan di", "vi": "Dịch trên", "zh": "翻译运行于", "zh-tw": "翻譯執行於", "ko": "번역 실행 위치",
+        "th": "แปลบน",
+    },
+    "Automatic": {
+        "ja": "自動", "es": "Automático", "pt": "Automático", "fr": "Automatique", "de": "Automatisch",
+        "it": "Automatico", "nl": "Automatisch", "pl": "Automatycznie", "ru": "Автоматически", "tr": "Otomatik",
+        "id": "Otomatis", "vi": "Tự động", "zh": "自动", "zh-tw": "自動", "ko": "자동", "th": "อัตโนมัติ",
+    },
+    "The processor": {
+        "ja": "CPU", "es": "El procesador", "pt": "O processador", "fr": "Le processeur", "de": "Der Prozessor",
+        "it": "Il processore", "nl": "De processor", "pl": "Procesor", "ru": "Процессор", "tr": "İşlemci",
+        "id": "Prosesor", "vi": "Bộ xử lý", "zh": "处理器", "zh-tw": "處理器", "ko": "프로세서", "th": "โปรเซสเซอร์",
+    },
+    "The GPU (as the settings file says)": {
+        "ja": "GPU（設定ファイルの指定）", "es": "La GPU (según el archivo de ajustes)",
+        "pt": "A GPU (conforme o arquivo de configurações)", "fr": "La GPU (selon le fichier de réglages)",
+        "de": "Die GPU (laut Einstellungsdatei)", "it": "La GPU (come indica il file delle impostazioni)",
+        "nl": "De GPU (volgens het instellingenbestand)", "pl": "GPU (według pliku ustawień)",
+        "ru": "GPU (как задано в файле настроек)", "tr": "GPU (ayar dosyasına göre)", "id": "GPU (sesuai berkas pengaturan)",
+        "vi": "GPU (theo tệp cài đặt)", "zh": "GPU（按设置文件）", "zh-tw": "GPU（依設定檔）", "ko": "GPU(설정 파일에 따름)",
+        "th": "GPU (ตามไฟล์การตั้งค่า)",
+    },
+    "Automatic: on the GPU where TASlation can use it, else on the processor. The processor: for a graphics card that translates more slowly than the processor. From the next start of TASlation.": {
+        "ja": "自動: TASlation が GPU を使える場合は GPU、使えない場合は CPU で翻訳します。CPU: CPU より翻訳が遅いグラフィックボード向けです。TASlation の次の起動から適用されます。",
+        "es": "Automático: en la GPU cuando TASlation puede usarla; si no, en el procesador. El procesador: para una tarjeta gráfica que traduce más despacio que el procesador. Desde el próximo inicio de TASlation.",
+        "pt": "Automático: na GPU quando o TASlation pode usá-la; senão, no processador. O processador: para uma placa de vídeo que traduz mais devagar que o processador. A partir do próximo início do TASlation.",
+        "fr": "Automatique : sur la GPU quand TASlation peut l'utiliser, sinon sur le processeur. Le processeur : pour une carte graphique qui traduit plus lentement que le processeur. À partir du prochain démarrage de TASlation.",
+        "de": "Automatisch: auf der GPU, wo TASlation sie nutzen kann, sonst auf dem Prozessor. Der Prozessor: für eine Grafikkarte, die langsamer übersetzt als der Prozessor. Ab dem nächsten Start von TASlation.",
+        "it": "Automatico: sulla GPU quando TASlation può usarla, altrimenti sul processore. Il processore: per una scheda grafica che traduce più lentamente del processore. Dal prossimo avvio di TASlation.",
+        "nl": "Automatisch: op de GPU waar TASlation die kan gebruiken, anders op de processor. De processor: voor een videokaart die trager vertaalt dan de processor. Vanaf de volgende start van TASlation.",
+        "pl": "Automatycznie: na GPU, gdy TASlation może go użyć, w przeciwnym razie na procesorze. Procesor: dla karty graficznej, która tłumaczy wolniej niż procesor. Od następnego uruchomienia TASlation.",
+        "ru": "Автоматически: на GPU, если TASlation может его использовать, иначе на процессоре. Процессор: для видеокарты, которая переводит медленнее процессора. Со следующего запуска TASlation.",
+        "tr": "Otomatik: TASlation GPU'yu kullanabiliyorsa GPU'da, yoksa işlemcide. İşlemci: işlemciden daha yavaş çeviri yapan bir ekran kartı için. TASlation'ın sonraki başlatılmasından itibaren.",
+        "id": "Otomatis: di GPU bila TASlation dapat memakainya, jika tidak di prosesor. Prosesor: untuk kartu grafis yang menerjemahkan lebih lambat daripada prosesor. Mulai saat TASlation dijalankan berikutnya.",
+        "vi": "Tự động: trên GPU nếu TASlation dùng được, nếu không thì trên bộ xử lý. Bộ xử lý: dành cho card đồ họa dịch chậm hơn bộ xử lý. Áp dụng từ lần khởi động TASlation sau.",
+        "zh": "自动：TASlation 能使用 GPU 时在 GPU 上翻译，否则在处理器上。处理器：适用于翻译速度比处理器慢的显卡。从 TASlation 下次启动起生效。",
+        "zh-tw": "自動：TASlation 能使用 GPU 時在 GPU 上翻譯，否則在處理器上。處理器：適用於翻譯速度比處理器慢的顯示卡。從 TASlation 下次啟動起生效。",
+        "ko": "자동: TASlation이 GPU를 사용할 수 있으면 GPU에서, 아니면 프로세서에서 번역합니다. 프로세서: 프로세서보다 번역이 느린 그래픽 카드용입니다. TASlation 다음 시작부터 적용됩니다.",
+        "th": "อัตโนมัติ: แปลบน GPU เมื่อ TASlation ใช้ได้ ไม่เช่นนั้นแปลบนโปรเซสเซอร์ โปรเซสเซอร์: สำหรับการ์ดจอที่แปลช้ากว่าโปรเซสเซอร์ มีผลตั้งแต่การเริ่ม TASlation ครั้งถัดไป",
+    },
+    # (what Save says where it was saved: alone, `ui.dialogs.settings.SAVED_NEXT_START`; with other settings, after
+    # "Saved. The changes apply now.", `NEXT_START_TEXT`)
+    'Saved. "Translate on" takes effect from the next start of TASlation.': {
+        "ja": "保存しました。「翻訳の実行場所」は TASlation の次の起動から適用されます。",
+        "es": "Guardado. «Traducir en» se aplica desde el próximo inicio de TASlation.",
+        "pt": 'Salvo. "Traduzir em" vale a partir do próximo início do TASlation.',
+        "fr": "Enregistré. « Traduire sur » s'applique à partir du prochain démarrage de TASlation.",
+        "de": "Gespeichert. „Übersetzen auf“ gilt ab dem nächsten Start von TASlation.",
+        "it": "Salvato. «Tradurre su» vale dal prossimo avvio di TASlation.",
+        "nl": 'Opgeslagen. "Vertalen op" geldt vanaf de volgende start van TASlation.',
+        "pl": "Zapisano. „Tłumaczenie na” obowiązuje od następnego uruchomienia TASlation.",
+        "ru": "Сохранено. «Где переводить» применяется со следующего запуска TASlation.",
+        "tr": 'Kaydedildi. "Çeviri yeri", TASlation\'ın sonraki başlatılmasından itibaren geçerlidir.',
+        "id": 'Tersimpan. "Terjemahkan di" berlaku mulai saat TASlation dijalankan berikutnya.',
+        "vi": 'Đã lưu. "Dịch trên" có hiệu lực từ lần khởi động TASlation sau.',
+        "zh": "已保存。“翻译运行于”从 TASlation 下次启动起生效。",
+        "zh-tw": "已儲存。「翻譯執行於」從 TASlation 下次啟動起生效。",
+        "ko": "저장했습니다. '번역 실행 위치'는 TASlation 다음 시작부터 적용됩니다.",
+        "th": 'บันทึกแล้ว "แปลบน" มีผลตั้งแต่การเริ่ม TASlation ครั้งถัดไป',
+    },
+    '"Translate on" takes effect from the next start of TASlation.': {
+        "ja": "「翻訳の実行場所」は TASlation の次の起動から適用されます。",
+        "es": "«Traducir en» se aplica desde el próximo inicio de TASlation.",
+        "pt": '"Traduzir em" vale a partir do próximo início do TASlation.',
+        "fr": "« Traduire sur » s'applique à partir du prochain démarrage de TASlation.",
+        "de": "„Übersetzen auf“ gilt ab dem nächsten Start von TASlation.",
+        "it": "«Tradurre su» vale dal prossimo avvio di TASlation.",
+        "nl": '"Vertalen op" geldt vanaf de volgende start van TASlation.',
+        "pl": "„Tłumaczenie na” obowiązuje od następnego uruchomienia TASlation.",
+        "ru": "«Где переводить» применяется со следующего запуска TASlation.",
+        "tr": '"Çeviri yeri", TASlation\'ın sonraki başlatılmasından itibaren geçerlidir.',
+        "id": '"Terjemahkan di" berlaku mulai saat TASlation dijalankan berikutnya.',
+        "vi": '"Dịch trên" có hiệu lực từ lần khởi động TASlation sau.',
+        "zh": "“翻译运行于”从 TASlation 下次启动起生效。",
+        "zh-tw": "「翻譯執行於」從 TASlation 下次啟動起生效。",
+        "ko": "'번역 실행 위치'는 TASlation 다음 시작부터 적용됩니다.",
+        "th": '"แปลบน" มีผลตั้งแต่การเริ่ม TASlation ครั้งถัดไป',
     },
 }

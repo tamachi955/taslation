@@ -486,7 +486,7 @@ NO_NVIDIA = "No NVIDIA GPU found"
 BACKEND_CUDA, BACKEND_FOUND, BACKEND_MISSING = "Present (CUDA {version})", "Present", "Not installed"
 BACKEND_VULKAN = "Present (Vulkan)"
 ON_GPU, ON_PROCESSOR, NOT_STARTED = "On the GPU", "On the processor", "Not started yet"
-SET_TEXT = "As set in translator_device"
+SET_TEXT = 'As chosen in "Translate on"'  # (the System page's choice of ``translator_device``: `DEVICE_LABEL`)
 UNUSABLE_TEXT = "The graphics card could not be used: {reason}"
 # the advice for the driver's matter (`driver_advice`): the CUDA build's (an NVIDIA card) and the Vulkan build's (a
 # card of any maker), the dialog's own words (`ui.dialogs.gpu_driver`)

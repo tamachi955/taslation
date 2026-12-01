@@ -492,7 +492,7 @@ def test_two_parts_open_at_once_save_apart(hidden_root, in_force):
 def test_the_window_opens_one_dialog_a_part_and_brings_an_open_one_to_the_front(tmp_path, monkeypatch):
     made = []
 
-    def dialog(master, settings, on_saved=None, pipeline=None, part=None):
+    def dialog(master, settings, on_saved=None, pipeline=None, part=None, saved=None):
         made.append((part, on_saved, pipeline().stage_times))
         return SimpleNamespace(winfo_exists=lambda: True, lift=lambda: made.append(("lift", part)))
 

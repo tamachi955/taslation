@@ -148,12 +148,13 @@ def in_force(tmp_path, monkeypatch):
     return Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", config_path=tmp_path / "taslation.toml")
 
 
-def test_the_device_is_the_settings_file_s_alone(hidden_root, in_force):
-    """``translator_device`` is not on the System page: a file that sets it (or its former name ``ollama_num_gpu``)
-    loads, and the dialog neither shows nor writes it."""
+def test_a_file_with_the_former_name_shows_on_the_system_page_and_is_not_written_again(hidden_root, in_force):
+    """A file that sets ``translator_device`` by its former name ``ollama_num_gpu`` loads, and the System page's
+    Translate on shows it (The processor) without writing it again."""
     in_force.config_path.write_text("ollama_num_gpu = 0\n", encoding="utf-8")
     loaded = Settings.from_toml(in_force.config_path).with_overrides(state_dir=in_force.state_dir,
                                                                     models_dir=in_force.models_dir)
     assert loaded.translator_device == "cpu" and loaded.ignored_keys == ()
     d = dlg.SettingsDialog(hidden_root, loaded)
-    assert "translator_device" not in d.values() and not hasattr(d.system, "num_gpu") and d.changed() == {}
+    assert d.system.device_var.get() == "The processor" and d.values()["translator_device"] == "cpu"
+    assert not hasattr(d.system, "num_gpu") and d.changed() == {}

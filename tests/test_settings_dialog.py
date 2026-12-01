@@ -271,15 +271,73 @@ def test_the_look_for_a_new_version_is_off_until_its_box_is_ticked_and_saved(hid
     assert again.system.update_check.get() and again.changed() == {}
 
 
-# the settings the dialog no longer holds: the file alone has them (taslation.toml.example)
-FILE_ONLY = {"detect_model": "off", "art_erase": "lama", "translator_device": "cpu", "load_model_at_start": False,
-             "ocr_runs_on": "cpu", "translator_window_cache": "off"}
+# ------------------------------------------------------------------ Translate on (``translator_device``)
+def test_translate_on_is_saved_for_the_next_start_and_read_back(hidden_root, in_force):
+    """The processor is written as ``translator_device = "cpu"`` and Save says it takes effect from the next start;
+    the settings in force keep the session's value (the window's `App._settings_saved` leaves it out), the dialog
+    compares with what it saved, a dialog opened later in the session (the window's record) and one at the next start
+    (the file) show it, and Automatic writes it empty again."""
+    window = SimpleNamespace(settings=in_force)
+    got = []
+
+    def saved(changed):
+        got.append(changed)
+        app_mod.App._settings_saved(window, changed)
+
+    d = dlg.SettingsDialog(hidden_root, in_force, on_saved=saved)
+    assert d.values()["translator_device"] == "" and d.changed() == {}
+    d.system.device_var.set("The processor")
+    assert d.changed() == {"translator_device": "cpu"}
+    assert d.save() is True and got == [{"translator_device": "cpu"}]
+    assert d.message_var.get().replace("\n", " ") == (
+        'Saved. "Translate on" takes effect from the next start of TASlation.')
+    assert in_force.translator_device == ""  # (this session goes on as it started)
+    assert d.saved == {"translator_device": "cpu"} and d.changed() == {}
+    assert d.save() is True and d.message_var.get() == "Nothing changed." and len(got) == 1
+    assert Settings.from_toml(in_force.config_path).translator_device == "cpu"
+    later = dlg.SettingsDialog(hidden_root, in_force, on_saved=saved, saved=d.saved)
+    assert later.system.device_var.get() == "The processor" and later.changed() == {}
+    loaded = Settings.from_toml(in_force.config_path).with_overrides(state_dir=in_force.state_dir,
+                                                                    models_dir=in_force.models_dir)
+    next_start = dlg.SettingsDialog(hidden_root, loaded)
+    assert next_start.system.device_var.get() == "The processor" and next_start.changed() == {}
+    later.system.device_var.set("Automatic")
+    later.system.gpu_short.set(True)  # (with another setting: that one applies now, Translate on at the next start)
+    assert later.save() is True and later.saved == {"translator_device": ""}
+    assert later.message_var.get().replace("\n", " ") == (
+        'Saved. The changes apply now. "Translate on" takes effect from the next start of TASlation.')
+    assert Settings.from_toml(in_force.config_path).translator_device == ""
+    assert (in_force.translator_device, in_force.gpu_short) == ("", "processor")
+
+
+def test_a_file_s_gpu_is_kept_until_translate_on_is_changed(hidden_root, in_force):
+    """``translator_device = "gpu"`` (the file's alone: not offered) is shown as it is and never written by a Save of
+    another setting; choosing The processor writes "cpu"."""
+    in_force.config_path.write_text('translator_device = "gpu"  # mine\n', encoding="utf-8")
+    loaded = Settings.from_toml(in_force.config_path).with_overrides(state_dir=in_force.state_dir,
+                                                                    models_dir=in_force.models_dir)
+    window, got = SimpleNamespace(settings=loaded), []
+    d = dlg.SettingsDialog(hidden_root, loaded,
+                           on_saved=lambda changed: got.append(changed) or app_mod.App._settings_saved(window, changed))
+    assert d.system.device_var.get() == "The GPU (as the settings file says)" and d.changed() == {}
+    d.system.gpu_short.set(True)
+    assert d.save() is True and got == [{"gpu_short": "processor"}]
+    assert in_force.config_path.read_text(encoding="utf-8").startswith('translator_device = "gpu"  # mine\n')
+    d.system.device_var.set("The processor")
+    assert d.save() is True and got[-1] == {"translator_device": "cpu"}
+    assert Settings.from_toml(in_force.config_path).translator_device == "cpu" and loaded.translator_device == "gpu"
+
+
+# the settings the dialog no longer holds: the file alone has them (taslation.toml.example; ``translator_device`` is
+# the System page's Translate on: tests/test_stage_devices.py)
+FILE_ONLY = {"detect_model": "off", "art_erase": "lama", "load_model_at_start": False, "ocr_runs_on": "cpu",
+             "translator_window_cache": "off"}
 
 
 def test_a_file_with_the_settings_the_dialog_no_longer_holds_loads_and_keeps_them(hidden_root, in_force):
-    """The page models' choice, the translation model's layers on the GPU, its load at the start, where the OCR runs
-    and the window cache left the dialog: a file that sets them loads as before (none of them unknown), the dialog
-    neither shows nor writes them, and a Save of another setting leaves their lines as they were."""
+    """The page models' choice, the translation model's load at the start, where the OCR runs and the window cache
+    left the dialog: a file that sets them loads as before (none of them unknown), the dialog neither shows nor writes
+    them, and a Save of another setting leaves their lines as they were."""
     assert not set(FILE_ONLY) & set(dlg.KEYS) and not set(FILE_ONLY) & dlg.PAGE_SETTINGS
     lines = "".join(f"{key} = {toml_value(value)}  # mine\n" for key, value in FILE_ONLY.items())
     in_force.config_path.write_text(lines, encoding="utf-8")
@@ -453,7 +511,7 @@ def test_the_worker_makes_the_page_models_for_the_new_settings(tmp_path, monkeyp
 def test_settings_opens_one_dialog(tmp_path, monkeypatch):
     made = []
 
-    def dialog(master, settings, on_saved=None, pipeline=None, part=None):
+    def dialog(master, settings, on_saved=None, pipeline=None, part=None, saved=None):
         made.append((on_saved, pipeline().stage_times))
         return SimpleNamespace(winfo_exists=lambda: True, lift=lambda: made.append("lift"))
 
@@ -463,6 +521,20 @@ def test_settings_opens_one_dialog(tmp_path, monkeypatch):
     app_mod.App.open_settings(w)
     app_mod.App.open_settings(w)
     assert made == [("saved", "times"), "lift"]  # the System page reads the window's pipeline
+
+
+def test_the_window_gives_each_settings_dialog_its_record_of_what_was_saved_for_the_next_start(tmp_path, monkeypatch):
+    given = []
+
+    def dialog(master, settings, on_saved=None, pipeline=None, part=None, saved=None):
+        given.append(saved)
+        return SimpleNamespace(winfo_exists=lambda: False)  # (closed before the next one is asked for)
+
+    monkeypatch.setattr(app_mod, "SettingsDialog", dialog)
+    w = SimpleNamespace(settings=Settings(state_dir=tmp_path), _settings_saved="saved", pipeline=None)
+    app_mod.App.open_settings(w, "system")
+    app_mod.App.open_settings(w, "system")
+    assert given[0] is given[1] is w._next_start and w._next_start == {}
 
 
 def test_the_window_names_unknown_keys_once_no_dialog_holds_it(tmp_path, monkeypatch):

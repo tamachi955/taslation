@@ -17,7 +17,12 @@ or the graphics card that could not be used, with the engine's reason and, where
 advice to update it), or not started yet. The translator's row of the list then carries no note of its own that the
 GPU could not be used, nor the note under the list (`devices.plan_text` without the translator): the group says it
 once. Nothing is started, run or asked over the network for it; the page has no Copy (the report, Help > Copy a
-report, carries the engine's line).
+report, carries the engine's line). Under the group's rows, in its columns, its one setting: Translate on
+(``translator_device``: Automatic, the setting empty, or The processor, "cpu" - for a graphics card that translates more
+slowly than the processor; "gpu" is not offered, a file that has it is shown so and kept while the choice is left
+alone), with its line in grey: from the next start of TASlation (`DEVICE_TEXT`; `settings.NEXT_START_KEYS`: the
+session keeps what it started with). Where the processor is this session's because of it, the group's reason names
+the choice (`devices.SET_TEXT`).
 
 The list is a grid of labels broken to their column's width (`caches.in_lines`), not a fixed-width table: a GPU's
 name, a model's or a longer language's words then take another line instead of being cut off.
@@ -26,8 +31,8 @@ Under it, two settings: what a start short of GPU memory does (``gpu_short``, a 
 from the next start; the start's dialog's Do not ask again on this computer ticks it), and whether the window looks
 for a new version when it starts (``update_check``, "daily" or "off": `ui.updates`), a checkbox with its line on what
 is asked of whom (`update_check`, from the next start). The other settings of where the work runs
-(``translator_device``, ``load_model_at_start``, ``ocr_runs_on``, ``translator_window_cache``) are in taslation.toml
-alone."""
+(``load_model_at_start``, ``ocr_runs_on``, ``translator_window_cache``, and ``translator_device`` "gpu") are in
+taslation.toml alone."""
 
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ from ...devices import STAGE_NAMES
 from ...i18n import _
 from .. import theme
 from ..tooltip import tip
-from .caches import in_lines
+from .caches import box_chars, in_lines
 
 LOG = logging.getLogger(__name__)
 # what a start that is short of GPU memory does (``gpu_short``, `taslation.ocr.place`, `ui.dialogs.gpu_short`); the
@@ -58,6 +63,18 @@ UPDATE_CHECK_LABEL = "Look for a new version once a day when TASlation starts"
 UPDATE_CHECK_TEXT = ("On: TASlation asks GitHub for one small file, at most once a day. Nothing about you or your "
                      "books is sent; GitHub sees your IP address. A newer version is named in Help. From the next "
                      "start.")
+# where the translation program translates (``translator_device``), the choice under the group's rows (`device_var`):
+# Automatic ("": the judgement at the start and the program's fallback decide) or The processor ("cpu": for a graphics
+# card that translates more slowly than the processor, as an integrated one may with the Vulkan build). "gpu" is the
+# settings file's alone: shown as it is (`DEVICE_GPU`, not among the choices) and kept while the choice is left alone.
+# From the next start of TASlation: the session keeps the value it started with (`settings.NEXT_START_KEYS`; at once
+# would move the translator after the start's one judgement of the GPU counted it elsewhere). The words of the reason
+# row that names it: `devices.SET_TEXT`. The 16 languages: `locales/features/engine_facts.py`
+DEVICE_LABEL = "Translate on"
+DEVICE_CHOICES = (("", "Automatic"), ("cpu", "The processor"))
+DEVICE_GPU = "The GPU (as the settings file says)"
+DEVICE_TEXT = ("Automatic: on the GPU where TASlation can use it, else on the processor. The processor: for a graphics "
+               "card that translates more slowly than the processor. From the next start of TASlation.")
 POLL_MS = 100  # how often the page looks whether the thread is done
 NOTE_COLOUR = theme.LIGHT["note"]  # the notes under the rows (light: `theme.colour("note")`)
 SHARES = (0.25, 0.33, 0.42)  # of the page's width: the stage, where it runs, the models
@@ -75,11 +92,13 @@ class SystemPage(ttk.Frame):
     translator is the one asked where its model is, and its OCR readers say where they read (`devices.ocr_device`).
     *look* is what finds the devices (`devices.stage_devices`; the tests give their own), *engine_look* what finds the
     translation program's facts (`devices.engine_facts`, the window's translator asked; None from it: no group - with
-    a *look* of the tests' own and none given, so); the page is laid out in *width* pixels."""
+    a *look* of the tests' own and none given, so); the page is laid out in *width* pixels. *device*: the
+    ``translator_device`` Translate on starts from (the value saved this session, `SettingsDialog.kept`; None: the
+    settings')."""
 
     def __init__(self, master: tk.Misc, settings: Any, width: int, pipeline: Callable[[], Any] | None = None,
                  look: Callable[[], list[devices.StageDevice]] | None = None,
-                 engine_look: Callable[[], devices.EngineFacts | None] | None = None):
+                 engine_look: Callable[[], devices.EngineFacts | None] | None = None, device: str | None = None):
         super().__init__(master, padding=8)
         self.settings = settings
         self.pipeline = pipeline or (lambda: None)
@@ -124,6 +143,7 @@ class SystemPage(ttk.Frame):
         for column, minimum in enumerate(self.engine_widths):
             self.engine_box.columnconfigure(column, minsize=minimum)
         self._engine_cells: list[tk.Widget] = []
+        self._device_choice(settings if device is None else None, device)
         below = ttk.Frame(self)
         below.pack(fill="x", anchor="w", pady=(12, 0))
         self.gpu_short = tk.BooleanVar(self, value=str(getattr(settings, "gpu_short", "ask")) == "processor")
@@ -136,6 +156,37 @@ class SystemPage(ttk.Frame):
             line.grid(row=2 * n + 1, column=0, sticky="w", pady=(2, 0))
             tip(_(text), check)
         self.looked = False
+
+    def _device_choice(self, settings: Any, device: str | None) -> None:
+        """Translate on, under the translation program's group in its two columns (drawn once: the group's rows are
+        drawn anew at each look, this stays): the choice (`DEVICE_CHOICES`; `DEVICE_GPU` shown for the settings file's
+        "gpu"), and under it in grey the line on what each does and from when (`DEVICE_TEXT`). It starts from *device*,
+        else from *settings*' ``translator_device``."""
+        value = device if settings is None else getattr(settings, "translator_device", "")
+        self.device_start = str(value or "").strip().lower()
+        shown = [_(label) for _value, label in DEVICE_CHOICES]
+        start = _(DEVICE_GPU) if self.device_start == "gpu" else next(
+            (_(label) for v, label in DEVICE_CHOICES if v == self.device_start), shown[0])
+        box = ttk.Frame(self)
+        box.pack(fill="x", anchor="w", pady=(8, 0))
+        for column, minimum in enumerate(self.engine_widths):
+            box.columnconfigure(column, minsize=minimum)
+        first, second = (w - LABEL_PAD for w in self.engine_widths)
+        name = ttk.Label(box, text=in_lines(_(DEVICE_LABEL), first), justify="left")
+        name.grid(row=0, column=0, sticky="nw", padx=(0, GAP))
+        self.device_var = tk.StringVar(self, value=start)
+        self.device_box = ttk.Combobox(box, textvariable=self.device_var, values=shown, state="readonly",
+                                       width=box_chars([*shown, start]))
+        self.device_box.grid(row=0, column=1, sticky="nw")
+        line = ttk.Label(box, text=in_lines(_(DEVICE_TEXT), second), justify="left", foreground=theme.colour("note"))
+        line.grid(row=1, column=1, sticky="nw", pady=(2, 0))
+        tip(_(DEVICE_TEXT), name, self.device_box)
+
+    def translator_device_value(self) -> str:
+        """What Translate on says, as ``translator_device`` keeps it: "" (Automatic) or "cpu" (The processor); the
+        settings file's "gpu" while the choice shows it as it was."""
+        shown = self.device_var.get()
+        return next((v for v, label in DEVICE_CHOICES if _(label) == shown), self.device_start)
 
     def gpu_short_value(self) -> str:
         """What the box says, as ``gpu_short`` keeps it ("processor" or "ask")."""
