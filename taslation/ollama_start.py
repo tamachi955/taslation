@@ -31,7 +31,7 @@ lacks them (`server_setup`, `server_env`; a value of theirs that is set anywhere
   one computes only its new tokens, and one that parts from it within its pairs computes from there instead of from
   its start (OpenMantra, the 6 GB card: translation 26 to 27 % faster with the cache below; 132 MiB more GPU memory
   with q8_0, 220 with f16; docs/OFFLINE_VERIFICATION.md, "The full-size window cache"). The value Windows keeps,
-  else ``1`` as ``ollama_window_cache`` says (`window_choice`): "on" and "auto" (the default) yes, "off" no; the
+  else ``1`` as ``translator_window_cache`` says (`window_choice`): "on" and "auto" (the default) yes, "off" no; the
   judgement at the window's start counts the model with it at its real size (`taslation.ocr.place`);
 * ``LLAMA_ARG_CACHE_RAM``, how many MiB of RAM the server may keep as a cache of earlier prompts (8 GiB unless told):
   the value Windows keeps (an older install.ps1 set it for the user), else `CACHE_RAM_WITH_WINDOW` (256) where the
@@ -187,7 +187,7 @@ NO_CLOUD_VAR = "OLLAMA_NO_CLOUD"
 NO_CLOUD_ON = "1"
 # what Ollama reads as false for a flag's variable (Go's strconv.ParseBool; empty is unset, any other value true)
 OLLAMA_FALSE_VALUES = ("0", "f", "false")
-WINDOW_CACHE_VALUES = ("auto", "off", "on")  # ``ollama_window_cache``
+WINDOW_CACHE_VALUES = ("auto", "off", "on")  # ``translator_window_cache``
 # why the server's window cache is as it is (`ServerSetup.why`)
 WHY_SET, WHY_SETTING = "set", "setting"
 # where Windows keeps the variables of the user and of the computer, from which a new process's environment is made
@@ -296,13 +296,13 @@ class ServerSetup:
 
 
 def window_setting(settings: Any) -> str:
-    """``ollama_window_cache`` of *settings* ("auto" where it says nothing known)."""
-    value = str(getattr(settings, "ollama_window_cache", "auto") or "auto").strip().lower()
+    """``translator_window_cache`` of *settings* ("auto" where it says nothing known)."""
+    value = str(getattr(settings, "translator_window_cache", "auto") or "auto").strip().lower()
     return value if value in WINDOW_CACHE_VALUES else "auto"
 
 
 def window_choice(settings: Any) -> bool:
-    """Whether the server TASlation starts gets the full-size window cache by ``ollama_window_cache`` of *settings*:
+    """Whether the server TASlation starts gets the full-size window cache by ``translator_window_cache`` of *settings*:
     "on" and "auto" (the default) yes, "off" no. The judgement at the start counts the translation model with it, at
     its real size (`taslation.ocr.place`)."""
     return window_setting(settings) != "off"
@@ -368,7 +368,7 @@ def server_env(settings: Any = None, setup: ServerSetup | None = None, library_p
 
 WHY_TEXT = {  # the log's and the tests' words for `ServerSetup.why`
     WHY_SET: "LLAMA_ARG_SWA_FULL as set on this computer",
-    WHY_SETTING: "as ollama_window_cache says",
+    WHY_SETTING: "as translator_window_cache says",
 }
 
 
@@ -934,10 +934,10 @@ def count_as_own(*names: Any) -> None:
 
 def is_ours(name: Any, own: Iterable[str]) -> bool:
     """Whether the loaded model *name* is one of TASlation's own (`MODELS`, or one of *own*)."""
-    from .translate.models import by_ollama_name
+    from .translate.models import by_id
     from .translate.ollama import same_model
 
-    return by_ollama_name(name) is not None or any(same_model(name, m) or same_model(m, str(name)) for m in own)
+    return by_id(name) is not None or any(same_model(name, m) or same_model(m, str(name)) for m in own)
 
 
 # ------------------------------------------------------------------ the work behind the reader yields (see the top)
@@ -1188,11 +1188,11 @@ def finish_all() -> list[str]:
 
 
 def own_models(settings: Any) -> tuple[str, ...]:
-    """The model the settings name by hand (``ollama_model`` other than "auto"), which counts as TASlation's own at the
+    """The model the settings name by hand (``translator_model`` other than "auto"), which counts as TASlation's own at the
     end besides `MODELS`."""
     from .translate.models import is_auto
 
-    setting = getattr(settings, "ollama_model", "auto")
+    setting = getattr(settings, "translator_model", "auto")
     return () if is_auto(setting) else (str(setting).strip(),)
 
 

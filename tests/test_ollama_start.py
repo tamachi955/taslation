@@ -360,7 +360,7 @@ def test_the_setting_alone_decides_the_window_cache(machine, tmp_path, monkeypat
     monkeypatch.setattr(ollama_start, "window_choice", REAL_WINDOW_CHOICE)
     monkeypatch.setattr(place, "card_total", lambda: pytest.fail("the card was asked"))
     env, _asked = _started_env(machine, tmp_path, monkeypatch, small=True,
-                               settings=Settings(state_dir=tmp_path, ollama_window_cache=setting))
+                               settings=Settings(state_dir=tmp_path, translator_window_cache=setting))
     assert ("LLAMA_ARG_SWA_FULL" in env) is full and env["LLAMA_ARG_CACHE_RAM"] == cache
     assert ollama_start.setup_of(URL).why == ollama_start.WHY_SETTING
 
@@ -371,18 +371,18 @@ def test_the_ocr_s_place_and_the_card_never_change_the_window_cache(monkeypatch,
     monkeypatch.setattr(place, "card_total", lambda: pytest.fail("the card was asked"))
     for runs_on in ("auto", "cpu", "gpu"):
         for setting, full in (("auto", True), ("on", True), ("off", False)):
-            s = Settings(state_dir=tmp_path, ocr_runs_on=runs_on, ollama_window_cache=setting)
+            s = Settings(state_dir=tmp_path, ocr_runs_on=runs_on, translator_window_cache=setting)
             assert REAL_WINDOW_CHOICE(s) is full
 
 
 def test_the_setting_is_checked_and_named_in_the_example():
-    assert Settings().ollama_window_cache == "auto"
+    assert Settings().translator_window_cache == "auto"
     for value in ollama_start.WINDOW_CACHE_VALUES:
-        Settings(ollama_window_cache=value).validate()
-    with pytest.raises(Exception, match="ollama_window_cache"):
-        Settings(ollama_window_cache="yes").validate()
+        Settings(translator_window_cache=value).validate()
+    with pytest.raises(Exception, match="translator_window_cache"):
+        Settings(translator_window_cache="yes").validate()
     example = Settings.from_toml(ROOT / "taslation.toml.example")
-    assert example.ollama_window_cache == "auto" and "ollama_window_cache" not in example.ignored_keys
+    assert example.translator_window_cache == "auto" and "translator_window_cache" not in example.ignored_keys
 
 
 def test_the_decision_is_made_once_per_start_kept_in_the_record_and_logged_without_text(machine, tmp_path, monkeypatch,
@@ -402,7 +402,7 @@ def test_the_decision_is_made_once_per_start_kept_in_the_record_and_logged_witho
     assert _record(tmp_path)["setup"] == {"kv_cache": "q8_0", "full_window": True, "cache_ram": "256",
                                           "why": ollama_start.WHY_SETTING, "no_cloud": True}
     said = [r.getMessage() for r in caplog.records if "window cache" in r.getMessage()]
-    assert said == ["Ollama started by TASlation: the full-size window cache on (as ollama_window_cache says), KV "
+    assert said == ["Ollama started by TASlation: the full-size window cache on (as translator_window_cache says), KV "
                     "cache q8_0, prompt cache in RAM 256 MiB, Ollama's cloud features off (OLLAMA_NO_CLOUD=1)"]
     # what the server got, for the readers' rule and the System page: this process's, and another's from the record
     assert ollama_start.server_cache(URL) == ("q8_0", True)
@@ -447,10 +447,10 @@ def test_an_ollama_taslation_did_not_start_is_counted_as_its_variables_say(machi
 def test_the_saved_settings_decide_where_the_caller_has_none(machine, tmp_path, monkeypatch):
     _unset(monkeypatch)
     saved = tmp_path / "taslation.toml"
-    saved.write_text('ollama_window_cache = "off"\n', "utf-8")
+    saved.write_text('translator_window_cache = "off"\n', "utf-8")
     monkeypatch.setattr(Settings, "config_file", classmethod(lambda cls, path=None: saved))
     _started_env(machine, tmp_path, monkeypatch, small=True)
-    assert machine.chosen and machine.chosen[0].ollama_window_cache == "off"
+    assert machine.chosen and machine.chosen[0].translator_window_cache == "off"
 
 
 # ---------------------------------------------------------------------------- Ollama's cloud features off
@@ -465,7 +465,7 @@ def test_the_server_taslation_starts_is_told_not_to_use_ollama_s_cloud_whatever_
     assert env["OLLAMA_NO_CLOUD"] == "1" == ollama_start.NO_CLOUD_ON
     assert ollama_start.setup_of(URL).no_cloud is True and _record(tmp_path)["setup"]["no_cloud"] is True
     for setting in ("auto", "off"):  # (never the bare inherited one)
-        built = ollama_start.server_env(Settings(state_dir=tmp_path, ollama_window_cache=setting))
+        built = ollama_start.server_env(Settings(state_dir=tmp_path, translator_window_cache=setting))
         assert isinstance(built, dict) and built["OLLAMA_NO_CLOUD"] == "1"
     assert ollama_start.server_setup(Settings(state_dir=tmp_path)).added["OLLAMA_NO_CLOUD"] == "1"
 
@@ -976,11 +976,11 @@ def test_another_program_s_model_keeps_it_running_and_it_is_no_longer_taslation_
 
 
 def test_the_model_the_settings_name_and_the_window_s_own_count_as_taslation_s(machine, tmp_path):
-    pid = _started_one(machine, tmp_path, own=ollama_start.own_models(SimpleNamespace(ollama_model="my-translator")))
+    pid = _started_one(machine, tmp_path, own=ollama_start.own_models(SimpleNamespace(translator_model="my-translator")))
     ollama_start.count_as_own("chosen-in-the-window:7b")
     machine.loaded = ["my-translator:latest", "chosen-in-the-window:7b", "qwen3.5:4b"]
     assert finish_all() == [STOPPED] and machine.asked == [pid]
-    assert ollama_start.own_models(SimpleNamespace(ollama_model="auto")) == ()
+    assert ollama_start.own_models(SimpleNamespace(translator_model="auto")) == ()
 
 
 def test_a_server_that_does_not_answer_ps_is_stopped(machine, tmp_path):
@@ -1156,7 +1156,7 @@ def test_the_window_s_close_counts_its_model_as_taslation_s(machine, tmp_path):
     pid = _started_one(machine, tmp_path)
     released: list[str] = []
     w = SimpleNamespace(_page_cancel=threading.Event(), translator=SimpleNamespace(model="picked-by-hand:4b"),
-                        settings=Settings(state_dir=_state(tmp_path), ollama_model="named-in-settings"),
+                        settings=Settings(state_dir=_state(tmp_path), translator_model="named-in-settings"),
                         pipeline=SimpleNamespace(release_translator=lambda: released.append("released")))
     jobs.JobsMixin._release_model(w)
     assert w._page_cancel.is_set() and released == ["released"]

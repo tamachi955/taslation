@@ -101,18 +101,18 @@ def test_the_loaded_line():
 # ------------------------------------------------------------------------------------------ the settings
 def test_the_settings_keep_the_model_loaded_for_thirty_minutes(tmp_path):
     s = Settings()
-    assert s.ollama_keep_alive == "5m"
+    assert s.translator_keep_alive == "5m"
     s.validate()
     example = Settings.from_toml(Path(__file__).resolve().parent.parent / "taslation.toml.example")
-    assert example.ollama_keep_alive == "5m"
+    assert example.translator_keep_alive == "5m"
     for good in ("-1", "0", "2h", "90s", "1h30m"):
-        Settings(ollama_keep_alive=good).validate()
+        Settings(translator_keep_alive=good).validate()
     with pytest.raises(ConfigError):
-        Settings(ollama_keep_alive="half an hour").validate()
+        Settings(translator_keep_alive="half an hour").validate()
     path = tmp_path / "taslation.toml"
-    path.write_text("ollama_keep_alive = -1\n", encoding="utf-8")
+    path.write_text("translator_keep_alive = -1\n", encoding="utf-8")
     s = Settings.from_toml(path)
-    assert s.ollama_keep_alive == "-1" and keep_alive_value(s.ollama_keep_alive) == -1
+    assert s.translator_keep_alive == "-1" and keep_alive_value(s.translator_keep_alive) == -1
     s.validate()
 
 
@@ -201,7 +201,7 @@ def start(monkeypatch, tmp_path):
                         lambda settings, ocr=None, translator=None: SimpleNamespace(ocr=ocr, translator=translator))
 
     def make(setup, **settings) -> Start:
-        settings.setdefault("ollama_keep_alive", "-1")  # the settings that load the model at the start
+        settings.setdefault("translator_keep_alive", "-1")  # the settings that load the model at the start
         settings.setdefault("load_model_at_start", False)  # (the start as before it: tests/test_model_at_start.py)
         return Start(Settings(state_dir=tmp_path / "state", **settings), setup, order)
 
@@ -281,7 +281,7 @@ def test_loading_is_said_first_and_quit_at_the_gpus_dialog_or_in_the_chooser_loa
 def test_the_start_loads_nothing_of_ollama_unless_the_settings_keep_the_model(start):
     for setting in ("5m", "30m", "0"):
         start.order.clear()
-        w = start(([], ["qwen3.5:4b"]), ollama_keep_alive=setting)
+        w = start(([], ["qwen3.5:4b"]), translator_keep_alive=setting)
         w._job_init()
         assert worker(start.order) == ["health"] and start.order.count("ocr") == 1
         assert not any("Loading Ollama" in str(d.get("key", "")) or "text" in d for _k, d in w.events())
@@ -320,14 +320,6 @@ def test_nothing_is_warmed_while_ollama_is_down(start):
     assert worker(start.order) == ["health"] and start.order.count("ocr") == 1
     events = w.events()
     assert not any(d.get("key", "").startswith("Getting the translator") for _k, d in events)
-
-
-def test_the_model_the_window_falls_back_to_is_warmed(start):
-    # a model set by hand that Ollama lacks: the first one Ollama has, as before
-    w = start(([Message("health.other_model", wanted="qwen3.5:4b", used="gemma3:4b")], ["gemma3:4b"]),
-              ollama_model="qwen3.5:4b")
-    w._job_init()
-    assert worker(start.order) == ["health", ("warm-up", "gemma3:4b")] and "ocr" in start.order
 
 
 def test_a_failed_warm_up_still_loads_the_ocr_model(start):
@@ -390,7 +382,7 @@ def test_the_ocr_model_loads_beside_the_setup_check_and_each_reader_reads_a_crop
     monkeypatch.setattr(taslation.ocr, "Readers", readers)
     monkeypatch.setattr(taslation.pipeline, "Pipeline", lambda settings, ocr=None, translator=None:
                         start.order.append(("pipeline", len(read))) or SimpleNamespace(ocr=ocr, translator=translator))
-    w = start(([], ["qwen3.5:4b"]), ollama_keep_alive="5m")
+    w = start(([], ["qwen3.5:4b"]), translator_keep_alive="5m")
     check = w._check_setup
 
     def check_setup():
@@ -420,7 +412,7 @@ def test_a_page_asked_for_as_the_window_opens_waits_for_the_ocr_model_loaded_onc
         return SimpleNamespace(missing=["manga-ocr-nar-small"])
 
     monkeypatch.setattr(taslation.ocr, "Readers", readers)
-    w = start(([], ["qwen3.5:4b"]), ollama_keep_alive="5m")
+    w = start(([], ["qwen3.5:4b"]), translator_keep_alive="5m")
     check = w._check_setup
     w._check_setup = lambda: (checked.set(), check())[1]
     w._jobs = queue.Queue()
@@ -449,7 +441,7 @@ def test_an_ocr_model_that_cannot_be_loaded_is_said_as_ever_and_the_window_start
         raise RuntimeError("weights damaged")
 
     monkeypatch.setattr(taslation.ocr, "Readers", broken)
-    w = start(([], ["qwen3.5:4b"]), ollama_keep_alive="5m")
+    w = start(([], ["qwen3.5:4b"]), translator_keep_alive="5m")
     w._ocr_failed = False
     w._job_init()
     events = w.events()
@@ -485,7 +477,7 @@ def test_the_command_line_loads_ollama_s_model_before_the_ocr_model(cli_env, mon
     loads = lambda: [x for x in order if x != "health"]  # noqa: E731
     assert loads() == ["ocr"]  # the settings as they come: the first request loads it
     order.clear()
-    s = Settings(state_dir=tmp_path / "state", ollama_keep_alive="-1")
+    s = Settings(state_dir=tmp_path / "state", translator_keep_alive="-1")
     pipeline = cli.build_pipeline(s, "ollama", None, warm_first=True)
     assert loads() == [("warm-up", "qwen3.5:4b", True), "ocr"] and pipeline.ocr is engine
     assert order[0] == "health"

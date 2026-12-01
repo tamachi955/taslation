@@ -167,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
             got[f"room n|{seed}|{ja}"] = str(room)
             ask("room", ja, f"Room: the translation must fit in {room} characters.")
         args.out.write_text(json.dumps(got, ensure_ascii=False, indent=1), "utf-8")
-    print(f"model {PLAMO.ollama_name}; {asked} requests in {time.monotonic() - started:.0f} s; seeds {seeds}")
+    print(f"model {PLAMO.id}; {asked} requests in {time.monotonic() - started:.0f} s; seeds {seeds}")
 
     def a(key: str, seed: int, ja: str) -> str:
         return got[f"{key}|{seed}|{ja}"]

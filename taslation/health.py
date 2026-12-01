@@ -10,7 +10,7 @@ attempt with a short timeout (`CONNECT_TIMEOUT`) instead; a server on this compu
 
 * ``health.ocr_missing`` {path}: the OCR model is not in its folder (install.cmd fetches it);
 * ``health.ollama_down`` {url}: nothing answers at the Ollama URL;
-* with ``ollama_model = "auto"`` (the default: the target language chooses the model, `taslation.translate.models`):
+* with ``translator_model = "auto"`` (the default: the target language chooses the model, `taslation.translate.models`):
   ``translator.model_missing`` {model, name, language}: the model the language needs is not installed and nothing
   can stand in for it; ``translator.other_model`` {model, name, language, used}: PLaMo is not installed and Qwen
   translates meanwhile (a notice). ``model`` is the Ollama name of the model to install, ``name`` the one the reader
@@ -52,9 +52,9 @@ def pull_command(model: str) -> str:
 def is_default_model(model: str) -> bool:
     """Whether *model* is one install.cmd installs: the default of the settings (``"auto"``) or one of the models the
     target language chooses from (`taslation.translate.models.MODELS`)."""
-    from .translate.models import by_ollama_name  # (the translate package imports this module)
+    from .translate.models import by_id  # (the translate package imports this module)
 
-    return model == Settings.ollama_model or by_ollama_name(model) is not None
+    return model == Settings.translator_model or by_id(model) is not None
 
 
 def _endpoint(url: str) -> tuple[str, str, int, str] | None:
@@ -234,7 +234,7 @@ def check_ollama(url: str, model: str, timeout: float = 1.0, known: Any = None, 
 
 
 def check_translation_model(url: str, setting: str, language: str, timeout: float = 1.0) -> list[Message]:
-    """What stands in the way of translating into *language* with the setting ``ollama_model`` *setting*: for
+    """What stands in the way of translating into *language* with the setting ``translator_model`` *setting*: for
     ``"auto"``, Ollama not running, or what `taslation.translate.models.choose` says of the models it has
     (``translator.model_missing``, ``translator.other_model``); for a model set by hand, `check_ollama`."""
     from .translate.models import choose, is_auto
@@ -251,7 +251,7 @@ def check_translation_model(url: str, setting: str, language: str, timeout: floa
 def check(settings: Any, model: str | None = None, url: str | None = None, timeout: float = 1.0,
           language: str | None = None) -> list[Message]:
     """Everything translating new pages needs, in the order the pipeline needs it: the OCR model, then Ollama
-    and the model (*model* and *url*, by default the settings' ``ollama_model`` and ``ollama_url``; with
+    and the model (*model* and *url*, by default the settings' ``translator_model`` and ``ollama_url``; with
     ``"auto"``, the model the target language - *language*, by default the settings' - needs:
     `check_translation_model`). Empty when all is well; at most one second or so when Ollama is not running."""
     problems = check_ocr(settings.ocr_model_dir)
@@ -259,5 +259,5 @@ def check(settings: Any, model: str | None = None, url: str | None = None, timeo
     if model:
         problems += check_ollama(url, model, timeout)
     else:
-        problems += check_translation_model(url, settings.ollama_model, language or settings.target_language, timeout)
+        problems += check_translation_model(url, settings.translator_model, language or settings.target_language, timeout)
     return problems

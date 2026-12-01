@@ -2,7 +2,7 @@
 `_load_at_start`, `OllamaTranslator.ensure_loaded` *quiet*): once, while the OCR model loads, without a word of its own
 in the status line, the page models warmed beside it and "Loading the models..." (`_watch_loads`) until both are over;
 one load with the page that needs the model meanwhile (which then says that it loads); nothing with the setting off (the
-first line loads it, as before), with ``ollama_keep_alive`` "0", with Ollama down or the model missing; a load that
+first line loads it, as before), with ``translator_keep_alive`` "0", with Ollama down or the model missing; a load that
 fails says nothing; the window's close ends it. And the setting read from the file alone (the Settings dialog does not
 hold it). Against a stand-in Ollama for PLaMo: the machine's own Ollama is never asked anything."""
 from __future__ import annotations
@@ -25,7 +25,7 @@ from taslation.translate.models import PLAMO
 from taslation.ui import jobs
 from taslation.ui.dialogs import settings as dlg
 
-MODEL = PLAMO.ollama_name
+MODEL = PLAMO.id
 
 
 class Server(ThreadingHTTPServer):
@@ -354,7 +354,7 @@ def test_with_the_setting_off_the_start_is_as_before_and_the_first_line_loads_th
 
 @pytest.mark.parametrize("keep_alive", ["0", "-1"])
 def test_no_load_of_its_own_with_a_keep_alive_of_zero_or_for_good(window, keep_alive):
-    w = window(ollama_keep_alive=keep_alive, overlap_wait=False)
+    w = window(translator_keep_alive=keep_alive, overlap_wait=False)
     w._job_init()
     assert w._start_load is None  # "0": nothing loaded ahead would stay; "-1": loaded at the start as ever
     assert _loads(window.server) == (1 if keep_alive == "-1" else 0)

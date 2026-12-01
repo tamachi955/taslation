@@ -66,7 +66,7 @@ def test_flags_survive_the_cache_and_the_listing(tmp_path, settings, capsys):
     again = store.open("Some Book", "m", "English")
     assert [b.flags for b in again.pages[0].bubbles] == [[], ["rendering", "small"]]
     assert "flags" not in again.pages[0].bubbles[0].to_json() and again.pages[0].bubbles[1].to_json()["flags"] == ["rendering", "small"]
-    settings.ollama_model = "m"
+    settings.translator_model = "m"
     assert cmd_review(argparse.Namespace(book="Some Book", language=""), settings) == 0
     out = capsys.readouterr().out
     assert "page 1 bubble 2" in out and "misses a rendering" in out and "readable size" in out and "A magic girl." in out
@@ -130,7 +130,7 @@ def test_the_listing_prints_the_label_in_the_ui_language_and_the_code(settings, 
     cache.add(CachedPage(fingerprint="a" * 80, aspect=0.7, seq=0, bubbles=[
         CachedBubble(box=(0.5, 0.1, 0.7, 0.3), text="A magic girl.", flags=["rendering", "small"])]))
     cache.save()
-    settings.ollama_model = "m"
+    settings.translator_model = "m"
     assert cmd_review(argparse.Namespace(book="Some Book", language=""), settings) == 0
     assert ("page 1 bubble 1: misses a rendering from the series sheet (rendering); set under the readable size (small)"
             "\n    A magic girl.") in capsys.readouterr().out

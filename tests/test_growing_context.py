@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/tags":
-            self._send(200, {"models": [{"name": PLAMO.ollama_name + ":latest"}]})
+            self._send(200, {"models": [{"name": PLAMO.id + ":latest"}]})
         else:
             self._send(404, {"error": "404 page not found"})
 

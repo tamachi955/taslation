@@ -192,7 +192,7 @@ LAMA_SCREEN_PX = 1440
 # one input size was measured: the largest, 356, rounded up to 10 MiB, nothing added for inputs not measured.
 LAYOUT_MIB = 360
 # The translation models whole in video memory, at the context the app asks for (PLaMo its own 8192, the chat model
-# ``ollama_num_ctx``'s default), by the server's KV cache type (``OLLAMA_KV_CACHE_TYPE``; `DEFAULT_KV` where it is set
+# ``translator_num_ctx``'s default), by the server's KV cache type (``OLLAMA_KV_CACHE_TYPE``; `DEFAULT_KV` where it is set
 # nowhere) and whether its cache of the windowed layers is full-size (``LLAMA_ARG_SWA_FULL``: `taslation.ollama_start`):
 # what loading one with the app's options added to the card's used memory, rounded up to 10 MiB, and /api/ps's size
 # then, rounded up (Ollama 0.40.16, three loads each, the same to 1 MiB, 2026-11-20). PLaMo: 1933 MiB (/api/ps 1823.9)
@@ -575,23 +575,24 @@ def readers_graphs(settings: Any = None) -> int:
     return READERS_GRAPHS_MIB if graphs.ENABLED else 0
 
 
+def translator_device(settings: Any) -> str:
+    """The setting ``translator_device`` of *settings*: "" (the judgement decides), "gpu" or "cpu"."""
+    value = str(getattr(settings, "translator_device", "") or "").strip().lower()
+    return value if value in ("gpu", "cpu") else ""
+
+
 def needs(settings: Any, cuda: bool | None = None, ask: bool = True) -> list[Need]:
-    """What *settings* put on the GPU (`Need`s): the translation model unless ``ollama_num_gpu`` is 0 (fixed with a
-    number of layers), and where torch has CUDA (*cuda*: `artwork.has_cuda` when None) charspot and nar unless
+    """What *settings* put on the GPU (`Need`s): the translation model unless ``translator_device`` is "cpu" (fixed
+    with "gpu"), and where torch has CUDA (*cuda*: `artwork.has_cuda` when None) charspot and nar unless
     ``ocr_runs_on`` is "cpu" (fixed with "gpu"; their CUDA graphs the need's *extra*) and CPT beside them where all
     three are installed (`CPT_MIB`; the same setting), LaMa and the layout model where the pipeline runs them
     (`page_models_on_gpu`). *ask*: False counts the translation model as not loaded, Ollama not asked."""
-    from ..translate.ollama import num_gpu_value
-
     out: list[Need] = []
-    try:
-        layers = num_gpu_value(getattr(settings, "ollama_num_gpu", ""))
-    except ValueError:
-        layers = None
-    if layers != 0:
+    device = translator_device(settings)
+    if device != "cpu":
         need = _translator_need(settings, ask=ask)
         if need:
-            out.append(Need(TRANSLATOR, int(need), fixed=layers is not None))
+            out.append(Need(TRANSLATOR, int(need), fixed=device == "gpu"))
     if cuda is None:
         from ..render.artwork import has_cuda
 
@@ -695,16 +696,13 @@ def _translator_need(settings: Any, cache: tuple[str, bool] | None = None, ask: 
     load."""
     from ..translate import TranslationError
     from ..translate.models import make_translator, wanted_name
-    from ..translate.ollama import num_gpu_value, of_model
+    from ..translate.ollama import of_model
 
-    try:
-        layers = num_gpu_value(getattr(settings, "ollama_num_gpu", ""))
-    except ValueError:
-        layers = None
+    layers = 0 if translator_device(settings) == "cpu" else None
     if layers == 0:
         return 0  # (the processor only: nothing asked)
     try:
-        name = wanted_name(settings.ollama_model, settings.target_language)
+        name = wanted_name(settings.translator_model, settings.target_language)
         translator = make_translator(settings, name)
         num_ctx = int(getattr(translator, "num_ctx", 0) or 0)
     except (TranslationError, ValueError, AttributeError):

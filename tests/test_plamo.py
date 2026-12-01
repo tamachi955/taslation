@@ -47,7 +47,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/tags":
-            self._send(200, {"models": [{"name": PLAMO.ollama_name + ":latest"}]})
+            self._send(200, {"models": [{"name": PLAMO.id + ":latest"}]})
         else:
             self._send(200, {"version": "0.40-stub"})
 
@@ -55,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
         server = self.server
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
         if self.path == "/api/ps":
-            self._send(200, {"models": [{"name": PLAMO.ollama_name + ":latest", "size": 10, "size_vram": 10}]
+            self._send(200, {"models": [{"name": PLAMO.id + ":latest", "size": 10, "size_vram": 10}]
                              if server.loaded else []})
             return
         server.requests.append({"path": self.path, **payload})
@@ -155,7 +155,7 @@ def test_one_raw_request_per_line_with_stops_context_and_temperature(stub):
     assert out == ["EN:一", "EN:二"] and got == [0, 1]
     first, second = generates(server)
     for r in (first, second):
-        assert r["raw"] is True and r["model"] == PLAMO.ollama_name and r["keep_alive"] == "5m"
+        assert r["raw"] is True and r["model"] == PLAMO.id and r["keep_alive"] == "5m"
         assert r["options"]["stop"] == STOPS and r["options"]["num_ctx"] == NUM_CTX
         assert r["options"]["temperature"] == 0.2 and r["options"]["seed"] == 7
         assert r["prompt"].startswith(BOS) and SOURCE_TAIL + "zh-hans<|plamo:msg|>" in r["prompt"]
@@ -306,7 +306,7 @@ def test_a_missing_model_is_the_languages_model_to_install(stub):
     with pytest.raises(TranslationError) as e:
         tr.translate_page(["一"])
     assert e.value.message.code == "translator.model_missing"
-    assert dict(e.value.message.params) == {"model": PLAMO.ollama_name, "name": PLAMO.display_name, "language": "English"}
+    assert dict(e.value.message.params) == {"model": PLAMO.id, "name": PLAMO.display_name, "language": "English"}
 
 
 def test_a_language_plamo_cannot_write_is_refused_before_a_request(stub):
@@ -332,23 +332,25 @@ def test_load_on_demand_and_release(stub):
 
 # ------------------------------------------------------------------ the choice
 def test_the_setting_auto_follows_the_language():
-    assert Settings().ollama_model == "auto"
-    assert wanted_name("auto", "English") == PLAMO.ollama_name
-    assert wanted_name("auto", "Portuguese (Brazil)") == QWEN.ollama_name == wanted_name("auto", "Turkish")
+    assert Settings().translator_model == "auto"
+    assert wanted_name("auto", "English") == PLAMO.id
+    assert wanted_name("auto", "Portuguese (Brazil)") == QWEN.id == wanted_name("auto", "Turkish")
     assert wanted_name("gemma3:4b", "English") == "gemma3:4b"
 
 
 def test_choose_with_what_ollama_has():
-    both = [PLAMO.ollama_name + ":latest", QWEN.ollama_name]
-    assert choose("auto", "English", both) == (PLAMO.ollama_name, PLAMO, None)
-    assert choose("auto", "Turkish", both) == (QWEN.ollama_name, QWEN, None)
-    stand_in = choose("auto", "English", [QWEN.ollama_name])  # only Qwen: it translates meanwhile, and says so
-    assert stand_in.name == QWEN.ollama_name and stand_in.problem.code == "translator.other_model"
-    missing = choose("auto", "Turkish", [PLAMO.ollama_name])  # PLaMo cannot write Turkish: nothing stands in
-    assert missing.name == QWEN.ollama_name and missing.problem.code == "translator.model_missing"
+    both = [PLAMO.id + ":latest", QWEN.id]
+    assert choose("auto", "English", both) == (PLAMO.id, PLAMO, None)
+    assert choose("auto", "Turkish", both) == (QWEN.id, QWEN, None)
+    stand_in = choose("auto", "English", [QWEN.id])  # only Qwen: it translates meanwhile, and says so
+    assert stand_in.name == QWEN.id and stand_in.problem.code == "translator.other_model"
+    missing = choose("auto", "Turkish", [PLAMO.id])  # PLaMo cannot write Turkish: nothing stands in
+    assert missing.name == QWEN.id and missing.problem.code == "translator.model_missing"
     assert dict(missing.problem.params)["language"] == "Turkish"
-    assert choose("auto", "English", None) == (PLAMO.ollama_name, PLAMO, None)  # Ollama silent: the wanted one
-    assert choose("gemma3:4b", "English", ["llama3:8b"]).name == "llama3:8b"  # a model of one's own: as before
+    assert choose("auto", "English", None) == (PLAMO.id, PLAMO, None)  # Ollama silent: the wanted one
+    named = choose(QWEN.id, "English", [PLAMO.id])  # a model named by the setting: that one, installed or not
+    assert named.name == QWEN.id and named.problem.code == "translator.model_missing"
+    assert choose(QWEN.id, "English", [QWEN.id]) == (QWEN.id, QWEN, None)
 
 
 def test_make_translator_gives_the_right_class():
@@ -356,10 +358,11 @@ def test_make_translator_gives_the_right_class():
     assert isinstance(make_translator(s), PlamoTranslator)
     s.target_language = "Portuguese (Brazil)"
     qwen = make_translator(s)
-    assert type(qwen) is OllamaTranslator and qwen.model == QWEN.ollama_name and qwen.auto_model is QWEN
-    s.ollama_model = "gemma3:4b"
-    own = make_translator(s)
-    assert type(own) is OllamaTranslator and own.model == "gemma3:4b" and own.auto_model is None
+    assert type(qwen) is OllamaTranslator and qwen.model == QWEN.id and qwen.auto_model is QWEN
+    s.translator_model = QWEN.id
+    s.target_language = "English"
+    named = make_translator(s)
+    assert type(named) is OllamaTranslator and named.model == QWEN.id and named.auto_model is None
 
 
 def test_follow_rebuilds_only_for_the_other_kind():
@@ -367,22 +370,22 @@ def test_follow_rebuilds_only_for_the_other_kind():
     tr = make_translator(s)
     tr.revive = revive = lambda cancel=None: True
     tr.restart = restart = lambda cancel=None: None
-    same = follow(tr, s, PLAMO.ollama_name, "Korean")
+    same = follow(tr, s, PLAMO.id, "Korean")
     assert same is tr and tr.target_language == "Korean"
-    other = follow(tr, s, QWEN.ollama_name, "Turkish")
+    other = follow(tr, s, QWEN.id, "Turkish")
     assert type(other) is OllamaTranslator and other.target_language == "Turkish" and other.revive is revive
     assert other.restart is restart  # (a request without an answer starts TASlation's server again as before)
-    back = follow(other, s, PLAMO.ollama_name, "English")
+    back = follow(other, s, PLAMO.id, "English")
     assert isinstance(back, PlamoTranslator)
 
 
 def test_health_says_which_model_the_language_needs(monkeypatch, tmp_path):
     s = Settings()
     monkeypatch.setattr(health, "check_ocr", lambda _dir: [])
-    monkeypatch.setattr(health, "installed_models", lambda url, timeout=1.0: [PLAMO.ollama_name])
+    monkeypatch.setattr(health, "installed_models", lambda url, timeout=1.0: [PLAMO.id])
     assert health.check(s) == []
     assert health.check(s, language="Turkish")[0].code == "translator.model_missing"
-    monkeypatch.setattr(health, "installed_models", lambda url, timeout=1.0: [QWEN.ollama_name])
+    monkeypatch.setattr(health, "installed_models", lambda url, timeout=1.0: [QWEN.id])
     notice = health.check(s)
     assert [m.code for m in notice] == ["translator.other_model"]
     from taslation.ui.banner import is_notice
@@ -393,8 +396,8 @@ def test_health_says_which_model_the_language_needs(monkeypatch, tmp_path):
 
 
 def test_the_interface_the_installer_codes_against():
-    assert (PLAMO.kind, PLAMO.ollama_name) == ("plamo", "taslation-plamo3-translate-2b")
-    assert (QWEN.kind, QWEN.ollama_name) == ("qwen", "qwen3.5:4b")
+    assert (PLAMO.kind, PLAMO.id) == ("plamo", "taslation-plamo3-translate-2b")
+    assert (QWEN.kind, QWEN.id) == ("qwen", "qwen3.5:4b")
     assert PLAMO.size_gb > 0 and QWEN.size_gb > 0 and PLAMO.licence and QWEN.display_name
     assert models.MODEL_MISSING == "translator.model_missing" and "turkish" in models.QWEN_LANGUAGES
 

@@ -1,57 +1,136 @@
-"""The translation models TASlation knows, and which of them a target language is translated with.
+"""The translation models TASlation knows, where their files are, and which of them a target language is
+translated with.
 
-Two models, of which only one need be installed (they take 1.8 and 3.3 GB of disk; the installer fetches the one the
-reader's language needs and swaps them when the language changes):
+Two models, of which only one need be installed (they take 1.8 and 2.7 GB of disk; the installer fetches the one the
+reader's language needs and swaps them when the language changes). Each is one GGUF file, pinned by repository,
+revision, SHA-256 and size, at ``<models dir>\\translators\\<folder>\\<file>`` (`model_file`), served by a llama.cpp
+server TASlation starts itself, one process per model (`taslation.llama_server`):
 
-* `PLAMO`: PLaMo 3 Translate 2B (Preferred Networks, the PLaMo Community License), Q4_K_M, imported into Ollama under
-  the name ``taslation-plamo3-translate-2b``. A translation model, not an instruction model: it translates one line
-  at a time, given earlier pairs, reference text and a glossary (`taslation.translate.plamo.PlamoTranslator`). On
-  OpenMantra (ja->en, whole book, 3 runs each) it scored chrF +5.9 above Qwen3.5 4B, twice as fast, in 1.9 GB of GPU
-  memory. It writes no notes and does no review, shortening or alternatives of its own.
-* `QWEN`: Qwen3.5 4B (Alibaba, Apache-2.0) through Ollama's chat (`taslation.translate.ollama.OllamaTranslator`), for
-  the languages PLaMo cannot write: Brazilian Portuguese and Turkish (asked for them, it wrote Indonesian, Thai,
-  Spanish or Azerbaijani; Tatoeba chrF 23 to 41 below Qwen).
+* `PLAMO`: PLaMo 3 Translate 2B (Preferred Networks, the PLaMo Community License), Q4_K_M. A translation model, not
+  an instruction model: it translates one line at a time, given earlier pairs, reference text and a glossary, through
+  the server's raw completion (`taslation.translate.plamo.PlamoTranslator`). On OpenMantra (ja->en, whole book, 3
+  runs each) it scored chrF +5.9 above Qwen3.5 4B, twice as fast, in 1.9 GB of GPU memory. It writes no notes and
+  does no review, shortening or alternatives of its own.
+* `QWEN`: Qwen3.5 4B (Alibaba, Apache-2.0), Q4_K_M, through the server's chat completion
+  (`taslation.translate.chat.ChatTranslator`), for the languages PLaMo cannot write: Brazilian Portuguese and Turkish
+  (asked for them, it wrote Indonesian, Thai, Spanish or Azerbaijani; Tatoeba chrF 23 to 41 below Qwen).
 
-`model_for_language` is that rule. The setting ``ollama_model`` keeps working for anyone who wants another model: its
-default ``"auto"`` (`AUTO`) means "the model for the target language", anything else is an Ollama model name translated
-with the chat prompts as before (`make_translator`). `choose` is what the window and the commands use: the model to
-translate with given what Ollama has, and what to tell the reader when the language's own model is not installed
-(``translator.model_missing`` or, when Qwen can stand in for PLaMo meanwhile, ``translator.other_model``; both carry
-``model``, the Ollama name to install, ``name``, the name a reader knows, and ``language``).
+`model_for_language` is that rule. The setting ``translator_model`` is ``"auto"`` (`AUTO`, the default: the model for
+the target language) or the id of one of the two (`TranslatorModel.id`: the names they had under Ollama, kept because
+the lines kept for reuse are filed under them, `taslation.linememo`). `choose` is what the window and the commands
+use: the model to translate with given the models installed (`installed`: the files, not the installer's record), and
+what to tell the reader when the language's own model is not installed (``translator.model_missing`` or, when Qwen
+can stand in for PLaMo meanwhile, ``translator.other_model``; both carry ``model``, the id to install, ``name``, the
+name a reader knows, and ``language``).
 
-Nothing here talks to Ollama; `choose` is given the list of installed models (`taslation.health.installed_models`).
+Nothing here starts a server or talks to one; `make_translator` hands the translator the engine that will.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Iterable, NamedTuple
 
 from ..messages import Message
 
-AUTO = "auto"  # the setting ``ollama_model`` that lets the target language choose
+AUTO = "auto"  # the setting ``translator_model`` that lets the target language choose
 MODEL_MISSING = "translator.model_missing"  # the code of `missing_message` {model, name, language}
 OTHER_MODEL = "translator.other_model"  # Qwen translates meanwhile {model, name, language, used}
+TRANSLATORS_DIRNAME = "translators"  # the models' folder under the models folder: one subfolder per model
 
 
 @dataclass(frozen=True)
 class TranslatorModel:
-    """One translation model: *kind* ("plamo" or "qwen": which translator class drives it), *ollama_name* (what Ollama
-    calls it once installed), *display_name* (what the reader reads), *licence* (an SPDX id, or the licence's own name
-    where it has none) and *size_gb* (on disk, as Ollama keeps it)."""
+    """One translation model: *kind* ("plamo" or "qwen": which translator class drives it), *id* (the name the model is
+    known by: the server's ``--alias``, the model of every request, and part of the scope the lines kept for reuse are
+    filed under, so it keeps the names Ollama knew them by), *display_name* (what the reader reads), *licence* (an SPDX
+    id, or the licence's own name where it has none), *size_gb* (on disk), and its file: *folder* under
+    ``<models dir>\\translators``, *file*, fetched from the Hugging Face repository *repo* at *revision* only, its
+    *sha256* and *size_bytes* (what the installer checks; the app the size only: `model_file`). *ctx*: the context the
+    server is started with (the chat model's may be set: ``translator_num_ctx``); *chat*: whether it is translated
+    through the server's chat completion with the model's own chat template (Qwen), else through the raw completion
+    with TASlation's own prompt (PLaMo)."""
 
     kind: str
-    ollama_name: str
+    id: str
     display_name: str
     licence: str
     size_gb: float
+    folder: str
+    file: str
+    repo: str
+    revision: str
+    sha256: str
+    size_bytes: int
+    ctx: int
+    chat: bool
+
+    @property
+    def ollama_name(self) -> str:
+        """The former name of `id`, for the installer's code until it has moved over (to be removed then)."""
+        return self.id
 
 
-PLAMO = TranslatorModel(kind="plamo", ollama_name="taslation-plamo3-translate-2b",
-                        display_name="PLaMo 3 Translate 2B", licence="PLaMo-Community-License", size_gb=1.8)
-QWEN = TranslatorModel(kind="qwen", ollama_name="qwen3.5:4b", display_name="Qwen3.5 4B", licence="Apache-2.0",
-                       size_gb=3.3)
+PLAMO = TranslatorModel(kind="plamo", id="taslation-plamo3-translate-2b", display_name="PLaMo 3 Translate 2B",
+                        licence="PLaMo-Community-License", size_gb=1.8, folder="plamo-3-translate-2b",
+                        file="plamo-3-translate-2b-Q4_K_M.gguf", repo="pfnet/plamo-3-translate-2b-GGUF",
+                        revision="4f672106b847200bfdc0f6af6c321cd94eba1aed",
+                        sha256="1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13",
+                        size_bytes=1_807_203_040, ctx=8192, chat=False)
+QWEN = TranslatorModel(kind="qwen", id="qwen3.5:4b", display_name="Qwen3.5 4B", licence="Apache-2.0", size_gb=2.7,
+                       folder="qwen3.5-4b", file="Qwen3.5-4B-Q4_K_M.gguf", repo="lmstudio-community/Qwen3.5-4B-GGUF",
+                       revision="f9f88ac3e234be915e23811a6d28ea287bdb927e",
+                       sha256="25082a7dd3776cc3c741c6347d3bd04523f05796607b3fbc32fa3a25dfa1418c",
+                       size_bytes=2_707_513_696, ctx=16384, chat=True)
 MODELS = (PLAMO, QWEN)
+
+# The sampling every request of a model carries, by model id. They reproduce what Ollama applied by default (top_k
+# 40, top_p 0.9, min_p 0.0, repeat_penalty 1.1 over the last 64 tokens: neither model's Modelfile set any of them -
+# PLaMo's set its context and stops only, and nothing of Qwen's is recorded here), so that the engine samples as
+# Ollama did; llama.cpp's own defaults differ (top_p 0.95, min_p 0.05, no repeat penalty). To be measured again on the
+# engine, model by model. Temperature and seed are the settings' and the caller's (``translator_temperature``).
+SAMPLING: dict[str, dict[str, float | int]] = {
+    "taslation-plamo3-translate-2b": {"top_k": 40, "top_p": 0.9, "min_p": 0.0, "repeat_penalty": 1.1,
+                                      "repeat_last_n": 64},
+    "qwen3.5:4b": {"top_k": 40, "top_p": 0.9, "min_p": 0.0, "repeat_penalty": 1.1, "repeat_last_n": 64},
+}
+
+
+def sampling_of(model: "TranslatorModel | str | None") -> dict[str, float | int]:
+    """The sampling of *model* (a `TranslatorModel` or its id; `SAMPLING`), a copy; Ollama's defaults for another."""
+    key = model.id if isinstance(model, TranslatorModel) else str(model or "")
+    return dict(SAMPLING.get(key, SAMPLING[PLAMO.id]))
+
+
+def model_path(model: TranslatorModel, models_dir: Path | str) -> Path:
+    """Where *model*'s file is kept: ``<models_dir>/translators/<folder>/<file>`` (there or not)."""
+    return Path(models_dir) / TRANSLATORS_DIRNAME / model.folder / model.file
+
+
+def model_file(model: TranslatorModel, models_dir: Path | str) -> Path | None:
+    """*model*'s file under *models_dir* (`model_path`) when it is there with the pinned size, else None: a file cut
+    short by a download that stopped, or another revision's, is no model to start a server with. (The installer checks
+    the SHA-256 when it fetches the file; the app does not read 2 GB to start.)"""
+    path = model_path(model, models_dir)
+    try:
+        if path.is_file() and path.stat().st_size == model.size_bytes:
+            return path
+    except OSError:
+        pass
+    return None
+
+
+def installed(models_dir: Path | str) -> list[TranslatorModel]:
+    """The models whose file is under *models_dir* (`model_file`), in `MODELS`' order. What the installer recorded
+    (``translator_models.json``) decides nothing here: the files do."""
+    return [model for model in MODELS if model_file(model, models_dir) is not None]
+
+
+def installed_ids(models_dir: Path | str) -> list[str]:
+    """The ids of `installed` (what `choose` is given)."""
+    return [model.id for model in installed(models_dir)]
+
 
 # The target languages PLaMo 3 Translate cannot write (the window's names, `taslation.ui.constants.LANGUAGES`, and
 # the other ways a settings file may spell them, lower case): they go to Qwen.
@@ -99,35 +178,37 @@ def model_for_language(target_language: str) -> TranslatorModel:
 
 
 def is_auto(setting: Any) -> bool:
-    """Whether the setting ``ollama_model`` leaves the choice to the target language (``"auto"``, or nothing)."""
+    """Whether the setting ``translator_model`` leaves the choice to the target language (``"auto"``, or nothing)."""
     return _key(setting) in ("", AUTO)
 
 
-def by_ollama_name(name: Any) -> TranslatorModel | None:
-    """The known model Ollama calls *name* (with or without its ":latest" tag); None for any other."""
-    text = str(name or "").strip()
+def by_id(model_id: Any) -> TranslatorModel | None:
+    """The known model whose id is *model_id* (with or without a ":latest" tag, as Ollama wrote them); None for any
+    other."""
+    text = str(model_id or "").strip()
     for model in MODELS:
-        if text == model.ollama_name or (":" not in model.ollama_name and text == f"{model.ollama_name}:latest"):
+        if text == model.id or (":" not in model.id and text == f"{model.id}:latest"):
             return model
     return None
 
 
+by_ollama_name = by_id  # the former name, for the installer's code until it has moved over (to be removed then)
+
+
 def wanted_name(setting: Any, target_language: str) -> str:
-    """The Ollama name of the model the setting ``ollama_model`` asks for with *target_language*: the language's model
+    """The id of the model the setting ``translator_model`` asks for with *target_language*: the language's model
     (`model_for_language`) for ``"auto"``, else the setting itself."""
-    return model_for_language(target_language).ollama_name if is_auto(setting) else str(setting).strip()
+    return model_for_language(target_language).id if is_auto(setting) else str(setting).strip()
 
 
 def _installed(models: Iterable[str] | None, name: str) -> bool:
-    from ..health import has_model  # (health imports this package)
-
-    return models is not None and has_model(list(models), name)
+    return models is not None and any(by_id(m) is not None and by_id(m) is by_id(name) for m in models)
 
 
 class Choice(NamedTuple):
-    """What `choose` decided: *name*, the Ollama model to translate with (the wanted one when nothing can be used:
-    the request then says it is missing); *model*, the known model it is (None for one of the reader's own);
-    *problem*, what to tell the reader (None when all is well)."""
+    """What `choose` decided: *name*, the id of the model to translate with (the wanted one when nothing can be used:
+    the request then says it is missing); *model*, the known model it is; *problem*, what to tell the reader (None
+    when all is well)."""
 
     name: str
     model: TranslatorModel | None
@@ -136,69 +217,66 @@ class Choice(NamedTuple):
 
 def missing_message(model: TranslatorModel, target_language: str) -> Message:
     """``translator.model_missing``: the model *target_language* needs is not installed, and nothing can stand in."""
-    return Message("translator.model_missing", model=model.ollama_name, name=model.display_name,
+    return Message("translator.model_missing", model=model.id, name=model.display_name,
                    language=str(target_language))
 
 
 def choose(setting: Any, target_language: str, installed: Iterable[str] | None) -> Choice:
-    """The model to translate *target_language* with, given the setting ``ollama_model`` and the models Ollama has
-    (*installed*; None when Ollama did not answer, which decides nothing: the wanted model then).
+    """The model to translate *target_language* with, given the setting ``translator_model`` and the ids of the models
+    installed (*installed*, `installed_ids`; None decides nothing: the wanted model then).
 
     With ``"auto"``: the language's model when it is installed; else, for a language PLaMo writes, Qwen when that is
     installed (``translator.other_model``: Qwen writes every language, a little less well); else the language's model
     all the same, and ``translator.model_missing`` (PLaMo cannot stand in for Qwen: it cannot write those languages).
-    Any other setting is the reader's own model, as it always was: that one, or - when Ollama lacks it - the first one
-    Ollama has (what ``health.chosen_other_model`` says)."""
+    A model named by the setting is that one, installed or not (``translator.model_missing`` when it is not)."""
     if not is_auto(setting):
-        name = str(setting).strip()
-        models = list(installed) if installed is not None else None
-        if models and not _installed(models, name):
-            return Choice(models[0], by_ollama_name(models[0]))
-        return Choice(name, by_ollama_name(name))
+        model = by_id(setting)
+        if model is None:  # (the settings refuse any other: `Settings.validate`)
+            model = model_for_language(target_language)
+        if installed is not None and not _installed(installed, model.id):
+            return Choice(model.id, model, missing_message(model, target_language))
+        return Choice(model.id, model)
     wanted = model_for_language(target_language)
-    if installed is None or _installed(installed, wanted.ollama_name):
-        return Choice(wanted.ollama_name, wanted)
-    if wanted is PLAMO and _installed(installed, QWEN.ollama_name):
-        return Choice(QWEN.ollama_name, QWEN, Message("translator.other_model", model=PLAMO.ollama_name,
-                                                      name=PLAMO.display_name, language=str(target_language),
-                                                      used=QWEN.display_name))
-    return Choice(wanted.ollama_name, wanted, missing_message(wanted, target_language))
+    if installed is None or _installed(installed, wanted.id):
+        return Choice(wanted.id, wanted)
+    if wanted is PLAMO and _installed(installed, QWEN.id):
+        return Choice(QWEN.id, QWEN, Message("translator.other_model", model=PLAMO.id, name=PLAMO.display_name,
+                                             language=str(target_language), used=QWEN.display_name))
+    return Choice(wanted.id, wanted, missing_message(wanted, target_language))
 
 
 def make_translator(settings: Any, model: TranslatorModel | str | None = None, *, seed: int | None = None) -> Any:
-    """The translator for *model* (a `TranslatorModel` or an Ollama name; default: the one the settings want for their
-    target language, `wanted_name`), set up from *settings* (URL, timeout, temperature, keep_alive, the layers on the
-    GPU - 0 where the judgement at the start sent the model to the processor, `ocr.place.translator_on_processor` -,
-    target language):
-    a `PlamoTranslator` for PLaMo, an `OllamaTranslator` (the chat prompts) for Qwen and for any
-    other Ollama model. A known model chosen by the language carries it as ``auto_model``, so that a missing model is
-    said as ``translator.model_missing``. *seed*: Ollama's sampling seed for every request (the evaluation tools; the
-    app sends none)."""
+    """The translator for *model* (a `TranslatorModel` or its id; default: the one the settings want for their target
+    language, `wanted_name`), set up from *settings* (timeout, temperature, keep_alive, the device - the processor
+    where ``translator_device`` says "cpu" or the judgement at the start sent the model there,
+    `ocr.place.translator_on_processor` -, target language): a `PlamoTranslator` for PLaMo, the chat translator for
+    Qwen. A model chosen by the language carries it as ``auto_model``, so that a missing model is said as
+    ``translator.model_missing``. *seed*: the sampling seed for every request (the evaluation tools; the app sends
+    none)."""
     from ..ocr import place
-    from .ollama import OllamaTranslator, num_gpu_value
+    from .ollama import OllamaTranslator
     from .plamo import PlamoTranslator
 
     if model is None:
-        model = wanted_name(settings.ollama_model, settings.target_language)
-    known = model if isinstance(model, TranslatorModel) else by_ollama_name(model)
-    name = model.ollama_name if isinstance(model, TranslatorModel) else str(model)
-    layers = num_gpu_value(getattr(settings, "ollama_num_gpu", ""))
-    if layers is None and place.translator_on_processor():
-        layers = 0  # (the judgement at the start sent the model to the processor for this session)
-    common = dict(timeout=settings.ollama_timeout, temperature=settings.ollama_temperature,
-                  target_language=settings.target_language, keep_alive=settings.ollama_keep_alive, seed=seed,
+        model = wanted_name(settings.translator_model, settings.target_language)
+    known = model if isinstance(model, TranslatorModel) else by_id(model)
+    name = model.id if isinstance(model, TranslatorModel) else str(model)
+    layers = 0 if getattr(settings, "translator_device", "") == "cpu" or place.translator_on_processor() else None
+    common = dict(timeout=settings.translator_timeout, temperature=settings.translator_temperature,
+                  target_language=settings.target_language, keep_alive=settings.translator_keep_alive, seed=seed,
                   num_gpu=layers)
     if known is PLAMO:
         translator: Any = PlamoTranslator(settings.ollama_url, name, **common)
     else:
-        translator = OllamaTranslator(settings.ollama_url, name, num_ctx=settings.ollama_num_ctx, **common)
-    translator.auto_model = known if is_auto(settings.ollama_model) else None
+        translator = OllamaTranslator(settings.ollama_url, name, num_ctx=settings.translator_num_ctx, **common)
+    translator.auto_model = known if is_auto(settings.translator_model) else None
     return translator
 
 
 def kind_of(translator: Any) -> str:
-    """"plamo" for a PLaMo translator, "ollama" for one of Ollama's chat, else the translator's name ("echo",
-    "none", a stand-in's): whether a model change needs another translator (`needs_rebuild`)."""
+    """"plamo" for a PLaMo translator, "ollama" for the chat translator (its name, kept from before: the lines kept
+    for reuse are filed under it), else the translator's name ("echo", "none", a stand-in's): whether a model change
+    needs another translator (`needs_rebuild`)."""
     from .ollama import OllamaTranslator
     from .plamo import PlamoTranslator
 
@@ -210,12 +288,12 @@ def kind_of(translator: Any) -> str:
 
 
 def follow(translator: Any, settings: Any, name: str, target_language: str) -> Any:
-    """The translator to translate *target_language* with the Ollama model *name* (what `choose` decided), given the
+    """The translator to translate *target_language* with the model *name* (an id: what `choose` decided), given the
     one in use, *translator*: that one itself, its ``model`` and ``target_language`` set, while its class is the one
     for *name* (`needs_rebuild`); else a new one (`make_translator`, with *settings* and that language) that takes over
     what the window hung on the old one (``revive``, ``restart``, ``on_status``) and its ``seed``. The
     caller hands a new one to the pipeline (`Pipeline.set_translator`, which lets the old one's model go). A translator
-    that is no Ollama one (echo, a test's stand-in) only has ``model`` and ``target_language`` set."""
+    that is no model's (echo, a test's stand-in) only has ``model`` and ``target_language`` set."""
     if name and needs_rebuild(translator, name):
         fresh = make_translator(settings.with_overrides(target_language=target_language), name,
                                 seed=getattr(translator, "seed", None))
@@ -226,16 +304,16 @@ def follow(translator: Any, settings: Any, name: str, target_language: str) -> A
     if name:
         translator.model = name
         if kind_of(translator) in ("plamo", "ollama"):
-            translator.auto_model = by_ollama_name(name) if is_auto(settings.ollama_model) else None
+            translator.auto_model = by_id(name) if is_auto(settings.translator_model) else None
     translator.target_language = target_language
     return translator
 
 
 def needs_rebuild(translator: Any, name: str) -> bool:
-    """Whether translating with the Ollama model *name* needs another translator than *translator*: one of Ollama's
-    whose class is not the one for *name* (PLaMo or the chat prompts). Any other translator (echo, a test's stand-in)
-    is left alone, its ``model`` set as before."""
+    """Whether translating with the model *name* needs another translator than *translator*: one of the models' whose
+    class is not the one for *name* (PLaMo or the chat prompts). Any other translator (echo, a test's stand-in) is
+    left alone, its ``model`` set as before."""
     kind = kind_of(translator)
     if kind not in ("plamo", "ollama"):
         return False
-    return (kind == "plamo") != (by_ollama_name(name) is PLAMO)
+    return (kind == "plamo") != (by_id(name) is PLAMO)

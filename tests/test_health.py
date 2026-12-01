@@ -22,7 +22,7 @@ def server():
 
 
 def _settings(tmp_path, url: str, model: str = "qwen3.5:4b", ocr: bool = True) -> Settings:
-    s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", ollama_url=url, ollama_model=model)
+    s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", ollama_url=url, translator_model=model)
     if ocr:
         folder = tmp_path / "models" / OCR_MODEL_DIRNAME
         folder.mkdir(parents=True)
@@ -85,7 +85,7 @@ def test_check_names_every_problem(server, tmp_path):
 def test_the_default_model_is_install_cmds_and_no_command_is_named(server, tmp_path):
     from taslation.translate.models import PLAMO, QWEN
 
-    assert Settings.ollama_model == "auto"  # the target language chooses (translate/models.py)
+    assert Settings.translator_model == "auto"  # the target language chooses (translate/models.py)
     s = _settings(tmp_path, server.url, model="auto")
     server.models = []
     (missing,) = health.check(s)
@@ -94,20 +94,20 @@ def test_the_default_model_is_install_cmds_and_no_command_is_named(server, tmp_p
                             "install.cmd again to install it.")
     server.models = ["gemma3:4b"]  # a model of somebody else's does not stand in for the language's own
     assert [m.code for m in health.check(s)] == ["translator.model_missing"]
-    server.models = [QWEN.ollama_name]  # Qwen does, for a language PLaMo writes: a notice
+    server.models = [QWEN.id]  # Qwen does, for a language PLaMo writes: a notice
     (other,) = health.check(s)
     assert other.code == "translator.other_model" and dict(other.params)["used"] == QWEN.display_name
     assert str(other).endswith("Run install.cmd again to install PLaMo 3 Translate 2B.")
-    server.models = [PLAMO.ollama_name]
+    server.models = [PLAMO.id]
     assert health.check(s) == []
     # one of the two asked for by name is still install.cmd's
-    named = _settings(tmp_path / "n", server.url, model=QWEN.ollama_name)
+    named = _settings(tmp_path / "n", server.url, model=QWEN.id)
     server.models = ["gemma3:4b"]
     (by_name,) = health.check(named)
-    assert str(by_name) == (f"{QWEN.ollama_name} is not installed in Ollama; translating with gemma3:4b for now. "
-                            f"Run install.cmd again to install {QWEN.ollama_name}.")
-    server.models = [QWEN.ollama_name]
-    (ocr,) = health.check(_settings(tmp_path / "b", server.url, model=QWEN.ollama_name, ocr=False))
+    assert str(by_name) == (f"{QWEN.id} is not installed in Ollama; translating with gemma3:4b for now. "
+                            f"Run install.cmd again to install {QWEN.id}.")
+    server.models = [QWEN.id]
+    (ocr,) = health.check(_settings(tmp_path / "b", server.url, model=QWEN.id, ocr=False))
     assert str(ocr) == ("The part that reads Japanese is missing. Double-click install.cmd in the TASlation folder. "
                         "Pages already translated still show.")
     for message in (missing, other, by_name, ocr):

@@ -143,7 +143,7 @@ def _review_book(tmp_path, language: str) -> None:
     from taslation.cache import CacheStore, CachedBubble, CachedPage
     from taslation.config import Settings
 
-    cache = CacheStore(tmp_path / "state" / "cache").open(BOOK, Settings().ollama_model, language)
+    cache = CacheStore(tmp_path / "state" / "cache").open(BOOK, Settings().translator_model, language)
     cache.add(CachedPage(fingerprint="a" * 80, aspect=0.7, seq=0, bubbles=[
         CachedBubble(box=(0.1, 0.1, 0.3, 0.2), text="Line", flags=["rendering"])]))
     cache.save()
@@ -339,7 +339,7 @@ def _flagged_cache(tmp_path, book: str) -> None:
     from taslation.cache import CacheStore, CachedBubble, CachedPage
     from taslation.config import Settings
 
-    cache = CacheStore(tmp_path / "state" / "cache").open(book, Settings().ollama_model, "English")
+    cache = CacheStore(tmp_path / "state" / "cache").open(book, Settings().translator_model, "English")
     cache.add(CachedPage(fingerprint="a" * 80, aspect=0.7, seq=0, bubbles=[
         CachedBubble(box=(0.1, 0.1, 0.3, 0.2), text="Line", flags=["rendering"])]))
     cache.save()

@@ -396,7 +396,7 @@ class PlamoTranslator(OllamaTranslator):
     # beginning only for a prompt that extends the one before it
     grows_context = True
 
-    def __init__(self, url: str = "http://127.0.0.1:11434", model: str = PLAMO.ollama_name, timeout: float = 900.0,
+    def __init__(self, url: str = "http://127.0.0.1:11434", model: str = PLAMO.id, timeout: float = 900.0,
                  temperature: float = 0.2, num_ctx: int = NUM_CTX, target_language: str = "English",
                  slow_after: float = 20.0, keep_alive: Any = KEEP_ALIVE, seed: int | None = None,
                  history_pairs: int = HISTORY_PAIRS, num_gpu: int | None = None):

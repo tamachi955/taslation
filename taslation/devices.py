@@ -392,9 +392,9 @@ def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
 def translator_name(model: str) -> str:
     """The translation model Ollama calls *model* by the name the reader knows it by ("PLaMo 3 Translate 2B"); a
     model of the reader's own by Ollama's name."""
-    from .translate.models import by_ollama_name
+    from .translate.models import by_id
 
-    known = by_ollama_name(model)
+    known = by_id(model)
     return known.display_name if known is not None else str(model or "")
 
 
@@ -408,7 +408,7 @@ def _translator_device(settings: Any, translator: Any, gpu: str) -> StageDevice:
         if not callable(getattr(translator, "_loaded", None)):
             from .translate.models import make_translator, wanted_name
 
-            translator = make_translator(settings, wanted_name(settings.ollama_model, settings.target_language))
+            translator = make_translator(settings, wanted_name(settings.translator_model, settings.target_language))
         model = getattr(translator, "model", "")
         entry = translator._loaded(model)
     except (TranslationError, OSError, AttributeError, ValueError):

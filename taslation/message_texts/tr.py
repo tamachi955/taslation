@@ -81,5 +81,5 @@ TEMPLATES: dict[str, str] = {
     # the translation model the target language chooses (translate/models.py, translate/plamo.py)
     "translator.model_missing": "Bu dilin çeviri modeli {name} kurulu değil. Kurmak için install.cmd dosyasını yeniden çalıştırın.",
     "translator.other_model": "Bu dilin çeviri modeli {name} kurulu değil; şimdilik {used} modeliyle çevriliyor. {name} modelini kurmak için install.cmd dosyasını yeniden çalıştırın.",
-    "plamo.cannot_write": "Ayarlarda seçilen model bu dile çeviri yapamıyor. Ayar dosyasından ollama_model satırını silin; TASlation doğru modeli kendisi seçer.",
+    "plamo.cannot_write": "Ayarlarda seçilen model bu dile çeviri yapamıyor. Ayar dosyasından translator_model satırını silin; TASlation doğru modeli kendisi seçer.",
 }

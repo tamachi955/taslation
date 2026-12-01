@@ -403,7 +403,7 @@ def details_text(settings: Any = None, port: int | None = None, ollama: bool = T
     if settings is not None:
         lines.append(scrub(f"Window language: {getattr(settings, 'ui_language', '') or 'as chosen at the first start'}; "
                            f"translation into {getattr(settings, 'target_language', '?')}; "
-                           f"translator: {getattr(settings, 'ollama_model', '?')}"))
+                           f"translator: {getattr(settings, 'translator_model', '?')}"))
         config = getattr(settings, "config_path", None)
         lines.append("Settings file: " + (scrub(str(Path(config).parent)) + " (taslation.toml)" if config else "none"))
         changed = settings_lines(settings)

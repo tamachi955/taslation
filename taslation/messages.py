@@ -174,7 +174,7 @@ TEMPLATES: dict[str, str] = {
                                  "again to install it."),
     "translator.other_model": ("The translation model for this language, {name}, is not installed; translating with "
                                "{used} for now. Run install.cmd again to install {name}."),
-    "plamo.cannot_write": ("The model chosen in the settings cannot translate into this language. Remove ollama_model "
+    "plamo.cannot_write": ("The model chosen in the settings cannot translate into this language. Remove translator_model "
                            "from the settings file, and TASlation chooses the right model by itself."),
     "ocr.model_missing": ("The part that reads Japanese is missing. Double-click install.cmd in the TASlation folder. "
                           "Pages already translated still show."),

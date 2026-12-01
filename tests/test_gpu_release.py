@@ -17,7 +17,6 @@ from taslation import netguard
 from taslation.config import ConfigError, Settings
 from taslation.translate import OllamaTranslator
 from taslation.translate.models import PLAMO, make_translator
-from taslation.translate.ollama import NUM_GPU_MOST, num_gpu_value
 from taslation.translate.plamo import STOPS, PlamoTranslator
 from taslation.ui.dialogs import settings as dlg
 
@@ -60,7 +59,7 @@ class GenerateHandler(BaseHTTPRequestHandler):
         if self.path == "/api/ps":
             self._send({"models": [{"name": n, "model": n, "size": 10, "size_vram": 10} for n in sorted(server.loaded)]})
         else:
-            self._send({"models": [{"name": PLAMO.ollama_name}]})
+            self._send({"models": [{"name": PLAMO.id}]})
 
     def do_POST(self):
         server = self.server
@@ -102,24 +101,26 @@ def _unloads(fake):
 
 
 # ------------------------------------------------------------------ the setting
-def test_the_setting_is_empty_by_default_and_takes_a_number_of_layers(tmp_path):
-    assert Settings().ollama_num_gpu == "" and num_gpu_value("") is None and num_gpu_value(None) is None
-    assert [num_gpu_value(v) for v in ("0", " 20 ", 33, str(NUM_GPU_MOST))] == [0, 20, 33, NUM_GPU_MOST]
-    for bad in ("-1", "x", "1.5", "１２", True, NUM_GPU_MOST + 1):
-        with pytest.raises(ValueError):
-            num_gpu_value(bad)
-        with pytest.raises(ConfigError, match="ollama_num_gpu"):
-            Settings(state_dir=tmp_path, ollama_num_gpu=bad).validate()
+def test_the_device_is_empty_by_default_and_the_former_layers_are_read_as_a_device(tmp_path):
+    assert Settings().translator_device == ""
+    for good in ("", "gpu", "cpu"):
+        Settings(state_dir=tmp_path, translator_device=good).validate()
+    for bad in ("0", "20", "GPU0", "auto"):
+        with pytest.raises(ConfigError, match="translator_device"):
+            Settings(state_dir=tmp_path, translator_device=bad).validate()
     path = tmp_path / "taslation.toml"
-    path.write_text("ollama_num_gpu = 0\n", encoding="utf-8")  # a number in the file: as "0" says it
-    loaded = Settings.from_toml(path)
-    assert loaded.ollama_num_gpu == "0" and loaded.ignored_keys == ()
-    loaded.validate()
+    for text, device in (("ollama_num_gpu = 0\n", "cpu"), ('ollama_num_gpu = "0"\n', "cpu"),
+                         ('ollama_num_gpu = "20"\n', ""), ("ollama_num_gpu = 999\n", ""),
+                         ('ollama_num_gpu = "0"\ntranslator_device = "gpu"\n', "gpu")):  # (the new name wins)
+        path.write_text(text, encoding="utf-8")
+        loaded = Settings.from_toml(path)
+        assert loaded.translator_device == device and loaded.ignored_keys == ()
+        loaded.validate()
 
 
 # ------------------------------------------------------------------ the chat translator's requests
 def test_without_the_setting_the_chat_requests_are_as_before(ollama):
-    tr = make_translator(Settings(ollama_url=ollama.url, ollama_model=MODEL))
+    tr = make_translator(Settings(ollama_url=ollama.url, translator_model=MODEL))
     assert tr.num_gpu is None
     tr.translate_page(["はい"])
     (warm,), (page,) = _warm_ups(ollama), _pages(ollama)
@@ -130,9 +131,9 @@ def test_without_the_setting_the_chat_requests_are_as_before(ollama):
     assert "num_gpu" not in json.dumps(ollama.requests)
 
 
-@pytest.mark.parametrize("setting, layers", [("0", 0), ("20", 20)])
+@pytest.mark.parametrize("setting, layers", [("cpu", 0)])
 def test_with_the_setting_every_chat_request_and_warm_up_carries_num_gpu(ollama, setting, layers):
-    tr = make_translator(Settings(ollama_url=ollama.url, ollama_model=MODEL, ollama_num_gpu=setting))
+    tr = make_translator(Settings(ollama_url=ollama.url, translator_model=MODEL, translator_device=setting))
     assert isinstance(tr, OllamaTranslator) and tr.num_gpu == layers
     tr.translate_page(["はい"])
     tr.translate_page(["いいえ"])
@@ -162,7 +163,7 @@ def test_plamo_s_requests_are_as_before_without_the_setting_and_carry_num_gpu_wi
     assert warm["options"] == {"num_ctx": 8192} and line["prompt"] and "num_gpu" not in line["options"]
     server.requests.clear()
     server.loaded.clear()
-    layered = make_translator(Settings(ollama_url=url, ollama_num_gpu="0"))
+    layered = make_translator(Settings(ollama_url=url, translator_device="cpu"))
     assert layered._options(128)["num_gpu"] == 0
     layered.translate_page(["はい"])
     warm, line = server.requests[-2:]
@@ -174,9 +175,9 @@ def test_release_now_unloads_plamo_with_its_own_request(generate):
     tr = make_translator(Settings(ollama_url=url))
     tr.translate_page(["はい"])
     server.loaded.add(OTHER)
-    assert tr.release_now() == [PLAMO.ollama_name]
+    assert tr.release_now() == [PLAMO.id]
     unloads = [r for r in server.requests if r.get("keep_alive") == 0]
-    assert unloads == [{"path": "/api/generate", "model": PLAMO.ollama_name, "keep_alive": 0, "stream": False}]
+    assert unloads == [{"path": "/api/generate", "model": PLAMO.id, "keep_alive": 0, "stream": False}]
     assert server.loaded == {OTHER}
 
 
@@ -227,13 +228,12 @@ def in_force(tmp_path, monkeypatch):
     return Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", config_path=tmp_path / "taslation.toml")
 
 
-def test_the_layers_on_the_gpu_are_the_settings_file_s_alone(hidden_root, in_force):
-    """``ollama_num_gpu`` left the System page: a file that sets it loads (a value that does not fit is refused as
-    before, `test_the_setting_is_empty_by_default_and_takes_a_number_of_layers`), and the dialog neither shows nor
-    writes it."""
+def test_the_device_is_the_settings_file_s_alone(hidden_root, in_force):
+    """``translator_device`` is not on the System page: a file that sets it (or its former name ``ollama_num_gpu``)
+    loads, and the dialog neither shows nor writes it."""
     in_force.config_path.write_text("ollama_num_gpu = 0\n", encoding="utf-8")
     loaded = Settings.from_toml(in_force.config_path).with_overrides(state_dir=in_force.state_dir,
                                                                     models_dir=in_force.models_dir)
-    assert loaded.ollama_num_gpu == "0" and loaded.ignored_keys == ()
+    assert loaded.translator_device == "cpu" and loaded.ignored_keys == ()
     d = dlg.SettingsDialog(hidden_root, loaded)
-    assert "ollama_num_gpu" not in d.values() and not hasattr(d.system, "num_gpu") and d.changed() == {}
+    assert "translator_device" not in d.values() and not hasattr(d.system, "num_gpu") and d.changed() == {}

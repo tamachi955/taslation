@@ -109,10 +109,10 @@ class _Handler(BaseHTTPRequestHandler):
             if self.server.ps == "silent":
                 self._hang()
                 return
-            self._json({"models": [{"name": PLAMO.ollama_name + ":latest", "size": 10, "size_vram": 10}]
+            self._json({"models": [{"name": PLAMO.id + ":latest", "size": 10, "size_vram": 10}]
                         if self.server.loaded else []})
         elif self.path == "/api/tags":
-            self._json({"models": [{"name": PLAMO.ollama_name + ":latest"}]})
+            self._json({"models": [{"name": PLAMO.id + ":latest"}]})
         else:
             self._json({"version": "0.40-stand"})
 

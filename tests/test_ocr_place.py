@@ -272,7 +272,7 @@ def test_the_processor_takes_only_as_many_parts_as_it_takes_least_loss_first():
 def test_a_part_a_setting_fixes_is_counted_and_never_sent_to_the_processor():
     """A setting that forces a part onto the GPU never asks: the start goes on short as the settings say; with
     ``gpu_short`` "processor" the other parts go to the processor as ever."""
-    for fixed in ((READERS,), (TRANSLATOR,)):  # (``ocr_runs_on`` "gpu"; a number of layers in ``ollama_num_gpu``)
+    for fixed in ((READERS,), (TRANSLATOR,)):  # (``ocr_runs_on`` "gpu"; ``translator_device`` "gpu")
         asked = judge(_card(EDGE - 196), _needs(fixed=fixed))
         assert asked.why == place.SHORT and asked.short == 196 and asked.forced and not asked.asks and not asked.cpu
     plan = judge(_card(EDGE - 196), _needs(fixed=(READERS,)), "processor")
@@ -353,8 +353,8 @@ def test_the_needs_follow_the_settings(tmp_path, monkeypatch, page_models):
     assert place.needs(_settings(tmp_path, ocr_runs_on="cpu"), cuda=True) == _needs(ocr=0)  # (all three on the CPU)
     assert place.needs(_settings(tmp_path, ocr_runs_on="gpu"), cuda=True) == _needs(fixed=(READERS, CPT), graphs=g,
                                                                                     cpt=c)  # (all three fixed)
-    assert place.needs(_settings(tmp_path, ollama_num_gpu="0"), cuda=True) == _needs(translator=0, graphs=g, cpt=c)
-    assert place.needs(_settings(tmp_path, ollama_num_gpu="10"), cuda=True) == _needs(fixed=(TRANSLATOR,), graphs=g,
+    assert place.needs(_settings(tmp_path, translator_device="cpu"), cuda=True) == _needs(translator=0, graphs=g, cpt=c)
+    assert place.needs(_settings(tmp_path, translator_device="gpu"), cuda=True) == _needs(fixed=(TRANSLATOR,), graphs=g,
                                                                                       cpt=c)
     assert place.needs(s, cuda=False) == _needs(ocr=0, lama=0, layout=0)  # (torch without CUDA: the model alone)
     monkeypatch.setattr(place, "tall_screen", lambda: True)
@@ -438,7 +438,7 @@ def test_the_card_s_capacity_comes_from_nvml(monkeypatch):
 def test_ollama_is_not_asked_when_the_setup_check_found_it_down(tmp_path):
     s = _settings(tmp_path, ollama_url="http://127.0.0.1:9")  # (were it asked, the netguard would refuse it)
     assert place._translator_need(s, ask=False) == PLAMO
-    assert place._translator_need(_settings(tmp_path, ollama_num_gpu="0")) == 0  # (nothing to ask)
+    assert place._translator_need(_settings(tmp_path, translator_device="cpu")) == 0  # (nothing to ask)
 
 
 def test_the_translator_s_need_while_loaded_before_and_after(tmp_path, ollama):
@@ -500,23 +500,13 @@ def test_before_it_loads_plamo_needs_what_it_adds_on_the_server_it_runs_on(tmp_p
 
 
 def test_a_model_of_the_reader_s_own_is_counted_by_its_file_until_seen_loaded(tmp_path, monkeypatch, ollama):
-    s = _settings(tmp_path, ollama_url=ollama.url, ollama_model="someones-model:7b")
+    s = _settings(tmp_path, ollama_url=ollama.url, translator_model="someones-model:7b")
     assert place.translator_need(s) is None  # (its file not listed with a size: not known, not counted)
     monkeypatch.setattr(place, "_file_mib", lambda translator, name: 2000)
     assert place.translator_need(s) == round(2000 * place.UNKNOWN_SHARE)
     ollama.loaded.add("someones-model:7b")
     ollama.share = 0.5  # (split by the server: the need is all of it)
     assert place.translator_need(s) == round(3_000_000_000 // place.MiB * place.RUNNER_SHARE)
-
-
-def test_layers_set_by_hand_need_what_they_hold(tmp_path, ollama):
-    s = _settings(tmp_path, ollama_url=ollama.url, ollama_num_gpu="10")
-    ollama.loaded.add(PLAMO_NAME)
-    ollama.share = 0.4
-    now = int(3_000_000_000 * 0.4) // place.MiB
-    assert place.translator_need(s) == round(now * place.RUNNER_SHARE)  # (with the runner's own share)
-    ollama.loaded.clear()
-    assert place.translator_need(s) == round(now * place.RUNNER_SHARE)
 
 
 def test_ollama_down_is_a_model_not_loaded(tmp_path):
@@ -1463,7 +1453,7 @@ def test_the_readers_read_the_same_on_either_device(device, real_readers, sample
 # ------------------------------------------------------------------ the window cache of the Ollama TASlation starts
 def test_the_window_cache_is_the_settings_file_s_alone_and_the_report_says_what_the_server_got(hidden_root, tmp_path,
                                                                                                monkeypatch):
-    """``ollama_window_cache`` left the System page: a file that sets it loads and the dialog neither shows nor writes
+    """``translator_window_cache`` left the System page: a file that sets it loads and the dialog neither shows nor writes
     it; what the server TASlation started got is in Copy a report's server line (`ui.report`), not on the page."""
     from taslation import errorlog, ollama_start
     from taslation.ollama_start import WHY_SET, WHY_SETTING, ServerSetup
@@ -1474,11 +1464,11 @@ def test_the_window_cache_is_the_settings_file_s_alone_and_the_report_says_what_
     monkeypatch.setattr(errorlog, "ollama_line", lambda port=None: "Ollama: not asked in the tests")
     monkeypatch.setattr(ollama_start, "own_server", lambda url: None)
     path = tmp_path / "taslation.toml"
-    path.write_text('ollama_window_cache = "off"\n', encoding="utf-8")
+    path.write_text('translator_window_cache = "off"\n', encoding="utf-8")
     in_force = Settings.from_toml(path).with_overrides(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
-    assert in_force.ollama_window_cache == "off" and in_force.ignored_keys == ()
+    assert in_force.translator_window_cache == "off" and in_force.ignored_keys == ()
     d = dlg.SettingsDialog(hidden_root, in_force)
-    assert "ollama_window_cache" not in d.values() and not hasattr(d.system, "window_cache")
+    assert "translator_window_cache" not in d.values() and not hasattr(d.system, "window_cache")
     s = _settings(tmp_path)
     translator = SimpleNamespace(model="m", _loaded=lambda model: None)
     app = SimpleNamespace(settings=s, pipeline=None)
@@ -1494,11 +1484,11 @@ def test_the_window_cache_is_the_settings_file_s_alone_and_the_report_says_what_
 
 
 def test_the_window_cache_is_the_setting_s_alone_and_counted_at_its_real_size(tmp_path, monkeypatch):
-    """The server's window cache is never dropped for the room: it is as ``ollama_window_cache`` says (or the
+    """The server's window cache is never dropped for the room: it is as ``translator_window_cache`` says (or the
     computer's own variable), and the judgement at the start counts the model with it."""
     from taslation import ollama_start
 
     monkeypatch.setattr(place, "gather", lambda *a, **k: pytest.fail("the room was asked for the window cache"))
     assert ollama_start.window_choice(_settings(tmp_path)) is True
-    assert ollama_start.window_choice(_settings(tmp_path, ollama_window_cache="on")) is True
-    assert ollama_start.window_choice(_settings(tmp_path, ollama_window_cache="off")) is False
+    assert ollama_start.window_choice(_settings(tmp_path, translator_window_cache="on")) is True
+    assert ollama_start.window_choice(_settings(tmp_path, translator_window_cache="off")) is False

@@ -521,4 +521,4 @@ def test_a_load_and_a_release_go_nowhere_but_to_ollama_under_the_guard(ollama):
 
 
 def test_the_settings_default_is_the_translator_s():
-    assert Settings().ollama_keep_alive == ollama_module.KEEP_ALIVE == "5m"
+    assert Settings().translator_keep_alive == ollama_module.KEEP_ALIVE == "5m"

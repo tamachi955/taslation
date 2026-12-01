@@ -510,7 +510,7 @@ class Bars(tk.Toplevel):
     def __init__(self, root):
         super().__init__(root)
         self.withdraw()
-        self.settings = SimpleNamespace(target_language="English", ollama_model="qwen3.5:4b", role="reader")
+        self.settings = SimpleNamespace(target_language="English", translator_model="qwen3.5:4b", role="reader")
         for name in ("window_var", "book_var", "model_var", "lang_var", "role_var"):
             setattr(self, name, tk.StringVar(self))
         for name in ("auto_var", "original_var"):

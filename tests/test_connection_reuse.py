@@ -19,7 +19,7 @@ from taslation.translate import ollama as ollama_module
 from taslation.translate.models import PLAMO
 from taslation.translate.plamo import PlamoTranslator
 
-MODEL = PLAMO.ollama_name
+MODEL = PLAMO.id
 
 
 class Server(ThreadingHTTPServer):

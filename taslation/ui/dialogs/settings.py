@@ -25,9 +25,9 @@ and Close stay on the screen.
 
 The optional page models (``detect_model``, ``art_erase``) are not chosen here: the program uses them where the
 computer has a GPU TASlation can use and they are installed (the defaults, "auto"), and the settings file may say
-otherwise (taslation.toml.example). Nor are the translation model's layers on the GPU (``ollama_num_gpu``), its load at
-the start (``load_model_at_start``), where the OCR readers run (``ocr_runs_on``) and the window cache of the Ollama
-TASlation starts (``ollama_window_cache``): the file alone holds them, and a file that has them loads as ever.
+otherwise (taslation.toml.example). Nor are where the translation engine runs (``translator_device``), its load at
+the start (``load_model_at_start``), where the OCR readers run (``ocr_runs_on``) and the engine's window cache
+(``translator_window_cache``): the file alone holds them, and a file that has them loads as ever.
 
 Another part's setting is one line in `EXTRA_ROWS` (a `SettingRow`: a checkbox, or a list of choices), shown where
 `Settings` has the key, written and applied like the others; its *section* says the dialog's part ("lettering": the

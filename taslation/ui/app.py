@@ -451,7 +451,7 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         self.book_var = tk.StringVar()
         # the Ollama model the window translates with: the one the target language needs, until Ollama's models are
         # known (`_choose_model`)
-        self.model_var = tk.StringVar(value=wanted_name(self.settings.ollama_model, self.settings.target_language))
+        self.model_var = tk.StringVar(value=wanted_name(self.settings.translator_model, self.settings.target_language))
         self.lang_var = tk.StringVar(value=self.settings.target_language)
         self.auto_var = tk.BooleanVar(value=False)
         self.original_var = tk.BooleanVar(value=False)

@@ -238,7 +238,7 @@ def test_a_translator_that_is_not_ollama_s_asks_for_the_settings_model(tmp_path,
             fake.tracks_loads = True
             fake.loaded.add("qwen3.5:4b")
             fake.share = 0.5
-            settings = _settings(tmp_path, ollama_url=fake.url, ollama_model="qwen3.5:4b")
+            settings = _settings(tmp_path, ollama_url=fake.url, translator_model="qwen3.5:4b")
             row = _by_stage(stage_devices(settings, DictTranslator(EN_TEXTS), cuda=True, gpu=GPU))["translate"]
             assert row.device == "both" and row.share == pytest.approx(0.5)
             fake.loaded.clear()

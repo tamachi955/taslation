@@ -80,5 +80,5 @@ TEMPLATES: dict[str, str] = {
     # the translation model the target language chooses (translate/models.py, translate/plamo.py)
     "translator.model_missing": "O modelo de tradução para este idioma, {name}, não está instalado. Execute install.cmd novamente para instalá-lo.",
     "translator.other_model": "O modelo de tradução para este idioma, {name}, não está instalado; por enquanto a tradução usa {used}. Execute install.cmd novamente para instalar {name}.",
-    "plamo.cannot_write": "O modelo escolhido nas configurações não consegue traduzir para este idioma. Remova ollama_model do arquivo de configurações, e o TASlation escolherá sozinho o modelo certo.",
+    "plamo.cannot_write": "O modelo escolhido nas configurações não consegue traduzir para este idioma. Remova translator_model do arquivo de configurações, e o TASlation escolherá sozinho o modelo certo.",
 }

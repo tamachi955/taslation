@@ -8,7 +8,7 @@ is and Cancel (`InstallDialog`). A no puts the language back when the one before
 status line says that translating is off and why.
 
 One offer at a time, and one per language: the "To:" box and the setup check that follows it (`JobsMixin._follow_target`) find the same missing model, and only the first
-asks. A setting ``ollama_model`` naming a model of the person's own is theirs: nothing is offered then
+asks. A setting ``translator_model`` naming a model of the person's own is theirs: nothing is offered then
 (`translator_install.plan`).
 
 The setup banner's Download model (`download_model`) makes the same offer for the language in the "To:" box
@@ -81,7 +81,7 @@ class ModelSwitchMixin:
         return self._offer_switch(switch, before)
 
     def _plan(self, language: str) -> tinstall.Switch | None:
-        return tinstall.plan(language, self._models_now(), Path(self.settings.state_dir), self.settings.ollama_model)
+        return tinstall.plan(language, self._models_now(), Path(self.settings.state_dir), self.settings.translator_model)
 
     def download_model(self) -> None:
         """The setup banner's Download model: the offer for the language in the "To:" box (`_offer_switch`: its size,
@@ -189,7 +189,7 @@ class ModelSwitchMixin:
         state_dir = Path(self.settings.state_dir)
         if not ask(self, offer_text(switch), _("Download"), _("Not now")):
             return None
-        if switch.needed.ollama_name == tinstall.PLAMO.ollama_name and not tinstall.has_agreed(state_dir):
+        if switch.needed.id == tinstall.PLAMO.id and not tinstall.has_agreed(state_dir):
             dialog = LicenceDialog(self)
             self.wait_window(dialog)
             if not dialog.agreed:
@@ -209,9 +209,9 @@ class ModelSwitchMixin:
         back when its model is there, else translating stays off, and the status line says which."""
         model = tinstall.shown_name(switch.needed)
         models = self._models_now()
-        stand_in = choose(self.settings.ollama_model, switch.language, models).problem
+        stand_in = choose(self.settings.translator_model, switch.language, models).problem
         back = before and before != switch.language and tinstall.plan(
-            before, models, Path(self.settings.state_dir), self.settings.ollama_model) is None
+            before, models, Path(self.settings.state_dir), self.settings.translator_model) is None
         if code_of(stand_in) == OTHER_MODEL:  # translating is not off: the banner says the same
             self.status(stand_in)
         elif back:

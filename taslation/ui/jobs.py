@@ -300,11 +300,11 @@ def load_readers(settings: Any, placed: threading.Event | None = None) -> Callab
 
 def loads_at_start(settings: Any) -> bool:
     """Whether the window loads the translation model at its start (``load_model_at_start``, `JobsMixin._load_at_start`):
-    the setting on, and an ``ollama_keep_alive`` that neither unloads it after every request (nothing loaded ahead
+    the setting on, and an ``translator_keep_alive`` that neither unloads it after every request (nothing loaded ahead
     would stay) nor keeps it for good (that one is loaded at the start already, before the OCR model, as ever)."""
     from ..translate.ollama import never_unloads, unloads_at_once
 
-    keep = getattr(settings, "ollama_keep_alive", "5m")
+    keep = getattr(settings, "translator_keep_alive", "5m")
     try:
         return bool(getattr(settings, "load_model_at_start", False)) and not (unloads_at_once(keep) or never_unloads(keep))
     except ValueError:  # (a keep_alive the settings refuse: the first page says what is wrong)
@@ -460,7 +460,7 @@ class JobsMixin:
         translation model, when Ollama runs and has it (``load_model_at_start``, on by default: `_load_at_start`; with
         the setting off it is left for the first page that needs it, `OllamaTranslator.ensure_loaded`, its room
         counted all the same), and the page models (`_warm_page_models`) load on threads of their own. An
-        ``ollama_keep_alive`` that keeps the model for good loads it here, and once ready the status line says what
+        ``translator_keep_alive`` that keeps the model for good loads it here, and once ready the status line says what
         loaded where; one that unloads it after every request loads nothing ahead. Quit at the GPU's dialog, or the
         window closed before the judgement was made (Quit in the chooser): nothing loads after it."""
         from ..ocr import ModelNotInstalled
@@ -493,14 +493,14 @@ class JobsMixin:
             return
         # the model the target language needs (or Qwen for a PLaMo not installed yet: `translate.models.choose`); the
         # translator follows the language from here on (`_use_model`)
-        chosen = choose(s.ollama_model, s.target_language, models)
+        chosen = choose(s.translator_model, s.target_language, models)
         self.translator = make_translator(s, chosen.name)
         self.translator.revive = self._revive_ollama
         self.translator.restart = self._restart_ollama
         self.translator.on_status = self._translator_status
         loaded: list[Message] = []  # what loaded where: said once, when the window is ready
         model = chosen.name if models and health.has_model(models, chosen.name) else None
-        if model and never_unloads(s.ollama_keep_alive):
+        if model and never_unloads(s.translator_keep_alive):
             self._post("status", key="Getting the translator ready...")
             try:  # (a model Ollama holds as asked, and for good, already is only looked at)
                 kept = self.translator.has_loaded(model, for_good=True)
@@ -735,7 +735,7 @@ class JobsMixin:
         """(worker, at the start) The translation model loaded on a thread of its own while the OCR model loads
         (`loads_at_start`), Ollama started and found to have it, where the judgement at the start put it; nothing of
         it is said but a model partly on the CPU (`OllamaTranslator.ensure_loaded` *quiet*), and it goes as
-        ``ollama_keep_alive`` says, as after a page. It is the one load of the model: a page that needs the model
+        ``translator_keep_alive`` says, as after a page. It is the one load of the model: a page that needs the model
         meanwhile waits for it and says that it loads (`ensure_loaded`, one at a time). The page models load beside it
         (the judgement counted the model whole beside them). A load that fails says nothing: the first page that needs
         the model says what is wrong, as ever. The window's close ends it (`_release_model`)."""
@@ -1396,13 +1396,13 @@ class JobsMixin:
 
     def _choose_model(self) -> None:
         """The model the window translates with (the Model variable every job takes, on the Tk thread): what
-        `translate.models.choose` makes of the setting ``ollama_model``, the target language of the "To:" box and the
+        `translate.models.choose` makes of the setting ``translator_model``, the target language of the "To:" box and the
         models Ollama has - the language's own model, Qwen standing in for a PLaMo not installed yet, or (a model of
         the reader's own) the first Ollama has while it lacks that one."""
         from ..translate.models import choose
 
         language = self.lang_var.get().strip() or "English"
-        name = choose(self.settings.ollama_model, language, self._models or None).name
+        name = choose(self.settings.translator_model, language, self._models or None).name
         if self.model_var.get() != name:
             self.model_var.set(name)
 

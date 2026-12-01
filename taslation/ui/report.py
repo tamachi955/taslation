@@ -660,7 +660,7 @@ def _models(app: Any) -> dict[str, str]:
     pipeline = getattr(app, "pipeline", None)
     out: dict[str, str] = {}
     translator = getattr(pipeline, "translator", None)
-    model = getattr(translator, "model", "") or getattr(settings, "ollama_model", "?")
+    model = getattr(translator, "model", "") or getattr(settings, "translator_model", "?")
     where = getattr(app, "_compute_where", "") or "not loaded yet"
     out["translator"] = f"{model}; on {where}"
     tally = getattr(pipeline, "line_tally", None)  # (`linememo.Tally`: counts only)
@@ -732,7 +732,7 @@ def program_lines(app: Any) -> list[str]:
     setup = _get(lambda: setup_of(url, getattr(settings, "state_dir", None)), None)
     cloud = ("its own settings" if setup is None else "cloud features off" if setup.no_cloud
              else "cloud features not turned off")  # (TASlation tells only the server it starts: `ollama_start`)
-    if setup is not None:  # (what the server got of the window cache: ``ollama_window_cache``)
+    if setup is not None:  # (what the server got of the window cache: ``translator_window_cache``)
         cloud += f"; window cache {'on' if setup.full_window else 'off'}"
     lines.add("server", f"{'started by TASlation' if ours else 'not started by TASlation'}; {cloud}; "
                         f"{_get(lambda: errorlog.ollama_line(port), 'not asked')}")

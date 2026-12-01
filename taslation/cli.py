@@ -81,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", type=Path, help="path to taslation.toml (default: ./taslation.toml, else the one in the state "
                                                 "folder, ~/.taslation, when present)")
     p.add_argument("--models-dir", type=Path, help="where setup_models.py put the models")
-    p.add_argument("--model", help="Ollama model name (default from the configuration, ollama_model = \"auto\": the "
+    p.add_argument("--model", help="Ollama model name (default from the configuration, translator_model = \"auto\": the "
                                    "target language chooses, PLaMo 3 Translate 2B for most, Qwen3.5 4B for Brazilian "
                                    "Portuguese and Turkish)")
     p.add_argument("--ollama-url", help="Ollama URL; must be a loopback address")
@@ -206,7 +206,7 @@ def load_settings(args: argparse.Namespace) -> Settings:
     settings = Settings.load(args.config)
     overrides: dict[str, Any] = {
         "models_dir": args.models_dir,
-        "ollama_model": args.model,
+        "translator_model": args.model,
         "ollama_url": args.ollama_url,
         "margins": args.margins,
         "font_path": args.font,
@@ -247,7 +247,7 @@ def translation_model(settings: Settings) -> Any:
     from . import health
     from .translate.models import choose
 
-    return choose(settings.ollama_model, settings.target_language, health.installed_models(settings.ollama_url))
+    return choose(settings.translator_model, settings.target_language, health.installed_models(settings.ollama_url))
 
 
 TRANSLATING_COMMANDS = ("translate", "read")  # the commands --language gives a translator model to
@@ -276,7 +276,7 @@ def ensure_translator(settings: Settings, language: str) -> bool:
 
     state_dir = Path(settings.state_dir)
     start_ollama_for(settings, quiet=True)  # (Ollama says which models it has; the command says it when it is down)
-    switch = ti.plan(language, health.installed_models(settings.ollama_url), state_dir, settings.ollama_model)
+    switch = ti.plan(language, health.installed_models(settings.ollama_url), state_dir, settings.translator_model)
     if switch is None:
         return True
     name = ti.shown_name(switch.needed)
@@ -291,7 +291,7 @@ def ensure_translator(settings: Settings, language: str) -> bool:
     if not _console_yes("Download it now? [y/N]"):
         print(off)
         return False
-    if switch.needed.ollama_name == ti.PLAMO.ollama_name and not ti.has_agreed(state_dir):
+    if switch.needed.id == ti.PLAMO.id and not ti.has_agreed(state_dir):
         print(ti.PLAMO_TERMS)
         if not _console_yes("Do you agree to the PLaMo Community License? [y/N]"):
             print(off)
@@ -357,7 +357,7 @@ def build_ocr(settings: Settings):
 
 def warm_ollama(settings: Settings, translator: Any) -> bool:
     """Ollama's model loaded now (`OllamaTranslator.warm_up`), when Ollama runs and has the configured model: before
-    the OCR model, for a reader whose ``ollama_keep_alive`` keeps it for good (anyone else's model is loaded by the
+    the OCR model, for a reader whose ``translator_keep_alive`` keeps it for good (anyone else's model is loaded by the
     first request that needs it). How long it took is said on stderr; nothing when Ollama is down or lacks the model
     (the command says so itself when it needs them); meanwhile the OCR's libraries are imported.
     Whether the model was loaded."""
@@ -368,7 +368,7 @@ def warm_ollama(settings: Settings, translator: Any) -> bool:
     from .translate import TranslationError
     from .translate.ollama import loaded_message, never_unloads
 
-    if not never_unloads(settings.ollama_keep_alive):
+    if not never_unloads(settings.translator_keep_alive):
         return False
     model = getattr(translator, "model", "")
     if not model or not health.model_installed(settings.ollama_url, model):
@@ -695,14 +695,14 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
             from .translate.models import is_auto, wanted_name
 
             models = tr.list_models()
-            wanted = wanted_name(settings.ollama_model, settings.target_language)
+            wanted = wanted_name(settings.translator_model, settings.target_language)
             have = tr.has_model(wanted)
             print(f"Ollama: reachable at {settings.ollama_url} (v{tr.version()}); {len(models)} model(s) installed")
             if tried:
                 print(DOCTOR_STARTED)
             print(server_settings_line(settings))
             how = "run install.cmd again" if is_default_model(wanted) else pull_command(wanted)
-            which = (f"for {settings.target_language} (ollama_model \"auto\")" if is_auto(settings.ollama_model)
+            which = (f"for {settings.target_language} (translator_model \"auto\")" if is_auto(settings.translator_model)
                      else "configured")
             print(f"  translation model {wanted!r} {which}: {'installed' if have else 'NOT INSTALLED -> ' + how}")
             if not have and tr.model != wanted:

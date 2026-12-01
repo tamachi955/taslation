@@ -31,20 +31,20 @@ EXAMPLE = ROOT / "taslation.toml.example"
 
 # ------------------------------------------------------------------ the writer
 def test_a_setting_s_own_line_takes_the_new_value_and_keeps_its_note_where_it_was():
-    text = 'ollama_model = "mine"  # mine\nmin_font_size = 9         # the smallest\n'
+    text = 'translator_model = "mine"  # mine\nmin_font_size = 9         # the smallest\n'
     out = edit_settings_text(text, {"min_font_size": 14}).splitlines()
-    assert out[0] == 'ollama_model = "mine"  # mine'
+    assert out[0] == 'translator_model = "mine"  # mine'
     assert out[1].startswith("min_font_size = 14 ") and out[1].endswith("# the smallest")
     assert out[1].index("#") == text.splitlines()[1].index("#")
 
 
 def test_a_setting_that_is_a_note_becomes_the_setting_and_a_missing_one_goes_at_the_end_of_the_settings():
-    text = 'ollama_model = "mine"\n# min_font_size = 9   # note\n\n[other]\nx = 1\n'
+    text = 'translator_model = "mine"\n# min_font_size = 9   # note\n\n[other]\nx = 1\n'
     out = edit_settings_text(text, {"min_font_size": 14, "uppercase": True})
     lines = out.splitlines()
     assert lines[1].startswith("min_font_size = 14") and lines[1].endswith("# note")
     assert lines[2] == "uppercase = true" and lines[3] == "" and lines[4] == "[other]"
-    assert tomllib.loads(out) == {"ollama_model": "mine", "min_font_size": 14, "uppercase": True, "other": {"x": 1}}
+    assert tomllib.loads(out) == {"translator_model": "mine", "min_font_size": 14, "uppercase": True, "other": {"x": 1}}
 
 
 def test_a_file_with_a_taslation_table_is_written_in_that_table():
@@ -272,8 +272,8 @@ def test_the_look_for_a_new_version_is_off_until_its_box_is_ticked_and_saved(hid
 
 
 # the settings the dialog no longer holds: the file alone has them (taslation.toml.example)
-FILE_ONLY = {"detect_model": "off", "art_erase": "lama", "ollama_num_gpu": "0", "load_model_at_start": False,
-             "ocr_runs_on": "cpu", "ollama_window_cache": "off"}
+FILE_ONLY = {"detect_model": "off", "art_erase": "lama", "translator_device": "cpu", "load_model_at_start": False,
+             "ocr_runs_on": "cpu", "translator_window_cache": "off"}
 
 
 def test_a_file_with_the_settings_the_dialog_no_longer_holds_loads_and_keeps_them(hidden_root, in_force):

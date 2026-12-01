@@ -160,39 +160,86 @@ WINDOW_SETTINGS: frozenset[str] = frozenset({
     "hover_reveal", "side_indicator", "panel_font_size"})
 DROPPED_SETTINGS |= WINDOW_SETTINGS
 
+# the translation settings' names while Ollama served the models (before 2.0.0): a file that has them is read as if it
+# had the new names (`with_aliases`), the new name winning where a file has both; nothing writes them again (the
+# Settings dialog turns such a line into a note when it writes the new one: `write_settings`)
+SETTING_ALIASES: dict[str, str] = {
+    "ollama_model": "translator_model", "ollama_timeout": "translator_timeout",
+    "ollama_temperature": "translator_temperature", "ollama_num_ctx": "translator_num_ctx",
+    "ollama_keep_alive": "translator_keep_alive", "ollama_window_cache": "translator_window_cache",
+    "ollama_num_gpu": "translator_device"}
+
+
+def with_aliases(data: dict[str, Any]) -> dict[str, Any]:
+    """*data* (a settings file's keys) with the former names of `SETTING_ALIASES` read as their new ones, where the file
+    has not the new one too. ``ollama_num_gpu`` (layers on the GPU) becomes ``translator_device``: "0" the processor,
+    any other value the judgement at the start (the engine runs all on the GPU or all on the processor). An
+    ``ollama_model`` that is no model TASlation knows (one of the person's own, which the engine cannot serve) is read
+    as "auto", and the log says so."""
+    out = {k: v for k, v in data.items() if k not in SETTING_ALIASES}
+    for old, new in SETTING_ALIASES.items():
+        if old not in data or new in data:
+            continue
+        value = data[old]
+        if old == "ollama_num_gpu":
+            value = "cpu" if str(value).strip() == "0" else ""
+        elif old == "ollama_model":
+            from .translate.models import by_id, is_auto
+
+            if not is_auto(value) and by_id(value) is None:
+                LOG.info("ollama_model %r is no model TASlation knows: the target language chooses (\"auto\")", value)
+                value = "auto"
+        out[new] = value
+    return out
+
+
+def _aliases_noted(text: str, values: dict[str, Any]) -> str:
+    """*text* of a taslation.toml with each line that sets a former name (`SETTING_ALIASES`) of a key of *values*
+    turned into a note, so that the new key the writer sets is the only one."""
+    retired = {old for old, new in SETTING_ALIASES.items() if new in values}
+    if not retired:
+        return text
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        m = _ACTIVE_KEY.match(line)
+        if m and not line.lstrip().startswith("#") and m.group("key") in retired:
+            lines[i] = m.group("lead") + "# " + line[len(m.group("lead")):]
+    return "\n".join(lines)
+
 
 @dataclass
 class Settings:
-    # --- translation (local Ollama only) ---
+    # --- translation (a llama.cpp server TASlation starts on this computer: `llama_server`) ---
     ollama_url: str = "http://127.0.0.1:11434"
     # "auto": the target language chooses the model (`translate.models`): PLaMo 3 Translate 2B (the PLaMo Community
-    # License; 1.8 GB, raw prompts: `translate.plamo`) for every language it writes, Qwen3.5 4B (Apache-2.0, 3.3 GB,
-    # the chat prompts) for Brazilian Portuguese and Turkish. Any other value is an Ollama model of the reader's own,
-    # translated with the chat prompts. See docs/MANUAL.md, the section on choosing the model.
-    ollama_model: str = "auto"
-    ollama_timeout: float = 900.0
-    ollama_temperature: float = 0.2
-    ollama_num_ctx: int = 16384  # the chat translator's context window (0 = server default); PLaMo has its own (8192)
-    # How long Ollama keeps the model loaded after a request, in Ollama's own format: a duration ("30m", "2h") or
-    # seconds ("0": unloads after every request). Every request carries it; the window's start (`load_model_at_start`)
-    # or else the first line to translate loads the model, and the window closed releases it; "-1": loaded at the
-    # start, before the OCR model, and never released (`translate.ollama.never_unloads`).
-    ollama_keep_alive: str = "5m"
-    # How many of the model's layers Ollama puts on the GPU (its ``num_gpu`` option, for both translators): empty, the
-    # default, sends nothing and the server decides, as before; "0": the processor only, the GPU left free for
-    # something else; a number: that many layers on the GPU, the rest on the processor (`translate.ollama.num_gpu_value`)
-    ollama_num_gpu: str = ""
+    # License; 1.8 GB, raw prompts: `translate.plamo`) for every language it writes, Qwen3.5 4B (Apache-2.0, 2.7 GB,
+    # the chat prompts) for Brazilian Portuguese and Turkish; or the id of one of the two ("taslation-plamo3-translate-2b",
+    # "qwen3.5:4b") for that one whatever the language. See docs/MANUAL.md, the section on choosing the model.
+    translator_model: str = "auto"
+    translator_timeout: float = 900.0
+    translator_temperature: float = 0.2
+    translator_num_ctx: int = 16384  # the chat model's context window (0: its own, 16384); PLaMo has its own (8192)
+    # How long the translation engine stays loaded after a request: a duration ("30m", "2h") or seconds ("0": it
+    # stops after every request). The window's start (`load_model_at_start`) or else the first line to translate
+    # starts it, and the window closed stops it; "-1": started at the start, before the OCR model, and never stopped
+    # (`translate.ollama.never_unloads`). The engine's idle timer (`llama_server.Engine.keep`).
+    translator_keep_alive: str = "5m"
+    # Where the translation engine runs: "" (the default) where the judgement at the start puts it (`ocr.place`: the
+    # GPU when everything fits there, else the processor), "gpu" on the GPU whatever it says, "cpu" on the processor,
+    # the GPU left free for something else (several times slower). The engine runs all on the one or all on the other.
+    translator_device: str = ""
     # The window loads the translation model at its start, while the OCR model loads (`ui.jobs.loads_at_start`), so
-    # that the first page to translate does not wait for it; it then goes as ollama_keep_alive says, as after a page.
-    # Nothing with ollama_keep_alive "0"; the commands never. False: the first line to translate loads it, as before.
+    # that the first page to translate does not wait for it; it then goes as translator_keep_alive says, as after a
+    # page. Nothing with translator_keep_alive "0"; the commands never. False: the first line to translate loads it.
     load_model_at_start: bool = True
-    # The Ollama TASlation starts itself keeps the cache of the translation model's whole window
-    # (``LLAMA_ARG_SWA_FULL``) and 256 MiB of earlier prompts in RAM, so that a request goes on from the last one:
-    # translation about a quarter faster, for 132 MiB more GPU memory with q8_0 (220 with f16). "auto": unless the OCR
-    # readers would leave the GPU for those MiB (`ocr.place`'s rule, asked when Ollama starts); "on" always; "off"
-    # never, as before. A variable set on the computer wins, and an Ollama the person runs is their own setup
-    # (`ollama_start.server_setup`).
-    ollama_window_cache: str = "auto"
+    # The engine keeps the cache of the translation model's whole window (``--swa-full``) and 256 MiB of earlier
+    # prompts in RAM, so that a request goes on from the last one: translation about a quarter faster, for about 130
+    # MiB more GPU memory with q8_0 (220 with f16). "auto": unless the OCR readers would leave the GPU for those MiB
+    # (`ocr.place`'s rule, asked when the engine starts); "on" always; "off" never.
+    translator_window_cache: str = "auto"
+    # the llama-server.exe to translate with: empty (the default) for the one installed with TASlation, under
+    # <program folder>\engine (`llama_server.find_engine`); else the path of another
+    engine_path: str = ""
     target_language: str = "English"
     # live mode: previous pages passed to the model as context (memory only); PLaMo's earlier pairs instead grow from page
     # to page and are cut back rarely (`translate.base.GrowingContext`: 60, then the newest 20); 0: none for either
@@ -403,20 +450,23 @@ class Settings:
             raise ConfigError("ocr_runs_on must be 'auto', 'cpu' or 'gpu'")
         if self.gpu_short not in ("ask", "processor"):
             raise ConfigError("gpu_short must be 'ask' or 'processor'")
-        if self.ollama_window_cache not in ("auto", "off", "on"):
-            raise ConfigError("ollama_window_cache must be 'auto', 'off' or 'on'")
-        from .translate.ollama import NUM_GPU_MOST, keep_alive_value, num_gpu_value
+        if self.translator_window_cache not in ("auto", "off", "on"):
+            raise ConfigError("translator_window_cache must be 'auto', 'off' or 'on'")
+        if self.translator_device not in ("", "gpu", "cpu"):
+            raise ConfigError("translator_device must be empty (the judgement at the start decides), 'gpu' or 'cpu'; "
+                              f"got {self.translator_device!r}")
+        from .translate.models import MODELS, by_id, is_auto
+        from .translate.ollama import keep_alive_value
 
+        if not is_auto(self.translator_model) and by_id(self.translator_model) is None:
+            raise ConfigError("translator_model must be 'auto' or one of: "
+                              f"{', '.join(m.id for m in MODELS)}; got {self.translator_model!r}")
         try:
-            keep_alive_value(self.ollama_keep_alive)
+            keep_alive_value(self.translator_keep_alive)
         except ValueError as e:
-            raise ConfigError("ollama_keep_alive must be a duration such as '30m' or '2h', or seconds such as '600' "
-                              f"('-1': never unload, '0': unload after every request); got {self.ollama_keep_alive!r}") from e
-        try:
-            num_gpu_value(self.ollama_num_gpu)
-        except ValueError as e:
-            raise ConfigError(f"ollama_num_gpu must be empty (the server decides), 0 (the processor only) or the number "
-                              f"of the model's layers on the GPU, up to {NUM_GPU_MOST}; got {self.ollama_num_gpu!r}") from e
+            raise ConfigError("translator_keep_alive must be a duration such as '30m' or '2h', or seconds such as "
+                              "'600' ('-1': never stop, '0': stop after every request); "
+                              f"got {self.translator_keep_alive!r}") from e
         if self.min_font_size < 4 or self.max_font_size < self.min_font_size:
             raise ConfigError("font sizes out of range")
         if self.readable_font_size and not self.min_font_size <= self.readable_font_size <= self.max_font_size:
@@ -492,7 +542,7 @@ class Settings:
         it is left out and named in ``ignored_keys`` (the window says so once, the command line on every run); the
         settings of older versions (`DROPPED_SETTINGS`) are left out without a word. A file that is no TOML, or a
         value that does not fit its setting, is a ConfigError."""
-        data = _file_table(path)
+        data = with_aliases(_file_table(path))
         window = sorted(set(data) & WINDOW_SETTINGS)
         if window:
             LOG.info("settings of TASlation's former window left out (they do nothing now): %s", ", ".join(window))
@@ -708,13 +758,14 @@ def write_settings(path: Path | str, values: dict[str, Any], example: Path | Non
     with open(target, "rb") as f:
         raw = f.read()
     text = raw.decode("utf-8-sig")
-    new = edit_settings_text(text, values)
+    new = edit_settings_text(_aliases_noted(text, values), values)
     try:
         data = tomllib.loads(new)
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"the settings could not be written into {target}: {e}") from None
     if "taslation" in data and isinstance(data["taslation"], dict):
         data = data["taslation"]
+    data = with_aliases(data)
     for key, value in values.items():
         if _coerce({key: data.get(key)}).get(key) != _coerce({key: value}).get(key):
             raise ConfigError(f"the setting {key} could not be written into {target}")
@@ -746,10 +797,7 @@ def _coerce(data: dict[str, Any]) -> dict[str, Any]:
         tries = [t for t in tries.replace(" ", "").split(",") if t]
     if isinstance(tries, list):
         out["fit_tries"] = tuple(str(t).strip().lower() for t in tries)
-    keep_alive = out.get("ollama_keep_alive")
+    keep_alive = out.get("translator_keep_alive")
     if isinstance(keep_alive, (int, float)) and not isinstance(keep_alive, bool):
-        out["ollama_keep_alive"] = str(keep_alive)  # ollama_keep_alive = -1 in the file: seconds, as "-1" says them
-    layers = out.get("ollama_num_gpu")
-    if isinstance(layers, int) and not isinstance(layers, bool):
-        out["ollama_num_gpu"] = str(layers)  # ollama_num_gpu = 0 in the file: as "0" says it
+        out["translator_keep_alive"] = str(keep_alive)  # translator_keep_alive = -1 in the file: seconds, as "-1"
     return out

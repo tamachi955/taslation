@@ -36,7 +36,7 @@ class Window(ms.ModelSwitchMixin):
     """The parts of the window the offer uses: the settings, the "To:" box, the status line, `after`."""
 
     def __init__(self, tmp: Path, models: list[str] | None, language: str = "English"):
-        self.settings = SimpleNamespace(ollama_model="auto", state_dir=tmp / "state", models_dir=tmp / "models",
+        self.settings = SimpleNamespace(translator_model="auto", state_dir=tmp / "state", models_dir=tmp / "models",
                                         ollama_url="http://127.0.0.1:11434")
         self.models = models
         self.lang_var = Var(language)
@@ -92,26 +92,26 @@ def boxes(monkeypatch):
     return seen
 
 
-PLAMO_TAG = PLAMO.ollama_name + ":latest"
+PLAMO_TAG = PLAMO.id + ":latest"
 
 
 def test_from_qwen_of_taslation_s_to_plamo_one_question_and_the_licence(tmp_path, boxes):
     ti.mark_installed(tmp_path / "state", QWEN)
-    w = Window(tmp_path, [QWEN.ollama_name], "English")
+    w = Window(tmp_path, [QWEN.id], "English")
     boxes.answers = {"needs the translation model": True}
     assert w._translator_ready("English", "Turkish")
     text, yes, no, _first = boxes.asked[0]
     assert len(boxes.asked) == 1 and (yes, no) == ("Download", "Not now")
     assert "PLaMo 3 Translate 2B" in text and "about 1.8 GB" in text
-    assert "Qwen3.5 4B is not needed for English and is then removed, which frees about 3.3 GB." in text
+    assert "Qwen3.5 4B is not needed for English and is then removed, which frees about 2.7 GB." in text
     assert ti.has_agreed(tmp_path / "state")  # the licence's agreement written down
-    assert boxes.removed == [QWEN.ollama_name]
+    assert boxes.removed == [QWEN.id]
     assert boxes.installs[0][0] == "PLaMo 3 Translate 2B" and boxes.installs[0][1].language == "English"
     assert w.statuses[-1].startswith("PLaMo 3 Translate 2B is installed.") and "Qwen3.5 4B was removed" in w.statuses[-1]
 
 
 def test_a_qwen_the_person_had_is_asked_about_and_kept_by_default(tmp_path, boxes):
-    w = Window(tmp_path, [QWEN.ollama_name], "English")
+    w = Window(tmp_path, [QWEN.id], "English")
     boxes.answers = {"needs the translation model": True}
     assert w._translator_ready("English", "Turkish")
     offer, theirs = boxes.asked
@@ -123,10 +123,10 @@ def test_a_qwen_the_person_had_is_asked_about_and_kept_by_default(tmp_path, boxe
 
 
 def test_its_own_yes_removes_the_person_s_model(tmp_path, boxes):
-    w = Window(tmp_path, [QWEN.ollama_name], "English")
+    w = Window(tmp_path, [QWEN.id], "English")
     boxes.answers = {"needs the translation model": True, "before TASlation": True}
     assert w._translator_ready("English", "Turkish")
-    assert boxes.removed == [QWEN.ollama_name]
+    assert boxes.removed == [QWEN.id]
 
 
 def test_to_turkish_plamo_goes_with_the_one_yes_and_no_licence(tmp_path, boxes):
@@ -134,7 +134,7 @@ def test_to_turkish_plamo_goes_with_the_one_yes_and_no_licence(tmp_path, boxes):
     boxes.answers = {"needs the translation model": True}
     boxes.agree = False  # (never shown: Qwen has no licence step)
     assert w._translator_ready("Turkish", "English")
-    assert "Qwen3.5 4B" in boxes.asked[0][0] and "about 3.3 GB" in boxes.asked[0][0]
+    assert "Qwen3.5 4B" in boxes.asked[0][0] and "about 2.7 GB" in boxes.asked[0][0]
     assert "PLaMo 3 Translate 2B is not needed for Turkish" in boxes.asked[0][0]
     assert boxes.removed == [PLAMO_TAG] and len(boxes.asked) == 1
 
@@ -155,7 +155,7 @@ def test_a_no_with_nothing_to_go_back_to_says_translation_is_off(tmp_path, boxes
 
 
 def test_no_to_the_licence_downloads_nothing(tmp_path, boxes):
-    w = Window(tmp_path, [QWEN.ollama_name], "English")
+    w = Window(tmp_path, [QWEN.id], "English")
     boxes.answers = {"needs the translation model": True}
     boxes.agree = False
     assert not w._translator_ready("English", "Turkish")
@@ -167,14 +167,14 @@ def test_no_to_the_licence_downloads_nothing(tmp_path, boxes):
 
 
 def test_no_puts_the_language_back_when_nothing_stands_in(tmp_path, boxes):
-    w = Window(tmp_path, [PLAMO.ollama_name], "Turkish")
+    w = Window(tmp_path, [PLAMO.id], "Turkish")
     boxes.answers = {"needs the translation model": False}
     assert not w._translator_ready("Turkish", "English")
     assert w.lang_var.get() == "English" and boxes.installs == []
 
 
 def test_one_offer_when_the_box_and_the_setup_check_both_find_the_model_missing(tmp_path, boxes):
-    w = Window(tmp_path, [PLAMO.ollama_name], "Turkish")
+    w = Window(tmp_path, [PLAMO.id], "Turkish")
     boxes.answers = {"needs the translation model": False}
     w._model_missing_seen([_missing("Turkish")])  # the check the "To:" box started came back first
     assert not w._translator_ready("Turkish", "English")
@@ -185,7 +185,7 @@ def test_one_offer_when_the_box_and_the_setup_check_both_find_the_model_missing(
 
 def test_a_model_of_the_person_s_own_in_the_settings_is_never_offered(tmp_path, boxes):
     w = Window(tmp_path, ["gemma3:4b"], "English")
-    w.settings.ollama_model = "gemma3:4b"
+    w.settings.translator_model = "gemma3:4b"
     assert w._translator_ready("Turkish", "English")
     w._model_missing_seen([_missing("Turkish")])
     for call in list(w.later):

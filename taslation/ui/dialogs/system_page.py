@@ -13,7 +13,7 @@ Under it, two settings: what a start short of GPU memory does (``gpu_short``, a 
 from the next start; the start's dialog's Do not ask again on this computer ticks it), and whether the window looks
 for a new version when it starts (``update_check``, "daily" or "off": `ui.updates`), a checkbox with its line on what
 is asked of whom (`update_check`, from the next start). The other settings of where the work runs
-(``ollama_num_gpu``, ``load_model_at_start``, ``ocr_runs_on``, ``ollama_window_cache``) are in taslation.toml
+(``translator_device``, ``load_model_at_start``, ``ocr_runs_on``, ``translator_window_cache``) are in taslation.toml
 alone."""
 
 from __future__ import annotations

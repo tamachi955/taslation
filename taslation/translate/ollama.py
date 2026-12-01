@@ -18,7 +18,7 @@ what the PLaMo translator does, `taslation.translate.plamo`).
 
 This is the translator for the target languages PLaMo cannot write (Brazilian
 Portuguese, Turkish: `taslation.translate.models`) and for a model the reader
-sets by hand (``ollama_model``).
+sets by hand (``translator_model``).
 
 A page for the window is asked for in the same single request, but the reply
 is read as the model writes it (``stream: true``): ``ItemStream`` follows the
@@ -80,7 +80,7 @@ failed or a release makes the next request ask again); when it is not, the reade
 (`on_status`) and `warm_up` loads it under its own timeout, cancellable like a request:
 beside the page models and the OCR readers, which stay (the judgement at the start counted
 the model whole beside them: `taslation.ocr.place`). Every request carries ``keep_alive`` (the setting
-``ollama_keep_alive``, in Ollama's own format: `keep_alive_value`): how long Ollama
+``translator_keep_alive``, in Ollama's own format: `keep_alive_value`): how long Ollama
 keeps the model after it, so the pages that go on needing it keep it, and it goes by
 itself after that; nothing asks for it periodically. `release` unloads it at once: the
 end of a command, another model, the window's close. ``"-1"`` (never unload) is
@@ -137,7 +137,7 @@ from .base import HINT_FOLLOWS, TranslationError
 LOG = logging.getLogger(__name__)
 
 POLL_S = 0.1  # how often a streamed request looks at its cancel event while it waits for the answer
-# How long Ollama keeps the model after a request (Settings.ollama_keep_alive). Long enough for a reader on
+# How long Ollama keeps the model after a request (Settings.translator_keep_alive). Long enough for a reader on
 # untranslated pages, who needs it once or twice a minute, to pay for one load (3.4 s) only, and for a pause of a few
 # minutes; short enough that a reader who has gone on to cached pages soon has the GPU memory (3.7 GB) back. It is
 # Ollama's own default too.
@@ -175,7 +175,7 @@ _DURATION_RE = re.compile(r"[-+]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s
 
 
 def keep_alive_value(value: Any) -> int | float | str:
-    """*value* (``ollama_keep_alive``: "30m", "-1", 600, ...) as Ollama's ``keep_alive`` takes it: a duration as Go
+    """*value* (``translator_keep_alive``: "30m", "-1", 600, ...) as Ollama's ``keep_alive`` takes it: a duration as Go
     writes one ("30m", "1h30m", "90s", "-1m") as it is; a number of seconds - also one written as a string, such as
     "-1" (never unloads) or "0" (unloads after each request) - as a JSON number, since Ollama reads a string only as
     a duration and "-1" is none. ValueError for anything else."""
@@ -408,7 +408,7 @@ class OllamaTranslator:
         self._quietly = False  # the `ensure_loaded` under way tells nothing (the window's load at the start)
         self.last_stats: dict[str, Any] = {}
         # the known model (`models.TranslatorModel`) the target language chose for this translator (`make_translator`
-        # with ``ollama_model = "auto"``), None for a model set by hand: a model Ollama lacks is then said as
+        # with ``translator_model = "auto"``), None for a model set by hand: a model Ollama lacks is then said as
         # ``translator.model_missing``, the language's model to install
         self.auto_model: Any = None
         # No proxies, ever: a system proxy must never see the text of your books. The requests go straight to the
