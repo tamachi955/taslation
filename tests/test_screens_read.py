@@ -57,16 +57,34 @@ def test_the_margins_come_from_the_page_file_beside_and_nothing_else_of_it(tmp_p
         screens_read.margins_arg("1,2,3")
 
 
-def test_it_never_uses_ollama_s_usual_port_nor_the_program_s_state_folder(tmp_path, monkeypatch):
+def test_it_takes_one_translator_and_never_the_program_s_state_folder(tmp_path, monkeypatch):
     picture = str(_picture(tmp_path / "s.png"))
-    with pytest.raises(SystemExit, match="usual port"):
-        screens_read.main([picture, "--port", "11434"])
-    with pytest.raises(SystemExit, match="one translator"):
-        screens_read.main([picture])
+    for argv in ([picture], [picture, "--engine", "--canned", "10"], [picture, "--canned", "-5"]):
+        with pytest.raises(SystemExit, match="one translator"):
+            screens_read.main(argv)
+    with pytest.raises(SystemExit):  # (no port of a server of the tool's own any more: the engine picks its own)
+        screens_read.main([picture, "--port", "11436"])
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     with pytest.raises(SystemExit, match="never the program's own"):
         screens_read.main([picture, "--canned", "10", "--state", str(tmp_path / ".taslation" / "x")])
     assert not (tmp_path / ".taslation").exists()
+
+
+def test_the_engine_s_program_and_model_are_said_missing_before_anything_is_loaded(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from taslation import llama_server, netguard
+
+    installed = []
+    monkeypatch.setattr(netguard, "install", lambda *a, **k: installed.append(a))
+    args = SimpleNamespace(ocr_runs_on="cpu", models=tmp_path, canned=0, engine=True)
+    monkeypatch.setattr(llama_server, "find_engine", lambda *a, **k: None)
+    with pytest.raises(SystemExit, match="program is not installed"):
+        screens_read._run(args, [], ["given"], tmp_path, "t")
+    monkeypatch.setattr(llama_server, "find_engine", lambda *a, **k: tmp_path / "llama-server.exe")
+    with pytest.raises(SystemExit, match="model's file is not"):  # (an empty models folder)
+        screens_read._run(args, [], ["given"], tmp_path, "t")
+    assert installed == []  # (nothing guarded, started or loaded)
 
 
 def test_it_does_not_start_beside_another_taslation(tmp_path, monkeypatch, capsys):

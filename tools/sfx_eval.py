@@ -22,15 +22,16 @@ the premises and a hint there (`PlamoTranslator._context`):
   in the target language (`HISTORIES`), with nothing (``none``), with the standing line and the kind, the meaning
   after the kind (``meaning``), with the English rendering there (``english``, the default beside English), or with
   no ``context`` and the English rendering as the word's glossary entry (``glossary``, the default for English).
-* ``chat``: every third base form, lettered, through the chat translator (`OllamaTranslator.translate_page`),
+* ``chat``: every third base form, lettered, through the chat translator (`ChatTranslator.translate_page`),
   ``CHAT_BATCH`` words a request as one page's bubbles, without facts and with the kind "sfx" in each one's facts.
 
-The answers are kept in ``--out`` (JSON) so that a run broken off goes on from there. ``--start-ollama PORT``: the
-server TASlation's own starter starts on that loopback port (`openmantra_eval.start_own_ollama`), stopped at the end;
-nothing but 127.0.0.1 is contacted (`netguard`). Measured on 2026-11-28: docs/OFFLINE_VERIFICATION.md, "Sound effects,
-the kind of a line and PLaMo".
+The answers are kept in ``--out`` (JSON) so that a run broken off goes on from there. The model is served by the
+engine TASlation starts (`models.engine_for`: on a free loopback port with a key of its own, started by the first
+request and stopped at the end, `llama_server.finish_all`; its record and log go to the settings' state folder, so give
+TASLATION_STATE_DIR a folder of its own); nothing but that server on 127.0.0.1 is contacted (`netguard`). Measured with
+the earlier server on 2026-11-28: docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo".
 
-usage: python tools/sfx_eval.py lines [--seeds 3] [--out sfx_eval.json] [--show] [--start-ollama 11435]
+usage: python tools/sfx_eval.py lines [--seeds 3] [--out sfx_eval.json] [--show]
        python tools/sfx_eval.py words --language English --language French [--out ...] [--show]
        python tools/sfx_eval.py position|renderings|chat [--language ...] [--conditions a,b] [--out ...]
 """
@@ -153,16 +154,6 @@ def sort_answer(ja: str, answer: str) -> str:
     return "romaji" if romanised(ja, answer) else "word"
 
 
-def _start(s: Settings, port: int | None) -> bool:
-    if not port:
-        netguard.install()
-        return False
-    import openmantra_eval
-
-    openmantra_eval.start_own_ollama(s, port)
-    return True
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mode", choices=("lines", "words", "position", "renderings", "chat"))
@@ -171,17 +162,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--conditions", default="", help="the conditions to ask, comma-separated (default: the mode's)")
     ap.add_argument("--out", type=Path, default=Path("sfx_eval.json"))
     ap.add_argument("--show", action="store_true", help="print the answers (made-up text only)")
-    ap.add_argument("--start-ollama", type=int, metavar="PORT")
     args = ap.parse_args(argv)
     s = Settings()
-    started = _start(s, args.start_ollama)
+    netguard.install()  # (the engine's port let through as it serves: `netguard.follow_port`)
     try:
         return _run(args, s)
     finally:
-        if started:
-            from taslation import ollama_start
+        import openmantra_eval
 
-            ollama_start.finish_all()
+        openmantra_eval.finish_engine()  # (TASlation's own end: the server its engine started stopped)
 
 
 def _run(args: argparse.Namespace, s: Settings) -> int:
@@ -212,7 +201,9 @@ def _run(args: argparse.Namespace, s: Settings) -> int:
         for seed in seeds:
             tr = make_translator(s, PLAMO, seed=seed)
             if not tr.ping():
-                print(f"Ollama is not running at {s.ollama_url}")
+                from taslation.llama_server import LOG_FILE
+
+                print(f"the translation engine did not start (its log: {Path(s.state_dir) / LOG_FILE})")
                 return 2
             for ja, kind in LINES:
                 for c in conditions:

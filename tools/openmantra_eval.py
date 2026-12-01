@@ -49,7 +49,7 @@ every line's Japanese, translation and reference to FILE (JSON lines, for a pers
 
     python tools/openmantra_eval.py                          # all 214 pages (detection and OCR ~10 min, translation ~45)
     python tools/openmantra_eval.py --pages 4                # the first 4 pages of every series
-    python tools/openmantra_eval.py --no-translate           # detection and OCR only (no Ollama needed)
+    python tools/openmantra_eval.py --no-translate           # detection and OCR only (no translator needed)
     python tools/openmantra_eval.py --no-ocr --series balloon_dream
     python tools/openmantra_eval.py --out results.json
     python tools/openmantra_eval.py --no-ocr --geometry gold --runs 3 --seed 1 --out a.json   # one arm of a comparison
@@ -58,25 +58,28 @@ every line's Japanese, translation and reference to FILE (JSON lines, for a pers
     python tools/openmantra_eval.py --arm both --scan scan.pkl --runs 3 --seed 1 --out c.json # official and end to end
     python tools/compare_runs.py --metric e2e a.json c.json                                   # the end-to-end arm, strict
 
-Ollama samples (temperature 0.2), so a run is one draw: ``--seed`` fixes the draw (run k: SEED + k - 1), ``--runs``
+The model samples (temperature 0.2), so a run is one draw: ``--seed`` fixes the draw (run k: SEED + k - 1), ``--runs``
 repeats the translation (detection and OCR are computed once); every run is kept in the results
-(``translation.run_results``), with the speed of its requests (Ollama's own counts) and the model's place in GPU
-memory.
+(``translation.run_results``), with the speed of its requests (the server's own counts, in the keys and units of
+`llama_http.Answer.stats`) and where the engine serves the model (``gpu_share``, the launch's context).
 
-``--start-ollama PORT`` measures the server TASlation starts: TASlation's own starter (`cli.start_ollama_for`, as a
-command starts it) starts Ollama on that loopback port, where nothing may answer, with the environment it chooses for
-the settings (``--ollama-window-cache``: the setting of that name), and stops it at the end; the port it starts on is
-set to PORT in this process alone, the server is told it by OLLAMA_HOST in this process's environment (with
-OLLAMA_NOPRUNE, so that a second server leaves the model store it shares as it is), and what the starter chose goes
-into the results (``translation.server_started``). The Ollama on the default port is never touched.
+The translator is the app's own, served by the engine TASlation starts (`models.engine_for`, `Engine.serve`: the
+program installed with TASlation, in the ``engine`` folder of its own, or the one ``engine_path`` names, on a free
+loopback port with a key of its own), started before the first page with the settings' launch (``--window-cache``:
+the setting ``translator_window_cache``) and stopped at the end (`llama_server.finish_all`); what it served and how
+long its start took go into the results (``translation.server_started``), the program's release into
+``translation.engine``. The engine writes its record and its log into the settings' state folder
+(``engine-started.json``, ``engine.log``): give TASLATION_STATE_DIR a folder of its own, so that a TASlation running
+beside the tool neither shares its server nor finds its record. A run that cannot start it (no program, no model
+file) ends with ``translation.error``.
 
-    python tools/openmantra_eval.py --geometry-scan g.pkl --seed 1 --start-ollama 11436 --ollama-window-cache off
+    TASLATION_STATE_DIR=<scratch> python tools/openmantra_eval.py --geometry-scan g.pkl --seed 1 --window-cache off
 
 The results (numbers, the model, the settings; never text) go to
 ``~/.taslation/datasets/openmantra/results/<date>-<time>.json``. Page images stay in memory (``--scan`` keeps
-regions, masks and the OCR's text, no image). Nothing goes over the
-network but the local Ollama server (the socket guard is installed first), and nothing is written to TASlation's
-state (no cache, no annotations).
+regions, masks and the OCR's text, no image). Nothing goes over the network but the engine's own server on this
+computer (the socket guard is installed first and lets through the port the engine serves on), and nothing is written
+to TASlation's state but the engine's record and log (no cache, no annotations).
 """
 
 from __future__ import annotations
@@ -504,8 +507,9 @@ def name_summary(lines: Sequence[dict[str, Any]], series_of: Sequence[str]) -> d
 
 # --------------------------------------------------------------------------------------------- translation
 def _keep_stats(tr: Any) -> None:
-    """Ollama's statistics of every request of *tr* kept in ``tr.stats_log`` (the PLaMo translator keeps them itself
-    once given the list; the chat translator's requests are counted around its ``_chat``)."""
+    """The server's statistics of every request of *tr* (`llama_http.Answer.stats`: Ollama's keys and units, as the
+    translators keep them) kept in ``tr.stats_log`` (the PLaMo translator keeps them itself once given the list; the
+    chat translator's requests are counted around its ``_chat``)."""
     tr.stats_log = []
     if hasattr(type(tr), "_generate"):  # PlamoTranslator
         return
@@ -523,10 +527,11 @@ RECOMPUTED_S = 0.6  # a request whose prompt took the server this long or longer
 
 
 def speed_of(requests: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Requests, tokens and tokens a second (Ollama's own counts) of *requests*; the time of their prompts and of their
-    answers apart, and the requests whose prompt the server computed (mostly) again (`RECOMPUTED_S`: one that extends
-    the request before takes a tenth of a second or two), with their prompts' time. (Ollama's ``prompt_eval_count`` is
-    the whole prompt, whatever the server took from the request before.)"""
+    """Requests, tokens and tokens a second (the server's own counts, `_keep_stats`) of *requests*; the time of their
+    prompts and of their answers apart, and the requests whose prompt the server computed (mostly) again
+    (`RECOMPUTED_S`: one that extends the request before takes a tenth of a second or two), with their prompts' time.
+    (``prompt_eval_count`` is the whole prompt, whatever the server took from the request before; its time is that of
+    the tokens it computed.)"""
     ev = sum(x.get("eval_count") or 0 for x in requests)
     evd = sum(x.get("eval_duration") or 0 for x in requests) / 1e9
     pe = sum(x.get("prompt_eval_count") or 0 for x in requests)
@@ -846,7 +851,7 @@ def scan_key(root: Path, s: Settings, args: Any, pages: Sequence[openmantra.Page
     """What a ``--scan`` file must have been made with to be read again: the dataset, the pages, and the settings
     and options the detection and the OCR depend on."""
     detect = {k: v for k, v in _settings_record(s).items()
-              if not k.startswith(("ollama", "translat", "context", "target"))}
+              if not k.startswith(("translat", "engine", "context", "target"))}
     return {"version": SCAN_VERSION, "archive": _archive_sha(root), "annotation": _file_sha(root / "annotation.json"),
             "pages": [[p.series, p.index] for p in pages], "ocr": not args.no_ocr, "geometry": args.geometry,
             "iou": args.iou, "settings": detect}
@@ -891,27 +896,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--series", action="append", help="only this series (repeatable)")
     ap.add_argument("--pages", type=int, default=0, help="only the first N pages of every series")
     ap.add_argument("--no-ocr", action="store_true", help="no OCR: detection candidates only, no CER")
-    ap.add_argument("--no-translate", action="store_true", help="no translation (Ollama is not needed)")
+    ap.add_argument("--no-translate", action="store_true", help="no translation (no translation engine started)")
     ap.add_argument("--mode", choices=MODES, default="page", help="page: as reading translates, a page at a time (the only one)")
     ap.add_argument("--arm", choices=ARMS, default="official",
                     help="official: gold text in gold order (default); e2e: the pipeline's regions, order and OCR text; both")
     ap.add_argument("--geometry", choices=GEOMETRIES, default="detected",
                     help="where each line is set: the matched detected region, else the gold box (default); or always the gold box")
-    ap.add_argument("--model", help="the Ollama model (default: the one the target language chooses, as the app)")
-    ap.add_argument("--url", help="the Ollama server, on this machine (default: the app's, 127.0.0.1:11434): a "
-                                  "second server of the developer's own, on another port")
-    ap.add_argument("--start-ollama", type=int, metavar="PORT",
-                    help="TASlation's own starter starts Ollama on this loopback port (where nothing answers) with "
-                         "the environment it chooses, and stops it at the end")
-    ap.add_argument("--ollama-window-cache", choices=("auto", "off", "on"),
-                    help="the setting of that name (default: TASlation's); with --start-ollama")
+    ap.add_argument("--model", help="the translation model's id (default: the one the target language chooses, as the "
+                                    "app)")
+    ap.add_argument("--window-cache", choices=("auto", "off", "on"),
+                    help="the setting translator_window_cache (default: TASlation's): the launch of the engine "
+                         "TASlation starts")
     ap.add_argument("--target", choices=("en", "zh"), default="en",
                     help="the target language and the gold translation scored against (zh: Traditional Chinese)")
     ap.add_argument("--detect-model", choices=("auto", "on", "off"), help="the setting of that name (default: TASlation's)")
     ap.add_argument("--no-slant", action="store_true", help="slant_text off: every region upright, as before slants")
     ap.add_argument("--runs", type=int, default=1, help="translate every series N times (default 1); each run is kept")
     ap.add_argument("--seed", type=int,
-                    help="Ollama's sampling seed (run k uses SEED + k - 1); default none, a fresh draw every time, as the app")
+                    help="the sampling seed (run k uses SEED + k - 1); default none, a fresh draw every time, as "
+                         "the app")
     ap.add_argument("--warm", action="store_true",
                     help="after every page, the warming the window does while the reader reads "
                          "(`Pipeline.warm_soon`, waited for)")
@@ -935,8 +938,6 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("the end-to-end arm needs the OCR (leave out --no-ocr)")
     if args.geometry_scan and (args.scan or "e2e" in arms):
         raise SystemExit("--geometry-scan is for the official arm alone, without --scan")
-    if args.start_ollama and args.url:
-        raise SystemExit("--start-ollama gives the server's address itself: leave out --url")
     scan_path = args.scan or args.geometry_scan
 
     started = datetime.now()
@@ -955,16 +956,12 @@ def main(argv: list[str] | None = None) -> int:
     s = Settings()
     if args.model:
         s.translator_model = args.model
-    if args.url:
-        s.ollama_url = args.url
-        s.validate()  # (loopback only)
-        netguard.install(allowed_ports={s.ollama_port})
     if args.detect_model:
         s.detect_model = args.detect_model
     if args.no_slant:
         s.slant_text = False
-    if args.ollama_window_cache:
-        s.translator_window_cache = args.ollama_window_cache
+    if args.window_cache:
+        s.translator_window_cache = args.window_cache
     global REFERENCE
     REFERENCE = args.target
     if args.target == "zh":
@@ -972,52 +969,83 @@ def main(argv: list[str] | None = None) -> int:
     s.validate()
     sheets = load_glossary(args.glossary, s.target_language)
     names = load_names(args.names)
-    started_server = start_own_ollama(s, args.start_ollama) if args.start_ollama and not args.no_translate else None
     try:
-        return _main(args, s, arms, scan_path, started, t_start, groups, pages, sheets, names, started_server)
+        return _main(args, s, arms, scan_path, started, t_start, groups, pages, sheets, names)
     finally:
-        if started_server is not None:
-            from taslation import health, ollama_start
-
-            ollama_start.finish_all()  # (TASlation's own end: the server it started stopped)
-            print(f"the server started on port {args.start_ollama} "
-                  f"{'still answers' if health.ollama_running(s.ollama_url) else 'stopped'}", flush=True)
+        if not args.no_translate:
+            finish_engine()
 
 
-def start_own_ollama(s: Settings, port: int) -> dict[str, Any]:
-    """``--start-ollama``: Ollama started on *port* by TASlation's own starter (see the module's docstring) for the
-    settings *s*, which then name it. What the starter chose (`ollama_start.setup_of`) and how long the start took."""
-    import os
+ENGINE_STAMP = "engine-installed.json"  # (setup_models.ENGINE_STAMP: the installer's record in the engine folder)
 
-    from taslation import health, ollama_start
-    from taslation.cli import start_ollama_for
 
-    if port == ollama_start.DEFAULT_PORT:
-        raise SystemExit("--start-ollama is a port other than Ollama's default")
-    s.ollama_url = f"http://127.0.0.1:{port}"
-    s.validate()
-    netguard.install(allowed_ports={port})
-    if health.ollama_running(s.ollama_url):
-        raise SystemExit(f"something answers at {s.ollama_url} already: --start-ollama needs a port where nothing does")
-    os.environ["OLLAMA_HOST"] = f"127.0.0.1:{port}"
-    os.environ["OLLAMA_NOPRUNE"] = "1"
-    ollama_start.DEFAULT_PORT = port  # (this process alone: the port its starter starts Ollama on)
+def engine_release(s: Settings) -> str:
+    """The release of the translation program the settings *s* start (``llama.cpp b12894 (cpu)``, from the installer's
+    record in its folder: `ENGINE_STAMP`, looked for beside the program and up to `llama_server.SEARCH_DEPTH` folders
+    above it); the program's name alone when no record says it, "" when there is no program."""
+    from taslation import llama_server
+    from taslation.config import REPO_DIR
+
+    exe = llama_server.find_engine(REPO_DIR, getattr(s, "engine_path", "") or None)
+    if exe is None:
+        return ""
+    folder = Path(exe).parent
+    for _ in range(llama_server.SEARCH_DEPTH + 1):
+        try:
+            stamp = json.loads((folder / ENGINE_STAMP).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            stamp = None
+        if isinstance(stamp, dict) and stamp.get("tag"):
+            return f"llama.cpp {stamp.get('tag')} ({stamp.get('variant') or 'variant not said'})"
+        if folder.parent == folder:
+            break
+        folder = folder.parent
+    return f"{Path(exe).name} (no installer's record)"
+
+
+def start_engine(tr: Any, s: Settings) -> dict[str, Any]:
+    """The engine of *tr* (the app's own translator, `make_translator`) made to serve its model before the first
+    request (`ChatTranslator.ensure_loaded`, quietly, as the window's start does), for the results
+    (``translation.server_started``): the start's seconds as the tool waited for it and as the engine measured it (None
+    when it joined a server another TASlation runs), its port, what the server got (`EngineSetup.to_record`), why the
+    engine cannot use the GPU in this session (None while it can) and the program's release (`engine_release`).
+    ``{"error": ...}`` when the model's file is not there or the start fails (the engine's own code)."""
+    from taslation import llama_server
+    from taslation.translate.base import Cancelled, TranslationError
+
+    if not tr.has_model(tr.model):
+        return {"error": f"the model {tr.model} is not installed"}
     t0 = time.monotonic()
-    start_ollama_for(s)
-    answered = health.ollama_running(s.ollama_url)
-    setup = ollama_start.setup_of(s.ollama_url, s.state_dir)
-    record = {"port": port, "answered": answered, "start_s": round(time.monotonic() - t0, 1),
-              "setup": setup.to_record() if setup is not None else None}
-    print(f"Ollama started by TASlation on port {port}: {record}", flush=True)
-    if not answered:
-        ollama_start.finish_all()
-        raise SystemExit("the Ollama TASlation started did not answer")
+    try:
+        tr.ensure_loaded(quiet=True)
+    except (TranslationError, Cancelled) as e:
+        code = getattr(getattr(e, "message", None), "code", "") or type(e).__name__
+        return {"error": f"the translation engine did not start ({code})"}
+    engine = tr.engine
+    setup = engine.setup() if engine is not None else None
+    started_s = engine.started_s if engine is not None else None
+    record = {"start_s": round(time.monotonic() - t0, 1),
+              "started_s": round(started_s, 1) if started_s is not None else None,
+              "port": engine.port if engine is not None else None,
+              "setup": setup.to_record() if setup is not None else None,
+              "gpu_unusable": llama_server.gpu_unusable(), "program": engine_release(s)}
+    print(f"the translation engine TASlation starts serves {tr.model}: {record}", flush=True)
     return record
 
 
+def finish_engine() -> list[str]:
+    """TASlation's own end (`llama_server.finish_all`): every server the engines of this process started is let go of
+    (stopped unless another TASlation uses it). What came of each, printed and returned."""
+    from taslation import llama_server
+
+    said = llama_server.finish_all()
+    for line in said:
+        print(line, flush=True)
+    return said
+
+
 def _main(args: argparse.Namespace, s: Settings, arms: list[str], scan_path: Path | None, started: datetime,
-          t_start: float, groups: dict[str, Any], pages: list[Any], sheets: dict[str, Any], names: Any,
-          started_server: dict[str, Any] | None) -> int:
+          t_start: float, groups: dict[str, Any], pages: list[Any], sheets: dict[str, Any], names: Any) -> int:
     from taslation.translate.models import choose, installed_ids
 
     model_name = choose(s.translator_model, s.target_language, installed_ids(s.models_dir)).name
@@ -1073,17 +1101,14 @@ def _main(args: argparse.Namespace, s: Settings, arms: list[str], scan_path: Pat
 
         tr = make_translator(s, model_name, seed=args.seed)  # the app's own translator for the model
         _keep_stats(tr)
-        if not tr.ping():
-            translation = {"error": "the translation engine did not start"}
-        elif not tr.has_model(model_name):
-            translation = {"error": f"the model {model_name} is not installed"}
+        started_server = start_engine(tr, s)
+        if "error" in started_server:
+            translation = {"error": started_server["error"]}
         else:
-            translation = {"model": model_name, "translator": type(tr).__name__, "ollama": tr.version(),
+            translation = {"model": model_name, "translator": type(tr).__name__, "engine": started_server["program"],
                            "mode": args.mode, "geometry": args.geometry, "target": args.target, "seed": args.seed,
                            "runs": args.runs, "arms": arms, "sheets": sorted(sheets), "warm": args.warm,
-                           "behind": args.behind}
-            if started_server is not None:
-                translation["server_started"] = started_server
+                           "behind": args.behind, "server_started": started_server}
             t0 = time.monotonic()
             log = lambda msg: print(msg, flush=True)  # noqa: E731
             run_records = []

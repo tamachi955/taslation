@@ -4,8 +4,8 @@ part of a release.
 
     python tools/standin_e2e.py --out SCRATCH [--scenario all | c,a,b,d,e,x,f2] [--canned] [--scale 1.0]
                                 [--browser auto|chrome|edge] [--seed 1] [--series 1] [--first 1] [--synthetic]
-                                [--front viewer|as-is] [--cancel-soft-ms 700] [--ollama-url http://127.0.0.1:11435]
-                                [--ocr-runs-on auto|cpu|gpu] [--start-ollama PORT] [--ollama-window-cache auto|off|on]
+                                [--front viewer|as-is] [--cancel-soft-ms 700] [--ocr-runs-on auto|cpu|gpu]
+                                [--window-cache auto|off|on] [--translator-device ""|gpu|cpu]
                                 [--wait-done CAP_S] [--soft-first on|off] [--standin-slider 0|1|2]
                                 [--standin-profile dark|light] [--standin-option NAME=VALUE ...]
                                 [--see-truth] [--see-indicators on|off] [--see-edit] [--editing]
@@ -35,16 +35,19 @@ What runs, all on this computer:
   state folder (TASLATION_STATE_DIR under *--out*: the legal notice dismissed as the tests do, the window in
   English; the reader's capture area 0,85,0,0 as on the owner's browser reader, its top scaled with *--scale*),
   with the real OCR models
-  (TASLATION_MODELS_DIR) and the default translator through the Ollama at *--ollama-url* on this computer -
-  127.0.0.1:11435 by default, a second server of the developer's own; Ollama's usual port 11434, where the person's
-  own server is likely to be, is refused without *--usual-port* - (requests only: it is never started, stopped or
-  set up here; what the window loaded it lets go of at its close, and the end checks /api/ps). *--canned* (or an Ollama that does not answer or lacks the model) answers from a small server of this
-  tool instead ("Line N.", after a load and an answer time like the real model's), which the report says. With
-  *--start-ollama PORT* the window's own starter starts Ollama instead, on that loopback port where nothing may
-  answer, with the environment it chooses for the window's settings (*--ollama-window-cache*): the port it starts on
-  is set to PORT in this process alone, the server is told it by OLLAMA_HOST in this process's environment (with
-  OLLAMA_NOPRUNE: a second server leaves the model store as it is); at the end what the starter chose goes into the
-  report (``server_started``) and the server is stopped as TASlation's own end stops it;
+  (TASLATION_MODELS_DIR) and the default translator served as in a person's session: by the translation engine
+  TASlation starts itself (`llama_server.Engine`, `translate.models.engine_for` in this process, on the scratch state:
+  llama.cpp's server from ``<program folder>\\engine`` on a free loopback port of its own, never 11434), started by the
+  window - its load of the model at the start, or its first request - and stopped by its close and TASlation's end
+  (`llama_server.finish_all`), with the window's settings *--window-cache* (``translator_window_cache``) and
+  *--translator-device* (``translator_device``: "" decides as the window does, "gpu", "cpu"); at the end what the
+  engine served goes into the report (``server_started``: its setup, its start's seconds, the GPU's plan for the
+  session, what TASlation's end said, whether every server it started is gone), and its log - counts and settings, no
+  prompt - is kept as engine.log. *--canned* - or a computer without the engine's program or PLaMo's file, which the
+  report says (``translator``: "canned (no translation program here)", "canned (no PLaMo file here)") - has a canned
+  engine serve instead (`tools/canned_engine.py`: a small server of this tool's answering "Line N." after an answer
+  time, its first start after a load time like the real model's; the model and the program taken for installed, so
+  that the window starts as with them), and the requests it got go into the report (``canned_requests``);
 * the window sees one window, the stand-in's - found by the process tree this tool started AND the token in its
   title, never by another window's title, which is never read - and the guard (`demo_video.Guard`, keys and
   clicks refused outright): every function that captures, moves, raises or enlarges a window acts on the
@@ -164,15 +167,15 @@ and translated, from which frame (a rest ends at the next turn, or where the dri
 scenario before it); the page jobs and the translator's requests per page, and the gate each request went out under
 (a page started early asks before its frame is confirmed); the requests sent for nothing (a job on a
 frame that was not the sharp one, or one dropped as its frame changed: how long each ran, how long after its job's
-cancel, and when the next request went out and how long that waited at the server, against Ollama's own time for
-it); the lines sent to the translator as they were read (`streaming.LineStream`): how many stood and how many were
-taken back once their unit was read, the requests so thrown away (counted apart from those sent for nothing), how
-long a taken-back lettering stayed on show, and that nothing of one was in the page's lines or on show at its result
-(``streamed_lines``); the jobs on a soft frame whose frame was confirmed, those of them whose confirmation was taken back (while they
-ran, after them), and the jobs on a frame that was not the sharp one with a page unit or a kept line of theirs in the
-cache the window left (must be none where the sharp frame of their page came: each told with its page, how late the
-window captured that sharp frame and why); which capture gave the stand-in's frames (Windows.Graphics.Capture, or
-PrintWindow where it gave none: ``capture_route``); each frame the window judged soft or sharp (`_looks_soft`: the
+cancel, and when the next request went out and how long that waited at the server, against the server's own time for its
+work); the lines sent to the translator as they were read (`streaming.LineStream`): how many stood and how many were
+taken back once their unit was read, the requests so thrown away (counted apart from those sent for nothing), how long a
+taken-back lettering stayed on show, and that nothing of one was in the page's lines or on show at its result
+(``streamed_lines``); the jobs on a soft frame whose frame was confirmed, those of them whose confirmation was taken
+back (while they ran, after them), and the jobs on a frame that was not the sharp one with a page unit or a kept line of
+theirs in the cache the window left (must be none where the sharp frame of their page came: each told with its page, how
+late the window captured that sharp frame and why); which capture gave the stand-in's frames (Windows.Graphics.Capture,
+or PrintWindow where it gave none: ``capture_route``); each frame the window judged soft or sharp (`_looks_soft`: the
 page's own sharp picture's verdict and the viewer's pictures') against what the stand-in drew; the jobs cancelled,
 per scenario (d, the flashes and spinners: none; a job whose page went on at a new size of the stand-in is not one
 cancelled with its page on show, ``resized_away``); overlays left on a page the stand-in had left; that no profile in
@@ -183,8 +186,8 @@ stand-in rested on; the window's role (Reader mode or editing) as it changed; th
 their cancel cost. Into *--out*: report.json
 (with the lines of the rule for a request without an answer and of the backlog's pause for it, ``no_answer``, each silence with what the server answered just then: `LogTap`); stacks.txt
 when a request to the translator stays under way too long (`watch_stuck`: the threads' stacks, files, lines and
-functions only); with --start-ollama the server's own log, ollama_server.log (no prompt or answer in it); and shots/ -
-pictures of
+functions only); the engine's own log, engine.log (its start, its settings and its counts: no prompt or answer in
+it), when the engine TASlation starts served; and shots/ - pictures of
 TASlation's OWN window only (PrintWindow of its handle, the client area, hidden as it is; never a copy of the screen)
 at chosen moments: they show the sample pages (CC BY-NC) and the model's lettering, for the developer's eyes; delete
 them after.
@@ -193,8 +196,9 @@ there (`page_facts`: rows of the browser's title bar and of the band drawn, the 
 the reading makes of the frame (`reading_facts`: the page units in the area and on the whole frame, their fingerprints'
 distance), numbers only.
 
-At the end: the window closed through its own close, the canned server stopped, the browser's process tree (and
-nothing else) ended, its profile and the scratch state deleted, what the window loaded in Ollama checked gone."""
+At the end: the window closed through its own close, the engine's servers stopped as TASlation's end stops them
+(`llama_server.finish_all`) and checked gone (or the canned engine and its server stopped), the browser's process tree
+(and nothing else) ended, its profile and the scratch state deleted."""
 
 from __future__ import annotations
 
@@ -202,7 +206,6 @@ import argparse
 import contextlib
 import ctypes
 import hashlib
-import http.client
 import importlib
 import json
 import logging
@@ -222,7 +225,6 @@ import traceback
 from collections import Counter
 from ctypes import wintypes
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -239,8 +241,7 @@ BOOK = "Stand-in sample"
 BOOK_UNNAMED = "untitled"  # --book-asked: the name the window begins with, which names no book (the start asks)
 BOOK_ANSWER_S = 1.5  # --book-asked: the start dialog is answered so long after it is on the screen
 PLAMO = "taslation-plamo3-translate-2b"
-USUAL_PORT = 11434  # Ollama's usual port: the person's own server is likely there (refused without --usual-port)
-SPARE_URL = "http://127.0.0.1:11435"  # --ollama-url's default: a second server of the developer's own
+REAL_TRANSLATOR = "real (the engine TASlation starts)"  # report["translator"] of a run the real model translated
 AREA = (0, 85, 0, 0)  # the owner's capture area on the browser reader: the browser's title bar and the band
 TICK_MS = 40  # the director looks this often (the Tk loop)
 OCR_EVERY_S = 0.1
@@ -600,141 +601,127 @@ def synthetic_pages(count: int) -> list[tuple[Path, str]]:
     return [cycle[k % len(cycle)] for k in range(count)]
 
 
-# ---------------------------------------------------------------------------------------------------- the canned model
-class Canned(ThreadingHTTPServer):
-    """Ollama as the window talks to it, with one model, PLaMo's name: /api/version, /api/tags, /api/ps and
-    /api/generate (a warm-up loads it after *load_s*, keep_alive 0 lets it go, a prompt is answered "Line N." after
-    *answer_ms*, streamed as Ollama streams). The prompt is never kept."""
+# ---------------------------------------------------------------------------------------------------- the translator
+def translator_mode(args: argparse.Namespace, models_dir: Path) -> str:
+    """What translates in this run (``report["translator"]``): `REAL_TRANSLATOR` - the engine TASlation starts, as in a
+    person's session -, or the canned engine (`tools/canned_engine.py`): with *--canned*, and where the engine's
+    program (`llama_server.find_engine` under the program's folder, where `translate.models.engine_for` looks for it)
+    or PLaMo's file (`translate.models.model_file` under *models_dir*) is not on this computer, saying which."""
+    from taslation import llama_server
+    from taslation.config import REPO_DIR
+    from taslation.translate import models
 
-    daemon_threads = True
+    if args.canned:
+        return "canned"
+    if llama_server.find_engine(REPO_DIR) is None:
+        return "canned (no translation program here)"
+    if models.model_file(models.PLAMO, models_dir) is None:
+        return "canned (no PLaMo file here)"
+    return REAL_TRANSLATOR
 
-    def __init__(self, load_s: float, answer_ms: int) -> None:
-        super().__init__(("127.0.0.1", 0), _CannedHandler)
-        self.load_s, self.answer_ms = load_s, answer_ms
-        self.loaded = False
-        self.lines = 0
-        self.counts: Counter[str] = Counter()
+
+def engine_url() -> str | None:
+    """The address of the server the window's engine serves now (it changes at every start: asked each time), None
+    when none: the first engine of this process that serves one (`translate.models.engines`)."""
+    from taslation.translate import models
+
+    for engine in models.engines():
+        url = getattr(engine, "url", None)
+        if url:
+            return str(url)
+    return None
+
+
+class EngineWatch:
+    """The engine TASlation starts, watched through the run (`install`, before the window is made): every server it
+    served, as it came to answer (`llama_server.Engine.serve`, `revive`, `restart`; one record a server, again when
+    what it serves changed) - its setup (`Engine.setup`), its start's seconds, its address and its process (its number
+    and its start time, `llama_server.process_info`) -; and the run's end with it (`report`)."""
+
+    def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.port = self.server_address[1]
-        self.url = f"http://127.0.0.1:{self.port}"
-        self.thread = threading.Thread(target=lambda: self.serve_forever(poll_interval=0.05), daemon=True)
-        self.thread.start()
+        self.served: list[dict[str, Any]] = []
+        self.errors: Counter[str] = Counter()  # (what the watch met: type names, never in the app's way)
 
-    def stop(self) -> None:
-        self.shutdown()
-        self.server_close()
+    def install(self) -> None:
+        from taslation import llama_server
 
+        def noted(name: str) -> None:
+            original = getattr(llama_server.Engine, name)
 
-class _CannedHandler(BaseHTTPRequestHandler):
-    server: Canned
+            def call(engine: Any, *a: Any, **k: Any) -> Any:
+                got = original(engine, *a, **k)
+                try:
+                    self.note(engine)
+                except Exception as e:  # noqa: BLE001 - counted, never in the app's way
+                    self.errors[type(e).__name__] += 1
+                return got
 
-    def log_message(self, *args: Any) -> None:
-        pass
+            call.__name__ = name
+            setattr(llama_server.Engine, name, call)
 
-    def _json(self, obj: Any, status: int = 200) -> None:
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        for name in ("serve", "revive", "restart"):
+            noted(name)
 
-    def do_GET(self) -> None:
-        s = self.server
-        s.counts[self.path] += 1
-        if self.path == "/api/version":
-            self._json({"version": "0.0-canned"})
-        elif self.path == "/api/tags":
-            self._json({"models": [{"name": PLAMO + ":latest", "model": PLAMO + ":latest", "size": 1_900_000_000}]})
-        elif self.path == "/api/ps":
-            size = 1_900_000_000
-            self._json({"models": [{"name": PLAMO + ":latest", "model": PLAMO + ":latest", "size": size,
-                                    "size_vram": size}] if s.loaded else []})
-        else:
-            self._json({"error": "not found"}, 404)
+    def note(self, engine: Any) -> None:
+        """What *engine* serves now, when it serves and it is not the last one noted."""
+        from taslation import llama_server
 
-    def do_POST(self) -> None:
-        s = self.server
-        length = int(self.headers.get("Content-Length", "0"))
-        payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-        s.counts[self.path] += 1
-        prompt = bool(payload.get("prompt") or payload.get("messages"))
-        payload.pop("prompt", None)
-        payload.pop("messages", None)
-        if not prompt and payload.get("keep_alive") == 0:
-            s.loaded = False
-            self._json({"model": payload.get("model"), "response": "", "done": True, "done_reason": "unload"})
+        url, pid, setup = engine.url, engine.own_pid, engine.setup()
+        if not url or setup is None:
             return
-        if not s.loaded:
-            time.sleep(s.load_s)
-            s.loaded = True
-        if not prompt:
-            self._json({"model": payload.get("model"), "response": "", "done": True, "done_reason": "load"})
-            return
-        time.sleep(s.answer_ms / 1000.0)
-        with s.lock:
-            s.lines += 1
-            text = f"Line {s.lines}."
-        if self.path == "/api/chat":
-            self._json({"message": {"role": "assistant", "content": text}, "done": True, "done_reason": "stop"})
-            return
-        if not payload.get("stream"):
-            self._json({"response": text, "done": True, "done_reason": "stop", "eval_count": 4})
-            return
-        self.protocol_version = "HTTP/1.1"
-        self.send_response(200)
-        self.send_header("Content-Type", "application/x-ndjson")
-        self.send_header("Transfer-Encoding", "chunked")
-        self.end_headers()
+        info = llama_server.process_info(pid) if pid else None
+        rec = {"setup": setup.to_record(), "start_s": engine.started_s, "url": url, "pid": pid,
+               "started": info.started if info is not None else None}
+        with self.lock:
+            if not self.served or {k: v for k, v in self.served[-1].items() if k != "t"} != rec:
+                self.served.append({"t": now_ms(), **rec})
 
-        def line(obj: Any) -> None:
-            data = (json.dumps(obj) + "\n").encode("utf-8")
-            self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
-            self.wfile.flush()
+    def report(self, state: Path, out: Path) -> dict[str, Any]:
+        """The end of a run with the engine TASlation starts, once the window has closed (``report["server_started"]``):
+        what the engine served last (``setup``: `llama_server.EngineSetup.to_record`, None when it served nothing;
+        ``start_s``: its start's seconds; ``starts``: the servers it served in the run), why the GPU could not be used
+        this session (``gpu_unusable``: `llama_server.gpu_unusable`), the session's plan for the GPU (``gpu_plan``),
+        TASlation's end as the window's own `ui.app.run_app` makes it (``finish``: the lines of
+        `llama_server.finish_all`), and ``stopped``: whether no server the engine served in the run is left running -
+        its process ended and its /health no longer answering (``left``: what is, when one is). The engine's log
+        (``engine.log`` in the scratch state *state*, and the ``engine-N.log`` of a server started beside another)
+        copied into *out* (``engine_log``: the files kept), before the scratch state is deleted."""
+        from taslation import llama_server
+        from taslation.ocr import place
 
-        try:
-            for k in range(0, len(text), 4):
-                line({"response": text[k:k + 4], "done": False})
-            line({"response": "", "done": True, "done_reason": "stop", "eval_count": 4})
-            self.wfile.write(b"0\r\n\r\n")
-            self.wfile.flush()
-        except OSError:
-            pass
-        self.close_connection = True
-
-
-def ollama_get(url: str, path: str, timeout: float = 3.0) -> Any:
-    """GET *path* of the Ollama at *url* (a loopback address): its JSON, None when it does not answer."""
-    host, _, port = url.split("//", 1)[1].partition(":")
-    conn = http.client.HTTPConnection(host, int(port or 80), timeout=timeout)
-    try:
-        conn.request("GET", path)
-        resp = conn.getresponse()
-        return json.loads(resp.read().decode("utf-8")) if resp.status == 200 else None
-    except (OSError, ValueError, http.client.HTTPException):
-        return None
-    finally:
-        conn.close()
-
-
-def ollama_unload(url: str, model: str) -> bool:
-    host, _, port = url.split("//", 1)[1].partition(":")
-    conn = http.client.HTTPConnection(host, int(port or 80), timeout=15)
-    try:
-        conn.request("POST", "/api/generate", body=json.dumps({"model": model, "keep_alive": 0, "stream": False}),
-                     headers={"Content-Type": "application/json"})
-        return conn.getresponse().status == 200
-    except (OSError, http.client.HTTPException):
-        return False
-    finally:
-        conn.close()
-
-
-def loaded_models(url: str) -> list[str] | None:
-    data = ollama_get(url, "/api/ps")
-    if not isinstance(data, dict):
-        return None
-    return sorted(str(m.get("name") or m.get("model") or "") for m in data.get("models") or [])
+        with self.lock:
+            served = [dict(s) for s in self.served]
+        last = served[-1] if served else None
+        plan = place.session()
+        report: dict[str, Any] = {
+            "setup": last["setup"] if last else None, "start_s": last["start_s"] if last else None,
+            "starts": len({(s["pid"], s["started"], s["url"]) for s in served}),
+            "gpu_unusable": llama_server.gpu_unusable(),
+            "gpu_plan": None if plan is None else {
+                "gpu": list(plan.gpu), "cpu": list(plan.cpu), "short_mib": plan.short, "left_mib": plan.left,
+                "why": plan.why, "failed": {p: place.failure(p) for p in place.TO_PROCESSOR if place.failure(p)}}}
+        report["finish"] = llama_server.finish_all()
+        left = []
+        for s in {(s["pid"], s["started"], s["url"]): s for s in served}.values():
+            alive = bool(s["pid"]) and llama_server.same_process(s["pid"], s["started"])
+            said = llama_server.health(s["url"])
+            if alive or said != llama_server.DOWN:
+                left.append({"pid_alive": alive, "health": said})
+        report["stopped"] = not left
+        if left:
+            report["left"] = left
+        kept = []
+        for log in sorted(state.glob("engine*.log")):
+            try:
+                shutil.copyfile(log, out / log.name)
+                kept.append(log.name)
+            except OSError as e:
+                self.errors[f"engine log {type(e).__name__}"] += 1
+        report["engine_log"] = kept
+        if self.errors:
+            report["watch_errors"] = dict(self.errors)
+        return report
 
 
 # ---------------------------------------------------------------------------------------------------- the screens
@@ -1436,13 +1423,15 @@ class LogTap(logging.Handler):
     TEMPLATES = (("the GPU for this session:", "plan"), ("the OCR readers run on the %s (%s", "run_on"),
                  ("the %s failed on the GPU", "failed"), ("where the OCR runs could not be decided", "undecided"))
 
-    # the lines of the rule for a request without an answer (`translate.ollama`, `ollama_start.OllamaStarter.restart`,
+    # the lines of the rule for a request without an answer (`translate.chat`, `llama_server.Engine.restart`,
     # `pipeline.LoadAhead`) and of the backlog's pause for it: fixed words, numbers and a thread's name, never a line
     NO_ANSWER_PREFIXES = ("no answer:", "backlog paused: the translation program", "backlog goes on:")
     # the window's lines of the viewer kept under it (`ui.order`): fixed words and numbers only
     WINDOW_ORDER_PREFIXES = ("window order:",)
 
-    def __init__(self, notes: Notes, url: str | None = None):
+    def __init__(self, notes: Notes, url: Callable[[], str | None] | None = None):
+        """*url*: what gives the address of the server the window's engine serves just then (`engine_url`: it
+        changes at every start), None when no server is to be asked (the canned engine's)."""
         super().__init__(logging.INFO)
         self.notes = notes
         self.url = url
@@ -1456,8 +1445,9 @@ class LogTap(logging.Handler):
         line = {"t": now_ms(), "line": record.getMessage()[:300], "thread": record.threadName}
         with self.notes.lock:
             self.no_answer.append(line)
-        if self.url and "(incident" in line["line"] and ", silence " in line["line"]:
-            threading.Thread(target=lambda: line.__setitem__("server_says", server_says(self.url)),
+        url = self.url
+        if url is not None and "(incident" in line["line"] and ", silence " in line["line"]:
+            threading.Thread(target=lambda: line.__setitem__("server_says", server_says(url())),
                              name="standin-no-answer-probe", daemon=True).start()
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -1582,8 +1572,10 @@ class ServerState:
     """What the translator's server holds after each request, in memory only (the last prompt and its answer, never
     written or printed), so that each request can be told against it: the part of the prompt it shares with what the
     server holds, and where it parts and why (`prompt_replay.why`: "extends", "history cut", "context block", ...);
-    "first after load" after a load or an unload of the model. A main request after a request beside the page's own
-    (asked again, romanised, aside) that would have extended the main one before it is "after <kind>"."""
+    "first after load" after a start or a stop of the engine's server (`stages`: the translator's `_started`). A main
+    request after a request beside the page's own (asked again, romanised, aside) that would have extended the main one
+    before it is "after <kind>". A prompt is taken without PLaMo's beginning-of-sequence text, which a request sends
+    without (the server puts the token in front itself: `llama_http.without_bos`) and a warming step with."""
 
     def __init__(self, notes: Notes):
         import prompt_replay
@@ -1604,9 +1596,11 @@ class ServerState:
     def asked(self, rec: dict[str, Any], prompt: str, answer: str) -> None:
         pr = self.pr
         from taslation.translate import plamo as pl
+        from taslation.translate.llama_http import without_bos
 
         try:
             side = rec.get("side")
+            prompt = without_bos(prompt, pl.BOS)
             cur = pr.Asked(side or "line", pr.shape_of(prompt), answer, None, {})
             with self.lock:
                 prev, main = self.last, self.main
@@ -1655,9 +1649,9 @@ STAGES = (("pipeline", "Pipeline", "process", "process"), ("pipeline", "Pipeline
           ("pipeline", "PageGate", "on_show", "gate_wait"), ("pipeline", "PageWork", "settle", "settle"),
           ("pipeline", "PageFill", "wait", "drafts_wait"), ("pipeline", "LoadAhead", "_run", "load_ahead"),
           ("pipeline", "ReadBeside", "take", "beside_wait"), ("pipeline", "Pipeline", "_measure_slants", "slants"),
-          ("translate.ollama", "OllamaTranslator", "ensure_loaded", "ensure_loaded"),
-          ("translate.plamo", "PlamoTranslator", "warm_up", "warm_up"),
-          ("translate.ollama", "OllamaTranslator", "warm_up", "warm_up"))
+          # (PlamoTranslator has these two of ChatTranslator's: each hooked once, where it is defined)
+          ("translate.chat", "ChatTranslator", "ensure_loaded", "ensure_loaded"),
+          ("translate.chat", "ChatTranslator", "warm_up", "warm_up"))
 SIDES = (("pipeline", "ask_for_missing", "re-ask"), ("pipeline", "ask_again_romanised", "romanised"))
 
 
@@ -1746,22 +1740,24 @@ def stages(notes: Notes, server: ServerState) -> None:
         return out
 
     base.GrowingContext.take = took
-    warm, unload = plamo_mod.PlamoTranslator.warm_up, plamo_mod.PlamoTranslator._unload
+    from taslation.translate import chat as chat_mod
 
-    def warmed(self: Any, *a: Any, **k: Any) -> Any:
-        try:
-            return warm(self, *a, **k)
-        finally:
-            server.reset("load")
+    # the server's state reset where the translator takes it to hold nothing of its own (`ChatTranslator._started`,
+    # which PlamoTranslator has its own of): a server started for it, brought back or started again ("load"), and the
+    # server it served let go of (`release_now`, "unload"); an idle stop of the engine's is met by the start the next
+    # request makes
+    for cls in (chat_mod.ChatTranslator, plamo_mod.PlamoTranslator):
+        started = cls.__dict__.get("_started")
+        if started is None:
+            continue
 
-    def unloaded(self: Any, *a: Any, **k: Any) -> Any:
-        try:
-            return unload(self, *a, **k)
-        finally:
-            server.reset("unload")
+        def reset(self: Any, *a: Any, _started: Callable[..., Any] = started, **k: Any) -> Any:
+            try:
+                return _started(self, *a, **k)
+            finally:
+                server.reset("load" if getattr(self, "_served", False) else "unload")
 
-    warmed._staged = True  # type: ignore[attr-defined]
-    plamo_mod.PlamoTranslator.warm_up, plamo_mod.PlamoTranslator._unload = warmed, unloaded
+        cls._started = reset
 
 
 STUCK_NO_HTTP_S = 20.0  # a request this long under way that has not gone out over HTTP: the threads' stacks written
@@ -1771,36 +1767,38 @@ STUCK_TK_S = 20.0  # the Tk thread this long without a tick of the driver: the s
 PROBE_S = 5.0  # each question the watch asks the server on a dump, on a connection of its own
 
 
+def engine_get(url: str, path: str, timeout: float) -> tuple[int, bytes] | None:
+    """GET *path* of the engine's server at *url* on a connection of its own (`taslation.health.get`: public paths
+    alone, it carries no key): (status, body), None when nothing answers within *timeout* seconds."""
+    from taslation.health import get
+
+    return get(url, path, timeout)
+
+
 def server_says(url: str | None) -> str:
-    """What the server at *url* answers just then, on connections of the watch's own: whether /api/version answers and
-    how fast, and what /api/ps lists (each model's name, its memory on the GPU and when it expires) - to tell a server
-    that answers nothing, one whose model went away and one that answers this but not the window's request."""
+    """What the engine's server at *url* answers just then, on a connection of the watch's own: its /health - ready
+    ("ok"), its model still loading ("loading", 503), another status, or no answer -, and how fast; to tell a server
+    that answers nothing (ended, or stuck) from one that answers this but not the window's request."""
     if not url:
         return "server: not asked"
     t0 = time.monotonic()
     try:
-        version = ollama_get(url, "/api/version", timeout=PROBE_S)
-        t1 = time.monotonic()
-        ps = ollama_get(url, "/api/ps", timeout=PROBE_S)
+        got = engine_get(url, "/health", PROBE_S)
     except Exception as e:  # (the window's network guard, say: the watch goes on)
         return f"server: not asked ({type(e).__name__})"
-    t2 = time.monotonic()
-    said = (f"server: version {version.get('version') if isinstance(version, dict) else 'no answer'} "
-            f"in {round((t1 - t0) * 1000)} ms; ps ")
-    if not isinstance(ps, dict):
-        return said + f"no answer in {round((t2 - t1) * 1000)} ms"
-    models = [f"{m.get('name') or m.get('model')} ({round(int(m.get('size_vram') or 0) / 2 ** 20)} MiB on the GPU, "
-              f"expires {m.get('expires_at')})" for m in ps.get("models") or []]
-    return said + f"{models or 'nothing loaded'} in {round((t2 - t1) * 1000)} ms"
+    ms = round((time.monotonic() - t0) * 1000)
+    if got is None:
+        return f"server: /health no answer in {ms} ms"
+    return f"server: /health {({200: 'ok', 503: 'loading'}).get(got[0], f'status {got[0]}')} in {ms} ms"
 
 
-def watch_stuck(notes: Notes, path: Path, url: str | None = None) -> None:
+def watch_stuck(notes: Notes, path: Path, url: Callable[[], str | None] | None = None) -> None:
     """A thread of the tool's own that writes every thread's stack to *path* (each frame's file, line and function:
     no source line, no value) when a request to the translator has been under way STUCK_NO_HTTP_S without going out
     over HTTP, or STUCK_S at all, or the Tk thread has not ticked for STUCK_TK_S - what a translation that stops
     without an error is found by. STUCK_DUMPS at most, one per such request or silence, each with the requests then
-    under way (their kind, job, age and whether they went out) and what the server at *url* answers then
-    (`server_says`)."""
+    under way (their kind, job, age and whether they went out) and what the server the engine serves then answers
+    (`server_says`; *url* gives its address just then, `engine_url`: None for the canned engine)."""
     dumped: set[int] = set()
     silences: set[float] = set()
 
@@ -1825,7 +1823,7 @@ def watch_stuck(notes: Notes, path: Path, url: str | None = None) -> None:
                      + ", ".join(f"#{r['n']} {r['kind']} job {r['job']} {round((now - r['t']) / 1000)} s"
                                  f"{'' if r['http_t'] else ' (not sent)'}" for r in open_)
                      + (f"; the Tk thread silent {round(time.monotonic() - last_tick)} s" if silent else ""),
-                     server_says(url)]
+                     server_says(url() if url is not None else None)]
             for ident, frame in sys._current_frames().items():
                 lines.append(f"-- thread {names.get(ident, ident)}")
                 lines += [f"   {fs.filename}:{fs.lineno} {fs.name}" for fs in traceback.extract_stack(frame)]
@@ -2441,63 +2439,55 @@ def stalls_report(notes: Notes, rel: Callable[[float | None], float | None]) -> 
                          "drawn": screen(p.get("drawn"))} for p in s["probes"]]} for s in stalls]
 
 
-def keep_server_log(ollama_start: Any, path: Path) -> None:
-    """The Ollama server the window starts (--start-ollama) writes its own log to *path*: what it loads, its slots and
-    its HTTP lines, at Ollama's default level (no prompt and no answer in it: ``OLLAMA_DEBUG_LOG_REQUESTS`` is off),
-    to tell a server that stops answering from a window that stops asking. The rest of the launch as the starter has
-    it (`ollama_start.launch`)."""
-    launch = ollama_start.launch
-
-    def logged(command: list[str], env: dict[str, str] | None = None) -> Any:
-        options: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
-        if env is not None:
-            options["env"] = env
-        try:
-            log = open(path, "ab")
-        except OSError:
-            return launch(command, env)
-        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, shell=False,
-                                cwd=str(Path(command[0]).parent), **options)
-        log.close()  # (the server holds its own handle)
-        ollama_start._launched.append(proc)
-        return proc
-
-    ollama_start.launch = logged
-
-
 def watch_priority(notes: Notes) -> None:
-    """The server TASlation started computing the backlog's work at below-normal priority (`ollama_start.yield_server`,
-    from a step's start) and set back (`unyield_server`, at the next request that is not the backlog's): each, when,
-    and what came of it, for `priority_report`."""
-    from taslation import ollama_start
+    """The server TASlation started computing the backlog's work one priority class lower (`llama_server.Engine`'s
+    ``_yield``, from a step's start, `asking_behind`) and set back (``_unyield``, at the next request that is not the
+    backlog's, `before_request`), or forgotten as lowered when the server it lowered was let go of (``_drop_yield``):
+    each change, when, and what came of it, for `priority_report`. Only what changes is noted - a lowering asked while
+    the server is lowered already (every request of a step asks) is not one; a lowering that could not be made (one
+    another TASlation uses, off Windows) is ("done" false)."""
+    from taslation import llama_server
 
-    lower, back = ollama_start.yield_server, ollama_start.unyield_server
+    Engine = llama_server.Engine
+    lower, back, drop = Engine._yield, Engine._unyield, Engine._drop_yield
 
-    def lowered(url: Any) -> bool:
-        done = lower(url)
-        with notes.lock:
-            notes.priority.append({"t": now_ms(), "kind": "low", "done": bool(done)})
+    def lowered(self: Any) -> bool:
+        was = self._yielded is not None
+        done = lower(self)
+        if not was:
+            with notes.lock:
+                notes.priority.append({"t": now_ms(), "kind": "low", "done": bool(done)})
         return done
 
-    def set_back() -> int:
-        count = back()
-        with notes.lock:
-            notes.priority.append({"t": now_ms(), "kind": "back", "done": int(count)})
-        return count
+    def set_back(self: Any) -> bool:
+        was = self._yielded is not None
+        done = back(self)
+        if was:
+            with notes.lock:
+                notes.priority.append({"t": now_ms(), "kind": "back", "done": int(bool(done))})
+        return done
 
-    ollama_start.yield_server, ollama_start.unyield_server = lowered, set_back
+    def dropped(self: Any) -> None:
+        was = self._yielded is not None
+        drop(self)
+        if was:
+            with notes.lock:
+                notes.priority.append({"t": now_ms(), "kind": "dropped", "done": 0})
+
+    Engine._yield, Engine._unyield, Engine._drop_yield = lowered, set_back, dropped
 
 
 def priority_report(notes: Notes, rel: Callable[[Any], Any]) -> dict[str, Any]:
     """The backlog's requests computed low, and none of anyone else's: the spans in which the server was lowered (from
-    a lowering to the next setting back), the backlog's requests begun in one, and every other request computed wholly
-    in one (it was not set back before it went out: `ollama_start.before_request`)."""
+    a lowering to the next setting back, or to the end of the server it lowered), the backlog's requests begun in one,
+    and every other request computed wholly in one (it was not set back before it went out:
+    `llama_server.Engine.before_request`)."""
     spans: list[tuple[float, float]] = []
     since: float | None = None
     for p in notes.priority:
         if p["kind"] == "low" and p["done"] and since is None:
             since = p["t"]
-        elif p["kind"] == "back" and since is not None:
+        elif p["kind"] in ("back", "dropped") and since is not None:
             spans.append((since, p["t"]))
             since = None
     if since is not None:
@@ -2529,7 +2519,8 @@ def install(notes: Notes, args: argparse.Namespace, guard: Any, viewer_infos: Ca
     from taslation import linememo
     from taslation import pipeline as pipeline_mod
     from taslation.ocr import place
-    from taslation.translate import ollama as ollama_mod
+    from taslation.translate import chat as chat_mod
+    from taslation.translate import llama_http
     from taslation.translate import plamo as plamo_mod
     from taslation.ui import app as app_mod
     from taslation.ui import live
@@ -2782,15 +2773,6 @@ def install(notes: Notes, args: argparse.Namespace, guard: Any, viewer_infos: Ca
         if hasattr(App, name):
             setattr(App, name, step_call(notes, name, getattr(App, name)))
 
-    def counted(cls: Any, name: str, note: Callable[[str], None]) -> None:
-        original = cls.__dict__[name]
-
-        def call(self: Any, *a: Any, **k: Any) -> Any:
-            note(f"{cls.__name__}.{name}")
-            return original(self, *a, **k)
-
-        setattr(cls, name, call)
-
     def requested(cls: Any, name: str) -> None:  # a request to the translator: its begin, its end and how it ended
         original = cls.__dict__[name]
 
@@ -2810,72 +2792,72 @@ def install(notes: Notes, args: argparse.Namespace, guard: Any, viewer_infos: Ca
         setattr(cls, name, call)
 
     requested(plamo_mod.PlamoTranslator, "_generate")
-    requested(ollama_mod.OllamaTranslator, "_chat")
+    requested(chat_mod.ChatTranslator, "_chat")
     server = ServerState(notes)
-    stream_once = ollama_mod.OllamaTranslator._stream_once
 
-    def streamed(self: Any, path: str, payload: dict[str, Any], *a: Any, **k: Any) -> Any:
-        # the HTTP exchange of a request noted (`requested`): when it went out, when it ended, the server's time for
-        # it (Ollama's total_duration, the model's load in it) and the model's own work in it (the load, the prompt,
-        # the answer), so that a wait at the server shows: Ollama counts a request queued behind another in its
-        # total_duration (a short request sent beside a long one: total 3164 ms, work 57 ms)
+    def served_stats(rec: dict[str, Any], stats: Any, answer: Any = None) -> None:
+        # the server's counts of a request (`llama_http.Answer.stats`, in Ollama's keys and units: nanoseconds) noted:
+        # its time as the client measured it from the sending to the last object (total_duration: a wait for the
+        # server's slot in it), the model's own work in it (the prompt and the answer: no load is in a request now, the
+        # engine is started before it is asked), so that a wait at the server shows; and, streamed, the prompt's
+        # tokens the server computed and took from its cache
+        with contextlib.suppress(TypeError, ValueError, AttributeError):
+            rec["server_ms"] = round(float(stats.get("total_duration") or 0) / 1e6, 1)
+            rec["load_ms"] = 0.0
+            rec["work_ms"] = round(sum(float(stats.get(key) or 0) for key in
+                                       ("prompt_eval_duration", "eval_duration")) / 1e6, 1)
+            rec["prompt_n"] = int(stats.get("prompt_eval_count") or 0)
+            rec["prompt_ms"] = round(float(stats.get("prompt_eval_duration") or 0) / 1e6, 1)
+            rec["answer_n"] = int(stats.get("eval_count") or 0)
+            rec["answer_ms"] = round(float(stats.get("eval_duration") or 0) / 1e6, 1)
+            if answer is not None:
+                rec["computed_n"], rec["cached_n"] = answer.computed, int(answer.cached or 0)
+
+    stream_once = llama_http.Client._stream_once
+
+    def streamed(self: Any, path: str, payload: dict[str, Any], reader: Any, *a: Any, **k: Any) -> Any:
+        # the HTTP exchange of a streamed request noted (`requested`): when it went out, when it ended, and the
+        # server's counts of it (`served_stats`); a raw prompt's (PLaMo's) told against what the server holds, with
+        # the answer as it came (the reader's pieces: what the server holds after a request cancelled too)
         rec = getattr(notes.local, "request", None)
-        if rec is None or not (payload.get("prompt") or payload.get("messages")):
-            return stream_once(self, path, payload, *a, **k)
-        pieces: list[str] = []
-        if a and callable(a[0]):  # (the answer as it came, for what the server holds after a request cancelled)
-            on_text = a[0]
-
-            def kept(piece: str, _on_text: Callable[[str], None] = on_text) -> None:
-                pieces.append(piece)
-                _on_text(piece)
-
-            a = (kept, *a[1:])
+        if rec is None or not isinstance(payload, dict) or not (payload.get("prompt") or payload.get("messages")):
+            return stream_once(self, path, payload, reader, *a, **k)
         rec["http_t"] = now_ms()
-        data: Any = None
+        answer: Any = None
         try:
-            data = stream_once(self, path, payload, *a, **k)
+            answer = stream_once(self, path, payload, reader, *a, **k)
         finally:
             rec["http_end_t"] = now_ms()
             if payload.get("prompt"):
-                answer = (str((data.get("message") or {}).get("content") or "") if isinstance(data, dict)
-                          else "".join(pieces))
-                server.asked(rec, str(payload["prompt"]), answer)
-        with contextlib.suppress(TypeError, ValueError):
-            rec["server_ms"] = round(float(data.get("total_duration") or 0) / 1e6, 1)
-            rec["load_ms"] = round(float(data.get("load_duration") or 0) / 1e6, 1)
-            rec["work_ms"] = round(sum(float(data.get(key) or 0) for key in
-                                       ("load_duration", "prompt_eval_duration", "eval_duration")) / 1e6, 1)
-            rec["prompt_n"] = int(data.get("prompt_eval_count") or 0)
-            rec["prompt_ms"] = round(float(data.get("prompt_eval_duration") or 0) / 1e6, 1)
-            rec["answer_n"] = int(data.get("eval_count") or 0)
-            rec["answer_ms"] = round(float(data.get("eval_duration") or 0) / 1e6, 1)
-        return data
+                text = answer.text if answer is not None else "".join(getattr(reader, "pieces", None) or [])
+                server.asked(rec, str(payload["prompt"]), text)
+        served_stats(rec, answer.stats, answer)
+        return answer
 
-    ollama_mod.OllamaTranslator._stream_once = streamed
-    request_plain = ollama_mod.OllamaTranslator._request
+    llama_http.Client._stream_once = streamed
+    exchange = llama_http.Client._exchange
 
-    def plain(self: Any, path: str, payload: Any = None, *a: Any, **k: Any) -> Any:  # (a request not streamed)
+    def plain(self: Any, path: str, payload: Any = None, *a: Any, **k: Any) -> Any:  # (a request in one piece)
         rec = getattr(notes.local, "request", None)
-        if rec is None or not isinstance(payload, dict) or not payload.get("prompt"):
-            return request_plain(self, path, payload, *a, **k)
+        if rec is None or not isinstance(payload, dict) or not (payload.get("prompt") or payload.get("messages")):
+            return exchange(self, path, payload, *a, **k)
         rec["http_t"] = now_ms()
-        data: Any = None
+        got: Any = None
         try:
-            data = request_plain(self, path, payload, *a, **k)
+            got = exchange(self, path, payload, *a, **k)
         finally:
             rec["http_end_t"] = now_ms()
-            server.asked(rec, str(payload["prompt"]), str((data or {}).get("response") or "")
-                         if isinstance(data, dict) else "")
-        with contextlib.suppress(TypeError, ValueError, AttributeError):
-            rec["server_ms"] = round(float(data.get("total_duration") or 0) / 1e6, 1)
-            rec["prompt_n"] = int(data.get("prompt_eval_count") or 0)
-            rec["prompt_ms"] = round(float(data.get("prompt_eval_duration") or 0) / 1e6, 1)
-            rec["answer_n"] = int(data.get("eval_count") or 0)
-            rec["answer_ms"] = round(float(data.get("eval_duration") or 0) / 1e6, 1)
-        return data
+            obj = got[0] if isinstance(got, tuple) and got and isinstance(got[0], dict) else None
+            if payload.get("prompt"):
+                server.asked(rec, str(payload["prompt"]), str(obj.get("content") or "") if obj is not None else "")
+        if obj is not None:
+            made = llama_http.chat_answer if path == llama_http.CHAT_PATH else llama_http.completion_answer
+            with contextlib.suppress(TypeError, ValueError, AttributeError):
+                answer = made(obj, elapsed_s=got[1])
+                served_stats(rec, answer.stats, answer)
+        return got
 
-    ollama_mod.OllamaTranslator._request = plain
+    llama_http.Client._exchange = plain
     warm_step = getattr(plamo_mod.PlamoTranslator, "_warm_step", None)
     if warm_step is not None:
         def warmed(self: Any, prompt: str, _step: Callable[..., Any] = warm_step) -> Any:
@@ -2922,20 +2904,24 @@ def install(notes: Notes, args: argparse.Namespace, guard: Any, viewer_infos: Ca
                     notes.cancelled(now_ms())
 
         setattr(App, name, cancelling)
-    counted(plamo_mod.PlamoTranslator, "warm_up", notes.warmup)
-    counted(ollama_mod.OllamaTranslator, "warm_up", notes.warmup)
-    for cls in (plamo_mod.PlamoTranslator, ollama_mod.OllamaTranslator):  # a load or a warm-up of the model: its span
-        if "warm_up" not in vars(cls):
-            continue
+    ensure_turn = chat_mod.ChatTranslator._ensure_loaded
 
-        def load(self: Any, *a: Any, _original: Callable[..., Any] = vars(cls)["warm_up"], **k: Any) -> Any:
-            notes.load_begin()
-            try:
-                return _original(self, *a, **k)
-            finally:
-                notes.load_end()
+    def loading(self: Any, *a: Any, **k: Any) -> Any:
+        # a load of the model - the engine's server started for the translator (`ensure_loaded`'s turn come with
+        # nothing served for its launch: the window's load at the start, a page's, one after an idle stop) -: counted
+        # (``warm_ups``: by the translator's class, with the page job and its gate then) and its span (``loads``)
+        engine, launch = getattr(self, "engine", None), getattr(self, "launch", None)
+        starting = engine is not None and launch is not None and not engine.serving(launch)
+        if not starting:
+            return ensure_turn(self, *a, **k)
+        notes.warmup(f"{type(self).__name__}.load")
+        notes.load_begin()
+        try:
+            return ensure_turn(self, *a, **k)
+        finally:
+            notes.load_end()
 
-        cls.warm_up = load
+    chat_mod.ChatTranslator._ensure_loaded = loading
     real_owner = live.foreground_owner
 
     def owner(hwnd: int, viewer: int, *a: Any, **k: Any) -> str:
@@ -4292,9 +4278,9 @@ def soft_frames_at_end(jobs: list[dict[str, Any]], turns: list[dict[str, Any]], 
 
 
 def server_wait(r: dict[str, Any]) -> int | None:
-    """How long a request waited beyond the model's work for it (its HTTP exchange less Ollama's load, prompt and
-    answer durations; not less its total_duration, which takes in a wait behind another request): the wait for the
-    server, the server's own handling, and the way to it and back."""
+    """How long a request waited beyond the model's work for it (its HTTP exchange less the server's prompt and answer
+    times; not less its total_duration, which takes in a wait behind another request): the wait for the server's slot,
+    the server's own handling, and the way to it and back."""
     if r.get("http_t") is None or r.get("http_end_t") is None or not r.get("work_ms"):
         return None
     return round(r["http_end_t"] - r["http_t"] - r["work_ms"])
@@ -4902,41 +4888,25 @@ def run(args: argparse.Namespace) -> int:
         raise SystemExit("neither Chrome nor Edge is installed here")
     report["browser"] = found[0]
 
-    url = args.ollama_url.rstrip("/")
-    canned: Canned | None = None
-    ps_before: list[str] | None = None
-    mode = "canned" if args.canned else "real"
-    if args.start_ollama:  # the server TASlation starts, on a port of its own (see `parse`)
-        url = f"http://127.0.0.1:{args.start_ollama}"
-        if ollama_get(url, "/api/version") is not None:
-            raise SystemExit(f"something answers at {url} already: --start-ollama needs a port where nothing does")
-        os.environ["OLLAMA_HOST"] = f"127.0.0.1:{args.start_ollama}"
-        os.environ["OLLAMA_NOPRUNE"] = "1"
-        mode, ps_before = "real (the server TASlation starts)", []
-    elif not args.canned:
-        tags = ollama_get(url, "/api/tags")
-        names_there = [str(m.get("name", "")) for m in (tags or {}).get("models", [])] if isinstance(tags, dict) else []
-        if not any(n.split(":")[0] == PLAMO for n in names_there):
-            mode = "canned (Ollama did not answer, or has no PLaMo)"
-        else:
-            ps_before = loaded_models(url)
-    if not mode.startswith("real"):
-        canned = Canned(args.canned_load_s, args.canned_ms)
-        url = canned.url
-    report["translator"] = mode
-    report["ollama_loaded_before"] = ps_before
-
     sys.path.insert(0, str(ROOT))
     import taslation
     from taslation.capture import enable_dpi_awareness
 
     if not Path(taslation.__file__).resolve().is_relative_to(ROOT):
         raise SystemExit(f"taslation comes from {taslation.__file__}, not from {ROOT}: set PYTHONPATH")
-    if args.start_ollama:
-        from taslation import ollama_start
+    # what translates: the engine TASlation starts (made by the window as in a person's session, `run_app`), or the
+    # canned engine of this tool's own (`translator_mode`), its server made here and stopped at the end
+    mode = translator_mode(args, Path(models))
+    canned: Any = None
+    engine_watch: EngineWatch | None = None
+    if mode != REAL_TRANSLATOR:
+        import canned_engine
 
-        ollama_start.DEFAULT_PORT = args.start_ollama  # (this process alone: the port its starter starts Ollama on)
-        keep_server_log(ollama_start, out / "ollama_server.log")
+        canned = canned_engine.CannedEngine(canned_engine.CannedServer(args.canned_ms), load_s=args.canned_load_s)
+    else:
+        engine_watch = EngineWatch()
+        engine_watch.install()
+    report["translator"] = mode
     enable_dpi_awareness()
     monitors = Monitors()
     standin_rect, app_rect = monitors.places()
@@ -4996,24 +4966,24 @@ def run(args: argparse.Namespace) -> int:
         if start_tab is not None:  # (the other tab shown now, before the window starts: found by its title before)
             report["standin_start_tab_shown"] = start_other_tab(browser, standin_dir)
         report["browser_start"] = dict(browser.start_facts)
-        report["run"] = run_app(args, report, browser, hwnd, ready, segments, out, standin_dir, url, app_rect,
+        report["run"] = run_app(args, report, browser, hwnd, ready, segments, out, standin_dir, canned, app_rect,
                                 narrow_rect, mode)
     except Exception as e:  # noqa: BLE001 - said (its type and where, no value), then everything is closed
         traceback.print_exc()
         report["run"] = {"failed": f"{type(e).__name__} in the driver{_where(e)}"}
         report.setdefault("browser_start", dict(browser.start_facts))  # (a window that came not even started again)
     finally:
-        if canned is not None:
-            canned.stop()
-            report["canned_requests"] = dict(canned.counts)
+        if canned is not None:  # (the window has closed: the canned engine ends, its server stops)
+            canned.finish()
+            canned.server.stop()
+            report["canned_requests"] = dict(canned.server.counts)
         closed = browser.close()
-    if args.start_ollama:
-        report["server_started"] = stop_started(url, state)
+    if engine_watch is not None:  # (the window has closed: TASlation's end, as its own run_app makes it)
+        report["server_started"] = engine_watch.report(state, out)
     run_ = report.get("run") or {}
     keep = run_.get("failed") or run_.get("frame_stalls") or run_.get("no_answer") or (out / "stacks.txt").exists()
     report["analysis"] = keep_analysis(state, out)  # (the session's analysis log, before the state folder goes)
-    report["cleanup"] = cleanup(report, closed, state, standin_dir, mode, url if mode == "real" else "", ps_before,
-                                out / "app_log" if keep else None)
+    report["cleanup"] = cleanup(report, closed, state, standin_dir, out / "app_log" if keep else None)
     path = out / "report.json"
     path.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     print_table(report, path)
@@ -5067,29 +5037,6 @@ def start_other_tab(browser: sv.StandinBrowser, standin_dir: Path, seconds: floa
             return True
         time.sleep(0.05)
     return False
-
-
-def stop_started(url: str, state: Path) -> dict[str, Any]:
-    """``--start-ollama``, once the window has closed: what TASlation's starter chose for the server it started
-    (`ollama_start.setup_of`), the models still loaded in it (none: the window let go of its model), and the server
-    stopped as TASlation's own end stops it (`ollama_start.finish_all`; the scratch state still holds its record)."""
-    from taslation import ollama_start
-    from taslation.ocr import place
-
-    setup = ollama_start.setup_of(url, state)
-    plan = place.session()
-    out: dict[str, Any] = {"setup": setup.to_record() if setup is not None else None,
-                           "gpu_plan": None if plan is None else {
-                               "gpu": list(plan.gpu), "cpu": list(plan.cpu), "short_mib": plan.short,
-                               "left_mib": plan.left, "why": plan.why,
-                               "failed": {p: place.failure(p) for p in place.TO_PROCESSOR if place.failure(p)}},
-                           "loaded_at_close": loaded_models(url)}
-    mine = [m for m in out["loaded_at_close"] or [] if m.split(":")[0] == PLAMO]
-    if mine:
-        out["unloaded_by_driver"] = [ollama_unload(url, m) for m in mine]
-    out["finish"] = ollama_start.finish_all()
-    out["stopped"] = ollama_get(url, "/api/version") is None
-    return out
 
 
 # ---------------------------------------------------------------------------------------------------- the turns
@@ -5186,8 +5133,10 @@ class FollowWatch:
 
 
 def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.StandinBrowser, hwnd: int,
-            ready: dict[str, str], segments: list[Segment], out: Path, standin_dir: Path, url: str,
+            ready: dict[str, str], segments: list[Segment], out: Path, standin_dir: Path, canned: Any,
             app_rect: tuple[int, int, int, int], narrow_rect: tuple[int, int, int, int], mode: str) -> dict[str, Any]:
+    """The window run on the stand-in (*canned*: the canned engine that serves its translators, `canned_engine`; None:
+    the engine TASlation starts, made by the window itself, `translate.models.engine_for`)."""
     import demo_video
 
     from taslation import errorlog, netguard
@@ -5199,8 +5148,14 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
 
     # every module in place before the guard replaces what they import
     from taslation import frames, pipeline  # noqa: F401
-    from taslation.ui import jobs, live, trouble, viewers  # noqa: F401
+    from taslation.ui import jobs, live, model_switch, trouble, viewers  # noqa: F401
     from taslation.ui.dialogs import caches, start  # noqa: F401
+
+    if canned is not None:  # (the canned engine serves every translator; its model and program taken for there)
+        import canned_engine
+
+        canned_engine.use(canned)
+        canned_engine.as_installed()
 
     guard = demo_video.Guard(hwnd)
     other_first = bool(getattr(args, "standin_start_tab", None)) and hwnd == browser.hwnd  # (no token in its title)
@@ -5238,7 +5193,8 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     patched = install(notes, args, guard, viewer_infos)
     follow = FollowWatch(getattr(args, "follow_turns", "keys") == "keys")
     follow.install()
-    watch_stuck(notes, out / "stacks.txt", url)
+    asks = engine_url if canned is None else None  # (where a silence's look asks: the engine's server just then)
+    watch_stuck(notes, out / "stacks.txt", asks)
     watch_frames(notes, hwnd, os.getpid(), out / "stacks.txt", standin_pids=lambda: {pid, *browser.tree})
     watch_input(notes)
     state = demo_video.scratch_state()
@@ -5257,16 +5213,17 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     profiles = Profiles(state / "profiles.json")
     profiles.set_margins(info, area)
     settings = Settings(state_dir=state, ui_language="en", target_language="English", ui_scale=args.scale,
-                        models_dir=Path(os.environ["TASLATION_MODELS_DIR"]), ollama_url=url,
-                        ocr_runs_on=args.ocr_runs_on, ollama_window_cache=args.ollama_window_cache,
-                        ollama_num_gpu=args.ollama_num_gpu,
+                        models_dir=Path(os.environ["TASLATION_MODELS_DIR"]), ocr_runs_on=args.ocr_runs_on,
+                        translator_window_cache=args.window_cache, translator_device=args.translator_device,
                         see_through_indicators=getattr(args, "see_indicators", "on") == "on",
                         follow_turns=getattr(args, "follow_turns", "keys"))
     settings.validate()
     errorlog.setup(settings)
-    tap = LogTap(notes, url if mode.startswith("real") else None)
+    tap = LogTap(notes, asks)
     logging.getLogger().addHandler(tap)
-    netguard.install(settings.ollama_port)  # nothing but the translator's port on this computer, as the window has it
+    # nothing but the port of the translation engine's server on this computer, as the window has it (none until the
+    # engine has one: `netguard.follow_port`)
+    netguard.install()
     front_before = int(ctypes.windll.user32.GetForegroundWindow() or 0)  # (read only: who is in front before the start)
     import standin_seethrough
 
@@ -6170,11 +6127,12 @@ def rested_pages(rows: list[dict[str, Any]]) -> int:
     return len(pages)
 
 
-def cleanup(report: dict[str, Any], closed: dict[str, Any], state: Path, standin_dir: Path, mode: str, url: str,
-            ps_before: list[str] | None, keep_log_in: Path | None = None) -> dict[str, Any]:
+def cleanup(report: dict[str, Any], closed: dict[str, Any], state: Path, standin_dir: Path,
+            keep_log_in: Path | None = None) -> dict[str, Any]:
     """What the state holds at the end (any turn times a profile keeps - none -, the pages in the cache, the log's
-    errors), read before it goes; the scratch folders deleted; what the window loaded in Ollama checked gone (and let
-    go of if not). *keep_log_in*: the app's log copied there first (`keep_app_log`)."""
+    errors), read before it goes; the scratch folders deleted (``state_deleted``, ``standin_folder_deleted``; the
+    engine's servers were stopped and its log kept before it, `EngineWatch.report`). *keep_log_in*: the app's log
+    copied there first (`keep_app_log`)."""
     out: dict[str, Any] = {"browser": closed}
     try:
         from taslation.cache import CacheStore
@@ -6196,13 +6154,6 @@ def cleanup(report: dict[str, Any], closed: dict[str, Any], state: Path, standin
     out["log"] = log_facts(state)
     if keep_log_in is not None:
         out["app_log_kept"] = keep_app_log(state, keep_log_in)
-    if url:
-        after = loaded_models(url)
-        out["ollama_loaded_after_close"] = after
-        mine = [m for m in (after or []) if m.split(":")[0] == PLAMO and m not in (ps_before or [])]
-        if mine:
-            out["unloaded_by_driver"] = [ollama_unload(url, m) for m in mine]
-            out["ollama_loaded_at_end"] = loaded_models(url)
     root = logging.getLogger()
     for handler in list(root.handlers):  # the app's log file in the scratch state, let go so that it can go
         name = getattr(handler, "baseFilename", "")
@@ -6493,33 +6444,26 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                     help="the display scale the stand-in's browser draws at, and TASlation's text size (1 to 3)")
     ap.add_argument("--cancel-soft-ms", type=int, default=700,
                     help="scenario x: how long the screens of little text stay soft")
-    ap.add_argument("--canned", action="store_true", help="the canned translator, not the Ollama on this computer")
-    ap.add_argument("--ollama-url", default=SPARE_URL,
-                    help="the Ollama the window asks, on this computer (default: 127.0.0.1:11435, a second server of "
-                         "the developer's own, set up otherwise, never started or stopped here; Ollama's usual port "
-                         "11434 only with --usual-port)")
-    ap.add_argument("--usual-port", action="store_true",
-                    help="Ollama's usual port 11434 is meant (--ollama-url, --start-ollama): the server there is "
-                         "likely the person's own, so it is refused without this")
+    ap.add_argument("--canned", action="store_true",
+                    help="the canned engine (tools/canned_engine.py: \"Line N.\" after --canned-ms), not the engine "
+                         "TASlation starts; also where the engine's program or PLaMo's file is not on this computer")
     ap.add_argument("--ocr-runs-on", default="auto", choices=("auto", "cpu", "gpu"),
                     help="the setting ocr_runs_on of the window (default: the app's, auto)")
-    ap.add_argument("--ollama-num-gpu", default="",
-                    help="the setting ollama_num_gpu of the window (default: empty, the server decides; 0: the model "
-                         "on the processor only - with CUDA_VISIBLE_DEVICES=-1 and --ocr-runs-on cpu, a computer "
-                         "without a GPU)")
-    ap.add_argument("--start-ollama", type=int, metavar="PORT",
-                    help="the window's own starter starts Ollama on this loopback port, where nothing answers (instead "
-                         "of --ollama-url), with the environment it chooses; stopped at the end")
-    ap.add_argument("--ollama-window-cache", default="auto", choices=("auto", "off", "on"),
-                    help="the setting ollama_window_cache of the window (default: the app's, auto)")
+    ap.add_argument("--translator-device", default="", choices=("", "gpu", "cpu"),
+                    help="the setting translator_device of the window (default: empty, the window decides - the GPU "
+                         "where there is one and the start's judgement keeps the model there; cpu: the model on the "
+                         "processor only - with CUDA_VISIBLE_DEVICES=-1 and --ocr-runs-on cpu, a computer without a "
+                         "GPU)")
+    ap.add_argument("--window-cache", default="auto", choices=("auto", "off", "on"),
+                    help="the setting translator_window_cache of the window (default: the app's, auto)")
     ap.add_argument("--gpu-short-answer", default="processor",
                     choices=("processor", "quit", "none"),
                     help="the start's dialog on the GPU's memory, when the window shows it (the card short for "
                          "everything at the start): answered through the window's own object with this (default: "
                          "start on the processor; none: left open), no input to the computer; noted in the report "
                          "(gpu_start)")
-    ap.add_argument("--canned-ms", type=int, default=350, help="the canned translator's answer time per line")
-    ap.add_argument("--canned-load-s", type=float, default=5.0, help="the canned translator's load time")
+    ap.add_argument("--canned-ms", type=int, default=350, help="the canned engine's answer time per request")
+    ap.add_argument("--canned-load-s", type=float, default=5.0, help="the canned engine's first start's time")
     ap.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
     ap.add_argument("--seed", type=int, default=1, help="the stand-in's draws (soft times, waits)")
     ap.add_argument("--series", type=int, default=1, help="the dataset's series, by its place in the sorted list")
@@ -6680,24 +6624,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     args = ap.parse_args(argv)
     if args.soft_first is None:
         args.soft_first = "off" if args.standin_profile else "on"
-    if not args.usual_port:
-        if args.start_ollama == USUAL_PORT:
-            ap.error(f"--start-ollama {USUAL_PORT} is Ollama's usual port (the person's own server is likely there): "
-                     "give a spare one, or add --usual-port if that is meant")
-        if url_port(args.ollama_url) == USUAL_PORT and not args.start_ollama:
-            ap.error(f"--ollama-url on port {USUAL_PORT} is Ollama's usual port (the person's own server is likely "
-                     "there): give another, or add --usual-port if that is meant")
     return args
-
-
-def url_port(url: str) -> int | None:
-    """The port of an http address (None when it has none, or is not one)."""
-    from urllib.parse import urlsplit
-
-    try:
-        return urlsplit(url).port
-    except ValueError:
-        return None
 
 
 def main(argv: list[str] | None = None) -> int:

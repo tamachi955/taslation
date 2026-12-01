@@ -4,19 +4,18 @@ Helpers of the GPU computer's checks on GitHub's runners (.github/workflows/gpu-
 
 What a job's summary gives besides the tools' own reports (the machine, the screen, the times of the run, the sizes of
 the caches) goes to facts.json in the checks' folder (RUNNER_TEMP\gpu-checks), which goes into the job's artifact: the
-runner's own figures, nothing of a person and nothing of the dataset. Ollama comes from its own release on GitHub: the
-release's standalone files (ollama-windows-amd64.zip: ollama.exe and its libraries, what its installer puts in the
-same folder, without the tray app, which TASlation never starts), checked against the digests published for it and
-unpacked where the installer puts them, %LOCALAPPDATA%\Programs\Ollama, where TASlation looks for ollama.exe.
+runner's own figures, nothing of a person and nothing of the dataset. The translation program and the translation
+model are installed by setup_models.py, as install.ps1 installs them (the workflow's steps); what is read here is only
+what they pin (engine-pin.json, taslation\translate\models.py), for the caches' keys, and what was installed (the
+engine folder's stamp), for the facts. Nothing here downloads or starts a program.
 #>
 Set-StrictMode -Version 3.0
 
 $ChecksDir = Join-Path $env:RUNNER_TEMP 'gpu-checks'
 $null = New-Item -ItemType Directory -Force -Path $ChecksDir
 $FactsFile = Join-Path $ChecksDir 'facts.json'
-$OllamaHome = Join-Path $env:LOCALAPPDATA 'Programs\Ollama'  # where Ollama's installer puts it (TASlation looks there)
-$OllamaZip = 'ollama-windows-amd64.zip'
-$OllamaApi = 'https://api.github.com/repos/ollama/ollama/releases'
+# where setup_models.py --engine puts the translation program
+$EngineDir = Join-Path $(if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE } else { $PWD.Path }) 'engine'
 $ProgressPreference = 'SilentlyContinue'  # (Invoke-WebRequest's progress bar slows a large download down)
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
@@ -158,101 +157,32 @@ function Get-MachineFacts {
     }
 }
 
-# Ollama's release *Asked* on GitHub ("latest", or a tag such as v0.40.17), read through GitHub's API (a lookup, nothing
-# is sent): its tag, and the standalone zip's address, size and the SHA-256 GitHub gives for it ($null when it gives
-# none).
-function Resolve-OllamaRelease([string]$Asked) {
-    if ($Asked -ne 'latest' -and $Asked -notmatch '^v\d+\.\d+\.\d+$') {
-        throw "ollama_version is 'latest' or a tag such as v0.40.17, not '$Asked'"
-    }
-    $headers = @{ Accept = 'application/vnd.github+json' }
-    if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
-    $uri = $(if ($Asked -eq 'latest') { "$OllamaApi/latest" } else { "$OllamaApi/tags/$Asked" })
-    $release = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 60
-    $tag = "$($release.tag_name)"
-    if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Ollama's release has the tag '$tag'" }
-    $asset = @($release.assets | Where-Object { $_.name -eq $OllamaZip }) | Select-Object -First 1
-    if (-not $asset) { throw "Ollama's release $tag has no $OllamaZip" }
-    $digest = $null
-    if (($asset.PSObject.Properties.Name -contains 'digest') -and "$($asset.digest)" -match '^sha256:([0-9a-fA-F]{64})$') {
-        $digest = $Matches[1].ToLowerInvariant()
-    }
-    $sums = @($release.assets | Where-Object { $_.name -eq 'sha256sum.txt' }) | Select-Object -First 1
-    return [ordered]@{ tag = $tag; url = "$($asset.browser_download_url)"; size = [long]$asset.size; digest = $digest
-                       sums_url = $(if ($sums) { "$($sums.browser_download_url)" } else { $null }) }
+# The translation program's pin (engine-pin.json in the checkout, the one file that names it, as install.ps1 and
+# setup_models.py read it): its release's tag, checked to be one of llama.cpp's (b and a number).
+function Get-EnginePin([string]$Path = 'engine-pin.json') {
+    $pin = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+    $tag = "$($pin['tag'])"
+    if ($tag -notmatch '^b\d+$') { throw "engine-pin.json names the release '$tag', not one of llama.cpp's" }
+    if (-not $pin['variants'] -or -not $pin['variants']['cpu']) { throw 'engine-pin.json has no cpu variant' }
+    return [ordered]@{ tag = $tag }
 }
 
-# Ollama's standalone files of *Release* (Resolve-OllamaRelease) downloaded and checked - against *Pinned* (the SHA-256
-# the workflow fixes for its pinned release, when this is that release), the digest GitHub gives for the file, and the
-# release's sha256sum.txt where it lists the file; one of them at least, else nothing is unpacked - and unpacked into
-# Ollama's folder. Nothing of Ollama is started.
-function Install-OllamaFiles($Release, [string]$Pinned) {
-    $dir = Join-Path $env:RUNNER_TEMP 'ollama-download'
-    $null = New-Item -ItemType Directory -Force -Path $dir
-    $zip = Join-Path $dir $OllamaZip
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    Invoke-WebRequest -Uri $Release.url -OutFile $zip -TimeoutSec 1800
-    $download_s = [math]::Round($clock.Elapsed.TotalSeconds, 1)
-    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    $checked = @()
-    $wanted = [ordered]@{ pinned = $Pinned; github = $Release.digest }
-    if ($Release.sums_url) {
-        $sums = "$((Invoke-WebRequest -Uri $Release.sums_url -TimeoutSec 60).Content)"
-        $line = @($sums -split "`r?`n" | Where-Object { $_ -match ('^\s*[0-9a-fA-F]{64}\s+\*?(\S*/)?' + [regex]::Escape($OllamaZip) + '\s*$') }) | Select-Object -First 1
-        if ($line) { $wanted['sha256sum.txt'] = ($line.Trim() -split '\s+')[0].ToLowerInvariant() }
-    }
-    foreach ($name in $wanted.Keys) {
-        if (-not $wanted[$name]) { continue }
-        if ($wanted[$name] -ne $hash) {
-            Remove-Item -LiteralPath $zip -Force
-            throw "$OllamaZip of $($Release.tag) does not match the SHA-256 of $name"
-        }
-        $checked += $name
-    }
-    if (-not $checked) {
-        Remove-Item -LiteralPath $zip -Force
-        throw "no SHA-256 to check $OllamaZip of $($Release.tag) against"
-    }
-    if ((Get-Item -LiteralPath $zip).Length -ne $Release.size) { throw "$OllamaZip is not the size the release gives" }
-    $clock.Restart()
-    if (Test-Path -LiteralPath $OllamaHome) { Remove-Item -LiteralPath $OllamaHome -Recurse -Force }
-    $null = New-Item -ItemType Directory -Force -Path $OllamaHome
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $OllamaHome)
-    $unpack_s = [math]::Round($clock.Elapsed.TotalSeconds, 1)
-    $zip_gb = Get-FolderGB $zip
-    Remove-Item -LiteralPath $zip -Force
-    $exe = Join-Path $OllamaHome 'ollama.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw "$OllamaZip of $($Release.tag) holds no ollama.exe at its top" }
-    return [ordered]@{ tag = $Release.tag; sha256 = $hash; checked_against = $checked; zip_gb = $zip_gb
-                       download_s = $download_s; unpack_s = $unpack_s; program_gb = Get-FolderGB $OllamaHome }
+# PLaMo 3 Translate 2B's pinned SHA-256 (taslation\translate\models.py, `PLAMO`: what setup_models.py checks its file
+# against), read from the source without running it.
+function Get-PlamoPin([string]$Path = 'taslation/translate/models.py') {
+    $source = Get-Content -LiteralPath $Path -Raw -Encoding utf8
+    $m = [regex]::Match($source, '(?ms)^PLAMO = TranslatorModel\(.*?\bsha256="([0-9a-f]{64})"')
+    if (-not $m.Success) { throw "no pinned SHA-256 of PLaMo in $Path" }
+    return $m.Groups[1].Value
 }
 
-# What Ollama is here: its program's version, from the file (the ollama command itself is not run), and its size.
-function Get-OllamaFacts {
-    $exe = Join-Path $OllamaHome 'ollama.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw "no $exe" }
-    return [ordered]@{ version = "$((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)".Trim()
-                       program_gb = Get-FolderGB $OllamaHome }
-}
-
-# The running processes of Ollama's program folder: its server and the model's (llama-server, in lib\ollama).
-function Get-OllamaProcesses {
-    $prefix = $OllamaHome.TrimEnd('\') + '\'
-    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
-    })
-}
-
-# Every process of Ollama's folder stopped (after the translation model's import, before its store is kept). How many.
-function Stop-OllamaProcesses([int]$WatchSeconds = 3) {
-    $stopped = 0
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        foreach ($p in @(Get-OllamaProcesses)) {
-            try { $p.Kill($true); $stopped++ } catch { }
-        }
-        Start-Sleep -Milliseconds 500
-    } while ($clock.Elapsed.TotalSeconds -lt $WatchSeconds)
-    return $stopped
+# What the translation program is here: the release and variant its stamp says (engine-installed.json, which
+# setup_models.py writes; the program itself is not run) and its folder's size. Throws without the program or stamp.
+function Get-EngineFacts([string]$Dir = $EngineDir) {
+    $exe = Join-Path $Dir 'llama-server.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "no $exe" }
+    $stampFile = Join-Path $Dir 'engine-installed.json'
+    if (-not (Test-Path -LiteralPath $stampFile -PathType Leaf)) { throw "no $stampFile" }
+    $stamp = Get-Content -LiteralPath $stampFile -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+    return [ordered]@{ tag = "$($stamp['tag'])"; variant = "$($stamp['variant'])"; program_gb = Get-FolderGB $Dir }
 }

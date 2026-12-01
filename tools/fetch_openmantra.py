@@ -13,10 +13,10 @@ from, when, the archive's SHA-256, the licence and the citation the authors ask 
     python tools/fetch_openmantra.py --force                 # replace what an earlier run put there (only that)
     python tools/fetch_openmantra.py --check                 # counts of a copy already fetched (no network)
 
-Standard library only, and it never imports the application: TASlation itself uses no network but the local Ollama
-server, and this download is the one exception, made here at the developer's request. The downloaded files are
-data: nothing in them is ever run, the JSON is read with the json module only, and only what TASlation needs is
-extracted (annotation.json, LICENSE.md, README.md, images/). Only counts are printed, never the text.
+Standard library only, and it never imports the application: TASlation itself uses no network but its own translation
+engine's server on this computer, and this download is the one exception, made here at the developer's request. The
+downloaded files are data: nothing in them is ever run, the JSON is read with the json module only, and only what
+TASlation needs is extracted (annotation.json, LICENSE.md, README.md, images/). Only counts are printed, never the text.
 """
 
 from __future__ import annotations

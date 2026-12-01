@@ -3,14 +3,14 @@ screen over the stand-in viewer's window - the viewer chooser, TASlation's lette
 panes, Reader mode and editing -, numbered, between a title card and a closing card; every sentence in it follows
 docs/MANUAL.md.
 
-    python tools/intro_video.py record --out SCRATCH/intro.zip [--start-ollama 11435] [--standin-monitor 2]
+    python tools/intro_video.py record --out SCRATCH/intro.zip [--standin-monitor 2]
     python tools/intro_video.py render SCRATCH/intro.zip --out SCRATCH/taslation-intro.gif [--fit]
     python tools/intro_video.py render --sample --out SCRATCH/sample.gif [--frames-png SCRATCH/frames]
 
 ``record`` runs `tools/standin_e2e.py` - its stand-in viewer (a page in a browser window of its own) on the
 OpenMantra sample pages, drawn sharp at once (``--soft-first off``); the real program, OCR models and translator,
-the translator's server started by TASlation's own starter on a port of its own (``--start-ollama``, 11435 by
-default: never the port of an Ollama already running); TASlation starting editing (``--editing``, as it starts for
+the translator's server the one TASlation starts itself, as in a person's session (its engine, on a free loopback
+port of its own, stopped at its end); TASlation starting editing (``--editing``, as it starts for
 a book not chosen for before) and asking for the viewer (``--chooser``), the stand-in remembered in the run's scratch
 state as the viewer chosen before (`remember_viewer`), so that the chooser comes over it with it preselected; its
 guard, scratch state and cleanup - on a scenario of its own (`SCRIPT`: held, one turn, held to the end) and drives
@@ -373,7 +373,6 @@ STANDIN_SIZE = "1500x900"  # the stand-in's window: room for both panes beside a
 STANDIN_MONITOR = 2  # the monitor the stand-in goes on, at the top left of its work area (the primary is 1, the others
 # by their left edge, as standin_e2e numbers them): the primary is the one the person most likely works on
 PLACE_MARGIN = 8  # px round the stand-in's place that no window of another program may meet either, before the start
-RECORD_PORT = 11435  # the translator's server TASlation's starter starts for the run (not the usual 11434)
 FIRST_PAGE = 4  # the sample series' page the stand-in opens on (past its title pages)
 FIRST_PAGE_S = 300.0  # the first page (the models loaded at the start) waited for so long at the most
 PAGE_S = 90.0  # a page turned to, and Edit's page read again, waited for so long at the most
@@ -1644,11 +1643,11 @@ def remember_viewer(state: Path, hwnd: int) -> bool:
 
 def e2e_argv(args: argparse.Namespace, work: Path) -> list[str]:
     """The stand-in run's command line: this tool's scenario, the stand-in sharp at once, its window's size and
-    monitor, the translator's server started on a port of its own, TASlation starting editing and asking for the
-    viewer (its flags last)."""
+    monitor, TASlation starting editing and asking for the viewer (its flags last). No port: the translator is the
+    engine TASlation starts itself (standin_e2e's real mode), on a free port of its own."""
     argv = ["--out", str(work), "--scenario", SCENARIO, "--soft-first", "off", "--standin-size", args.standin_size,
             "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
-            "--first", str(args.first), "--start-ollama", str(args.start_ollama)]
+            "--first", str(args.first)]
     if args.models:
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):  # (looked at as the recording started: `main`)
@@ -1678,9 +1677,7 @@ def record(args: argparse.Namespace) -> int:
         raise SystemExit("--out is a .zip")
     if out.exists():
         raise SystemExit(f"{out} is there already")
-    if int(args.start_ollama) == pv.DEFAULT_PORT:
-        raise SystemExit(f"--start-ollama {pv.DEFAULT_PORT} is Ollama's usual port: give one where nothing answers")
-    work = out.with_name(out.stem + "-run")
+    work =out.with_name(out.stem + "-run")
     if work.exists():
         raise SystemExit(f"{work} is there from a run before: delete it, or give another --out")
     place = clean_place(args)
@@ -1700,6 +1697,15 @@ def record(args: argparse.Namespace) -> int:
     run = RUN = Run(out, args.fps)
     guard = run.guard = ForegroundGuard(run.pids)
     e2e.Director = director_class(e2e)
+    real_mode = e2e.translator_mode
+
+    def real_only(e2e_args: Any, models_dir: Path) -> str:  # (the README's lettering is the real translator's)
+        mode = real_mode(e2e_args, models_dir)
+        if mode != e2e.REAL_TRANSLATOR:  # (decided before the stand-in's browser starts: nothing to close)
+            raise SystemExit(f"the introduction needs the engine TASlation starts: this run's translator is {mode}")
+        return mode
+
+    e2e.translator_mode = real_only
     ss.SeeWatch = watch_class(ss)
     browser_init, browser_close = sv.StandinBrowser.__init__, sv.StandinBrowser.close
     scratch_state = demo_video.scratch_state
@@ -1731,6 +1737,7 @@ def record(args: argparse.Namespace) -> int:
         clear_run_folder(work, args.keep_run)
         raise
     finally:
+        e2e.translator_mode = real_mode
         run.detach()
         guard.undo()
         lock_foreground(False)
@@ -2555,9 +2562,6 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     rec.add_argument("--out", type=Path, required=True,
                      help="the recording (a .zip in a scratch folder: never a repository, never ~/.taslation); the "
                           "run's own scratch folder goes beside it and is deleted at the end")
-    rec.add_argument("--start-ollama", type=int, default=RECORD_PORT, metavar="PORT",
-                     help=f"the loopback port TASlation's starter starts the translator's server on (default "
-                          f"{RECORD_PORT}; one where nothing answers)")
     rec.add_argument("--fps", type=float, default=RECORD_FPS, help="copies of the screen a second while the scenes run")
     rec.add_argument("--standin-size", default=STANDIN_SIZE, metavar="WxH",
                      help="the stand-in's window (room for both panes beside a spread)")

@@ -9,7 +9,8 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 # or, with an NVIDIA GPU, the build install.cmd takes there: whl/cu126 (driver 528.33+), whl/cu130 for Blackwell (580+)
 pip install -e .[dev,backup]
 python setup_models.py --font --fonts   # asks you to agree to the OCR model's licence (non-commercial, CC BY-NC-SA 4.0)
-ollama pull qwen3.5:4b
+python setup_models.py --engine cpu     # the translation program, llama.cpp's server (cuda: its NVIDIA GPU build)
+python setup_models.py --translator-for English   # PLaMo 3 Translate 2B, after you agree to its licence
 taslation doctor
 ```
 
@@ -46,21 +47,24 @@ attachment kept by GitHub, not a file of the repository): `python tools/fetch_op
 inspected and only what is needed is extracted; the provenance goes to `SOURCE.md` there). The application itself
 never reads it. `python tools/openmantra_eval.py` prints numbers only: detection precision, recall and F1 at IoU 0.5,
 the OCR character error rate, chrF of the default model's translation against the professional English, and the share
-of lines the review flags (`--pages 4` for a quick run, `--no-translate` without Ollama); results go to the dataset
-folder's `results/`. It detects with the app's default `detect_model`, "auto" since 0.2.0: on a computer with a CUDA
-GPU and both page models installed its numbers are the layout model's, elsewhere the classical detectors' as before;
+of lines the review flags (`--pages 4` for a quick run, `--no-translate` without the translator); results go to the
+dataset folder's `results/`. It detects with the app's default `detect_model`, "auto" since 0.2.0: on a computer with a
+CUDA GPU and both page models installed its numbers are the layout model's, elsewhere the classical detectors' as
+before;
 `--detect-model off` gives the classical detectors' on any computer, the default of earlier versions. The measurements so far are in
 `docs/OFFLINE_VERIFICATION.md`. Work that uses the dataset cites
 the paper.
 
 ### Comparing two settings fairly
 
-One translation run is one draw. Ollama samples at temperature 0.2, so one early reply shifts the rest of a series
-(about 1.2 chrF of run-to-run SD per series). A chrF
+One translation run is one draw. The model samples at temperature 0.2, so one early reply shifts the rest of a series
+(about 1.2 chrF of run-to-run SD per series, measured with the earlier server). A chrF
 difference between two single runs of about 1 point can be noise alone, and a bootstrap over pages calls it
 significant because the noise moves whole series, not separate pages. To compare two settings (arm A and arm B):
 
-1. Fix the sampling with `--seed S`. It goes to Ollama as `options.seed` (only in the eval; the app sends no seed).
+1. Fix the sampling with `--seed S`. It goes to the server as each request's `seed` (only in the eval; the app sends
+   no seed). A seed draws alike on one server only: a run with the earlier server (Ollama, before 2.0.0) and one with
+   the engine TASlation starts now are two different draws, never a pair.
 2. Repeat with `--runs N` (3 or more). Run k uses seed S + k - 1. Detection and OCR are computed once, and every run's
    numbers are kept in `translation.run_results`.
 3. Compare with `python tools/compare_runs.py a.json b.json`, or `--a a1.json a2.json --b b1.json` to pool several
@@ -367,16 +371,18 @@ request to the next unit's first with the slowest spreads, and the see-through w
 them, how many a second and the shares of the very bytes of the one before, with the pointer still, with the viewer
 in front, within 20 and 40 ms). `tools/screens_read.py` reads screens kept
 on this computer (a measuring session's frames, or any folder of screen pictures) as the window reads them, at their
-own pixel size, with a translator of its own, and prints the same numbers, nothing else. `tools/still_frames.py`
+own pixel size, with a translator of its own (`--engine`: the engine TASlation starts, for the run alone and stopped
+at its end; or `--canned MS`, `tools/canned_engine.py`, answering each line after MS ms), and prints the same
+numbers, nothing else. `tools/still_frames.py`
 counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,
 "Frames of a window standing still"); numbers only, refused beside a running TASlation like the tools above.
 
-Measured on a made-up spread at 1920 x 1032 (21 bubbles a page, 44 crops a unit; GTX 1660 Ti; PLaMo on an Ollama of
-the run's own answering requests of three lines back to back; the unit read on a thread of its own; the computer
-shared with other work then, so the processor's figures vary between runs - CPT 213 to 964 ms a call at normal
-priority):
+Measured with the earlier server on a made-up spread at 1920 x 1032 (21 bubbles a page, 44 crops a unit; GTX 1660 Ti;
+PLaMo on an Ollama of the run's own - before 2.0.0 - answering requests of three lines back to back; the unit read on a
+thread of its own; the computer shared with other work then, so the processor's figures vary between runs - CPT 213 to
+964 ms a call at normal priority):
 
 | A unit's reading | ms | charspot / nar ms a crop | CPT ms a call | a request |
 |---|---|---|---|---|
@@ -423,7 +429,7 @@ translated as the window reads them (MiB):
 
 | Part | Counted before | Counted now | Measured |
 |---|---|---|---|
-| translator (PLaMo, /api/ps 1,955) | 2,100 | 2,070 | 2,056-2,065 |
+| translator (PLaMo; the earlier server's /api/ps 1,955) | 2,100 | 1,970 | 2,056-2,065 (the earlier server); 1,962-1,967 (the engine) |
 | CUDA context | 100 | 100 | 70-77 |
 | readers | 420 | 420 | 311-418 |
 | readers' graphs | 270 | 270 | 178-239 (261-268 on 2026-11-27) |
@@ -431,14 +437,23 @@ translated as the window reads them (MiB):
 | layout model (one input size) | 430 | 360 | 328-340 |
 | this process, the parts at once | 1,900 | 1,830 | 1,976 (LaMa at 768 x 768, the layout model, the readers on three threads) |
 | this process, a page as the pipeline reads it | - | - | 1,153-1,397 |
-| ours (translator and this process) | 4,000 | 3,900 | 3,247-3,453 at a page's peak |
+| ours (translator and this process) | 4,000 | 3,800 | 3,247-3,453 at a page's peak (the earlier server) |
 
-A page took 450-650 MiB less than the sum counts now, but the parts can come at once and then reach it (past it with
+The measured column was taken on 2026-11-28 with the earlier server (Ollama, before 2.0.0, PLaMo at context 8192 with
+a q8_0 KV cache; its /api/ps said 1,955 MiB for the model): those figures are not the engine's and are not compared
+with it. The translator's measured with the engine TASlation starts now (llama.cpp's server, 2026-12-02, the 6 GB card;
+what starting the program with the launch added to the card's used memory, `gpu_room_bench.py --loads`): PLaMo
++1,962 to 1,967 MiB at context 8192 with a q8_0 KV cache, Qwen3.5 4B +3,124 MiB at context 16384; counted now as
+`place.KNOWN_TRANSLATORS` has them, rounded up to 10 MiB (1,970 and 3,130). The other rows are the earlier
+measurement's; the parts in this process do not depend on the server.
+
+A page took 450-650 MiB less than the sum counted then, but the parts can come at once and then reach it (past it with
 LaMa's window at its cap, which no screen up to 1,440 px gave), so the sum stays the bound; only the rounding went:
-the translator's to the next 100 MiB (up to 99 more than any load took) and the fifth added to the layout model's
-peak for inputs not measured (it has one input size), 100 MiB in all. On the 6 GB card every part counted - CPT and
-the graphs too - leaves 1,894 MiB at the peak (1,604 with a screen taller than 1,440 px; the translator counted as the
-engine's launch was measured to add, `place.KNOWN_TRANSLATORS`): everything goes on the GPU at every start, whatever
+the translator's to the next 100 MiB (up to 99 more than any load took; with the engine, to the next 10 MiB) and the
+fifth added to the layout model's peak for inputs not measured (it has one input size), 100 MiB in all. On the 6 GB card
+every part counted - CPT and the graphs too - leaves 1,894 MiB at the peak (1,604 with a screen taller than 1,440 px;
+the translator counted as the engine's launch was measured to add, `place.KNOWN_TRANSLATORS`): everything goes on the
+GPU at every start, whatever
 the desktop holds. A 4 GB card has room with the graphs off and CPT on the processor (566 MiB left at the peak) and
 asks nothing; a card 100 MiB smaller is short by 24 MiB, and asks; Start on the processor then sends the readers there
 too. The figure `gpu_free_mb` on a page's
@@ -466,25 +481,34 @@ same on both).
 
 What the judgement by the card's capacity gives beside the desktop's programs, with the real translator at work while
 made-up spreads are read, and where the card's edge lies with a process holding dummy memory beside it, idle or
-computing (numbers only, TASlation closed, a spare port):
+computing (numbers only, TASlation closed; the translator TASlation's own engine, started in each round's process by
+its first request on a free loopback port with a key of its own and stopped at the round's end by
+`llama_server.finish_all`, its record and log in the tool's temporary state folder; a server a round left running is
+stopped after it, `stop_left`; an Ollama on the computer is never asked anything):
 
-    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --spreads 6 --pages art
-    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --spreads 6 --pages art --tall
-    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --loads 3
-    python tools/gpu_room_bench.py --port 11437 --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
-    python tools/gpu_room_bench.py --port 11437 --rounds B@1600c,T@1600c,B@1600c,T@1600c
+    python tools/gpu_room_bench.py --rounds A,B,A,B,A,B --spreads 6 --pages art
+    python tools/gpu_room_bench.py --rounds A,B,A,B,A,B --spreads 6 --pages art --tall
+    python tools/gpu_room_bench.py --rounds A,B,A,B,A,B --loads 3
+    python tools/gpu_room_bench.py --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
+    python tools/gpu_room_bench.py --rounds B@1600c,T@1600c,B@1600c,T@1600c
 
 (A: CPT on the processor, the rest on the GPU; B: everything on the GPU; L: everything but LaMa; T: the judgement as a
 command settles it; `--pages art` lettering over drawn and toned art, where LaMa erases; `--tall` a 3840 x 2160
 screen, LaMa counted at its tall figure; @MIB a filler process holding that much on the card, c computing on it. Each round in a process of its
 own with its plan settled before any load; per round what the card held before, its
-least free memory over the pages and each program's dedicated and shared memory then, the readers' ms a call beside a
-request or not, the requests' ms to the first piece and the server's prompt time and those that failed, each spread's
-first lettered line, each phase's seconds; `--loads` the translation model's need as `place.KNOWN_TRANSLATORS` was
-measured.)
+least free memory over the pages and each program's dedicated and shared memory then - the roles `ours:engine` the
+round's translation program, `ours:python` the round's process, `ours:other`, `engine:other` a llama-server not the
+tool's, `ollama` an Ollama of the person's own -, the readers' ms a call beside a request or not, the requests' ms to
+the first event of the answer, the prompt's tokens the server computed and those it took from its cache and its
+prompt time (no load time: the load is the program's start, in the round's `engine` record), those that failed, each
+spread's first lettered line, each phase's seconds; `--loads` the translation model's need as
+`place.KNOWN_TRANSLATORS` was measured: the card's used memory as the program starts, its start's seconds and the
+buffers its own log names on the GPU, `log_buffers` - not the earlier server's /api/ps size.)
 
-The rounds behind `CPT_MIB` and the capacity rule (GTX 1660 Ti 6 GB, driver 610.88, Ollama 0.40.19 with q8_0 and the
-full window, torch 2.14.1 cu126, 2026-11-30; the ordinary desktop beside it, 0.8-1.0 GB of the card in other
+The rounds behind `CPT_MIB` and the capacity rule, measured with the earlier server (GTX 1660 Ti 6 GB, driver 610.88,
+Ollama 0.40.19 with q8_0 and the full window - the role then `ours:ollama`, a request's time to its first piece and its
+load time Ollama's own: not compared with the engine's figures -, torch 2.14.1 cu126, 2026-11-30; the ordinary desktop
+beside it, 0.8-1.0 GB of the card in other
 programs' hands; 6 made-up art spreads a round at 1920 x 1080, LaMa 8 windows a spread, all 48 on the GPU; MiB and ms,
 medians of the 6 spreads; the card's least free memory by NVML over the pages; this process's dedicated GPU memory as
 Windows counts it, least and most over the pages, its shared memory 80 and the server's 2,065 dedicated and 302 shared
@@ -738,9 +762,10 @@ rows' languages.
   for every request whether its prompt extends the last request's prompt and answer, and
   where and why it parts from it (the context block, a joined run, a pair changed or gone, the glossary, a cut, a
   request beside the page, a line asked again), with the tokens that then have to be computed again, numbers only.
-  A stand-in model answers with the gold English (no Ollama, about 30 s); `--answers live --url` asks a server of
-  the developer's own instead and adds Ollama's own counters per reason (`--start-ollama PORT`: the server
-  TASlation's own starter starts on a spare port, stopped at the end). `--warm` does after every page
+  A stand-in model answers with the gold English (no server, about 30 s); `--answers live` asks PLaMo itself, served
+  by the engine TASlation starts (on a free loopback port with a key of its own, stopped at the end; its record and log
+  in the state folder, so give `TASLATION_STATE_DIR` a scratch one), and adds the server's own counters per reason -
+  the prompt's tokens it computed and those it held, its prompt and answer times. `--warm` does after every page
   what the window does while the reader reads (`Pipeline.warm_soon`) and says whether the page requests' prompts
   are the very same with it and without it (their number and a digest of them in their order).
 * `tools/make_icon.py` draws the window's icon with Pillow alone.
@@ -756,9 +781,10 @@ rows' languages.
 * `tools/intro_video.py` makes the README's introduction, `docs/media/taslation-intro.gif` (a dev tool, never part
   of a release; the repository holds that GIF again since the program's one mode). `record --out SCRATCH/intro.zip`
   is a run of `tools/standin_e2e.py` on a scenario of its own: the stand-in viewer on OpenMantra pages drawn sharp at
-  once, the real program in English with its lettering over the stand-in and its two side panes, the translator's
-  server started by TASlation's own starter on a port of its own (`--start-ollama`, 11435 by default), a scratch
-  state; TASlation starts editing (`--editing`) and asks for the viewer (`--chooser`), the stand-in remembered in the
+  once, the real program in English with its lettering over the stand-in and its two side panes, the translator the
+  engine TASlation starts (`record` refuses to begin where the translation program or PLaMo's file is missing, so that
+  the README's recording is never made with the canned translator), a scratch state; TASlation starts editing
+  (`--editing`) and asks for the viewer (`--chooser`), the stand-in remembered in the
   scratch state as the viewer chosen before, so that the chooser comes over it with it preselected. It acts eight
   scenes - the viewer chooser answered through its own object, Reader mode checked, a page the stand-in turns by its
   own script filling in, the side panes, the right pane's foot, the list of languages opened and closed with no
@@ -798,11 +824,15 @@ rows' languages.
   (`tools/standin_viewer/`: a local page the browser shows in an app window of its own, with a scratch profile; it
   fetches nothing and turns its pages by its own script: soft first, spreads, black frames, a spinner, a band whose
   cells say the page). The window chooses that window alone (the others are not listed, a guard stops the run when
-  any other is chosen), reads and translates with the real OCR and Ollama's default model (`--canned`: a made-up
-  answerer in its place; the server at `--ollama-url`, 127.0.0.1:11435 by default - a second server of the
-  developer's own -, or one TASlation's own starter starts, `--start-ollama PORT`; Ollama's usual port 11434, where
-  the person's own server is likely to be, is refused by this tool and by `tools/promo_video.py` without
-  `--usual-port`), and the tool writes numbers (the sharp frame to the first request, the first lettered
+  any other is chosen), reads and translates with the real OCR and the default model, served by the engine the window
+  starts itself, as in a person's session (llama.cpp's server from the program's `engine` folder on a free loopback
+  port with a key of its own, stopped as the window closes and by `llama_server.finish_all`; `--window-cache` and
+  `--translator-device` set those settings; the report's `server_started`: what the server got, its start, why the GPU
+  could not be used if it could not, and whether every server the run started was stopped - the runners' summary fails
+  a run where one was left). `--canned` puts a made-up answerer in its place (`tools/canned_engine.py`: a canned
+  llama-server answering "Line N." after a set time, and an engine the program uses as its own), and so does a
+  computer without the translation program or PLaMo's file; the report's `translator` says which and why. The tool
+  writes numbers (the sharp frame to the first request, the first lettered
   bubble and the finished page; the requests sent for nothing, for frames that changed, with what they cost; the
   lines sent to the translator as they were read (`streamed_lines`: those sent early, those that stood and those
   taken back - a unit's first line among them - and why, the requests so thrown away, counted apart from those sent
@@ -834,7 +864,7 @@ rows' languages.
   folder (one of them 3 s after each change of the stand-in's size, its page at the new size; there too
   `stacks.txt` when a request to the translator stays under way 20 s without going out, or 60 s at all, or the Tk
   thread is silent 20 s - each thread's stack, its files, lines and functions only, with what the server answers just
-  then to /api/version and /api/ps -, the report's `no_answer` (each line of the rule for a request without an
+  then to /health -, the report's `no_answer` (each line of the rule for a request without an
   answer and of the backlog's pause for it, a silence with what the server answered just then), the report's
   `frame_stalls` (a sharp page the stand-in kept 6 s that none of the window's frames showed while it went on taking
   them: what covered the stand-in by program file name, the window's capture session, the first frame of a session of
@@ -846,9 +876,9 @@ rows' languages.
   the run had a stop, a stall or a request without an answer (unless it holds Japanese script), `--cover
   SEGMENT:AT:FOR` laying a window of the tool's own over the stand-in on purpose (the stand-in, a browser, stops
   drawing under it, as under any window that hides it wholly), `--standin-draws-covered` keeping it drawing under
-  any window (a run that does not depend on the windows of a person at the machine), and with
-  `--start-ollama` the server's own log `ollama_server.log`,
-  at Ollama's default level, with no prompt and no answer in it),
+  any window (a run that does not depend on the windows of a person at the machine), and the translation program's
+  own log `engine.log` (copied out of the scratch state before it is deleted; at llama-server's default level, pinned:
+  its start, its settings and its counts, no prompt and no answer in it),
   each with the part of the frame the page view draws against the page the stand-in drew there (rows of the browser's
   title bar and of the band drawn, the ground round the page) and the reading's page units in the capture area and
   outside it, with their fingerprints' distance; no key or click is sent, the state folder is a scratch one, and the
@@ -886,8 +916,9 @@ rows' languages.
   pages), `--k-backlog off` catches nothing (the baseline of
   the same turns), `--k-stay-ms` keeps the last page
   flipped to that long (a page read afresh on show while the pages turned past wait); `--ocr-runs-on` and
-  `--ollama-num-gpu` set those settings (`CUDA_VISIBLE_DEVICES=-1 --ocr-runs-on cpu --ollama-num-gpu 0` is a computer
-  without a GPU). The report gives the event pump's times (`poll_events_ms`). `--wait-done CAP_S` keeps each scenario's meaning on a slower computer (GitHub's
+  `--translator-device` set those settings (`CUDA_VISIBLE_DEVICES=-1 --ocr-runs-on cpu --translator-device cpu` is a
+  computer without a GPU). The report gives the event pump's times (`poll_events_ms`). `--wait-done CAP_S` keeps each
+  scenario's meaning on a slower computer (GitHub's
   runners): each rest of a, d, e, x, f2 and f3, the one at a scenario's end too, is held until the page on
   show is finished, or the window rests with it unfinished, or CAP_S have passed (the stand-in waits at an `hN` step
   of its script until the tool's word), and x's soft frames stay on show until the window has asked on them (15 s and
@@ -1204,9 +1235,10 @@ rows' languages.
   loaded and a page that is not shown has been translated; then it turns N pages at a set pace and keeps pictures of
   TASlation's own window, each with its time, in a recording file (`--ollama` another server on this computer,
   `--package` another checkout of the package, `--label` for each; `--start-ollama PORT` with
-  `--ollama-window-cache` and `--ocr-runs-on`: the window's own starter starts Ollama on a spare port, as
-  `standin_e2e.py --start-ollama` does, and the recording keeps what it chose and where the OCR readers read while
-  the pictures were taken). `render` makes a video of one recording or two
+  `--ollama-window-cache` and `--ocr-runs-on`: the old package's own starter starts its Ollama on a spare port, and
+  the recording keeps what it chose and where the OCR readers read while the pictures were taken - those switches are
+  the packages' before 2.0.0, which translated through Ollama, and stay for them alone). `render` makes a video of one
+  recording or two
   side by side at real speed: only a pause between pages may be shortened, and the caption says so; per page a
   stopwatch from the turn to the last bubble lettered and the count of bubbles lettered, both sides starting each
   page together; title and end cards; the sample pages' credit on every frame. MP4 (H.264 by Media Foundation through
@@ -1280,22 +1312,36 @@ keeps only the timing figures (the stand-in's times from the sharp frame to the 
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
 branch named `ci/...` (one push starts it and `tests.yml`), for a push to `main` (the caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
-benchmark or none), the stand-in's groups and the benchmark's titles, Ollama's release (the pinned `v0.40.17`;
-`latest` or another tag only by hand, after a run on `main` has made its caches), the benchmark's `detect_model`
+benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`
 (`on`, the layout model, as a GPU computer's default has it) and pages, the stand-in's `--wait-done` cap (90 s; 0
 runs the scenarios as written), `--timeout` (600 s) and `--cancel-soft-ms`, and the runner's screen (1920x1080 for
 the session where the display offers it; the job's summary says which it had).
 
-The job `prepare` plans the jobs and looks for four caches: Ollama's standalone files of its pinned release
-(`ollama-windows-amd64.zip` from its release on GitHub, checked against the SHA-256 the workflow fixes for it,
-GitHub's digest of the file and the release's `sha256sum.txt` where that lists it, and unpacked into
-`%LOCALAPPDATA%\Programs\Ollama`, where TASlation's starter looks for `ollama.exe`; no installer runs), Ollama's model
-store with PLaMo imported by `setup_models.py --translator-for English` (its licence agreed through
-`TASLATION_AGREE_PLAMO_LICENCE` in that step alone, with the owner's agreement written beside it, as in the install
-check), the models folder and pip's downloads (`tests.yml` reads those two as well). Only a run on `main` makes them:
-a `ci/` branch reads main's (GitHub lets a branch read the default branch's caches), saves nothing, and its `prepare`
-stops at once with an error naming what is missing when main has not made them. GitHub deletes a cache not used for 7
-days; a run started by hand on `main` (checks none) makes it again.
+The translator is the one TASlation starts itself (llama.cpp's server, on a free loopback port with a key of its
+own), installed as `install.ps1` installs it: by `setup_models.py` with the installer's own switches, so that there
+is one way to install it. The job `prepare` plans the jobs and looks for four caches:
+
+* the translation program, `engine` (`setup_models.py --engine cpu --brief`: the CPU build of the release
+  `engine-pin.json` pins, from llama.cpp's GitHub releases, checked against each file's size and SHA-256 there,
+  unpacked with the installer's record `engine-installed.json`; nothing of it is started in `prepare`), keyed
+  `engine-<tag>-cpu-<the first 16 digits of engine-pin.json's hash>`;
+* the translation model, `models/translators` (`setup_models.py --models-dir models --translator-for English --brief
+  --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE`: PLaMo 3 Translate 2B's file at its pinned revision, checked against
+  its size and SHA-256; its licence agreed through `TASLATION_AGREE_PLAMO_LICENCE` in that step alone, with the
+  owner's agreement written beside it, as in the install check), keyed `translator-plamo-<the first 16 digits of the
+  SHA-256 taslation/translate/models.py pins>`;
+* the models folder (`models-<setup_models.py's hash>`, kept before the translation model comes into it, so that its
+  cache never holds it) and pip's downloads (`pip-Windows-py3.13-<pyproject.toml's hash>`; `tests.yml` reads those
+  two as well).
+
+The first two have no fallback key: another release or another model is never taken for the pinned one, so a
+`ci/` branch that changes `engine-pin.json` or PLaMo's pin needs a run on `main` with it first. Only a run on `main`
+makes the caches: a `ci/` branch reads main's (GitHub lets a branch read the default branch's caches), saves nothing,
+and its `prepare` stops at once with an error naming what is missing when main has not made them. GitHub deletes a
+cache not used for 7 days; a run started by hand on `main` (checks none) makes it again. Each job restores the models,
+the translation program, then the translation model into the models folder; `.github/gpu-checks/helpers.ps1`'s
+`Get-EngineFacts` fails the job when the program's folder holds no `llama-server.exe` or no installer's record, and
+puts its release, its build and its size among the run's facts.
 
 Then thirteen stand-in jobs (the scenarios in groups: c-a-b; d-e-x-f2, e turning back to d's pages; k5-k1-k2, k's
 three paces; and of those by their names only, the ones a runner's one monitor can show: tab1-...-tab6, another tab
@@ -1327,10 +1373,13 @@ nowhere else: the region editor its double click opens takes the keys, which a r
 take them from; with it (and with `--see-add`) the first scenario is released only once the measure is over, so
 that no turn comes under its drags and the jobs they start. And five
 benchmark jobs (a title a job, `--series`; at most five at a time) run beside `tests.yml`'s eight, each restoring the
-caches, fetching OpenMantra from its publisher (never cached, never uploaded) and letting TASlation's own starter
-start Ollama on port 11435. Scenario k runs in a short form there, `--k-turns 6 --k-read 3` (6 pages flipped past at
-each pace, 3 read back): each pace waits until the backlog has nothing left, and on the CPU a caught page takes some 20
-to 30 s to read and translate, so that 20 pages at the 2 s pace would take near the scenario's `--timeout`. A stand-in
+caches, fetching OpenMantra from its publisher (never cached, never uploaded) and starting the translation program as
+TASlation starts it (`openmantra_eval.py` starts the engine before the first page and stops it at the end; its record
+and log in the step's scratch `TASLATION_STATE_DIR`). The stand-in jobs' window starts its own as in a person's
+session, and their summary fails a run that left one. Scenario k runs in a short form there, `--k-turns 6 --k-read 3`
+(6 pages flipped past at each pace, 3 read back): each pace waits until the backlog has nothing left, and on the CPU a
+caught page takes some 20 to 30 s to read and translate, so that 20 pages at the 2 s pace would take near the scenario's
+`--timeout`. A stand-in
 job fails when a criterion of correctness fails, and only then (`.github/gpu-checks/summarise.py`'s `correctness`: the
 run went through, the window chose the stand-in alone, nothing was kept or shown from a frame that was not the sharp
 one where the sharp frame came in time, no request was sent for nothing outside x and k - in k only page jobs' asked
@@ -1358,7 +1407,10 @@ fails when its title's F1, CER or chrF leaves its tolerance around
 the runners' own figures in `.github/gpu-checks/benchmark-expected.json` (a run of fewer pages or another
 `detect_model` is not compared); the expected figures are the first run's, each run's own are kept beside them
 (`seen`, two runs so far: F1 and CER the same, chrF up to 0.83 apart on a title), and the tolerances stay wide until
-more runs show the spread. The job `Summary` joins the titles (`tools/openmantra_merge.py`), compares the pooled
+more runs show the spread. The expected chrF was measured with the earlier server (Ollama v0.40.17, before 2.0.0): the
+engine's seeded draws are not the earlier server's, so the first runs with the engine say whether its chrF lies within
+the tolerance; the tolerance is not widened for it, and a new baseline is the owner's decision. The job `Summary` joins
+the titles (`tools/openmantra_merge.py`), compares the pooled
 scores with the expected ones, and puts every job's minutes (waiting, setting up, the run, after it: GitHub's step
 times), both checks' verdicts and tables and the repository's caches against GitHub's 10 GB on the run's page. The
 artifacts are the tools' reports, their console output and the summaries, numbers only, never the stand-in's pictures.

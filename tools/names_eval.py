@@ -30,7 +30,9 @@ offer on them shuffled is a wrong one.
     python tools/names_eval.py --lines %TEMP%/om_lines.json --inject
     python tools/names_eval.py --lines %TEMP%/om_lines.json --shuffle 20
 
-Nothing goes over the network but the local Ollama server (the socket guard is installed first)."""
+Nothing goes over the network but the server of the engine TASlation starts for ``--translate`` (`models.engine_for`:
+on a free loopback port with a key of its own, stopped at the end; its record and log go to the settings' state
+folder, so give TASLATION_STATE_DIR a folder of its own), and the socket guard is installed first."""
 
 from __future__ import annotations
 
@@ -150,6 +152,17 @@ def shuffled_offers(lines: list[RunLine], runs: int, seed: int = 7) -> tuple[int
 
 
 def main(argv: list[str] | None = None) -> int:
+    """`_main`, and TASlation's own end after it (`llama_server.finish_all`): the server the engine started for the
+    translator, if any, stopped."""
+    from taslation import llama_server
+
+    try:
+        return _main(argv)
+    finally:
+        llama_server.finish_all()
+
+
+def _main(argv: list[str] | None = None) -> int:
     netguard.install()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", type=Path, default=openmantra.DEFAULT_ROOT)
@@ -167,14 +180,14 @@ def main(argv: list[str] | None = None) -> int:
         kept = json.loads(args.lines.read_text(encoding="utf-8"))
         per_series = {name: [RunLine(s, t, tuple(w)) for s, t, w in rows] for name, rows in kept.items()}
     elif args.translate:
-        from taslation import health
-        from taslation.translate.models import choose, make_translator
+        from taslation.llama_server import LOG_FILE
+        from taslation.translate.models import choose, installed_ids, make_translator
 
         s = Settings()
-        model = choose(s.ollama_model, s.target_language, health.installed_models(s.ollama_url)).name
+        model = choose(s.translator_model, s.target_language, installed_ids(s.models_dir)).name
         translator = make_translator(s, model)
-        if not translator.ping():
-            raise SystemExit(f"Ollama is not running at {s.ollama_url}")
+        if not translator.ping():  # (the engine started for it: `ChatTranslator.ping`)
+            raise SystemExit(f"the translation engine did not start (its log: {Path(s.state_dir) / LOG_FILE})")
         print(f"translating with {model}", flush=True)
         t0 = time.monotonic()
         for name, pages in groups.items():

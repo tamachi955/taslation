@@ -37,10 +37,14 @@ and outside ``~/.taslation``: the scratch folder), so that a video can be made a
   The pictures are of TASlation's own window, so the package is one that shows it: one before 2.0.0. From 2.0.0 on
   the window is hidden and the lettering lies over the viewer's own window (see-through mode, the program's one
   mode): such a package is refused (`own_window_shown`) - this checkout's too -, before anything is started.
-  With *--start-ollama PORT* the window's own starter starts Ollama instead, as `tools/standin_e2e.py --start-ollama`
-  has it: on that loopback port, where nothing may answer (never the default port, whose server is the person's), with
-  the environment the starter chooses for the window's settings (*--ollama-window-cache*, *--ocr-runs-on*: the
-  window's settings ``ollama_window_cache`` and ``ocr_runs_on``, the app's defaults where not given); the port is set
+  This is why the translator here is an Ollama, though this checkout's TASlation has none (from 2.0.0 on it starts
+  llama-server itself, `taslation.llama_server`): every package `record` runs translates through Ollama, and the
+  helpers for it (`ollama_get`, `loaded_models`, `ollama_unload`, `stop_started`) are this tool's own.
+  With *--start-ollama PORT* the package's own starter (``taslation.ollama_start``) starts Ollama instead, as that
+  package's `tools/standin_e2e.py --start-ollama` had it: on that loopback port, where nothing may answer (never the
+  default port, whose server is the person's), with the environment the starter chooses for the window's settings
+  (*--ollama-window-cache*, *--ocr-runs-on*: the window's settings ``ollama_window_cache`` and ``ocr_runs_on``, the
+  app's defaults where not given); the port is set
   in this process alone, the server told it by OLLAMA_HOST in this process's environment (with OLLAMA_NOPRUNE: the
   model store stays as it is); what the starter chose goes into the recording (``server``), and the server is stopped
   as TASlation's own end stops it. Where the OCR readers read while the pictures were taken goes in as well
@@ -118,6 +122,7 @@ import bisect
 import contextlib
 import faulthandler
 import hashlib
+import http.client
 import io
 import json
 import logging
@@ -1574,6 +1579,69 @@ def started_url(port: int) -> str:
     return f"http://127.0.0.1:{port}"
 
 
+# the Ollama of a package before 2.0.0: `record` runs only such packages (`own_window_shown`), and they translate
+# through an Ollama - a server of the developer's own (*--ollama*), or one their starter starts (*--start-ollama*);
+# this checkout's TASlation starts llama-server itself (`taslation.llama_server`), but its window is not pictured
+def ollama_get(url: str, path: str, timeout: float = 3.0) -> Any:
+    """GET *path* of the Ollama at *url* (a loopback address): its JSON, None when it does not answer."""
+    host, _, port = url.split("//", 1)[1].partition(":")
+    conn = http.client.HTTPConnection(host, int(port or 80), timeout=timeout)
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        return json.loads(resp.read().decode("utf-8")) if resp.status == 200 else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+
+
+def ollama_unload(url: str, model: str) -> bool:
+    """*model* let go of by the Ollama at *url* (``keep_alive`` 0); whether it said so."""
+    host, _, port = url.split("//", 1)[1].partition(":")
+    conn = http.client.HTTPConnection(host, int(port or 80), timeout=15)
+    try:
+        conn.request("POST", "/api/generate", body=json.dumps({"model": model, "keep_alive": 0, "stream": False}),
+                     headers={"Content-Type": "application/json"})
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def loaded_models(url: str) -> list[str] | None:
+    """The models the Ollama at *url* holds loaded (``/api/ps``), sorted; None when it does not answer."""
+    data = ollama_get(url, "/api/ps")
+    if not isinstance(data, dict):
+        return None
+    return sorted(str(m.get("name") or m.get("model") or "") for m in data.get("models") or [])
+
+
+def stop_started(url: str, state: Path) -> dict[str, Any]:
+    """``--start-ollama``, once the window has closed: what the package's starter chose for the server it started
+    (`ollama_start.setup_of`), the models still loaded in it (none: the window let go of its model), and the server
+    stopped as the package's own end stops it (`ollama_start.finish_all`; the scratch state still holds its record).
+    The package's modules (`record` imports ``ollama_start`` from it before the window is made)."""
+    from taslation import ollama_start
+    from taslation.ocr import place
+
+    setup = ollama_start.setup_of(url, state)
+    plan = place.session()
+    out: dict[str, Any] = {"setup": setup.to_record() if setup is not None else None,
+                           "gpu_plan": None if plan is None else {
+                               "gpu": list(plan.gpu), "cpu": list(plan.cpu), "short_mib": plan.short,
+                               "left_mib": plan.left, "why": plan.why,
+                               "failed": {p: place.failure(p) for p in place.TO_PROCESSOR if place.failure(p)}},
+                           "loaded_at_close": loaded_models(url)}
+    mine = [m for m in out["loaded_at_close"] or [] if m.split(":")[0] == PLAMO]
+    if mine:
+        out["unloaded_by_driver"] = [ollama_unload(url, m) for m in mine]
+    out["finish"] = ollama_start.finish_all()
+    out["stopped"] = ollama_get(url, "/api/version") is None
+    return out
+
+
 def settings_for(settings_cls: Any, asked: Sequence[str] = (), **values: Any) -> Any:
     """Settings with those of *values* the package's `Settings` has (another checkout may lack some); a setting named
     in *asked* (given on the command line) that it lacks ends the run instead."""
@@ -1641,8 +1709,8 @@ def readers_during(records: Sequence[dict[str, Any]], start: float | None, end: 
 
 
 def server_summary(started: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What TASlation's starter chose for the server it started (`standin_e2e.stop_started`'s record), and whether it
-    was stopped: the KV cache, the full-size window cache, the RAM cache and why."""
+    """What the package's starter chose for the server it started (`stop_started`'s record), and whether it was
+    stopped: the KV cache, the full-size window cache, the RAM cache and why."""
     if not started:
         return None
     setup = started.get("setup") or {}
@@ -2157,16 +2225,16 @@ def record(args: argparse.Namespace) -> int:
     pictures = e2e.dataset_pages(args.series, start_page, count)
     if not pictures or len(pictures) < count:
         raise SystemExit("the dataset's pages are needed (tools/fetch_openmantra.py), enough of them from --first")
-    if args.start_ollama:  # the server TASlation's starter starts (as `tools/standin_e2e.py --start-ollama` does)
-        if e2e.ollama_get(url, "/api/version") is not None:
+    if args.start_ollama:  # the server the package's starter starts (as its `tools/standin_e2e.py --start-ollama` did)
+        if ollama_get(url, "/api/version") is not None:
             raise SystemExit(f"something answers at {url} already: --start-ollama needs a port where nothing does")
         ps_before: list[str] | None = []
     else:
-        tags = e2e.ollama_get(url, "/api/tags")
+        tags = ollama_get(url, "/api/tags")
         there = [str(m.get("name", "")) for m in (tags or {}).get("models", [])] if isinstance(tags, dict) else []
         if not any(name.split(":")[0] == PLAMO for name in there):
             raise SystemExit(f"the Ollama at {url} does not answer, or has no {PLAMO}: start the server set-up first")
-        ps_before = e2e.loaded_models(url)
+        ps_before = loaded_models(url)
     found = sv.find_browser(args.browser)
     if found is None:
         raise SystemExit("neither Chrome nor Edge is installed here")
@@ -2231,7 +2299,7 @@ def record(args: argparse.Namespace) -> int:
         closed = browser.close()
         if args.start_ollama:  # what the starter chose, and the server stopped as TASlation's own end stops it
             try:
-                report["server_started"] = e2e.stop_started(url, state)
+                report["server_started"] = stop_started(url, state)
             except Exception as e:  # noqa: BLE001 - said; the cleanup below still runs
                 report["server_started"] = {"error": type(e).__name__}
         report["cleanup"] = cleanup(state, scratch, url, ps_before)
@@ -2425,15 +2493,13 @@ def cleanup(state: Path, scratch: Path, url: str, ps_before: list[str] | None) -
     the scratch folder (the state, the stand-in's files and profile) deleted."""
     import logging
 
-    import standin_e2e as e2e
-
     out: dict[str, Any] = {}
-    after = e2e.loaded_models(url)
+    after = loaded_models(url)
     mine = [m for m in (after or []) if m.split(":")[0] == PLAMO and m not in (ps_before or [])]
     out["ollama_loaded_before"], out["ollama_loaded_after_close"] = ps_before, after
     if mine:
-        out["unloaded"] = [e2e.ollama_unload(url, m) for m in mine]
-        out["ollama_loaded_at_end"] = e2e.loaded_models(url)
+        out["unloaded"] = [ollama_unload(url, m) for m in mine]
+        out["ollama_loaded_at_end"] = loaded_models(url)
     root = logging.getLogger()
     for handler in list(root.handlers):
         name = getattr(handler, "baseFilename", "")

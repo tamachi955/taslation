@@ -23,15 +23,19 @@ Python 3.13.2, torch 2.14.1+cpu, transformers 5.20.2, manga-ocr 0.1.16).
 ## How the program's own process is kept off the network
 
 What follows holds for TASlation's own process (`taslation gui` and the
-other `taslation` commands). Ollama is a program of its own, which TASlation starts
-when it is not running and asks to load, release and run the translation
-model on 127.0.0.1; what else Ollama does is not under TASlation's control. The
-server TASlation starts is told not to use Ollama's cloud features
-(`OLLAMA_NO_CLOUD=1`), which keeps it from asking ollama.com by itself (see "Ollama's
-own requests to ollama.com (2026-11-27)" below); a server the person started is
-theirs and runs with its own settings. A model download is the one time a server of
-TASlation's runs without the variable: a pull from Ollama's library goes to a server
-started for it alone, on a port of its own, and stopped after it.
+other `taslation` commands). Since 2.0.0 its only connection is the one to its
+own translation program: llama.cpp's server, `llama-server.exe` from the
+install folder's `engine` folder, which TASlation starts itself for as long as
+it needs it (`taslation/llama_server.py`), on 127.0.0.1, on a free port the
+system picks at each start (never Ollama's 11434), with a random key made anew
+at each start, given to the server for it to ask of every request (what was
+and was not measured of it: the dated entry below). The server is started with
+`--offline` and with no flag that fetches, opens a tunnel or writes a prompt to
+the disk, in an environment rid of llama.cpp's, Ollama's and Hugging Face's own
+variables but that key; what else the server does is llama.cpp's. Before 2.0.0
+the translator was Ollama, on its port 11434: the dated records below that name
+Ollama, port 11434, its `/api/` requests or `OLLAMA_NO_CLOUD` are that earlier
+server's ("The translator without Ollama (2026-12-02)").
 The installer, `setup_models.py` and `check_update.py`, which use the network, run
 without the guard.
 
@@ -39,9 +43,10 @@ without the guard.
    every entry point before any heavy import. It patches
    `socket.getaddrinfo`, `gethostbyname*`, `socket.connect`, `connect_ex` and
    `sendto`, and adds a CPython audit hook that repeats the same checks at the
-   C level. Allowed: loopback addresses on the Ollama port (11434 by
-   default). Everything else, including a DNS lookup, raises
-   `NetworkBlocked`.
+   C level. Allowed: loopback addresses on the port of the translation
+   program TASlation started (`netguard.follow_port`: that port alone, from
+   its start on; none before it). Everything else, including a DNS lookup,
+   raises `NetworkBlocked`.
 2. **Offline environment**: `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`,
    `HF_DATASETS_OFFLINE`, `HF_HUB_DISABLE_TELEMETRY`, `DO_NOT_TRACK` are set;
    `HTTP(S)_PROXY` variables are removed; `NO_PROXY=*`.
@@ -53,9 +58,10 @@ without the guard.
    Sections below that name manga-ocr, `ocr_device` or `transformers` for the
    OCR are the record of the OCR before 2026-11-01; see "The OCR model
    (2026-11-01)".
-4. **Loopback-only Ollama client** (`taslation/translate/ollama.py`): rejects
-   any URL whose host is not loopback, and uses a `urllib` opener with proxies
-   disabled.
+4. **Loopback-only client** (`taslation/translate/llama_http.py`): rejects
+   any URL whose host is not loopback, talks to the server over `http.client`
+   straight to that address (no proxy is ever involved), and sends the
+   server's key with every request.
 5. **Separate download scripts**: the code a user runs that uses the network
    is the installer (`install.cmd` / `install.ps1`, also run by `update.cmd`)
    and `setup_models.py`, which the installer runs and which TASlation and
@@ -90,9 +96,9 @@ After an installation with `install.cmd`, the program is
 not on PATH, and pytest is not installed). In PowerShell, in that folder:
 
 ```powershell
-.\.venv\Scripts\taslation.exe doctor          # guard status, models, font, Ollama
+.\.venv\Scripts\taslation.exe doctor          # guard status, models, font, the translation program
 .\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png --translator echo   # detection and OCR + every network call: none
-.\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png   # the same with Ollama: only 127.0.0.1, port 11434
+.\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png   # with the translator: only 127.0.0.1, its port
 .\.venv\Scripts\taslation.exe cache protect    # saved files: protected, plain, opened here (counts only)
 ```
 
@@ -100,8 +106,9 @@ The audit's last part, `--- saved files (at rest) ---`, counts the files with
 text of a book in the state folder and ends with "plain files with text of a
 book: none" when every one is protected; it changes nothing.
 
-Then disconnect (Wi-Fi off / cable out) and read with TASlation as usual. Ollama
-keeps answering on loopback; the models load from disk.
+Then disconnect (Wi-Fi off / cable out) and read with TASlation as usual. The
+translation program TASlation starts answers on loopback; the models load from
+disk.
 
 In a source checkout with the development tools (`pip install -e .[dev]`),
 the same commands are `taslation ...`, and the tests check the guard and the
@@ -5241,3 +5248,39 @@ of a session on it, and `tools/still_frames.py --pick-front 5 --engine winrt --v
 owner with the viewer brought to the front, tell whether its frames come with the pointer still, at the screen's pace,
 in front or behind, and which rectangle it draws again. What the package's own copy of a frame from the graphics card
 costs (most of the processor time left) could only be saved by a capture that reads the dirty regions.
+
+## The translator without Ollama (2026-12-02)
+
+From 2.0.0 on, TASlation no longer uses Ollama. It starts llama.cpp's server
+itself, one process for each translation model it serves
+(`taslation/llama_server.py`): the program `llama-server.exe` from the install
+folder's `engine` folder, which `setup_models.py --engine cpu|cuda` installs
+from the release `engine-pin.json` pins, and the model as a GGUF file under
+`models\translators`. What the connection is:
+
+* the server listens on 127.0.0.1 alone, on a port the system picks free at
+  each start (never 11434); the network guard allows that port alone from the
+  start on (`netguard.follow_port`), and no port before it;
+* a random key is made at each start and given to the server through its
+  environment (`LLAMA_API_KEY`), never on its command line nor in a file of its
+  own; the client sends it with every request (`Authorization: Bearer`), and the
+  record of the server TASlation started, in the person's state folder, keeps it
+  for another TASlation that joins the server. The install check on GitHub's
+  runners asks that a request without the key be refused (401); on this
+  computer that was not measured;
+* `--offline` is passed, and no flag that fetches, opens a tunnel or a tool
+  runtime, or writes a prompt or a cache to the disk (`NEVER_PASSED`, refused
+  by the launch itself); the server's environment holds none of llama.cpp's,
+  Ollama's or Hugging Face's variables but the key;
+* its log, `engine.log` in the state folder, made anew at each start, is at
+  llama-server's default level, pinned (`-lv 3`): its start, its settings and
+  its counts, no prompt's and no answer's text.
+
+The records above that name Ollama - port 11434, its `/api/ps` and
+`/api/version`, `OLLAMA_NO_CLOUD`, the model store and its pulls, "Ollama's
+own requests to ollama.com (2026-11-27)" - describe the earlier server and are
+not repeated with this one; their figures are not compared with the engine's.
+The developer tools start the translation program as the window does and stop
+it with `llama_server.finish_all` at their end; none asks an Ollama on the
+computer anything (`tools/gpu_room_bench.py` lists such a server's memory, as
+the role `ollama`, and nothing more).

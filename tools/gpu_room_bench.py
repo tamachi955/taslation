@@ -25,44 +25,66 @@ screen.
 
 A round (``--rounds``, in the order given: ``A``, ``B``, ``B@400`` - B beside a process holding 400 MiB of dummy
 memory on the card, idle -, ``B@400c`` - the same process computing on its memory all the while, as a game or another
-model would): the translation model let go on the tool's server (as at a start: TASlation's server starts with
-nothing loaded), the filler started and its memory written, then the round's process: the judgement's facts and the
-plan, the model loaded (one request), the readers and the page models loaded where the plan has them, a made-up spread
-read first (not counted: CUDA graphs, kernels), then ``--spreads`` made-up two-page spreads read and translated as the
-window reads the page on show (`Pipeline.page_on_show`: the next unit read beside, lines sent as read), ``PAUSE_S``
-between them; then the probe: the sample pages' text boxes (tests/fixtures) read by each reader alone, then again
-while the translator answers lines back to back on a thread (as docs/DEVELOPMENT.md's 2026-11-28 measurement).
+model would): no translation program runs before it (the round before stopped its own, and TASlation's starts with
+its process), the filler started and its memory written, then the round's process: the judgement's facts and the
+plan, the translation program started for the model as the window's start starts it (TASlation's own engine,
+`translate.models.engine_for` and `launch_for`: llama.cpp's server on a free loopback port with a key of its own,
+started by the translator's first request, which is the model's load: llama-server loads its model as it starts),
+the readers and the page models loaded where the plan has them, a made-up spread read first (not counted: CUDA
+graphs, kernels), then ``--spreads`` made-up two-page spreads read and translated as the window reads the page on show
+(`Pipeline.page_on_show`: the next unit read beside, lines sent as read), ``PAUSE_S`` between them; then the probe:
+the sample pages' text boxes (tests/fixtures) read by each reader alone, then again while the translator answers
+lines back to back on a thread (as docs/DEVELOPMENT.md's 2026-11-28 measurement); then the translation program
+stopped as a command's end stops it (`llama_server.finish_all`) - which is how the model is let go between two rounds:
+llama-server has no unload, its process holds its model until it ends. What the program was started with goes into
+the round (``engine``: its start, its launch's setup, the buffers its log names: below).
 
 The pages are made up (tools/audit_render.py's layouts L01.. and tools/make_sample_page.py's page for the spread read
 first: drawn, invented lines of no book), each spread two pages of 1240 x 1754 scaled into a browser-like screen of
 1920 x 1032 (tools/book_screens.py's), its bar trimmed by the margins. Nothing of a page, a reading or a translation
 is printed or kept: the readers' calls (ms, device, whether a request was under way), the requests (ms to the first
-piece, the server's counters: prompt and answer tokens and ms, the load), each spread's first lettered line and its
-time, its units' reading.
+event of the answer, the server's counters as the client gives them, `llama_http.Answer.stats` in Ollama's keys and
+units: prompt and answer tokens and ms, the prompt's tokens computed and those taken from the server's cache - the
+prompt's count is the whole prompt, both together -; no load time, which llama-server's answers do not carry: the
+load is the program's start, before the first request), each spread's first lettered line and its time, its units'
+reading.
 
 While the rounds run, the card's memory by NVIDIA's driver library every `CARD_S` s (used, free, the GPU's
 utilisation; `taslation.devices` reads the same) and Windows' per-process GPU memory every second (the performance
 counters ``\\GPU Process Memory(*)\\Dedicated Usage`` and ``Shared Usage``, read by PowerShell's Get-Counter), each
 process summed into a role by its name (``dwm`` the window manager, ``shell`` explorer, ``browser`` a browser's
-processes, ``ours:ollama`` the tool's Ollama, ``ours:python`` the round's process, ``filler``, ``ollama:other`` an
-Ollama that is not the tool's, ``others`` the rest): what the card held before each round, its peak during the pages
-(the least free memory) and what each role held then, dedicated and shared. A process that was there before the tool
-started is never one of the tool's (`CardWatch`: a process of the tool's given the number of a parent long gone - the
-desktop's own processes have such parents - would otherwise take that parent's children into its tree: on 2026-11-30
-the window manager's memory was counted as the round's and then as the server's).
+processes, ``ours:engine`` the translation program a round started - a llama-server under the tool -, ``ours:python``
+the round's process, ``ours:other`` any other process under the tool, ``filler``, ``engine:other`` a llama-server that
+is not the tool's, ``ollama`` an Ollama running on the computer - a program of the person's own, never asked anything
+and never stopped -, ``others`` the rest): what the card held before each round, its peak during the pages (the least
+free memory) and what each role held then, dedicated and shared. A process that was there before the tool started is
+never one of the tool's (`CardWatch`: a process of the tool's given the number of a parent long gone - the desktop's
+own processes have such parents - would otherwise take that parent's children into its tree: on 2026-11-30 the window
+manager's memory was counted as the round's and then as the server's).
 
-``--loads N`` (after the rounds, or alone with ``--rounds ""``): the translation model loaded N times as the window
-loads it (`warm_up`, the app's options), let go between: the card's used memory before, its highest during the load
-(every 10 ms), after it, /api/ps's size, and after three requests - the method of `place.KNOWN_TRANSLATORS`.
+``--loads N`` (after the rounds, or alone with ``--rounds ""``): the translation program started N times for the model
+as the window starts it (the translator's `warm_up`, the app's options: `Engine.serve`), stopped between (as a
+command's end stops it): the card's used memory before, its highest during the start (every `LOAD_S`), after it, and
+after three requests - the method of `place.KNOWN_TRANSLATORS` -, the start's seconds, and the buffers the program's
+own log names on the GPU (`log_buffers`: the CUDA device's model, KV cache and compute buffers of
+``<state>/engine.log``, summed; None when it names none, a start on the processor). The latter is NOT the figure
+Ollama's /api/ps gave before 2.0.0 (its size of the model loaded, as Ollama counted it: 1,955 MiB for PLaMo): that
+server is gone, and a figure measured with it cannot be compared with these.
 
-The tool's Ollama: TASlation's own starter on ``--port`` (never 11434, Ollama's usual port: a person's own server is
-never asked anything), stopped at the end; nothing else on the network (`taslation.netguard`). The state folder is a
-temporary one, deleted at the end. The tool does not start beside a running TASlation (`standin_viewer
-.refuse_beside_running`, before any GPU work, and again before each round: it stops where one has started).
+The translation program: TASlation's own engine (`translate.models.engine_for`, one per process and state folder),
+started by the translator as the window's and the commands' translators start it - the program installed with
+TASlation (``<program folder>\\engine``), on a free loopback port of the system's choosing with a random key, the
+network guard following its port (`taslation.netguard.follow_port`; nothing else on the network) - and stopped by
+`llama_server.finish_all` at the end of each round's process and of the tool; one a round left running (a round ended
+at its time limit never ran its stop) is stopped by the tool after that round (`stop_left`: the servers the engine's
+record in the tool's own state folder names, nothing else). An Ollama on the computer is never asked anything, nor
+stopped. The state folder is a temporary one, deleted at the end (the engine's record and log in it). The tool
+does not start beside a running TASlation (`standin_viewer.refuse_beside_running`, before any GPU work, and again
+before each round: it stops where one has started).
 
-    python tools/gpu_room_bench.py --port 11437 --rounds A,B,A,B,A,B --out <scratch>/ab.json
-    python tools/gpu_room_bench.py --port 11437 --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
-    python tools/gpu_room_bench.py --port 11437 --rounds "" --loads 3
+    python tools/gpu_room_bench.py --rounds A,B,A,B,A,B --out <scratch>/ab.json
+    python tools/gpu_room_bench.py --rounds B@0,B@200,B@400,B@600,B@800,B@1000,B@1200,B@400c
+    python tools/gpu_room_bench.py --rounds "" --loads 3
 """
 
 from __future__ import annotations
@@ -81,7 +103,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = Path(__file__).resolve().parent
@@ -90,11 +112,16 @@ for _p in (ROOT, TOOLS):
         sys.path.insert(0, str(_p))
 
 TOOL = "gpu_room_bench.py"
-USUAL_PORT = 11434  # Ollama's usual port: a person's own server, never this tool's
 CARD_S = 0.2  # the card's memory looked at so often
-LOAD_S = 0.01  # ... while the model loads (`--loads`)
+LOAD_S = 0.01  # ... while the translation program starts and loads its model (`--loads`)
 PAUSE_S = 3.0  # between two spreads (the reader at a page)
-SETTLE_S = 4.0  # after the model was let go and the filler wrote its memory, before a round
+SETTLE_S = 4.0  # after the translation program was stopped and the filler wrote its memory, before a round
+ENGINE_NAME = "llama-server"  # the translation program's process name (`llama_server.EXE_NAME` without .exe)
+# A buffer the translation program's log names on a CUDA device (llama.cpp's loader and context: "CUDA0 model buffer
+# size =  1585.24 MiB", "CUDA0 KV buffer size = ...", "CUDA0 compute buffer size = ..."; the host's own, "CUDA_Host"
+# and "CPU", are not the card's). The words are llama.cpp's log lines as they read in its source, not measured on the
+# pinned release: a log that names none gives None.
+LOG_BUFFER = re.compile(r"(?<![\w])CUDA\d+\s+(?P<kind>\w+)\s+buffer size\s*=\s*(?P<mib>\d+(?:\.\d+)?)\s*MiB")
 SPREADS = 6
 FILL_BLOCK_MIB = 32  # the filler's memory in tensors of this size, each written (resident)
 CHILD_TIMEOUT_S = 1200.0
@@ -153,18 +180,25 @@ def said(found: dict[str, float] | None, digits: int = 0) -> str:
 
 
 def role_of(pid: int, name: str, mine: set[int], child: set[int], filler: set[int]) -> str:
-    """The role of the process *pid* named *name* (its executable's name without .exe) for the tables: the round's
-    process, the filler, the tool's Ollama (any other process started under the tool, *mine*: its server, and its
-    runner whatever that is named), another Ollama, the window manager, the shell, a browser, or another program."""
+    """The role of the process *pid* named *name* (its executable's name without .exe) for the tables: the translation
+    program a round started (a llama-server under the tool, *mine*, or under the round's process, *child*: the round's
+    engine is a child of its process), the round's process, the filler, any other process under the tool, a
+    llama-server that is not the tool's, an Ollama (a program of the person's own: TASlation uses none since 2.0.0),
+    the window manager, the shell, a browser, or another program."""
     low = (name or "").lower()
+    engine = low == ENGINE_NAME or low.startswith(ENGINE_NAME + ".")
+    if engine and (pid in mine or pid in child):
+        return "ours:engine"
     if pid in child:
         return "ours:python"
     if pid in filler:
         return "filler"
     if pid in mine:
-        return "ours:ollama"
+        return "ours:other"
+    if engine:
+        return "engine:other"
     if low.startswith("ollama"):
-        return "ollama:other"
+        return "ollama"
     if low == "dwm":
         return "dwm"
     if low == "explorer":
@@ -174,7 +208,8 @@ def role_of(pid: int, name: str, mine: set[int], child: set[int], filler: set[in
     return "others"
 
 
-ROLES = ("dwm", "browser", "shell", "others", "ollama:other", "ours:ollama", "ours:python", "filler")
+ROLES = ("dwm", "browser", "shell", "others", "ollama", "engine:other", "ours:engine", "ours:other", "ours:python",
+         "filler")
 
 
 def parse_counter_lines(lines: Iterable[str]) -> list[tuple[float, dict[int, tuple[str, int, int]]]]:
@@ -290,7 +325,7 @@ class Card:
 
 class CardWatch(threading.Thread):
     """The card every *period* s: rows (wall s, used, free, utilisation %); and the processes started under this
-    one (*mine*), looked at every 2 s (the tool's Ollama server and its runner among them)."""
+    one (*mine*), looked at every second (the rounds' processes and the translation program each starts among them)."""
 
     def __init__(self, card: Card, before: Iterable[int], period: float = CARD_S) -> None:
         super().__init__(name="gpu-room-card", daemon=True)
@@ -391,65 +426,170 @@ class ProcessWatch:
             pass
 
 
-# ------------------------------------------------------------------ the tool's Ollama
-def http_json(url: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 120.0) -> Any:
-    import urllib.request
+# ------------------------------------------------------------------ the translation program (TASlation's own engine)
+def log_buffers(text: str) -> dict[str, float] | None:
+    """The buffers the translation program's log *text* names on a CUDA device (`LOG_BUFFER`), in MiB, summed by kind
+    ("model", "kv", "compute", any other kind by its own name in lower case) and in all ("total"); None when it names
+    none (a start on the processor, or a log of other words). Read from the program's own log: not the size Ollama's
+    /api/ps gave before 2.0.0, and not comparable with it (the module's docstring)."""
+    out: dict[str, float] = {}
+    for found in LOG_BUFFER.finditer(text or ""):
+        kind = found.group("kind").lower()
+        out[kind] = out.get(kind, 0.0) + float(found.group("mib"))
+    if not out:
+        return None
+    rounded = {k: round(v, 1) for k, v in sorted(out.items())}
+    rounded["total"] = round(sum(out.values()), 1)
+    return rounded
 
-    data = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(url + path, data=data, headers={"Content-Type": "application/json"},
-                                     method="GET" if payload is None else "POST")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # (no proxy: loopback)
-    with opener.open(request, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8") or "{}")
+
+def engine_log(engine: Any, state: Path) -> Path:
+    """The log of the translation program *engine* (a `llama_server.Engine`) started last: the one it names, else
+    `llama_server.LOG_FILE` in the state folder *state* (made anew at each start; the round's state folder is its
+    own, so no other TASlation's server writes there)."""
+    from taslation import llama_server
+
+    named = getattr(engine, "_last_log", None)
+    return Path(named) if named else Path(state) / llama_server.LOG_FILE
 
 
-def loaded(url: str) -> list[dict[str, Any]]:
+def engine_log_buffers(log: Path) -> dict[str, float] | None:
+    """`log_buffers` of the translation program's log *log*; None without one. Nothing of the log is kept but the
+    sums."""
     try:
-        return list(http_json(url, "/api/ps", timeout=10).get("models") or [])
-    except Exception:  # noqa: BLE001 - taken for none
-        return []
+        text = Path(log).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return log_buffers(text)
 
 
-def let_go(url: str, model: str, timeout: float = 20.0) -> bool:
-    """The model let go on the tool's server (keep_alive 0); whether /api/ps lists none within *timeout*."""
-    try:
-        http_json(url, "/api/generate", {"model": model, "keep_alive": 0}, timeout=30)
-    except Exception:  # noqa: BLE001 - not loaded
-        pass
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if not loaded(url):
-            return True
-        time.sleep(0.25)
-    return False
+def engine_facts(translator: Any, state: Path) -> dict[str, Any]:
+    """What the translation program serving *translator* was started with, read once it serves it: the seconds from
+    its launch to its first answer (`Engine.started_s`), its launch's setup (`EngineSetup`: the model, the context,
+    the KV cache's type, the window and RAM caches, the GPU asked for and whether its log said it found none), the GPU
+    found unusable in this process (`llama_server.gpu_unusable`, its reason) and the buffers its log names on the card
+    (`engine_log_buffers`). No key, no address."""
+    from taslation import llama_server
+
+    engine = getattr(translator, "engine", None)
+    if engine is None:
+        return {"start_s": None, "setup": None, "gpu_unusable": llama_server.gpu_unusable(), "log_buffers_mib": None}
+    setup = engine.setup()
+    started = engine.started_s
+    return {"start_s": None if started is None else round(float(started), 2),
+            "setup": setup.to_record() if setup is not None else None,
+            "gpu_unusable": llama_server.gpu_unusable(),
+            "log_buffers_mib": engine_log_buffers(engine_log(engine, state))}
 
 
-def start_server(s: Any, port: int) -> dict[str, Any]:
-    """TASlation's own starter on *port* (as `openmantra_eval.start_own_ollama`): the settings *s* name it."""
-    from taslation import health, netguard, ollama_start
-    from taslation.cli import start_ollama_for
+def buffers_said(found: dict[str, float] | None) -> str:
+    """The buffers `log_buffers` found, in a line: their total and each kind; said as read from the log."""
+    if not found:
+        return "none named in its log"
+    parts = ", ".join(f"{k} {v:g}" for k, v in found.items() if k != "total")
+    return f"{found.get('total', 0):g} MiB on the card by its log ({parts})"
 
-    s.ollama_url = f"http://127.0.0.1:{port}"
-    s.validate()
-    netguard.install(allowed_ports={port})
-    if health.ollama_running(s.ollama_url):
-        raise SystemExit(f"something answers on port {port} already: the tool needs a port where nothing does")
-    os.environ["OLLAMA_HOST"] = f"127.0.0.1:{port}"
-    os.environ["OLLAMA_NOPRUNE"] = "1"
-    ollama_start.DEFAULT_PORT = port  # (this process alone: the port its starter starts Ollama on)
-    t0 = time.monotonic()
-    start_ollama_for(s, quiet=True)
-    if not health.ollama_running(s.ollama_url):
-        ollama_start.finish_all()
-        raise SystemExit("the Ollama TASlation started did not answer")
-    setup = ollama_start.setup_of(s.ollama_url, s.state_dir)
-    version = ""
-    try:
-        version = str(http_json(s.ollama_url, "/api/version", timeout=10).get("version", ""))
-    except Exception:  # noqa: BLE001
-        pass
-    return {"port": port, "start_s": round(time.monotonic() - t0, 1), "version": version,
-            "setup": setup.to_record() if setup is not None else None}
+
+def engine_said(e: dict[str, Any]) -> str:
+    """The translation program of a round or a load (`engine_facts`, with ``stopped``: what its stop said), in a
+    line, numbers and settings only."""
+    setup = e.get("setup") or {}
+    where = "?" if not setup else ("GPU" if setup.get("gpu") and not setup.get("gpu_missing") else "processor")
+    out = (f"started in {e.get('start_s')} s, {setup.get('model_id', '?')} on the {where}, context {setup.get('ctx')}, "
+           f"KV cache {setup.get('kv_cache')}; buffers {buffers_said(e.get('log_buffers_mib'))}")
+    if e.get("gpu_unusable"):
+        out += f"; the GPU found unusable: {e['gpu_unusable']}"
+    if e.get("stopped") is not None:
+        out += f"; at the end: {' / '.join(e['stopped']) or 'nothing to stop'}"
+    return out
+
+
+NO_PROGRAM = ("no translation program found (llama-server.exe in the program folder's engine folder, or the one the "
+              "setting engine_path names): install it first")
+
+
+def program_of(translator: Any) -> dict[str, Any]:
+    """What the rounds' translation program will be, *translator*'s engine and launch (nothing started, nothing asked):
+    its model, where it runs, its context and caches; ``missing``: why it cannot start ("" when it can) - no
+    llama-server.exe found (`llama_server.find_engine`: `NO_PROGRAM`), or the model's file not there."""
+    engine, launch = getattr(translator, "engine", None), getattr(translator, "launch", None)
+    missing = ""
+    if engine is None or engine.exe is None or not Path(engine.exe).is_file():
+        missing = NO_PROGRAM
+    elif launch is None or not Path(launch.model).is_file():
+        missing = f"the translation model {getattr(translator, 'model', '?')} is not installed"
+    return {"model": getattr(translator, "model", None), "gpu": bool(getattr(launch, "gpu", False)),
+            "ctx": getattr(launch, "ctx", None), "kv_cache": getattr(launch, "kv_cache", None),
+            "full_window": getattr(launch, "full_window", None),
+            "cache_ram_mib": getattr(launch, "cache_ram_mib", None), "missing": missing}
+
+
+def request_row(kind: str, phase: str, ms: float, first_ms: float | None, answer: Any) -> dict[str, Any]:
+    """A request to the translation program as the tables count it: *kind* ("completion", "chat" or "warm": the
+    client's method), the *phase* it went out in, its whole time and the time to the first event of its answer (None
+    for an answer in one piece), and the server's counters as the client gives them (*answer*: a
+    `llama_http.Answer`, whose ``stats`` keep Ollama's keys and units, nanoseconds - but its ``prompt_eval_count`` is
+    the whole prompt, the tokens taken from the cache with those computed -; ``cached`` the prompt's tokens the server
+    took from its cache, ``computed`` those it computed: ``prompt_ms`` is their time)."""
+    stats_ = dict(getattr(answer, "stats", None) or {})
+
+    def ms_of(key: str) -> float:
+        try:
+            return round(float(stats_.get(key) or 0) / 1e6, 1)
+        except (TypeError, ValueError):
+            return 0.0
+
+    return {"t": time.time(), "phase": phase, "kind": kind, "ms": round(ms, 1),
+            "first_ms": None if first_ms is None else round(first_ms, 1),
+            "prompt_n": stats_.get("prompt_eval_count"), "prompt_ms": ms_of("prompt_eval_duration"),
+            "eval_n": stats_.get("eval_count"), "eval_ms": ms_of("eval_duration"),
+            "cached_n": getattr(answer, "cached", None), "computed_n": getattr(answer, "computed", None)}
+
+
+CLIENT_REQUESTS = (("complete", "completion"), ("chat", "chat"), ("warm", "warm"))  # (the client's method, the kind)
+
+
+def count_requests(client: Any, phase: Callable[[], str], requests: list[dict[str, Any]],
+                   failed: list[dict[str, Any]]) -> None:
+    """Every request of *client* (the translator's `llama_http.Client`: its raw completion, its chat and the warming
+    steps, `CLIENT_REQUESTS`) counted into *requests* (`request_row`) as it ends, or into *failed* (the phase, the
+    exception's class name, its ms) as it raises - a request asked once more on a new connection, or after the
+    program was started again, is one request here. The first event of a streamed answer is seen where the client
+    reads it (its stream reader's ``event``, per thread). The client's own methods on this instance alone are
+    replaced; nothing of a prompt or an answer is kept."""
+    local = threading.local()
+    once = client._stream_once
+
+    def streamed_once(path: str, payload: dict[str, Any], reader: Any, *a: Any, **kw: Any) -> Any:
+        event = reader.event
+
+        def seen(kind: str, data: str) -> None:
+            if getattr(local, "first", None) is None:
+                local.first = time.perf_counter()
+            event(kind, data)
+
+        reader.event = seen
+        return once(path, payload, reader, *a, **kw)
+
+    client._stream_once = streamed_once
+    for name, kind in CLIENT_REQUESTS:
+        original = getattr(client, name)
+
+        def call(*a: Any, _original: Callable[..., Any] = original, _kind: str = kind, **kw: Any) -> Any:
+            began = time.perf_counter()
+            local.first = None
+            try:
+                answer = _original(*a, **kw)
+            except BaseException as e:
+                failed.append({"t": time.time(), "phase": phase(), "kind": _kind, "why": type(e).__name__,
+                               "ms": round(1000 * (time.perf_counter() - began), 1)})
+                raise
+            first = getattr(local, "first", None)
+            requests.append(request_row(_kind, phase(), 1000 * (time.perf_counter() - began),
+                                        None if first is None else 1000 * (first - began), answer))
+            return answer
+
+        setattr(client, name, call)
 
 
 # ------------------------------------------------------------------ the pages (made up)
@@ -567,18 +707,12 @@ def child(args: argparse.Namespace) -> int:
     root.setLevel(logging.INFO)
     logging.captureWarnings(True)
 
-    from PIL import Image
-
-    from taslation import analysis, netguard
+    from taslation import analysis, llama_server, netguard
     from taslation.config import Settings
-    from taslation.ocr import Readers, place
-    from taslation.pipeline import Pipeline
+    from taslation.ocr import place
     from taslation.translate.models import make_translator
 
-    import audit_render
-    import cpt_gpu_bench
-
-    netguard.install(allowed_ports={args.port})
+    netguard.install()  # (loopback alone, and no port until the translation program's: its engine opens that one)
     phases: dict[str, list[float]] = {}
     phase = ["start"]
 
@@ -591,7 +725,6 @@ def child(args: argparse.Namespace) -> int:
 
     mark("load")
     s = Settings()
-    s.ollama_url = f"http://127.0.0.1:{args.port}"
     s.validate()
     if args.tall:  # (the frames are as tall as a 4K screen's: LaMa counted at its tall figure, as there)
         place.tall_screen = lambda: True
@@ -637,52 +770,36 @@ def child(args: argparse.Namespace) -> int:
     translator = make_translator(s)
     requests: list[dict[str, Any]] = []
     failed_requests: list[dict[str, Any]] = []  # (a request that raised: no answer, cancelled, ...)
-    original_stream, original_request = translator._stream, translator._request
+    count_requests(translator.client, lambda: phase[0], requests, failed_requests)
+    try:
+        measure_round(args, s, state, result, translator, mark=mark, done=done)
+    finally:
+        stopped = llama_server.finish_all()  # (the round's end, whatever came: its translation program stopped)
+    result.setdefault("engine", {})["stopped"] = stopped
+    result.update(phases=phases, calls=calls, requests=requests, failed_requests=failed_requests, windows=windows,
+                  failures={p: place.failure(p) for p in (place.READERS, place.CPT, place.LAMA, place.LAYOUT)
+                            if place.failure(p)})
+    Path(args.result).write_text(json.dumps(result), encoding="utf-8")
+    return 0
 
-    def failing(path: str, began: float, error: BaseException) -> None:
-        if path == "/api/generate":
-            failed_requests.append({"t": time.time(), "phase": phase[0], "why": type(error).__name__,
-                                    "ms": round(1000 * (time.perf_counter() - began), 1)})
 
-    def counted(path: str, data: Any, began: float, first: float | None) -> None:
-        if path != "/api/generate" or not isinstance(data, dict):
-            return
-        requests.append({"t": time.time(), "phase": phase[0], "ms": round(1000 * (time.perf_counter() - began), 1),
-                         "first_ms": None if first is None else round(1000 * (first - began), 1),
-                         "prompt_n": data.get("prompt_eval_count"),
-                         "prompt_ms": round(float(data.get("prompt_eval_duration") or 0) / 1e6, 1),
-                         "eval_n": data.get("eval_count"),
-                         "eval_ms": round(float(data.get("eval_duration") or 0) / 1e6, 1),
-                         "load_ms": round(float(data.get("load_duration") or 0) / 1e6, 1)})
+def measure_round(args: argparse.Namespace, s: Any, state: Path, result: dict[str, Any], translator: Any, *,
+                  mark: Callable[[str], None], done: Callable[[str], None]) -> None:
+    """The round itself (`child`), once its translator is made and its requests counted: the translation program
+    started by the translator's first request (as the window's start starts it: `engine_facts` into
+    ``result["engine"]``), the page models loaded, the spreads read, the probes, their figures into *result*. The
+    translation program's stop is the caller's, whatever happens here."""
+    from PIL import Image
 
-    def stream(path: str, payload: dict[str, Any], on_text: Any, *a: Any, **kw: Any) -> Any:
-        began, first = time.perf_counter(), [None]
+    from taslation import analysis
+    from taslation.ocr import Readers, place
+    from taslation.pipeline import Pipeline
 
-        def on(piece: str) -> None:
-            if first[0] is None:
-                first[0] = time.perf_counter()
-            on_text(piece)
+    import audit_render
+    import cpt_gpu_bench
 
-        try:
-            data = original_stream(path, payload, on, *a, **kw)
-        except BaseException as e:
-            failing(path, began, e)
-            raise
-        counted(path, data, began, first[0])
-        return data
-
-    def request(path: str, *a: Any, **kw: Any) -> Any:
-        began = time.perf_counter()
-        try:
-            data = original_request(path, *a, **kw)
-        except BaseException as e:
-            failing(path, began, e)
-            raise
-        counted(path, data, began, None)
-        return data
-
-    translator._stream, translator._request = stream, request
-    translator.translate_page(["こんにちは"])  # (the model loaded, as at the start)
+    translator.translate_page(["こんにちは"])  # (the translation program started and the model loaded, as at the start)
+    result["engine"] = engine_facts(translator, state)
     readers = Readers(s.models_dir, s.ocr_threads, settings=s)
     pipeline = Pipeline(s, ocr=readers, translator=translator, cache=None)
     warming = pipeline.warm_page_models()
@@ -785,11 +902,6 @@ def child(args: argparse.Namespace) -> int:
                            "reserved_mib": round(torch.cuda.memory_reserved() / MiB)}
     except Exception:  # noqa: BLE001
         result["torch"] = {}
-    result.update(phases=phases, calls=calls, requests=requests, failed_requests=failed_requests, windows=windows,
-                  failures={p: place.failure(p) for p in (place.READERS, place.CPT, place.LAMA, place.LAYOUT)
-                            if place.failure(p)})
-    Path(args.result).write_text(json.dumps(result), encoding="utf-8")
-    return 0
 
 
 # ------------------------------------------------------------------ the filler (its own process)
@@ -850,7 +962,7 @@ def round_summary(spec: Round, got: dict[str, Any], card: list[tuple[float, int,
     out: dict[str, Any] = {"round": spec.name, "plan": got.get("plan"), "today": got.get("today"),
                            "facts": got.get("facts"), "counted_left": got.get("counted_left"),
                            "counted_short": got.get("counted_short"), "placed": got.get("placed"),
-                           "failures": got.get("failures"), "torch": got.get("torch")}
+                           "failures": got.get("failures"), "torch": got.get("torch"), "engine": got.get("engine")}
     before = window(card, before_t - 3.0, before_t)
     if before:
         out["before"] = {"used": statistics.median(r[1] for r in before), "free": statistics.median(r[2] for r in before)}
@@ -900,6 +1012,9 @@ def round_summary(spec: Round, got: dict[str, Any], card: list[tuple[float, int,
     out["requests"] = {ph: {"first_ms": stats(r["first_ms"] for r in reqs if r["phase"] == ph and r["first_ms"]),
                             "prompt_ms": stats(r["prompt_ms"] for r in reqs if r["phase"] == ph),
                             "prompt_n": stats(r["prompt_n"] or 0 for r in reqs if r["phase"] == ph),
+                            "cached_n": stats(r.get("cached_n") or 0 for r in reqs if r["phase"] == ph),
+                            "computed_n": stats(r["computed_n"] for r in reqs
+                                                if r["phase"] == ph and r.get("computed_n") is not None),
                             "ms": stats(r["ms"] for r in reqs if r["phase"] == ph),
                             "tok_s": stats(1000 * r["eval_n"] / r["eval_ms"] for r in reqs
                                            if r["phase"] == ph and r.get("eval_n") and r.get("eval_ms"))}
@@ -956,9 +1071,13 @@ def say_round(r: dict[str, Any]) -> list[str]:
             parts.append(f"{n} {'+'.join(got.get('devices') or []) or '-'} all {said(got.get('all'), 1)}, beside a "
                          f"request {said(got.get('beside'), 1)}, alone {said(got.get('alone'), 1)}")
         lines.append(f"   readers {ph} (ms median/p90 (n)): " + "; ".join(parts))
+    e = r.get("engine") or {}
+    if e:
+        lines.append(f"   translation program: {engine_said(e)}")
     for ph, q in (r.get("requests") or {}).items():
-        lines.append(f"   requests {ph}: first piece {said(q['first_ms'])}, prompt {said(q['prompt_ms'], 1)} ms, "
-                     f"prompt tokens {said(q['prompt_n'])}, whole {said(q['ms'])}, tokens/s {said(q['tok_s'])}")
+        lines.append(f"   requests {ph}: first event {said(q['first_ms'])}, prompt {said(q['prompt_ms'], 1)} ms, "
+                     f"prompt tokens {said(q['prompt_n'])} (computed {said(q.get('computed_n'))}, from the cache "
+                     f"{said(q.get('cached_n'))}), whole {said(q['ms'])}, tokens/s {said(q['tok_s'])}")
     sp = r.get("spreads") or {}
     lines.append(f"   spreads: first lettered {said(sp.get('first_ms'))}, page {said(sp.get('ms'))}, unit 0 read "
                  f"{said(sp.get('unit0_read_ms'))}, unit 1 read {said(sp.get('unit1_read_ms'))}, crops {sp.get('crops')}"
@@ -978,11 +1097,13 @@ def say_round(r: dict[str, Any]) -> list[str]:
 
 
 # ------------------------------------------------------------------ --loads
-def measure_loads(s: Any, card: Card, count: int, model: str) -> list[dict[str, Any]]:
-    """The translation model loaded *count* times as the window loads it, let go between (see the module)."""
-    from taslation.translate.models import make_translator
-
-    translator = make_translator(s)
+def measure_loads(translator: Any, card: Card, count: int, state: Path) -> list[dict[str, Any]]:
+    """The translation program of *translator* started *count* times as the window starts it (the translator's
+    `warm_up`: `Engine.serve`, which launches it and waits for its model), stopped between (`release_now`: llama-server
+    has no unload, so its stop is how the model is let go) and at the end (see the module). Each: the card's used
+    memory before, its highest during the start (every `LOAD_S`), after it and after three requests; the seconds the
+    start took for the translator, and for the program from its launch to its first answer; the buffers its log
+    names on the card (`engine_log_buffers`: not Ollama's /api/ps size measured before 2.0.0)."""
 
     def used_over(n: int) -> list[int]:  # (the card's used memory n times, 0.1 s apart)
         found = []
@@ -992,55 +1113,95 @@ def measure_loads(s: Any, card: Card, count: int, model: str) -> list[dict[str, 
         return found
 
     out = []
-    for _ in range(count):
-        let_go(s.ollama_url, model)
-        time.sleep(SETTLE_S)
-        base = used_over(20)
-        peak = [0]
-        stop = threading.Event()
+    try:
+        for _ in range(count):
+            translator.release_now()  # (nothing at the first: none served yet)
+            time.sleep(SETTLE_S)
+            base = used_over(20)
+            peak = [0]
+            stop = threading.Event()
 
-        def watch() -> None:
-            while not stop.is_set():
-                peak[0] = max(peak[0], card.memory()[1])
-                stop.wait(LOAD_S)
+            def watch() -> None:
+                while not stop.is_set():
+                    peak[0] = max(peak[0], card.memory()[1])
+                    stop.wait(LOAD_S)
 
-        thread = threading.Thread(target=watch, daemon=True)
-        thread.start()
-        t0 = time.monotonic()
-        translator.warm_up()
-        load_s = time.monotonic() - t0
-        time.sleep(2.0)
-        stop.set()
-        thread.join(5)
-        after = used_over(20)
-        entry = next((m for m in loaded(s.ollama_url) if str(m.get("name", "")).split(":")[0] == model.split(":")[0]),
-                     {})
-        for line in ("こんにちは", "ありがとう", "どこへ行くの"):
-            translator.translate_page([line])
-        time.sleep(1.0)
-        asked = used_over(10)
-        b, a = statistics.median(base), statistics.median(after)
-        out.append({"base": b, "peak": peak[0], "after": a, "rise": a - b, "peak_rise": peak[0] - b,
-                    "after_requests_rise": statistics.median(asked) - b, "load_s": round(load_s, 2),
-                    "ps_size_mib": round(int(entry.get("size") or 0) / MiB, 1),
-                    "ps_vram_mib": round(int(entry.get("size_vram") or 0) / MiB, 1)})
+            thread = threading.Thread(target=watch, daemon=True)
+            thread.start()
+            t0 = time.monotonic()
+            try:
+                translator.warm_up()
+            finally:
+                load_s = time.monotonic() - t0
+                time.sleep(2.0)
+                stop.set()
+                thread.join(5)
+            after = used_over(20)
+            facts = engine_facts(translator, state)
+            for line in ("こんにちは", "ありがとう", "どこへ行くの"):
+                translator.translate_page([line])
+            time.sleep(1.0)
+            asked = used_over(10)
+            b, a = statistics.median(base), statistics.median(after)
+            out.append({"base": b, "peak": peak[0], "after": a, "rise": a - b, "peak_rise": peak[0] - b,
+                        "after_requests_rise": statistics.median(asked) - b, "load_s": round(load_s, 2),
+                        "engine_start_s": facts["start_s"], "setup": facts["setup"],
+                        "gpu_unusable": facts["gpu_unusable"], "log_buffers_mib": facts["log_buffers_mib"]})
+    finally:
+        translator.release_now()
     return out
+
+
+def stop_left(state: Path) -> int:
+    """The translation programs the rounds' processes started and left running, stopped: a round ended at its time
+    limit never ran its own stop. Those the record in the tool's own state folder *state* names
+    (`llama_server.RECORD_FILE`) - the folder is the tool's, so every server it names was started by the tool -, each
+    only while it is still the process that started then (`llama_server.stop_server`); the record removed. How many
+    were stopped. Nothing else is looked at, and an Ollama on the computer never."""
+    from taslation import llama_server
+
+    path = llama_server.record_path(state)
+    if path is None:
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    stopped = 0
+    for entry in (data.get("servers") if isinstance(data, dict) else None) or []:
+        if not isinstance(entry, dict):
+            continue
+        pid, started, exe = entry.get("pid"), entry.get("started"), entry.get("exe")
+        if not llama_server.same_process(pid, started, exe if isinstance(exe, str) and exe else None):
+            continue
+        llama_server.stop_server(pid, started)
+        stopped += 1
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    return stopped
 
 
 # ------------------------------------------------------------------ the run
 def run(args: argparse.Namespace, rounds: list[Round]) -> int:
     import standin_viewer as sv
 
-    from taslation import ollama_start
+    from taslation import llama_server, netguard
     from taslation.config import Settings
-    from taslation.translate.models import wanted_name
+    from taslation.translate.models import make_translator
 
-    before = [pid for pid, _parent in sv.processes()]  # (before the server: `CardWatch.tree_of`)
+    before = [pid for pid, _parent in sv.processes()]  # (before the rounds: `CardWatch.tree_of`)
     state = Path(os.environ["TASLATION_STATE_DIR"])
+    netguard.install()  # (loopback alone; the translation program's port is opened by its engine, as in the rounds)
     s = Settings()
-    server = start_server(s, args.port)
-    model = wanted_name(s.ollama_model, s.target_language)
-    print(f"Ollama {server['version']} on port {args.port}, started in {server['start_s']} s, setup {server['setup']}; "
+    s.validate()
+    translator = make_translator(s)  # (nothing started: what the rounds start, and the one `--loads` starts)
+    program = program_of(translator)
+    if program["missing"]:
+        raise SystemExit(program["missing"])
+    print(f"translation program: {program['model']} on the {'GPU' if program['gpu'] else 'processor'}, context "
+          f"{program['ctx']}, KV cache {program['kv_cache']}, started by each round's process and stopped at its end; "
           f"rounds {','.join(r.name for r in rounds) or '-'}; {args.spreads} spreads a round, pages {args.pages}"
           f"{' on a tall screen' if args.tall else ''}", flush=True)
     card = Card()
@@ -1062,14 +1223,12 @@ def run(args: argparse.Namespace, rounds: list[Round]) -> int:
                 stopped = f"before round {k + 1}: another TASlation runs (or the processes could not be looked at)"
                 print(stopped, flush=True)
                 break
-            let_go(s.ollama_url, model)
             fill = start_filler(spec, env) if spec.fill else None
             filler_pids = watch.track(fill.pid) if fill is not None else set()
             time.sleep(SETTLE_S)
             result = state / f"round-{k + 1}.json"
-            cmd = [sys.executable, str(Path(__file__).resolve()), "--child", spec.plan, "--port", str(args.port),
-                   "--spreads", str(args.spreads), "--pages", args.pages, "--result", str(result)] + (
-                       ["--tall"] if args.tall else [])
+            cmd = [sys.executable, str(Path(__file__).resolve()), "--child", spec.plan, "--spreads", str(args.spreads),
+                   "--pages", args.pages, "--result", str(result)] + (["--tall"] if args.tall else [])
             began = time.time()
             proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.PIPE, creationflags=NO_WINDOW, text=True, errors="replace")
@@ -1079,6 +1238,9 @@ def run(args: argparse.Namespace, rounds: list[Round]) -> int:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 _out, err = proc.communicate()
+            left = stop_left(state)  # (a round ended at its limit left its translation program running)
+            if left:
+                print(f"round {k + 1} {spec.name}: {left} translation program(s) it left running stopped", flush=True)
             stop_filler(fill)
             if proc.returncode != 0 or not result.is_file():
                 tail = (err or "").strip().splitlines()[-1:] or ["?"]
@@ -1094,25 +1256,23 @@ def run(args: argparse.Namespace, rounds: list[Round]) -> int:
             for line in say_round(summary):
                 print(line, flush=True)
         if args.loads:
-            loads = measure_loads(s, card, args.loads, model)
+            loads = measure_loads(translator, card, args.loads, state)
             for k, row in enumerate(loads, 1):
-                print(f"load {k}: card used {row['base']:.0f} before, highest {row['peak']} during the load (+"
+                print(f"load {k}: card used {row['base']:.0f} before, highest {row['peak']} during the start (+"
                       f"{row['peak_rise']:.0f}), {row['after']:.0f} after (+{row['rise']:.0f}), after three requests "
-                      f"+{row['after_requests_rise']:.0f}; /api/ps size {row['ps_size_mib']} MiB, on the GPU "
-                      f"{row['ps_vram_mib']}; the load {row['load_s']} s", flush=True)
+                      f"+{row['after_requests_rise']:.0f}; the start {row['load_s']} s (the program's own, launch to "
+                      f"first answer: {row['engine_start_s']} s); buffers {buffers_said(row['log_buffers_mib'])}",
+                      flush=True)
     finally:
         watch.stop.set()
         watch.join(5)
         procs.close()
         card.close()
-        try:
-            let_go(s.ollama_url, model)
-        except Exception:  # noqa: BLE001
-            pass
-        ollama_start.finish_all()
+        llama_server.finish_all()  # (`--loads`' translation program, if one still runs)
+        stop_left(state)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps({"server": server, "total": total, "rounds": summaries, "loads": loads,
+        args.out.write_text(json.dumps({"engine": program, "total": total, "rounds": summaries, "loads": loads,
                                         "stopped": stopped, "card": watch.rows,
                                         "counters": procs.samples()}, default=str), encoding="utf-8")
     return 0 if not stopped else 1
@@ -1120,14 +1280,14 @@ def run(args: argparse.Namespace, rounds: list[Round]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--port", type=int, default=0, help="the port of the tool's own Ollama (not 11434)")
     ap.add_argument("--rounds", default="A,B,A,B,A,B", help="A, B, B@MIB (an idle filler), B@MIBc (one computing)")
     ap.add_argument("--spreads", type=int, default=SPREADS, help=f"made-up spreads a round (default {SPREADS})")
     ap.add_argument("--pages", choices=PAGES, default="plain",
                     help="plain: tools/audit_render.py's layouts; art: lettering on the drawing (the erase model runs)")
     ap.add_argument("--tall", action="store_true", help=f"the spreads on a {TALL[0]} x {TALL[1]} screen, LaMa "
                                                         "counted at its tall figure")
-    ap.add_argument("--loads", type=int, default=0, help="the translation model loaded so many times at the end")
+    ap.add_argument("--loads", type=int, default=0, help="the translation program started (its model loaded) so many "
+                                                          "times at the end, stopped between")
     ap.add_argument("--out", type=Path, default=None, help="the numbers as JSON (a scratch file)")
     ap.add_argument("--child", choices=("A", "B", "L", "T"), default=None, help=argparse.SUPPRESS)
     ap.add_argument("--result", default="", help=argparse.SUPPRESS)
@@ -1142,8 +1302,6 @@ def main(argv: list[str] | None = None) -> int:
         rounds = parse_rounds(args.rounds)
     except ValueError as e:
         raise SystemExit(str(e)) from None
-    if not args.port or args.port == USUAL_PORT:
-        raise SystemExit(f"--port: a spare port of the tool's own Ollama, never {USUAL_PORT} (a person's own server)")
     if not rounds and not args.loads:
         raise SystemExit("nothing to do: --rounds or --loads")
     import standin_viewer as sv

@@ -1,6 +1,7 @@
 """tools/openmantra_merge.py: results of openmantra_eval.py run title by title joined into those of the whole, with no
-dataset, no model and no Ollama: the pooled scores are the eval's own over all the rows (never a mean of the parts'),
-compare_runs.py reads the joined file as one run, and parts that overlap or were run otherwise are refused."""
+dataset, no model and no translation engine: the pooled scores are the eval's own over all the rows (never a mean of
+the parts'), compare_runs.py reads the joined file as one run, and parts that overlap or were run otherwise are
+refused."""
 
 from __future__ import annotations
 
@@ -48,8 +49,9 @@ def _part(series: str, rows: list[dict], seconds: float, **options) -> dict:
             "options": {"pages": 0, "series": [series], "ocr": True, "translate": True, "mode": "book",
                         "arm": "official", "geometry": "detected", "target": "en", "iou": 0.5, "runs": 1, "seed": 1,
                         "glossary": "", "names": "", **options},
-            "model": "taslation-plamo3-translate-2b", "settings": {"detect_model": "on", "ollama_url": "u"},
-            "translation": {"model": "taslation-plamo3-translate-2b", "ollama": "0.40.16", "mode": "book",
+            "model": "taslation-plamo3-translate-2b", "settings": {"detect_model": "on", "engine_path": "u"},
+            "translation": {"model": "taslation-plamo3-translate-2b", "engine": "llama.cpp b12894 (cpu)",
+                            "mode": "book",
                             "requests_failed": 0, "pages_incomplete": 0, "run_results": [run],
                             "server_started": {"port": 11435}},
             "summary": ev.summarize(rows), "seconds": {"detection_ocr": 100.0, "translation": seconds,
@@ -96,17 +98,17 @@ def test_a_title_in_two_parts_or_parts_run_otherwise_are_refused():
     assert forced["differences"] == ["option seed: part 1 1, part 2 2"]
     # where a machine keeps things is not a difference
     moved = _part("two", ROWS_B, 70.0)
-    moved["settings"]["ollama_url"] = "elsewhere"
+    moved["settings"]["engine_path"] = "elsewhere"
     assert om.merge([_part("one", ROWS_A, 50.0), moved])["differences"] == []
 
 
 def test_a_part_without_its_translation_is_said():
     failed = _part("two", ROWS_B, 70.0)
-    failed["translation"] = {"error": "Ollama is not running at x"}
+    failed["translation"] = {"error": "the translation engine did not start (engine_missing)"}
     for row in failed["rows"]:
         row.pop("lines")
     merged = om.merge([_part("one", ROWS_A, 50.0), failed])
-    assert merged["translation"] == {"error": "part 2: Ollama is not running at x"}
+    assert merged["translation"] == {"error": "part 2: the translation engine did not start (engine_missing)"}
     assert merged["summary"] == ev.summarize(ROWS_A + failed["rows"])
     shown = om.printable(merged["summary"])  # (the print leaves the translation tables out, the file keeps them)
     assert "translation" not in shown["all"] and "translation" in merged["summary"]["by_series"]["one"]

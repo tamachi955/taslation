@@ -14,9 +14,11 @@ what a title means here, how politely, to whom) and a pattern a translation that
 * the kind ("Kind of line: shout", "... sound effect (sfx)") and the room ("Room: the translation must fit in N
   characters", N = 60 % of the answer without it).
 
-Every request is a raw PFML3 prompt (`plamo.pfml_prompt`) to the local Ollama through the app's translator
-(`make_translator`, the app's options), seeds 1 to ``--seeds``; nothing but 127.0.0.1 is contacted (`netguard`). The
-answers are kept in ``--out`` (JSON) so that a run broken off goes on from there. Measured on 2026-11-15:
+Every request is a raw PFML3 prompt (`plamo.pfml_prompt`) to the engine TASlation starts (`models.engine_for`: on
+a free loopback port with a key of its own, stopped at the end; its record and log go to the settings' state folder,
+so give TASLATION_STATE_DIR a folder of its own) through the app's translator (`make_translator`, the app's options),
+seeds 1 to ``--seeds``; nothing but 127.0.0.1 is contacted (`netguard`). The answers are kept in ``--out`` (JSON) so
+that a run broken off goes on from there. Measured with the earlier server on 2026-11-15:
 docs/OFFLINE_VERIFICATION.md, "A translator's hint and PLaMo".
 
 usage: python tools/hint_eval.py [--seeds 3] [--out hint_eval.json] [--show]
@@ -118,6 +120,17 @@ def words(text: str) -> set[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """`_main`, and TASlation's own end after it (`llama_server.finish_all`): the server the engine started for the
+    translator, if any, stopped."""
+    from taslation import llama_server
+
+    try:
+        return _main(argv)
+    finally:
+        llama_server.finish_all()
+
+
+def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--out", type=Path, default=Path("hint_eval.json"))
@@ -134,8 +147,10 @@ def main(argv: list[str] | None = None) -> int:
     started, asked = time.monotonic(), 0
     for seed in seeds:
         tr = make_translator(s, PLAMO, seed=seed)
-        if not tr.ping():
-            print(f"Ollama is not running at {s.ollama_url}")
+        if not tr.ping():  # (the engine started for it: `ChatTranslator.ping`)
+            from taslation.llama_server import LOG_FILE
+
+            print(f"the translation engine did not start (its log: {Path(s.state_dir) / LOG_FILE})")
             return 2
 
         def ask(key: str, ja: str, ctx: str) -> str:

@@ -8,7 +8,7 @@ The parts' page rows are pooled and scored again as the eval scores them (`openm
 OCR and translation over all the titles come out as one run over the whole would give them (the "all" row is the
 pooled one, never a mean of the parts'), and the per-series scores of each translation run are joined, so that
 ``compare_runs.py`` reads the joined file as it reads a run of the whole. Beside them: per part its titles, pages,
-seconds per stage and the speed of its requests (Ollama's own counts), and the requests of all parts pooled.
+seconds per stage and the speed of its requests (the server's own counts), and the requests of all parts pooled.
 
 The parts must be one measurement: the same options but ``--series``, the same model, settings and dataset. A title
 in two parts is refused, and so are parts that differ otherwise (``--force`` joins them, and the joined file lists
@@ -36,7 +36,7 @@ import openmantra_eval as ev  # noqa: E402
 SAME_OPTIONS = ("pages", "ocr", "translate", "mode", "arm", "geometry", "target", "iou", "runs", "seed", "glossary",
                 "names")
 # where a machine keeps things, not what is measured
-OWN_SETTINGS = ("state_dir", "models_dir", "ollama_url", "cache_dir")
+OWN_SETTINGS = ("state_dir", "models_dir", "engine_path", "cache_dir")
 SPEED_SUMS = ("requests", "eval_tokens", "eval_s", "prompt_tokens", "prompt_s")
 
 
@@ -68,8 +68,8 @@ def differences(parts: list[dict[str, Any]]) -> list[str]:
         compare(f"option {key}", [(p.get("options") or {}).get(key) for p in parts])
     compare("model", [p.get("model") for p in parts])
     compare("dataset", [(p.get("dataset") or {}).get("archive_sha256") for p in parts])
-    # (a part whose translation did not run has no Ollama to compare)
-    compare("Ollama", [(p.get("translation") or {}).get("ollama") for p in parts], known_only=True)
+    # (a part whose translation did not run has no translation program to compare)
+    compare("translation program", [(p.get("translation") or {}).get("engine") for p in parts], known_only=True)
     keys = sorted({k for p in parts for k in (p.get("settings") or {})} - set(OWN_SETTINGS))
     for key in keys:
         compare(f"setting {key}", [(p.get("settings") or {}).get(key) for p in parts])
@@ -131,7 +131,7 @@ def part_record(part: dict[str, Any]) -> dict[str, Any]:
     runs = tr.get("run_results") or []
     return {"series": list((part.get("dataset") or {}).get("series") or []),
             "pages": len(part.get("rows") or []), "made": part.get("made"), "seconds": part.get("seconds") or {},
-            "ollama": tr.get("ollama"), "error": tr.get("error"),
+            "engine": tr.get("engine"), "error": tr.get("error"),
             "speed": [r.get("speed") for r in runs if r.get("speed")],
             "server_started": tr.get("server_started")}
 
@@ -189,7 +189,7 @@ def parts_table(merged: dict[str, Any]) -> str:
         rows.append([i + 1, ", ".join(part["series"]), part["pages"], ev._fmt(s.get("detection_ocr")),
                      ev._fmt(s.get("translation")), ev._fmt(s.get("total")), speed.get("requests", "-"),
                      ev._fmt(speed.get("eval_tok_per_s")), ev._fmt(speed.get("prompt_tok_per_s")),
-                     part["ollama"] or "-"])
+                     part["engine"] or "-"])
     runs = (merged.get("translation") or {}).get("run_results") or []
     pooled = runs[0].get("speed") if runs else None
     if pooled:
@@ -197,10 +197,10 @@ def parts_table(merged: dict[str, Any]) -> str:
         rows.append(["all", f"{len(merged['dataset']['series'])} titles", merged["dataset"]["pages"],
                      ev._fmt(s.get("detection_ocr")), ev._fmt(s.get("translation")), ev._fmt(s.get("total")),
                      pooled["requests"], ev._fmt(pooled["eval_tok_per_s"]), ev._fmt(pooled["prompt_tok_per_s"]), ""])
-    return ("Parts (seconds per stage; requests and tokens a second of the first run, Ollama's own counts; all: the "
-            "seconds added up, the longest part " + ev._fmt(merged["seconds"].get("longest_part")) + " s)\n"
+    return ("Parts (seconds per stage; requests and tokens a second of the first run, the server's own counts; all: "
+            "the seconds added up, the longest part " + ev._fmt(merged["seconds"].get("longest_part")) + " s)\n"
             + ev.table(["part", "titles", "pages", "det+OCR s", "translation s", "total s", "requests", "gen tok/s",
-                        "prompt tok/s", "Ollama"], rows))
+                        "prompt tok/s", "program"], rows))
 
 
 def printable(summary: dict[str, Any]) -> dict[str, Any]:

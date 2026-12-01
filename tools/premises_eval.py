@@ -5,7 +5,9 @@ is involved) and each carries the facts a translator would record (speaker,
 kind, continuation) plus the checks a correct translation passes: the right
 renderings of names and terms, the right pronoun for a character whose
 gender only the sheet knows, honorifics kept, a split sentence left open, a
-rough speaker not made polite. Everything runs on the local Ollama server, through the app's translator
+rough speaker not made polite. Everything runs on the engine TASlation starts (`models.engine_for`: on a free
+loopback port with a key of its own, stopped at the end; its record and log go to the settings' state folder, so give
+TASLATION_STATE_DIR a folder of its own), through the app's translator
 (`taslation.translate.models.make_translator`: with ``--model`` left out, the one English is translated with, PLaMo 3
 Translate 2B, which takes the sheet as its glossary; ``--model qwen3.5:4b`` for the chat translator).
 
@@ -121,6 +123,17 @@ def long_sheet_eval(tr: Any, data: dict, items: list[dict], meta: list[dict], ar
 
 
 def main(argv: list[str] | None = None) -> int:
+    """`_main`, and TASlation's own end after it (`llama_server.finish_all`): the server the engine started for the
+    translator, if any, stopped."""
+    from taslation import llama_server
+
+    try:
+        return _main(argv)
+    finally:
+        llama_server.finish_all()
+
+
+def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--set", type=Path, default=ROOT / "tools" / "premises_eval_set.json")
     ap.add_argument("--runs", type=int, default=2)
@@ -143,12 +156,14 @@ def main(argv: list[str] | None = None) -> int:
     s = Settings()
     s.target_language = "English"
     if args.temperature is not None:
-        s.ollama_temperature = args.temperature
+        s.translator_temperature = args.temperature
     if args.num_ctx:
-        s.ollama_num_ctx = args.num_ctx
-    tr = make_translator(s, args.model or wanted_name(s.ollama_model, s.target_language))
-    if not tr.ping():
-        print(f"Ollama is not running at {s.ollama_url}")
+        s.translator_num_ctx = args.num_ctx
+    tr = make_translator(s, args.model or wanted_name(s.translator_model, s.target_language))
+    if not tr.ping():  # (the engine started for it: `ChatTranslator.ping`)
+        from taslation.llama_server import LOG_FILE
+
+        print(f"the translation engine did not start (its log: {Path(s.state_dir) / LOG_FILE})")
         return 2
     print(f"model {tr.model}; {len(items)} lines, {sum(len(i['checks']) for i in items)} checks, {args.runs} run(s) each")
     if args.long_sheet:

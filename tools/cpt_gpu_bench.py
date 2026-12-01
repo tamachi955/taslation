@@ -18,8 +18,8 @@ is printed or kept.
 
 Close TASlation first: the tool does not start beside a running one (`standin_viewer.refuse_beside_running`), so that
 the card holds nothing of the program's while it measures; other programs' memory is as it is - what counts is the
-difference between the card's figures. The tool's state folder is a temporary one, deleted at the end; nothing is
-asked of Ollama.
+difference between the card's figures. The tool's state folder is a temporary one, deleted at the end; no
+translation program is started.
 
     python tools/cpt_gpu_bench.py
     python tools/cpt_gpu_bench.py --rounds 5 --cpu-rounds 2

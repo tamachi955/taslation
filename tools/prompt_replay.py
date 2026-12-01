@@ -7,8 +7,11 @@ grow"). This tool runs the gold Japanese of the pages through the app's own tran
 ``openmantra_eval.py`` does in its official arm: page by page (`Pipeline._translate_regions`, what a reader runs;
 ``--mode page``, the only one, is still taken).
 The model's call is a stand-in (`Recorder`) that answers every line with the professional English of OpenMantra
-(``--answers gold``), so that nothing needs Ollama, or the real model through the server (``--answers live``: Ollama's
-own counters of every request are read then, and set beside the counts; nothing else changes). For every request it
+(``--answers gold``), so that nothing needs a server, or the real model through the engine TASlation starts
+(``--answers live``: `models.engine_for` with the settings' launch of PLaMo, on a free loopback port with a key of its
+own, stopped at the end by `llama_server.finish_all`; the server's own counters of every request are read then, in the
+keys and units of `llama_http.Answer.stats`, and set beside the counts; nothing else changes). The engine writes its
+record and log into the settings' state folder: give TASLATION_STATE_DIR a folder of its own. For every request it
 says how far its prompt extends the previous request's prompt and answer, and when it does not, why (the first
 element that differs):
 
@@ -33,17 +36,18 @@ element that differs):
 
 Tokens are reckoned as the translator reckons them (`plamo.tokens_about`, high); two estimates are given of what the
 server computes: ``tail`` (it keeps the common beginning and computes the rest) and ``whole`` (a prompt that
-differs anywhere is computed from its start). With ``--answers live`` the server's own durations show which of the
-two it does (``prompt_eval_count`` is the whole prompt either way): measured on 2026-11-20 (docs/OFFLINE_VERIFICATION.md,
-"What a PLaMo request costs the server"), the tail for a prompt that parts from the last one within its last few
-pairs, the whole for one that parts further back or in its ``context``.
+differs anywhere is computed from its start). With ``--answers live`` the server says which of the two it does: its
+``computed_n`` (the prompt's tokens it computed; ``cached_n`` those it held) and its durations (``prompt_eval_count``
+is the whole prompt either way). Measured with the earlier server on 2026-11-20 (docs/OFFLINE_VERIFICATION.md, "What a
+PLaMo request costs the server"): the tail for a prompt that parts from the last one within its last few pairs, the
+whole for one that parts further back or in its ``context``.
 
 Prints counts and token estimates only; ``--out`` writes the same numbers as JSON. No text of a page is written or
 printed anywhere: the prompts and answers stay in memory, the last two at a time.
 
     python tools/prompt_replay.py                                  # every series, gold answers
     python tools/prompt_replay.py --series balloon_dream
-    python tools/prompt_replay.py --answers live --pages 4 --seed 1 --url http://127.0.0.1:11435 --out live.json
+    python tools/prompt_replay.py --answers live --pages 4 --seed 1 --out live.json
     python tools/prompt_replay.py --warm                           # the warming between pages: the same prompts?
 """
 
@@ -215,30 +219,26 @@ class Recorder(pl.PlamoTranslator):
                 self._held_now(prompt + raw, prompt)  # (what the server would hold: what a warming looks at)
             return "\n".join(" ".join(line.split()) for line in pl.clean(raw).splitlines() if line.strip())
         seen: dict[str, Any] = {}
-        request, stream = self._request, self._stream
+        client = self.client
+        complete = client.complete  # (the raw completion every request of the translator goes through)
 
-        def req(path: str, payload: Any = None, timeout: Any = None) -> Any:
-            data = request(path, payload, timeout)
-            if path == "/api/generate" and payload and payload.get("prompt"):
-                seen["raw"] = str(data.get("response") or "")
-                seen["data"] = data
-            return data
+        def recorded(*a: Any, **k: Any) -> Any:
+            answer = complete(*a, **k)
+            seen["answer"] = answer  # (the last one: a request asked again keeps the answer it got in the end)
+            return answer
 
-        def strm(path: str, payload: Any, on_text: Any, *a: Any, **k: Any) -> Any:
-            data = stream(path, payload, on_text, *a, **k)
-            if path == "/api/generate" and payload and payload.get("prompt"):
-                seen["raw"] = str((data.get("message") or {}).get("content") or "")
-                seen["data"] = data
-            return data
-
-        self._request, self._stream = req, strm  # type: ignore[method-assign]
+        client.complete = recorded  # type: ignore[method-assign]
         try:
             got = super()._generate(prompt, max_tokens, offset, cancel, on_slow)
         finally:
-            del self._request, self._stream
-        stats = {k: (seen.get("data") or {}).get(k) for k in ("prompt_eval_count", "prompt_eval_duration",
-                                                              "eval_count", "eval_duration", "total_duration")}
-        self.on_request(Asked(kind, shape, str(seen.get("raw", "")), self.page_of(first), ctx, stats))
+            del client.complete
+        answer = seen.get("answer")
+        data = dict(getattr(answer, "stats", None) or {})
+        stats = {k: data.get(k) for k in ("prompt_eval_count", "prompt_eval_duration", "eval_count", "eval_duration",
+                                          "total_duration")}
+        stats["computed_n"] = getattr(answer, "computed", None)  # (the tokens the server computed, the rest held)
+        stats["cached_n"] = getattr(answer, "cached", None)
+        self.on_request(Asked(kind, shape, str(getattr(answer, "text", "") or ""), self.page_of(first), ctx, stats))
         return got
 
     def gpu_share(self, model: Any = None) -> Any:
@@ -253,7 +253,8 @@ class Recorder(pl.PlamoTranslator):
             return {"ms": 0.0, "prompt_n": None}
         got = super()._warm_step(prompt)
         stats = {"prompt_eval_count": got.get("prompt_n"), "prompt_eval_duration": (got.get("prompt_ms") or 0) * 1e6,
-                 "eval_count": got.get("answer_n"), "eval_duration": None, "total_duration": None}
+                 "eval_count": got.get("answer_n"), "eval_duration": None, "total_duration": None,
+                 "computed_n": got.get("prompt_n"), "cached_n": None}  # (a step's count is what the server computed)
         self.on_request(Asked("warm", shape_of(prompt), "", None, {}, stats))
         return got
 
@@ -408,13 +409,14 @@ def summarise(rows: list[Row]) -> dict[str, Any]:
             b["details"][r.detail] += 1
     live = [r for r in rows if r.stats.get("prompt_eval_count") is not None]
     if live:
-        server: dict[str, Any] = defaultdict(lambda: {"requests": 0, "prompt_eval_count": 0, "prompt_ms": 0.0,
-                                                      "eval_count": 0, "eval_ms": 0.0, "new_tail": 0, "new_whole": 0,
-                                                      "tokens": 0})
+        server: dict[str, Any] = defaultdict(lambda: {"requests": 0, "prompt_eval_count": 0, "computed_n": 0,
+                                                      "prompt_ms": 0.0, "eval_count": 0, "eval_ms": 0.0,
+                                                      "new_tail": 0, "new_whole": 0, "tokens": 0})
         for r in live:
             s = server[r.reason]
             s["requests"] += 1
             s["prompt_eval_count"] += int(r.stats.get("prompt_eval_count") or 0)
+            s["computed_n"] += int(r.stats.get("computed_n") or 0)  # (what the server computed: the rest it held)
             s["prompt_ms"] += (r.stats.get("prompt_eval_duration") or 0) / 1e6
             s["eval_count"] += int(r.stats.get("eval_count") or 0)
             s["eval_ms"] += (r.stats.get("eval_duration") or 0) / 1e6
@@ -436,8 +438,9 @@ def summarise(rows: list[Row]) -> dict[str, Any]:
         out["server_rows"] = [{"reason": r.reason, "kind": r.kind, "first_of_page": r.first_of_page,
                                "tokens": r.tokens, "new_tail": r.new_tail,
                                "new_whole": r.new_whole, **{k: r.stats.get(k) for k in
-                                                            ("prompt_eval_count", "prompt_eval_duration",
-                                                             "eval_count", "eval_duration", "total_duration")}}
+                                                            ("prompt_eval_count", "computed_n", "cached_n",
+                                                             "prompt_eval_duration", "eval_count", "eval_duration",
+                                                             "total_duration")}}
                               for r in live]
     out["reasons"] = {k: {**v, "details": dict(v["details"])} for k, v in sorted(by.items(), key=lambda kv: -kv[1]["requests"])}
     return out
@@ -464,11 +467,14 @@ def report(name: str, s: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- the runs
-def run_pages(settings: Settings, groups: dict[str, list[openmantra.Page]], answers: str, url: str,
+def run_pages(settings: Settings, groups: dict[str, list[openmantra.Page]], answers: str,
               seed: int | None, lines_most: int, sheets: dict[str, Any] | None = None,
               warm: bool = False) -> dict[str, Any]:
     """Every series page by page (`openmantra_eval.translate_series_page`) with a `Recorder`; the tally's summary.
-    *warm*: after every page, the warming the window does while the reader reads (`Pipeline.warm_soon`, waited for)."""
+    *answers* "live": the `Recorder` is PLaMo's translator as `models.make_translator` sets it up for *settings*, served
+    by the engine of this process (`models.engine_for`, started by its first request; its server is stopped at the
+    end of the run, `release_now`). *warm*: after every page, the warming the window does while the reader reads
+    (`Pipeline.warm_soon`, waited for)."""
     import taslation.pipeline as pipe_mod
 
     gold: dict[str, str] = {}
@@ -487,8 +493,17 @@ def run_pages(settings: Settings, groups: dict[str, list[openmantra.Page]], answ
 
     _beside(pipe_mod, "ask_for_missing", "re-ask")
     _beside(pipe_mod, "ask_again_romanised", "romanised")
-    rec = Recorder(stand_in if answers == "gold" else None, tally.add, where.get, url=url, seed=seed,
-                   target_language=settings.target_language)
+    served: dict[str, Any] = {}
+    if answers == "live":
+        from taslation.translate import models
+
+        served = dict(timeout=settings.translator_timeout, temperature=settings.translator_temperature,
+                      keep_alive=settings.translator_keep_alive, engine=models.engine_for(settings),
+                      launch=models.launch_for(settings, models.PLAMO), sampling=models.sampling_of(models.PLAMO))
+    rec = Recorder(stand_in if answers == "gold" else None, tally.add, where.get, seed=seed,
+                   target_language=settings.target_language, **served)
+    if answers == "live":
+        rec.model_size = models.PLAMO.size_bytes  # (as `make_translator`: a file cut short is no model to start)
     CURRENT.append(rec)
     if answers == "live":
         ev._keep_stats(rec)
@@ -535,34 +550,24 @@ def main(argv: list[str] | None = None) -> int:
                     help="page: page by page, as reading translates (the only one)")
     ap.add_argument("--answers", choices=("gold", "live"), default="gold",
                     help="gold: the professional English, no server (default); live: the model through the server")
-    ap.add_argument("--url", default="http://127.0.0.1:11434", help="the Ollama server (--answers live)")
     ap.add_argument("--seed", type=int, help="the sampling seed (--answers live)")
     ap.add_argument("--lines", type=int, default=0, help="stop after the series that reach about N lines")
     ap.add_argument("--glossary", type=Path, help="a series sheet per series, as openmantra_eval.py takes it")
     ap.add_argument("--out", type=Path, help="the numbers as JSON")
     ap.add_argument("--warm", action="store_true", help="the warming between pages (`Pipeline.warm_soon`)")
-    ap.add_argument("--start-ollama", type=int, metavar="PORT",
-                    help="--answers live from the Ollama TASlation's own starter starts on this spare port, stopped at "
-                         "the end (as `openmantra_eval.py --start-ollama`); --url is left out")
     args = ap.parse_args(argv)
     pages = openmantra.load(args.root, args.series)
     groups = openmantra.by_series(pages)
     if args.pages:
         groups = {k: v[:args.pages] for k, v in groups.items()}
     s = Settings()
-    s.ollama_url = args.url
-    s.validate()  # (loopback only)
-    if args.start_ollama:
-        ev.start_own_ollama(s, args.start_ollama)  # (its port the only one besides: `netguard`)
-        args.url = s.ollama_url
-        try:
-            return _run(args, s, groups)
-        finally:
-            from taslation import ollama_start
-
-            ollama_start.finish_all()  # (the server it started stopped)
-    netguard.install(allowed_ports={s.ollama_port})
-    return _run(args, s, groups)
+    s.validate()
+    if args.answers != "live":
+        return _run(args, s, groups)
+    try:
+        return _run(args, s, groups)  # (the engine's port let through as it serves: `netguard.follow_port`)
+    finally:
+        ev.finish_engine()  # (TASlation's own end: the server its engine started stopped)
 
 
 def _run(args: argparse.Namespace, s: Settings, groups: dict[str, list[openmantra.Page]]) -> int:
@@ -570,7 +575,7 @@ def _run(args: argparse.Namespace, s: Settings, groups: dict[str, list[openmantr
     results: dict[str, Any] = {"tool": "prompt_replay", "answers": args.answers, "warm": args.warm,
                                "series": list(groups),
                                "pages": sum(len(v) for v in groups.values()), "sheets": sorted(sheets), "modes": {}}
-    got = run_pages(s, groups, args.answers, args.url, args.seed, args.lines, sheets, warm=args.warm)
+    got = run_pages(s, groups, args.answers, args.seed, args.lines, sheets, warm=args.warm)
     results["modes"]["page"] = got  # (the place of the numbers as before, when a second mode stood beside it)
     print(report("page mode", got), flush=True)
     print(f"  main requests {got['main_prompts']['requests']}, their prompts' digest "
