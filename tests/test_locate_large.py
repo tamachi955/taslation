@@ -446,13 +446,13 @@ def test_plamos_request_beside_a_page_keeps_nothing(settings):
             self.wfile.write(body)
 
         def do_GET(self):
-            self._send({"models": [{"name": PLAMO.id + ":latest"}]})
+            self._send({"status": "ok"})
 
         def do_POST(self):
             payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
             if payload.get("prompt"):
                 prompts.append(payload["prompt"])
-            self._send({"response": "Get  out!", "done": True, "done_reason": "stop"})
+            self._send({"content": "Get  out!", "stop": True, "stop_type": "eos", "timings": {}})
 
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
