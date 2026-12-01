@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -185,6 +186,43 @@ def _guard_back(was: tuple[bool, frozenset[int] | None]) -> None:
         netguard.uninstall()
     elif on and ports is not None:
         netguard.install(ports, audit_hook=False)
+
+
+# Every attempt the network guard counted in this run (`netguard._block`, which every refusal of the guard passes),
+# with the test that was running and the thread it came in: named in the run's summary (`pytest_terminal_summary`), so
+# that a count a test finds (the doctor's "N attempt(s) blocked", the guard's list being the process's) has its source
+# in the same output. A test that blocks on purpose (tests/test_netguard.py) is named too.
+_guard_counted: list[str] = []
+_test_now = ["(between tests)"]
+
+
+def _counting(original):
+    def block(st, what, target):  # type: ignore[no-untyped-def]
+        _guard_counted.append(f"{_test_now[0]} [{threading.current_thread().name}]: {what} to {target}")
+        return original(st, what, target)
+
+    block.__wrapped__ = original  # type: ignore[attr-defined]
+    return block
+
+
+netguard._block = _counting(netguard._block)
+
+
+@pytest.fixture(autouse=True)
+def the_test_the_guard_counts_in(request):
+    _test_now[0] = request.node.nodeid
+    yield
+    _test_now[0] = f"(after {request.node.nodeid})"
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_terminal_summary(terminalreporter):
+    if _guard_counted:
+        terminalreporter.section("network guard: the attempts it counted in this run")
+        for line in _guard_counted[:40]:
+            terminalreporter.write_line(line[:300])
+        if len(_guard_counted) > 40:
+            terminalreporter.write_line(f"... and {len(_guard_counted) - 40} more")
 
 
 @pytest.fixture(autouse=True)

@@ -200,13 +200,21 @@ def test_doctor_runs(tmp_path, monkeypatch, capsys):
     config = tmp_path / "taslation.toml"
     config.write_text(f"engine_path = '{program}'\ntranslator_device = \"cpu\"\n", encoding="utf-8")
     install_model(monkeypatch, tmp_path / "models", PLAMO)
+    # The line counts the attempts of the doctor's own process, which a person's starts with none: the guard's list
+    # is this pytest process's, which an earlier test of the same run may have added to (on a runner's part of the
+    # suite, which tests/test_*.py come before this one changes with every file added) - emptied for this test alone,
+    # and what it held named if the line is wrong (conftest.py names each attempt of a run in its summary).
+    guard = netguard.state()
+    earlier = list(guard.blocked) if guard is not None else []
+    if guard is not None:
+        monkeypatch.setattr(guard, "blocked", [])
     with FakeLlamaServer() as server:
         engine = use_engine(monkeypatch, FakeEngine(server))
         monkeypatch.setattr(llama_server, "finish_all", lambda: [line for line in (engine.finish(),) if line])
         rc = main(["--config", str(config), "--models-dir", str(tmp_path / "models"), "doctor"])
     out = capsys.readouterr().out
     assert rc in (0, 1)
-    assert "Network guard: ON (loopback:none yet only; 0 attempt(s) blocked)" in out
+    assert "Network guard: ON (loopback:none yet only; 0 attempt(s) blocked)" in out, (out, earlier)
     assert f"Translation program: {program}" in out and f"  answers: {PLAMO.id!r} on the processor, started in " in out
     assert out.splitlines()[-2] == llama_server.STOPPED and engine.starts == engine.stops == 1
     assert not server.requests  # (a look: nothing translated)
