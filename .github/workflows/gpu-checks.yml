@@ -32,7 +32,10 @@
 # OpenMantra pages (CC BY-NC 4.0) are downloaded from their publisher by tools/fetch_openmantra.py in each job that
 # reads them, and are never kept in a cache or an artifact. The artifacts hold numbers only: the tools' reports (which
 # hold no line of the pages, read or translated), their console output, and the summaries
-# .github/gpu-checks/summarise.py makes of them; never the stand-in tool's pictures. The job "Summary" puts every
+# .github/gpu-checks/summarise.py makes of them; never the stand-in tool's pictures. The one exception is a stand-in
+# job's evidence-<group>, kept for one day: at most two pictures of the runner's desktop, which may show the stand-in
+# with the sample pages, with listings of its windows and processes, taken when another program's window was in front
+# or a side pane was covered (tools/runner_evidence.py, on GitHub's runners alone). The job "Summary" puts every
 # job's times (GitHub's step times), both checks' numbers, the benchmark's titles joined (tools/openmantra_merge.py)
 # against the expected pooled figures, and the caches' sizes on the run's page.
 name: GPU checks on runners
@@ -498,6 +501,10 @@ jobs:
           $arguments = @('-u', 'tools/standin_e2e.py', '--out', (Join-Path $ChecksDir 'standin'), '--scenario', $env:SCENARIOS,
                          '--seed', '1', '--timeout', $env:SCENARIO_TIMEOUT,
                          '--cancel-soft-ms', $env:CANCEL_SOFT_MS)
+          # the first window of another program in front and the first side pane hidden as covered, each a picture of
+          # this runner's desktop and a listing of its windows and processes (tools/runner_evidence.py: on GitHub's
+          # runners alone, at most two a run; the step "Keep the evidence" keeps them for a day)
+          $arguments += @('--evidence-dir', (Join-Path $ChecksDir 'evidence'))
           if ($env:WAIT_DONE -ne '0') { $arguments += @('--wait-done', $env:WAIT_DONE) }
           # the group's role (the tool's own is Reader mode), editing measured (its role editing as --editing has it)
           # and the stand-in's size (none: the tool's)
@@ -556,6 +563,19 @@ jobs:
             ${{ runner.temp }}/gpu-checks/standin/report.json
           retention-days: 14
           if-no-files-found: warn
+
+      # The one exception to "numbers only": what tools/runner_evidence.py kept when another program's window was in
+      # front or a side pane was covered - a picture of this runner's desktop (the stand-in viewer with the public
+      # sample pages, the runner's own windows) and a listing of its windows and processes; nothing when it saw
+      # neither. Kept for one day.
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: evidence-${{ matrix.group }}
+          path: ${{ runner.temp }}/gpu-checks/evidence/
+          retention-days: 1
+          if-no-files-found: ignore
 
   benchmark:
     name: Benchmark ${{ matrix.title }}

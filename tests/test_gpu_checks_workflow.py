@@ -603,6 +603,8 @@ def test_no_cache_and_no_artifact_holds_the_dataset_or_a_picture():
     for job in wf["jobs"]:
         for step in _steps(job, wf):
             uses = step.get("uses", "")
+            if step.get("name") == "Keep the evidence":
+                continue  # (the one exception, a day long: the next test)
             if uses.startswith(("actions/cache", "actions/upload-artifact")):
                 kept += [p.strip() for p in str(step["with"]["path"]).splitlines() if p.strip()]
     assert kept and all(not any(f in p.lower() for f in forbidden) for p in kept), kept
@@ -621,6 +623,23 @@ def test_no_cache_and_no_artifact_holds_the_dataset_or_a_picture():
     for job in ("standin", "benchmark"):
         assert sum("tools/fetch_openmantra.py" in s.get("run", "") for s in _steps(job, wf)) == 1
     assert "fetch_openmantra" not in json.dumps(wf["jobs"]["prepare"])
+
+
+def test_the_stand_in_jobs_alone_keep_their_evidence_for_a_day_when_there_is_any():
+    """(tools/runner_evidence.py: the tool's --evidence-dir, passed by the stand-in jobs alone, and the folder kept as
+    evidence-<group> for one day, nothing uploaded when it saw nothing to picture)"""
+    wf = _workflow()
+    found = [(job, s) for job in wf["jobs"] for s in _steps(job, wf) if s.get("name") == "Keep the evidence"]
+    assert [job for job, _s in found] == ["standin"]
+    step = found[0][1]
+    assert step["uses"].startswith("actions/upload-artifact@") and step["if"] == "always()"
+    assert step["with"] == {"name": "evidence-${{ matrix.group }}", "path": "${{ runner.temp }}/gpu-checks/evidence/",
+                            "retention-days": 1, "if-no-files-found": "ignore"}
+    run = _step("standin", "Run: tools/standin_e2e.py --scenario ${{ matrix.scenarios }}", wf)["run"]
+    assert "$arguments += @('--evidence-dir', (Join-Path $ChecksDir 'evidence'))" in run
+    assert sum("--evidence-dir" in s.get("run", "") for job in wf["jobs"] for s in _steps(job, wf)) == 1
+    names = [s.get("name") for s in _steps("standin", wf)]
+    assert names.index("Keep the evidence") == names.index("Keep the numbers") + 1
 
 
 def test_the_helpers_it_names_are_there_ascii_and_parse():

@@ -170,6 +170,7 @@ def test_a_window_in_front_is_described_by_class_size_program_and_whose_and_a_fo
     assert ss.whose_process(301, own, browser, table) == ("browser", "chrome.exe")
     assert ss.whose_process(400, own, browser, table) == ("foreign", "SearchHost.exe")
     assert ss.whose_process(999, own, browser, table) == ("foreign", "")  # (gone before the look)
+    assert ss.whose_process(own, own, browser, table) == ("own", "python.exe")  # (TASlation's windows: the run's)
     pids = {11: 400, 12: 200, 13: 210}
     asked: list[int] = []
     monkeypatch.setattr(ss, "window_pid", lambda hwnd: pids[hwnd])
