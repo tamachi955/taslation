@@ -58,7 +58,9 @@ the paper.
 ### Comparing two settings fairly
 
 One translation run is one draw. The model samples at temperature 0.2, so one early reply shifts the rest of a series
-(about 1.2 chrF of run-to-run SD per series, measured with the earlier server). A chrF
+(about 1.2 chrF of run-to-run SD per series over different seeds with the earlier server, Ollama; with the engine
+TASlation starts it is not measured over seeds yet - one seed on GitHub's runners gave a title's chrF up to 0.42 apart
+from one job to the next, with the same launch and requests, as the runner's processor changed). A chrF
 difference between two single runs of about 1 point can be noise alone, and a bootstrap over pages calls it
 significant because the noise moves whole series, not separate pages. To compare two settings (arm A and arm B):
 
@@ -1414,11 +1416,14 @@ rectangle start, the Delete key held, which needs the stand-in really in front),
 to show and whether it still did. A benchmark job
 fails when its title's F1, CER or chrF leaves its tolerance around
 the runners' own figures in `.github/gpu-checks/benchmark-expected.json` (a run of fewer pages or another
-`detect_model` is not compared); the expected figures are the first run's, each run's own are kept beside them
-(`seen`, two runs so far: F1 and CER the same, chrF up to 0.83 apart on a title), and the tolerances stay wide until
-more runs show the spread. The expected chrF was measured with the earlier server (Ollama v0.40.17, before 2.0.0): the
-engine's seeded draws are not the earlier server's, so the first runs with the engine say whether its chrF lies within
-the tolerance; the tolerance is not widened for it, and a new baseline is the owner's decision. The job `Summary` joins
+`detect_model` is not compared). The expected figures were taken with the translation program TASlation starts (the
+release `engine-pin.json` pins, its cpu build, the launch and sampling the file's note says, seed 1): the chrF is
+the mean of three runs (2026-12-02), each run's own figures kept beside it (`seen`: F1 and CER the same in all three,
+chrF up to 0.42 apart on a title, which follows the runner's processor - the same launch and requests in every job;
+`openmantra_eval.py`'s `server_started.launch` says the backend and processor lines of each run), the pooled chrF
+the titles' weighted by their lines. The figures the earlier server gave (Ollama v0.40.17, before 2.0.0: chrF 38.96 /
+43.69 / 44.32 / 41.7 / 38.01, pooled 41.2) are kept as history (`measured.earlier`). The tolerances stay as they are
+(2.0 chrF a title, 1.0 pooled) until more runs show the spread. The job `Summary` joins
 the titles (`tools/openmantra_merge.py`), compares the pooled
 scores with the expected ones, and puts every job's minutes (waiting, setting up, the run, after it: GitHub's step
 times), both checks' verdicts and tables and the repository's caches against GitHub's 10 GB on the run's page. The
