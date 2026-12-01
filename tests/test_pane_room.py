@@ -318,7 +318,7 @@ def tip_app(monkeypatch, pointer):
     app = SimpleNamespace(_see_pane_memo={"left": (None, picture, (0, 0, width, picture.size[1]))})
     made = []
 
-    def show_tip(window, words, box):
+    def show_tip(window, words, box, avoid=None):
         made.append((words, box, Shown()))
         return made[-1][2]
 
@@ -524,3 +524,169 @@ def test_the_setup_banner_follows_where_the_right_pane_says_its_lines(monkeypatc
     window._see_right_no_room = False
     status.StatusMixin._show_banner(window)
     assert said[-1] == []
+
+
+# ------------------------------------------------------------------ a dialog raised for a pane never keeps one hidden
+# The stand-in's resize scenario on a 1920 x 1080 screen: r1 drags the viewer to 0.72 of its width (no room for the
+# left pane beside the spread for 7 s: the note, centred over that viewer, about x 440-940), r2 drags it wide again,
+# r5 snaps it to the monitor's left half (x 0-960, a single page: the right pane asked at about x 810-952). The
+# note nobody closed lay over the right pane's place there, which the see-through window then hid as "covered"
+# (`capture.seethrough.cover_rects` counts every window over the viewer that is not its own, TASlation's dialogs
+# among them). Synthetic places on a made-up work area; no window is mapped.
+WORK = (0, 0, 1920, 1040)
+R1_LEFT_NONE = (None, None)  # (r1: neither pane has room)
+R5_RIGHT = (810, 120, 952, 900)  # (r5: the right pane's place on the screen)
+R5_LEFT = (8, 120, 150, 900)
+
+
+def covering(app, place):
+    """Whether a dialog of TASlation's that a pane's no room brought lies over the screen box *place*, as the
+    see-through window would find it (`st.covered` of the windows' frames)."""
+    from taslation import seethrough as st
+    from taslation.ui import layout
+
+    frames = [layout.frame_rect(d) for d in (getattr(app, "_see_room_note", None), getattr(app, "_see_banner", None))
+              if d is not None and d.winfo_exists()]
+    return st.covered(place, (0, 0), [f for f in frames if f is not None])
+
+
+@pytest.fixture
+def unmapped(hidden_root, monkeypatch):
+    """A window as the dialogs see it (withdrawn: nothing of theirs shows) on a made-up 1920 x 1040 work area with
+    frames of no edges, the time at 100 s (`clock[0]`)."""
+    import tkinter as tk
+
+    from taslation.ui import layout
+    from taslation.ui import see_menu as sm
+
+    monkeypatch.setattr(layout, "dialog_keys", lambda win, parent, focus=None: None)
+    monkeypatch.setattr(layout, "frame_extents", lambda at=None: (0, 0))
+    monkeypatch.setattr(layout, "work_area", lambda widget, x=None, y=None: WORK)
+    clock = [100.0]
+    monkeypatch.setattr(ui.time, "monotonic", lambda: clock[0])
+    app = tk.Toplevel(hidden_root)
+    app.withdraw()
+    app.settings, app._see_through, app._see_hidden = SimpleNamespace(see_through_indicators=True), None, True
+    app._see_pane_screen = R1_LEFT_NONE
+    sm.init(app)
+    return app, clock
+
+
+def centred(dialog, x):
+    """*dialog* placed as `layout.place_window` places it over a viewer whose middle is at *x* (on a screen; the
+    tests' window is never viewable, so nothing placed it)."""
+    dialog.update_idletasks()
+    width = dialog.winfo_reqwidth()
+    dialog._placed_at = (x - width // 2, 300)
+    dialog.geometry(f"+{x - width // 2}+300")
+
+
+def test_the_note_never_keeps_the_right_pane_hidden_and_goes_once_the_left_pane_is_back(unmapped):
+    from taslation.ui import layout
+
+    app, clock = unmapped
+    app._show_banner = lambda: None
+    ui.room_tick(app, ("no_room", "no_room"), True)  # r1: the left pane with no room beside the page ...
+    clock[0] += ui.NO_ROOM_S
+    ui.room_tick(app, ("no_room", "no_room"), True)  # ... NO_ROOM_S with a page on show: the note
+    note = app._see_room_note
+    assert note is not None and note.winfo_exists()
+    centred(note, 691)  # (over r1's viewer, 0-1382 wide: about x 440-940)
+    assert covering(app, R5_RIGHT)  # (where the right pane goes at r5: the cause of "hidden: covered")
+    # r5 straight after r1 (the left pane still with no room, the right one asked for at the half's edge): the note
+    # moves aside, left of the right pane's place, as little as it must
+    app._see_pane_screen = (None, R5_RIGHT)
+    clock[0] += 1
+    ui.room_tick(app, ("no_room", ""), True)
+    rect = layout.frame_rect(note)
+    assert note.winfo_exists() and not covering(app, R5_RIGHT)
+    assert rect[2] == R5_RIGHT[0] - layout.AWAY_PX and rect[1] == 300  # (its top kept)
+    # r2: room beside the page again - the left pane asked for: the note goes by itself, the pane shows
+    app._see_pane_screen = (R5_LEFT, R5_RIGHT)
+    ui.room_tick(app, ("", ""), True)
+    assert app._see_room_note is None and not note.winfo_exists()
+    assert not covering(app, R5_LEFT) and not covering(app, R5_RIGHT)
+    # once a session: no room again later brings no note again
+    clock[0] += 60
+    ui.room_tick(app, ("no_room", "no_room"), True)
+    clock[0] += 60
+    ui.room_tick(app, ("no_room", "no_room"), True)
+    assert app._see_room_note is None
+
+
+def test_the_setup_dialog_standing_in_for_the_right_pane_goes_once_it_is_back_and_never_covers_the_left_one(
+        unmapped):
+    from taslation.ui import see_menu as sm
+    from taslation.ui.banner import PROBLEM_COLOURS
+
+    app, clock = unmapped
+    rows = [("The translator is not running.", PROBLEM_COLOURS, None)]
+    app._show_banner = lambda: sm.show_banner(app, [] if ui.right_says(app) else rows)  # (`StatusMixin`'s rule)
+    ui.room_tick(app, ("", "no_room"), False)  # the right pane with no room beside the page ...
+    clock[0] += ui.NO_ROOM_S
+    ui.room_tick(app, ("", "no_room"), False)  # ... NO_ROOM_S: its setup lines in their dialog
+    banner = app._see_banner
+    assert banner is not None and banner.winfo_exists() and not ui.right_says(app)
+    centred(banner, 120)  # (over a narrow viewer at the screen's left edge)
+    app._see_pane_screen = (R5_LEFT, None)  # (the left pane asked for: the dialog keeps clear of its place)
+    clock[0] += 1
+    ui.room_tick(app, ("", "no_room"), False)
+    assert banner.winfo_exists() and not covering(app, R5_LEFT)
+    # the room back: the dialog goes in the same tick, its lines back in the pane
+    app._see_pane_screen = (R5_LEFT, R5_RIGHT)
+    ui.room_tick(app, ("", ""), False)
+    assert app._see_banner is None and not banner.winfo_exists() and ui.right_says(app)
+    assert not covering(app, R5_RIGHT)
+    # with the indicators switched off the dialog is no pane's stand-in: it stays where it was put
+    app.settings.see_through_indicators = False
+    app._show_banner()
+    banner = app._see_banner
+    centred(banner, 120)
+    ui.room_tick(app, ("", "switched_off"), False)
+    assert banner.clear_of() == "" and covering(app, R5_LEFT)
+    banner.destroy()
+
+
+def test_panes_tick_notes_where_on_the_screen_each_pane_is_asked_for(tmp_path, monkeypatch):
+    from test_see_panes import SPREAD, FakeOver, fake_app
+
+    class Placed(FakeOver):
+        def client_origin(self):
+            return (100, 50)
+
+    monkeypatch.setattr(ui, "pane_on_screen", lambda box, origin: box)  # (whatever monitors this machine has)
+    app = fake_app(tmp_path, _see_through=Placed())
+    ui.panes_tick(app)
+    (_l, left, *_), (_r, right, *_) = app._see_through.handed[-1]
+    assert ui.pane_place(app, "left") == (left[0] + 100, left[1] + 50, left[2] + 100, left[3] + 50)
+    assert ui.pane_place(app, "right") == (right[0] + 100, right[1] + 50, right[2] + 100, right[3] + 50)
+    assert ui.pane_place(app, "bubble") is None
+    app.settings.see_through_indicators = False  # (the right one asked for none: no place)
+    ui.panes_tick(app)
+    assert ui.pane_place(app, "right") is None and ui.pane_place(app, "left") is not None
+    app._see_ground = None  # (no ground: neither)
+    ui.panes_tick(app)
+    assert ui.pane_place(app, "left") is None and pn.overlap(left, SPREAD) == 0
+
+
+def test_a_window_is_moved_aside_of_a_panes_place_as_little_as_it_must_on_the_work_area():
+    from taslation.ui.layout import AWAY_PX, aside
+
+    box = (810, 120, 952, 900)
+    assert aside((100, 300, 500, 400), box, WORK) == (100, 300)  # (clear of it already: where it is)
+    assert aside((440, 300, 940, 400), box, WORK) == (810 - AWAY_PX - 500, 300)  # (left of it: the shorter move)
+    assert aside((900, 300, 1400, 400), box, WORK) == (952 + AWAY_PX, 300)  # (right of it)
+    assert aside((440, 300, 940, 400), box, (0, 0, 1000, 1040)) == (810 - AWAY_PX - 500, 300)
+    assert aside((0, 300, 990, 400), box, (0, 0, 1000, 1040)) is None  # (no room either side: left as it is)
+    assert aside((440, 1000, 940, 1100), box, WORK) == (440, 1000)  # (below the place: meets nothing)
+
+
+def test_a_tip_goes_left_of_its_pane_where_the_right_side_would_lie_over_the_other_pane():
+    from taslation.ui.tooltip import TIP_GAP, tip_beside
+
+    other = (500, 100, 600, 700)  # (the right pane of a narrow viewer, the left pane's row at 300-450)
+    row = (300, 200, 450, 230)
+    assert tip_beside((200, 40), row, WORK) == (450 + TIP_GAP, 200)  # (as ever, with nothing to avoid)
+    assert tip_beside((200, 40), row, WORK, other) == (300 - TIP_GAP - 200, 200)  # (left: clear of it)
+    assert tip_beside((200, 40), (8, 200, 150, 230), WORK, (160, 100, 300, 700)) == (150 + TIP_GAP, 200)  # (no room
+    # on the left: beside the pane as before)

@@ -67,7 +67,8 @@ where no window lies over it - and the viewer the keys alone.
   come near the page even so hides (`panes.place`); the right one leaves the bubble's block out where it does not
   fit with the foot. The left one hidden so a while with a page on show brings a note, once a session, of Open the
   menu's key; the right one hidden so a while sends the setup's lines to their dialog, as with the indicators off
-  (`room_tick`).
+  (`room_tick`) - neither dialog keeps a pane hidden: each goes once its pane is back and keeps clear of the other
+  one's place (`fallbacks_tick`).
 * TASlation's own window is never on the screen in this mode (`hidden`): the Tk root stays the host of the widgets
   and the dialogs, mapped in its normal state - so that its widgets are laid out at their sizes, and its dialogs (Tk
   transients of it) show: Tk keeps a transient of a withdrawn or minimised window hidden - but off every monitor
@@ -1511,6 +1512,7 @@ def panes_tick(app: Any) -> None:
         why = "no_frame_yet" if getattr(app, "_see_frame_seen", None) is None else "no_ground"
         _tell_why(over, why, why)
         over.set_panes(None, None)
+        app._see_pane_screen = (None, None)
         room_tick(app, (why, why), False)
         tip_tick(app, over)
         return
@@ -1575,6 +1577,10 @@ def panes_tick(app: Any) -> None:
     over.set_panes((left.bgra, box_left) if left is not None and box_left is not None else None,
                    (right.bgra, box_right, tuple(b for _name, b in right.hits))
                    if right is not None and box_right is not None else None)
+    app._see_pane_screen = tuple(  # (the places the panes are asked at on the screen: `pane_place`)
+        None if box is None or picture is None or origin is None
+        else (origin[0] + box[0], origin[1] + box[1], origin[0] + box[2], origin[1] + box[3])
+        for box, picture in ((box_left, left), (box_right, right)))
     room_tick(app, whys, not made_up and settled is not None and settled[0] is not None)
     tip_tick(app, over)
 
@@ -1618,7 +1624,8 @@ def room_tick(app: Any, whys: tuple[str, str], on_show: bool) -> None:
     been so hidden NO_ROOM_S (the indicators switched on), the setup's lines come in their own dialog as with the
     indicators switched off (`right_says`, `StatusMixin._show_banner`), and go back to the pane once it shows again;
     its other lines - the status line, the page's progress - are not said elsewhere then, as with the indicators
-    off."""
+    off. Neither dialog keeps a pane hidden (`fallbacks_tick`): the note goes by itself once the left pane is back,
+    the setup's dialog once the right one is, and each keeps clear of the other pane's place meanwhile."""
     now = time.monotonic()
     since: dict[str, float] = app.__dict__.setdefault("_see_no_room", {})
     for side, why in zip(("left", "right"), whys):
@@ -1637,12 +1644,49 @@ def room_tick(app: Any, whys: tuple[str, str], on_show: bool) -> None:
                 banner()
             except tk.TclError:
                 pass
+    fallbacks_tick(app, whys)
     if "left" in since and now - since["left"] >= NO_ROOM_S and on_show and not getattr(app, "_see_room_noted", False):
         app._see_room_noted = True
         log.info("see-through: the left pane has had no room beside the page for %.0f s: the note said", NO_ROOM_S)
         from . import see_menu
 
-        see_menu.show_note(app, room_note(app))
+        app._see_room_note = see_menu.show_note(app, room_note(app))
+
+
+def fallbacks_tick(app: Any, whys: tuple[str, str]) -> None:
+    """(`room_tick`, every tick) The dialogs TASlation raised because a pane had no room beside the page never keep
+    a pane hidden - a window over a pane's place hides the pane (`capture.seethrough.cover_rects`: a dialog of
+    TASlation's own as any other), and a note left over the right pane's place while the viewer was made larger again
+    kept that pane hidden until it was closed, the lettering under it too. The left pane's note (``_see_room_note``)
+    goes by itself once that pane is asked for again (*whys*: its reason "", its room back - the note has nothing more
+    to say) and, while it is up, is moved aside wherever it lies over the right pane's place (`pane_place`;
+    `see_menu._Dialog.keep_clear`). The setup's dialog that stands in for the right pane (``_see_banner`` while
+    ``_see_right_no_room``) goes once that pane is back (`room_tick`: `StatusMixin._show_banner` with nothing to
+    say there) and is kept clear of the left pane's place meanwhile."""
+    note = getattr(app, "_see_room_note", None)
+    if note is not None:
+        try:
+            if whys[0] == "" or not note.winfo_exists():
+                app._see_room_note = None
+                note.destroy()
+            else:
+                note.keep_clear()
+        except tk.TclError:
+            app._see_room_note = None
+    banner = getattr(app, "_see_banner", None)
+    if banner is not None and getattr(app, "_see_right_no_room", False):
+        try:
+            if banner.winfo_exists():
+                banner.keep_clear()
+        except tk.TclError:
+            pass
+
+
+def pane_place(app: Any, side: str) -> tuple[int, int, int, int] | None:
+    """The screen box the side pane *side* is asked at now (`panes_tick`; whether it shows there or something lies
+    over it), None where it is asked for none or the viewer's place on the screen is not known."""
+    places = getattr(app, "_see_pane_screen", None) or (None, None)
+    return places[0 if side == "left" else 1] if side in ("left", "right") else None
 
 
 def right_says(app: Any) -> bool:
@@ -1680,7 +1724,7 @@ def tip_tick(app: Any, over: Any) -> None:
 
     shown_at = getattr(over, "pane_shown", None)
     point = window.cursor_pos() if callable(shown_at) and not menu_up(app) else None
-    found = None
+    found, other = None, ""
     memos = getattr(app, "_see_pane_memo", None) or {}
     for side, memo in (("left", memos.get("left")), ("right", memos.get(getattr(app, "_see_right_used", "right")))):
         if point is None or memo is None or memo[2] is None or not memo[1].cuts:
@@ -1691,6 +1735,7 @@ def tip_tick(app: Any, over: Any) -> None:
         at = memo[1].cut_at(point[0] - box[0], point[1] - box[1])
         if at is not None:  # (the row's height, the pane's width: the tip goes beside the pane)
             found = (at[1], (box[0], box[1] + at[0][1], box[2], box[1] + at[0][3]))
+            other = "right" if side == "left" else "left"
         break
     held = getattr(app, "_see_tip", None)  # (its words, the row's box on the screen, since when, the tip or None)
     if found is None:
@@ -1700,16 +1745,18 @@ def tip_tick(app: Any, over: Any) -> None:
     if held is None or tuple(held[:2]) != found:
         hide_tip(app)
         app._see_tip = (*found, now, None)
-    elif held[3] is None and now - held[2] >= TIP_DELAY_MS / 1000:
-        app._see_tip = (*found, held[2], show_tip(app, *found))
+    elif held[3] is None and now - held[2] >= TIP_DELAY_MS / 1000:  # (clear of the other pane, where it can be)
+        app._see_tip = (*found, held[2], show_tip(app, *found, avoid=shown_at(other) or pane_place(app, other)))
 
 
-def show_tip(app: Any, words: str, box: tuple[int, int, int, int]) -> Any:
-    """A tip of *words* beside the pane's row at *box* (the screen's px) (`tip_tick`); None where it cannot be made."""
+def show_tip(app: Any, words: str, box: tuple[int, int, int, int],
+             avoid: tuple[int, int, int, int] | None = None) -> Any:
+    """A tip of *words* beside the pane's row at *box* (the screen's px) (`tip_tick`), clear of the screen box
+    *avoid* (the other pane's place) where the work area lets it; None where it cannot be made."""
     from .tooltip import ScreenTip
 
     try:
-        return ScreenTip(app, words, box)
+        return ScreenTip(app, words, box, avoid)
     except tk.TclError:
         return None
 

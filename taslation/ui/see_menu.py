@@ -37,7 +37,9 @@ hosts the dialogs), in places of their own.
   (Start translator again, Download model, Show viewer, Close). The lines that ask to choose a viewer are left to the
   chooser. Closed by the reader, the dialog stays closed until its lines change.
 * A note that comes by itself in the same manner (`show_note`, `NoteDialog`): the left pane with no room beside the
-  page, once a session (`seethrough.room_tick`)."""
+  page, once a session (`seethrough.room_tick`), gone by itself once that pane is back. It, and the banner's dialog
+  while it stands in for the right pane, never lie over the other pane's place (`_Dialog.keep_clear`): a window
+  over a pane hides it."""
 
 from __future__ import annotations
 
@@ -369,11 +371,28 @@ class _Dialog(tk.Toplevel):
         self.frame = ttk.Frame(self, padding=14)
         self.frame.pack(fill="both", expand=True)
 
+    def clear_of(self) -> str:
+        """The side pane ("left", "right") whose place the dialog keeps clear of ("": none): a dialog that stands in
+        for one pane with no room beside the page never lies over the other one's place (a window over a pane hides
+        the pane: `capture.seethrough.cover_rects`)."""
+        return ""
+
+    def keep_clear(self) -> bool:
+        """Moved aside where it lies over the place of the pane it keeps clear of (`clear_of`,
+        `seethrough.pane_place`, `layout.keep_clear`): as it is placed, and at every tick while it is up
+        (`seethrough.fallbacks_tick`). Whether it was moved."""
+        from . import seethrough
+        from .layout import keep_clear
+
+        side = self.clear_of()
+        return bool(side) and keep_clear(self, seethrough.pane_place(self.app, side))
+
     def show(self, focus: tk.Misc | None = None, at: tuple[int, int] | None = None, keys: bool = False) -> None:
-        """Shown, placed over the viewer (*at*: centred on that screen point instead); one that came by itself
-        topmost, shown without taking the foreground while the person is in the book or in another program
-        (`layout.show_by_itself`: a click gives it the keys) - unless *keys*: it takes them as it shows (the start's
-        viewer chooser, the one thing on the screen)."""
+        """Shown, placed over the viewer (*at*: centred on that screen point instead) - clear of a side pane's place
+        where it keeps clear of one (`keep_clear`); one that came by itself topmost, shown without taking the
+        foreground while the person is in the book or in another program (`layout.show_by_itself`: a click gives it
+        the keys) - unless *keys*: it takes them as it shows (the start's viewer chooser, the one thing on the
+        screen)."""
         from .layout import dialog_keys, place_by_book, place_window, show_by_itself, stay_on_top
 
         if self.by_itself:
@@ -381,6 +400,7 @@ class _Dialog(tk.Toplevel):
                 place_window(self, self.app, at=at)
             else:
                 place_by_book(self, self.app)
+            self.keep_clear()
             stay_on_top(self)
         else:
             place_window(self, self.app, at=at)
@@ -763,6 +783,11 @@ class BannerDialog(_Dialog):
                 text, command = button
                 ttk.Button(row, text=text, command=_asking(self.app, command)).pack(side="right", padx=6, pady=4)
 
+    def clear_of(self) -> str:
+        """The left pane's place, while the dialog stands in for the right pane with no room beside the page
+        (`seethrough.right_says`); none with the indicators switched off."""
+        return "left" if getattr(self.app, "_see_right_no_room", False) else ""
+
     def close(self) -> None:
         """Closed by the reader: not again for these lines."""
         self.app._see_banner_closed = self.texts
@@ -801,6 +826,7 @@ def show_banner(app: Any, rows: Sequence[Row]) -> None:
 
                 dialog.set_rows(rows)
                 place_again(dialog, app)
+                dialog.keep_clear()
             return
     except tk.TclError:
         pass
@@ -810,7 +836,11 @@ def show_banner(app: Any, rows: Sequence[Row]) -> None:
 class NoteDialog(_Dialog):
     """A note that came by itself, in the manner of the banner's dialog (on the viewer's monitor, topmost, the keys
     left with the viewer until it is clicked): its line and Close (Esc too). The left pane with no room beside the
-    page says so once a session (`seethrough.room_tick`)."""
+    page says so once a session (`seethrough.room_tick`); the note keeps clear of the right pane's place, and goes by
+    itself once the left pane is back (`seethrough.fallbacks_tick`)."""
+
+    def clear_of(self) -> str:
+        return "right"
 
     def __init__(self, app: Any, text: str):
         super().__init__(app, by_itself=True)

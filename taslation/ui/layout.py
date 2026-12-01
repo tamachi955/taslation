@@ -1,5 +1,6 @@
 """The windows' looks and places: the application's icon and taskbar name, the hidden root's first size (it is
-never on the screen: `seethrough.hidden`), dialogs placed over the viewer and kept on its monitor, comboboxes and tree
+never on the screen: `seethrough.hidden`), dialogs placed over the viewer and kept on its monitor (and clear of a
+side pane's place where asked: `keep_clear`), comboboxes and tree
 columns as wide as what they show, labels that wrap at a width, and the hidden root's toolbar whose groups of controls
 flow into rows (`FlowBar`)."""
 
@@ -392,6 +393,66 @@ def place_again(win: tk.Toplevel, parent: tk.Misc | None = None, before: tuple[i
     except tk.TclError:
         pass
     return moved
+
+
+AWAY_PX = 8  # (`aside`) px between a dialog moved aside and the side pane's place it keeps clear of
+
+
+def frame_rect(win: tk.Toplevel) -> tuple[int, int, int, int] | None:
+    """The screen rectangle (left, top, right, bottom) the dialog *win*'s frame takes: its frame's top left (Tk's
+    geometry; while it is still withdrawn, the place `place_window` gave it, ``_placed_at``) and its inside's size,
+    with the frame's edges as the monitor there draws them (`frame_extents`); None where Tk knows no place of it."""
+    try:
+        win.update_idletasks()  # (its size as its content asks for it now)
+        spot = getattr(win, "_placed_at", None)
+        if win.state() == "withdrawn":
+            if spot is None:
+                return None
+            x, y = int(spot[0]), int(spot[1])
+            width, height = win.winfo_reqwidth(), win.winfo_reqheight()
+        else:
+            found = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", str(win.wm_geometry()))
+            if found is None:
+                return None
+            width, height, x, y = (int(v) for v in found.groups())
+    except (tk.TclError, TypeError, ValueError):
+        return None
+    border, caption = frame_extents((x, y))
+    return x, y, x + width + 2 * border, y + height + caption + border
+
+
+def aside(rect: tuple[int, int, int, int], box: tuple[int, int, int, int], area: tuple[int, int, int, int],
+          gap: int = AWAY_PX) -> tuple[int, int] | None:
+    """Where a window whose frame is *rect* goes (its frame's top left) so that it meets no part of the screen box
+    *box* (a side pane's place): as it is where it meets none; else moved left of the box or right of it, *gap* px
+    off, whichever is the shorter move that keeps it on the work area *area*, its top kept; None where neither side
+    has room for it."""
+    if not (rect[0] < box[2] and box[0] < rect[2] and rect[1] < box[3] and box[1] < rect[3]):
+        return rect[0], rect[1]
+    width = rect[2] - rect[0]
+    spots = [x for x in (box[0] - gap - width, box[2] + gap) if area[0] <= x and x + width <= area[2]]
+    if not spots:
+        return None
+    return min(spots, key=lambda x: abs(x - rect[0])), rect[1]
+
+
+def keep_clear(win: tk.Toplevel, box: tuple[int, int, int, int] | None) -> bool:
+    """The dialog *win* moved aside (`aside`) where its frame meets the screen box *box* (a side pane's place: a
+    window over it hides the pane, `capture.seethrough.cover_rects`), kept on the work area of the monitor there, its
+    place noted for `show_quietly` (``_placed_at``); left where it is where it meets none, or where neither side has
+    room. Whether it was moved."""
+    rect = frame_rect(win) if box is not None else None
+    if rect is None or box is None:
+        return False
+    spot = aside(rect, box, work_area(win, (box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
+    if spot is None or spot == (rect[0], rect[1]):
+        return False
+    try:
+        win.geometry(f"+{spot[0]}+{spot[1]}")
+        win._placed_at = spot  # type: ignore[attr-defined]
+    except tk.TclError:
+        return False
+    return True
 
 
 def book_monitor(parent: tk.Misc) -> tuple[int, int, int, int] | None:

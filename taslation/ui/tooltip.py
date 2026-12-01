@@ -166,27 +166,33 @@ def _label(tip: tk.Toplevel, widget: tk.Misc, text: str) -> tk.Label:
     return label
 
 
-def tip_beside(size: tuple[int, int], box: Box, work: Box) -> tuple[int, int]:
+def tip_beside(size: tuple[int, int], box: Box, work: Box, avoid: Box | None = None) -> tuple[int, int]:
     """Where a tip of *size* goes for a row at *box* (left, top, right, bottom on the screen) of a side pane, its
     width the pane's, on the work area *work*: right of the pane TIP_GAP px off, its top level with the row's; left
-    of it where the work area ends first; kept on the area, never on the pane (a window over a side pane hides the
-    pane)."""
+    of it where the work area ends first, or where the right side would meet *avoid* (the other pane's place) and the
+    left one does not; kept on the area, never on the pane (a window over a side pane hides the pane)."""
     width, height = size
     left, top, right, bottom = work
+    y = max(top, min(box[1], bottom - height))
+
+    def meets(x: int) -> bool:
+        return avoid is not None and x < avoid[2] and avoid[0] < x + width and y < avoid[3] and avoid[1] < y + height
+
     x = box[2] + TIP_GAP
-    if x + width > right:
-        x = max(left, box[0] - TIP_GAP - width)
-    return x, max(top, min(box[1], bottom - height))
+    other = max(left, box[0] - TIP_GAP - width)
+    if x + width > right or (meets(x) and not meets(other) and other + width <= box[0]):
+        x = other
+    return x, y
 
 
 class ScreenTip:
     """The tip of a side pane's row cut with an ellipsis (`seethrough.tip_tick`, which follows the pointer: a pane is
     no Tk widget, so `Tooltip` has no events of it): its whole *text* in a borderless topmost window beside the row's
     screen *box* (`tip_beside`), in the tips' look (`_label`), shown without being activated (`layout.show_quietly`:
-    the viewer keeps the keyboard and the foreground; `_reveal`, which the tests replace - nothing is mapped there).
-    ``tip`` is that window until `hide`."""
+    the viewer keeps the keyboard and the foreground; `_reveal`, which the tests replace - nothing is mapped there),
+    clear of *avoid* (the other pane's place) where it can be. ``tip`` is that window until `hide`."""
 
-    def __init__(self, master: tk.Misc, text: str, box: Box):
+    def __init__(self, master: tk.Misc, text: str, box: Box, avoid: Box | None = None):
         self.text = text
         self.tip: tk.Toplevel | None = None
         tip = tk.Toplevel(master)
@@ -196,7 +202,7 @@ class ScreenTip:
             _label(tip, master, broken(text))
             tip.update_idletasks()
             place = tip_beside((tip.winfo_reqwidth(), tip.winfo_reqheight()), box,
-                               layout.work_area(master, box[0], box[1]))
+                               layout.work_area(master, box[0], box[1]), avoid)
             tip.geometry(f"+{place[0]}+{place[1]}")
             tip._placed_at = place  # type: ignore[attr-defined] - (`layout.show_quietly` moves it there once mapped)
             self.tip = tip

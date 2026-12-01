@@ -117,8 +117,8 @@ Where the room is narrower than a pane's rows ask, the pane gets narrower, down 
 and resting the pointer on such a row shows its whole words beside the pane; in the right pane the lines wrap onto more lines.
 Beside a two-page spread on a whole screen the panes show whole on 1920 x 1080 at 100 % and 125 %, on 2560 x 1440 and on 3840 x 2160; narrower on 1920 x 1080 at 150 %, on 1366 x 768 (the left one, in some languages), on 1920 x 1200 and on 2560 x 1600 at 150 %.
 On 2880 x 1800 at 200 % the left one hides in some languages, and on 2560 x 1600 at 200 % both hide (in a narrow window, or beside a wide page, there may be no room either).
-When the left pane has had no room for a few seconds while a page is on show, a note says once a session which key opens the menu ("Open the menu", see "Keys"; Ctrl+F2 unless you changed it).
-When the right pane has had no room for a few seconds, the lines of the setup come in a small dialog of their own, as with "View > Indicators" off. The panes also hide while the viewer is minimised or hidden,
+When the left pane has had no room for a few seconds while a page is on show, a note says once a session which key opens the menu ("Open the menu", see "Keys"; Ctrl+F2 unless you changed it); it goes by itself once the pane is back.
+When the right pane has had no room for a few seconds, the lines of the setup come in a small dialog of their own, as with "View > Indicators" off, until the pane is back. Neither dialog lies over the other pane's place. The panes also hide while the viewer is minimised or hidden,
 and where another window lies over them.
 Once the viewer is in sight again and there is room beside the page, the panes come back within about half a second, with no page turned (a viewer brought in front with its bars over the page too). While the left pane has no room, a click on TASlation's button on the taskbar opens a menu at the pointer
 with the left pane's controls ("Translate", "Auto-translate", "Translate into" (the list of the target languages), "Reader mode"), then the seven groups, each a cascade with the same entries as its row's menu
