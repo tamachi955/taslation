@@ -194,7 +194,10 @@ them after.
 With each picture: the capture area, the part of the frame the page view draws against the page the stand-in drew
 there (`page_facts`: rows of the browser's title bar and of the band drawn, the ground drawn round the page) and what
 the reading makes of the frame (`reading_facts`: the page units in the area and on the whole frame, their fingerprints'
-distance), numbers only.
+distance), numbers only. The one copy of the screen is ``--evidence-dir``'s, ON GITHUB'S RUNNERS ONLY (refused
+elsewhere: `runner_evidence`): the first window of another process in front and the first side pane hidden as
+covered, each a picture of the runner's desktop and a listing of its windows and processes, at most two a run
+(``evidence`` in the report).
 
 At the end: the window closed through its own close, the engine's servers stopped as TASlation's end stops them
 (`llama_server.finish_all`) and checked gone (or the canned engine and its server stopped), the browser's process tree
@@ -4982,6 +4985,10 @@ def run(args: argparse.Namespace) -> int:
         report["server_started"] = engine_watch.report(state, out)
     run_ = report.get("run") or {}
     keep = run_.get("failed") or run_.get("frame_stalls") or run_.get("no_answer") or (out / "stacks.txt").exists()
+    if getattr(args, "evidence_dir", None) is not None:  # (what `runner_evidence` kept, its captures ended)
+        import runner_evidence
+
+        report["evidence"] = runner_evidence.report()
     report["analysis"] = keep_analysis(state, out)  # (the session's analysis log, before the state folder goes)
     report["cleanup"] = cleanup(report, closed, state, standin_dir, out / "app_log" if keep else None)
     path = out / "report.json"
@@ -5238,6 +5245,11 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     app = app_mod.App(settings, window_query=query, book=BOOK_UNNAMED if args.book_asked else BOOK, auto=True)
     browser.on_said = lambda said: follow.told(app, said)
     built_t = now_ms()
+    if getattr(args, "evidence_dir", None) is not None:  # (GitHub's runners alone: `runner_evidence`, refused here)
+        import runner_evidence
+
+        refused = runner_evidence.configure(args.evidence_dir, os.getpid(), lambda: {pid, *browser.tree})
+        print(f"evidence: {'refused, ' + refused if refused else 'a picture and a listing at most twice'}", flush=True)
     see = standin_seethrough.SeeWatch(app, hwnd, lambda image: notes.shown(image).screen,
                                       truth=bool(args.see_truth),
                                       shots=out / "shots" if args.see_truth else None, front_before=front_before,
@@ -6633,6 +6645,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument(sv.BESIDE, action="store_true",
                     help="start while another TASlation runs on this computer (a person's own window, another run "
                          "of a tool): without it the run does not start then (exit code 3)")
+    ap.add_argument("--evidence-dir", type=Path, default=None, metavar="DIR",
+                    help="ON GITHUB'S RUNNERS ONLY (GITHUB_ACTIONS true; refused elsewhere, nothing captured): the "
+                         "first window of another process in front and the first side pane hidden as covered, each "
+                         "kept as a picture of the desktop and a listing of its windows and processes in DIR, at "
+                         "most twice a run (`runner_evidence`; the workflow's stand-in jobs pass it)")
     args = ap.parse_args(argv)
     if args.soft_first is None:
         args.soft_first = "off" if args.standin_profile else "on"

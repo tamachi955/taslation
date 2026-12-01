@@ -237,13 +237,15 @@ OTHERS_KEPT = 50  # the descriptions of other programs' windows in front kept (`
 
 def whose_process(pid: int, own_pid: int, browser: set[int], table: list[tuple[int, int, str]]) -> tuple[str, str]:
     """Whose the process *pid* is, by *table* ((process, parent, file name) of every process,
-    `standin_viewer.process_names`): "browser" one of the stand-in browser's processes (*browser*), "engine" the
-    translation program a process of this run started (`ENGINE_IMAGE`, under *own_pid*), "ours" another process this
-    run's process started, "foreign" any other (a program of the computer's own); and its file name ("" not found).
-    Names only: nothing of the process is opened."""
+    `standin_viewer.process_names`): "own" the run's process *own_pid* itself (TASlation's windows), "browser" one of
+    the stand-in browser's processes (*browser*), "engine" the translation program a process of this run started
+    (`ENGINE_IMAGE`, under *own_pid*), "ours" another process this run's process started, "foreign" any other (a
+    program of the computer's own); and its file name ("" not found). Names only: nothing of the process is opened."""
     import standin_viewer
 
     image = next((name for p, _parent, name in table if p == int(pid)), "")
+    if int(pid) == int(own_pid):
+        return "own", image
     if int(pid) in browser:
         return "browser", image
     if int(pid) != int(own_pid) and int(pid) in standin_viewer.process_tree(own_pid, [(p, q) for p, q, _ in table]):
@@ -769,6 +771,9 @@ class SeeWatch:
             self.other_fronts.append((looked, describe_front(hwnd, self.own_pid, browser)))
         except Exception as e:  # noqa: BLE001 - the watch goes on; said by its type
             self.other_fronts.append((looked, {"error": type(e).__name__}))
+        import runner_evidence  # (GitHub's runners with --evidence-dir alone: the first one's picture and listing)
+
+        runner_evidence.note("other", f"a window of another process in front: {self.other_fronts[-1][1]}")
 
     def _run(self) -> None:
         next_hit = next_cpu = next_copy = 0.0

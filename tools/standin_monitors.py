@@ -502,6 +502,10 @@ class Sampler(threading.Thread):
                 why = self.pane_why.get(side, "")
                 if box is None and not why:
                     why = other_why(over, side)
+                    if why == "covered":  # (GitHub's runners with --evidence-dir alone: what covered it, pictured)
+                        import runner_evidence
+
+                        runner_evidence.note("covered", f"the {side} side pane hidden: covered")
                 panes[side] = {"box": tuple(box) if box is not None else None,
                                "visible": bool(pane and _u.IsWindowVisible(pane)),
                                "monitors": s.met(box) if box is not None else [],

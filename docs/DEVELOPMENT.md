@@ -1428,6 +1428,12 @@ the titles (`tools/openmantra_merge.py`), compares the pooled
 scores with the expected ones, and puts every job's minutes (waiting, setting up, the run, after it: GitHub's step
 times), both checks' verdicts and tables and the repository's caches against GitHub's 10 GB on the run's page. The
 artifacts are the tools' reports, their console output and the summaries, numbers only, never the stand-in's pictures.
+The one exception is a stand-in job's `evidence-<group>`, kept for one day: when another program's window is first in
+front or a side pane is first hidden as covered, `tools/runner_evidence.py` keeps a picture of the whole desktop (at
+most 1280 px wide, at most two a run) with a listing of its windows and processes, and the picture shows the runner's
+own desktop and the stand-in viewer with the public sample pages (those of the README's recording). It runs only
+where GITHUB_ACTIONS is true and the workflow passes `--evidence-dir`, never off the runners: on a developer's
+computer the screen is the person's own and is never captured.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
 ## Releases
