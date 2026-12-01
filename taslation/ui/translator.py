@@ -1585,12 +1585,14 @@ class TranslatorMixin:
 
     # ------------------------------------------------------------------ undo and redo
     def undo_edit(self) -> None:
-        """Ctrl+Z (Undo on the strip): the newest change on the page on show is taken back - an edit, a region moved,
+        """Edit > Undo, and its key on the page (Ctrl+Z at first, while the page is edited with the translation shown:
+        `see_edit.undo_by_key`): the newest change on the page on show is taken back - an edit, a region moved,
         resized, added or dropped."""
         self._step_through(back=True)
 
     def redo_edit(self) -> None:
-        """Ctrl+Y (Redo on the strip): the newest change taken back on the page on show is made again."""
+        """Edit > Redo, and its key on the page (Ctrl+Y at first, `see_edit.undo_by_key`): the newest change taken back
+        on the page on show is made again."""
         self._step_through(back=False)
 
     def _step_through(self, back: bool) -> None:

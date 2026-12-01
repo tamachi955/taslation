@@ -1,11 +1,14 @@
 """TASlation's keys in one table (`ACTIONS`), each action with the place its key works in (`Action.where`):
 
 * On the page (``ON_PAGE``): Translate (Shift+F2), Show translation (F2), Open the menu (Ctrl+F2), Add a place to
-  translate (Insert; `constants.ADD_AREA`, Edit's entry) and Drop the chosen regions (Delete) - hot keys of the
-  see-through window, held only while the viewer followed is the window in front
-  (`capture.seethrough.SeeThrough.set_key_specs`, `hot_key_spec`; Add a place to translate's only while
-  ``Settings.add_area_key`` is on, Drop the chosen regions' only while a region is chosen in editing). Every other key
-  on the page is the viewer's: TASlation never takes the keyboard from it, nor sends it a key.
+  translate (Insert; `constants.ADD_AREA`, Edit's entry), Drop the chosen regions (Delete) and Undo and Redo (Ctrl+Z,
+  Ctrl+Y: Edit's Undo and Redo, `EDITING_ACTIONS`) - hot keys of the see-through window, held only while the viewer
+  followed is the window in front (`capture.seethrough.SeeThrough.set_key_specs`, `hot_key_spec`; Add a place to
+  translate's only while ``Settings.add_area_key`` is on, Drop the chosen regions' only while a region is chosen in
+  editing, Undo's and Redo's only while the page is edited with the translation shown - in Reader mode, or with the
+  translation hidden, they are the viewer's). Every other key on the page is the viewer's: TASlation never takes the
+  keyboard from it, nor sends it a key. (One key each on the page: `page_specs` takes an action's first key, so the
+  page's Redo has Ctrl+Y alone, where Find and replace's has Ctrl+Shift+Z too.)
 * Find and replace (``FIND_REPLACE``): Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) and Find (Ctrl+F, back to the Find
   box) - `dialogs.find_replace.FindReplaceDialog` binds them (`bind_dialog`).
 * The region editor (``REGION_EDITOR``): Copy format and Paste format (Ctrl+Shift+C, Ctrl+Shift+V) and Previous and
@@ -24,12 +27,16 @@ bound with the keypad's Enter too (`normal`, `sequences`). `key_of_event` makes 
 names it as the keyboard does, in the window's language ("Ctrl+Z", "Strg+Z").
 
 What a key may be (`Keymap.problem`, said in the window's language by `problem_text`): never Esc (it closes the
-dialogs), nor the key of another action. In a dialog: Ctrl or Alt or an F key (a plain key would be taken from its
-text boxes), never Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the boxes' editing). On the page: an F
-key the browsers leave alone (F2, F4, F8, F9, F13 to F24: not F1, F3, F5, F6, F7, F10, F11, F12), Insert or Delete,
-alone or with Ctrl, Shift or Alt - never Ctrl and Alt together (AltGr types characters on many keyboards), nor
-Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the browsers' and the text
-boxes'). A key the table gives an action is refused for it only while another action has it."""
+dialogs), nor the key of another action of the same place - the page's keys among themselves, the dialogs' among
+themselves: a key on the page is a hot key held only while the viewer is in front, never while a dialog of TASlation's
+is, so the page's Undo and Find and replace's are both Ctrl+Z. In a dialog: Ctrl or Alt or an F key (a plain key
+would be taken from its text boxes), never Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the boxes'
+editing). On the page: an F key the browsers leave alone (F2, F4, F8, F9, F13 to F24: not F1, F3, F5, F6, F7, F10,
+F11, F12), Insert or Delete, alone or with Ctrl, Shift or Alt - never Ctrl and Alt together (AltGr types characters
+on many keyboards), nor Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the
+browsers' and the text boxes'). A key the table gives an action is refused for it only while another action of its
+place has it (Undo's and Redo's Ctrl+Z and Ctrl+Y on the page, which the page's rules refuse to any other action,
+and which a reader may choose again after giving them another key)."""
 
 from __future__ import annotations
 
@@ -62,7 +69,9 @@ BROWSER_F_KEYS = frozenset({"F1", "F3", "F5", "F6", "F7", "F10", "F11", "F12"})
 BROWSER_KEYS = frozenset({"Control-F4", "Control-Insert", "Shift-Insert", "Shift-Delete", "Control-Delete",
                           "Control-Shift-Delete"})
 PAGE_KEYS = frozenset({"Insert", "Delete"})  # the keys but F keys a key on the page may be
-VK = {"Insert": 0x2D, "Delete": 0x2E, **{f"F{n}": 0x6F + n for n in range(1, 25)}}  # Windows' virtual keys
+# Windows' virtual keys: Insert, Delete, the F keys and the letters (Undo's and Redo's Ctrl+Z and Ctrl+Y on the page)
+VK = {"Insert": 0x2D, "Delete": 0x2E, **{f"F{n}": 0x6F + n for n in range(1, 25)},
+      **{letter: ord(letter.upper()) for letter in "abcdefghijklmnopqrstuvwxyz"}}
 MOD_BITS = {"Alt": 0x0001, "Control": 0x0002, "Shift": 0x0004}  # RegisterHotKey's modifiers
 
 
@@ -89,6 +98,10 @@ ACTIONS: tuple[Action, ...] = (
     Action("open_menu", "Open the menu", ("Control-F2",), ON_PAGE),
     Action("add_area", ADD_AREA, ("Insert",), ON_PAGE),
     Action("drop_chosen", "Drop the chosen regions", ("Delete",), ON_PAGE),
+    # Edit's Undo and Redo on the page, with the keys every editor has: held only while the page is edited with the
+    # translation shown (`EDITING_ACTIONS`); in Reader mode they are the viewer's
+    Action("page_undo", "Undo", ("Control-z",), ON_PAGE),
+    Action("page_redo", "Redo", ("Control-y",), ON_PAGE),
     Action("undo", "Undo", ("Control-z",), FIND_REPLACE),
     Action("redo", "Redo", ("Control-y", "Control-Shift-z"), FIND_REPLACE),
     Action("find", "Find", ("Control-f",), FIND_REPLACE),
@@ -99,6 +112,9 @@ ACTIONS: tuple[Action, ...] = (
 )
 BY_NAME = {action.name: action for action in ACTIONS}
 PAGE_ACTIONS = tuple(action.name for action in ACTIONS if action.on_page)
+# the actions on the page whose keys are TASlation's only while the page is edited with the translation shown
+# (`ui.see_edit.undo_keys_wanted`, `capture.seethrough.SeeThrough.set_edit_keys`)
+EDITING_ACTIONS = ("page_undo", "page_redo")
 
 # why a key cannot be an action's (`Keymap.problem`): in English for the log, and the window's words for the Shortcut
 # keys dialog (`problem_text`: {key} the key as the keyboard names it, {action} the action that has it)
@@ -200,8 +216,8 @@ def keys_text(keys: Iterable[str]) -> str:
 
 
 def hot_key_spec(key: str) -> tuple[int, int] | None:
-    """*key* as Windows' RegisterHotKey takes it: (its modifiers, its virtual key); None for a key no action on the
-    page may have (`Keymap.problem`)."""
+    """*key* as Windows' RegisterHotKey takes it: (its modifiers, its virtual key); None for a key of none of `VK`'s
+    (an arrow, a digit: no action on the page may have one, `Keymap.problem`)."""
     mods, base = split(normal(key))
     vk = VK.get(base)
     if vk is None:
@@ -244,10 +260,12 @@ class Keymap:
         """The keys of the action *name* as the buttons name them ("" for none)."""
         return keys_text(self.of(name))
 
-    def owner(self, key: str) -> str | None:
-        """The action *key* is the key of, if any."""
+    def owner(self, key: str, on_page: bool | None = None) -> str | None:
+        """The action *key* is the key of, if any; with *on_page*, among the actions on the page (True) or among the
+        dialogs' (False) alone."""
         key = normal(key)
-        return next((action.name for action in ACTIONS if key in self.of(action.name)), None)
+        return next((action.name for action in ACTIONS
+                     if (on_page is None or action.on_page == on_page) and key in self.of(action.name)), None)
 
     def why(self, name: str, key: str) -> tuple[str, str | None] | None:
         """Why *key* cannot be the key of the action *name*: a reason of `REASONS` and, for "taken", the action that
@@ -274,7 +292,7 @@ class Keymap:
                 return "plain", None  # (the dialogs have boxes to type in)
             if mods == ("Control",) and base in EDITING_LETTERS:
                 return "editing", None
-        other = self.owner(key)
+        other = self.owner(key, action.on_page)  # (a key on the page and a dialog's may be one: never held at once)
         if other is not None and other != name:
             return "taken", other
         return None

@@ -29,16 +29,19 @@
 * Adding a text area, editing or in Reader mode (`toggle_adding`): Edit > Add a place to translate (`ADD_AREA`, the
   one entry that adds a region) and its key while the viewer is in front (Insert at first, `shortcuts.ACTIONS`;
   ``Settings.add_area_key``, `capture.seethrough.SeeThrough.set_add_key`; the other keys TASlation takes on the page
-  are Delete's, while a region is chosen, and the F2 family's, `seethrough.keys_tick`) - once the page on show is the
-  last translated one, no job at work, the lettering shown and the book named (`why_not_adding`).
+  are Delete's, while a region is chosen, Undo's and Redo's while the page is edited, and the F2 family's,
+  `seethrough.keys_tick`) - once the page on show is the last translated one, no job at work, the lettering shown
+  and the book named (`why_not_adding`).
   The next drag on the page draws the region (the whole page takes the mouse until then: `marks_for`'s marks, of no
   box in Reader mode), which is read and translated (`_add_region`); a click without a drag, a right click, Insert
   or Add a place to translate again gives it up. In Reader mode every click is the viewer's again after it.
 * The menus have the rest (`groups`): Undo and Redo, what acts on the regions chosen, the page's tools (Reading
   order, Skip page) in Edit and Format, the lists and sheets in Review, Book settings... in File,
-  each a dialog alone; while the page is not edited they are greyed, in their places.
-  Every key goes to the viewer - Insert excepted, while it adds a text area, and Delete while a region is chosen -,
-  but inside TASlation's own dialogs and the plate's place entry."""
+  each a dialog alone; while the page is not edited they are greyed, in their places. Undo and Redo have keys on the
+  page too (Ctrl+Z and Ctrl+Y at first: `undo_keys_wanted`, `undo_by_key`), TASlation's only while the page is edited
+  with the translation shown.
+  Every key goes to the viewer - Insert excepted, while it adds a text area, Delete while a region is chosen, and
+  Ctrl+Z and Ctrl+Y while the page is edited -, but inside TASlation's own dialogs and the plate's place entry."""
 
 from __future__ import annotations
 
@@ -281,6 +284,25 @@ def tick(app: Any, over: Any) -> None:
     set_delete_key = getattr(over, "set_delete_key", None)
     if set_delete_key is not None:
         set_delete_key(delete_wanted(app))
+
+
+def undo_keys_wanted(app: Any) -> bool:
+    """Whether the keys of Undo and Redo on the page (Ctrl+Z and Ctrl+Y at first, `shortcuts.EDITING_ACTIONS`) are
+    TASlation's now - the see-through window holds them then, while the viewer is in front, and only then
+    (`SeeThrough.set_edit_keys`): the page edited (`on`: Reader mode off) with the translation shown (the lettering's
+    switch on). In Reader mode, or with the translation hidden, they are the viewer's. Whatever the history holds:
+    with nothing to undo the key is TASlation's all the same, and the status line says "Nothing to undo." (as Edit >
+    Undo, which is greyed only while the page is not edited), so that the key does not change hands as the history
+    fills and empties."""
+    return on(app) and bool(getattr(getattr(app, "_see_through", None), "on", True))
+
+
+def undo_by_key(app: Any, back: bool) -> None:
+    """The key of Undo (*back*) or Redo pressed on the page: Edit's Undo or Redo (`TranslatorMixin.undo_edit`,
+    `redo_edit`), if the keys are still TASlation's (a press that came as Reader mode was chosen does nothing)."""
+    if not undo_keys_wanted(app):
+        return
+    (app.undo_edit if back else app.redo_edit)()
 
 
 def delete_wanted(app: Any) -> bool:

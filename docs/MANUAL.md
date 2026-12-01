@@ -38,7 +38,7 @@ There is no account to make and no limit on the pages it translates. Nothing of 
 The lettering lies in a window of its own over the viewer's. In Reader mode it takes no click and no key: every click and key goes to the viewer, as without TASlation,
 but for TASlation's few keys on the page while the viewer is in front (at first F2 shows or hides the translation, Shift+F2 translates the page, Ctrl+F2 opens the menu and Insert adds a text area; see "Keys").
 While editing (as TASlation starts), the mouse over the viewer's window is TASlation's and the keys
-stay the viewer's (those keys excepted, and Delete while a region is selected: it drops it): turn the pages with the keys (see "Editing: correcting the page"). Each piece of the lettering belongs to the pixels
+stay the viewer's (those keys excepted, Ctrl+Z and Ctrl+Y, "Undo" and "Redo", while the translation is shown, and Delete while a region is selected: it drops it): turn the pages with the keys (see "Editing: correcting the page"). Each piece of the lettering belongs to the pixels
 it was made from, and shows only while the viewer shows those very pixels there: when you turn the page, the old lettering goes at the first picture of the new page,
 and where the viewer draws something over the page (a bar, a menu, a panel) or another window lies over it, the lettering there is left out.
 A page whose translations are all in the cache is lettered as soon as the viewer shows it.
@@ -334,7 +334,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "The key that adds a place to translate" in "View > Appearance..." (`add_area_key`)
   turns it off, and the key then stays the viewer's; "Tools > Shortcut keys..." gives the action another key ("Keys"), and this setting turns that one off in the same way.
   Where another program holds the key already, it does nothing, the menu shows "(not available)" after it, and "Edit > Add a place to translate" still works (the log says so once).
-  TASlation takes Delete in the same way, only while a region is selected ("The mouse on the boxes", below), and F2, Shift+F2 and Ctrl+F2 ("Keys").
+  TASlation takes Delete in the same way, only while a region is selected ("The mouse on the boxes", below), F2, Shift+F2 and Ctrl+F2, and Ctrl+Z and Ctrl+Y only while editing with the translation shown ("Keys").
 
 * **The mouse on the boxes**: a click on a box selects it: it gets a stronger outline with its corner handles. A double click opens the region editor beside it.
   Like shapes in office software, a region is moved by dragging and resized with its corner handles (a corner of any box resizes it),
@@ -451,6 +451,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   counts as one); saved formatting; setting kinds and text sizes;
   "Skip page"; setting the reading order; translating the page again),
   and "Redo" applies them again. Changes on other pages can be taken back when that page is shown again.
+  On the page, Ctrl+Z and Ctrl+Y do the same while the viewer is in front, as long as you edit with the translation shown; in Reader mode, or with the translation hidden, they are the viewer's ("Keys").
   Taking back a translation of the page again brings back the page's earlier translations. One that ended without translating anything (a stop, for example) is not something to take back.
 * "Find and replace..." searches and replaces across all the translations of the current book in the current language
   (and, if you choose so under "Look in:", in the other volumes of its series too).
@@ -977,6 +978,8 @@ TASlation has a few keys of its own, listed and changed in "Tools > Shortcut key
 | "Open the menu" | Ctrl+F2 | on the page |
 | "Add a place to translate" | Insert | on the page, while "The key that adds a place to translate" ("View > Appearance...") is on |
 | "Drop the chosen regions" | Delete | on the page, while editing with a region selected |
+| "Undo" | Ctrl+Z | on the page, while editing with the translation shown |
+| "Redo" | Ctrl+Y | on the page, while editing with the translation shown |
 | "Undo" | Ctrl+Z | in "Find and replace" |
 | "Redo" | Ctrl+Y, Ctrl+Shift+Z | in "Find and replace" |
 | "Find" (back to the "Find:" box) | Ctrl+F | in "Find and replace" |
@@ -988,7 +991,9 @@ TASlation has a few keys of its own, listed and changed in "Tools > Shortcut key
 A key on the page is TASlation's only while the viewer is the window in front and not minimised (and, in a browser, shows the book's tab); while another program or a dialog of TASlation's is in front, it is the viewer's or that window's like every other key.
 It is taken with exactly its modifiers: Shift+Insert and Ctrl+Insert stay the viewer's while Insert is TASlation's, and Shift+F2 is not F2.
 The keys on the page at first are among those the browsers leave alone: the F2 family, and Insert and Delete alone (the browsers use F1, F3, F5, F6, F7, F10, F11 and F12 themselves).
-A menu entry whose action has a key on the page names it at its right ("Translate" in the taskbar button's menu, "Show translation" in "View", "Add a place to translate" and "Drop the chosen regions" in "Edit").
+"Undo" and "Redo" have the keys every editor has, Ctrl+Z and Ctrl+Y, and TASlation takes them only while you edit the page with the translation shown: in Reader mode, or with the translation hidden, they are the viewer's.
+While you edit, they are TASlation's whether or not there is anything to take back (the status line then says "Nothing to undo."), so that the key does not change hands as you make and take back changes. Ctrl+Shift+Z is not taken on the page.
+A menu entry whose action has a key on the page names it at its right ("Translate" in the taskbar button's menu, "Show translation" in "View", "Undo", "Redo", "Add a place to translate" and "Drop the chosen regions" in "Edit").
 "Open the menu" opens the taskbar button's menu (the left pane's controls, then the seven groups as cascades; see "The side panes") at the left pane, level with "File", or at the pointer while the left pane is not shown.
 Go through it with the arrow keys and Enter, or with an entry's underlined letter (in a language written in Latin, Greek or Cyrillic letters); Esc closes it.
 
@@ -997,10 +1002,11 @@ The region editor's buttons name their keys ("Previous (Alt+↑)").
 
 "Tools > Shortcut keys..." lists every action with its key and where it works. Choose a row and "Change key..." (or double-click the row, or press Enter), then press the new key (Esc gives it up);
 "No key" leaves the action without a key, "Default" gives it back its key above, and "Reset all" gives every action its key above.
-A key that cannot be the action's is refused, and the line under the list says why: never Esc (it closes the dialogs) nor the key of another action;
+A key that cannot be the action's is refused, and the line under the list says why: never Esc (it closes the dialogs) nor the key of another action in the same place
+(a key on the page may also be a dialog's, since it is never taken while a dialog of TASlation's is in front: the page's "Undo" and that of "Find and replace" are both Ctrl+Z);
 in a dialog, a key with Ctrl or Alt, or an F key, but not Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the text boxes');
 on the page, F2, F4, F8, F9 or F13 to F24, Insert or Delete, alone or with Ctrl, Shift or Alt, but never Ctrl and Alt together (that is AltGr, which types characters on many keyboards),
-nor Alt+F4, Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the browsers' and the text boxes').
+nor Alt+F4, Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the browsers' and the text boxes'); "Undo" and "Redo" may also have their own Ctrl+Z and Ctrl+Y back.
 A change applies at once: a key on the page within a moment, in "Find and replace" while it is open, in the menus the next time one opens, and in the region editor the next time it opens.
 The keys that differ from those above are saved in `shortcuts.json` in the state folder. Where that file cannot be written, the dialog says so, and the keys apply until TASlation closes.
 A key an earlier version saved there still applies where this version allows it for that action; one it does not allow leaves that action without a key until you give it one, and the keys of actions this version no longer has are left out.

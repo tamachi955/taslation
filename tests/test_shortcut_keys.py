@@ -90,7 +90,7 @@ def test_the_actions_keys_are_held_only_while_wanted_and_the_viewer_in_front(key
     see.set_action_keys(False)  # (TASlation's window in front: the keys the viewer's again)
     see._key_tick(VIEWER)
     assert see.counts["translate_released"] == 2 and not any(see.key_state(n) for n in ACTIONS)
-    assert see.report_facts()["action_keys"] == {n: "" for n in ("add_area", "drop_chosen", *ACTIONS)}
+    assert see.report_facts()["action_keys"] == {n: "" for n in ("add_area", "drop_chosen", *window.HELD_IDS)}
 
 
 def test_a_key_changed_is_let_go_of_and_taken_on_the_new_one_at_once_and_no_key_is_never_taken(keyed):
@@ -248,7 +248,8 @@ def test_the_menus_name_the_keys_on_the_page_and_none_other(hidden_root):
     view = accelerators(menu_of(hidden_root, lambda m: groups.build(app, "view", m)))
     assert edit["Drop the chosen regions"] == "Del" and edit["Add a place to translate"] == "Insert"
     assert view["Show translation"] == "F2"
-    assert edit["Undo"] == "" and edit["Copy region"] == "" and edit["Find and replace..."] == ""  # (a dialog's keys)
+    assert edit["Undo"] == "Ctrl+Z" and edit["Redo"] == "Ctrl+Y"  # (TASlation's while the page is edited)
+    assert edit["Copy region"] == "" and edit["Find and replace..."] == ""  # (no key on the page)
     button = accelerators(menu_of(hidden_root, lambda m: see_menu.build_button(app, m)))
     assert button["Translate"] == "Shift+F2"
     states["show_translation"] = "refused"
@@ -297,7 +298,7 @@ def test_the_dialog_lists_every_action_with_its_key_and_where_it_works(opened):
     assert list(tree.get_children()) == [a.name for a in shortcuts.ACTIONS]
     assert [tree.item(n, "text") for n in shortcuts.PAGE_ACTIONS] == ["Translate", "Show translation", "Open the menu",
                                                                        "Add a place to translate",
-                                                                       "Drop the chosen regions"]
+                                                                       "Drop the chosen regions", "Undo", "Redo"]
     assert tree.set("show_translation", "key") == "F2" and tree.set("redo", "key") == "Ctrl+Y, Ctrl+Shift+Z"
     assert tree.set("translate", "where") == "On the page" and tree.set("find", "where") == "Find and replace"
     assert tree.set("editor_next", "where") == "Region editor" and opened.dialog.title() == "Shortcut keys"

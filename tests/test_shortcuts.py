@@ -31,11 +31,12 @@ def test_every_action_is_named_in_every_language():
     from taslation.locales.keys import KEYS
 
     assert [a.name for a in ACTIONS] == ["translate", "show_translation", "open_menu", "add_area", "drop_chosen",
-                                         "undo", "redo", "find", "copy_format", "paste_format", "editor_previous",
-                                         "editor_next"]
-    assert [a.where for a in ACTIONS] == [shortcuts.ON_PAGE] * 5 + [shortcuts.FIND_REPLACE] * 3 + [
+                                         "page_undo", "page_redo", "undo", "redo", "find", "copy_format",
+                                         "paste_format", "editor_previous", "editor_next"]
+    assert [a.where for a in ACTIONS] == [shortcuts.ON_PAGE] * 7 + [shortcuts.FIND_REPLACE] * 3 + [
         shortcuts.REGION_EDITOR] * 4
-    assert shortcuts.PAGE_ACTIONS == ("translate", "show_translation", "open_menu", "add_area", "drop_chosen")
+    assert shortcuts.PAGE_ACTIONS == ("translate", "show_translation", "open_menu", "add_area", "drop_chosen",
+                                      "page_undo", "page_redo")
     words = [a.label for a in ACTIONS] + [shortcuts.ON_PAGE, shortcuts.FIND_REPLACE, shortcuts.REGION_EDITOR,
                                           shortcuts.NOT_AVAILABLE] + [text for _log, text in shortcuts.REASONS.values()]
     for english in words:
@@ -48,6 +49,8 @@ def test_the_table_s_keys_are_bound_as_they_always_were():
     bound = {a.name: [s for key in keymap.of(a.name) for s in sequences(key)] for a in ACTIONS}
     assert bound == {"translate": ["<Shift-F2>"], "show_translation": ["<F2>"], "open_menu": ["<Control-F2>"],
                      "add_area": ["<Insert>"], "drop_chosen": ["<Delete>"],
+                     "page_undo": ["<Control-Key-z>", "<Control-Lock-Key-Z>"],
+                     "page_redo": ["<Control-Key-y>", "<Control-Lock-Key-Y>"],
                      "undo": ["<Control-Key-z>", "<Control-Lock-Key-Z>"],
                      "redo": ["<Control-Key-y>", "<Control-Lock-Key-Y>", "<Control-Key-Z>", "<Control-Shift-Key-z>"],
                      "find": ["<Control-Key-f>", "<Control-Lock-Key-F>"],
@@ -180,10 +183,17 @@ def test_the_keys_on_the_page_at_first_are_none_of_the_browsers_keys():
     """The defaults on the page: the F2 family (F2, Shift+F2, Ctrl+F2) - no browser of Chrome, Edge and Firefox takes
     F2 -, Insert and Delete alone, as before. None is a plain letter, digit, arrow, space or page key, none has Ctrl
     and Alt together, none is F1, F3, F5, F6, F7, F10, F11 or F12; each is what the table's rules let a reader choose
-    too, and each one key alone."""
+    too, and each one key alone. Undo and Redo (`EDITING_ACTIONS`, held only while the page is edited) keep the keys
+    every editor has, Ctrl+Z and Ctrl+Y: theirs again after another key, no other action's on the page."""
     keymap = Keymap()
     plain = {"space", "Prior", "Next", "Home", "End", "Up", "Down", "Left", "Right", "Return", "Tab", "BackSpace"}
-    for name in shortcuts.PAGE_ACTIONS:
+    assert shortcuts.EDITING_ACTIONS == ("page_undo", "page_redo")
+    assert [keymap.of(n) for n in shortcuts.EDITING_ACTIONS] == [("Control-z",), ("Control-y",)]
+    for name in shortcuts.EDITING_ACTIONS:
+        (key,) = keymap.of(name)
+        assert keymap.with_key(name, "F8").problem(name, key) is None  # (its own again)
+        assert "the viewer's or the browsers'" in keymap.problem("translate", key)
+    for name in (n for n in shortcuts.PAGE_ACTIONS if n not in shortcuts.EDITING_ACTIONS):
         (key,) = keymap.of(name)
         mods, base = shortcuts.split(key)
         assert not (len(base) == 1 or base in plain), key
@@ -191,7 +201,8 @@ def test_the_keys_on_the_page_at_first_are_none_of_the_browsers_keys():
         assert base not in shortcuts.BROWSER_F_KEYS and key not in shortcuts.BROWSER_KEYS, key
         assert base in ("F2", "Insert", "Delete"), key
         assert Keymap().with_key(name, None).problem(name, key) is None
-    assert [keymap.shown(n) for n in shortcuts.PAGE_ACTIONS] == ["Shift+F2", "F2", "Ctrl+F2", "Insert", "Del"]
+    assert [keymap.shown(n) for n in shortcuts.PAGE_ACTIONS] == ["Shift+F2", "F2", "Ctrl+F2", "Insert", "Del",
+                                                                  "Ctrl+Z", "Ctrl+Y"]
 
 
 @pytest.mark.parametrize("key, why", [
@@ -212,7 +223,7 @@ def test_a_key_on_the_page_may_be_a_free_f_key_insert_or_delete_with_ctrl_shift_
                 "Control-Shift-F4", "Alt-Shift-F2"):
         assert keymap.problem("open_menu", key) is None, key
     assert keymap.with_key("drop_chosen", None).problem("translate", "Delete") is None  # (let go of: free)
-    assert keymap.problem("undo", "Control-Shift-z") == "already the key of redo"  # (across places: one key, one)
+    assert keymap.problem("undo", "Control-Shift-z") == "already the key of redo"  # (one place: one key, one action)
 
 
 def test_why_is_said_in_the_window_s_language():
@@ -238,10 +249,12 @@ def test_a_key_on_the_page_as_registerhotkey_takes_it():
     assert shortcuts.hot_key_spec("F2") == (0, 0x71) and shortcuts.hot_key_spec("Shift-F2") == (0x4, 0x71)
     assert shortcuts.hot_key_spec("Control-F2") == (0x2, 0x71) and shortcuts.hot_key_spec("Alt-F24") == (0x1, 0x87)
     assert shortcuts.hot_key_spec("Insert") == (0, 0x2D) and shortcuts.hot_key_spec("Control-Shift-Delete") == (6, 0x2E)
-    assert shortcuts.hot_key_spec("Control-z") is None and shortcuts.hot_key_spec("Alt-Up") is None
+    assert shortcuts.hot_key_spec("Control-z") == (2, 0x5A) and shortcuts.hot_key_spec("Control-Shift-y") == (6, 0x59)
+    assert shortcuts.hot_key_spec("Alt-Up") is None and shortcuts.hot_key_spec("Control-1") is None
     keymap = Keymap()
     assert keymap.page_specs() == {"translate": (4, 0x71), "show_translation": (0, 0x71), "open_menu": (2, 0x71),
-                                   "add_area": (0, 0x2D), "drop_chosen": (0, 0x2E)}
+                                   "add_area": (0, 0x2D), "drop_chosen": (0, 0x2E), "page_undo": (2, 0x5A),
+                                   "page_redo": (2, 0x59)}
     changed = keymap.with_key("open_menu", "Alt-F8").with_key("translate", None)
     assert changed.page_specs()["open_menu"] == (1, 0x77) and changed.page_specs()["translate"] is None
 

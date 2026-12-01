@@ -11,9 +11,11 @@ where no window lies over it - and the viewer the keys alone.
   (`shortcuts`, ``ON_PAGE``; the reader's own from Tools > Shortcut keys..., `keys_tick`), each held only while the
   viewer is in front: Insert, only while ``Settings.add_area_key`` is on (`tick`: `SeeThrough.set_add_key`; Add a
   place to translate, `see_edit`), Delete, only while a region is selected in editing (`see_edit.tick`:
-  `SeeThrough.set_delete_key`), and F2 (Show translation), Shift+F2 (Translate) and Ctrl+F2 (Open the menu, at the
-  left pane: `see_menu.menu_by_key`) while TASlation's own window is hidden (`SeeThrough.set_action_keys`): every
-  other key goes to the viewer, and the lettering is hidden and shown again with the left pane's switch or F2.
+  `SeeThrough.set_delete_key`), F2 (Show translation), Shift+F2 (Translate) and Ctrl+F2 (Open the menu, at the
+  left pane: `see_menu.menu_by_key`) while TASlation's own window is hidden (`SeeThrough.set_action_keys`), and
+  Ctrl+Z and Ctrl+Y (Edit's Undo and Redo) only while the page is edited with the translation shown
+  (`see_edit.undo_keys_wanted`, `SeeThrough.set_edit_keys`): every other key goes to the viewer, and the lettering is
+  hidden and shown again with the left pane's switch or F2.
 * The patches are where the lettered page differs from the frame it was read from - the page filling in (drafts,
   then the final page) and the last translated page -, made by a thread of their own once per change of the page
   (`Patcher`; the Tk thread only notes the change, `present`) and handed over as immutable arrays. Whether a patch
@@ -1112,9 +1114,11 @@ def keys_tick(app: Any, over: Any) -> None:
     """The keys of the actions on the page (`shortcuts`, ``ON_PAGE``), every tick: the reader's keys handed to the
     see-through window (`SeeThrough.set_key_specs`: Insert's and Delete's too - a key changed in Tools > Shortcut
     keys... is taken on its new key at once), Translate's, Show translation's and Open the menu's wanted while
-    TASlation's own window is hidden (`SeeThrough.set_action_keys`), and their presses acted on as the left pane's
-    Translate and Show translation act (`KEY_ACTIONS`)."""
-    from . import shortcuts
+    TASlation's own window is hidden (`SeeThrough.set_action_keys`), Undo's and Redo's while the page is edited with
+    the translation shown (`SeeThrough.set_edit_keys`, `see_edit.undo_keys_wanted`: in Reader mode or with the
+    translation hidden they are the viewer's), and their presses acted on as the left pane's Translate and Show
+    translation and Edit's Undo and Redo act (`KEY_ACTIONS`)."""
+    from . import see_edit, shortcuts
 
     keymap = getattr(app, "keymap", None) or shortcuts.current()
     set_specs = getattr(over, "set_key_specs", None)
@@ -1123,6 +1127,9 @@ def keys_tick(app: Any, over: Any) -> None:
     set_actions = getattr(over, "set_action_keys", None)
     if set_actions is not None:
         set_actions(hidden(app))
+    set_edit_keys = getattr(over, "set_edit_keys", None)
+    if set_edit_keys is not None:
+        set_edit_keys(see_edit.undo_keys_wanted(app))
     take = getattr(over, "take_actions", None)
     for name in (take() if take is not None else ()):
         action = KEY_ACTIONS.get(name)
@@ -1905,12 +1912,20 @@ def _menu_by_key(app: Any) -> None:
     see_menu.menu_by_key(app)
 
 
+def _undo_by_key(app: Any, back: bool = True) -> None:
+    from . import see_edit
+
+    see_edit.undo_by_key(app, back)
+
+
 # the keys of the actions on the page that the Tk thread does (`keys_tick`): as the left pane's Translate and Show
-# translation, and the menu with the left pane's controls and the seven groups
+# translation, the menu with the left pane's controls and the seven groups, and Edit's Undo and Redo
 KEY_ACTIONS: dict[str, Any] = {
     "translate": lambda app: app.translate_now(),
     "show_translation": toggle,
     "open_menu": _menu_by_key,
+    "page_undo": lambda app: _undo_by_key(app, True),
+    "page_redo": lambda app: _undo_by_key(app, False),
 }
 
 PANE_ACTIONS: dict[str, Any] = {

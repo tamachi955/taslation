@@ -24,9 +24,9 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
 * Help: How to use..., Legal notice..., Check for updates..., About TASlation.
 
 The entries of the actions on the page name their keys beside them (`keyed`: Show translation F2, Add a place to
-translate Insert - while the setting lets Insert add one -, Drop the chosen regions Delete, and the taskbar menu's
-Translate Shift+F2, as the reader has them in Tools > Shortcut keys...; "(not available)" after a key another program
-holds).
+translate Insert - while the setting lets Insert add one -, Drop the chosen regions Delete, Undo Ctrl+Z and Redo
+Ctrl+Y - TASlation's while the page is edited -, and the taskbar menu's Translate Shift+F2, as the reader has them in
+Tools > Shortcut keys...; "(not available)" after a key another program holds).
 The other keys work in their dialogs alone (`shortcuts`): on the page the viewer has every other key, so no entry
 names them. Each entry of a menu in a language of letters has a letter underlined, which chooses it from the keyboard
 (`underline`: the first of its words' first letters free in that menu, else any letter free in it).
@@ -224,8 +224,11 @@ def edit_entries(app: Any, menu: Any, facts: Facts) -> None:
     from .book_areas import IGNORE_EVERYWHERE, USE_FOR_SERIES
 
     editing, chosen = facts.editing, bool(facts.chosen)
-    menu.add_command(label=_("Undo"), command=lambda: app.undo_edit(), state=state(editing))
-    menu.add_command(label=_("Redo"), command=lambda: app.redo_edit(), state=state(editing))
+    # (their keys on the page, Ctrl+Z and Ctrl+Y at first, named beside them: TASlation's while the page is edited)
+    menu.add_command(label=_("Undo"), command=lambda: app.undo_edit(), state=state(editing),
+                     **keyed(app, "page_undo"))
+    menu.add_command(label=_("Redo"), command=lambda: app.redo_edit(), state=state(editing),
+                     **keyed(app, "page_redo"))
     menu.add_separator()
     menu.add_command(label=_("Copy region"), command=lambda: app.copy_region(), state=state(chosen))
     menu.add_command(label=_("Paste region"), command=lambda: app.paste_region(),

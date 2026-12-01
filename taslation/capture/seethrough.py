@@ -76,17 +76,19 @@ taking every click and key itself.
   ``Settings.add_area_key``; the Tk thread's Add a place to translate, `ui.see_edit`), Drop the chosen regions', Delete
   at first (`set_delete_key`: wanted only while editing with a region chosen; the Tk thread drops them), and
   Translate's, Show translation's and Open the menu's, Shift+F2, F2 and Ctrl+F2 at first (`set_action_keys`: wanted
-  while TASlation's own window is hidden). Each is a hot key of the lettering's window (``RegisterHotKey``, each key
-  with exactly its modifiers - Shift+Insert, Ctrl+Insert, Shift+Delete and the like stay the viewer's - and
-  MOD_NOREPEAT), held only while wanted and the viewer is the window in front and not minimised (`_key_tick`, at every
-  look: never a keyboard hook), let go at the look that finds
-  another program or a dialog of TASlation's in front, the viewer minimised or gone, or the key not wanted (the
-  setting off; no region chosen any more), and let go of and taken again when the reader gives the action another
-  key. Each press is kept for the Tk thread (`take_keys`, `take_deletes`, `take_actions`; ``WM_HOTKEY``,
-  `_hot_key`), and a rectangle being drawn to add a region (Insert), or a box held (Delete), is given up there and
-  then. A registration that fails (another program holds the key) is harmless: counted, logged once, the key kept as
-  refused for the Shortcut keys dialog and the menus to say it is not available (`key_state`), and not tried again
-  until the key is let go of and wanted once more, or changed.
+  while TASlation's own window is hidden), and Undo's and Redo's, Ctrl+Z and Ctrl+Y at first (`set_edit_keys`: wanted
+  only while the Tk thread edits the page with the translation shown, `ui.see_edit.undo_keys_wanted` - in Reader
+  mode, or with the translation hidden, they are the viewer's). Each is a hot key of the lettering's window
+  (``RegisterHotKey``, each key with exactly its modifiers - Shift+Insert, Ctrl+Insert, Shift+Delete and the like stay
+  the viewer's - and MOD_NOREPEAT), held only while wanted and the viewer is the window in front and not minimised
+  (`_key_tick`, at every look: never a keyboard hook), let go at the look that finds another program or a dialog of
+  TASlation's in front, the viewer minimised or gone, or the key not wanted (the setting off; no region chosen any
+  more; Reader mode), and let go of and taken again when the reader gives the action another key. Each press is kept
+  for the Tk thread (`take_keys`, `take_deletes`, `take_actions`; ``WM_HOTKEY``, `_hot_key`), and a rectangle being
+  drawn to add a region (Insert), or a box held (Delete), is given up there and then. A registration that fails
+  (another program holds the key) is harmless: counted, logged once, the key kept as refused for the Shortcut keys
+  dialog and the menus to say it is not available (`key_state`), and not tried again until the key is let go of and
+  wanted once more, or changed.
 * Topmost, but never above a menu of TASlation's own: shown again or moved, the lettering's window and the panes go
   just under the lowest popup menu of this process's that is open (`own_menu`, `_raise`: a group's menu the left
   pane opens, the one the taskbar button opens and their submenus), since a window made topmost again comes above
@@ -166,6 +168,10 @@ HOTKEY_ID, DELETE_ID = 0x0A11, 0x0A12  # (an application's hot keys: 0x0000-0xBF
 # the actions on the page held as Insert is (`set_action_keys`, `ui.shortcuts`): Translate, Show translation, Open the
 # menu - each under an id of its own
 ACTION_IDS = {"translate": 0x0A13, "show_translation": 0x0A14, "open_menu": 0x0A15}
+# Undo and Redo on the page (`set_edit_keys`, `ui.shortcuts.EDITING_ACTIONS`): held as those are, but only while the
+# page is edited; their presses go the same way (`take_actions`)
+EDIT_KEY_IDS = {"page_undo": 0x0A16, "page_redo": 0x0A17}
+HELD_IDS = {**ACTION_IDS, **EDIT_KEY_IDS}  # (each action on the page under an id of its own, but Insert's and Delete's)
 KEYS_KEPT = 16  # presses of a key not taken yet by the Tk thread (`take_keys`, `take_deletes`, `take_actions`)
 PANES = ("left", "right")
 MENU_CLASS = "#32768"  # the window class of a popup menu (Tk's menus on Windows are TrackPopupMenu's)
@@ -1040,7 +1046,7 @@ class SeeThrough:
                        "clicks": 0, "hovers": 0, "keys": 0, "key_registered": 0, "key_released": 0,
                        "key_failed": 0, "deletes": 0, "delete_registered": 0, "delete_released": 0,
                        "delete_failed": 0, "actions": 0,
-                       **{f"{name}_{what}": 0 for name in ACTION_IDS for what in ("registered", "released", "failed")},
+                       **{f"{name}_{what}": 0 for name in HELD_IDS for what in ("registered", "released", "failed")},
                        "woke": 0, "woke_failed": 0,
                        "arrived": 0, "arrived_same": 0, "arrived_pointer_still": 0, "arrived_front": 0,
                        "arrived_within_20ms": 0, "arrived_within_40ms": 0}
@@ -1132,15 +1138,17 @@ class SeeThrough:
         self._del_logged = False
         self._deletes: deque[float] = deque(maxlen=KEYS_KEPT)
         # their keys as (RegisterHotKey's modifiers, virtual key), None for none (`set_key_specs`); the actions on the
-        # page held as Insert is (`set_action_keys`): wanted by the Tk thread, each one's key, held, failed; the window
-        # thread's own: what is registered under each id now, the key whose registration failed last under each id
-        # (not tried again until let go of or changed), each name's key Windows refused (until it is taken: the
-        # dialogs say it is not available, `key_state`), the names whose failure was logged, the presses
+        # page held as Insert is (`set_action_keys`; Undo and Redo, `set_edit_keys`, while the page is edited): wanted
+        # by the Tk thread, each one's key, held, failed; the window thread's own: what is registered under each id
+        # now, the key whose registration failed last under each id (not tried again until let go of or changed), each
+        # name's key Windows refused (until it is taken: the dialogs say it is not available, `key_state`), the names
+        # whose failure was logged, the presses
         self._key_spec: tuple[int, int] | None = (0, VK_INSERT)
         self._del_spec: tuple[int, int] | None = (0, VK_DELETE)
         self._acts_wanted = False
+        self._edit_keys_wanted = False
         self._acts: dict[str, dict[str, Any]] = {
-            name: {"spec": None, "held": False, "failed": False} for name in ACTION_IDS}
+            name: {"spec": None, "held": False, "failed": False} for name in HELD_IDS}
         self._registered: dict[int, tuple[int, int]] = {}
         self._tried: dict[int, tuple[int, int]] = {}
         self._refused: dict[str, tuple[int, int]] = {}
@@ -1292,7 +1300,7 @@ class SeeThrough:
         return {"on": bool(self._on), "away": bool(self._away), "editing": bool(self._ground),
                 "takes_mouse": bool(self._edit_takes), "key_held": bool(self._key_held),
                 "delete_held": bool(self._del_held),
-                "action_keys": {name: self.key_state(name) for name in ("add_area", "drop_chosen", *ACTION_IDS)},
+                "action_keys": {name: self.key_state(name) for name in ("add_area", "drop_chosen", *HELD_IDS)},
                 "sizing": bool(self._sizing),
                 "moving": self.moving(), "dpi": int(self._dpi), "origin": tuple(look[5]) if look is not None else None,
                 "size": tuple(look[6]) if look is not None else None,
@@ -1461,7 +1469,7 @@ class SeeThrough:
 
     def set_key_specs(self, specs: dict[str, tuple[int, int] | None]) -> None:
         """The keys of the actions on the page as the reader has them (`ui.shortcuts`): name ("add_area" - Insert -,
-        "drop_chosen" - Delete -, and those of `ACTION_IDS`) -> (RegisterHotKey's modifiers, virtual key), None for no
+        "drop_chosen" - Delete -, and those of `HELD_IDS`) -> (RegisterHotKey's modifiers, virtual key), None for no
         key (never taken). A key changed is let go of and the new one taken at the next look; a name not given keeps
         its key."""
         changed = False
@@ -1484,8 +1492,17 @@ class SeeThrough:
             self._acts_wanted = bool(wanted)
             self._poke()
 
+    def set_edit_keys(self, wanted: bool) -> None:
+        """Whether the keys of Undo and Redo on the page (Ctrl+Z and Ctrl+Y at first: `set_key_specs`) are
+        TASlation's (the Tk thread: the page edited with the translation shown, `ui.see_edit.undo_keys_wanted`): each
+        held while the viewer is in front (`_key_tick`); not *wanted* (Reader mode, the translation hidden), let go of
+        at the next look, so that the viewer has them at all other times."""
+        if bool(wanted) != self._edit_keys_wanted:
+            self._edit_keys_wanted = bool(wanted)
+            self._poke()
+
     def take_actions(self) -> list[str]:
-        """The actions whose keys were pressed since the last call (`ACTION_IDS`' names), the oldest first."""
+        """The actions whose keys were pressed since the last call (`HELD_IDS`' names), the oldest first."""
         out = []
         while self._presses:
             try:
@@ -1895,23 +1912,25 @@ class SeeThrough:
     # -------------------------------------------------- the keys of the actions on the page (the window's thread)
     def _key_tick(self, viewer: int) -> None:
         """(every look) Add a place to translate's key (Insert at first) held as the lettering's window's hot key while
-        it is wanted (`set_add_key`), Drop the chosen regions' (Delete) while it is (`set_delete_key`), and the keys of
-        Translate, Show translation and Open the menu while they are (`set_action_keys`) - each while the viewer
-        *viewer* is the window in front, not minimised (`viewer_in_front`), each on its key of `set_key_specs`; each let
-        go of otherwise (another program or a dialog of TASlation's in front, the viewer minimised or gone, the key not
-        wanted; *viewer* 0: none). A registration that fails is noted ("key_failed", "delete_failed",
-        "<action>_failed"), logged the first time, and not tried again until the key has been let go of or changed."""
+        it is wanted (`set_add_key`), Drop the chosen regions' (Delete) while it is (`set_delete_key`), the keys of
+        Translate, Show translation and Open the menu while they are (`set_action_keys`) and those of Undo and Redo
+        while they are (`set_edit_keys`) - each while the viewer *viewer* is the window in front, not minimised
+        (`viewer_in_front`), each on its key of `set_key_specs`; each let go of otherwise (another program or a dialog
+        of TASlation's in front, the viewer minimised or gone, the key not wanted; *viewer* 0: none). A registration
+        that fails is noted ("key_failed", "delete_failed", "<action>_failed"), logged the first time, and not tried
+        again until the key has been let go of or changed."""
         if not IS_WINDOWS or not self.hwnd:
             return
-        wanted = self._key_wanted or self._del_wanted or self._acts_wanted
+        wanted = self._key_wanted or self._del_wanted or self._acts_wanted or self._edit_keys_wanted
         front = bool(wanted and viewer and viewer_in_front(viewer))
         self._key_held, self._key_failed = self._hold_key("key", HOTKEY_ID, self._key_spec, self._key_wanted and front,
                                                           self._key_held, self._key_failed)
         self._del_held, self._del_failed = self._hold_key("delete", DELETE_ID, self._del_spec,
                                                           self._del_wanted and front, self._del_held, self._del_failed)
-        for name, ident in ACTION_IDS.items():
+        for name, ident in HELD_IDS.items():
             slot = self._acts[name]
-            slot["held"], slot["failed"] = self._hold_key(name, ident, slot["spec"], self._acts_wanted and front,
+            group = self._edit_keys_wanted if name in EDIT_KEY_IDS else self._acts_wanted
+            slot["held"], slot["failed"] = self._hold_key(name, ident, slot["spec"], group and front,
                                                           bool(slot["held"]), bool(slot["failed"]))
 
     def _hold_key(self, name: str, ident: int, spec: tuple[int, int] | None, wanted: bool, held: bool,
@@ -1935,7 +1954,7 @@ class SeeThrough:
             return False, True
         mods, vk = spec
         self._tried[ident] = spec
-        taken = name if name in ACTION_IDS else ("add_area" if name == "key" else "drop_chosen")
+        taken = name if name in HELD_IDS else ("add_area" if name == "key" else "drop_chosen")
         if _user32.RegisterHotKey(self.hwnd, ident, MOD_NOREPEAT | mods, vk):
             self._registered[ident] = spec
             self._refused.pop(taken, None)
@@ -1954,6 +1973,10 @@ class SeeThrough:
             self._del_logged = True
             log.info("the key of Drop the chosen regions could not be taken (Windows error %s; another program may "
                      "hold it): Edit > Drop the chosen regions still works", error)
+        elif name in EDIT_KEY_IDS and name not in self._acts_logged:
+            self._acts_logged.add(name)
+            log.info("the key of %s could not be taken (Windows error %s; another program may hold it): Edit > %s "
+                     "still does it", name, error, "Undo" if name == "page_undo" else "Redo")
         elif name in ACTION_IDS and name not in self._acts_logged:
             self._acts_logged.add(name)
             log.info("the key of %s could not be taken (Windows error %s; another program may hold it): the left "
@@ -1965,7 +1988,8 @@ class SeeThrough:
         kept for the Tk thread (`take_keys`), whose Add a place to translate it starts or gives up; a rectangle being
         drawn to add a region is given up there and then. Delete: kept for the Tk thread (`take_deletes`), which drops
         the region chosen; a box held is let go of there and then (nothing done with it). The key of Translate, Show
-        translation or Open the menu: kept for the Tk thread (`take_actions`), which does it."""
+        translation, Open the menu, Undo or Redo: kept for the Tk thread (`take_actions`), which does it; Undo's and
+        Redo's let go of a box held, as Delete's, so that no drag lands on regions put back under it."""
         if ident == DELETE_ID:
             self.counts["deletes"] += 1
             if self._press is not None:
@@ -1973,8 +1997,10 @@ class SeeThrough:
             self._deletes.append(time.monotonic())
             self._note("delete")
             return
-        action = next((name for name, known in ACTION_IDS.items() if known == ident), None)
-        if action is not None:  # (Translate, Show translation, Open the menu: the Tk thread does it)
+        action = next((name for name, known in HELD_IDS.items() if known == ident), None)
+        if action is not None:  # (Translate, Show translation, Open the menu, Undo, Redo: the Tk thread does it)
+            if action in EDIT_KEY_IDS and self._press is not None:
+                self._edit_cancel(action)
             self.counts["actions"] += 1
             self._presses.append((action, time.monotonic()))
             self._note("action", name=action)
