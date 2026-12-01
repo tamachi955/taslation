@@ -48,6 +48,18 @@ Only check_update.py uses the network, and only after a yes to the first
 question or with -Download. A folder that is a git clone (.git beside this
 script) is never updated from GitHub's ZIP nor taken back by -Back: use git
 there.
+An update from TASlation 1.x to 2.0.0 or later cannot be undone: 2.0.0 does
+not translate through Ollama, and its installation removes TASlation's models
+from Ollama. Such an update says so and asks a person first, before anything
+is changed (Enter is no, -Confirmed does not answer it, -Yes and a run without
+a console count as no, and a no stops it with nothing changed), and install.ps1
+asks again with
+the sizes of the downloads for this computer. -Back never puts a version below
+2.0.0 back over 2.0.0 or later; between versions of 2.x it works as above.
+(An installation of 1.x runs 1.x's own update.ps1, which copies the new files
+and then runs the new install.ps1: that one asks there, and a stop of it before
+anything is changed puts the files of 1.x back.) The questions and lines of
+this are in this PC's display language where installer-texts.json has them.
 
 .PARAMETER From
 The new copy: a .zip file or a folder. Without it (and without -Download) the
@@ -55,7 +67,8 @@ script asks, offering the newest taslation*.zip in your Downloads folder.
 
 .PARAMETER Yes
 For unattended runs and checks (with -From or -Download): no question, and
-install.ps1 runs with -Yes too.
+install.ps1 runs with -Yes too. It never answers the question about an update
+from 1.x to 2.0.0 or later (a no: see the description).
 
 .PARAMETER DryRun
 For checks: print what would be copied, deleted and run; change nothing, run
@@ -80,13 +93,15 @@ got to its end.
 
 .PARAMETER Confirmed
 The update was agreed to already (TASlation's Update now, after it showed both
-versions): it is not asked again. install.ps1's own questions still are.
+versions): it is not asked again. install.ps1's own questions still are, and
+so is the one about an update from 1.x to 2.0.0 or later.
 
 .PARAMETER Back
 Go back to the version kept in .previous by the last update: its files are put
 back, and its translation program when the installation after the update
 replaced it, and the files that update added are deleted. What the
-installation added to .venv stays.
+installation added to .venv stays. A version below 2.0.0 kept there is not put
+back over 2.0.0 or later: it says why and changes nothing.
 #>
 [CmdletBinding()]
 param(
@@ -132,6 +147,15 @@ $WaitForS = 60  # how long -WaitFor waits for TASlation to close
 $StartWatchS = 10  # how long a TASlation started again is watched for an end at once
 $UpdateVariables = @('TASLATION_UPDATING', 'TASLATION_UPDATE_PAUSE')  # the update's own: not given to that TASlation
 $Downloads = Join-Path $env:USERPROFILE 'Downloads'
+# The first version that does not translate through Ollama: its installation removes TASlation's models from Ollama,
+# so an installation of an earlier version updated to it never goes back (a person's choice before the update, and
+# -Back refuses it afterwards: Test-NoWayBack).
+$NoWayBackFrom = [version]'2.0.0'
+# The texts of that in this PC's language, as install.ps1 has its own (T): the English text, then its translation by
+# TASlation's language code. The file is this folder's, the version installed now.
+$TextsFile = Join-Path $Root 'installer-texts.json'
+$script:Texts = $null
+$script:TextLanguage = ''
 $script:Temp = $null
 $script:DownloadDir = $null
 $script:KeepDownload = $false
@@ -140,6 +164,38 @@ function Write-Step([string]$Text) { Write-Host ''; Write-Host $Text -Foreground
 function Write-Ok([string]$Text) { Write-Host "  ok: $Text" -ForegroundColor Green }
 function Write-Info([string]$Text) { Write-Host "  $Text" }
 function Write-Plan([string]$Text) { Write-Host "  dry run, would: $Text" -ForegroundColor DarkYellow }
+
+# This PC's display language, as 'ja-JP' (install.ps1's).
+function Get-UiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } catch { return '' } }
+
+# A display language such as 'ja-JP' or 'zh-Hant-TW' as TASlation's language code: 'ja', 'zh-tw' (install.ps1's).
+function Get-LanguageCode([string]$Culture) {
+    $c = "$Culture".Trim().ToLowerInvariant()
+    if (-not $c) { return '' }
+    if ($c -match '^zh-(tw|hk|mo|hant)') { return 'zh-tw' }
+    return ($c -split '-')[0]
+}
+
+# The texts in this PC's display language, from installer-texts.json; English without it (install.ps1's).
+function Read-InstallerTexts {
+    $script:TextLanguage = Get-LanguageCode (Get-UiCulture)
+    $script:Texts = $null
+    if (-not $script:TextLanguage -or $script:TextLanguage -eq 'en' -or -not (Test-Path -LiteralPath $TextsFile)) {
+        return
+    }
+    try { $script:Texts = Get-Content -LiteralPath $TextsFile -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { $script:Texts = $null }
+}
+
+# A text in this PC's language (Read-InstallerTexts), else as it is. Always called in parentheses, with the English text
+# itself: the tests check installer-texts.json against these calls and install.ps1's.
+function T([string]$Text) {
+    try {
+        $value = $script:Texts.PSObject.Properties[$Text].Value.PSObject.Properties[$script:TextLanguage].Value
+        if ($value) { return [string]$value }
+    } catch { }
+    return $Text
+}
 
 # The window of update.cmd stays open to read the result (update.cmd says so), unless nobody watches.
 function Exit-Update([int]$Code) {
@@ -164,10 +220,15 @@ function Stop-Update([string]$Text) {
     Exit-Update 1
 }
 
-# Asks a yes/no question; -Yes and a dry run answer it without a prompt, a run without a console answers no.
-function Confirm-Choice([string]$Question, [bool]$DefaultYes = $false) {
+# Asks a yes/no question; -Yes and a dry run answer it without a prompt, a run without a console answers no. With
+# -PersonOnly only a person answers it: -Yes answers no.
+function Confirm-Choice([string]$Question, [bool]$DefaultYes = $false, [switch]$PersonOnly) {
     $hint = '[y/N]'
     if ($DefaultYes) { $hint = '[Y/n]' }
+    if ($Yes -and $PersonOnly) {
+        Write-Info "$Question $hint n (-Yes does not answer this: only a person does)"
+        return $false
+    }
     if ($Yes) { Write-Info "$Question $hint y (-Yes)"; return $true }
     if ($DryRun) { Write-Info "$Question $hint (dry run: would ask; counted as y)"; return $true }
     if (-not $Interactive) { Write-Info "$Question $hint n (no console to ask)"; return $false }
@@ -214,6 +275,15 @@ function Get-VersionText([string]$Folder) {
 function ConvertTo-Version([string]$Text) {
     if ("$Text" -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return $null }
     try { return [version]$Text } catch { return $null }
+}
+
+# Whether *Older* (a version below $NoWayBackFrom) and *Newer* (that one or later) are on the two sides of the line
+# that no installation goes back over: an update from the one to the other is asked about first, and -Back from the
+# other to the one is refused. Versions that cannot be read are on neither side.
+function Test-NoWayBack([string]$Older, [string]$Newer) {
+    $old = ConvertTo-Version $Older
+    $new = ConvertTo-Version $Newer
+    return ($null -ne $old) -and ($null -ne $new) -and ($old -lt $NoWayBackFrom) -and ($new -ge $NoWayBackFrom)
 }
 
 # The version, and the date of the newest program file (as Help > About shows it).
@@ -453,10 +523,12 @@ function Read-PreviousNote {
     return $note
 }
 
-# How to go back, after an update that did not get to its end or a TASlation that does not start after it.
+# How to go back, after an update that did not get to its end or a TASlation that does not start after it; nothing for a
+# version kept that -Back does not put back (1.x under 2.0.0 or later: Test-NoWayBack).
 function Write-GoBack {
     $note = Read-PreviousNote
     if ($null -eq $note) { return }
+    if (Test-NoWayBack $note.Version (Get-VersionText $Root)) { return }
     Write-Host ''
     Write-Host "To go back to TASlation $($note.Version), close this window and run this in a Command Prompt:"
     Write-Host "  `"$(Join-Path $Root 'update.cmd')`" -Back"
@@ -511,15 +583,20 @@ function Start-Taslation {
     return $true
 }
 
-# -Back: the version kept in .previous put back.
+# -Back: the version kept in .previous put back. Not a version of 1.x under 2.0.0 or later (Test-NoWayBack): 1.x
+# translated through Ollama, whose models of TASlation the update to 2.0.0 removes, so it could not translate any more;
+# its files stay in .previous only until that installation removes them (or after a stop of it, until the next run).
 function Invoke-Back {
     Write-Step 'Going back to the earlier version'
     if ($IsClone) { Stop-Update 'this folder is a git clone: go back to an earlier version with git (git checkout), not with -Back.' }
     $note = Read-PreviousNote
     if ($null -eq $note) { Stop-Update 'no earlier version is kept here (no .previous folder from an update): there is nothing to go back to.' }
+    $now = Get-VersionLine $Root
+    if (Test-NoWayBack $note.Version $now.Version) {
+        Stop-Update ((T 'TASlation {0} is not put back: it translated through Ollama, and the update to 2.0.0 removes TASlation''s models from Ollama, so it could not translate any more.') -f $note.Version)
+    }
     $kept = Get-Files $PreviousFiles
     $added = @($note.Added | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf } | Sort-Object)
-    $now = Get-VersionLine $Root
     Write-Info "this one: $($now.Text)"
     Write-Info "kept:     $($note.Version), kept on $($note.Kept) before the update to $($note.To)"
     Write-Info ("{0} files to put back; {1} files that update added to delete." -f $kept.Count, $added.Count)
@@ -584,6 +661,7 @@ function Invoke-Back {
 # ---------------------------------------------------------------- start
 Write-Host 'TASlation update' -ForegroundColor Cyan
 Push-Location -LiteralPath $Root
+Read-InstallerTexts
 Write-Host "  folder: $Root"
 if ($DryRun) { Write-Host '  DRY RUN: nothing is copied, deleted, run or asked of GitHub.' -ForegroundColor DarkYellow }
 if (-not (Test-Copy $Root)) { Stop-Update 'this folder holds no TASlation to update. Run update.cmd in the TASlation folder.' }
@@ -664,14 +742,34 @@ $replaced = @(@($newFiles.Keys | Where-Object { Test-Path -LiteralPath (Join-Pat
 $added = @($newFiles.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Root $_)) } | Sort-Object)
 # The same version again (an update that stopped, run again): the earlier version kept stays the one to go back to.
 $keepPrevious = ($now.Version -ne $next.Version)
+# An update from 1.x to 2.0.0 or later, which cannot be undone (Test-NoWayBack)
+$noWayBack = Test-NoWayBack $now.Version $next.Version
 Write-Info ("{0} files to copy over these; {1} program files the new version no longer has to delete." -f $newFiles.Count, $gone.Count)
 Write-Info 'Kept as they are: taslation.toml, .venv, models and your data folder.'
-if ($keepPrevious) {
+if ($keepPrevious -and $noWayBack) {
+    Write-Info ("The {0} files it replaces or deletes are kept in the folder .previous first, until the installation has moved this one from 1.x (a stop of it before it changes anything puts them back)." -f $replaced.Count)
+} elseif ($keepPrevious) {
     Write-Info ("The {0} files it replaces or deletes are kept in the folder .previous first (update.cmd -Back goes back to {1})." -f $replaced.Count, $now.Version)
 } else {
     Write-Info 'The new copy is the same version as this one: the earlier version kept in .previous, if any, stays as it is.'
 }
-if (-not $fromGitHub -and -not $Confirmed -and -not (Confirm-Choice "Update this TASlation to $($next.Text)?" (-not $older))) {
+# The update from 1.x is a person's choice, asked before anything is changed and in place of the question below:
+# -Confirmed (an Update now of 1.x would have given it: 1.x runs its own update.ps1, though) does not answer it,
+# -Yes and a run without a console are a no, Enter is no. The sizes of the downloads are install.ps1's to say,
+# which knows this computer's GPU and the language, and which asks again before anything is changed.
+if ($noWayBack) {
+    Write-Host ''
+    Write-Info ((T 'TASlation {0} translates through Ollama; {1} has its own translation program and does not use Ollama: the installation that follows removes TASlation''s models from Ollama (your other models stay).') -f $now.Version, $next.Version)
+    Write-Info (T 'It needs new downloads, the translation program and the translation model: the installation that follows says their sizes for this computer and asks once more before it changes anything.')
+    Write-Info (T 'This cannot be undone: a TASlation updated to 2.0.0 or later cannot be put back to 1.x.')
+    if (-not (Confirm-Choice ((T 'Update this installation of TASlation 1.x to {0}?') -f $next.Version) -PersonOnly)) {
+        Write-Host ''
+        Write-Host 'Nothing was changed.'
+        Write-Host (T 'To update it later, run update.cmd yourself and answer its questions.')
+        Exit-Update 1
+    }
+} elseif (-not $fromGitHub -and -not $Confirmed -and
+          -not (Confirm-Choice "Update this TASlation to $($next.Text)?" (-not $older))) {
     Write-Host ''
     Write-Host 'Nothing was changed.'
     Exit-Update 1

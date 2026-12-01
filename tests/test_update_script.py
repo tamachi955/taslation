@@ -1,6 +1,7 @@
 """update.ps1 and update.cmd: a newer copy - a ZIP or a folder the person gives, or one downloaded from GitHub after a
 yes - copied over an installed folder, the files it replaces kept in .previous for -Back, the person's files kept, then
-install.ps1 run. Every run here is on temporary folders, with a stand-in install.ps1 in the new copy that only writes
+install.ps1 run; an update from 1.x to 2.0.0 or later only after a person's yes, and -Back never from 2.0.0 or later to
+1.x. Every run here is on temporary folders, with a stand-in install.ps1 in the new copy that only writes
 down that it ran; the asking program is a stand-in check_update.py that answers from a file and copies a ZIP the test
 made (the real one is tests/test_check_update.py's), run by a copy of this virtual environment's launcher: nothing
 here uses the network."""
@@ -44,15 +45,30 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
-def _installed(tmp: Path) -> Path:
-    """An installed folder with a space in its name: this checkout's update scripts, an old program, the person's
-    taslation.toml, .venv, models, the translation program (engine) and the install's markers."""
+CULTURE = ("function Get-UiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } "
+           "catch { return '' } }")
+
+
+def _update_script(dest: Path) -> Path:
+    """This checkout's update.ps1 at *dest*, with this PC's display language read from FAKE_UI_CULTURE (none: English),
+    so that its texts do not depend on the computer the tests run on."""
+    text = (ROOT / "update.ps1").read_bytes().decode("ascii")
+    assert text.count(CULTURE) == 1
+    fake = "function Get-UiCulture { return [Environment]::GetEnvironmentVariable('FAKE_UI_CULTURE') }"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(text.replace(CULTURE, fake).encode("ascii"))
+    return dest
+
+
+def _installed(tmp: Path, version: str = "0.1.0") -> Path:
+    """An installed folder of *version* with a space in its name: this checkout's update scripts, an old program, the
+    person's taslation.toml, .venv, models, the translation program (engine) and the install's markers."""
     here = tmp / "TASlation here"
-    for name in ("update.ps1", "update.cmd"):
-        _write(here / name, "")
-        shutil.copy2(ROOT / name, here / name)
+    _update_script(here / "update.ps1")
+    _write(here / "update.cmd", "")
+    shutil.copy2(ROOT / "update.cmd", here / "update.cmd")
     _write(here / "install.ps1", INSTALL_STAND_IN.replace("install ran", "OLD install ran"))
-    _write(here / "pyproject.toml", _project("0.1.0"))
+    _write(here / "pyproject.toml", _project(version))
     _write(here / "taslation" / "__init__.py", "old\n")
     _write(here / "taslation" / "kept.py", "old\n")
     _write(here / "taslation" / "old_module.py", "gone in the new version\n")
@@ -67,15 +83,15 @@ def _installed(tmp: Path) -> Path:
     return here
 
 
-def _new_copy(tmp: Path, top: str | None = "taslation-main") -> Path:
-    """A newer copy as GitHub's ZIP unpacks (inside *top*), with a few things that must not be copied."""
+def _new_copy(tmp: Path, top: str | None = "taslation-main", version: str = "0.2.0") -> Path:
+    """A newer copy of *version* as GitHub's ZIP unpacks (inside *top*), with a few things that must not be copied."""
     outer = tmp / "download"
     new = outer / top if top else outer
     _write(new / "install.ps1", INSTALL_STAND_IN)
-    shutil.copy2(ROOT / "update.ps1", _write(new / "update.ps1", ""))
+    _update_script(new / "update.ps1")
     _write(new / "update.cmd", "")
     shutil.copy2(ROOT / "update.cmd", new / "update.cmd")
-    _write(new / "pyproject.toml", _project("0.2.0"))
+    _write(new / "pyproject.toml", _project(version))
     _write(new / "taslation" / "__init__.py", "new\n")
     _write(new / "taslation" / "kept.py", "new\n")
     _write(new / "taslation" / "new_module.py", "new\n")
@@ -109,9 +125,16 @@ def _env(tmp: Path, **extra: str) -> dict:
     return env
 
 
-def _run(script: Path, *args: str, env: dict) -> subprocess.CompletedProcess:
-    return subprocess.run([RUN_SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
-                          capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+def _run(script: Path, *args: str, env: dict, utf8: bool = False) -> subprocess.CompletedProcess:
+    """The script run as update.cmd runs it, without a console; with *utf8* its output comes in UTF-8 (a console window
+    shows any language, but a pipe gets the console's code page)."""
+    command = [RUN_SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args]
+    if utf8:
+        quoted = "'" + str(script).replace("'", "''") + "'"
+        command = [RUN_SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                   "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                   f"& {quoted} {' '.join(args)}; exit $LASTEXITCODE"]
+    return subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=120,
                           stdin=subprocess.DEVNULL, env=env, cwd=str(script.parent.parent))
 
 
@@ -414,6 +437,122 @@ def test_the_same_version_again_leaves_the_earlier_one_kept(tmp_path):
     assert r.returncode == 3, r.stdout + r.stderr
     assert _snapshot(here / ".previous") == kept and "version: 0.1.0" in _note(here)
     assert "the same version as this one: the earlier version kept in .previous, if any, stays as it is" in r.stdout
+
+
+# ---- no way back from 2.0.0 to 1.x: 2.0.0 does not translate through Ollama, and its install removes TASlation's
+# models from it
+
+CANNOT_UNDO = "This cannot be undone: a TASlation updated to 2.0.0 or later cannot be put back to 1.x."
+ACROSS = "Update this installation of TASlation 1.x to"
+UPDATE_LATER = "To update it later, run update.cmd yourself and answer its questions."
+NOT_BACK = ("TASlation 1.0.1 is not put back: it translated through Ollama, and the update to 2.0.0 removes "
+            "TASlation's models from Ollama, so it could not translate any more.")
+
+
+@pytest.mark.parametrize("args, said", [
+    (["-Yes"], "n (-Yes does not answer this: only a person does)"),
+    (["-Confirmed"], "n (no console to ask)"),  # (TASlation's Update now: its window asks the person there)
+    ([], "n (no console to ask)"),
+], ids=["-Yes", "-Confirmed", "no console"])
+def test_an_update_from_1x_to_2_asks_a_person_first_and_without_a_yes_changes_nothing(tmp_path, args, said):
+    """The update across 2.0.0 says what it does and that it cannot be undone, and only a person's yes lets it go on:
+    -Yes and a run without a console are a no, -Confirmed does not answer it, and the installation is left byte for
+    byte as it was, with the sentence saying how to update later."""
+    here = _installed(tmp_path, "1.0.1")
+    source = _new_copy(tmp_path, version="2.0.0")
+    before = _snapshot(here)
+    r = _run(here / "update.ps1", "-From", str(source), *args, env=_env(tmp_path))
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert _snapshot(here) == before and not (here / "install-ran.txt").exists()
+    out = r.stdout
+    assert ("TASlation 1.0.1 translates through Ollama; 2.0.0 has its own translation program and does not use Ollama: "
+            "the installation that follows removes TASlation's models from Ollama (your other models stay).") in out
+    downloads = out.index("It needs new downloads, the translation program and the translation model")
+    assert downloads < out.index(CANNOT_UNDO)
+    assert f"{ACROSS} 2.0.0? [y/N] {said}" in out
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    assert lines[-2:] == ["Nothing was changed.", UPDATE_LATER]
+    assert "Update this TASlation to" not in out  # (the question across 2.0.0 is the only one)
+
+
+def test_a_person_s_yes_updates_from_1x_and_enter_is_no(tmp_path):
+    here = _installed(tmp_path, "1.0.1")
+    source = _new_copy(tmp_path, version="2.0.0")
+    before = _snapshot(here)
+    _console(here / "update.ps1", {ACROSS: ""})
+    r = _run(here / "update.ps1", "-From", str(source), env=_env(tmp_path))
+    assert r.returncode == 1 and f"asked:   {ACROSS} 2.0.0? [y/N] = " in r.stdout, r.stdout + r.stderr
+    after = _snapshot(here)
+    assert after.pop("update.ps1") != before.pop("update.ps1") and after == before  # (only the console of the test)
+    _console(_update_script(here / "update.ps1"), {ACROSS: "y"})
+    r = _run(here / "update.ps1", "-From", str(source), "-Confirmed", env=_env(tmp_path))
+    assert r.returncode == 3, r.stdout + r.stderr  # (the stand-in of the new install.ps1, run after the copy)
+    assert 'version = "2.0.0"' in (here / "pyproject.toml").read_text() and "version: 1.0.1" in _note(here)
+    assert ("files it replaces or deletes are kept in the folder .previous first, until the installation has moved "
+            "this one from 1.x") in r.stdout
+    assert "To go back to TASlation 1.0.1" not in r.stdout  # (-Back does not put 1.x back)
+
+
+@pytest.mark.parametrize("old, new, asked", [("1.0.1", "1.0.2", False), ("2.0.0", "2.1.0", False),
+                                             ("1.0.1", "2.0.0", True), ("0.9.4", "2.3.0", True)])
+def test_only_an_update_across_2_0_0_asks_about_it(tmp_path, old, new, asked):
+    here = _installed(tmp_path, old)
+    r = _run(here / "update.ps1", "-From", str(_new_copy(tmp_path, version=new)), "-Yes", env=_env(tmp_path))
+    assert (ACROSS in r.stdout) == asked and (CANNOT_UNDO in r.stdout) == asked, r.stdout
+    assert r.returncode == (1 if asked else 3), r.stdout + r.stderr  # (3: the stand-in of the new install.ps1)
+
+
+def _kept_1x(here: Path) -> None:
+    """What TASlation 1.0.1's update leaves in .previous when it updated *here* to 2.0.0 (its Save-Previous, the same
+    as this update.ps1's): the files of 1.0.1 it replaced, and its note."""
+    _write(here / ".previous" / "files" / "pyproject.toml", _project("1.0.1"))
+    _write(here / ".previous" / "files" / "taslation" / "__init__.py", "1.x\n")
+    _write(here / ".previous" / "files" / "taslation" / "ollama_start.py", "1.x only\n")
+    _write(here / ".previous" / "previous-version.txt",
+           "TASlation 1.0.1, files dated 2026-11-23, kept on 2026-12-02 10:00 before the update to 2.0.0.\n"
+           "update.cmd -Back puts these files back and deletes the files that update added.\n"
+           "version: 1.0.1\nkept: 2026-12-02 10:00\nto: 2.0.0\nadded: engine-pin.json\n")
+    _write(here / "engine-pin.json", "{}\n")
+
+
+@pytest.mark.parametrize("culture", ["", "ja-JP"])
+def test_back_does_not_put_1x_back_over_2_0_0_nor_says_it_would(tmp_path, culture):
+    """A version of 1.x kept in .previous (its update to 2.0.0 stopped before the move was made, or the move left the
+    folder) is not put back: one sentence why, nothing changed; and an update that stops does not offer -Back for it."""
+    here = _installed(tmp_path, "2.0.0")
+    shutil.copy2(ROOT / "installer-texts.json", here / "installer-texts.json")  # (this version's texts)
+    _kept_1x(here)
+    before = _snapshot(here)
+    env = _env(tmp_path, FAKE_UI_CULTURE=culture)
+    r = _run(here / "update.ps1", "-Back", "-Yes", env=env, utf8=True)
+    assert r.returncode == 1 and _snapshot(here) == before, r.stdout + r.stderr
+    said = NOT_BACK
+    if culture:
+        texts = json.loads((ROOT / "installer-texts.json").read_text("utf-8"))
+        said = texts[NOT_BACK.replace("1.0.1", "{0}")]["ja"].format("1.0.1")
+    lines = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    assert lines[-2:] == [f"error: {said}", "Nothing was changed."]
+    assert "Go back to TASlation" not in r.stdout
+    # the same version again (the update that stopped, run again): its end does not offer -Back for 1.0.1
+    again = _run(here / "update.ps1", "-From", str(_new_copy(tmp_path, version="2.0.0")), "-Yes", env=env)
+    assert again.returncode == 3 and "version: 1.0.1" in _note(here), again.stdout + again.stderr
+    assert "To go back to TASlation" not in again.stdout and "-Back" not in again.stdout
+
+
+def test_back_between_versions_of_2x_works_as_before(tmp_path):
+    here = _installed(tmp_path, "2.0.0")
+    before = _snapshot(here)
+    assert _run(here / "update.ps1", "-From", str(_new_copy(tmp_path, version="2.1.0")), "-Yes",
+                env=_env(tmp_path)).returncode == 3
+    (here / "engine").rename(here / ".previous" / "engine")  # (as the install after the update leaves it)
+    _write(here / "engine" / "llama-server.exe", "newer engine")
+    r = _run(here / "update.ps1", "-Back", "-Yes", env=_env(tmp_path))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "TASlation is back at 2.0.0." in r.stdout and "ok: translation program put back" in r.stdout
+    after = _snapshot(here)
+    for written in ("install-ran.txt", "install-env.txt"):
+        after.pop(written)
+    assert after == before and not (here / ".previous").exists()
 
 
 def test_a_dry_run_lists_the_new_steps(tmp_path):

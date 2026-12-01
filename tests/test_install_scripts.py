@@ -2234,12 +2234,14 @@ def _stored(tmp: Path, *names: str) -> None:
         path.write_text("{}")
 
 
-def _one_x(co: Path, tmp: Path, *markers: str, record: tuple[str, ...] = ()) -> dict:
-    """A 1.x installation for a run over it: `_whole_install` with the translation program and model of 2.0 in place,
-    *markers* of what 1.x's install did (a marker's lines: the autostart marker lists a Run value), and a record in a
-    data folder of its own saying which models 1.x installed into Ollama (*record*)."""
+def _one_x(co: Path, tmp: Path, *markers: str, record: tuple[str, ...] = (), engine: bool = True) -> dict:
+    """A 1.x installation for a run over it: `_whole_install` with the translation program (unless not *engine*) and
+    model of 2.0 in place, *markers* of what 1.x's install did (a marker's lines: the autostart marker lists a Run
+    value), and a record in a data folder of its own saying which models 1.x installed into Ollama (*record*)."""
     env = _whole_install(co, tmp)
-    _translation_there(co)
+    if engine:
+        _engine_there(co)
+    _model_there(co)
     for marker in markers:
         lines = {".kv-cache-by-install": "q8_0", ".cache-ram-by-install": "0",
                  ".ollama-autostart-by-install": "about\nrun\tOllamaServe\tollama app.exe"}.get(marker, "about")
@@ -2256,6 +2258,13 @@ MIGRATION_SAID = ("TASlation 1.x translated through Ollama. This version has its
                   "use Ollama.")
 REMOVE_OLLAMA = "Uninstall Ollama too?"
 OLLAMA_UNINSTALL = ["uninstall", "--id", "Ollama.Ollama", "--exact", "--accept-source-agreements"]
+# the move from 1.x, which no version from 2.0.0 on undoes: a person's yes first
+MOVE = "Update this installation of TASlation 1.x to"
+CANNOT_UNDO = "This cannot be undone: a TASlation updated to 2.0.0 or later cannot be put back to 1.x."
+NOT_MOVED = "Installation stopped: this installation of TASlation 1.x is not updated to this version."
+PUT_BACK = ("The files of TASlation 1.0.1 that the update had replaced are put back from the folder .previous, and the "
+            "files it added are deleted.")
+UPDATE_LATER = "To update it later, run update.cmd yourself and answer its questions."
 
 
 @needs_venv
@@ -2265,11 +2274,18 @@ def test_a_1x_installation_moves_over_once_the_translation_program_and_model_are
                  record=(QWEN_NAME,))
     env.update(FAKE_USER_OLLAMA_KV_CACHE_TYPE="q8_0", FAKE_USER_LLAMA_ARG_CACHE_RAM="0")
     _ollama_at(co / "install.ps1", ollama_server, f"{MODEL_NAME}:latest", QWEN_NAME, "llama3:8b")
-    _answering(co / "install.ps1", {REMOVE_OLLAMA: ""})  # Enter: the person's Ollama stays
+    _answering(co / "install.ps1", {MOVE: "y", REMOVE_OLLAMA: ""})  # Enter: the person's Ollama stays
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    assert out.index(MIGRATION_SAID) < out.index("asked:   " + REMOVE_OLLAMA) < out.index("No more questions.")
+    assert (out.index(MIGRATION_SAID) < out.index(CANNOT_UNDO) < out.index("asked:   " + MOVE)
+            < out.index("asked:   " + REMOVE_OLLAMA) < out.index("No more questions."))
+    pin = json.loads((ROOT / PIN).read_text("utf-8"))
+    size = sum(f["bytes"] for f in pin["variants"]["cpu"]) / 1e9
+    assert (f"It needs the translation program for this computer (llama.cpp {pin['tag']}, cpu, about "
+            f"{size:.2f} GB) and the translation model PLaMo 3 Translate 2B (about 1.8 GB); what is not here "
+            "yet is downloaded.") in out
+    assert f"asked:   {MOVE} {__version__}? [y/N] = y" in out
     assert f"TASlation's own models are removed from Ollama ({MODEL_NAME}, {QWEN_NAME}); your other models stay." in out
     assert ("Its uninstaller (winget uninstall Ollama.Ollama) may also delete the models in Ollama's model folder."
             in out)
@@ -2293,6 +2309,7 @@ def test_after_a_no_the_question_about_ollama_does_not_come_again(tmp_path):
     co = _fake_checkout(tmp_path)
     env = _one_x(co, tmp_path, ".cache-ram-by-install", ".ollama-kept-by-install")
     env["FAKE_USER_LLAMA_ARG_CACHE_RAM"] = "1"  # changed since: the person's value
+    _answering(co / "install.ps1", {MOVE: "y"})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert MIGRATION_SAID in r.stdout and REMOVE_OLLAMA not in r.stdout
@@ -2303,18 +2320,23 @@ def test_after_a_no_the_question_about_ollama_does_not_come_again(tmp_path):
 @needs_venv
 @pytest.mark.parametrize("answer", ["y", None], ids=["a person's yes", "-Yes"])
 def test_only_a_person_s_yes_uninstalls_an_ollama_that_was_there_before(tmp_path, answer):
+    """A person's yes to the move and to the question about Ollama uninstalls it; -Yes answers neither: the run stops
+    at the move with nothing changed, before the question about Ollama."""
     co = _fake_checkout(tmp_path)
     env = _one_x(co, tmp_path, ".cache-ram-by-install")
     if answer:
-        _answering(co / "install.ps1", {REMOVE_OLLAMA: answer})
+        _answering(co / "install.ps1", {MOVE: answer, REMOVE_OLLAMA: answer})
     r = _run(co / "install.ps1", *([] if answer else ["-Yes"]), env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
     winget = tmp_path / "bin" / "winget-args.txt"
     if answer:
+        assert r.returncode == 0, r.stdout + r.stderr
         assert winget.read_text().split() == OLLAMA_UNINSTALL and "ok: Ollama uninstalled" in r.stdout
     else:
-        assert f"{REMOVE_OLLAMA} [y/N] n (-Yes does not answer this: only a person does)" in r.stdout
-        assert not winget.exists()
+        assert r.returncode == DECLINED, r.stdout + r.stderr
+        assert f"{MOVE} {__version__}? [y/N] n (-Yes does not answer this: only a person does)" in r.stdout
+        assert _lines(r.stdout)[-2:] == [NOT_MOVED, ASKS_AGAIN] and REMOVE_OLLAMA not in r.stdout
+        assert not winget.exists() and (co / ".cache-ram-by-install").is_file()
+        assert not (tmp_path / "fake_modules" / "pip-calls.txt").exists() and _user_env_log(tmp_path) == []
     assert not (co / ".ollama-kept-by-install").exists()  # nobody said no
 
 
@@ -2323,6 +2345,7 @@ def test_an_ollama_1x_installed_is_uninstalled_without_a_question_and_a_model_le
     co = _fake_checkout(tmp_path)
     env = _one_x(co, tmp_path, ".ollama-by-install", ".ollama-autostart-by-install")
     _stored(tmp_path, MODEL_NAME)  # (its server does not answer, and none started for the run answers either)
+    _answering(co / "install.ps1", {MOVE: "y"})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
@@ -2360,6 +2383,7 @@ def test_a_dry_run_plans_the_move_and_changes_nothing(tmp_path):
     r = _run(co / "install.ps1", "-DryRun", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
+    assert f"{MOVE} {__version__}? [y/N] (dry run: would ask; counted as y)" in out and CANNOT_UNDO in out
     assert f"would: ollama rm {MODEL_NAME}" in out
     assert f"would: clear OLLAMA_KV_CACHE_TYPE=q8_0 for this user, and delete {co / '.kv-cache-by-install'}" in out
     assert "would: winget " + " ".join(OLLAMA_UNINSTALL) in out
@@ -2374,6 +2398,10 @@ def test_the_markers_are_kept_by_an_update_and_ignored_by_git():
         assert f"'{marker}'" in update and marker in ignored
     for folder in ("engine", ".engine-download", ".engine-new", ".engine-old"):
         assert f"'{folder}'" in update and f"/{folder}/" in ignored
+    # what install.ps1 never deletes when it puts the files of 1.x back is what update.ps1 never copies
+    install = (ROOT / "install.ps1").read_text(encoding="ascii")
+    assert (_list_constant(install, "UpdateKeptNames").replace("$UpdateKeptNames", "$KeptNames")
+            == _list_constant(update, "KeptNames"))
 
 
 def test_the_installer_never_deletes_ollama_s_model_folder_nor_starts_ollama_s_app():
@@ -2384,6 +2412,143 @@ def test_the_installer_never_deletes_ollama_s_model_folder_nor_starts_ollama_s_a
     assert "'ollama app.exe'" in text and "Start-Process -FilePath $app" not in text
     assert ("$OllamaUninstallArgs = @('uninstall', '--id', 'Ollama.Ollama', '--exact', '--accept-source-agreements')"
             in text)
+
+
+def _set_version(co: Path, version: str) -> None:
+    project = co / "pyproject.toml"
+    text = project.read_text("utf-8")
+    assert text.count(f'version = "{__version__}"') == 1
+    project.write_text(text.replace(f'version = "{__version__}"', f'version = "{version}"'), "utf-8")
+
+
+def _snapshot(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def _updated_by(co: Path, kept: str = "1.0.1", to: str = "2.0.0") -> dict[str, bytes]:
+    """The checkout as an update from *kept* leaves it before it runs this install.ps1 - the update.ps1 of 1.0.1 (its
+    Save-Previous, which this version's keeps as it was): this version, *to* in pyproject.toml, copied over the files of
+    *kept*, which are in .previous\\files, with the note of the version kept, the version coming and the files that
+    update added (engine-pin.json and a folder of its own); a program file of *kept* this version lacks is gone, kept
+    there too. Returns the folder as it was before that update, byte for byte."""
+    _set_version(co, to)
+    (co / "taslation" / "server").mkdir()
+    (co / "taslation" / "server" / "start.py").write_text("new in this version\n")
+    old = {"install.ps1": b"the old install.ps1\r\n", "install.cmd": b"@echo the old install.cmd\r\n",
+           "pyproject.toml": (ROOT / "pyproject.toml").read_bytes().replace(
+               f'version = "{__version__}"'.encode(), f'version = "{kept}"'.encode()),
+           "taslation/config.py": b"# the old config\n", "taslation/ollama_start.py": b"# only in the old version\n"}
+    added = ("engine-pin.json", "taslation/server/start.py")
+    before = _snapshot(co)
+    for rel in added:
+        del before[rel]
+    before.update(old)
+    for rel, data in old.items():
+        (co / ".previous" / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (co / ".previous" / "files" / rel).write_bytes(data)
+    (co / ".previous" / "previous-version.txt").write_text("\n".join(
+        [f"TASlation {kept}, files dated 2026-11-23, kept on 2026-12-02 10:00 before the update to {to}.",
+         "update.cmd -Back puts these files back and deletes the files that update added.",
+         f"version: {kept}", "kept: 2026-12-02 10:00", f"to: {to}"]
+        + [f"added: {rel.replace('/', chr(92))}" for rel in added]) + "\n", "utf-8-sig")
+    return before
+
+
+@needs_venv
+@pytest.mark.parametrize("way", ["Enter", "-Yes", "no console"])
+def test_the_install_of_an_update_from_1x_asks_first_and_a_no_puts_1x_back_byte_for_byte(tmp_path, way):
+    """TASlation 1.x's update copies this version over its own files (kept in .previous) and runs this install.ps1,
+    which asks before anything is changed (default no; -Yes and a run without a console are a no). A no puts the files
+    of 1.x back and deletes what the update added: the folder is byte for byte as 1.x had it (its earlier .previous
+    aside, which that update replaced), with nothing installed, removed from Ollama or set, the shortcut left as it is,
+    and the last lines say how to update later."""
+    co = _fake_checkout(tmp_path)
+    env = _one_x(co, tmp_path, ".kv-cache-by-install", record=(QWEN_NAME,), engine=False)
+    env.update(TASLATION_UPDATING="1", FAKE_USER_OLLAMA_KV_CACHE_TYPE="q8_0")
+    shortcut = tmp_path / "start menu" / "TASlation.lnk"
+    shortcut.write_bytes(b"1.x's shortcut")
+    if way == "Enter":
+        _answering(co / "install.ps1", {MOVE: ""})
+    before = _updated_by(co)
+    r = _run(co / "install.ps1", *(["-Yes"] if way == "-Yes" else []), env=env)
+    assert r.returncode == DECLINED, r.stdout + r.stderr
+    out = r.stdout
+    said = {"Enter": f"asked:   {MOVE} 2.0.0? [y/N] = ",
+            "-Yes": f"{MOVE} 2.0.0? [y/N] n (-Yes does not answer this: only a person does)",
+            "no console": f"{MOVE} 2.0.0? [y/N] n (no console to ask)"}[way]
+    assert out.index(MIGRATION_SAID) < out.index(CANNOT_UNDO) < out.index(said)
+    assert _lines(out)[-3:] == [NOT_MOVED, PUT_BACK, UPDATE_LATER]
+    assert _snapshot(co) == before and not (co / ".previous").exists() and not (co / "taslation" / "server").exists()
+    assert shortcut.read_bytes() == b"1.x's shortcut" and _user_env_log(tmp_path) == []
+    for made in ("fake_modules/pip-calls.txt", "checkout/setup-args.txt", "bin/winget-args.txt", "bin/ollama-args.txt"):
+        assert not (tmp_path / made).exists(), made
+    assert "[2/7]" not in out and "-Back" not in out
+
+
+@needs_venv
+def test_any_stop_before_anything_is_changed_in_an_update_from_1x_puts_1x_back(tmp_path):
+    """Not only the question about the move: a no to PLaMo's licence (its model is not there yet), asked before it,
+    puts the files of 1.x back the same way."""
+    co = _fake_checkout(tmp_path)
+    env = _one_x(co, tmp_path, ".kv-cache-by-install", engine=False)
+    (co / "models" / "translators").rename(tmp_path / "moved translators")  # (the model is not there)
+    env["TASLATION_UPDATING"] = "1"
+    before = _updated_by(co)
+    r = _run(co / "install.ps1", env=env)  # (no console: the licence is not agreed to)
+    assert r.returncode == DECLINED, r.stdout + r.stderr
+    assert _lines(r.stdout)[-3:] == [NO_PLAMO, PUT_BACK, UPDATE_LATER] and MOVE not in r.stdout
+    assert _snapshot(co) == before and not (co / ".previous").exists()
+
+
+@needs_venv
+@pytest.mark.parametrize("kept, asked", [("1.0.1", True), ("0.9.4", True), ("2.0.0", False)])
+def test_only_an_update_from_below_2_0_0_is_asked_about(tmp_path, kept, asked):
+    """The install of an update between versions of 2.x asks nothing about 1.x and keeps the earlier version for -Back;
+    one from below 2.0.0 asks, also with nothing of 1.x found in Ollama or among the markers."""
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)
+    _translation_there(co)
+    env["TASLATION_UPDATING"] = "1"
+    before = _updated_by(co, kept=kept, to="2.1.0")
+    r = _run(co / "install.ps1", env=env)  # (no console)
+    assert (MOVE in r.stdout) == asked and (CANNOT_UNDO in r.stdout) == asked, r.stdout
+    if asked:
+        assert r.returncode == DECLINED and f"{MOVE} 2.1.0? [y/N] n (no console to ask)" in r.stdout
+        assert _snapshot(co) == before
+    else:
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "version: 2.0.0" in (co / ".previous" / "previous-version.txt").read_text("utf-8-sig")
+        assert "TASlation is installed." in r.stdout
+
+
+@needs_venv
+@pytest.mark.parametrize("ending", ["moved", "a download failed"])
+def test_after_a_yes_1x_is_moved_and_its_files_kept_go_or_a_later_stop_says_they_do_not_go_back(tmp_path, ending):
+    """After a person's yes the run changes things: once the move is made the files of 1.x kept in .previous are
+    deleted (no version from 2.0.0 on goes back to them); a stop after the yes (a download that failed three times)
+    leaves this version's files and says that update.cmd -Back does not put 1.x back."""
+    co = _fake_checkout(tmp_path)
+    env = _one_x(co, tmp_path, ".kv-cache-by-install", engine=False)
+    env.update(TASLATION_UPDATING="1", FAKE_USER_OLLAMA_KV_CACHE_TYPE="q8_0")
+    _answering(co / "install.ps1", {MOVE: "y", REMOVE_OLLAMA: ""})
+    _updated_by(co)
+    if ending != "moved":
+        _fail(tmp_path, "engine", 3)
+    r = _run(co / "install.ps1", env=env)
+    out = r.stdout
+    if ending == "moved":
+        assert r.returncode == 0, out + r.stderr
+        assert ("ok: deleted the files of TASlation 1.0.1 kept in .previous: a TASlation updated to 2.0.0 does not go "
+                "back to 1.x") in out
+        assert not (co / ".previous").exists() and "OLLAMA_KV_CACHE_TYPE=" in _user_env_log(tmp_path)
+        assert out.index("ok: cleared OLLAMA_KV_CACHE_TYPE") < out.index("ok: deleted the files of TASlation 1.0.1")
+    else:
+        assert r.returncode == 1, out + r.stderr
+        assert ("The update is not finished: the new version's files are already copied over those of "
+                "TASlation 1.0.1, which update.cmd -Back does not put back (2.0.0 and later never go back to "
+                "1.x).") in _lines(out)
+        assert (co / ".previous" / "previous-version.txt").is_file() and (co / "engine-pin.json").is_file()
+        assert PUT_BACK not in out and _user_env_log(tmp_path) == [] and (co / ".kv-cache-by-install").is_file()
 
 
 # ---- the translation program
@@ -2744,8 +2909,9 @@ def _texts() -> dict[str, dict[str, str]]:
 
 
 def _t_calls(text: str | None = None) -> list[str]:
-    """The English texts install.ps1 gives `T`, as PowerShell reads them."""
-    text = text if text is not None else (ROOT / "install.ps1").read_text(encoding="ascii")
+    """The English texts install.ps1 and update.ps1 (about an update from 1.x) give `T`, as PowerShell reads them."""
+    if text is None:
+        text = "".join((ROOT / name).read_text(encoding="ascii") for name in ("install.ps1", "update.ps1"))
     return [m.replace("''", "'") for m in re.findall(r"(?<![\w$-])T '((?:[^']|'')*)'", text)]
 
 
@@ -2762,10 +2928,25 @@ def test_the_file_of_texts_has_every_question_s_text_and_nothing_else():
             assert sorted(placeholders.findall(text)) == sorted(placeholders.findall(english)), (english, code)
 
 
-def test_each_text_goes_through_t_in_parentheses():
-    text = (ROOT / "install.ps1").read_text(encoding="ascii")
+@pytest.mark.parametrize("name", ["install.ps1", "update.ps1"])
+def test_each_text_goes_through_t_in_parentheses(name):
+    text = (ROOT / name).read_text(encoding="ascii")
     calls = re.findall(r"(.)T '", text)
     assert calls and set(calls) == {"("}  # (T '...') -f ...: the call ends before its format is applied
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("name", ["install.ps1", "update.ps1"])
+def test_the_display_language_is_read_at_once_and_as_windows_gives_it(shell, name):
+    # Get-UiCulture as the script defines it (the sandboxed copies replace it): until 2.0.0 it called the cmdlet
+    # Get-UICulture, which PowerShell resolved to the function itself, so it went round until the call depth ran out
+    # (seconds) and gave '', English, on every computer.
+    line = next(ln for ln in (ROOT / name).read_text(encoding="ascii").splitlines()
+                if ln.startswith("function Get-UiCulture "))
+    r = _ps(shell, f"{line}; $w = [Diagnostics.Stopwatch]::StartNew(); $c = Get-UiCulture; "
+                   "\"$c|$($w.ElapsedMilliseconds)|$((Microsoft.PowerShell.Utility\\Get-UICulture).Name)\"")
+    culture, ms, wanted = r.stdout.strip().split("|")
+    assert culture and culture == wanted and int(ms) < 1000, r.stdout + r.stderr
 
 
 def test_the_list_and_the_window_s_first_languages_are_the_window_s():

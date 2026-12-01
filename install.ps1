@@ -54,6 +54,17 @@ it over once, after the new translation program and model are in place:
     and the question does not come again. An Ollama that stays starts with
     Windows again when 1.x's install had stopped that.
 Ollama's model folder (~/.ollama) is never deleted by this script.
+The move cannot be undone: a TASlation moved to 2.0.0 or later never goes back
+to 1.x (update.cmd -Back refuses that). So before anything of it is changed,
+the run says what the move removes and the downloads it needs, with their
+sizes for this computer, and asks once. Enter is no, and only a person answers
+it: -Yes and a run without a console count as no. (Update now in TASlation 1.x
+runs 1.x's update.cmd in a window of its own, which asks the person there.)
+When 1.x's update.cmd runs this script, it has copied this version's files
+over its own already and kept its own in the folder .previous: a stop before
+anything is changed, at this question or at another, puts them back and
+deletes the files that update added, so that 1.x is as that update found it.
+Once the move is made, those files of 1.x are deleted.
 
 What it downloads, and from where:
   * Python 3.13 with winget, about 30 MB, only when no Python 3.11 or newer is
@@ -126,8 +137,10 @@ through which variable. A run without -Yes asks the person and ignores both.
 For unattended runs and checks; install.cmd asks instead. Takes the language
 offered and answers Y to the questions for Python and the Qwen translation
 model (a Y there accepts winget's agreements for Python, as a person's does).
-It never answers the question about the layout and inpainting models nor the
-one about removing an Ollama that was there before, and by itself never agrees
+It never answers the question about the layout and inpainting models, the one
+about moving an installation of TASlation 1.x (a no, which stops the run: see
+the description) nor the one about removing an Ollama that was there before,
+and by itself never agrees
 to the OCR models' licence nor to PLaMo's, which take a person: without either
 the run stops, with nothing installed (exit code 3). For automated checks by
 someone who has read and agrees to the licences, each one counts as agreed
@@ -197,8 +210,19 @@ $NotVulkanVendors = @('10DE', '1414', '15AD', '80EE', '1234', '1B36', '1AF4', '1
 $GpuMakers = @{ '1002' = 'AMD'; '8086' = 'Intel' }
 # Where an update keeps the translation program it replaces (update.cmd -Back puts it back): beside the program files
 # update.ps1 keeps there, when it kept them.
+$Previous = Join-Path $Root '.previous'
+$PreviousFiles = Join-Path $Root '.previous\files'
 $PreviousEngine = Join-Path $Root '.previous\engine'
 $PreviousNote = Join-Path $Root '.previous\previous-version.txt'
+# The first version that does not translate through Ollama. An installation of an earlier one that a run moves to it
+# never goes back (update.ps1 -Back refuses that), so the move is a person's choice (the question in step 1), and the
+# files of 1.x that its update kept in .previous are put back only at a stop before anything is changed (Restore-OneX).
+$NoWayBackFrom = [version]'2.0.0'
+# What no update copies over nor puts back, at the top of this folder (update.ps1's $KeptNames): a file that the note in
+# .previous names there is none of the program files Restore-OneX deletes.
+$UpdateKeptNames = @('taslation.toml', '.venv', 'models', 'engine', '.engine-download', '.engine-new', '.engine-old',
+                     '.git', '.github', '.kv-cache-by-install', '.cache-ram-by-install', '.ollama-by-install',
+                     '.ollama-autostart-by-install', '.ollama-kept-by-install', '.previous')
 # Ollama, only for the migration from TASlation 1.x (which translated through it): its server's address, how long a
 # server started for `ollama rm` is given to answer, and its model folder, whose manifests say which models it has
 # while its server does not run (no server is started for a look): OLLAMA_MODELS as this window or the user has it,
@@ -322,6 +346,10 @@ $script:LastCommand = $null
 $script:OwnServer = $null  # the ollama serve the migration started for `ollama rm` (Start-OwnOllama), until it stops
 # Whether this folder was installed before this run (its Start-menu shortcut is there): what a stop says of it
 $script:WasInstalled = $false
+# The update from TASlation 1.x whose install this run is (Get-OneXUpdate: that update's note in .previous), and whether
+# the run has begun to change things (step 3): until then a stop puts the files of 1.x back (Restore-OneX).
+$script:OneX = $null
+$script:Changing = $false
 
 # ---------------------------------------------------------------- helpers
 function Write-Step([string]$Text) {
@@ -384,7 +412,8 @@ function Write-ShortcutState {
     }
 }
 
-# The end of a stopped run, after why it stopped. *Again*: how the next run goes on (or asks again).
+# The end of a stopped run, after why it stopped. *Again*: how the next run goes on (or asks again). In the install of
+# an update from 1.x that has changed nothing yet, the files of 1.x are put back instead (Restore-OneX), which says so.
 function Write-StopEnd([string]$Again) {
     Write-Host ''
     if ($script:WasInstalled -or $FromUpdate) {
@@ -392,16 +421,21 @@ function Write-StopEnd([string]$Again) {
     } else {
         Write-Host (T 'Installation stopped: TASlation is not installed yet.') -ForegroundColor Yellow
     }
-    if ($FromUpdate) { Write-Host (Get-UpdateNotFinished) }
-    Write-ShortcutState
-    Write-Host $Again
+    if (-not (Restore-OneX)) {
+        if ($FromUpdate) { Write-Host (Get-UpdateNotFinished) }
+        Write-ShortcutState
+        Write-Host $Again
+    }
     Write-Host (T 'The details are in docs\INSTALL.md, under "If the installation stops".')
 }
 
 # What a stopped run in an update says of it: the old version's files are in .previous when update.ps1 kept them there
-# (its last lines then say how to go back: update.cmd -Back), else they are not kept (the update.ps1 of 0.8.1 and
-# earlier keeps none).
+# (its last lines then say how to go back: update.cmd -Back; not to 1.x, whose files stay there only until the move
+# from it is made), else they are not kept (the update.ps1 of 0.8.1 and earlier keeps none).
 function Get-UpdateNotFinished {
+    if ($script:OneX) {
+        return ((T 'The update is not finished: the new version''s files are already copied over those of TASlation {0}, which update.cmd -Back does not put back (2.0.0 and later never go back to 1.x).') -f $script:OneX.Version)
+    }
     if (Test-Path -LiteralPath (Join-Path $Root '.previous\previous-version.txt')) {
         return (T 'The update is not finished: the new version''s files are already copied over the old version''s, which are kept in the folder .previous.')
     }
@@ -432,16 +466,19 @@ function Stop-Refused([string]$What) {
 }
 
 # A stop at a person's no (or nobody's yes) to what TASlation cannot work without, before anything was installed:
-# *Why* says what was declined, *Again* that nothing was installed and that a next run asks again.
+# *Why* says what was declined, *Again* that nothing was installed and that a next run asks again. In the install of an
+# update from 1.x the files of 1.x are put back (Restore-OneX), which says so and how to update later.
 function Stop-Declined([string]$Why, [string]$Again) {
     Write-Host ''
     Write-Host $Why -ForegroundColor Yellow
-    if ($FromUpdate) {
-        Write-Host (Get-UpdateNotFinished)
-        Write-ShortcutState
-        Write-Host (T 'To finish it, run update.cmd again with the same ZIP: it asks again.')
-    } else {
-        Write-Host $Again
+    if (-not (Restore-OneX)) {
+        if ($FromUpdate) {
+            Write-Host (Get-UpdateNotFinished)
+            Write-ShortcutState
+            Write-Host (T 'To finish it, run update.cmd again with the same ZIP: it asks again.')
+        } else {
+            Write-Host $Again
+        }
     }
     Exit-Install $DeclinedCode
 }
@@ -607,7 +644,10 @@ function Get-StateDir {
 }
 
 # This PC's display language, as 'pt-BR': the window's first start takes the target language from it.
-function Get-UiCulture { try { return (Get-UICulture).Name } catch { return '' } }
+# Read from .NET, as the cmdlet Get-UICulture gives it: a call of that cmdlet here would call this function itself
+# (PowerShell finds a function before a cmdlet, whatever the case of the letters) until the call depth runs out,
+# seconds later, and then English.
+function Get-UiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } catch { return '' } }
 
 # A display language such as 'ja-JP' or 'zh-Hant-TW' as TASlation's language code: 'ja', 'zh-tw'.
 function Get-LanguageCode([string]$Culture) {
@@ -1161,6 +1201,115 @@ function Stop-ProcessTree($Process) {
 }
 
 # ---------------------------------------------------------------- the migration from TASlation 1.x (Ollama)
+# A version written X.Y.Z (digits only) as a number to compare, else $null (as update.ps1 reads them).
+function ConvertTo-Version([string]$Text) {
+    if ("$Text" -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return $null }
+    try { return [version]$Text } catch { return $null }
+}
+
+# This folder's version, as its pyproject.toml writes it ('' without one).
+function Get-VersionText {
+    $project = Join-Path $Root 'pyproject.toml'
+    if (-not (Test-Path -LiteralPath $project)) { return '' }
+    foreach ($line in Get-Content -LiteralPath $project -Encoding UTF8) {
+        if ($line -match '^\s*version\s*=\s*"([^"]+)"') { return $Matches[1] }
+    }
+    return ''
+}
+
+# Whether *Rel*, a path that the note in .previous names, is one of this folder's program files: inside it, with none
+# of the names no update copies at its top (what is the person's or install.ps1's is never deleted).
+function Test-ProgramPath([string]$Rel) {
+    if (-not $Rel -or [IO.Path]::IsPathRooted($Rel) -or $Rel.Contains('/') -or $Rel.Contains(':')) { return $false }
+    $parts = @($Rel -split '\\')
+    foreach ($bad in @('..', '.', '', '__pycache__')) { if ($parts -contains $bad) { return $false } }
+    return -not (($UpdateKeptNames -contains $parts[0]) -or ($parts[0] -like '*.egg-info'))
+}
+
+# The update from TASlation 1.x whose install this run is: the note that 1.x's update.ps1 wrote into .previous when it
+# kept its own files there, before it copied this version's over them and ran this script (the format of update.ps1's
+# Save-Previous, the same in 1.x: "version: X", "to: Y" and "added: <file>" for each file the update added). It counts
+# in a run of an update ($FromUpdate) when the version kept is below $NoWayBackFrom and the update was to this version,
+# which is not; $null otherwise (an update between versions of 2.x, a run of install.cmd).
+function Get-OneXUpdate {
+    if (-not $FromUpdate -or -not (Test-Path -LiteralPath $PreviousNote -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $PreviousFiles -PathType Container)) { return $null }
+    $note = [pscustomobject]@{ Version = ''; To = ''; Added = @() }
+    try {
+        foreach ($line in Get-Content -LiteralPath $PreviousNote -Encoding UTF8) {
+            if ($line -notmatch '^(version|to|added): (.+)$') { continue }
+            $key = $Matches[1]
+            $value = $Matches[2].Trim()
+            if ($key -eq 'version') { $note.Version = $value }
+            elseif ($key -eq 'to') { $note.To = $value }
+            elseif (Test-ProgramPath $value) { $note.Added += $value }
+        }
+    } catch { return $null }
+    $kept = ConvertTo-Version $note.Version
+    $here = ConvertTo-Version (Get-VersionText)
+    if ($null -eq $kept -or $null -eq $here -or $kept -ge $NoWayBackFrom -or $here -lt $NoWayBackFrom) { return $null }
+    if ((ConvertTo-Version $note.To) -ne $here) { return $null }
+    return $note
+}
+
+# Folders that held only files now deleted (and Python's cache of them) removed, up to this folder (update.ps1's).
+function Remove-EmptyFolders([string[]]$Rels) {
+    $folders = @($Rels | ForEach-Object { Split-Path -Parent $_ } | Where-Object { $_ } | Sort-Object -Unique |
+        Sort-Object -Property Length -Descending)
+    foreach ($rel in $folders) {
+        $parts = @($rel -split '\\')
+        for ($n = $parts.Count; $n -ge 1; $n--) {
+            $dir = Join-Path $Root ($parts[0..($n - 1)] -join '\')
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+            $left = @(Get-ChildItem -LiteralPath $dir -Force | Where-Object { $_.Name -ne '__pycache__' })
+            if ($left.Count -gt 0) { break }
+            Remove-Item -LiteralPath $dir -Recurse -Force
+        }
+    }
+}
+
+# A stop before anything is changed, in the install of an update from 1.x ($script:OneX; $script:Changing is set where
+# step 3 begins): the files of 1.x that the update kept in .previous are put back over this version's, the files it
+# added are deleted and .previous goes, so that the installation of 1.x is as that update found it and starts as before
+# (its Start-menu shortcut is left as it is). Without this, the files of this version would stay over a 1.x whose
+# translation still goes through Ollama, and update.cmd -Back, this version's by then, refuses to go back to 1.x. The
+# run says what it did and how to update later. $true when it put them back (or, in a dry run, would), and when it
+# tried and said why it could not; $false when there is nothing of the kind to do.
+function Restore-OneX {
+    if ($null -eq $script:OneX -or $script:Changing) { return $false }
+    $version = $script:OneX.Version
+    $base = [IO.Path]::GetFullPath($PreviousFiles).TrimEnd('\') + '\'
+    $kept = @(Get-ChildItem -LiteralPath $PreviousFiles -Recurse -File -Force -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.FullName.Substring($base.Length) } | Where-Object { Test-ProgramPath $_ } | Sort-Object)
+    $added = @($script:OneX.Added | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf } |
+        Sort-Object)
+    if ($DryRun) {
+        Write-Plan ("put back the {0} files of TASlation {1} kept in .previous, delete the {2} files the update added and remove .previous" -f $kept.Count, $version, $added.Count)
+        return $true
+    }
+    $done = 0
+    try {
+        foreach ($rel in $kept) {
+            $target = Join-Path $Root $rel
+            $folder = Split-Path -Parent $target
+            if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder -Force }
+            Copy-Item -LiteralPath (Join-Path $PreviousFiles $rel) -Destination $target -Force
+            $done++
+        }
+        foreach ($rel in $added) { Remove-Item -LiteralPath (Join-Path $Root $rel) -Force }
+        Remove-EmptyFolders $added
+    } catch {
+        Write-Host "  error: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host ((T 'Only {0} of the {1} files of TASlation {2} were put back; the folder .previous\files still holds them all. Close what uses this folder and copy them over it.') -f $done, $kept.Count, $version) -ForegroundColor Red
+        return $true
+    }
+    # (a .previous that stays holds what is in place now: harmless, and 1.x's next update replaces it)
+    Remove-Item -LiteralPath $Previous -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host ((T 'The files of TASlation {0} that the update had replaced are put back from the folder .previous, and the files it added are deleted.') -f $version)
+    Write-Host (T 'To update it later, run update.cmd yourself and answer its questions.')
+    return $true
+}
+
 function Find-OllamaExe {
     $cmd = Get-Command ollama -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
@@ -1500,10 +1649,8 @@ function Find-NestedCopies {
 # The version, and the date of the program files, which tells an update that took from one that did not: the newest
 # file of the whole package, as Help > About and update.ps1 give it.
 function Get-VersionLine {
-    $version = '?'
-    foreach ($line in Get-Content -LiteralPath (Join-Path $Root 'pyproject.toml') -Encoding UTF8) {
-        if ($line -match '^\s*version\s*=\s*"([^"]+)"') { $version = $Matches[1]; break }
-    }
+    $version = Get-VersionText
+    if (-not $version) { $version = '?' }
     $newest = Get-ChildItem -LiteralPath (Join-Path $Root 'taslation') -Filter '*.py' -File -Recurse -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime | Select-Object -Last 1
     if ($newest) { return ('{0}, files dated {1}' -f $version, $newest.LastWriteTime.ToString('yyyy-MM-dd')) }
@@ -1540,6 +1687,7 @@ Write-Host 'TASlation installer' -ForegroundColor Cyan
 Push-Location -LiteralPath $Root
 Read-InstallerTexts
 $script:WasInstalled = (Test-Path -LiteralPath $VenvPy) -and ((Get-ShortcutTarget) -ieq $VenvPyw)
+$script:OneX = Get-OneXUpdate
 Write-Host "  folder: $Root"
 if ($DryRun) { Write-Host '  DRY RUN: nothing is installed, downloaded or changed.' -ForegroundColor DarkYellow }
 Write-Host ('  ' + (T 'The questions come first. After them you can leave it running.'))
@@ -1798,7 +1946,13 @@ $oldMarkers = @(@($KvMarker, $CacheRamMarker, $OllamaMarker, $AutostartMarker) |
 $migrate = ($oldModels.Count -gt 0) -or ($oldMarkers.Count -gt 0)
 $removeOllama = $false
 $keepOllama = $false
-if ($migrate) {
+# The move from 1.x cannot be undone (no version from 2.0.0 on goes back to 1.x), so it is a person's choice, asked
+# before anything is changed, with what it removes, the downloads it needs and their sizes for this computer: with
+# anything of 1.x found here, or in the install of an update from 1.x ($script:OneX). Enter is no, -Yes and a run
+# without a console are a no (TASlation 1.x's Update now runs its update.cmd in a console window, where the person
+# answers), and a no stops the run with nothing changed: in an update from 1.x, its files are put back (Stop-Declined,
+# Restore-OneX). A dry run shows what a yes does.
+if ($migrate -or $script:OneX) {
     Write-Host ''
     Write-Info (T 'TASlation 1.x translated through Ollama. This version has its own translation program and does not use Ollama.')
     if ($oldModels.Count -gt 0) {
@@ -1806,9 +1960,21 @@ if ($migrate) {
     }
     if ($ollamaExe -and (Test-Path -LiteralPath $OllamaMarker)) {
         Write-Info (T 'Ollama was installed by TASlation''s install for TASlation alone, and is uninstalled (winget uninstall Ollama.Ollama).')
-    } elseif ($ollamaExe -and (Test-Path -LiteralPath $KeptMarker)) {
+    }
+    Write-Info ((T 'It needs the translation program for this computer ({0}, about {1:N2} GB) and the translation model {2} (about {3:N1} GB); what is not here yet is downloaded.') -f $engineShown, $engineDownloadGB, $model.Shown, $model.GB)
+    Write-Info (T 'This cannot be undone: a TASlation updated to 2.0.0 or later cannot be put back to 1.x.')
+    $moveQuestion = ((T 'Update this installation of TASlation 1.x to {0}?') -f (Get-VersionText))
+    if ($DryRun) {
+        Write-Info "$moveQuestion [y/N] (dry run: would ask; counted as y)"
+    } elseif (-not (Confirm-Choice $moveQuestion -PersonOnly)) {
+        Stop-Declined (T 'Installation stopped: this installation of TASlation 1.x is not updated to this version.') (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
+    }
+}
+# (after a yes) an Ollama that was there before 1.x's install is the person's to keep or remove
+if ($migrate -and $ollamaExe -and -not (Test-Path -LiteralPath $OllamaMarker)) {
+    if (Test-Path -LiteralPath $KeptMarker) {
         Write-Detail "Ollama stays: a person said no to its removal before ($KeptMarker)"
-    } elseif ($ollamaExe) {
+    } else {
         Write-Info (T 'Ollama was on this computer before TASlation''s install, and other programs may use it.')
         Write-Info (T 'Its uninstaller (winget uninstall Ollama.Ollama) may also delete the models in Ollama''s model folder.')
         $removeOllama = Confirm-Choice (T 'Uninstall Ollama too?') -PersonOnly
@@ -1906,6 +2072,8 @@ Write-Host ((T 'No more questions. The rest takes {0}, depending on your connect
 Write-Host (T 'You can leave it running.') -ForegroundColor Cyan
 
 # 3. the program files: Python when it was agreed to, the environment, PyTorch --------------------------------------
+# From here on the run changes things: a stop no longer puts the files of 1.x back (Restore-OneX).
+$script:Changing = $true
 Write-Step (T 'Program files')
 if ($wantPython) {
     $wingetArgs = $PythonWingetArgs
@@ -2061,6 +2229,20 @@ if ($modelPresent) {
 Write-Detail "translation model $($model.Name) for $($language.Name) (the language from $($language.Source))"
 # TASlation 1.x's Ollama, its models and its settings, once the new translation program and model are in place
 if ($migrate) { Invoke-Migration $ollamaExe $oldModels $removeOllama $keepOllama }
+# ... and the files of 1.x that its update kept in .previous: no version from 2.0.0 on goes back to them (update.ps1
+# -Back refuses), so they go once the move is made (a few MB; a .previous that stays is refused all the same)
+if ($script:OneX) {
+    if ($DryRun) {
+        Write-Plan "delete $Previous (the files of TASlation $($script:OneX.Version), which do not go back)"
+    } else {
+        try {
+            Remove-Item -LiteralPath $Previous -Recurse -Force -ErrorAction Stop
+            Write-Ok ((T 'deleted the files of TASlation {0} kept in .previous: a TASlation updated to 2.0.0 does not go back to 1.x') -f $script:OneX.Version)
+        } catch {
+            Write-Detail "$Previous was not deleted: $($_.Exception.Message)"
+        }
+    }
+}
 
 # 7. check and shortcut ----------------------------------------------------
 Write-Step (T 'Final check')
