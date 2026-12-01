@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-Installs TASlation in this folder: its program files, the OCR model and fonts,
-and (when you agree) Python, Ollama and the translation model: PLaMo 3
-Translate 2B (PLaMo Community License, which you are asked to agree to), or
-Qwen3.5 4B for Portuguese (Brazil) and Turkish.
+Installs TASlation in this folder: its program files, the translation program
+(llama.cpp's server), the OCR model and fonts, and (when you agree) Python and
+the translation model: PLaMo 3 Translate 2B (PLaMo Community License, which
+you are asked to agree to), or Qwen3.5 4B for Portuguese (Brazil) and Turkish.
 TASlation cannot read pages without the OCR model, whose licence you are asked
 to agree to first: it is for non-commercial use only (CC BY-NC-SA 4.0).
 
@@ -21,44 +21,38 @@ this PC's display language where installer-texts.json has it (Japanese for
 now; more can be added there), else in English.
 
 It can be run again at any time: what is already in place is checked and kept.
-It writes into this folder (.venv and models) and makes one Start-menu shortcut,
-plus what you agree to: Python and Ollama (installed by winget into your user
-profile) and the translation model (into Ollama's model folder).
+It writes into this folder (.venv, engine and models) and makes one Start-menu
+shortcut, plus Python when you agree (installed by winget into your user
+profile). Nothing is set for your user and nothing starts with Windows.
 
-Ollama runs only while TASlation needs it, unless you run it yourself:
-  * an Ollama this run installs does not start with Windows, and nothing of it
-    is left running. Ollama's app makes Ollama start with Windows when it first
-    starts (a shortcut in your Startup folder), which its installer does; the
-    run lets it finish that first start, stops it and removes that shortcut.
-    TASlation starts Ollama's server when it translates and stops it when it
-    ends. The file .ollama-by-install in this folder says so. To use Ollama
-    yourself, start it from the Start menu;
-  * an Ollama that was there before stays as it was, running or not. When it
-    starts with Windows, a run with a console asks once whether to stop that
-    (default no; -Yes never answers it); after a yes the file
-    .ollama-autostart-by-install in this folder says what was removed, and
-    uninstall.cmd puts it back;
-  * the translation model is imported through Ollama's server: when it does
-    not run, this run starts the server itself (ollama serve, in a hidden
-    window, never Ollama's app) and stops it again before its final check.
-For an Ollama that was there before, two more changes have no question (an
-Ollama that TASlation starts gets both from TASlation itself, and nothing is
-set for your user). Each is made only when its variable is not set already
-(for your user or in this window), and Ollama then restarts once:
-  * it sets LLAMA_ARG_CACHE_RAM=0 for your user.
-    Ollama otherwise keeps up to 8 GB of RAM as a cache of earlier requests. In
-    TASlation's measurements that cache made translation no faster with a GPU,
-    and about 8 % faster without one. It applies to the Ollama you run and to
-    any other program of yours that reads llama.cpp's LLAMA_ARG_* variables. It
-    leaves the file .cache-ram-by-install in this folder;
-  * on an NVIDIA GPU of 6 GB or less it sets OLLAMA_KV_CACHE_TYPE=q8_0 for your
-    user, and leaves the file .kv-cache-by-install in this folder.
-uninstall.cmd then clears each variable if it still has that value. To undo one
-by hand, delete it in "Edit environment variables for your account" (search
-the Start menu for that) and restart Ollama.
+The translation program is llama.cpp's server (llama-server.exe, MIT licence),
+from the release that engine-pin.json in this folder names: its CUDA build on
+a computer with an NVIDIA GPU, else its CPU build. Its files are checked
+against the sizes and SHA-256 in engine-pin.json before anything is unpacked,
+unpacked into a folder of their own and put in place as the folder engine only
+when complete, without the other programs the release comes with (their
+licence files stay beside it). TASlation starts it when it translates and stops
+it when it ends; it listens only on this computer (127.0.0.1).
 Your data folder (~/.taslation) is created later by TASlation itself; only a
 language you choose other than the one offered is written into its ui.json
 first, for the window to start with.
+
+TASlation 1.x translated through Ollama. A run over such an installation moves
+it over once, after the new translation program and model are in place:
+  * TASlation's own translation models are removed from Ollama (ollama rm):
+    PLaMo, and the models 1.x's record says it installed; your other models
+    stay. When Ollama's server does not run, it is started for that in a hidden
+    window and stopped again;
+  * the variables 1.x set for your user (LLAMA_ARG_CACHE_RAM=0, and
+    OLLAMA_KV_CACHE_TYPE=q8_0 on a small GPU) are cleared when they still have
+    that value; a value you set yourself stays;
+  * an Ollama that 1.x's install installed for TASlation (its file
+    ".ollama-by-install" in this folder says so) is uninstalled with winget;
+  * an Ollama that was there before is asked about once (default no: it stays;
+    -Yes never answers it); after a no the file .ollama-kept-by-install says so
+    and the question does not come again. An Ollama that stays starts with
+    Windows again when 1.x's install had stopped that.
+Ollama's model folder (~/.ollama) is never deleted by this script.
 
 What it downloads, and from where:
   * Python 3.13 with winget, about 30 MB, only when no Python 3.11 or newer is
@@ -67,25 +61,28 @@ What it downloads, and from where:
     on a computer with an NVIDIA GPU its GPU build (about 2.6 GB; about 2.0 GB
     for the newest GPUs), tried on the GPU once installed, with the CPU build
     instead when it does not run there; else its CPU build (about 0.13 GB);
+  * the translation program from llama.cpp's releases on GitHub
+    (github.com/ggml-org/llama.cpp): the CUDA build with NVIDIA's CUDA runtime
+    on a computer with an NVIDIA GPU, else the CPU build (the sizes are in
+    engine-pin.json, and the disk step says them);
   * the three OCR models from Hugging Face, about 700 MB, once you have agreed
     to their licence, and the OFL fonts from the google/fonts repository on GitHub (by setup_models.py);
   * the layout and inpainting models from Hugging Face (about 170 and 200 MB),
     after your yes: Enter is yes on a computer with an NVIDIA GPU, which the
     GPU build runs on, and no on one without;
-  * Ollama with winget, only after your Y (which also accepts winget's terms);
   * the translation model for the language you translate into (the first
-    question; taslation.toml decides it when it names one), only
-    after your Y: PLaMo 3 Translate 2B from Hugging Face (one file, about
-    1.8 GB, checked and imported into Ollama, then deleted) once you have
+    question; taslation.toml decides it when it names one), only after your Y,
+    one file from Hugging Face, checked against its size and SHA-256 and kept in
+    models\translators: PLaMo 3 Translate 2B (about 1.8 GB) once you have
     agreed to its licence, or for Portuguese (Brazil) and Turkish Qwen3.5 4B
-    with `ollama pull` (about 3.3 GB). Only one of the two is installed;
-    TASlation offers the other when you change the language.
+    (about 2.7 GB). Only one of the two is installed; TASlation offers the
+    other when you change the language.
 TASlation itself never uses the network after this.
 
 A no to what TASlation cannot work without (the OCR models' licence, PLaMo's,
-installing Python, Ollama or the translation model when they are missing)
-stops the run at once, before anything is installed. A download that fails is
-tried again, three times in all, 15 seconds apart, going on from where it broke
+installing Python or the translation model when they are missing) stops the
+run at once, before anything is installed. A download that fails is tried
+again, three times in all, 15 seconds apart, going on from where it broke
 where it can; one the server refused or no longer has (HTTP 401, 403, 404,
 410) is not, as trying again does not help. A download that still fails stops
 the run. A stopped run makes no Start-menu shortcut, keeps what is installed
@@ -98,10 +95,13 @@ installed; 5 when a server refused a download.
 
 The GPU is what nvidia-smi, which comes with NVIDIA's driver, says of it;
 nothing is fetched to find it, and there is no question about it. AMD and
-Intel GPUs count as none (PyTorch's GPU build runs only on NVIDIA's). A CUDA
-build of PyTorch already installed is kept; a CPU build on a computer with an
-NVIDIA GPU is replaced by the GPU build, except in the run after update.cmd,
-which keeps it and says how to get the GPU build.
+Intel GPUs count as none (PyTorch's GPU build and the translation program's
+CUDA build run only on NVIDIA's). A CUDA build of PyTorch already installed is
+kept; a CPU build on a computer with an NVIDIA GPU is replaced by the GPU
+build, except in the run after update.cmd, which keeps it and says how to get
+the GPU build. When the final check finds that the translation program could
+not use the GPU, the run says so: TASlation then translates on the processor,
+and an NVIDIA driver too old for the CUDA build is the usual cause.
 
 Automated checks of the installation (a run with -Yes that nobody watches) are
 the one case where a licence can be agreed to without its question: whoever
@@ -117,15 +117,15 @@ through which variable. A run without -Yes asks the person and ignores both.
 
 .PARAMETER Yes
 For unattended runs and checks; install.cmd asks instead. Takes the language
-offered and answers Y to the questions for Python, Ollama and the Qwen
-translation model (a Y there accepts winget's agreements for Python and Ollama,
-as a person's does). It never answers the question about the layout and
-inpainting models, and by itself never agrees to the OCR models' licence nor
-to PLaMo's, which take a person: without either the run stops, with nothing
-installed (exit code 3). For automated checks by someone
-who has read and agrees to the licences, each one counts as agreed when its
-variable holds its exact sentence (see the description); setting the variable
-is that person's agreement. Too little disk space also stops it.
+offered and answers Y to the questions for Python and the Qwen translation
+model (a Y there accepts winget's agreements for Python, as a person's does).
+It never answers the question about the layout and inpainting models nor the
+one about removing an Ollama that was there before, and by itself never agrees
+to the OCR models' licence nor to PLaMo's, which take a person: without either
+the run stops, with nothing installed (exit code 3). For automated checks by
+someone who has read and agrees to the licences, each one counts as agreed
+when its variable holds its exact sentence (see the description); setting the
+variable is that person's agreement. Too little disk space also stops it.
 
 .PARAMETER DryRun
 For checks: look at everything and print what would be done, with the details
@@ -163,22 +163,39 @@ $PythonPage = 'https://www.python.org/downloads/windows/'
 # asks nothing in the middle of the downloads, when nobody may be watching. Not tried on a fresh PC.
 $WingetAgreements = @('--accept-source-agreements', '--accept-package-agreements')
 $PythonWingetArgs = @('install', '--id', 'Python.Python.3.13', '--exact', '--source', 'winget', '--scope', 'user') + $WingetAgreements
-$OllamaWingetArgs = @('install', '--id', 'Ollama.Ollama', '--exact', '--source', 'winget') + $WingetAgreements
+# The removal of an Ollama the migration from 1.x removes (an Ollama 1.x's install installed, or one the person says
+# yes for): winget runs Ollama's own uninstaller. The source agreement only, so that a first run of winget asks
+# nothing.
+$OllamaUninstallArgs = @('uninstall', '--id', 'Ollama.Ollama', '--exact', '--accept-source-agreements')
 # winget does not refresh this process's PATH, so the folder it installs into is looked at directly.
 $PythonUserExe = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
-$OllamaPage = 'https://ollama.com/download'
+# The translation program (taslation/llama_server.py): llama.cpp's server, in this folder's engine folder, put there by
+# setup_models.py --engine from the release engine-pin.json names (the one place that names it), with a stamp of the
+# release and variant installed. While its files come and are unpacked they are in the .engine-* folders beside it.
+$EnginePin = Join-Path $Root 'engine-pin.json'
+$EngineDir = Join-Path $Root 'engine'
+$EngineExe = 'llama-server.exe'
+$EngineStamp = 'engine-installed.json'
+$EngineWork = @('.engine-download', '.engine-new', '.engine-old')
+# room for the unpacked files, as a multiple of the downloads (setup_models.ENGINE_UNPACKED_FACTOR; an estimate)
+$EngineUnpackedFactor = 2.5
+# Where an update keeps the translation program it replaces (update.cmd -Back puts it back): beside the program files
+# update.ps1 keeps there, when it kept them.
+$PreviousEngine = Join-Path $Root '.previous\engine'
+$PreviousNote = Join-Path $Root '.previous\previous-version.txt'
+# Ollama, only for the migration from TASlation 1.x (which translated through it): its server's address, how long a
+# server started for `ollama rm` is given to answer, and its model folder, whose manifests say which models it has
+# while its server does not run (no server is started for a look): OLLAMA_MODELS as this window or the user has it,
+# else Ollama's default.
 $OllamaUrl = 'http://127.0.0.1:11434'
-$OllamaStartWaitS = 30  # how long a started Ollama is given to answer, each way (the window gives it as long)
-# Ollama's model folder, where its manifests say which models it has while its server does not run (no server is
-# started for a look): OLLAMA_MODELS as this window or the user has it, else Ollama's default.
+$OllamaStartWaitS = 30
 $OllamaStore = $env:OLLAMA_MODELS
 if (-not $OllamaStore) { $OllamaStore = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', 'User') }
 if (-not $OllamaStore) { $OllamaStore = Join-Path $env:USERPROFILE '.ollama\models' }
-# Where Windows starts programs at sign-in for this user: the Startup folder, where Ollama's app puts its shortcut
-# (a copy of lib\Ollama.lnk in Ollama's folder) when it first starts, and the Run key.
+# Where Windows starts programs at sign-in for this user: the Startup folder and the Run key (1.x's install removed
+# Ollama's start with Windows after a person's yes; an Ollama that stays gets it back).
 $StartupFolder = [Environment]::GetFolderPath('Startup')
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$OllamaFirstRunWaitS = 30  # how long Ollama's app, which its installer starts, is given to make that shortcut
 # setup_models.py's exit code for a download the server refused or no longer has (translator_install.REFUSED):
 # running install.cmd again does not help then, a newer TASlation that names the current file does
 $RefusedCode = 5
@@ -208,17 +225,26 @@ $TorchCpuUnpackedGB = 0.48
 # in TASLATION_UPDATING; the update.cmd of the versions before it sets only TASLATION_UPDATE_PAUSE, and nothing else
 # sets either.
 $FromUpdate = [bool]($env:TASLATION_UPDATING -or $env:TASLATION_UPDATE_PAUSE)
-# Sizes measured on the development machine, in GB.
+# Sizes measured on the development machine, in GB (the translation program's come from engine-pin.json).
 $SizePython = 0.2
 $SizeVenvCpu = 1.3
 $SizeModels = 1.2
-$SizeOllama = 3.0
-$SizeLlm = 3.3
+$SizeQwen = 2.7
 $SizePlamo = 1.8
-# The translator models (taslation/translate/models.py): PLaMo for every language but these (spelt as
-# QWEN_LANGUAGES spells them, lower case), which take Qwen ...
+# The translation models (taslation/translate/models.py, which pins each file: repository, revision, size, SHA-256;
+# setup_models.py fetches and checks it): their ids (also the names TASlation 1.x gave them in Ollama, which the
+# migration removes there), and where their files are kept, <models>\translators\<folder>\<file>; the folder alone is
+# no model, the file is (Test-ModelFile). PLaMo for every language but these (spelt as QWEN_LANGUAGES spells them,
+# lower case), which take Qwen ...
 $PlamoName = 'taslation-plamo3-translate-2b'
+$PlamoFolder = 'plamo-3-translate-2b'
+$PlamoFile = 'plamo-3-translate-2b-Q4_K_M.gguf'
 $QwenName = 'qwen3.5:4b'
+$QwenFolder = 'qwen3.5-4b'
+$QwenFile = 'Qwen3.5-4B-Q4_K_M.gguf'
+$PlamoBytes = 1807203040
+$QwenBytes = 2707513696
+$TranslatorsDir = 'translators'
 $QwenLanguages = @('brazilian portuguese', 'portuguese', 'portuguese (brazil)', 'portuguese (brazilian)', 'pt', 'pt-br', 'tr', 'turkish')
 # ... and the ones PLaMo writes (its codes too); a language in neither list goes to Qwen, as in models.py.
 $PlamoLanguages = @(
@@ -254,23 +280,30 @@ $Interactive = (-not [Console]::IsInputRedirected) -and [Environment]::UserInter
 # builds), and without long paths enabled Windows opens no path of 260 characters or more. Four are kept spare, as
 # the licence folders of a later torch may be deeper.
 $MaxRootLength = 100
-# Say that this install set OLLAMA_KV_CACHE_TYPE and LLAMA_ARG_CACHE_RAM: uninstall.ps1 clears only what the install
-# set (update.ps1 never copies them over).
+# What TASlation 1.x's install did for Ollama, which the migration to the translation program undoes (Invoke-Migration):
+# it set OLLAMA_KV_CACHE_TYPE (.kv-cache-by-install) and LLAMA_ARG_CACHE_RAM (.cache-ram-by-install) for the user,
+# installed Ollama itself (.ollama-by-install), or removed the start with Windows of an Ollama that was there before
+# after the person's yes (.ollama-autostart-by-install, lines "shortcut<TAB>path" and "run<TAB>name<TAB>command",
+# which the migration puts back while that Ollama stays). update.ps1 keeps them, so that the run after an update
+# finds them.
 $KvMarker = Join-Path $Root '.kv-cache-by-install'
 $CacheRamMarker = Join-Path $Root '.cache-ram-by-install'
-# Say that Ollama starts only when TASlation needs it by this install's doing, and what was removed for it (lines
-# "shortcut<TAB>path" and "run<TAB>name<TAB>command"): an Ollama this install installed (.ollama-by-install: nothing
-# is set for the user then), and an Ollama that was there before whose start with Windows the person's yes removed
-# (.ollama-autostart-by-install). uninstall.ps1 puts back what they list; update.ps1 keeps them.
 $OllamaMarker = Join-Path $Root '.ollama-by-install'
 $AutostartMarker = Join-Path $Root '.ollama-autostart-by-install'
+# The values 1.x set them to: a variable that has another value now is the person's and stays.
+$KvCacheValue = 'q8_0'
+$CacheRamValue = '0'
+# The person's no to removing an Ollama that was there before 1.x's install: the question is not asked again (the
+# file says when). update.ps1 keeps it; uninstall.ps1 deletes it with the folder's other files.
+$KeptMarker = Join-Path $Root '.ollama-kept-by-install'
+# The record of the servers TASlation started (taslation/llama_server.py RECORD_FILE, in the data folder): a server
+# left over from a run that ended badly holds files of the engine folder, which an update cannot replace then.
+$EngineRecord = 'engine-started.json'
 $StepCount = 7
 $script:StepNo = 0
 $script:Warnings = New-Object System.Collections.Generic.List[string]
-# What the end says when TASlation cannot translate yet, when a step knows why better than "run install.cmd again"
-$script:NotReady = $null
 $script:LastCommand = $null
-$script:OwnServer = $null  # the ollama serve this run started (Start-OwnOllama), until it is stopped again
+$script:OwnServer = $null  # the ollama serve the migration started for `ollama rm` (Start-OwnOllama), until it stops
 # Whether this folder was installed before this run (its Start-menu shortcut is there): what a stop says of it
 $script:WasInstalled = $false
 
@@ -299,7 +332,7 @@ function T([string]$Text) {
 # What a reader need not see; a dry run shows it. A failure shows the command that failed (Stop-Install).
 function Write-Detail([string]$Text) { if ($DryRun) { Write-Host "  detail: $Text" -ForegroundColor DarkGray } }
 function Exit-Install([int]$Code) {
-    Stop-OwnOllama -Quiet  # a stop in the middle of the import leaves no server of the run's own running
+    Stop-OwnOllama  # a stop in the middle of the migration leaves no Ollama server of the run's own running
     if ($script:ConsoleEncoding) { try { [Console]::OutputEncoding = $script:ConsoleEncoding } catch { } }
     Pop-Location
     exit $Code
@@ -689,13 +722,23 @@ function Save-UpdateCheck([string]$File, [string]$Value) {
     return ($r.Code -eq 0)
 }
 
-# The translator model a language needs (as taslation.translate.models.model_for_language decides).
+# The translation model a language needs (as taslation.translate.models.model_for_language decides), with where its
+# file is kept under the models folder and its size (models.py's size_bytes, which the file must have).
 function Get-Translator([string]$Language) {
     $key = (($Language -split '\s+') | Where-Object { $_ }) -join ' '
     if (($QwenLanguages -contains $key) -or -not ($PlamoLanguages -contains $key)) {
-        return [pscustomobject]@{ Kind = 'qwen'; Name = $QwenName; Shown = 'Qwen3.5 4B'; GB = $SizeLlm }
+        return [pscustomobject]@{ Kind = 'qwen'; Name = $QwenName; Shown = 'Qwen3.5 4B'; GB = $SizeQwen
+                                  Folder = $QwenFolder; File = $QwenFile; Bytes = $QwenBytes }
     }
-    return [pscustomobject]@{ Kind = 'plamo'; Name = $PlamoName; Shown = 'PLaMo 3 Translate 2B'; GB = $SizePlamo }
+    return [pscustomobject]@{ Kind = 'plamo'; Name = $PlamoName; Shown = 'PLaMo 3 Translate 2B'; GB = $SizePlamo
+                              Folder = $PlamoFolder; File = $PlamoFile; Bytes = $PlamoBytes }
+}
+
+# Whether *Model*'s file is in place under *ModelsDir* with its size (as models.model_file finds it: a file of
+# another size is a download that broke, which setup_models.py takes up again).
+function Test-ModelFile([string]$ModelsDir, $Model) {
+    $path = Join-Path (Join-Path (Join-Path $ModelsDir $TranslatorsDir) $Model.Folder) $Model.File
+    try { return ((Get-Item -LiteralPath $path -ErrorAction Stop).Length -eq $Model.Bytes) } catch { return $false }
 }
 
 function Get-ModelsDir {
@@ -936,6 +979,106 @@ function Get-ShortcutTarget {
     try { return (New-Object -ComObject WScript.Shell).CreateShortcut($ShortcutPath).TargetPath } catch { return $null }
 }
 
+# ---------------------------------------------------------------- the translation program
+# engine-pin.json (setup_models.read_engine_pin reads the same file): the release (tag) and, by variant, its files with
+# their sizes; $null when it is missing or cannot be read.
+function Read-EnginePin {
+    try {
+        $pin = Get-Content -LiteralPath $EnginePin -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $pin.tag -or -not $pin.variants) { return $null }
+        return $pin
+    } catch { return $null }
+}
+
+# The files of *Variant* the pin names (file, bytes, sha256); none for a variant it does not have.
+function Get-EngineFiles($Pin, [string]$Variant) {
+    $files = $Pin.variants.PSObject.Properties | Where-Object { $_.Name -eq $Variant } | Select-Object -First 1
+    if ($null -eq $files) { return @() }
+    return @($files.Value)
+}
+
+# What the engine folder holds: Exe (llama-server.exe is at its top, as setup_models.py puts it), Tag and Variant (its
+# stamp, empty without one) and Current: the pinned release in *Variant*, or its CUDA build where the CPU build is
+# wanted (that one runs on the processor too, as a CUDA build of PyTorch does, and is kept).
+function Get-EngineState($Pin, [string]$Variant) {
+    $state = [pscustomobject]@{ Exe = $false; Tag = ''; Variant = ''; Current = $false }
+    $state.Exe = Test-Path -LiteralPath (Join-Path $EngineDir $EngineExe) -PathType Leaf
+    try {
+        $stamp = Get-Content -LiteralPath (Join-Path $EngineDir $EngineStamp) -Raw -Encoding UTF8 | ConvertFrom-Json
+        $state.Tag = [string]$stamp.tag
+        $state.Variant = [string]$stamp.variant
+    } catch { }
+    $state.Current = $state.Exe -and $state.Tag -eq [string]$Pin.tag -and
+                     ($state.Variant -eq $Variant -or ($Variant -eq 'cpu' -and $state.Variant -eq 'cuda'))
+    return $state
+}
+
+# The processes that run a program in *Folder* (the translation program: TASlation's server, or one a TASlation that
+# ended badly left running).
+function Get-FolderProcesses([string]$Folder) {
+    $prefix = [IO.Path]::GetFullPath($Folder).TrimEnd('\') + '\'
+    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+    })
+}
+
+# The running process *Id* as TASlation's record names one: Process, Path (its program) and Started (when it started,
+# a FILETIME in UTC, as taslation/llama_server.py takes it from Windows); $null when no process runs under that number
+# or it cannot be asked.
+function Get-ProcessInfo([long]$Id) {
+    if ($Id -le 0) { return $null }
+    try {
+        $p = Get-Process -Id $Id -ErrorAction Stop
+        return [pscustomobject]@{ Process = $p; Path = [string]$p.Path; Started = [long]$p.StartTime.ToFileTimeUtc() }
+    } catch { return $null }
+}
+
+# Whether *Entry* of the record (pid and started) is a process that still runs: the same number and the same start
+# (a number is reused once its process has ended).
+function Test-StillRuns($Entry) {
+    try {
+        $info = Get-ProcessInfo ([long]$Entry.pid)
+        return ($null -ne $info -and $info.Started -eq [long]$Entry.started)
+    } catch { return $false }
+}
+
+# The servers of the translation program that TASlation started and left running (a TASlation that crashed, or one
+# whose end could not stop them; $EngineRecord in the data folder), stopped as TASlation itself stops them
+# (taslation/llama_server.py): only while each is still the process that was started (its number, program and start)
+# and no TASlation that used it still runs. The record goes when none of its servers runs any more. Whether a server
+# of the record still runs.
+function Stop-LeftEngines {
+    $path = Join-Path (Get-StateDir) $EngineRecord
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    $record = $null
+    try { $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $false }
+    $running = $false
+    foreach ($server in @($record.servers)) {
+        if ($null -eq $server) { continue }
+        $info = $null
+        try { $info = Get-ProcessInfo ([long]$server.pid) } catch { $info = $null }
+        $same = $false
+        try { $same = ($null -ne $info -and $info.Started -eq [long]$server.started -and $info.Path -ieq [string]$server.exe) } catch { $same = $false }
+        if (-not $same) { continue }
+        $users = @()
+        try { $users = @($server.users | Where-Object { $_ -and (Test-StillRuns $_) }) } catch { $users = @() }
+        if ($users.Count -gt 0) { $running = $true; continue }
+        Stop-ProcessTree $info.Process
+        if (Get-ProcessInfo ([long]$server.pid)) { $running = $true } else { Write-Detail "stopped the translation program TASlation left running (process $($server.pid))" }
+    }
+    if (-not $running) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+    return $running
+}
+
+# A process this run started ended with the processes it started (taskkill /T, as Ollama's own uninstaller ends
+# Ollama's), while it is still that process (the object holds it: its number cannot be reused meanwhile).
+function Stop-ProcessTree($Process) {
+    if ($null -eq $Process -or $Process.HasExited) { return }
+    $null = & "$env:SystemRoot\System32\taskkill.exe" /PID $Process.Id /T /F 2>&1
+    try { $null = $Process.WaitForExit(5000) } catch { }
+}
+
+# ---------------------------------------------------------------- the migration from TASlation 1.x (Ollama)
 function Find-OllamaExe {
     $cmd = Get-Command ollama -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
@@ -989,148 +1132,62 @@ function Test-HasModel([object[]]$Installed, [string]$Name) {
     return $false
 }
 
+# The record of the translation models (taslation/translator_install.py RECORD_FILE, in the data folder): the models
+# TASlation 1.x installed into Ollama are the names of its table "installed" (none without the record or the table).
+function Get-RecordedModels {
+    $path = Join-Path (Get-StateDir) 'translator_models.json'
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    try {
+        $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $record.installed) { return @() }
+        return @($record.installed.PSObject.Properties | ForEach-Object { $_.Name })
+    } catch { return @() }
+}
+
+# The record without *Name* in its table "installed" (the model is gone from Ollama), written back as UTF-8 without a
+# byte order mark, as Python reads it; the table goes with its last name.
+function Remove-RecordedModel([string]$Name) {
+    $path = Join-Path (Get-StateDir) 'translator_models.json'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    try {
+        $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $record.installed) { return }
+        $record.installed.PSObject.Properties.Remove($Name)
+        if (@($record.installed.PSObject.Properties).Count -eq 0) { $record.PSObject.Properties.Remove('installed') }
+        [IO.File]::WriteAllText($path, ($record | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+    } catch { Write-Detail "the record of the translation models could not be written: $_" }
+}
+
+# TASlation's own models in Ollama, which the migration removes: PLaMo (a name only TASlation gives) and the ones its
+# record says 1.x installed; a model of the same name that 1.x did not install is the person's and stays. *Listed*:
+# what Ollama has (its server's list, or its model folder's).
+function Get-OurOllamaModels([object[]]$Listed) {
+    $ours = @()
+    foreach ($name in @(@($PlamoName) + @(Get-RecordedModels) | Select-Object -Unique)) {
+        if ($name -and (Test-HasModel $Listed $name)) { $ours += $name }
+    }
+    return $ours
+}
+
 function Get-UserEnv([string]$Name) { return [Environment]::GetEnvironmentVariable($Name, 'User') }
 function Set-UserEnv([string]$Name, [string]$Value) { [Environment]::SetEnvironmentVariable($Name, $Value, 'User') }
 
-# The processes of the Ollama in *Folder*: its app, its server and the model's processes (llama-server, in lib\ollama).
-function Get-OllamaProcesses([string]$Folder) {
-    $prefix = [IO.Path]::GetFullPath($Folder).TrimEnd('\') + '\'
-    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
-    })
-}
-
-# This Ollama's own processes stopped; whether there were any.
-function Stop-OllamaProcesses([string]$Folder) {
-    $running = @(Get-OllamaProcesses $Folder)
-    if ($running.Count -eq 0) { return $false }
-    $running | Stop-Process -Force -ErrorAction SilentlyContinue
-    return $true
-}
-
-# A process this run started ended with the processes it started (taskkill /T, as Ollama's own uninstaller ends
-# Ollama's), while it is still that process (the object holds it: its number cannot be reused meanwhile).
-function Stop-ProcessTree($Process) {
-    if ($null -eq $Process -or $Process.HasExited) { return }
-    $null = & "$env:SystemRoot\System32\taskkill.exe" /PID $Process.Id /T /F 2>&1
-    try { $null = $Process.WaitForExit(5000) } catch { }
-}
-
-# Where a shortcut points; $null when it cannot be read.
-function Get-LinkTarget([string]$Path) {
-    try { return (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath } catch { return $null }
-}
-
-# The values of the Run key (name and command), which Windows runs at sign-in.
-function Get-RunValues {
-    try { $key = Get-Item -LiteralPath $RunKey -ErrorAction Stop } catch { return }
-    foreach ($name in @($key.GetValueNames())) {
-        if ($name) { [pscustomobject]@{ Name = $name; Data = [string]$key.GetValue($name) } }
+# A variable TASlation 1.x's install set for this user (its *Marker* says so) cleared while it still has 1.x's *Value*;
+# one changed since is the person's and stays. The marker goes either way.
+function Clear-OldSetting([string]$Marker, [string]$Name, [string]$Value) {
+    if (-not (Test-Path -LiteralPath $Marker)) { return }
+    $now = Get-UserEnv $Name
+    if ($DryRun) {
+        if ($now -eq $Value) { Write-Plan "clear $Name=$Value for this user, and delete $Marker" } else { Write-Plan "delete $Marker (${Name} is not ${Value}: left as it is)" }
+        return
     }
-}
-function Remove-RunValue([string]$Name) { Remove-ItemProperty -LiteralPath $RunKey -Name $Name -ErrorAction Stop }
-
-# How the Ollama in *Folder* starts with Windows: each shortcut in the Startup folder that points into its folder
-# (Ollama's app makes Ollama.lnk there when it first starts) and each value of the Run key that runs a program of it;
-# Kind 'shortcut' (Name: the shortcut's path) or 'run' (Name, Data: the value). Nothing of another program.
-function Get-OllamaAutostart([string]$Folder) {
-    if (-not $Folder) { return }
-    $ollamaHome = [IO.Path]::GetFullPath($Folder).TrimEnd('\')
-    if ($StartupFolder -and (Test-Path -LiteralPath $StartupFolder)) {
-        foreach ($link in @(Get-ChildItem -LiteralPath $StartupFolder -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
-            $target = Get-LinkTarget $link.FullName
-            if ($target -and $target.StartsWith($ollamaHome + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                [pscustomobject]@{ Kind = 'shortcut'; Name = $link.FullName; Data = $target }
-            }
-        }
+    if ($now -eq $Value) {
+        Set-UserEnv $Name $null
+        Write-Ok ((T 'cleared {0}={1}, which TASlation 1.x had set for Ollama') -f $Name, $Value)
+    } elseif ($now) {
+        Write-Detail "$Name is $now, not ${Value}: it is yours and stays"
     }
-    foreach ($value in @(Get-RunValues)) {
-        if ($value.Data -and $value.Data.IndexOf($ollamaHome + '\', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            [pscustomobject]@{ Kind = 'run'; Name = $value.Name; Data = $value.Data }
-        }
-    }
-}
-
-# Ollama's start with Windows (*Entries*, from Get-OllamaAutostart) removed, each written into *Marker* (a line
-# "shortcut<TAB>path<TAB>target" or "run<TAB>name<TAB>command", after the line *About* when the marker is new) before
-# it goes, so that uninstall.ps1 can put it back. Whether all went.
-function Remove-OllamaAutostart($Entries, [string]$Marker, [string]$About) {
-    $all = $true
-    if (-not (Test-Path -LiteralPath $Marker)) {
-        try { Set-Content -LiteralPath $Marker -Value $About -Encoding UTF8 } catch { Write-Detail "no marker: $_" }
-    }
-    foreach ($entry in @($Entries)) {
-        try {
-            if ($entry.Kind -eq 'shortcut') {
-                Add-Content -LiteralPath $Marker -Value "shortcut`t$($entry.Name)`t$($entry.Data)" -Encoding UTF8
-                Remove-Item -LiteralPath $entry.Name -Force -ErrorAction Stop
-            } else {
-                Add-Content -LiteralPath $Marker -Value "run`t$($entry.Name)`t$($entry.Data)" -Encoding UTF8
-                Remove-RunValue $entry.Name
-            }
-            Write-Detail "removed: $($entry.Kind) $($entry.Name)"
-        } catch {
-            $all = $false
-            Write-Detail "not removed: $($entry.Kind) $($entry.Name): $_"
-        }
-    }
-    return $all
-}
-
-# An Ollama this run installed (winget): Ollama's installer starts its app as its last step, and the app's first start
-# makes Ollama start with Windows (it makes the shortcut on its first start only, so that a person who deletes it is
-# respected). The app is given up to $OllamaFirstRunWaitS seconds to get through that first start, and a moment to
-# write it down, then everything of this Ollama that runs is stopped and its start with Windows removed; the marker
-# says so. Nothing of it runs afterwards: TASlation starts the server itself.
-function Set-OllamaForTaslation([string]$Exe) {
-    $folder = Split-Path -Parent $Exe
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt $OllamaFirstRunWaitS -and @(Get-OllamaAutostart $folder).Count -eq 0 -and
-           @(Get-OllamaProcesses $folder).Count -gt 0) {
-        Start-Sleep -Milliseconds 500
-    }
-    if (@(Get-OllamaAutostart $folder).Count -gt 0) { Start-Sleep -Seconds 2 }
-    if (Stop-OllamaProcesses $folder) { Write-Detail 'stopped what Ollama''s installer started' }
-    $about = "Ollama was installed for TASlation by install.ps1 on $(Get-Date -Format 'yyyy-MM-dd'): it does not start with Windows."
-    $null = Remove-OllamaAutostart @(Get-OllamaAutostart $folder) $OllamaMarker $about
-    Write-Ok (T 'Ollama was installed for TASlation: it does not start with Windows; TASlation starts it when it translates and stops it when it ends.')
-    Write-Info (T 'To use Ollama yourself, start it from the Start menu.')
-}
-
-# The two settings below are made for this user (Set-UserEnv) and in this process, whose environment the Ollama that
-# Restart-Ollama starts inherits; an Ollama started later (the tray app at sign-in, ollama serve from a new window)
-# inherits the user's. Each leaves its marker first, so that an uninstall clears only what an install set.
-function Set-KvCache {
-    Write-Info 'This GPU has 6 GB or less, so Ollama is set to use less of its memory, and Ollama restarts.'
-    try { Set-Content -LiteralPath $KvMarker -Value 'q8_0' -Encoding Ascii } catch { Write-Detail "no marker: $_" }
-    Set-UserEnv 'OLLAMA_KV_CACHE_TYPE' 'q8_0'
-    $env:OLLAMA_KV_CACHE_TYPE = 'q8_0'
-}
-
-# Ollama 0.40 runs a model in llama.cpp's server, which keeps a cache of earlier prompts in RAM, up to 8 GiB unless
-# told otherwise (--cache-ram; LLAMA_ARG_CACHE_RAM when the command line does not say, and Ollama's does not). In a
-# whole-book run of 100 pages on the development machine (GPU) the translator's server grew to 9.8 GB working set
-# (11.9 GB committed) with it, and stayed at 1.7 GB (3.8 GB) with 0, no cache; a line took 0.37 s both ways. Without
-# the GPU (16 pages) the server peaked at 7.4 GB with it and 4.0 GB without, and a line took 1.51 s with it and 1.63 s
-# without: one request found an earlier prompt in the cache. The installer trades those 8 % for 3.3 GB of RAM
-# (docs/OFFLINE_VERIFICATION.md, "Ollama's prompt cache in RAM").
-function Set-CacheRam {
-    Write-Info (T 'Ollama is set to keep no cache of earlier requests in RAM (LLAMA_ARG_CACHE_RAM=0 for this Windows user), and Ollama restarts.')
-    Write-Info (T 'Otherwise Ollama keeps up to 8 GB of RAM for that cache. In TASlation''s measurements it made translation no faster with a GPU, and about 8 % faster without one.')
-    Write-Info (T 'It applies to the Ollama this user runs, and to any other program of this user that reads llama.cpp''s LLAMA_ARG_* settings.')
-    Write-Info (T 'To undo it: uninstall.cmd clears it, or delete LLAMA_ARG_CACHE_RAM in "Edit environment variables for your account" (search the Start menu for that).')
-    try { Set-Content -LiteralPath $CacheRamMarker -Value '0' -Encoding Ascii } catch { Write-Detail "no marker: $_" }
-    Set-UserEnv 'LLAMA_ARG_CACHE_RAM' '0'
-    $env:LLAMA_ARG_CACHE_RAM = '0'
-}
-
-# Ollama stopped and started again, once for both settings, so that its server reads them (Start-OllamaServer). What
-# came of it: 'not running' when no Ollama of this folder ran (it reads them when it starts), else what
-# Start-OllamaServer says: 'running', 'app' or 'serve' when the server answers again, '' when it does not.
-function Restart-Ollama([string]$OllamaPath) {
-    if (-not (Stop-OllamaProcesses (Split-Path -Parent $OllamaPath))) { return 'not running' }
-    Start-Sleep -Seconds 1
-    return (Start-OllamaServer $OllamaPath)
+    Remove-Item -LiteralPath $Marker -Force -ErrorAction SilentlyContinue
 }
 
 # Whether Ollama's server answers within $OllamaStartWaitS seconds of being started. The time counts, not the tries:
@@ -1144,76 +1201,192 @@ function Wait-OllamaServer {
     return $false
 }
 
-# Ollama's server started again after Restart-Ollama stopped an Ollama that was there before and ran: Ollama's own
-# app first (the tray icon, which runs the server), as Ollama starts at sign-in; when no server answers after it (on
-# the install check's runner, a fresh Windows, the app ran and no server came up), `ollama serve` itself in a hidden
-# window, which runs until the person signs out. How the server answers: 'running' (it did already), 'app' or
-# 'serve'; '' when it does not answer either way.
-function Start-OllamaServer([string]$Exe) {
-    if (Test-OllamaServer) { return 'running' }
-    Write-Info (T 'Starting Ollama.')
-    $app = Join-Path (Split-Path $Exe -Parent) 'ollama app.exe'
-    if (Test-Path -LiteralPath $app) {
-        try { Start-Process -FilePath $app | Out-Null } catch { Write-Detail "Ollama's app did not start: $_" }
-        if (Wait-OllamaServer) {
-            Write-Ok (T 'Ollama started, with its app')
-            return 'app'
-        }
-        Write-Info ((T 'Ollama''s app did not bring its server up within {0} seconds: the server is started by itself (ollama serve, in a hidden window).') -f $OllamaStartWaitS)
-    }
-    try {
-        Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
-    } catch {
-        Write-Detail "ollama serve did not start: $_"
-        return ''
-    }
-    if (Wait-OllamaServer) {
-        Write-Ok (T 'Ollama started, as ollama serve in a hidden window (it runs until you sign out)')
-        return 'serve'
-    }
-    return ''
-}
-
 # `ollama serve` itself in a hidden window (never Ollama's app: its first start would make Ollama start with Windows);
-# the process, $null when it did not start. With -NoCloud it is told not to use Ollama's cloud features
-# (OLLAMA_NO_CLOUD=1, in this process's environment for the start alone, which the server inherits): without it,
-# Ollama's server asks ollama.com by itself (its model recommendations, at its start and every few hours).
-function Start-HiddenServe([string]$Exe, [switch]$NoCloud) {
+# the process, $null when it did not start. It is told not to use Ollama's cloud features (OLLAMA_NO_CLOUD=1, in this
+# process's environment for the start alone, which the server inherits): without it, Ollama's server asks ollama.com
+# by itself at its start.
+function Start-HiddenServe([string]$Exe) {
     $before = $env:OLLAMA_NO_CLOUD
     try {
-        if ($NoCloud) { $env:OLLAMA_NO_CLOUD = '1' }
+        $env:OLLAMA_NO_CLOUD = '1'
         return (Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru)
     } catch {
         Write-Detail "ollama serve did not start: $_"
         return $null
     } finally {
-        if ($NoCloud) { $env:OLLAMA_NO_CLOUD = $before }
+        $env:OLLAMA_NO_CLOUD = $before
     }
 }
 
-# Ollama's server for this run's import of the translation model, when it does not answer: started by this run
-# (Start-HiddenServe) and stopped again once the run no longer needs it (Stop-OwnOllama), so that the run leaves
-# Ollama as it found it. 'running' when it answered already, 'serve' when it answers now, '' when it does not.
-# -NoCloud: PLaMo's import, which asks Ollama's library for nothing (Qwen's `ollama pull` gets a server without it:
-# a pull was never tried with OLLAMA_NO_CLOUD set).
-function Start-OwnOllama([string]$Exe, [switch]$NoCloud) {
-    if (Test-OllamaServer) { return 'running' }
-    Write-Info (T 'Starting Ollama for the installation; it is stopped again at the end.')
-    $script:OwnServer = Start-HiddenServe $Exe -NoCloud:$NoCloud
-    if ($null -ne $script:OwnServer -and (Wait-OllamaServer)) {
-        Write-Ok (T 'Ollama started (ollama serve, in a hidden window)')
-        return 'serve'
-    }
-    Stop-OwnOllama -Quiet
-    return ''
+# Ollama's server for `ollama rm`, when it does not answer (the ollama command would start Ollama's app instead):
+# started by this run (Start-HiddenServe) and stopped again once the models are removed (Stop-OwnOllama), so that the
+# run leaves Ollama as it found it. Whether the server answers.
+function Start-OwnOllama([string]$Exe) {
+    if (Test-OllamaServer) { return $true }
+    Write-Info (T 'Starting Ollama to remove TASlation''s models from it; it is stopped again afterwards.')
+    $script:OwnServer = Start-HiddenServe $Exe
+    if ($null -ne $script:OwnServer -and (Wait-OllamaServer)) { return $true }
+    Stop-OwnOllama
+    return $false
 }
 
-# The server Start-OwnOllama started, stopped with the model's processes it started; nothing when it started none.
-function Stop-OwnOllama([switch]$Quiet) {
+# The server Start-OwnOllama started, stopped with the processes it started; nothing when it started none.
+function Stop-OwnOllama {
     if ($null -eq $script:OwnServer) { return }
     Stop-ProcessTree $script:OwnServer
     $script:OwnServer = $null
-    if (-not $Quiet) { Write-Ok (T 'Ollama, started for the installation, is stopped again') }
+}
+
+# The values of the Run key (name and command), which Windows runs at sign-in.
+function Get-RunValues {
+    try { $key = Get-Item -LiteralPath $RunKey -ErrorAction Stop } catch { return }
+    foreach ($name in @($key.GetValueNames())) {
+        if ($name) { [pscustomobject]@{ Name = $name; Data = [string]$key.GetValue($name) } }
+    }
+}
+function Set-RunValue([string]$Name, [string]$Data) {
+    if (-not (Test-Path -LiteralPath $RunKey)) { $null = New-Item -Path $RunKey -Force }
+    Set-ItemProperty -LiteralPath $RunKey -Name $Name -Value $Data -ErrorAction Stop
+}
+
+# What 1.x's install removed of Ollama's start with Windows, as $AutostartMarker lists it: Kind 'shortcut' (Name: the
+# shortcut's path, Data: what it pointed to) or 'run' (Name, Data: the Run key's value). Nothing without the marker.
+function Read-AutostartMarker {
+    if (-not (Test-Path -LiteralPath $AutostartMarker)) { return }
+    foreach ($line in @(Get-Content -LiteralPath $AutostartMarker -Encoding UTF8)) {
+        $parts = @($line -split "`t")
+        if ($parts.Count -ge 2 -and $parts[0] -eq 'shortcut') {
+            $target = ''
+            if ($parts.Count -ge 3) { $target = $parts[2] }
+            [pscustomobject]@{ Kind = 'shortcut'; Name = $parts[1]; Data = $target }
+        } elseif ($parts.Count -ge 3 -and $parts[0] -eq 'run') {
+            [pscustomobject]@{ Kind = 'run'; Name = $parts[1]; Data = ($parts[2..($parts.Count - 1)] -join "`t") }
+        }
+    }
+}
+
+# One shortcut of Ollama's start with Windows put back at *Path*: a copy of the one Ollama's app itself copies there
+# (lib\Ollama.lnk beside the app), else a shortcut to *App*. Whether it is there now.
+function Restore-OllamaShortcut([string]$Path, [string]$App) {
+    if (Test-Path -LiteralPath $Path) { return $true }
+    if (-not $App) { return $false }
+    try {
+        $template = Join-Path (Split-Path -Parent $App) 'lib\Ollama.lnk'
+        if (Test-Path -LiteralPath $template) {
+            Copy-Item -LiteralPath $template -Destination $Path -ErrorAction Stop
+        } else {
+            $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+            $lnk.TargetPath = $App
+            $lnk.WorkingDirectory = (Split-Path -Parent $App)
+            $lnk.Save()
+        }
+        return (Test-Path -LiteralPath $Path)
+    } catch { return $false }
+}
+
+# An Ollama that stays starts with Windows again as it did before 1.x's install removed that after the person's yes
+# ($AutostartMarker): each shortcut and Run value the marker lists is put back, unless something is there under its
+# name now. The marker goes once all is back.
+function Restore-OllamaAutostart([string]$OllamaExe) {
+    $before = @(Read-AutostartMarker)
+    if ($before.Count -eq 0) {
+        if (-not $DryRun) { Remove-Item -LiteralPath $AutostartMarker -Force -ErrorAction SilentlyContinue }
+        return
+    }
+    if ($DryRun) {
+        foreach ($entry in $before) { Write-Plan "put back Ollama's start with Windows: $($entry.Kind) $($entry.Name)" }
+        return
+    }
+    $app = Join-Path (Split-Path -Parent $OllamaExe) 'ollama app.exe'
+    if (-not (Test-Path -LiteralPath $app)) { $app = $null }
+    $all = $true
+    $names = @(Get-RunValues | ForEach-Object { $_.Name })
+    foreach ($entry in $before) {
+        if ($entry.Kind -eq 'shortcut') {
+            $target = $entry.Data
+            if (-not $target -or -not (Test-Path -LiteralPath $target)) { $target = $app }
+            if (-not (Restore-OllamaShortcut $entry.Name $target)) { $all = $false }
+        } elseif ($names -notcontains $entry.Name) {
+            try { Set-RunValue $entry.Name $entry.Data } catch { $all = $false }
+        }
+    }
+    if ($all) {
+        Write-Ok (T 'Ollama starts with Windows again, as it did before TASlation 1.x''s install')
+        Remove-Item -LiteralPath $AutostartMarker -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Warn (T 'Ollama''s start with Windows, which TASlation 1.x''s install had removed, could not be put back. To have Ollama start with Windows again: press Win+R, type shell:startup, and put a shortcut to "ollama app.exe" (in Ollama''s folder) there.')
+    }
+}
+
+# The move from TASlation 1.x, which translated through Ollama, once the translation program and model are in place:
+# * TASlation's own models (*OurModels*: Get-OurOllamaModels) removed from Ollama with `ollama rm`, through the Ollama
+#   installed (its server started for that when it does not answer, and stopped again); a model that is not removed
+#   is said, and the run goes on;
+# * the variables 1.x set for this user cleared, each only while it still has 1.x's value (Clear-OldSetting);
+# * Ollama uninstalled with winget when 1.x's install installed it ($OllamaMarker) or after the person's yes
+#   (*RemoveOllama*); an Ollama that stays gets its start with Windows back (Restore-OllamaAutostart), and after the
+#   person's no (*KeepOllama*) $KeptMarker keeps the question from coming again.
+# Ollama's model folder itself is never deleted here.
+function Invoke-Migration([string]$OllamaExe, [string[]]$OurModels, [bool]$RemoveOllama, [bool]$KeepOllama) {
+    $ollamaOurs = Test-Path -LiteralPath $OllamaMarker
+    if ($OurModels.Count -gt 0 -and $OllamaExe) {
+        if ($DryRun) {
+            foreach ($name in $OurModels) { Write-Plan "ollama rm $name (with ollama serve started in a hidden window first when nothing answers, and stopped again)" }
+        } else {
+            $answers = Start-OwnOllama $OllamaExe
+            foreach ($name in $OurModels) {
+                $code = 1
+                if ($answers) { $code = (Invoke-Captured $OllamaExe @('rm', $name)).Code }
+                if ($code -eq 0) {
+                    Write-Ok ((T 'removed TASlation''s model {0} from Ollama') -f $name)
+                    Remove-RecordedModel $name
+                } elseif (-not $answers) {
+                    Write-Warn ((T 'TASlation''s model {0} could not be removed from Ollama: Ollama''s server did not answer. To remove it yourself: ollama rm {0}') -f $name)
+                } else {
+                    Write-Warn ((T 'TASlation''s model {0} could not be removed from Ollama (exit code {1}). To remove it yourself: ollama rm {0}') -f $name, $code)
+                }
+            }
+            Stop-OwnOllama  # the run leaves Ollama as it found it
+        }
+    } elseif ($OurModels.Count -gt 0) {
+        Write-Info ((T 'Ollama is not installed any more; TASlation''s models in its model folder ({0}) can be deleted by hand.') -f $OllamaStore)
+    }
+    Clear-OldSetting $KvMarker 'OLLAMA_KV_CACHE_TYPE' $KvCacheValue
+    Clear-OldSetting $CacheRamMarker 'LLAMA_ARG_CACHE_RAM' $CacheRamValue
+    if (-not $OllamaExe) {
+        # (it went meanwhile: nothing of it is left to undo)
+        if (-not $DryRun) { foreach ($m in @($OllamaMarker, $AutostartMarker)) { Remove-Item -LiteralPath $m -Force -ErrorAction SilentlyContinue } }
+        return
+    }
+    if ($ollamaOurs -or $RemoveOllama) {
+        if ($DryRun) {
+            Write-Plan ('winget ' + ($OllamaUninstallArgs -join ' ') + ", then delete $OllamaMarker and $AutostartMarker")
+            return
+        }
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        if (-not $winget) {
+            Write-Warn (T 'Ollama could not be uninstalled: winget is not available. Remove it in Settings > Apps > Installed apps.')
+            return
+        }
+        Write-Info (T 'Uninstalling Ollama.')
+        $code = Invoke-Console $winget.Source $OllamaUninstallArgs
+        if ($code -eq 0) {
+            Write-Ok (T 'Ollama uninstalled')
+            foreach ($m in @($OllamaMarker, $AutostartMarker)) { Remove-Item -LiteralPath $m -Force -ErrorAction SilentlyContinue }
+        } else {
+            Write-Warn ((T 'Ollama could not be uninstalled (winget''s exit code {0}). Remove it in Settings > Apps > Installed apps, or run install.cmd again.') -f $code)
+        }
+        return
+    }
+    Restore-OllamaAutostart $OllamaExe
+    if ($KeepOllama) {
+        if ($DryRun) {
+            Write-Plan "write $KeptMarker (the question about Ollama is not asked again)"
+        } else {
+            $about = "Ollama was kept by the person's no to install.ps1's question on $(Get-Date -Format 'yyyy-MM-dd'): not asked again."
+            try { Set-Content -LiteralPath $KeptMarker -Value $about -Encoding UTF8 } catch { Write-Detail "no marker: $_" }
+        }
+    }
 }
 
 function Get-FreeGB([string]$Path) {
@@ -1336,7 +1509,7 @@ if (@('off', 'daily') -contains $updateSet) {
 # the run here with nothing done (Stop-Declined). An install from before the three keeps reading with the one it has,
 # so there a no only leaves the other two out. -Yes does not agree: a licence takes a person (an automated check's
 # variable is that person's agreement: Get-LicenceConsent). Every other no after which TASlation could not work
-# (Python, Ollama, the translation model and PLaMo's licence) stops the run the same way, before any download.
+# (Python, the translation model and PLaMo's licence) stops the run the same way, before any download.
 $models = Get-ModelsDir
 $ocrReady = Test-OcrModel $models.Path
 if (-not $ocrReady) {
@@ -1372,9 +1545,7 @@ if (-not $ocrReady) {
 
 # The GPU, and the PyTorch the program files get for it (Get-TorchPlan): no question, but said before any download.
 $gpu = Get-NvidiaGpu
-$gpuMemoryMb = 0
 if ($gpu) {
-    $gpuMemoryMb = $gpu.MemoryMb
     $shown = $gpu.Name
     if ($gpu.MemoryMb) { $shown += ", $($gpu.MemoryMb) MiB" }
     if ($gpu.DriverText) { $shown += ", driver $($gpu.DriverText)" }
@@ -1439,39 +1610,53 @@ if (Test-Path -LiteralPath $VenvPy) {
     }
 }
 
-# what is already there
-$ollamaExe = Find-OllamaExe
-$model = Get-Translator $language.Name
-$installedModels = $null
-if ($ollamaExe) {
-    $installedModels = Get-OllamaModels
-    # an Ollama that does not run (TASlation starts it when it translates) is not started for a look: its model
-    # folder says what it has
-    if ($null -eq $installedModels) { $installedModels = @(Get-StoredModels) }
+# what is already there: the translation program and the translation model
+$pin = Read-EnginePin
+if ($null -eq $pin) {
+    Stop-Install "engine-pin.json, which names the translation program to install, is missing or cannot be read. Unpack the whole ZIP of TASlation again and run install.cmd."
 }
-$modelPresent = ($null -ne $installedModels) -and (Test-HasModel $installedModels $model.Name)
-
-$wantOllama = $false
-$wantModel = $false
-$plamoAgreedWhere = 'install'  # where the agreement to PLaMo's licence was given, as setup_models.py records it
-if (-not $ollamaExe) {
-    Write-Info (T 'Ollama runs the translation model on this computer. TASlation needs it to translate.')
-    if (-not $winget) {
-        Write-Info ((T 'Ollama cannot be installed from here. Install it from {0} and run install.cmd again.') -f $OllamaPage)
-    } else {
-        Write-Info (T 'It is installed with winget, the package manager of Windows: a Y also accepts the terms winget shows for it.')
-        $wantOllama = Confirm-Choice (T 'Install Ollama now (about 3 GB)?') $true
-        if (-not $wantOllama) {
-            Stop-Declined (T 'Installation stopped: TASlation cannot translate without Ollama.') (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
+# the CUDA build with an NVIDIA GPU (on a driver too old for it, the translation program runs on the processor, which
+# the final check says), else the CPU build
+$engineVariant = 'cpu'
+if ($gpu) { $engineVariant = 'cuda' }
+$engineFiles = @(Get-EngineFiles $pin $engineVariant)
+if ($engineFiles.Count -eq 0) { Stop-Install "engine-pin.json names no $engineVariant build of the translation program. Unpack the whole ZIP of TASlation again." }
+$engineDownloadGB = [math]::Round((($engineFiles | Measure-Object -Property bytes -Sum).Sum) / 1e9, 2)
+$engine = Get-EngineState $pin $engineVariant
+$engineShown = "llama.cpp $($pin.tag), $engineVariant"
+if ($engine.Current) {
+    Write-Ok "translation program found (llama.cpp $($engine.Tag), $($engine.Variant))"
+} else {
+    if ($engine.Exe) {
+        Write-Info ((T 'The translation program is replaced by the one this version names ({0}).') -f $engineShown)
+        Write-Detail "the engine folder holds llama.cpp $($engine.Tag) ($($engine.Variant))"
+    }
+    Write-Info ((T 'The translation program (llama.cpp''s server, MIT licence) is downloaded from llama.cpp''s releases on GitHub: {0}, about {1:N2} GB.') -f $engineShown, $engineDownloadGB)
+    # a server of it that runs holds its files: one TASlation left running goes, one that TASlation uses stops the run
+    if ($engine.Exe -and @(Get-FolderProcesses $EngineDir).Count -gt 0) {
+        if ($DryRun) {
+            Write-Plan "stop the translation program TASlation left running ($EngineDir), or stop here while TASlation uses it"
+        } else {
+            $null = Stop-LeftEngines
+            if (@(Get-FolderProcesses $EngineDir).Count -gt 0) {
+                Stop-Install "the translation program in $EngineDir is running (TASlation uses it). Close TASlation and run install.cmd again."
+            }
         }
     }
 }
-if (($ollamaExe -or $wantOllama) -and -not $modelPresent -and $model.Kind -eq 'qwen') {
-    $wantModel = Confirm-Choice ((T 'Download the translation model {0} for {1} now (about 3.3 GB)?') -f $model.Name, $language.Name) $true
+$model = Get-Translator $language.Name
+$modelPresent = Test-ModelFile $models.Path $model
+
+$wantModel = $false
+$plamoAgreedWhere = 'install'  # where the agreement to PLaMo's licence was given, as setup_models.py records it
+if ($modelPresent) {
+    Write-Ok "translation model $($model.Shown) found"
+} elseif ($model.Kind -eq 'qwen') {
+    $wantModel = Confirm-Choice ((T 'Download the translation model {0} for {1} now (about {2:N1} GB)?') -f $model.Shown, $language.Name, $model.GB) $true
     if (-not $wantModel) {
-        Stop-Declined ((T 'Installation stopped: TASlation cannot translate into {0} without the translation model {1}.') -f $language.Name, $model.Name) (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
+        Stop-Declined ((T 'Installation stopped: TASlation cannot translate into {0} without the translation model {1}.') -f $language.Name, $model.Shown) (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
     }
-} elseif (($ollamaExe -or $wantOllama) -and -not $modelPresent) {
+} else {
     # PLaMo's licence takes a person, as the OCR models' does (or an automated check's variable: Get-LicenceConsent); a
     # no stops the run as the OCR models' does: TASlation cannot translate without it.
     Write-Host ''
@@ -1509,20 +1694,44 @@ if (($ollamaExe -or $wantOllama) -and -not $modelPresent -and $model.Kind -eq 'q
         Stop-Declined ((T 'Installation stopped: TASlation cannot translate into {0} without PLaMo.') -f $language.Name) (T 'Nothing was installed. To agree later, run install.cmd again.')
     }
 }
-# An Ollama that starts with Windows runs from every sign-in, used or not: a person may have TASlation start it only
-# when it translates (default no: their Ollama may serve other programs too; -Yes never answers it).
-$ollamaAutostart = @()
-if ($ollamaExe) { $ollamaAutostart = @(Get-OllamaAutostart (Split-Path -Parent $ollamaExe)) }
-$stopAutostart = $false
-if ($ollamaAutostart.Count -gt 0) {
+
+# TASlation 1.x translated through Ollama (Invoke-Migration moves such an installation over in step 6): what of it is
+# here. Ollama's server is not started for a look (its model folder says what it has), and only TASlation's own
+# models count (Get-OurOllamaModels).
+$ollamaExe = Find-OllamaExe
+$oldModels = @()
+if ($ollamaExe) {
+    $listed = Get-OllamaModels
+    if ($null -eq $listed) { $listed = @(Get-StoredModels) }
+    $oldModels = @(Get-OurOllamaModels $listed)
+} else {
+    $oldModels = @(Get-OurOllamaModels @(Get-StoredModels))
+}
+$oldMarkers = @(@($KvMarker, $CacheRamMarker, $OllamaMarker, $AutostartMarker) | Where-Object { Test-Path -LiteralPath $_ })
+$migrate = ($oldModels.Count -gt 0) -or ($oldMarkers.Count -gt 0)
+$removeOllama = $false
+$keepOllama = $false
+if ($migrate) {
     Write-Host ''
-    Write-Info (T 'Ollama starts with Windows on this computer. If you use Ollama only for TASlation, TASlation can start it only when it translates.')
-    $stopAutostart = Confirm-Choice (T 'Stop Ollama from starting with Windows?') -PersonOnly
+    Write-Info (T 'TASlation 1.x translated through Ollama. This version has its own translation program and does not use Ollama.')
+    if ($oldModels.Count -gt 0) {
+        Write-Info ((T 'TASlation''s own models are removed from Ollama ({0}); your other models stay.') -f ($oldModels -join ', '))
+    }
+    if ($ollamaExe -and (Test-Path -LiteralPath $OllamaMarker)) {
+        Write-Info (T 'Ollama was installed by TASlation''s install for TASlation alone, and is uninstalled (winget uninstall Ollama.Ollama).')
+    } elseif ($ollamaExe -and (Test-Path -LiteralPath $KeptMarker)) {
+        Write-Detail "Ollama stays: a person said no to its removal before ($KeptMarker)"
+    } elseif ($ollamaExe) {
+        Write-Info (T 'Ollama was on this computer before TASlation''s install, and other programs may use it.')
+        Write-Info (T 'Its uninstaller (winget uninstall Ollama.Ollama) may also delete the models in Ollama''s model folder.')
+        $removeOllama = Confirm-Choice (T 'Uninstall Ollama too?') -PersonOnly
+        # a person's no is kept (the question does not come again); a run without one asked nobody
+        $keepOllama = (-not $removeOllama) -and $Interactive -and -not $Yes -and -not $DryRun
+    }
 }
 
 # 2. disk ------------------------------------------------------------------
 Write-Step (T 'Disk space')
-$ollamaModelsDir = $OllamaStore
 # the GPU build in place of the CPU build's torch; pip keeps its download in the temporary folder while it installs
 $venvGB = $SizeVenvCpu
 $venvWhat = 'program files'
@@ -1531,11 +1740,13 @@ if ($gpuDownload) {
     $venvGB = [math]::Round($SizeVenvCpu - $TorchCpuUnpackedGB + $torchPlan.Cuda.UnpackedGB, 1)
     $venvWhat = 'program files, GPU build'
 }
+# the translation program unpacked (an estimate: $EngineUnpackedFactor times its download)
+$engineGB = [math]::Round($engineDownloadGB * $EngineUnpackedFactor, 1)
 $parts = @(
     [pscustomobject]@{ What = $venvWhat; GB = $venvGB; Where = $Venv; Present = ($torch.Kind -ne 'none' -and -not $gpuDownload); Wanted = $true },
     [pscustomobject]@{ What = 'reading model and fonts'; GB = $SizeModels; Where = $models.Path; Present = $ocrReady; Wanted = $true },
-    [pscustomobject]@{ What = 'Ollama'; GB = $SizeOllama; Where = (Join-Path $env:LOCALAPPDATA 'Programs\Ollama'); Present = [bool]$ollamaExe; Wanted = $wantOllama },
-    [pscustomobject]@{ What = "translation model $($model.Shown)"; GB = $model.GB; Where = $ollamaModelsDir; Present = $modelPresent; Wanted = $wantModel }
+    [pscustomobject]@{ What = "translation program ($engineShown)"; GB = $engineGB; Where = $EngineDir; Present = $engine.Current; Wanted = $true },
+    [pscustomobject]@{ What = "translation model $($model.Shown)"; GB = $model.GB; Where = (Join-Path $models.Path $TranslatorsDir); Present = $modelPresent; Wanted = $wantModel }
 )
 if ($wantPython) {
     $parts += [pscustomobject]@{ What = 'Python 3.13'; GB = $SizePython; Where = (Split-Path $PythonUserExe -Parent); Present = $false; Wanted = $true }
@@ -1557,11 +1768,14 @@ foreach ($p in $parts) {
         $need[$d].GB += $p.GB
     }
 }
-if ($wantModel -and -not $modelPresent -and $model.Kind -eq 'plamo') {
-    # its download waits in the models folder until Ollama has its copy
-    $d = Get-DriveName $models.Path
-    if (-not $need.ContainsKey($d)) { $need[$d] = [pscustomobject]@{ GB = 0.0; Path = $models.Path } }
-    $need[$d].GB += $SizePlamo
+if (-not $engine.Current) {
+    # the translation program's downloads wait beside this folder until they are unpacked (and what comes down is its
+    # download, not the size unpacked)
+    $d = Get-DriveName $Root
+    if (-not $need.ContainsKey($d)) { $need[$d] = [pscustomobject]@{ GB = 0.0; Path = $Root } }
+    $need[$d].GB += $engineDownloadGB
+    $downloadGB += $engineDownloadGB - $engineGB
+    Write-Detail "its downloads wait in $(Join-Path $Root $EngineWork[0]) until they are unpacked into $(Join-Path $Root $EngineWork[1])"
 }
 if ($gpuDownload) {
     $temp = [IO.Path]::GetTempPath()
@@ -1713,141 +1927,80 @@ if ($DryRun) {
     Write-Ok 'reading model and fonts ready'
 }
 
-# 6. Ollama ----------------------------------------------------------------
-Write-Step (T 'Ollama and the translation model')
-# an Ollama this install installed (now or in an earlier run): TASlation starts it, and gives it its settings itself
-$ollamaOurs = Test-Path -LiteralPath $OllamaMarker
-if ($wantOllama) {
-    $wingetArgs = $OllamaWingetArgs
-    if ($DryRun) {
-        Write-Plan ('winget ' + ($wingetArgs -join ' '))
-        Write-Plan "stop what Ollama's installer starts, remove Ollama's start with Windows, and write $OllamaMarker"
-        $ollamaOurs = $true
-    } else {
-        Write-Info 'Installing Ollama.'
-        Invoke-Attempts {
-            $wingetCode = Invoke-Console $winget.Source $wingetArgs
-            $script:ollamaExe = Find-OllamaExe
-            if ($script:ollamaExe) { return $null }
-            return (New-Failure ((T 'Ollama did not install (winget''s exit code {0})') -f $wingetCode))
-        }
-        Write-Ok 'Ollama installed'
-        Set-OllamaForTaslation $ollamaExe
-        $ollamaOurs = $true
-    }
-} elseif ($ollamaExe) {
-    Write-Ok 'Ollama found'
-    Write-Detail $ollamaExe
+# 6. the translation program and the translation model, then the move from 1.x ------------------------------------
+Write-Step (T 'The translation program and the translation model')
+# setup_models.py --engine: the release engine-pin.json names, checked against its sizes and SHA-256 before anything
+# is unpacked, put in place as the engine folder only when complete; with --keep-partial its downloads stay after a
+# failure (not after a refusal), and the next attempt, or the next run, goes on from there. In the run after
+# update.cmd, the translation program it replaces goes to .previous\engine (update.cmd -Back puts it back), when the
+# update kept the earlier version's files there.
+$engineArgs = @('-u', $setup, '--engine', $engineVariant, '--brief', '--keep-partial')
+if ($FromUpdate -and (Test-Path -LiteralPath $PreviousNote) -and -not (Test-Path -LiteralPath $PreviousEngine)) {
+    $engineArgs += @('--engine-keep', $PreviousEngine)
+}
+if ($engine.Current) {
+    Write-Ok "translation program already there (llama.cpp $($engine.Tag), $($engine.Variant))"
+} elseif ($DryRun) {
+    Write-Plan ('python ' + ($engineArgs -join ' '))
 } else {
-    Write-Info (T 'Ollama is not installed. To add it, run install.cmd again.')
-}
-# the person's yes to the question about Ollama's start with Windows (an Ollama that was there before, or one whose
-# app made it start with Windows again)
-if ($stopAutostart) {
-    $marker = $AutostartMarker
-    if ($ollamaOurs) { $marker = $OllamaMarker }
-    if ($DryRun) {
-        Write-Plan "remove Ollama's start with Windows and write $marker"
-    } else {
-        $running = @(Get-OllamaProcesses (Split-Path -Parent $ollamaExe)).Count -gt 0
-        $about = "Ollama's start with Windows was removed by install.ps1 on $(Get-Date -Format 'yyyy-MM-dd'), after a yes."
-        if (Remove-OllamaAutostart $ollamaAutostart $marker $about) {
-            Write-Ok (T 'Ollama no longer starts with Windows: TASlation starts it when it translates and stops it when it ends.')
-            if ($running) { Write-Info (T 'The Ollama running now keeps running until you quit it or sign out.') }
-        } else {
-            Write-Warn (T 'Ollama''s start with Windows could not be removed. Run install.cmd again.')
-        }
+    Invoke-Attempts {
+        $setupCode = Invoke-Console $VenvPy $engineArgs
+        if ($setupCode -eq 0) { return $null }
+        # the release this version names is gone: a newer TASlation names another
+        if ($setupCode -eq $RefusedCode) { return (New-Failure (T 'the translation program did not download') -Refused) }
+        return (New-Failure ((T 'the translation program did not install (exit code {0})') -f $setupCode))
     }
+    Write-Ok "translation program ready ($engineShown)"
 }
-# setup_models.py installs it and writes down that TASlation did (so that only it is ever removed again); with
-# --keep-partial the part of PLaMo's file it downloaded stays after a failure (not after a refusal), and its next
-# attempt, or the next run, goes on from there. A no to the model or its licence stopped the run among the questions,
-# and so did an Ollama that did not install: here the model is wanted wherever Ollama is.
-$translatorArgs = @('-u', $setup, '--translator-for', $language.Name, '--brief')
+# setup_models.py --translator-for: the model's file, checked against its size and SHA-256, in models\translators; it
+# writes down that TASlation installed it (so that only it is ever removed again). A no to the model or its licence
+# stopped the run among the questions: here it is wanted when it is missing.
+$translatorArgs = @('-u', $setup, '--translator-for', $language.Name, '--brief', '--keep-partial')
 if ($model.Kind -eq 'plamo') { $translatorArgs += @('--plamo-agreed', $plamoAgreedWhere) }
-$translatorThere = $false
 if ($modelPresent) {
     Write-Ok "$($model.Shown) is already there"
 } elseif ($wantModel -and $DryRun) {
-    Write-Plan ('start ollama serve in a hidden window when nothing answers, then: python ' + ($translatorArgs -join ' ') +
-                ' --ollama-exe OLLAMA --keep-partial, then stop the server it started')
-} elseif ($wantModel -and $ollamaExe) {
+    Write-Plan ('python ' + ($translatorArgs -join ' '))
+} elseif ($wantModel) {
     Invoke-Attempts {
-        if (-not (Start-OwnOllama $ollamaExe -NoCloud:($model.Kind -eq 'plamo'))) {
-            return (New-Failure (T 'Ollama did not start, so the translation model could not be installed') (T 'Start Ollama from the Start menu, or restart the PC.'))
-        }
-        $listedNow = Get-OllamaModels
-        if ($null -ne $listedNow -and (Test-HasModel $listedNow $model.Name)) { $script:translatorThere = $true; return $null }
-        $setupCode = Invoke-Console $VenvPy ($translatorArgs + @('--ollama-exe', $ollamaExe, '--keep-partial'))
+        $setupCode = Invoke-Console $VenvPy $translatorArgs
         if ($setupCode -eq 0) { return $null }
         # the file this version names is gone: a newer TASlation names the current one
         if ($setupCode -eq $RefusedCode) { return (New-Failure (T 'the translation model did not install') -Refused) }
         return (New-Failure ((T 'the translation model did not install (exit code {0})') -f $setupCode))
     }
-    if ($translatorThere) { Write-Ok "$($model.Shown) is already there" } else { Write-Ok "$($model.Shown) installed" }
+    Write-Ok "$($model.Shown) installed"
 }
-Stop-OwnOllama  # the run leaves Ollama as it found it: a server it started for the import goes again
 Write-Detail "translation model $($model.Name) for $($language.Name) (the language from $($language.Source))"
-# Ollama's two settings, for an Ollama that was there before only (TASlation gives the server it starts both itself),
-# each only where its variable is set neither for this user nor in this process (a value there is the person's, and
-# stays without a word), then one restart for both.
-$ollamaThere = $ollamaExe -and -not $ollamaOurs
-if ($ollamaOurs) {
-    Write-Detail 'Ollama was installed for TASlation: the server TASlation starts gets LLAMA_ARG_CACHE_RAM and OLLAMA_KV_CACHE_TYPE from it; nothing is set for this user'
-}
-$ollamaSet = New-Object System.Collections.Generic.List[string]
-# a GPU of 6 GB or less holds the model's whole context only with a quantized KV cache (about 4 times the speed)
-if ($ollamaThere -and $gpuMemoryMb -gt 0 -and $gpuMemoryMb -le 6144 -and -not $env:OLLAMA_KV_CACHE_TYPE -and -not (Get-UserEnv 'OLLAMA_KV_CACHE_TYPE')) {
-    if ($DryRun) {
-        Write-Plan "set OLLAMA_KV_CACHE_TYPE=q8_0 for this user (and write $KvMarker)"
-    } else {
-        Set-KvCache
-    }
-    $ollamaSet.Add('Ollama set up for this GPU')
-}
-# every computer: no prompt cache of up to 8 GiB in RAM (Set-CacheRam)
-if ($ollamaThere -and -not $env:LLAMA_ARG_CACHE_RAM -and -not (Get-UserEnv 'LLAMA_ARG_CACHE_RAM')) {
-    if ($DryRun) {
-        Write-Plan "set LLAMA_ARG_CACHE_RAM=0 for this user (and write $CacheRamMarker)"
-        Write-Detail 'so that Ollama keeps no cache of earlier requests in RAM, up to 8 GB otherwise; uninstall.cmd clears it'
-    } else {
-        Set-CacheRam
-    }
-    $ollamaSet.Add((T 'Ollama keeps no cache of earlier requests in RAM'))
-} elseif ($ollamaThere) {
-    $cacheRam = $env:LLAMA_ARG_CACHE_RAM
-    if (-not $cacheRam) { $cacheRam = Get-UserEnv 'LLAMA_ARG_CACHE_RAM' }
-    Write-Detail "LLAMA_ARG_CACHE_RAM is set already ($cacheRam); left as it is"
-}
-if ($ollamaSet.Count -gt 0) {
-    if ($DryRun) {
-        Write-Plan 'start Ollama again if it is running (once), so that it reads what was set'
-    } else {
-        # an "ok" only when the server answers again (or no Ollama ran: it reads them when it starts)
-        if (Restart-Ollama $ollamaExe) {
-            foreach ($done in $ollamaSet) { Write-Ok $done }
-        } else {
-            Write-Warn (T 'Ollama was stopped to read its new settings and did not start again. Start Ollama from the Start menu, or restart the PC: the settings are saved and apply from its next start.')
-            if (-not $script:NotReady) { $script:NotReady = (T 'TASlation cannot translate yet: Ollama does not run. Start Ollama from the Start menu (or restart the PC), then run install.cmd again.') }
-        }
-    }
-}
+# TASlation 1.x's Ollama, its models and its settings, once the new translation program and model are in place
+if ($migrate) { Invoke-Migration $ollamaExe $oldModels $removeOllama $keepOllama }
 
 # 7. check and shortcut ----------------------------------------------------
 Write-Step (T 'Final check')
 $canTranslate = $false
 if ($DryRun) {
-    Write-Plan 'run .venv\Scripts\python -m taslation doctor (it starts Ollama for its check when nothing answers, and stops it again)'
+    Write-Plan 'run .venv\Scripts\python -m taslation doctor (it starts the translation program for its check, and stops it again)'
 } else {
     $r = Invoke-Captured $VenvPy @('-m', 'taslation', 'doctor')
     $canTranslate = ($r.Code -eq 0)
     if ($canTranslate) {
         Write-Ok 'ready'
     } else {
-        $missing = @($r.Out | Where-Object { $_ -cmatch 'MISSING|NOT INSTALLED|Ollama' -and $_ -cnotmatch 'Ollama: reachable' })
+        # doctor's lines on what is missing (taslation/cli.py: ENGINE_MISSING, MODEL_MISSING_HOW, "it did not start")
+        $missing = @($r.Out | Where-Object { $_ -cmatch 'MISSING|NOT INSTALLED|it did not start:|Translation program: error' })
         if ($missing.Count -eq 0) { $missing = $r.Out }  # a crash: the details are all there is
         Write-Info (T 'Not ready yet:')
         foreach ($line in $missing) { Write-Info "  $($line.Trim())" }
+    }
+    # the CUDA build that could not use the GPU (doctor: "the GPU could not be used: <the CUDA error line>"): TASlation
+    # translates on the processor meanwhile; said once, with what helps
+    $gpuLine = @($r.Out | Where-Object { $_ -cmatch '^\s*the GPU could not be used:' }) | Select-Object -First 1
+    if ($gpuLine) {
+        Write-Host ''
+        Write-Host ('  ' + (T 'The translation program could not use the GPU:')) -ForegroundColor Yellow
+        Write-Host ('    ' + ($gpuLine.Trim() -replace '^the GPU could not be used:\s*', '')) -ForegroundColor Yellow
+        Write-Host ('  ' + (T 'The NVIDIA graphics driver may be too old for it. Until then TASlation translates on the processor, which is slower.')) -ForegroundColor Yellow
+        Write-Host ('  ' + (T 'Updating the NVIDIA graphics driver lets it use the GPU; run install.cmd again afterwards to check.')) -ForegroundColor Yellow
     }
 }
 $hasShortcut = (Get-ShortcutTarget) -ieq $VenvPyw
@@ -1874,11 +2027,10 @@ if ($hasShortcut) {
 }
 
 # A run that gets here ends with 0, also when TASlation cannot translate yet (what is done is kept: the final check
-# finds something missing, or Ollama could not be installed from here); its last line then says so, after the warnings
+# finds something missing, or the translation program does not start); its last line then says so, after the warnings
 # too. A run that stopped never gets here: a no among the questions, a refused download or one that still failed after
 # its attempts ended it with its own last lines (Stop-Declined, Stop-Refused, Stop-Install).
-$notReady = $script:NotReady
-if (-not $notReady) { $notReady = (T 'TASlation cannot translate yet: run install.cmd again.') }
+$notReady = (T 'TASlation cannot translate yet: run install.cmd again.')
 Write-Host ''
 if ($DryRun) {
     Write-Host 'Dry run finished; nothing was changed.' -ForegroundColor Cyan

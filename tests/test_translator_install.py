@@ -152,6 +152,8 @@ def test_install_ps1_shows_the_same_revision_and_knows_the_refusal_s_exit_code()
     assert f"$RefusedCode = {ti.REFUSED}" in install
     # a run stopped at a no ends as a stop that left nothing behind does
     assert f"$DeclinedCode = {ti.CANCELLED}" in install
+    # the translation program's and the model's downloads both go on from where an attempt broke off
+    assert install.count("'--brief', '--keep-partial')") == 2
 
 
 # ---- the install

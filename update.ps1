@@ -28,9 +28,12 @@ It finds the new copy in the ZIP or the folder (at the top or one folder down,
 as in GitHub's ZIP), shows both versions and dates and asks once. Before it
 copies the new files over these, it keeps the files they replace or delete in
 the folder .previous, with a note of their version and of the files the update
-adds: one earlier version only, which the next update replaces. update.cmd
--Back puts it back. What is yours stays: taslation.toml, the folders .venv and
-models and the files install.ps1 leaves here are never copied over, and your
+adds: one earlier version only, which the next update replaces. When the
+installation that follows replaces the translation program (the new version
+names another release of llama.cpp in engine-pin.json), the one it replaces is
+kept there too, as .previous\engine. update.cmd -Back puts it all back. What is
+yours stays: taslation.toml, the folders .venv, models and engine and the
+files install.ps1 leaves here are never copied over, and your
 data folder (~/.taslation, or TASLATION_STATE_DIR) is not touched. The program
 folder taslation\ is made the same as the new one (a file the new version no
 longer has goes); nothing else is deleted. A ZIP is unpacked into a temporary
@@ -81,8 +84,9 @@ versions): it is not asked again. install.ps1's own questions still are.
 
 .PARAMETER Back
 Go back to the version kept in .previous by the last update: its files are put
-back and the files that update added are deleted. What the installation added
-to .venv stays.
+back, and its translation program when the installation after the update
+replaced it, and the files that update added are deleted. What the
+installation added to .venv stays.
 #>
 [CmdletBinding()]
 param(
@@ -106,14 +110,23 @@ $VenvPy = Join-Path $Venv 'Scripts\python.exe'
 $VenvPyw = Join-Path $Venv 'Scripts\pythonw.exe'
 $CheckScript = Join-Path $Root 'check_update.py'
 $Interactive = (-not [Console]::IsInputRedirected) -and [Environment]::UserInteractive
-# Never copied over (at the top of the folder): the person's settings, what install.ps1 made, the clone's own history
-# and the repository's checks (.github: GitHub's ZIP leaves it out, a clone has it), the earlier version kept.
-$KeptNames = @('taslation.toml', '.venv', 'models', '.git', '.github', '.kv-cache-by-install', '.cache-ram-by-install',
-               '.ollama-by-install', '.ollama-autostart-by-install', '.previous')
-# The files an update replaces or deletes, kept for -Back (one earlier version), and the note of that version.
+# Never copied over (at the top of the folder): the person's settings, what install.ps1 made (the program files, the
+# models, the translation program and the folders it is fetched and unpacked in, the notes of what TASlation 1.x's
+# install did for Ollama, which the next install.ps1 run undoes, and of the person's answer about Ollama), the clone's
+# own history and the repository's checks (.github: GitHub's ZIP leaves it out, a clone has it), the earlier version
+# kept. A copy that is itself an installation (given as the new copy) brings none of its own.
+$KeptNames = @('taslation.toml', '.venv', 'models', 'engine', '.engine-download', '.engine-new', '.engine-old', '.git',
+               '.github', '.kv-cache-by-install', '.cache-ram-by-install', '.ollama-by-install',
+               '.ollama-autostart-by-install', '.ollama-kept-by-install', '.previous')
+# The files an update replaces or deletes, kept for -Back (one earlier version), and the note of that version; the
+# translation program the install after the update replaces is kept beside them (install.ps1 puts it there when it
+# replaces it), and -Back puts it back.
 $Previous = Join-Path $Root '.previous'
 $PreviousFiles = Join-Path $Previous 'files'
 $PreviousNote = Join-Path $Previous 'previous-version.txt'
+$PreviousEngine = Join-Path $Previous 'engine'
+$EngineDir = Join-Path $Root 'engine'
+$EngineAside = Join-Path $Root '.engine-old'
 $IsClone = Test-Path -LiteralPath (Join-Path $Root '.git')
 $WaitForS = 60  # how long -WaitFor waits for TASlation to close
 $StartWatchS = 10  # how long a TASlation started again is watched for an end at once
@@ -510,6 +523,8 @@ function Invoke-Back {
     Write-Info "this one: $($now.Text)"
     Write-Info "kept:     $($note.Version), kept on $($note.Kept) before the update to $($note.To)"
     Write-Info ("{0} files to put back; {1} files that update added to delete." -f $kept.Count, $added.Count)
+    $engineBack = Test-Path -LiteralPath (Join-Path $PreviousEngine 'llama-server.exe') -PathType Leaf
+    if ($engineBack) { Write-Info 'The translation program that update replaced is put back too.' }
     Write-Info 'Kept as they are: taslation.toml, .venv (what the newer version installed into it stays), models and your data folder.'
     if (-not $Confirmed -and -not (Confirm-Choice "Go back to TASlation $($note.Version)?" $true)) {
         Write-Host ''
@@ -519,6 +534,7 @@ function Invoke-Back {
     if ($DryRun) {
         foreach ($rel in ($kept.Keys | Sort-Object)) { Write-Plan "put back $rel" }
         foreach ($rel in $added) { Write-Plan "delete $rel" }
+        if ($engineBack) { Write-Plan "put back the translation program kept in $PreviousEngine as $EngineDir" }
         Write-Plan 'remove the folder .previous'
         if ($Restart) { Write-Plan 'start TASlation again: .venv\Scripts\pythonw.exe -m taslation gui' }
         Write-Host ''
@@ -536,6 +552,21 @@ function Invoke-Back {
         }
         foreach ($rel in $added) { Remove-Item -LiteralPath (Join-Path $Root $rel) -Force }
         Remove-EmptyFolders $added
+        # the translation program: the newer one moved aside first (back in place when the kept one cannot take it),
+        # then deleted
+        if ($engineBack) {
+            if (Test-Path -LiteralPath $EngineAside) { Remove-Item -LiteralPath $EngineAside -Recurse -Force }
+            $aside = $false
+            if (Test-Path -LiteralPath $EngineDir) { Move-Item -LiteralPath $EngineDir -Destination $EngineAside; $aside = $true }
+            try {
+                Move-Item -LiteralPath $PreviousEngine -Destination $EngineDir
+            } catch {
+                if ($aside) { Move-Item -LiteralPath $EngineAside -Destination $EngineDir }
+                throw
+            }
+            if ($aside) { Remove-Item -LiteralPath $EngineAside -Recurse -Force -ErrorAction SilentlyContinue }
+            Write-Ok 'translation program put back'
+        }
     } catch {
         Write-Host "  error: $($_.Exception.Message)" -ForegroundColor Red
         Write-Host "  $done files were put back before it stopped; .previous is kept. Close what uses this folder and run update.cmd -Back again." -ForegroundColor Red

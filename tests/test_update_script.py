@@ -46,7 +46,7 @@ def _write(path: Path, text: str) -> Path:
 
 def _installed(tmp: Path) -> Path:
     """An installed folder with a space in its name: this checkout's update scripts, an old program, the person's
-    taslation.toml, .venv, models and the install's markers."""
+    taslation.toml, .venv, models, the translation program (engine) and the install's markers."""
     here = tmp / "TASlation here"
     for name in ("update.ps1", "update.cmd"):
         _write(here / name, "")
@@ -59,6 +59,7 @@ def _installed(tmp: Path) -> Path:
     _write(here / "taslation.toml", "min_font_size = 10\n")
     _write(here / ".venv" / "Scripts" / "python.exe", "not a real python")
     _write(here / "models" / "fonts" / "OFL.txt", "licence")
+    _write(here / "engine" / "llama-server.exe", "old engine")
     _write(here / ".kv-cache-by-install", "q8_0")
     _write(here / ".cache-ram-by-install", "0")
     _write(here / "README.md", "old readme\n")
@@ -83,6 +84,7 @@ def _new_copy(tmp: Path, top: str | None = "taslation-main") -> Path:
     _write(new / "README.md", "new readme\n")
     _write(new / "taslation.toml", "min_font_size = 99\n")  # (another person's: never copied)
     _write(new / "models" / "should-not-come.txt", "x")
+    _write(new / "engine" / "llama-server.exe", "another install's")  # (install.ps1's to replace, never update's)
     _write(new / ".kv-cache-by-install", "another install's")  # (markers of the folder it was copied from)
     _write(new / ".cache-ram-by-install", "another install's")
     _write(new / ".github" / "workflows" / "install-check.yml", "x")  # (a clone's: the repository's checks)
@@ -127,6 +129,7 @@ def _updated(here: Path) -> None:
     assert (here / "README.md").read_text() == "new readme\n" and 'version = "0.2.0"' in (here / "pyproject.toml").read_text()
     assert (here / "taslation.toml").read_text() == "min_font_size = 10\n"
     assert (here / ".venv" / "Scripts" / "python.exe").read_text() == "not a real python"
+    assert (here / "engine" / "llama-server.exe").read_text() == "old engine"
     assert (here / "models" / "fonts" / "OFL.txt").is_file() and not (here / "models" / "should-not-come.txt").exists()
     assert (here / ".kv-cache-by-install").read_text() == "q8_0" and (here / "my notes.txt").is_file()
     assert (here / ".cache-ram-by-install").read_text() == "0"
@@ -360,6 +363,35 @@ def test_back_puts_the_earlier_version_back_and_removes_what_the_update_added(tm
     assert "What the newer version's installation added to .venv stays." in out
     again = _run(here / "update.ps1", "-Back", "-Yes", env=_env(tmp_path))
     assert again.returncode == 1 and "no earlier version is kept here" in again.stdout
+
+
+def test_back_puts_back_the_translation_program_the_installation_after_the_update_replaced(tmp_path):
+    here = _installed(tmp_path)
+    assert _run(here / "update.ps1", "-From", str(_new_copy(tmp_path)), "-Yes", env=_env(tmp_path)).returncode == 3
+    # what install.ps1's run after an update leaves when it replaces the translation program (setup_models.py
+    # --engine-keep): the newer one in engine, the one it replaced in .previous/engine
+    (here / "engine").rename(here / ".previous" / "engine")
+    _write(here / "engine" / "llama-server.exe", "newer engine")
+    dry = _run(here / "update.ps1", "-Back", "-DryRun", env=_env(tmp_path))
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+    assert (f"would: put back the translation program kept in {here / '.previous' / 'engine'} as {here / 'engine'}"
+            in dry.stdout)
+    assert (here / "engine" / "llama-server.exe").read_text() == "newer engine"
+    r = _run(here / "update.ps1", "-Back", "-Yes", env=_env(tmp_path))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "The translation program that update replaced is put back too." in r.stdout
+    assert "ok: translation program put back" in r.stdout and "TASlation is back at 0.1.0." in r.stdout
+    assert (here / "engine" / "llama-server.exe").read_text() == "old engine"
+    assert not (here / ".previous").exists() and not (here / ".engine-old").exists()
+
+
+def test_back_without_a_kept_translation_program_leaves_the_one_there(tmp_path):
+    here = _installed(tmp_path)
+    assert _run(here / "update.ps1", "-From", str(_new_copy(tmp_path)), "-Yes", env=_env(tmp_path)).returncode == 3
+    r = _run(here / "update.ps1", "-Back", "-Yes", env=_env(tmp_path))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "translation program" not in r.stdout
+    assert (here / "engine" / "llama-server.exe").read_text() == "old engine"
 
 
 def test_back_in_a_dry_run_lists_and_changes_nothing(tmp_path):

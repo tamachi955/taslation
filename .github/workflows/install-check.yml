@@ -2,7 +2,7 @@
 # installs it (the repository as GitHub's "Download ZIP" gives it, then install.cmd), and then shown to work, one step
 # per fact. Started by hand (Actions > Install check > Run workflow) and once a week by itself: the files the installer
 # downloads are other people's, and one that is changed or withdrawn there (as the translation model's was) stops every
-# new installation until this repository follows. It downloads about 5 GB and takes about half an hour, so it never
+# new installation until this repository follows. It downloads several GB and takes about half an hour, so it never
 # runs on a push or a pull request. GitHub tells the repository's owner by e-mail when the weekly run fails, and stops
 # the weekly runs of a repository without activity for 60 days (Actions then offers to start them again).
 #
@@ -31,9 +31,9 @@ permissions:
 jobs:
   install-check:
     name: Install from scratch and translate a test page
-    # Windows Server 2025, which comes with winget: install.ps1 installs Ollama with it, and Python when it finds none
-    # of 3.11 or newer (the windows-2022 image has no winget). A fixed label rather than windows-latest, so that the
-    # check stays the same until it is changed here. No GPU: the CPU build of PyTorch and the CPU path are checked.
+    # Windows Server 2025, which comes with winget: install.ps1 installs Python with it when it finds none of 3.11 or
+    # newer (the windows-2022 image has no winget). A fixed label rather than windows-latest, so that the check stays
+    # the same until it is changed here. No GPU: the CPU builds of PyTorch and of the translation program are checked.
     runs-on: windows-2025
     timeout-minutes: 90
     defaults:
@@ -63,7 +63,8 @@ jobs:
           Write-Host "Display adapters: $($gpus -join ', ') (nvidia-smi: $(if ($nvidia) { 'yes' } else { 'no' }))"
           Write-Host "Display language: $((Get-UICulture).Name)"
           Write-Host "Session $((Get-Process -Id $PID).SessionId), interactive: $([Environment]::UserInteractive)"
-          # what install.ps1 looks for: winget, a Python of 3.11 or newer (py -3, python), Ollama
+          # what install.ps1 looks for: winget, a Python of 3.11 or newer (py -3, python); and Ollama, which TASlation
+          # 2 does not use (an Ollama here would be one of TASlation 1.x's, which install.ps1 moves away from)
           $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
           $wingetVersion = $null
           if ($winget) { $wingetVersion = "$(& $winget.Source --version 2>&1 | Select-Object -First 1)".Trim() }
@@ -124,16 +125,10 @@ jobs:
                   Add-Content -LiteralPath $env:GITHUB_PATH -Value $apps
                   $route = 'winget (its folder added to the PATH first)'
               } else {
-                  # The precondition made true here, apart from the installer: Ollama from its own installer, for this
-                  # user, as install.ps1 would have had winget do. The installer's winget route is then NOT checked,
-                  # and it uses the runner's Python, since it could not install one.
-                  Write-Host '::warning title=winget::No winget on this runner. Ollama is installed by this workflow with its own installer, so the installer''s winget route is not checked.'
-                  $setup = Join-Path $env:RUNNER_TEMP 'OllamaSetup.exe'
-                  Invoke-WebRequest -Uri 'https://ollama.com/download/OllamaSetup.exe' -OutFile $setup
-                  $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -PassThru
-                  $p.WaitForExit()
-                  Add-Check $step 'Ollama installed by its own installer (no winget)' ([bool](Find-OllamaExe)) "exit code $($p.ExitCode)"
-                  $route = 'none: Ollama installed by the workflow with its own installer'
+                  # Without winget the installer cannot install Python: it uses the runner's, and its winget route is
+                  # then NOT checked (nothing else of the installation needs winget).
+                  Write-Host '::warning title=winget::No winget on this runner. The installer uses the runner''s Python, so its winget route for Python is not checked.'
+                  $route = 'none: the installer uses the runner''s Python'
                   $hide = 'false'
               }
           }
@@ -241,27 +236,12 @@ jobs:
           Add-Check $step 'the OCR licence agreed through TASLATION_AGREE_OCR_LICENCE' ($log.Contains('is agreed to through TASLATION_AGREE_OCR_LICENCE, by whoever set that variable.'))
           Add-Check $step 'the PLaMo licence agreed through TASLATION_AGREE_PLAMO_LICENCE' ($log.Contains('is agreed to through TASLATION_AGREE_PLAMO_LICENCE, by whoever set that variable.'))
           Add-Check $step 'no warning from the installer' (-not ($log -match '(?m)^\d+ warning\(s\):'))
-          # which way Python and Ollama came
+          # which way Python came
           $python = 'not found in the output'
           if ($log -match 'ok: Python (\S+) installed') { $python = "Python $($Matches[1]), installed by the installer with winget" }
           elseif ($log -match 'ok: Python (\S+) found') { $python = "Python $($Matches[1]) of the runner, found by the installer (winget's Python route not used)" }
-          $ollamaRoute = 'not found in the output'
-          $ollamaByInstaller = $log -match 'ok: Ollama installed'
-          if ($ollamaByInstaller) { $ollamaRoute = 'installed by the installer with winget' }
-          elseif ($log -match 'ok: Ollama found') { $ollamaRoute = 'there before the installer ran (installed by this workflow)' }
-          # how the installer brought Ollama's server up for the import of the translation model: ollama serve in a
-          # hidden window, never Ollama's app, and stopped again before its final check
-          $ollamaStart = 'no start line in the output (it answered already)'
-          if ($log -match 'ok: Ollama started \(ollama serve, in a hidden window\)') {
-              $ollamaStart = 'ollama serve in a hidden window, for the import'
-              if ($log -match 'ok: Ollama, started for the installation, is stopped again') { $ollamaStart += ', and stopped again' }
-          }
           Set-Fact 'python_route' $python
-          Set-Fact 'ollama_route' $ollamaRoute
-          Set-Fact 'ollama_start' $ollamaStart
           Write-Host "Python: $python"
-          Write-Host "Ollama: $ollamaRoute"
-          Write-Host "Ollama's server started by: $ollamaStart"
           # what the installer said it would download (its disk step), for the summary
           Set-Fact 'installer_sizes' @($log -split "`r?`n" | Where-Object { $_ -match '^\s+\d+\.\d GB\s+.+\((to download|already there|not now)\)$' } | ForEach-Object { $_.Trim() })
           # the program files
@@ -279,31 +259,43 @@ jobs:
                   $line = @($models | Where-Object { $_.StartsWith("$name ") }) | Select-Object -First 1
                   Add-Check $step "the OCR model $name is complete" ($line -eq "$name complete") "$line"
               }
+              # the translation model for English, as TASlation itself finds it: its file in models\translators, at
+              # the size the program knows (setup_models.py checked its SHA-256 before it put it there)
+              $file = @(& $VenvPy -c "from taslation.config import default_models_dir; from taslation.translate.models import model_for_language, model_path; m = model_for_language('English'); p = model_path(m, default_models_dir()); print(m.id); print(p); print(p.stat().st_size if p.is_file() else -1); print(m.size_bytes)" | ForEach-Object { "$_" })
+              $whole = $file.Count -eq 4 -and $file[0] -eq $TranslatorModel -and $file[2] -eq $file[3]
+              Add-Check $step "the translation model $TranslatorModel is in models\translators, whole" $whole ($file -join ' | ')
           }
-          # Ollama, its model, and its lifetime: an Ollama the installer installs runs only while TASlation needs it.
-          # Nothing here starts it (the ollama command would start Ollama's app when no server answers): the model is
-          # looked for in Ollama's model folder, as the installer looks when Ollama does not run.
+          # the translation program: llama.cpp's server from the release engine-pin.json names, its CPU build (the
+          # runner has no NVIDIA GPU), with the licence files its ZIP carries
+          $pin = Get-Content -LiteralPath (Join-Path $InstallDir 'engine-pin.json') -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          $exe = Join-Path $EngineDir 'llama-server.exe'
+          Add-Check $step 'the translation program engine\llama-server.exe is there' (Test-Path -LiteralPath $exe -PathType Leaf) $exe
+          $stamp = $null
+          try { $stamp = Get-Content -LiteralPath (Join-Path $EngineDir 'engine-installed.json') -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable } catch { $stamp = $null }
+          $built = 'no stamp (engine-installed.json)'
+          if ($stamp) { $built = "llama.cpp $($stamp['tag']), $($stamp['variant'])" }
+          Add-Check $step "it is llama.cpp $($pin['tag']) in its CPU build, the release engine-pin.json names" ($stamp -and $stamp['tag'] -eq $pin['tag'] -and $stamp['variant'] -eq 'cpu') $built
+          Add-Check $step 'the installer says it put it in place' ($log.Contains("ok: translation program ready (llama.cpp $($pin['tag']), cpu)"))
+          $licences = @()
+          if (Test-Path -LiteralPath $EngineDir) {
+              $licences = @(Get-ChildItem -LiteralPath $EngineDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(LICEN[CS]E|COPYING|NOTICE)' } | ForEach-Object { $_.FullName.Substring($EngineDir.Length + 1) })
+          }
+          Write-Host "Licence files in the engine folder: $(if ($licences) { $licences -join ', ' } else { 'none' })"
+          Set-Fact 'engine' ([ordered]@{ built = $built; licence_files = $licences })
+          # TASlation 2 translates without Ollama: the installer installs none and says nothing of it (nothing of
+          # TASlation 1.x is on the runner), and nothing it started runs after it
           $ollama = Find-OllamaExe
-          Add-Check $step 'Ollama is installed' ([bool]$ollama) "$ollama"
-          $stored = @(Get-StoredModels)
-          $listed = @($stored | Where-Object { $_ -eq $TranslatorModel -or $_ -eq "${TranslatorModel}:latest" }).Count -gt 0
-          Add-Check $step "the translation model $TranslatorModel is in Ollama's model folder" $listed ($stored -join ', ')
-          # (the steps after this one look at Ollama's lifetime only for an Ollama the installer installed)
-          $env:OLLAMA_BY_INSTALLER = $(if ($ollamaByInstaller) { 'true' } else { 'false' })
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value "OLLAMA_BY_INSTALLER=$env:OLLAMA_BY_INSTALLER"
-          $left = @(Get-OllamaProcesses)
-          Add-LifetimeCheck $step 'no process of Ollama is left running after the install' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Name) (pid $($_.Id))" }) -join ', ')
-          Add-LifetimeCheck $step 'nothing answers at Ollama''s address after the install' (-not (Test-OllamaAnswers)) $OllamaUrl
-          $autostart = @(Get-OllamaAutostart)
-          Add-LifetimeCheck $step 'Ollama does not start with Windows (no shortcut to it in Startup, no Run value)' ($autostart.Count -eq 0) ($autostart -join ', ')
-          $ourMarker = Join-Path $InstallDir '.ollama-by-install'
-          Add-LifetimeCheck $step 'the marker .ollama-by-install is there (Ollama installed for TASlation)' (Test-Path -LiteralPath $ourMarker)
-          if (Test-Path -LiteralPath $ourMarker) { Get-Content -LiteralPath $ourMarker -Encoding utf8 | ForEach-Object { Write-Host "  | $_" } }
-          # TASlation gives the server it starts LLAMA_ARG_CACHE_RAM itself: nothing is set for the user
+          Add-Check $step 'the installer installed no Ollama' (-not $ollama) "$ollama"
+          Add-Check $step 'the installer says nothing of Ollama' (-not $log.Contains('Ollama'))
+          $left = @(Get-EngineProcesses)
+          Add-Check $step 'no process of the translation program is left running after the install' ($left.Count -eq 0) (Format-Processes $left)
+          $recorded = @(Get-RecordedServers)
+          Add-Check $step 'and no record names a server TASlation started' ($recorded.Count -eq 0) ($recorded -join ', ')
+          # TASlation gives the server it starts everything on its command line: nothing is set for the user
           $cacheRam = Get-UserVariable 'LLAMA_ARG_CACHE_RAM'
-          Add-LifetimeCheck $step 'LLAMA_ARG_CACHE_RAM is not set for this user (HKCU\Environment)' ($null -eq $cacheRam) "value: $(if ($null -ne $cacheRam) { $cacheRam } else { 'not set' })"
-          Add-LifetimeCheck $step 'no marker .cache-ram-by-install' (-not (Test-Path -LiteralPath (Join-Path $InstallDir '.cache-ram-by-install')))
-          Add-Check $step 'no OLLAMA_KV_CACHE_TYPE setting (that one is for a GPU of 6 GB or less)' (-not (Test-Path -LiteralPath (Join-Path $InstallDir '.kv-cache-by-install')))
+          Add-Check $step 'LLAMA_ARG_CACHE_RAM is not set for this user (HKCU\Environment)' ($null -eq $cacheRam) "value: $(if ($null -ne $cacheRam) { $cacheRam } else { 'not set' })"
+          Add-Check $step 'no marker .cache-ram-by-install' (-not (Test-Path -LiteralPath (Join-Path $InstallDir '.cache-ram-by-install')))
+          Add-Check $step 'no marker .kv-cache-by-install' (-not (Test-Path -LiteralPath (Join-Path $InstallDir '.kv-cache-by-install')))
           # the Start-menu shortcut
           $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'TASlation.lnk'
           $lnkOk = $false
@@ -315,11 +307,10 @@ jobs:
           }
           Add-Check $step 'the Start-menu shortcut TASlation starts .venv\Scripts\pythonw.exe -m taslation gui' $lnkOk $lnkDetail
           # what it takes on the disk
-          $ollamaModels = $env:OLLAMA_MODELS
-          if (-not $ollamaModels) { $ollamaModels = Join-Path $env:USERPROFILE '.ollama\models' }
           Set-Fact 'sizes_gb' ([ordered]@{
-              '.venv' = Get-FolderGB (Join-Path $InstallDir '.venv'); 'models (OCR models, fonts)' = Get-FolderGB (Join-Path $InstallDir 'models')
-              'Ollama (program)' = Get-FolderGB $OllamaHome; 'Ollama models' = Get-FolderGB $ollamaModels
+              '.venv' = Get-FolderGB (Join-Path $InstallDir '.venv')
+              'models (OCR models, fonts, translation model)' = Get-FolderGB (Join-Path $InstallDir 'models')
+              'engine (translation program)' = Get-FolderGB $EngineDir
               'Python 3.13 (user install)' = Get-FolderGB (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313') })
           Set-Fact 'drives_after' (Get-Drives)
           Complete-Step $step
@@ -331,22 +322,26 @@ jobs:
           $step = 'taslation doctor'
           Set-Location -LiteralPath $InstallDir
           $env:PYTHONIOENCODING = 'utf-8'
-          # Exit code 0 and "Result: ready" when TASlation can read and translate. Ollama does not run now (the install
-          # left nothing running): doctor starts it for its check, as a translation would, and stops it again.
-          $before = @(Get-OllamaProcesses).Count
+          # Exit code 0 and "Result: ready" when TASlation can read and translate. The translation program does not
+          # run now (the install left nothing running): doctor starts it for its check, as a translation would, and
+          # stops it again.
+          $before = @(Get-EngineProcesses).Count
           $out = @(& $VenvPy -m taslation doctor 2>&1 | ForEach-Object { "$_" })
           $code = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           $out | Set-Content -LiteralPath (Join-Path $CheckDir 'doctor.txt') -Encoding utf8
           Add-Check $step 'taslation doctor says "Result: ready" with exit code 0' ($code -eq 0 -and ($out -contains 'Result: ready')) "exit code $code"
+          Add-Check $step 'doctor finds the translation program in the install folder' ($out -contains "Translation program: $(Join-Path $EngineDir 'llama-server.exe')")
+          $answers = @($out | Where-Object { $_ -match "^\s+answers: '$TranslatorModel' on the processor" })
+          Add-Check $step "the translation model $TranslatorModel answers, on the processor" ($answers.Count -eq 1) "$($answers | ForEach-Object { $_.Trim() })"
           if ($before -eq 0) {
-              Add-Check $step 'doctor says it started Ollama for its check' (@($out | Where-Object { $_ -match '^\s+\(it was not running: it was started for this check, and is stopped again when the check ends\)$' }).Count -eq 1)
+              Add-Check $step 'doctor says it started the translation program for its check' (@($out | Where-Object { $_ -match '^\s+\(it was not running: it was started for this check, and is stopped again when the check ends\)$' }).Count -eq 1)
               Add-Check $step 'doctor says it stopped it again' ($out -contains 'The translation program TASlation started was stopped.')
           } else {
-              Add-Check $step 'doctor says it started Ollama for its check' $null "Ollama ran before doctor ($before process(es))"
+              Add-Check $step 'doctor says it started the translation program for its check' $null "it ran before doctor ($before process(es))"
           }
-          $left = @(Get-OllamaProcesses)
-          Add-LifetimeCheck $step 'no process of Ollama is left running after doctor' (($before -gt 0) -or ($left.Count -eq 0)) (($left | ForEach-Object { "$($_.Name) (pid $($_.Id))" }) -join ', ')
+          $left = @(Get-EngineProcesses)
+          Add-Check $step 'no process of the translation program is left running after doctor' (($before -gt 0) -or ($left.Count -eq 0)) (Format-Processes $left)
           Complete-Step $step
 
       - name: The server TASlation starts gets its prompt cache in RAM and the full window cache
@@ -356,57 +351,22 @@ jobs:
           . .github/install-check/checks.ps1
           $step = 'Prompt cache and window cache'
           Set-Location -LiteralPath $InstallDir
-          # The install sets nothing for the user: TASlation gives the server it starts LLAMA_ARG_CACHE_RAM and
-          # LLAMA_ARG_SWA_FULL itself (taslation/ollama_start.py, server_setup); on this runner, which has no NVIDIA GPU,
-          # ollama_window_cache "auto" gives it the full window cache and 256 MiB of prompt cache. hold-ollama.py starts
-          # Ollama with the installed program's own starter, loads the translation model in it and holds the server
-          # while this step reads the environment of its processes, llama.cpp's server among them (it runs the model,
-          # and reads the variables); then it lets the product stop the server, as a command does at its end. This
-          # step's own environment has neither variable: nothing here passes them on. The server is also told not to
-          # use Ollama's cloud features (OLLAMA_NO_CLOUD=1, ollama_start.server_setup), which this step reads too.
-          Add-LifetimeCheck $step 'no process of Ollama runs before' (@(Get-OllamaProcesses).Count -eq 0)
-          # Ollama's processes: those of its program folder and every process they started, each with its kind (the
-          # app in the tray, the server `ollama serve`, or one that runs a model: llama.cpp's server, wherever it is)
-          # and LLAMA_ARG_CACHE_RAM and LLAMA_ARG_SWA_FULL as it sees them ('' for none, $null when they cannot be
-          # read).
-          function Show-Processes([string]$When) {
-              $all = @(Get-CimInstance -ClassName Win32_Process)
-              $ours = @($all | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($OllamaHome + '\', [StringComparison]::OrdinalIgnoreCase) })
-              do {
-                  $ids = @($ours | ForEach-Object { $_.ProcessId })
-                  # (not the console host Windows gives a console program)
-                  $more = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId -and $_.Name -ine 'conhost.exe' })
-                  $ours += $more
-              } while ($more.Count -gt 0)
-              Write-Host "Ollama's processes $When`:"
-              foreach ($p in $ours) {
-                  $kind = 'other'  # (the app's own helpers, such as the web view its window is drawn with)
-                  if ($p.Name -imatch '^(llama-server|ollama)(\.exe)?$') { $kind = 'model' }
-                  if ($p.Name -ieq 'ollama app.exe') { $kind = 'app' }
-                  elseif ($p.Name -ieq 'ollama.exe' -and "$($p.CommandLine)" -match '\sserve(\s|$)') { $kind = 'server' }
-                  $value = $null
-                  $window = $null
-                  $cloud = $null
-                  try { $value = Get-ProcessVariable $p.ProcessId 'LLAMA_ARG_CACHE_RAM' } catch { $value = $null }
-                  try { $window = Get-ProcessVariable $p.ProcessId 'LLAMA_ARG_SWA_FULL' } catch { $window = $null }
-                  try { $cloud = Get-ProcessVariable $p.ProcessId 'OLLAMA_NO_CLOUD' } catch { $cloud = $null }
-                  $shown = 'unreadable'
-                  if ($null -ne $value) { $shown = $(if ($value) { $value } else { 'not set' }) }
-                  $shownWindow = 'unreadable'
-                  if ($null -ne $window) { $shownWindow = $(if ($window) { $window } else { 'not set' }) }
-                  $shownCloud = 'unreadable'
-                  if ($null -ne $cloud) { $shownCloud = $(if ($cloud) { $cloud } else { 'not set' }) }
-                  Write-Host ("  {0} ({1}; pid {2}, started {3:u}): LLAMA_ARG_CACHE_RAM {4}, LLAMA_ARG_SWA_FULL {5}, OLLAMA_NO_CLOUD {6}" -f $p.Name, $kind, $p.ProcessId, $p.CreationDate.ToUniversalTime(), $shown, $shownWindow, $shownCloud)
-                  [pscustomobject]@{ Name = $p.Name; Kind = $kind; Id = $p.ProcessId; Value = $value; Window = $window; Cloud = $cloud }
-              }
-          }
-          $state = Join-Path $CheckDir 'hold-ollama.json'
-          $release = Join-Path $CheckDir 'hold-ollama.release'
+          # TASlation starts llama.cpp's server itself and gives it everything on its command line
+          # (taslation/llama_server.py, Launch.args): on this runner, which has no NVIDIA GPU, translator_window_cache
+          # "auto" gives it the full window cache (--swa-full) and 256 MiB of prompt cache in RAM (--cache-ram 256);
+          # it listens on 127.0.0.1 alone and fetches nothing (--offline). Its environment holds none of llama.cpp's,
+          # Ollama's or Hugging Face's variables but the key it answers with (LLAMA_API_KEY, made anew at each start,
+          # never on the command line), so that it answers no request without that key. hold-engine.py starts it with
+          # the installed program's own engine, holds it while this step reads its process, asks it once without the
+          # key, and then lets the product stop it, as a command does at its end. No value of the environment is
+          # printed: only the variables' names.
+          Add-Check $step 'no process of the translation program runs before' (@(Get-EngineProcesses).Count -eq 0)
+          $state = Join-Path $CheckDir 'hold-engine.json'
+          $release = Join-Path $CheckDir 'hold-engine.release'
           Remove-Item -LiteralPath $state, $release -Force -ErrorAction SilentlyContinue
-          $arguments = @("`"$env:GITHUB_WORKSPACE\.github\install-check\hold-ollama.py`"", '--model', $TranslatorModel,
-                         '--state', "`"$state`"", '--release', "`"$release`"")
+          $arguments = @("`"$env:GITHUB_WORKSPACE\.github\install-check\hold-engine.py`"", '--state', "`"$state`"", '--release', "`"$release`"")
           $helper = Start-Process -FilePath $VenvPy -ArgumentList $arguments -WorkingDirectory $InstallDir -NoNewWindow -PassThru `
-              -RedirectStandardOutput (Join-Path $CheckDir 'hold-ollama-output.txt') -RedirectStandardError (Join-Path $CheckDir 'hold-ollama-errors.txt')
+              -RedirectStandardOutput (Join-Path $CheckDir 'hold-engine-output.txt') -RedirectStandardError (Join-Path $CheckDir 'hold-engine-errors.txt')
           $null = $helper.Handle  # (kept, so that its exit code can be read)
           $held = $null
           $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -418,41 +378,36 @@ jobs:
               Start-Sleep -Seconds 1
           }
           if (-not $held -or -not $held['held']) {
-              Add-Check $step 'the installed program started Ollama and loaded the model' $false 'hold-ollama.py gave no state (its output is in the artifact)'
+              Add-Check $step 'the installed program started the translation program' $false 'hold-engine.py gave no state (its output is in the artifact)'
               if (-not $helper.HasExited) { $helper.Kill($true) }
               Complete-Step $step
           }
           Write-Host "held: $($held | ConvertTo-Json -Compress -Depth 4)"
-          Add-LifetimeCheck $step 'nothing answered at Ollama''s address before' (-not $held['answered_before'])
-          Add-LifetimeCheck $step 'the installed program started Ollama itself' ($null -eq $held['failure']) "$(if ($held['failure']) { $held['failure'] } else { "answers after $($held['start_s']) s" })"
-          Add-LifetimeCheck $step 'and owns it (its record in the data folder names the server)' ($held['owned'] -and $null -ne $held['record'])
-          Add-Check $step "Ollama loads $TranslatorModel in it" ($held.Contains('load_s')) "$(if ($held.Contains('load_s')) { "$($held['load_s']) s" } else { $held['load_error'] })"
-          $processes = @(Show-Processes 'with the model loaded')
-          $servers = @($processes | Where-Object { $_.Kind -eq 'server' })
-          $recorded = $null
-          if ($held['record']) { $recorded = $held['record']['pid'] }
-          Add-LifetimeCheck $step 'the server is the process the record names' (@($servers | Where-Object { $_.Id -eq $recorded }).Count -eq 1) "record: pid $recorded; servers: $(($servers | ForEach-Object { $_.Id }) -join ', ')"
-          Add-LifetimeCheck $step 'Ollama''s app does not run (TASlation starts the server itself, never the app)' (@($processes | Where-Object { $_.Kind -eq 'app' }).Count -eq 0)
-          $read = @($servers | Where-Object { $null -ne $_.Value -and $null -ne $_.Window })
-          if ($read.Count -eq 0) {
-              Add-Check $step "Ollama's server runs with LLAMA_ARG_CACHE_RAM=256 and LLAMA_ARG_SWA_FULL=1" $null 'its environment could not be read here'
-          } else {
-              Add-Check $step "Ollama's server runs with LLAMA_ARG_CACHE_RAM=256 and LLAMA_ARG_SWA_FULL=1" (@($read | Where-Object { $_.Value -ne '256' -or $_.Window -ne '1' }).Count -eq 0) (($read | ForEach-Object { "$(if ($_.Value) { $_.Value } else { 'not set' }) / $(if ($_.Window) { $_.Window } else { 'not set' })" }) -join ', ')
+          Add-Check $step "the installed program started the translation program for $TranslatorModel" ($null -eq $held['failure'] -and $held['url']) "$(if ($held['failure']) { $held['failure'] } else { "answers after $($held['start_s']) s" })"
+          $named = @($held['record'] | Where-Object { $_ -and $_['pid'] -eq $held['pid'] })
+          Add-Check $step 'and wrote it down as its own (the record in the data folder names the server)' ($null -ne $held['pid'] -and $named.Count -eq 1) "pid $($held['pid'])"
+          $servers = @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($EngineDir + '\', [StringComparison]::OrdinalIgnoreCase) })
+          Add-Check $step 'its one process is the server the record names' ($servers.Count -eq 1 -and $servers[0].ProcessId -eq $held['pid']) "$(($servers | ForEach-Object { "$($_.Name) (pid $($_.ProcessId))" }) -join ', ')"
+          foreach ($p in $servers) {
+              $command = "$($p.CommandLine)"
+              Write-Host "The translation program's command line: $command"
+              Add-Check $step 'it runs with the full window cache and 256 MiB of prompt cache in RAM (--swa-full --cache-ram 256)' ($command -match '(^|\s)--swa-full(\s|$)' -and $command -match '(^|\s)--cache-ram\s+256(\s|$)')
+              Add-Check $step 'it listens on 127.0.0.1 alone and fetches nothing (--host 127.0.0.1 --offline)' ($command -match '(^|\s)--host\s+127\.0\.0\.1(\s|$)' -and $command -match '(^|\s)--offline(\s|$)')
+              Add-Check $step 'its command line holds no key (--api-key)' (-not $command.Contains('--api-key'))
+              # the variables of its environment, by name (never a value: the key is one of them)
+              $names = $null
+              try { $names = @([InstallCheck.ProcessEnvironment]::Read($p.ProcessId) | ForEach-Object { $_.Substring(0, [Math]::Max(0, $_.IndexOf('=', 1))) }) } catch { $names = $null }
+              if ($null -eq $names) {
+                  Add-Check $step "its environment holds the key it answers with (LLAMA_API_KEY) and no other variable of llama.cpp's, Ollama's or Hugging Face's" $null 'its environment could not be read here'
+              } else {
+                  $theirs = @($names | Where-Object { $_ -match '^(LLAMA_|OLLAMA_|HF_|HUGGING)' -and $_ -ne 'LLAMA_API_KEY' })
+                  $key = ''
+                  try { $key = Get-ProcessVariable $p.ProcessId 'LLAMA_API_KEY' } catch { $key = '' }
+                  Add-Check $step "its environment holds the key it answers with (LLAMA_API_KEY) and no other variable of llama.cpp's, Ollama's or Hugging Face's" ($key.Length -ge 16 -and $theirs.Count -eq 0) "key: $(if ($key) { "$($key.Length) characters" } else { 'none' }); others: $(if ($theirs) { $theirs -join ', ' } else { 'none' })"
+              }
           }
-          # its cloud features off: without OLLAMA_NO_CLOUD Ollama's server asks ollama.com by itself
-          $read = @($servers | Where-Object { $null -ne $_.Cloud })
-          if ($read.Count -eq 0) {
-              Add-Check $step "Ollama's server runs with OLLAMA_NO_CLOUD=1 (its cloud features off)" $null 'its environment could not be read here'
-          } else {
-              Add-Check $step "Ollama's server runs with OLLAMA_NO_CLOUD=1 (its cloud features off)" (@($read | Where-Object { $_.Cloud -ne '1' }).Count -eq 0) (($read | ForEach-Object { $(if ($_.Cloud) { $_.Cloud } else { 'not set' }) }) -join ', ')
-          }
-          $read = @($processes | Where-Object { $_.Kind -eq 'model' -and $null -ne $_.Value -and $null -ne $_.Window })
-          if ($read.Count -eq 0) {
-              Add-Check $step "the model's server (llama.cpp) runs with LLAMA_ARG_CACHE_RAM=256 and LLAMA_ARG_SWA_FULL=1" $null 'no process of it found, or its environment could not be read'
-          } else {
-              Add-Check $step "the model's server (llama.cpp) runs with LLAMA_ARG_CACHE_RAM=256 and LLAMA_ARG_SWA_FULL=1" (@($read | Where-Object { $_.Value -ne '256' -or $_.Window -ne '1' }).Count -eq 0) (($read | ForEach-Object { "$($_.Name): $(if ($_.Value) { $_.Value } else { 'not set' }) / $(if ($_.Window) { $_.Window } else { 'not set' })" }) -join ', ')
-          }
-          # the product's end: the server it started is stopped, and nothing of Ollama is left
+          Add-Check $step 'it refuses a request without its key (HTTP 401)' ($held['without_key'] -eq 401) "$($held['without_key'])"
+          # the product's end: the server it started is stopped, and nothing of it is left
           Set-Content -LiteralPath $release -Value 'done'
           $ended = $helper.WaitForExit(120000)
           $final = $null
@@ -460,11 +415,12 @@ jobs:
           Write-Host "finished: $($final | ConvertTo-Json -Compress -Depth 4)"
           $finish = @()
           if ($final -and $final['finish']) { $finish = @($final['finish']) }
-          Add-LifetimeCheck $step 'at its end the product stopped the server it started' ($finish -contains 'The translation program TASlation started was stopped.') "$($finish -join ' '); in $(if ($final) { $final['finish_s'] } else { '?' }) s"
-          Start-Sleep -Seconds 2  # (the model's process ends right after the server)
-          $left = @(Get-OllamaProcesses)
-          Add-LifetimeCheck $step 'no process of Ollama is left running' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Name) (pid $($_.Id))" }) -join ', ')
-          Add-LifetimeCheck $step 'hold-ollama.py ended with exit code 0' ($ended -and $helper.ExitCode -eq 0) "$(if ($ended) { "exit code $($helper.ExitCode)" } else { 'still running after 120 s' })"
+          Add-Check $step 'at its end the product stopped the server it started' ($finish -contains 'The translation program TASlation started was stopped.') "$($finish -join ' '); in $(if ($final) { $final['finish_s'] } else { '?' }) s"
+          Start-Sleep -Seconds 2  # (its console's host ends right after it)
+          $left = @(Get-EngineProcesses)
+          Add-Check $step 'no process of the translation program is left running' ($left.Count -eq 0) (Format-Processes $left)
+          Add-Check $step 'and the record of the servers TASlation started is gone' ($final -and -not $final['record_after'])
+          Add-Check $step 'hold-engine.py ended with exit code 0' ($ended -and $helper.ExitCode -eq 0) "$(if ($ended) { "exit code $($helper.ExitCode)" } else { 'still running after 120 s' })"
           if (-not $ended) { $helper.Kill($true) }
           Complete-Step $step
 
@@ -476,10 +432,10 @@ jobs:
           $step = 'Translation'
           Set-Location -LiteralPath $InstallDir  # (the installed program, not the checkout's files)
           # tests/fixtures/sample_page.png: drawn by tools/make_sample_page.py, invented lines, no real book. The helper
-          # prints counts only; on a runner without a GPU this takes a few minutes. Ollama does not run before it: the
-          # command starts it, and stops it when it ends.
-          $before = @(Get-OllamaProcesses)
-          Add-LifetimeCheck $step 'no process of Ollama runs before the translation' ($before.Count -eq 0) (($before | ForEach-Object { "$($_.Name) (pid $($_.Id))" }) -join ', ')
+          # prints counts only; on a runner without a GPU this takes a few minutes. The translation program does not
+          # run before it: the command starts it, and stops it when it ends.
+          $before = @(Get-EngineProcesses)
+          Add-Check $step 'no process of the translation program runs before the translation' ($before.Count -eq 0) (Format-Processes $before)
           $counts = Join-Path $CheckDir 'translation.json'
           & $VenvPy "$env:GITHUB_WORKSPACE\.github\install-check\translate-page.py" 'tests\fixtures\sample_page.png' --out $counts
           $code = $LASTEXITCODE
@@ -492,12 +448,11 @@ jobs:
           }
           Add-Check $step 'taslation translate read and translated the test page' ($code -eq 0) $detail
           if ($c) {
-              Add-LifetimeCheck $step 'the command started Ollama itself' ([bool]$c['started_ollama'])
-              Add-LifetimeCheck $step 'and said at its end that it stopped it' ([bool]$c['stopped_ollama'])
+              Add-Check $step 'the command said at its end that it stopped the translation program it started' ([bool]$c['stopped_engine'])
           }
-          Start-Sleep -Seconds 2  # (the model's process ends right after the server)
-          $left = @(Get-OllamaProcesses)
-          Add-LifetimeCheck $step 'no process of Ollama is left running after it' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Name) (pid $($_.Id))" }) -join ', ')
+          Start-Sleep -Seconds 2  # (its console's host ends right after it)
+          $left = @(Get-EngineProcesses)
+          Add-Check $step 'no process of the translation program is left running after it' ($left.Count -eq 0) (Format-Processes $left)
           Complete-Step $step
 
       - name: uninstall.cmd -DryRun lists what the install made
@@ -514,22 +469,16 @@ jobs:
           Add-Check $step 'uninstall.cmd -DryRun -Yes ends with exit code 0' ($code -eq 0) "exit code $code"
           $would = [ordered]@{
               'delete .venv' = "delete the virtual environment ($InstallDir\.venv,"
-              'delete models' = "delete the OCR model and fonts ($InstallDir\models,"
+              'delete the translation program' = "delete the translation program ($EngineDir,"
+              'delete models' = "delete the models and fonts ($InstallDir\models,"
               'delete the Start-menu shortcut' = 'delete the Start-menu shortcut '
           }
           foreach ($what in $would.Keys) {
               Add-Check $step "it would $what" ($text.Contains("dry run, would: $($would[$what])"))
           }
-          # the install set nothing for the user, so there is nothing to clear
-          Add-LifetimeCheck $step 'it would clear no Ollama setting (the install made none)' (-not $text.Contains('dry run, would: clear '))
-          # (-Yes answers no to removing the translation model, as to the data folder and Ollama: it is left in place)
-          Add-Check $step "it would leave $TranslatorModel in Ollama (-Yes keeps it)" ($text.Contains("- the Ollama model $TranslatorModel (remove it later: ollama rm $TranslatorModel)"))
-          $marker = Join-Path $InstallDir '.ollama-by-install'
-          if (Test-Path -LiteralPath $marker) {
-              Add-Check $step 'it says Ollama, installed for TASlation, stays without a start with Windows' ($text.Contains('Ollama was installed for TASlation and does not start with Windows; it stays so.'))
-          }
-          Add-LifetimeCheck $step 'it starts no Ollama (-Yes removes no model)' (@(Get-OllamaProcesses).Count -eq 0)
-          Add-Check $step 'and it deletes nothing' ((Test-Path -LiteralPath $VenvPy) -and ((Test-Path -LiteralPath $marker) -or -not (Select-String -LiteralPath (Join-Path $CheckDir 'installer-output.txt') -SimpleMatch 'ok: Ollama installed' -Quiet)))
+          # nothing of TASlation 1.x here: no setting to clear, nothing of Ollama to say
+          Add-Check $step 'it has nothing of TASlation 1.x to undo (no Ollama setting, no Ollama model)' (-not $text.Contains('What TASlation 1.x left for Ollama'))
+          Add-Check $step 'and it deletes nothing' ((Test-Path -LiteralPath $VenvPy) -and (Test-Path -LiteralPath (Join-Path $EngineDir 'llama-server.exe')))
           Complete-Step $step
 
       - name: uninstall.cmd -Yes removes it
@@ -538,31 +487,21 @@ jobs:
           . .github/install-check/checks.ps1
           $step = 'Uninstall'
           Set-Location -LiteralPath $InstallDir
-          $marker = Join-Path $InstallDir '.ollama-by-install'
-          $ours = Test-Path -LiteralPath $marker
           $out = @(& .\uninstall.cmd -Yes 2>&1 | ForEach-Object { "$_" })
           $code = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           $out | Set-Content -LiteralPath (Join-Path $CheckDir 'uninstall.txt') -Encoding utf8
-          $text = $out -join "`n"
           Add-Check $step 'uninstall.cmd -Yes ends with exit code 0' ($code -eq 0) "exit code $code"
           Add-Check $step '.venv is gone' (-not (Test-Path -LiteralPath (Join-Path $InstallDir '.venv')))
+          Add-Check $step 'the translation program (engine) is gone' (-not (Test-Path -LiteralPath $EngineDir))
           Add-Check $step 'models is gone' (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'models')))
           Add-Check $step 'the Start-menu shortcut is gone' (-not (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'TASlation.lnk')))
-          Add-LifetimeCheck $step 'LLAMA_ARG_CACHE_RAM is still not set for this user' ($null -eq (Get-UserVariable 'LLAMA_ARG_CACHE_RAM'))
-          if ($ours) {
-              Add-Check $step 'it says Ollama, installed for TASlation, stays without a start with Windows' ($text.Contains('Ollama was installed for TASlation and does not start with Windows; it stays so.'))
-          }
-          Add-Check $step 'the marker .ollama-by-install is gone' (-not (Test-Path -LiteralPath $marker))
-          $autostart = @(Get-OllamaAutostart)
-          Add-LifetimeCheck $step 'Ollama still does not start with Windows' ($autostart.Count -eq 0) ($autostart -join ', ')
-          $left = @(Get-OllamaProcesses)
-          Add-LifetimeCheck $step 'no process of Ollama is left running' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Name) (pid $($_.Id))" }) -join ', ')
-          $stored = @(Get-StoredModels)
-          Add-Check $step "the translation model stays in Ollama (-Yes keeps it)" (@($stored | Where-Object { $_ -like "$TranslatorModel*" }).Count -gt 0) ($stored -join ', ')
-          # what -Yes keeps: a run nobody watches destroys no translations, and leaves Ollama itself
-          Add-Check $step 'the data folder ~/.taslation stays (-Yes keeps it)' (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.taslation'))
-          Add-Check $step 'Ollama itself stays (-Yes keeps it)' ([bool](Find-OllamaExe))
+          Add-Check $step 'LLAMA_ARG_CACHE_RAM is still not set for this user' ($null -eq (Get-UserVariable 'LLAMA_ARG_CACHE_RAM'))
+          $left = @(Get-EngineProcesses)
+          Add-Check $step 'no process of the translation program is left running' ($left.Count -eq 0) (Format-Processes $left)
+          # what -Yes keeps: a run nobody watches destroys no translations
+          Add-Check $step 'the data folder ~/.taslation stays (-Yes keeps it)' (Test-Path -LiteralPath $StateDir)
+          Add-Check $step 'and still no Ollama on the runner' (-not (Find-OllamaExe))
           Complete-Step $step
 
       - name: Job summary
@@ -602,8 +541,10 @@ jobs:
           }
           if ($f.Contains('python_route')) { $md.Add("* Python: $($f['python_route'])") }
           if ($f.Contains('winget_route')) { $md.Add("* winget: $($f['winget_route'])") }
-          if ($f.Contains('ollama_route')) { $md.Add("* Ollama: $($f['ollama_route'])") }
-          if ($f.Contains('ollama_start')) { $md.Add("* Ollama's server during the install: $($f['ollama_start'])") }
+          if ($f.Contains('engine')) {
+              $e = $f['engine']
+              $md.Add("* Translation program: $($e['built']); licence files in its folder: $(if ($e['licence_files']) { @($e['licence_files']) -join ', ' } else { 'none' })")
+          }
           if ($f.Contains('program')) { $md.Add("* Program files: Python $($f['program']['python']), PyTorch $($f['program']['torch']) (CUDA: $($f['program']['cuda']))") }
           if ($f.Contains('install')) {
               $i = $f['install']
@@ -650,16 +591,15 @@ jobs:
           $md.Add('')
           $md.Add('## What this check does not cover')
           $md.Add('')
-          $md.Add('* A GPU: the runner has none, so the GPU build of PyTorch (about 2.6 GB), its check on the GPU and the fall-back to the CPU build, the layout and inpainting models'' default (Enter is yes on a GPU) and LaMa on the GPU, and `OLLAMA_KV_CACHE_TYPE` for a GPU of 6 GB or less are not checked.')
+          $md.Add('* A GPU: the runner has none, so the GPU build of PyTorch (about 2.6 GB), its check on the GPU and the fall-back to the CPU build, the CUDA build of the translation program (with CUDA''s libraries, about 0.66 GB to download), what the installer says when the graphics driver is too old for it, the KV cache `q8_0` on a GPU of 6 GB or less, the layout and inpainting models'' default (Enter is yes on a GPU) and LaMa on the GPU are not checked.')
           $md.Add('* The questions a person answers: `-Yes` takes the language offered and answers the rest, the licences are agreed through the variables, and the layout and inpainting models are left out (`-Yes` does not answer that question). Enter''s defaults, a "no", and the questions in Japanese are covered by `tests/test_install_scripts.py` only.')
           $md.Add('* A real viewer window: capturing a page, turning pages, the full screen of TASlation itself (only the command line translates a page here).')
-          $md.Add('* Ollama after a restart of the computer: that nothing of Ollama starts at sign-in is shown only by its Startup folder and Run key having nothing of it. Ollama''s own `server.log` is not looked at: the server TASlation starts writes no log (llama.cpp''s line about the prompt cache is not there), so the setting is shown by the processes'' environment.')
-          $md.Add('* An Ollama that was there before the install (the question about its start with Windows, the settings made for the user then, and its restart), and a server another program uses when TASlation ends: covered by `tests/test_install_scripts.py` and `tests/test_ollama_start.py` only.')
+          $md.Add('* A computer that had TASlation 1.x, which translated through Ollama: the move away from it (TASlation''s models removed from Ollama, the settings 1.x made cleared, an Ollama 1.x installed uninstalled, the question about one that was there before) and a server of the translation program another TASlation still uses: covered by `tests/test_install_scripts.py` and `tests/test_llama_server.py` only.')
           $md.Add('* Windows 10 or 11, Home or Pro: the runner is Windows Server 2025 with an administrator account, a fast connection, and no SmartScreen question for a ZIP from the internet (a downloaded ZIP carries the mark of the web; this one was made on the runner).')
-          $md.Add('* `update.cmd`, a second run of `install.cmd`, and the translator for Portuguese (Brazil) and Turkish (Qwen3.5 4B).')
+          $md.Add('* `update.cmd` (and `update.cmd -Back`, which puts back the translation program the update replaced), a second run of `install.cmd`, and the translator for Portuguese (Brazil) and Turkish (Qwen3.5 4B).')
           $md -join "`n" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
           $md -join "`n" | Set-Content -LiteralPath (Join-Path $CheckDir 'summary.md') -Encoding utf8
-          if (Test-Path -LiteralPath $OllamaLog) { Copy-Item -LiteralPath $OllamaLog -Destination (Join-Path $CheckDir 'ollama-server.log') }
+          if (Test-Path -LiteralPath $EngineLog) { Copy-Item -LiteralPath $EngineLog -Destination (Join-Path $CheckDir 'engine.log') }
           exit 0
 
       - name: Keep the console output
@@ -668,7 +608,8 @@ jobs:
         with:
           name: install-check-output
           # the installer's and the other commands' output, the checks, the counts of the translation (no page
-          # text) and Ollama's server log: the runner's folders and versions, nothing of a person
+          # text) and the log of the last translation program TASlation started (counts and settings, no prompt):
+          # the runner's folders and versions, nothing of a person
           path: ${{ runner.temp }}/install-check/
           if-no-files-found: warn
           retention-days: 30

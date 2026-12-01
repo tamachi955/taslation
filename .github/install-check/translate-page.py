@@ -23,7 +23,7 @@ from pathlib import Path
 
 TIMEOUT_S = 25 * 60  # without a GPU the translation model loads and translates on the runner's CPU cores
 JAPANESE = ("translated", "untranslated")  # the statuses of a region read as Japanese (`taslation.pipeline`)
-STOPPED = "The translation program TASlation started was stopped."  # (taslation.ollama_start.STOPPED)
+STOPPED = "The translation program TASlation started was stopped."  # (taslation.llama_server.STOPPED)
 
 
 def main() -> int:
@@ -49,12 +49,12 @@ def main() -> int:
         counts.update(exit_code=None, seconds=round(time.monotonic() - started, 1), error=f"no result in {TIMEOUT_S} s")
         return _end(args.out, counts, ok=False)
     counts.update(exit_code=run.returncode, seconds=round(time.monotonic() - started, 1))
-    # what the command said at its end of the Ollama it started (taslation.ollama_start's lines: no text of the page)
+    # what the command said at its end of the translation program it started (taslation.llama_server's lines: no
+    # text of the page); none ran before it, so a stop it says is of the server it started itself
     said = run.stderr.decode("utf-8", "replace")
-    counts["started_ollama"] = "Starting the translation program..." in said
-    counts["stopped_ollama"] = STOPPED in said
-    print(f"taslation translate {args.page.name}: exit code {run.returncode} after {counts['seconds']} s; it started "
-          f"Ollama: {counts['started_ollama']}, and stopped it at its end: {counts['stopped_ollama']}")
+    counts["stopped_engine"] = STOPPED in said
+    print(f"taslation translate {args.page.name}: exit code {run.returncode} after {counts['seconds']} s; it stopped "
+          f"the translation program it started at its end: {counts['stopped_engine']}")
     try:
         result = json.loads(run.stdout.decode("utf-8"))
     except ValueError:

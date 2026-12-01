@@ -1,12 +1,16 @@
 """install.ps1, uninstall.ps1 and their .cmd wrappers: they parse, expose the documented switches, and their dry runs
 change nothing.
 
-The real runs here touch only temporary copies: an uninstall of a copy deletes the copy's fake ``.venv`` and
-``models`` (and, after a Y, a temporary data folder), with Ollama hidden from it or faked. The questions about Python
+The real runs here touch only temporary copies: an uninstall of a copy deletes the copy's fake ``.venv``, ``engine``
+and ``models`` (and, after a Y, a temporary data folder), with Ollama hidden from it or faked (only what TASlation
+1.x left for Ollama makes either script ask it: the move away from it, `Invoke-Migration`). The questions about Python
 and the GPU are put with fake ``winget``, ``py`` and ``nvidia-smi`` on a bare PATH (`_tools`); a person's answers come
-from a console put into the temporary copy (`_answering`), and pip is a fake too (`_fake_venv`). Every copy is
-sandboxed before it runs (`_sandbox`, and `_run` refuses one that is not): no Start menu, user environment, free-space
-reading or Ollama of this computer, and no Ollama process stopped. A whole install runs on `_whole_install`'s fakes.
+from a console put into the temporary copy (`_answering`), and pip is a fake too (`_fake_venv`; setup_models.py as
+well in `_whole_install`).
+Every copy is sandboxed before it runs (`_sandbox`, and `_run` refuses one that is not): no Start menu, user
+environment, Run key, process list, free-space reading or Ollama of this computer, and no process stopped (the
+translation program a test says was left running is a line in a file, `_processes`). A whole install runs on
+`_whole_install`'s fakes.
 """
 
 from __future__ import annotations
@@ -30,6 +34,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ("install.ps1", "uninstall.ps1")
 WRAPPERS = ("install.cmd", "uninstall.cmd")
 TEXTS = "installer-texts.json"  # install.ps1's questions in other languages
+PIN = "engine-pin.json"  # the translation program's release (setup_models.py and install.ps1 read it)
+MODEL_BYTES = 4  # a translation model's whole size in the sandboxed copies (`_model_there` writes that much)
 SWITCHES = {"install.ps1": {"Yes", "DryRun"}, "uninstall.ps1": {"Yes", "DryRun"}}
 SHELLS = [s for s in ("powershell", "pwsh") if shutil.which(s)]
 # Windows PowerShell 5.1 (the documented `powershell -ExecutionPolicy Bypass -File ...`) first.
@@ -88,14 +94,14 @@ def _override(script: Path, *lines: str) -> None:
 
 
 def _sandbox(script: Path, tmp: Path) -> None:
-    """This copy off the computer it runs on: `Set-UserEnv`, `Stop-OllamaProcesses`, the Run key's writes, the start of
-    a hidden ``ollama serve`` and the end of a process only write down what they would do (into ``user-env.txt``),
-    `Get-UserEnv` reads ``FAKE_USER_<name>`` from the process, the Run key is ``run-key.txt`` (lines "name<TAB>command"),
-    the running processes the ones ``processes.txt`` lists (lines "pid<TAB>program<TAB>start"; Ollama's own run when
-    FAKE_OLLAMA_RUNNING is set), the shortcut, the Startup folder and Ollama's model folder are in the temporary folder,
-    the Ollama it would ask is nobody, any disk has room and any folder is short enough; the data folder is
-    TASLATION_STATE_DIR or none, this PC's language FAKE_UI_CULTURE; the wait before a download's next attempt is only
-    written down (its seconds, into ``waits.txt``)."""
+    """This copy off the computer it runs on: `Set-UserEnv`, the Run key's writes, the start of a hidden ``ollama
+    serve`` and the end of a process only write down what they would do (into ``user-env.txt``), `Get-UserEnv` reads
+    ``FAKE_USER_<name>`` from the process, the Run key is ``run-key.txt`` (lines "name<TAB>command"), the running
+    processes the ones ``processes.txt`` lists (lines "pid<TAB>program<TAB>start"; those of a folder too), the
+    shortcut, the Startup folder and Ollama's model folder are in the temporary folder, the Ollama it would ask is
+    nobody, any disk has room and any folder is short enough; the data folder is TASLATION_STATE_DIR or none, this PC's
+    language FAKE_UI_CULTURE; the wait before a download's next attempt is only written down (its seconds, into
+    ``waits.txt``); a translation model's file is whole at `MODEL_BYTES` (`_model_there`)."""
     menu = tmp / "start menu"
     menu.mkdir(exist_ok=True)
     (tmp / "startup").mkdir(exist_ok=True)
@@ -106,7 +112,7 @@ def _sandbox(script: Path, tmp: Path) -> None:
               f"$ShortcutPath = '{menu / 'TASlation.lnk'}'",
               f"$StartupFolder = '{tmp / 'startup'}'",
               f"$OllamaStore = '{tmp / 'ollama store'}'",
-              "$OllamaFirstRunWaitS = 0",
+              f"$PlamoBytes = {MODEL_BYTES}; $QwenBytes = {MODEL_BYTES}",
               "function Get-StateDir { $v = [Environment]::GetEnvironmentVariable('TASLATION_STATE_DIR'); "
               f"if ($v) {{ return $v }}; return '{tmp / 'no state'}' }}",
               "function Get-UiCulture { return [Environment]::GetEnvironmentVariable('FAKE_UI_CULTURE') }",
@@ -115,12 +121,14 @@ def _sandbox(script: Path, tmp: Path) -> None:
               "function Get-FreeGB([string]$Path) { return 9999.0 }",
               "function Get-UserEnv([string]$Name) { return [Environment]::GetEnvironmentVariable(\"FAKE_USER_$Name\") }",
               f"function Set-UserEnv([string]$Name, [string]$Value) {{ Add-Content -LiteralPath '{log}' \"$Name=$Value\" }}",
-              f"function Stop-OllamaProcesses([string]$Folder) {{ Add-Content -LiteralPath '{log}' 'stopped Ollama'; return $false }}",
-              "function Get-OllamaProcesses([string]$Folder) { if ($env:FAKE_OLLAMA_RUNNING) { return @([pscustomobject]@{ Id = 0 }) }; return @() }",
+              f"function Get-FolderProcesses([string]$Folder) {{ $f = '{processes}'; "
+              "if (-not (Test-Path -LiteralPath $f)) { return @() }; $prefix = $Folder.TrimEnd('\\') + '\\'; "
+              "@(foreach ($l in @(Get-Content -LiteralPath $f -Encoding UTF8)) { "
+              "$p = @($l -split \"`t\"); if ($p[1].StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { "
+              "[pscustomobject]@{ Id = [int]$p[0]; Path = $p[1] } } }) }",
               f"function Get-RunValues {{ $f = '{tmp / 'run-key.txt'}'; if (Test-Path -LiteralPath $f) {{ "
               "foreach ($l in @(Get-Content -LiteralPath $f -Encoding UTF8)) { $p = @($l -split \"`t\", 2); "
               "[pscustomobject]@{ Name = $p[0]; Data = $p[1] } } } }",
-              f"function Remove-RunValue([string]$Name) {{ Add-Content -LiteralPath '{log}' \"removed the Run value $Name\" }}",
               f"function Set-RunValue([string]$Name, [string]$Data) {{ Add-Content -LiteralPath '{log}' \"set the Run value $Name=$Data\" }}",
               f"function Start-HiddenServe([string]$Exe) {{ Add-Content -LiteralPath '{log}' 'started ollama serve'; return $null }}",
               f"function Stop-ProcessTree($Process) {{ Add-Content -LiteralPath '{log}' \"ended process $($Process.Id)\"; "
@@ -157,7 +165,7 @@ def _hide_ollama(env: dict, tmp: Path) -> dict:
 def _fake_checkout(tmp: Path, name: str = "checkout") -> Path:
     co = tmp / name
     (co / "taslation").mkdir(parents=True)
-    for name in SCRIPTS + WRAPPERS + ("pyproject.toml", TEXTS):
+    for name in SCRIPTS + WRAPPERS + ("pyproject.toml", TEXTS, PIN):
         shutil.copy2(ROOT / name, co / name)
     shutil.copy2(ROOT / "taslation" / "config.py", co / "taslation" / "config.py")
     for name in SCRIPTS:
@@ -174,6 +182,37 @@ def _fake_checkout(tmp: Path, name: str = "checkout") -> Path:
     (co / "models" / "fonts").mkdir()
     (co / "models" / "fonts" / "OFL.txt").write_text("licence")
     return co
+
+
+def _pin_tag() -> str:
+    return json.loads((ROOT / PIN).read_text("utf-8"))["tag"]
+
+
+def _engine_there(co: Path, variant: str = "cuda", tag: str | None = None) -> Path:
+    """The translation program in the checkout as setup_models.py leaves it: llama-server.exe and its stamp (the
+    release engine-pin.json names, else *tag*; the CUDA build counts as there on a computer with or without a GPU)."""
+    engine = co / "engine"
+    engine.mkdir(exist_ok=True)
+    (engine / "llama-server.exe").write_bytes(b"not a real server")
+    (engine / "engine-installed.json").write_text(json.dumps({"tag": tag or _pin_tag(), "variant": variant}))
+    return engine
+
+
+def _model_there(co: Path, kind: str = "plamo") -> Path:
+    """The translation model's file in the checkout's models folder, whole (`MODEL_BYTES` in a sandboxed copy)."""
+    from taslation.translate.models import PLAMO, QWEN
+
+    model = PLAMO if kind == "plamo" else QWEN
+    path = co / "models" / "translators" / model.folder / model.file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"g" * MODEL_BYTES)
+    return path
+
+
+def _translation_there(co: Path, kind: str = "plamo") -> None:
+    """What translating needs, both there: `_engine_there` and `_model_there`."""
+    _engine_there(co)
+    _model_there(co, kind)
 
 
 GPU = "Fake GPU, 4096 MiB, 610.88, 7.5"  # what nvidia-smi says of an NVIDIA GPU the GPU build runs on
@@ -241,8 +280,8 @@ def _failing(tmp: Path) -> str:
 
 def _fail(tmp: Path, kind: str, times: int, code: int = 1) -> None:
     """The next *times* runs of a stand-in's *kind* fail with *code*: 'reading' (setup_models.py for the reading model
-    and fonts), 'translator' (setup_models.py for the translator), 'program' (pip's install of TASlation), 'torch'
-    (pip's install of torch, `_torch_install`)."""
+    and fonts), 'engine' (setup_models.py for the translation program), 'translator' (setup_models.py for the
+    translation model), 'program' (pip's install of TASlation), 'torch' (pip's install of torch, `_torch_install`)."""
     folder = tmp / "fails"
     folder.mkdir(exist_ok=True)
     for n in range(times):
@@ -251,9 +290,10 @@ def _fail(tmp: Path, kind: str, times: int, code: int = 1) -> None:
 
 def _whole_install(co: Path, tmp: Path, *, doctor: str = "Result: ready\n", doctor_code: int = 0) -> dict:
     """A run that gets to its end: `_fake_venv` with a pip that agrees, a ``taslation`` whose doctor prints *doctor*
-    and ends with *doctor_code*, a ``setup_models.py`` that only says one line and writes its arguments down, and a
-    fake ``ollama``; `_fail` makes the pip and the setup_models.py fail. The result is the environment; a run writes
-    ``fake_modules/pip-calls.txt``."""
+    and ends with *doctor_code*, a ``setup_models.py`` that only says one line and writes its arguments down (into
+    ``setup-args.txt`` beside it), and a fake ``ollama`` (for a migration from 1.x); `_fail` makes the pip and the
+    setup_models.py fail. The translation program and model are not there (`_translation_there`). The result is the
+    environment; a run writes ``fake_modules/pip-calls.txt``."""
     calls = _fake_venv(co, tmp, ("2.14.1+cpu", None))
     (calls.parent / "pip.py").write_text(
         "import sys\nfrom pathlib import Path\n" + _failing(tmp) +
@@ -266,7 +306,8 @@ def _whole_install(co: Path, tmp: Path, *, doctor: str = "Result: ready\n", doct
         "import sys\nfrom pathlib import Path\n" + _failing(tmp) +
         'with open(Path(__file__).with_name("setup-args.txt"), "a") as f:\n    f.write(" ".join(sys.argv[1:]) + "\\n")\n'
         'print("Downloading fonts ...")\n'
-        'sys.exit(_failing("translator" if "--translator-for" in sys.argv else "reading"))\n')
+        'kind = "translator" if "--translator-for" in sys.argv else "engine" if "--engine" in sys.argv else "reading"\n'
+        'sys.exit(_failing(kind))\n')
     env = _tools(tmp, ollama=True, gpu=None)
     env["PYTHONPATH"] = str(calls.parent)
     return env
@@ -324,7 +365,8 @@ def _answering(script: Path, answers: dict[str, str]) -> None:
 
 REMOVE = "Remove TASlation?"
 MODEL_NAME = "taslation-plamo3-translate-2b"  # the translator for English, the default target
-QWEN_NAME = "qwen3.5:4b"
+QWEN_NAME = "qwen3.5:4b"  # (its id: the name 1.x put into Ollama, and the server's alias now)
+QWEN_SHOWN = "Qwen3.5 4B"  # (what the installer's questions and lines call it: models.QWEN.display_name)
 PLAMO_QUESTION = "Do you agree to the PLaMo Community License"
 
 
@@ -424,6 +466,7 @@ def test_anything_else_is_no(script, answer):
 
 def test_uninstall_dry_run_deletes_nothing(tmp_path):
     co = _fake_checkout(tmp_path)
+    _translation_there(co)
     state = _fake_state(tmp_path)
     before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
     r = _run(co / "uninstall.ps1", "-DryRun", "-Yes", env=_env(tmp_path, TASLATION_STATE_DIR=str(state)))
@@ -432,7 +475,8 @@ def test_uninstall_dry_run_deletes_nothing(tmp_path):
     out = r.stdout
     assert "DRY RUN" in out
     assert f"would: delete the virtual environment ({co / '.venv'}" in out
-    assert f"would: delete the OCR model and fonts ({co / 'models'}" in out
+    assert f"would: delete the translation program ({co / 'engine'}" in out
+    assert f"would: delete the models and fonts ({co / 'models'}" in out
     assert "would: delete your data folder" not in out
     assert "This cannot be undone [y/N] n (-Yes keeps this)" in out
     assert "holds your translations, notes and settings" in out
@@ -449,7 +493,8 @@ def test_uninstall_lists_what_goes_and_enter_leaves_everything(tmp_path):
     assert (co / ".venv").is_dir() and (co / "models").is_dir() and (state / "notice.json").is_file()
     out = r.stdout
     assert out.index("This removes:") < out.index("the program files") < out.index("asked: ")
-    assert "reading model and fonts" in out and "Start-menu shortcut" in out and "Nothing was removed." in out
+    assert "the translation program (engine in this folder)" in out and "translation models" in out
+    assert "Start-menu shortcut" in out and "Nothing was removed." in out
 
 
 def test_uninstall_without_a_console_removes_nothing(tmp_path):
@@ -471,24 +516,27 @@ def test_uninstall_keeps_the_data_after_a_y_to_the_first_question_only(tmp_path)
     assert (state / "cache" / "Book 1.json").is_file() and (state / "notice.json").is_file()
     assert (co / "uninstall.ps1").is_file() and (co / "taslation" / "config.py").is_file()
     assert f"your data ({state})" in r.stdout  # listed under what was left
-    assert "Uninstall Ollama itself" not in r.stdout  # no Ollama here, so no such question
+    assert "Ollama" not in r.stdout  # nothing of TASlation 1.x here, so not a word of it
 
 
-def test_uninstall_yes_keeps_the_data_and_ollama(tmp_path):
+def test_uninstall_yes_keeps_the_data_and_takes_the_translation_program_and_models(tmp_path):
     co = _fake_checkout(tmp_path)
+    _translation_there(co)
+    for name in (".engine-download", ".engine-new"):
+        (co / name).mkdir()
     state = _fake_state(tmp_path)
     env = _tools(tmp_path, ollama=True)
     env["TASLATION_STATE_DIR"] = str(state)
     r = _run(co / "uninstall.ps1", "-Yes", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert not (co / ".venv").exists() and not (co / "models").exists()
+    assert not (co / ".venv").exists() and not (co / "models").exists() and not (co / "engine").exists()
+    assert not (co / ".engine-download").exists() and not (co / ".engine-new").exists()
     assert (state / "cache" / "Book 1.json").is_file() and (state / "notice.json").is_file()
     assert "This cannot be undone [y/N] n (-Yes keeps this)" in r.stdout
     assert f"your data ({state})" in r.stdout
-    assert not (tmp_path / "bin" / "winget-args.txt").exists()
-    assert "Other programs using it lose it [y/N] n (-Yes keeps this)" in r.stdout
-    assert "Ollama (winget uninstall Ollama.Ollama, or Settings > Apps)" in r.stdout
-    assert not (tmp_path / "bin" / "ollama-args.txt").exists()  # the model stays too
+    assert f"deleted the translation program ({co / 'engine'}" in r.stdout
+    assert not (tmp_path / "bin" / "winget-args.txt").exists() and not (tmp_path / "bin" / "ollama-args.txt").exists()
+    assert "Ollama" not in r.stdout  # Ollama is never removed here, and nothing of 1.x is left to say
 
 
 def test_uninstall_deletes_the_data_folder_after_a_y(tmp_path):
@@ -512,36 +560,6 @@ def test_uninstall_keeps_the_data_folder_on_enter(tmp_path):
     r = _run(co / "uninstall.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (state / "cache" / "Book 1.json").is_file()
-
-
-def test_uninstall_asks_about_the_model_and_then_ollama_itself(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(tmp_path / "no data here")
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "Remove the translation model": "", "Uninstall Ollama itself": "y"})
-    r = _run(co / "uninstall.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    question = ("Uninstall Ollama itself with winget too (winget uninstall Ollama.Ollama)? Other programs using it "
-                "lose it [y/N] = y")
-    assert question in out and out.index("Remove the translation model") < out.index("Uninstall Ollama itself")
-    assert (tmp_path / "bin" / "winget-args.txt").read_text().split() == ["uninstall", "--id", "Ollama.Ollama", "--exact"]
-    assert not (tmp_path / "bin" / "ollama-args.txt").exists()
-    deleted, left = out[out.index("Deleted"):].split("Left in place")
-    assert "- Ollama" in deleted
-    assert "Ollama's model folder" in left and "ollama rm" not in left  # no such command once Ollama is gone
-
-
-def test_uninstall_keeps_ollama_on_enter(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(tmp_path / "no data here")
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "Remove the translation model": "", "Uninstall Ollama itself": ""})
-    r = _run(co / "uninstall.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not (tmp_path / "bin" / "winget-args.txt").exists()
-    left = r.stdout[r.stdout.index("Left in place"):]
-    assert "Ollama (winget uninstall Ollama.Ollama, or Settings > Apps)" in left and "ollama rm" in left
 
 
 def test_uninstall_never_deletes_the_checkout_as_a_data_folder(tmp_path):
@@ -573,6 +591,8 @@ def test_install_dry_run_changes_nothing(tmp_path):
     assert "download.pytorch.org/whl/cpu" in out
     assert "[backup]" in out
     assert "(dry run: would ask; counted as y)" in out  # the licence: a dry run goes on to show the rest
+    assert re.search(r"would: python -u \S*setup_models\.py --engine (cpu|cuda) --brief --keep-partial", out)
+    assert "--translator-for English --brief --keep-partial --plamo-agreed install" in out
 
 
 def test_install_dry_run_without_switches_asks_nothing(tmp_path):
@@ -584,7 +604,7 @@ def test_install_dry_run_without_switches_asks_nothing(tmp_path):
         pytest.skip("no Python 3.11+ for the installer to find")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "download.pytorch.org/whl/cpu" in r.stdout
-    assert "https://ollama.com/download" in r.stdout or "dry run: would ask" in r.stdout
+    assert "dry run: would ask" in r.stdout
     assert not (co / ".venv").exists()
 
 
@@ -638,7 +658,7 @@ def test_install_finds_the_python_winget_just_installed(tmp_path):
 def test_a_person_s_yes_accepts_wingets_agreements_so_that_winget_asks_nothing_later(tmp_path):
     co = _fake_checkout(tmp_path)
     shutil.rmtree(co / ".venv")
-    _answering(co / "install.ps1", {"Install Python 3.13 now": "", "Install Ollama now": "", PLAMO_QUESTION: "y"})  # Enter takes it
+    _answering(co / "install.ps1", {"Install Python 3.13 now": "", PLAMO_QUESTION: "y"})  # Enter takes it
     r = _run(co / "install.ps1", env=_tools(tmp_path, python=False, gpu=None))
     assert r.returncode == 1  # the fake py ends the run at the virtual environment
     assert (tmp_path / "bin" / "winget-args.txt").read_text().split() == [
@@ -646,14 +666,6 @@ def test_a_person_s_yes_accepts_wingets_agreements_so_that_winget_asks_nothing_l
         "--accept-source-agreements", "--accept-package-agreements"]
     out = r.stdout
     assert out.index("a Y also accepts the terms winget shows for it") < out.index("asked:   Install Python 3.13 now")
-
-
-def test_install_yes_accepts_wingets_agreements_for_ollama(tmp_path):
-    co = _fake_checkout(tmp_path)
-    shutil.rmtree(co / ".venv")
-    r = _run(co / "install.ps1", "-DryRun", "-Yes", env=_tools(tmp_path, gpu=None))
-    assert ("winget install --id Ollama.Ollama --exact --source winget --accept-source-agreements "
-            "--accept-package-agreements" in r.stdout)
 
 
 @pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
@@ -673,7 +685,6 @@ LICENCE = "Do you agree to the terms of the OCR models?"
 STOPPED = "TASlation cannot read pages without the OCR models"
 DECLINED = 3  # the exit code of a run stopped at a no, with nothing installed
 NO_PYTHON = "Installation stopped: TASlation cannot run without Python."
-NO_OLLAMA = "Installation stopped: TASlation cannot translate without Ollama."
 NO_PLAMO = "Installation stopped: TASlation cannot translate into English without PLaMo."
 ASKS_AGAIN = "Nothing was installed. To install it later, run install.cmd again: it asks again."
 AGREE_LATER = "Nothing was installed. To agree later, run install.cmd again."
@@ -708,7 +719,7 @@ def test_install_shows_the_terms_and_a_no_stops_it_with_nothing_done(tmp_path):
 
 def test_install_goes_on_after_a_yes_to_the_licence(tmp_path):
     co = _without_the_model(tmp_path)
-    _answering(co / "install.ps1", {LICENCE: "y", "Install Ollama now": "y", PLAMO_QUESTION: "y"})
+    _answering(co / "install.ps1", {LICENCE: "y", PLAMO_QUESTION: "y"})
     r = _run(co / "install.ps1", env=_tools(tmp_path))
     assert r.returncode == 1 and "could not create" in r.stdout  # the fake py ends the run at the virtual environment
     assert STOPPED not in r.stdout
@@ -758,7 +769,7 @@ def test_the_one_question_names_all_three_models_and_the_download(tmp_path):
 
 def test_a_no_on_an_old_install_leaves_it_reading_with_the_model_it_has(tmp_path):
     co = _old_install(tmp_path)
-    _answering(co / "install.ps1", {LICENCE: "", "Install Ollama now": "y", PLAMO_QUESTION: "y"})
+    _answering(co / "install.ps1", {LICENCE: "", PLAMO_QUESTION: "y"})
     r = _run(co / "install.ps1", env=_tools(tmp_path))
     assert "goes on reading with the one model it has" in r.stdout and STOPPED not in r.stdout
     assert "[3/7]" in r.stdout  # past the questions (the fake py ends it at the program folder)
@@ -943,7 +954,7 @@ def ones(*args, **kwargs):
 '''
 
 
-def _torch_install(co: Path, tmp: Path, ollama_server, *, torch: str = "none", gpu: str | None = GPU) -> dict:
+def _torch_install(co: Path, tmp: Path, *, torch: str = "none", gpu: str | None = GPU) -> dict:
     """`_whole_install` on a computer whose nvidia-smi says *gpu*, with *torch* ('none', 'cpu' or 'cuda') in the
     program files and a pip that installs a stand-in torch from the index it is given: the build named by the index
     (cu126 a CUDA 12.6 one), which runs on the GPU unless ``cuda-unusable`` is in fake_modules; ``cuda-pip-fails``
@@ -973,7 +984,7 @@ def _torch_install(co: Path, tmp: Path, ollama_server, *, torch: str = "none", g
     smi = "@echo off\nexit /b 1\n" if gpu is None else f"@echo off\necho {gpu}\n"
     (tmp / "bin" / "nvidia-smi.cmd").write_text(smi)
     env["PYTHONDONTWRITEBYTECODE"] = "1"  # the stand-in torch changes within a second
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     return env
 
 
@@ -986,9 +997,9 @@ needs_venv = pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a v
 
 
 @needs_venv
-def test_a_gpu_gets_the_gpu_build_and_enter_takes_the_page_models(tmp_path, ollama_server):
+def test_a_gpu_gets_the_gpu_build_and_enter_takes_the_page_models(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server)
+    env = _torch_install(co, tmp_path)
     _answering(co / "install.ps1", {PAGE_MODELS_QUESTION: ""})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1004,9 +1015,9 @@ def test_a_gpu_gets_the_gpu_build_and_enter_takes_the_page_models(tmp_path, olla
 
 
 @needs_venv
-def test_without_a_gpu_enter_leaves_the_page_models_out_and_the_cpu_build_comes(tmp_path, ollama_server):
+def test_without_a_gpu_enter_leaves_the_page_models_out_and_the_cpu_build_comes(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server, gpu=None)
+    env = _torch_install(co, tmp_path, gpu=None)
     _answering(co / "install.ps1", {PAGE_MODELS_QUESTION: ""})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1019,9 +1030,9 @@ def test_without_a_gpu_enter_leaves_the_page_models_out_and_the_cpu_build_comes(
 
 @needs_venv
 @pytest.mark.parametrize("switches", [(), ("-Yes",)], ids=["no console", "with -Yes"])
-def test_nobody_s_enter_takes_the_page_models_on_a_gpu_either(tmp_path, ollama_server, switches):
+def test_nobody_s_enter_takes_the_page_models_on_a_gpu_either(tmp_path, switches):
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server)
+    env = _torch_install(co, tmp_path)
     r = _run(co / "install.ps1", *switches, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
@@ -1032,10 +1043,10 @@ def test_nobody_s_enter_takes_the_page_models_on_a_gpu_either(tmp_path, ollama_s
 
 
 @needs_venv
-def test_a_gpu_build_that_does_not_run_gives_way_to_the_cpu_build(tmp_path, ollama_server):
+def test_a_gpu_build_that_does_not_run_gives_way_to_the_cpu_build(tmp_path):
     """A GPU build that installed and does not run is replaced by the CPU build, torch alone."""
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server)
+    env = _torch_install(co, tmp_path)
     (tmp_path / "fake_modules" / "cuda-unusable").write_text("")
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1051,11 +1062,11 @@ GPU_FAILED = "the GPU build of the program files did not download (exit code 1)"
 
 
 @needs_venv
-def test_a_gpu_build_that_does_not_download_is_tried_three_times_and_stops_the_install(tmp_path, ollama_server):
+def test_a_gpu_build_that_does_not_download_is_tried_three_times_and_stops_the_install(tmp_path):
     """A download that still fails stops the run, the GPU build's too: the CPU build would come from the same server,
     and the person is told to run install.cmd again rather than left with a build they did not get told of."""
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server)
+    env = _torch_install(co, tmp_path)
     (tmp_path / "fake_modules" / "cuda-pip-fails").write_text("")
     r = _run(co / "install.ps1", env=env)
     _stopped(r, tmp_path, GPU_FAILED + "; tried 3 times. Check the network and the disk space.")
@@ -1092,9 +1103,9 @@ def test_a_gpu_build_left_half_unpacked_is_taken_out_for_the_cpu_build(tmp_path,
 
 
 @needs_venv
-def test_a_cpu_build_on_a_gpu_is_replaced_and_one_that_does_not_download_stays(tmp_path, ollama_server):
+def test_a_cpu_build_on_a_gpu_is_replaced_and_one_that_does_not_download_stays(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server, torch="cpu")
+    env = _torch_install(co, tmp_path, torch="cpu")
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("This computer has an NVIDIA GPU: the CPU build of the program files here is replaced by their GPU build "
@@ -1118,9 +1129,9 @@ def test_a_cpu_build_on_a_gpu_is_replaced_and_one_that_does_not_download_stays(t
 @needs_venv
 @pytest.mark.parametrize("variable", ["TASLATION_UPDATING", "TASLATION_UPDATE_PAUSE"],
                          ids=["update.ps1", "an earlier update.cmd"])
-def test_an_update_keeps_a_cpu_build_and_says_how_to_get_the_gpu_build(tmp_path, ollama_server, variable):
+def test_an_update_keeps_a_cpu_build_and_says_how_to_get_the_gpu_build(tmp_path, variable):
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server, torch="cpu")
+    env = _torch_install(co, tmp_path, torch="cpu")
     env[variable] = "1"
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1132,9 +1143,9 @@ def test_an_update_keeps_a_cpu_build_and_says_how_to_get_the_gpu_build(tmp_path,
 
 
 @needs_venv
-def test_a_cuda_build_there_is_kept_and_makes_yes_the_default(tmp_path, ollama_server):
+def test_a_cuda_build_there_is_kept_and_makes_yes_the_default(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _torch_install(co, tmp_path, ollama_server, torch="cuda")
+    env = _torch_install(co, tmp_path, torch="cuda")
     _answering(co / "install.ps1", {PAGE_MODELS_QUESTION: ""})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1216,8 +1227,7 @@ def test_install_cmd_opened_inside_the_zip_says_to_unpack(tmp_path):
 
 def test_what_the_translator_needs_is_taken_with_enter():
     text = (ROOT / "install.ps1").read_text(encoding="ascii")
-    assert "(T 'Install Ollama now (about 3 GB)?') $true" in text
-    assert re.search(r"now \(about 3\.3 GB\)\?'\) -f \$model\.Name, \$language\.Name\) \$true", text)
+    assert re.search(r"now \(about \{2:N1\} GB\)\?'\) -f \$model\.Shown, \$language\.Name, \$model\.GB\) \$true", text)
 
 
 def test_only_one_line_of_each_script_can_write_the_user_environment():
@@ -1285,10 +1295,10 @@ def test_a_folder_outside_the_code_page_is_not_a_broken_install(tmp_path):
 
 
 @pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
-def test_a_whole_install_in_such_a_folder_gets_to_the_end(tmp_path, ollama_server):
+def test_a_whole_install_in_such_a_folder_gets_to_the_end(tmp_path):
     co = _korean_copy(tmp_path)
     env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "TASlation is installed." in r.stdout
@@ -1299,7 +1309,7 @@ def test_a_whole_install_in_such_a_folder_gets_to_the_end(tmp_path, ollama_serve
 
 def test_every_question_comes_before_the_first_download(tmp_path):
     co = _without_the_model(tmp_path)
-    questions = ("Do you agree", "Install Python 3.13 now", "Install Ollama now", PLAMO_QUESTION)
+    questions = ("Do you agree", "Install Python 3.13 now", PLAMO_QUESTION)
     _answering(co / "install.ps1", {q: "y" for q in questions})
     r = _run(co / "install.ps1", env=_tools(tmp_path, python=False, gpu=None))
     out = r.stdout
@@ -1322,17 +1332,16 @@ def test_python_is_not_installed_after_a_no(tmp_path):
     assert lines[-4:] == ["Install it from https://www.python.org/downloads/windows/",
                           "(the 64-bit Windows installer; tick 'Add python.exe to PATH'), then run install.cmd again.",
                           NO_PYTHON, ASKS_AGAIN]
-    assert "Install Ollama now" not in r.stdout and not (tmp_path / "start menu" / "TASlation.lnk").exists()
+    assert PLAMO_QUESTION not in r.stdout and not (tmp_path / "start menu" / "TASlation.lnk").exists()
 
 
 # ---- a whole install
 
 
-READER_NEVER_SEES = (".venv", "winget", "ollama pull", "setup_models", "doctor", "editable", "CUDA", "config.py",
+READER_NEVER_SEES = (".venv", "winget", "Ollama", "setup_models", "doctor", "editable", "CUDA", "config.py",
                      "> python", "python.exe", "PyTorch", "backup")
+ENGINE_MISSING = "Translation program: MISSING (llama-server.exe under C:\\x\\engine)"  # doctor's, as cli writes it
 NOT_READY = "TASlation cannot translate yet: run install.cmd again."  # the end's line when it cannot, by default
-OLLAMA_NOT_RUNNING = ("TASlation cannot translate yet: Ollama does not run. Start Ollama from the Start menu (or "
-                      "restart the PC), then run install.cmd again.")
 
 
 def _last_line(out: str) -> str:
@@ -1340,44 +1349,81 @@ def _last_line(out: str) -> str:
 
 
 @pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
-def test_a_whole_install_says_nothing_of_its_insides_and_ends_ready(tmp_path, ollama_server):
+def test_a_whole_install_says_nothing_of_its_insides_and_ends_ready(tmp_path):
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server)  # the model is not there yet
-    _answering(co / "install.ps1", {PLAMO_QUESTION: "y"})
+    _answering(co / "install.ps1", {PLAMO_QUESTION: "y"})  # (neither the translation program nor the model is there)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
     assert [word for word in READER_NEVER_SEES if word in out] == []
     for title in ("This computer", "Disk space", "Program files", "TASlation and its parts", "Reading model and fonts",
-                  "Ollama and the translation model", "Final check"):
+                  "The translation program and the translation model", "Final check"):
         assert title in out
     assert out.index("Final check") < out.index("ok: ready") < out.index("TASlation is installed.")
     assert f"Version: {__version__}, files dated " in out and "cannot translate yet" not in out
     assert (tmp_path / "start menu" / "TASlation.lnk").is_file()
-    assert not (tmp_path / "bin" / "ollama-args.txt").exists()  # setup_models.py installs the translator
-    reading, translator = (co / "setup_models.py").with_name("setup-args.txt").read_text().splitlines()
+    assert not (tmp_path / "bin" / "ollama-args.txt").exists()
+    reading, engine, translator = (co / "setup_models.py").with_name("setup-args.txt").read_text().splitlines()
     assert "--brief" in reading and "--skip-ocr" in reading
     assert "--skip-page-models" in reading and "They are left out" in out  # a no goes on without them
-    assert translator.endswith(f"--translator-for English --brief --plamo-agreed install --ollama-exe "
-                               f"{tmp_path / 'bin' / 'ollama.cmd'} --keep-partial")
+    assert engine.endswith("--engine cpu --brief --keep-partial")  # (no NVIDIA GPU: the CPU build)
+    assert translator.endswith("--translator-for English --brief --keep-partial --plamo-agreed install")
+    assert f"translation program (llama.cpp {_pin_tag()}, cpu) (to download)" in out
     assert "-e" in (tmp_path / "fake_modules" / "pip-calls.txt").read_text()
     assert "Attempt " not in out and not (tmp_path / "waits.txt").exists()
 
 
 @pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
-def test_what_is_missing_is_all_the_final_check_shows(tmp_path, ollama_server):
+def test_what_is_missing_is_all_the_final_check_shows(tmp_path):
     co = _fake_checkout(tmp_path)
     doctor = ("taslation 0.1.0  python 3.13  win32\nConfig file: none\n"
-              f"  configured model '{MODEL_NAME}': NOT INSTALLED -> run install.cmd again\nResult: something is missing (see above)")
+              "Translation program: MISSING (llama-server.exe under C:\\x\\engine) -> run install.cmd again\n"
+              f"  translation model '{MODEL_NAME}' for English (translator_model \"auto\"): NOT INSTALLED -> run "
+              "install.cmd again\n  it did not start: the server ended at once\n"
+              "Result: something is missing (see above)")
     env = _whole_install(co, tmp_path, doctor=doctor, doctor_code=1)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    assert "NOT INSTALLED" in out and "Config file" not in out and "Result:" not in out
+    assert "Translation program: MISSING (llama-server.exe under" in out and "): NOT INSTALLED -> run" in out
+    assert "it did not start: the server ended at once" in out
+    assert "Config file" not in out and "Result:" not in out
     assert NOT_READY in out
     assert "TASlation is installed." not in out
+    assert "could not use the GPU" not in out
+
+
+GPU_UNUSABLE = ("Translation program: C:\\x\\engine\\llama-server.exe\n"
+                "  answers: 'taslation-plamo3-translate-2b' on the processor, started in 2.1 s\n"
+                "  the GPU could not be used: CUDA error: the provided PTX was compiled with an unsupported "
+                "toolchain.\n"
+                "Result: ready")
+
+
+@needs_venv
+@pytest.mark.parametrize("culture", ["", "ja-JP"])
+def test_a_translation_program_that_could_not_use_the_gpu_is_said_once_with_the_driver(tmp_path, culture):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path, doctor=GPU_UNUSABLE)
+    env["FAKE_UI_CULTURE"] = culture
+    _translation_there(co)
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    said = ["The translation program could not use the GPU:",
+            "The NVIDIA graphics driver may be too old for it. Until then TASlation translates on the processor, "
+            "which is slower.",
+            "Updating the NVIDIA graphics driver lets it use the GPU; run install.cmd again afterwards to check."]
+    if culture:
+        said = [_texts()[line]["ja"] for line in said]
+    lines = _lines(out)
+    at = lines.index(said[0])
+    assert lines[at:at + 4] == [said[0], "CUDA error: the provided PTX was compiled with an unsupported toolchain.",
+                                said[1], said[2]]
+    assert out.count(said[1]) == 1 and "warning(s)" not in out  # once, and no warning: TASlation translates
+    assert out.index("ok: ready") < out.index(said[0])  # (the final check's: doctor's exit code said ready)
 
 
 def _lines(out: str) -> list[str]:
@@ -1442,31 +1488,6 @@ def _starting_taslation(tmp: Path) -> None:
     (fake / "taslation" / "__main__.py").write_text("import sys\nprint('Result: ready')\nsys.exit(0)\n")
 
 
-@pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
-def test_a_no_to_ollama_stops_the_install_with_nothing_done(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path)
-    (tmp_path / "bin" / "ollama.cmd").unlink()
-    _answering(co / "install.ps1", {"Install Ollama now": "n"})
-    r = _run(co / "install.ps1", env=env)
-    _declined(r, tmp_path, NO_OLLAMA, ASKS_AGAIN)
-    assert "Download the translation model" not in r.stdout and PLAMO_QUESTION not in r.stdout
-
-
-@needs_venv
-def test_without_winget_a_missing_ollama_still_ends_not_ready(tmp_path):
-    """No question, so no no: without winget the run goes on as before and its end says it cannot translate yet."""
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path, doctor="Ollama: not installed", doctor_code=1)
-    (tmp_path / "bin" / "ollama.cmd").unlink()
-    (tmp_path / "bin" / "winget.cmd").unlink()
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    lines = _lines(r.stdout)
-    assert "Ollama cannot be installed from here." in r.stdout and lines[lines.index(NOT_READY) + 1].startswith("Version:")
-    assert NOT_INSTALLED_YET not in lines and DETAILS not in lines
-
-
 def _setup_ending(co: Path, reading: int, translator: int) -> None:
     """A stand-in setup_models.py that ends with *reading* for the reading model and fonts, *translator* for the
     translator model (writing its arguments down as `_whole_install`'s)."""
@@ -1477,10 +1498,10 @@ def _setup_ending(co: Path, reading: int, translator: int) -> None:
 
 
 @needs_venv
-def test_with_warnings_the_last_line_still_says_it_cannot_translate_yet(tmp_path, ollama_server):
+def test_with_warnings_the_last_line_still_says_it_cannot_translate_yet(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path, doctor="Ollama: model missing", doctor_code=1)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    env = _whole_install(co, tmp_path, doctor=ENGINE_MISSING, doctor_code=1)
+    _translation_there(co)
     (co / "copy").mkdir()  # (a copy one level too deep: a warning)
     for name in ("install.ps1", "pyproject.toml"):
         (co / "copy" / name).write_text("")
@@ -1495,18 +1516,24 @@ def test_with_warnings_the_last_line_still_says_it_cannot_translate_yet(tmp_path
 # fails (`_fail`): what failed, as the run says it.
 FAILING_STEPS = {
     "reading": "the reading model or the fonts did not download (exit code 1)",
+    "engine": "the translation program did not install (exit code 1)",
     "translator": "the translation model did not install (exit code 1)",
     "program": "TASlation and its parts did not install (exit code 1)",
     "torch": "the program files did not download (exit code 1)",
 }
 
 
-def _failing_install(co: Path, tmp: Path, ollama_server, step: str, times: int, **whole) -> dict:
+def _failing_install(co: Path, tmp: Path, step: str, times: int, **whole) -> dict:
     if step == "torch":
-        env = _torch_install(co, tmp, ollama_server, gpu=None)  # the CPU build: none is there yet
+        env = _torch_install(co, tmp, gpu=None)  # the CPU build: none is there yet
     else:
         env = _whole_install(co, tmp, **whole)
-        _ollama_at(co / "install.ps1", ollama_server, *([] if step == "translator" else [MODEL_NAME]))
+        if step == "translator":
+            _engine_there(co)
+        elif step == "engine":
+            _model_there(co)
+        else:
+            _translation_there(co)
     if step == "translator":
         _answering(co / "install.ps1", {PLAMO_QUESTION: "y"})
     _fail(tmp, step, times)
@@ -1515,9 +1542,10 @@ def _failing_install(co: Path, tmp: Path, ollama_server, step: str, times: int, 
 
 def _runs_of(co: Path, tmp: Path, step: str) -> int:
     """How often the stand-in of *step* ran."""
-    if step in ("reading", "translator"):
+    if step in ("reading", "engine", "translator"):
         args = (co / "setup-args.txt").read_text().splitlines()
-        return sum(("--translator-for" in a) == (step == "translator") for a in args)
+        kinds = ["translator" if "--translator-for" in a else "engine" if "--engine" in a else "reading" for a in args]
+        return kinds.count(step)
     calls = (tmp / "fake_modules" / "pip-calls.txt").read_text().splitlines()
     return sum((" torch " in f" {c} ") if step == "torch" else (" -e " in f" {c} ") for c in calls)
 
@@ -1525,10 +1553,10 @@ def _runs_of(co: Path, tmp: Path, step: str) -> int:
 @needs_venv
 @pytest.mark.parametrize("step", FAILING_STEPS)
 @pytest.mark.parametrize("times", [1, 2])
-def test_a_download_that_fails_once_or_twice_is_tried_again_and_the_install_gets_to_its_end(tmp_path, ollama_server,
+def test_a_download_that_fails_once_or_twice_is_tried_again_and_the_install_gets_to_its_end(tmp_path,
                                                                                             step, times):
     co = _fake_checkout(tmp_path)
-    env = _failing_install(co, tmp_path, ollama_server, step, times)
+    env = _failing_install(co, tmp_path, step, times)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
@@ -1542,16 +1570,17 @@ def test_a_download_that_fails_once_or_twice_is_tried_again_and_the_install_gets
 @needs_venv
 @pytest.mark.parametrize("step", FAILING_STEPS)
 @pytest.mark.parametrize("switches", [(), ("-Yes",)], ids=["a person's run", "with -Yes"])
-def test_a_download_that_fails_three_times_stops_the_install_and_says_what_to_do(tmp_path, ollama_server, step,
+def test_a_download_that_fails_three_times_stops_the_install_and_says_what_to_do(tmp_path, step,
                                                                                 switches):
     co = _fake_checkout(tmp_path)
-    env = _failing_install(co, tmp_path, ollama_server, step, 3)
+    env = _failing_install(co, tmp_path, step, 3)
     if switches:
         env["TASLATION_AGREE_PLAMO_LICENCE"] = "I agree to the PLaMo Community License"
     r = _run(co / "install.ps1", *switches, env=env)
     lines = _stopped(r, tmp_path, f"{FAILING_STEPS[step]}; tried 3 times. {NETWORK}")
     last = lines[lines.index(f"error: {FAILING_STEPS[step]}; tried 3 times. {NETWORK}") + 1]
     assert last.startswith("last command: ") and ("--translator-for" in last) == (step == "translator")  # the step's
+    assert ("--engine" in last) == (step == "engine")
     assert _attempts_said(r.stdout) == [f"Attempt {n} of 3: {FAILING_STEPS[step]}. Trying again in 15 seconds."
                                         for n in (1, 2)]
     assert _waits(tmp_path) == [15, 15] and _runs_of(co, tmp_path, step) == 3
@@ -1559,33 +1588,20 @@ def test_a_download_that_fails_three_times_stops_the_install_and_says_what_to_do
 
 
 @needs_venv
-@pytest.mark.parametrize("step", ["reading", "translator"])
-def test_a_download_the_server_refuses_stops_at_once_and_says_running_again_will_not_help(tmp_path, ollama_server,
+@pytest.mark.parametrize("step", ["reading", "engine", "translator"])
+def test_a_download_the_server_refuses_stops_at_once_and_says_running_again_will_not_help(tmp_path,
                                                                                          step):
     """A refusal (HTTP 401, 403, 404, 410: setup_models.py's exit code 5) is not tried again."""
     co = _fake_checkout(tmp_path)
-    env = _failing_install(co, tmp_path, ollama_server, step, 0)
+    env = _failing_install(co, tmp_path, step, 0)
     _fail(tmp_path, step, 3, code=5)  # (it would refuse every time)
     r = _run(co / "install.ps1", env=env)
     what = {"reading": "the reading model or the fonts did not download",
+            "engine": "the translation program did not download",
             "translator": "the translation model did not install"}[step]
     _stopped(r, tmp_path, f"{what}: {REFUSED_ADVICE}", code=5, again=REFUSED_GOES_ON)
     assert _runs_of(co, tmp_path, step) == 1 and _attempts_said(r.stdout) == [] and _waits(tmp_path) == []
     assert "exit code 5" not in r.stdout and NETWORK not in r.stdout
-
-
-@needs_venv
-def test_an_ollama_that_does_not_start_is_tried_three_times_and_stops_the_install(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path, doctor="Ollama: not reachable", doctor_code=1)
-    _override(co / "install.ps1", "function Start-OwnOllama([string]$Exe) { Write-Host 'Ollama asked'; return '' }")
-    _answering(co / "install.ps1", {PLAMO_QUESTION: "y"})
-    r = _run(co / "install.ps1", env=env)
-    what = "Ollama did not start, so the translation model could not be installed"
-    _stopped(r, tmp_path, f"{what}; tried 3 times. Start Ollama from the Start menu, or restart the PC.")
-    assert r.stdout.count("Ollama asked") == 3 and _waits(tmp_path) == [15, 15]
-    assert _runs_of(co, tmp_path, "translator") == 0  # (the reading part ran, the translator never)
-    assert "last command:" not in r.stdout  # (an earlier step's command is not this failure's)
 
 
 def test_the_attempts_are_three_fifteen_seconds_apart():
@@ -1626,36 +1642,16 @@ def test_python_that_winget_does_not_install_is_tried_again_and_then_stops_the_i
     assert "Install it from https://www.python.org/downloads/windows/" in lines  # the other way, said before the stop
 
 
-@needs_venv
-@pytest.mark.parametrize("times", [2, 3])
-def test_ollama_that_winget_does_not_install_is_tried_again_and_then_stops_the_install(tmp_path, ollama_server, times):
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path)
-    (tmp_path / "bin" / "ollama.cmd").rename(tmp_path / "bin" / "ollama.ready")  # (winget brings it)
-    args = _winget_failing(tmp_path, times, 'copy /y "%~dp0ollama.ready" "%~dp0ollama.cmd" >nul\n')
-    _ollama_at(co / "install.ps1", ollama_server)
-    _answering(co / "install.ps1", {"Install Ollama now": "y", PLAMO_QUESTION: "y"})
-    r = _run(co / "install.ps1", env=env)
-    failed = "Ollama did not install (winget's exit code 1)"
-    assert _attempts_said(r.stdout) == [f"Attempt {n} of 3: {failed}. Trying again in 15 seconds." for n in (1, 2)]
-    assert len(args.read_text().splitlines()) == 3
-    if times == 2:
-        assert r.returncode == 0 and "ok: Ollama installed" in r.stdout and "TASlation is installed." in r.stdout
-        return
-    _stopped(r, tmp_path, f"{failed}; tried 3 times. {NETWORK}")
-    assert _runs_of(co, tmp_path, "translator") == 0 and not (co / ".ollama-by-install").exists()
-
-
 UPDATE_NOT_FINISHED = ("The update is not finished: the new version's files are already copied over the old version's, "
                        "which are not kept.")
 UPDATE_GOES_ON = ("Everything installed and downloaded so far is kept: run update.cmd again with the same ZIP, and it "
                   "goes on from there.")
 
 
-def _installed_before(co: Path, tmp: Path, ollama_server) -> dict:
+def _installed_before(co: Path, tmp: Path) -> dict:
     """An installation that got to its end (`_whole_install`, its shortcut made): the environment for a run after it."""
     env = _whole_install(co, tmp)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0 and (tmp / "start menu" / "TASlation.lnk").is_file(), r.stdout + r.stderr
     return env
@@ -1663,11 +1659,11 @@ def _installed_before(co: Path, tmp: Path, ollama_server) -> dict:
 
 @needs_venv
 @pytest.mark.parametrize("starts", [True, False], ids=["it starts as it is", "it does not start"])
-def test_a_stopped_update_says_so_and_keeps_the_shortcut_only_while_taslation_starts(tmp_path, ollama_server, starts):
+def test_a_stopped_update_says_so_and_keeps_the_shortcut_only_while_taslation_starts(tmp_path, starts):
     """update.cmd has copied the new files when its install stops: the old version is gone, and the Start menu keeps
     TASlation only while it starts as it is now."""
     co = _fake_checkout(tmp_path)
-    env = _installed_before(co, tmp_path, ollama_server)
+    env = _installed_before(co, tmp_path)
     if starts:
         _starting_taslation(tmp_path)
     _fail(tmp_path, "program", 3)  # the new version's parts do not download
@@ -1681,9 +1677,9 @@ def test_a_stopped_update_says_so_and_keeps_the_shortcut_only_while_taslation_st
 
 
 @needs_venv
-def test_a_stop_over_an_installation_that_starts_leaves_its_shortcut(tmp_path, ollama_server):
+def test_a_stop_over_an_installation_that_starts_leaves_its_shortcut(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _installed_before(co, tmp_path, ollama_server)
+    env = _installed_before(co, tmp_path)
     _starting_taslation(tmp_path)
     _fail(tmp_path, "reading", 3)
     r = _run(co / "install.ps1", env=env)
@@ -1693,11 +1689,11 @@ def test_a_stop_over_an_installation_that_starts_leaves_its_shortcut(tmp_path, o
 
 
 @needs_venv
-def test_a_no_in_an_update_says_the_update_is_not_finished_and_asks_again_next_time(tmp_path, ollama_server):
+def test_a_no_in_an_update_says_the_update_is_not_finished_and_asks_again_next_time(tmp_path):
     co = _fake_checkout(tmp_path)
-    env = _installed_before(co, tmp_path, ollama_server)
+    env = _installed_before(co, tmp_path)
     _starting_taslation(tmp_path)
-    _Ollama.models = []  # (the new version's translator is not there: PLaMo's question, no console to answer it)
+    shutil.rmtree(co / "models" / "translators")  # (the new version's model is not there: PLaMo's question, no console)
     (tmp_path / "fake_modules" / "pip-calls.txt").unlink()
     env["TASLATION_UPDATING"] = "1"
     r = _run(co / "install.ps1", env=env)
@@ -1710,10 +1706,10 @@ def test_a_no_in_an_update_says_the_update_is_not_finished_and_asks_again_next_t
 
 @needs_venv
 @pytest.mark.parametrize("ending", ["declined", "failed", "refused"])
-def test_the_last_lines_are_in_japanese_on_a_japanese_pc(tmp_path, ollama_server, ending):
+def test_the_last_lines_are_in_japanese_on_a_japanese_pc(tmp_path, ending):
     ja = {english: texts["ja"] for english, texts in _texts().items()}
     co = _fake_checkout(tmp_path)
-    env = _failing_install(co, tmp_path, ollama_server, "translator", 0)
+    env = _failing_install(co, tmp_path, "translator", 0)
     env["FAKE_UI_CULTURE"] = "ja-JP"
     if ending != "declined":  # (-Yes agrees to PLaMo's licence only through its variable: no question in Japanese)
         env[PLAMO_CONSENT] = PLAMO_SENTENCE
@@ -1738,10 +1734,10 @@ def test_the_last_lines_are_in_japanese_on_a_japanese_pc(tmp_path, ollama_server
 
 
 @pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
-def test_details_are_there_in_a_dry_run(tmp_path, ollama_server):
+def test_details_are_there_in_a_dry_run(tmp_path):
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     r = _run(co / "install.ps1", "-DryRun", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "CPU build already installed" in r.stdout and "for English (the language from built-in)" in r.stdout
@@ -1751,12 +1747,12 @@ def test_details_are_there_in_a_dry_run(tmp_path, ollama_server):
 # ---- window closed while the program folder was made
 
 
-def test_a_program_folder_without_pip_is_repaired_before_any_download(tmp_path, ollama_server):
+def test_a_program_folder_without_pip_is_repaired_before_any_download(tmp_path):
     if sys.prefix == sys.base_prefix:
         pytest.skip("needs a virtual environment's launcher to copy")
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     fake = tmp_path / "fake_modules"
     (fake / "no-pip").write_text("")
     (fake / "ensurepip.py").write_text(
@@ -1768,12 +1764,12 @@ def test_a_program_folder_without_pip_is_repaired_before_any_download(tmp_path, 
     assert "check the network" not in r.stdout.lower() and "TASlation is installed." in r.stdout
 
 
-def test_a_program_folder_pip_cannot_be_put_into_is_made_again(tmp_path, ollama_server):
+def test_a_program_folder_pip_cannot_be_put_into_is_made_again(tmp_path):
     if sys.prefix == sys.base_prefix:
         pytest.skip("needs a virtual environment's launcher to copy")
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     fake = tmp_path / "fake_modules"
     (fake / "no-pip").write_text("")
     (fake / "ensurepip.py").write_text("raise SystemExit(1)\n")
@@ -1791,11 +1787,11 @@ def _low_disk(script: Path) -> None:
 
 
 @pytest.mark.parametrize("switches", [(), ("-Yes",)], ids=["no console", "with -Yes"])
-def test_too_little_disk_stops_before_any_download(tmp_path, ollama_server, switches):
+def test_too_little_disk_stops_before_any_download(tmp_path, switches):
     co = _fake_checkout(tmp_path)
     shutil.rmtree(co / ".venv")
     _low_disk(co / "install.ps1")
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)  # (nothing to agree to: the disk is the question)
+    _translation_there(co)  # (nothing to agree to: the disk is the question)
     r = _run(co / "install.ps1", *switches, env=_tools(tmp_path, gpu=None, ollama=True))
     assert r.returncode == 1 and "too little disk space" in r.stdout and "[3/7]" not in r.stdout
     assert not (tmp_path / "bin" / "winget-args.txt").exists()
@@ -1806,7 +1802,7 @@ def test_a_person_may_go_on_with_too_little_disk(tmp_path):
     co = _fake_checkout(tmp_path)
     shutil.rmtree(co / ".venv")
     _low_disk(co / "install.ps1")
-    _answering(co / "install.ps1", {"Install Ollama now": "", PLAMO_QUESTION: "y", "Go on anyway": "y"})
+    _answering(co / "install.ps1", {PLAMO_QUESTION: "y", "Go on anyway": "y"})
     r = _run(co / "install.ps1", env=_tools(tmp_path, gpu=None))
     assert "[3/7]" in r.stdout and "could not create" in r.stdout  # the fake py ends it
 
@@ -1858,608 +1854,6 @@ def test_no_nested_copy_no_warning(tmp_path):
     assert "another copy" not in r.stdout
 
 
-# ---- the KV cache
-
-
-def _kv_env(env: dict) -> dict:
-    env.pop("OLLAMA_KV_CACHE_TYPE", None)
-    return env
-
-
-@pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
-def test_a_small_gpu_gets_the_setting_with_a_plain_line_and_uninstall_takes_it_back(tmp_path, ollama_server):
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path)
-    (tmp_path / "bin" / "nvidia-smi.cmd").write_text("@echo off\necho Fake GPU, 4096 MiB\n")
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
-    r = _run(co / "install.ps1", env=_kv_env(env))
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "This GPU has 6 GB or less, so Ollama is set to use less of its memory, and Ollama restarts." in r.stdout
-    log = tmp_path / "user-env.txt"
-    assert log.read_text().splitlines() == ["OLLAMA_KV_CACHE_TYPE=q8_0", "stopped Ollama"]
-    assert (co / ".kv-cache-by-install").is_file()
-
-    log.unlink()
-    env["FAKE_USER_OLLAMA_KV_CACHE_TYPE"] = "q8_0"
-    r = _run(co / "uninstall.ps1", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert log.read_text().splitlines() == ["OLLAMA_KV_CACHE_TYPE="]
-    assert not (co / ".kv-cache-by-install").exists()
-    assert "the Ollama setting the install made" in r.stdout
-
-
-@pytest.mark.parametrize("value, marker", [("q8_0", False), ("q4_0", True)], ids=["not set by the install", "changed since"])
-def test_uninstall_leaves_a_setting_that_is_not_the_installs(tmp_path, value, marker):
-    co = _fake_checkout(tmp_path)
-    if marker:
-        (co / ".kv-cache-by-install").write_text("q8_0")
-    env = _hide_ollama(_env(tmp_path, FAKE_USER_OLLAMA_KV_CACHE_TYPE=value), tmp_path)
-    r = _run(co / "uninstall.ps1", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not (tmp_path / "user-env.txt").exists()
-
-
-def test_a_set_variable_is_left_alone(tmp_path, ollama_server):
-    if sys.prefix == sys.base_prefix:
-        pytest.skip("needs a virtual environment's launcher to copy")
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path)
-    (tmp_path / "bin" / "nvidia-smi.cmd").write_text("@echo off\necho Fake GPU, 4096 MiB\n")
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
-    env = _kv_env(env)
-    env["FAKE_USER_OLLAMA_KV_CACHE_TYPE"] = "q4_0"
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not (tmp_path / "user-env.txt").exists() and not (co / ".kv-cache-by-install").exists()
-
-
-def test_the_script_says_what_it_does_to_ollama():
-    text = (ROOT / "install.ps1").read_text(encoding="ascii")
-    head = " ".join(text[:text.index("[CmdletBinding()]")].split())
-    assert "Ollama then restarts once" in head
-    assert "Ollama runs only while TASlation needs it, unless you run it yourself:" in head
-    assert "an Ollama this run installs does not start with Windows, and nothing of it is left running." in head
-    assert "The file .ollama-by-install in this folder says so." in head
-    assert "(default no; -Yes never answers it)" in head and ".ollama-autostart-by-install" in head
-    assert "(ollama serve, in a hidden window, never Ollama's app) and stops it again" in head
-    assert ("For an Ollama that was there before, two more changes have no question (an Ollama that TASlation starts "
-            "gets both from TASlation itself, and nothing is set for your user).") in head
-    assert "* it sets LLAMA_ARG_CACHE_RAM=0 for your user." in head
-    assert "up to 8 GB of RAM as a cache of earlier requests" in head and "LLAMA_ARG_* variables" in head
-    assert "no faster with a GPU, and about 8 % faster without one" in head  # what was measured, both ways
-    assert "on an NVIDIA GPU of 6 GB or less it sets OLLAMA_KV_CACHE_TYPE=q8_0 for your user" in head
-    assert ".cache-ram-by-install" in head and ".kv-cache-by-install" in head
-    assert "uninstall.cmd then clears each variable if it still has that value" in head
-    head = " ".join((ROOT / "uninstall.ps1").read_text(encoding="ascii").split("[CmdletBinding()]")[0].split())
-    assert "LLAMA_ARG_CACHE_RAM (the file .cache-ram-by-install says so) and it is still 0" in head
-    assert "a server TASlation started and left running (the file ollama-started.json in the data folder" in head
-    assert "(the file .ollama-autostart-by-install lists what it removed), that start with Windows is put back" in head
-    assert "When Ollama does not run, it starts Ollama's server for that in a hidden window and stops it again." in head
-
-
-# ---- no prompt cache in Ollama's RAM
-
-
-CACHE_RAM_SAID = (
-    "Ollama is set to keep no cache of earlier requests in RAM (LLAMA_ARG_CACHE_RAM=0 for this Windows user), and "
-    "Ollama restarts.",
-    "Otherwise Ollama keeps up to 8 GB of RAM for that cache. In TASlation's measurements it made translation no "
-    "faster with a GPU, and about 8 % faster without one.",
-    "It applies to the Ollama this user runs, and to any other program of this user that reads llama.cpp's "
-    "LLAMA_ARG_* settings.",
-    'To undo it: uninstall.cmd clears it, or delete LLAMA_ARG_CACHE_RAM in "Edit environment variables for your '
-    'account" (search the Start menu for that).',
-)
-CACHE_RAM_DONE = "ok: Ollama keeps no cache of earlier requests in RAM"
-CACHE_RAM_MARKER = ".cache-ram-by-install"
-
-
-def _cache_env(env: dict, **user: str) -> dict:
-    """*env* without the guard's LLAMA_ARG_CACHE_RAM (and OLLAMA_KV_CACHE_TYPE): the install's steps run as on a
-    computer that has neither; *user* holds what the fake user environment has (`FAKE_USER_<name>`)."""
-    env.pop("LLAMA_ARG_CACHE_RAM", None)
-    env.pop("OLLAMA_KV_CACHE_TYPE", None)
-    env.update({f"FAKE_USER_{name}": value for name, value in user.items()})
-    return env
-
-
-def _user_env_log(tmp: Path) -> list[str]:
-    log = tmp / "user-env.txt"
-    return log.read_text().splitlines() if log.exists() else []
-
-
-@needs_venv
-@pytest.mark.parametrize("gpu", [None, "Fake GPU, 8192 MiB, 610.88, 7.5"], ids=["no GPU", "a GPU of 8 GB"])
-@pytest.mark.parametrize("switches", [(), ("-Yes",)], ids=["no console", "with -Yes"])
-def test_every_computer_with_ollama_gets_no_prompt_cache_and_uninstall_takes_it_back(tmp_path, ollama_server, gpu,
-                                                                                      switches):
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_torch_install(co, tmp_path, ollama_server, torch="cpu" if gpu is None else "cuda", gpu=gpu))
-    r = _run(co / "install.ps1", *switches, env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    for line in CACHE_RAM_SAID:  # what, for whom, why and how to undo it, before it is done ...
-        assert "  " + line in out, line
-    assert out.index(CACHE_RAM_SAID[-1]) < out.index(CACHE_RAM_DONE) < out.index("[7/7]")  # ... and done
-    assert _user_env_log(tmp_path) == ["LLAMA_ARG_CACHE_RAM=0", "stopped Ollama"]  # (no GPU setting: not a small GPU)
-    assert (co / CACHE_RAM_MARKER).read_text().strip() == "0" and not (co / ".kv-cache-by-install").exists()
-    assert "TASlation is installed." in out and "warning" not in out
-
-    (tmp_path / "user-env.txt").unlink()
-    r = _run(co / "uninstall.ps1", "-Yes", env=_cache_env(env, LLAMA_ARG_CACHE_RAM="0"))
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _user_env_log(tmp_path) == ["LLAMA_ARG_CACHE_RAM="]  # cleared for the user
-    assert not (co / CACHE_RAM_MARKER).exists()
-    assert "- the Ollama setting the install made (LLAMA_ARG_CACHE_RAM=0)" in r.stdout
-
-
-@needs_venv
-def test_a_small_gpu_gets_both_settings_and_ollama_restarts_once(tmp_path, ollama_server):
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_torch_install(co, tmp_path, ollama_server, torch="cuda", gpu=TURING))
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    assert _user_env_log(tmp_path) == ["OLLAMA_KV_CACHE_TYPE=q8_0", "LLAMA_ARG_CACHE_RAM=0", "stopped Ollama"]
-    assert (co / ".kv-cache-by-install").is_file() and (co / CACHE_RAM_MARKER).is_file()
-    said = out.index("This GPU has 6 GB or less, so Ollama is set to use less of its memory, and Ollama restarts.")
-    assert said < out.index(CACHE_RAM_SAID[0]) < out.index("ok: Ollama set up for this GPU") < out.index(CACHE_RAM_DONE)
-
-    (tmp_path / "user-env.txt").unlink()
-    env = _cache_env(env, LLAMA_ARG_CACHE_RAM="0", OLLAMA_KV_CACHE_TYPE="q8_0")
-    r = _run(co / "uninstall.ps1", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _user_env_log(tmp_path) == ["OLLAMA_KV_CACHE_TYPE=", "LLAMA_ARG_CACHE_RAM="]
-    assert not (co / ".kv-cache-by-install").exists() and not (co / CACHE_RAM_MARKER).exists()
-
-
-@needs_venv
-@pytest.mark.parametrize("where, value", [("process", "4096"), ("user", "4096"), ("user", "0"), ("process", "0")])
-def test_a_cache_setting_already_there_is_left_alone_without_a_word(tmp_path, ollama_server, where, value):
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
-    env = _cache_env(env, **({"LLAMA_ARG_CACHE_RAM": value} if where == "user" else {}))
-    if where == "process":
-        env["LLAMA_ARG_CACHE_RAM"] = value
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _user_env_log(tmp_path) == [] and not (co / CACHE_RAM_MARKER).exists()
-    assert "LLAMA_ARG_CACHE_RAM" not in r.stdout and "cache of earlier requests" not in r.stdout
-    assert "TASlation is installed." in r.stdout
-
-
-@needs_venv
-def test_without_ollama_nothing_is_set(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_whole_install(co, tmp_path))
-    (tmp_path / "bin" / "ollama.cmd").unlink()
-    r = _run(co / "install.ps1", env=env)
-    assert "Install Ollama now (about 3 GB)? [Y/n] n (no console to ask)" in r.stdout
-    assert _user_env_log(tmp_path) == [] and not (co / CACHE_RAM_MARKER).exists()
-    assert "LLAMA_ARG_CACHE_RAM" not in r.stdout
-
-
-def test_a_dry_run_plans_the_setting_and_changes_nothing(tmp_path):
-    co = _fake_checkout(tmp_path)
-    shutil.rmtree(co / ".venv")
-    env = _cache_env(_tools(tmp_path, ollama=True, gpu=None))
-    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
-    r = _run(co / "install.ps1", "-DryRun", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    assert f"would: set LLAMA_ARG_CACHE_RAM=0 for this user (and write {co / CACHE_RAM_MARKER})" in out
-    assert "detail: so that Ollama keeps no cache of earlier requests in RAM, up to 8 GB otherwise" in out
-    assert out.count("would: start Ollama again if it is running (once), so that it reads what was set") == 1
-    assert "OLLAMA_KV_CACHE_TYPE" not in out  # (no GPU)
-    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
-    env["FAKE_USER_LLAMA_ARG_CACHE_RAM"] = "512"
-    r = _run(co / "install.ps1", "-DryRun", "-Yes", env=env)
-    assert "detail: LLAMA_ARG_CACHE_RAM is set already (512); left as it is" in r.stdout
-    assert "would: set LLAMA_ARG_CACHE_RAM" not in r.stdout and "would: start Ollama again" not in r.stdout
-
-
-@pytest.mark.parametrize("gpu", [None, TURING], ids=["no GPU", "a small GPU"])
-def test_a_dry_run_that_would_install_ollama_plans_no_setting_for_the_user(tmp_path, gpu):
-    co = _fake_checkout(tmp_path)
-    shutil.rmtree(co / ".venv")
-    env = _cache_env(_tools(tmp_path, ollama=False, gpu=gpu))
-    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
-    r = _run(co / "install.ps1", "-DryRun", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    assert (f"would: stop what Ollama's installer starts, remove Ollama's start with Windows, and write "
-            f"{co / '.ollama-by-install'}") in out
-    assert "would: set LLAMA_ARG_CACHE_RAM" not in out and "would: set OLLAMA_KV_CACHE_TYPE" not in out
-    assert "would: start Ollama again" not in out
-    assert ("detail: Ollama was installed for TASlation: the server TASlation starts gets LLAMA_ARG_CACHE_RAM and "
-            "OLLAMA_KV_CACHE_TYPE from it; nothing is set for this user") in out
-    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
-
-
-@pytest.mark.parametrize("value, marker", [("0", False), ("4096", True)], ids=["not set by the install", "changed since"])
-def test_uninstall_leaves_a_cache_setting_that_is_not_the_installs(tmp_path, value, marker):
-    co = _fake_checkout(tmp_path)
-    if marker:
-        (co / CACHE_RAM_MARKER).write_text("0")
-    env = _hide_ollama(_env(tmp_path, FAKE_USER_LLAMA_ARG_CACHE_RAM=value), tmp_path)
-    r = _run(co / "uninstall.ps1", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _user_env_log(tmp_path) == [] and "LLAMA_ARG_CACHE_RAM" not in r.stdout
-    assert not (co / CACHE_RAM_MARKER).exists()  # the marker goes all the same
-
-
-def test_uninstall_dry_run_says_it_would_clear_the_setting_and_clears_nothing(tmp_path):
-    co = _fake_checkout(tmp_path)
-    (co / CACHE_RAM_MARKER).write_text("0")
-    env = _hide_ollama(_env(tmp_path, FAKE_USER_LLAMA_ARG_CACHE_RAM="0"), tmp_path)
-    r = _run(co / "uninstall.ps1", "-DryRun", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "would: clear LLAMA_ARG_CACHE_RAM for this user" in r.stdout
-    assert _user_env_log(tmp_path) == [] and (co / CACHE_RAM_MARKER).is_file()
-
-
-@needs_venv
-def test_on_a_japanese_pc_the_setting_is_explained_in_japanese(tmp_path, ollama_server):
-    ja = {english: texts["ja"] for english, texts in _texts().items()}
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_torch_install(co, tmp_path, ollama_server, torch="cpu", gpu=None))
-    env["FAKE_UI_CULTURE"] = "ja-JP"
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    for line in CACHE_RAM_SAID + (CACHE_RAM_DONE.removeprefix("ok: "),):
-        assert ja[line] in r.stdout and line not in r.stdout, line
-    assert "LLAMA_ARG_CACHE_RAM=0" in ja[CACHE_RAM_SAID[0]] and "8 GB" in ja[CACHE_RAM_SAID[1]] and "8 %" in ja[CACHE_RAM_SAID[1]]
-    assert "uninstall.cmd" in ja[CACHE_RAM_SAID[-1]] and "LLAMA_ARG_CACHE_RAM" in ja[CACHE_RAM_SAID[-1]]
-
-
-def test_ollama_is_given_as_long_as_the_install_gives_it():
-    from taslation import ollama_start
-
-    assert ollama_start.START_WAIT_S == 30
-    assert "$OllamaStartWaitS = 30 " in (ROOT / "install.ps1").read_text(encoding="ascii")
-
-
-def _start_ollama(tmp: Path, *, app: bool = True, app_works: bool = True, serve_works: bool = True,
-                  running: bool = False, stopped: bool | None = None) -> tuple[str, list[str]]:
-    """Start-OllamaServer taken out of install.ps1 (Restart-Ollama when *stopped* says whether Ollama's processes
-    were stopped), with fakes: Ollama's folder with or without its app, a server that answers already (*running*), or
-    after the app (*app_works*) or after ``ollama serve`` (*serve_works*); nothing is started, no time is waited.
-    What it returned, and what it said and would have started, in order."""
-    folder = tmp / "Ollama"
-    folder.mkdir()
-    (folder / "ollama.exe").write_text("")
-    if app:
-        (folder / "ollama app.exe").write_text("")
-
-    def ps(value: bool) -> str:
-        return "$true" if value else "$false"
-
-    command = (
-        _functions("Start-OllamaServer", "Wait-OllamaServer", "Restart-Ollama")
-        + f"$OllamaStartWaitS = 0.3; $global:up = {ps(running)}; "
-        "function T([string]$Text) { $Text }; "
-        "function Write-Info([string]$Text) { Write-Host \"info: $Text\" }; "
-        "function Write-Ok([string]$Text) { Write-Host \"ok: $Text\" }; "
-        "function Write-Detail([string]$Text) { }; "
-        "function Start-Sleep { }; "
-        "function Test-OllamaServer { return $global:up }; "
-        f"function Stop-OllamaProcesses([string]$Folder) {{ Write-Host \"stopped: $Folder\"; return {ps(bool(stopped))} }}; "
-        "function Start-Process { param($FilePath, $ArgumentList, $WindowStyle) "
-        "Write-Host (\"started: \" + (Split-Path -Leaf $FilePath) + \" $ArgumentList $WindowStyle\").TrimEnd(); "
-        f"if ($FilePath -like '*ollama app.exe') {{ $global:up = {ps(app_works)} }} else {{ $global:up = {ps(serve_works)} }} }}; "
-        + ("$r = Restart-Ollama" if stopped is not None else "$r = Start-OllamaServer")
-        + f" '{folder / 'ollama.exe'}'; Write-Host \"returned: [$r]\""
-    )
-    r = _ps(RUN_SHELL, command)
-    assert r.returncode == 0, r.stdout + r.stderr
-    lines = [line.strip() for line in r.stdout.splitlines() if line.strip()]
-    assert lines[-1].startswith("returned: [")
-    return lines[-1][len("returned: ["):-1], lines[:-1]
-
-
-APP_STARTED = "ok: Ollama started, with its app"
-SERVE_STARTED = "ok: Ollama started, as ollama serve in a hidden window (it runs until you sign out)"
-FELL_BACK_TO_SERVE = ("info: Ollama's app did not bring its server up within 0.3 seconds: the server is started by "
-                      "itself (ollama serve, in a hidden window).")
-
-
-def test_an_ollama_that_answers_is_left_as_it_is(tmp_path):
-    assert _start_ollama(tmp_path, running=True) == ("running", [])
-
-
-def test_ollama_s_app_starts_the_server_and_the_run_says_so(tmp_path):
-    assert _start_ollama(tmp_path) == ("app", ["info: Starting Ollama.", "started: ollama app.exe", APP_STARTED])
-
-
-def test_when_the_app_brings_no_server_up_ollama_serve_is_started_hidden(tmp_path):
-    assert _start_ollama(tmp_path, app_works=False) == (
-        "serve", ["info: Starting Ollama.", "started: ollama app.exe", FELL_BACK_TO_SERVE,
-                  "started: ollama.exe serve Hidden", SERVE_STARTED])
-
-
-def test_without_the_app_ollama_serve_is_started_hidden_at_once(tmp_path):
-    assert _start_ollama(tmp_path, app=False) == (
-        "serve", ["info: Starting Ollama.", "started: ollama.exe serve Hidden", SERVE_STARTED])
-
-
-def test_a_server_that_answers_neither_way_is_said_by_an_empty_answer_and_no_ok(tmp_path):
-    result, said = _start_ollama(tmp_path, app_works=False, serve_works=False)
-    assert result == "" and not [line for line in said if line.startswith("ok:")]
-    assert said[-1] == "started: ollama.exe serve Hidden"
-
-
-@pytest.mark.parametrize("stopped, result", [(False, "not running"), (True, "app")])
-def test_a_restart_says_whether_the_server_answers_again(tmp_path, stopped, result):
-    got, said = _start_ollama(tmp_path, stopped=stopped)
-    assert got == result and said[0] == f"stopped: {tmp_path / 'Ollama'}"
-    if not stopped:  # no Ollama ran: it reads the settings when it starts, nothing is started
-        assert said == [f"stopped: {tmp_path / 'Ollama'}"]
-
-
-def test_a_restart_whose_server_does_not_answer_again_says_so(tmp_path):
-    assert _start_ollama(tmp_path, stopped=True, app_works=False, serve_works=False)[0] == ""
-
-
-@needs_venv
-def test_an_ollama_that_does_not_start_again_after_its_settings_gets_a_warning_not_an_ok(tmp_path, ollama_server):
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_whole_install(co, tmp_path, doctor="Ollama: not reachable", doctor_code=1))
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
-    _override(co / "install.ps1", "function Restart-Ollama([string]$OllamaPath) { return '' }")  # as on the runner
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    assert CACHE_RAM_SAID[0] in out and CACHE_RAM_DONE not in out
-    assert ("  - Ollama was stopped to read its new settings and did not start again. Start Ollama from the Start "
-            "menu, or restart the PC: the settings are saved and apply from its next start.") in out
-    assert _last_line(out).strip() == OLLAMA_NOT_RUNNING and out.count(OLLAMA_NOT_RUNNING) == 2
-    assert "TASlation is installed." not in out
-
-
-# ---- Ollama runs only while TASlation needs it
-
-
-INSTALLED_FOR_TASLATION = ("ok: Ollama was installed for TASlation: it does not start with Windows; TASlation starts "
-                           "it when it translates and stops it when it ends.")
-USE_IT_YOURSELF = "To use Ollama yourself, start it from the Start menu."
-AUTOSTART_SAID = ("Ollama starts with Windows on this computer. If you use Ollama only for TASlation, TASlation can "
-                  "start it only when it translates.")
-AUTOSTART_QUESTION = "Stop Ollama from starting with Windows?"
-NO_LONGER = ("ok: Ollama no longer starts with Windows: TASlation starts it when it translates and stops it when it "
-             "ends.")
-KEEPS_RUNNING = "The Ollama running now keeps running until you quit it or sign out."
-
-
-def _shortcut(path: Path, target: Path) -> None:
-    """A real shortcut at *path* (in the temporary folder) to *target*, which is made as an empty file."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(b"")
-    r = _ps(RUN_SHELL, f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut('{path}'); "
-                       f"$l.TargetPath = '{target}'; $l.Save()")
-    assert r.returncode == 0 and path.is_file(), r.stderr
-
-
-def _ollama_from_winget(tmp: Path) -> None:
-    """``ollama`` appears on the PATH only once the fake winget has run (as winget installs it)."""
-    (tmp / "bin" / "ollama.cmd").rename(tmp / "bin" / "ollama.ready")
-    (tmp / "bin" / "winget.cmd").write_text(
-        '@echo off\necho %*> "%~dp0winget-args.txt"\n'
-        'if exist "%~dp0ollama.ready" copy /y "%~dp0ollama.ready" "%~dp0ollama.cmd" >nul\n')
-
-
-def _marker_lines(path: Path) -> list[str]:
-    return path.read_text("utf-8-sig").splitlines()  # (Windows PowerShell writes UTF-8 with a byte order mark)
-
-
-@needs_venv
-def test_an_ollama_this_run_installs_does_not_start_with_windows_and_gets_no_user_setting(tmp_path, ollama_server):
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_whole_install(co, tmp_path))
-    _ollama_from_winget(tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server)  # the model is not there yet
-    bin_dir = tmp_path / "bin"
-    link = tmp_path / "startup" / "Ollama.lnk"
-    _shortcut(link, bin_dir / "ollama app.exe")  # what Ollama's app makes at its first start
-    other = tmp_path / "startup" / "Other.lnk"
-    _shortcut(other, tmp_path / "elsewhere" / "other.exe")
-    (tmp_path / "run-key.txt").write_text(
-        f"Other\tC:\\elsewhere\\other.exe\nOllamaServe\t\"{bin_dir / 'ollama.cmd'}\" serve\n", "utf-8")
-    _answering(co / "install.ps1", {"Install Ollama now": "y", PLAMO_QUESTION: "y"})
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    assert (bin_dir / "winget-args.txt").read_text().split()[:3] == ["install", "--id", "Ollama.Ollama"]
-    assert out.index("ok: Ollama installed") < out.index(INSTALLED_FOR_TASLATION) < out.index(USE_IT_YOURSELF)
-    assert not link.exists() and other.is_file()  # only Ollama's own
-    assert _user_env_log(tmp_path) == ["stopped Ollama", "removed the Run value OllamaServe"]  # no setting for the user
-    lines = _marker_lines(co / ".ollama-by-install")
-    assert lines[0].startswith("Ollama was installed for TASlation by install.ps1 on ")
-    assert lines[1:] == [f"shortcut\t{link}\t{bin_dir / 'ollama app.exe'}", f"run\tOllamaServe\t\"{bin_dir / 'ollama.cmd'}\" serve"]
-    assert not (co / CACHE_RAM_MARKER).exists() and not (co / ".kv-cache-by-install").exists()
-    assert "LLAMA_ARG_CACHE_RAM" not in out and AUTOSTART_QUESTION not in out
-    assert "TASlation is installed." in out
-
-    # a run again finds it, gives it no setting either, and asks nothing about it
-    (tmp_path / "user-env.txt").unlink()
-    (tmp_path / "run-key.txt").write_text("Other\tC:\\elsewhere\\other.exe\n", "utf-8")  # (what the removal left)
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _user_env_log(tmp_path) == [] and not (co / CACHE_RAM_MARKER).exists()
-    assert "ok: Ollama found" in r.stdout and AUTOSTART_QUESTION not in r.stdout
-
-
-@needs_venv
-def test_an_ollama_there_before_that_does_not_run_is_started_for_the_import_and_stopped_again(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _cache_env(_whole_install(co, tmp_path))
-    log = tmp_path / "user-env.txt"
-    _override(co / "install.ps1", "$script:asks = 0",
-              "function Test-OllamaServer { $script:asks++; return ($script:asks -gt 1) }",
-              f"function Start-HiddenServe([string]$Exe) {{ Add-Content -LiteralPath '{log}' "
-              "\"started $(Split-Path $Exe -Leaf) serve\"; return [pscustomobject]@{ Id = 4242; HasExited = $false } }",
-              "$OllamaStartWaitS = 5")
-    _answering(co / "install.ps1", {PLAMO_QUESTION: "y"})
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    said = [out.index(s) for s in ("Starting Ollama for the installation; it is stopped again at the end.",
-                                   "ok: Ollama started (ollama serve, in a hidden window)",
-                                   "ok: Ollama, started for the installation, is stopped again", "[7/7]")]
-    assert said == sorted(said)
-    # the server it started is stopped before the settings' restart, which then finds no Ollama running
-    assert _user_env_log(tmp_path) == ["started ollama.cmd serve", "ended process 4242", "LLAMA_ARG_CACHE_RAM=0",
-                                       "stopped Ollama"]
-    assert not (co / ".ollama-by-install").exists() and (co / CACHE_RAM_MARKER).is_file()
-    assert "with its app" not in out and "TASlation is installed." in out
-
-
-@needs_venv
-@pytest.mark.parametrize("answers, told", [({PLAMO_QUESTION: "y"}, "True"),
-                                           ({LANGUAGE_QUESTION: "10", "Download the translation model": "y"}, "False")],
-                         ids=["PLaMo's import", "Qwen's pull"])
-def test_the_server_started_for_plamo_s_import_is_told_not_to_use_ollama_s_cloud_and_one_for_a_pull_is_not(
-        tmp_path, answers, told):
-    """(Ollama's server asks ollama.com by itself unless OLLAMA_NO_CLOUD is set; a pull was never tried with it set)"""
-    co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path)
-    log = tmp_path / "user-env.txt"
-    _override(co / "install.ps1", "$script:asks = 0",
-              "function Test-OllamaServer { $script:asks++; return ($script:asks -gt 1) }",
-              f"function Start-HiddenServe([string]$Exe, [switch]$NoCloud) {{ Add-Content -LiteralPath '{log}' "
-              "\"started serve, no cloud: $NoCloud\"; return [pscustomobject]@{ Id = 4242; HasExited = $false } }",
-              "$OllamaStartWaitS = 5")
-    _answering(co / "install.ps1", answers)
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _user_env_log(tmp_path)[:2] == [f"started serve, no cloud: {told}", "ended process 4242"]
-
-
-def _hidden_serve(tmp: Path, script: str, call: str, before: str | None) -> tuple[str, str]:
-    """The real Start-HiddenServe of *script* called as *call* (``$fake`` is a stand-in of ``ollama.exe``, a batch file
-    that writes down the OLLAMA_NO_CLOUD it got) in a PowerShell whose own OLLAMA_NO_CLOUD is *before*: what the
-    started program had, and what the PowerShell has afterwards."""
-    fake = tmp / "ollama.cmd"
-    seen = tmp / "seen.txt"
-    fake.write_text(f'@echo off\r\necho [%OLLAMA_NO_CLOUD%] %*> "{seen}"\r\n')
-    preset = "$env:OLLAMA_NO_CLOUD = $null; " if before is None else f"$env:OLLAMA_NO_CLOUD = '{before}'; "
-    command = (_functions("Start-HiddenServe", script=script) + "function Write-Detail { }; " + preset
-               + f"$fake = '{fake}'; $p = {call}; $null = $p.WaitForExit(20000); "
-               + "\"after=[$env:OLLAMA_NO_CLOUD]\"")
-    r = _ps(RUN_SHELL, command, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return seen.read_text().strip(), r.stdout.strip().splitlines()[-1]
-
-
-@pytest.mark.parametrize("call, before, got", [
-    ("Start-HiddenServe $fake -NoCloud", None, "[1] serve"),
-    ("Start-HiddenServe $fake -NoCloud", "0", "[1] serve"),
-    ("Start-HiddenServe $fake -NoCloud:$false", None, "[] serve"),
-    ("Start-HiddenServe $fake", "mine", "[mine] serve")])
-def test_install_s_hidden_server_gets_ollama_no_cloud_for_its_start_alone(tmp_path, call, before, got):
-    assert _hidden_serve(tmp_path, "install.ps1", call, before) == (got, f"after=[{before or ''}]")
-
-
-@pytest.mark.parametrize("before", [None, "0"])
-def test_uninstall_s_hidden_server_for_ollama_rm_gets_ollama_no_cloud_for_its_start_alone(tmp_path, before):
-    assert _hidden_serve(tmp_path, "uninstall.ps1", "Start-HiddenServe $fake", before) == (
-        "[1] serve", f"after=[{before or ''}]")
-
-
-def _ollama_there_starting_with_windows(co: Path, tmp: Path, ollama_server) -> tuple[dict, Path]:
-    env = _whole_install(co, tmp)  # (the guard's variables: no setting is made)
-    env["FAKE_OLLAMA_RUNNING"] = "1"
-    link = tmp / "startup" / "Ollama.lnk"
-    _shortcut(link, tmp / "bin" / "ollama app.exe")
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
-    return env, link
-
-
-@needs_venv
-def test_a_yes_stops_an_ollama_there_before_from_starting_with_windows(tmp_path, ollama_server):
-    co = _fake_checkout(tmp_path)
-    env, link = _ollama_there_starting_with_windows(co, tmp_path, ollama_server)
-    _answering(co / "install.ps1", {AUTOSTART_QUESTION: "y"})
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout
-    assert out.index(AUTOSTART_SAID) < out.index(f"asked:   {AUTOSTART_QUESTION} [y/N] = y") < out.index("No more questions.")
-    assert out.index(NO_LONGER) < out.index(KEEPS_RUNNING) < out.index("[7/7]")
-    assert not link.exists()
-    lines = _marker_lines(co / ".ollama-autostart-by-install")
-    assert "after a yes" in lines[0] and lines[1:] == [f"shortcut\t{link}\t{tmp_path / 'bin' / 'ollama app.exe'}"]
-    assert not (co / ".ollama-by-install").exists() and _user_env_log(tmp_path) == []  # nothing stopped, nothing set
-
-
-@needs_venv
-def test_enter_leaves_ollama_s_start_with_windows_as_it_is(tmp_path, ollama_server):
-    co = _fake_checkout(tmp_path)
-    env, link = _ollama_there_starting_with_windows(co, tmp_path, ollama_server)
-    _answering(co / "install.ps1", {AUTOSTART_QUESTION: ""})
-    r = _run(co / "install.ps1", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert f"asked:   {AUTOSTART_QUESTION} [y/N] = " in r.stdout and NO_LONGER not in r.stdout
-    assert link.is_file() and not (co / ".ollama-autostart-by-install").exists()
-    assert "TASlation is installed." in r.stdout
-
-
-@needs_venv
-@pytest.mark.parametrize("culture, said", [("", f"{AUTOSTART_QUESTION} [y/N] n (-Yes does not answer this: only a "
-                                                 "person does)"), ("ja-JP", None)])
-def test_yes_never_answers_the_question_about_ollama_s_start_with_windows(tmp_path, ollama_server, culture, said):
-    co = _fake_checkout(tmp_path)
-    env, link = _ollama_there_starting_with_windows(co, tmp_path, ollama_server)
-    env["FAKE_UI_CULTURE"] = culture
-    r = _run(co / "install.ps1", "-Yes", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    if said is None:  # in this PC's language
-        ja = {english: texts["ja"] for english, texts in _texts().items()}
-        said = ja[AUTOSTART_QUESTION]
-        assert ja[AUTOSTART_SAID] in r.stdout and AUTOSTART_SAID not in r.stdout
-    assert said in r.stdout and link.is_file() and not (co / ".ollama-autostart-by-install").exists()
-
-
-def test_a_dry_run_counts_no_for_ollama_s_start_with_windows(tmp_path):
-    co = _fake_checkout(tmp_path)
-    env = _tools(tmp_path, ollama=True)
-    link = tmp_path / "startup" / "Ollama.lnk"
-    _shortcut(link, tmp_path / "bin" / "ollama app.exe")
-    shutil.rmtree(co / ".venv")
-    r = _run(co / "install.ps1", "-DryRun", env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert f"{AUTOSTART_QUESTION} [y/N] (dry run: would ask; counted as n)" in r.stdout and link.is_file()
-
-
-def test_the_new_lines_about_ollama_are_in_japanese_too():
-    texts = _texts()
-    for line in (INSTALLED_FOR_TASLATION.removeprefix("ok: "), USE_IT_YOURSELF, AUTOSTART_SAID, AUTOSTART_QUESTION,
-                 NO_LONGER.removeprefix("ok: "), KEEPS_RUNNING,
-                 "Ollama's start with Windows could not be removed. Run install.cmd again.",
-                 "Starting Ollama for the installation; it is stopped again at the end.",
-                 "Ollama started (ollama serve, in a hidden window)",
-                 "Ollama, started for the installation, is stopped again"):
-        assert texts[line]["ja"], line
-
-
-def test_ollama_s_start_with_windows_is_only_ever_touched_through_its_named_functions():
-    for name in SCRIPTS:
-        text = (ROOT / name).read_text(encoding="ascii")
-        writes = [line.strip() for line in text.splitlines()
-                  if re.search(r"(Set|Remove|New)-ItemProperty|New-Item -Path \$RunKey", line)]
-        assert all(w.startswith(("function Remove-RunValue", "Set-ItemProperty -LiteralPath $RunKey",
-                                 "if (-not (Test-Path -LiteralPath $RunKey))")) for w in writes), (name, writes)
-    install = (ROOT / "install.ps1").read_text(encoding="ascii")
-    # what is removed is Ollama's own: shortcuts pointing into its folder, Run values running a program of it
-    assert "$target.StartsWith($ollamaHome + '\\', [StringComparison]::OrdinalIgnoreCase)" in install
-    assert "$value.Data.IndexOf($ollamaHome + '\\', [StringComparison]::OrdinalIgnoreCase) -ge 0" in install
-
-
-def test_the_markers_are_kept_by_an_update_and_ignored_by_git():
-    update = (ROOT / "update.ps1").read_text(encoding="ascii")
-    ignored = (ROOT / ".gitignore").read_text(encoding="ascii").splitlines()
-    for marker in (".ollama-by-install", ".ollama-autostart-by-install"):
-        assert f"'{marker}'" in update and marker in ignored
-
 # ---- the translator model the language needs
 
 
@@ -2472,7 +1866,7 @@ def test_plamo_s_licence_is_shown_and_its_agreement_passed_on(tmp_path):
     assert "PLaMo Community License" in out and "non-commercial use is free" in out and "article 5" in out
     assert "https://plamo.preferredai.jp/info/plamo-community-license-en" in out
     assert PLAMO_QUESTION + " (PLaMo is then downloaded)? [y/N] (dry run: would ask; counted as y)" in out
-    assert "--translator-for English --brief --plamo-agreed install" in out
+    assert "--translator-for English --brief --keep-partial --plamo-agreed install" in out
     assert "translation model PLaMo 3 Translate 2B (to download)" in out
 
 
@@ -2491,10 +1885,10 @@ def test_nobody_s_yes_agrees_to_plamo_and_the_install_stops(tmp_path, switches):
 
 @needs_venv
 @pytest.mark.parametrize("cmd", [False, True], ids=["a person's no", "install.cmd -Yes"])
-def test_a_no_to_plamo_installs_nothing_and_says_so_last(tmp_path, ollama_server, cmd):
+def test_a_no_to_plamo_installs_nothing_and_says_so_last(tmp_path, cmd):
     co = _fake_checkout(tmp_path)
-    env = _whole_install(co, tmp_path, doctor="Ollama: model missing", doctor_code=1)
-    _ollama_at(co / "install.ps1", ollama_server)
+    env = _whole_install(co, tmp_path, doctor=ENGINE_MISSING, doctor_code=1)
+    _engine_there(co)
     if cmd:  # (-Yes agrees to no licence; the wrapper passes the exit code on and does not wait)
         r = _run_cmd(co / "install.cmd", "-Yes", env=env)
     else:
@@ -2514,7 +1908,8 @@ def test_a_no_to_the_qwen_model_stops_the_install_too(tmp_path, turkish_says):
         _answering(co / "install.ps1", {"Download the translation model": "n"})
     r = _run(co / "install.ps1", env=env)
     _declined(r, tmp_path,
-              f"Installation stopped: TASlation cannot translate into Turkish without the translation model {QWEN_NAME}.",
+              "Installation stopped: TASlation cannot translate into Turkish without the translation model "
+              f"{QWEN_SHOWN}.",
               ASKS_AGAIN)
 
 
@@ -2610,10 +2005,10 @@ def test_without_yes_the_sentence_is_ignored_and_a_person_is_asked(tmp_path, con
 
 
 @needs_venv
-def test_the_exact_sentence_with_yes_agrees_to_plamo_and_the_record_says_where(tmp_path, ollama_server):
+def test_the_exact_sentence_with_yes_agrees_to_plamo_and_the_record_says_where(tmp_path):
     co = _fake_checkout(tmp_path)  # (the OCR models are there: no question about them, whatever their variable says)
     env = _whole_install(co, tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server)  # the model is not there yet
+    _engine_there(co)  # the model is not there yet
     env[PLAMO_CONSENT] = PLAMO_SENTENCE
     env[OCR_CONSENT] = "anything"
     r = _run(co / "install.ps1", "-Yes", env=env)
@@ -2624,8 +2019,7 @@ def test_the_exact_sentence_with_yes_agrees_to_plamo_and_the_record_says_where(t
         PLAMO_ASKED + " [y/N] y (" + PLAMO_CONSENT + ")") < out.index("  " + PLAMO_AGREED)
     assert "TASlation is installed." in out
     translator = (co / "setup_models.py").with_name("setup-args.txt").read_text().splitlines()[-1]
-    assert translator.endswith(f"--translator-for English --brief --plamo-agreed {PLAMO_CONSENT} "
-                               f"--ollama-exe {tmp_path / 'bin' / 'ollama.cmd'} --keep-partial")
+    assert translator.endswith(f"--translator-for English --brief --keep-partial --plamo-agreed {PLAMO_CONSENT}")
 
 
 @pytest.mark.parametrize("value", [PLAMO_SENTENCE.upper(), OCR_SENTENCE, "I agree"], ids=["capitals", "the OCR one", "short"])
@@ -2664,12 +2058,12 @@ def test_a_dry_run_says_what_the_variables_would_do(tmp_path, agrees):
                 "as y)") in out
         assert (PLAMO_ASKED + f" [y/N] (dry run: {PLAMO_CONSENT} holds the sentence that agrees, so a real run "
                 "counts it as y)") in out
-        assert f"--plamo-agreed {PLAMO_CONSENT} --ollama-exe" in out
+        assert f"--keep-partial --plamo-agreed {PLAMO_CONSENT}" in out
     else:
         for question, name in ((LICENCE, OCR_CONSENT), (PLAMO_ASKED, PLAMO_CONSENT)):
             assert (question + f" [y/N] (dry run: {name} is set, but not to the sentence that agrees, so a real run "
                     "counts it as n; counted as y)") in out
-        assert "--plamo-agreed install --ollama-exe" in out
+        assert "--keep-partial --plamo-agreed install" in out
     assert OCR_AGREED not in out and PLAMO_AGREED not in out  # nothing is agreed to in a dry run
     assert "Dry run finished; nothing was changed." in out
     assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
@@ -2720,8 +2114,8 @@ def test_turkish_takes_qwen_with_its_own_question(tmp_path, where):
     r = _run(co / "install.ps1", "-DryRun", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    assert f"Download the translation model {QWEN_NAME} for Turkish now (about 3.3 GB)? [Y/n]" in out
-    assert "PLaMo" not in out and "--translator-for Turkish --brief --ollama-exe" in out
+    assert "Download the translation model Qwen3.5 4B for Turkish now (about 2.7 GB)? [Y/n]" in out
+    assert "PLaMo" not in out and "--translator-for Turkish --brief --keep-partial" in out
 
 
 def test_a_portuguese_pc_starts_with_qwen():
@@ -2740,7 +2134,9 @@ def test_the_script_picks_the_translator_as_taslation_does():
 
     text = (ROOT / "install.ps1").read_text(encoding="ascii")
     constants = "".join(line + "; " for line in text.splitlines()
-                        if line.startswith(("$SizeLlm =", "$SizePlamo =", "$PlamoName =", "$QwenName =", "$QwenLanguages =")))
+                        if line.startswith(("$SizeQwen =", "$SizePlamo =", "$PlamoName =", "$QwenName =",
+                                             "$QwenLanguages =", "$PlamoFolder =", "$PlamoFile =", "$PlamoBytes =", "$QwenFolder =",
+                                             "$QwenFile =", "$QwenBytes =")))
     plamo = re.search(r"^\$PlamoLanguages = @\((.*?)\)$", text, re.M | re.S)
     assert plamo, "install.ps1 lists the languages PLaMo writes"
     constants += "$PlamoLanguages = @(" + " ".join(plamo.group(1).split()) + "); "
@@ -2751,206 +2147,385 @@ def test_the_script_picks_the_translator_as_taslation_does():
     command = _functions("Get-Translator") + constants + f"foreach ($l in @({names})) {{ (Get-Translator $l).Name }}"
     r = _ps(RUN_SHELL, command)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == [model_for_language(language).ollama_name for language in languages]
+    assert r.stdout.split() == [model_for_language(language).id for language in languages]
 
 
-# ---- uninstall: the translation models TASlation installed
+def test_the_script_keeps_each_model_where_and_as_large_as_taslation_does():
+    """The folder, file name, size and size on disk of each translation model are models.py's (Test-ModelFile finds the
+    file the window and doctor find, setup_models.py fetches and checks it)."""
+    from taslation.translate.models import PLAMO, QWEN
+
+    text = (ROOT / "install.ps1").read_text(encoding="ascii")
+    constants = "".join(line + "; " for line in text.splitlines()
+                        if re.match(r"\$(Size|Plamo|Qwen)\w* = ", line) and "@(" not in line)
+    command = (_functions("Get-Translator") + constants
+               + "$PlamoLanguages = @('english'); $QwenLanguages = @('turkish'); "
+               "foreach ($l in 'English', 'Turkish') { $m = Get-Translator $l; "
+               "\"$($m.Name)|$($m.Folder)|$($m.File)|$($m.Bytes)|$($m.GB)\" }")
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == [f"{m.id}|{m.folder}|{m.file}|{m.size_bytes}|{m.size_gb}" for m in (PLAMO, QWEN)]
+    assert "$TranslatorsDir = 'translators'" in text
 
 
-def _record(state: Path, *names: str) -> None:
-    state.mkdir(parents=True, exist_ok=True)
-    (state / "translator_models.json").write_text(json.dumps(
-        {"installed": {n: {"when": "2026-11-06T00:00:00+00:00", "size_gb": 1.81} for n in names},
-         "agreed": {"plamo-community-license": {"when": "2026-11-06T00:00:00+00:00", "where": "install"}}}), "utf-8")
-
-
-def test_uninstall_asks_only_about_the_models_taslation_installed(tmp_path, ollama_server):
+@needs_venv
+@pytest.mark.parametrize("size", [MODEL_BYTES, MODEL_BYTES - 1], ids=["whole", "a download that broke"])
+def test_a_model_file_counts_as_there_only_at_its_size(tmp_path, size):
     co = _fake_checkout(tmp_path)
-    state = tmp_path / "state"
-    _record(state, MODEL_NAME)
-    env = _tools(tmp_path, ollama=True)
+    env = _whole_install(co, tmp_path)
+    _engine_there(co)
+    _model_there(co).write_bytes(b"g" * size)
+    r = _run(co / "install.ps1", env=env)  # (no console: PLaMo's question stops a run that needs the model)
+    if size == MODEL_BYTES:
+        assert r.returncode == 0 and "ok: translation model PLaMo 3 Translate 2B found" in r.stdout, r.stdout + r.stderr
+        assert PLAMO_QUESTION not in r.stdout
+    else:
+        assert r.returncode == DECLINED and PLAMO_QUESTION in r.stdout, r.stdout + r.stderr
+
+
+# ---- the move from TASlation 1.x, which translated through Ollama
+
+
+def _user_env_log(tmp: Path) -> list[str]:
+    log = tmp / "user-env.txt"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def _stored(tmp: Path, *names: str) -> None:
+    """Ollama's model folder (the sandbox's) with a manifest for each of *names*, as Ollama 0.40 keeps them."""
+    for name in names:
+        model, _, tag = name.partition(":")
+        path = tmp / "ollama store" / "manifests-v2" / "ollama.com" / "library" / model / (tag or "latest")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+
+
+def _one_x(co: Path, tmp: Path, *markers: str, record: tuple[str, ...] = ()) -> dict:
+    """A 1.x installation for a run over it: `_whole_install` with the translation program and model of 2.0 in place,
+    *markers* of what 1.x's install did (a marker's lines: the autostart marker lists a Run value), and a record in a
+    data folder of its own saying which models 1.x installed into Ollama (*record*)."""
+    env = _whole_install(co, tmp)
+    _translation_there(co)
+    for marker in markers:
+        lines = {".kv-cache-by-install": "q8_0", ".cache-ram-by-install": "0",
+                 ".ollama-autostart-by-install": "about\nrun\tOllamaServe\tollama app.exe"}.get(marker, "about")
+        (co / marker).write_text(lines + "\n", "utf-8")
+    state = tmp / "state"
+    state.mkdir(exist_ok=True)
+    (state / "translator_models.json").write_text(json.dumps(
+        {"licences": {}, "installed": {name: {"size_gb": 3.3} for name in record}}), "utf-8")
     env["TASLATION_STATE_DIR"] = str(state)
-    _ollama_at(co / "uninstall.ps1", ollama_server, MODEL_NAME, QWEN_NAME)
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "This cannot be undone": "", "that TASlation installed": "y",
-                                      "Uninstall Ollama itself": ""})
-    r = _run(co / "uninstall.ps1", env=env)
+    return env
+
+
+MIGRATION_SAID = ("TASlation 1.x translated through Ollama. This version has its own translation program and does not "
+                  "use Ollama.")
+REMOVE_OLLAMA = "Uninstall Ollama too?"
+OLLAMA_UNINSTALL = ["uninstall", "--id", "Ollama.Ollama", "--exact", "--accept-source-agreements"]
+
+
+@needs_venv
+def test_a_1x_installation_moves_over_once_the_translation_program_and_model_are_there(tmp_path, ollama_server):
+    co = _fake_checkout(tmp_path)
+    env = _one_x(co, tmp_path, ".kv-cache-by-install", ".cache-ram-by-install", ".ollama-autostart-by-install",
+                 record=(QWEN_NAME,))
+    env.update(FAKE_USER_OLLAMA_KV_CACHE_TYPE="q8_0", FAKE_USER_LLAMA_ARG_CACHE_RAM="0")
+    _ollama_at(co / "install.ps1", ollama_server, f"{MODEL_NAME}:latest", QWEN_NAME, "llama3:8b")
+    _answering(co / "install.ps1", {REMOVE_OLLAMA: ""})  # Enter: the person's Ollama stays
+    r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    assert f"Remove the translation model {MODEL_NAME} that TASlation installed (ollama rm, about 1.8 GB)?" in out
-    assert QWEN_NAME not in out  # the person's own model is not asked about
-    assert (tmp_path / "bin" / "ollama-args.txt").read_text().split() == ["rm", MODEL_NAME]
-    record = json.loads((state / "translator_models.json").read_text("utf-8"))
-    assert record["installed"] == {} and "plamo-community-license" in record["agreed"]  # (Python reads it again)
+    assert out.index(MIGRATION_SAID) < out.index("asked:   " + REMOVE_OLLAMA) < out.index("No more questions.")
+    assert f"TASlation's own models are removed from Ollama ({MODEL_NAME}, {QWEN_NAME}); your other models stay." in out
+    assert ("Its uninstaller (winget uninstall Ollama.Ollama) may also delete the models in Ollama's model folder."
+            in out)
+    # after the translation program and model, TASlation's two models go (the person's third stays)
+    assert (tmp_path / "bin" / "ollama-args.txt").read_text().split("\n")[:2] == [f"rm {MODEL_NAME}", f"rm {QWEN_NAME}"]
+    assert out.index("translation program already there") < out.index(f"ok: removed TASlation's model {MODEL_NAME}")
+    record = json.loads((tmp_path / "state" / "translator_models.json").read_text("utf-8"))
+    assert "installed" not in record and "licences" in record  # (the record's other tables stay)
+    # 1.x's settings cleared while they still had its values, its start with Windows put back, the person's no kept
+    assert _user_env_log(tmp_path) == ["OLLAMA_KV_CACHE_TYPE=", "LLAMA_ARG_CACHE_RAM=",
+                                       "set the Run value OllamaServe=ollama app.exe"]
+    assert "ok: cleared OLLAMA_KV_CACHE_TYPE=q8_0, which TASlation 1.x had set for Ollama" in out
+    for marker in (".kv-cache-by-install", ".cache-ram-by-install", ".ollama-autostart-by-install"):
+        assert not (co / marker).exists(), marker
+    assert (co / ".ollama-kept-by-install").is_file()
+    assert not (tmp_path / "bin" / "winget-args.txt").exists() and "TASlation is installed." in out
 
 
-def test_uninstall_with_an_empty_record_asks_about_no_model(tmp_path):
+@needs_venv
+def test_after_a_no_the_question_about_ollama_does_not_come_again(tmp_path):
     co = _fake_checkout(tmp_path)
-    state = tmp_path / "state"
-    _record(state)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(state)
-    r = _run(co / "uninstall.ps1", "-Yes", env=env)
+    env = _one_x(co, tmp_path, ".cache-ram-by-install", ".ollama-kept-by-install")
+    env["FAKE_USER_LLAMA_ARG_CACHE_RAM"] = "1"  # changed since: the person's value
+    r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "TASlation installed no translation model" in r.stdout and "Remove the translation model" not in r.stdout
+    assert MIGRATION_SAID in r.stdout and REMOVE_OLLAMA not in r.stdout
+    assert _user_env_log(tmp_path) == [] and not (co / ".cache-ram-by-install").exists()
+    assert (co / ".ollama-kept-by-install").is_file() and not (tmp_path / "bin" / "winget-args.txt").exists()
 
 
-def test_uninstall_yes_keeps_the_models_taslation_installed(tmp_path):
+@needs_venv
+@pytest.mark.parametrize("answer", ["y", None], ids=["a person's yes", "-Yes"])
+def test_only_a_person_s_yes_uninstalls_an_ollama_that_was_there_before(tmp_path, answer):
     co = _fake_checkout(tmp_path)
-    state = tmp_path / "state"
-    _record(state, MODEL_NAME, QWEN_NAME)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(state)
-    r = _run(co / "uninstall.ps1", "-Yes", env=env)
+    env = _one_x(co, tmp_path, ".cache-ram-by-install")
+    if answer:
+        _answering(co / "install.ps1", {REMOVE_OLLAMA: answer})
+    r = _run(co / "install.ps1", *([] if answer else ["-Yes"]), env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stdout.count("that TASlation installed") == 2 and not (tmp_path / "bin" / "ollama-args.txt").exists()
-    left = r.stdout[r.stdout.index("Left in place"):]
-    assert f"ollama rm {MODEL_NAME}" in left and f"ollama rm {QWEN_NAME}" in left
+    winget = tmp_path / "bin" / "winget-args.txt"
+    if answer:
+        assert winget.read_text().split() == OLLAMA_UNINSTALL and "ok: Ollama uninstalled" in r.stdout
+    else:
+        assert f"{REMOVE_OLLAMA} [y/N] n (-Yes does not answer this: only a person does)" in r.stdout
+        assert not winget.exists()
+    assert not (co / ".ollama-kept-by-install").exists()  # nobody said no
 
 
-def test_uninstall_reads_the_record_before_the_data_folder_goes(tmp_path, ollama_server):
+@needs_venv
+def test_an_ollama_1x_installed_is_uninstalled_without_a_question_and_a_model_left_is_said(tmp_path):
     co = _fake_checkout(tmp_path)
-    state = tmp_path / "state"
-    _record(state, MODEL_NAME)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(state)
-    _ollama_at(co / "uninstall.ps1", ollama_server, MODEL_NAME)
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "This cannot be undone": "y", "that TASlation installed": "y",
-                                      "Uninstall Ollama itself": ""})
-    r = _run(co / "uninstall.ps1", env=env)
+    env = _one_x(co, tmp_path, ".ollama-by-install", ".ollama-autostart-by-install")
+    _stored(tmp_path, MODEL_NAME)  # (its server does not answer, and none started for the run answers either)
+    r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert not state.exists() and (tmp_path / "bin" / "ollama-args.txt").read_text().split() == ["rm", MODEL_NAME]
-    assert "started ollama serve" not in _user_env_log(tmp_path)  # Ollama answered: nothing was started for it
+    out = r.stdout
+    assert REMOVE_OLLAMA not in out
+    assert "Ollama was installed by TASlation's install for TASlation alone, and is uninstalled" in out
+    assert "started ollama serve" in _user_env_log(tmp_path)  # (the sandbox's hidden server, which never answers)
+    assert (f"TASlation's model {MODEL_NAME} could not be removed from Ollama: Ollama's server did not answer. To "
+            f"remove it yourself: ollama rm {MODEL_NAME}") in out
+    assert (tmp_path / "bin" / "winget-args.txt").read_text().split() == OLLAMA_UNINSTALL
+    assert not (co / ".ollama-by-install").exists() and not (co / ".ollama-autostart-by-install").exists()
+    assert "1 warning(s):" in out and "TASlation is installed." in out  # (a model left in Ollama is no stop)
 
 
-def _rm_with_ollama_down(tmp_path: Path, *lines: str) -> tuple[subprocess.CompletedProcess, Path]:
-    """An uninstall whose Ollama does not run, asked to remove the model TASlation installed (*lines* go into the copy)."""
+@needs_venv
+def test_without_anything_of_1x_ollama_is_not_mentioned(tmp_path):
     co = _fake_checkout(tmp_path)
-    state = tmp_path / "state"
-    _record(state, MODEL_NAME)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(state)
-    if lines:
-        _override(co / "uninstall.ps1", *lines)
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "This cannot be undone": "", "that TASlation installed": "y",
-                                      "Uninstall Ollama itself": ""})
-    r = _run(co / "uninstall.ps1", env=env)
+    env = _whole_install(co, tmp_path)  # (an Ollama with the person's own models)
+    _translation_there(co)
+    _stored(tmp_path, "llama3:8b", QWEN_NAME)  # (Qwen without 1.x's record: the person's)
+    r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    return r, co
+    assert "Ollama" not in r.stdout and not (tmp_path / "bin" / "ollama-args.txt").exists()
 
 
-def test_uninstall_starts_ollama_serve_hidden_for_ollama_rm_and_stops_it_again(tmp_path):
-    # the ollama command would start Ollama's app when no server answers: the run starts the server itself, hidden
-    r, _ = _rm_with_ollama_down(
-        tmp_path, "$script:asks = 0", "function Test-OllamaServer { $script:asks++; return ($script:asks -gt 1) }",
-        f"function Start-HiddenServe([string]$Exe) {{ Add-Content -LiteralPath '{tmp_path / 'user-env.txt'}' "
-        "\"started $(Split-Path $Exe -Leaf) serve\"; return [pscustomobject]@{ Id = 4242; HasExited = $false } }",
-        "$OllamaStartWaitS = 5")
-    assert "starting Ollama (ollama serve, in a hidden window) for ollama rm" in r.stdout
-    assert (tmp_path / "bin" / "ollama-args.txt").read_text().split() == ["rm", MODEL_NAME]
-    assert _user_env_log(tmp_path) == ["started ollama.cmd serve", "ended process 4242"]  # (and nothing else stopped)
+def test_a_dry_run_plans_the_move_and_changes_nothing(tmp_path):
+    co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")  # (its python does not run: a dry run plans a new one)
+    _translation_there(co)
+    for marker, value in ((".kv-cache-by-install", "q8_0"), (".ollama-by-install", "about")):
+        (co / marker).write_text(value + "\n")
+    _stored(tmp_path, MODEL_NAME)
+    env = _tools(tmp_path, ollama=True, gpu=None)
+    env["FAKE_USER_OLLAMA_KV_CACHE_TYPE"] = "q8_0"
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    r = _run(co / "install.ps1", "-DryRun", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert f"would: ollama rm {MODEL_NAME}" in out
+    assert f"would: clear OLLAMA_KV_CACHE_TYPE=q8_0 for this user, and delete {co / '.kv-cache-by-install'}" in out
+    assert "would: winget " + " ".join(OLLAMA_UNINSTALL) in out
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before and _user_env_log(tmp_path) == []
 
 
-def test_uninstall_whose_ollama_does_not_answer_removes_no_model_and_says_how(tmp_path):
-    r, _ = _rm_with_ollama_down(tmp_path)  # (the sandbox's hidden server never starts)
-    assert "Ollama's server did not answer, so ollama rm cannot remove a model." in r.stdout
-    assert not (tmp_path / "bin" / "ollama-args.txt").exists()
-    left = r.stdout[r.stdout.index("Left in place"):]
-    assert f"ollama rm {MODEL_NAME}" in left
+def test_the_markers_are_kept_by_an_update_and_ignored_by_git():
+    update = (ROOT / "update.ps1").read_text(encoding="ascii")
+    ignored = (ROOT / ".gitignore").read_text(encoding="ascii").splitlines()
+    for marker in (".kv-cache-by-install", ".cache-ram-by-install", ".ollama-by-install",
+                   ".ollama-autostart-by-install", ".ollama-kept-by-install"):
+        assert f"'{marker}'" in update and marker in ignored
+    for folder in ("engine", ".engine-download", ".engine-new", ".engine-old"):
+        assert f"'{folder}'" in update and f"/{folder}/" in ignored
 
 
-def test_the_uninstall_counts_taslation_s_translators_as_its_own():
-    from taslation.translate.models import MODELS
-
-    text = (ROOT / "uninstall.ps1").read_text(encoding="ascii")
-    own = re.search(r"^\$OwnModels = @\(([^)]*)\)", text, re.M).group(1)
-    assert sorted(re.findall(r"'([^']+)'", own)) == sorted(m.ollama_name for m in MODELS)
-
-
-# ---- the server TASlation left running, at the uninstall
-
-SERVER_EXE = r"C:\fake\Ollama\ollama.exe"
+def test_the_installer_never_deletes_ollama_s_model_folder_nor_starts_ollama_s_app():
+    text = (ROOT / "install.ps1").read_text(encoding="ascii")
+    for line in text.splitlines():
+        if "Remove-Item" in line:
+            assert "OllamaStore" not in line and ".ollama" not in line, line
+    assert "'ollama app.exe'" in text and "Start-Process -FilePath $app" not in text
+    assert ("$OllamaUninstallArgs = @('uninstall', '--id', 'Ollama.Ollama', '--exact', '--accept-source-agreements')"
+            in text)
 
 
-def _left_server(tmp_path: Path, state: Path, *, alive: bool = True, same_start: bool = True,
-                 users: tuple[tuple[int, int, bool], ...] = ()) -> None:
-    """The record of a server TASlation started (pid 777, started at 1000), and the processes ``processes.txt`` says run:
-    the server when *alive* (with another start unless *same_start*), and each user (pid, start, whether it runs)."""
+# ---- the translation program
+
+
+def _engine_record(state: Path, exe: Path, users: list[tuple[int, int]], pid: int = 4242, started: int = 1234) -> None:
+    """The record of a server TASlation started (taslation/llama_server.py), as a run that ended badly leaves it."""
     state.mkdir(parents=True, exist_ok=True)
-    (state / "ollama-started.json").write_text(json.dumps(
-        {"what": "the Ollama server TASlation started", "pid": 777, "exe": SERVER_EXE, "started": 1000,
-         "url": "http://127.0.0.1:11434", "users": [{"pid": p, "started": s} for p, s, _ in users]}), "utf-8")
-    running = [f"{p}\tC:\\fake\\python.exe\t{s}" for p, s, runs in users if runs]
-    if alive:
-        running.append(f"777\t{SERVER_EXE}\t{1000 if same_start else 2000}")
-    (tmp_path / "processes.txt").write_text("\n".join(running) + "\n", "utf-8")
+    (state / "engine-started.json").write_text(json.dumps({"what": "test", "servers": [
+        {"pid": pid, "exe": str(exe), "started": started, "url": "http://127.0.0.1:8100", "users": [
+            {"pid": p, "started": s, "engine": "e"} for p, s in users]}]}), "utf-8")
 
 
-def _uninstall_with_left_server(tmp_path: Path, ollama_server, *loaded: str, data: str = "") -> subprocess.CompletedProcess:
+def _processes(tmp: Path, *lines: tuple[int, Path | str, int]) -> None:
+    (tmp / "processes.txt").write_text("".join(f"{p}\t{exe}\t{s}\n" for p, exe, s in lines), "utf-8")
+
+
+@pytest.mark.parametrize("gpu", [None, GPU], ids=["no GPU", "an NVIDIA GPU"])
+def test_the_translation_program_comes_in_the_build_for_this_computer(tmp_path, gpu):
+    """The CUDA build with an NVIDIA GPU (whatever its driver: doctor says when it cannot use the GPU), else the CPU
+    build, with its download's size from engine-pin.json, in the disk step's list too."""
     co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")  # (its python does not run: a dry run plans a new one)
+    _model_there(co)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=gpu))
+    assert r.returncode == 0, r.stdout + r.stderr
+    variant = "cuda" if gpu else "cpu"
+    pin = json.loads((ROOT / PIN).read_text("utf-8"))
+    size = sum(f["bytes"] for f in pin["variants"][variant]) / 1e9
+    assert (f"The translation program (llama.cpp's server, MIT licence) is downloaded from llama.cpp's releases on "
+            f"GitHub: llama.cpp {pin['tag']}, {variant}, about {size:.2f} GB.") in r.stdout
+    assert f"GB  translation program (llama.cpp {pin['tag']}, {variant}) (to download)" in r.stdout
+    assert re.search(rf"would: python -u \S*setup_models\.py --engine {variant} --brief --keep-partial\n", r.stdout)
+
+
+@needs_venv
+@pytest.mark.parametrize("stamp, replaced", [(("cuda", None), False), (("cpu", "b1"), True)],
+                         ids=["the release named, in the CUDA build", "an older release"])
+def test_a_translation_program_there_is_kept_or_replaced_by_the_release_named(tmp_path, stamp, replaced):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)
+    _model_there(co)
+    _engine_there(co, stamp[0], stamp[1])
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    args = (co / "setup-args.txt").read_text()
+    assert ("--engine cpu" in args) == replaced
+    assert ("The translation program is replaced by the one this version names" in r.stdout) == replaced
+    assert ("ok: translation program already there (llama.cpp" in r.stdout) == (not replaced)
+
+
+@needs_venv
+@pytest.mark.parametrize("kept", [True, False], ids=["an update that kept the earlier version", "a plain run"])
+def test_the_run_after_an_update_keeps_the_translation_program_it_replaces_for_the_way_back(tmp_path, kept):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)
+    _model_there(co)
+    _engine_there(co, "cpu", "b1")
+    if kept:
+        (co / ".previous").mkdir()
+        (co / ".previous" / "previous-version.txt").write_text("version: 1.0.1\n")
+    env["TASLATION_UPDATING"] = "1"
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    engine = [a for a in (co / "setup-args.txt").read_text().splitlines() if "--engine" in a][0]
+    assert engine.endswith("--engine-keep " + str(co / ".previous" / "engine")) == kept, engine
+
+
+@needs_venv
+@pytest.mark.parametrize("users", [[], [(77, 5)]], ids=["left running", "used by a TASlation"])
+def test_a_translation_program_left_running_is_stopped_before_it_is_replaced(tmp_path, users):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)
+    _model_there(co)
+    exe = _engine_there(co, "cpu", "b1") / "llama-server.exe"
     state = tmp_path / "state"
-    _record(state)
-    env = _tools(tmp_path, ollama=True)
+    _engine_record(state, exe, users)
+    _processes(tmp_path, (4242, exe, 1234), *[(p, "C:\\x\\pythonw.exe", s) for p, s in users])
     env["TASLATION_STATE_DIR"] = str(state)
-    _ollama_at(co / "uninstall.ps1", ollama_server)
-    _Ollama.models = list(loaded)  # (the stand-in lists them for /api/ps as for /api/tags)
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "This cannot be undone": data, "Uninstall Ollama itself": ""})
-    r = _run(co / "uninstall.ps1", env=env)
+    r = _run(co / "install.ps1", env=env)
+    if users:
+        assert r.returncode == 1
+        assert f"the translation program in {co / 'engine'} is running (TASlation uses it)" in r.stdout
+        assert "ended process" not in "".join(_user_env_log(tmp_path)) and "[2/7]" not in r.stdout
+    else:
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "ended process 4242" in _user_env_log(tmp_path) and not (state / "engine-started.json").exists()
+        assert "--engine cpu" in (co / "setup-args.txt").read_text()
+
+
+def test_the_pin_names_the_files_of_both_builds_and_nothing_else_names_the_release():
+    pin = json.loads((ROOT / PIN).read_text("utf-8"))
+    tag = pin["tag"]
+    assert set(pin["variants"]) == {"cpu", "cuda"} and pin["base_url"].endswith(f"/download/{tag}/")
+    for name in ("install.ps1", "update.ps1", "uninstall.ps1"):
+        assert tag not in (ROOT / name).read_text(encoding="ascii"), name
+    assert "$EnginePin = Join-Path $Root 'engine-pin.json'" in (ROOT / "install.ps1").read_text(encoding="ascii")
+
+
+# ---- what the uninstall does of the translation program and of what 1.x left
+
+
+def _uninstall(co: Path, tmp: Path, state: Path | None = None, *switches: str) -> subprocess.CompletedProcess:
+    env = _hide_ollama(_env(tmp, TASLATION_STATE_DIR=str(state or tmp / "no data here")), tmp)
+    if not switches:
+        _answering(co / "uninstall.ps1", {REMOVE: "y", "This cannot be undone": ""})
+    r = _run(co / "uninstall.ps1", *switches, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     return r
 
 
-def test_uninstall_stops_the_server_taslation_left_running(tmp_path, ollama_server):
-    state = tmp_path / "state"
-    _left_server(tmp_path, state, users=((50, 5, False),))  # its user has ended (a crash)
-    r = _uninstall_with_left_server(tmp_path, ollama_server, MODEL_NAME)
-    assert "stopped the Ollama server TASlation had started and left running" in r.stdout
-    assert _user_env_log(tmp_path) == ["ended process 777"]
-    assert not (state / "ollama-started.json").exists()
-
-
-@pytest.mark.parametrize("alive, same_start", [(False, True), (True, False)])
-def test_uninstall_never_stops_a_process_that_is_not_the_recorded_server(tmp_path, ollama_server, alive, same_start):
-    state = tmp_path / "state"
-    _left_server(tmp_path, state, alive=alive, same_start=same_start)  # gone, or its number reused
-    r = _uninstall_with_left_server(tmp_path, ollama_server)
-    assert "ended process" not in " ".join(_user_env_log(tmp_path)) and "left running" not in r.stdout
-    assert not (state / "ollama-started.json").exists()  # the stale record goes
-
-
-def test_uninstall_leaves_the_server_another_taslation_uses(tmp_path, ollama_server):
-    state = tmp_path / "state"
-    _left_server(tmp_path, state, users=((50, 5, True),))
-    r = _uninstall_with_left_server(tmp_path, ollama_server)
-    assert "left running: another copy of TASlation still uses it" in r.stdout
-    assert _user_env_log(tmp_path) == [] and (state / "ollama-started.json").is_file()
-
-
-def test_uninstall_leaves_the_server_with_another_program_s_model(tmp_path, ollama_server):
-    state = tmp_path / "state"
-    _left_server(tmp_path, state)
-    r = _uninstall_with_left_server(tmp_path, ollama_server, MODEL_NAME, "someone-else:7b")
-    assert "another program has 1 model(s) loaded in it (someone-else:7b)" in r.stdout
-    assert _user_env_log(tmp_path) == [] and not (state / "ollama-started.json").exists()  # no longer TASlation's
-
-
-def test_uninstall_stops_the_left_server_also_when_the_data_folder_goes(tmp_path, ollama_server):
-    state = tmp_path / "state"
-    _left_server(tmp_path, state)
-    r = _uninstall_with_left_server(tmp_path, ollama_server, data="y")
-    assert not state.exists() and _user_env_log(tmp_path) == ["ended process 777"]
-
-
-def test_uninstall_dry_run_says_it_would_stop_the_left_server(tmp_path, ollama_server):
+@pytest.mark.parametrize("case", ["left running", "used by a TASlation", "another process now", "ended long ago"])
+def test_uninstall_stops_the_translation_program_taslation_left_running_and_nothing_else(tmp_path, case):
     co = _fake_checkout(tmp_path)
+    exe = _engine_there(co) / "llama-server.exe"
     state = tmp_path / "state"
-    _left_server(tmp_path, state)
-    _ollama_at(co / "uninstall.ps1", ollama_server)
-    env = _tools(tmp_path, ollama=True)
-    env["TASLATION_STATE_DIR"] = str(state)
-    r = _run(co / "uninstall.ps1", "-DryRun", env=env)
+    users = [(77, 5)] if case == "used by a TASlation" else []
+    _engine_record(state, exe, users)
+    running = {"left running": [(4242, exe, 1234)],
+               "used by a TASlation": [(4242, exe, 1234), (77, "C:\\x\\py.exe", 5)],
+               "another process now": [(4242, exe, 999)], "ended long ago": []}[case]
+    _processes(tmp_path, *running)
+    r = _uninstall(co, tmp_path, state)
+    stopped = "ended process 4242" in _user_env_log(tmp_path)
+    assert stopped == (case == "left running")
+    assert (state / "engine-started.json").exists() == (case == "used by a TASlation")
+    if case == "used by a TASlation":
+        assert "is left running: a TASlation that uses it still runs" in r.stdout
+    if stopped:
+        assert r.stdout.index("stopped the translation program TASlation had started") < r.stdout.index(
+            "deleted the translation program")
+
+
+def test_uninstall_dry_run_says_it_would_stop_the_translation_program_left_running(tmp_path):
+    co = _fake_checkout(tmp_path)
+    exe = _engine_there(co) / "llama-server.exe"
+    state = tmp_path / "state"
+    _engine_record(state, exe, [])
+    _processes(tmp_path, (4242, exe, 1234))
+    r = _uninstall(co, tmp_path, state, "-DryRun")
+    assert "would: stop the translation program TASlation started and left running (process 4242)" in r.stdout
+    assert _user_env_log(tmp_path) == [] and (state / "engine-started.json").exists() and (co / "engine").is_dir()
+
+
+@pytest.mark.parametrize("value", ["q8_0", "f16"], ids=["still 1.x's", "the person's"])
+def test_uninstall_clears_a_setting_of_1x_only_while_it_has_1x_s_value(tmp_path, value):
+    co = _fake_checkout(tmp_path)
+    (co / ".kv-cache-by-install").write_text("q8_0\n")
+    env = _hide_ollama(_env(tmp_path, TASLATION_STATE_DIR=str(tmp_path / "none"), FAKE_USER_OLLAMA_KV_CACHE_TYPE=value),
+                       tmp_path)
+    _answering(co / "uninstall.ps1", {REMOVE: "y"})
+    r = _run(co / "uninstall.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "would: stop the Ollama server TASlation started and left running (process 777)" in r.stdout
-    assert _user_env_log(tmp_path) == [] and (state / "ollama-started.json").is_file()
+    assert _user_env_log(tmp_path) == (["OLLAMA_KV_CACHE_TYPE="] if value == "q8_0" else [])
+    assert not (co / ".kv-cache-by-install").exists() and "What TASlation 1.x left for Ollama" in r.stdout
+
+
+def test_uninstall_says_what_1x_left_in_ollama_and_removes_none_of_it(tmp_path):
+    co = _fake_checkout(tmp_path)
+    folder = _ollama_app_folder(tmp_path)
+    (co / ".ollama-by-install").write_text("about\n")
+    (co / ".ollama-kept-by-install").write_text("about\n")
+    _stored(tmp_path, MODEL_NAME, "llama3:8b")
+    env = _tools(tmp_path)
+    env["PATH"] = str(folder) + os.pathsep + env["PATH"]
+    env["TASLATION_STATE_DIR"] = str(tmp_path / "no data here")
+    _answering(co / "uninstall.ps1", {REMOVE: "y"})
+    r = _run(co / "uninstall.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    left = r.stdout[r.stdout.index("Left in place"):]
+    assert ("Ollama, which TASlation 1.x installed (remove it: winget uninstall Ollama.Ollama, or Settings > Apps)"
+            in left)
+    assert f"the Ollama model {MODEL_NAME}, which TASlation 1.x installed (remove it: ollama rm {MODEL_NAME})" in left
+    assert "llama3" not in r.stdout
+    assert not (folder / "ollama-args.txt").exists() and not (tmp_path / "bin" / "winget-args.txt").exists()
+    assert not (co / ".ollama-by-install").exists() and not (co / ".ollama-kept-by-install").exists()
 
 
 # ---- Ollama's start with Windows, at the uninstall
@@ -2969,14 +2544,15 @@ def _ollama_app_folder(tmp_path: Path, template: bool = True) -> Path:
     return folder
 
 
-def _uninstall_keeping_ollama(tmp_path: Path, marker: str, lines: list[str], winget: str = "") -> tuple[str, Path]:
+def _uninstall_keeping_ollama(tmp_path: Path, marker: str, lines: list[str], ollama: bool = True) -> tuple[str, Path]:
     co = _fake_checkout(tmp_path)
     folder = _ollama_app_folder(tmp_path)
     (co / marker).write_text("\n".join(lines) + "\n", "utf-8")
     env = _tools(tmp_path)
-    env["PATH"] = str(folder) + os.pathsep + env["PATH"]
+    if ollama:
+        env["PATH"] = str(folder) + os.pathsep + env["PATH"]
     env["TASLATION_STATE_DIR"] = str(tmp_path / "no data here")
-    _answering(co / "uninstall.ps1", {REMOVE: "y", "Remove the translation model": "", "Uninstall Ollama itself": winget})
+    _answering(co / "uninstall.ps1", {REMOVE: "y"})
     r = _run(co / "uninstall.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (co / marker).exists()  # the marker goes either way
@@ -2991,7 +2567,7 @@ def test_uninstall_puts_back_the_start_with_windows_the_person_s_yes_removed(tmp
         f"run\tOllamaServe\t\"{tmp_path / APP_FOLDER_NAME / 'ollama.exe'}\" serve"])
     assert link.read_bytes() == b"the shortcut Ollama's app copies"  # Ollama's own shortcut, as its app copies it
     assert _user_env_log(tmp_path) == [f"set the Run value OllamaServe=\"{folder / 'ollama.exe'}\" serve"]
-    assert "Ollama starts with Windows again, as it did before TASlation's install" in out
+    assert "Ollama starts with Windows again, as it did before TASlation 1.x's install" in out
 
 
 def test_uninstall_leaves_a_run_value_there_now_alone(tmp_path):
@@ -3004,18 +2580,8 @@ def test_uninstall_leaves_a_run_value_there_now_alone(tmp_path):
 def test_uninstall_puts_nothing_back_once_ollama_itself_is_gone(tmp_path):
     link = tmp_path / "startup" / "Ollama.lnk"
     out, _ = _uninstall_keeping_ollama(tmp_path, ".ollama-autostart-by-install", ["about", f"shortcut\t{link}\tx"],
-                                       winget="y")
+                                       ollama=False)
     assert not link.exists() and "starts with Windows again" not in out
-
-
-def test_uninstall_leaves_an_ollama_installed_for_taslation_off_and_says_how(tmp_path):
-    link = tmp_path / "startup" / "Ollama.lnk"
-    out, _ = _uninstall_keeping_ollama(tmp_path, ".ollama-by-install", [
-        "Ollama was installed for TASlation by install.ps1 on 2026-11-14: it does not start with Windows.",
-        f"shortcut\t{link}\t{tmp_path / APP_FOLDER_NAME / 'ollama app.exe'}"])
-    assert not link.exists()
-    assert "Ollama was installed for TASlation and does not start with Windows; it stays so." in out
-    assert "shell:startup" in out and "Ollama.lnk from the lib folder" in out
 
 
 def test_uninstall_dry_run_plans_the_start_with_windows_and_keeps_the_marker(tmp_path):
@@ -3029,8 +2595,6 @@ def test_uninstall_dry_run_plans_the_start_with_windows_and_keeps_the_marker(tmp
     assert r.returncode == 0, r.stdout + r.stderr
     assert f"would: put back Ollama's start with Windows: shortcut {link}" in r.stdout
     assert (co / ".ollama-autostart-by-install").is_file() and not link.exists()
-
-
 # ---- the language first, and the questions in this PC's language
 
 
@@ -3141,7 +2705,7 @@ def test_the_language_is_the_first_question(tmp_path):
     assert "The language you translate into decides the translation model." in out
 
 
-def test_a_language_answered_decides_the_model_and_the_window_starts_with_it(tmp_path, ollama_server):
+def test_a_language_answered_decides_the_model_and_the_window_starts_with_it(tmp_path):
     if sys.prefix == sys.base_prefix:
         pytest.skip("needs a virtual environment's launcher to copy")
     co = _fake_checkout(tmp_path)
@@ -3157,13 +2721,13 @@ def test_a_language_answered_decides_the_model_and_the_window_starts_with_it(tmp
         "    (Path(state_dir) / 'saved.json').write_text(json.dumps([name, key, value]))\n")
     state = tmp_path / "state"
     env["TASLATION_STATE_DIR"] = str(state)
-    _ollama_at(co / "install.ps1", ollama_server)
+    _engine_there(co)
     _answering(co / "install.ps1", {LANGUAGE_QUESTION: "10", "Download the translation model": "y"})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert f"Download the translation model {QWEN_NAME} for Turkish now" in r.stdout and PLAMO_QUESTION not in r.stdout
+    assert f"Download the translation model {QWEN_SHOWN} for Turkish now" in r.stdout and PLAMO_QUESTION not in r.stdout
     translator = (co / "setup_models.py").with_name("setup-args.txt").read_text().splitlines()[-1]
-    assert "--translator-for Turkish --brief --ollama-exe" in translator and "--plamo-agreed" not in translator
+    assert "--translator-for Turkish --brief --keep-partial" in translator and "--plamo-agreed" not in translator
     assert json.loads((state / "saved.json").read_text()) == ["translation", "language", "Turkish"]
     assert "ok: the window will translate into Turkish" in r.stdout
 
@@ -3228,10 +2792,10 @@ def test_without_the_file_of_texts_the_questions_are_in_english(tmp_path):
     assert LICENCE + " [y/N] = " in r.stdout and STOPPED in r.stdout
 
 
-@pytest.mark.parametrize("script", ["install.ps1", ".github/install-check/checks.ps1"])
-def test_the_models_of_a_stopped_ollama_are_read_from_both_manifest_folders(tmp_path, script):
+def test_the_models_of_a_stopped_ollama_are_read_from_both_manifest_folders(tmp_path):
     r"""Ollama 0.40 writes a model made with `ollama create` into manifests-v2 (ollama.com\library), beside the older
-    manifests (registry.ollama.ai\library): the installer and the install check read both, each name once."""
+    manifests (registry.ollama.ai\library): the installer reads both, each name once, to find what 1.x left there
+    (the install check no longer looks at Ollama's models: the installation it checks never had any)."""
     store = tmp_path / "store"
     for folder in ("manifests/registry.ollama.ai/library/older/4b", "manifests-v2/ollama.com/library/older/4b",
                    "manifests-v2/ollama.com/library/made-here/latest", "manifests-v2/ollama.com/someone/theirs/q4",
@@ -3239,7 +2803,7 @@ def test_the_models_of_a_stopped_ollama_are_read_from_both_manifest_folders(tmp_
         path = store / folder
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{}", "ascii")
-    text = (ROOT / script).read_bytes().decode("ascii").replace("\r\n", "\n")
+    text = (ROOT / "install.ps1").read_bytes().decode("ascii").replace("\r\n", "\n")
     function = re.search(r"^function Get-StoredModels \{\n.*?^\}\n", text, re.M | re.S).group(0)
     probe = tmp_path / "probe.ps1"
     probe.write_text(f"$OllamaStore = '{store}'\n$env:OLLAMA_MODELS = '{store}'\n{function}Get-StoredModels\n", "ascii")
@@ -3272,11 +2836,11 @@ def _settings_keeper(tmp: Path) -> Path:
 
 
 @needs_venv
-def test_the_question_about_new_versions_is_asked_once_and_its_answer_kept(tmp_path, ollama_server):
+def test_the_question_about_new_versions_is_asked_once_and_its_answer_kept(tmp_path):
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
     settings = _settings_keeper(tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     plain = (co / "install.ps1").read_bytes()
     _answering(co / "install.ps1", {UPDATE_QUESTION: "y"})
     r = _run(co / "install.ps1", env=env)
@@ -3298,11 +2862,11 @@ def test_the_question_about_new_versions_is_asked_once_and_its_answer_kept(tmp_p
 
 @needs_venv
 @pytest.mark.parametrize("answer", ["", "n", "nope"])
-def test_enter_and_anything_but_yes_keep_it_off(tmp_path, ollama_server, answer):
+def test_enter_and_anything_but_yes_keep_it_off(tmp_path, answer):
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
     settings = _settings_keeper(tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     _answering(co / "install.ps1", {UPDATE_QUESTION: answer})
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -3311,11 +2875,11 @@ def test_enter_and_anything_but_yes_keep_it_off(tmp_path, ollama_server, answer)
 
 @needs_venv
 @pytest.mark.parametrize("switches", [(), ("-Yes",)], ids=["no console", "with -Yes"])
-def test_nobody_s_answer_about_new_versions_is_kept_and_nothing_is_written(tmp_path, ollama_server, switches):
+def test_nobody_s_answer_about_new_versions_is_kept_and_nothing_is_written(tmp_path, switches):
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
     settings = _settings_keeper(tmp_path)
-    _ollama_at(co / "install.ps1", ollama_server, MODEL_NAME)
+    _translation_there(co)
     r = _run(co / "install.ps1", *switches, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     answer = "n (-Yes does not answer this: only a person does)" if switches else "n (no console to ask)"

@@ -97,42 +97,47 @@ def test_the_installed_program_runs_in_the_install_folder():
 
 
 def test_the_steps_run_in_an_order_that_shows_what_the_install_left_running():
-    # what the install left (no Ollama running, none starting with Windows) is looked at before anything of TASlation
-    # starts Ollama; the server TASlation starts is looked at while it holds it; and the uninstall comes last
+    # what the install left (no translation program running, no Ollama, nothing set for the user) is looked at before
+    # anything of TASlation starts the translation program; the server TASlation starts is looked at while it holds
+    # it; and the uninstall comes last
     order = [_step(n)[0] for n in ("(install.cmd -Yes)", "Check what the installer made", "taslation doctor",
                                    "prompt cache", "Translate a synthetic test page", "-DryRun", "uninstall.cmd -Yes",
                                    "Job summary", "Keep the console output")]
     assert order == sorted(order)
     made = _step("Check what the installer made")[1]["run"]
-    for check in ("'no process of Ollama is left running after the install'",
-                  "'Ollama does not start with Windows (no shortcut to it in Startup, no Run value)'",
-                  "'the marker .ollama-by-install is there (Ollama installed for TASlation)'",
+    for check in ("'no process of the translation program is left running after the install'",
+                  "'and no record names a server TASlation started'", "'the installer installed no Ollama'",
                   "'LLAMA_ARG_CACHE_RAM is not set for this user (HKCU\\Environment)'",
-                  "'no marker .cache-ram-by-install'"):
+                  "'no marker .cache-ram-by-install'", "'no marker .kv-cache-by-install'"):
         assert check in made, check
-    assert "& $ollama list" not in made  # (the ollama command would start Ollama's app when no server answers)
+    # the release and build engine-pin.json names (the CPU build: a runner has no NVIDIA GPU), and its licence files
+    assert "(Join-Path $InstallDir 'engine-pin.json')" in made and "$stamp['variant'] -eq 'cpu'" in made
+    assert "Set-Fact 'engine' ([ordered]@{ built = $built; licence_files = $licences })" in made
     doctor = _step("taslation doctor")[1]["run"]
-    assert "'no process of Ollama is left running after doctor'" in doctor
+    assert "'no process of the translation program is left running after doctor'" in doctor
     held = _step("prompt cache")[1]["run"]
-    assert "hold-ollama.py" in held and "Get-ProcessVariable" in held
-    # (a runner has no NVIDIA GPU: "auto" gives the server the full window cache, and the 256 MiB beside it)
-    assert "'LLAMA_ARG_SWA_FULL'" in held and "$_.Value -ne '256' -or $_.Window -ne '1'" in held
-    # (and told not to use Ollama's cloud features: it asks ollama.com by itself otherwise)
-    assert "'OLLAMA_NO_CLOUD'" in held and "$_.Cloud -ne '1'" in held
-    assert "\"Ollama's server runs with OLLAMA_NO_CLOUD=1 (its cloud features off)\"" in held
-    assert "'no process of Ollama is left running'" in held
+    assert "hold-engine.py" in held and "[InstallCheck.ProcessEnvironment]::Read" in held
+    # (a runner has no NVIDIA GPU: "auto" gives the server the full window cache, and the 256 MiB beside it, on its
+    # command line - the key never is: it is in the environment, whose values are never printed)
+    assert "--swa-full(\\s|$)" in held and "--cache-ram\\s+256(\\s|$)" in held and "--offline(\\s|$)" in held
+    assert "-not $command.Contains('--api-key')" in held and "Get-ProcessVariable $p.ProcessId 'LLAMA_API_KEY'" in held
+    assert "$($key.Length) characters" in held and "Write-Host \"$key" not in held
+    assert "($held['without_key'] -eq 401)" in held
+    assert "'no process of the translation program is left running'" in held
     translation = _step("Translate a synthetic test page")[1]["run"]
-    assert ("'no process of Ollama runs before the translation'" in translation
-            and "'no process of Ollama is left running after it'" in translation)
+    assert ("'no process of the translation program runs before the translation'" in translation
+            and "'no process of the translation program is left running after it'" in translation)
     for name in ("-DryRun", "uninstall.cmd -Yes"):
         assert "LLAMA_ARG_CACHE_RAM=0" not in _step(name)[1]["run"] and "Get-OllamaModels" not in _step(name)[1]["run"]
 
 
 def test_the_helper_holds_the_server_with_the_product_s_own_starter_and_lets_the_product_stop_it():
-    helper = (HELPERS / "hold-ollama.py").read_text("utf-8")
-    assert "ollama_start.OllamaStarter(url, state_dir=settings.state_dir" in helper
-    assert "ollama_start.finish_all()" in helper and "state[\"finish\"] == [ollama_start.STOPPED]" in helper
+    helper = (HELPERS / "hold-engine.py").read_text("utf-8")
+    assert "engine = models.engine_for(settings)" in helper and "launch = models.launch_for(settings, model)" in helper
+    assert "llama_server.finish_all()" in helper and "state[\"finish\"] == [llama_server.STOPPED]" in helper
     assert "subprocess" not in helper and "Popen" not in helper  # it starts nothing itself
+    assert "api_key" not in helper  # (the record's key for the servers is never read into what it writes)
+    assert "REFUSED = 401" in helper  # (the workflow's check of the answer without the key)
     page = (HELPERS / "translate-page.py").read_text("utf-8")
     from taslation import llama_server
 
@@ -147,12 +152,12 @@ def test_the_helper_holds_the_server_with_the_product_s_own_starter_and_lets_the
 def test_the_helpers_it_names_are_there_and_parse():
     text = WORKFLOW.read_text("utf-8")
     named = set(re.findall(r"\.github[/\\]install-check[/\\](\w[\w-]*\.\w+)", text))
-    assert named == {"checks.ps1", "translate-page.py", "hold-ollama.py"}
+    assert named == {"checks.ps1", "translate-page.py", "hold-engine.py"}
     for name in named:
         assert (HELPERS / name).is_file(), name
     for path in (WORKFLOW, *HELPERS.iterdir()):
         assert all(b < 128 for b in path.read_bytes()), path.name
-    for name in ("translate-page.py", "hold-ollama.py"):
+    for name in ("translate-page.py", "hold-engine.py"):
         ast.parse((HELPERS / name).read_text("utf-8"))
 
 
@@ -175,27 +180,38 @@ def test_the_lines_it_looks_for_are_the_scripts_own():
     install = (ROOT / "install.ps1").read_text("ascii")
     for line in ("Write-Host (T 'TASlation is installed.')", 'Write-Host "$($script:Warnings.Count) warning(s):"',
                  "Write-Ok \"Python $($basePython.Version) installed\"", "Write-Ok \"Python $($basePython.Version) found\"",
-                 "Write-Ok 'Ollama installed'", "Write-Ok 'Ollama found'", "Write-Info \"$question -> $($Offered.Name) ($why)\"",
-                 "Write-Ok (T 'Ollama started (ollama serve, in a hidden window)')",
-                 "Write-Ok (T 'Ollama, started for the installation, is stopped again')",
+                 "Write-Info \"$question -> $($Offered.Name) ($why)\"",
+                 "Write-Ok \"translation program ready ($engineShown)\"",
+                 "$engineShown = \"llama.cpp $($pin.tag), $engineVariant\"",
                  "is agreed to through {2}, by whoever set that variable.", "'[{0}/{1}] {2}'",
                  "$lnk.Arguments = '-m taslation gui'", "$CacheRamMarker = Join-Path $Root '.cache-ram-by-install'",
-                 "$OllamaMarker = Join-Path $Root '.ollama-by-install'"):
+                 "$KvMarker = Join-Path $Root '.kv-cache-by-install'", "$EngineDir = Join-Path $Root 'engine'",
+                 "$EngineStamp = 'engine-installed.json'"):
         assert line in install, line
     uninstall = (ROOT / "uninstall.ps1").read_text("ascii")
     for line in ('"  dry run, would: $Text"', "Remove-Target 'the virtual environment' $Venv",
-                 "Remove-Target 'the OCR model and fonts' $Models", '"delete $What ($Path, $size)"',
-                 '"delete the Start-menu shortcut $ShortcutPath"', '"ollama rm $name (with ollama serve started',
-                 '"clear $Name for this user"',
-                 "$script:Left.Add(\"the Ollama model $name (remove it later: ollama rm $name)\")",
-                 "'Ollama was installed for TASlation and does not start with Windows; it stays so.'"):
+                 "Remove-Target 'the translation program' $EngineDir", "Remove-Target 'the models and fonts' $Models",
+                 '"delete $What ($Path, $size)"', '"delete the Start-menu shortcut $ShortcutPath"',
+                 "Write-Step 'What TASlation 1.x left for Ollama'", "$EngineDir = Join-Path $Root 'engine'"):
         assert line in uninstall, line
     workflow = WORKFLOW.read_text("utf-8")
-    model = re.search(r"^\$TranslatorModel = '([^']+)'", (HELPERS / "checks.ps1").read_text("ascii"), re.M).group(1)
-    assert model in (ROOT / "setup_models.py").read_text("utf-8")
-    assert "'Result: ready'" in workflow and 'print("Result:", "ready"' in (ROOT / "taslation" / "cli.py").read_text("utf-8")
+    checks = (HELPERS / "checks.ps1").read_text("ascii")
+    model = re.search(r"^\$TranslatorModel = '([^']+)'", checks, re.M).group(1)
+    from taslation.translate.models import PLAMO, model_for_language
+
+    assert model == PLAMO.id and model_for_language("English") is PLAMO
+    # the data folder's record and log of the translation program, as taslation/llama_server.py names them
+    from taslation import llama_server
+
+    assert f"Join-Path $StateDir '{llama_server.RECORD_FILE}'" in checks
+    assert f"Join-Path $StateDir '{llama_server.LOG_FILE}'" in checks
+    assert "Join-Path $InstallDir 'engine'" in checks and llama_server.ENGINE_FOLDER == "engine"
+    cli_text = (ROOT / "taslation" / "cli.py").read_text("utf-8")
+    assert "'Result: ready'" in workflow and 'print("Result:", "ready"' in cli_text
+    assert 'print(f"Translation program: {exe}")' in cli_text
+    assert "answers: {chosen.name!r} on {where}, started" in cli_text
     # doctor's and the product's own lines about the translation engine they start
-    from taslation import cli, llama_server
+    from taslation import cli
 
     assert cli.DOCTOR_STARTED.strip() in workflow.replace("\\(", "(").replace("\\)", ")")
     assert workflow.count(f"'{llama_server.STOPPED}'") == 2  # (doctor's step and the hold's)
