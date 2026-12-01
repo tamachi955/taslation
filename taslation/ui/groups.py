@@ -19,9 +19,17 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
 * Review: Check translations (page)..., Check translations (whole book)..., Corrected translations..., Series
   dictionary... (the series sheet), Check name spellings... (`REVIEW_ENTRIES`, `SERIES_DICTIONARY`,
   `NAME_SPELLINGS`: the owner's names; each dialog is titled as its entry).
-* Tools: System... (the Settings dialog's System page), Open settings file, and in a source checkout alone the
-  cascade Developer measuring (`measure.menu_entries`).
+* Tools: System... (the Settings dialog's System page), Shortcut keys... (`dialogs.shortcut_keys`), Open settings
+  file, and in a source checkout alone the cascade Developer measuring (`measure.menu_entries`).
 * Help: How to use..., Legal notice..., Check for updates..., About TASlation.
+
+The entries of the actions on the page name their keys beside them (`keyed`: Show translation F2, Add a place to
+translate Insert - while the setting lets Insert add one -, Drop the chosen regions Delete, and the taskbar menu's
+Translate Shift+F2, as the reader has them in Tools > Shortcut keys...; "(not available)" after a key another program
+holds).
+The other keys work in their dialogs alone (`shortcuts`): on the page the viewer has every other key, so no entry
+names them. Each entry of a menu in a language of letters has a letter underlined, which chooses it from the keyboard
+(`underline`: the first of its words' first letters free in that menu, else any letter free in it).
 
 Every entry is always there, in its place: one that acts only while the page is edited (Reader mode off:
 `see_edit.on`), on regions chosen or on something copied is greyed while it cannot act, so that nothing moves between
@@ -56,6 +64,7 @@ REVIEW_ENTRIES: tuple[tuple[str, str], ...] = (
     ("Check translations (page)...", "open_review"), ("Check translations (whole book)...", "open_lines_to_review"),
     ("Corrected translations...", "open_corrections"))
 SERIES_DICTIONARY, NAME_SPELLINGS = "Series dictionary...", "Check name spellings..."
+SHORTCUT_KEYS = "Shortcut keys..."
 
 
 def row_name(group: str) -> str:
@@ -110,6 +119,65 @@ def _var(menu: Any, key: str, value: bool) -> Any:
     return var
 
 
+def keyed(app: Any, name: str) -> dict[str, str]:
+    """The option that names the key of the action on the page *name* beside its entry (Tk's ``accelerator``: only
+    a text, the key itself is the see-through window's), "(not available)" after it while another program holds it
+    (`SeeThrough.key_state`); none for an action with no key."""
+    from . import shortcuts
+
+    state_of = getattr(getattr(app, "_see_through", None), "key_state", None)
+    try:
+        state = state_of(name) if state_of is not None else ""
+    except Exception:  # noqa: BLE001 - (not known: the key alone)
+        state = ""
+    text = shortcuts.accelerator(name, state, getattr(app, "keymap", None))
+    return {"accelerator": text} if text else {}
+
+
+def typed_letter(ch: str) -> bool:
+    """Whether *ch* is a letter or digit a keyboard of that language types, which an underline can name: Latin,
+    Greek and Cyrillic, not the scripts typed through an input method (Japanese, Chinese, Korean) nor Thai."""
+    code = ord(ch)
+    return ch.isalnum() and (code < 0x0250 or 0x0370 <= code < 0x0530 or 0x1E00 <= code < 0x1F00)
+
+
+def underlines(labels: list[str | None]) -> list[int | None]:
+    """For the entries *labels* of one menu (None: a separator), the index of each one's underlined letter: the
+    first of its words' first letters not taken by an entry before it, else its first letter not taken; None where
+    every letter is taken or the label has none a keyboard types (`typed_letter`)."""
+    taken: set[str] = set()
+    out: list[int | None] = []
+    for label in labels:
+        if not label:
+            out.append(None)
+            continue
+        starts = [i for i, ch in enumerate(label) if typed_letter(ch) and (i == 0 or not typed_letter(label[i - 1]))]
+        rest = [i for i, ch in enumerate(label) if typed_letter(ch) and i not in starts]
+        index = next((i for i in (*starts, *rest) if label[i].casefold() not in taken), None)
+        if index is not None:
+            taken.add(label[index].casefold())
+        out.append(index)
+    return out
+
+
+def underline(menu: Any) -> None:
+    """*menu*'s entries each given their underlined letter (`underlines`), which Windows' menu chooses on that
+    letter's key. A menu that is no Tk menu (the tests' stand-ins) is left as it is."""
+    try:
+        last = menu.index("end")
+    except Exception:  # noqa: BLE001 - (no Tk menu)
+        return
+    if last is None:
+        return
+    entries = []
+    for i in range(int(last) + 1):
+        kind = menu.type(i)
+        entries.append((i, str(menu.entrycget(i, "label")) if kind != "separator" else None))
+    for (i, _label), index in zip(entries, underlines([label for _i, label in entries])):
+        if index is not None:
+            menu.entryconfigure(i, underline=index)
+
+
 def copied(app: Any, what: str) -> bool:
     """Whether the window holds a formatting (*what* "style") or a region ("region") copied (`formats.FormatClip`)."""
     clip = getattr(app, "_format_clip", None)
@@ -162,14 +230,16 @@ def edit_entries(app: Any, menu: Any, facts: Facts) -> None:
     menu.add_command(label=_("Copy region"), command=lambda: app.copy_region(), state=state(chosen))
     menu.add_command(label=_("Paste region"), command=lambda: app.paste_region(),
                      state=state(editing and copied(app, "region")))
-    menu.add_command(label=_(see_edit.DROP_CHOSEN), command=lambda: app._drop_chosen(), state=state(chosen))
+    menu.add_command(label=_(see_edit.DROP_CHOSEN), command=lambda: app._drop_chosen(), state=state(chosen),
+                     **keyed(app, "drop_chosen"))
     menu.add_command(label=_(IGNORE_EVERYWHERE), command=asking(app, lambda: app.ignore_area_everywhere()),
                      state=state(chosen))
     menu.add_separator()
     # (the one entry that adds a region, as the Insert key has it, editing or in Reader mode, ticked while one is to
     # be added; no dialog, so not the reader asking: the foreground goes back to the viewer as the menu ends)
+    insert = bool(getattr(getattr(app, "settings", None), "add_area_key", True))  # (Insert taken for it at all)
     menu.add_checkbutton(label=_(see_edit.ADD_AREA), variable=_var(menu, "adding", see_edit.adding(app)),
-                         command=lambda: see_edit.toggle_adding(app))
+                         command=lambda: see_edit.toggle_adding(app), **(keyed(app, "add_area") if insert else {}))
     menu.add_separator()
     menu.add_command(label=_("Finish order") if facts.ordering else _("Reading order"),
                      command=lambda: see_edit.toggle_order(app), state=state(editing))
@@ -209,7 +279,7 @@ def view_entries(app: Any, menu: Any, facts: Facts) -> None:
 
     over = getattr(app, "_see_through", None)
     menu.add_checkbutton(label=_(SHOW_TRANSLATION), variable=_var(menu, "lettering", over is None or over.on),
-                         command=lambda: seethrough.toggle(app))
+                         command=lambda: seethrough.toggle(app), **keyed(app, "show_translation"))
     menu.add_checkbutton(label=_("Indicators"), variable=_var(menu, "indicators", seethrough.indicators_on(app)),
                          command=lambda: seethrough.flip_indicators(app))
     menu.add_separator()
@@ -237,6 +307,7 @@ def tools_entries(app: Any, menu: Any, facts: Facts) -> None:
     from . import measure
 
     menu.add_command(label=_(SYSTEM), command=asking(app, lambda: app.open_settings("system")))
+    menu.add_command(label=_(SHORTCUT_KEYS), command=asking(app, lambda: app.open_shortcut_keys()))
     # (the file opens in the reader's own editor: the foreground is left to it a moment, `seethrough.hand_back`)
     menu.add_command(label=_(OPEN_FILE), command=asking(app, lambda: app.open_settings_file()))
     measure.menu_entries(app, menu, lambda command: asking(app, command))  # (a source checkout only)
@@ -262,3 +333,4 @@ def build(app: Any, group: str, menu: Any, facts: Facts | None = None) -> None:
     (*facts*: read once for several groups built together, the taskbar button's menu)."""
     menu.delete(0, "end")
     BUILDERS[group](app, menu, facts if facts is not None else Facts(app))
+    underline(menu)

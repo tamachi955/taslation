@@ -26,7 +26,8 @@ COMMANDS = ("set_area", "open_book_settings", "open_caches", "_on_close", "undo_
             "paste_region", "_drop_chosen", "ignore_area_everywhere", "place_in_order", "toggle_skip",
             "use_areas_for_series_now", "open_find_replace", "set_kind_of_selection", "set_size_of_selection",
             "copy_format", "paste_format", "paste_format_on_kind", "open_review", "open_lines_to_review",
-            "open_corrections", "open_glossary", "review_names", "open_settings_file", "open_help", "open_notice",
+            "open_corrections", "open_glossary", "review_names", "open_shortcut_keys", "open_settings_file",
+            "open_help", "open_notice",
             "open_updates", "open_about", "_on_ui_language", "translate_now", "toggle_order")
 
 
@@ -107,7 +108,7 @@ FORMAT = ["Set kind...", "Set text size...", "-", "Copy format", "Paste format",
 VIEW = ["Show translation", "Indicators", "-", "Language", "-", "Appearance..."]
 REVIEW = ["Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "-",
           "Series dictionary...", "Check name spellings..."]
-TOOLS = ["System...", "Open settings file"]
+TOOLS = ["System...", "Shortcut keys...", "Open settings file"]
 HELP = ["How to use...", "Legal notice...", "-", "Check for updates...", "About TASlation"]
 ORDER = {"file": FILE, "edit": EDIT, "format": FORMAT, "view": VIEW, "review": REVIEW, "tools": TOOLS, "help": HELP}
 
@@ -219,7 +220,8 @@ def test_each_entry_reaches_its_command_and_the_ones_that_open_a_dialog_are_the_
     assert seen["view"] == [("open_settings", "appearance", True)]
     assert seen["review"] == [("open_review", True), ("open_lines_to_review", True), ("open_corrections", True),
                               ("open_glossary", True), ("review_names", True)]
-    assert seen["tools"] == [("open_settings", "system", True), ("open_settings_file", True)]
+    assert seen["tools"] == [("open_settings", "system", True), ("open_shortcut_keys", True),
+                             ("open_settings_file", True)]
     assert seen["help"] == [("open_help", True), ("open_notice", True), ("open_updates", True), ("open_about", True)]
     assert stand_ins == ["viewer", "book", ("report", None, False), ("report", 1, False), ("report", 1, True),
                          "adding", "lettering", "indicators"]

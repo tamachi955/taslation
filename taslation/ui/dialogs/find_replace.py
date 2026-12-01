@@ -3,7 +3,9 @@ translator strip: a window that blocks nothing, whose list of matches (page and 
 typed. Nothing is written until a Replace button is pressed. The search and the change are the window's (`ui.replace`).
 "Look in:" (This book, as the window opens; All volumes of the series) says where Replace all replaces.
 
-Ctrl+Z and Ctrl+Y work here as in the window: a dialog's keys do not reach it by themselves."""
+Undo (Ctrl+Z) and Redo (Ctrl+Y, Ctrl+Shift+Z) work here as Edit's entries do, Find (Ctrl+F) goes back to the Find box
+- on the keys the reader gave them (`shortcuts`, `bind_keys`), anywhere in the window but where a box edits with the
+key: the page's keys are the viewer's, so the window's keys reach it nowhere else."""
 
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from tkinter import ttk
 from typing import Any, Callable
 
 from ...i18n import _
+from .. import shortcuts
 from ..layout import place_window
 from ..replace import Hit, Query, around
 from ..series_scope import ALL_VOLUMES, THIS_BOOK
@@ -125,13 +128,28 @@ class FindReplaceDialog(tk.Toplevel):
             var.trace_add("write", self._typed)
         self.bind("<FocusIn>", lambda _e: self.refresh())  # the cache, the book or the language may have changed
         self.bind("<Escape>", lambda _e: self.destroy())
-        self.bind("<Control-z>", lambda _e: on_undo())
-        self.bind("<Control-y>", lambda _e: on_redo())
+        self.on_undo, self.on_redo = on_undo, on_redo
+        self._bound: list[tuple[Any, str]] = []
+        self.bind_keys(shortcuts.current())
         self.update_list()
         place_window(self, master)
         if kept.get("place"):
             self.geometry(kept["place"])
         self.find_entry.focus_set()
+
+    def bind_keys(self, keymap: shortcuts.Keymap) -> None:
+        """Undo, Redo and Find on their keys as *keymap* has them (Ctrl+Z; Ctrl+Y and Ctrl+Shift+Z; Ctrl+F at first),
+        anywhere in the window but where a box edits with the key (`shortcuts.bind_dialog`); bound anew when the
+        reader changes them (`App.keys_changed`)."""
+        shortcuts.unbind(self._bound)
+        self._bound = shortcuts.bind_dialog(self, keymap, {"undo": self.on_undo, "redo": self.on_redo,
+                                                           "find": self.to_find})
+
+    def to_find(self) -> None:
+        """Find (Ctrl+F): the Find box takes the keys, its words chosen, to be typed over."""
+        self.find_entry.focus_set()
+        self.find_entry.select_range(0, "end")
+        self.find_entry.icursor("end")
 
     def query(self) -> Query:
         return Query(self.find_var.get(), self.case_var.get(), self.word_var.get())

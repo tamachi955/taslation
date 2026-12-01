@@ -6,7 +6,9 @@ hosts the dialogs), in places of their own.
   what counts as the reader asking: `groups`), and a click on TASlation's taskbar button while the left pane has no
   room beside the page opens a menu at the pointer (`seethrough.front_tick`, "button": `build_button`) with the left
   pane's controls that are in no group (Translate, Auto-translate, Translate into - the target languages as a
-  cascade -, Reader mode) and the seven groups as cascades, filled by the same builders. While the setup banner has
+  cascade -, Reader mode) and the seven groups as cascades, filled by the same builders; Open the menu's key
+  (Ctrl+F2 at first, `shortcuts`) opens that menu at the left pane's group rows (`menu_by_key`), to go through by the
+  keyboard. The entries of the actions on the page name their keys (`groups.keyed`). While the setup banner has
   buttons (Start translator again, Download model, Show viewer, Close), they come first in File (`banner_actions`:
   their lines are in the right pane).
 * The target languages (`languages_at_pane`, `build_targets`): the left pane's language row lists every one at the
@@ -107,7 +109,8 @@ def build_button(app: Any, menu: tk.Menu) -> None:
     from . import groups, see_edit
 
     menu.delete(0, "end")
-    menu.add_command(label=_("Translate"), command=_asking(app, lambda: app.translate_now()))
+    menu.add_command(label=_("Translate"), command=_asking(app, lambda: app.translate_now()),
+                     **groups.keyed(app, "translate"))
     menu.add_checkbutton(label=_(groups.AUTO_TRANSLATE), variable=app.auto_var)
     targets = groups.kept(menu, "targets")
     build_targets(app, targets)
@@ -122,6 +125,7 @@ def build_button(app: Any, menu: tk.Menu) -> None:
         sub = groups.kept(menu, name)
         groups.build(app, name, sub, facts)
         menu.add_cascade(label=_(label), menu=sub)
+    groups.underline(menu)
 
 
 def menu_for(app: Any, kind: str) -> tk.Menu:
@@ -139,13 +143,13 @@ def menu_for(app: Any, kind: str) -> tk.Menu:
 
 
 def popup(app: Any, x: int, y: int, kind: str) -> None:
-    """The menu of *kind* - a group's (`groups.NAMES`), or the taskbar button's ("button": `build_button`) - at the
-    screen point (*x*, *y*), the hidden window in front while it is up (see the module's notes). On Windows Tk's menu
-    runs until it ends (Tk's timers go on meanwhile)."""
+    """The menu of *kind* - a group's (`groups.NAMES`), or the taskbar button's ("button": `build_button`; "key",
+    the same opened by Open the menu's key, `menu_by_key`) - at the screen point (*x*, *y*), the hidden window in front
+    while it is up (see the module's notes). On Windows Tk's menu runs until it ends (Tk's timers go on meanwhile)."""
     from . import groups
 
     menu = menu_for(app, kind)
-    if kind == "button":
+    if kind in ("button", "key"):
         build_button(app, menu)
     else:
         groups.build(app, kind, menu)
@@ -199,6 +203,29 @@ def group_at_pane(app: Any, group: str) -> bool:
     if box is None or hit is None:
         return False
     popup(app, box[2], box[1] + hit[1], group)
+    return True
+
+
+def menu_by_key(app: Any) -> bool:
+    """Open the menu's key (`shortcuts`, Ctrl+F2 at first; pressed while the viewer is in front): the taskbar button's
+    menu - the left pane's controls and the seven groups as cascades (`build_button`) - at the left pane's right edge,
+    level with its first group's row (File), or at the pointer while the left pane is not on the screen; the arrow
+    keys and each entry's underlined letter go through it. Whether it opened."""
+    from . import groups
+
+    over = getattr(app, "_see_through", None)
+    memo = getattr(app, "_see_pane_memo", {}).get("left")
+    box = over.pane_shown("left") if over is not None else None
+    row = groups.row_name(groups.NAMES[0])
+    hit = next((hit for name, hit in memo[1].hits if name == row), None) if memo is not None else None
+    if box is not None and hit is not None:
+        x, y = box[2], box[1] + hit[1]
+    else:
+        try:
+            x, y = app.winfo_pointerxy()
+        except (tk.TclError, AttributeError):
+            return False
+    popup(app, x, y, "key")
     return True
 
 

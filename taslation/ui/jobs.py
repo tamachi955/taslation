@@ -1980,7 +1980,8 @@ class JobsMixin:
 
     # ------------------------------------------------------------------ actions
     def translate_now(self) -> None:
-        """Translate (F5): the page in the viewer read and translated now (from the cache when it is there),
+        """Translate (the left pane's row, its key - Shift+F2 at first, `shortcuts` -, the taskbar button's menu): the
+        page in the viewer read and translated now (from the cache when it is there),
         whether or not Auto has taken it. While the models load or a job runs it waits, and runs after. A viewer
         not read yet is looked at first (`_enlarge_first`). A Book box that names no book gets its name first
         (`_ask_name`). The pages turned past that wait for a translator that did not answer go on too

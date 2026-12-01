@@ -5,12 +5,15 @@ the default) the page takes the mouse - every press, move and release over the v
 where no window lies over it - and the viewer the keys alone.
 
 * `start` makes the see-through window at the window's start (Windows; and asks the capture for frames up to every
-  `wgc.FAST_UPDATE_MS`); where it cannot be made the program says so and ends (`could_not_start`); `close` ends it. `tick` (every TICK_MS) tells it which viewer to lie over and
-  hands it the page's patches when they changed (`present`; `_redisplay` asks for that too). The mode's keys are Insert,
-  held only while the viewer is in front and only while ``Settings.add_area_key`` is on (`tick`:
-  `SeeThrough.set_add_key`; Add a place to translate, `see_edit`), and Delete, held only while a region is selected in
-  editing (`see_edit.tick`: `SeeThrough.set_delete_key`): every other key goes to the viewer, and the lettering is
-  hidden and shown again with the left pane's switch.
+  `wgc.FAST_UPDATE_MS`); where it cannot be made the program says so and ends (`could_not_start`); `close` ends it.
+  `tick` (every TICK_MS) tells it which viewer to lie over and hands it the page's patches when they changed
+  (`present`; `_redisplay` asks for that too). The mode's keys are the keys of the actions on the page
+  (`shortcuts`, ``ON_PAGE``; the reader's own from Tools > Shortcut keys..., `keys_tick`), each held only while the
+  viewer is in front: Insert, only while ``Settings.add_area_key`` is on (`tick`: `SeeThrough.set_add_key`; Add a
+  place to translate, `see_edit`), Delete, only while a region is selected in editing (`see_edit.tick`:
+  `SeeThrough.set_delete_key`), and F2 (Show translation), Shift+F2 (Translate) and Ctrl+F2 (Open the menu, at the
+  left pane: `see_menu.menu_by_key`) while TASlation's own window is hidden (`SeeThrough.set_action_keys`): every
+  other key goes to the viewer, and the lettering is hidden and shown again with the left pane's switch or F2.
 * The patches are where the lettered page differs from the frame it was read from - the page filling in (drafts,
   then the final page) and the last translated page -, made by a thread of their own once per change of the page
   (`Patcher`; the Tk thread only notes the change, `present`) and handed over as immutable arrays. Whether a patch
@@ -1088,6 +1091,9 @@ def tick(app: Any) -> None:
         from . import see_edit
 
         see_edit.tick(app, over)
+    keys_tick(app, over)
+    if not on(app):  # (Open the menu's key, then File > Quit: the window has gone)
+        return
     panes_tick(app)
     if not on(app) or not hidden(app):  # (Quit on the left pane: the window has gone)
         return
@@ -1100,6 +1106,32 @@ def tick(app: Any) -> None:
     foreground_tick(app)
     guard(app)
     front_tick(app)
+
+
+def keys_tick(app: Any, over: Any) -> None:
+    """The keys of the actions on the page (`shortcuts`, ``ON_PAGE``), every tick: the reader's keys handed to the
+    see-through window (`SeeThrough.set_key_specs`: Insert's and Delete's too - a key changed in Tools > Shortcut
+    keys... is taken on its new key at once), Translate's, Show translation's and Open the menu's wanted while
+    TASlation's own window is hidden (`SeeThrough.set_action_keys`), and their presses acted on as the left pane's
+    Translate and Show translation act (`KEY_ACTIONS`)."""
+    from . import shortcuts
+
+    keymap = getattr(app, "keymap", None) or shortcuts.current()
+    set_specs = getattr(over, "set_key_specs", None)
+    if set_specs is not None:
+        set_specs(keymap.page_specs())
+    set_actions = getattr(over, "set_action_keys", None)
+    if set_actions is not None:
+        set_actions(hidden(app))
+    take = getattr(over, "take_actions", None)
+    for name in (take() if take is not None else ()):
+        action = KEY_ACTIONS.get(name)
+        if action is None:
+            continue
+        did(app, f"the key of {name}")
+        action(app)
+        if not on(app):
+            return
 
 
 def hover_delay(app: Any) -> int:
@@ -1866,6 +1898,20 @@ def ask_bubble(app: Any, result: Any, region: Any) -> bool:
     app._jobs.put(job)
     return True
 
+
+def _menu_by_key(app: Any) -> None:
+    from . import see_menu
+
+    see_menu.menu_by_key(app)
+
+
+# the keys of the actions on the page that the Tk thread does (`keys_tick`): as the left pane's Translate and Show
+# translation, and the menu with the left pane's controls and the seven groups
+KEY_ACTIONS: dict[str, Any] = {
+    "translate": lambda app: app.translate_now(),
+    "show_translation": toggle,
+    "open_menu": _menu_by_key,
+}
 
 PANE_ACTIONS: dict[str, Any] = {
     "translate": lambda app: app.translate_now(),

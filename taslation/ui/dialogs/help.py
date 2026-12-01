@@ -1,6 +1,7 @@
 """How to use TASlation: Help > How to use... (`HelpWindow`: short topics, one string per paragraph, in the window's
 language; texts in `locales/features/help_guide.py`, `locales/features/one_mode.py` and the tables of the features a
-paragraph tells of there: `fitting.py`, `report.py`, `store_protection.py`, `plain_words.py`, `ollama_start.py`), and
+paragraph tells of there: `fitting.py`, `report.py`, `store_protection.py`, `plain_words.py`, `ollama_start.py`,
+`shortcut_keys.py`), and
 the "?" button that opens one explanation in a box of its own (`explain_button`, `ExplainBox`). Neither holds anything
 up: TASlation goes on reading behind them. The topics name the left pane's rows and the menus' entries in their own
 words (`seethrough.left_rows`, `ui.groups`), an entry as its group's name and its own ("Edit > Undo")."""
@@ -36,7 +37,11 @@ TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs)
         "TASlation starts editing: the page's regions are outlined boxes with numbers in the reading order. Click a box to select it, double-click it to open it in the region editor, drag it to move it, drag a corner to resize it; Shift+click selects several, and Delete drops those selected (Edit > Undo brings them back). A click on empty space clears the selection; a drag there adds a text area.",
         "While editing, the viewer takes the keys only: turn the pages with the keys. To use the mouse in the viewer, check Reader mode in the left pane; View > Appearance... can start TASlation in Reader mode.",
         "Click a box's number to type its place in the reading order, then press Enter: the numbers follow, and the lines after it are translated again. Edit > Undo takes it all back.",
-        "Edit > Add a place to translate, or Insert while the viewer is in front, adds a text area in Reader mode too: drag a rectangle over the text, and it is read and translated. A right click, Insert or Add a place to translate again gives it up. Insert, and Delete while a box is selected, are the only keys TASlation takes (View > Appearance... turns Insert off).",
+        ("Edit > Add a place to translate, or Insert while the viewer is in front, adds a text area in Reader mode "
+         "too: drag a rectangle over the text, and it is read and translated. A right click, Insert or Add a place to "
+         "translate again gives it up (View > Appearance... turns Insert off)."),
+        ("TASlation takes only a few keys from the viewer, and only while it is in front: Tools > Shortcut keys... "
+         "lists them, with the keys of its dialogs, and changes them. Every other key is the viewer's."),
         "The numbers' colours: green translated, orange not translated, blue your own region, red worth a look (Review > Check translations (page)...).",
         "In a tall, narrow bubble where the lettering across would come out small, the line is turned 90 degrees to read from the top down. Format > Lettering settings..., Fitting lettering into bubbles, says what is tried and in what order; Text direction in the region editor sets one bubble's own.",
         "The menus hold the editing: Edit has Undo and Redo, the page's tools (Add a place to translate, Reading order, Skip page) and Find and replace...; Format sets the kind and text size of the boxes selected (Set kind..., Set text size...); Review has Check translations (page)..., Check translations (whole book)..., Corrected translations... and Series dictionary...; Book settings... is in File. Entries that need editing, or boxes selected, are greyed until then.",

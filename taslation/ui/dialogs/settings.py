@@ -103,8 +103,8 @@ SEE_INDICATORS_TIP = ("The pane at the right of the viewer's page: the bubble la
                       "and its translation, to copy or to ask the model again), what TASlation is doing, how far the "
                       "page on show is, the pages turned past. Off: none of these. Also View > Indicators.")
 ADD_KEY_TIP = ("While the viewer is in front, the Insert key starts adding a text area, as Edit > Add a place to "
-               "translate does; Insert again gives it up. Off: Insert stays the viewer's. The only other key "
-               "TASlation takes is Delete, while a bubble is selected in editing, to drop it.")
+               "translate does; Insert again gives it up. Off: Insert stays the viewer's. Tools > Shortcut keys... "
+               "gives it another key and lists TASlation's other keys.")
 START_READER_TIP = ("TASlation starts in Reader mode, every click going to the viewer, for a book you have not "
                     "switched Reader mode on or off for; a book keeps the choice you made for it. Off: it starts "
                     "editing, the page's bubbles taking the mouse and the viewer the keys. From the next start.")

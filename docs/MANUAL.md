@@ -36,8 +36,9 @@ There is no account to make and no limit on the pages it translates. Nothing of 
    "Show translation" unchecked hides TASlation's lettering, so that the page shows as the viewer has it; checked again, it shows it again.
 
 The lettering lies in a window of its own over the viewer's. In Reader mode it takes no click and no key: every click and key goes to the viewer, as without TASlation,
-Insert alone excepted, which adds a text area while the viewer is in front. While editing (as TASlation starts), the mouse over the viewer's window is TASlation's and the keys
-stay the viewer's (Delete excepted while a region is selected: it drops it): turn the pages with the keys (see "Editing: correcting the page"). Each piece of the lettering belongs to the pixels
+but for TASlation's few keys on the page while the viewer is in front (at first F2 shows or hides the translation, Shift+F2 translates the page, Ctrl+F2 opens the menu and Insert adds a text area; see "Keys").
+While editing (as TASlation starts), the mouse over the viewer's window is TASlation's and the keys
+stay the viewer's (those keys excepted, and Delete while a region is selected: it drops it): turn the pages with the keys (see "Editing: correcting the page"). Each piece of the lettering belongs to the pixels
 it was made from, and shows only while the viewer shows those very pixels there: when you turn the page, the old lettering goes at the first picture of the new page,
 and where the viewer draws something over the page (a bar, a menu, a panel) or another window lies over it, the lettering there is left out.
 A page whose translations are all in the cache is lettered as soon as the viewer shows it.
@@ -95,7 +96,9 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   the right pane is not shown, and the lines of the setup come in a small dialog of their own while there is something to say.
 * **The menus**: a click on a group's row opens its menu at the right edge of the pane, level with the row; a click on an entry acts, and a click elsewhere, or Esc, closes the menu with nothing done.
   Every entry is always in its place: an entry that acts only while editing ("Reader mode" unchecked), on the regions chosen or on something copied is greyed until it can act, never hidden.
-  An entry that opens a dialog gives the dialog the keys while it is open; an entry that acts at once leaves them with the viewer. The groups hold, in this order:
+  An entry that opens a dialog gives the dialog the keys while it is open; an entry that acts at once leaves them with the viewer.
+  An entry whose action has a key on the page names the key at its right ("Show translation" F2, for example; "(not available)" after it while another program holds that key, see "Keys").
+  Ctrl+F2 ("Open the menu") opens the menu of the taskbar button (below) at the left pane, to go through with the keyboard. The groups hold, in this order:
   * "File": "Viewer..." (another window as the viewer, see "How to use"), "Set the reading area by hand...", "Series and Volume...", "Book settings..." (while editing), "Translation bookshelf...",
     "Copy a report", "Copy a report of the chosen regions" and "Copy a report with this region's text" (see "Reporting a problem"), and "Quit".
     While the setup has something TASlation can fix for you ("Start translator again", "Download model", "Show viewer"), those buttons come first in "File".
@@ -106,7 +109,7 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   * "View": "Show translation" (the left pane's switch), "Indicators" (the right pane shown or not), "Language" (TASlation's own language, see "TASlation's language") and "Appearance..." (see "Settings").
   * "Review": "Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "Series dictionary..." (these four while editing)
     and "Check name spellings...". The Series dictionary is the series sheet (see "Editing: correcting the page").
-  * "Tools": "System..." (see "Settings") and "Open settings file" (and, in a source checkout only, "Developer measuring").
+  * "Tools": "System..." (see "Settings"), "Shortcut keys..." (see "Keys") and "Open settings file" (and, in a source checkout only, "Developer measuring").
   * "Help": "How to use...", "Legal notice...", "Check for updates..." and "About TASlation".
 
 A pane needs room beside the page: one that would come near the page, or that the viewer's ground is too short for, hides rather than cover the page
@@ -319,7 +322,7 @@ is outlined over the viewer in its colour, with its number in the reading order 
 red: translated but flagged for review). A translated region whose lettering is not on the screen at the moment (the picture on show is not quite the page that was read,
 for example) is outlined with a dashed line in its colour. A region is outlined once it has been read: while a page is being read nothing is outlined, and on a page drawn from the cache the regions the cache holds no translation for are outlined after the page has been read again (orange, or not at all when they are no text). The right pane's foot says "Editing: turn pages with the keys" or "Reader mode".
 
-* **The viewer takes the keys only**: while editing, the mouse over the viewer's window is TASlation's, and the keys stay the viewer's (Insert excepted, "Adding a text area", and Delete while a region is selected, "The mouse on the boxes", below).
+* **The viewer takes the keys only**: while editing, the mouse over the viewer's window is TASlation's, and the keys stay the viewer's (TASlation's keys on the page excepted, "Keys": Insert, "Adding a text area", and Delete while a region is selected, "The mouse on the boxes", below).
   Turn the pages with the keys; to use the mouse in the viewer (its buttons, its page slider, the wheel), check "Reader mode". The wheel reaches nothing while editing,
   and the viewer's bars do not come up under the pointer (bars already up go when the viewer hides them by itself). While a dialog of TASlation's (the region editor among them) is open, the keys are the dialog's.
 * **Adding a text area** works while editing and in Reader mode: choose "Edit > Add a place to translate" (it shows checked), or press Insert while the viewer is in front,
@@ -329,8 +332,9 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   While editing, a rectangle dragged on the page's empty ground adds a text area in the same way.
   TASlation takes Insert only while the viewer is the window in front: not while another program or a dialog of TASlation's is, nor while the viewer
   is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "Insert adds a text area" in "View > Appearance..." (`add_area_key`) turns it off,
-  and Insert then stays the viewer's. Where another program holds Insert already, the key does nothing and "Edit > Add a place to translate" still works (the log says so once).
-  The only other key TASlation takes is Delete, in the same way and only while a region is selected ("The mouse on the boxes", below).
+  and Insert then stays the viewer's; "Tools > Shortcut keys..." gives the action another key ("Keys"), and this setting turns that one off in the same way.
+  Where another program holds the key already, it does nothing, the menu shows "(not available)" after it, and "Edit > Add a place to translate" still works (the log says so once).
+  TASlation takes Delete in the same way, only while a region is selected ("The mouse on the boxes", below), and F2, Shift+F2 and Ctrl+F2 ("Keys").
 
 * **The mouse on the boxes**: a click on a box selects it: it gets a stronger outline with its corner handles. A double click opens the region editor beside it.
   Like shapes in office software, a region is moved by dragging and resized with its corner handles (a corner of any box resizes it),
@@ -462,7 +466,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   A part of a translation set larger moves with its words; where the replacement touches it, that bubble is lettered at one size.
   The lines were not looked at and corrected one by one, so, unlike an edit of a region, it does not clear review flags. A bubble whose translation would become empty is not replaced, and this is said.
   A replacement is one change as a whole: while it is the book's latest change, "Undo" takes it back on all pages at once, whatever page is shown,
-  and "Redo" applies it again (in the Find and replace dialog, Ctrl+Z and Ctrl+Y do the same). If you edit another page after it, that edit must be taken back first.
+  and "Redo" applies it again (in the Find and replace dialog, Ctrl+Z and Ctrl+Y do the same, and Ctrl+F goes back to the "Find:" box; see "Keys"). If you edit another page after it, that edit must be taken back first.
   A bubble whose content changed because it was translated again is no longer part of what is taken back.
 
   The series sheet does not change on its own. Only when the words replaced with "Replace all" were a rendering in the series sheet does it ask, once, as for a region edit,
@@ -847,7 +851,7 @@ Off, no word takes a hyphen at all: such a word is set whole at the smallest siz
 A row unticked is not tried; with none ticked, the lettering is set at the size that fits with whole words (a word too wide even at the smallest size stays whole and runs past its room). The report of a region ("Copy a report of this region") says "turned" or "over the outline" when the lettering took one of these rooms.
 "Appearance" has, under "Dialogs", the size of the dialogs' text, the dialogs' colours (light, dark, or as Windows is set), reusing the translation of a short line seen before,
 "Indicators at the right of the viewer" (`see_through_indicators`, the same as "View > Indicators"), "Delay under the pointer" (`hover_delay_ms`: 0 to 3000 milliseconds, 450 by default; a number out of these bounds is not saved),
-"Insert adds a text area" (`add_area_key`, on by default; off, Insert stays the viewer's) and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
+"Insert adds a text area" (`add_area_key`, on by default; off, the key of "Add a place to translate", Insert at first, stays the viewer's) and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
 "Set larger what the original sets larger" (`size_emphasis`, on by default, in "Lettering settings"): where the original letters part of a bubble larger than the rest (its characters are measured as they are read: a part at least 1.25 times the size of the rest, in whole lines),
 that part is looked for in the translation once the page's translations are final, and no word of the translation changes. First the Japanese part is translated alone and looked for in the translation;
 where it is not found, the bubble's line is asked once more with the part marked, and the answer only points at the words in the translation (kept only where their share of the translation fits the Japanese part's share and the part's own translation bears them out).
@@ -884,9 +888,7 @@ It is made where the settings are read from (the file that was read, or else `ta
 Updating with `update.cmd` does not overwrite `taslation.toml` in the TASlation folder (docs/INSTALL.md, "Updating").
 Settings changed in the file take effect from the next start.
 
-TASlation has no keys of its own to set: every key goes to the viewer, except Insert, which adds a text area while the viewer is in front
-("Insert adds a text area" turns it off), and Delete, which drops the selected regions while editing ("Editing: correcting the page"). In the region editor, "Previous" and "Next" are Alt+↑ and Alt+↓, and copying and pasting formatting
-Ctrl+Shift+C and Ctrl+Shift+V. Keys an earlier version saved for these in `shortcuts.json` in the state folder still apply, but there is no page to change them any more.
+TASlation's keys are not in these dialogs nor in the settings file: they are listed and changed in "Tools > Shortcut keys..." (see "Keys").
 
 "System" ("Tools > System...") lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
 For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and runs where Ollama loaded it,
@@ -963,6 +965,49 @@ A key this version does not know (a misspelling, or a setting of a newer version
 On the command line, it is shown as a warning every time. The old-named `~/.selftrans` folder (and the even older
 `~/.cleantrans`) is moved to `~/.taslation` at the first start, and `SELFTRANS_*` environment variables
 are still read when there is no `TASLATION_*`.
+
+### Keys
+
+TASlation has a few keys of its own, listed and changed in "Tools > Shortcut keys...". Every other key is the viewer's: TASlation takes no other key from it, and sends it none. At first they are:
+
+| Action | Key | Works |
+| --- | --- | --- |
+| "Translate" (as the left pane's) | Shift+F2 | on the page |
+| "Show translation" (the left pane's switch) | F2 | on the page |
+| "Open the menu" | Ctrl+F2 | on the page |
+| "Add a place to translate" | Insert | on the page, while "Insert adds a text area" ("View > Appearance...") is on |
+| "Drop the chosen regions" | Delete | on the page, while editing with a region selected |
+| "Undo" | Ctrl+Z | in "Find and replace" |
+| "Redo" | Ctrl+Y, Ctrl+Shift+Z | in "Find and replace" |
+| "Find" (back to the "Find:" box) | Ctrl+F | in "Find and replace" |
+| "Copy format" | Ctrl+Shift+C | in the region editor |
+| "Paste format" | Ctrl+Shift+V | in the region editor |
+| "Region editor: save and go to the previous region" ("Previous") | Alt+↑ | in the region editor |
+| "Region editor: save and go to the next region" ("Next") | Alt+↓ | in the region editor |
+
+A key on the page is TASlation's only while the viewer is the window in front and not minimised (and, in a browser, shows the book's tab); while another program or a dialog of TASlation's is in front, it is the viewer's or that window's like every other key.
+It is taken with exactly its modifiers: Shift+Insert and Ctrl+Insert stay the viewer's while Insert is TASlation's, and Shift+F2 is not F2.
+The keys on the page at first are among those the browsers leave alone: the F2 family, and Insert and Delete alone (the browsers use F1, F3, F5, F6, F7, F10, F11 and F12 themselves).
+A menu entry whose action has a key on the page names it at its right ("Translate" in the taskbar button's menu, "Show translation" in "View", "Add a place to translate" and "Drop the chosen regions" in "Edit").
+"Open the menu" opens the taskbar button's menu (the left pane's controls, then the seven groups as cascades; see "The side panes") at the left pane, level with "File", or at the pointer while the left pane is not shown.
+Go through it with the arrow keys and Enter, or with an entry's underlined letter (in a language written in Latin, Greek or Cyrillic letters); Esc closes it.
+
+A key in a dialog works while that dialog has the keys, and a text box keeps the keys it edits with: Ctrl+A, Ctrl+C, Ctrl+V and Ctrl+X in a box select, copy, paste and cut its text, and in a box of several lines (the region editor's translation, which has an undo of its own) Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z take back and redo its typing.
+The region editor's buttons name their keys ("Previous (Alt+↑)").
+
+"Tools > Shortcut keys..." lists every action with its key and where it works. Choose a row and "Change key..." (or double-click the row, or press Enter), then press the new key (Esc gives it up);
+"No key" leaves the action without a key, "Default" gives it back its key above, and "Reset all" gives every action its key above.
+A key that cannot be the action's is refused, and the line under the list says why: never Esc (it closes the dialogs) nor the key of another action;
+in a dialog, a key with Ctrl or Alt, or an F key, but not Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the text boxes');
+on the page, F2, F4, F8, F9 or F13 to F24, Insert or Delete, alone or with Ctrl, Shift or Alt, but never Ctrl and Alt together (that is AltGr, which types characters on many keyboards),
+nor Alt+F4, Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the browsers' and the text boxes').
+A change applies at once: a key on the page within a moment, in "Find and replace" while it is open, in the menus the next time one opens, and in the region editor the next time it opens.
+The keys that differ from those above are saved in `shortcuts.json` in the state folder. Where that file cannot be written, the dialog says so, and the keys apply until TASlation closes.
+A key an earlier version saved there still applies where this version allows it for that action; one it does not allow leaves that action without a key until you give it one, and the keys of actions this version no longer has are left out.
+
+Windows gives a key to one program at a time. Where another program holds a key on the page already, the key does nothing in TASlation, and the menus and the list of "Tools > Shortcut keys..." show "(not available)" after it
+(choosing its row there says that another program holds it; TASlation cannot tell which); no box comes up. The left pane and the menus still do the action, and the key is tried again each time the viewer comes in front.
+To use it, give the action another key, or close the program that holds it.
 
 ### The OCR models and their licence
 
@@ -1087,7 +1132,7 @@ It is plain text between two lines of three backquotes, in sections with English
 - the regions: each one's number (as its plate shows it and as the region editor counts it), state, kind, box in the frame and on the page and its distance to the page's edges, how many characters were read and how sure the readers were, the translation's length and flags, the lettering's size and what it could not do, how it was erased and how many dark pixels of the original the erase left inside it (`dark_kept`), its pieces on the lettering's window and whether its lettering shows now and, when it does not, why (`differs:top`, for example: the pixels round it at the top changed since the page was read);
 - the page: its key as the log names it, its size, single page or spread, from the cache or read now, the regions by state, how many of those lettered show, the times of the page jobs (started, first request, first line lettered, finished or cancelled and why) and the translator's requests;
 - the screen: the monitors, the viewer's window (a browser or an app, never its name), its place, DPI and state, whether it is in front and what covers it, the capture, the frames per second and what the frames were lately, the capture area, the page box at rest, the band where bars never come and the bars;
-- the side panes and the lettering's window: where each shows, or why it is hidden and for how long; since the viewer was chosen, how soon each pane first showed and how long it was hidden for each reason; for a window over the viewer that hid a pane, its kind of window and its program, never its title; whether the lettering takes the mouse, the Insert and Delete keys, the last changes of the window in front;
+- the side panes and the lettering's window: where each shows, or why it is hidden and for how long; since the viewer was chosen, how soon each pane first showed and how long it was hidden for each reason; for a window over the viewer that hid a pane, its kind of window and its program, never its title; whether the lettering takes the mouse, TASlation's keys on the page, the last changes of the window in front;
 - the program: its version and commit, Python, Windows, torch and the GPU with its memory free, the languages, the mode, the models and where each runs, how many short lines this session reused, the seconds a page each stage took, the translation program (with whether the Ollama TASlation started has the window cache), the offline guard, the settings changed and the last error;
 - the log: the kinds of warnings and errors of this session and how many, without their values.
 

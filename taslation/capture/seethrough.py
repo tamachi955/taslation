@@ -71,16 +71,22 @@ taking every click and key itself.
   place entry, a box or a menu of TASlation's - first makes the viewer the foreground window (`wakes_viewer`,
   `_wake_viewer`: the process has just received the input), then does what it does; one on the empty ground does
   nothing else. In Reader mode the lettering's window is click-through, and a click reaches the viewer itself.
-* The Insert key (`set_add_key`: ``Settings.add_area_key``; the Tk thread's Add a place to translate, `ui.see_edit`) and
-  the Delete key (`set_delete_key`: wanted only while editing with a region chosen; the Tk thread drops it) are the keys
-  TASlation takes: hot keys of the lettering's window (``RegisterHotKey``, each alone - Shift+Insert, Ctrl+Insert,
-  Shift+Delete and the like stay the viewer's - with MOD_NOREPEAT), held only while wanted and the viewer is the
-  window in front and not minimised (`_key_tick`, at every look: never a keyboard hook), let go at the look that finds
+* The keys TASlation takes are the keys of its actions on the page (`ui.shortcuts`, ``ON_PAGE``; the reader's own
+  from the keymap, `set_key_specs`): Add a place to translate's, Insert at first (`set_add_key`:
+  ``Settings.add_area_key``; the Tk thread's Add a place to translate, `ui.see_edit`), Drop the chosen regions', Delete
+  at first (`set_delete_key`: wanted only while editing with a region chosen; the Tk thread drops them), and
+  Translate's, Show translation's and Open the menu's, Shift+F2, F2 and Ctrl+F2 at first (`set_action_keys`: wanted
+  while TASlation's own window is hidden). Each is a hot key of the lettering's window (``RegisterHotKey``, each key
+  with exactly its modifiers - Shift+Insert, Ctrl+Insert, Shift+Delete and the like stay the viewer's - and
+  MOD_NOREPEAT), held only while wanted and the viewer is the window in front and not minimised (`_key_tick`, at every
+  look: never a keyboard hook), let go at the look that finds
   another program or a dialog of TASlation's in front, the viewer minimised or gone, or the key not wanted (the
-  setting off; no region chosen any more). Each press is kept for the Tk thread (`take_keys`, `take_deletes`;
-  ``WM_HOTKEY``, `_hot_key`), and a rectangle being drawn to add a region (Insert), or a box held (Delete), is given
-  up there and then. A registration that fails (another program holds the key) is harmless: counted, logged once,
-  and not tried again until the key is let go of and wanted once more.
+  setting off; no region chosen any more), and let go of and taken again when the reader gives the action another
+  key. Each press is kept for the Tk thread (`take_keys`, `take_deletes`, `take_actions`; ``WM_HOTKEY``,
+  `_hot_key`), and a rectangle being drawn to add a region (Insert), or a box held (Delete), is given up there and
+  then. A registration that fails (another program holds the key) is harmless: counted, logged once, the key kept as
+  refused for the Shortcut keys dialog and the menus to say it is not available (`key_state`), and not tried again
+  until the key is let go of and wanted once more, or changed.
 * Topmost, but never above a menu of TASlation's own: shown again or moved, the lettering's window and the panes go
   just under the lowest popup menu of this process's that is open (`own_menu`, `_raise`: a group's menu the left
   pane opens, the one the taskbar button opens and their submenus), since a window made topmost again comes above
@@ -155,8 +161,12 @@ DOUBLE_CLICK_S, DOUBLE_CLICK_PX = 0.5, 4
 # the Insert key (`set_add_key`) and the Delete key (`set_delete_key`): hot keys of the lettering's window while the
 # viewer is in front (`_key_tick`)
 WM_HOTKEY, VK_INSERT, VK_DELETE, MOD_NOREPEAT = 0x0312, 0x2D, 0x2E, 0x4000
+MOD_ALT, MOD_CONTROL, MOD_SHIFT = 0x0001, 0x0002, 0x0004  # (RegisterHotKey's modifiers)
 HOTKEY_ID, DELETE_ID = 0x0A11, 0x0A12  # (an application's hot keys: 0x0000-0xBFFF)
-KEYS_KEPT = 16  # presses of a key not taken yet by the Tk thread (`take_keys`, `take_deletes`)
+# the actions on the page held as Insert is (`set_action_keys`, `ui.shortcuts`): Translate, Show translation, Open the
+# menu - each under an id of its own
+ACTION_IDS = {"translate": 0x0A13, "show_translation": 0x0A14, "open_menu": 0x0A15}
+KEYS_KEPT = 16  # presses of a key not taken yet by the Tk thread (`take_keys`, `take_deletes`, `take_actions`)
 PANES = ("left", "right")
 MENU_CLASS = "#32768"  # the window class of a popup menu (Tk's menus on Windows are TrackPopupMenu's)
 CLICKS_KEPT = 32  # clicks on the side panes not taken yet by the Tk thread (`take_clicks`): the oldest go first
@@ -1029,7 +1039,9 @@ class SeeThrough:
                        "pane_hides": 0,
                        "clicks": 0, "hovers": 0, "keys": 0, "key_registered": 0, "key_released": 0,
                        "key_failed": 0, "deletes": 0, "delete_registered": 0, "delete_released": 0,
-                       "delete_failed": 0, "woke": 0, "woke_failed": 0,
+                       "delete_failed": 0, "actions": 0,
+                       **{f"{name}_{what}": 0 for name in ACTION_IDS for what in ("registered", "released", "failed")},
+                       "woke": 0, "woke_failed": 0,
                        "arrived": 0, "arrived_same": 0, "arrived_pointer_still": 0, "arrived_front": 0,
                        "arrived_within_20ms": 0, "arrived_within_40ms": 0}
         self._arrival: tuple[float, tuple[int, int] | None] = (float("-inf"), None)  # (`_count_arrival`)
@@ -1119,6 +1131,21 @@ class SeeThrough:
         self._del_failed = False
         self._del_logged = False
         self._deletes: deque[float] = deque(maxlen=KEYS_KEPT)
+        # their keys as (RegisterHotKey's modifiers, virtual key), None for none (`set_key_specs`); the actions on the
+        # page held as Insert is (`set_action_keys`): wanted by the Tk thread, each one's key, held, failed; the window
+        # thread's own: what is registered under each id now, the key whose registration failed last under each id
+        # (not tried again until let go of or changed), each name's key Windows refused (until it is taken: the
+        # dialogs say it is not available, `key_state`), the names whose failure was logged, the presses
+        self._key_spec: tuple[int, int] | None = (0, VK_INSERT)
+        self._del_spec: tuple[int, int] | None = (0, VK_DELETE)
+        self._acts_wanted = False
+        self._acts: dict[str, dict[str, Any]] = {
+            name: {"spec": None, "held": False, "failed": False} for name in ACTION_IDS}
+        self._registered: dict[int, tuple[int, int]] = {}
+        self._tried: dict[int, tuple[int, int]] = {}
+        self._refused: dict[str, tuple[int, int]] = {}
+        self._acts_logged: set[str] = set()
+        self._presses: deque[tuple[str, float]] = deque(maxlen=KEYS_KEPT)
 
     # ------------------------------------------------------------------ from the Tk thread
     @classmethod
@@ -1264,7 +1291,9 @@ class SeeThrough:
                 patches.append((tuple(int(v) for v in p.box), round(share, 3)))
         return {"on": bool(self._on), "away": bool(self._away), "editing": bool(self._ground),
                 "takes_mouse": bool(self._edit_takes), "key_held": bool(self._key_held),
-                "delete_held": bool(self._del_held), "sizing": bool(self._sizing),
+                "delete_held": bool(self._del_held),
+                "action_keys": {name: self.key_state(name) for name in ("add_area", "drop_chosen", *ACTION_IDS)},
+                "sizing": bool(self._sizing),
                 "moving": self.moving(), "dpi": int(self._dpi), "origin": tuple(look[5]) if look is not None else None,
                 "size": tuple(look[6]) if look is not None else None,
                 "shown": (int(shown[0]), len(shown[1])) if shown is not None else None,
@@ -1424,6 +1453,58 @@ class SeeThrough:
     def take_deletes(self) -> list[float]:
         """The presses of the Delete key since the last call (when each came), the oldest first."""
         return _taken(self._deletes)
+
+    def set_key_specs(self, specs: dict[str, tuple[int, int] | None]) -> None:
+        """The keys of the actions on the page as the reader has them (`ui.shortcuts`): name ("add_area" - Insert -,
+        "drop_chosen" - Delete -, and those of `ACTION_IDS`) -> (RegisterHotKey's modifiers, virtual key), None for no
+        key (never taken). A key changed is let go of and the new one taken at the next look; a name not given keeps
+        its key."""
+        changed = False
+        for name, spec in specs.items():
+            spec = (int(spec[0]), int(spec[1])) if spec else None
+            if name == "add_area" and spec != self._key_spec:
+                self._key_spec, changed = spec, True
+            elif name == "drop_chosen" and spec != self._del_spec:
+                self._del_spec, changed = spec, True
+            elif name in self._acts and spec != self._acts[name]["spec"]:
+                self._acts[name]["spec"], changed = spec, True
+        if changed:
+            self._poke()
+
+    def set_action_keys(self, wanted: bool) -> None:
+        """Whether the keys of Translate, Show translation and Open the menu are TASlation's (the Tk thread: its own
+        window hidden): each held while the viewer is in front (`_key_tick`); not *wanted*, let go of at the next
+        look."""
+        if bool(wanted) != self._acts_wanted:
+            self._acts_wanted = bool(wanted)
+            self._poke()
+
+    def take_actions(self) -> list[str]:
+        """The actions whose keys were pressed since the last call (`ACTION_IDS`' names), the oldest first."""
+        out = []
+        while self._presses:
+            try:
+                out.append(self._presses.popleft()[0])
+            except IndexError:
+                break
+        return out
+
+    def key_state(self, name: str) -> str:
+        """Whether the key of the action on the page *name* is TASlation's now ("held"), was refused by Windows the
+        last time it was tried and not taken since ("refused": another program holds it - not available), or neither
+        ("": not wanted now, the viewer not in front, no key)."""
+        if name == "add_area":
+            held, spec = self._key_held, self._key_spec
+        elif name == "drop_chosen":
+            held, spec = self._del_held, self._del_spec
+        elif name in self._acts:
+            held, spec = bool(self._acts[name]["held"]), self._acts[name]["spec"]
+        else:
+            return ""
+        if held:
+            return "held"
+        refused = self._refused.get(name)
+        return "refused" if refused is not None and refused == spec else ""
 
     def client_origin(self) -> tuple[int, int] | None:
         """The screen point the viewer's client area (and the lettering's window) began at at the last look; None
@@ -1806,38 +1887,58 @@ class SeeThrough:
         self._draw(chosen, shown, origin, size, seq, compare_ms, seen,
                    (st.GROUND, None, None, frozenset(), drawing, (), holes), key)
 
-    # ---------------------------------------------------------------- the Insert and Delete keys (the window's thread)
+    # -------------------------------------------------- the keys of the actions on the page (the window's thread)
     def _key_tick(self, viewer: int) -> None:
-        """(every look) The Insert key held as the lettering's window's hot key while it is wanted (`set_add_key`),
-        and the Delete key while it is (`set_delete_key`), and the viewer *viewer* is the window in front, not
-        minimised (`viewer_in_front`); each let go of otherwise (another program or a dialog of TASlation's in front,
-        the viewer minimised or gone, the key not wanted; *viewer* 0: none). A registration that fails is noted
-        ("key_failed", "delete_failed"), logged the first time, and not tried again until the key has been let go of."""
+        """(every look) Add a place to translate's key (Insert at first) held as the lettering's window's hot key while
+        it is wanted (`set_add_key`), Drop the chosen regions' (Delete) while it is (`set_delete_key`), and the keys of
+        Translate, Show translation and Open the menu while they are (`set_action_keys`) - each while the viewer
+        *viewer* is the window in front, not minimised (`viewer_in_front`), each on its key of `set_key_specs`; each let
+        go of otherwise (another program or a dialog of TASlation's in front, the viewer minimised or gone, the key not
+        wanted; *viewer* 0: none). A registration that fails is noted ("key_failed", "delete_failed",
+        "<action>_failed"), logged the first time, and not tried again until the key has been let go of or changed."""
         if not IS_WINDOWS or not self.hwnd:
             return
-        front = bool((self._key_wanted or self._del_wanted) and viewer and viewer_in_front(viewer))
-        self._key_held, self._key_failed = self._hold_key("key", HOTKEY_ID, VK_INSERT, self._key_wanted and front,
+        wanted = self._key_wanted or self._del_wanted or self._acts_wanted
+        front = bool(wanted and viewer and viewer_in_front(viewer))
+        self._key_held, self._key_failed = self._hold_key("key", HOTKEY_ID, self._key_spec, self._key_wanted and front,
                                                           self._key_held, self._key_failed)
-        self._del_held, self._del_failed = self._hold_key("delete", DELETE_ID, VK_DELETE, self._del_wanted and front,
-                                                          self._del_held, self._del_failed)
+        self._del_held, self._del_failed = self._hold_key("delete", DELETE_ID, self._del_spec,
+                                                          self._del_wanted and front, self._del_held, self._del_failed)
+        for name, ident in ACTION_IDS.items():
+            slot = self._acts[name]
+            slot["held"], slot["failed"] = self._hold_key(name, ident, slot["spec"], self._acts_wanted and front,
+                                                          bool(slot["held"]), bool(slot["failed"]))
 
-    def _hold_key(self, name: str, ident: int, vk: int, wanted: bool, held: bool, failed: bool) -> tuple[bool, bool]:
-        """One hot key of the lettering's window at a look (`_key_tick`): registered when *wanted* and neither *held*
-        nor *failed* to be before, let go of when not *wanted*; whether it is held and whether it failed, after.
-        Counted and noted under *name* ("key": Insert, "delete": Delete)."""
-        if not wanted:
-            if held:
-                _user32.UnregisterHotKey(self.hwnd, ident)
-                self.counts[name + "_released"] += 1
-                self._note(name + "_held", on=0)
+    def _hold_key(self, name: str, ident: int, spec: tuple[int, int] | None, wanted: bool, held: bool,
+                  failed: bool) -> tuple[bool, bool]:
+        """One hot key of the lettering's window at a look (`_key_tick`), on *spec* ((modifiers, virtual key); None:
+        no key): registered when *wanted* and neither *held* nor *failed* to be on that key before, let go of when not
+        *wanted* or held on another key (the reader changed it: taken again on the new one at once); whether it is held
+        and whether it failed, after. Counted and noted under *name* ("key": Insert, "delete": Delete, an action's
+        name)."""
+        if held and (not wanted or spec != self._registered.get(ident)):
+            _user32.UnregisterHotKey(self.hwnd, ident)
+            self._registered.pop(ident, None)
+            self.counts[name + "_released"] += 1
+            self._note(name + "_held", on=0)
+            held = False
+        if not wanted or spec is None:
             return False, False
-        if held or failed:
-            return held, failed
-        if _user32.RegisterHotKey(self.hwnd, ident, MOD_NOREPEAT, vk):
+        if held:
+            return True, False
+        if failed and self._tried.get(ident) == spec:
+            return False, True
+        mods, vk = spec
+        self._tried[ident] = spec
+        taken = name if name in ACTION_IDS else ("add_area" if name == "key" else "drop_chosen")
+        if _user32.RegisterHotKey(self.hwnd, ident, MOD_NOREPEAT | mods, vk):
+            self._registered[ident] = spec
+            self._refused.pop(taken, None)
             self.counts[name + "_registered"] += 1
             self._note(name + "_held", on=1)
             return True, False
         error = ctypes.get_last_error()
+        self._refused[taken] = spec
         self.counts[name + "_failed"] += 1
         self._note(name + "_failed", error=int(error))
         if name == "key" and not self._key_logged:
@@ -1848,19 +1949,30 @@ class SeeThrough:
             self._del_logged = True
             log.info("the Delete key could not be taken for the region chosen (Windows error %s; another program "
                      "may hold it): Edit > Drop the chosen regions still works", error)
+        elif name in ACTION_IDS and name not in self._acts_logged:
+            self._acts_logged.add(name)
+            log.info("the key of %s could not be taken (Windows error %s; another program may hold it): the left "
+                     "pane and the menus still do it", name, error)
         return False, True
 
     def _hot_key(self, ident: int) -> None:
         """(the window thread: ``WM_HOTKEY`` to the lettering's window) Insert pressed while the viewer was in front:
         kept for the Tk thread (`take_keys`), whose Add a place to translate it starts or gives up; a rectangle being
         drawn to add a region is given up there and then. Delete: kept for the Tk thread (`take_deletes`), which drops
-        the region chosen; a box held is let go of there and then (nothing done with it)."""
+        the region chosen; a box held is let go of there and then (nothing done with it). The key of Translate, Show
+        translation or Open the menu: kept for the Tk thread (`take_actions`), which does it."""
         if ident == DELETE_ID:
             self.counts["deletes"] += 1
             if self._press is not None:
                 self._edit_cancel("delete")
             self._deletes.append(time.monotonic())
             self._note("delete")
+            return
+        action = next((name for name, known in ACTION_IDS.items() if known == ident), None)
+        if action is not None:  # (Translate, Show translation, Open the menu: the Tk thread does it)
+            self.counts["actions"] += 1
+            self._presses.append((action, time.monotonic()))
+            self._note("action", name=action)
             return
         if ident != HOTKEY_ID:
             return

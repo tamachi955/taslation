@@ -764,7 +764,7 @@ def test_the_right_pane_shows_the_window_s_words_as_they_are(tmp_path):
     assert not hasattr(pn, "without_keys") and not hasattr(pn, "pane_words")
 
 
-def test_see_through_mode_holds_no_hot_key_but_insert_and_delete(tmp_path, monkeypatch):
+def test_see_through_mode_holds_no_hot_key_but_the_keys_of_the_actions_on_the_page(tmp_path, monkeypatch):
     import importlib.util
     import inspect
     import re
@@ -773,11 +773,17 @@ def test_see_through_mode_holds_no_hot_key_but_insert_and_delete(tmp_path, monke
     assert "RegisterHotKey" not in inspect.getsource(ui)
     source = inspect.getsource(ui.window)
     calls = re.findall(r"_user32\.RegisterHotKey\(([^)]*)\)", source)
-    assert calls == ["self.hwnd, ident, MOD_NOREPEAT, vk"]  # (one place, `_hold_key`, each key alone)
-    held = re.findall(r"_hold_key\(\"(\w+)\", (\w+), (\w+),", source)
-    # (Insert alone, Edit > Add a place to translate; Delete alone, while a region is chosen: `test_see_add`)
-    assert held == [("key", "HOTKEY_ID", "VK_INSERT"), ("delete", "DELETE_ID", "VK_DELETE")]
+    assert calls == ["self.hwnd, ident, MOD_NOREPEAT | mods, vk"]  # (one place, `_hold_key`, each key as the keymap)
+    held = re.findall(r"_hold_key\((\"\w+\"|name), (\w+), ([\w.\[\]\"]+),", source)
+    # (Add a place to translate's key, Insert at first; Drop's, Delete, while a region is chosen: `test_see_add`; the
+    # three actions' keys, F2 and its family at first, while the panes are hidden: `test_see_keys`)
+    assert held == [('"key"', "HOTKEY_ID", "self._key_spec"), ('"delete"', "DELETE_ID", "self._del_spec"),
+                    ("name", "ident", 'slot["spec"]')]
+    assert ui.window.ACTION_IDS == {"translate": 0x0A13, "show_translation": 0x0A14, "open_menu": 0x0A15}
     assert ui.window.VK_INSERT == 0x2D and ui.window.VK_DELETE == 0x2E and "SetWindowsHookEx" not in source
+    for gone in ("SendInput", "keybd_event", "mouse_event", "SetCursorPos", "SendMessage"):
+        assert gone not in source  # (nothing is sent to the viewer)
+    assert set(re.findall(r"_user32\.PostMessageW\((\w+(?:\.\w+)?),", source)) == {"self.hwnd"}  # (to its own)
     monkeypatch.setattr(ui.window, "viewer_dpi", lambda hwnd: 96)
     app = fake_app(tmp_path, selected=SimpleNamespace(hwnd=1234), _see_memo=[])
     app._see_through.follow = lambda hwnd: None
@@ -1084,15 +1090,20 @@ def _shown_texts():
 
 
 def test_no_shown_word_names_a_key_or_a_place_of_the_former_window():
-    """In every language: no F key but the viewer's own reload key ("F5 in a browser": a key of the viewer's), no Esc
-    but where the English names it too (inside the area editor and the dialogs, a key's own name); and no English
-    text names the former window's lists, menus, role or bars (the one mode has the panes and the Menu)."""
-    from taslation.ui import constants
+    """In every language: no F key but the viewer's own reload key ("F5 in a browser": a key of the viewer's) and the
+    keys a key on the page may be (`shortcuts`: the reason a key is refused names them), each translation naming the
+    English's F keys and no other; no Esc but where the English names it too (inside the area editor and the dialogs,
+    a key's own name); and no English text names the former window's lists, menus, role or bars (the one mode has the
+    panes and the menus of the groups)."""
+    from taslation.ui import constants, shortcuts
 
+    named = {constants.VIEWER_BLACK, shortcuts.REASONS["viewer"][1]}
     seen = 0
     for language, english, text in _shown_texts():
         seen += 1
-        if english != constants.VIEWER_BLACK:
+        if english in named:
+            assert sorted(F_KEY.findall(text)) == sorted(F_KEY.findall(english)), (language, english[:60], text)
+        else:
             assert not F_KEY.search(text), (language, english[:60], text)
         if not ESC.search(english):
             assert not ESC.search(text), (language, english[:60], text)

@@ -1,54 +1,123 @@
-"""The keys of TASlation's own dialogs in one table (`ACTIONS`): the region editor's Previous and Next and its Copy
-format and Paste format (`dialogs.review.EditBubbleDialog` binds them, `bind_on`; its buttons name them, `with_keys`).
-Every other key goes to the viewer: TASlation binds none over it. A reader's own keys for these, kept in
-``<state dir>/shortcuts.json`` by an earlier version (only the keys that differ from the table's), still apply
-(`Keymap.load`); the keys of actions this version no longer has are left out of it. `current` is the keymap in force,
-for the parts that have no window at hand (`set_current` makes it so).
+"""TASlation's keys in one table (`ACTIONS`), each action with the place its key works in (`Action.where`):
 
-A key is written as Tk names it, the modifiers first in the order Control, Alt, Shift: ``F5``, ``Control-z``,
+* On the page (``ON_PAGE``): Translate (Shift+F2), Show translation (F2), Open the menu (Ctrl+F2), Add a place to
+  translate (Insert; `constants.ADD_AREA`, Edit's entry) and Drop the chosen regions (Delete) - hot keys of the
+  see-through window, held only while the viewer followed is the window in front
+  (`capture.seethrough.SeeThrough.set_key_specs`, `hot_key_spec`; Add a place to translate's only while
+  ``Settings.add_area_key`` is on, Drop the chosen regions' only while a region is chosen in editing). Every other key
+  on the page is the viewer's: TASlation never takes the keyboard from it, nor sends it a key.
+* Find and replace (``FIND_REPLACE``): Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) and Find (Ctrl+F, back to the Find
+  box) - `dialogs.find_replace.FindReplaceDialog` binds them (`bind_dialog`).
+* The region editor (``REGION_EDITOR``): Copy format and Paste format (Ctrl+Shift+C, Ctrl+Shift+V) and Previous and
+  Next (Alt+Up, Alt+Down) - `dialogs.review.EditBubbleDialog` binds them (`bind_on`, `bind_dialog`; its buttons name
+  them, `with_keys`).
+
+The menus name the keys of the actions on the page beside their entries (`groups`, `accelerator`); Tools > Shortcut
+keys... lists every action and changes its key (`dialogs.shortcut_keys`). The reader's own keys are kept in
+``<state dir>/shortcuts.json`` (only those that differ from the table's) and apply at once (`Keymap.load`, `save`); the
+keys of actions this version does not have are left out of it. `current` is the keymap in force, for the parts that
+have no window at hand (`set_current` makes it so).
+
+A key is written as Tk names it, the modifiers first in the order Control, Alt, Shift: ``F2``, ``Control-z``,
 ``Alt-Shift-F2``. A letter is lowercase; Shift belongs to a letter only with Ctrl or Alt, and Enter (``Return``) is
-bound with the keypad's Enter too (`normal`, `sequences`). `key_text` names a key as the keyboard does, in the window's
-language ("Ctrl+Z", "Strg+Z").
+bound with the keypad's Enter too (`normal`, `sequences`). `key_of_event` makes one from a key press, `key_text`
+names it as the keyboard does, in the window's language ("Ctrl+Z", "Strg+Z").
 
-A key of the editor has Ctrl or Alt or is an F key (a plain key would be taken from its text box), and is never Esc
-(it closes the dialogs), Tab, F10 or Alt+F4 (Windows' own), Ctrl+A, C, V or X (the boxes' editing), nor the key of
-another action: `Keymap.problem`."""
+What a key may be (`Keymap.problem`, said in the window's language by `problem_text`): never Esc (it closes the
+dialogs), nor the key of another action. In a dialog: Ctrl or Alt or an F key (a plain key would be taken from its
+text boxes), never Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the boxes' editing). On the page: an F
+key the browsers leave alone (F2, F4, F8, F9, F13 to F24: not F1, F3, F5, F6, F7, F10, F11, F12), Insert or Delete,
+alone or with Ctrl, Shift or Alt - never Ctrl and Alt together (AltGr types characters on many keyboards), nor
+Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the browsers' and the text
+boxes'). A key the table gives an action is refused for it only while another action has it."""
 
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from ..atomic import write_atomic
 from ..i18n import _
-from .constants import KEY_ARROWS
+from .constants import ADD_AREA, KEY_ARROWS
 
 SHORTCUTS_FILE = "shortcuts.json"  # in the state folder
 MODIFIERS = ("Control", "Alt", "Shift")  # in this order in a key
+SHIFT_MASK, CONTROL_MASK = 0x1, 0x4
+ALT_MASK = 0x20000 if sys.platform == "win32" else 0x8  # (on Windows, Tk's Mod1 is Num Lock)
+MODIFIER_KEYSYMS = frozenset({"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Caps_Lock",
+                              "Num_Lock", "Scroll_Lock", "Win_L", "Win_R", "Meta_L", "Meta_R", "Super_L", "Super_R",
+                              "App", "ISO_Level3_Shift"})
 WINDOWS_KEYS = frozenset({"Tab", "ISO_Left_Tab", "F10"})  # Windows' own (with Alt+F4)
 EDITING_LETTERS = frozenset("acvx")  # Ctrl with them edits the text of a box
 ALIASES = {"KP_Enter": "Return"}
+# where an action's key works (`Action.where`; English, keys of the window's catalogs)
+ON_PAGE, FIND_REPLACE, REGION_EDITOR = "On the page", "Find and replace", "Region editor"
+# on the page: the F keys Chrome, Edge and Firefox take for themselves (help, find again, reload, the address bar or
+# the next pane, caret browsing, the menu bar, full screen, the developer tools), and the keys with modifiers they or a
+# text box take (close the tab, copy, paste, cut, delete a word, clear the browsing data)
+BROWSER_F_KEYS = frozenset({"F1", "F3", "F5", "F6", "F7", "F10", "F11", "F12"})
+BROWSER_KEYS = frozenset({"Control-F4", "Control-Insert", "Shift-Insert", "Shift-Delete", "Control-Delete",
+                          "Control-Shift-Delete"})
+PAGE_KEYS = frozenset({"Insert", "Delete"})  # the keys but F keys a key on the page may be
+VK = {"Insert": 0x2D, "Delete": 0x2E, **{f"F{n}": 0x6F + n for n in range(1, 25)}}  # Windows' virtual keys
+MOD_BITS = {"Alt": 0x0001, "Control": 0x0002, "Shift": 0x0004}  # RegisterHotKey's modifiers
 
 
 @dataclass(frozen=True)
 class Action:
-    """One thing a dialog does on a key: its *name* (in the keymap's file), *label* (English, a key of the window's
-    catalogs) and its *keys* at first."""
+    """One thing TASlation does on a key: its *name* (in the keymap's file), *label* (English, a key of the window's
+    catalogs), its *keys* at first and *where* the key works (``ON_PAGE``, ``FIND_REPLACE``, ``REGION_EDITOR``)."""
 
     name: str
     label: str
     keys: tuple[str, ...] = ()
+    where: str = REGION_EDITOR
+
+    @property
+    def on_page(self) -> bool:
+        return self.where == ON_PAGE
 
 
 ACTIONS: tuple[Action, ...] = (
+    # on the page (see the module's notes for why these keys): the F2 family, which the browsers leave alone, and the
+    # editing keys Insert and Delete, alone
+    Action("translate", "Translate", ("Shift-F2",), ON_PAGE),
+    Action("show_translation", "Show translation", ("F2",), ON_PAGE),
+    Action("open_menu", "Open the menu", ("Control-F2",), ON_PAGE),
+    Action("add_area", ADD_AREA, ("Insert",), ON_PAGE),
+    Action("drop_chosen", "Drop the chosen regions", ("Delete",), ON_PAGE),
+    Action("undo", "Undo", ("Control-z",), FIND_REPLACE),
+    Action("redo", "Redo", ("Control-y", "Control-Shift-z"), FIND_REPLACE),
+    Action("find", "Find", ("Control-f",), FIND_REPLACE),
     Action("copy_format", "Copy format", ("Control-Shift-c",)),
     Action("paste_format", "Paste format", ("Control-Shift-v",)),
     Action("editor_previous", "Region editor: save and go to the previous region", ("Alt-Up",)),
     Action("editor_next", "Region editor: save and go to the next region", ("Alt-Down",)),
 )
 BY_NAME = {action.name: action for action in ACTIONS}
+PAGE_ACTIONS = tuple(action.name for action in ACTIONS if action.on_page)
+
+# why a key cannot be an action's (`Keymap.problem`): in English for the log, and the window's words for the Shortcut
+# keys dialog (`problem_text`: {key} the key as the keyboard names it, {action} the action that has it)
+REASONS: dict[str, tuple[str, str]] = {
+    "escape": ("Esc closes the dialogs", "Esc is fixed: it closes the dialogs."),
+    "windows": ("a key of Windows", "{key} is a key of Windows."),
+    "plain": ("a plain key would be taken from a dialog's text boxes",
+              "{key} alone would be taken from the boxes you type in: a key in a dialog needs Ctrl or Alt, or is an "
+              "F key."),
+    "editing": ("a key for editing the text in a box", "{key} is for editing the text in a box."),
+    "altgr": ("Ctrl+Alt types characters on many keyboards (AltGr)",
+              "{key} types characters on many keyboards: Ctrl+Alt is AltGr there."),
+    "viewer": ("the viewer's or the browsers' key: on the page an F key but F1, F3, F5-F7 and F10-F12, Insert or "
+               "Delete, alone or with Ctrl, Shift or Alt",
+               "{key} is the viewer's or the browsers'. On the page, choose F2, F4, F8, F9 or F13 to F24, Insert or "
+               "Delete, alone or with Ctrl, Shift or Alt."),
+    "browser": ("a key of the browsers", "{key} is a key of the browsers."),
+    "taken": ("already the key of {action}", "{key} is already the key of {action}."),
+}
 
 
 def split(key: str) -> tuple[tuple[str, ...], str]:
@@ -93,6 +162,20 @@ def sequences(key: str) -> list[str]:
     return out
 
 
+def key_of_event(event: Any) -> str | None:
+    """The key a key press stands for (Tk's *event*), None for a modifier pressed alone."""
+    keysym = str(getattr(event, "keysym", "") or "")
+    if not keysym or keysym in MODIFIER_KEYSYMS or keysym == "??":
+        return None
+    try:
+        state = int(getattr(event, "state", 0) or 0)
+    except (TypeError, ValueError):
+        state = 0
+    mods = [name for name, mask in (("Control", CONTROL_MASK), ("Alt", ALT_MASK), ("Shift", SHIFT_MASK))
+            if state & mask]
+    return normal("-".join((*mods, keysym)))
+
+
 def key_names() -> dict[str, str]:
     """The names of the keys that have one, in the window's language."""
     return {"Control": _("Ctrl"), "Alt": _("Alt"), "Shift": _("Shift"), "Return": _("Enter"), "Escape": _("Esc"),
@@ -114,6 +197,19 @@ def key_text(key: str) -> str:
 def keys_text(keys: Iterable[str]) -> str:
     """Keys named one after the other ("F5, Ctrl+R"); "" for none."""
     return ", ".join(key_text(key) for key in keys)
+
+
+def hot_key_spec(key: str) -> tuple[int, int] | None:
+    """*key* as Windows' RegisterHotKey takes it: (its modifiers, its virtual key); None for a key no action on the
+    page may have (`Keymap.problem`)."""
+    mods, base = split(normal(key))
+    vk = VK.get(base)
+    if vk is None:
+        return None
+    bits = 0
+    for mod in mods:
+        bits |= MOD_BITS[mod]
+    return bits, vk
 
 
 class Keymap:
@@ -153,26 +249,53 @@ class Keymap:
         key = normal(key)
         return next((action.name for action in ACTIONS if key in self.of(action.name)), None)
 
-    def problem(self, name: str, key: str) -> str | None:
-        """Why *key* cannot be the key of the action *name* (in English, for the log: no dialog sets keys any more),
-        None when it can. A key the table gives the action itself is refused only while another action has it."""
+    def why(self, name: str, key: str) -> tuple[str, str | None] | None:
+        """Why *key* cannot be the key of the action *name*: a reason of `REASONS` and, for "taken", the action that
+        has it; None when it can be."""
         action = BY_NAME[name]
         key = normal(key)
         mods, base = split(key)
         own = key in {normal(k) for k in action.keys}
         if base == "Escape":
-            return "Esc closes the dialogs"
-        if (base in WINDOWS_KEYS or (base == "F4" and "Alt" in mods)) and not own:
-            return "a key of Windows"
-        if not own:  # (the editor has boxes to type in)
+            return "escape", None
+        if not own and action.on_page:
+            if "Control" in mods and "Alt" in mods:
+                return "altgr", None
+            if base == "F4" and "Alt" in mods:
+                return "windows", None
+            if key in BROWSER_KEYS:
+                return "browser", None
+            if base not in PAGE_KEYS and not (_is_function_key(base) and base not in BROWSER_F_KEYS):
+                return "viewer", None
+        elif not own:
+            if base in WINDOWS_KEYS or (base == "F4" and "Alt" in mods):
+                return "windows", None
             if not ("Control" in mods or "Alt" in mods) and not _is_function_key(base):
-                return "a plain key would be taken from the editor's text box"
+                return "plain", None  # (the dialogs have boxes to type in)
             if mods == ("Control",) and base in EDITING_LETTERS:
-                return "a key for editing the text in a box"
+                return "editing", None
         other = self.owner(key)
         if other is not None and other != name:
-            return f"already the key of {other}"
+            return "taken", other
         return None
+
+    def problem(self, name: str, key: str) -> str | None:
+        """Why *key* cannot be the key of the action *name*, in English for the log (`problem_text` says it in the
+        window's language); None when it can be. A key the table gives the action itself is refused only while another
+        action has it."""
+        found = self.why(name, key)
+        if found is None:
+            return None
+        reason, other = found
+        return REASONS[reason][0].format(action=other)
+
+    def problem_text(self, name: str, key: str) -> str | None:
+        """`problem` in the window's language, for the Shortcut keys dialog."""
+        found = self.why(name, key)
+        if found is None:
+            return None
+        reason, other = found
+        return _(REASONS[reason][1]).format(key=key_text(key), action=_(BY_NAME[other].label) if other else "")
 
     def with_key(self, name: str, key: str | None) -> "Keymap":
         """This keymap with *key* the one key of the action *name* (None: no key)."""
@@ -187,6 +310,15 @@ class Keymap:
     @staticmethod
     def reset() -> "Keymap":
         return Keymap()
+
+    def page_specs(self) -> dict[str, tuple[int, int] | None]:
+        """The keys of the actions on the page as the see-through window takes them (`hot_key_spec`; the first key of
+        each, None for none)."""
+        out: dict[str, tuple[int, int] | None] = {}
+        for name in PAGE_ACTIONS:
+            keys = self.of(name)
+            out[name] = hot_key_spec(keys[0]) if keys else None
+        return out
 
     # ------------------------------------------------------------------ the file
     @classmethod
@@ -235,15 +367,73 @@ def set_current(keymap: Keymap) -> None:
 
 
 # ------------------------------------------------------------------ the bindings and the words
-def bind_on(widgets: Iterable[Any], keymap: Keymap, handlers: Mapping[str, Callable[[Any], Any]]) -> None:
+def bind_on(widgets: Iterable[Any], keymap: Keymap,
+            handlers: Mapping[str, Callable[[Any], Any]]) -> list[tuple[Any, str]]:
     """The keys of the actions in *handlers* (action name -> what a key press does) bound on each of *widgets*: a
-    dialog made anew each time binds its own keys so (the region editor's Previous and Next, and Copy format and Paste
-    format)."""
+    dialog made anew each time binds its own keys so (the region editor's Previous and Next). What was bound
+    ((widget, sequence)), for `unbind`."""
+    bound = []
     for name, handler in handlers.items():
         for key in keymap.of(name):
             for seq in sequences(key):
                 for widget in widgets:
                     widget.bind(seq, handler)
+                    bound.append((widget, seq))
+    return bound
+
+
+def unbind(bound: Iterable[tuple[Any, str]]) -> None:
+    """What `bind_on` or `bind_dialog` bound, let go of (the keys changed: bound again on the new ones)."""
+    for widget, seq in bound:
+        try:
+            widget.unbind(seq)
+        except Exception:  # noqa: BLE001 - (a widget gone)
+            pass
+
+
+# the text boxes of the dialogs, by Tk's class: a key one of them edits with stays the box's (`box_keeps`)
+TEXT_CLASSES = frozenset({"Text"})
+ENTRY_CLASSES = frozenset({"Entry", "TEntry", "Spinbox", "TSpinbox", "TCombobox"})
+BOX_KEYS = frozenset({"Control-a", "Control-c", "Control-v", "Control-x", "Control-Insert", "Shift-Insert",
+                      "Shift-Delete", "Control-BackSpace", "Control-Delete", "Control-Left", "Control-Right",
+                      "Control-Home", "Control-End"})
+TEXT_KEYS = frozenset({"Control-z", "Control-y", "Control-Shift-z"})  # (a Text's own Undo and Redo)
+
+
+def box_keeps(widget: Any, key: str) -> bool:
+    """Whether *key* pressed in *widget* is the widget's own: a text box's typing and editing - a key without Ctrl or
+    Alt, Ctrl+A, C, V, X and the like, and in a multi-line box (its own Undo) Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z. A ttk
+    entry has no Undo of its own: Ctrl+Z there is the dialog's."""
+    try:
+        kind = str(widget.winfo_class())
+    except Exception:  # noqa: BLE001 - (a widget gone, or no widget)
+        return False
+    if kind not in TEXT_CLASSES and kind not in ENTRY_CLASSES:
+        return False
+    key = normal(key)
+    mods, base = split(key)
+    if not ("Control" in mods or "Alt" in mods) and not _is_function_key(base):
+        return True
+    return key in BOX_KEYS or (kind in TEXT_CLASSES and key in TEXT_KEYS)
+
+
+def bind_dialog(widget: Any, keymap: Keymap, handlers: Mapping[str, Callable[[], Any]]) -> list[tuple[Any, str]]:
+    """The keys of the actions in *handlers* (action name -> what it does) bound on the dialog *widget* (its
+    top-level: a key pressed anywhere in it), but left to a text box of the dialog that edits with that key
+    (`box_keeps`): Ctrl+C in a box copies its text, Ctrl+Z in a multi-line box takes back its typing. What was bound,
+    for `unbind`."""
+    bound = []
+    for name, handler in handlers.items():
+        for key in keymap.of(name):
+            def pressed(event: Any, key: str = key, handler: Callable[[], Any] = handler) -> str | None:
+                if box_keeps(getattr(event, "widget", None), key):
+                    return None
+                handler()
+                return "break"
+            for seq in sequences(key):
+                widget.bind(seq, pressed)
+                bound.append((widget, seq))
+    return bound
 
 
 def with_keys(label: str, name: str, keymap: Keymap | None = None) -> str:
@@ -251,3 +441,16 @@ def with_keys(label: str, name: str, keymap: Keymap | None = None) -> str:
     in brackets, as a button names them ("Previous (Alt+↑)"); the label alone for an action with no key."""
     shown = (keymap or current()).shown(name)
     return _(label) + (f" ({shown})" if shown else "")
+
+
+NOT_AVAILABLE = "{key} (not available)"  # a key on the page another program holds (`accelerator`)
+
+
+def accelerator(name: str, state: str = "", keymap: Keymap | None = None) -> str:
+    """What a menu shows beside the entry of the action on the page *name*: its first key as the keyboard names it,
+    "(not available)" after it while Windows refuses it (*state* "refused": `SeeThrough.key_state`); "" for none."""
+    keys = (keymap or current()).of(name)
+    if not keys:
+        return ""
+    shown = key_text(keys[0])
+    return _(NOT_AVAILABLE).format(key=shown) if state == "refused" else shown

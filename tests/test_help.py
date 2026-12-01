@@ -148,6 +148,7 @@ NAMED = (  # (the start of a topic paragraph, the window's words it names: every
     ("Click a box's number", ("Edit", "Undo")),
     ("Edit > Add a place to translate, or Insert", ("Edit", "Add a place to translate", "Reader mode", "View",
                                                      "Appearance...")),
+    ("TASlation takes only a few keys", ("Tools", "Shortcut keys...")),
     ("The numbers' colours", ("Review", "Check translations (page)...")),
     ("In a tall, narrow bubble", ("Format", "Lettering settings...", "Fitting lettering into bubbles",
                                   "Text direction")),

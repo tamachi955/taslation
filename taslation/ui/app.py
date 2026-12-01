@@ -633,6 +633,40 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         else:
             self.status(text)
 
+    def open_shortcut_keys(self) -> None:
+        """Tools > Shortcut keys...: every action's key, changed there and in force at once (`keys_changed`); the
+        dialog already open brought to the front."""
+        from .dialogs.shortcut_keys import ShortcutKeysDialog
+
+        dialog = getattr(self, "_keys_dialog", None)
+        try:
+            if dialog is not None and dialog.winfo_exists():
+                dialog.lift()
+                return
+        except tk.TclError:
+            pass
+        over = getattr(self, "_see_through", None)
+        self._keys_dialog = ShortcutKeysDialog(self, self.keymap, self.keys_changed, getattr(over, "key_state", None))
+
+    def keys_changed(self, keymap: shortcuts.Keymap) -> str | None:
+        """The reader's keys *keymap* in force at once: for the dialogs made from now on (`shortcuts.set_current`),
+        bound anew in Find and replace while it is open, and the keys on the page taken on their new keys at the next
+        tick (`seethrough.keys_tick`); saved into the state folder (only those that differ from the table's). What
+        went wrong in saving them ("" for nothing): they are in force until TASlation closes all the same."""
+        self.keymap = keymap
+        shortcuts.set_current(keymap)
+        find = getattr(self, "_find", None)
+        try:
+            if find is not None and find.winfo_exists():
+                find.bind_keys(keymap)
+        except tk.TclError:
+            pass
+        try:
+            keymap.save(Path(self.settings.state_dir))
+        except OSError as e:
+            return str(e.strerror or e)
+        return ""
+
     def _handle_event(self, kind: str, data: dict[str, Any]) -> None:
         """A worker's event (`JobsMixin._handle_event`: normal reading's own go to the right pane's counts,
         `SideMixin._on_reading_<kind>`), and then as the Reader's status slot takes it (`side.before`, `side.after`: a

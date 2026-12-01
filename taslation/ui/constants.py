@@ -16,6 +16,10 @@ WINDOW_TARGETS = {
 }
 
 
+# Edit's one entry that adds a region, ticked while one is to be added, and the action of its key (Insert at first:
+# `shortcuts.ACTIONS`): its name here alone (`see_edit.ADD_AREA`; the help and the manual name it)
+ADD_AREA = "Add a place to translate"
+
 # The arrow keys as the reader knows them (the other keys are named in the window's language: `shortcuts.key_names`).
 KEY_ARROWS = {"Left": "←", "Right": "→", "Up": "↑", "Down": "↓"}
 

@@ -27,10 +27,10 @@
   the editor keeps its patches whatever the frame says; the editor's Show original, held, shows the original under
   it (`set_bare`).
 * Adding a text area, editing or in Reader mode (`toggle_adding`): Edit > Add a place to translate (`ADD_AREA`, the
-  one entry that adds a region) and the Insert key while the viewer is in front (``Settings.add_area_key``,
-  `capture.seethrough.SeeThrough.set_add_key`; Delete, while a region is chosen, is the only other key TASlation
-  takes) - once the page on show is the last translated one, no job at work, the lettering shown and the book named
-  (`why_not_adding`).
+  one entry that adds a region) and its key while the viewer is in front (Insert at first, `shortcuts.ACTIONS`;
+  ``Settings.add_area_key``, `capture.seethrough.SeeThrough.set_add_key`; the other keys TASlation takes on the page
+  are Delete's, while a region is chosen, and the F2 family's, `seethrough.keys_tick`) - once the page on show is the
+  last translated one, no job at work, the lettering shown and the book named (`why_not_adding`).
   The next drag on the page draws the region (the whole page takes the mouse until then: `marks_for`'s marks, of no
   box in Reader mode), which is read and translated (`_add_region`); a click without a drag, a right click, Insert
   or Add a place to translate again gives it up. In Reader mode every click is the viewer's again after it.
@@ -49,6 +49,7 @@ from .. import panes as pn
 from .. import seethrough as st
 from ..i18n import _
 from . import seethrough
+from .constants import ADD_AREA  # (Edit's one entry that adds a region, and its key's action: named there alone)
 
 READER_MODE = "Reader mode"  # (the left pane's switch: checked, every click is the viewer's; unchecked, editing)
 EDIT_ON = ("Editing: click a bubble to select it, double-click it to edit it, drag it to move it, press Delete to "
@@ -60,9 +61,6 @@ PLACE_ASK = "Type the bubble's place in the reading order (1 to {n}) and press E
 PLACE_ASK_SPREAD = ("Type the bubble's place in the reading order (1 to {n}) and press Enter; Esc gives it up. It "
                     "stays on its own page: a place on the facing page puts it first or last there.")
 ORDERING = "Reading order: click the bubbles in the order they are read, then choose Edit > Finish order."
-# (Edit's one entry that adds a region, ticked while one is to be added - the Insert key's too, named in the help and
-# the manual; its name here alone)
-ADD_AREA = "Add a place to translate"
 ADDING = ("Drag a rectangle over the text to add it. A click without a drag, a right click or Add a place to translate "
           "again gives it up.")
 ADD_GIVEN_UP = "No text area was added."

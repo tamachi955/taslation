@@ -657,14 +657,14 @@ class EditBubbleDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.close_asked())
         self.protocol("WM_DELETE_WINDOW", self.close_asked)
         self.bind("<Control-Return>", lambda _e: self._save())
-        # Previous and Next, and Copy format and Paste format on the page's keys, as the keymap has them (`shortcuts`;
-        # the steps on the translation's box too, ahead of its own arrow keys)
+        # Previous and Next, and Copy format and Paste format on their keys, as the keymap has them (`shortcuts`; the
+        # steps on the translation's box too, ahead of its own arrow keys; the formats' anywhere but where a box edits
+        # with the key)
         keymap = shortcuts.current()
         steps = {"editor_previous": lambda e: self._step_key(e, -1), "editor_next": lambda e: self._step_key(e, 1)}
         shortcuts.bind_on((self, self.text), keymap, steps)
         if clip is not None:
-            shortcuts.bind_on((self,), keymap, {"copy_format": lambda _e: self.copy_format(),
-                                                "paste_format": lambda _e: self.paste_format()})
+            shortcuts.bind_dialog(self, keymap, {"copy_format": self.copy_format, "paste_format": self.paste_format})
         self._ready = True
         self._initial = self._data()  # what `changed` compares with
         self.text.focus_set()
