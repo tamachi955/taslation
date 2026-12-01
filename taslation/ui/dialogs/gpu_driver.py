@@ -16,8 +16,10 @@ the book is shown without taking the keys - topmost over the viewer, a click giv
 `layout.show_by_itself`). It says, facts only: the graphics card could not be used for translation with the graphics
 driver installed, the driver's version where NVML says it (`devices.nvml_driver_version`, read once a session: no
 program is started for it), what to do - update the NVIDIA graphics driver through the NVIDIA app or NVIDIA's driver
-download page, then start TASlation again (words only: nothing is opened, no address, no network) -, that translation
-runs on the processor until then and is slower, and the engine's reason line, small and grey, for a report. Two ways
+download page, then start TASlation again; for the Vulkan build's words (`llama_server.driver_fault_kind` "vulkan",
+not verified), update the graphics card's driver from the card's maker (`devices.driver_advice`; words only: nothing
+is opened, no address, no network) -, that translation runs on the processor until then and is slower, and the
+engine's reason line, small and grey, for a report. Two ways
 out: Continue on the processor (it has the focus, so Return is it; Escape and closing the box are it too) and Quit
 (the window closes).
 
@@ -31,15 +33,15 @@ import tkinter.font as tkfont
 from tkinter import ttk
 from typing import Callable
 
-from ...devices import DRIVER_ADVICE
+from ...devices import DRIVER_ADVICE, driver_advice
 from ...i18n import _
 from .. import seethrough, theme
 from ..layout import place_window, show_by_itself
 from .caches import ICONS, WARNING_CHARS, in_lines
 from .gpu_short import QUIT
 
-# the 16 languages: `locales/features/gpu_driver.py` (DRIVER_ADVICE, the System page's too: `devices.engine_rows`;
-# QUIT the start's dialog's, `locales/features/gpu_start.py`)
+# the 16 languages: `locales/features/gpu_driver.py` (DRIVER_ADVICE and DRIVER_ADVICE_ANY, the System page's too:
+# `devices.engine_rows`; QUIT the start's dialog's, `locales/features/gpu_start.py`)
 TEXT = "The graphics card could not be used for translation with the graphics driver installed."
 VERSION = "Installed graphics driver: version {version}."
 MEANWHILE = "Until then, translation runs on the processor, which is slower."
@@ -80,7 +82,9 @@ class GpuDriverDialog(tk.Toplevel):
         first = _(TEXT)
         if self.version:
             first += "\n" + _(VERSION).format(version=self.version)
-        self.message_text = "\n\n".join((first, _(DRIVER_ADVICE), _(MEANWHILE)))
+        # (the CUDA build's words: update the NVIDIA driver; the Vulkan build's: the card's driver from its maker)
+        advice = driver_advice(self.reason) or DRIVER_ADVICE
+        self.message_text = "\n\n".join((first, _(advice), _(MEANWHILE)))
         ttk.Label(frm, text=in_lines(self.message_text, width), justify="left").grid(row=0, column=1, sticky="nw")
         self.details_text = _(DETAILS).format(reason=self.reason) if self.reason else ""
         self.small = tkfont.nametofont("TkDefaultFont").copy()  # (kept while the box lives)

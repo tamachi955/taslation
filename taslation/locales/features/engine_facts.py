@@ -1,9 +1,10 @@
 """The window's strings for the System page's group on the translation program (`devices.engine_rows`, Tools >
 System...): its heading and what each row is - the program, its release, the graphics card, the graphics driver, its
 GPU support, this session -, the values (installed or missing, the release installed against the one expected,
-unknown, no NVIDIA GPU found, present or not installed, on the GPU, on the processor, not started yet) and the notes
-why it is on the processor (``translator_device`` is the setting's own name, kept as it is; the GPU's memory is
-`ocr_on_gpu.py`'s note; the advice to update the driver is the dialog's, `gpu_driver.py`). The words are the ones of
+unknown, no NVIDIA GPU found, present - with CUDA's version, or Vulkan - or not installed, on the GPU, on the
+processor, not started yet), the note under the list with the Vulkan build, and the notes why it is on the processor
+(``translator_device`` is the setting's own name, kept as it is; the GPU's memory is `ocr_on_gpu.py`'s note; the
+advice to update the driver is the dialog's, `gpu_driver.py`). The words are the ones of
 the rest of the window: the translation program, the graphics card (ja 「グラフィックボード」), the graphics driver (ja
 「グラフィックドライバー」), the processor (ja 「CPU」), this session (ja 「この起動中」).
 
@@ -119,6 +120,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh": "有（CUDA {version}）", "zh-tw": "有（CUDA {version}）", "ko": "있음(CUDA {version})",
         "th": "มี (CUDA {version})",
     },
+    "Present (Vulkan)": {
+        "ja": "あり（Vulkan）", "es": "Presente (Vulkan)", "pt": "Presente (Vulkan)", "fr": "Présente (Vulkan)",
+        "de": "Vorhanden (Vulkan)", "it": "Presente (Vulkan)", "nl": "Aanwezig (Vulkan)", "pl": "Jest (Vulkan)",
+        "ru": "Есть (Vulkan)", "tr": "Var (Vulkan)", "id": "Ada (Vulkan)", "vi": "Có (Vulkan)", "zh": "有（Vulkan）",
+        "zh-tw": "有（Vulkan）", "ko": "있음(Vulkan)", "th": "มี (Vulkan)",
+    },
     "Present": {
         "ja": "あり", "es": "Presente", "pt": "Presente", "fr": "Présente", "de": "Vorhanden", "it": "Presente",
         "nl": "Aanwezig", "pl": "Jest", "ru": "Есть", "tr": "Var", "id": "Ada", "vi": "Có", "zh": "有", "zh-tw": "有",
@@ -170,5 +177,24 @@ TEXTS: dict[str, dict[str, str]] = {
         "tr": "Ekran kartı kullanılamadı: {reason}", "id": "Kartu grafis tidak dapat dipakai: {reason}",
         "vi": "Không dùng được card đồ họa: {reason}", "zh": "无法使用显卡：{reason}", "zh-tw": "無法使用顯示卡：{reason}",
         "ko": "그래픽 카드를 사용할 수 없었습니다: {reason}", "th": "ใช้การ์ดจอไม่ได้: {reason}",
+    },
+    # ------------------------------------------------------------------ under the list, with the Vulkan build
+    "The translation program uses the GPU through Vulkan, which is not limited to NVIDIA.": {
+        "ja": "翻訳プログラムは Vulkan で GPU を使います。Vulkan は NVIDIA に限りません。",
+        "es": "El programa de traducción usa la GPU mediante Vulkan, que no se limita a NVIDIA.",
+        "pt": "O programa de tradução usa a GPU por meio do Vulkan, que não se limita à NVIDIA.",
+        "fr": "Le programme de traduction utilise la GPU via Vulkan, qui ne se limite pas à NVIDIA.",
+        "de": "Das Übersetzungsprogramm nutzt die GPU über Vulkan, das nicht auf NVIDIA beschränkt ist.",
+        "it": "Il programma di traduzione usa la GPU tramite Vulkan, che non è limitato a NVIDIA.",
+        "nl": "Het vertaalprogramma gebruikt de GPU via Vulkan, dat niet tot NVIDIA beperkt is.",
+        "pl": "Program tłumaczący używa GPU przez Vulkan, który nie ogranicza się do NVIDIA.",
+        "ru": "Программа перевода использует GPU через Vulkan, который не ограничен NVIDIA.",
+        "tr": "Çeviri programı GPU'yu Vulkan üzerinden kullanır; Vulkan NVIDIA ile sınırlı değildir.",
+        "id": "Program penerjemah memakai GPU lewat Vulkan, yang tidak terbatas pada NVIDIA.",
+        "vi": "Chương trình dịch dùng GPU qua Vulkan, vốn không chỉ dành cho NVIDIA.",
+        "zh": "翻译程序通过 Vulkan 使用 GPU，Vulkan 不限于 NVIDIA。",
+        "zh-tw": "翻譯程式透過 Vulkan 使用 GPU，Vulkan 不限於 NVIDIA。",
+        "ko": "번역 프로그램은 Vulkan으로 GPU를 사용하며, Vulkan은 NVIDIA에 한정되지 않습니다.",
+        "th": "โปรแกรมแปลใช้ GPU ผ่าน Vulkan ซึ่งไม่จำกัดเฉพาะ NVIDIA",
     },
 }

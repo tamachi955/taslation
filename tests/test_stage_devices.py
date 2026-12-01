@@ -490,7 +490,7 @@ def test_the_group_says_the_program_its_release_the_card_the_driver_its_gpu_supp
     app = _app(tmp_path, monkeypatch)
     facts = _facts(tmp_path)
     assert facts == devices.EngineFacts(str(app / "engine" / llama_server.EXE_NAME), PIN, "cuda", PIN, GPU, 6144,
-                                        "621.47", True, "13", "gpu", "", "")
+                                        "621.47", True, "13", "gpu", "", "", "cuda")
     assert devices.engine_rows(facts) == [
         ("Program", "Installed", ""),
         ("Release", "installed b2 (CUDA), expected b2", ""),
@@ -662,3 +662,69 @@ def test_the_group_says_once_that_the_gpu_could_not_be_used_and_the_list_does_no
     page.engine_look = broken  # (the facts could not be read: said in the log, no group)
     page.refresh(wait=True)
     assert page.engine_rows == [] and page.shown_rows[2][3] == devices.gpu_unusable_note()  # (the row says it again)
+
+
+# ------------------------------------------------------------------ ... and its Vulkan build
+VULKAN_NOTE = "The translation program uses the GPU through Vulkan, which is not limited to NVIDIA."
+
+
+def _vulkan_app(tmp_path, monkeypatch, **kw):
+    """The test's app folder with the Vulkan build: ``ggml-vulkan.dll`` beside the program, no CUDA backend."""
+    app = _app(tmp_path, monkeypatch, stamp=(PIN, "vulkan"), backend=False, **kw)
+    (app / "engine" / llama_server.VULKAN_DLL).write_bytes(b"MZ")
+    return app
+
+
+def test_the_vulkan_build_s_group_without_an_nvidia_card(tmp_path, monkeypatch):
+    _vulkan_app(tmp_path, monkeypatch)
+    facts = _facts(tmp_path, gpu="", mib=0, driver="")
+    assert (facts.kind, facts.backend, facts.cuda, facts.state) == ("vulkan", True, "", "gpu")
+    assert devices.engine_rows(facts) == [
+        ("Program", "Installed", ""),
+        ("Release", "installed b2 (Vulkan), expected b2", ""),
+        ("Graphics card", "No NVIDIA GPU found", ""),  # (no name read of another maker's card: nothing is run for it)
+        ("GPU support", "Present (Vulkan)", ""),
+        ("This session", "On the GPU", "")]
+    facts = _facts(tmp_path, share=0.0, gpu="", mib=0, driver="")  # (on the processor: not for want of NVIDIA)
+    assert (facts.state, facts.why) == ("processor", "")
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", "")
+    with_nvidia = _facts(tmp_path, driver="621.47")  # (the Vulkan build on an NVIDIA card: its card and driver said)
+    assert [what for what, _v, _n in devices.engine_rows(with_nvidia)][2:5] == ["Graphics card", "Graphics driver",
+                                                                              "GPU support"]
+
+
+def test_the_vulkan_build_s_driver_matter_gives_the_advice_for_any_maker(tmp_path, monkeypatch):
+    _vulkan_app(tmp_path, monkeypatch)
+    reason = "vk::createInstance: ErrorIncompatibleDriver"
+    llama_server.mark_gpu_unusable(reason)
+    facts = _facts(tmp_path, share=0.0, gpu="", mib=0, driver="")
+    assert facts.driver_fault and devices.engine_rows(facts)[-1] == (
+        "This session", "On the processor", f"The graphics card could not be used: {reason}\nUpdate the graphics "
+        "driver of your graphics card from the card's maker, then start TASlation again.")
+
+
+def test_the_vulkan_build_s_group_in_japanese(tmp_path, monkeypatch):
+    _vulkan_app(tmp_path, monkeypatch)
+    set_language("ja")
+    try:
+        rows = devices.engine_rows(_facts(tmp_path, gpu="", mib=0, driver=""))
+    finally:
+        set_language("en")
+    assert rows == [("プログラム", "インストール済み", ""), ("リリース", "インストール済み: b2 (Vulkan)、想定: b2", ""),
+                    ("グラフィックボード", "NVIDIA の GPU が見つかりません", ""), ("GPU 対応", "あり（Vulkan）", ""),
+                    ("この起動中", "GPU で動作", "")]
+    assert CATALOGS["ja"][VULKAN_NOTE] == "翻訳プログラムは Vulkan で GPU を使います。Vulkan は NVIDIA に限りません。"
+
+
+def test_the_note_under_the_list_says_the_vulkan_build_is_not_limited_to_nvidia(hidden_root, tmp_path, monkeypatch):
+    _vulkan_app(tmp_path, monkeypatch)
+    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows,
+                      engine_look=lambda: _facts(tmp_path, gpu="", mib=0, driver=""))
+    page.refresh(wait=True)
+    assert page.note_var.get().replace("\n", " ") == ("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to "
+                                                      f"find out. {VULKAN_NOTE}")
+    assert VULKAN_NOTE == devices.VULKAN_NOTE
+    page.engine_look = lambda: _facts(tmp_path / "cuda", driver="621.47")  # (another program's facts: no such line)
+    _app(tmp_path / "cuda", monkeypatch)
+    page.refresh(wait=True)
+    assert "Vulkan" not in page.note_var.get() and page.facts.kind == "cuda"

@@ -628,12 +628,13 @@ def gather(settings: Any = None) -> GpuFacts | None:
 
 def server_cache(settings: Any) -> tuple[str, bool]:
     """The KV cache type and whether the window cache is full-size of the engine's launch on the GPU for *settings*
-    (`llama_server.default_kv_cache`: q8_0 on a GPU of 6 GB or less, f16 above; the full window unless
-    ``translator_window_cache`` is "off")."""
+    (`llama_server.default_kv_cache`: q8_0 on a GPU of 6 GB or less, f16 above, q8_0 for the Vulkan build -
+    `translate.models.engine_kind`; the full window unless ``translator_window_cache`` is "off")."""
     from ..llama_server import default_kv_cache
+    from ..translate.models import engine_kind
 
     full = str(getattr(settings, "translator_window_cache", "auto") or "auto").strip().lower() != "off"
-    return default_kv_cache(True), full
+    return default_kv_cache(True, engine_kind(settings)), full
 
 
 def known_translator(name: str, num_ctx: int, cache: tuple[str, bool]) -> int | None:

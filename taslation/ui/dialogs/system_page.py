@@ -9,7 +9,9 @@ the processor (`devices.plan_text`).
 Under the note, the translation program's group ("Translation program": `devices.engine_facts`, `devices.engine_rows`,
 looked at with the list, on the same thread), read-only rows in the list's manner: the program installed or missing,
 its release against the one this version of TASlation expects, the graphics card's name and memory, the graphics
-driver's version, the program's GPU support (and the CUDA it was built for, where the names of its libraries say), and
+driver's version, the program's GPU support (and the CUDA it was built for, where the names of its libraries say, or
+Vulkan for the Vulkan build - then the note under the list says that the translation program is not limited to
+NVIDIA's cards, `devices.VULKAN_NOTE`), and
 where it translates this session and why - on the GPU, on the processor (no NVIDIA GPU, the setting, the GPU's memory,
 or the graphics card that could not be used, with the engine's reason and, where that is the driver's matter, the
 advice to update it), or not started yet. The translator's row of the list then carries no note of its own that the
@@ -204,6 +206,8 @@ class SystemPage(ttk.Frame):
             self.shown_rows.append(shown)
             self._row(n, shown)
         note = _("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out.")
+        if facts is not None and facts.kind == "vulkan":  # (the translation program's Vulkan build: any graphics card)
+            note += "\n" + _(devices.VULKAN_NOTE)
         # (the judgement at the start: short, and what went to the processor; the translator's failure in the group)
         planned = devices.plan_text(translator=facts is None)
         if planned:

@@ -12,6 +12,15 @@ official ZIPs unpack flat, into a folder named after the build, or into ``engine
 names (`find_engine`'s *explicit*). Its GPU backend (`find_backend`): ``ggml-cuda.dll`` beside the program (a flat
 CUDA build), or in a subfolder of the program's folder (``cuda_v13`` and the like: the newest name first).
 
+The Vulkan build (`engine_kind` "vulkan": ``ggml-vulkan.dll`` beside the program, no ``ggml-cuda.dll``): measured on
+2026-12-02 on an NVIDIA card alone, where it ran with ``-ngl 99`` as the CUDA build does (PLaMo 173 ms a line against
+149, the same answers); nothing measured on a computer without an NVIDIA card. Its launch differs in two things: the KV
+cache is ``q8_0`` on the GPU whatever the card (`default_kv_cache`), and its environment names no backend (llama.cpp
+finds it beside the program). Whether a launch asks for the GPU is `taslation.translate.models.on_gpu`'s (the Vulkan
+build on the GPU without an NVIDIA card too, nothing judged of the card's memory); whether the GPU then works is this
+module's fallback alone, as for CUDA: a server that ends during its start, or whose log says it found no device, is
+served on the processor. The log's words of the Vulkan build are in one table, `VULKAN_LOG`, not verified.
+
 What a process is given (`Launch`, frozen: everything fixed for the life of a process): the model file, the logical
 model id (``--alias``: the name the server's answers carry, e.g. ``taslation-plamo3-translate-2b``), the context in
 tokens, the GPU (all layers, ``-ngl 99``) or the processor (none, ``-ngl 0``, and ``-dev none``: no device at all, so
@@ -212,6 +221,9 @@ CACHE_RAM_WITH_WINDOW = 256  # took 1.5 to 2 GB, for no speed); with it a saved 
 SCRUBBED_PREFIXES = ("LLAMA_", "OLLAMA_", "HF_", "HUGGING")  # variables never passed on (`child_env`)
 BACKEND_VAR = "GGML_BACKEND_PATH"  # ggml's own variable for a backend outside the program's folder
 BACKEND_DLL = "ggml-cuda.dll"
+VULKAN_DLL = "ggml-vulkan.dll"  # the Vulkan build's GPU part, beside the program (`engine_kind`)
+KIND_CUDA, KIND_VULKAN = "cuda", "vulkan"  # the GPU kinds of a program (`engine_kind`; "" none)
+KV_CACHE_VULKAN = "q8_0"  # a launch of the Vulkan build on the GPU, whatever the card (`default_kv_cache`)
 EXE_NAME = "llama-server.exe"
 ENGINE_FOLDER = "engine"  # under the app's folder
 SEARCH_DEPTH = 3  # how deep `find_engine` and `find_backend` look in their folder
@@ -233,6 +245,22 @@ DRIVER_TEXTS = (
     "API call is not supported in the installed CUDA driver",
     "system has unsupported display driver / cuda driver combination",
 )
+# THE VULKAN BUILD'S WORDS IN THE SERVER'S LOG, in this one table - NOT VERIFIED: taken from what ggml's Vulkan backend
+# and the Vulkan loader print as far as their source was known, never seen in a log of this engine. The Vulkan build
+# was measured on an NVIDIA card alone (2026-12-02: it ran there); on a computer without one nothing was measured.
+# Each family is texts a line of the log holds (compared without regard to case):
+# - "no_device": no Vulkan device the backend can use. The launch on the GPU is served on the processor, as for
+#   `GPU_MISSING_TEXT` - which llama-server prints too when no GPU device is left (`gpu_missing_in`).
+# - "error": a Vulkan failure at the start or at the first computation; the line is the reason kept (`vulkan_error_in`,
+#   asked after `gpu_error_in`'s CUDA line), and a server that found no device keeps it (`gpu_missing_reason`).
+# - "driver": the Vulkan loader's words for a driver that does not offer what the backend asks of it - the driver's
+#   matter (`driver_fault_kind` "vulkan": the advice to update the graphics card's driver from its maker).
+VULKAN_LOG: dict[str, tuple[str, ...]] = {
+    "no_device": ("ggml_vulkan: No devices found", "Found 0 Vulkan devices"),
+    "error": ("ErrorOutOfDeviceMemory", "OutOfDeviceMemoryError", "ErrorDeviceLost", "DeviceLostError",
+              "ErrorInitializationFailed", "InitializationFailedError", "ggml_vulkan: Device memory allocation"),
+    "driver": ("ErrorIncompatibleDriver", "IncompatibleDriverError", "VK_ERROR_INCOMPATIBLE_DRIVER"),
+}
 STAMP_FILE = "engine-installed.json"  # in the engine folder: the release and variant installed (setup_models.py)
 PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of TASlation installs (setup_models.py)
 # the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
@@ -310,8 +338,21 @@ def find_engine(app_dir: Path | str | None, explicit: Path | str | None = None) 
 def find_backend(exe: Path | str) -> Path | None:
     """The CUDA backend of the program *exe*, ``ggml-cuda.dll``: beside it (a flat CUDA build), else in a subfolder of
     its folder, the shallowest first and then the last by name (``cuda_v13`` before ``cuda_v12``: the newer CUDA).
-    None for a build without one."""
+    None for a build without one (the Vulkan build among them: `engine_kind`)."""
     return _find(Path(exe).parent, BACKEND_DLL, newest=True)
+
+
+def engine_kind(exe: Path | str | None) -> str:
+    """The GPU kind of the program *exe*, from its files alone: `KIND_CUDA` with a CUDA backend (`find_backend`),
+    `KIND_VULKAN` with ``ggml-vulkan.dll`` beside the program (`VULKAN_DLL`: the official Vulkan build unpacks flat,
+    and llama.cpp finds a backend there itself - nothing is set for it, `child_env`), "" for a build without either
+    (the processor's) or no program. Nothing is loaded or run for it."""
+    if exe is None:
+        return ""
+    exe = Path(exe)
+    if find_backend(exe) is not None:
+        return KIND_CUDA
+    return KIND_VULKAN if (exe.parent / VULKAN_DLL).is_file() else ""
 
 
 def backend_cuda(backend: Path | str | None) -> str:
@@ -398,10 +439,14 @@ def small_gpu() -> bool:
     return 0 < mib <= SMALL_GPU_MIB
 
 
-def default_kv_cache(gpu: bool) -> str:
+def default_kv_cache(gpu: bool, kind: str = "") -> str:
     """The KV cache's type of a launch: ``q8_0`` on the GPU where it has 6 GB or less (`small_gpu`: the model's whole
     context fits so, about 4 times the speed), else ``f16`` (llama-server's own; on the processor the RAM is not
-    short)."""
+    short). A launch of the Vulkan build on the GPU (*kind* `KIND_VULKAN`) gets ``q8_0`` whatever the card
+    (`KV_CACHE_VULKAN`: the card's memory is not read for it - NVML is NVIDIA's -, and the smaller cache leaves room on
+    a card that shares the computer's memory too)."""
+    if gpu and kind == KIND_VULKAN:
+        return KV_CACHE_VULKAN
     return KV_CACHE_SMALL_GPU if gpu and small_gpu() else KV_CACHE_DEFAULT
 
 
@@ -446,11 +491,13 @@ class Launch:
 
     @classmethod
     def make(cls, model: Path | str, model_id: str, ctx: int, gpu: bool, *, chat: bool = False,
-             full_window: bool = True, kv_cache: str | None = None, cache_ram_mib: int | None = None) -> "Launch":
-        """A launch with the KV cache's type (`default_kv_cache`) and the RAM cache (`default_cache_ram`) decided as
-        TASlation decides them, unless given."""
-        return cls(Path(model), model_id, ctx, bool(gpu), kv_cache or default_kv_cache(bool(gpu)), bool(full_window),
-                   default_cache_ram(bool(full_window)) if cache_ram_mib is None else cache_ram_mib, bool(chat))
+             full_window: bool = True, kv_cache: str | None = None, cache_ram_mib: int | None = None,
+             kind: str = "") -> "Launch":
+        """A launch with the KV cache's type (`default_kv_cache`, for a program of the GPU kind *kind*:
+        `engine_kind`) and the RAM cache (`default_cache_ram`) decided as TASlation decides them, unless given."""
+        return cls(Path(model), model_id, ctx, bool(gpu), kv_cache or default_kv_cache(bool(gpu), kind),
+                   bool(full_window), default_cache_ram(bool(full_window)) if cache_ram_mib is None else cache_ram_mib,
+                   bool(chat))
 
     def at(self, port: int) -> "Launch":
         """This launch on *port*."""
@@ -534,7 +581,8 @@ def child_env(exe: Path | str, gpu: bool, base: Mapping[str, str] | None = None,
     """The environment of a server of the program *exe* (the module's docstring): *base* (this process's when None)
     without the variables of llama.cpp, Ollama and Hugging Face (`SCRUBBED_PREFIXES`) and without
     ``GGML_BACKEND_PATH``; on the GPU (*gpu*) with a CUDA backend (*backend*, else `find_backend`'s) in a subfolder,
-    ``GGML_BACKEND_PATH`` naming it and its folder first on ``PATH``. Always a whole environment of its own."""
+    ``GGML_BACKEND_PATH`` naming it and its folder first on ``PATH`` (the Vulkan build, its backend beside the program,
+    gets nothing: `engine_kind`). Always a whole environment of its own."""
     source = dict(os.environ if base is None else base)
     env = {name: value for name, value in source.items() if not _scrubbed(name)}
     if not gpu:
@@ -1089,7 +1137,8 @@ def finish_all() -> list[str]:
 
 def gpu_missing_in(log: Path | None) -> bool | None:
     """Whether the server's log *log* says it found no GPU (`GPU_MISSING_TEXT`, printed as its options are read,
-    before the model loads: the first `LOG_SCAN_BYTES` hold it); None when there is no log to read."""
+    before the model loads: the first `LOG_SCAN_BYTES` hold it), or - the Vulkan build - no Vulkan device it can use
+    (`VULKAN_LOG` "no_device", not verified); None when there is no log to read."""
     if log is None:
         return None
     try:
@@ -1097,7 +1146,14 @@ def gpu_missing_in(log: Path | None) -> bool | None:
             head = f.read(LOG_SCAN_BYTES)
     except OSError:
         return None
-    return GPU_MISSING_TEXT in head.decode("utf-8", "replace")
+    text = head.decode("utf-8", "replace")
+    return GPU_MISSING_TEXT in text or any(_holds(line, VULKAN_LOG["no_device"]) for line in text.splitlines())
+
+
+def _holds(line: str, texts: tuple[str, ...]) -> bool:
+    """Whether *line* holds one of *texts*, without regard to case."""
+    line = line.casefold()
+    return any(text.casefold() in line for text in texts)
 
 
 # the beginning llama.cpp's logger gives a line when it prints with prefixes: the time since the start
@@ -1138,31 +1194,68 @@ def gpu_missing_reason(log: Path | None) -> str:
     """Why a server asked for the GPU found none: `GPU_MISSING_TEXT`, followed by the line of its log *log* that says
     why the CUDA runtime did not start (`CUDA_INIT_TEXT`, ggml's "ggml_cuda_init: failed to initialize CUDA: <the
     runtime's error>", stripped as `gpu_error_in` strips) in brackets, when it has one: the backend was there, and the
-    runtime refused - a graphics driver older than the build among the causes (`driver_fault`). Without such a line
-    (the backend not there at all, the installer's matter), or without a log, the text alone. Cut to
-    `GPU_ERROR_MOST`."""
+    runtime refused - a graphics driver older than the build among the causes (`driver_fault`). The Vulkan build's
+    line in its place where there is none (`VULKAN_LOG`, not verified: a driver's, an error's, then a "no device"
+    line). Without such a line (the backend not there at all, the installer's matter), or without a log, the text
+    alone. Cut to `GPU_ERROR_MOST`."""
     if log is not None:
         try:
             with open(log, "rb") as f:
                 head = f.read(LOG_SCAN_BYTES)
         except OSError:
             head = b""
-        for line in head.decode("utf-8", "replace").splitlines():
-            if CUDA_INIT_TEXT in line:
-                return f"{GPU_MISSING_TEXT} ({_LOG_PREFIX.sub('', line).strip()})"[:GPU_ERROR_MOST]
+        lines = head.decode("utf-8", "replace").splitlines()
+        for texts in [(CUDA_INIT_TEXT,)] + [VULKAN_LOG[family] for family in ("driver", "error", "no_device")]:
+            for line in lines:
+                if _holds(line, texts):
+                    return f"{GPU_MISSING_TEXT} ({_LOG_PREFIX.sub('', line).strip()})"[:GPU_ERROR_MOST]
     return GPU_MISSING_TEXT
 
 
-def driver_fault(reason: str | None) -> bool:
-    """Whether *reason* (`gpu_unusable`'s) says the GPU could not be used for a matter of the graphics driver - one of
-    the CUDA runtime's `DRIVER_TEXTS` in it (a CUDA error line of the log, or the line a server that found no GPU kept:
-    `gpu_missing_reason`) -, which an update of the NVIDIA driver mends. False for every other reason: out of memory,
-    another CUDA error, a server that ended without a CUDA error line ("it ended during its start on the GPU"), a
-    backend not there at all (`GPU_MISSING_TEXT` alone), none."""
+def vulkan_error_in(log: Path | None) -> str | None:
+    """The first line of the server's log *log* that says a Vulkan failure (`VULKAN_LOG` "driver" or "error", not
+    verified), stripped as `gpu_error_in` strips and cut to `GPU_ERROR_MOST`; None when there is none, or no log. Its
+    beginning and its end are read, as `gpu_error_in` reads them; asked after it (a CUDA build never prints these)."""
+    if log is None:
+        return None
+    try:
+        with open(log, "rb") as f:
+            head = f.read(LOG_SCAN_BYTES)
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            tail = b""
+            if size > LOG_SCAN_BYTES:
+                f.seek(max(LOG_SCAN_BYTES, size - LOG_SCAN_BYTES))
+                tail = f.read(LOG_SCAN_BYTES)
+    except OSError:
+        return None
+    texts = VULKAN_LOG["driver"] + VULKAN_LOG["error"]
+    for line in (head + b"\n" + tail).decode("utf-8", "replace").splitlines():
+        if _holds(line, texts):
+            return _LOG_PREFIX.sub("", line).strip()[:GPU_ERROR_MOST]
+    return None
+
+
+def driver_fault_kind(reason: str | None) -> str:
+    """Whose words in *reason* (`gpu_unusable`'s) say the GPU could not be used for a matter of the graphics driver:
+    `KIND_CUDA` for one of the CUDA runtime's `DRIVER_TEXTS` (a CUDA error line of the log, or the line a server that
+    found no GPU kept: `gpu_missing_reason`) - a driver older than the CUDA build, which an update of the NVIDIA driver
+    mends -, `KIND_VULKAN` for one of `VULKAN_LOG`'s "driver" texts (not verified) - a driver that does not offer what
+    the Vulkan build asks, which an update of the graphics card's driver from its maker mends -; "" for every other
+    reason: out of memory, another error, a server that ended without an error line ("it ended during its start on the
+    GPU"), a backend not there at all (`GPU_MISSING_TEXT` alone), none."""
     if not reason:
-        return False
-    text = str(reason).casefold()
-    return any(words.casefold() in text for words in DRIVER_TEXTS)
+        return ""
+    text = str(reason)
+    if _holds(text, DRIVER_TEXTS):
+        return KIND_CUDA
+    return KIND_VULKAN if _holds(text, VULKAN_LOG["driver"]) else ""
+
+
+def driver_fault(reason: str | None) -> bool:
+    """Whether *reason* says the GPU could not be used for a matter of the graphics driver (`driver_fault_kind`): the
+    window's dialog (`ui.dialogs.gpu_driver`) and doctor's advice come for it alone."""
+    return bool(driver_fault_kind(reason))
 
 
 # the GPU engine found not to work in this session (`Engine` falls back to the processor): the reason, None while it
@@ -1457,11 +1550,12 @@ class Engine:
 
     def _gpu_failure(self, launch: Launch, error: EngineFailed) -> str | None:
         """Why the start of *launch* that failed with *error* says the GPU engine does not work: its log's CUDA error
-        line (`gpu_error_in`), or that it ended during its start on the GPU; None for a launch on the processor, and for
-        a failure that says nothing of the GPU (no program, no model, no answer without a CUDA error)."""
+        line (`gpu_error_in`) or the Vulkan build's (`vulkan_error_in`, not verified), or that it ended during its start
+        on the GPU; None for a launch on the processor, and for a failure that says nothing of the GPU (no program, no
+        model, no answer without an error line)."""
         if not launch.gpu or error.code in (CODE_NO_ENGINE, CODE_NO_MODEL, CODE_NOT_STARTED):
             return None
-        line = gpu_error_in(self._last_log)
+        line = gpu_error_in(self._last_log) or vulkan_error_in(self._last_log)
         if line:
             return line
         if error.code == CODE_EXITED:
@@ -1478,11 +1572,12 @@ class Engine:
 
     def _note_crash(self) -> None:
         """A server of this engine's on the GPU that ended by itself since the last look (at a request, say), its log
-        saying a CUDA error: the GPU found not to work (`mark_gpu_unusable`)."""
+        saying a CUDA error (or the Vulkan build's, `vulkan_error_in`): the GPU found not to work
+        (`mark_gpu_unusable`)."""
         launch = self._launch
         if self._entry is None or self._proc is None or launch is None or not launch.gpu or self._running():
             return
-        line = gpu_error_in(self._last_log)
+        line = gpu_error_in(self._last_log) or vulkan_error_in(self._last_log)
         if line:
             mark_gpu_unusable(line)
 

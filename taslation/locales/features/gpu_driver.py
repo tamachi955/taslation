@@ -1,8 +1,9 @@
 """The window's strings for the dialog when the translation program could not use the graphics card for a matter of the
 graphics driver (`ui.dialogs.gpu_driver`: a driver older than the program's CUDA build, `llama_server.driver_fault`):
 what happened, the installed driver's version, what to do (update the NVIDIA graphics driver with the NVIDIA app or
-from NVIDIA's driver download page - words only -, then start TASlation again; the System page's group says the same
-advice, `devices.engine_rows`), that translation runs on the processor meanwhile, the engine's reason line and the
+from NVIDIA's driver download page - words only -, then start TASlation again; for the Vulkan build's words, update
+the graphics card's driver from the card's maker; the System page's group says the same advice,
+`devices.engine_rows`), that translation runs on the processor meanwhile, the engine's reason line and the
 button Continue on the processor (Quit is the start's dialog's: `gpu_start.py`). The words are the ones of the rest of
 the window: the translation program, the graphics card (ja 「グラフィックボード」), the graphics driver (ja
 「グラフィックドライバー」), the processor (ja 「CPU」).
@@ -63,6 +64,31 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "請透過 NVIDIA App 或 NVIDIA 驅動程式下載頁面更新 NVIDIA 顯示卡驅動程式，然後重新啟動 TASlation。",
         "ko": "NVIDIA 앱이나 NVIDIA 드라이버 다운로드 페이지에서 NVIDIA 그래픽 드라이버를 업데이트한 뒤 TASlation을 다시 시작하세요.",
         "th": "อัปเดตไดรเวอร์การ์ดจอ NVIDIA ผ่านแอป NVIDIA หรือจากหน้าดาวน์โหลดไดรเวอร์ของ NVIDIA แล้วเปิด TASlation ใหม่",
+    },
+    # (the Vulkan build's driver matter: a graphics card of any maker)
+    "Update the graphics driver of your graphics card from the card's maker, then start TASlation again.": {
+        "ja": "グラフィックボードのメーカーからグラフィックドライバーを更新し、TASlation を起動し直してください。",
+        "es": "Actualice el controlador gráfico de su tarjeta gráfica desde el fabricante de la tarjeta y luego vuelva a "
+              "iniciar TASlation.",
+        "pt": "Atualize o driver gráfico da sua placa de vídeo pelo fabricante da placa e depois inicie o TASlation de "
+              "novo.",
+        "fr": "Mettez à jour le pilote graphique de votre carte graphique auprès du fabricant de la carte, puis "
+              "redémarrez TASlation.",
+        "de": "Aktualisieren Sie den Grafiktreiber Ihrer Grafikkarte über den Hersteller der Karte und starten Sie "
+              "TASlation dann neu.",
+        "it": "Aggiorna il driver grafico della tua scheda grafica dal produttore della scheda, poi riavvia TASlation.",
+        "nl": "Werk het grafische stuurprogramma van uw videokaart bij via de fabrikant van de kaart, en start "
+              "TASlation daarna opnieuw.",
+        "pl": "Zaktualizuj sterownik graficzny karty graficznej u producenta karty, a potem uruchom TASlation ponownie.",
+        "ru": "Обновите графический драйвер видеокарты у её производителя, затем снова запустите TASlation.",
+        "tr": "Ekran kartınızın grafik sürücüsünü kartın üreticisinden güncelleyin, ardından TASlation'ı yeniden "
+              "başlatın.",
+        "id": "Perbarui driver grafis kartu grafis Anda dari pembuat kartu tersebut, lalu jalankan TASlation lagi.",
+        "vi": "Hãy cập nhật trình điều khiển đồ họa của card đồ họa từ nhà sản xuất card, rồi khởi động lại TASlation.",
+        "zh": "请从显卡制造商处更新显卡驱动，然后重新启动 TASlation。",
+        "zh-tw": "請從顯示卡製造商更新顯示卡驅動程式，然後重新啟動 TASlation。",
+        "ko": "그래픽 카드 제조사에서 그래픽 드라이버를 업데이트한 뒤 TASlation을 다시 시작하세요.",
+        "th": "อัปเดตไดรเวอร์การ์ดจอจากผู้ผลิตการ์ดจอ แล้วเปิด TASlation ใหม่",
     },
     "Until then, translation runs on the processor, which is slower.": {
         "ja": "それまでは翻訳を CPU で行うため、時間がかかります。",
