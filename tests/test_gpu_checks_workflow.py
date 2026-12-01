@@ -26,6 +26,9 @@ WORKFLOW = ROOT / ".github" / "workflows" / "gpu-checks.yml"
 TESTS = ROOT / ".github" / "workflows" / "tests.yml"
 HELPERS = ROOT / ".github" / "gpu-checks"
 ON_MAIN = "github.ref == 'refs/heads/main'"
+# a run that makes the caches it misses: on main, or a push to a ci branch whose commit message holds "[caches]"
+MAKE_CACHES = ("${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && "
+               "startsWith(github.ref, 'refs/heads/ci/') && contains(github.event.head_commit.message, '[caches]')) }}")
 
 pytestmark = pytest.mark.skipif(not WORKFLOW.is_file(), reason="no .github here (GitHub's ZIP leaves it out)")
 
@@ -191,7 +194,7 @@ def test_the_keys_pins_are_read_as_python_reads_them(tmp_path):
     assert (got["facts"]["tag"], got["facts"]["variant"]) == ("b1", "cpu")
 
 
-def test_the_caches_are_made_on_main_only_and_read_elsewhere():
+def test_the_caches_are_made_on_main_or_with_the_caches_marker_and_read_elsewhere():
     wf = _workflow()
     caches = [(job, s) for job in wf["jobs"] for s in _steps(job, wf) if s.get("uses", "").startswith("actions/cache")]
     assert all(s["uses"] in ("actions/cache/restore@v5", "actions/cache/save@v5") for _, s in caches)
@@ -199,12 +202,22 @@ def test_the_caches_are_made_on_main_only_and_read_elsewhere():
     assert sorted(s["with"]["key"].split(".")[-1].rstrip(" }") for s in saves) == [
         "engine_key", "models_key", "pip_key", "translator_key"]
     assert all(job == "prepare" for job, s in caches if s["uses"].startswith("actions/cache/save"))
+    # what makes and keeps a cache runs where the gate says so, on main or with "[caches]" (MAKE_CACHES), each step
+    # once, each cache only when its lookup missed: no other ci branch downloads the program, the models or PLaMo
+    assert wf["env"]["MAKE_CACHES"] == MAKE_CACHES
+    kinds = {"engine_key": "engine", "translator_key": "translator", "models_key": "models", "pip_key": "pip"}
     for step in saves:
-        assert step["if"].startswith(ON_MAIN + " && "), step["name"]
-    # what makes a cache runs on main only (a ci branch never downloads the program, the models or PLaMo for one)
-    for name in ("Install the translation program", "Python 3.13", "pip's downloads from", "Install the packages",
-                 "Download the models", "Download the translation model"):
-        assert _step("prepare", name, wf)["if"].startswith(ON_MAIN + " && "), name
+        kind = kinds[step["with"]["key"].split(".")[-1].rstrip(" }")]
+        assert step["if"] == f"steps.gate.outputs.make_{kind} == 'true'", step["name"]
+    for name, output in (("Install the translation program", "make_engine"), ("Python 3.13", "make_any"),
+                         ("pip's downloads from", "pip_restore"), ("Install the packages", "make_any"),
+                         ("Download the models", "make_models"), ("Download the translation model", "make_translator")):
+        assert _step("prepare", name, wf)["if"] == f"steps.gate.outputs.{output} == 'true'", name
+    gate = _step("prepare", "The caches a run on main makes", wf)
+    assert gate["id"] == "gate" and "$env:MAKE_CACHES -eq 'true'" in gate["run"]
+    assert all("github.ref" not in str(s.get("if", "")) for s in _steps("prepare", wf))  # (the gate's alone)
+    names = [s.get("name", "") for s in _steps("prepare", wf)]
+    assert names.index("The caches a run on main makes") < names.index("Python 3.13")
     # one path for each key, everywhere (a cache is found only under the paths it was kept with)
     paths: dict[str, set[str]] = {}
     for _, s in caches:
@@ -509,19 +522,57 @@ def test_the_plan_gives_the_jobs_asked_for(tmp_path):
 
 @needs_pwsh
 def test_a_ci_branch_without_mains_caches_stops_at_once_and_says_what_to_run(tmp_path):
-    found = {"ENGINE": "true", "TRANSLATOR": "true", "MODELS": "true", "PIP": "true"}
-    ci = {"GITHUB_REF": "refs/heads/ci/some-work", "CHECKS": "both"}
-    assert _run_step("prepare", "The caches a run on main makes", {**found, **ci}, tmp_path)[0] == 0
-    code, said, _ = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "TRANSLATOR": ""}, tmp_path)
+    found = {"ENGINE": "true", "TRANSLATOR": "true", "MODELS": "true", "MODELS_EXACT": "true", "PIP": "true"}
+    ci = {"GITHUB_REF": "refs/heads/ci/some-work", "CHECKS": "both", "MAKE_CACHES": "false"}
+    code, _, out = _run_step("prepare", "The caches a run on main makes", {**found, **ci}, tmp_path)
+    assert code == 0 and out["make_any"] == "false"
+    code, said, out = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "TRANSLATOR": ""},
+                                tmp_path)
     assert code == 1 and "::error title=Caches::not in main's caches: translator." in said
+    assert "put [caches] in the commit message" in said and out["make_translator"] == "false"
     code, said, _ = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "ENGINE": "false"}, tmp_path)
     assert code == 1 and "::error title=Caches::not in main's caches: engine." in said
-    code, said, _ = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "PIP": "false"}, tmp_path)
-    assert code == 0 and "::notice title=Caches::" in said  # (pip's downloads: only slower)
+    code, said, out = _run_step("prepare", "The caches a run on main makes", {**found, **ci, "PIP": "false"}, tmp_path)
+    assert code == 0 and "::notice title=Caches::" in said and out["make_pip"] == "false"  # (pip's: only slower)
     nothing = {k: "" for k in found}
-    assert _run_step("prepare", "The caches a run on main makes",
-                     {**nothing, "GITHUB_REF": "refs/heads/main", "CHECKS": "both"}, tmp_path)[0] == 0
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**nothing, "GITHUB_REF": "refs/heads/main", "CHECKS": "both", "MAKE_CACHES": "true"},
+                             tmp_path)
+    assert code == 0 and all(out[f"make_{k}"] == "true" for k in ("engine", "translator", "models", "pip", "any"))
+    assert out["pip_restore"] == "false"
     assert _run_step("prepare", "The caches a run on main makes", {**nothing, **ci, "CHECKS": "none"}, tmp_path)[0] == 0
+
+
+@needs_pwsh
+def test_the_caches_marker_makes_on_a_ci_branch_what_is_missing_and_nothing_else(tmp_path):
+    """"[caches]" in a ci branch's commit message (MAKE_CACHES true there): no stop, and each cache made only when its
+    lookup missed - the models only when none of main's serve (the jobs restore them by their prefix), where main
+    makes them again when its exact key misses."""
+    found = {"ENGINE": "true", "TRANSLATOR": "true", "MODELS": "true", "MODELS_EXACT": "true", "PIP": "true"}
+    marked = {"GITHUB_REF": "refs/heads/ci/new-engine", "CHECKS": "both", "MAKE_CACHES": "true"}
+    # a new engine-pin.json and PLaMo's pin before main has them; setup_models.py changed too (main's models serve)
+    code, said, out = _run_step("prepare", "The caches a run on main makes",
+                                {**found, **marked, "ENGINE": "", "TRANSLATOR": "false", "MODELS_EXACT": "false"},
+                                tmp_path)
+    assert code == 0 and "::error" not in said, said
+    assert {k: out[k] for k in out if k.startswith("make_") or k == "pip_restore"} == {
+        "make_engine": "true", "make_translator": "true", "make_models": "false", "make_pip": "false",
+        "make_any": "true", "pip_restore": "true"}
+    # no models of main's at all: made too
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**found, **marked, "MODELS": "false", "MODELS_EXACT": "false"}, tmp_path)
+    assert code == 0 and out["make_models"] == "true" and out["make_engine"] == "false"
+    # everything there: nothing made, nothing installed for it
+    code, _, out = _run_step("prepare", "The caches a run on main makes", {**found, **marked}, tmp_path)
+    assert code == 0 and out["make_any"] == "false" and out["pip_restore"] == "false"
+    # main makes the models again when its exact key misses
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**found, **marked, "GITHUB_REF": "refs/heads/main", "MODELS_EXACT": "false"}, tmp_path)
+    assert code == 0 and out["make_models"] == "true" and out["make_any"] == "true"
+    # the steps that make them are the ones main runs (one copy), PLaMo's licence passed there exactly as on main
+    step = _step("prepare", "Download the translation model")
+    assert step["if"] == "steps.gate.outputs.make_translator == 'true'"
+    assert step["env"]["TASLATION_AGREE_PLAMO_LICENCE"] == "I agree to the PLaMo Community License"
 
 
 def test_plamos_licence_is_agreed_in_the_model_s_download_step_only_with_install_ps1s_exact_sentence():
@@ -535,8 +586,8 @@ def test_plamos_licence_is_agreed_in_the_model_s_download_step_only_with_install
     assert step["env"][plamo] == _install_ps1("PlamoConsentText") == "I agree to the PLaMo Community License"
     assert "--plamo-agreed TASLATION_AGREE_PLAMO_LICENCE" in step["run"]
     assert "-cne 'I agree to the PLaMo Community License'" in step["run"]
-    # only on main, and only when the model is not kept already
-    assert step["if"] == f"{ON_MAIN} && steps.translator.outputs.cache-hit != 'true'"
+    # only where the caches are made (main, or a ci branch with "[caches]"), and only when the model is not kept
+    assert step["if"] == "steps.gate.outputs.make_translator == 'true'"
     assert "TASLATION_AGREE_OCR_LICENCE" not in WORKFLOW.read_text("utf-8")  # (the models as tests.yml: --agreed)
     text = WORKFLOW.read_text("utf-8")
     above = text[:text.index(f"{plamo}: ")]

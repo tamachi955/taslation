@@ -1334,14 +1334,17 @@ is one way to install it. The job `prepare` plans the jobs and looks for four ca
   cache never holds it) and pip's downloads (`pip-Windows-py3.13-<pyproject.toml's hash>`; `tests.yml` reads those
   two as well).
 
-The first two have no fallback key: another release or another model is never taken for the pinned one, so a
-`ci/` branch that changes `engine-pin.json` or PLaMo's pin needs a run on `main` with it first. Only a run on `main`
+The first two have no fallback key: another release or another model is never taken for the pinned one. A run on `main`
 makes the caches: a `ci/` branch reads main's (GitHub lets a branch read the default branch's caches), saves nothing,
-and its `prepare` stops at once with an error naming what is missing when main has not made them. GitHub deletes a
-cache not used for 7 days; a run started by hand on `main` (checks none) makes it again. Each job restores the models,
-the translation program, then the translation model into the models folder; `.github/gpu-checks/helpers.ps1`'s
-`Get-EngineFacts` fails the job when the program's folder holds no `llama-server.exe` or no installer's record, and
-puts its release, its build and its size among the run's facts.
+and its `prepare` stops at once with an error naming what is missing when main has not made them. A `ci/` branch that
+changes `engine-pin.json` or a model's pin before `main` has it puts `[caches]` in the message of the commit it pushes:
+its `prepare` then makes what is missing with the very steps a run on `main` takes (`MAKE_CACHES`; each only when its
+lookup missed, the models only when no models of main's serve) and keeps it in the branch's own scope, where that run's
+jobs find it. It costs the downloads once per branch (a new `ci/` branch sees no other branch's caches), up to some 3 GB
+with PLaMo's file and the models. GitHub deletes a cache not used for 7 days; a run started by hand on `main` (checks
+none) makes it again. Each job restores the models, the translation program, then the translation model into the models
+folder; `.github/gpu-checks/helpers.ps1`'s `Get-EngineFacts` fails the job when the program's folder holds no
+`llama-server.exe` or no installer's record, and puts its release, its build and its size among the run's facts.
 
 Then thirteen stand-in jobs (the scenarios in groups: c-a-b; d-e-x-f2, e turning back to d's pages; k5-k1-k2, k's
 three paces; and of those by their names only, the ones a runner's one monitor can show: tab1-...-tab6, another tab

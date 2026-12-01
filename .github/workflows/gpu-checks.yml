@@ -25,8 +25,10 @@
 # engine-pin.json pins (--engine cpu, into engine), the translation model (--translator-for English: PLaMo 3 Translate
 # 2B's file, into models\translators). The caches - that program, keyed by engine-pin.json; that model, keyed by its
 # pinned SHA-256; the OCR, layout and inpainting models; and pip's downloads (tests.yml reads those two as well) - are
-# made only by a run on main, its job "prepare"; a ci branch, new each time, reads main's (GitHub lets a branch read the
-# default branch's caches), saves nothing, and its prepare stops with an error when one of them is missing. The
+# made by a run on main, its job "prepare"; a ci branch, new each time, reads main's (GitHub lets a branch read the
+# default branch's caches), saves nothing, and its prepare stops with an error when one of them is missing - unless
+# the message of the commit pushed holds "[caches]": then its prepare makes what is missing with the very steps a run
+# on main takes and keeps it in the branch's own scope, where that run's jobs find it (MAKE_CACHES). The
 # OpenMantra pages (CC BY-NC 4.0) are downloaded from their publisher by tools/fetch_openmantra.py in each job that
 # reads them, and are never kept in a cache or an artifact. The artifacts hold numbers only: the tools' reports (which
 # hold no line of the pages, read or translated), their console output, and the summaries
@@ -120,6 +122,10 @@ env:
   SCENARIO_TIMEOUT: ${{ inputs.scenario_timeout || '600' }}
   CANCEL_SOFT_MS: ${{ inputs.cancel_soft_ms || '700' }}
   DISPLAY_SIZE: ${{ inputs.display || '1920x1080' }}
+  # whether this run makes the caches it misses: a run on main, or a push to a ci branch whose commit message holds
+  # "[caches]" (a branch that changes engine-pin.json or a model's pin before main has it; GitHub keeps what it saves
+  # in that branch's scope, which its own jobs read first and no other branch reads)
+  MAKE_CACHES: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/') && contains(github.event.head_commit.message, '[caches]')) }}
 
 jobs:
   prepare:
@@ -225,12 +231,15 @@ jobs:
           key: ${{ steps.plan.outputs.pip_key }}
           lookup-only: true
 
-      # Only a run on main makes the caches: a ci branch reads main's and saves none.
+      # A run on main makes the caches, and so does a ci branch's with "[caches]" in its commit message (MAKE_CACHES);
+      # any other ci branch reads main's and saves none. The steps that make them take this step's make_* alone.
       - name: The caches a run on main makes
+        id: gate
         env:
           ENGINE: ${{ steps.engine.outputs.cache-hit }}
           TRANSLATOR: ${{ steps.translator.outputs.cache-hit }}
           MODELS: ${{ steps.models.outputs.cache-matched-key != '' }}
+          MODELS_EXACT: ${{ steps.models.outputs.cache-hit }}
           PIP: ${{ steps.pip.outputs.cache-hit }}
         run: |
           . .github/gpu-checks/helpers.ps1
@@ -238,21 +247,39 @@ jobs:
           Set-Fact 'found' $found
           $missing = @($found.Keys | Where-Object { -not $found[$_] })
           Write-Host "found: $(($found.Keys | Where-Object { $found[$_] }) -join ', '); missing: $($missing -join ', ')"
-          if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:CHECKS -eq 'none') { exit 0 }
+          # What this run makes, each only when its lookup missed: on main a cache its exact key misses (the models
+          # too, after setup_models.py changed); on a ci branch what the gate below would call missing (main's newest
+          # models serve there, as the jobs restore them by their prefix).
+          $on = $env:MAKE_CACHES -eq 'true'
+          $models = -not $found['models']
+          if ($env:GITHUB_REF -eq 'refs/heads/main') { $models = $env:MODELS_EXACT -ne 'true' }
+          $make = [ordered]@{ engine = $on -and -not $found['engine']; translator = $on -and -not $found['translator']
+                              models = $on -and $models; pip = $on -and -not $found['pip'] }
+          $any = [bool]($make.Values -contains $true)
+          $outputs = [ordered]@{}
+          foreach ($key in $make.Keys) { $outputs["make_$key"] = $make[$key] }
+          $outputs['make_any'] = $any
+          $outputs['pip_restore'] = $any -and $found['pip']  # (pip's downloads from the cache for the packages)
+          foreach ($key in $outputs.Keys) {
+              Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "$key=$("$($outputs[$key])".ToLowerInvariant())"
+          }
+          Set-Fact 'make' $make
+          if ($on) { Write-Host "made here: $(($make.Keys | Where-Object { $make[$_] }) -join ', ')" }
+          if ($on -or $env:CHECKS -eq 'none') { exit 0 }
           if ($missing | Where-Object { $_ -ne 'pip' }) {
-              Write-Host "::error title=Caches::not in main's caches: $($missing -join ', '). Run this workflow on main first (Actions > GPU checks on runners > Run workflow, branch main, checks none), then push again."
+              Write-Host "::error title=Caches::not in main's caches: $($missing -join ', '). Run this workflow on main first (Actions > GPU checks on runners > Run workflow, branch main, checks none), or put [caches] in the commit message, then push again."
               exit 1
           }
           if ($missing -contains 'pip') { Write-Host "::notice title=Caches::pip's downloads are not in main's caches: the jobs download the packages" }
 
       - name: Python 3.13
-        if: github.ref == 'refs/heads/main' && (steps.engine.outputs.cache-hit != 'true' || steps.translator.outputs.cache-hit != 'true' || steps.models.outputs.cache-hit != 'true' || steps.pip.outputs.cache-hit != 'true')
+        if: steps.gate.outputs.make_any == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: '3.13'
 
       - name: pip's downloads from the cache
-        if: github.ref == 'refs/heads/main' && steps.pip.outputs.cache-hit == 'true' && (steps.engine.outputs.cache-hit != 'true' || steps.translator.outputs.cache-hit != 'true' || steps.models.outputs.cache-hit != 'true')
+        if: steps.gate.outputs.pip_restore == 'true'
         uses: actions/cache/restore@v5
         with:
           path: ~/AppData/Local/pip/Cache
@@ -260,7 +287,7 @@ jobs:
 
       # what tests.yml installs (its extras too), so that pip's downloads kept here serve both
       - name: Install the packages (the CPU build of PyTorch)
-        if: github.ref == 'refs/heads/main' && (steps.engine.outputs.cache-hit != 'true' || steps.translator.outputs.cache-hit != 'true' || steps.models.outputs.cache-hit != 'true' || steps.pip.outputs.cache-hit != 'true')
+        if: steps.gate.outputs.make_any == 'true'
         run: |
           python -m venv .venv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -272,7 +299,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Keep pip's downloads
-        if: github.ref == 'refs/heads/main' && steps.pip.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_pip == 'true'
         uses: actions/cache/save@v5
         with:
           path: ~/AppData/Local/pip/Cache
@@ -282,13 +309,13 @@ jobs:
       # tests.yml downloads them where main's cache has none (the OCR models' licence, CC BY-NC-SA 4.0, agreed with
       # --agreed as there).
       - name: Download the models
-        if: github.ref == 'refs/heads/main' && steps.models.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_models == 'true'
         run: |
           & $env:PY setup_models.py --models-dir models --agreed --brief --font --fonts
           exit $LASTEXITCODE
 
       - name: Keep the models
-        if: github.ref == 'refs/heads/main' && steps.models.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_models == 'true'
         uses: actions/cache/save@v5
         with:
           path: models
@@ -299,14 +326,14 @@ jobs:
       # unpacked into engine by setup_models.py, with the switches install.ps1 gives it (--engine, --brief); nothing of
       # it is started here.
       - name: Install the translation program
-        if: github.ref == 'refs/heads/main' && steps.engine.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_engine == 'true'
         timeout-minutes: 15
         run: |
           & $env:PY -u setup_models.py --engine cpu --brief
           exit $LASTEXITCODE
 
       - name: Keep the translation program
-        if: github.ref == 'refs/heads/main' && steps.engine.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_engine == 'true'
         uses: actions/cache/save@v5
         with:
           path: engine
@@ -316,7 +343,7 @@ jobs:
       # and put into models\translators by setup_models.py, with the switches install.ps1 gives it (--translator-for,
       # --brief, --plamo-agreed); after the models are kept, so that their cache never holds it.
       - name: Download the translation model
-        if: github.ref == 'refs/heads/main' && steps.translator.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_translator == 'true'
         timeout-minutes: 30
         env:
           # The repository owner has read the licence below and agrees to it. The model is used here only to check
@@ -333,7 +360,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Keep the translation model
-        if: github.ref == 'refs/heads/main' && steps.translator.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.make_translator == 'true'
         uses: actions/cache/save@v5
         with:
           path: models/translators
@@ -343,13 +370,13 @@ jobs:
         if: always()
         run: |
           . .github/gpu-checks/helpers.ps1
-          # (what this run made, on main; the summary's list of the caches has them all)
+          # (what this run made, on main or with "[caches]"; the summary's list of the caches has them all)
           $made = [ordered]@{}
           $paths = [ordered]@{ engine = (Join-Path $env:GITHUB_WORKSPACE 'engine'); translator = (Join-Path $env:GITHUB_WORKSPACE 'models\translators')
                                models = (Join-Path $env:GITHUB_WORKSPACE 'models'); pip = (Join-Path $env:LOCALAPPDATA 'pip\Cache') }
-          $found = (Get-Facts)['found']
+          $make = (Get-Facts)['make']
           foreach ($name in $paths.Keys) {
-              if ($found -and -not $found[$name] -and $env:GITHUB_REF -eq 'refs/heads/main') { $made[$name] = Get-FolderGB $paths[$name] }
+              if ($make -and $make[$name]) { $made[$name] = Get-FolderGB $paths[$name] }
           }
           # (the models' cache was kept before the translation model came into models\translators: not counted twice)
           if ($null -ne $made['models'] -and $null -ne $made['translator']) { $made['models'] = [math]::Round($made['models'] - $made['translator'], 2) }
