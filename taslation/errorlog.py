@@ -21,6 +21,12 @@ window title, and no path under the reader's profile but the state folder's (by 
 the last error, through the same `scrub`. File > Copy a report (`ui.report`) takes some of the same, with the commit
 of the copy (`program_commit`, from its git folder), the GPU's memory (`gpu_line`) and the session's warnings and
 errors counted by kind, their wording without their values (`problems`).
+
+Nothing here starts a program. Python's platform module asks Windows' WMI what the system is, and where WMI does not
+answer it runs ``cmd /c ver`` without creation flags - from the window's pythonw.exe, which has no console, that puts a
+console window on the screen, in front of the viewer. So the system, Python's word size and the computer's name are read
+from the process itself (`os_line`, `python_text`, `computer_name`), and Python's own answer, which torch's import asks
+for, is settled at the start with no console window possible (`settle_platform`, from `setup`).
 """
 
 from __future__ import annotations
@@ -32,6 +38,8 @@ import logging.handlers
 import os
 import platform
 import re
+import socket
+import struct
 import sys
 import threading
 import time
@@ -105,7 +113,7 @@ def set_roots(state_dir: Path | str | None = None, models_dir: Path | str | None
     folders.sort(key=lambda f: len(f[0]), reverse=True)
     roots = [(p, label, keep) for folder, label, keep in folders if (p := _root_pattern(folder)) is not None]
     names = []
-    for name, label in ((_login(), "<user>"), (platform.node(), "<computer>")):
+    for name, label in ((_login(), "<user>"), (computer_name(), "<computer>")):
         if name and len(name) >= 3:
             names.append((re.compile(r"(?i)(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])"), label))
     with _lock:
@@ -117,6 +125,15 @@ def _login() -> str:
     try:
         return getpass.getuser()
     except Exception:  # noqa: BLE001 - no login name to hide
+        return ""
+
+
+def computer_name() -> str:
+    """The computer's name, which `scrub` hides: `socket.gethostname`, what ``platform.node`` gives on Windows, without
+    asking `platform.uname` for it (the module's docstring: no program is started); "" where it cannot be read."""
+    try:
+        return socket.gethostname()
+    except OSError:
         return ""
 
 
@@ -359,14 +376,77 @@ def tk_version() -> str:
         return "Tk: none"
 
 
+# Windows' releases as Python's platform module names them (`os_line`): the first one whose version the system's
+# reaches; a system older than all of them is named by its version
+_CLIENT_RELEASES = (((10, 0, 22000), "11"), ((10, 0, 0), "10"))
+_SERVER_RELEASES = (((10, 0, 26100), "2025Server"), ((10, 0, 20348), "2022Server"), ((10, 0, 17763), "2019Server"),
+                    ((10, 0, 0), "2016Server"))
+
+
+def os_line() -> str:
+    """The system as the log and a report name it, "Windows 11 (10.0.26300, AMD64)" - what Python's
+    ``platform.system``, ``release``, ``version`` and ``machine`` say where WMI answers -, read from the process itself
+    (`sys.getwindowsversion`, ``PROCESSOR_ARCHITECTURE``; `os.uname` elsewhere than on Windows): no program is started
+    for it (the module's docstring)."""
+    if sys.platform == "win32":
+        win = sys.getwindowsversion()
+        version = tuple(win[:3])  # (the build Windows reports; platform_version is a library file's, which can lag)
+        releases = _CLIENT_RELEASES if getattr(win, "product_type", 1) == 1 else _SERVER_RELEASES
+        release = next((name for least, name in releases if version >= least), f"{version[0]}.{version[1]}")
+        machine = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE") or "unknown"
+        return f"Windows {release} ({'.'.join(str(part) for part in version)}, {machine})"
+    try:
+        name = os.uname()
+    except AttributeError:
+        return sys.platform
+    return f"{name.sysname} {name.release} ({name.version}, {name.machine})"
+
+
+def python_text() -> str:
+    """Python as the log and a report name it, "3.13.2 (64bit, CPython)": its word size from the process itself (what
+    ``platform.architecture`` says on Windows; elsewhere it runs the ``file`` program)."""
+    return f"{platform.python_version()} ({struct.calcsize('P') * 8}bit, {platform.python_implementation()})"
+
+
+def settle_platform() -> None:
+    """Python's answer on the system (`platform.uname`, which Python keeps for the life of the process) asked once, at
+    the start, where no console window can come of it: Python asks Windows' WMI, and where WMI does not answer it runs
+    ``cmd /c ver`` (``platform._syscmd_ver``) without creation flags, which from the window's pythonw.exe puts a console
+    window on the screen (Windows Terminal's, on Windows 11) in front of the viewer. Asked here, that start gets
+    CREATE_NO_WINDOW (subprocess.Popen in place for this one call is `_NoWindow`, which adds it where a caller gives no
+    flags); every later caller - torch's import among them (``platform.machine``) - gets the kept answer and starts
+    nothing. Called by `setup` at the window's start, before TASlation starts a thread; nothing done elsewhere than on
+    Windows."""
+    import subprocess
+
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if sys.platform != "win32" or not no_window:
+        return
+    plain = subprocess.Popen
+
+    class _NoWindow(plain):  # type: ignore[valid-type, misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            if len(args) < 14 and not kwargs.get("creationflags"):  # (creationflags: Popen's 14th argument)
+                kwargs["creationflags"] = no_window
+            super().__init__(*args, **kwargs)
+
+    subprocess.Popen = _NoWindow  # type: ignore[misc]
+    try:
+        platform.uname()
+    except Exception:  # noqa: BLE001 - nothing kept: a later caller asks as Python does
+        pass
+    finally:
+        subprocess.Popen = plain  # type: ignore[misc]
+
+
 def environment(engine: bool = False) -> list[str]:
-    """What TASlation runs on, a line each: its version and date, Python, Tk, the system, torch (`torch_line`) and,
-    with *engine*, the translation engine (`engine_line`)."""
+    """What TASlation runs on, a line each: its version and date, Python (`python_text`), Tk, the system (`os_line`),
+    torch (`torch_line`) and, with *engine*, the translation engine (`engine_line`). No program is started for it."""
     date = release_date()
     lines = [f"TASlation {program_version()}" + (f" (dated {date})" if date else ""),
-             f"Python {platform.python_version()} ({platform.architecture()[0]}, {platform.python_implementation()})",
+             f"Python {python_text()}",
              tk_version(),
-             f"{platform.system()} {platform.release()} ({platform.version()}, {platform.machine()})",
+             os_line(),
              torch_line()]
     if engine:
         lines.append(engine_line())
@@ -506,10 +586,12 @@ def log_path(state_dir: Path | str) -> Path:
 
 def setup(settings: Any, force: bool = False) -> Path | None:
     """The log for this session: the last error kept in memory, and ``<state dir>/log.txt`` (rotating) with the
-    environment and the changed settings at the top; the hooks for what nobody caught (`install_hooks`). Under
-    pytest (``PYTEST_CURRENT_TEST``) no file is written unless *force*. The file, or None without one (a state folder
-    that cannot be written: the window goes on without a log)."""
+    environment and the changed settings at the top; the hooks for what nobody caught (`install_hooks`). Python's
+    answer on the system settled first, with no console window possible (`settle_platform`). Under pytest
+    (``PYTEST_CURRENT_TEST``) no file is written unless *force*. The file, or None without one (a state folder that
+    cannot be written: the window goes on without a log)."""
     global _settings, _state_told
+    settle_platform()
     _settings = settings
     set_roots(getattr(settings, "state_dir", None), getattr(settings, "models_dir", None))
     if "PYTEST_CURRENT_TEST" in os.environ and not force:
