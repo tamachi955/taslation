@@ -1,11 +1,11 @@
 """TASlation's own window never on the screen (`ui.seethrough.hidden`): its size and place always off every monitor,
 never minimised nor maximised, alpha 0 and an application's window with its taskbar button titled TASlation, each put
 back when changed; the foreground handed back to the viewer when Windows gave it to the window, and a click on its
-taskbar button giving a dialog on show, the chooser, the Menu with the left pane's controls or the viewer; its Close
+taskbar button giving a dialog on show, the chooser, its menu with the left pane's controls or the viewer; its Close
 quitting as Quit does; its dialogs over the viewer and on the viewer's monitor, the ones the reader asked for taking
-the keys; the Menu (`ui.see_menu`) with the window's entries that still mean something, Series and Volume as a small
+the keys; the menus (`ui.see_menu`) with the window's entries that still mean something, Series and Volume as a small
 dialog (the viewer chooser: tests/test_viewer_chooser.py), the setup banner's lines in the right pane
-with their buttons in the Menu (a dialog with that pane off); a start whose see-through window could not be made said
+with their buttons in File (a dialog with that pane off); a start whose see-through window could not be made said
 in a box and ended; the Translator role as the left pane's Edit, the viewer's window looked at as it is (never
 enlarged), no line that TASlation covers the viewer, the panes' words naming no menu and no key, and the Settings
 dialog with the mode's rows only; and without the hidden flag (`quiet_start` off Windows), nothing of it. Fake windows
@@ -269,7 +269,7 @@ def test_a_dialog_the_reader_asked_for_takes_the_keys_as_it_shows_and_the_others
     assert done == ["lift", "focus"]
 
 
-# ------------------------------------------------------------------ the Menu
+# ------------------------------------------------------------------ the menus
 def menu_app(root, **more):
     done = []
     app = SimpleNamespace(ui_lang_var=tk.StringVar(root, value="en"), done=done, _see_hidden=True,

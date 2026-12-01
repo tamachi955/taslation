@@ -1,7 +1,7 @@
 """Several regions selected at once in translator mode (Shift+click, Shift+drag) and what acts on all of them: the
-status lines of Delete, Set kind... and Set text size..., their undo and redo, the Page menu's entries and their
-questions, the keys' list; the reading order on the boxes: View > Reading-order numbers and Page > Place in reading
-order... with its question and lines."""
+status lines of Delete, Set kind... and Set text size..., their undo and redo, Format's and Edit's entries and
+their questions, the keys' list; the reading order on the boxes: the former View > Reading-order numbers and Edit >
+Place in reading order... with its question and lines."""
 
 TEXTS: dict[str, dict[str, str]] = {
     # ---------------------------------------------------------------- several selected (ui/selection.py)
@@ -204,7 +204,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "글자 크기 설정을 다시 실행했습니다.",
         "th": "ตั้งขนาดตัวอักษรซ้ำแล้ว",
     },
-    # ---------------------------------------------------------------- the Page menu and its questions
+    # ---------------------------------------------------------------- Format's and Edit's entries and their questions
     "Set kind...": {
         "ja": "種別を設定...", "es": "Establecer tipo...", "pt": "Definir tipo...", "fr": "Définir le type...",
         "de": "Art festlegen...", "it": "Imposta tipo...", "nl": "Soort instellen...", "pl": "Ustaw rodzaj...",

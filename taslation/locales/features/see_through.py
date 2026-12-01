@@ -1,7 +1,7 @@
 """The window's strings for see-through mode's side panes (`ui.seethrough`, a prototype behind ``see_through``): the
-controls left of the page (Stop while a page is translated, the indicators' switch, the former Menu row - its entries
-are in the groups' menus now (`menu_groups`) - and the two entries that stand in for the toolbar of TASlation's own
-window, which this mode never shows: the viewer chooser and the book's Series and Volume) and the indicators right of it
+controls left of the page (Stop while a page is translated, the indicators' switch - View > Indicators now - and the
+two entries that stand in for the toolbar of TASlation's own window, which this mode never shows: the viewer chooser
+and the book's Series and Volume, File's entries now, `menu_groups`) and the indicators right of it
 (how far the page on show is, and the foot's rows: the mode, where the translator and the OCR run, the viewer followed
 or none). The other words of the panes and of the menus are the window's own or the groups' (Translate, Auto-translate,
 Show translation, Set the reading area by hand..., Quit, the status line, the indicator's lines, the menus' entries);
@@ -20,11 +20,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "ja": "インジケーター", "es": "Indicadores", "pt": "Indicadores", "fr": "Indicateurs", "de": "Anzeigen",
         "it": "Indicatori", "nl": "Indicatoren", "pl": "Wskaźniki", "ru": "Индикаторы", "tr": "Göstergeler",
         "id": "Indikator", "vi": "Chỉ báo", "zh": "指示器", "zh-tw": "指示器", "ko": "표시기", "th": "ตัวบ่งชี้",
-    },
-    "Menu": {
-        "ja": "メニュー", "es": "Menú", "pt": "Menu", "fr": "Menu", "de": "Menü", "it": "Menu", "nl": "Menu",
-        "pl": "Menu", "ru": "Меню", "tr": "Menü", "id": "Menu", "vi": "Menu", "zh": "菜单", "zh-tw": "選單",
-        "ko": "메뉴", "th": "เมนู",
     },
     "Viewer...": {
         "ja": "ビューア...", "es": "Visor...", "pt": "Visualizador...", "fr": "Visionneuse...", "de": "Viewer...",

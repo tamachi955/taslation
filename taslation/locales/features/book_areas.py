@@ -1,4 +1,4 @@
-"""An area ignored on all pages of a book (watermarks, page numbers, banners): the Page menu's entry and its line in
+"""An area ignored on all pages of a book (watermarks, page numbers, banners): Edit's entry and its line in
 the status bar, the question after a region dropped where one was dropped on another page before, what the status
 line says as the area is added, taken back and made again, and Book settings' list of the areas with Remove area and
 its Undo. The "erase only" kind of a region: its word in the editor's Kind list, the line the list's tip adds, and
@@ -6,7 +6,7 @@ the region's state as the editor and the outlines name it. The star beside a fon
 first in the font lists)."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    # ---------------------------------------------------------------- translator mode: the Page menu, the question
+    # ---------------------------------------------------------------- translator mode: Edit's entry, the question
     "Ignore this area on all pages of this book": {
         "ja": "この本の全ページでこの範囲を無視", "es": "Ignorar esta zona en todas las páginas de este libro",
         "pt": "Ignorar esta área em todas as páginas deste livro",

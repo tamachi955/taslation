@@ -83,7 +83,7 @@ follow_turns = "keys"         # "keys": a turn key or the wheel over the viewer 
 
 # --- app ---
 role = "translator"           # the mode at the start: "translator" (editing: the page's regions take the mouse, the viewer the keys only) | "reader" (Reader mode: every click goes to the viewer); a book's own choice comes first (View > Appearance...: "Start in Reader mode")
-add_area_key = true           # the Insert key adds a text area, as Edit > Add a place to translate does, only while the viewer is in front; false: Insert stays the viewer's (also View > Appearance...); Tools > Shortcut keys... gives the action another key (this setting turns that one off too) and lists TASlation's other keys
+add_area_key = true           # the key of Add a place to translate (Insert at first; Tools > Shortcut keys... gives it another and lists TASlation's other keys) adds a text area, as Edit > Add a place to translate does, only while the viewer is in front; false: that key stays the viewer's (also View > Appearance...: "The key that adds a place to translate")
 ui_language = ""              # language of the controls and dialogs: en, ja, es, pt, fr, de, it, nl, pl, ru, tr, id, vi, zh, zh-tw, ko, th (empty = first-start choice)
 ui_scale = 1.0                # size of the dialogs' text, times what Windows sets for the monitor (0.5-3.0; also View > Appearance...)
 theme = "system"              # the dialogs' and menus' colours: "system" (as Windows' app mode), "light" or "dark"; Windows' high contrast comes first (also View > Appearance...)

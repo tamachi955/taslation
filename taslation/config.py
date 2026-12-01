@@ -315,10 +315,10 @@ class Settings:
     # regions take the mouse, the viewer the keys only) | "reader" (Reader mode: every click and the wheel the
     # viewer's); a book's own choice, kept as it is switched, comes first (the Settings dialog's "Start in Reader mode")
     role: str = "translator"
-    # the Insert key adds a text area, as Edit > Add a place to translate does (`ui.see_edit`): held only while the
-    # viewer
-    # is the window in front (`capture.seethrough.SeeThrough.set_add_key`); off, the viewer's (Delete, the only other
-    # key TASlation takes, is held while a region is selected in editing whatever this says: `set_delete_key`)
+    # the key of Add a place to translate (Insert at first; Tools > Shortcut keys... gives it another, `ui.shortcuts`)
+    # adds a text area, as Edit > Add a place to translate does (`ui.see_edit`): held only while the viewer is the
+    # window in front (`capture.seethrough.SeeThrough.set_add_key`); off, that key stays the viewer's (the key of Drop
+    # the chosen regions is held while a region is selected in editing whatever this says: `set_delete_key`)
     add_area_key: bool = True
     ui_language: str = ""  # language of the window (a code from i18n.UI_LANGUAGES); empty = the first-start choice
     # the size of the text of TASlation's dialogs, times what Windows sets for the monitor (1.0 = as Windows has it;

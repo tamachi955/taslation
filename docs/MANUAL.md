@@ -331,8 +331,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   A text area can be added once the page on show is translated, with "Show translation" on and the book named (the status line says what is missing).
   While editing, a rectangle dragged on the page's empty ground adds a text area in the same way.
   TASlation takes Insert only while the viewer is the window in front: not while another program or a dialog of TASlation's is, nor while the viewer
-  is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "Insert adds a text area" in "View > Appearance..." (`add_area_key`) turns it off,
-  and Insert then stays the viewer's; "Tools > Shortcut keys..." gives the action another key ("Keys"), and this setting turns that one off in the same way.
+  is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "The key that adds a place to translate" in "View > Appearance..." (`add_area_key`)
+  turns it off, and the key then stays the viewer's; "Tools > Shortcut keys..." gives the action another key ("Keys"), and this setting turns that one off in the same way.
   Where another program holds the key already, it does nothing, the menu shows "(not available)" after it, and "Edit > Add a place to translate" still works (the log says so once).
   TASlation takes Delete in the same way, only while a region is selected ("The mouse on the boxes", below), and F2, Shift+F2 and Ctrl+F2 ("Keys").
 
@@ -831,7 +831,7 @@ Switch models with `--model NAME` or `ollama_model` in the settings file (`"auto
 ### Settings
 
 The settings you change often are in three dialogs, each opened from its own menu entry and holding settings of its own: "Format > Lettering settings..." (the lettering),
-"View > Appearance..." (the dialogs' look, the right pane, the delay under the pointer, the Insert key, Reader mode at the start and reusing short lines) and
+"View > Appearance..." (the dialogs' look, the right pane, the delay under the pointer, the key that adds a place to translate, Reader mode at the start and reusing short lines) and
 "Tools > System..." (where the work runs, and the look for a new version). The three share no setting: each one's "Save"
 writes only what was changed among its own settings, so two of them can be open at once and each saves apart. Each has "Open settings file" (below), as "Tools" has.
 
@@ -851,7 +851,7 @@ Off, no word takes a hyphen at all: such a word is set whole at the smallest siz
 A row unticked is not tried; with none ticked, the lettering is set at the size that fits with whole words (a word too wide even at the smallest size stays whole and runs past its room). The report of a region ("Copy a report of this region") says "turned" or "over the outline" when the lettering took one of these rooms.
 "Appearance" has, under "Dialogs", the size of the dialogs' text, the dialogs' colours (light, dark, or as Windows is set), reusing the translation of a short line seen before,
 "Indicators at the right of the viewer" (`see_through_indicators`, the same as "View > Indicators"), "Delay under the pointer" (`hover_delay_ms`: 0 to 3000 milliseconds, 450 by default; a number out of these bounds is not saved),
-"Insert adds a text area" (`add_area_key`, on by default; off, the key of "Add a place to translate", Insert at first, stays the viewer's) and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
+"The key that adds a place to translate" (`add_area_key`, on by default; off, the key of "Add a place to translate", Insert at first, stays the viewer's) and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
 "Set larger what the original sets larger" (`size_emphasis`, on by default, in "Lettering settings"): where the original letters part of a bubble larger than the rest (its characters are measured as they are read: a part at least 1.25 times the size of the rest, in whole lines),
 that part is looked for in the translation once the page's translations are final, and no word of the translation changes. First the Japanese part is translated alone and looked for in the translation;
 where it is not found, the bubble's line is asked once more with the part marked, and the answer only points at the words in the translation (kept only where their share of the translation fits the Japanese part's share and the part's own translation bears them out).
@@ -949,7 +949,7 @@ reuse_lines = true           # a short line translated before in the book or its
 see_through_indicators = true  # the right pane: the bubble under the pointer, how far the page is, the status line
 hover_delay_ms = 450         # the wait before a bubble under the pointer gives way to the original (0-3000; 0: at once)
 role = "translator"          # at the start: "translator" (editing) or "reader" (Reader mode); a book keeps its own choice ("Start in Reader mode")
-add_area_key = true          # Insert adds a text area while the viewer is in front (taken only then); false: Insert stays the viewer's
+add_area_key = true          # the key of Add a place to translate (Insert at first) adds a text area while the viewer is in front (taken only then); false: that key stays the viewer's
 update_check = "off"         # "daily": at the start, look for a new version at most once a day (check_update.py asks GitHub); "off": only Help > Check for updates...
 ```
 
@@ -975,7 +975,7 @@ TASlation has a few keys of its own, listed and changed in "Tools > Shortcut key
 | "Translate" (as the left pane's) | Shift+F2 | on the page |
 | "Show translation" (the left pane's switch) | F2 | on the page |
 | "Open the menu" | Ctrl+F2 | on the page |
-| "Add a place to translate" | Insert | on the page, while "Insert adds a text area" ("View > Appearance...") is on |
+| "Add a place to translate" | Insert | on the page, while "The key that adds a place to translate" ("View > Appearance...") is on |
 | "Drop the chosen regions" | Delete | on the page, while editing with a region selected |
 | "Undo" | Ctrl+Z | in "Find and replace" |
 | "Redo" | Ctrl+Y, Ctrl+Shift+Z | in "Find and replace" |

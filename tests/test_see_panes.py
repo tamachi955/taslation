@@ -3,7 +3,7 @@
 to a single page, moved once, only as far as they must, by a wider page than any before),
 how wide they are, their pictures and the controls' hit boxes - the ask-again button's square among them -, and
 the shown words, which name no key and no place of the former window; on the Tk side what they say, what a click does, the
-indicators' switch kept in the settings file, the Menu row in place of a way back to TASlation's window, and no hot
+indicators' switch kept in the settings file, the groups' rows in place of a way back to TASlation's window, and no hot
 key held (`ui.seethrough`; the window never on the screen: tests/test_see_hidden.py); the patch under the pointer
 left out (`seethrough.hovered`, `capture.seethrough`).
 Synthetic sizes and fake windows only; the pointer is never moved (the window's reading of it is put in its place)."""
@@ -753,7 +753,7 @@ def test_the_circular_arrow_is_dim_until_a_page_was_lettered_and_while_the_windo
 
 
 def test_the_right_pane_shows_the_window_s_words_as_they_are(tmp_path):
-    """Nothing is left out of a line the right pane shows: the words name the panes' controls and the Menu's entries,
+    """Nothing is left out of a line the right pane shows: the words name the panes' controls and the menus' entries,
     no key (`test_no_shown_word_names_a_key_or_a_place_of_the_former_window`)."""
     line = "Stopped: this page was not translated, and nothing of it was kept. Translate translates it again."
     app = fake_app(tmp_path, status_var=Var(line))
@@ -1037,7 +1037,7 @@ def test_shown_again_or_moved_the_windows_go_under_an_open_menu_of_this_process_
 
 
 def test_the_lettering_shown_again_goes_under_the_panes_on_show(monkeypatch):
-    """While editing the lettering's window takes the mouse over the whole page: shown again (the Lettering switched
+    """While editing the lettering's window takes the mouse over the whole page: shown again (Show translation switched
     back on, say), it goes to the top of the topmost windows and the panes on show are put back over it, so that
     their controls still take a click (`SeeThrough._raise_under_panes`; a pane hidden is left as it is)."""
     import inspect

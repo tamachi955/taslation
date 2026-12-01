@@ -396,7 +396,7 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
             self._rebuild_ui()
 
     def open_help(self) -> None:
-        """The Menu's Help > How to use...: the help window, or the one already open brought to the front."""
+        """Help > How to use...: the help window, or the one already open brought to the front."""
         window = getattr(self, "_help", None)
         if window is not None and window.winfo_exists():
             window.bring_up()
@@ -497,7 +497,7 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
     def _build_toolbar(self) -> None:
         """The toolbar, never seen: the boxes and buttons that hold what the panes and the dialogs share - the viewer
         list, the target language, Translate and Auto, the role, the book's Series and Volume, Stop - and under it the
-        Translator role's strip (`_build_translator_tools`). The left pane's controls and Menu act on them
+        Translator role's strip (`_build_translator_tools`). The left pane's controls and the menus act on them
         (`see_menu`)."""
         top = ttk.Frame(self)
         top.pack(fill="x")

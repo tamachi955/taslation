@@ -100,7 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--book", help="name used for the translation cache (default: derived from the window title)")
     _book_parts(g)
     g.add_argument("--auto", action=argparse.BooleanOptionalAction, default=True,
-                   help="Auto (on by default): every page turn in the viewer is translated; --no-auto starts with it off")
+                   help="Auto-translate (on by default): every page turn in the viewer is translated; --no-auto "
+                        "starts with it off")
     # (TASlation's own window went in 2.0.0: these options of 1.0.1 are taken and ignored, said in the log)
     g.add_argument("--on-top", "--full-screen", "--reading", dest="window_options", action="append_const",
                    const=True, help=argparse.SUPPRESS)

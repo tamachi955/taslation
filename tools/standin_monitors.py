@@ -18,7 +18,7 @@ changed, nothing of another program's is moved, no key or click goes to the syst
   window's monitor, the scales in force and the page's regions as each result has them; numbers only.
 * `Tour`: on the Tk thread, once the window is at rest at a place, the window's dialogs and menus opened through
   their own objects one after the other (the viewer chooser, Series and Volume, Settings, the legal notice, the GPU's
-  box, How to use, the region editor and the place entry on the first region, the Menu and the list of target
+  box, How to use, the region editor and the place entry on the first region, the File menu and the list of target
   languages), each measured twice (its monitor, its work area, Tk's scale) and closed again; meanwhile the foreground
   is locked and nothing of TASlation's may hand it over (`windows.give_foreground`, `see_menu._front`: replaced by
   ones that only count), and who is in front is read before and after each.
@@ -516,7 +516,7 @@ class Sampler(threading.Thread):
         row["root"] = {"monitor_nearest": s.of_window(root), "on_a_monitor": s.on_any(root)} if root else None
         row["see_dpi"] = getattr(app, "_see_dpi", None)
         try:
-            row["left_room"] = ui.left_room(app)  # (none: the taskbar button's click gives the Menu)
+            row["left_room"] = ui.left_room(app)  # (none: the taskbar button's click gives its menu)
         except Exception:  # noqa: BLE001 - not told
             row["left_room"] = None
         try:
@@ -746,7 +746,7 @@ class Tour:
 
     def _button_menu(self, item: dict[str, Any]) -> None:
         """A click on TASlation's taskbar button while the left pane has no room, as the window takes it
-        (`ui.seethrough.front_tick` with *clicked*: the Menu at the pointer), the watch's pointer on the primary
+        (`ui.seethrough.front_tick` with *clicked*: its menu at the pointer), the watch's pointer on the primary
         monitor's taskbar - where this computer's one taskbar is (`taskbar_setting`) - and no click made; whether it
         came and where (`_menu`)."""
         from taslation.ui import seethrough as ui
@@ -1051,7 +1051,7 @@ class WindowRun:
                 self.done_at = time.monotonic()
         if self.done_at is None or time.monotonic() - self.done_at < STEP_REST_S or not rested:
             return False
-        if name not in self._items:  # (decided once, at rest: the taskbar button's Menu where the left pane has no room)
+        if name not in self._items:  # (decided once, at rest: the taskbar button's menu where the left pane has none)
             items = TOURS.get(name, ())
             if not items and name in R_NAMES and not self._button_toured:
                 from taslation.ui import seethrough as ui

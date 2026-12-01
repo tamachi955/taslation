@@ -3,7 +3,7 @@ every page that a series keeps (`annotations.SeriesDefaults`, a file per series 
 no annotations of its own yet follows them where it has no value of its own; its own values win, clearing them falls
 back to the series' defaults; a book of one volume has none; older spellings of a volume's name find the same
 defaults; a book whose annotations were kept before is left as it was. Book settings saves the values as the series'
-defaults and says beside a value that it is the series', and so does the Page menu's Use these areas for the series
+defaults and says beside a value that it is the series', and so does Edit's Use these areas for the series
 (greyed while it cannot act). A rename into another series moves the defaults, copies them while another volume
 follows them, keeps the new series' own, and a book that followed its series keeps the values it had in force. On the
 real stores and pipeline, with fake OCR and translator; names invented."""
@@ -370,9 +370,9 @@ def test_stand_in_annotations_without_a_series_still_work(hidden_root, no_placin
     assert applied == [{"text_scale": 1.1}]
 
 
-# ------------------------------------------------------------------ the Page menu's Use these areas for the series
+# ------------------------------------------------------------------ Edit's Use these areas for the series
 class _Window(book_areas.AreaMixin):
-    """The window's part that the Page menu's entry uses: the pipeline, the Book box, the status line."""
+    """The window's part that Edit's entry uses: the pipeline, the Book box, the status line."""
 
     def __init__(self, ann, book=None):
         self.saved = 0

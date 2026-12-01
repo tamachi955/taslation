@@ -1,4 +1,4 @@
-"""The small questions translator mode's Page menu asks about the selected regions, one or several (`ui.selection`):
+"""The small questions Format and Edit ask about the selected regions, one or several (`ui.selection`):
 the kind of text they hold (`KindDialog`, the region editor's Kind list), a fixed text size or the size that fits
 (`SizeDialog`, the editor's Size), and their place in the page's reading order (`PlaceDialog`). Each is modal over
 the window and centred on it, with OK (also Return) and Cancel (also Esc and the close box); ``answer`` stays None

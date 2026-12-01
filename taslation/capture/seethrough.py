@@ -1424,34 +1424,39 @@ class SeeThrough:
         return out
 
     def set_add_key(self, wanted: bool) -> None:
-        """Whether the Insert key adds a text area (``Settings.add_area_key``, with TASlation's own window hidden): the
-        key held while the viewer is in front (`_key_tick`); not *wanted*, it is let go of at the next look."""
+        """Whether the key of Add a place to translate (Insert at first: `set_key_specs`) adds a text area
+        (``Settings.add_area_key``, with TASlation's own window hidden): the key held while the viewer is in front
+        (`_key_tick`); not *wanted*, it is let go of at the next look."""
         if bool(wanted) != self._key_wanted:
             self._key_wanted = bool(wanted)
             self._poke()
 
     def key_held(self) -> bool:
-        """Whether the Insert key is TASlation's now (held as the hot key: the viewer in front)."""
+        """Whether the key of Add a place to translate is TASlation's now (held as the hot key: the viewer in front)."""
         return self._key_held
 
     def take_keys(self) -> list[float]:
-        """The presses of the Insert key since the last call (when each came), the oldest first."""
+        """The presses of the key of Add a place to translate since the last call (when each came), the oldest
+        first."""
         return _taken(self._keys)
 
     def set_delete_key(self, wanted: bool) -> None:
-        """Whether the Delete key drops the region chosen (the Tk thread's: editing with a region chosen, no editor
-        open, `ui.see_edit.delete_wanted`): the key held while the viewer is in front (`_key_tick`); not *wanted*, it
-        is let go of at the next look, so that the viewer has its own Delete at all other times."""
+        """Whether the key of Drop the chosen regions (Delete at first) drops the region chosen (the Tk thread's:
+        editing with a region chosen, no editor open, `ui.see_edit.delete_wanted`): the key held while the viewer is in
+        front (`_key_tick`); not *wanted*, it is let go of at the next look, so that the viewer has its own key at all
+        other times."""
         if bool(wanted) != self._del_wanted:
             self._del_wanted = bool(wanted)
             self._poke()
 
     def delete_held(self) -> bool:
-        """Whether the Delete key is TASlation's now (held as the hot key: a region chosen, the viewer in front)."""
+        """Whether the key of Drop the chosen regions is TASlation's now (held as the hot key: a region chosen, the
+        viewer in front)."""
         return self._del_held
 
     def take_deletes(self) -> list[float]:
-        """The presses of the Delete key since the last call (when each came), the oldest first."""
+        """The presses of the key of Drop the chosen regions since the last call (when each came), the oldest
+        first."""
         return _taken(self._deletes)
 
     def set_key_specs(self, specs: dict[str, tuple[int, int] | None]) -> None:
@@ -1754,7 +1759,7 @@ class SeeThrough:
             self._place_panes(panes, origin, size, pane_why)
         self._right_plates(pointer, panes, held)
         self._edit_held()
-        if not on:  # (the left pane's Lettering switched off, another tab on show: the lettering hidden, the side
+        if not on:  # (the left pane's Show translation off, another tab on show: the lettering hidden, the side
             self._last_look = None  # panes as they are)
             self._unhover()
             self._marks_live = None
@@ -1943,12 +1948,12 @@ class SeeThrough:
         self._note(name + "_failed", error=int(error))
         if name == "key" and not self._key_logged:
             self._key_logged = True
-            log.info("the Insert key could not be taken for Add a place to translate (Windows error %s; another "
-                     "program may hold it): Edit > Add a place to translate still works", error)
+            log.info("the key of Add a place to translate could not be taken (Windows error %s; another program may "
+                     "hold it): Edit > Add a place to translate still works", error)
         elif name == "delete" and not self._del_logged:
             self._del_logged = True
-            log.info("the Delete key could not be taken for the region chosen (Windows error %s; another program "
-                     "may hold it): Edit > Drop the chosen regions still works", error)
+            log.info("the key of Drop the chosen regions could not be taken (Windows error %s; another program may "
+                     "hold it): Edit > Drop the chosen regions still works", error)
         elif name in ACTION_IDS and name not in self._acts_logged:
             self._acts_logged.add(name)
             log.info("the key of %s could not be taken (Windows error %s; another program may hold it): the left "

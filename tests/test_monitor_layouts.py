@@ -446,8 +446,8 @@ def test_the_side_panes_stay_inside_the_viewer_s_window(name: str, place: Place,
                 box = ui.pane_on_screen(placed, (client[0], client[1]))
                 if placed is not None and "mostly past" not in place.label:
                     assert box == placed  # (on the screen whole: shown where `panes.place` put it)
-                if box is None:  # (no room beside the page, or partly off the screen: hidden, the Menu from there)
-                    continue
+                if box is None:  # (no room beside the page, or partly off the screen: hidden, the taskbar button's
+                    continue  # menu from there)
                 assert _inside(box, (0, 0, *size)) and not _meet(box, step.page)
                 on_screen = (client[0] + box[0], client[1] + box[1], client[0] + box[2], client[1] + box[3])
                 corners = ((on_screen[0], on_screen[1]), (on_screen[2] - 1, on_screen[3] - 1))

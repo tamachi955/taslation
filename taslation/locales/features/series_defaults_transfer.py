@@ -1,6 +1,6 @@
-"""The window's strings for a series' defaults (`annotations.SeriesDefaults`) beyond Book settings: what the Saved
-translations dialog says of them after an export and an import (`ui.dialogs.caches`), the import review's choice where
-the defaults here differ from the file's (`ui.dialogs.import_review`), and the tip of Page > Use these areas for the
+"""The window's strings for a series' defaults (`annotations.SeriesDefaults`) beyond Book settings: what the Translation
+bookshelf says of them after an export and an import (`ui.dialogs.caches`), the import review's choice where
+the defaults here differ from the file's (`ui.dialogs.import_review`), and the tip of Edit > Use these areas for the
 series (`ui.book_areas`; the entry's label is Book settings' button, in `series_defaults`). Terms as those dialogs have
 them: the series' defaults ja 「シリーズの既定値」, de „Vorgaben der Serie“, fr « valeurs par défaut de la série »; the
 areas ja 「範囲」, de „Stellen“, fr « emplacements »; "Keep mine" / "Take the file's" as the review's other choices.

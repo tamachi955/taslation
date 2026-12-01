@@ -35,12 +35,9 @@ JA: dict[str, str] = {
     # toolbar
     "Viewer:": "ビューア:",
     "To:": "翻訳先:",
-    "Set area...": "範囲設定...",
     "Clear area": "範囲解除",
     "Show original": "原文を表示",
-    "Saved translations...": "保存した翻訳...",
     "Reader": "読者",
-    "Series sheet...": "シリーズ設定...",
     "Reading order": "読み順",
     "Finish order": "読み順を確定",
     "Skip page": "このページを除外",
@@ -93,7 +90,6 @@ JA: dict[str, str] = {
     "Translation (what is drawn in the region):": "訳文（領域に描かれる文字）:",
     "Drop this region": "この領域を削除",
     # series sheet dialog
-    "Series sheet - {series} [{language}]": "シリーズ設定 - {series} [{language}]",
     "Facts the model is told before translating: names and terms with their renderings, who the characters are and how they talk, and how the series should read. Never lines of the book.":
         "翻訳前にモデルへ伝える前提情報: 名前・用語とその表記、登場人物と話し方、作品の読み味。本文の台詞は入れません。",
     "File: {path}": "ファイル: {path}",
@@ -156,8 +152,6 @@ JA: dict[str, str] = {
     "(font family per kind; empty = the lettering font above)": "（種別ごとのフォントファミリー。空欄 = 上の描画フォント）",
     "Note to the reader (a pun, a reference the translation cannot carry):": "読者への訳注（訳文に乗せきれない言葉遊びや文化参照）:",
     "Notes for the reader: ": "読者への訳注: ",
-    "Review...": "レビュー...",
-    "Review this page": "このページのレビュー",
     "Regions flagged for a look, untranslated, or with a note for the reader. Double-click one to edit it.": "要確認の印が付いた領域、未訳の領域、読者への訳注がある領域です。ダブルクリックで編集します。",
     "Region": "領域",
     "Why": "理由",

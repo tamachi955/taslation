@@ -2,7 +2,7 @@
 (`seethrough.Marks`, `edit_grip`, `edit_drag`, `edit_compose`), the see-through window taking the mouse over the
 regions' boxes only and what a press there does (`capture.seethrough.SeeThrough`'s Edit, with a fake user32), the Tk
 side acting on it (`see_edit.act`), the editor beside the region (`editor_place`, Show original), the left pane's
-switch and the Menu's entries while it is on. Synthetic pages and fake windows only; nothing is sent to another
+switch and Edit's entries while it is on. Synthetic pages and fake windows only; nothing is sent to another
 program and the pointer is never moved."""
 
 from __future__ import annotations

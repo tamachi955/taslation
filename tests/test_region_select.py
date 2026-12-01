@@ -1,6 +1,6 @@
 """Several regions selected at once in translator mode: Shift+click adds or takes out one, a Shift+drag rubber band
-adds those inside it, and with several selected a drag, Drop the chosen regions, Text direction, Paste format and the
-Menu's Page > Set kind... and Set text size... act on all of them, each one change that Undo takes back (selecting
+adds those inside it, and with several selected a drag, Drop the chosen regions, Text direction, Paste format and
+Format > Set kind... and Set text size... act on all of them, each one change that Undo takes back (selecting
 them all again); Esc and a plain click select one or none again. The pointer on the hidden canvas with what it starts
 recorded, the changes on the real pipeline and stores; the geometry; the two questions; every line in every
 language."""
@@ -206,7 +206,7 @@ def test_a_turned_region_among_several_is_framed_turned_without_handles(page3):
 # ------------------------------------------------------------------ on the real pipeline: one change each
 class Group(Rotating):
     """`test_translator_mode.Rotating` (the pointer on the real pipeline) with the selection of several, its changes
-    and the Page menu's questions."""
+    and the questions of Format and Edit."""
 
     _also_chosen = ()
     _toggle_chosen = app_mod.App._toggle_chosen

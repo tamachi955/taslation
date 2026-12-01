@@ -5,13 +5,6 @@ say, and the note on the keys of the file this version does not know; Copy detai
 error boxes: `ui.copy_details`)."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    # ------------------------------------------------------------------ the menu
-    "Settings...": {
-        "ja": "設定...", "es": "Ajustes...", "pt": "Configurações...", "fr": "Réglages...", "de": "Einstellungen...",
-        "it": "Impostazioni...", "nl": "Instellingen...", "pl": "Ustawienia...", "ru": "Настройки...",
-        "tr": "Ayarlar...", "id": "Pengaturan...", "vi": "Cài đặt...", "zh": "设置...", "zh-tw": "設定...",
-        "ko": "설정...", "th": "การตั้งค่า...",
-    },
     # ------------------------------------------------------------------ the dialog
     "Settings": {
         "ja": "設定", "es": "Ajustes", "pt": "Configurações", "fr": "Réglages", "de": "Einstellungen",
@@ -746,35 +739,44 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "뷰어 페이지 오른쪽의 창: 마지막으로 포인터 아래에 있던 말풍선(그 일본어 원문과 번역, 복사하거나 모델에 다시 물을 수 있음), TASlation이 하고 있는 일, 표시 중인 페이지의 진행, 넘긴 페이지. 끄면: 이 중 아무것도 표시하지 않습니다. 보기 > 표시기로도 켜고 끕니다.",
         "th": "แผงทางขวาของหน้าในโปรแกรมอ่าน: ลูกโป่งคำพูดที่อยู่ใต้ตัวชี้ล่าสุด (ภาษาญี่ปุ่นและคำแปลของมัน เพื่อคัดลอกหรือถามโมเดลใหม่) สิ่งที่ TASlation กำลังทำ หน้าที่แสดงอยู่ไปถึงไหน หน้าที่พลิกผ่าน ปิด: ไม่แสดงสิ่งเหล่านี้ ใช้ มุมมอง > ตัวบ่งชี้ ได้ด้วย",
     },
-    # the Insert key's row (``add_area_key``; the key named as keyboards print it: de Einfg, fr Inser, it Ins) and
-    # Start in Reader mode (``role``; Reader mode as the left pane's switch names it). Machine-translated; no native
-    # review.
-    "Insert adds a text area": {
-        "ja": "Insert キーで文字の領域を追加", "es": "Insert añade un área de texto",
-        "pt": "Insert adiciona uma área de texto", "fr": "Inser ajoute une zone de texte",
-        "de": "Einfg fügt einen Textbereich hinzu", "it": "Ins aggiunge un'area di testo",
-        "nl": "Insert voegt een tekstgebied toe", "pl": "Insert dodaje obszar tekstu",
-        "ru": "Insert добавляет область текста", "tr": "Insert bir metin bölgesi ekler",
-        "id": "Insert menambah wilayah teks", "vi": "Phím Insert thêm vùng chữ", "zh": "按 Insert 添加文字区域",
-        "zh-tw": "按 Insert 新增文字區域", "ko": "Insert 키로 텍스트 영역 추가", "th": "ปุ่ม Insert เพิ่มกรอบข้อความ",
+    # the row of the key of Add a place to translate (``add_area_key``: whichever key the reader gave it in Tools >
+    # Shortcut keys..., Insert at first - named as keyboards print it: de Einfg, fr Inser, it Ins) and Start in
+    # Reader mode (``role``; Reader mode as the left pane's switch names it). Machine-translated; no native review.
+    "The key that adds a place to translate": {
+        "ja": "キーで翻訳する箇所を追加",
+        "es": "La tecla que añade un lugar para traducir",
+        "pt": "A tecla que adiciona um local para traduzir",
+        "fr": "La touche qui ajoute un endroit à traduire",
+        "de": "Die Taste, die eine Stelle zum Übersetzen hinzufügt",
+        "it": "Il tasto che aggiunge un punto da tradurre",
+        "nl": "De toets die een plek om te vertalen toevoegt",
+        "pl": "Klawisz dodający miejsce do przetłumaczenia",
+        "ru": "Клавиша, добавляющая место для перевода",
+        "tr": "Çevrilecek yer ekleyen tuş",
+        "id": "Tombol yang menambahkan bagian untuk diterjemahkan",
+        "vi": "Phím thêm chỗ cần dịch",
+        "zh": "用按键添加要翻译的位置",
+        "zh-tw": "用按鍵新增要翻譯的位置",
+        "ko": "키로 번역할 곳 추가",
+        "th": "ปุ่มที่เพิ่มจุดที่จะแปล",
     },
-    "While the viewer is in front, the Insert key starts adding a text area, as Edit > Add a place to translate does; Insert again gives it up. Off: Insert stays the viewer's. Tools > Shortcut keys... gives it another key and lists TASlation's other keys.": {
-        "ja": "ビューアが前面にあるあいだ、Insert キーで、「編集」>「翻訳する箇所を追加」と同じように文字の領域の追加を始めます。もう一度 Insert を押すと取りやめます。オフ: Insert はビューアのものになります。「ツール」>「ショートカットキー...」で別のキーにでき、TASlation のほかのキーも一覧できます。",
-        "es": "Mientras el visor está delante, la tecla Insert empieza a añadir un área de texto, como Edición > Añadir un lugar para traducir; Insert otra vez lo cancela. Desactivado: Insert queda para el visor. Herramientas > Atajos de teclado... le da otra tecla y muestra las demás teclas de TASlation.",
-        "pt": "Enquanto o visualizador está à frente, a tecla Insert começa a adicionar uma área de texto, como Editar > Adicionar um local para traduzir; Insert de novo desiste. Desligado: o Insert fica com o visualizador. Ferramentas > Teclas de atalho... dá a ela outra tecla e mostra as outras teclas do TASlation.",
-        "fr": "Tant que la visionneuse est au premier plan, la touche Inser commence l'ajout d'une zone de texte, comme Édition > Ajouter un endroit à traduire ; Inser à nouveau y renonce. Désactivé : Inser reste à la visionneuse. Outils > Raccourcis clavier... lui donne une autre touche et liste les autres touches de TASlation.",
-        "de": "Solange der Viewer vorn ist, beginnt die Taste Einfg das Hinzufügen eines Textbereichs, wie Bearbeiten > Stelle zum Übersetzen hinzufügen; erneut Einfg bricht ab. Aus: Einfg bleibt beim Viewer. Extras > Tastenkürzel... gibt ihr eine andere Taste und listet die übrigen Tasten von TASlation auf.",
-        "it": "Mentre il visualizzatore è in primo piano, il tasto Ins avvia l'aggiunta di un'area di testo, come Modifica > Aggiungi un punto da tradurre; di nuovo Ins annulla. Disattivato: Ins resta al visualizzatore. Strumenti > Scorciatoie da tastiera... gli assegna un altro tasto ed elenca gli altri tasti di TASlation.",
-        "nl": "Zolang de viewer vooraan staat, begint de Insert-toets een tekstgebied toe te voegen, zoals Bewerken > Plek om te vertalen toevoegen; nogmaals Insert ziet ervan af. Uit: Insert blijft van de viewer. Extra > Sneltoetsen... geeft hem een andere toets en toont de andere toetsen van TASlation.",
-        "pl": "Gdy czytnik jest na wierzchu, klawisz Insert zaczyna dodawanie obszaru tekstu, jak Edycja > Dodaj miejsce do przetłumaczenia; ponowny Insert rezygnuje. Wyłączone: Insert zostaje dla czytnika. Narzędzia > Skróty klawiszowe... przypisuje mu inny klawisz i wyświetla pozostałe klawisze TASlation.",
-        "ru": "Пока просмотрщик впереди, клавиша Insert начинает добавление области текста, как «Правка» > «Добавить место для перевода»; повторный Insert отменяет. Выкл.: Insert остаётся просмотрщику. «Сервис» > «Сочетания клавиш...» назначает ей другую клавишу и показывает остальные клавиши TASlation.",
-        "tr": "Görüntüleyici öndeyken Insert tuşu, Düzen > Çevrilecek yer ekle gibi bir metin bölgesi eklemeye başlar; yeniden Insert vazgeçer. Kapalı: Insert görüntüleyicide kalır. Araçlar > Klavye kısayolları... ona başka bir tuş verir ve TASlation'ın diğer tuşlarını listeler.",
-        "id": "Selama penampil berada di depan, tombol Insert mulai menambah wilayah teks, seperti Edit > Tambahkan bagian untuk diterjemahkan; Insert lagi membatalkannya. Mati: Insert tetap milik penampil. Alat > Tombol pintasan... memberinya tombol lain dan menampilkan tombol TASlation lainnya.",
-        "vi": "Khi trình xem ở phía trước, phím Insert bắt đầu thêm vùng chữ, giống Chỉnh sửa > Thêm chỗ cần dịch; bấm Insert lần nữa thì bỏ qua. Tắt: Insert vẫn thuộc về trình xem. Công cụ > Phím tắt... đổi sang phím khác và liệt kê các phím khác của TASlation.",
-        "zh": "查看器在前台时，按 Insert 键会像“编辑 > 添加要翻译的位置”一样开始添加文字区域；再按一次 Insert 则放弃。关闭：Insert 键留给查看器。“工具 > 快捷键...”可将其改为其他按键，并列出 TASlation 的其他按键。",
-        "zh-tw": "檢視器在前景時，按 Insert 鍵會像「編輯 > 新增要翻譯的位置」一樣開始新增文字區域；再按一次 Insert 則放棄。關閉：Insert 鍵留給檢視器。「工具 > 快速鍵...」可將其改為其他按鍵，並列出 TASlation 的其他按鍵。",
-        "ko": "뷰어가 앞에 있는 동안 Insert 키를 누르면 편집 > 번역할 곳 추가처럼 텍스트 영역 추가를 시작합니다. Insert를 다시 누르면 그만둡니다. 끄면: Insert는 뷰어가 받습니다. 도구 > 바로 가기 키...에서 다른 키로 바꿀 수 있고, TASlation의 다른 키도 볼 수 있습니다.",
-        "th": "ขณะที่โปรแกรมอ่านอยู่ด้านหน้า ปุ่ม Insert จะเริ่มเพิ่มกรอบข้อความ เหมือน แก้ไข > เพิ่มจุดที่จะแปล กด Insert อีกครั้งเพื่อยกเลิก ปิด: Insert จะเป็นของโปรแกรมอ่าน เครื่องมือ > ปุ่มลัด... เปลี่ยนเป็นปุ่มอื่นได้ และแสดงปุ่มอื่นๆ ของ TASlation",
+    "While the viewer is in front, this key (Insert at first) starts adding a text area, as Edit > Add a place to translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut keys... gives it another key and lists TASlation's other keys.": {
+        "ja": "ビューアが前面にあるあいだ、このキー（最初は Insert キー）で、「編集」>「翻訳する箇所を追加」と同じように文字の領域の追加を始めます。もう一度そのキーを押すと取りやめます。オフ: そのキーはビューアのものになります。「ツール」>「ショートカットキー...」で別のキーにでき、TASlation のほかのキーも一覧できます。",
+        "es": "Mientras el visor está delante, esta tecla (Insert al principio) empieza a añadir un área de texto, como Edición > Añadir un lugar para traducir; la misma tecla otra vez lo cancela. Desactivado: la tecla queda para el visor. Herramientas > Atajos de teclado... le da otra tecla y muestra las demás teclas de TASlation.",
+        "pt": "Enquanto o visualizador está à frente, esta tecla (Insert no início) começa a adicionar uma área de texto, como Editar > Adicionar um local para traduzir; a mesma tecla de novo desiste. Desligado: a tecla fica com o visualizador. Ferramentas > Teclas de atalho... dá a ela outra tecla e mostra as outras teclas do TASlation.",
+        "fr": "Tant que la visionneuse est au premier plan, cette touche (Inser au départ) commence l'ajout d'une zone de texte, comme Édition > Ajouter un endroit à traduire ; la même touche à nouveau y renonce. Désactivé : la touche reste à la visionneuse. Outils > Raccourcis clavier... lui donne une autre touche et liste les autres touches de TASlation.",
+        "de": "Solange der Viewer vorn ist, beginnt diese Taste (zu Beginn Einfg) das Hinzufügen eines Textbereichs, wie Bearbeiten > Stelle zum Übersetzen hinzufügen; dieselbe Taste erneut bricht ab. Aus: Die Taste bleibt beim Viewer. Extras > Tastenkürzel... gibt ihr eine andere Taste und listet die übrigen Tasten von TASlation auf.",
+        "it": "Mentre il visualizzatore è in primo piano, questo tasto (all'inizio Ins) avvia l'aggiunta di un'area di testo, come Modifica > Aggiungi un punto da tradurre; di nuovo lo stesso tasto annulla. Disattivato: il tasto resta al visualizzatore. Strumenti > Scorciatoie da tastiera... gli assegna un altro tasto ed elenca gli altri tasti di TASlation.",
+        "nl": "Zolang de viewer vooraan staat, begint deze toets (eerst Insert) een tekstgebied toe te voegen, zoals Bewerken > Plek om te vertalen toevoegen; nogmaals dezelfde toets ziet ervan af. Uit: de toets blijft van de viewer. Extra > Sneltoetsen... geeft hem een andere toets en toont de andere toetsen van TASlation.",
+        "pl": "Gdy czytnik jest na wierzchu, ten klawisz (na początku Insert) zaczyna dodawanie obszaru tekstu, jak Edycja > Dodaj miejsce do przetłumaczenia; ponowne naciśnięcie rezygnuje. Wyłączone: klawisz zostaje dla czytnika. Narzędzia > Skróty klawiszowe... przypisuje mu inny klawisz i wyświetla pozostałe klawisze TASlation.",
+        "ru": "Пока просмотрщик впереди, эта клавиша (сначала Insert) начинает добавление области текста, как «Правка» > «Добавить место для перевода»; повторное нажатие отменяет. Выкл.: клавиша остаётся просмотрщику. «Сервис» > «Сочетания клавиш...» назначает ей другую клавишу и показывает остальные клавиши TASlation.",
+        "tr": "Görüntüleyici öndeyken bu tuş (başta Insert), Düzen > Çevrilecek yer ekle gibi bir metin bölgesi eklemeye başlar; aynı tuşa yeniden basmak vazgeçer. Kapalı: tuş görüntüleyicide kalır. Araçlar > Klavye kısayolları... ona başka bir tuş verir ve TASlation'ın diğer tuşlarını listeler.",
+        "id": "Selama penampil berada di depan, tombol ini (awalnya Insert) mulai menambah wilayah teks, seperti Edit > Tambahkan bagian untuk diterjemahkan; tombol yang sama lagi membatalkannya. Mati: tombol itu tetap milik penampil. Alat > Tombol pintasan... memberinya tombol lain dan menampilkan tombol TASlation lainnya.",
+        "vi": "Khi trình xem ở phía trước, phím này (ban đầu là Insert) bắt đầu thêm vùng chữ, giống Chỉnh sửa > Thêm chỗ cần dịch; bấm phím đó lần nữa thì bỏ qua. Tắt: phím đó vẫn thuộc về trình xem. Công cụ > Phím tắt... đổi sang phím khác và liệt kê các phím khác của TASlation.",
+        "zh": "查看器在前台时，按此键（最初为 Insert）会像“编辑 > 添加要翻译的位置”一样开始添加文字区域；再按一次则放弃。关闭：该键留给查看器。“工具 > 快捷键...”可将其改为其他按键，并列出 TASlation 的其他按键。",
+        "zh-tw": "檢視器在前景時，按此鍵（最初為 Insert）會像「編輯 > 新增要翻譯的位置」一樣開始新增文字區域；再按一次則放棄。關閉：該鍵留給檢視器。「工具 > 快速鍵...」可將其改為其他按鍵，並列出 TASlation 的其他按鍵。",
+        "ko": "뷰어가 앞에 있는 동안 이 키(처음에는 Insert)를 누르면 편집 > 번역할 곳 추가처럼 텍스트 영역 추가를 시작합니다. 다시 누르면 그만둡니다. 끄면: 그 키는 뷰어가 받습니다. 도구 > 바로 가기 키...에서 다른 키로 바꿀 수 있고, TASlation의 다른 키도 볼 수 있습니다.",
+        "th": "ขณะที่โปรแกรมอ่านอยู่ด้านหน้า ปุ่มนี้ (ตอนแรกคือ Insert) จะเริ่มเพิ่มกรอบข้อความ เหมือน แก้ไข > เพิ่มจุดที่จะแปล กดปุ่มเดิมอีกครั้งเพื่อยกเลิก ปิด: ปุ่มนั้นจะเป็นของโปรแกรมอ่าน เครื่องมือ > ปุ่มลัด... เปลี่ยนเป็นปุ่มอื่นได้ และแสดงปุ่มอื่นๆ ของ TASlation",
     },
     "Start in Reader mode": {
         "ja": "読者モードで始める", "es": "Empezar en el modo lector", "pt": "Começar no modo leitor",

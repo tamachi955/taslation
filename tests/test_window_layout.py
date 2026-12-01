@@ -2,7 +2,7 @@
 dialogs share) that flows into rows in every language, comboboxes as wide as their entries, the target languages in
 the window's language, the status line said again after a language switch, the window's first size, the page panel
 found in the viewer's frames, the hidden canvas keeping the page on show without drawing it, readable labels and
-handles, the Menu's Use these areas for the series greyed until it can act, the Caches, notice, passphrase and region
+handles, Edit's Use these areas for the series greyed until it can act, the Caches, notice, passphrase and region
 dialogs, the icon. Parts of the App are borrowed onto stand-ins on the shared hidden root (never mapped)."""
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ def test_use_these_areas_for_the_series_is_greyed_until_the_book_has_a_series(hi
                  "paste_format_on_kind", "copy_region", "paste_region", "_drop_chosen", "ignore_area_everywhere",
                  "use_areas_for_series_now"):
         setattr(w, name, w._noop)
-    assert _edit_menu(hidden_root, w) == "disabled"  # no book read yet (the Menu is built as it opens)
+    assert _edit_menu(hidden_root, w) == "disabled"  # no book read yet (the menu is built as it opens)
     w.pipeline, w.busy = SimpleNamespace(annotations=SimpleNamespace(can_share=True, book="Lantern Quay 2")), False
     w.book_var.set("Lantern Quay 2")
     assert _edit_menu(hidden_root, w) == "normal"

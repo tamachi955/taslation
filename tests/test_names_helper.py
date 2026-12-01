@@ -1,5 +1,5 @@
 """The window's side of the name helper (`ui.name_check`, `ui.dialogs.names`): what the pages read found kept for its
-book and offered on the band and in the Menu; a rendering chosen changes the name's other lines through the replace
+book and offered on the band and in Review; a rendering chosen changes the name's other lines through the replace
 machinery (one step: the dialog's Take back and Ctrl+Z take it back) and goes to the series sheet, which Take back
 gives back as it was; the dialog lists the renderings and says what Apply changes. Synthetic lines only."""
 from __future__ import annotations

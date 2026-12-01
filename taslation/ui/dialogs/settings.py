@@ -12,7 +12,8 @@ the line turned 90 degrees, narrower letters, hyphens and running over the bubbl
 the order tried, moved with the arrows beside it - with the smallest size under them), "appearance" (View >
 Appearance...: the dialogs' text size - `ui_scale`, `ui.scaling` - and colours - `theme`, `ui.theme`: as Windows is
 set, light or dark, said to wait while Windows' high contrast is on -, and the rows of the section "window": the
-indicators and the delay under the pointer, the Insert key, the start in Reader mode, reusing short lines) and
+indicators and the delay under the pointer, the key of Add a place to translate, the start in Reader mode, reusing
+short lines) and
 "system" (Tools > System...: what each stage of a page runs on and with which models, `system_page.SystemPage`,
 looked at when first shown; what a start short of GPU memory does, ``gpu_short``; whether the window looks for a new
 version at its start, ``update_check``). With no part (None) it has them all, as one dialog had them before the
@@ -102,9 +103,11 @@ class SettingRow:
 SEE_INDICATORS_TIP = ("The pane at the right of the viewer's page: the bubble last under the pointer (its Japanese "
                       "and its translation, to copy or to ask the model again), what TASlation is doing, how far the "
                       "page on show is, the pages turned past. Off: none of these. Also View > Indicators.")
-ADD_KEY_TIP = ("While the viewer is in front, the Insert key starts adding a text area, as Edit > Add a place to "
-               "translate does; Insert again gives it up. Off: Insert stays the viewer's. Tools > Shortcut keys... "
-               "gives it another key and lists TASlation's other keys.")
+# (``add_area_key``: the key of Add a place to translate, whichever the reader gave it in Tools > Shortcut keys...)
+ADD_KEY_LABEL = "The key that adds a place to translate"
+ADD_KEY_TIP = ("While the viewer is in front, this key (Insert at first) starts adding a text area, as Edit > Add a "
+               "place to translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut "
+               "keys... gives it another key and lists TASlation's other keys.")
 START_READER_TIP = ("TASlation starts in Reader mode, every click going to the viewer, for a book you have not "
                     "switched Reader mode on or off for; a book keeps the choice you made for it. Off: it starts "
                     "editing, the page's bubbles taking the mouse and the viewer the keys. From the next start.")
@@ -115,7 +118,7 @@ EXTRA_ROWS: tuple[SettingRow, ...] = (
                "Where the original letters part of a bubble larger than the rest, that part is looked for in the translation (one or two short requests beside the page's; the words never change) and lettered larger too, where the bubble holds both sizes. Off: every translation at one size.",
                section="lettering", page=True),
     SettingRow("see_through_indicators", "Indicators at the right of the viewer", SEE_INDICATORS_TIP),
-    SettingRow("add_area_key", "Insert adds a text area", ADD_KEY_TIP),
+    SettingRow("add_area_key", ADD_KEY_LABEL, ADD_KEY_TIP),
     SettingRow("role", "Start in Reader mode", START_READER_TIP, values=("translator", "reader")),
 )
 FIELDS = frozenset(f.name for f in fields(Settings))

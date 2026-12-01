@@ -159,7 +159,7 @@ def test_a_step_is_ready_once_done_at_rest_and_toured(monkeypatch):
     assert tour.started == ["m1"] and results[-1] is True and results.index(True) == 2
     assert run.ready("m1", True)  # (toured once)
     assert tour.started == ["m1"]
-    app._see_pane_memo = {"left": (None, None, None)}  # (no room for the left pane: the taskbar button's Menu, once)
+    app._see_pane_memo = {"left": (None, None, None)}  # (no room for the left pane: the taskbar button's menu, once)
     run.done_at = 100.0
     results = [run.ready("r4", True) for _ in range(4)]
     assert tour.started == ["m1", "r4"] and results == [False, False, True, True]

@@ -1,5 +1,5 @@
 """An area ignored on every page of the book - a watermark, a page number, a banner (`annotations.BookArea`, kept in
-the book's annotations): Page > Ignore this area on all pages of this book makes one of the selected region's place
+the book's annotations): Edit > Ignore this area on all pages of this book makes one of the selected region's place
 (`AreaMixin.ignore_area_everywhere`), and a region dropped at a place where one was dropped on another page of the book
 before brings the same question once the drop is stored (`_offer_ignore_everywhere`; a "no" is not asked again in the
 window). Adding one is one change across the book (`BookAreas`, a `history.BookStep` of kind "areas") that Ctrl+Z
@@ -8,7 +8,7 @@ Detection leaves out what lies mostly inside an area (`Pipeline._annotate`), on 
 past alike; Book settings lists the areas and removes one, with its Undo (`dialogs.book_settings`). Nothing of a page
 is kept: an area is four numbers, a side and the page's shape.
 
-Book settings' Use these areas for the series (`use_areas_for_series`), and the Page menu's entry of that name
+Book settings' Use these areas for the series (`use_areas_for_series`), and Edit's entry of that name
 (`AreaMixin.use_areas_for_series_now`, greyed while the book has no series: `series_areas_ready`), keep the areas in
 force for the book as its series' areas (`annotations.SeriesDefaults`), which a new volume of the series starts with.
 An area is in the page's own terms (0..1 of its width and height, the page cropped to its ink as within one volume)
@@ -131,11 +131,11 @@ def _save_error(pipeline: Any) -> str:
 
 
 class AreaMixin:
-    """The areas ignored on every page of the book, from translator mode, and the Page menu's Use these areas for the
+    """The areas ignored on every page of the book, from translator mode, and Edit's Use these areas for the
     series. A part of `app.App`."""
 
     def series_areas_ready(self) -> bool:
-        """Whether Page > Use these areas for the series can act now: the book in the Book box is the one whose
+        """Whether Edit > Use these areas for the series can act now: the book in the Book box is the one whose
         annotations the window holds, it has a series (`BookAnnotations.can_share`: its name has a volume), and no job
         is on."""
         annotations = getattr(getattr(self, "pipeline", None), "annotations", None)
@@ -147,7 +147,7 @@ class AreaMixin:
         return not getattr(self, "busy", False)
 
     def _sync_series_areas_entry(self) -> None:
-        """The window's Page menu's Use these areas for the series greyed unless it can act (`series_areas_ready`):
+        """The former Page menu's Use these areas for the series greyed unless it can act (`series_areas_ready`):
         when the menu opens (its postcommand). Nothing calls it now: Edit is built afresh each time it opens, its
         entry's state read then (`groups.edit_entries`)."""
         entry = getattr(self, "_series_areas_entry", None)
@@ -160,7 +160,7 @@ class AreaMixin:
             pass
 
     def use_areas_for_series_now(self) -> None:
-        """Page > Use these areas for the series: the areas in force for the book kept as its series' areas, as Book
+        """Edit > Use these areas for the series: the areas in force for the book kept as its series' areas, as Book
         settings' button keeps them (`use_areas_for_series`); the status line says what was saved, or why it was not.
         Nothing on the page changes. Only while the entry can act (`series_areas_ready`)."""
         if not self.series_areas_ready():
@@ -173,7 +173,7 @@ class AreaMixin:
         self.say(key, **values)
 
     def ignore_area_everywhere(self) -> None:
-        """Page > Ignore this area on all pages of this book: the selected region's place (`area_for`) ignored on
+        """Edit > Ignore this area on all pages of this book: the selected region's place (`area_for`) ignored on
         every page from now on, as one change across the book (`_add_book_area`); the page on show is read again, so
         that the region goes."""
         if not self._editing() or self.busy:

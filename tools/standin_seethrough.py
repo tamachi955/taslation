@@ -2236,7 +2236,7 @@ class SeeWatch:
                      "region": ("number", "status", "erase", "dark_kept", "patches", "shown", "history")}
 
     def _make_report(self, app: Any) -> None:
-        """(the Tk thread, `install`'s hook) A report as Menu > Copy a report makes it, and one of the page's first
+        """(the Tk thread, `install`'s hook) A report as File > Copy a report makes it, and one of the page's first
         lettered region as the region editor's button does (without its text), kept in memory: `_digest_report`."""
         from taslation.pipeline import erases
         from taslation.ui import report as rp

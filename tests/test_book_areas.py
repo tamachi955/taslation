@@ -1,7 +1,7 @@
 """An area ignored on all pages of a book (a watermark, a page number, a banner): the area itself (its box grown from
 the dropped region's, what it holds, the pages it applies to, its place in the book's file), detection leaving out
 what lies in it on a page on show and on one read behind the reader alike (a rectangle the reader added stays, a cached
-translation in it is kept but not drawn), translator mode's Page menu entry and the question after a drop at a place
+translation in it is kept but not drawn), Edit's entry and the question after a drop at a place
 dropped on another page before, each one change that Ctrl+Z takes back, and Book settings' list with Remove area and
 its Undo. On the real pipeline and stores; the window's parts are borrowed onto stand-ins whose jobs run at once."""
 

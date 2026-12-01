@@ -1,6 +1,6 @@
 """The page's reading order on the boxes in translator mode: each region's place in a small badge beside it, clear of
 the neighbouring regions and labels, hidden while the order is set by clicks, in reader mode and while ui.json says
-they were turned off; the Menu's Page > Place in reading order... putting the selected regions at one place of the
+they were turned off; Edit > Place in reading order... putting the selected regions at one place of the
 order, each on its own page of a spread (kept so by the next reading), one change that Undo takes back, on the real
 pipeline and stores; every tool's new order (a plate's place, Place in reading order..., Reading order clicked
 through) asking the lines whose context changed alike; its question; every line in every language."""
@@ -152,7 +152,7 @@ def test_a_place_on_the_facing_page_puts_the_region_first_or_last_on_its_own_pag
 
 
 class Ordered(Window):
-    """`test_translator_mode.Window` with Page > Place in reading order... and every new order taken alike (the lines
+    """`test_translator_mode.Window` with Edit > Place in reading order... and every new order taken alike (the lines
     whose context changed asked again)."""
 
     _also_chosen = ()
@@ -241,7 +241,7 @@ def test_a_place_typed_on_a_plate_asks_the_lines_after_it_again_but_the_persons_
 
 @pytest.mark.parametrize("path", ["plate", "menu", "tool"])
 def test_every_tool_s_new_order_asks_the_lines_whose_context_changed_alike(window, monkeypatch, path):
-    """A place typed on a plate, Page > Place in reading order... and the Menu's Reading order clicked through: the
+    """A place typed on a plate, Edit > Place in reading order... and Edit > Reading order clicked through: the
     same order makes the same lines asked again, in the same order, as one "order" change that Undo takes back."""
     w = Ordered(window.pipeline, window.last_result)
     regions, before = w._page_regions(), w.texts()

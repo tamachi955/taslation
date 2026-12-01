@@ -247,15 +247,16 @@ def marks_for(app: Any) -> st.Marks | None:
 
 
 def tick(app: Any, over: Any) -> None:
-    """Every tick: the presses of the Insert key (`toggle_adding`) and what the reader did on the regions acted on
-    (`act`), then the presses of the Delete key (the regions chosen dropped, `delete_wanted`), then the marks as they
-    are now handed to the see-through window (None in Reader mode with no region to be added, or while the page on
-    show is no translated one), whether the whole page takes the mouse (editing: `SeeThrough.set_ground`) and
-    whether the Delete key is wanted now (`SeeThrough.set_delete_key`)."""
+    """Every tick: the presses of the key of Add a place to translate (Insert at first: `toggle_adding`) and what the
+    reader did on the regions acted on (`act`), then the presses of the key of Drop the chosen regions (Delete at
+    first: the regions chosen dropped, `delete_wanted`), then the marks as they are now handed to the see-through
+    window (None in Reader mode with no region to be added, or while the page on show is no translated one), whether
+    the whole page takes the mouse (editing: `SeeThrough.set_ground`) and whether that key is wanted now
+    (`SeeThrough.set_delete_key`)."""
     place_entry_tick(app)
     take_keys = getattr(over, "take_keys", None)
     for _when in (take_keys() if take_keys is not None else ()):
-        seethrough.did(app, "the Insert key")
+        seethrough.did(app, "the key of Add a place to translate")
         toggle_adding(app)
     for event in over.take_edits():
         app._see_edit_seen = max(int(getattr(app, "_see_edit_seen", 0)), int(event.get("press", 0)))
@@ -265,7 +266,7 @@ def tick(app: Any, over: Any) -> None:
             seethrough.log.debug("see-through mode: a press in editing could not be acted on", exc_info=True)
     take_deletes = getattr(over, "take_deletes", None)
     for _when in (take_deletes() if take_deletes is not None else ()):
-        seethrough.did(app, "the Delete key")
+        seethrough.did(app, "the key of Drop the chosen regions")
         if delete_wanted(app):
             app._drop_chosen()
     marks = marks_for(app)

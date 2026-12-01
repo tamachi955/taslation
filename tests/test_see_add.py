@@ -3,8 +3,9 @@
 and the viewer is in front (`_key_tick`, `viewer_in_front`), let go otherwise, a registration that fails counted and
 logged once; a press of it handed to the Tk thread (``WM_HOTKEY``, `take_keys`), which starts or gives up adding; a
 right click while adding gives it up; adding with in Reader mode (marks of no box, the rectangle stored and read);
-Edit's Add a place to translate switch; the two rows of View > Appearance... (Insert adds a text area, Start in Reader
-mode). A fake user32 only: no key is taken from this machine and nothing is sent to another program."""
+Edit's Add a place to translate switch; the two rows of View > Appearance... (The key that adds a place to
+translate, Start in Reader mode). A fake user32 only: no key is taken from this machine and nothing is sent to another
+program."""
 
 from __future__ import annotations
 
@@ -101,7 +102,7 @@ def test_a_registration_that_fails_is_counted_logged_once_and_tried_again_only_a
         keyed.front = True
         see._key_tick(VIEWER)
         assert see.counts["key_failed"] == 2 and len(keyed.calls) == 2
-    lines = [r for r in caplog.records if "Insert key could not be taken" in r.getMessage()]
+    lines = [r for r in caplog.records if "key of Add a place to translate could not be taken" in r.getMessage()]
     assert len(lines) == 1 and "1409" in lines[0].getMessage()
     assert [n["error"] for n in see.notes if n["ev"] == "key_failed"] == [1409, 1409]
     keyed.takes = True
@@ -181,9 +182,10 @@ def test_a_delete_key_held_by_another_program_is_logged_once_and_insert_still_ta
         keyed.front = True
         see._key_tick(VIEWER)
         assert see.counts["delete_failed"] == 2
-    lines = [r for r in caplog.records if "Delete key could not be taken" in r.getMessage()]
-    assert len(lines) == 1 and "1409" in lines[0].getMessage() and "Drop the chosen regions" in lines[0].getMessage()
-    assert not any("Insert key" in r.getMessage() for r in caplog.records)
+    lines = [r for r in caplog.records if "key of Drop the chosen regions could not be taken" in r.getMessage()]
+    assert len(lines) == 1 and "1409" in lines[0].getMessage()
+    assert "Edit > Drop the chosen regions still works" in lines[0].getMessage()
+    assert not any("Add a place to translate could not" in r.getMessage() for r in caplog.records)
     keyed.takes = True
     see.set_add_key(True)
     see._key_tick(VIEWER)
@@ -401,7 +403,7 @@ def test_the_new_words_are_in_every_language_and_name_the_controls_as_the_window
         area = catalog[see_edit.ADD_AREA]
         assert area.lower() in catalog[see_edit.ADDING].lower(), code
         assert catalog["Show translation"].lower() in catalog[see_edit.ADD_NO_LETTERING].lower(), code
-    for english in ("Insert adds a text area", dlg.ADD_KEY_TIP, "Start in Reader mode", dlg.START_READER_TIP):
+    for english in (dlg.ADD_KEY_LABEL, dlg.ADD_KEY_TIP, "Start in Reader mode", dlg.START_READER_TIP):
         assert sorted(settings_texts.TEXTS[english]) == sorted(FEATURE_LANGUAGES), english
     for code in FEATURE_LANGUAGES:
         catalog = CATALOGS[code]

@@ -2,7 +2,7 @@
 region's formatting (`RegionStyle`: font, size, bold and italic, alignment, spacing, slant, text direction, text colour
 and outline) in the window, Ctrl+Shift+V puts it on the regions `_format_targets` names (the selected ones), one
 change that Ctrl+Z takes back however many regions it formats. The region's kind is not part of it: the kind is a
-premise the model is told (set in the region editor), not a formatting. Page > Paste format on every region of
+premise the model is told (set in the region editor), not a formatting. Format > Paste format on every region of
 this kind... puts it on every region of the targets' kinds in the whole book (`book_spots`): the notes of that kind
 in the book's annotations, which hold the kind of every region that has one, and for "(not set)" the bubbles of the
 translated pages in the book's cache; a page never read has no regions yet. That is one change across the book
@@ -36,7 +36,7 @@ FORMAT_PASTED = "Formatting pasted on {n} region(s). Edit > Undo takes it back."
 FORMAT_SAME = "The region already has this formatting."
 SELECT_FIRST = "Select a region first (click it)."
 NO_BOOK = "Could not store the formatting: give the book a name first (File > Series and Volume...)."
-# Page > Paste format on every region of this kind...: the question, its button, and what is said
+# Format > Paste format on every region of this kind...: the question, its button, and what is said
 KIND_QUESTION = ("Put the copied formatting on every region of the kind {kinds} in this book: {n} region(s) on {pages} "
                  "page(s)? Edit > Undo takes it back.")
 KIND_APPLY = "Paste on {n} region(s)"
@@ -51,7 +51,7 @@ NO_REGION_COPIED = "Nothing copied yet: select a region and choose Copy region t
 REGION_THERE = "A region is already there: Paste format puts the copied formatting on it."
 REGION_ELSEWHERE = "The copied region is from a page of another size: paste it on a page laid out alike."
 THERE = 0.5  # a region on the page overlapping the pasted one this much is there already
-# the Page menu's entries said in the status line while the pointer is on them (`app.App._build_menus`)
+# what the former Page menu said in the status line for its entries (that menu went with the groups' menus)
 PAGE_FORMAT_TIPS = (
     "Translator mode: keep the selected region's formatting (font, size, alignment, slant, direction, colours), not "
     "its kind.",
@@ -232,7 +232,7 @@ class FormatMixin:
         return [r for r in chosen_regions(self) if holds(self.last_result, r)]
 
     def copy_format(self) -> None:
-        """Ctrl+Shift+C (Page > Copy format): the selected region's formatting kept for Paste format (its own, or the
+        """Ctrl+Shift+C (Format > Copy format): the selected region's formatting kept for Paste format (its own, or the
         automatic one: pasted, that resets the formatting); not its kind."""
         if not self._editing():
             return
@@ -244,7 +244,7 @@ class FormatMixin:
         self.say(FORMAT_COPIED)
 
     def paste_format(self) -> None:
-        """Ctrl+Shift+V (Page > Paste format): the formatting copied last put on the regions of `_format_targets`."""
+        """Ctrl+Shift+V (Format > Paste format): the formatting copied last put on the regions of `_format_targets`."""
         if not self._editing() or self.busy:
             return
         style = self.format_clip().style
@@ -290,7 +290,7 @@ class FormatMixin:
         self._jobs.put(job)
 
     def paste_format_on_kind(self) -> None:
-        """Page > Paste format on every region of this kind...: the formatting copied last on every region of the
+        """Format > Paste format on every region of this kind...: the formatting copied last on every region of the
         kinds of `_format_targets` in the whole book (`book_spots`), once the reader said yes to how many; one change
         across the book (`BookStyles`)."""
         if not self._editing() or self.busy:
@@ -374,7 +374,7 @@ class FormatMixin:
         self._jobs.put(job)
 
     def copy_region(self) -> None:
-        """Ctrl+C (Page > Copy region): the selected region's box and formatting kept for Paste region."""
+        """Ctrl+C (Edit > Copy region): the selected region's box and formatting kept for Paste region."""
         if not self._editing():
             return
         region, result = self._chosen_region, self.last_result
@@ -386,7 +386,7 @@ class FormatMixin:
         self.say(REGION_COPIED)
 
     def paste_region(self) -> None:
-        """Ctrl+V (Page > Paste region): the region copied last added to the page on show at the same place, with its
+        """Ctrl+V (Edit > Paste region): the region copied last added to the page on show at the same place, with its
         formatting, as a rectangle drawn there (`_add_region`: read and translated anew; Ctrl+Z takes it back). Not on
         a page of another size, nor where a region is already."""
         if not self._editing() or self.busy:

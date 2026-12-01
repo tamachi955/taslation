@@ -75,8 +75,8 @@ INK_TIPS = {"colour": "The colour of the letters. Auto: as the series sheet says
                        "drawing or a tone.",
             "outline_colour": "The colour of the rim. Auto: as the series sheet says for this kind of text, else the "
                               "opposite of the letters."}
-# the formatting copied (Ctrl+Shift+C) and pasted (Ctrl+Shift+V) as a word processor's, shared with the window's
-# Page menu (`formats.FormatClip`)
+# the formatting copied (Ctrl+Shift+C) and pasted (Ctrl+Shift+V) as a word processor's, shared with Format's
+# Copy format and Paste format (`formats.FormatClip`)
 FORMAT_TIPS = {"copy": "Copy the formatting on this bar (Ctrl+Shift+C), to paste it on another region.",
                "paste": "Put the formatting copied last on this bar (Ctrl+Shift+V); Save keeps it."}
 ALIGN_WORDS = {"left": "Left", "center": "Centre", "right": "Right"}

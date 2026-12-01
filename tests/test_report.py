@@ -1,7 +1,7 @@
 """The report a person copies to ask for help (`taslation.ui.report`): numbers and states only - no text of the page,
 no title, no file name of the reader's - unless the person adds one region's text; its sections and keys stay as they
 are; a region's report says why its lettering does not show; the clipboard alone, and the right pane says how many
-lines; the Menu's entries and the region editor's button; the log's warnings and errors counted by kind, without
+lines; File's entries and the region editor's button; the log's warnings and errors counted by kind, without
 their values."""
 
 from __future__ import annotations

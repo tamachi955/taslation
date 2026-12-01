@@ -256,7 +256,7 @@ def test_the_menus_name_the_keys_on_the_page_and_none_other(hidden_root):
     view = accelerators(menu_of(hidden_root, lambda m: groups.build(app, "view", m)))
     button = accelerators(menu_of(hidden_root, lambda m: see_menu.build_button(app, m)))
     assert view["Show translation"] == "F2 (not available)" and button["Translate"] == "Alt+F9"
-    app.settings.add_area_key = False  # (View > Appearance...: Insert does not add a text area)
+    app.settings.add_area_key = False  # (View > Appearance...: its key adds no text area)
     assert accelerators(menu_of(hidden_root, lambda m: groups.build(app, "edit", m)))["Add a place to translate"] == ""
 
 

@@ -135,7 +135,7 @@ class SelectionMixin:
             self.say(SEVERAL, n=count)
 
     def _acting_on(self) -> list[Any]:
-        """The selected regions a command of the Page menu acts on, or none (and the status line says why)."""
+        """The selected regions a command of Edit or Format acts on, or none (and the status line says why)."""
         if not self._editing() or self.busy or self.pipeline is None:
             return []
         if self._ordering is not None:
@@ -281,9 +281,9 @@ class SelectionMixin:
 
         self._jobs.put(job)
 
-    # ------------------------------------------------------------------ the Page menu
+    # ------------------------------------------------------------------ Format's and Edit's entries
     def set_kind_of_selection(self) -> None:
-        """Page > Set kind...: the kind of text of the selected regions, one or several, asked for (`KindDialog`, the
+        """Format > Set kind...: the kind of text of the selected regions, one or several, asked for (`KindDialog`, the
         first one's kind shown first) and stored (`_set_kinds`)."""
         group = self._acting_on()
         if not group:
@@ -293,7 +293,7 @@ class SelectionMixin:
             self._set_kinds(group, kind)
 
     def set_size_of_selection(self) -> None:
-        """Page > Set text size...: a fixed text size for the selected regions, one or several, or Auto (the largest
+        """Format > Set text size...: a fixed text size for the selected regions, one or several, or Auto (the largest
         that fits), asked for (`SizeDialog`) and stored as the editor's Size stores it (`_restyle_regions`)."""
         group = self._acting_on()
         if not group:
@@ -304,7 +304,7 @@ class SelectionMixin:
                                   SIZE_SET)
 
     def place_in_order(self) -> None:
-        """Page > Place in reading order...: the selected regions put at one place of the page's reading order, each
+        """Edit > Place in reading order...: the selected regions put at one place of the page's reading order, each
         on its own page, the others' order kept (`placed_order`), without clicking the whole page in order again;
         stored and translated again as the reading order tool's order is (`_place_regions`, `_order_taken`), one
         "order" change (Ctrl+Z)."""
@@ -329,7 +329,7 @@ class SelectionMixin:
         its own): the order of each page unit it changed stored (`Pipeline.set_reading_order`, per page unit, so
         that the next reading keeps it) and taken as the reading order tool's is (`_order_taken`: the lines whose
         context changed translated again; one "order" change). Where Enter on a region's plate in see-through mode
-        (`see_edit.PlaceEntry`) and Page > Place in reading order... (`place_in_order`) put regions."""
+        (`see_edit.PlaceEntry`) and Edit > Place in reading order... (`place_in_order`) put regions."""
         result, pipeline = self.last_result, self.pipeline
         regions = self._page_regions()
         ordered = placed_order(regions, chosen, place)

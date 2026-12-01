@@ -10,7 +10,7 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
   and its two entries for the regions chosen (`report.menu_entries`), Quit.
 * Edit: Undo, Redo, Copy region, Paste region, Drop the chosen regions, Ignore this area on all pages of this book,
   Add a place to translate (`see_edit.ADD_AREA`: the one entry that adds a region - ticked while one is to be added,
-  editing or in Reader mode, as the Insert key), Reading order (Finish order while the order is clicked) and Cancel
+  editing or in Reader mode, as its key on the page), Reading order (Finish order while the order is clicked) and Cancel
   the reading order, Place in reading order..., Skip page, Use these areas for the series, Find and replace....
 * Format: Set kind..., Set text size..., Copy format, Paste format, Paste format on every region of this kind...,
   Lettering settings... (the Settings dialog's part on the lettering: `dialogs.settings`, `PART_LETTERING`).
@@ -235,9 +235,9 @@ def edit_entries(app: Any, menu: Any, facts: Facts) -> None:
     menu.add_command(label=_(IGNORE_EVERYWHERE), command=asking(app, lambda: app.ignore_area_everywhere()),
                      state=state(chosen))
     menu.add_separator()
-    # (the one entry that adds a region, as the Insert key has it, editing or in Reader mode, ticked while one is to
-    # be added; no dialog, so not the reader asking: the foreground goes back to the viewer as the menu ends)
-    insert = bool(getattr(getattr(app, "settings", None), "add_area_key", True))  # (Insert taken for it at all)
+    # (the one entry that adds a region, as its key on the page has it, editing or in Reader mode, ticked while one
+    # is to be added; no dialog, so not the reader asking: the foreground goes back to the viewer as the menu ends)
+    insert = bool(getattr(getattr(app, "settings", None), "add_area_key", True))  # (its key taken at all)
     menu.add_checkbutton(label=_(see_edit.ADD_AREA), variable=_var(menu, "adding", see_edit.adding(app)),
                          command=lambda: see_edit.toggle_adding(app), **(keyed(app, "add_area") if insert else {}))
     menu.add_separator()

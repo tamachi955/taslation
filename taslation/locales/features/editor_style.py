@@ -1,7 +1,7 @@
 """A region's ink and its format copied and pasted: the region editor's text colour, outline and outline colour (Auto,
 black, white or a colour of the reader's from the system's colour chooser), the same per kind of text in the series
 sheet, how a review of two sheets names a kind's ink; Copy format and Paste format (Ctrl+Shift+C, Ctrl+Shift+V) in
-translator mode, the editor and the Page menu, the format given to every region of a kind in the book, a region copied
+translator mode, the editor and the Format menu, the format given to every region of a kind in the book, a region copied
 and pasted onto another page (Ctrl+C, Ctrl+V), what the status line says and the keys' list."""
 
 TEXTS: dict[str, dict[str, str]] = {

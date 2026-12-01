@@ -1,7 +1,7 @@
 """The encrypted cache export as the window explains it (the Caches dialog says what the file is for and what an
 export or import did, its times in local time; a warning comes before the file dialog of an export or an import and
 its Cancel asks for nothing more; the passphrase dialog says what the passphrase is and, as it is typed, what keeps
-OK waiting; without the cryptography package both buttons are off and the dialog says why), and the Menu's Help with
+OK waiting; without the cryptography package both buttons are off and the dialog says why), and Help with
 its About dialog. Dialogs on the shared hidden root, never mapped where it can be helped."""
 from __future__ import annotations
 
