@@ -465,7 +465,7 @@ def _run_step(job: str, name_part: str, env: dict[str, str], tmp_path: Path) -> 
     downloaded or started): its exit code, its output and what it wrote to GITHUB_OUTPUT."""
     import os
 
-    stubs = ("function Get-EnginePin { return [ordered]@{ tag = 'b12894' } }\n"
+    stubs = ("function Get-EnginePin { return [ordered]@{ tag = 'b00001' } }\n"
              "function Get-PlamoPin { return 'f' * 64 }\nfunction Set-Fact($Name, $Value) { }\n"
              "function Get-MachineFacts { return @{} }\n")
     script = _step(job, name_part)["run"].replace(". .github/gpu-checks/helpers.ps1\n", stubs)
@@ -491,7 +491,7 @@ def test_the_plan_gives_the_jobs_asked_for(tmp_path):
     assert json.loads(out["standin_matrix"]) == [{"group": g, **s} for g, s in _groups().items()]
     assert json.loads(out["titles"]) == [1, 2, 3, 4, 5]
     assert (out["standin"], out["benchmark"]) == ("true", "true")
-    assert out["engine_tag"] == "b12894" and out["engine_key"] == "engine-b12894-cpu-" + "e" * 16
+    assert out["engine_tag"] == "b00001" and out["engine_key"] == "engine-b00001-cpu-" + "e" * 16
     assert out["translator_key"] == "translator-plamo-" + "f" * 16
     assert (out["models_key"], out["pip_key"]) == ("models-" + "m" * 64, "pip-Windows-py3.13-" + "p" * 64)
     code, said, out = _run_step("prepare", "Which checks", {**base, "CHECKS": "stand-in", "WANTED_GROUPS": "d-e-x-f2",
@@ -1329,7 +1329,7 @@ def _results(f1: float = 0.9705, cer: float = 0.0325, chrf: float = 38.01, pages
     return {"tool": "openmantra_eval", "dataset": {"series": [series], "pages": pages},
             "settings": {"detect_model": "on"},
             "summary": {"all": {"f1": f1, "ocr_gold": {"corpus": cer}, "translation": {"chrf": chrf, "lines": 7}}},
-            "translation": {"engine": "llama.cpp b12894 (cpu)", "run_results": [{"speed": {"eval_tok_per_s": 7.5}}],
+            "translation": {"engine": "llama.cpp b00001 (cpu)", "run_results": [{"speed": {"eval_tok_per_s": 7.5}}],
                             **more},
             "seconds": {"detection_ocr": 100.0, "translation": 900.0, "total": 1000.0}}
 
@@ -1394,7 +1394,7 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     (two / "summary.json").write_text(json.dumps(s.bench(_results(), "", {}, "5", expected)), encoding="utf-8")
     prepare = tmp_path / "artifacts" / "prepare"
     prepare.mkdir(parents=True)
-    (prepare / "facts.json").write_text(json.dumps({"engine_tag": "b12894", "found": {
+    (prepare / "facts.json").write_text(json.dumps({"engine_tag": "b00001", "found": {
         "engine": True, "translator": True, "models": True, "pip": False}}), encoding="utf-8-sig")
     jobs = tmp_path / "jobs.jsonl"
     job = {"name": "Stand-in c", "conclusion": "success", "created_at": "2026-11-22T10:00:00Z",
@@ -1408,7 +1408,7 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     caches.write_text("\n".join(json.dumps(c) for c in (
         {"key": "models-ab", "ref": "refs/heads/main", "size_in_bytes": 1_100_000_000},
         {"key": "translator-plamo-1ffd9073afcc70e3", "ref": "refs/heads/main", "size_in_bytes": 1_810_000_000},
-        {"key": "engine-b12894-cpu-0123456789abcdef", "ref": "refs/heads/main", "size_in_bytes": 30_000_000})),
+        {"key": "engine-b00001-cpu-0123456789abcdef", "ref": "refs/heads/main", "size_in_bytes": 30_000_000})),
         "utf-8")
     merged = tmp_path / "merged.json"
     pooled = expected["pooled"]
@@ -1422,7 +1422,7 @@ def test_the_run_table_has_each_jobs_minutes_both_verdicts_the_pooled_row_and_th
     assert text.startswith("# GPU checks on runners\n")
     assert "| Stand-in c | success | 0:30 | 8:00 | 11:00 | 1:00 | 20:00 | the packages 180 |" in text
     assert "Summary |" not in text
-    assert ("Translation program llama.cpp b12894; main's caches found: engine, translator, models, missing: pip; "
+    assert ("Translation program llama.cpp b00001; main's caches found: engine, translator, models, missing: pip; "
             "none made by this run.") in text
     assert "2.94 GB in 3 caches, of the 10 GB" in text and "engine 0.03 GB (1)" in text
     assert "translator 1.81 GB (1)" in text

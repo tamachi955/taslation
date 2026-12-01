@@ -50,7 +50,7 @@ def _part(series: str, rows: list[dict], seconds: float, **options) -> dict:
                         "arm": "official", "geometry": "detected", "target": "en", "iou": 0.5, "runs": 1, "seed": 1,
                         "glossary": "", "names": "", **options},
             "model": "taslation-plamo3-translate-2b", "settings": {"detect_model": "on", "engine_path": "u"},
-            "translation": {"model": "taslation-plamo3-translate-2b", "engine": "llama.cpp b12894 (cpu)",
+            "translation": {"model": "taslation-plamo3-translate-2b", "engine": "llama.cpp b00001 (cpu)",
                             "mode": "book",
                             "requests_failed": 0, "pages_incomplete": 0, "run_results": [run],
                             "server_started": {"port": 11435}},

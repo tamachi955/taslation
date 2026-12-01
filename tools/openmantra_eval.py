@@ -980,7 +980,7 @@ ENGINE_STAMP = "engine-installed.json"  # (setup_models.ENGINE_STAMP: the instal
 
 
 def engine_release(s: Settings) -> str:
-    """The release of the translation program the settings *s* start (``llama.cpp b12894 (cpu)``, from the installer's
+    """The release of the translation program the settings *s* start (``llama.cpp b<N> (cpu)``, from the installer's
     record in its folder: `ENGINE_STAMP`, looked for beside the program and up to `llama_server.SEARCH_DEPTH` folders
     above it); the program's name alone when no record says it, "" when there is no program."""
     from taslation import llama_server

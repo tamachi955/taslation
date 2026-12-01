@@ -242,7 +242,7 @@ def test_the_engine_release_is_read_from_the_installers_record(tmp_path):
     s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
     s.engine_path = str(engine)
     assert openmantra_eval.engine_release(s) == "llama-server.exe (no installer's record)"
-    (engine / setup_models.ENGINE_STAMP).write_text(json.dumps({"tag": "b12894", "variant": "cpu"}), encoding="utf-8")
-    assert openmantra_eval.engine_release(s) == "llama.cpp b12894 (cpu)"
+    (engine / setup_models.ENGINE_STAMP).write_text(json.dumps({"tag": "b00001", "variant": "cpu"}), encoding="utf-8")
+    assert openmantra_eval.engine_release(s) == "llama.cpp b00001 (cpu)"
     s.engine_path = str(tmp_path / "nowhere")
     assert openmantra_eval.engine_release(s) == ""
