@@ -400,6 +400,43 @@ def test_the_cuda_backend_is_found_beside_the_program_or_in_the_newest_subfolder
     assert find_backend(exe) == beside
 
 
+def test_the_cuda_a_backend_was_built_for_is_read_from_its_libraries_names_alone(tmp_path):
+    backend = touch(tmp_path / "engine" / "ggml-cuda.dll")
+    assert ls.backend_cuda(None) == "" and ls.backend_cuda(backend) == ""  # (none beside it: not known)
+    touch(tmp_path / "engine" / "cudart64_110.dll")  # (CUDA 11's name: three digits, not taken)
+    assert ls.backend_cuda(backend) == ""
+    touch(tmp_path / "engine" / "cudart64_13.dll")
+    touch(tmp_path / "engine" / "CUBLAS64_13.DLL")
+    touch(tmp_path / "engine" / "cublasLt64_13.dll")  # (not one of the two names: never counted)
+    assert ls.backend_cuda(backend) == "13"
+    touch(tmp_path / "engine" / "cublas64_12.dll")  # (two majors: nothing is guessed)
+    assert ls.backend_cuda(backend) == ""
+
+
+def test_the_installed_release_is_the_installer_s_stamp_beside_the_program_or_at_the_engine_folder_s_top(tmp_path):
+    app = tmp_path / "app"
+    flat = touch(app / "engine" / "llama-server.exe")
+    assert ls.installed_release(None) == ("", "") and ls.installed_release(flat, app) == ("", "")
+    (app / "engine" / ls.STAMP_FILE).write_text('{"tag": "b2", "variant": "cuda", "files": []}', "utf-8")
+    assert ls.installed_release(flat, app) == ("b2", "cuda") and ls.installed_release(flat) == ("b2", "cuda")
+    nested = touch(app / "engine" / "llama-b2-bin-win" / "llama-server.exe")  # (a ZIP unpacked into its own folder)
+    assert ls.installed_release(nested, app) == ("b2", "cuda") and ls.installed_release(nested) == ("", "")
+    elsewhere = touch(tmp_path / "own" / "llama-server.exe")  # (a setting's program outside the engine folder)
+    assert ls.installed_release(elsewhere, app) == ("", "")
+    (app / "engine" / ls.STAMP_FILE).write_text("{not json", "utf-8")
+    assert ls.installed_release(flat, app) == ("", "")
+    (app / "engine" / ls.STAMP_FILE).write_text('{"tag": 12, "variant": "cpu"}', "utf-8")
+    assert ls.installed_release(flat, app) == ("", "cpu")
+
+
+def test_the_pinned_release_is_the_pin_file_s_tag(tmp_path):
+    assert ls.pinned_release(None) == "" and ls.pinned_release(tmp_path) == ""
+    (tmp_path / ls.PIN_FILE).write_text('{"tag": "b2", "variants": {}}', "utf-8")
+    assert ls.pinned_release(tmp_path) == "b2"
+    (tmp_path / ls.PIN_FILE).write_text('["b2"]', "utf-8")
+    assert ls.pinned_release(tmp_path) == ""
+
+
 # ------------------------------------------------------------------ health and ports
 class _Health(http.server.BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - http.server's name
@@ -579,6 +616,80 @@ def test_the_log_is_made_anew_at_each_start_and_a_gpu_launch_that_found_none_is_
     engine.serve(plamo(app))  # (another launch on the GPU: straight to the processor)
     assert machine.tries == 4 and engine.launch == plamo(app).on_processor()
     assert gpu_missing_in(None) is None and gpu_missing_in(app["state"] / "nothing.log") is None
+
+
+VULKAN_NO_DEVICE = b"ggml_vulkan: No devices found.\r\n"  # (the words of `VULKAN_LOG`: not verified)
+VULKAN_ERROR = b"0.00.512.100 E ggml_vulkan: Device memory allocation of size 268435456 failed.\r\n"
+
+
+def test_the_vulkan_build_s_launch_on_the_gpu_names_no_backend_and_keeps_q8_0(app, machine, monkeypatch):
+    (app["exe"].parent / ls.VULKAN_DLL).write_bytes(b"")
+    monkeypatch.setattr(ls, "small_gpu", lambda: False)  # (no NVIDIA card's rule decides it)
+    engine = engine_of(app)
+    engine.serve(plamo(app, kind=ls.engine_kind(app["exe"])))
+    (args, options), = machine.started
+    assert "GGML_BACKEND_PATH" not in options["env"] and args[args.index("-ctk") + 1] == "q8_0"
+    assert args[args.index("-ngl") + 1] == "99" and "-dev" not in args
+
+
+def test_a_vulkan_launch_that_found_no_device_is_served_on_the_processor_with_the_line(app, machine):
+    machine.log_text = b"load_backend: loaded Vulkan backend\r\n" + VULKAN_NO_DEVICE
+    engine = engine_of(app)
+    engine.serve(plamo(app, kind=ls.KIND_VULKAN))
+    assert engine.launch == plamo(app, kind=ls.KIND_VULKAN).on_processor() and machine.tries == 2
+    assert ls.gpu_unusable() == f"{ls.GPU_MISSING_TEXT} (ggml_vulkan: No devices found.)"
+    assert not ls.driver_fault(ls.gpu_unusable())
+
+
+def test_the_line_kept_for_a_server_without_a_device_says_the_driver_first(tmp_path):
+    log = tmp_path / "engine.log"
+    log.write_bytes(VULKAN_NO_DEVICE + VULKAN_ERROR + b"vk::createInstance: ErrorIncompatibleDriver\r\n" + NO_GPU_LINE)
+    reason = ls.gpu_missing_reason(log)
+    assert reason == f"{ls.GPU_MISSING_TEXT} (vk::createInstance: ErrorIncompatibleDriver)"
+    assert ls.driver_fault_kind(reason) == ls.KIND_VULKAN
+    log.write_bytes(VULKAN_NO_DEVICE + VULKAN_ERROR + NO_GPU_LINE)
+    assert ls.gpu_missing_reason(log) == (f"{ls.GPU_MISSING_TEXT} (ggml_vulkan: Device memory allocation of size "
+                                          "268435456 failed.)")
+    assert gpu_missing_in(log) and ls.gpu_missing_in(tmp_path / "nothing.log") is None
+    log.write_bytes(b"ggml_vulkan: Found 1 Vulkan devices:\r\nggml_vulkan: Found 0 Vulkan devices:\r\n")
+    assert gpu_missing_in(log)  # (one of the "no_device" words, without the server's own line)
+    log.write_bytes(b"ggml_vulkan: Found 10 Vulkan devices:\r\n")
+    assert not gpu_missing_in(log)
+
+
+def test_a_vulkan_launch_that_ends_with_a_vulkan_error_keeps_that_line(app, machine, monkeypatch):
+    gpu_launches_die(machine, monkeypatch, b"load_backend: loaded Vulkan backend\r\n" + VULKAN_ERROR)
+    engine = engine_of(app)
+    engine.serve(plamo(app, kind=ls.KIND_VULKAN))
+    assert ls.gpu_unusable() == "ggml_vulkan: Device memory allocation of size 268435456 failed."
+    assert engine.launch == plamo(app, kind=ls.KIND_VULKAN).on_processor() and not ls.driver_fault(ls.gpu_unusable())
+
+
+def test_the_vulkan_error_line_is_read_at_the_log_s_beginning_or_end_and_never_before_a_cuda_one(tmp_path,
+                                                                                                monkeypatch):
+    log = tmp_path / "engine.log"
+    assert ls.vulkan_error_in(None) is None and ls.vulkan_error_in(tmp_path / "nothing.log") is None
+    log.write_bytes(b"main: model loaded\r\n")
+    assert ls.vulkan_error_in(log) is None
+    monkeypatch.setattr(ls, "LOG_SCAN_BYTES", 160)
+    log.write_bytes(b"x" * 159 + b"\n" + b"y" * 500 + b"\n" + VULKAN_ERROR)
+    assert ls.vulkan_error_in(log) == "ggml_vulkan: Device memory allocation of size 268435456 failed."
+    log.write_bytes(b"CUDA error: out of memory\r\n" + VULKAN_ERROR)  # (a CUDA build never prints the Vulkan words)
+    assert ls.gpu_error_in(log) == "CUDA error: out of memory"
+
+
+def test_a_gpu_launch_that_found_none_because_cuda_did_not_start_keeps_why(app, machine):
+    """ggml's line when the CUDA runtime does not start (from ggml's source; not measured with this engine) goes with
+    the reason: a driver older than the build is then the driver's matter (`driver_fault`, the window's dialog)."""
+    init = (b"0.00.010.112 E ggml_cuda_init: failed to initialize CUDA: CUDA driver version is insufficient for CUDA "
+            b"runtime version\r\n")
+    machine.log_text = init + b"load_backend: loaded CPU backend\r\n" + NO_GPU_LINE
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    reason = ls.gpu_unusable()
+    assert reason == (f"{ls.GPU_MISSING_TEXT} (ggml_cuda_init: failed to initialize CUDA: CUDA driver version is "
+                      "insufficient for CUDA runtime version)")
+    assert ls.driver_fault(reason) and engine.launch == plamo(app).on_processor()
 
 
 CUDA_LINE = (b"D:\\a\\llama.cpp\\ggml\\src\\ggml-cuda\\ggml-cuda.cu:97: CUDA error: the provided PTX was compiled with "

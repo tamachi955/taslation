@@ -223,6 +223,17 @@ def test_a_gpu_build_serves_where_the_cpu_build_is_wanted_and_never_for_the_othe
                 in capsys.readouterr().out)
 
 
+def test_the_window_reads_the_stamp_and_the_pin_the_installer_wrote(release):
+    """The System page's readers (`llama_server.installed_release`, `pinned_release`, `backend_cuda`: the app never
+    imports setup_models.py) read the files as the installer writes them, by the same names."""
+    assert (llama_server.STAMP_FILE, llama_server.PIN_FILE) == (setup_models.ENGINE_STAMP, setup_models.ENGINE_PIN)
+    assert setup_models.install_engine("cuda", release.app) == 0
+    exe = llama_server.find_engine(release.app)
+    assert llama_server.installed_release(exe, release.app) == ("b1", "cuda")
+    assert llama_server.pinned_release(release.app) == "b1"
+    assert llama_server.backend_cuda(llama_server.find_backend(exe)) == "13"  # (cudart64_13.dll, cublas64_13.dll)
+
+
 def test_the_pinned_release_in_its_variant_is_left_as_it_is(release, capsys):
     assert setup_models.install_engine("cpu", release.app) == 0
     release.asked.clear()

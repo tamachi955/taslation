@@ -295,26 +295,40 @@ def forget_engines() -> None:
             pass
 
 
+def engine_kind(settings: Any) -> str:
+    """The GPU kind of the translation program *settings* find (`llama_server.engine_kind` of `find_engine`, as
+    `engine_for` finds it): "cuda", "vulkan" or "" - from its files alone."""
+    from .. import llama_server
+    from ..config import REPO_DIR
+
+    return llama_server.engine_kind(llama_server.find_engine(REPO_DIR, getattr(settings, "engine_path", "") or None))
+
+
 def on_gpu(settings: Any) -> bool:
     """Whether the translation engine runs on the GPU for *settings*: ``translator_device`` "gpu" always, "cpu"
-    never; else (the default) where this computer has an NVIDIA GPU (`devices.nvml_memory_mib`) and the judgement at
-    the start did not send the model to the processor (`ocr.place.translator_on_processor`, which a GPU the engine
-    could not use makes true too: `llama_server.gpu_unusable`)."""
+    never; else (the default) where this computer has an NVIDIA GPU (`devices.nvml_memory_mib`) - or the program is
+    the Vulkan build (`engine_kind`: any graphics card; nothing judged of its memory, the engine's fallback decides
+    whether it works, `llama_server.Engine._serve_any`) - and the judgement at the start did not send the model to the
+    processor (`ocr.place.translator_on_processor`, which a GPU the engine could not use makes true too:
+    `llama_server.gpu_unusable`)."""
     from ..ocr import place
 
     device = place.translator_device(settings)
     if device in ("gpu", "cpu"):
         return device == "gpu"
     from ..devices import nvml_memory_mib
+    from ..llama_server import KIND_VULKAN
 
-    return nvml_memory_mib() > 0 and not place.translator_on_processor()
+    gpu = nvml_memory_mib() > 0 or engine_kind(settings) == KIND_VULKAN
+    return gpu and not place.translator_on_processor()
 
 
 def launch_for(settings: Any, model: TranslatorModel, gpu: bool | None = None) -> Any:
     """The `llama_server.Launch` of *model* for *settings*: its file under the models folder (`model_path`: there or
     not - a start without it fails with ``model_missing``), its context (the chat model's ``translator_num_ctx``, 0 or
-    nothing for its own), on the GPU or the processor (*gpu*, else `on_gpu`), the window cache as
-    ``translator_window_cache`` says ("off": none), the chat template for the chat model."""
+    nothing for its own), on the GPU or the processor (*gpu*, else `on_gpu`), the KV cache as the program's GPU kind
+    has it (`engine_kind`: the Vulkan build's ``q8_0``), the window cache as ``translator_window_cache`` says ("off":
+    none), the chat template for the chat model."""
     from .. import llama_server
 
     ctx = model.ctx
@@ -325,7 +339,8 @@ def launch_for(settings: Any, model: TranslatorModel, gpu: bool | None = None) -
             ctx = model.ctx
     full = str(getattr(settings, "translator_window_cache", "auto") or "auto").strip().lower() != "off"
     return llama_server.Launch.make(model_path(model, settings.models_dir), model.id, ctx,
-                                    on_gpu(settings) if gpu is None else bool(gpu), chat=model.chat, full_window=full)
+                                    on_gpu(settings) if gpu is None else bool(gpu), chat=model.chat, full_window=full,
+                                    kind=engine_kind(settings))
 
 
 def make_translator(settings: Any, model: TranslatorModel | str | None = None, *, seed: int | None = None,

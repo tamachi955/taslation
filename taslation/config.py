@@ -229,6 +229,7 @@ class Settings:
     # Where the translation engine runs: "" (the default) where the judgement at the start puts it (`ocr.place`: the
     # GPU when everything fits there, else the processor), "gpu" on the GPU whatever it says, "cpu" on the processor,
     # the GPU left free for something else (several times slower). The engine runs all on the one or all on the other.
+    # "" and "cpu" are the System page's Translate on (`ui.dialogs.system_page`), from the next start; "gpu" the file's.
     translator_device: str = ""
     # The window loads the translation model at its start, while the OCR model loads (`ui.jobs.loads_at_start`), so
     # that the first page to translate does not wait for it; it then goes as translator_keep_alive says, as after a

@@ -104,14 +104,29 @@ def test_both_there_the_engine_answers_on_the_gpu_or_the_processor(tmp_path, mon
 
 
 def test_a_gpu_the_engine_could_not_use_is_said_with_its_reason(tmp_path, monkeypatch, capsys):
+    """A driver too old for the CUDA build (`llama_server.driver_fault`): the reason, then the advice the window's
+    dialog gives, in English (install.ps1 reads the first of the two lines alone)."""
     s = _settings(tmp_path, device="gpu")
     install_model(monkeypatch, s.models_dir, PLAMO)
     engine = _engine(monkeypatch, gpu_fails=REASON)
     ok, lines, err = _doctor(s, capsys)
     assert ok and lines[3].startswith(f"  answers: {PLAMO.id!r} on the processor, started in ")
-    assert lines[4:] == [cli.DOCTOR_STARTED, f"  the GPU could not be used: {REASON}"]
+    assert lines[4:] == [cli.DOCTOR_STARTED, f"  the GPU could not be used: {REASON}", cli.DOCTOR_DRIVER]
+    assert cli.DOCTOR_DRIVER == ("  -> update the NVIDIA graphics driver (with the NVIDIA app or from NVIDIA's driver "
+                                 "download page), then start TASlation again")
     assert engine.asked[0].gpu and not engine.launches[0].gpu and llama_server.gpu_unusable() == REASON
     assert "could not use the graphics card" in err  # (the translator's own note, ollama.gpu_unusable, on stderr)
+
+
+@pytest.mark.parametrize("reason", ["CUDA error: out of memory", "it ended during its start on the GPU (exit code 1)",
+                                    llama_server.GPU_MISSING_TEXT])
+def test_a_gpu_that_could_not_be_used_for_another_reason_gets_no_driver_advice(tmp_path, monkeypatch, capsys, reason):
+    s = _settings(tmp_path, device="gpu")
+    install_model(monkeypatch, s.models_dir, PLAMO)
+    _engine(monkeypatch, gpu_fails=reason)
+    ok, lines, _err = _doctor(s, capsys)
+    assert ok and lines[4:] == [cli.DOCTOR_STARTED, f"  the GPU could not be used: {reason}"]
+    assert cli.DOCTOR_DRIVER not in lines
 
 
 def test_a_model_standing_in_is_started_and_the_check_says_the_one_missing(tmp_path, monkeypatch, capsys):

@@ -10,7 +10,8 @@ Around them:
   not installed, not started), with Start translator again (`restart_translator`). The engine the window started is
   stopped once the window has closed (`run_app`: `llama_server.finish_all`), unless another TASlation still uses it.
   A GPU the engine could not use is said once, in the status line, and the banner's line on the processor comes
-  (`_model_status`: ``ollama.gpu_unusable``);
+  (`_model_status`: ``ollama.gpu_unusable``); where that is the graphics driver's matter (`llama_server.driver_fault`)
+  a dialog says it instead of the status line, once a session (`_tell_driver`, `ui.dialogs.gpu_driver`);
 * the model in memory only while pages need it (`taslation.translate.chat`): its engine started at the start, while
   the OCR model loads (``load_model_at_start``: `_load_at_start`, which says nothing), or else by the first page that
   needs it, which the status line and the badge say (`_model_status`); the window's close stops it
@@ -313,6 +314,23 @@ def loads_at_start(settings: Any) -> bool:
         return False
 
 
+def driver_fault_found() -> tuple[str, str] | None:
+    """(in the thread of the request that found it, never Tk's) The GPU the engine could not use this session for a
+    matter of the graphics driver (`llama_server.driver_fault` of `llama_server.gpu_unusable`): (the engine's reason,
+    the driver's version - `devices.nvml_driver_version`, NVIDIA's driver library asked once a session, "" where it
+    does not say); None for any other reason, or none (the status line's sentence then, as before)."""
+    from .. import devices, llama_server
+
+    reason = llama_server.gpu_unusable()
+    if not llama_server.driver_fault(reason):
+        return None
+    try:
+        version = devices.nvml_driver_version()
+    except Exception:  # noqa: BLE001 - the dialog then says no version
+        version = ""
+    return str(reason), version
+
+
 def first_reads(ocr: Any) -> None:
     """One small crop (a stroke on white, made here) read by each of *ocr*'s readers, what they read thrown away: a
     reader's first read takes longer than the next ones (torch readies itself then), and the first page's crops are
@@ -343,6 +361,9 @@ class JobsMixin:
         self._models_loading = False  # what loads at the start is under way ("Loading the models...": `_watch_loads`)
         self._gpu_dialog: Any = None  # the start's dialog on the GPU's memory, while it is open (`_show_gpu_short`)
         self._gpu_held: Any = None  # ... its answer while it waits for the chooser or the book's name to be answered
+        self._driver_dialog: Any = None  # the dialog on a driver the engine could not use, while open (`_tell_driver`)
+        self._driver_held: Any = None  # ... what it says while it waits for the chooser or the book's name
+        self._driver_told = False  # ... it came (or waits to come) in this session: once a session
         self._health: list[Any] = []  # the setup's problems and notices on show (health.check's Messages)
         self._health_after: str | None = None  # the next look at them while one stands
         self._health_checking = False  # a check runs (in a thread of its own)
@@ -674,15 +695,18 @@ class JobsMixin:
         return see_menu.chooser_due(self) or getattr(self, "_start_dialog", None) is not None
 
     def _gpu_box_up(self) -> bool:
-        """Whether the start's dialog on the GPU's memory is on the screen (`_show_gpu_short`): the book's name waits
-        for its answer (`_ask_book`, `_ask_name`), looked at again every GPU_HOLD_MS."""
-        dialog = getattr(self, "_gpu_dialog", None)
-        if dialog is None:
-            return False
-        try:
-            return bool(dialog.winfo_exists())
-        except (tk.TclError, AttributeError):
-            return False
+        """Whether the start's dialog on the GPU's memory (`_show_gpu_short`) or the one on the graphics driver
+        (`_tell_driver`) is on the screen: the book's name waits for its answer (`_ask_book`, `_ask_name`), looked at
+        again every GPU_HOLD_MS - never two of them together."""
+        for dialog in (getattr(self, "_gpu_dialog", None), getattr(self, "_driver_dialog", None)):
+            if dialog is None:
+                continue
+            try:
+                if dialog.winfo_exists():
+                    return True
+            except (tk.TclError, AttributeError):
+                pass
+        return False
 
     def _show_gpu_short(self, short: int, parts: tuple[str, ...], answer: Callable[..., None],
                         held: bool = False) -> None:
@@ -724,6 +748,45 @@ class JobsMixin:
             config.write_settings(path, {"gpu_short": "processor"})
         except Exception as e:  # noqa: BLE001 - the next start asks again, no more than that
             LOG.warning("the choice for a GPU that is short could not be kept (%s)", type(e).__name__)
+
+    def _tell_driver(self, reason: str, version: str) -> bool:
+        """(Tk thread, `_model_status`) The engine could not use the graphics card for a matter of the graphics driver
+        (*reason*, `llama_server.driver_fault`; *version* the driver's, "" not known): its dialog
+        (`ui.dialogs.gpu_driver.GpuDriverDialog`) once in the session, in place of the status line's sentence. It
+        waits as the start's dialog on the GPU's memory does - never under the viewer chooser nor the book's name, nor
+        beside that dialog (`_show_gpu_driver`). Whether it is said so (True also when it was, earlier in the
+        session: nothing more is said)."""
+        if getattr(self, "_driver_told", False):
+            return True
+        self._driver_told = True
+        LOG.info("the graphics driver could not run the translation program's GPU build: the dialog says so")
+        self._show_gpu_driver((str(reason), str(version or "")))
+        return True
+
+    def _show_gpu_driver(self, said: tuple[str, str], held: bool = False) -> None:
+        """The dialog on the graphics driver (*said*: the reason and the driver's version), on the Tk thread, kept as
+        ``_driver_dialog`` while it is open (a tool answers it through it). While the viewer chooser or the book's name
+        is due or on the screen, or the start's dialog on the GPU's memory is (`_gpu_waits`, `_gpu_box_up`), it waits
+        (``_driver_held``, looked at again every GPU_HOLD_MS) and comes alone once they are answered - as a box that
+        comes by itself once the viewer is chosen (the keys stay with the viewer). Continue on the processor leaves
+        everything as it is (the engine serves the model there already); Quit closes the window. The window closed
+        meanwhile (`_release_model`) drops it. *held*: a look again."""
+        from .dialogs.gpu_driver import GpuDriverDialog
+
+        if held and getattr(self, "_driver_held", None) is not said:
+            return  # (dropped meanwhile: the window closed)
+        if self._gpu_waits() or self._gpu_box_up():
+            self._driver_held = said
+            self.after(GPU_HOLD_MS, lambda: self._show_gpu_driver(said, held=True))
+            return
+        self._driver_held = None
+
+        def done(choice: str) -> None:
+            self._driver_dialog = None
+            if choice == "quit":
+                self.after(0, self._on_close)
+
+        self._driver_dialog = GpuDriverDialog(self, said[0], said[1], done)
 
     def _watch_loads(self) -> None:
         """(worker, at the start, the pipeline made) What loads at the start - the translation model's load at the
@@ -793,21 +856,31 @@ class JobsMixin:
     # ------------------------------------------------------------------ the translation engine
     def _translator_status(self, message: Message) -> None:
         """(`ChatTranslator.on_status`, in the thread of the request) The "model_status" event; *behind* when the
-        request is one of the backlog's (`backlog.in_step`): what it tells is then no page on show's."""
-        self._post("model_status", message=message, behind=in_backlog_step())
+        request is one of the backlog's (`backlog.in_step`): what it tells is then no page on show's. With a GPU the
+        engine could not use (``ollama.gpu_unusable``) for a matter of the graphics driver, *driver*: the reason and
+        the driver's version (`driver_fault_found`, read here, never on the Tk thread)."""
+        data: dict[str, Any] = {"message": message, "behind": in_backlog_step()}
+        if code_of(message) == "ollama.gpu_unusable":
+            found = driver_fault_found()
+            if found is not None:
+                data["driver"] = found
+        self._post("model_status", **data)
 
-    def _model_status(self, message: Message, behind: bool = False) -> None:
+    def _model_status(self, message: Message, behind: bool = False, driver: tuple[str, str] | None = None) -> None:
         """What a start of the translation engine says (`ChatTranslator.on_status`, the "model_status" event), on the
         Tk thread: the start shows as the page's stage and hands back to the stage it interrupted; a GPU the engine
         could not use (``ollama.gpu_unusable``, said once in the session) is said in the status line (no box comes up
-        over the book: `_warn_unasked`), and the banner's line on the processor comes ("compute"). A
-        request without an answer (`ChatTranslator`'s rule: asked again, the server started again, or the sentence
-        that it does not answer) is said in the status line; the page's own line comes back with its next step. What a
-        request of the backlog's tells (*behind*: a page turned past, read on behind the reader) is said in the status
-        line alone - never as the page on show's stage, badge or slot, nor in place of the stage a load interrupted."""
+        over the book: `_warn_unasked`) - or, where that is the graphics driver's matter (*driver*: the reason and the
+        driver's version, `_translator_status`), by the dialog on the driver instead (`_tell_driver`) -, and the
+        banner's line on the processor comes ("compute"). A request without an answer (`ChatTranslator`'s rule: asked
+        again, the server started again, or the sentence that it does not answer) is said in the status line; the
+        page's own line comes back with its next step. What a request of the backlog's tells (*behind*: a page turned
+        past, read on behind the reader) is said in the status line alone - never as the page on show's stage, badge or
+        slot, nor in place of the stage a load interrupted."""
         code = code_of(message)
         if code == "ollama.gpu_unusable":
-            self.status(message)
+            if driver is None or not self._tell_driver(*driver):
+                self.status(message)
             self._handle_event("compute", {"where": "cpu"})
             return
         if behind:
@@ -843,6 +916,7 @@ class JobsMixin:
         held, self._gpu_held = getattr(self, "_gpu_held", None), None
         if held is not None:
             held("quit", False)
+        self._driver_held = None  # (the dialog on the graphics driver, waiting to come: it never comes)
         if self.pipeline is not None:
             self.pipeline.release_translator()
 
@@ -1140,7 +1214,7 @@ class JobsMixin:
             if self._busy_shown:
                 self._show_badge()
         elif kind == "model_status":  # the translation engine is being started
-            self._model_status(data["message"], bool(data.get("behind", False)))
+            self._model_status(data["message"], bool(data.get("behind", False)), data.get("driver"))
         elif kind == "slow":  # the model has said nothing for a while: the badge says so, and that Stop cancels
             if self._page_cancel is None:
                 return

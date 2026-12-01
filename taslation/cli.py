@@ -398,6 +398,13 @@ DOCTOR_STARTED = "  (it was not running: it was started for this check, and is s
 ENGINE_MISSING = "Translation program: MISSING (llama-server.exe under {folder}) -> run install.cmd again"
 MODEL_LINE = "  translation model {model!r} {which}: {state}"
 MODEL_MISSING_HOW = "NOT INSTALLED -> run install.cmd again"
+# after "the GPU could not be used: <reason>" where the reason is the graphics driver's matter
+# (`llama_server.driver_fault_kind`): the advice the window's dialog gives (`ui.dialogs.gpu_driver`) - the CUDA
+# build's (an NVIDIA card), the Vulkan build's (a card of any maker)
+DOCTOR_DRIVER = ("  -> update the NVIDIA graphics driver (with the NVIDIA app or from NVIDIA's driver download page), "
+                 "then start TASlation again")
+DOCTOR_DRIVER_ANY = ("  -> update the graphics driver of your graphics card (from the card's maker), then start "
+                     "TASlation again")
 
 
 def doctor_engine(settings: Settings) -> bool:
@@ -405,9 +412,10 @@ def doctor_engine(settings: Settings) -> bool:
     or ``engine_path``), the translation model the target language needs and the ones installed (their files), and -
     both there - the engine started for the model as a command that translates would (`ChatTranslator.ensure_loaded`),
     so that the check says whether translating works on this computer and where (the GPU, or the processor: the GPU
-    asked not for, missing, or the engine unable to use it, `llama_server.gpu_unusable`). A server started for the
-    check is stopped again when doctor ends (`main`: `llama_server.finish_all`); one another TASlation runs for the
-    same model is joined and left to it. Whether translating would work."""
+    asked not for, missing, or the engine unable to use it, `llama_server.gpu_unusable`, with `DOCTOR_DRIVER` - the
+    Vulkan build's `DOCTOR_DRIVER_ANY` - after the reason where that is the graphics driver's matter). A server started
+    for the check is stopped again when doctor ends (`main`: `llama_server.finish_all`); one another TASlation runs for
+    the same model is joined and left to it. Whether translating would work."""
     from . import llama_server
     from .config import REPO_DIR
     from .messages import Cancelled
@@ -451,6 +459,9 @@ def doctor_engine(settings: Settings) -> bool:
     reason = llama_server.gpu_unusable()
     if reason:
         print(f"  the GPU could not be used: {reason}")
+        kind = llama_server.driver_fault_kind(reason)  # (the graphics driver's matter: the window's dialog says it too)
+        if kind:
+            print(DOCTOR_DRIVER_ANY if kind == llama_server.KIND_VULKAN else DOCTOR_DRIVER)
     return have
 
 

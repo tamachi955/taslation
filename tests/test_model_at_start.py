@@ -59,6 +59,7 @@ class Window:
     _restart_engine = jobs.JobsMixin._restart_engine
     _translator_status = jobs.JobsMixin._translator_status
     _model_status = jobs.JobsMixin._model_status
+    _tell_driver = jobs.JobsMixin._tell_driver
     _loaded_line = jobs.JobsMixin._loaded_line
     _tell_protection = jobs.JobsMixin._tell_protection
     _release_model = jobs.JobsMixin._release_model
@@ -74,6 +75,10 @@ class Window:
         self._progress = ""
         self.said: list = []  # what the status line said (`status`), and the events handled on the Tk thread
         self.handled: list[tuple[str, dict]] = []
+        self.drivers: list[tuple[str, str]] = []  # the dialogs on the graphics driver that would have come
+
+    def _show_gpu_driver(self, said):
+        self.drivers.append(said)
 
     def _check_setup(self):
         return [], self.models
@@ -326,22 +331,27 @@ def test_a_load_that_fails_says_nothing_and_the_first_page_tries_again(window):
 
 
 # ------------------------------------------------------------------ a GPU the engine could not use
-def test_a_gpu_the_engine_cannot_use_is_said_once_in_the_status_line_with_the_processor_s_line(window):
-    """A CUDA build the driver is too old for: the start on the GPU fails, the model is served on the processor
-    (`Engine._serve_any`), the GPU marked unusable for the session. Said once - quietly at the start too, in the status
-    line (no box over the book) - and the banner's line on the processor comes ("compute" "cpu")."""
+@pytest.mark.parametrize("reason, dialog", [(CUDA_TOO_NEW, True), ("CUDA error: out of memory", False)])
+def test_a_gpu_the_engine_cannot_use_is_said_once_with_the_processor_s_line(window, reason, dialog):
+    """The start on the GPU fails, the model is served on the processor (`Engine._serve_any`), the GPU marked unusable
+    for the session. Said once - quietly at the start too: in the status line (no box over the book), or, for a CUDA
+    build the driver is too old for (`llama_server.driver_fault`), by the dialog on the driver instead (here a
+    stand-in: `_show_gpu_driver`; tests/test_gpu_driver_dialog.py has the dialog) - and the banner's line on the
+    processor comes ("compute" "cpu")."""
     engine = window.engine
-    engine.gpu_fails = CUDA_TOO_NEW
+    engine.gpu_fails = reason
     w = window()
     w._job_init()
     w.loaded()
     assert engine.asked[0].gpu and not engine.served.gpu  # (asked for the GPU, served on the processor)
-    assert llama_server.gpu_unusable() is not None
-    statuses = [d["message"] for k, d in w.events() if k == "model_status"]
-    assert [m.code for m in statuses] == ["ollama.gpu_unusable"]  # (the start's one word, though it was quiet)
-    for message in statuses:  # (the Tk thread's handling of the event)
-        w._model_status(message)
-    assert [m.code for m in w.said if isinstance(m, Message)] == ["ollama.gpu_unusable"]
+    assert llama_server.gpu_unusable() == reason
+    told = [d for k, d in w.events() if k == "model_status"]
+    assert [d["message"].code for d in told] == ["ollama.gpu_unusable"]  # (the start's one word, though it was quiet)
+    assert [d.get("driver") for d in told] == [(reason, "") if dialog else None]  # (no driver's version known here)
+    for d in told:  # (the Tk thread's handling of the event)
+        w._model_status(d["message"], d["behind"], d.get("driver"))
+    assert [m.code for m in w.said if isinstance(m, Message)] == ([] if dialog else ["ollama.gpu_unusable"])
+    assert w.drivers == ([(reason, "")] if dialog else [])
     assert w.handled == [("compute", {"where": "cpu"})]
     assert w.translator.translate_page(["一行目です。"]) == ["T:一行目です。"]  # (translated on the processor)
     w._release_model()  # (the server stopped: the next start goes to the processor at once, and says nothing more)
