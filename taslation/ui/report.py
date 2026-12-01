@@ -26,7 +26,6 @@ few pixel counts made from the page's two pictures in memory (what the erase lef
 
 from __future__ import annotations
 
-import platform
 import time
 from collections import Counter
 from typing import Any, Iterable, Sequence
@@ -711,9 +710,9 @@ def program_lines(app: Any) -> list[str]:
     date = _get(errorlog.release_date, "")
     lines.add("version", errorlog.program_version() + (f" (dated {date})" if date else ""))
     lines.add("commit", _get(errorlog.program_commit, "") or "not known")
-    lines.add("python", f"{platform.python_version()} ({platform.architecture()[0]}, {platform.python_implementation()})")
+    lines.add("python", errorlog.python_text())  # (no program started for these two: `errorlog`'s docstring)
     lines.add("tk", errorlog.tk_version())
-    lines.add("os", f"{platform.system()} {platform.release()} ({platform.version()}, {platform.machine()})")
+    lines.add("os", errorlog.os_line())
     lines.add("torch", errorlog.torch_line())
     lines.add("gpu", _get(errorlog.gpu_line, "") or "not in use by torch")
     settings = getattr(app, "settings", None)
