@@ -139,22 +139,23 @@ is what stops the step, and on a computer without a GPU the server's prompt at t
 very capture (GitHub's runners: 1.5-3 s, the stand-in viewer drawing 4 and 7 of 10 quick turns, with a request of
 700-1000 tokens asked from its start right after a page was done).
 
-Read ahead (``behind_read_ahead`` "on", a setting of the file alone; "off", the default, is the order above step for
-step): as a translation behind the reader begins to ask, the page whose read the next step would be (`_after`: the
-next in the same order, when its frame waits to be read) is read on a thread of its own beside it (`_ReadAhead`): its
-page units, its detection and every unit's regions - what a read needs of nothing a translation changes -, the book's
-character sizes it samples held to it and no cache looked at. One page at a time, never a queue. The step's `Preempt`
-stops both at once - the translation between two line requests, the read between two regions (between the detectors
-too) -, so a turn waits for the longer of the two, which is what it waits for when it meets a read step; the page on
-show has the readers to itself as the step ends, for the worker waits for the read before it ends any step. Stopped,
-failed, or its page gone from the backlog (dropped, let go over the caps, caught anew), the read is thrown away whole,
-nothing of it kept, and the page is read from its frame later as ever. Once the translation has run to its end the
-worker waits for the read, then takes it up as it takes up a read of its own stopped half-way (`_read` with it: its
-detection and every unit read, under `_resume_of`'s conditions and with the book's sizes the very ones it read with -
-else read as ever), so that only the cache's part is left, as the step after would do it (where the book was read last
-put back to where the reader was), the frame let go and the page's translation the next step. Its line in the
+Read ahead (``behind_read_ahead`` "on", a setting of the file alone and the default since 2.0.0; "off" is the order
+above step for step): as a translation behind the reader begins to ask, the page whose read the next step would be
+(`_after`: the next in the same order, when its frame waits to be read) is read on a thread of its own beside it
+(`_ReadAhead`): its page units, its detection and every unit's regions - what a read needs of nothing a translation
+changes -, the book's character sizes it samples held to it and no cache looked at. One page at a time, never a queue.
+The step's `Preempt` stops both at once - the translation between two line requests, the read between two regions
+(between the detectors too) -, so a turn waits for the longer of the two, which is what it waits for when it meets a
+read step; the page on show has the readers to itself as the step ends, for the worker waits for the read before it ends
+any step. Stopped, failed, or its page gone from the backlog (dropped, let go over the caps, caught anew), the read is
+thrown away whole, nothing of it kept, and the page is read from its frame later as ever. Once the translation has run
+to its end the worker waits for the read, then takes it up as it takes up a read of its own stopped half-way (`_read`
+with it: its detection and every unit read, under `_resume_of`'s conditions and with the book's sizes the very ones it
+read with - else read as ever), so that only the cache's part is left, as the step after would do it (where the book was
+read last put back to where the reader was), the frame let go and the page's translation the next step. Its line in the
 analysis log is a read's with ``ahead`` true; the translation it ran beside says what came of it (``ahead_read``) and
-the translation of that page that it found the page read (``read_ahead``). Measured with `tools/behind_replay.py`.
+the translation of that page that it found the page read (``read_ahead``). Measured with `tools/behind_replay.py`
+(docs/DEVELOPMENT.md).
 
 Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
 reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
@@ -1150,8 +1151,8 @@ class _StepLine:
 
 
 def reads_ahead(pipeline: Any) -> bool:
-    """Whether the work behind the reader reads the next page beside a translation (``behind_read_ahead`` "on":
-    `_ReadAhead`)."""
+    """Whether the work behind the reader reads the next page beside a translation (``behind_read_ahead`` "on", the
+    default since 2.0.0: `_ReadAhead`). Settings without the field - a stand-in's, never the program's - read none."""
     return getattr(getattr(pipeline, "settings", None), "behind_read_ahead", "off") == "on"
 
 
@@ -1235,11 +1236,15 @@ class _ReadAhead:
             line.note(ahead=True)
             with backlog._lock:
                 raw, packed = entry.raw, entry.frame
-            image = raw if raw is not None else unpack(packed) if packed is not None else None
-            if image is None:  # (let go meanwhile: read as ever, after the translation, if it is still there)
+                here = entry in backlog.entries and (raw is not None or packed is not None)
+                if here:
+                    # (told under the same hold as the look: a page let go or dropped meanwhile was told "missed" -
+                    # told "working" after that, its screen would stay told at work, nothing of the backlog's to end it)
+                    backlog.tell(entry.screen, "read", "working")
+            if not here:  # (let go meanwhile: read as ever, after the translation, if it is still there)
                 self.why, did = "no_frame", ""
                 return
-            backlog.tell(entry.screen, "read", "working")
+            image = raw if raw is not None else unpack(packed)
             line.look(image)
             self.size = tuple(image.size)  # type: ignore[assignment]
             self.base = getattr(pipeline, "_book_sizes", None)

@@ -395,7 +395,14 @@ reading, its first request with the server's own ms and the rest, its tokens fro
 printed). `--control` runs the plain pass twice with the read ahead off and compares them as off and on are: what
 the engine and its cache do of themselves, set against what the read ahead does. `python tools/behind_replay.py
 --engine` is the run (`--pages 40` by default, `--out FILE` for the JSON); `--help` gives the command lines and how
-to read the table. `tools/still_frames.py`
+to read the table. Measured on 2026-12-03 on a 6 GB card with the 40 public sample pages and a turn every 6 s, three
+rounds of off and on: the translations IDENTICAL in every round (0 of 292 lines apart, 269 of 269 requests the same,
+the control off/off as well), 40 of 40 pages finished, the backlog done in 162.4, 129.8 and 126.0 s with the read
+ahead against 188.9, 148.7 and 155.4 s without it (-14 %, -13 %, -19 %; plain 71.5 and 73.4 s against 89.2 and
+87.5 s), the page on show no slower (first line median/p90/max 688/1084/2317, 614/978/1854 and 604/1324/1839 ms on
+against 677/1081/2181, 658/1816/1921 and 575/1560/2462 ms off) and the card's peak the same; so `behind_read_ahead`
+is "on" by default since 2.0.0. The long waits of a turn's first request behind a backlog request given up came in
+both modes. `tools/still_frames.py`
 counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,

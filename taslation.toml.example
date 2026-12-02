@@ -80,7 +80,7 @@ settle_ms = 400
 early_start = true            # a new page is read from its first frame; it asks the model and is kept once that frame stays (false: wait settle_ms first)
 catch_on_sight = true         # a page turned past too soon to be confirmed, but held by the viewer, is translated behind the reader all the same, kept apart until shown again and checked (false: not caught)
 follow_turns = "keys"         # "keys": a turn key or the wheel over the viewer (passed on to it unchanged) marks the page left, taken behind the reader as it was on show; a new page is read at once and kept once it stands still; F5 reads a page again. "frames": as before (early_start, catch_on_sight above)
-behind_read_ahead = "off"     # "on": while a page turned past is translated behind the reader, the next one is read beside it (one page; a turn throws that read away); "off": read after the translation, as before
+behind_read_ahead = "on"      # while a page turned past is translated behind the reader, the next one is read beside it (one page; a turn throws that read away); "off": read after the translation, one step at a time, the order before 2.0.0
 
 # --- app ---
 role = "translator"           # the mode at the start: "translator" (editing: the page's regions take the mouse, the viewer the keys only) | "reader" (Reader mode: every click goes to the viewer); a book's own choice comes first (View > Appearance...: "Start in Reader mode")

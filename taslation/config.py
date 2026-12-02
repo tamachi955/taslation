@@ -361,9 +361,10 @@ class Settings:
     follow_turns: str = "keys"
     # the work behind the reader (`backlog`): "on" - while it translates a page turned past, the page it would read
     # next is read on a thread of its own beside that translation (`backlog._ReadAhead`: one page at a time, thrown away
-    # whole by a turn or when its page leaves the backlog), so that its translation follows at once; "off" (the default
-    # until it is measured on a real session: tools/behind_replay.py) - read after the translation, one step at a time
-    behind_read_ahead: str = "off"
+    # whole by a turn or when its page leaves the backlog), so that its translation follows at once (the default since
+    # 2.0.0, measured with tools/behind_replay.py: docs/DEVELOPMENT.md); "off" - read after the translation, one step at
+    # a time, the order before it
+    behind_read_ahead: str = "on"
 
     # --- app ---
     # the mode at the start (the left side pane's Reader mode, `ui.see_edit`): "translator" (editing: the page's
