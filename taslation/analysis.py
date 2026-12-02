@@ -872,8 +872,9 @@ def begin(rgb: Any = None, margins: Sequence[int] | None = None, ahead: bool = F
           ) -> Page | None:
     """A page's record begun on this thread (None while the log is off); *rgb* the frame (its facts judged now: else
     by `frame`, once the page has it as an array). *behind*: a step of the work behind the reader (`backlog`: "read",
-    "make", "translate"), whose line is a ``"type": "behind"`` one with ``behind`` True and its ``step`` - what is timed
-    on the thread meanwhile is the step's, never a page on show's."""
+    "make", "translate", "warm" - the warming of a cut, no page of its own -), whose line is a ``"type": "behind"`` one
+    with ``behind`` True and its ``step`` - what is timed on the thread meanwhile is the step's, never a page on
+    show's."""
     current_log = _LOG
     if current_log is None:
         return None
@@ -1314,7 +1315,9 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     (``behind`` lines) by kind and by how they ended, the pages they finished, their seconds by stage and their requests
     to the translator, and with ``behind_read_ahead`` the reads done beside a translation (``ahead``): how they ended,
     their seconds, what came of each (``ahead_read``), the seconds waited for them after a translation and taking them
-    up, and the translations that found their page read (``read_ahead``). Empty without such lines."""
+    up, and the translations that found their page read (``read_ahead``), and with ``warm_cut`` the steps that warmed a
+    cut of the earlier pairs (``step`` "warm"): why each ended, their seconds, the server's steps and tokens. Empty
+    without such lines."""
     turned = [ln for ln in lines if ln.get("type") == "turned_past"]
     steps = [ln for ln in lines if ln.get("type") == "behind"]
     checks = [ln for ln in lines if ln.get("type") == "sight_check"]
@@ -1441,6 +1444,15 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
                        f"{sum(float(s.get('ms') or 0.0) for s in ahead) / 1000:.1f} s; {tally(fates) or 'none ended'}; "
                        f"waited for after the translation {waited / 1000:.2f} s, taken up in {taken / 1000:.2f} s; "
                        f"translations that found their page read {found}, pages finished as taken up {done}")
+        # (``warm_cut``: the steps that warmed a cut of the earlier pairs - ``step`` "warm", no page of their own -, why
+        # each ended - ``warm_why``: "done", "stopped", "held", "slow", ... -, the server's steps and tokens in them)
+        warms = [s for s in steps if s.get("step") == "warm"]
+        if warms:
+            whys: Counter[str] = Counter(str(s.get("warm_why") or "done") for s in warms)
+            out.append(f"  warming of a cut: {len(warms)} steps ({tally(whys)}), "
+                       f"{sum(float(s.get('ms') or 0.0) for s in warms) / 1000:.1f} s, "
+                       f"{int(sum(numbers(warms, 'warm_steps')))} requests of one token, "
+                       f"{int(sum(numbers(warms, 'warm_tokens')))} tokens computed")
     return out
 
 

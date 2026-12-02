@@ -87,11 +87,12 @@ is ever put into an error.
 
 from __future__ import annotations
 
+import contextlib
 import random
 import re
 import threading
 from collections import deque
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from .. import analysis
 from ..messages import Cancelled, Message
@@ -422,6 +423,7 @@ class PlamoTranslator(ChatTranslator):
         self._holds_lock = threading.Lock()
         self._warm_halt: threading.Event | None = None  # what ends the warming under way: any request sets it
         self.warm_log: list[dict[str, Any]] | None = None  # (the tools' record of each warming step, as `stats_log`)
+        self._stepping = threading.local()  # (``on``: this thread's requests are stepped first, `stepped`)
         self._rates: deque[float] = deque(maxlen=RATES_KEPT)  # seconds a prompt token took (`_expected_s`)
 
     # --- the language ------------------------------------------------------------------------------------------
@@ -467,13 +469,19 @@ class PlamoTranslator(ChatTranslator):
         return None
 
     def _generate(self, prompt: str, max_tokens: int, offset: int = 0, cancel: threading.Event | None = None,
-                  on_slow: Callable[[float], None] | None = None) -> str:
+                  on_slow: Callable[[float], None] | None = None, beginning: Sequence[str] = ()) -> str:
         """The model's answer to the raw *prompt*, at most *max_tokens* tokens, reserved tokens taken out (``POST
         /completion``, the prompt's beginning-of-sequence token left to the server: `without_bos`). Streamed when
-        there is a *cancel* or an *on_slow* to serve (as `ChatTranslator._chat` does)."""
+        there is a *cancel* or an *on_slow* to serve (as `ChatTranslator._chat` does). *beginning* (a request asked
+        `stepped`: `pfml_ends` of its prompt): computed in steps first where the server does not hold it (`_step_to`),
+        `Cancelled` when *cancel* was set meanwhile."""
         halt = self._warm_halt
         if halt is not None:
             halt.set()  # (a request: a warming under way sends no more steps, `warm_prefix`)
+        if beginning:
+            self._step_to(beginning, cancel)
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()  # (a turn between two steps: the request is given up before it is sent)
         seed = self._seed(offset)
         sent = [False]  # (whether the prompt went out after the last start: what the server may hold of it)
 
@@ -618,10 +626,14 @@ class PlamoTranslator(ChatTranslator):
         max_tokens = max(128, 4 * len(source) + 64)
         glossary = glossary_for(notes, source, speaker)
         glossary += [pair for pair in sound if all(pair[0] != ja for ja, _r in glossary)]
-        prompt = self._fit(source, target, self._context(notes, speaker, following, hint), list(history), glossary,
-                           max_tokens)
+        context = self._context(notes, speaker, following, hint)
+        prompt = self._fit(source, target, context, list(history), glossary, max_tokens)
+        stepped: dict[str, Any] = {}  # (`stepped`: its beginning as the prompt has it, `_fit` and all; else nothing,
+        # so that a tool's or a test's `_generate` of its own, without *beginning*, serves as ever)
+        if getattr(self._stepping, "on", False):
+            stepped["beginning"] = [end for end in pfml_ends(target, context, history) if prompt.startswith(end)]
         self._wrote.text = None
-        got = self._generate(prompt, max_tokens, self._draw(source), cancel, on_slow)
+        got = self._generate(prompt, max_tokens, self._draw(source), cancel, on_slow, **stepped)
         wrote = getattr(self._wrote, "text", None)
         self._wrote.text = wrote if isinstance(wrote, str) else got  # (a stand-in for the model keeps none: its answer)
         analysis.request(lambda: {"translator": "plamo", "source": source, "target": target, "speaker": speaker,
@@ -692,35 +704,77 @@ class PlamoTranslator(ChatTranslator):
                 return facts
             target = self.target_code
             ends = pfml_ends(target, self._context(notes), earlier_pairs(list(pairs)[-self.history_pairs:]))
-            held = self.held_of(ends[-1])
-            facts["left"] = tokens_about(ends[-1][held:])
-            if facts["left"] < WARM_LEAST:
-                facts["why"] = "held"
-                return facts
-            if self._loading.locked():
-                facts["why"] = "loading"
-                return facts
-            if self.silent:  # (a request was ended for want of an answer, and none came since: nothing is sent)
-                facts["why"] = "not answering"
-                return facts
-            share = self.gpu_share()  # (the engine's: nothing is started for a warming)
-            if share is None or share < 1.0:
-                facts["why"] = "not loaded" if share is None else "not on the GPU"
-                return facts
-            for prompt in warm_steps(ends, held):
-                if stop.is_set():
-                    facts["why"] = "stopped"
-                    break
-                took = self._warm_step(prompt)
-                facts["steps"] += 1
-                facts["tokens"] += int(took.get("prompt_n") or 0)
-                facts["ms"] += float(took.get("ms") or 0.0)
-                if self.warm_log is not None:
-                    self.warm_log.append(dict(took))
-                if float(took.get("ms") or 0.0) > WARM_STEP_MOST_S * 1000.0:
-                    facts["why"] = "slow"
-                    break
+            self._warm_through(ends, stop, facts)
         except Exception as e:  # noqa: BLE001 - a warming that fails costs the next request its prompt, no more
+            self._held_now(None)
+            facts["why"] = f"failed: {type(e).__name__}"
+        return facts
+
+    def _warm_through(self, ends: Sequence[str], stop: Any, facts: dict[str, Any]) -> None:
+        """The steps of a warming (`warm_prefix`, `_step_to`) up to the last of *ends* (`pfml_ends`: where the
+        prompt's elements end), *facts* filled in: nothing when the server holds all but `WARM_LEAST` tokens of it
+        (``why`` "held", ``left`` what it does not hold), while the model loads, after a request that went without an
+        answer, or for a model the engine does not serve wholly on the GPU (nothing is started for it); else in steps
+        (`warm_steps`), *stop* looked at before each ("stopped"), ended after a step slower than `WARM_STEP_MOST_S`
+        ("slow"). A step's failure is raised."""
+        held = self.held_of(ends[-1])
+        facts["left"] = tokens_about(ends[-1][held:])
+        if facts["left"] < WARM_LEAST:
+            facts["why"] = "held"
+            return
+        if self._loading.locked():
+            facts["why"] = "loading"
+            return
+        if self.silent:  # (a request was ended for want of an answer, and none came since: nothing is sent)
+            facts["why"] = "not answering"
+            return
+        share = self.gpu_share()  # (the engine's: nothing is started for a warming)
+        if share is None or share < 1.0:
+            facts["why"] = "not loaded" if share is None else "not on the GPU"
+            return
+        for prompt in warm_steps(ends, held):
+            if stop.is_set():
+                facts["why"] = "stopped"
+                break
+            took = self._warm_step(prompt)
+            facts["steps"] += 1
+            facts["tokens"] += int(took.get("prompt_n") or 0)
+            facts["ms"] += float(took.get("ms") or 0.0)
+            if self.warm_log is not None:
+                self.warm_log.append(dict(took))
+            if float(took.get("ms") or 0.0) > WARM_STEP_MOST_S * 1000.0:
+                facts["why"] = "slow"
+                break
+
+    @contextlib.contextmanager
+    def stepped(self) -> Iterator[None]:
+        """(a step of the work behind the reader, `backlog.Backlog._translate_page`, with ``warm_cut`` "on") What this
+        thread asks meanwhile has its beginning computed in steps first where the server does not hold it
+        (`_step_to`), so that a turn waits for one step, never for one long prompt."""
+        before = getattr(self._stepping, "on", False)
+        self._stepping.on = True
+        try:
+            yield
+        finally:
+            self._stepping.on = before
+
+    def _step_to(self, ends: Sequence[str], cancel: Any) -> dict[str, Any]:
+        """(a request asked `stepped`, before it is sent) The beginning of its prompt up to its last earlier pair
+        (the last of *ends*: the line's glossary and the line come after it) computed in the warming's steps
+        (`_warm_through`) where the server does not hold `WARM_LEAST` tokens of it or more - after a cut of the earlier
+        pairs, a context of another request's, a load -, *cancel* (the step's stop: a turn, any job) looked at before
+        each step, so that a turn waits for the step under way alone; the request then computes its glossary and its
+        line. Only for a model the engine serves wholly on the GPU, as a warming: on the processor nothing changes. The
+        request's prompt, seed and sampling are what they are without it (a step sends a request's body and one token
+        asked for); the answer may differ a little all the same, as the server computes the same beginning in other
+        batches (docs/DEVELOPMENT.md). What it did, as `warm_prefix` says it; never raises."""
+        facts: dict[str, Any] = {"why": "", "steps": 0, "tokens": 0, "left": 0, "ms": 0.0}
+        if unloads_at_once(self.keep_alive):
+            facts["why"] = "keep_alive"
+            return facts
+        try:
+            self._warm_through(ends, cancel if cancel is not None else threading.Event(), facts)
+        except Exception as e:  # noqa: BLE001 - the request computes what the steps did not
             self._held_now(None)
             facts["why"] = f"failed: {type(e).__name__}"
         return facts

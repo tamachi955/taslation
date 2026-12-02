@@ -161,6 +161,23 @@ processor the backlog reads after the translation, as with "off". Measured with 
 the backlog 8 % sooner without turns and 1 % with them, and the page on show's first line later (median 1,697 against
 1,554 ms).
 
+The cut of the earlier pairs (``warm_cut`` "on", a setting of the file alone and the default since 2.0.0; "off" is the
+order before it): PLaMo's requests start from the earlier pairs, grown to 60 and then cut back to the newest 20
+(`translate.base.GrowingContext`, about one request in 50), after which the server holds nothing of the prompt past
+the premises and computes some 570 to 800 tokens again (1.5 to 2 s on a 6 GB card). The cut is known as soon as the
+last request's pairs were added (`Pipeline.cut_pending`), and the next step of the work behind the reader is then the
+warming of the beginning the next request will start from (`_warm`, `Pipeline.warm_cut`: the premises and the pairs
+cut back, in the steps of the window's own warming, `PlamoTranslator.warm_prefix`), before the page it would work on -
+whoever asks next, the page the reader turns to or this work's next translation, finds it computed. And a request of
+this work's whose beginning the server does not hold - after such a cut, after the page on show's requests with a
+context element of their own, after a load - has that beginning computed in the same steps first
+(`stepped_behind`, `PlamoTranslator.stepped`), the request then computing its glossary and its line alone. Either way
+the step's `Preempt` is looked at before every step (about 0.2 to 0.4 s on a 6 GB card), so that a turn waits for one
+step in the server, never for one long prompt. The prompts, seeds and sampling are what they are without it; the
+answers differ a little all the same, as the server computes the same beginning in other batches (23 of 292 lines in
+the measurement: docs/DEVELOPMENT.md). Only where the translator serves its model wholly on the GPU, as the window's own
+warming: on the processor a step of 75 to 100 tokens takes 1 to 1.5 s, and nothing changes there.
+
 Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
 reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
 session's own stores (`Pipeline.measure_stores`): while measuring with none given, or with another cache open
@@ -1110,7 +1127,7 @@ class _StepLine:
     had of the page (`devmeasure.Session`, in the session's folder alone: the frame a read read, the regions read),
     which the line itself counts nothing of."""
 
-    def __init__(self, pipeline: Any, what: str, entry: Entry) -> None:
+    def __init__(self, pipeline: Any, what: str, entry: Entry | None) -> None:
         settings = getattr(pipeline, "settings", None)
         self.margins = getattr(settings, "margins", None)
         self.page = analysis.begin(None, self.margins, behind=what)
@@ -1119,6 +1136,8 @@ class _StepLine:
         self.timings: dict[str, float] | None = None  # (s by stage: a read's, `Pipeline.scan`'s)
         self.frame: Any = None
         self.regions: list[Any] | None = None
+        if entry is None:  # (a warming of the cut, ``warm_cut``: no page of its own, `Backlog._warm`)
+            return
         self.note(screen=int(entry.screen.seq or 0), units=entry.unit_count, lines=entry.lines)
         if entry.provisional:
             self.note(on_sight=True)  # (a page caught on sight: its work held apart until its check)
@@ -1172,6 +1191,39 @@ def translator_on_gpu(settings: Any) -> bool:
         return bool(on_gpu(settings))
     except Exception:  # noqa: BLE001 - not known: taken as the processor, where nothing is read ahead
         return False
+
+
+def warms_cut(pipeline: Any) -> bool:
+    """Whether the setting has the work behind the reader warm a cut of the earlier pairs and step its requests
+    (``warm_cut`` "on", the default since 2.0.0: `Backlog._warm`, `stepped_behind`) - which they do only where the
+    translator serves its model wholly on the GPU (`PlamoTranslator.warm_prefix`, `Pipeline.warm_cut`: on the processor
+    a step of 75 to 100 tokens takes 1 to 1.5 s, and nothing is warmed there, as the window's own warming). Settings
+    without the field - a stand-in's, never the program's - warm nothing."""
+    return getattr(getattr(pipeline, "settings", None), "warm_cut", "off") == "on"
+
+
+def _warms_cut(pipeline: Any) -> bool:
+    """(`Backlog._step`) Whether a cut pending is to be warmed before the step's page (`warms_cut`,
+    `Pipeline.cut_to_warm`: pending, not warmed yet, the model on the GPU); False for a pipeline without it (a test's
+    stand-in) and where asking fails."""
+    if not warms_cut(pipeline):
+        return False
+    pending = getattr(pipeline, "cut_to_warm", None)
+    try:
+        return bool(pending()) if callable(pending) else False
+    except Exception:  # noqa: BLE001 - not known: the step's page as ever
+        LOG.debug("backlog: whether a cut is pending could not be told", exc_info=True)
+        return False
+
+
+def stepped_behind(pipeline: Any, translator: Any) -> Any:
+    """(a translation of the backlog's, ``warm_cut`` "on") What *translator* asks inside on this thread has the
+    beginning of its prompt computed in the warming's steps first where the server does not hold it
+    (`PlamoTranslator.stepped`: after a cut of the earlier pairs, after the page on show's requests with a context of
+    their own, after a load), so that a turn waits for one step and never for one long prompt; a translator without it
+    (the chat translators, echo, a test's stand-in) asks as ever, and so does every translator with "off"."""
+    stepped = getattr(translator, "stepped", None)
+    return stepped() if warms_cut(pipeline) and callable(stepped) else nullcontext()
 
 
 class _AheadRefused(Exception):
@@ -1381,6 +1433,7 @@ class Backlog:
         self._translator_gpu: bool | None = None
         self.aheads: dict[str, int] = {}
         self.ahead_waits: list[float] = []
+        self.warms: dict[str, int] = {}  # (``warm_cut``: the warmings of a cut, `_warm`, by how they ended)
         self._step_seq: Any = None
         # (what the step under way does now, for a look from another thread - what a turn found under way, the
         # developer's replay, tools/behind_replay.py -: "" between steps, the step's kind, and as a translation with a
@@ -2110,7 +2163,11 @@ class Backlog:
         return self._step(pipeline, waiting, settings, hold=False)
 
     def _step(self, pipeline: Any, waiting: Callable[[], bool] | None, settings: Any, hold: bool) -> str:
-        """`step`'s work: *hold* - a read only, stopped as the hold's time is up (not a turn: no wait counted)."""
+        """`step`'s work: *hold* - a read only, stopped as the hold's time is up (not a turn: no wait counted). Outside
+        a hold, a cut of the earlier pairs pending whose beginning the server was not given yet is warmed first
+        (``warm_cut``: `_warm`), the step's whole work; the page's step comes at the next."""
+        if not hold and _warms_cut(pipeline):
+            return self._warm(pipeline, waiting)
         nxt = self._next(reads_only=hold)
         if nxt is None:
             return ""
@@ -2181,6 +2238,54 @@ class Backlog:
                                 and entry.screen.stages.get("translate") in ("done", "skipped"))
                 try:
                     line.end(did, finished)
+                except Exception:  # noqa: BLE001 - the log never stops the work
+                    LOG.debug("backlog: a step's line could not be written", exc_info=True)
+            self.totals()
+
+    def _warm(self, pipeline: Any, waiting: Callable[[], bool] | None) -> str:
+        """(``warm_cut`` "on", outside a page job's hold: `_step`) The beginning the next request will start from after
+        the cut of the earlier pairs that is pending, computed now as a step of its own (`Pipeline.warm_cut`: the
+        premises and the pairs cut back, in the warming's steps of `plamo.WARM_STEP` tokens, nothing when the server
+        holds it), so that whoever asks next - the page the reader turns to, or this work's next translation - finds it
+        computed. The step's `Preempt` - a turn, any job, a job waiting for the worker - is looked at before every step
+        of the warming, the first one too, so that a turn waits for the one step in the server at the most (about 0.2
+        to 0.4 s on a 6 GB card) and no warming begins once a job waits: the worker then takes that job. Stopped, the
+        cut is warmed again at a later step while it is still pending (what the steps computed is held by the server,
+        `PlamoTranslator.held_of`). Its line in the analysis log is a step "warm" with no page (``warm_why``,
+        ``warm_steps``, ``warm_tokens``, ``warm_left``); a turn that met it is counted in ``waits`` from the moment the
+        stop was set. "warmed" or "stopped" ("failed" should the warming raise, which `warm_prefix` does not)."""
+        stop = Preempt(waiting)
+        pipeline.behind_stop = stop
+        _STEP.on = True  # (what the translator tells meanwhile is the backlog's: `in_step`)
+        self.doing = "warm"
+        line: _StepLine | None = None
+        did = ""
+        try:
+            line = self._line = _StepLine(pipeline, "warm", None)
+            with asking_behind(pipeline.translator):  # (computed one class below the desktop, as a translation's)
+                facts = pipeline.warm_cut(stop) or {}
+            did = "stopped" if facts.get("why") == "stopped" else "warmed"
+            line.note(warm_why=str(facts.get("why") or "done"), warm_steps=int(facts.get("steps") or 0),
+                      warm_tokens=int(facts.get("tokens") or 0), warm_left=int(facts.get("left") or 0))
+            return did
+        except Exception:  # noqa: BLE001 - never a box over the book: the request computes what was not warmed
+            did = "failed"
+            LOG.exception("backlog: a warming of the cut failed")
+            return "failed"
+        finally:
+            _STEP.on = False
+            self.doing = ""
+            pipeline.behind_stop = None
+            self._line = None
+            if stop.set_at is not None:  # (a turn, a job: what it waited for, the step in the server's end)
+                waited = time.monotonic() - stop.set_at
+                self.last_wait = waited
+                self.waits.append(waited)
+            with self._lock:
+                self.warms[did or "none"] = self.warms.get(did or "none", 0) + 1
+            if line is not None:
+                try:
+                    line.end(did, False)
                 except Exception:  # noqa: BLE001 - the log never stops the work
                     LOG.debug("backlog: a step's line could not be written", exc_info=True)
             self.totals()
@@ -2485,7 +2590,9 @@ class Backlog:
         line = self._line
         self._start_ahead(pipeline, entry, stop)  # (``behind_read_ahead``: the next page read beside it)
         try:
-            with asking_behind(translator):  # (computed one class below the desktop: the engine's server)
+            # (computed one class below the desktop: the engine's server; ``warm_cut``: a request's beginning the server
+            # does not hold computed in steps first, a turn waiting for one of them)
+            with asking_behind(translator), stepped_behind(pipeline, translator):
                 host._translate_units(todo, recent, notes, [], language)
         finally:  # (stopped too - `Cancelled`, the lines answered by then stored -: what was answered goes on as context)
             if isinstance(recent, _Recording) and on and context is not None and recent.added:
@@ -2547,7 +2654,8 @@ class Backlog:
         line = self._line
         self._start_ahead(pipeline, entry, stop)  # (``behind_read_ahead``: the next page read beside it)
         try:
-            with asking_behind(translator):  # (computed one class below the desktop: the engine's server)
+            # (one class below the desktop; ``warm_cut``: in steps where the server does not hold the beginning)
+            with asking_behind(translator), stepped_behind(pipeline, translator):
                 host._translate_units(views, recent, notes, [], language)
         finally:  # (stopped too: what was answered by then is held apart as well)
             if on:

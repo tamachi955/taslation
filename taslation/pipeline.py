@@ -2255,6 +2255,9 @@ class Pipeline:
         self.behind_stop: threading.Event | None = None
         self.behind_paused = False  # (the model let go before a release: the backlog waits for the next page job)
         self.warm_facts: dict[str, Any] | None = None
+        # the beginning after a cut of the pairs last warmed by the work behind the reader (`warm_cut`: the premises'
+        # text and the pairs cut back), so that a cut still pending is not warmed twice
+        self._cut_warmed: tuple[str, tuple[tuple[str, str], ...]] | None = None
         self.book_names = BookNames()  # the book's names and the renderings they keep (memory only, `premises`)
         self.last_seq: int | None = None
         # the lines its book reuses with its series' other volumes, when the window or the command line read them for
@@ -2678,6 +2681,7 @@ class Pipeline:
         """Another book, or its translations forgotten: the earlier pages' pairs and the names held go."""
         self._context.clear()
         self._grown.clear()
+        self._cut_warmed = None
         self.book_names.clear()
 
     def context_pairs(self) -> list[tuple[str, str]]:
@@ -2737,6 +2741,60 @@ class Pipeline:
             self.behind_paused = True  # (the model is let go: nothing behind the reader loads it again for now)
         if wait and thread is not None and thread is not threading.current_thread():
             thread.join(WARM_JOIN_S)
+
+    def cut_pending(self) -> bool:
+        """Whether the next request will begin with the earlier pairs cut back (`GrowingContext.cuts_next`: past
+        `CONTEXT_GROWS_TO`, or no room left after them) - known once the last request's pairs were added: the next
+        request starts from what `GrowingContext.peek` gives now, unless pairs are added before it. After a cut the
+        server holds nothing of the prompt past the premises (about 570 to 800 tokens, 1.5 to 2 s on a 6 GB card,
+        about once in 50 requests: docs/DEVELOPMENT.md). False for a translator that does not grow its pairs."""
+        if not grows_context(self.translator) or not isinstance(self._grown, GrowingContext):
+            return False
+        return self._grown.cuts_next(context_fits(self.translator, self.premises()))
+
+    def _cut_key(self) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+        """(`cut_to_warm`, `warm_cut`) The beginning a cut pending leaves the next request - the premises' text and the
+        pairs cut back -, or None with no cut pending, ``warm_cut`` "off", or a translator that warms nothing on the
+        GPU now (none that warms, a model not served or served on the processor: there nothing changes)."""
+        if getattr(self.settings, "warm_cut", "off") != "on":
+            return None
+        translator = self.translator
+        if getattr(translator, "warm_prefix", None) is None or not self.cut_pending():
+            return None
+        share = getattr(translator, "gpu_share", None)
+        try:
+            on_gpu = callable(share) and share() == 1.0
+        except Exception:  # noqa: BLE001 - not known: nothing warmed
+            on_gpu = False
+        if not on_gpu:
+            return None
+        notes = self.premises()
+        pairs = self._grown.peek(context_fits(translator, notes))
+        return str(notes), tuple(pairs)  # (the pairs as they are: a `SentPair` keeps its line breaks in the prompt)
+
+    def cut_to_warm(self) -> bool:
+        """Whether a cut of the earlier pairs is pending whose beginning was not warmed yet (`warm_cut`): what the work
+        behind the reader computes first, before its next step (`backlog.Backlog._step`)."""
+        key = self._cut_key()
+        return key is not None and key != self._cut_warmed
+
+    def warm_cut(self, stop: Any) -> dict[str, Any] | None:
+        """(a step of the work behind the reader, ``warm_cut`` "on") The beginning the next request will start from
+        after a cut of the earlier pairs that is pending (`cut_pending`) - the premises and the pairs cut back -
+        computed now, on this thread, by the warming of the page the reader reads (`PlamoTranslator.warm_prefix`:
+        nothing when the server holds it, in steps, *stop* - the step's `backlog.Preempt`, which a turn or any job
+        sets - looked at before each, so that a turn waits for one step at the most), whoever asks next: the page the
+        reader turns to, or the work behind the reader. The window's own warming (`warm_soon`) does the same only while
+        nothing of it runs, which is never while the work behind the reader has pages to do. None with nothing to warm
+        (`cut_to_warm`); else what the warming did. A warming not stopped is not done again for the same cut."""
+        key = self._cut_key()
+        if key is None or key == self._cut_warmed:
+            return None
+        notes, pairs = key
+        facts = self.translator.warm_prefix(notes, list(pairs), stop)
+        if facts.get("why") != "stopped":
+            self._cut_warmed = key
+        return facts
 
     @property
     def font_path(self) -> str | None:
