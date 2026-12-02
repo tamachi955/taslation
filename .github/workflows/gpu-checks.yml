@@ -505,6 +505,10 @@ jobs:
           # this runner's desktop and a listing of its windows and processes (tools/runner_evidence.py: on GitHub's
           # runners alone, at most two a run; the step "Keep the evidence" keeps them for a day)
           $arguments += @('--evidence-dir', (Join-Path $ChecksDir 'evidence'))
+          # what the runner image leaves on the desktop (a terminal, a console, the Performance Options dialog, seen
+          # 2026-12-02) minimised before the scenarios, so that the verdicts judge TASlation, not the image
+          # (tools/runner_desktop.py: on GitHub's runners alone, only windows there before the run began)
+          $arguments += @('--tidy-runner-desktop')
           if ($env:WAIT_DONE -ne '0') { $arguments += @('--wait-done', $env:WAIT_DONE) }
           # the group's role (the tool's own is Reader mode), editing measured (its role editing as --editing has it)
           # and the stand-in's size (none: the tool's)

@@ -1433,7 +1433,13 @@ front or a side pane is first hidden as covered, `tools/runner_evidence.py` keep
 most 1280 px wide, at most two a run) with a listing of its windows and processes, and the picture shows the runner's
 own desktop and the stand-in viewer with the public sample pages (those of the README's recording). It runs only
 where GITHUB_ACTIONS is true and the workflow passes `--evidence-dir`, never off the runners: on a developer's
-computer the screen is the person's own and is never captured.
+computer the screen is the person's own and is never captured. The runner image leaves windows on the desktop
+(measured 2026-12-02: a Windows Terminal window started beside the runner's agent, which some machines have in front
+where the side panes of a viewer on the left half would be, a console window and the Performance Options dialog of
+SystemPropertiesPerformance.exe). With `--tidy-runner-desktop`, again only where GITHUB_ACTIONS is true, the tool
+minimises exactly those kinds of window - and only ones there before the run began, of neither the run nor the
+stand-in's browser - before the scenarios, recording each in `runner_desktop` (class, size, program), so that a window
+that comes later is still judged.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
 ## Releases

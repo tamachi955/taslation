@@ -638,6 +638,9 @@ def test_the_stand_in_jobs_alone_keep_their_evidence_for_a_day_when_there_is_any
     run = _step("standin", "Run: tools/standin_e2e.py --scenario ${{ matrix.scenarios }}", wf)["run"]
     assert "$arguments += @('--evidence-dir', (Join-Path $ChecksDir 'evidence'))" in run
     assert sum("--evidence-dir" in s.get("run", "") for job in wf["jobs"] for s in _steps(job, wf)) == 1
+    # and the windows the runner image leaves minimised before the scenarios (tools/runner_desktop.py), there alone
+    assert "$arguments += @('--tidy-runner-desktop')" in run
+    assert sum("--tidy-runner-desktop" in s.get("run", "") for job in wf["jobs"] for s in _steps(job, wf)) == 1
     names = [s.get("name") for s in _steps("standin", wf)]
     assert names.index("Keep the evidence") == names.index("Keep the numbers") + 1
 
