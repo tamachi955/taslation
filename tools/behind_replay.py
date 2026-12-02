@@ -60,6 +60,28 @@ the pass's ms a computed prompt token. A turn is D1 where its first request
 was computed in full (less than D1_SHARE of its prompt from the cache) and D2 where it waited more than D2_MS before the
 server's own work on it, with the labels of that request and of the backlog's request in flight.
 
+--warm-cut (``warm_cut``, the app's setting: "on", the default, as the app runs; "off"; "both": off then on, the read
+ahead on - --read-ahead off for the other order -, a plain and a turns pass each, the plain passes compared as off and
+on are) measures the app's handling of the cut of the earlier pairs (`translate.base.GrowingContext`: past 60 pairs,
+the newest 20 kept, about once in 50 requests, after which everything past the premises is computed again): with "on"
+the work behind the reader computes the beginning the next request will start from as a step of its own as soon as a
+cut is pending (`backlog.Backlog._warm`, `Pipeline.warm_cut`), and its own requests whose beginning the server does not
+hold have it computed in steps first (`backlog.stepped_behind`, `PlamoTranslator.stepped`), a turn waiting for one
+step. The tool changes nothing of it: the passes run the app's own code with the setting given. Only with the model on
+the GPU, as the app; --warm-anywhere has the passes take the model as wholly on the GPU wherever it runs and lifts the
+warming's end after a step slower than `plamo.WARM_STEP_MOST_S` (the tool's alone, put back after each pass), for the
+measurement on the processor (--processor-only) the app's rule waits for. With --canned the canned engine is taken as on
+the GPU (it serves no model of its own), so that it warms.
+
+Each pass says how many cuts it made and its warming steps: how many and by what ("cut", the step of its own; "stepped",
+before a request of the backlog's; "window", the window's own warming, which the tool's window never starts), their
+tokens and ms, their seconds in all, and the requests stepped first (sent after the steps, or given up between them by a
+turn); and a table of the passes: the backlog's span, the turns' first line and stop (median/p90/max), the D1 and D2
+turns, the warming steps and their seconds (`warm_table`). A warming step's beginning is computed in other batches than
+the request's own would be: the answers differ a little from "off"'s all the same (23 of 292 lines on 2026-12-03,
+docs/DEVELOPMENT.md; the same effect as the window's warming's, docs/OFFLINE_VERIFICATION.md, 2026-11-20); the
+comparison says why each request is apart ("engine", "cache": the same prompt and seed).
+
 --try NAME[:FLAGS] (repeatable) runs the experiments' arms beside a base arm (today's launch), a plain and a turns pass
 each, the read ahead on (--read-ahead off for the other order), each arm's plain pass compared with the base's as off
 and on are (IDENTICAL, or the requests apart and why). Each changes the engine's launch of its own passes and nothing
@@ -79,26 +101,16 @@ else, never the app's (`arm_applied`); its flags are the pinned build's (its --h
   ``--no-cache-idle-slots``: whether the page's earlier state comes back (D1).
 
 E1 to E3 were measured on 2026-12-03 and none was taken (docs/DEVELOPMENT.md): the slow first requests are the cuts
-of the earlier pairs (`translate.base.GrowingContext`: past 60 pairs, the newest 20 kept), after which everything past
-the premises is computed again, about once in 50 requests. Three more arms change the replay's own work, not the
-engine's launch, and nothing of the app (`replay_experiment`):
+of the earlier pairs, after which everything past the premises is computed again, about once in 50 requests. The two
+arms of the replay's own on the cut that were taken (E4a, the beginning after a cut warmed as soon as it is known; E4b,
+a backlog request's beginning computed in steps first) are the app's behaviour since (``warm_cut``, above). One more
+arm changes the replay's own work, not the engine's launch, and nothing of the app (`replay_experiment`), measured and
+not taken (it changes what the model is given):
 
-* E4a - the page on show: after a job of the window's worker (a step of the backlog's, a page job) that left the
-  earlier pairs to be cut at the next request (`cut_pending`), the beginning that request will start from (the
-  premises and the pairs cut back) computed at once by the app's own warming (`Pipeline.warm_soon`,
-  `PlamoTranslator.warm_prefix`: in steps of `plamo.WARM_STEP` tokens, one token asked for each), the worker's next job
-  after it; a turn ends it between two steps (`Pipeline.stop_warm`). No prompt changes.
-* E4b - the backlog: before a request of the backlog's whose beginning (up to its last earlier pair) the server holds
-  less of than `plamo.WARM_LEAST` tokens short, that beginning computed in the same steps, the step's stop (a turn)
-  looked at between them (`stepped_before`): a turn waits for one step, not for one long prompt. No prompt changes.
 * E4c - ``--cut-to N``: the pairs cut back to the newest N at a cut instead of 20 - with N under 20 more of them go
   at once: a cut every 61 - N pairs instead of every 41, each computing fewer pairs again, the requests after it
   given fewer earlier pairs; this changes the prompts, and so the answers: the lines apart are counted as for any
   arm.
-
-Each pass says how many cuts it made and its warming steps (how many, by what, their tokens and ms: `warm_numbers`).
-A warming step's beginning is computed in other batches than the request's own would be: its answers may differ a
-little from the base's, as the warming's did when it came (docs/OFFLINE_VERIFICATION.md, 2026-11-20).
 
 --processor-only runs the translator on the processor as ``translator_device = "cpu"`` launches it (``-ngl 0``, no
 device) and the readers on the processor (--ocr-runs-on cpu), with 8 pages fed, 8 for the turns and a turn every 15 s
@@ -111,10 +123,13 @@ the translation; --read-ahead-anywhere has the setting alone decide, as before t
     python tools/behind_replay.py --engine --control --server kept
     python tools/behind_replay.py --engine --pages 60 --turn-every 6 --out C:/Temp/behind.json
     python tools/behind_replay.py --engine --try E1 --try "E2:-ub 128" --try "E3:--cache-ram 1024" --out C:/Temp/e.json
-    python tools/behind_replay.py --engine --try E4a --try E4b --try "E4c:--cut-to 10" --out C:/Temp/e4.json
+    python tools/behind_replay.py --engine --try "E4c:--cut-to 10" --out C:/Temp/e4c.json
+    python tools/behind_replay.py --engine --warm-cut both --out C:/Temp/wc.json
+    python tools/behind_replay.py --engine --processor-only --warm-cut both --warm-anywhere --out C:/Temp/wc-cpu.json
     python tools/behind_replay.py --engine --processor-only --out C:/Temp/cpu.json
     python tools/behind_replay.py --engine --read-ahead on --turn-every 0 --series NAME
     python tools/behind_replay.py --canned 300 --pages 3 --ocr-runs-on cpu --turn-every 4 --turn-pages 1
+    python tools/behind_replay.py --canned 300 --pages 3 --ocr-runs-on cpu --turn-every 4 --turn-pages 1 --warm-cut both
 
 NUMBERS ONLY: no reading, no translation, no page's name is printed or in the report (--out) - of a prompt and an
 answer only a digest; the translations are compared in memory. The program's log, each pass's analysis log (numbers)
@@ -127,9 +142,10 @@ end; "read", "ahead", "transl" the medians (ms) of a read from the frame, a read
 "kept" the reads ahead taken up; "req beside/alone" the median ms of a request while a read ahead ran and else; "first
 line ms" and "page ms" the turns' median/p90/max; "waits ms" the turns' waits for the step under way; "torch" and
 "card" the peaks (MiB). Then whether the plain passes stored the very same translations (off and on; the control's two;
-with --try each arm's against the base's: "base/E1" ...), with the requests apart; then each pass's requests by side
-(computed in full and why, given back, after the other side's, beside the other side and alone) and its cuts and
-warming steps; then for each turns
+with --warm-cut both "warm off/on"; with --try each arm's against the base's: "base/E1" ...), with the requests apart
+and why, by cause; then each pass's requests by side (computed in full and why, given back, after the other side's,
+beside the other side and alone) and its cuts and warming steps; the table of the warming (`warm_table`); then for
+each turns
 pass the medians of a turn's parts, the D1 and D2 turns with their labels and its five slowest turns ("[D1]", "[D2]").
 The JSON (--out) has every number, every turn, every request apart, each arm's flags, and each pass's summary of its
 "behind" lines (`analysis.behind_lines`); --keep-state keeps each pass's engine log (counts, no text) in its folder.
@@ -183,26 +199,23 @@ SLOT_OF = {"page": 0, "behind": 1}  # E1: the slot each side's requests are pinn
 # writes a file (`llama_server.NEVER_PASSED`, refused all the same: `arm_args`). E1: two slots (``-np 2``, the context
 # doubled so that each keeps today's, the KV cache not unified, each side's requests pinned to its slot), its flags
 # optional; E2: the server's batch sizes; E3: its RAM prompt cache and how a prompt finds a slot or a saved state.
-# Measured on 2026-12-03 and not taken (docs/DEVELOPMENT.md): kept to say so. E4a, E4b, E4c change the replay's own
-# work, not the engine's launch (`REPLAY_EXPERIMENTS`): E4a the beginning after a cut of the earlier pairs computed in
-# steps as soon as it is known, E4b a backlog request's beginning that the server holds none of computed in steps
-# before it, E4c the pairs cut back to another number at a cut (`replay_experiment`).
+# Measured on 2026-12-03 and not taken (docs/DEVELOPMENT.md): kept to say so. E4c changes the replay's own work, not
+# the engine's launch (`REPLAY_EXPERIMENTS`): the pairs cut back to another number at a cut (`replay_experiment`). E4a
+# and E4b of that day are the app's ``warm_cut`` since (--warm-cut).
 EXPERIMENTS: dict[str, dict[str, int]] = {
     "E1": {"--cache-idle-slots": 0, "--no-cache-idle-slots": 0},
     "E2": {"--batch-size": 1, "--ubatch-size": 1},
     "E3": {"--cache-ram": 1, "--slot-prompt-similarity": 1, "--cache-reuse": 1, "--cache-idle-slots": 0,
            "--no-cache-idle-slots": 0},
-    "E4a": {},
-    "E4b": {},
     "E4c": {"--cut-to": 1},
 }
-REPLAY_EXPERIMENTS = frozenset({"E4a", "E4b", "E4c"})  # (no flag of theirs reaches the engine)
+REPLAY_EXPERIMENTS = frozenset({"E4c"})  # (no flag of theirs reaches the engine)
 NEEDS_FLAG = frozenset({"E2", "E3", "E4c"})
 SPELLINGS = {"-b": "--batch-size", "-ub": "--ubatch-size", "-cram": "--cache-ram", "-sps": "--slot-prompt-similarity"}
 FLOAT_VALUES = {"--slot-prompt-similarity"}  # (the others take whole numbers)
 LEAST = {"--batch-size": 1, "--ubatch-size": 1, "--cut-to": 1}  # (the others take 0 or more)
 MOST = {"--cut-to": 60}  # (`translate.base.CONTEXT_GROWS_TO`: the pairs a request is given at the most)
-WARM_JOIN_S = 30.0  # E4a: the seconds the worker waits for a warming at the most (each step's own bound is 10 s)
+WARMS = ("off", "on")  # --warm-cut both: the passes' ``warm_cut``, in this order
 
 
 # ------------------------------------------------------------------ numbers
@@ -291,8 +304,8 @@ class Arm:
 
 
 def parse_arm(spec: str) -> Arm:
-    """``NAME[:FLAGS]`` as --try takes it ("E1", "E2:-ub 128", "E3:--cache-ram 1024 -sps 0.5", "E4a", "E4c:--cut-to
-    10"): the experiment and its flags, each one of the experiment's own (`EXPERIMENTS`, short spellings taken:
+    """``NAME[:FLAGS]`` as --try takes it ("E1", "E2:-ub 128", "E3:--cache-ram 1024 -sps 0.5", "E4c:--cut-to 10"):
+    the experiment and its flags, each one of the experiment's own (`EXPERIMENTS`, short spellings taken:
     `SPELLINGS`) with a number where it takes a value. ValueError for anything else - another experiment, a flag of
     another one or none of them, a missing or wrong value, E2, E3 and E4c without a flag."""
     name, _, rest = spec.partition(":")
@@ -428,9 +441,10 @@ class Recorder:
     ``predicted_ms``); the slot it was pinned to (``pinned``, E1) and the one the server says it used (``slot``); and
     labels of its prompt against the last one sent to that slot (`classify`). The prompts and answers themselves are
     held in memory only, the last of each slot. A warming step (`llama_http.Client.warm`: `PlamoTranslator._warm_step`,
-    E4a and E4b) is kept apart (``warms``: who, by what - "warm_soon", the warming's own thread, or "stepped", before a
-    request -, its start and end, the tokens the server computed and took from its cache, its ms) and is the last
-    request of its slot from then on (the next one is labelled against it), never one of ``requests``."""
+    ``warm_cut``) is kept apart (``warms``: who, by what - `warm_by`: "cut", the backlog's step of its own; "stepped",
+    before a request of the backlog's; "window", the window's own warming -, its start and end, the tokens the server
+    computed and took from its cache, its ms) and is the last request of its slot from then on (the next one is
+    labelled against it), never one of ``requests``."""
 
     def __init__(self, translator: Any, where: Callable[[], dict[str, Any]]) -> None:
         self.calls: dict[int, tuple[tuple[str, ...], tuple[tuple[str, str], ...], tuple[str, ...] | None]] = {}
@@ -475,9 +489,8 @@ class Recorder:
         @functools.wraps(real)
         def warm(prompt: Any, *args: Any, **kwargs: Any) -> Any:
             rec: dict[str, Any] = {"kind": "warm", **self._where(), "t0": time.perf_counter(), "outcome": "answer",
-                                   "by": "warm_soon" if threading.current_thread().name == "taslation-warm"
-                                   else "stepped",
                                    "prompt_chars": len(prompt) if isinstance(prompt, str) else None}
+            rec["by"] = warm_by(threading.current_thread().name, rec.get("doing"))
             rec["pinned"] = SLOT_OF.get(rec.get("who") or "") if _PIN["on"] else None
             with self._lock:
                 rec["i"] = len(self.warms)
@@ -558,6 +571,15 @@ class Recorder:
         return [self.calls[i] for i in sorted(self.calls)]
 
 
+def warm_by(thread: str, doing: Any) -> str:
+    """Whose a warming step is: "window" on the window's own warming thread (`Pipeline.warm_soon`), "cut" in the
+    backlog's step of its own (`backlog.Backlog._warm`: `Backlog.doing` "warm"), else "stepped" (before a request of
+    the backlog's: `PlamoTranslator.stepped`)."""
+    if thread == "taslation-warm":
+        return "window"
+    return "cut" if doing == "warm" else "stepped"
+
+
 def classify(prompt: str, prev: dict[str, Any] | None, who: Any = None) -> dict[str, Any]:
     """Labels of a request's *prompt* (a PLaMo prompt, `plamo.pfml_prompt`), sent by *who*, against *prev*, the last
     request sent to the same slot (its prompt, its answer as far as known, who sent it, its record): where the prompt
@@ -597,8 +619,8 @@ def compare_requests(a: Sequence[dict[str, Any]], b: Sequence[dict[str, Any]]) -
     whether its prompt was the same (and both digests), both seeds, the prompt's tokens the server took from its cache
     and the prompt's length in both, whether the answer was the same, and why it is apart, the first reason found:
     "missing", "prompt" (an input of the request changed), "seed", "cache" (the same prompt and seed continued from
-    another part of the server's cache) or "engine" (the same prompt, seed and cache, another answer); and how many of
-    those the same took another part of the cache all the same (``cache_apart``)."""
+    another part of the server's cache) or "engine" (the same prompt, seed and cache, another answer), counted by that
+    cause (``by_why``); and how many of those the same took another part of the cache all the same (``cache_apart``)."""
     rows: list[dict[str, Any]] = []
     cache_apart = 0
     for i in range(max(len(a), len(b))):
@@ -621,7 +643,7 @@ def compare_requests(a: Sequence[dict[str, Any]], b: Sequence[dict[str, Any]]) -
                      "answer_same": x is not None and y is not None and x.get("answer") == y.get("answer"),
                      "outcome": [r.get("outcome") for r in both]})
     return {"counts": [len(a), len(b)], "apart": len(rows), "cache_apart": cache_apart,
-            "first": rows[0] if rows else None, "rows": rows}
+            "by_why": dict(Counter(row["why"] for row in rows)), "first": rows[0] if rows else None, "rows": rows}
 
 
 def compare(off: dict[str, Any], on: dict[str, Any]) -> dict[str, Any]:
@@ -659,9 +681,12 @@ def compare_lines(label: str, same: dict[str, Any]) -> list[str]:
     numbers, then each request apart (ROWS_PRINTED of them)."""
     req = same.get("requests") or {}
     counts = req.get("counts") or [0, 0]
+    by_why = req.get("by_why") or {}
     head = (f"translations {label}: {'IDENTICAL' if same['identical'] else 'DIFFER'} ({same['differing']} of "
-            f"{same['lines']} lines apart; requests {counts[0]}/{counts[1]}, {req.get('apart', 0)} apart, "
-            f"{req.get('cache_apart', 0)} of the same ones from another part of the server's cache")
+            f"{same['lines']} lines apart; requests {counts[0]}/{counts[1]}, {req.get('apart', 0)} apart"
+            + (" (" + ", ".join(f"{k} {v}" for k, v in sorted(by_why.items(), key=lambda kv: (-kv[1], kv[0]))) + ")"
+               if by_why else "")
+            + f", {req.get('cache_apart', 0)} of the same ones from another part of the server's cache")
     first = req.get("first")
     if first is not None:
         head += (f"; the first apart #{first['i']} (page {first['page']}, call {first['call']}): {first['why']}"
@@ -897,9 +922,8 @@ class _Stop(Exception):
     pass
 
 
-def _worker(window: Window, after: Callable[[], None] | None = None) -> None:
-    """The window's worker (`JobsMixin._worker_loop`): its next job (`ui.jobs.next_job`) run, until the tool's end;
-    *after* (E4a) after each job, before the next."""
+def _worker(window: Window) -> None:
+    """The window's worker (`JobsMixin._worker_loop`): its next job (`ui.jobs.next_job`) run, until the tool's end."""
     from taslation.messages import Cancelled
     from taslation.ui.jobs import next_job
 
@@ -913,11 +937,6 @@ def _worker(window: Window, after: Callable[[], None] | None = None) -> None:
             pass
         except Exception:  # noqa: BLE001 - said in the tool's log, the pass goes on
             logging.getLogger("behind_replay").exception("a job failed")
-        if after is not None:
-            try:
-                after()
-            except Exception:  # noqa: BLE001 - said in the tool's log, the pass goes on
-                logging.getLogger("behind_replay").exception("the step after a job failed")
 
 
 def _pump(window: Window, stop: threading.Event) -> None:
@@ -998,17 +1017,20 @@ def _let_go() -> None:
 
 
 # ------------------------------------------------------------------ one pass
-def one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm | None = None) -> dict[str, Any]:
-    """One pass *name* (see the module's docstring): the read ahead *mode*, with *turns* or not, the engine launched
-    and its requests sent as *arm* says (`arm_applied`; None: today's); a pipeline, a cache, a translator and a backlog
-    of its own over the tool's readers and engine (``ctx.before_pass`` first: the server started anew, its model
-    loaded), the pages fed, the turns made, until the backlog is done; its numbers. The engine's log (counts, no text:
-    `llama_server`'s docstring, "Its log") is kept in the pass's folder. The replay's own experiments (E4a, E4b,
-    E4c) are set up on the pass's pipeline and translator (`replay_experiment`)."""
-    with arm_applied(arm):
-        out = _one_pass(ctx, name, mode, turns, arm)
+def one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm | None = None,
+             warm: str = "on") -> dict[str, Any]:
+    """One pass *name* (see the module's docstring): the read ahead *mode*, ``warm_cut`` *warm*, with *turns* or not,
+    the engine launched and its requests sent as *arm* says (`arm_applied`; None: today's); a pipeline, a cache, a
+    translator and a backlog of its own over the tool's readers and engine (``ctx.before_pass`` first: the server
+    started anew, its model loaded), the pages fed, the turns made, until the backlog is done; its numbers. The engine's
+    log (counts, no text: `llama_server`'s docstring, "Its log") is kept in the pass's folder. The replay's own
+    experiment (E4c) is set up on the pass's pipeline (`replay_experiment`); with ``ctx.warm_anywhere``
+    (--warm-anywhere) the warming's rules on where the model runs are lifted for the pass (`warm_applied`)."""
+    with arm_applied(arm), warm_applied(bool(getattr(ctx, "warm_anywhere", False))):
+        out = _one_pass(ctx, name, mode, turns, arm, warm)
     out["arm"] = None if arm is None else {"label": arm.label, "name": arm.name, "flags": list(arm.flags),
                                            "slots": arm.slots}
+    out["warm_cut"] = warm
     for log in sorted(Path(ctx.state).glob("engine*.log")):
         try:
             shutil.copyfile(log, Path(ctx.state) / folder_name(name) / log.name)
@@ -1023,141 +1045,86 @@ def folder_name(name: str) -> str:
     return "".join(c if c.isascii() and (c.isalnum() or c in "._-") else "_" for c in name)
 
 
-# ------------------------------------------------------------------ the replay's own experiments (E4)
-def cut_pending(pipeline: Any) -> bool:
-    """Whether the next request will begin with the earlier pairs cut back (`GrowingContext.take` would cut them: past
-    `CONTEXT_GROWS_TO`, or no room left after them) - known as soon as the last request's pairs were added, for the
-    next request starts from what `GrowingContext.peek` gives now unless pairs are added before it."""
-    from taslation.translate.base import GrowingContext, context_fits
+# ------------------------------------------------------------------ the replay's own experiment (E4c), the warming
+def replay_experiment(arm: Arm | None, pipeline: Any) -> None:
+    """The replay's own experiment of *arm* set up on a pass's *pipeline* (nothing for another arm). The app is not
+    changed: the pass's pipeline is given another `GrowingContext`.
 
-    grown = getattr(pipeline, "_grown", None)
-    if not isinstance(grown, GrowingContext):
-        return False
-    return bool(grown._taken(context_fits(pipeline.translator, pipeline.premises()))[1])
-
-
-def stepped_before(translator: Any, prompt: str, cancel: Any, log: list[dict[str, Any]]) -> None:
-    """E4b: before a request of the backlog's whose *prompt*'s beginning - up to the end of its last earlier pair, the
-    context and the pairs: what the line's glossary and the line come after - the server holds less of than
-    `plamo.WARM_LEAST` tokens short (`PlamoTranslator.held_of`, `tokens_about`: reckoned high), that beginning computed
-    in steps as the warming computes one (`plamo.warm_steps` over the prompt's own element ends, each step
-    `PlamoTranslator._warm_step`: `plamo.WARM_STEP` tokens at most, reckoned high, one token asked for), *cancel* (the
-    step's stop: a turn) looked at before each step - `Cancelled` then, as the request would have been -, so that a turn
-    waits for one step at the most, not for the whole prompt; the request then computes its line alone. What it did in
-    *log*. Nothing of the prompt changes. A step that fails ends the steps: the request computes the rest."""
-    import prompt_replay as pr
-
-    from taslation.messages import Cancelled
-    from taslation.translate import plamo as pl
-
-    ends = [b for _a, b, part in pr.shape_of(prompt).spans
-            if part in ("head", "context") or (isinstance(part, tuple) and part[0] == "pair")]
-    if not ends:
-        return
-    held = translator.held_of(prompt)
-    left = pl.tokens_about(prompt[held:ends[-1]]) if held < ends[-1] else 0
-    if left < pl.WARM_LEAST:
-        return
-    steps = pl.warm_steps([prompt[:b] for b in ends], held)
-    rec: dict[str, Any] = {"t0": time.perf_counter(), "left": left, "planned": len(steps), "steps": 0,
-                           "outcome": "done"}
-    log.append(rec)
-    try:
-        for step in steps:
-            if cancel is not None and cancel.is_set():
-                rec["outcome"] = "turned"
-                raise Cancelled()
-            translator._warm_step(step)
-            rec["steps"] += 1
-    except Cancelled:
-        raise
-    except Exception as e:  # noqa: BLE001 - the request computes what the steps did not
-        rec["outcome"] = f"failed: {type(e).__name__}"
-    finally:
-        rec["t1"] = time.perf_counter()
-
-
-def replay_experiment(arm: Arm | None, pipeline: Any, translator: Any,
-                      where: Callable[[], dict[str, Any]], canned: bool = False) -> SimpleNamespace:
-    """The replay's own experiment of *arm* set up on a pass's *pipeline* and *translator* (nothing for another arm);
-    what the pass does with it: ``after`` (run by the worker after each job), ``turned`` (at each turn), and its record
-    (``warmings``, ``stepped``). The app is not changed: its own pieces are called, or wrapped for the pass.
-
-    * E4a: after a job (a step of the backlog's, a page job) that left the earlier pairs to be cut at the next request
-      (`cut_pending`), the beginning that request will start from - the premises and the pairs cut back - computed then
-      by the app's own warming (`Pipeline.warm_soon`, `PlamoTranslator.warm_prefix`: in steps, nothing when the server
-      holds it, only with the model wholly on the GPU - with *canned*, the canned engine, taken as so), the worker
-      waiting for it before its next job; a turn ends it between two steps (`Pipeline.stop_warm`), so that the page job
-      waits for one step at the most.
-    * E4b: before each request of the backlog's, `stepped_before` (its own beginning in steps when the server holds
-      little of it; the step's stop, a turn, looked at between steps).
     * E4c: the pass's pairs cut back to the newest N at a cut instead of `CONTEXT_CUT_TO` (``--cut-to N``:
-      `GrowingContext` of its own): with N under 20 the cuts are rarer (one every 61 - N pairs) and each computes
+      `GrowingContext` of its own): with N under 20 the cuts come more often (one every 61 - N pairs) and each computes
       fewer pairs again; this changes prompts."""
     from taslation.translate.base import GrowingContext
 
-    got = SimpleNamespace(after=None, turned=None, warmings=[], stepped=[])
-    name = arm.name if arm is not None else ""
-    if name == "E4c":
-        assert arm is not None
+    if arm is not None and arm.name == "E4c":
         pipeline._grown = GrowingContext(cut_to=int(arm.flags[arm.flags.index("--cut-to") + 1]))
-    elif name == "E4a":
-        def after() -> None:
-            if not cut_pending(pipeline):
-                return
-            t0 = time.perf_counter()
-            started = pipeline.warm_soon()
-            thread = pipeline._warm_thread
-            if started and thread is not None:
-                thread.join(WARM_JOIN_S)
-            facts = dict(pipeline.warm_facts or {}) if started and thread is not None and not thread.is_alive() else {}
-            got.warmings.append({"t0": t0, "t1": time.perf_counter(), "started": started,
-                                 "why": (facts.get("why") or "done") if started else "not started",
-                                 "steps": facts.get("steps", 0), "tokens": facts.get("tokens", 0),
-                                 "left": facts.get("left")})
 
-        got.after, got.turned = after, pipeline.stop_warm
-        if canned:  # (the canned engine serves no model of its own: taken as wholly on the GPU, so that it warms)
-            translator.gpu_share = lambda model=None: 1.0
-    elif name == "E4b" and getattr(translator, "_generate", None) is not None:  # (PLaMo's raw requests alone)
-        real = translator._generate
 
-        def generate(prompt: Any, *args: Any, **kwargs: Any) -> Any:
-            cancel = kwargs.get("cancel", args[2] if len(args) > 2 else None)
-            if isinstance(prompt, str) and where().get("who") == "behind":
-                stepped_before(translator, prompt, cancel, got.stepped)
-            return real(prompt, *args, **kwargs)
+@contextlib.contextmanager
+def warm_applied(anywhere: bool) -> Iterator[None]:
+    """(--warm-anywhere) For a pass: the model taken as wholly on the GPU by the warming and the stepping
+    (`PlamoTranslator.gpu_share` 1.0 wherever it runs) and no warming ended after a step slower than
+    `plamo.WARM_STEP_MOST_S` - so that ``warm_cut`` "on" warms and steps on the processor too, which the app never does
+    there (a step of 75 to 100 tokens takes 1 to 1.5 s); the measurement the app's rule waits for. Put back after the
+    pass; nothing without *anywhere*. The tool's alone: the app's code is not changed."""
+    if not anywhere:
+        yield
+        return
+    from taslation.translate import plamo as pl
 
-        translator._generate = generate
-    return got
+    real_share, real_most = pl.PlamoTranslator.gpu_share, pl.WARM_STEP_MOST_S
+    pl.PlamoTranslator.gpu_share = lambda self, model=None: 1.0  # type: ignore[method-assign]
+    pl.WARM_STEP_MOST_S = float("inf")
+    try:
+        yield
+    finally:
+        pl.PlamoTranslator.gpu_share = real_share  # type: ignore[method-assign]
+        pl.WARM_STEP_MOST_S = real_most
 
 
 def warm_numbers(warms: Sequence[dict[str, Any]], requests: Sequence[dict[str, Any]],
-                 exp: SimpleNamespace) -> dict[str, Any]:
-    """A pass's warming steps (`Recorder.warms`) in numbers: how many and by what, the tokens the server computed in
-    them, a step's ms and tokens (median/p90/max); E4a's warmings (started, why each ended, their ms); E4b's stepped
-    requests (how many, given up between steps by a turn, their steps' ms, and the ms of the request after them and
-    of both together)."""
+                 lines: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+    """A pass's warming steps (`Recorder.warms`) in numbers: how many and by what (`warm_by`: "cut", "stepped",
+    "window"), the tokens the server computed in them, a step's ms and tokens (median/p90/max), their seconds in all
+    (``s``: the cost of the warming, the server's time it took); the backlog's warmings of a cut (*lines*: its
+    ``behind`` lines with ``step`` "warm") by why each ended (``warm_why``) and their seconds; and the requests of the
+    backlog's
+    stepped first - each run of "stepped" steps followed by the backlog's next request (``stepped_sent``, with the ms of
+    that request and of the steps and the request together) or not, given up between steps by a turn
+    (``stepped_given_up``)."""
     done = [w for w in warms if w.get("outcome") == "answer" and "t1" in w]
-    after_steps: list[float] = []
+    events = sorted([("w", w) for w in warms if "t1" in w] + [("r", r) for r in requests], key=lambda e: e[1]["t0"])
+    sent: list[float] = []
     together: list[float] = []
-    for rec in exp.stepped:
-        nxt = next((r for r in requests if r.get("who") == "behind" and r["t0"] >= rec["t1"] - 1e-6), None)
-        if nxt is not None and nxt.get("outcome") == "answer" and rec["outcome"] == "done":
-            after_steps.append(_ms(nxt["t0"], nxt["t1"]) or 0.0)
-            together.append(_ms(rec["t0"], nxt["t1"]) or 0.0)
+    stepped_sent = given_up = 0
+    run: list[dict[str, Any]] = []
+    for kind, item in events + [("end", {})]:
+        if kind == "w" and item.get("by") == "stepped":
+            run.append(item)
+            continue
+        if run:
+            if kind == "r" and item.get("who") == "behind":  # (the request after its steps, answered or given up)
+                stepped_sent += 1
+                if item.get("outcome") == "answer" and "t1" in item:
+                    sent.append(_ms(item["t0"], item["t1"]) or 0.0)
+                    together.append(_ms(run[0]["t0"], item["t1"]) or 0.0)
+            else:
+                given_up += 1  # (a page's request, a warming of another kind or the end came next: given up)
+            run = []
+    cut_lines = [ln for ln in lines if ln.get("type") == "behind" and ln.get("step") == "warm"]
     return {"steps": len(warms), "by": dict(Counter(w.get("by") for w in warms)),
             "tokens": sum(int(w.get("prompt_n") or 0) for w in done),
+            "s": round(sum(_ms(w["t0"], w["t1"]) or 0.0 for w in warms if "t1" in w) / 1000.0, 2),
             "step_ms": spread([_ms(w["t0"], w["t1"]) or 0.0 for w in done]),
             "step_tokens": spread([w["prompt_n"] for w in done if isinstance(w.get("prompt_n"), int)]),
-            "warmings": len(exp.warmings), "warmings_why": dict(Counter(w["why"] for w in exp.warmings)),
-            "warmings_ms": spread([_ms(w["t0"], w["t1"]) or 0.0 for w in exp.warmings if w["started"]]),
-            "stepped": len(exp.stepped), "stepped_turned": sum(1 for r in exp.stepped if r["outcome"] == "turned"),
-            "stepped_ms": spread([_ms(r["t0"], r["t1"]) or 0.0 for r in exp.stepped]),
-            "stepped_then_ms": spread(after_steps), "stepped_and_request_ms": spread(together)}
+            "cut_warmings": len(cut_lines),
+            "cut_why": dict(Counter(str(ln.get("warm_why") or "done") for ln in cut_lines)),
+            "cut_s": round(sum(_num(ln.get("ms")) or 0.0 for ln in cut_lines) / 1000.0, 2),
+            "stepped_sent": stepped_sent, "stepped_given_up": given_up,
+            "stepped_then_ms": spread(sent), "stepped_and_request_ms": spread(together)}
 
 
-def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm | None = None) -> dict[str, Any]:
+def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm | None = None,
+              warm: str = "on") -> dict[str, Any]:
     from taslation import analysis
     from taslation import backlog as backlog_mod
     from taslation.cache import CacheStore
@@ -1167,7 +1134,7 @@ def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm 
 
     folder = ctx.state / folder_name(name)
     folder.mkdir(parents=True, exist_ok=True)
-    s = dataclasses.replace(ctx.settings, behind_read_ahead=mode)
+    s = dataclasses.replace(ctx.settings, behind_read_ahead=mode, warm_cut=warm)
     before = getattr(ctx, "before_pass", None)
     if before is not None:
         before(s)
@@ -1175,6 +1142,9 @@ def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm 
         with ctx.canned.server.lock:
             ctx.canned.server.lines = 0  # (the same answers for the same requests in every pass)
     translator = make_translator(s, seed=ctx.seed)
+    if ctx.canned is not None and getattr(translator, "gpu_share", None) is not None:
+        # (the canned engine serves no model of its own: taken as wholly on the GPU, so that ``warm_cut`` warms)
+        translator.gpu_share = lambda model=None: 1.0
     cache = CacheStore(folder / "cache").open("behind-replay", "replay", s.target_language)
     pipeline = Pipeline(s, ocr=ctx.readers, translator=translator, cache=cache)
     pipeline.set_margins((0, 0, 0, 0))  # (the page images are the whole capture)
@@ -1191,17 +1161,19 @@ def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm 
     fed_at: dict[int, int] = {}  # (a screen's number -> its place among the pages fed)
 
     def where() -> dict[str, Any]:
-        """Who asks now: a page job (its turn), else the backlog's step (the page it works on)."""
+        """Who asks now: a page job (its turn), else the backlog's step (the page it works on, what the step does:
+        "warm" for the warming of a cut, `Backlog.doing`)."""
         turn = on_show.get("turn")
         if turn is not None:
             return {"who": "page", "turn": turn}
         facts = getattr(getattr(getattr(b, "_line", None), "page", None), "facts", None) or {}
         screen = facts.get("screen")
-        return {"who": "behind", "page": fed_at.get(int(screen)) if isinstance(screen, int) else None}
+        return {"who": "behind", "page": fed_at.get(int(screen)) if isinstance(screen, int) else None,
+                "doing": b.doing}
 
     recorder = Recorder(translator, where)
-    exp = replay_experiment(arm, pipeline, translator, where, canned=ctx.canned is not None)
-    worker = threading.Thread(target=_worker, args=(window, exp.after), name="behind-replay-worker", daemon=True)
+    replay_experiment(arm, pipeline)
+    worker = threading.Thread(target=_worker, args=(window,), name="behind-replay-worker", daemon=True)
     pump = threading.Thread(target=_pump, args=(window, stop), name="behind-replay-pump", daemon=True)
     torch_start = _torch_mib("reset")
 
@@ -1288,8 +1260,6 @@ def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm 
                 behind = pipeline.behind_stop
                 if behind is not None:
                     behind.set()  # (`ui.live._stop_behind`)
-                if exp.turned is not None:
-                    exp.turned()  # (E4a: the warming of the page left stopped, as `Pipeline.process` does)
                 window.busy = True
                 window._jobs.put(page_job(image, rec))
                 del image
@@ -1324,7 +1294,7 @@ def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm 
                                    "card_used_before_mib": card.before, "card_used_peak_mib": card.peak},
                            "summary": analysis.behind_lines(lines),
                            "cuts": getattr(getattr(pipeline, "_grown", None), "cuts", None),
-                           "warms": warm_numbers(recorder.warms, recorder.requests, exp)}
+                           "warms": warm_numbers(recorder.warms, recorder.requests, lines)}
     if turns:
         parts = turn_parts(sorted(shown, key=lambda r: r["turn"]), recorder.requests, lines, recorder.warms)
         firsts = [p["first_line_ms"] for p in parts if p["first_line_ms"] is not None]
@@ -1429,42 +1399,70 @@ def kinds_said(name: str, kinds: dict[str, Any]) -> list[str]:
 
 
 def warms_said(name: str, r: dict[str, Any]) -> list[str]:
-    """A pass's cuts of the earlier pairs and its warming steps (`warm_numbers`), where it had any: one line, and one
-    for E4a's warmings and E4b's stepped requests."""
+    """A pass's cuts of the earlier pairs and its warming steps (`warm_numbers`), where it had any: one line, one for
+    the backlog's warmings of a cut and one for its requests stepped first."""
     w = r.get("warms") or {}
 
     def mpm(d: dict[str, Any] | None) -> str:
         return "-" if not d or not d.get("n") else f"{d['median']:.0f}/{d['p90']:.0f}/{d['max']:.0f}"
 
-    if not w.get("steps") and not w.get("warmings") and not w.get("stepped") and not r.get("cuts"):
+    if not w.get("steps") and not w.get("cut_warmings") and not r.get("cuts"):
         return []
     out = [f"{name}: {r.get('cuts') if r.get('cuts') is not None else '-'} cuts of the earlier pairs; "
-           f"{w.get('steps', 0)} warming steps {w.get('by') or {}}, {w.get('tokens', 0)} tokens computed in them, a "
-           f"step's ms {mpm(w.get('step_ms'))} and tokens {mpm(w.get('step_tokens'))} (median/p90/max)"]
-    if w.get("warmings"):
-        out.append(f"  E4a: {w['warmings']} warmings after a job {w.get('warmings_why') or {}}, ms "
-                   f"{mpm(w.get('warmings_ms'))}")
-    if w.get("stepped"):
-        out.append(f"  E4b: {w['stepped']} requests of the backlog's after steps ({w.get('stepped_turned', 0)} given "
-                   f"up between steps by a turn), the steps' ms {mpm(w.get('stepped_ms'))}, the request after them "
-                   f"{mpm(w.get('stepped_then_ms'))}, both {mpm(w.get('stepped_and_request_ms'))}")
+           f"{w.get('steps', 0)} warming steps {w.get('by') or {}}, {w.get('s', 0.0):.2f} s, {w.get('tokens', 0)} "
+           f"tokens computed in them, a step's ms {mpm(w.get('step_ms'))} and tokens {mpm(w.get('step_tokens'))} "
+           "(median/p90/max)"]
+    if w.get("cut_warmings"):
+        out.append(f"  warmings of a cut: {w['cut_warmings']} {w.get('cut_why') or {}}, {w.get('cut_s', 0.0):.2f} s")
+    if w.get("stepped_sent") or w.get("stepped_given_up"):
+        out.append(f"  requests stepped first: {w.get('stepped_sent', 0)} sent after their steps, "
+                   f"{w.get('stepped_given_up', 0)} given up between steps; the request after them "
+                   f"{mpm(w.get('stepped_then_ms'))}, steps and request {mpm(w.get('stepped_and_request_ms'))} ms")
     return out
 
 
-def plan(read_ahead: str, control: bool, turns: bool,
-         arms: Sequence[Arm] = ()) -> list[tuple[str, str, bool, Arm | None]]:
-    """The passes in their order: (name, read ahead, turns or not, arm). --control: the plain pass twice, off. With
-    arms (--try): "base" (today's launch) then each arm, a plain pass and a turns pass each, the read ahead *read_ahead*
-    ("both" is "on" there)."""
+def warm_table(runs: dict[str, dict[str, Any]]) -> list[str]:
+    """One row a pass, the numbers --warm-cut is judged by: ``warm_cut``, the backlog's span (s), the turns' first line
+    and stop - from the turn to its page job's start - (median/p90/max ms), the D1 and D2 turns, the warming steps
+    (all, the cut's, the stepped ones) and their seconds."""
+    def mpm(d: dict[str, Any] | None) -> str:
+        return "-" if not d or not d.get("n") else f"{d['median']:.0f}/{d['p90']:.0f}/{d['max']:.0f}"
+
+    width = max([12] + [len(name) for name in runs])
+    rows = [f"{'pass':{width}} {'warm':>4} {'span s':>7} {'first line ms':>16} {'stop ms':>14} {'D1':>3} {'D2':>3} "
+            f"{'steps cut/stepped':>18} {'warm s':>7}"]
+    for name, r in runs.items():
+        show = r.get("page_on_show") or {}
+        parts = show.get("parts") or {}
+        w = r.get("warms") or {}
+        by = w.get("by") or {}
+        d1, d2 = (parts.get("d1") or {}).get("n"), (parts.get("d2") or {}).get("n")
+        steps = f"{w.get('steps', 0)} {by.get('cut', 0)}/{by.get('stepped', 0)}"
+        rows.append(f"{name:{width}} {str(r.get('warm_cut') or '-'):>4} {r.get('span_s') or 0:7.1f} "
+                    f"{mpm(show.get('first_line_ms')):>16} {mpm(parts.get('stop_ms')):>14} "
+                    f"{'-' if d1 is None else d1:>3} {'-' if d2 is None else d2:>3} {steps:>18} "
+                    f"{w.get('s', 0.0):7.2f}")
+    return rows
+
+
+def plan(read_ahead: str, control: bool, turns: bool, arms: Sequence[Arm] = (),
+         warm: str = "on") -> list[tuple[str, str, bool, Arm | None, str]]:
+    """The passes in their order: (name, read ahead, turns or not, arm, ``warm_cut``). --control: the plain pass twice,
+    off. With arms (--try): "base" (today's launch) then each arm, a plain pass and a turns pass each, the read ahead
+    *read_ahead* ("both" is "on" there). With *warm* "both" (--warm-cut both): "warm-off" then "warm-on", a plain and a
+    turns pass each, the read ahead as with arms. Else the read ahead off and on (or the one given), *warm* in all."""
+    one = "on" if warm == "both" else warm
     if control:
-        return [("off-plain", "off", False, None), ("off-plain-again", "off", False, None)]
+        return [("off-plain", "off", False, None, one), ("off-plain-again", "off", False, None, one)]
     kinds = [False, True] if turns else [False]
+    mode = "on" if read_ahead == "both" else read_ahead
     if arms:
-        mode = "on" if read_ahead == "both" else read_ahead
-        return [(f"{label}-{'turns' if t else 'plain'}", mode, t, arm)
+        return [(f"{label}-{'turns' if t else 'plain'}", mode, t, arm, one)
                 for label, arm in [("base", None)] + [(a.label, a) for a in arms] for t in kinds]
+    if warm == "both":
+        return [(f"warm-{w}-{'turns' if t else 'plain'}", mode, t, None, w) for w in WARMS for t in kinds]
     modes = MODES if read_ahead == "both" else (read_ahead,)
-    return [(f"{mode}-{'turns' if t else 'plain'}", mode, t, None) for mode in modes for t in kinds]
+    return [(f"{m}-{'turns' if t else 'plain'}", m, t, None, warm) for m in modes for t in kinds]
 
 
 # ------------------------------------------------------------------ the run
@@ -1472,7 +1470,8 @@ def resolve(args: argparse.Namespace) -> argparse.Namespace:
     """The command line made whole: the defaults (`GPU_DEFAULTS`, or `PROCESSOR_DEFAULTS` with --processor-only, the
     readers then on the processor), the arms of --try (`parse_arm`, as ``args.arms``), and SystemExit for what does
     not go together: one translator, counts below their least, --processor-only with the readers elsewhere, --try with
-    --control or with --server kept (each arm's passes need a server started with its own launch)."""
+    --control or with --server kept (each arm's passes need a server started with its own launch), --warm-cut both
+    with --try or --control (one thing compared at a time)."""
     if args.canned < 0 or bool(args.engine) == bool(args.canned):
         raise SystemExit("one translator: --engine (TASlation's own translation program) or --canned MS")
     defaults = PROCESSOR_DEFAULTS if args.processor_only else GPU_DEFAULTS
@@ -1495,6 +1494,8 @@ def resolve(args: argparse.Namespace) -> argparse.Namespace:
         raise SystemExit("--try starts the translation program anew for each pass: not with --server kept")
     if len({a.label for a in args.arms}) < len(args.arms) or any(a.label == "base" for a in args.arms):
         raise SystemExit("--try: each arm once")
+    if args.warm_cut == "both" and (args.arms or args.control):
+        raise SystemExit("--warm-cut both compares the warming off and on: not with --try or --control")
     return args
 
 
@@ -1516,10 +1517,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--try", dest="tries", action="append", default=[], metavar="NAME[:FLAGS]",
                     help="an experiment's arm, beside the base arm (today's launch): E1 (two slots, each side's "
                          "requests pinned to its own), 'E2:-ub N' / 'E2:-b N' (the server's batch sizes), "
-                         "'E3:--cache-ram N' / 'E3:-sps X' / 'E3:--cache-reuse N' / 'E3:--no-cache-idle-slots' "
-                         "(measured 2026-12-03, not taken); E4a (the beginning after a cut of the earlier pairs "
-                         "warmed in steps as soon as it is known), E4b (a backlog's request the server holds little "
-                         "of computed in steps first), 'E4c:--cut-to N' (the pairs cut back to N, not 20); repeatable")
+                         "'E3:--cache-ram N' / 'E3:-sps X' / 'E3:--cache-reuse N' / 'E3:--no-cache-idle-slots', "
+                         "'E4c:--cut-to N' (the pairs cut back to N, not 20) - measured 2026-12-03, not taken; "
+                         "repeatable")
+    ap.add_argument("--warm-cut", default="on", choices=("off", "on", "both"),
+                    help="the app's warm_cut in the passes (default on, as the app runs; both: off, then on, the read "
+                         "ahead on, the plain passes compared)")
+    ap.add_argument("--warm-anywhere", action="store_true",
+                    help="warm_cut's warming and stepping wherever the translator runs, the warming's end after a "
+                         "slow step lifted (the app does them only with the model wholly on the GPU): for "
+                         "--processor-only")
     ap.add_argument("--processor-only", action="store_true",
                     help="the translator on the processor (translator_device \"cpu\": -ngl 0) and the readers too "
                          "(--ocr-runs-on cpu); fewer pages and turns by default")
@@ -1634,22 +1641,24 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
         fed, rest = pages[:args.pages], pages[args.pages:]
         ctx = SimpleNamespace(state=state, settings=s, readers=readers, canned=canned, seed=args.seed, pages=fed,
                               turn_pages=rest[:args.turn_pages], turn_every=args.turn_every, timeout=args.timeout,
-                              nvml=canned is None, before_pass=before_pass, ahead_anywhere=args.read_ahead_anywhere)
+                              nvml=canned is None, before_pass=before_pass, ahead_anywhere=args.read_ahead_anywhere,
+                              warm_anywhere=args.warm_anywhere)
         turns = args.turn_every > 0 and bool(ctx.turn_pages)
         if args.turn_every > 0 and not ctx.turn_pages and not args.control:
             print("no page of its own is left for the turns: no turns pass", flush=True)
-        passes = plan(args.read_ahead, args.control, turns, args.arms)
+        passes = plan(args.read_ahead, args.control, turns, args.arms, args.warm_cut)
         note = ""
         if canned is not None and any(a.name not in REPLAY_EXPERIMENTS for a in args.arms):
             note = " (the canned engine takes no flag: the arms E1 to E3 differ in the slot asked for alone)"
         print(f"{len(fed)} pages fed, {len(ctx.turn_pages)} for the turns; translator "
               f"{'canned ' + str(args.canned) + ' ms' if canned is not None else 'engine, server ' + args.server}"
-              f"{note}{', processor only' if args.processor_only else ''}; "
+              f"{note}{', processor only' if args.processor_only else ''}"
+              f"{', warming anywhere' if args.warm_anywhere else ''}; "
               f"passes {', '.join(p[0] for p in passes)}; turns every {args.turn_every:g} s", flush=True)
         runs: dict[str, dict[str, Any]] = {}
         compared: dict[str, Any] = {}
-        for name, mode, with_turns, arm in passes:
-            result = one_pass(ctx, name, mode, with_turns, arm)
+        for name, mode, with_turns, arm, warm in passes:
+            result = one_pass(ctx, name, mode, with_turns, arm, warm)
             _let_go()
             compared[name] = result.pop("_compare", None)
             runs[name] = result
@@ -1663,15 +1672,19 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
                                   "turn_every_s": args.turn_every, "seed": args.seed, "control": args.control,
                                   "server": args.server if canned is None else None,
                                   "translator": f"canned {args.canned}" if canned is not None else "engine",
-                                  "processor_only": args.processor_only,
+                                  "processor_only": args.processor_only, "warm_cut": args.warm_cut,
+                                  "warm_anywhere": args.warm_anywhere,
                                   "read_ahead_anywhere": args.read_ahead_anywhere, "readers": placement,
                                   "arms": [{"label": a.label, "name": a.name, "flags": list(a.flags), "slots": a.slots}
                                            for a in args.arms], "runs": runs}
-        # (what is compared: the control's two passes; each arm's plain pass against the base arm's; off and on)
+        # (what is compared: the control's two passes; each arm's plain pass against the base arm's; the warming off and
+        # on; the read ahead off and on)
         if args.arms:
             pairs = [(f"base/{a.label}", "base-plain", f"{a.label}-plain") for a in args.arms]
         elif args.control:
             pairs = [("off/off (control)", "off-plain", "off-plain-again")]
+        elif args.warm_cut == "both":
+            pairs = [("warm off/on", "warm-off-plain", "warm-on-plain")]
         else:
             pairs = [("off/on", "off-plain", "on-plain")]
         said: list[tuple[str, dict[str, Any]]] = []
@@ -1692,6 +1705,9 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
         for name, r in runs.items():
             for row in kinds_said(name, r.get("request_kinds") or {}) + warms_said(name, r):
                 print(row)
+        print("")
+        for row in warm_table(runs):
+            print(row)
         for name, r in runs.items():
             if r.get("page_on_show"):
                 print("")

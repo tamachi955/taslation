@@ -431,15 +431,45 @@ full 14 to 19 times - far worse. The slow first requests are not the backlog hol
 earlier pairs (`translate.base.GrowingContext.take`: more than `CONTEXT_GROWS_TO` = 60 pairs, cut back to the newest
 `CONTEXT_CUT_TO` = 20, about once in 50 requests): everything after the premises is computed again (about 570 to 800
 tokens, 1.5 to 2 s at 3.3 ms a token), and that falls on the page's first request (D1) or on a backlog request the
-page then waits behind (D2). Three arms of the replay's own (no flag reaches the engine, nothing of the app changes)
-try it: `E4a` computes the beginning after a cut - the premises and the pairs cut back - as soon as a job of the
-worker leaves a cut for the next request (`Pipeline.warm_soon`, in steps of `plamo.WARM_STEP` tokens, a turn ending
-it between two steps); `E4b` computes a backlog request's beginning that the server holds less than
-`plamo.WARM_LEAST` tokens short of in the same steps before it, the step's stop (a turn) looked at between them, so
-that a turn waits for one step, not one long prompt; `E4c:--cut-to N` cuts back to N pairs instead of 20 (with N under
-20, a cut every 61 - N pairs, each computing fewer again; this changes the prompts). Each pass gives its cuts and its
-warming steps (how many, their tokens and ms; E4a's warmings and why each ended, E4b's stepped requests): `python
-tools/behind_replay.py --engine --try E4a --try E4b --try "E4c:--cut-to 10" --out FILE`. `tools/still_frames.py`
+page then waits behind (D2). Three arms of the replay's own (no flag reaches the engine) tried it on 2026-12-03 (the
+same 40 pages and turns; first line median/p90/max ms, the turns pass's span; "stop" the ms from a turn to its page
+job's start): base 704/1927/2097, 119.3 s, the page's requests computed in full 2 ("history cut", median 1595 ms), the
+backlog's 5. `E4a` - the beginning after a cut, the premises and the pairs cut back, computed as soon as a job of the
+worker left a cut pending (`Pipeline.warm_soon`, in steps of `plamo.WARM_STEP` tokens) -: 554/847/2135, 113.3 s, the
+page's in full 0, the backlog's 2, 52 warming steps (190/231/257 ms, 72/88/106 tokens), queue 5/27/28 ms, but stop
+60/117/1557. `E4b` - a backlog request's beginning that the server holds less than `plamo.WARM_LEAST` tokens of
+computed in the same steps first, the step's stop looked at between them -: 514/1944/2062, 117.8 s, the page's in full
+4 (2 "extends", 2 "history cut", median 1538 ms), the backlog's 0, 34 steps (228/342/449 ms), queue 4/22/33, stop
+35/96/206. `E4c:--cut-to 10` (cut back to 10 pairs instead of 20: a cut every 51 pairs, each computing fewer again):
+561/1177/1590, 107.9 s, but 49 lines apart (prompt): it changes what the model is given, and was not taken. E4a and
+E4b each had 23 of 292 lines apart from the base (180 requests, cause engine or cache: the same prompts and seeds), the
+known effect of computing a beginning in other batches - the window's warming of 2026-11-20 had it too (`--warm`,
+chrF 41.12 against 41.22, docs/OFFLINE_VERIFICATION.md) -, not a change of what the model is given.
+
+E4a's one stop of 1557 ms was the experiment's own fault, not the warming's: the replay ran E4a after each job of the
+worker and waited for the whole warming there, with a stop event of its own made at its start - after the turn had
+already set the step's stop. A turn that met a translation ending (its stop came as the last request was answered)
+or a step queued while a warming ran (the warming stopped, the queued step yielding at once to the page job) then had
+the worker start a whole new warming of the same cut, 1.3 to 1.5 s, before it took the page job. Both arms became the
+app's behaviour in 2.0.0 (`warm_cut = "on"`, a setting of the file alone; "off" is the order before it) without that
+fault: the warming of a cut pending is a step of the work behind the reader of its own (`backlog.Backlog._warm`,
+`Pipeline.warm_cut`, through `PlamoTranslator.warm_prefix`), queued by `backlog.tick` only while no job waits or runs
+and stopped by the step's `Preempt` - a turn, any job, a job waiting for the worker - before every one of its steps,
+the first one too, so no warming begins once a job waits; and the backlog's requests are stepped by the translator
+itself (`backlog.stepped_behind`, `PlamoTranslator.stepped`, `_step_to`), the same `Preempt` looked at before each
+step, the request itself then the very one sent without them. A turn waits for one step in the server at the most,
+whichever it meets (tests/test_warm_cut.py fails on a wait of two steps). Only with the model wholly on the GPU, as the
+window's own warming (`warm_prefix` sends nothing for a model the engine serves on the processor, "not on the GPU";
+it would end a warming after any step slower than `plamo.WARM_STEP_MOST_S` = 0.6 s, and a step of 75 to 100 tokens
+takes 1 to 1.5 s there at 12 to 16 ms a token): on the processor nothing changes until it is measured - `python
+tools/behind_replay.py --engine --processor-only --warm-cut both --warm-anywhere --out FILE` takes the model as on the
+GPU and lifts the 0.6 s end for its passes alone. `--warm-cut both` runs the app's own code with the setting off, then
+on (the read ahead on), a plain and a turns pass each, the plain passes compared; each pass gives its cuts, its
+warming steps by kind ("cut", "stepped"), their tokens, ms and seconds in all, and the requests stepped first (sent
+after their steps, or given up between them by a turn), and a table gives the span, the first line and the stop
+(median/p90/max), the D1 and D2 turns and the warming's seconds a pass: `python tools/behind_replay.py --engine
+--warm-cut both --out FILE`. `E4c:--cut-to N` stays among the `--try` arms to say so: `python tools/behind_replay.py
+--engine --try "E4c:--cut-to 10" --out FILE`. `tools/still_frames.py`
 counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,

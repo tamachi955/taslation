@@ -1,9 +1,10 @@
 """tools/behind_replay.py, the developer's replay of the work behind the reader with its read ahead off and on: its
 numbers from the analysis log's "behind" lines, the comparison of what two passes stored and asked, its help with the
 command lines, what it refuses (beside another TASlation too), the experiments' arms (on the engine's launch, and the
-replay's own on the cut of the earlier pairs: E4a's warming between jobs, E4b's steps before a backlog request, E4c's
-count), and its passes over fakes (no engine, no model, no window): the same lines stored off and on, the reads ahead
-counted, a page on show measured."""
+replay's own E4c's count of the pairs kept at a cut), the app's ``warm_cut`` off and on (--warm-cut: its warming steps
+labelled and counted, the passes' table), and its passes over fakes (no engine, no model, no window): the same lines
+stored off and on, the reads ahead counted, a page on show measured, the app's own warming of a cut and stepping
+measured over PLaMo and a fake server."""
 
 from __future__ import annotations
 
@@ -114,7 +115,9 @@ def test_each_request_apart_says_why_with_its_prompt_seed_and_cache():
     assert got["rows"][4]["page"] == 3 and got["rows"][4]["seed"] == [7, None]  # (a request only one run made)
     said = br.compare_lines("off/off (control)", {"identical": False, "differing": 1, "lines": 9, "changed": "other",
                                                   "requests": got})
-    assert said[0].startswith("translations off/off (control): DIFFER (1 of 9 lines apart; requests 6/5, 5 apart, 2 ")
+    assert got["by_why"] == {"prompt": 1, "seed": 1, "cache": 1, "engine": 1, "missing": 1}
+    assert said[0].startswith("translations off/off (control): DIFFER (1 of 9 lines apart; requests 6/5, 5 apart "
+                              "(cache 1, engine 1, missing 1, prompt 1, seed 1), 2 ")
     assert "the first apart #1 (page 0, call 1): prompt" in said[0]
     assert len(said) == 2 + 5 and "10/40 ; 0/40" in said[4] and " cache " in said[4]
     same = br.compare_lines("off/on", br.compare(_side(), _side()))
@@ -398,38 +401,32 @@ def test_an_arm_changes_the_launch_of_its_own_passes_alone():
         assert launch.args("exe") == base
 
 
-def test_the_replay_s_own_arms_take_their_own_flags_and_leave_the_launch_as_it_is():
+def test_the_replay_s_own_arm_takes_its_own_flag_and_leaves_the_launch_as_it_is():
     from taslation import llama_server
     from taslation.translate.base import CONTEXT_GROWS_TO
 
-    assert br.parse_arm("E4a") == br.Arm("E4a", "E4a", (), 1) and br.parse_arm("e4b").name == "E4b"
     assert br.parse_arm("E4c:--cut-to 10") == br.Arm("E4c:--cut-to 10", "E4c", ("--cut-to", "10"), 1)
     for spec, said in (("E4c", "E4c needs one of its flags"), ("E4c:--cut-to 61", "takes 60 at the most"),
-                       ("E4c:--cut-to 0", "takes 1 or more"), ("E4a:--cut-to 5", "is not one of E4a's flags"),
-                       ("E4b:-ub 128", "is not one of E4b's flags")):
-        with pytest.raises(ValueError, match=said):
+                       ("E4c:--cut-to 0", "takes 1 or more"), ("E4c:-ub 128", "is not one of E4c's flags"),
+                       ("E4a", "the experiments are E1, E2, E3, E4c"), ("E4b", "the experiments are")):
+        with pytest.raises(ValueError, match=said):  # (E4a and E4b are the app's ``warm_cut`` now: --warm-cut)
             br.parse_arm(spec)
     assert br.MOST["--cut-to"] == CONTEXT_GROWS_TO  # (the pairs a request is given at the most)
     launch = llama_server.Launch(Path("m.gguf"), "model-id", 8192, True, port=5000)
     base = launch.args("exe")
-    for spec in ("E4a", "E4b", "E4c:--cut-to 10"):  # (the replay's own work: the engine launched as today)
-        arm = br.parse_arm(spec)
-        assert br.arm_args(base, arm) == base
-        with br.arm_applied(arm):
-            assert launch.args("exe") == base
-    e4a = br.parse_arm("E4a")
-    assert br.plan("both", False, True, [e4a])[2:] == [("E4a-plain", "on", False, e4a), ("E4a-turns", "on", True, e4a)]
+    arm = br.parse_arm("E4c:--cut-to 10")  # (the replay's own work: the engine launched as today)
+    assert br.arm_args(base, arm) == base
+    with br.arm_applied(arm):
+        assert launch.args("exe") == base
+    assert br.plan("both", False, True, [arm])[2:] == [("E4c:--cut-to 10-plain", "on", False, arm, "on"),
+                                                       ("E4c:--cut-to 10-turns", "on", True, arm, "on")]
 
 
-class _Warmer:
-    """A translator whose pairs only grow and which warms (`PlamoTranslator.warm_prefix` faked: *steps* steps of 20 ms,
-    its *stop* looked at before each), each warming's pairs kept."""
+class _Grower:
+    """A translator whose pairs only grow."""
 
     name = "plamo"
     grows_context = True
-
-    def __init__(self, steps=3):
-        self.steps, self.pairs_warmed = steps, []
 
     def context_fits(self, pairs, notes=""):
         return True
@@ -437,22 +434,9 @@ class _Warmer:
     def translate_page(self, texts, context=(), notes="", **kw):
         return [f"EN {t}" for t in texts]
 
-    def warm_prefix(self, notes, pairs, stop=None):
-        self.pairs_warmed.append(len(pairs))
-        facts = {"why": "", "steps": 0, "tokens": 0, "left": 500}
-        for _ in range(self.steps):
-            if stop.is_set():
-                facts["why"] = "stopped"
-                break
-            time.sleep(0.02)
-            facts["steps"] += 1
-            facts["tokens"] += 128
-        return facts
-
 
 def _pipe(settings, translator, pairs=0):
-    """A pipeline over *translator* (its warming as the window has it: `Pipeline.warm_soon`, `Pipeline.stop_warm`), with
-    *pairs* earlier pairs."""
+    """A pipeline over *translator* with *pairs* earlier pairs."""
     from helpers import FakeOcr
 
     from taslation.pipeline import Pipeline
@@ -462,175 +446,39 @@ def _pipe(settings, translator, pairs=0):
     return p
 
 
-def test_e4a_warms_the_beginning_after_a_cut_between_two_jobs_and_a_turn_ends_it_between_steps(settings):
-    import threading
-
-    warmer = _Warmer()
-    pipe = _pipe(settings, warmer, 60)
-    exp = br.replay_experiment(br.parse_arm("E4a"), pipe, warmer, lambda: {"who": "behind"}, canned=True)
-    assert exp.turned == pipe.stop_warm and warmer.gpu_share() == 1.0  # (the canned engine taken as on the GPU)
-    exp.after()  # (60 pairs: the next request extends them - nothing to warm)
-    assert not br.cut_pending(pipe) and exp.warmings == [] and warmer.pairs_warmed == []
-    pipe._grown.append(("j60", "e60"))
-    assert br.cut_pending(pipe)
-    exp.after()
-    assert warmer.pairs_warmed == [20] and len(pipe._grown) == 61  # (the pairs the next request starts from, kept)
-    (w,) = exp.warmings
-    assert w["started"] and w["why"] == "done" and w["steps"] == 3 and w["tokens"] == 384 and w["left"] == 500
-    assert w["t1"] - w["t0"] >= 0.05  # (the worker waited for it)
-    slow = _Warmer(steps=50)  # (a turn ends it between two steps: the page job waits for one step at the most)
-    pipe = _pipe(settings, slow, 61)
-    exp = br.replay_experiment(br.parse_arm("E4a"), pipe, slow, lambda: {})
-    timer = threading.Timer(0.05, exp.turned)
-    timer.start()
-    began = time.perf_counter()
-    exp.after()
-    took = time.perf_counter() - began
-    timer.join()
-    (w,) = exp.warmings
-    assert w["why"] == "stopped" and 1 <= w["steps"] < 50 and took < 0.5
-    held = _pipe(settings, _Warmer(), 61)  # (not while a page job's changes are held, as the window's warming)
-    held._provisional = object()
-    exp = br.replay_experiment(br.parse_arm("E4a"), held, held.translator, lambda: {})
-    exp.after()
-    assert exp.warmings[0]["why"] == "not started" and not exp.warmings[0]["started"]
-
-
 def test_e4c_cuts_the_pass_s_pairs_to_its_own_count_and_the_other_arms_leave_them(settings):
     from taslation.translate.base import GrowingContext
 
-    pipe = _pipe(settings, _Warmer())
-    exp = br.replay_experiment(br.parse_arm("E4c:--cut-to 10"), pipe, pipe.translator, lambda: {})
-    assert exp.after is None and exp.turned is None and exp.stepped == []
+    pipe = _pipe(settings, _Grower())
+    br.replay_experiment(br.parse_arm("E4c:--cut-to 10"), pipe)
     grown = pipe._grown
     assert isinstance(grown, GrowingContext) and grown.cut_to == 10 and grown.grows_to == 60
     grown.extend((f"j{i}", f"e{i}") for i in range(61))
-    assert br.cut_pending(pipe) and len(grown.take()) == 10 and grown.cuts == 1 and not br.cut_pending(pipe)
-    other = _pipe(settings, _Warmer())
+    assert pipe.cut_pending() and len(grown.take()) == 10 and grown.cuts == 1 and not pipe.cut_pending()
+    other = _pipe(settings, _Grower())
     kept = other._grown
-    for arm in (None, br.parse_arm("E2:-ub 128"), br.parse_arm("E4b")):
-        got = br.replay_experiment(arm, other, other.translator, lambda: {})
-        assert other._grown is kept and got.after is None and got.turned is None
-    assert not br.cut_pending(SimpleNamespace())  # (no pairs that only grow: never)
+    for arm in (None, br.parse_arm("E2:-ub 128")):
+        br.replay_experiment(arm, other)
+        assert other._grown is kept
 
 
-class _Stepper:
-    """`PlamoTranslator`'s pieces E4b uses faked: the server holding *held* characters of any prompt (`held_of`), each
-    warming step kept (`_warm_step`; *on_step* after it, *fail*: it raises), each request kept (`_generate`)."""
+def test_warm_anywhere_lifts_the_warming_s_rules_on_the_processor_for_a_pass_alone(stub):  # noqa: F811
+    """--warm-anywhere: PLaMo's model taken as wholly on the GPU and no warming ended after a slow step, inside the
+    pass alone; the app's rules as they were after it, and nothing changed without it."""
+    from test_warm_ahead import PAIRS, _loaded
 
-    def __init__(self, held=0, on_step=None, fail=False):
-        self.held, self.on_step, self.fail = held, on_step, fail
-        self.steps, self.asked = [], []
-
-    def held_of(self, prompt):
-        return self.held
-
-    def _warm_step(self, prompt):
-        if self.fail:
-            raise RuntimeError("gone")
-        self.steps.append(prompt)
-        if self.on_step is not None:
-            self.on_step()
-        return {"ms": 1.0, "prompt_n": 100}
-
-    def _generate(self, prompt, max_tokens, offset=0, cancel=None, on_slow=None):
-        self.asked.append(prompt)
-        return "x"
-
-
-def test_e4b_computes_a_backlog_request_s_beginning_in_steps_and_a_turn_waits_for_one_step_at_most():
-    import threading
-
-    import prompt_replay as pr
-
-    from taslation.messages import Cancelled
     from taslation.translate import plamo as pl
 
-    history = [(f"これは{i}番目の行です", f"This is line number {i} of the page") for i in range(30)]
-    prompt = _plamo_prompt("次", context="premises", history=history)
-    end = [b for _a, b, part in pr.shape_of(prompt).spans if isinstance(part, tuple)][-1]  # (the last pair's end)
-    assert pl.tokens_about(prompt[:end]) > 2 * pl.WARM_STEP
-    stepper, log = _Stepper(), []
-    br.stepped_before(stepper, prompt, threading.Event(), log)
-    assert len(stepper.steps) >= 2 and stepper.steps[-1] == prompt[:end]  # (up to the pairs: the line comes after)
-    assert all(b.startswith(a) and pl.tokens_about(b[len(a):]) <= pl.WARM_STEP
-               for a, b in zip(stepper.steps, stepper.steps[1:]))  # (each extends the one before by a step)
-    (rec,) = log
-    assert rec["outcome"] == "done" and rec["steps"] == rec["planned"] == len(stepper.steps) and rec["t1"] >= rec["t0"]
-    held, log = _Stepper(held=end), []  # (the server holds it: nothing)
-    br.stepped_before(held, prompt, None, log)
-    assert held.steps == [] and log == []
-    turned, log = threading.Event(), []
-    turned.set()  # (a turn before the first step: given up, as the request would be)
-    with pytest.raises(Cancelled):
-        br.stepped_before(_Stepper(), prompt, turned, log)
-    assert log[0]["outcome"] == "turned" and log[0]["steps"] == 0
-    turned, log = threading.Event(), []
-    during = _Stepper(on_step=turned.set)  # (a turn during the first step: that step, then given up)
-    with pytest.raises(Cancelled):
-        br.stepped_before(during, prompt, turned, log)
-    assert len(during.steps) == 1 and log[0]["steps"] == 1 and log[0]["outcome"] == "turned"
-    log = []
-    br.stepped_before(_Stepper(fail=True), prompt, None, log)  # (a step that fails: the request computes the rest)
-    assert log[0]["outcome"] == "failed: RuntimeError"
-    who = {"who": "behind"}
-    wrapped = _Stepper()
-    exp = br.replay_experiment(br.parse_arm("E4b"), SimpleNamespace(), wrapped, lambda: dict(who))
-    assert exp.after is None and exp.turned is None
-    assert wrapped._generate(prompt, 64, 0, threading.Event(), None) == "x" and wrapped.asked == [prompt]
-    assert len(exp.stepped) == 1 and wrapped.steps[-1] == prompt[:end]
-    who["who"] = "page"  # (a page's request as ever)
-    assert wrapped._generate(prompt, 64) == "x" and len(exp.stepped) == 1
-
-
-def test_e4b_steps_through_plamo_s_own_warming_and_the_request_after_them_is_the_same(stub):  # noqa: F811
-    from test_warm_ahead import PAIRS, _loaded
-
     server, url = stub
-    tr = _loaded(server, url, seed=7)
-    tr.translate_page(["一"], PAIRS, notes="premises")  # (the server holds the 40 pairs)
-    exp = br.replay_experiment(br.parse_arm("E4b"), SimpleNamespace(), tr, lambda: {"who": "behind"})
-    server.requests.clear()
-    computed: list = []
-    tr.translate_page(["二"], PAIRS[-20:], notes="premises", computed=computed)  # (cut back: all after it is new)
-    *steps, request = generates(server)
-    assert len(steps) >= 2 and all(s["n_predict"] == 1 for s in steps) and request["n_predict"] > 1
-    assert all(b["prompt"].startswith(a["prompt"]) for a, b in zip(steps, [*steps[1:], request]))
-    (rec,) = exp.stepped
-    assert rec["outcome"] == "done" and rec["steps"] == len(steps)
-    other = _loaded(server, url, seed=7)  # (the very request a translator sends without the steps)
-    other.translate_page(["一"], PAIRS, notes="premises")
-    other.translate_page(["二"], PAIRS[-20:], notes="premises")
-    assert generates(server)[-1] == request
-    server.requests.clear()
-    tr.translate_page(["三"], [*PAIRS[-20:], *computed], notes="premises")  # (it extends the last: no step)
-    assert len(generates(server)) == 1 and len(exp.stepped) == 1
-
-
-def test_e4a_warms_through_the_pipeline_and_plamo_s_own_warming(settings, stub):  # noqa: F811
-    from helpers import FakeOcr
-    from test_warm_ahead import PAIRS, _loaded
-
-    from taslation.pipeline import Pipeline
-    from taslation.translate.base import SentPair
-
-    server, url = stub
-    tr = _loaded(server, url, seed=7)
-    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=tr)
-    pipeline._grown.extend([SentPair(a, b) for a, b in PAIRS + PAIRS[:21]])  # (61: the next request cuts them back)
-    exp = br.replay_experiment(br.parse_arm("E4a"), pipeline, tr, lambda: {"who": "behind"})
-    exp.after()
-    (w,) = exp.warmings
-    steps = generates(server)
-    assert w["why"] == "done" and w["steps"] == len(steps) >= 2 and all(s["n_predict"] == 1 for s in steps)
-    pairs = pipeline.context_pairs()  # (the cut, as the next request takes it)
-    assert len(pairs) == 20 and pipeline._grown.cuts == 1
-    server.requests.clear()
-    tr.translate_page(["次"], pairs, notes=str(pipeline.premises()))
-    (request,) = generates(server)
-    assert request["prompt"].startswith(steps[-1]["prompt"])  # (it extends the warmed beginning)
-    exp.after()  # (no cut left: nothing more)
-    assert len(exp.warmings) == 1
+    tr = _loaded(server, url, gpu=False)
+    most = pl.WARM_STEP_MOST_S
+    with br.warm_applied(False):
+        assert tr.gpu_share() == 0.0 and tr.warm_prefix("", PAIRS)["why"] == "not on the GPU"
+    with br.warm_applied(True):
+        assert tr.gpu_share() == 1.0 and pl.WARM_STEP_MOST_S == float("inf")
+        facts = tr.warm_prefix("", PAIRS)
+        assert facts["why"] == "" and facts["steps"] >= 2
+    assert tr.gpu_share() == 0.0 and pl.WARM_STEP_MOST_S == most
 
 
 class _WarmClient:
@@ -654,16 +502,20 @@ def test_a_warming_step_is_kept_apart_and_the_request_after_it_is_labelled_again
 
     client = _WarmClient()
     translator = _Plamo(client)
-    rec = br.Recorder(translator, lambda: {"who": "behind", "page": 1})
+    where = {"who": "behind", "page": 1, "doing": "translate"}
+    rec = br.Recorder(translator, lambda: dict(where))
     history = [(f"行{i}", f"Line {i}") for i in range(3)]
     whole = _plamo_prompt("四", history=history)
     prefix = whole[:[b for _a, b, part in pr.shape_of(whole).spans if isinstance(part, tuple)][-1]]
-    client.warm(prefix, seed=7)  # (before a request, on the worker: E4b)
+    client.warm(prefix, seed=7)  # (before a request of the backlog's: `PlamoTranslator.stepped`)
+    where["doing"] = "warm"
+    client.warm(prefix, seed=7)  # (the backlog's step of its own: `Backlog._warm`)
+    where["doing"] = ""
     thread = threading.Thread(target=client.warm, args=(prefix,), name="taslation-warm")  # (`Pipeline.warm_soon`'s)
     thread.start()
     thread.join()
     translator.translate_page(["四"], history)
-    assert client.warmed == [prefix, prefix] and [w["by"] for w in rec.warms] == ["stepped", "warm_soon"]
+    assert client.warmed == [prefix] * 3 and [w["by"] for w in rec.warms] == ["stepped", "cut", "window"]
     first = rec.warms[0]
     assert first["who"] == "behind" and first["prompt_n"] == 300 and first["cache_n"] == 10
     assert first["t1"] >= first["t0"]
@@ -671,57 +523,82 @@ def test_a_warming_step_is_kept_apart_and_the_request_after_it_is_labelled_again
     (req,) = rec.requests  # (the steps are not requests)
     assert req["parts"] == "extends" and req["after_warm"] and not req["switched"] and req["prev_outcome"] == "answer"
     assert br.request_kinds(rec.requests)["behind"]["after_warm"] == 1
+    assert br.warm_by("taslation-warm", "warm") == "window" and br.warm_by("w", "warm") == "cut"
+    assert br.warm_by("w", "translate") == br.warm_by("w", None) == "stepped"
 
 
-def test_a_pass_s_warming_steps_and_e4_s_records_in_numbers():
+def test_a_pass_s_warming_steps_in_numbers_and_the_table():
     warms = [{"by": "stepped", "t0": 1.0, "t1": 1.2, "outcome": "answer", "prompt_n": 120},
-             {"by": "warm_soon", "t0": 2.0, "t1": 2.1, "outcome": "answer", "prompt_n": 100},
-             {"by": "warm_soon", "t0": 4.0, "t1": 4.1, "outcome": "TranslationError"}]
-    requests = [{"who": "page", "t0": 1.21, "t1": 1.3, "outcome": "answer"},
-                {"who": "behind", "t0": 1.25, "t1": 1.5, "outcome": "answer"}]
-    exp = SimpleNamespace(warmings=[{"t0": 2.0, "t1": 2.15, "started": True, "why": "done"},
-                                    {"t0": 3.0, "t1": 3.0, "started": False, "why": "not started"}],
-                          stepped=[{"t0": 0.95, "t1": 1.22, "outcome": "done"},
-                                   {"t0": 5.0, "t1": 5.1, "outcome": "turned"}])
-    got = br.warm_numbers(warms, requests, exp)
-    assert got["steps"] == 3 and got["by"] == {"stepped": 1, "warm_soon": 2} and got["tokens"] == 220
-    assert got["step_ms"] == br.spread([200.0, 100.0]) and got["step_tokens"] == br.spread([120, 100])
-    assert got["warmings"] == 2 and got["warmings_why"] == {"done": 1, "not started": 1}
-    assert got["warmings_ms"] == br.spread([150.0])
-    assert got["stepped"] == 2 and got["stepped_turned"] == 1
-    assert got["stepped_then_ms"] == br.spread([250.0]) and got["stepped_and_request_ms"] == br.spread([550.0])
-    said = br.warms_said("E4b-turns", {"cuts": 2, "warms": got})
-    assert len(said) == 3 and said[0].startswith("E4b-turns: 2 cuts of the earlier pairs; 3 warming steps")
-    assert said[1].startswith("  E4a: 2 warmings after a job") and said[2].startswith("  E4b: 2 requests")
-    none = br.warm_numbers([], [], SimpleNamespace(warmings=[], stepped=[]))
-    assert br.warms_said("base-plain", {"cuts": 0, "warms": none}) == []
-    assert br.warms_said("base-plain", {"cuts": 3, "warms": none})[0].startswith("base-plain: 3 cuts")
+             {"by": "stepped", "t0": 1.2, "t1": 1.25, "outcome": "answer", "prompt_n": 40},
+             {"by": "cut", "t0": 2.0, "t1": 2.1, "outcome": "answer", "prompt_n": 100},
+             {"by": "stepped", "t0": 4.0, "t1": 4.1, "outcome": "answer", "prompt_n": 90},
+             {"by": "window", "t0": 6.0, "t1": 6.1, "outcome": "TranslationError"}]
+    requests = [{"who": "behind", "t0": 1.25, "t1": 1.5, "outcome": "answer"},  # (after two steps: sent)
+                {"who": "page", "t0": 4.2, "t1": 4.4, "outcome": "answer"}]  # (a turn after one: given up)
+    lines = [{"type": "behind", "step": "warm", "warm_why": "done", "ms": 100.0},
+             {"type": "behind", "step": "warm", "warm_why": "stopped", "ms": 50.0},
+             {"type": "behind", "step": "translate", "ms": 900.0}]
+    got = br.warm_numbers(warms, requests, lines)
+    assert got["steps"] == 5 and got["by"] == {"stepped": 3, "cut": 1, "window": 1} and got["tokens"] == 350
+    assert got["s"] == 0.55 and got["step_ms"] == br.spread([200.0, 50.0, 100.0, 100.0])
+    assert got["step_tokens"] == br.spread([120, 40, 100, 90])
+    assert got["cut_warmings"] == 2 and got["cut_why"] == {"done": 1, "stopped": 1} and got["cut_s"] == 0.15
+    assert got["stepped_sent"] == 1 and got["stepped_given_up"] == 1
+    assert got["stepped_then_ms"] == br.spread([250.0]) and got["stepped_and_request_ms"] == br.spread([500.0])
+    said = br.warms_said("warm-on-turns", {"cuts": 2, "warms": got})
+    assert len(said) == 3 and said[0].startswith("warm-on-turns: 2 cuts of the earlier pairs; 5 warming steps")
+    assert said[1].startswith("  warmings of a cut: 2") and said[2].startswith("  requests stepped first: 1 sent")
+    none = br.warm_numbers([], [], [])
+    assert none["steps"] == 0 and none["s"] == 0.0 and none["stepped_sent"] == none["stepped_given_up"] == 0
+    assert br.warms_said("warm-off-plain", {"cuts": 0, "warms": none}) == []
+    assert br.warms_said("warm-off-plain", {"cuts": 3, "warms": none})[0].startswith("warm-off-plain: 3 cuts")
     shown = [{"turn": 0, "turned": 10.0, "turned_wall": 5000.0, "started": 10.0, "started_wall": 5000.0,
-              "first": 10.5, "end": 11.0, "end_wall": 6000.0, "under_way": "idle", "ahead": False, "cancelled": False}]
+              "first": 10.5, "end": 11.0, "end_wall": 6000.0, "under_way": "warm", "ahead": False, "cancelled": False}]
     (part,) = br.turn_parts(shown, [], [], [{"t0": 9.9, "t1": 10.1}])  # (a warming step in the server at the turn)
     assert part["warm_in_flight"] and not part["in_flight"]
     assert ", a warming step in the server)" in br.turn_rows([part])[0]
     summary = br.turn_summary([part])
-    assert summary["warm_in_flight"] == 1
-    assert ", a warming step at 1" in br.turns_said("E4a-turns", {"parts": summary, "turns_each": [part]})[0]
+    assert summary["warm_in_flight"] == 1 and "warm" in summary["by_under_way"]
+    assert ", a warming step at 1" in br.turns_said("warm-on-turns", {"parts": summary, "turns_each": [part]})[0]
+    runs = {"warm-off-turns": {"warm_cut": "off", "span_s": 12.5, "warms": none,
+                               "page_on_show": {"first_line_ms": br.spread([700.0, 1900.0]), "parts": summary}},
+            "warm-on-turns": {"warm_cut": "on", "span_s": 11.0, "warms": got,
+                              "page_on_show": {"first_line_ms": br.spread([550.0]), "parts": summary}},
+            "warm-on-plain": {"warm_cut": "on", "span_s": 9.0, "warms": got}}
+    rows = br.warm_table(runs)
+    assert len(rows) == 4 and rows[0].split()[:4] == ["pass", "warm", "span", "s"]
+    assert rows[1].split()[:6] == ["warm-off-turns", "off", "12.5", "1300/1900/1900", "0/0/0", "0"]
+    assert rows[2].split()[-3:] == ["5", "1/3", "0.55"] and rows[3].split()[3:6] == ["-", "-", "-"]
 
 
-def test_the_passes_follow_the_read_ahead_and_the_control():
-    assert br.plan("both", False, True) == [("off-plain", "off", False, None), ("off-turns", "off", True, None),
-                                            ("on-plain", "on", False, None), ("on-turns", "on", True, None)]
-    assert br.plan("on", False, False) == [("on-plain", "on", False, None)]
-    assert br.plan("both", True, True) == [("off-plain", "off", False, None), ("off-plain-again", "off", False, None)]
+def test_the_passes_follow_the_read_ahead_the_warming_and_the_control():
+    assert br.plan("both", False, True) == [("off-plain", "off", False, None, "on"),
+                                            ("off-turns", "off", True, None, "on"),
+                                            ("on-plain", "on", False, None, "on"), ("on-turns", "on", True, None, "on")]
+    assert br.plan("on", False, False) == [("on-plain", "on", False, None, "on")]
+    assert br.plan("on", False, False, warm="off") == [("on-plain", "on", False, None, "off")]
+    assert br.plan("both", True, True) == [("off-plain", "off", False, None, "on"),
+                                           ("off-plain-again", "off", False, None, "on")]
     e1, e2 = br.parse_arm("E1"), br.parse_arm("E2:-ub 128")
     assert br.plan("both", False, True, [e1, e2]) == [  # (base = today's launch, the read ahead on)
-        ("base-plain", "on", False, None), ("base-turns", "on", True, None), ("E1-plain", "on", False, e1),
-        ("E1-turns", "on", True, e1), ("E2:-ub 128-plain", "on", False, e2), ("E2:-ub 128-turns", "on", True, e2)]
-    assert br.plan("off", False, False, [e1]) == [("base-plain", "off", False, None), ("E1-plain", "off", False, e1)]
+        ("base-plain", "on", False, None, "on"), ("base-turns", "on", True, None, "on"),
+        ("E1-plain", "on", False, e1, "on"), ("E1-turns", "on", True, e1, "on"),
+        ("E2:-ub 128-plain", "on", False, e2, "on"), ("E2:-ub 128-turns", "on", True, e2, "on")]
+    assert br.plan("off", False, False, [e1]) == [("base-plain", "off", False, None, "on"),
+                                                  ("E1-plain", "off", False, e1, "on")]
+    # (--warm-cut both: the warming off then on - today's app -, the read ahead on unless given)
+    assert br.plan("both", False, True, warm="both") == [
+        ("warm-off-plain", "on", False, None, "off"), ("warm-off-turns", "on", True, None, "off"),
+        ("warm-on-plain", "on", False, None, "on"), ("warm-on-turns", "on", True, None, "on")]
+    assert br.plan("off", False, False, warm="both") == [("warm-off-plain", "off", False, None, "off"),
+                                                         ("warm-on-plain", "off", False, None, "on")]
     assert br.folder_name("E2:-ub 128-plain") == "E2_-ub_128-plain"
 
 
 def _resolved(**given):
     args = {"engine": False, "canned": 10, "processor_only": False, "pages": None, "turn_pages": None,
-            "turn_every": None, "ocr_runs_on": None, "tries": [], "control": False, "server": "fresh", **given}
+            "turn_every": None, "ocr_runs_on": None, "tries": [], "control": False, "server": "fresh",
+            "warm_cut": "on", **given}
     return br.resolve(SimpleNamespace(**args))
 
 
@@ -735,7 +612,9 @@ def test_the_command_line_is_made_whole_with_the_processor_s_defaults_and_the_ar
     for given, said in (({"processor_only": True, "ocr_runs_on": "gpu"}, "readers on the processor"),
                         ({"tries": ["E4"]}, "the experiments are"), ({"tries": ["E1"], "control": True}, "not both"),
                         ({"tries": ["E1"], "server": "kept"}, "not with --server kept"),
-                        ({"tries": ["E1", "E1"]}, "each arm once"), ({"turn_pages": -1}, "--turn-pages")):
+                        ({"tries": ["E1", "E1"]}, "each arm once"), ({"turn_pages": -1}, "--turn-pages"),
+                        ({"warm_cut": "both", "tries": ["E1"]}, "not with --try or --control"),
+                        ({"warm_cut": "both", "control": True}, "not with --try or --control")):
         with pytest.raises(SystemExit, match=said):
             _resolved(**given)
 
@@ -750,7 +629,9 @@ def test_its_help_gives_the_command_lines_and_how_to_read_them(capsys):
     assert "python tools/behind_replay.py --engine --control" in out and "--server {fresh,kept}" in out
     assert "python tools/behind_replay.py --engine --try E1 --try" in out and "--try NAME[:FLAGS]" in out
     assert "python tools/behind_replay.py --engine --processor-only" in out and "--read-ahead-anywhere" in out
-    assert 'python tools/behind_replay.py --engine --try E4a --try E4b --try "E4c:--cut-to 10"' in out
+    assert 'python tools/behind_replay.py --engine --try "E4c:--cut-to 10"' in out and "E4a" not in out
+    assert "python tools/behind_replay.py --engine --warm-cut both --out" in out and "--warm-cut {off,on,both}" in out
+    assert "--processor-only --warm-cut both --warm-anywhere" in out and "--warm-anywhere" in out
 
 
 def test_it_takes_one_translator_and_never_the_program_s_state_folder(tmp_path, monkeypatch):
@@ -845,9 +726,61 @@ def test_its_passes_over_fakes_store_the_same_off_and_on_and_measure_a_page_on_s
     anywhere = br.one_pass(ctx, "cpu-anywhere-plain", "on", False)
     assert anywhere["reads_ahead"] == {"kept": 2} and anywhere["found_read"] == 2
     settings.translator_device, ctx.ahead_anywhere = "gpu", False
-    for spec in ("E4a", "E4b", "E4c:--cut-to 10"):  # (the replay's own arms: nothing to warm or cut with a dictionary)
-        arm = br.parse_arm(spec)
-        got = br.one_pass(ctx, f"{spec}-turns", "on", True, arm)
-        assert got["arm"]["name"] == arm.name and got["pages_done"] == 3 and got["page_on_show"]["turns"] == 1
-        assert got["cuts"] == 0 and got["warms"]["steps"] == 0 and got["warms"]["stepped"] == 0
+    arm = br.parse_arm("E4c:--cut-to 10")  # (the replay's own arm: nothing to cut with a dictionary)
+    for warm in ("off", "on"):  # (--warm-cut: nothing to warm with a dictionary either)
+        got = br.one_pass(ctx, f"E4c-{warm}-turns", "on", True, arm, warm)
+        assert got["arm"]["name"] == "E4c" and got["pages_done"] == 3 and got["page_on_show"]["turns"] == 1
+        assert got["warm_cut"] == warm and got["cuts"] == 0 and got["warms"]["steps"] == 0
+        assert got["warms"]["stepped_sent"] == got["warms"]["cut_warmings"] == 0
         json.dumps(got)
+    assert off["warm_cut"] == "on"  # (the default: the app as it runs)
+
+
+def test_its_warm_cut_passes_measure_the_app_s_warming_over_plamo_and_a_fake_server(settings, tmp_path, monkeypatch,
+                                                                                     sample_page, sample_page2,
+                                                                                     stub):  # noqa: F811
+    """--warm-cut off and on over PLaMo and a fake llama-server (its pairs cut back every few, its warming from a few
+    tokens on: the sample pages are short; four earlier pairs the server does not hold before the first request):
+    "on" warms each cut pending as a step of its own and steps the backlog's requests whose beginning the server does
+    not hold - the app's code, recorded by the tool as "cut" and "stepped" -, "off" neither; the requests themselves
+    and the lines stored are the very same."""
+    from test_behind_read_ahead import Reader
+    from test_plamo import by_prompt
+    from test_warm_ahead import _loaded
+    from test_warm_cut import _english
+
+    from taslation.translate import models
+    from taslation.translate import plamo as pl
+    from taslation.translate.base import GrowingContext
+
+    server, url = stub
+    server.answer = by_prompt(_english)
+    monkeypatch.setattr(models, "make_translator", lambda s, model=None, *, seed=None, engine=None:
+                        _loaded(server, url, seed=seed))
+    monkeypatch.setattr(pl, "WARM_LEAST", 8)  # (the sample pages' lines are few and short)
+
+    def grown(arm, pipeline):
+        pipeline._grown = GrowingContext(grows_to=8, cut_to=3)
+        pipeline._grown.extend([(f"これは{i}番目の台詞です。", f"This is line number {i}.") for i in range(4)])
+
+    monkeypatch.setattr(br, "replay_experiment", grown)
+    monkeypatch.setattr(br, "SETTLED_S", 0.2)
+    images = [sample_page, sample_page2, ImageOps.mirror(sample_page)]
+    pages = [SimpleNamespace(open=lambda language="ja", im=im: im.copy()) for im in images]
+    settings.translator_device = "gpu"
+    ctx = SimpleNamespace(state=tmp_path, settings=settings, readers=Reader(), canned=None, seed=7, pages=pages,
+                          turn_pages=[], turn_every=0.0, timeout=60.0, nvml=False, before_pass=lambda s: None)
+    passes = br.plan("on", False, False, warm="both")
+    assert [p[0] for p in passes] == ["warm-off-plain", "warm-on-plain"]
+    off, on = (br.one_pass(ctx, name, mode, turns, arm, warm) for name, mode, turns, arm, warm in passes)
+    assert off["warm_cut"] == "off" and on["warm_cut"] == "on" and off["pages_done"] == on["pages_done"] == 3
+    assert off["cuts"] == on["cuts"] >= 1
+    assert off["warms"]["steps"] == 0 and off["warms"]["cut_warmings"] == 0
+    assert on["warms"]["by"].get("cut", 0) >= 1 and on["warms"]["cut_warmings"] >= 1 and on["warms"]["s"] >= 0.0
+    assert on["warms"]["by"].get("stepped", 0) >= 1 and on["warms"]["stepped_sent"] >= 1
+    same = br.compare(off.pop("_compare"), on.pop("_compare"))
+    assert same["identical"] and same["requests"]["apart"] == 0  # (the requests themselves: the very same)
+    assert same["requests"]["counts"][0] == same["requests"]["counts"][1] > 0
+    rows = br.warm_table({"warm-off-plain": off, "warm-on-plain": on})
+    assert rows[1].split()[1] == "off" and rows[2].split()[1] == "on"
+    json.dumps({"off": off, "on": on})
