@@ -979,7 +979,8 @@ def test_the_viewer_chooser_is_answered_through_its_own_object_with_the_stand_in
     app, dialog = director.app, director.app._see_chooser
     try:
         asked = drive(iv.chooser_program(director, run, dialog), run)
-        assert asked == {"the stand-in listed in the viewer chooser": True, "the stand-in chosen as the viewer": True}
+        assert asked == {"the stand-in listed in the viewer chooser": True, "the viewer chooser on the screen": True,
+                         "the stand-in chosen as the viewer": True}
         assert app.selected.hwnd == 5 and app._see_chooser is None and dialog.picked == 1
         assert [s["id"] for s in run.scenes] == ["chooser"] and run.scenes[0]["t1"] is not None
         row = director.chooser_rows[0]
