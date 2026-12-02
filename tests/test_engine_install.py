@@ -163,6 +163,8 @@ def test_the_release_and_the_cuda_version_are_written_nowhere_else():
     {"variants": {"cpu": [{"file": "a/b.zip", "bytes": 1, "sha256": "0" * 64}]}},
     {"variants": {"cpu": [{"file": "b.zip", "bytes": 0, "sha256": "0" * 64}]}},
     {"variants": {"cpu": [{"file": "b.zip", "bytes": 1, "sha256": "0"}]}},
+    {"disk_bytes": [67000000]}, {"disk_bytes": {"cpu": 0}}, {"disk_bytes": {"cpu": "67000000"}},
+    {"disk_bytes": {"cpu": True}}, {"disk_bytes": {"arm": 67000000}},
 ])
 def test_a_pin_file_that_is_not_whole_is_refused(release, change, capsys):
     release.pin.update(change)
@@ -356,6 +358,39 @@ def test_too_little_disk_downloads_nothing(release, monkeypatch, capsys):
     monkeypatch.setattr(ti, "free_gb", lambda path: 0.0)
     assert setup_models.install_engine("cpu", release.app) == ti.NO_ROOM
     assert release.asked == [] and "Too little disk space" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("free, installed", [(2.05, False), (2.15, True)])
+def test_the_room_asked_for_is_the_downloads_and_what_the_build_takes_unpacked(release, monkeypatch, capsys, free,
+                                                                                 installed):
+    # the pin's disk_bytes (2 GB here) beside the downloads (a few hundred bytes), and 0.1 GB to spare
+    release.pin["disk_bytes"] = {"cpu": 2_000_000_000}
+    release.write_pin()
+    monkeypatch.setattr(ti, "free_gb", lambda path: free)
+    assert setup_models.install_engine("cpu", release.app) == (0 if installed else ti.NO_ROOM)
+    if not installed:
+        assert f"{free:.1f} GB free on" in capsys.readouterr().out and release.asked == []
+
+
+def test_what_a_build_takes_on_disk_is_the_pin_s_figure_else_its_downloads_times_the_factor(release):
+    downloads = sum(item["bytes"] for item in release.pin["variants"]["cuda"])
+    assert setup_models.engine_disk_bytes(release.pin, "cuda") == round(downloads * setup_models.ENGINE_UNPACKED_FACTOR)
+    release.pin["disk_bytes"] = {"cuda": 835_000_000}
+    assert setup_models.engine_disk_bytes(release.pin, "cuda") == 835_000_000
+    assert setup_models.engine_disk_bytes(release.pin, "cpu") == round(
+        release.pin["variants"]["cpu"][0]["bytes"] * setup_models.ENGINE_UNPACKED_FACTOR)
+
+
+def test_the_checkout_s_pin_says_what_each_build_takes_on_disk():
+    """Measured on 2026-12-02 with the pinned release (CUDA's 796 MB after the pruning for 660 MB of downloads, the
+    Vulkan build's 110 MB before it for 40 MB, the CPU build's 64 MB for 25 MB) and rounded up; measured again with
+    each release (the pin's _about says so)."""
+    pin = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    assert set(pin["disk_bytes"]) == set(pin["variants"]) and "disk_bytes" in pin["_about"]
+    for variant, size in pin["disk_bytes"].items():
+        downloads = sum(item["bytes"] for item in pin["variants"][variant])
+        # (each unpacks to more than its zips, and to less than the factor that stands in for a missing figure)
+        assert downloads < size < downloads * setup_models.ENGINE_UNPACKED_FACTOR, variant
 
 
 @pytest.mark.parametrize("bad", ["../outside.dll", "/abs.dll", "C:/drive.dll", "sub/../../up.dll"])

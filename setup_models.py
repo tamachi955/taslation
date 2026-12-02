@@ -657,8 +657,9 @@ ENGINE_STAMP = "engine-installed.json"  # in the engine folder: the release and 
 ENGINE_DOWNLOADS = ".engine-download"  # under the app folder: the release's files while they come, taken up from there
 ENGINE_NEW = ".engine-new"  # ... unpacked there until complete
 ENGINE_OLD = ".engine-old"  # ... the engine it replaces, there until deleted
-# room for the unpacked files beside the downloads, as a multiple of the downloads (an estimate: the Vulkan build's zip
-# of the pinned release unpacks to about 2.75 times its size before the pruning; the others are not measured)
+# room for the unpacked files beside the downloads, as a multiple of the downloads, for a pin without the variant's
+# disk_bytes (`engine_disk_bytes`; an estimate above the 2.75 times the Vulkan build's zip unpacked to before the
+# pruning; measured on 2026-12-02: CUDA's 1.2 times after it, the CPU build's 2.5 times before it)
 ENGINE_UNPACKED_FACTOR = 3.0
 # The builds: "cuda" for an NVIDIA GPU, "vulkan" for a GPU of another maker (AMD, Intel, ...), "cpu" without either
 # (install.ps1 chooses). Each GPU build carries the CPU backends too, and TASlation runs it on the processor where its
@@ -675,7 +676,8 @@ def _say_first(text: str) -> str:
 
 def read_engine_pin(path: Path) -> dict[str, Any]:
     """The pin file (`ENGINE_PIN`): ``tag``, ``base_url`` (an https address that ends with ``/``) and ``variants``,
-    each a list of files with ``file``, ``bytes`` and ``sha256``; ValueError when it is not so."""
+    each a list of files with ``file``, ``bytes`` and ``sha256``, and optionally ``disk_bytes``, what a variant takes
+    on disk unpacked (variant -> a whole number above 0, for variants the pin has); ValueError when it is not so."""
     data = json.loads(Path(path).read_text("utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("tag"), str) or not data["tag"]:
         raise ValueError(f"{Path(path).name}: no tag")
@@ -694,7 +696,21 @@ def read_engine_pin(path: Path) -> dict[str, Any]:
                   and item["bytes"] > 0 and isinstance(item.get("sha256"), str) and len(item["sha256"]) == 64)
             if not ok:
                 raise ValueError(f"{Path(path).name}: variant {variant} has a file without its name, bytes or sha256")
+    disk = data.get("disk_bytes", {})
+    if not isinstance(disk, dict) or any(
+            variant not in variants or isinstance(size, bool) or not isinstance(size, int) or size <= 0
+            for variant, size in disk.items()):
+        raise ValueError(f"{Path(path).name}: disk_bytes is no whole size above 0 for each of its variants")
     return data
+
+
+def engine_disk_bytes(pin: dict[str, Any], variant: str) -> int:
+    """What *variant* takes on disk unpacked: the pin's ``disk_bytes`` (measured with its release), else its downloads
+    times `ENGINE_UNPACKED_FACTOR`. install.ps1's Get-EngineDiskGB reads it alike."""
+    measured = pin.get("disk_bytes", {}).get(variant)
+    if measured:
+        return int(measured)
+    return round(sum(item["bytes"] for item in pin["variants"][variant]) * ENGINE_UNPACKED_FACTOR)
 
 
 def engine_stamp(engine_dir: Path) -> dict[str, Any] | None:
@@ -825,8 +841,11 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
             print(f"The translation program (llama.cpp {pin['tag']}, {there}) is already installed; it runs on the "
                   "processor too.")
         return 0
+    # the room it needs while it is installed: the downloads and the unpacked files beside them (an engine there is
+    # moved aside, or into .previous\engine for update.cmd -Back, in the same folder: it takes no more room than it
+    # takes now)
     total = sum(item["bytes"] for item in files)
-    short = _room(total * (1 + ENGINE_UNPACKED_FACTOR) / 1e9 + 0.1, app_dir)
+    short = _room((total + engine_disk_bytes(pin, variant)) / 1e9 + 0.1, app_dir)
     if short:
         print(f"Too little disk space for {what}: {short}. Nothing was downloaded.")
         return tinstall.NO_ROOM

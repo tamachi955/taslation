@@ -1,5 +1,5 @@
 {
- "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, vulkan with a GPU of another maker, else cpu; a GPU build runs on the processor too, so it is kept where cpu is wanted, never where the other GPU build is); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets).",
+ "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, vulkan with a GPU of another maker, else cpu; a GPU build runs on the processor too, so it is kept where cpu is wanted, never where the other GPU build is); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets), and disk_bytes: what each variant takes on disk once unpacked, measured on 2026-12-02 with this release and rounded up (CUDA's after the programs TASlation never runs were deleted, the Vulkan and CPU builds' before), measured again and updated with each release: install.ps1 counts it in what TASlation takes, and both check the room for it beside the downloads (3 times a variant's downloads where it has none).",
  "tag": "b12894",
  "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12894/",
  "variants": {
@@ -17,5 +17,6 @@
    {"file": "llama-b12894-bin-win-vulkan-x64.zip", "bytes": 40122984,
     "sha256": "75aaf4026c986f011687850d93659129a26c8febdd7a3d3d4f47ca4ff4db648b"}
   ]
- }
+ },
+ "disk_bytes": {"cpu": 67000000, "cuda": 835000000, "vulkan": 115000000}
 }

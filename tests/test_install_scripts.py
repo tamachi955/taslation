@@ -2600,6 +2600,29 @@ def test_the_translation_program_comes_in_the_build_for_this_computer(tmp_path, 
 
 
 @needs_venv
+@pytest.mark.parametrize("disk", [2_000_000_000, None], ids=["the pin's figure", "a pin without it"])
+def test_the_translation_program_takes_the_pin_s_figure_and_needs_its_downloads_beside_it(tmp_path, disk):
+    """What the build takes on disk is engine-pin.json's disk_bytes (else 3 times its downloads), in the list of what
+    TASlation takes; the room needed while it is installed is that and its downloads (all else is there here)."""
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)  # (no GPU: the CPU build)
+    _model_there(co)
+    pin = json.loads((co / PIN).read_text("utf-8"))
+    if disk is None:
+        del pin["disk_bytes"]
+    else:
+        pin["disk_bytes"]["cpu"] = disk
+    (co / PIN).write_text(json.dumps(pin), "utf-8")
+    r = _run(co / "install.ps1", "-DryRun", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    downloads = sum(f["bytes"] for f in pin["variants"]["cpu"]) / 1e9
+    unpacked = disk / 1e9 if disk else downloads * 3.0
+    assert f"{unpacked:4.1f} GB  translation program (llama.cpp {pin['tag']}, cpu) (to download)" in r.stdout
+    needed = [float(n) for n in re.findall(r"ok: \S+ about ([0-9.]+) GB needed", r.stdout)]
+    assert needed == [round(downloads + unpacked, 1)], r.stdout
+
+
+@needs_venv
 @pytest.mark.parametrize("stamp, replaced", [(("cuda", None), False), (("cpu", "b1"), True)],
                          ids=["the release named, in the CUDA build", "an older release"])
 def test_a_translation_program_there_is_kept_or_replaced_by_the_release_named(tmp_path, stamp, replaced):
@@ -2935,18 +2958,72 @@ def test_each_text_goes_through_t_in_parentheses(name):
     assert calls and set(calls) == {"("}  # (T '...') -f ...: the call ends before its format is applied
 
 
-@pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("name", ["install.ps1", "update.ps1"])
-def test_the_display_language_is_read_at_once_and_as_windows_gives_it(shell, name):
-    # Get-UiCulture as the script defines it (the sandboxed copies replace it): until 2.0.0 it called the cmdlet
-    # Get-UICulture, which PowerShell resolved to the function itself, so it went round until the call depth ran out
-    # (seconds) and gave '', English, on every computer.
-    line = next(ln for ln in (ROOT / name).read_text(encoding="ascii").splitlines()
-                if ln.startswith("function Get-UiCulture "))
-    r = _ps(shell, f"{line}; $w = [Diagnostics.Stopwatch]::StartNew(); $c = Get-UiCulture; "
-                   "\"$c|$($w.ElapsedMilliseconds)|$((Microsoft.PowerShell.Utility\\Get-UICulture).Name)\"")
-    culture, ms, wanted = r.stdout.strip().split("|")
-    assert culture and culture == wanted and int(ms) < 1000, r.stdout + r.stderr
+# The lines that read this PC's display language (Get-UiCulture and its sources), alike in install.ps1 and update.ps1.
+LANGUAGE_BLOCK = re.compile(r"^# ---- This PC's display language.*?^# ---- end of this PC's display language$",
+                            re.M | re.S)
+
+
+def _language_block(tmp: Path, name: str = "install.ps1") -> Path:
+    """The display language's lines of *name* alone, in a file to dot-source (the sandboxed copies replace them)."""
+    path = tmp / "display-language.ps1"
+    path.write_text(LANGUAGE_BLOCK.search((ROOT / name).read_text(encoding="ascii")).group(0), encoding="ascii")
+    return path
+
+
+def test_the_scripts_read_the_display_language_with_the_same_lines():
+    texts = {name: (ROOT / name).read_text(encoding="ascii") for name in ("install.ps1", "update.ps1", "uninstall.ps1")}
+    blocks = {name: LANGUAGE_BLOCK.findall(text) for name, text in texts.items()}
+    assert len(blocks["install.ps1"]) == 1 and blocks["update.ps1"] == blocks["install.ps1"]
+    for name in ("install.ps1", "update.ps1"):
+        assert texts[name].count("function Get-UiCulture") == 1  # (in the block, and nowhere else)
+    # uninstall.ps1 says everything in English (no texts in other languages): it reads no display language
+    assert blocks["uninstall.ps1"] == [] and "Get-UiCulture" not in texts["uninstall.ps1"]
+    # no program is started for it: no Add-Type (its compiler is one), no cmdlet of another module
+    code = "\n".join(line for line in blocks["install.ps1"][0].splitlines() if not line.lstrip().startswith("#"))
+    assert "Add-Type" not in code and "Get-WinUserLanguageList" not in code and "Start-Process" not in code
+
+
+# what each source gives: GetUserDefaultUILanguage, the user's chosen display language, Windows' own, the first of the
+# user's languages, the PowerShell's own culture ('' for a source that gives nothing)
+@pytest.mark.parametrize("given, expected", [
+    (("ja-JP", "de-DE", "fr-FR", "it", "es-ES"), "ja-JP"),
+    (("", "de-DE", "fr-FR", "it", "es-ES"), "de-DE"),
+    (("", "", "fr-FR", "it", "es-ES"), "fr-FR"),
+    (("", "", "", "it", "es-ES"), "it"),
+    (("", "", "", "", "es-ES"), "es-ES"),
+    (("", "", "", "", ""), ""),
+    (("no tag", "zh-Hant-TW", "ko-KR", "", "en-US"), "zh-Hant-TW"),
+    (("ja-JP", "", "", "", "en-US"), "ja-JP"),
+], ids=["Windows' call first", "then the language the user chose", "then Windows' own", "then the user's first",
+        "then the PowerShell's own", "none", "what is no language tag is passed over",
+        "Windows' Japanese before an English PowerShell"])
+def test_the_display_language_comes_from_the_first_source_that_names_one(tmp_path, given, expected):
+    native, chosen, windows, first, own = given
+    values = {r"Control Panel\Desktop|PreferredUILanguages": chosen,
+              r"Control Panel\Desktop\MuiCached|MachinePreferredUILanguages": windows,
+              r"Control Panel\International\User Profile|Languages": first}
+    table = "; ".join(f"'{key}' = '{value}'" for key, value in values.items())
+    fakes = (f"function Get-NativeUiLanguage {{ '{native}' }}; function Get-HostUiCulture {{ '{own}' }}; "
+             "function Get-UserRegistryFirst([string]$Key, [string]$Value) { $v = @{ " + table + " }; "
+             "return $v[\"$Key|$Value\"] }; ")
+    r = _ps(RUN_SHELL, f". '{_language_block(tmp_path)}'; {fakes}\"[$(Get-UiCulture)]\"")
+    assert r.stdout.strip() == f"[{expected}]", r.stdout + r.stderr
+
+
+def test_the_display_language_is_windows_own_at_once_and_alike_in_both_powershells(tmp_path):
+    """The real lines in each PowerShell here: an answer within a second, and the same answer from Windows
+    PowerShell 5.1 and PowerShell 7 - also where their own cultures differ (seen: 5.1 in English, 7 in Japanese, on a
+    Japanese Windows), which is what the lines are for."""
+    block = _language_block(tmp_path)
+    answers, own = {}, {}
+    for shell in SHELLS:
+        r = _ps(shell, f". '{block}'; $w = [Diagnostics.Stopwatch]::StartNew(); $c = Get-UiCulture; "
+                       "\"$c|$($w.ElapsedMilliseconds)|$(Get-NativeUiLanguage)|$(Get-HostUiCulture)\"")
+        culture, ms, native, own[shell] = r.stdout.strip().split("|")
+        assert culture and int(ms) < 1000, r.stdout + r.stderr
+        assert culture == native or not native  # (Windows' call decides where it answers)
+        answers[shell] = culture
+    assert len(set(answers.values())) == 1, (answers, own)
 
 
 def test_the_list_and_the_window_s_first_languages_are_the_window_s():

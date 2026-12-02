@@ -165,8 +165,72 @@ function Write-Ok([string]$Text) { Write-Host "  ok: $Text" -ForegroundColor Gre
 function Write-Info([string]$Text) { Write-Host "  $Text" }
 function Write-Plan([string]$Text) { Write-Host "  dry run, would: $Text" -ForegroundColor DarkYellow }
 
-# This PC's display language, as 'ja-JP' (install.ps1's).
-function Get-UiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } catch { return '' } }
+# ---- This PC's display language: the same lines in install.ps1 and update.ps1 (the tests compare them).
+# Windows' display language for this user, as 'ja-JP', read from Windows and not from this PowerShell: Windows
+# PowerShell 5.1, which install.cmd, update.cmd and uninstall.cmd start, may run in English on a Windows shown in
+# another language (seen on a Japanese Windows 11 with a UTF-8 console: Get-UICulture, .NET's CurrentUICulture and
+# even GetUserPreferredUILanguages said en-US in it, where PowerShell 7 said ja-JP). The first of these that names a
+# language decides:
+#   1. kernel32's GetUserDefaultUILanguage, the display language Windows uses for this user (Get-NativeUiLanguage);
+#   2. the display language the user chose: PreferredUILanguages in HKCU\Control Panel\Desktop;
+#   3. Windows' own: MachinePreferredUILanguages in HKCU\Control Panel\Desktop\MuiCached;
+#   4. the first of the user's languages: Languages in HKCU\Control Panel\International\User Profile, the list
+#      Get-WinUserLanguageList shows (read here without loading that cmdlet's module);
+#   5. this PowerShell's own culture.
+# No program is started for it (no Add-Type, whose compiler is a program of its own) and nothing is written.
+
+# GetUserDefaultUILanguage through a P/Invoke defined in memory (Reflection.Emit, alike in Windows PowerShell 5.1 and
+# PowerShell 7): its language id as a name, '' for none or for an id that names no one language (0, and the ids of
+# "the default" and of a custom locale, whose primary language is 0: 0x0400, 0x0800, 0x0C00, 0x1000, 0x1400).
+function Get-NativeUiLanguage {
+    try {
+        $name = New-Object Reflection.AssemblyName 'TaslationUiLanguage'
+        $assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($name,
+            [Reflection.Emit.AssemblyBuilderAccess]::Run)
+        $type = $assembly.DefineDynamicModule('TaslationUiLanguage').DefineType('TaslationUiLanguage',
+            [Reflection.TypeAttributes]'Public, Class, Sealed, Abstract')
+        $method = $type.DefinePInvokeMethod('GetUserDefaultUILanguage', 'kernel32.dll',
+            [Reflection.MethodAttributes]'Public, Static, PinvokeImpl', [Reflection.CallingConventions]::Standard,
+            [uint16], [Type[]]@(), [Runtime.InteropServices.CallingConvention]::Winapi,
+            [Runtime.InteropServices.CharSet]::Unicode)
+        $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+        $id = [int]$type.CreateType().GetMethod('GetUserDefaultUILanguage').Invoke($null, $null)
+        if (($id -band 0x3FF) -eq 0) { return '' }
+        return [Globalization.CultureInfo]::GetCultureInfo($id).Name
+    } catch { return '' }
+}
+
+# The first string of a value under HKEY_CURRENT_USER (a multi-string's first), '' without it; through .NET, not a
+# PowerShell drive.
+function Get-UserRegistryFirst([string]$Key, [string]$Value) {
+    try {
+        $opened = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key)
+        if ($null -eq $opened) { return '' }
+        try {
+            $found = @($opened.GetValue($Value))
+            if ($found.Count -gt 0) { return [string]$found[0] }
+            return ''
+        } finally { $opened.Close() }
+    } catch { return '' }
+}
+
+function Get-HostUiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } catch { return '' } }
+
+# The language tag of the first source above that gives one ('' when none does).
+function Get-UiCulture {
+    $sources = @(
+        { Get-NativeUiLanguage },
+        { Get-UserRegistryFirst 'Control Panel\Desktop' 'PreferredUILanguages' },
+        { Get-UserRegistryFirst 'Control Panel\Desktop\MuiCached' 'MachinePreferredUILanguages' },
+        { Get-UserRegistryFirst 'Control Panel\International\User Profile' 'Languages' },
+        { Get-HostUiCulture })
+    foreach ($source in $sources) {
+        $tag = "$(& $source)".Trim()
+        if ($tag -match '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$') { return $tag }
+    }
+    return ''
+}
+# ---- end of this PC's display language
 
 # A display language such as 'ja-JP' or 'zh-Hant-TW' as TASlation's language code: 'ja', 'zh-tw' (install.ps1's).
 function Get-LanguageCode([string]$Culture) {

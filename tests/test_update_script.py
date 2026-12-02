@@ -45,18 +45,18 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
-CULTURE = ("function Get-UiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } "
-           "catch { return '' } }")
+# the last line of the lines that read this PC's display language (install.ps1's alike)
+CULTURE = "# ---- end of this PC's display language\r\n"
 
 
 def _update_script(dest: Path) -> Path:
     """This checkout's update.ps1 at *dest*, with this PC's display language read from FAKE_UI_CULTURE (none: English),
-    so that its texts do not depend on the computer the tests run on."""
+    so that its texts do not depend on the computer the tests run on (the function defined again after the block)."""
     text = (ROOT / "update.ps1").read_bytes().decode("ascii")
     assert text.count(CULTURE) == 1
-    fake = "function Get-UiCulture { return [Environment]::GetEnvironmentVariable('FAKE_UI_CULTURE') }"
+    fake = "function Get-UiCulture { return [Environment]::GetEnvironmentVariable('FAKE_UI_CULTURE') }\r\n"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(text.replace(CULTURE, fake).encode("ascii"))
+    dest.write_bytes(text.replace(CULTURE, CULTURE + fake).encode("ascii"))
     return dest
 
 
