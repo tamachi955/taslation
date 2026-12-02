@@ -139,6 +139,23 @@ is what stops the step, and on a computer without a GPU the server's prompt at t
 very capture (GitHub's runners: 1.5-3 s, the stand-in viewer drawing 4 and 7 of 10 quick turns, with a request of
 700-1000 tokens asked from its start right after a page was done).
 
+Read ahead (``behind_read_ahead`` "on", a setting of the file alone; "off", the default, is the order above step for
+step): as a translation behind the reader begins to ask, the page whose read the next step would be (`_after`: the
+next in the same order, when its frame waits to be read) is read on a thread of its own beside it (`_ReadAhead`): its
+page units, its detection and every unit's regions - what a read needs of nothing a translation changes -, the book's
+character sizes it samples held to it and no cache looked at. One page at a time, never a queue. The step's `Preempt`
+stops both at once - the translation between two line requests, the read between two regions (between the detectors
+too) -, so a turn waits for the longer of the two, which is what it waits for when it meets a read step; the page on
+show has the readers to itself as the step ends, for the worker waits for the read before it ends any step. Stopped,
+failed, or its page gone from the backlog (dropped, let go over the caps, caught anew), the read is thrown away whole,
+nothing of it kept, and the page is read from its frame later as ever. Once the translation has run to its end the
+worker waits for the read, then takes it up as it takes up a read of its own stopped half-way (`_read` with it: its
+detection and every unit read, under `_resume_of`'s conditions and with the book's sizes the very ones it read with -
+else read as ever), so that only the cache's part is left, as the step after would do it (where the book was read last
+put back to where the reader was), the frame let go and the page's translation the next step. Its line in the
+analysis log is a read's with ``ahead`` true; the translation it ran beside says what came of it (``ahead_read``) and
+the translation of that page that it found the page read (``read_ahead``). Measured with `tools/behind_replay.py`.
+
 Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
 reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
 session's own stores (`Pipeline.measure_stores`): while measuring with none given, or with another cache open
@@ -415,6 +432,9 @@ class Entry:
     # with that frame's page units, size and read signature, `Backlog.check_shown` -, what `lend` gives that job and
     # `keep_done` keeps once it is done; None when nothing was read, and again once that job is over undone)
     rehomed: "Entry | None" = None
+    # (its read done ahead, beside the translation of the page before it, and handed over as that translation ended
+    # - `_ReadAhead`, ``behind_read_ahead`` -: the step that translates it next says it found the page read)
+    ahead: bool = False
 
     def let_go(self) -> None:
         """Everything it holds of the page goes (its screen stays)."""
@@ -1129,6 +1149,155 @@ class _StepLine:
         analysis.end(self.page, None, outcome=outcome, timings=timings, kept=kept)
 
 
+def reads_ahead(pipeline: Any) -> bool:
+    """Whether the work behind the reader reads the next page beside a translation (``behind_read_ahead`` "on":
+    `_ReadAhead`)."""
+    return getattr(getattr(pipeline, "settings", None), "behind_read_ahead", "off") == "on"
+
+
+class _AheadRefused(Exception):
+    """(`_ReadAhead.resume`) What a read ahead gave is not taken: the page is read from its frame as ever (*why*)."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+class _Either:
+    """Set once either of two is (`check_cancel` asks ``is_set``): the step's `Preempt`, or a read ahead's own end."""
+
+    def __init__(self, a: Any, b: threading.Event) -> None:
+        self.a, self.b = a, b
+
+    def is_set(self) -> bool:
+        return self.b.is_set() or self.a.is_set()
+
+
+class _ReadAhead:
+    """The read of the page the backlog would read next (`Backlog._after`), on a thread of its own while the page
+    before it is translated (``behind_read_ahead`` "on": `Backlog._translate`), in two parts:
+
+    * beside the translation (``_run``, this thread): what a read of the frame needs of nothing the translation changes
+      - its page units, its detection (`Pipeline._detect_kept`), every unit's regions read, ordered and given their
+      rooms - by `Pipeline.scan` with nothing that lasts changed (``apart``: the character sizes it samples held to it,
+      its own added to the book's as they were - `_HeldSizes` -, no page recorded in the book's order) and no cache
+      looked at (*skip_cached* False: the cache is the translation's, on the worker); stopped between two regions
+      (between the detectors too) by the step's `Preempt` - a turn, any job - or by its own end (``stop``). Its line in
+      the analysis log is a read's (``"type": "behind"``, ``step`` "read") with ``ahead`` true, begun on this thread so
+      that what is timed here is its own, never the translation's, and ended as the read ends;
+    * as the translation ends, on the worker (`Backlog._end_ahead`): the backlog's own read of the frame
+      (`Backlog._read`) takes it up as it takes up a read stopped half-way (`resume`: its detection and every unit read,
+      under `_resume_of`'s conditions and with the book's sizes the very ones it read with), so that only the cache's
+      part is left - the page units looked up and matched, as a read of the frame does it then -, and the step that
+      comes next translates the page.
+
+    Nothing the translation does is read here: the page's pixels, the settings, the readers and their memos, the
+    book's sizes - none of which a translation changes. The readers have one user at a time, as with a spread's next
+    unit read beside (`pipeline.ReadBeside`): the worker reads no region while it translates, and it waits for this
+    thread before its step ends. Held meanwhile: the reading (``keep``: the page units, the detection, the regions read)
+    and the samples - no copy of the frame beyond the one being read, which goes as the read ends."""
+
+    def __init__(self, backlog: "Backlog", pipeline: Any, entry: Entry, preempt: Any) -> None:
+        self.backlog, self.pipeline, self.entry = backlog, pipeline, entry
+        self.stop = threading.Event()  # (its own end: the translation stopped or failed, its page gone)
+        self.cancel = _Either(preempt, self.stop)
+        self.keep = SimpleNamespace(units=None, found=None, read={}, aliases={})
+        self.held = SimpleNamespace(sizes=[])  # (`Pipeline.scan`'s *apart*: the samples it took, until handed over)
+        self.base: Any = None  # (the book's sizes it read with: handed over only while they are those still)
+        self.size: tuple[int, int] | None = None
+        self.sig = b""
+        self.complete = False  # (read whole: every page unit read)
+        self.why = ""  # (not read whole: "stopped", "failed", "no_frame")
+        self.read_s = 0.0
+        self.thread = threading.Thread(target=self._run, name="taslation-backlog-ahead", daemon=True)
+
+    def start(self) -> "_ReadAhead":
+        self.thread.start()
+        return self
+
+    def _run(self) -> None:
+        from .pipeline import READ_BESIDE_PRIORITY
+
+        if READ_BESIDE_PRIORITY is not None:  # (as a unit read beside, and the worker: normal - `ReadBeside`)
+            try:
+                from .threads import set_priority
+
+                set_priority(READ_BESIDE_PRIORITY)
+            except Exception:  # noqa: BLE001 - only a matter of speed
+                pass
+        began = time.perf_counter()
+        entry, backlog, pipeline = self.entry, self.backlog, self.pipeline
+        line = None
+        did, scan = "stopped", None
+        try:
+            # (on this thread: what is timed here is the read's alone - from the frame's unpacking, as a read step's)
+            line = _StepLine(pipeline, "read", entry)
+            line.note(ahead=True)
+            with backlog._lock:
+                raw, packed = entry.raw, entry.frame
+            image = raw if raw is not None else unpack(packed) if packed is not None else None
+            if image is None:  # (let go meanwhile: read as ever, after the translation, if it is still there)
+                self.why, did = "no_frame", ""
+                return
+            backlog.tell(entry.screen, "read", "working")
+            line.look(image)
+            self.size = tuple(image.size)  # type: ignore[assignment]
+            self.base = getattr(pipeline, "_book_sizes", None)
+            scan = pipeline.scan(image, skip_cached=False, cancel=self.cancel, behind=True, keep=self.keep,
+                                 apart=self.held)
+            del image
+            self.sig = pipeline.read_signature(list(self.keep.units or ()))
+            self.complete, did = True, "read"
+        except Cancelled:
+            self.why = "stopped"
+        except Exception:  # noqa: BLE001 - the page is read after the translation, as ever
+            LOG.exception("backlog: a page read ahead could not be read")
+            self.why, did = "failed", "failed"
+        finally:
+            image = None
+            self.read_s = time.perf_counter() - began
+            if line is not None:
+                if scan is not None and getattr(scan, "timings", None):
+                    line.timings = dict(scan.timings)
+                if line.keeps:
+                    line.regions = [r for i in sorted(self.keep.read) for r in self.keep.read[i][1]]
+                if scan is not None:
+                    line.note(units=len(scan.units), lines=sum(len(u.japanese()) for u in scan.units))
+                try:
+                    line.end(did, False)
+                except Exception:  # noqa: BLE001 - the log never stops the work
+                    LOG.debug("backlog: a read ahead's line could not be written", exc_info=True)
+
+    def end(self) -> None:
+        """Stopped at its next region (a turn already stopped it at the same) and waited for."""
+        self.stop.set()
+        self.thread.join()
+
+    def resume(self, size: tuple[int, int], within: int) -> Callable[[Sequence[Any]], Any]:
+        """(`Backlog._read`, on the worker) `Pipeline.scan`'s ``keep.resume`` with what was read ahead: given the
+        frame's page units, its detection, every unit read and the boxes they stand for, when the frame (of pixel size
+        *size*) has the page units it read, its pixel size, nothing a reading depends on changed since (`_not_the_same`,
+        as `_resume_of`)
+        and the book's sizes are the very ones it read with (no page read meanwhile: a reading takes them into
+        account) - its samples then join them, as its own read would have added them; else `_AheadRefused` (nothing of
+        it taken: the frame is read as ever)."""
+        keep, pipeline = self.keep, self.pipeline
+
+        def resume(units: Sequence[Any]) -> Any:
+            why = _not_the_same(pipeline, list(keep.units or ()), self.size, self.sig, units, size, within)
+            if not why and getattr(pipeline, "_book_sizes", None) is not self.base:
+                why = "sizes"
+            if why:
+                raise _AheadRefused(why)
+            if self.held.sizes:
+                add = getattr(pipeline, "_add_sizes", None)
+                if add is not None:
+                    add(list(self.held.sizes))  # (a page caught on sight: held to it, `Pipeline.scan`'s *apart*)
+            return keep.found, dict(keep.read), dict(keep.aliases or {})
+
+        return resume
+
+
 class Backlog:
     """The pages turned past of one window (see the module's docstring). *post*(kind, **data): the window's event
     queue. Its state is changed under its lock, from the window's thread (`tick`, the pauses, a confirmation) and its
@@ -1179,6 +1348,14 @@ class Backlog:
         self.caught_on_sight = 0
         self.checks: dict[str, int] = {}  # (what `check_shown` said, how many times: "same", or why thrown away)
         self.let_go_on_sight = 0  # (pages caught on sight let go over the caps)
+        # (``behind_read_ahead``: the read ahead beside the translation under way - the worker's -, what came of each
+        # - "kept", or why thrown away: "stopped", "left", "failed", "no_frame", "size", "units", "settings", "sizes" -,
+        # the seconds the worker waited for one after its translation ended, and where the book was read last as the
+        # step under way began: what the read ahead's cache part runs with, as the step after would)
+        self._ahead: _ReadAhead | None = None
+        self.aheads: dict[str, int] = {}
+        self.ahead_waits: list[float] = []
+        self._step_seq: Any = None
 
     # ------------------------------------------------------------------ the screens
     def screen_for(self, units: Sequence[Any], within: int) -> Screen:
@@ -1923,12 +2100,15 @@ class Backlog:
 
         stop = Preempt(stopping if waiting is not None or hold else None)
         pipeline.behind_stop = stop
-        last_seq = getattr(pipeline, "last_seq", None)
+        last_seq = self._step_seq = getattr(pipeline, "last_seq", None)
         _STEP.on = True  # (what the translator tells meanwhile is the backlog's: `in_step`)
         line: _StepLine | None = None
         did = ""
         try:
             line = self._line = _StepLine(pipeline, what, entry)  # (its line in the analysis log, apart from pages')
+            if what == "translate" and entry.ahead:
+                entry.ahead = False
+                line.note(read_ahead=True)  # (found read: its read done beside the translation before, `_ReadAhead`)
             if what == "read":
                 did = self._read(pipeline, entry, stop)
             elif what == "make":
@@ -1973,9 +2153,11 @@ class Backlog:
                     LOG.debug("backlog: a step's line could not be written", exc_info=True)
             self.totals()
 
-    def _read(self, pipeline: Any, entry: Entry, stop: Preempt) -> str:
+    def _read(self, pipeline: Any, entry: Entry, stop: Preempt, ahead: "_ReadAhead | None" = None) -> str:
         """The frame of *entry* read (`Pipeline.scan`, the cache's entries held to it), the units with something to
-        translate kept, the frame dropped. A read of it stopped before is taken up where it stopped (`_resume_of`)."""
+        translate kept, the frame dropped. A read of it stopped before is taken up where it stopped (`_resume_of`);
+        with *ahead*, the read of it done beside the translation before (`_ReadAhead.resume`: `_AheadRefused` when it
+        is not taken, nothing read then)."""
         with self._lock:
             raw, packed = entry.raw, entry.frame
         image = raw if raw is not None else unpack(packed) if packed is not None else None
@@ -1986,9 +2168,14 @@ class Backlog:
         line = self._line
         if line is not None:
             line.look(image)  # (the analysis log: the frame's size and coarse look; developer measuring: the frame)
-        # (the reading as it goes: `Pipeline.scan`'s *keep*; *resume*: what a read of this frame stopped before had)
-        keep = SimpleNamespace(units=None, found=None, read={}, aliases={},
-                               resume=self._resume_of(pipeline, entry, size))
+        # (the reading as it goes: `Pipeline.scan`'s *keep*; *resume*: what a read of this frame stopped before had,
+        # or what was read of it ahead)
+        if ahead is not None:
+            within = int(getattr(getattr(pipeline, "settings", None), "fingerprint_max_distance", 36) or 36)
+            resume = ahead.resume(size, within)  # type: ignore[arg-type]
+        else:
+            resume = self._resume_of(pipeline, entry, size)
+        keep = SimpleNamespace(units=None, found=None, read={}, aliases={}, resume=resume)
         # (a page caught on sight: nothing of the read lasts - the cache only looked up, its sizes held apart)
         apart = {"apart": entry.apart} if entry.provisional and entry.apart is not None else {}
         try:
@@ -2000,6 +2187,8 @@ class Backlog:
                 self._keep_read(pipeline, entry, keep, size, partial=True)
             self._read_kept(keep)
             raise
+        except _AheadRefused:
+            raise  # (nothing of it read: the frame is read as ever, `_end_ahead`)
         except Exception:  # noqa: BLE001 - the page is read when shown again
             LOG.exception("backlog: a page could not be read")
             self._finish(entry, "read", "failed")
@@ -2106,6 +2295,106 @@ class Backlog:
         return "made"
 
     def _translate(self, pipeline: Any, entry: Entry, stop: Preempt, settings: Any) -> str:
+        """*entry*'s translation (`_translate_page`, `_translate_apart`) and, with ``behind_read_ahead`` "on", the read
+        of the page after it done beside it (`_start_ahead`: begun as the translation asks its first line): taken up as
+        the translation ends (`_end_ahead`), thrown away whole when it is stopped or fails."""
+        try:
+            did = self._translate_page(pipeline, entry, stop, settings)
+        except BaseException:
+            self._end_ahead(pipeline, stop, "")  # (stopped - a turn, any job, Stop - or failed: nothing of it kept)
+            raise
+        self._end_ahead(pipeline, stop, did)
+        return did
+
+    def _after(self, entry: Entry) -> Entry | None:
+        """(under the lock) The page whose read comes once *entry*'s translation is over: the step `_next` would choose
+        then - the first in the order of work but *entry* - when it is a read from the frame (none stopped half-way
+        before it: that one is taken up, `_resume_of`); None when it is another step, or none."""
+        for e in sorted(self.entries, key=lambda e: (e.provisional, self._rank(e.screen.sight))):
+            if e is entry:
+                continue
+            if e.frame is not None or e.raw is not None:
+                return e if e.found is None else None
+            if e.regions is not None or e.units is not None:
+                return None
+        return None
+
+    def _start_ahead(self, pipeline: Any, entry: Entry, stop: Preempt) -> None:
+        """(the translation of *entry* about to ask its first line) With ``behind_read_ahead`` "on" and a page whose
+        read comes next (`_after`), that page read on a thread of its own beside the translation (`_ReadAhead`): one
+        at a time, stopped with the step."""
+        if self._ahead is not None or not reads_ahead(pipeline) or stop.is_set():
+            return
+        with self._lock:
+            target = self._after(entry)
+        if target is not None:
+            self._ahead = _ReadAhead(self, pipeline, target, stop).start()
+
+    def _end_ahead(self, pipeline: Any, stop: Preempt, did: str) -> None:
+        """(the translation over: *did* "translate", else stopped or failed) The read ahead under way, if any: waited
+        for (stopped at its next region by a turn meanwhile) and taken up by the backlog's read of the frame (`_read`
+        with it: only the cache's part left, the frame let go, the page to translate next) when the translation ran to
+        its end, the read is whole, nothing stopped the step since and its page is in the backlog still; else thrown
+        away whole, the page read from its frame as ever. The step's line says what came of it (``ahead_read``:
+        "kept" or why not), how long the worker waited for it after the translation (``ahead_wait_ms``) and how long
+        taking it up took (``ahead_taken_ms``): its stages ``ahead wait`` and ``ahead taken`` beside ``translate``. A
+        turn that came after the translation ended waited for this: counted in ``waits`` as a stopped step's wait is."""
+        ahead, self._ahead = self._ahead, None
+        if ahead is None:
+            return
+        line = self._line
+        ended = time.perf_counter()
+        if did != "translate":
+            ahead.end()  # (at its next region: the step's stop stopped it already, or a failure ends it here)
+        else:
+            ahead.thread.join()  # (a turn meanwhile stops it at its next region: the step's `Preempt`)
+        waited = time.perf_counter() - ended
+        entry = ahead.entry
+        why = "" if ahead.complete else (ahead.why or "stopped")
+        if not why and (did != "translate" or stop.is_set()):
+            why = "stopped" if stop.is_set() else "failed"  # (a turn as it ended too: nothing more before its page)
+        if not why:
+            with self._lock:
+                if entry not in self.entries or (entry.raw is None and entry.frame is None) or entry.found is not None:
+                    why = "left"  # (dropped, let go over the caps, caught anew)
+        taken = 0.0
+        if not why:
+            began = time.perf_counter()
+            own, self._line = self._line, None  # (the read's line was the read ahead's own)
+            if self._step_seq is not None:
+                pipeline.last_seq = self._step_seq  # (where the reader was, as the step after has it: put back after)
+            try:
+                read = self._read(pipeline, entry, stop, ahead=ahead)
+                why = "" if read == "read" else (read or "left")
+            except _AheadRefused as e:
+                why = e.why
+            except Cancelled:  # (not met: nothing is left to read - as a read stopped, it is read again)
+                why = "stopped"
+            finally:
+                self._line = own
+            taken = time.perf_counter() - began
+            if not why:
+                with self._lock:
+                    entry.ahead = entry in self.entries
+                    if entry.provisional:
+                        entry.work_s += ahead.read_s  # (what throwing it away at its check wastes)
+        if why:
+            with self._lock:
+                if entry in self.entries and entry.screen.stages.get("read") == "working":
+                    self.tell(entry.screen, "read", "waiting")
+        with self._lock:
+            self.aheads[why or "kept"] = self.aheads.get(why or "kept", 0) + 1
+            if did == "translate":
+                self.ahead_waits.append(waited)
+        if did == "translate" and stop.set_at is not None:  # (a turn waited for the read's end or its taking up)
+            self.last_wait = time.monotonic() - stop.set_at
+            self.waits.append(self.last_wait)
+        if line is not None:
+            line.note(ahead_read=why or "kept", ahead_wait_ms=round(1000 * waited, 1),
+                      ahead_taken_ms=round(1000 * taken, 1))
+            line.timings = {"translate": ended - line.t0, "ahead wait": waited, "ahead taken": taken}
+
+    def _translate_page(self, pipeline: Any, entry: Entry, stop: Preempt, settings: Any) -> str:
         """What is still to translate of *entry*'s units (held to the cache first: `Pipeline.resync`) asked for as a
         run of units (`translate.sequence.translate_units`), stopped between line requests,
         what was answered by then stored. Its requests get the pairs in the order of work, as the page on show's do: a
@@ -2136,6 +2425,7 @@ class Backlog:
             recent = _Recording(pipeline.context_pairs() if on else (),
                                 maxlen=max(0, int(getattr(s, "context_pairs", 40))))
         line = self._line
+        self._start_ahead(pipeline, entry, stop)  # (``behind_read_ahead``: the next page read beside it)
         try:
             with asking_behind(translator):  # (computed one class below the desktop: the engine's server)
                 host._translate_units(todo, recent, notes, [], language)
@@ -2197,6 +2487,7 @@ class Backlog:
         self.tell(entry.screen, "translate", "working")
         host = _ApartHost(seen, stop, threading.Lock(), apart)
         line = self._line
+        self._start_ahead(pipeline, entry, stop)  # (``behind_read_ahead``: the next page read beside it)
         try:
             with asking_behind(translator):  # (computed one class below the desktop: the engine's server)
                 host._translate_units(views, recent, notes, [], language)

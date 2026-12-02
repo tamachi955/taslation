@@ -1426,6 +1426,7 @@ WINDOW = r'"D:\apps\taslation\.venv\Scripts\pythonw.exe" -m taslation gui'  # (a
     (r"py -3 tools\intro_video.py record --out x.zip", True),
     (r"python tools/still_frames.py --out x --targets browser-canvas", True),
     (r"python tools\cpt_gpu_bench.py --rounds 5", True),
+    (r"python tools/behind_replay.py --engine --pages 60", True),
     (r"python -m pytest tests/test_standin_e2e.py tools/standin_e2e.py", False),
     (r"python tools/version_check.py tools/standin_e2e.py", False),
     (r"python tools/standin_selfcheck.py --out x", False),  # (a headless browser: no window, no TASlation)

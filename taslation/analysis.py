@@ -74,7 +74,11 @@ depends on that differed, ``sig_parts`` - "settings", "area", "notes", "areas", 
 (``behind`` True, its ``step``
 "read", "make" or "translate", how it ended, its stages - a read's fingerprint, detect and ocr -, helpers and counts
 as a page's, the translator's requests in its time, the screen's number, the units and lines, the lines stored, and
-``page_done`` where it finished the page). `summary_lines` tables them apart (`behind_lines`).
+``page_done`` where it finished the page; with ``behind_read_ahead`` "on", a read done beside a translation has
+``ahead`` true and no requests - those in its time are the translation's -, the translation's line says what came of
+it, ``ahead_read`` ("kept", or why it was thrown away), ``ahead_wait_ms`` and ``ahead_taken_ms`` - its stages
+``translate``, ``ahead_wait``, ``ahead_taken`` -, and the translation of the page read so says ``read_ahead`` true).
+`summary_lines` tables them apart (`behind_lines`).
 
 Every defect the log counts carries its level (`LEVELS`, the owner's scale: how bad it is for the reader; how often it
 happens is what the log measures): S1 reading fails (a bubble's lettering not translated, its original shown where a
@@ -959,7 +963,9 @@ def page_line(page: Page, result: Any, outcome: str, timings: dict[str, float] |
     units_read = unit_facts(page)
     if units_read:
         line["read_units"] = units_read
-    requests = _page_requests(page, now)
+    # (a read of the backlog's done ahead, beside a translation - `backlog._ReadAhead` -: the requests within its time
+    # are that translation's, on its own line)
+    requests = [] if page.kind == "behind" and page.facts.get("ahead") else _page_requests(page, now)
     if requests:
         line["requests"] = requests
     if result is not None:
@@ -1305,7 +1311,9 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
     the distance allowed; the ms those not caught had been on show by the turn since their job began on them and
     since their confirmation (median and 95th percentile; those with none apart), then the backlog's steps
     (``behind`` lines) by kind and by how they ended, the pages they finished, their seconds by stage and their requests
-    to the translator. Empty without such lines."""
+    to the translator, and with ``behind_read_ahead`` the reads done beside a translation (``ahead``): how they ended,
+    their seconds, what came of each (``ahead_read``), the seconds waited for them after a translation and taking them
+    up, and the translations that found their page read (``read_ahead``). Empty without such lines."""
     turned = [ln for ln in lines if ln.get("type") == "turned_past"]
     steps = [ln for ln in lines if ln.get("type") == "behind"]
     checks = [ln for ln in lines if ln.get("type") == "sight_check"]
@@ -1413,6 +1421,21 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
                    f"{sum(1 for s in steps if s.get('page_done'))}, {total / 1000:.1f} s in steps, requests {requests}")
         out.append("  seconds by stage: " + (", ".join(f"{k} {v / 1000:.2f}" for k, v in sorted(
             stages.items(), key=lambda kv: -kv[1])) or "none"))
+        # (``behind_read_ahead``: the reads done beside a translation - their lines ``ahead`` -, what came of each on
+        # the line of the translation they ran beside - ``ahead_read``: "kept" or why thrown away -, and the
+        # translations that found their page read - ``read_ahead`` -; the reads' seconds are among the steps' above,
+        # beside the translations' own)
+        ahead = [s for s in steps if s.get("ahead")]
+        fates: Counter[str] = Counter(str(s["ahead_read"]) for s in steps if s.get("ahead_read"))
+        if ahead or fates:
+            waited = sum(numbers(steps, "ahead_wait_ms"))
+            taken = sum(numbers(steps, "ahead_taken_ms"))
+            ended: Counter[str] = Counter(str(s.get("outcome") or "done") for s in ahead)
+            found = sum(1 for s in steps if s.get("read_ahead"))
+            out.append(f"  read ahead: {len(ahead)} reads beside a translation ({tally(ended) or 'none'}), "
+                       f"{sum(float(s.get('ms') or 0.0) for s in ahead) / 1000:.1f} s; {tally(fates) or 'none ended'}; "
+                       f"waited for after the translation {waited / 1000:.2f} s, taken up in {taken / 1000:.2f} s; "
+                       f"translations that found their page read {found}")
     return out
 
 

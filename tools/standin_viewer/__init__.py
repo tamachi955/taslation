@@ -451,7 +451,7 @@ BESIDE = "--beside-a-running-one"  # the tools' switch: started beside another T
 REFUSED = 3  # a tool's exit code when it is not started beside another TASlation
 # the tools of tools/ that run TASlation's window, take its keys, start a translator or read on the GPU
 WINDOW_TOOLS = ("standin_e2e.py", "intro_video.py", "promo_video.py", "screens_read.py", "still_frames.py",
-                "cpt_gpu_bench.py", "gpu_room_bench.py")
+                "cpt_gpu_bench.py", "gpu_room_bench.py", "behind_replay.py")
 _NO_WINDOW = 0x08000000  # (CREATE_NO_WINDOW: the look at the processes shows no console)
 
 

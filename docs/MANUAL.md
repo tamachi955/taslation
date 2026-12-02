@@ -883,6 +883,7 @@ The other settings of where the work runs are in the settings file alone (an ear
 `load_model_at_start` (on by default) starts the translation program with the translation model at the start ("What runs on the GPU", below), and `translator_window_cache` decides whether the translation program keeps the cache of the translation model's whole window
 (`"auto"`, the default, or `"on"`: with it; `"off"`: without it; below). The report's `server` line says whether the translation program running now has it.
 `engine_path` names another `llama-server.exe` to translate with (empty, the default: the one installed with TASlation, in the folder `engine`).
+`behind_read_ahead = "on"` reads the next of the pages you turned past ("Pages you turn past", above) while the one before it is being translated, one page at a time; a turn stops both, that read is thrown away and the page is read again later. `"off"`, the default, reads it after the translation, as before.
 The settings of 1.x are read under these names: `ollama_model`, `ollama_timeout`, `ollama_temperature`, `ollama_num_ctx`, `ollama_keep_alive` and `ollama_window_cache` as the `translator_*` setting of the same name,
 and `ollama_num_gpu` as `translator_device` (`"0"` as `"cpu"`, any other value as `""`). Where a file has both names, the new one counts; "Save" turns the line with the old name into a comment.
 `ollama_url`, `ollama_host` and `ollama_port` are no longer used: the translation program's address changes at each start.
@@ -915,6 +916,7 @@ translator_device = ""       # "" where the check at the start puts it, "cpu" th
 load_model_at_start = true   # TASlation starts the translation program at start, beside the OCR models; false: the first line to translate does
 translator_window_cache = "auto"  # the cache of the model's whole window ("auto", "on"); "off": without it
 engine_path = ""             # another llama-server.exe to translate with; "": the one in the folder engine
+behind_read_ahead = "off"    # "on": the next page turned past is read while the one before it is translated
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
