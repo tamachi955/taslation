@@ -182,10 +182,13 @@ def test_every_step_and_checks_ps1_parse_in_powershell_7(tmp_path):
 
 def test_the_lines_it_looks_for_are_the_scripts_own():
     install = (ROOT / "install.ps1").read_text("ascii")
-    for line in ("Write-Host (T 'TASlation is installed.')", 'Write-Host "$($script:Warnings.Count) warning(s):"',
-                 "Write-Ok \"Python $($basePython.Version) installed\"", "Write-Ok \"Python $($basePython.Version) found\"",
-                 "Write-Info \"$question -> $($Offered.Name) ($why)\"",
-                 "Write-Ok \"translation program ready ($engineShown)\"",
+    # (each through T: the workflow reads the English a runner's PC prints)
+    for line in ("Write-Host (T 'TASlation is installed.')",
+                 "Write-Host ((T '{0} warning(s):') -f $script:Warnings.Count)",
+                 "Write-Ok ((T 'Python {0} installed') -f $basePython.Version)",
+                 "Write-Ok ((T 'Python {0} found') -f $basePython.Version)",
+                 "Write-Info ((T '{0} -> {1} ({2})') -f $question, $Offered.Name, $why)",
+                 "Write-Ok ((T 'translation program ready ({0})') -f $engineShown)",
                  "$engineShown = \"llama.cpp $($pin.tag), $engineVariant\"",
                  "is agreed to through {2}, by whoever set that variable.", "'[{0}/{1}] {2}'",
                  "$lnk.Arguments = '-m taslation gui'", "$CacheRamMarker = Join-Path $Root '.cache-ram-by-install'",
@@ -193,10 +196,12 @@ def test_the_lines_it_looks_for_are_the_scripts_own():
                  "$EngineStamp = 'engine-installed.json'"):
         assert line in install, line
     uninstall = (ROOT / "uninstall.ps1").read_text("ascii")
-    for line in ('"  dry run, would: $Text"', "Remove-Target 'the virtual environment' $Venv",
-                 "Remove-Target 'the translation program' $EngineDir", "Remove-Target 'the models and fonts' $Models",
-                 '"delete $What ($Path, $size)"', '"delete the Start-menu shortcut $ShortcutPath"',
-                 "Write-Step 'What TASlation 1.x left for Ollama'", "$EngineDir = Join-Path $Root 'engine'"):
+    for line in ("\"  $(T 'dry run, would'): $Text\"", "Remove-Target (T 'the virtual environment') $Venv",
+                 "Remove-Target (T 'the translation program') $EngineDir",
+                 "Remove-Target (T 'the models and fonts') $Models",
+                 "(T 'delete {0} ({1}, {2})') -f $What, $Path, $size",
+                 "(T 'delete the Start-menu shortcut {0}') -f $ShortcutPath",
+                 "Write-Step (T 'What TASlation 1.x left for Ollama')", "$EngineDir = Join-Path $Root 'engine'"):
         assert line in uninstall, line
     workflow = WORKFLOW.read_text("utf-8")
     checks = (HELPERS / "checks.ps1").read_text("ascii")

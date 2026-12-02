@@ -526,12 +526,13 @@ def test_back_does_not_put_1x_back_over_2_0_0_nor_says_it_would(tmp_path, cultur
     env = _env(tmp_path, FAKE_UI_CULTURE=culture)
     r = _run(here / "update.ps1", "-Back", "-Yes", env=env, utf8=True)
     assert r.returncode == 1 and _snapshot(here) == before, r.stdout + r.stderr
-    said = NOT_BACK
-    if culture:
+    said, error, unchanged = NOT_BACK, "error", "Nothing was changed."
+    if culture:  # (every line in this PC's language, the word before the reason too)
         texts = json.loads((ROOT / "installer-texts.json").read_text("utf-8"))
         said = texts[NOT_BACK.replace("1.0.1", "{0}")]["ja"].format("1.0.1")
+        error, unchanged = texts["error"]["ja"], texts[unchanged]["ja"]
     lines = [line.strip() for line in r.stdout.splitlines() if line.strip()]
-    assert lines[-2:] == [f"error: {said}", "Nothing was changed."]
+    assert lines[-2:] == [f"{error}: {said}", unchanged]
     assert "Go back to TASlation" not in r.stdout
     # the same version again (the update that stopped, run again): its end does not offer -Back for 1.0.1
     again = _run(here / "update.ps1", "-From", str(_new_copy(tmp_path, version="2.0.0")), "-Yes", env=env)

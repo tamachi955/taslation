@@ -454,7 +454,7 @@ def _functions(*names: str, script: str = "install.ps1") -> str:
 def _confirm(answer: str, interactive: bool, default_yes: bool, script: str = "install.ps1") -> bool:
     """Confirm-Choice taken out of a script and run with a console that gives ``answer``."""
     command = (
-        _functions("Confirm-Choice", script=script)
+        _functions("Confirm-Choice", "T", script=script)
         + f"function Read-Host {{ '{answer}' }}; function Write-Info {{ }}; "
         f"$Yes = $false; $DryRun = $false; $Interactive = ${str(interactive).lower()}; "
         f"Confirm-Choice 'Sure?' ${str(default_yes).lower()}"
@@ -1120,7 +1120,7 @@ def test_a_gpu_build_left_half_unpacked_is_taken_out_for_the_cpu_build(tmp_path,
         for name in ("torch", "torchgen", "functorch"):
             (site / name / "lib").mkdir(parents=True)
             (site / name / "lib" / "part.dll").write_text("")
-    command = (_functions("Clear-HalfInstalledTorch", "Write-Detail")
+    command = (_functions("Clear-HalfInstalledTorch", "Write-Detail", "T")
                + f"$DryRun = $false; $VenvPy = '{tmp_path / 'venv' / 'Scripts' / 'python.exe'}'; Clear-HalfInstalledTorch")
     r = _ps(RUN_SHELL, command)
     assert r.returncode == 0, r.stderr
@@ -1272,7 +1272,7 @@ def _console(tmp: Path, parent: str, *arguments: str) -> tuple[int, float]:
     folder.mkdir()
     (folder / "parent.py").write_text(parent)
     quoted = ", ".join("'" + a + "'" for a in (str(folder / "parent.py"), *arguments))
-    command = (_functions("Invoke-Console", "Join-Arguments")
+    command = (_functions("Invoke-Console", "Join-Arguments", "T")
                + "function Write-Info { }; $ErrorActionPreference = 'Stop'; "
                + f"$w = [Diagnostics.Stopwatch]::StartNew(); $c = Invoke-Console '{sys.executable}' @({quoted}); "
                + "$w.Stop(); \"$c $($w.Elapsed.TotalSeconds)\"")
@@ -1456,8 +1456,10 @@ def test_a_translation_program_that_could_not_use_the_gpu_is_said_once_with_the_
     at = lines.index(said[0])
     assert lines[at:at + 4] == [said[0], "CUDA error: the provided PTX was compiled with an unsupported toolchain.",
                                 said[1], said[2]]
-    assert out.count(said[1]) == 1 and "warning(s)" not in out  # once, and no warning: TASlation translates
-    assert out.index("ok: ready") < out.index(said[0])  # (the final check's: doctor's exit code said ready)
+    assert out.count(said[1]) == 1  # once, and no warning: TASlation translates
+    assert not re.search(r"warning\(s\):|警告 \d+ 件:", out)  # (the warnings' count, in either language)
+    ready = "OK: 準備ができました" if culture else "ok: ready"  # (the final check's: doctor's exit code said ready)
+    assert out.index(ready) < out.index(said[0])
 
 
 def _lines(out: str) -> list[str]:
@@ -1764,7 +1766,7 @@ def test_the_last_lines_are_in_japanese_on_a_japanese_pc(tmp_path, ending):
         error = ja["{0}: " + REFUSED_ADVICE].format(ja["the translation model did not install"])
         again = ja[REFUSED_GOES_ON]
     assert r.returncode == (5 if ending == "refused" else 1), r.stdout + r.stderr
-    assert "error: " + error in lines and lines[-3:] == [ja[NOT_INSTALLED_YET], again, ja[DETAILS]]
+    assert ja["error"] + ": " + error in lines and lines[-3:] == [ja[NOT_INSTALLED_YET], again, ja[DETAILS]]
 
 
 @pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
@@ -2931,10 +2933,14 @@ def _texts() -> dict[str, dict[str, str]]:
     return {k: v for k, v in json.loads((ROOT / TEXTS).read_text("utf-8")).items() if not k.startswith("_")}
 
 
+# The scripts whose lines a person reads go through `T` (installer-texts.json has their texts in other languages).
+SPEAKING_SCRIPTS = ("install.ps1", "update.ps1", "uninstall.ps1")
+
+
 def _t_calls(text: str | None = None) -> list[str]:
-    """The English texts install.ps1 and update.ps1 (about an update from 1.x) give `T`, as PowerShell reads them."""
+    """The English texts install.ps1, update.ps1 and uninstall.ps1 give `T`, as PowerShell reads them."""
     if text is None:
-        text = "".join((ROOT / name).read_text(encoding="ascii") for name in ("install.ps1", "update.ps1"))
+        text = "".join((ROOT / name).read_text(encoding="ascii") for name in SPEAKING_SCRIPTS)
     return [m.replace("''", "'") for m in re.findall(r"(?<![\w$-])T '((?:[^']|'')*)'", text)]
 
 
@@ -2951,14 +2957,100 @@ def test_the_file_of_texts_has_every_question_s_text_and_nothing_else():
             assert sorted(placeholders.findall(text)) == sorted(placeholders.findall(english)), (english, code)
 
 
-@pytest.mark.parametrize("name", ["install.ps1", "update.ps1"])
+@pytest.mark.parametrize("name", SPEAKING_SCRIPTS)
 def test_each_text_goes_through_t_in_parentheses(name):
     text = (ROOT / name).read_text(encoding="ascii")
     calls = re.findall(r"(.)T '", text)
     assert calls and set(calls) == {"("}  # (T '...') -f ...: the call ends before its format is applied
 
 
-# The lines that read this PC's display language (Get-UiCulture and its sources), alike in install.ps1 and update.ps1.
+# Every output helper's call, walked in the scripts' own syntax tree: the words of each string in its arguments that is
+# not inside a `T` call (variables and $(...) taken out, so "  $(T 'ok'): $Text" leaves only "  : "). A string with a
+# word of two letters or more is a line a person would read in English on any PC - unless it is one of the few that
+# stay as they are by design (OUTSIDE_T). Write-PlanCommand's argument is the command a real run would run: shown as it
+# is, never translated, so its calls are not walked.
+OUTPUT_HELPERS = ("Write-Host", "Write-Info", "Write-Ok", "Write-Detail", "Write-Warn", "Write-Plan", "Write-Step",
+                  "Stop-Install", "Stop-Refused", "Stop-Declined", "Stop-Update", "Confirm-Choice", "Read-Host",
+                  "Write-Warning", "Write-Error", "Write-Output", "Out-Host", "Write-StopEnd", "Write-LicenceConsent")
+WALK_OUTPUT = r"""
+$helpers = @(HELPERS); $colors = [Enum]::GetNames([ConsoleColor])
+$Command = [System.Management.Automation.Language.CommandAst]
+$Constant = [System.Management.Automation.Language.StringConstantExpressionAst]
+$Expandable = [System.Management.Automation.Language.ExpandableStringExpressionAst]
+foreach ($script in @(SCRIPTS)) {
+    $t = $null; $e = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$t, [ref]$e)
+    if ($e) { "parse error`t$script`t$($e[0].Message)"; continue }
+    $calls = $ast.FindAll({ param($n) $n -is $Command -and $helpers -contains $n.GetCommandName() }, $true)
+    foreach ($call in $calls) {
+        foreach ($element in @($call.CommandElements | Select-Object -Skip 1)) {
+            foreach ($s in $element.FindAll({ param($n) $n -is $Constant -or $n -is $Expandable }, $true)) {
+                if ($s -is $Constant -and $s.StringConstantType -eq 'BareWord') { continue }  # (-ForegroundColor Green)
+                if ($s.Parent -is $Expandable) { continue }
+                $p = $s.Parent; $inT = $false
+                while ($p -and $p -ne $call) {
+                    if ($p -is $Command -and $p.GetCommandName() -eq 'T') { $inT = $true; break }
+                    $p = $p.Parent
+                }
+                if ($inT -or $colors -contains $s.Value) { continue }
+                $text = $s.Extent.Text
+                if ($s -is $Expandable) {
+                    foreach ($n in @($s.NestedExpressions | Sort-Object { $_.Extent.StartOffset } -Descending)) {
+                        $from = $n.Extent.StartOffset - $s.Extent.StartOffset
+                        $text = $text.Remove($from, $n.Extent.EndOffset - $n.Extent.StartOffset)
+                    }
+                    $text = $text -replace '`.', ' '
+                }
+                if ($text -match '[A-Za-z]{2,}') {
+                    "{0}`t{1}`t{2}" -f (Split-Path -Leaf $script), $s.Extent.StartLineNumber, $text
+                }
+            }
+        }
+    }
+}
+"""
+# The strings in output helpers' arguments that stay as they are, by design, as the walk leaves them: commands shown in
+# a dry run's words (a value of the text's {0}), names, and a pattern that takes the translation program's own words off
+# its line. (The answers and switches a person types, [y/N], y, -Yes, stay inside the texts: one letter is no word.)
+OUTPUT_OUTSIDE_T = {
+    ("install.ps1", '"ollama rm "'),  # the command each of 1.x's models is removed with, in a dry run's plan
+    ("install.ps1", "' -m venv'"),  # the command the folder .venv is made with
+    ("install.ps1", "'.venv\\Scripts\\python -m taslation doctor'"),  # the final check's command
+    ("install.ps1", "'  manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex'"),  # model names
+    ("install.ps1", "'CC BY-NC-SA 4.0'"),  # the licence's name
+    ("install.ps1", "'^the GPU could not be used:\\s*'"),  # the translation program's own words, taken off its line
+    ("update.ps1", "'update.cmd'"),  # the command that goes back to the version before
+    ("update.ps1", '"     -Back"'),
+}
+
+
+def test_every_line_a_person_reads_goes_through_t():
+    scripts = ", ".join(f"'{ROOT / name}'" for name in SPEAKING_SCRIPTS)
+    helpers = ", ".join(f"'{name}'" for name in OUTPUT_HELPERS)
+    r = _ps(RUN_SHELL, WALK_OUTPUT.replace("HELPERS", helpers).replace("SCRIPTS", scripts))
+    assert r.returncode == 0 and not r.stderr.strip(), r.stdout + r.stderr
+    found = [line.split("\t") for line in r.stdout.splitlines() if line.strip()]
+    assert all(len(f) == 3 and f[0] != "parse error" for f in found), found
+    left = [f"{name}:{line}: {text}" for name, line, text in found if (name, text) not in OUTPUT_OUTSIDE_T]
+    assert left == [], "\n".join(left)
+    assert {(name, text) for name, _, text in found} == OUTPUT_OUTSIDE_T  # (an exception no longer there goes too)
+
+
+def test_the_walk_finds_english_outside_t(tmp_path):
+    """The walk itself: a sentence given to a helper, one in a format's values and one inside an expandable string are
+    found; T's text, Write-Info's frame and a colour are not."""
+    probe = tmp_path / "probe.ps1"
+    probe.write_bytes(b"Write-Host 'hello world'\r\nWrite-Info \"found $n files\"\r\n"
+                      b"Write-Ok ((T 'ok {0}') -f 'some words')\r\n"
+                      b"Write-Host \"  $(T 'ok'): $Text\" -ForegroundColor Green\r\n"
+                      b"Write-PlanCommand 'winget install'\r\n")
+    r = _ps(RUN_SHELL, WALK_OUTPUT.replace("HELPERS", ", ".join(f"'{n}'" for n in OUTPUT_HELPERS))
+            .replace("SCRIPTS", f"'{probe}'"))
+    assert r.stdout.splitlines() == ["probe.ps1\t1\t'hello world'", 'probe.ps1\t2\t"found  files"',
+                                     "probe.ps1\t3\t'some words'"], r.stdout + r.stderr
+
+
+# The lines that read this PC's display language (Get-UiCulture and its sources), alike in the three scripts.
 LANGUAGE_BLOCK = re.compile(r"^# ---- This PC's display language.*?^# ---- end of this PC's display language$",
                             re.M | re.S)
 
@@ -2971,13 +3063,13 @@ def _language_block(tmp: Path, name: str = "install.ps1") -> Path:
 
 
 def test_the_scripts_read_the_display_language_with_the_same_lines():
-    texts = {name: (ROOT / name).read_text(encoding="ascii") for name in ("install.ps1", "update.ps1", "uninstall.ps1")}
+    texts = {name: (ROOT / name).read_text(encoding="ascii") for name in SPEAKING_SCRIPTS}
     blocks = {name: LANGUAGE_BLOCK.findall(text) for name, text in texts.items()}
-    assert len(blocks["install.ps1"]) == 1 and blocks["update.ps1"] == blocks["install.ps1"]
-    for name in ("install.ps1", "update.ps1"):
+    assert len(blocks["install.ps1"]) == 1
+    for name in SPEAKING_SCRIPTS:
+        assert blocks[name] == blocks["install.ps1"], name
         assert texts[name].count("function Get-UiCulture") == 1  # (in the block, and nowhere else)
-    # uninstall.ps1 says everything in English (no texts in other languages): it reads no display language
-    assert blocks["uninstall.ps1"] == [] and "Get-UiCulture" not in texts["uninstall.ps1"]
+        assert texts[name].count("function T(") == texts[name].count("function Read-InstallerTexts") == 1, name
     # no program is started for it: no Add-Type (its compiler is one), no cmdlet of another module
     code = "\n".join(line for line in blocks["install.ps1"][0].splitlines() if not line.lstrip().startswith("#"))
     assert "Add-Type" not in code and "Get-WinUserLanguageList" not in code and "Start-Process" not in code

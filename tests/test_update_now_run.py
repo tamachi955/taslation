@@ -2,7 +2,8 @@
 `launch_update` through cmd.exe as the window starts it, with `update_env()` as its environment. The only change to
 what the window does: CREATE_NEW_CONSOLE is replaced by CREATE_NO_WINDOW, so that no window comes on the screen, and
 the hidden console's input is empty and its output goes to a file the test reads (a console nobody sees would wait for
-Enter at the end for ever).
+Enter at the end for ever). Its installer-texts.json holds no translation (`ENGLISH_ONLY`): update.ps1 says every line
+in this computer's display language, and the test reads the English.
 
 The program folder is a scratch one whose path has a space, a parenthesis and an ampersand in it, holding this
 checkout's top-level program files with a lower version in pyproject.toml, a .venv made by ``python -m venv`` with
@@ -38,6 +39,8 @@ PROGRAM_FILES = ("check_update.py", "install.cmd", "install.ps1", "installer-tex
                  "setup_models.py", "taslation.toml.example", "uninstall.cmd", "uninstall.ps1", "update.cmd",
                  "update.ps1", "LICENSE", "README.md")
 OLD, NEW = "0.1.0", "0.2.0"
+# the scripts' texts in no other language: whatever this computer's display language, they speak English (T's fallback)
+ENGLISH_ONLY = '{"_about": "No translations: the scripts speak English."}\n'
 
 # the new version's ``-m taslation gui``: what it was started with, where and with which of update.cmd's variables
 GUI_STAND_IN = """import json, os, sys, time
@@ -65,6 +68,7 @@ def _program_folder(tmp: Path) -> Path:
         _write(app / name, "")
         shutil.copy2(ROOT / name, app / name)
     _write(app / "pyproject.toml", _project(OLD))
+    _write(app / "installer-texts.json", ENGLISH_ONLY)
     _write(app / "check_update.py", STAND_IN_CHECK)
     _write(app / "taslation" / "__init__.py", "old\n")
     _write(app / "taslation" / "old_module.py", "gone in the new version\n")
@@ -83,6 +87,7 @@ def _newer_zip(tmp: Path, app: Path) -> Path:
         _write(new / name, "")
         shutil.copy2(ROOT / name, new / name)
     _write(new / "pyproject.toml", _project(NEW))
+    _write(new / "installer-texts.json", ENGLISH_ONLY)
     _write(new / "install.ps1", INSTALL_STAND_IN.replace("exit 3", "exit 0"))
     _write(new / "taslation" / "__init__.py", "# new\n")
     _write(new / "taslation" / "__main__.py", GUI_STAND_IN)

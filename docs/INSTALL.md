@@ -38,7 +38,7 @@ The computer used for the measurements has an Intel Core i7-9700F (8 cores), 48 
    It also asks whether to install the two models that find and erase lettering on the drawing (a layout model, about 170 MB, and an inpainting model, LaMa, about 200 MB).
    On a computer with an NVIDIA GPU, Enter installs them ([Y/n]; TASlation uses both on the GPU by default),
    and on a computer without a GPU, Enter does not ([y/N]; on such a computer they are models not used by default). A run without a console, and `-Yes`, do not install them on either kind of computer.
-   The questions are shown in Japanese if Windows' display language is Japanese, and in English otherwise.
+   What the installer shows, its questions included, is in Japanese if Windows' display language is Japanese, and in English otherwise.
 4. Start it from "TASlation" in the Start menu. Open the book in its viewer first: at every start TASlation asks which window is the viewer
    (choose it in the list and press OK; the viewer you chose before comes first, already selected), then lays the translation
    over the page the viewer shows (real-time translation). You turn the pages in the viewer as always.

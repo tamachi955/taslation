@@ -766,8 +766,8 @@ Qwen3.5 4B より chrF が 5.9 高く（ブートストラップの区間でお�
 一覧の番号か英語の名前で答えます（一覧にない言語も、PLaMo か Qwen が書ける言語なら名前で選べます）。Enter なら、
 TASlation で最後に選んだ言語、なければこの PC の表示言語に合う言語、なければ英語です。`taslation.toml` に `target_language` があれば、
 尋ねずにそれを使います。表示されたものと違う言語を選ぶと、TASlation もその言語で始まります（`ui.json` に書きます）。
-install.cmd の質問は、Windows の表示言語が日本語なら日本語で表示します（訳文は `installer-texts.json` にあり、ほかの言語も足せます。
-訳のない言語では英語です）。
+install.cmd・update.cmd・uninstall.cmd の表示は、質問も含めて、Windows の表示言語が日本語なら日本語です（訳文は `installer-texts.json` にあり、ほかの言語も足せます。
+訳のない言語では英語です）。コマンド、パス、名前はそのままで、実行するプログラムが自分で表示する行（ダウンロードの進み具合など）も英語のままです。
 左のペインで別のモデルが要る言語を選ぶと、TASlation がそのモデルのダウンロード（大きさを表示）と、要らなくなったほうの削除（空く大きさを表示）を、1回の質問で尋ねます。
 TASlation が入れる翻訳モデルは一度に1つだけで、`models\translators` にあるファイルはすべて TASlation のものです。PLaMo を初めて入れるときは、先にそのライセンス（2026年11月9日改定の PLaMo Community License。
 要点は `docs/THIRD_PARTY.md`）への同意を尋ねます。改定前の文面に同意して入れた PLaMo は、そのまま使えます。改定後の文面への同意は、次に PLaMo を入れるときに尋ねます。
