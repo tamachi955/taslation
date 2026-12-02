@@ -883,6 +883,7 @@ TASlation の次の起動から適用されます（「保存」でもそう表�
 （`"auto"`（既定）か `"on"` で持ち、`"off"` で持ちません。後述）。いま動いている翻訳プログラムが使っているかどうかは、報告の `server` の行に出ます。
 `engine_path` には、翻訳に使うほかの `llama-server.exe` を指定できます（空欄が既定で、TASlation と一緒に入れた `engine` フォルダーのものを使います）。
 `behind_read_ahead = "on"`（既定）では、めくって通り過ぎたページ（上の「めくったページ」）のうち、前のページを翻訳しているあいだに次のページを読み取ります（一度に1ページだけ）。ページをめくると両方とも止め、その読み取りは捨てて、あとで読み直します。これは翻訳プログラムが GPU で翻訳しているときだけです。プロセッサー（CPU）で翻訳しているときは、`"off"` と同じく翻訳のあとに読み取ります（そこでは並べて読むと、めくった先のページが遅くなりました）。`"off"` にすると、2.0.0 より前と同じく、翻訳のあとに1段階ずつ読み取ります。
+`warm_cut = "on"`（既定）は、各行と一緒に翻訳モデルに渡す前の行がまとめて減らされるとき（およそ50行に1回）のためのものです。そのあと翻訳プログラムは次の行のリクエストの始まりをもう一度処理し直すことになります（6 GB のカードで1.5〜2秒）。オンでは、めくったページの翻訳がその始まりを次のページより先にすぐ処理し、また自分の行のうち始まりを翻訳プログラムがまだ持っていないものは、まずその始まりを小さな段階に分けて処理します。こうしてページをめくっても、待つのはリクエスト全体ではなく小さな段階1つ分（およそ0.2〜0.4秒）になります。これは翻訳プログラムが GPU で翻訳しているときだけで、プロセッサーでは何も変わりません。`"off"` にすると、2.0.0 より前と同じく、どちらもしません。
 1.x の設定は新しい名前で読みます。`ollama_model`、`ollama_timeout`、`ollama_temperature`、`ollama_num_ctx`、`ollama_keep_alive`、`ollama_window_cache` は同じ名前の `translator_*` の設定として、
 `ollama_num_gpu` は `translator_device` として読みます（`"0"` は `"cpu"`、ほかの値は `""`）。両方の名前があるファイルでは新しいほうが効き、「保存」すると古い名前の行はコメントになります。
 `ollama_url`、`ollama_host`、`ollama_port` はもう使いません。翻訳プログラムのアドレスは起動のたびに変わります。
@@ -916,6 +917,7 @@ load_model_at_start = true   # TASlation starts the translation program at start
 translator_window_cache = "auto"  # the cache of the model's whole window ("auto", "on"); "off": without it
 engine_path = ""             # another llama-server.exe to translate with; "": the one in the folder engine
 behind_read_ahead = "on"     # the next page turned past is read while the one before it is translated; "off": after it
+warm_cut = "on"              # after the earlier lines are cut back, the next request's start is worked through at once, in small steps (GPU only); "off": not
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"

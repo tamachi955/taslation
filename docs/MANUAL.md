@@ -890,6 +890,7 @@ The other settings of where the work runs are in the settings file alone (an ear
 (`"auto"`, the default, or `"on"`: with it; `"off"`: without it; below). The report's `server` line says whether the translation program running now has it.
 `engine_path` names another `llama-server.exe` to translate with (empty, the default: the one installed with TASlation, in the folder `engine`).
 `behind_read_ahead = "on"`, the default, reads the next of the pages you turned past ("Pages you turn past", above) while the one before it is being translated, one page at a time; a turn stops both, that read is thrown away and the page is read again later. It does so only while the translation program translates on the GPU; when it translates on the processor (CPU), the page is read after the translation, as with `"off"` (there the reading beside it made the page you turn to slower). `"off"` reads it after the translation, one step at a time, the order before 2.0.0.
+`warm_cut = "on"`, the default, deals with the moment the earlier lines given to the translation model with each line are cut back (about one line in 50), after which the translation program would work through the start of the next line's request again (1.5 to 2 seconds on a 6 GB card): the work behind the reader does that start at once, before its next page, and its own lines whose start the translation program does not hold yet have it worked through in small steps first, so that a turn waits for one small step (about 0.2 to 0.4 seconds) rather than a whole request. It does so only while the translation program translates on the GPU; on the processor nothing changes. `"off"` does neither, the order before 2.0.0.
 The settings of 1.x are read under these names: `ollama_model`, `ollama_timeout`, `ollama_temperature`, `ollama_num_ctx`, `ollama_keep_alive` and `ollama_window_cache` as the `translator_*` setting of the same name,
 and `ollama_num_gpu` as `translator_device` (`"0"` as `"cpu"`, any other value as `""`). Where a file has both names, the new one counts; "Save" turns the line with the old name into a comment.
 `ollama_url`, `ollama_host` and `ollama_port` are no longer used: the translation program's address changes at each start.
@@ -923,6 +924,7 @@ load_model_at_start = true   # TASlation starts the translation program at start
 translator_window_cache = "auto"  # the cache of the model's whole window ("auto", "on"); "off": without it
 engine_path = ""             # another llama-server.exe to translate with; "": the one in the folder engine
 behind_read_ahead = "on"     # the next page turned past is read while the one before it is translated; "off": after it
+warm_cut = "on"              # after the earlier lines are cut back, the next request's start is worked through at once, in small steps (GPU only); "off": not
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"

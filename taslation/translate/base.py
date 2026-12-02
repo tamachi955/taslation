@@ -157,6 +157,12 @@ class GrowingContext:
         starts from while nothing is added meanwhile (`plamo.PlamoTranslator.warm_prefix`)."""
         return list(self._taken(fits)[0])
 
+    def cuts_next(self, fits: Callable[[Sequence[tuple[str, str]]], bool] | None = None) -> bool:
+        """Whether `take` would cut the pairs back now (past `grows_to`, or *fits* says no), changing nothing: the
+        next request then begins otherwise than the server holds it from the premises on, unless pairs are added
+        first (`pipeline.Pipeline.cut_pending`)."""
+        return self._taken(fits)[1]
+
     def _taken(self, fits: Callable[[Sequence[tuple[str, str]]], bool] | None) -> tuple[list[tuple[str, str]], bool]:
         """(the pairs `take` gives, whether it cuts them back to give them)"""
         pairs = list(self._pairs)

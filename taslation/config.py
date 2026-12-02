@@ -366,6 +366,14 @@ class Settings:
     # (`backlog.Backlog._reads_ahead`: on the processor it reads after the translation, as "off"); "off" - read after
     # the translation, one step at a time, the order before it
     behind_read_ahead: str = "on"
+    # the cut of PLaMo's earlier pairs (past 60, cut back to the newest 20: about one request in 50), after which the
+    # server computes everything past the premises again: "on" - the beginning the next request will start from after
+    # a cut is computed by the work behind the reader as soon as the cut is pending, before its next step
+    # (`pipeline.Pipeline.warm_cut`), and a request of that work whose beginning the server does not hold has it
+    # computed in steps first (`translate.plamo.PlamoTranslator.stepped`), a turn waiting for one step at the most
+    # either way (the default since 2.0.0, measured with tools/behind_replay.py: docs/DEVELOPMENT.md) - only while the
+    # translator runs on the GPU, as the window's own warming; "off" - neither, the order before it
+    warm_cut: str = "on"
 
     # --- app ---
     # the mode at the start (the left side pane's Reader mode, `ui.see_edit`): "translator" (editing: the page's
@@ -482,6 +490,8 @@ class Settings:
             raise ConfigError("follow_turns must be 'keys' or 'frames'")
         if self.behind_read_ahead not in ("on", "off"):
             raise ConfigError("behind_read_ahead must be 'on' or 'off'")
+        if self.warm_cut not in ("on", "off"):
+            raise ConfigError("warm_cut must be 'on' or 'off'")
         if self.role not in ("reader", "translator"):
             raise ConfigError("role must be 'reader' or 'translator'")
         if self.update_check not in ("off", "daily"):
