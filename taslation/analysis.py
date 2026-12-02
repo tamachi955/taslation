@@ -78,7 +78,10 @@ as a page's, the translator's requests in its time, the screen's number, the uni
 ``ahead`` true and no requests - those in its time are the translation's -, the translation's line says what came of
 it, ``ahead_read`` ("kept", or why it was thrown away), ``ahead_wait_ms`` and ``ahead_taken_ms`` - its stages
 ``translate``, ``ahead_wait``, ``ahead_taken`` -, ``ahead_page_done`` where that taking up finished the page read ahead
-(nothing on it to translate), and the translation of the page read so says ``read_ahead`` true).
+(nothing on it to translate), and the translation of the page read so says ``read_ahead`` true; with ``warm_cut`` "on",
+a step "warm" warms a cut of the earlier pairs, no page of its own, and a translation whose pairs left a cut pending
+warms it as it ends - either line says ``warm_why``, ``warm_steps``, ``warm_tokens``, ``warm_left`` and ``warm_ms``,
+the translation's with the stage ``warm``: what its end waited for the warming).
 `summary_lines` tables them apart (`behind_lines`).
 
 Every defect the log counts carries its level (`LEVELS`, the owner's scale: how bad it is for the reader; how often it
@@ -1449,13 +1452,17 @@ def behind_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
                        f"{sum(float(s.get('ms') or 0.0) for s in ahead) / 1000:.1f} s; {tally(fates) or 'none ended'}; "
                        f"waited for after the translation {waited / 1000:.2f} s, taken up in {taken / 1000:.2f} s; "
                        f"translations that found their page read {found}, pages finished as taken up {done}")
-        # (``warm_cut``: the steps that warmed a cut of the earlier pairs - ``step`` "warm", no page of their own -, why
-        # each ended - ``warm_why``: "done", "stopped", "held", "slow", ... -, the server's steps and tokens in them)
-        warms = [s for s in steps if s.get("step") == "warm"]
+        # (``warm_cut``: the warmings of a cut of the earlier pairs - a step of their own, ``step`` "warm" with no page,
+        # or at the end of the translation whose pairs left the cut pending, its line with ``warm_why`` -, why each
+        # ended - ``warm_why``: "done", "stopped", "held", "slow", ... -, their time - ``warm_ms``, a step's own ``ms``
+        # in the lines before it -, the server's steps and tokens in them)
+        warms = [s for s in steps if s.get("step") == "warm" or s.get("warm_why")]
         if warms:
             whys: Counter[str] = Counter(str(s.get("warm_why") or "done") for s in warms)
-            out.append(f"  warming of a cut: {len(warms)} steps ({tally(whys)}), "
-                       f"{sum(float(s.get('ms') or 0.0) for s in warms) / 1000:.1f} s, "
+            own = sum(1 for s in warms if s.get("step") == "warm")
+            took = sum(float(s["warm_ms"] if s.get("warm_ms") is not None else s.get("ms") or 0.0) for s in warms)
+            out.append(f"  warming of a cut: {len(warms)} ({own} steps of their own, {len(warms) - own} as a "
+                       f"translation ended; {tally(whys)}), {took / 1000:.1f} s, "
                        f"{int(sum(numbers(warms, 'warm_steps')))} requests of one token, "
                        f"{int(sum(numbers(warms, 'warm_tokens')))} tokens computed")
     return out

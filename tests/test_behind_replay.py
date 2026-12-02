@@ -226,7 +226,8 @@ def test_a_turn_is_d1_where_its_first_request_was_computed_in_full_and_d2_where_
     assert part["in_flight_parts"] == "context block" and part["in_flight_new"] == 588
     assert part["first_parts"] == "context block" and part["first_context"] and part["first_restored"] is False
     got = br.turn_summary([part])
-    assert got["d1"] == {"n": 1, "parts": {"context block": 1}, "context": 1, "first_line_ms": br.spread([2500.0])}
+    assert got["d1"] == {"n": 1, "parts": {"context block": 1}, "context": 1, "first_line_ms": br.spread([2500.0]),
+                         "cut_by": {"None": 1}, "warm_begun": 0}  # (no cut followed: `CutWatch` not given)
     assert got["d2"]["n"] == 1 and got["d2"]["in_flight_parts"] == {"context block": 1}
     assert got["d2"]["queue_ms"] == br.spread([900.0])
     (row,) = br.turn_rows([part])
@@ -525,6 +526,13 @@ def test_a_warming_step_is_kept_apart_and_the_request_after_it_is_labelled_again
     assert br.request_kinds(rec.requests)["behind"]["after_warm"] == 1
     assert br.warm_by("taslation-warm", "warm") == "window" and br.warm_by("w", "warm") == "cut"
     assert br.warm_by("w", "translate") == br.warm_by("w", None) == "stepped"
+    assert br.warm_by("taslation-warm-cut", "ahead taken") == "cut"  # (as a translation ends: `backlog._CutWarming`)
+    assert br.warm_by("taslation-warm-page", None) == "page"  # (a page job's own: `Pipeline.warm_for_page`)
+    from taslation import backlog as backlog_mod
+    from taslation import pipeline as pipeline_mod
+
+    assert backlog_mod.CUT_WARM_THREAD == "taslation-warm-cut"
+    assert pipeline_mod.PAGE_WARM_THREAD == "taslation-warm-page"
 
 
 def test_a_pass_s_warming_steps_in_numbers_and_the_table():
@@ -567,8 +575,133 @@ def test_a_pass_s_warming_steps_in_numbers_and_the_table():
             "warm-on-plain": {"warm_cut": "on", "span_s": 9.0, "warms": got}}
     rows = br.warm_table(runs)
     assert len(rows) == 4 and rows[0].split()[:4] == ["pass", "warm", "span", "s"]
+    assert "steps cut/stepped/page" in rows[0]
     assert rows[1].split()[:6] == ["warm-off-turns", "off", "12.5", "1300/1900/1900", "0/0/0", "0"]
-    assert rows[2].split()[-3:] == ["5", "1/3", "0.55"] and rows[3].split()[3:6] == ["-", "-", "-"]
+    assert rows[2].split()[-3:] == ["5", "1/3/0", "0.55"] and rows[3].split()[3:6] == ["-", "-", "-"]
+    assert len({len(row) for row in rows}) == 1  # (the columns under their heads)
+
+
+class _Grows(DictTranslator):
+    """A dictionary that grows its earlier pairs (as PLaMo does) but warms nothing."""
+
+    grows_context = True
+
+    def __init__(self):
+        super().__init__(EN_TEXTS)
+
+    def context_fits(self, pairs, notes=""):
+        return True
+
+
+def test_a_cut_is_followed_as_it_becomes_pending_and_is_taken(settings, stub):  # noqa: F811
+    """`CutWatch` over a pipeline whose translator is PLaMo (a fake server): a cut becomes pending as the 61st pair is
+    added, by what added it - a translation of the backlog's that ran to its end, one stopped (the step's stop set),
+    a page job's -, with the steps a warming of its beginning sends from what the server holds (none where it holds
+    it), and is taken by the side whose request takes the pairs; the app's code is not changed (the watch wraps the
+    pass's own `GrowingContext` instance)."""
+    import threading
+
+    from helpers import FakeOcr
+    from test_plamo import by_prompt
+    from test_warm_ahead import _loaded
+    from test_warm_cut import PAIRS, _english
+
+    from taslation.pipeline import Pipeline
+    from taslation.translate.base import CONTEXT_CUT_TO, CONTEXT_GROWS_TO, SentPair, context_fits
+
+    server, url = stub
+    server.answer = by_prompt(_english)
+    tr = _loaded(server, url, seed=7)
+    p = Pipeline(settings, ocr=FakeOcr(), translator=tr)
+    notes = p.premises()
+    fits = context_fits(tr, notes)
+    who = {"who": "behind"}
+    p.behind_stop = threading.Event()
+    watch = br.CutWatch(p, lambda: dict(who))
+    pairs = [SentPair(a, e) for a, e in PAIRS]
+    p._grown.extend(pairs)  # (60: no cut pending yet)
+    assert watch.events == [] and not p.cut_pending()
+    p._grown.append(pairs[0])  # (the 61st: pending)
+    (first,) = watch.events
+    assert first["by"] == "translation" and first["steps_of"] >= 2 and "taken_at" not in first
+    who["who"] = "page"
+    assert len(p._grown.take(fits)) == CONTEXT_CUT_TO
+    assert first["taken_by"] == "page" and first["taken_at"] >= first["pending_at"]
+    p._grown.take(fits)  # (no cut: nothing noted)
+    assert len(watch.events) == 1
+    more = CONTEXT_GROWS_TO + 1 - CONTEXT_CUT_TO  # (the pairs that make it pending again)
+    tr.warm_prefix(str(notes), pairs[more - CONTEXT_CUT_TO:more])  # (the server holds the next cut's beginning)
+    who["who"] = "behind"
+    p.behind_stop.set()  # (a translation stopped by a turn: its answered lines kept as pairs)
+    p._grown.extend(pairs[:more])
+    assert len(watch.events) == 2 and watch.events[-1]["by"] == "stopped" and watch.events[-1]["steps_of"] == 0
+    assert p._grown.peek(fits) == pairs[more - CONTEXT_CUT_TO:more]
+    p._grown.take(fits)
+    assert watch.events[-1]["taken_by"] == "behind"
+    who["who"] = "page"
+    p._grown.extend(pairs[:more])
+    assert watch.events[-1]["by"] == "page" and len(watch.events) == 3 and p._grown.cuts == 2
+    other = Pipeline(settings, ocr=FakeOcr(), translator=_Grows())  # (a translator not PLaMo's: steps not reckoned)
+    seen = br.CutWatch(other, lambda: {"who": "behind"})
+    other._grown.extend([(f"台詞{i}", f"Line {i}") for i in range(CONTEXT_GROWS_TO + 1)])
+    assert [e["by"] for e in seen.events] == ["translation"] and seen.events[0]["steps_of"] is None
+    assert br.CutWatch(SimpleNamespace(_grown=None), dict).events == []  # (no pairs that grow: nothing wrapped)
+
+
+def test_a_turn_says_the_cut_it_met_since_when_by_what_and_how_far_its_warming_came():
+    cuts = [{"pending_at": 9.4, "by": "translation", "steps_of": 5, "taken_at": 10.6, "taken_by": "page"},
+            {"pending_at": 20.05, "by": "stopped", "steps_of": 4, "taken_at": 20.5, "taken_by": "page"},
+            {"pending_at": 30.0, "by": "page", "steps_of": 3}]
+    warms = [{"by": "cut", "t0": 9.5, "t1": 9.7, "outcome": "answer"},  # (one step answered before the turn)
+             {"by": "cut", "t0": 9.7, "t1": 10.1, "outcome": "answer"},  # (one in the server at the turn)
+             {"by": "stepped", "t0": 9.0, "t1": 9.3, "outcome": "answer"},  # (before the cut: not its own)
+             {"by": "page", "t0": 10.2, "t1": 10.4, "outcome": "answer"},  # (the page job's own while it read)
+             {"by": "page", "t0": 20.2, "t1": 20.3, "outcome": "answer"}]
+    got = br.cut_at_turn(cuts, warms, 10.0, 10.5)
+    assert got == {"pending_ms": 600.0, "by": "translation", "warm_begun": True, "steps_done": 1,
+                   "step_in_server": True, "steps_of": 5, "page_steps": 1}
+    made = br.cut_at_turn(cuts, warms, 20.0, 20.4)  # (the turn's own stop kept the lines: pending 50 ms after it)
+    assert made["pending_ms"] == -50.0 and made["by"] == "stopped" and not made["warm_begun"]
+    assert made["steps_done"] == 0 and made["page_steps"] == 1
+    assert br.cut_at_turn(cuts, warms, 20.0, 20.01) is None  # (made pending after the page's first request: not its)
+    assert br.cut_at_turn(cuts, warms, 15.0, 15.5) is None  # (none pending)
+    late = br.cut_at_turn(cuts, warms, 31.0, None)  # (never taken by the pass's end)
+    assert late["pending_ms"] == 1000.0 and late["by"] == "page" and late["steps_done"] == 0
+    assert br.cut_said(got) == (" [cut pending since 600 ms (translation), warming begun yes, steps done 1 +1 in the "
+                                "server of 5, the page's own 1]")
+    assert br.cut_said(made).startswith(" [cut made pending 50 ms after the turn (stopped), warming begun no, steps "
+                                        "done 0 of 4")
+    assert br.cut_said(None) == "" and "of -," in br.cut_said({**got, "steps_of": None})
+    shown = [{"turn": 0, "turned": 10.0, "turned_wall": 5000.0, "started": 10.1, "started_wall": 5100.0,
+              "first": 11.6, "end": 12.0, "end_wall": 7000.0, "under_way": "translate", "ahead": False,
+              "cancelled": False}]
+    requests = [{"who": "page", "turn": 0, "t0": 10.5, "t1": 11.5, "prompt_ms": 900.0, "predicted_ms": 50.0,
+                 "cache_n": 12, "prompt_tokens": 580, "parts": "history cut", "context": False}]
+    (part,) = br.turn_parts(shown, requests, [], warms, cuts)
+    assert part["d1"] and part["cut"] == got  # (until the page's first request: its page job's steps before it)
+    summary = br.turn_summary([part])
+    assert summary["d1"]["cut_by"] == {"translation": 1} and summary["d1"]["warm_begun"] == 1
+    (row,) = br.turn_rows([part])
+    assert row.endswith("[D1] [cut pending since 600 ms (translation), warming begun yes, steps done 1 +1 in the "
+                        "server of 5, the page's own 1]")
+    said = br.turns_said("warm-on-turns", {"parts": summary, "turns_each": [part]})
+    assert "the cut left pending by {'translation': 1}, its warming begun at 1" in said[-2]
+    (bare,) = br.turn_parts(shown, requests, [])
+    assert bare["cut"] is None and br.turn_summary([bare])["d1"]["cut_by"] == {"None": 1}
+
+
+def test_behind_leaves_out_the_page_job_s_own_warming_for_its_pass_alone():
+    from taslation.pipeline import Pipeline
+
+    real = Pipeline.warm_for_page
+    with br.page_warm_left_out(False):
+        assert Pipeline.warm_for_page is real
+    with br.page_warm_left_out(True):
+        assert Pipeline.warm_for_page is not real and Pipeline.warm_for_page(object()) is False
+    assert Pipeline.warm_for_page is real
+    with pytest.raises(RuntimeError), br.page_warm_left_out(True):
+        raise RuntimeError("a pass that failed")
+    assert Pipeline.warm_for_page is real  # (put back all the same)
 
 
 def test_the_passes_follow_the_read_ahead_the_warming_and_the_control():
@@ -592,6 +725,15 @@ def test_the_passes_follow_the_read_ahead_the_warming_and_the_control():
         ("warm-on-plain", "on", False, None, "on"), ("warm-on-turns", "on", True, None, "on")]
     assert br.plan("off", False, False, warm="both") == [("warm-off-plain", "off", False, None, "off"),
                                                          ("warm-on-plain", "off", False, None, "on")]
+    # (--warm-cut all: "behind" - on without the page job's own warming - between them, its turns pass alone)
+    assert br.plan("both", False, True, warm="all") == [
+        ("warm-off-plain", "on", False, None, "off"), ("warm-off-turns", "on", True, None, "off"),
+        ("warm-behind-turns", "on", True, None, "behind"),
+        ("warm-on-plain", "on", False, None, "on"), ("warm-on-turns", "on", True, None, "on")]
+    assert br.plan("on", False, False, warm="all") == [("warm-off-plain", "on", False, None, "off"),
+                                                       ("warm-on-plain", "on", False, None, "on")]
+    assert br.plan("on", False, True, warm="behind")[1] == ("on-turns", "on", True, None, "behind")
+    assert br.plan("both", True, True, warm="all")[0] == ("off-plain", "off", False, None, "on")
     assert br.folder_name("E2:-ub 128-plain") == "E2_-ub_128-plain"
 
 
@@ -614,7 +756,9 @@ def test_the_command_line_is_made_whole_with_the_processor_s_defaults_and_the_ar
                         ({"tries": ["E1"], "server": "kept"}, "not with --server kept"),
                         ({"tries": ["E1", "E1"]}, "each arm once"), ({"turn_pages": -1}, "--turn-pages"),
                         ({"warm_cut": "both", "tries": ["E1"]}, "not with --try or --control"),
-                        ({"warm_cut": "both", "control": True}, "not with --try or --control")):
+                        ({"warm_cut": "both", "control": True}, "not with --try or --control"),
+                        ({"warm_cut": "all", "tries": ["E1"]}, "--warm-cut all compares"),
+                        ({"warm_cut": "all", "control": True}, "not with --try or --control")):
         with pytest.raises(SystemExit, match=said):
             _resolved(**given)
 
@@ -630,7 +774,9 @@ def test_its_help_gives_the_command_lines_and_how_to_read_them(capsys):
     assert "python tools/behind_replay.py --engine --try E1 --try" in out and "--try NAME[:FLAGS]" in out
     assert "python tools/behind_replay.py --engine --processor-only" in out and "--read-ahead-anywhere" in out
     assert 'python tools/behind_replay.py --engine --try "E4c:--cut-to 10"' in out and "E4a" not in out
-    assert "python tools/behind_replay.py --engine --warm-cut both --out" in out and "--warm-cut {off,on,both}" in out
+    assert "python tools/behind_replay.py --engine --warm-cut both --out" in out
+    assert "python tools/behind_replay.py --engine --warm-cut all --out" in out
+    assert "--warm-cut {off,on,behind,both,all}" in out and "cut pending since N ms" in out
     assert "--processor-only --warm-cut both --warm-anywhere" in out and "--warm-anywhere" in out
 
 

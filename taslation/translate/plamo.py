@@ -683,13 +683,15 @@ class PlamoTranslator(ChatTranslator):
 
     def warm_prefix(self, notes: str, pairs: Sequence[tuple[str, str]],
                     stop: threading.Event | None = None) -> dict[str, Any]:
-        """(while the reader reads: no page job) The beginning the next page's first request will
-        start with - the premises *notes* and the earlier *pairs* that request will be given (`GrowingContext.peek`) -
-        computed by the server now, when it does not hold `WARM_LEAST` tokens of it or more in any of what it may hold
-        (`held_of`: after the pairs were cut back, or a load): that request then extends it, as it extends the last
-        request when nothing came between. A warming where the server holds it would only take its place, and one
-        stopped after a step would leave the server a short beginning that the next request extends rather than the
-        longer one it held (measured: a turn's first request computed in full, 1.2 to 3.3 s). Its prompt and its answer are what they are without it: the warming sends
+        """(while the reader reads: no page job - or, a cut of the pairs pending, the work behind the reader, and a page
+        job while its page is read, `Pipeline.warm_cut`, `Pipeline.warm_for_page`) The beginning the next page's first
+        request will start with - the premises *notes* and the earlier *pairs* that request will be given
+        (`GrowingContext.peek`) - computed by the server now, when it does not hold `WARM_LEAST` tokens of it or more in
+        any of what it may hold (`held_of`: after the pairs were cut back, or a load): that request then extends it, as
+        it extends the last request when nothing came between. A warming where the server holds it would only take its
+        place, and one stopped after a step would leave the server a short beginning that the next request extends
+        rather than the longer one it held (measured: a turn's first request computed in full, 1.2 to 3.3 s). Its
+        prompt and its answer are what they are without it: the warming sends
         what any request sends, asks for one token and keeps nothing of it, and draws nothing (`_draw`). In steps
         (`warm_steps`): *stop* set ends it before the next step, and the step under way, which the server computes to
         its end whatever is done, is never waited for by anything but the warming. Only for a model the engine serves

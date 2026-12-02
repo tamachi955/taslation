@@ -1486,6 +1486,7 @@ class PageFill:
 
 
 WARM_JOIN_S = 2.0  # how long a release waits for the warming's step under way (`Pipeline.stop_warm`; 0.25 s as a rule)
+PAGE_WARM_THREAD = "taslation-warm-page"  # the thread of a page job's own warming of a cut (`Pipeline.warm_for_page`)
 GATE_STEP_S = 0.01  # how often a page job waiting at its gate looks at its cancel (`PageGate.wait`, `on_show`)
 GATE_LIMIT_S = 15.0  # a frame neither seen on show, kept nor dropped within this is taken as never kept (a guard: the
 # window looks at the frame of every gate it opens within tens of ms; a page job never waits for nothing)
@@ -2301,6 +2302,9 @@ class Pipeline:
         # the beginning after a cut of the pairs last warmed by the work behind the reader (`warm_cut`: the premises'
         # text and the pairs cut back), so that a cut still pending is not warmed twice
         self._cut_warmed: tuple[str, tuple[tuple[str, str], ...]] | None = None
+        # what ends the page job's own warming of a cut pending while its page is read (`warm_for_page`), until the
+        # job's end (`end_page_warm`)
+        self._page_warm: threading.Event | None = None
         self.book_names = BookNames()  # the book's names and the renderings they keep (memory only, `premises`)
         self.last_seq: int | None = None
         # the lines its book reuses with its series' other volumes, when the window or the command line read them for
@@ -2821,16 +2825,27 @@ class Pipeline:
         key = self._cut_key()
         return key is not None and key != self._cut_warmed
 
-    def warm_cut(self, stop: Any) -> dict[str, Any] | None:
-        """(a step of the work behind the reader, ``warm_cut`` "on") The beginning the next request will start from
-        after a cut of the earlier pairs that is pending (`cut_pending`) - the premises and the pairs cut back -
-        computed now, on this thread, by the warming of the page the reader reads (`PlamoTranslator.warm_prefix`:
-        nothing when the server holds it, in steps, *stop* - the step's `backlog.Preempt`, which a turn or any job
-        sets - looked at before each, so that a turn waits for one step at the most), whoever asks next: the page the
-        reader turns to, or the work behind the reader. The window's own warming (`warm_soon`) does the same only while
-        nothing of it runs, which is never while the work behind the reader has pages to do. None with nothing to warm
-        (`cut_to_warm`); else what the warming did. A warming not stopped is not done again for the same cut."""
+    def cut_beginning(self) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+        """The beginning a cut of the earlier pairs pending leaves the next request (`_cut_key`: the premises' text and
+        the pairs cut back) while it was not warmed yet; else None. Taken on the thread that then hands it to
+        `warm_cut` on another (`backlog._CutWarming`), as `warm_soon` takes its own: while nothing changes the book's
+        names."""
         key = self._cut_key()
+        return key if key is not None and key != self._cut_warmed else None
+
+    def warm_cut(self, stop: Any, key: tuple[str, tuple[tuple[str, str], ...]] | None = None) -> dict[str, Any] | None:
+        """(the work behind the reader, ``warm_cut`` "on": a step of its own, `backlog.Backlog._warm`, or as a
+        translation whose pairs left the cut pending ends, `backlog._CutWarming`) The beginning the next request will
+        start from after a cut of the earlier pairs that is pending (`cut_pending`) - the premises and the pairs cut
+        back; *key*, `cut_beginning` as the caller took it, else taken here - computed now, on this thread, by the
+        warming of the page the reader reads (`PlamoTranslator.warm_prefix`: nothing when the server holds it, in steps,
+        *stop* - the step's `backlog.Preempt`, which a turn or any job sets - looked at before each, so that a turn
+        waits for one step at the most), whoever asks next: the page the reader turns to (whose job goes on with it as
+        its page is read, `warm_for_page`), or the work behind the reader. The window's own warming (`warm_soon`) does
+        the same only while nothing of it runs, which is never while the work behind the reader has pages to do. None
+        with nothing to warm (`cut_to_warm`); else what the warming did. A warming not stopped is not done again for
+        the same cut."""
+        key = key if key is not None else self._cut_key()
         if key is None or key == self._cut_warmed:
             return None
         notes, pairs = key
@@ -2838,6 +2853,48 @@ class Pipeline:
         if facts.get("why") != "stopped":
             self._cut_warmed = key
         return facts
+
+    def warm_for_page(self) -> bool:
+        """(a page job on show that translates, ``warm_cut`` "on": `_process`, right after `stop_warm`) A cut of the
+        earlier pairs pending whose beginning was not warmed yet (`cut_beginning`: the model wholly on the GPU) - the
+        very beginning the page's first request starts from, as its lines' sender takes the same pairs
+        (`GrowingContext.peek`, `streaming.LineStream`) - computed on a thread of its own while the page is found and
+        read (`PlamoTranslator.warm_prefix`, from what the server holds of it: what a warming the turn stopped did is
+        not done again), so that the page's first request computes only what is left. The cuts a turn finds this way:
+        the one its own stop left pending (the lines a translation of the work behind the reader answered by then kept
+        as earlier pairs: `translate.sequence`, ``kept_when_stopped``), and one whose warming it stopped (2026-12-03:
+        the first request then computed 450 to 600 tokens, 1.4 to 1.6 s, after the page's reading of 0.2 to 0.4 s with
+        the server idle). Any request of the translator ends it (`PlamoTranslator._generate` sets its stop: the step
+        then in the server is the request's own beginning), and so do the job's end (`end_page_warm`) and the next page
+        (`stop_warm`); one that ran to its end is not done again. The prompts are what they are without it; the
+        readers share the GPU with its steps meanwhile. Whether a warming started."""
+        key = self.cut_beginning()
+        translator = self.translator
+        if key is None or translator is None:
+            return False
+        notes, pairs = key
+        stop = threading.Event()
+
+        def run() -> None:
+            facts = translator.warm_prefix(notes, list(pairs), stop)
+            self.warm_facts = facts
+            if facts.get("why") != "stopped":
+                self._cut_warmed = key
+
+        thread = threading.Thread(target=run, name=PAGE_WARM_THREAD, daemon=True)
+        with self._warm_lock:
+            self._warm_stop, self._warm_thread, self._page_warm = stop, thread, stop
+        thread.start()
+        return True
+
+    def end_page_warm(self) -> None:
+        """(a page job's end: `process`) Its own warming (`warm_for_page`), if still under way, sends no more steps: a
+        cut still pending is the work behind the reader's to warm, from what the server holds of it (`backlog.Backlog`:
+        its next step warms it first)."""
+        with self._warm_lock:
+            stop, self._page_warm = self._page_warm, None
+        if stop is not None:
+            stop.set()
 
     @property
     def font_path(self) -> str | None:
@@ -2903,6 +2960,7 @@ class Pipeline:
             raise
         finally:
             budget.end(spending)
+            self.end_page_warm()  # (its own warming of a cut, `warm_for_page`, if still under way)
         line = None
         if page is not None:
             result.analysis_n = page.n
@@ -2943,6 +3001,8 @@ class Pipeline:
         line, and keeps its answers for the lines to come. *timed* False: the page's stage times are not counted in
         `stage_times` (a page lettered ahead of its next showing, `keep_shown`)."""
         self.stop_warm()  # (a page: the warming while the reader read sends no more steps; never waited for)
+        if translate and timed and getattr(self.settings, "warm_cut", "off") == "on":
+            self.warm_for_page()  # (a cut pending not warmed yet: its beginning computed while the page is read)
         s = self.settings
         timer = _Timer()
         report = progress or (lambda _msg: None)

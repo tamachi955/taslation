@@ -471,8 +471,44 @@ warming steps by kind ("cut", "stepped"), their tokens, ms and seconds in all, a
 after their steps, or given up between them by a turn), and a table gives the span, the first line and the stop
 (median/p90/max), the D1 and D2 turns and the warming's seconds a pass: `python tools/behind_replay.py --engine
 --warm-cut both --out FILE`. `E4c:--cut-to N` stays among the `--try` arms to say so: `python tools/behind_replay.py
---engine --try "E4c:--cut-to 10" --out FILE`. `tools/still_frames.py`
-counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
+--engine --try "E4c:--cut-to 10" --out FILE`.
+
+The app's `warm_cut` on the 6 GB card (2026-12-03, two runs of `--warm-cut both`, the same 40 pages and turns; first
+line median/p90/max ms): off 600/1836/2104 and 612/2015/2119, D1 2 and 3, D2 4 and 2; on 614/1924/2116 and
+509/1894/2044, stop 46/93/199 and 38/82/110, D1 3 and 3 (2 "history cut", 1 "extends"), D2 0 and 0, 8.9 and 8.0 s of
+warming steps, none of the backlog's requests computed in full. The stepping did what it is for - no D2, no turn
+waiting behind a long backlog prompt, every stop within a step -, but the page's own D1 stayed (p90 about 1.9 s; E4a's
+847 ms had the cut's cost in two stops of 1354 and 1557 ms instead, and a p90 of 18 turns rests on two or three slow
+ones). The D1 turns were much the same in both runs. Turn 6 of both and turn 17 of the second met a translation of the
+backlog's in the server; the turn stopped it, the lines it had answered were kept as earlier pairs, and those took the
+pairs past 60: the cut was made pending by the turn's own stop, a few ms before the page's first request, and nothing
+before it could have warmed it. One in each run met the read ahead being taken up after a translation whose pairs had
+left the cut pending: the warming was the next step's, after the taking up (about 60 + 60 ms) and the window's next
+look. One in each met that warming after its first step; the page's first request computed the rest, about 450
+tokens, 1.4 to 1.6 s. A cut never becomes
+pending in the middle of a translation: a run takes the pairs once as it starts (`sequence._translate_run`,
+`GrowingContext.take`) and adds its own as it ends or is stopped (`settle`, `kept_when_stopped`), so no request goes on
+extending the old beginning while a cut is pending; and a cut a page job leaves is warmed by the backlog's first step
+after it, before any translation, as it was. Since then (``warm_cut`` "on"): a translation that leaves a cut pending
+warms it at once, on a thread of its own beside the taking up of the page read ahead, as part of its step
+(`backlog._CutWarming`; its line says `warm_why`, `warm_steps`, `warm_ms`, the stage "warm"; a turn meanwhile waits for
+the step in the server), the step of its own (`Backlog._warm`) left for cuts made pending otherwise; and a page job
+that finds a cut pending and not warmed - the turn's own stop left it, or stopped its warming - warms it while its page
+is read (`Pipeline.warm_for_page`), its first request stopping the warming before its next step and extending what it
+computed. The readers share the GPU with those steps meanwhile, so what that gains is measured, not assumed: `python
+tools/behind_replay.py --engine --warm-cut all --out FILE` runs off, "behind" (on without the page job's own warming,
+`page_warm_left_out`; a turns pass alone) and on, and every turn's row says the cut it met - "[cut pending since N ms
+(by), warming begun yes/no, steps done k of n, the page's own m]", or made pending by the turn's own stop
+(`CutWatch`, `cut_at_turn`). What is left is a turn that meets a warming in flight: the page waits for that one step
+and its first request computes the rest; keeping a stopped translation's lines out of the pairs where they would take
+them past 60, or the page's own cut put off, would avoid the turns 6 and 17 kind but change what the model is given,
+and is not done. The off/on comparison had 23 of 292 lines apart in both runs (requests apart: prompt 179, engine 1);
+these are not the stepping's labels: one request had the very prompt, seed and cache of "off" and another answer (its
+beginning computed in the warming's steps, in other batches: slightly other values, a near tie turned), and every
+later request carries that answer as an earlier pair, so its prompt really differs - the tool's E4a and E4b arms had
+the same 23 lines. Nothing of what the app gives the model changed.
+
+`tools/still_frames.py` counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,
 "Frames of a window standing still"); numbers only, refused beside a running TASlation like the tools above.

@@ -368,8 +368,10 @@ class Settings:
     behind_read_ahead: str = "on"
     # the cut of PLaMo's earlier pairs (past 60, cut back to the newest 20: about one request in 50), after which the
     # server computes everything past the premises again: "on" - the beginning the next request will start from after
-    # a cut is computed by the work behind the reader as soon as the cut is pending, before its next step
-    # (`pipeline.Pipeline.warm_cut`), and a request of that work whose beginning the server does not hold has it
+    # a cut is computed as soon as the cut is pending - by the translation of the work behind the reader that left it,
+    # as it ends (`backlog._CutWarming`), else before that work's next step (`pipeline.Pipeline.warm_cut`), and by a
+    # page job that finds it pending while its page is read (`pipeline.Pipeline.warm_for_page`) -, and a request of
+    # that work whose beginning the server does not hold has it
     # computed in steps first (`translate.plamo.PlamoTranslator.stepped`), a turn waiting for one step at the most
     # either way (the default since 2.0.0, measured with tools/behind_replay.py: docs/DEVELOPMENT.md) - only while the
     # translator runs on the GPU, as the window's own warming; "off" - neither, the order before it
