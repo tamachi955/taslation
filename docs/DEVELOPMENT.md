@@ -186,7 +186,9 @@ made-up layouts 18 and 19 are bubbles joined in pairs. From version 11 it counts
 interior round its text, joined over the drawing's thin lines and their holes filled, `_seen` - at a size under
 `LOOSE_SIZE` 0.6 of its cap, `room_loose`), and made-up layout 20 holds tall bubbles over hair, a tone and a
 hatching: one drawn see-through (the strands cross its paper), three semi-transparent (the drawing faint on their
-paper), two narrow white ones and one toned inside.
+paper), two narrow white ones and one toned inside. From version 12 a region whose original is kept as drawn on
+purpose, its translation on a plate (`TextRegion.plate`: display lettering on a colour picture, an erase judged a
+failure; `taslation.render.plate`), gets `PLATE` (S4) and no residue codes, and its text counts as taken.
 
 `soundwords.RENDERINGS_TEXT` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate
 gets wrong as a sound effect into English, written for the program like the list (no dictionary or site copied);

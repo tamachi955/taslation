@@ -37,7 +37,10 @@ region is measured:
 * regions with no bubble whose readers disagree (``false_likely``), regions far from every gold or made-up text,
   untranslated regions and gold texts with no region;
 * the sound words (``sound``, the kind ``sfx``: `taslation.soundwords`): found, their reading set right, left as
-  drawn, and the codes on the sound effects lettered (`sound_lines`).
+  drawn, and the codes on the sound effects lettered (`sound_lines`);
+* the regions whose original is kept as drawn on purpose, their translation on a plate beside it (``plate``: display
+  lettering on a colour picture, an erase judged a failure; `taslation.render.plate`): their text counts as taken, the
+  original left is no residue.
 
 A region whose measure crosses its threshold gets a reason code (`CODES`), and each code has its level on the
 owner's scale (`CODE_LEVELS`: S1 reading fails, S2 content lost or damaged, S3 readable but hard, S4 cosmetic);
@@ -82,7 +85,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-VERSION = 11  # (11: ROOM_LOOSE, lettering small in a large room; layout 20, tall bubbles drawn see-through or
+VERSION = 12  # (12: PLATE, the original kept as drawn and its translation on a plate - no residue of it, its text
+#               taken; 11: ROOM_LOOSE, lettering small in a large room; layout 20, tall bubbles drawn see-through or
 #               semi-transparent over hair, a tone or a hatching, or toned inside; 10: the lettering's box -
 #               BOX_SMALL, BOX_BIG - and the closed interior round it - INK_OUT, GHOST, the residue's zone, BOX_BIG -
 #               by its pieces alone, the glyphs joined to a line left out, as before 9; 9: a
@@ -172,6 +176,8 @@ CODES = {
     "T_INK_ON_LINE": "made-up page: lettering on the outline (exact layer)",
     "T_INK_OUT": "made-up page: lettering outside its bubble's interior (exact layer)",
     "T_FALSE": "made-up page: a region on no made-up text (bait: map, clothes, ...)",
+    "PLATE": "the original kept as drawn on purpose (display lettering on a colour picture, an erase judged a failure) "
+             "and the translation set on a plate beside it (`taslation.render.plate`): its residue is not counted",
 }
 PAGE_CODES = {"MISSED": "a gold or made-up text with no region", "OCR_DROPPED": "a text found but its reading dropped",
               "T_LEFT": "made-up page: a text's lettering left dark on the page after every erase (exact layer)"}
@@ -191,8 +197,8 @@ CODE_LEVELS = {
     "INK_ON_LINE": "S3", "INK_OUT": "S3", "SMALL": "S3", "ROOM_LOOSE": "S3", "HYPHEN": "S3", "SQUEEZED": "S3",
     "BOX_SMALL": "S3",
     "T_RESIDUE": "S3", "T_LINE_CUT": "S3", "T_INK_ON_LINE": "S3", "T_INK_OUT": "S3", "T_LEFT": "S3",
-    # a size or a place a little off
-    "TIGHT": "S4", "BOX_BIG": "S4",
+    # a size or a place a little off, a plate over the picture
+    "TIGHT": "S4", "BOX_BIG": "S4", "PLATE": "S4",
 }
 
 Box = tuple[int, int, int, int]
@@ -1545,7 +1551,9 @@ def measure_page(orig: Any, erased: Any, final: Any, regions: Sequence[Any], rec
     h, w = O.shape
     dark = O < INK_DARK
     lettered = [r for r in regions if id(r) in rec.ink]
-    erased_ids = set(rec.before)
+    # (kept as drawn on purpose, its translation on a plate: its text taken, its original no residue)
+    plated = {id(r) for r in regions if getattr(r, "plate", "")}
+    erased_ids = set(rec.before) | plated
     rows: list[dict[str, Any]] = []
     inks = {id(r): rec.ink[id(r)] for r in lettered}
     grown_inks = {k: cv2.dilate(v.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0 for k, v in inks.items()}
@@ -1564,9 +1572,12 @@ def measure_page(orig: Any, erased: Any, final: Any, regions: Sequence[Any], rec
             "ocr_conf": round(float(r.ocr_confidence), 3), "ocr_split": bool(r.ocr_split),
             "inpainted": r.inpainted is not None, "toned": id(r) in getattr(rec, "toned", ()),
             "angle": round(float(r.angle), 1), "sound": getattr(r, "sound", ""), "sfx": r.tag == "sfx",
-            "codes": [], "m": {}}
+            "hand": bool(getattr(r, "hand", False)), "kept": getattr(r, "kept", ""), "codes": [], "m": {}}
         m = row["m"]
         codes = row["codes"]
+        if id(r) in plated:
+            row["plate"] = r.plate
+            codes.append("PLATE")
         before = rec.before.get(id(r))
         paper = rec.paper.get(id(r))
         # light lettering on a dark ground (the paper the erase took, else the region's kind): its pieces are the
@@ -1611,7 +1622,7 @@ def measure_page(orig: Any, erased: Any, final: Any, regions: Sequence[Any], rec
             m["resid_shared_px"] = int((raw & shared).sum())
             # (not where LaMa or the tone fill painted the hole: the drawing or the tone's dots there are no lettering)
             least = max(RESID_PX, RESID_SHARE * m["letter_px"])
-            if not row["inpainted"] and not row["toned"]:
+            if not row["inpainted"] and not row["toned"] and id(r) not in plated:
                 if m["resid_px"] >= least:
                     codes.append("RESIDUE")
                 if m["resid_line_px"] >= least:
@@ -1750,7 +1761,7 @@ def measure_page(orig: Any, erased: Any, final: Any, regions: Sequence[Any], rec
             codes.append("T_FALSE" if gold_kind == "synthetic" else "NO_GOLD")
             if gold_kind == "synthetic":
                 row["bait"] = next((b["bait"] for b in truth_bait(truth) if _inter(tb, b["box"]) > 0), "")
-        if T is not None and row["truth"] is not None and before is not None:
+        if T is not None and row["truth"] is not None and before is not None and id(r) not in plated:
             t = truth[row["truth"]]
             tm = T & _box_mask((h, w), _grow(t["text_box"], 2, w, h))
             tm &= _box_mask((h, w), r.bbox)
@@ -1793,8 +1804,10 @@ def measure_page(orig: Any, erased: Any, final: Any, regions: Sequence[Any], rec
         if worst >= INK_OTHER_PX:
             ra["codes"].append("INK_OTHER")
     page_codes: list[dict[str, Any]] = []
-    if T is not None:  # every made-up text's pixels left after all the erases, whatever region took it
+    if T is not None:  # every made-up text's pixels left after all the erases, whatever region took it (but kept)
         for t in truth:
+            if any(id(r) in plated and _inter(r.text_box, t["text_box"]) > 0 for r in regions):
+                continue
             tm = T & _box_mask((h, w), _grow(t["text_box"], 2, w, h))
             left = _truth_left(O, E, T, Lo, layers["inter"], t, tm)
             n_left, n_all = int(left.sum()), int(tm.sum())
