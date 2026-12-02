@@ -108,19 +108,19 @@ with context, glossary and earlier lines: the same answer to each).
 TASlation translates through [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server, `llama-server.exe` (MIT;
 built on the [ggml](https://github.com/ggml-org/ggml) library, MIT), which TASlation starts on 127.0.0.1 and stops
 itself. It is not in this repository and not bundled: install.ps1 (through `setup_models.py --engine`) downloads one
-build of the release `engine-pin.json` names (`b12894` now) from llama.cpp's official releases on GitHub, on the
+build of the release `engine-pin.json` names from llama.cpp's official releases on GitHub, on the
 computer it runs on, checks each file against the size and SHA-256 written there, and unpacks it into `<app>\engine`.
 Of the programs the release holds only `llama-server.exe` is kept, with its libraries and the release's licence files,
 which stay in `<app>\engine` beside it.
 
-* The CUDA build (with an NVIDIA GPU): `llama-b12894-bin-win-cuda-13.5-x64.zip` and llama.cpp's
-  `cudart-llama-bin-win-cuda-13.5-x64.zip`, which holds NVIDIA's CUDA runtime libraries that the build needs. These
+* The CUDA build (with an NVIDIA GPU): `llama-<release>-bin-win-cuda-<version>-x64.zip` and llama.cpp's
+  `cudart-llama-bin-win-cuda-<version>-x64.zip`, which holds NVIDIA's CUDA runtime libraries that the build needs. These
   come under NVIDIA's own licence terms for them, not MIT. install.ps1 downloads them from llama.cpp's release on the
   computer it runs on; the project never redistributes them, and neither TASlation's repository nor its releases hold
   them.
-* The Vulkan build (with a GPU of another maker): `llama-b12894-bin-win-vulkan-x64.zip`, the same MIT program built
+* The Vulkan build (with a GPU of another maker): `llama-<release>-bin-win-vulkan-x64.zip`, the same MIT program built
   for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already.
-* The CPU build (otherwise): `llama-b12894-bin-win-cpu-x64.zip`.
+* The CPU build (otherwise): `llama-<release>-bin-win-cpu-x64.zip`.
 
 What the PLaMo Community License, as revised on November 9, 2026, means here, in short (the licence itself decides):
 
@@ -184,8 +184,8 @@ External program and models (not bundled, not required to install TASlation):
 
 | Program / model | License | Role |
 |---|---|---|
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe`, with [ggml](https://github.com/ggml-org/ggml) (release `b12894`, as `engine-pin.json` names it) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 from llama.cpp's official releases in its CUDA, Vulkan or CPU build; its licence files stay in `<app>\engine` (see "The translation program" above) |
-| NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-13.5-x64.zip` | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 from llama.cpp's release, never redistributed by the project |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe`, with [ggml](https://github.com/ggml-org/ggml) (the release `engine-pin.json` names) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 from llama.cpp's official releases in its CUDA, Vulkan or CPU build; its licence files stay in `<app>\engine` (see "The translation program" above) |
+| NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-<version>-x64.zip` | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 from llama.cpp's release, never redistributed by the project |
 | [PLaMo 3 Translate 2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (PFN; served as `taslation-plamo3-translate-2b`) | PLaMo Community License | default translation model (see "The translation models" above) |
 | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba; the GGUF of [lmstudio-community/Qwen3.5-4B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF), served as `qwen3.5:4b`) | Apache-2.0 | translation model for Portuguese (Brazil) and Turkish |
 

@@ -861,7 +861,7 @@ For erasing, the paper fill runs on the CPU, and when the inpainting is used, La
 and it neither loads a model nor starts the translation program to find out. "Look again" refreshes it. When the start was short of GPU memory, or a part failed on the GPU, a note under the list says so and what runs on the processor.
 
 Under the list, the group "Translation program" says, read from its files and nothing started for it:
-"Program" ("Installed", or "Missing": run `install.cmd` again); "Release", the release of llama.cpp installed with its build, against the one this version of TASlation expects ("installed b12894 (CUDA), expected b12894", say; a grey line under it when they differ);
+"Program" ("Installed", or "Missing": run `install.cmd` again); "Release", the release of llama.cpp installed with its build, against the one this version of TASlation expects ("installed bNNNNN (CUDA), expected bNNNNN", say; a grey line under it when they differ);
 "Graphics card" (the NVIDIA GPU's name and memory, or "No NVIDIA GPU found"); "Graphics driver" (the NVIDIA driver's version); "GPU support" ("Present (CUDA 13)", say, "Present (Vulkan)" for the Vulkan build, or "Not installed" for the CPU build);
 and "This session": "On the GPU", "On the processor" with why (no NVIDIA GPU, as chosen in "Translate on", the GPU's memory too small, or "The graphics card could not be used:" with the translation program's reason and, where the driver is the matter, the advice to update it), or "Not started yet".
 With the Vulkan build, a line under the list says that the translation program uses the GPU through Vulkan, which is not limited to NVIDIA.
