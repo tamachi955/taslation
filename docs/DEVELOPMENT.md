@@ -400,7 +400,19 @@ ahead against 188.9, 148.7 and 155.4 s without it (-14 %, -13 %, -19 %; plain 71
 87.5 s), the page on show no slower (first line median/p90/max 688/1084/2317, 614/978/1854 and 604/1324/1839 ms on
 against 677/1081/2181, 658/1816/1921 and 575/1560/2462 ms off) and the card's peak the same; so `behind_read_ahead`
 is "on" by default since 2.0.0. The long waits of a turn's first request behind a backlog request given up came in
-both modes. `tools/still_frames.py`
+both modes. Every request is labelled against the last one sent to its slot (`classify`: where its prompt parts
+from what the slot holds - "extends", "context block", "history cut", ... as `tools/prompt_replay.py` names it -, a
+context element or not, given back from the RAM prompt cache or not, after the other side's or not); a turn is D1
+where its first request was computed in full (under a fifth of its prompt from the cache) and D2 where it waited over
+300 ms before the server's own work on it, both counted with their labels. `--try NAME[:FLAGS]` runs experiments on
+the engine's launch beside a base arm (today's launch, the read ahead on), a plain and a turns pass each, every arm's
+plain pass compared with the base's (`IDENTICAL` or the requests apart): `E1` two slots (`-np 2`, `-c` doubled,
+`--no-kv-unified`, the page on show's requests pinned to slot 0 and the backlog's to slot 1 by `id_slot` - the tool's
+requests alone, never the app's client), `E2:-ub N` / `E2:-b N` the server's batch sizes, `E3:--cache-ram N`,
+`E3:-sps X`, `E3:--cache-reuse N` or `E3:--no-cache-idle-slots` the RAM prompt cache and how a prompt finds a state;
+the flags are the pinned build's (its `--help`), never one of `llama_server.NEVER_PASSED`.
+`--processor-only` replays with the translator on the processor (`translator_device = "cpu"`: `-ngl 0`) and the
+readers too (8 pages, 8 for the turns, a turn every 15 s by default), the read ahead off and on. `tools/still_frames.py`
 counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,

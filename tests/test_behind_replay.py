@@ -202,14 +202,231 @@ def test_a_turns_parts_say_what_it_met_and_what_its_first_line_waited_for():
     assert len(rows) == 1 and rows[0].startswith("  turn  0: first line 1000 ms = stop 100 (met translate+ahead, a "
                                                  "request in the server, join 60) + read 300 + first request 500")
     said = br.turns_said("on-turns", {"parts": got, "turns_each": [one, two]})
-    assert said[0].startswith("on-turns: a turn's parts") and "at 1 turns" in said[0] and len(said) == 1 + 2 + 1
+    assert said[0].startswith("on-turns: a turn's parts") and "at 1 turns" in said[0] and len(said) == 1 + 2 + 1 + 1
+    assert not one["d1"] and not one["d2"] and got["d1"]["n"] == got["d2"]["n"] == 0  # (30 of 90 cached, 200 ms)
+    assert said[3].startswith("  D1 (first request computed in full): 0 turns")
+
+
+def test_a_turn_is_d1_where_its_first_request_was_computed_in_full_and_d2_where_it_waited():
+    shown = [{"turn": 0, "turned": 10.0, "turned_wall": 5000.0, "started": 10.0, "started_wall": 5000.0,
+              "first": 12.5, "end": 13.0, "end_wall": 8000.0, "under_way": "translate", "ahead": False,
+              "cancelled": False}]
+    requests = [{"who": "behind", "t0": 9.0, "t1": 11.0, "parts": "context block", "prompt_est": 600,
+                 "common_tokens": 12},  # (the backlog's, in the server as the turn came: 588 tokens of its own)
+                {"who": "page", "turn": 0, "t0": 10.1, "t1": 12.4, "prompt_ms": 1300.0, "predicted_ms": 100.0,
+                 "cache_n": 12, "prompt_tokens": 526, "parts": "context block", "context": True, "restored": False}]
+    (part,) = br.turn_parts(shown, requests, [])
+    assert part["d1"] and part["d2"] and part["queue_ms"] == 900.0 and part["first_line_ms"] == 2500.0
+    assert part["in_flight_parts"] == "context block" and part["in_flight_new"] == 588
+    assert part["first_parts"] == "context block" and part["first_context"] and part["first_restored"] is False
+    got = br.turn_summary([part])
+    assert got["d1"] == {"n": 1, "parts": {"context block": 1}, "context": 1, "first_line_ms": br.spread([2500.0])}
+    assert got["d2"]["n"] == 1 and got["d2"]["in_flight_parts"] == {"context block": 1}
+    assert got["d2"]["queue_ms"] == br.spread([900.0])
+    (row,) = br.turn_rows([part])
+    assert "a request in the server [context block, ~588 new]" in row and row.endswith(" [D1] [D2]")
+    assert "cache 12/526, context block, context)" in row
+    said = br.turns_said("base-turns", {"parts": got, "turns_each": [part]})
+    assert said[-2].startswith("  D1 (first request computed in full): 1 turns {'context block': 1}, 1 with a context")
+    assert "D2 (waited over 300 ms): 1 turns" in said[-2]
+
+
+def _plamo_prompt(line, context="", history=()):
+    from taslation.translate import plamo as pl
+
+    return pl.pfml_prompt(line, "en", context, history)
+
+
+def test_a_request_is_labelled_against_the_last_one_its_slot_holds():
+    first = _plamo_prompt("一")
+    got = br.classify(first, None, "behind")
+    assert got["parts"] == "first" and not got["context"] and got["common_tokens"] == 0 and got["prompt_est"] > 0
+    held = {"prompt": first, "answer": "One", "who": "behind", "rec": {"outcome": "answer", "t1": 1.0}}
+    nxt = br.classify(_plamo_prompt("二", history=[("一", "One")]), held, "behind")
+    assert nxt["parts"] == "extends" and not nxt["switched"] and nxt["prev_outcome"] == "answer"
+    assert 0 < nxt["common_tokens"] < nxt["prompt_est"]
+    page = br.classify(_plamo_prompt("頁", context="premises", history=[("一", "One")]), held, "page")
+    assert page["parts"] == "context block" and page["context"] and page["switched"]
+    running = {**held, "rec": {"outcome": "answer"}}  # (no end yet: still in the server, one slot)
+    assert br.classify(_plamo_prompt("二", history=[("一", "One")]), running, "page")["prev_outcome"] == "running"
+    cut = {**held, "prompt": _plamo_prompt("三", history=[("一", "One"), ("二", "Two")])}
+    assert br.classify(_plamo_prompt("四", history=[("二", "Two"), ("三", "Three")]), cut)["parts"] == "history cut"
+
+
+def _answer_cases(sent, cached):
+    """A real client's exchange faked: each body kept, answered "T<n>" with the slot it asked for (0 else) and the
+    cache's tokens of *cached* in turn."""
+    def exchange(path, body, timeout):
+        sent.append(body)
+        return ({"content": f"T{len(sent)}", "id_slot": body.get("id_slot", 0), "stop_type": "eos",
+                 "timings": {"cache_n": cached[len(sent) - 1], "prompt_n": 100, "prompt_ms": 50.0,
+                             "predicted_ms": 20.0, "predicted_n": 2}}, 0.01)
+
+    return exchange
+
+
+class _Plamo:
+    """PLaMo's prompts, one line a request, through TASlation's own client (`llama_http.Client.complete`)."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def translate_page(self, texts, context=(), notes=""):
+        history, out = list(context), []
+        for t in texts:
+            answer = self.client.complete(_plamo_prompt(t, notes, history), max_tokens=8, seed=7).text
+            history.append((t, answer))
+            out.append(answer)
+        return out
+
+
+def _three_requests(arm, monkeypatch, cached=(5, 200, 5)):
+    """The backlog's line, a page on show's line (with a context element), the backlog's next line, recorded with
+    *arm*'s requests: what each sent and its records."""
+    from taslation.translate import llama_http
+
+    client = llama_http.Client("http://127.0.0.1:9")  # (no socket: its exchange faked)
+    sent: list = []
+    monkeypatch.setattr(client, "_request_timed", _answer_cases(sent, list(cached)))
+    translator = _Plamo(client)
+    who = {"who": "behind", "page": 0}
+    rec = br.Recorder(translator, lambda: dict(who))
+    with br.arm_applied(arm):
+        translator.translate_page(["一"])
+        who.clear()
+        who.update(who="page", turn=0)
+        translator.translate_page(["頁"], notes="premises")
+        who.clear()
+        who.update(who="behind", page=0)
+        translator.translate_page(["二"], [("一", "T1")])
+    return sent, rec.requests
+
+
+def test_with_two_slots_each_side_is_pinned_to_its_own_and_finds_its_last_request_there(monkeypatch):
+    from taslation.translate import llama_http
+
+    real_body = llama_http.completion_body
+    sent, (a1, p1, a2) = _three_requests(br.parse_arm("E1"), monkeypatch)
+    assert [body.get("id_slot") for body in sent] == [1, 0, 1]  # (the backlog's on slot 1, the page's on slot 0)
+    assert [r["pinned"] for r in (a1, p1, a2)] == [1, 0, 1] and [r["slot"] for r in (a1, p1, a2)] == [1, 0, 1]
+    assert a1["parts"] == p1["parts"] == "first" and p1["context"] and not a1["context"]
+    assert a2["parts"] == "extends" and not a2["switched"] and a2["common_tokens"] > 0  # (slot 1 held its own)
+    assert p1["restored"] and not a1["restored"]  # (200 tokens from the cache with none shared: a saved state)
+    kinds = br.request_kinds([a1, p1, a2])
+    assert kinds["behind"]["pinned_elsewhere"] == 0 and kinds["behind"]["full"] == 2 and kinds["page"]["full"] == 0
+    assert kinds["behind"]["parts"] == {"first": 1, "extends": 1} and kinds["page"]["restored"] == 1
+    assert kinds["ms_per_prompt_token"] == 0.5
+    assert llama_http.completion_body is real_body and not br._PIN["on"]  # (put back: the app's client unchanged)
+    # one slot (today's): no slot asked for, each request against the one before it, whoever sent it
+    sent, (a1, p1, a2) = _three_requests(None, monkeypatch)
+    assert all("id_slot" not in body for body in sent) and all(r["pinned"] is None for r in (a1, p1, a2))
+    assert [r["slot"] for r in (a1, p1, a2)] == [0, 0, 0]  # (as the server said)
+    assert a2["parts"] == "context block" and a2["switched"] and a2["prev_outcome"] == "answer"
+    assert br.request_kinds([a1, p1, a2])["behind"]["switched_full"] == 1
+
+
+def test_the_requests_by_side_count_a_given_up_one_in_the_server_until_its_prompt_is_computed():
+    requests = [
+        {"who": "behind", "t0": 0.0, "t1": 0.5, "outcome": "answer", "prompt_n": 400, "prompt_ms": 400.0,
+         "cache_n": 0, "prompt_tokens": 400, "parts": "first"},  # (1 ms a prompt token)
+        {"who": "behind", "t0": 1.0, "t1": 1.1, "outcome": "cancelled", "parts": "context block", "prompt_est": 600,
+         "common_tokens": 100},  # (given up at 1.1 s; 500 new tokens: in the server until about 1.5 s)
+        {"who": "page", "t0": 1.2, "t1": 1.7, "outcome": "answer", "predicted_n": 10, "predicted_ms": 100.0,
+         "parts": "context block", "cache_n": 12, "prompt_tokens": 526, "switched": True, "pinned": 0, "slot": 1},
+        {"who": "page", "t0": 3.0, "t1": 3.2, "outcome": "answer", "predicted_n": 10, "predicted_ms": 50.0,
+         "parts": "extends", "cache_n": 500, "prompt_tokens": 540, "restored": True}]
+    got = br.request_kinds(requests)
+    assert got["ms_per_prompt_token"] == 1.0
+    page, behind = got["page"], got["behind"]
+    assert page["n"] == 2 and page["full"] == 1 and page["full_parts"] == {"context block": 1}
+    assert page["switched"] == 1 and page["switched_full"] == 1 and page["restored"] == 1
+    assert page["pinned_elsewhere"] == 1  # (pinned to slot 0, the server said 1)
+    assert page["ms_both"] == br.spread([500.0]) and page["ms_alone"] == br.spread([200.0])
+    assert page["tok_s_both"]["median"] == 100.0 and page["tok_s_alone"]["median"] == 200.0
+    assert behind["n"] == 2 and behind["given_up"] == 1 and behind["full"] == 1 and behind["ms_both"] == {"n": 0}
+    said = br.kinds_said("base-turns", got)
+    assert len(said) == 3 and said[0].startswith("base-turns page: 2 requests (0 given up), computed in full 1 ")
+    assert said[2] == "base-turns: a prompt token computed in 1.0 ms (the answered requests' median)"
+    alone = br.request_kinds([{**r, "prompt_est": 100} if r["outcome"] == "cancelled" else r for r in requests])
+    assert alone["page"]["ms_both"] == {"n": 0}  # (nothing new to compute: done in the server as it was given up)
+
+
+def test_an_arm_is_one_experiment_with_its_own_flags():
+    from taslation import llama_server
+
+    assert br.parse_arm("E1") == br.Arm("E1", "E1", (), 2)
+    assert br.parse_arm("E1:--no-cache-idle-slots").flags == ("--no-cache-idle-slots",)
+    assert br.parse_arm("e2:-ub 128") == br.Arm("e2:-ub 128", "E2", ("--ubatch-size", "128"), 1)
+    assert br.parse_arm("E2:-b 256 -ub 256").flags == ("--batch-size", "256", "--ubatch-size", "256")
+    assert br.parse_arm("E3:--cache-ram 1024 -sps 0.5").flags == ("--cache-ram", "1024",
+                                                                   "--slot-prompt-similarity", "0.5")
+    for spec, said in (("E4", "the experiments are E1, E2, E3"), ("E2", "E2 needs one of its flags"),
+                       ("E2:--cache-ram 512", "is not one of E2's flags"),
+                       ("E3:--slot-save-path x", "is not one of E3's flags"), ("E2:-ub", "takes a value"),
+                       ("E2:-ub lots", "is not a number"), ("E2:-ub 64 --ubatch-size 32", "twice"),
+                       ("E3:--cache-idle-slots --no-cache-idle-slots", "not both"), ("E1:-np 3", "not one of"),
+                       ("E2:-ub 0", "takes 1 or more"), ("E3:--cache-ram -1", "takes 0 or more")):
+        with pytest.raises(ValueError, match=said):
+            br.parse_arm(spec)
+    flags = {flag for flags in br.EXPERIMENTS.values() for flag in flags} | set(br.SPELLINGS)
+    assert not flags & llama_server.NEVER_PASSED  # (nothing that fetches, serves files or writes prompts or slots)
+
+
+def test_an_arm_changes_the_launch_of_its_own_passes_alone():
+    from taslation import llama_server
+
+    launch = llama_server.Launch(Path("m.gguf"), "model-id", 8192, True, port=5000)
+    base = launch.args("exe")
+    assert br.arm_args(base, None) == base
+    two = br.arm_args(base, br.parse_arm("E1"))
+    assert two[two.index("-np") + 1] == "2" and two[two.index("-c") + 1] == "16384" and two[-1] == "--no-kv-unified"
+    assert len(two) == len(base) + 1
+    cram = br.arm_args(base, br.parse_arm("E3:--cache-ram 1024 --no-cache-idle-slots"))
+    assert cram.count("--cache-ram") == 1 and cram[cram.index("--cache-ram") + 1] == "1024"
+    assert cram[-1] == "--no-cache-idle-slots" and len(cram) == len(base) + 1
+    assert br.arm_args(base, br.parse_arm("E2:-b 256 -ub 128"))[-4:] == ["--batch-size", "256", "--ubatch-size",
+                                                                         "128"]
+    with pytest.raises(ValueError, match="never passed to the engine: --slot-save-path"):
+        br.arm_args([*base, "--slot-save-path", "x"], br.parse_arm("E2:-ub 128"))
+    with br.arm_applied(br.parse_arm("E1")):
+        inside = launch.args("exe")
+    assert inside == two and launch.args("exe") == base  # (only while the arm's passes run)
+    with br.arm_applied(None):
+        assert launch.args("exe") == base
 
 
 def test_the_passes_follow_the_read_ahead_and_the_control():
-    assert br.plan("both", False, True) == [("off-plain", "off", False), ("off-turns", "off", True),
-                                            ("on-plain", "on", False), ("on-turns", "on", True)]
-    assert br.plan("on", False, False) == [("on-plain", "on", False)]
-    assert br.plan("both", True, True) == [("off-plain", "off", False), ("off-plain-again", "off", False)]
+    assert br.plan("both", False, True) == [("off-plain", "off", False, None), ("off-turns", "off", True, None),
+                                            ("on-plain", "on", False, None), ("on-turns", "on", True, None)]
+    assert br.plan("on", False, False) == [("on-plain", "on", False, None)]
+    assert br.plan("both", True, True) == [("off-plain", "off", False, None), ("off-plain-again", "off", False, None)]
+    e1, e2 = br.parse_arm("E1"), br.parse_arm("E2:-ub 128")
+    assert br.plan("both", False, True, [e1, e2]) == [  # (base = today's launch, the read ahead on)
+        ("base-plain", "on", False, None), ("base-turns", "on", True, None), ("E1-plain", "on", False, e1),
+        ("E1-turns", "on", True, e1), ("E2:-ub 128-plain", "on", False, e2), ("E2:-ub 128-turns", "on", True, e2)]
+    assert br.plan("off", False, False, [e1]) == [("base-plain", "off", False, None), ("E1-plain", "off", False, e1)]
+    assert br.folder_name("E2:-ub 128-plain") == "E2_-ub_128-plain"
+
+
+def _resolved(**given):
+    args = {"engine": False, "canned": 10, "processor_only": False, "pages": None, "turn_pages": None,
+            "turn_every": None, "ocr_runs_on": None, "tries": [], "control": False, "server": "fresh", **given}
+    return br.resolve(SimpleNamespace(**args))
+
+
+def test_the_command_line_is_made_whole_with_the_processor_s_defaults_and_the_arms():
+    got = _resolved()
+    assert (got.pages, got.turn_pages, got.turn_every, got.ocr_runs_on, got.arms) == (40, 40, 6.0, "auto", [])
+    got = _resolved(processor_only=True)
+    assert (got.pages, got.turn_pages, got.turn_every, got.ocr_runs_on) == (8, 8, 15.0, "cpu")
+    assert _resolved(processor_only=True, pages=3, ocr_runs_on="cpu").pages == 3
+    assert [a.name for a in _resolved(tries=["E1", "E2:-ub 128"]).arms] == ["E1", "E2"]
+    for given, said in (({"processor_only": True, "ocr_runs_on": "gpu"}, "readers on the processor"),
+                        ({"tries": ["E4"]}, "the experiments are"), ({"tries": ["E1"], "control": True}, "not both"),
+                        ({"tries": ["E1"], "server": "kept"}, "not with --server kept"),
+                        ({"tries": ["E1", "E1"]}, "each arm once"), ({"turn_pages": -1}, "--turn-pages")):
+        with pytest.raises(SystemExit, match=said):
+            _resolved(**given)
 
 
 def test_its_help_gives_the_command_lines_and_how_to_read_them(capsys):
@@ -220,6 +437,8 @@ def test_its_help_gives_the_command_lines_and_how_to_read_them(capsys):
     assert "python tools/behind_replay.py --engine" in out
     assert "--canned 300 --pages 3 --ocr-runs-on cpu" in out and "How to read it" in out
     assert "python tools/behind_replay.py --engine --control" in out and "--server {fresh,kept}" in out
+    assert "python tools/behind_replay.py --engine --try E1 --try" in out and "--try NAME[:FLAGS]" in out
+    assert "python tools/behind_replay.py --engine --processor-only" in out
 
 
 def test_it_takes_one_translator_and_never_the_program_s_state_folder(tmp_path, monkeypatch):
@@ -285,7 +504,8 @@ def test_its_passes_over_fakes_store_the_same_off_and_on_and_measure_a_page_on_s
     assert off["reads_ahead"] == {} and off["found_read"] == 0 and off["read_ms"]["n"] == 3
     assert on["reads_ahead"] == {"kept": 2} and on["found_read"] == 2  # (the 2nd and 3rd read beside a translation)
     assert on["read_ms"]["n"] == 1 and on["read_ahead_ms"]["n"] == 2
-    same = br.compare(off.pop("_compare"), on.pop("_compare"))
+    off_side = off.pop("_compare")
+    same = br.compare(off_side, on.pop("_compare"))
     assert same["identical"] and same["lines"] > 0 and same["calls"][0] == same["calls"][1] > 0
     assert same["requests"]["counts"] == [0, 0]  # (the dictionary asks no server)
     shown = turns["page_on_show"]
@@ -300,3 +520,8 @@ def test_its_passes_over_fakes_store_the_same_off_and_on_and_measure_a_page_on_s
     json.dumps({"off": off, "on": on, "turns": turns})  # (the report: numbers and the program's own words)
     rows = br.table({"off-plain": off, "on-plain": on, "on-turns": turns})
     assert len(rows) == 4 and rows[3].startswith("on-turns")
+    assert off["arm"] is None and off["request_kinds"]["page"]["n"] == 0  # (the dictionary asks no server)
+    tried = br.one_pass(ctx, "E2:-ub 128-plain", "on", False, br.parse_arm("E2:-ub 128"))  # (an arm's pass)
+    assert tried["arm"] == {"label": "E2:-ub 128", "name": "E2", "flags": ["--ubatch-size", "128"], "slots": 1}
+    assert (tmp_path / "E2_-ub_128-plain").is_dir() and tried["pages_done"] == 3 and began[-1] == "on"
+    assert br.compare(off_side, tried.pop("_compare"))["identical"]
