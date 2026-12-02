@@ -398,6 +398,49 @@ def test_the_read_ahead_has_its_own_line_and_the_translation_says_it_found_the_p
     assert second["read_ahead"] is True and "ahead_read" not in second
     said = next(s for s in summary if "read ahead:" in s)
     assert "1 reads beside a translation" in said and "kept 1" in said and "found their page read 1" in said
+    assert "pages finished as taken up 0" in said and not first.get("ahead_page_done")
+
+
+class Silent(Reader):
+    """`Reader`, reading nothing once ``silent`` is set: the pages read from then on hold no line to translate."""
+
+    silent = False
+
+    def read(self, image):
+        if self.silent:
+            self.calls += 1
+            return ""
+        return super().read(image)
+
+
+@pytest.mark.parametrize("ahead", ["off", "on"])
+def test_a_page_with_no_line_to_translate_read_ahead_is_finished_and_counted_once(settings, pages, ahead):
+    """(the replay of 2026-12-02: "pages finished 39" on against 40 off, with the same steps) A page read ahead with
+    nothing on it to translate is finished as its read is taken up, within the translation before it - its read
+    ahead's line is written by then -: that translation's line says so (``ahead_page_done``), and the summary counts
+    it with the pages finished as off counts it on that page's read."""
+    ocr = Silent()
+    analysis.start(None, "on")
+    try:
+        p, b, _posted = _backlog(settings, pages[:2], DictTranslator(EN_TEXTS), ocr, f"Silent {ahead}", ahead)
+        assert b.step(p) == "read"  # (the first page: its lines)
+        ocr.silent = True  # (the second: none)
+        done = _drain(p, b)
+        lines = [ln for ln in analysis.records() if ln.get("type") == "behind"]
+        summary = analysis.behind_lines(lines)
+    finally:
+        analysis.stop()
+    assert not b.entries  # (both pages finished, in either way)
+    assert done == (["translate"] if ahead == "on" else ["translate", "read"])
+    finished = [ln for ln in lines if ln.get("page_done")] + [ln for ln in lines if ln.get("ahead_page_done")]
+    assert len(finished) == 2 and any("pages finished 2" in s for s in summary)
+    if ahead == "on":
+        translate, = [ln for ln in lines if ln["step"] == "translate"]
+        assert translate["page_done"] is True and translate["ahead_page_done"] is True  # (its own page, and the next)
+        assert translate["ahead_read"] == "kept" and b.aheads == {"kept": 1}
+        assert any("pages finished as taken up 1" in s for s in summary)
+    else:
+        assert not any(ln.get("ahead_page_done") for ln in lines)
 
 
 # ------------------------------------------------------------------ the setting

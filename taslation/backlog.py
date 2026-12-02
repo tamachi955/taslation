@@ -1356,6 +1356,10 @@ class Backlog:
         self.aheads: dict[str, int] = {}
         self.ahead_waits: list[float] = []
         self._step_seq: Any = None
+        # (what the step under way does now, for a look from another thread - what a turn found under way, the
+        # developer's replay, tools/behind_replay.py -: "" between steps, the step's kind, and as a translation with a
+        # read ahead ends "ahead wait" while the worker waits for that read, "ahead taken" while it takes it up)
+        self.doing = ""
 
     # ------------------------------------------------------------------ the screens
     def screen_for(self, units: Sequence[Any], within: int) -> Screen:
@@ -2102,6 +2106,7 @@ class Backlog:
         pipeline.behind_stop = stop
         last_seq = self._step_seq = getattr(pipeline, "last_seq", None)
         _STEP.on = True  # (what the translator tells meanwhile is the backlog's: `in_step`)
+        self.doing = what
         line: _StepLine | None = None
         did = ""
         try:
@@ -2137,6 +2142,7 @@ class Backlog:
             return "failed"
         finally:
             _STEP.on = False
+            self.doing = ""
             pipeline.behind_stop = None
             if entry.provisional:
                 entry.work_s += time.perf_counter() - began  # (what throwing it away at its check wastes)
@@ -2344,6 +2350,7 @@ class Backlog:
             return
         line = self._line
         ended = time.perf_counter()
+        self.doing = "ahead wait"
         if did != "translate":
             ahead.end()  # (at its next region: the step's stop stopped it already, or a failure ends it here)
         else:
@@ -2358,7 +2365,9 @@ class Backlog:
                 if entry not in self.entries or (entry.raw is None and entry.frame is None) or entry.found is not None:
                     why = "left"  # (dropped, let go over the caps, caught anew)
         taken = 0.0
+        page_done = False
         if not why:
+            self.doing = "ahead taken"
             began = time.perf_counter()
             own, self._line = self._line, None  # (the read's line was the read ahead's own)
             if self._step_seq is not None:
@@ -2376,6 +2385,10 @@ class Backlog:
             if not why:
                 with self._lock:
                     entry.ahead = entry in self.entries
+                    # (nothing on it to translate - all of it in the cache, or no line -: the taking up finished the
+                    # page, as its read step would have; said on this line, the read ahead's own being written)
+                    page_done = (entry not in self.entries
+                                 and entry.screen.stages.get("translate") in ("done", "skipped"))
                     if entry.provisional:
                         entry.work_s += ahead.read_s  # (what throwing it away at its check wastes)
         if why:
@@ -2392,6 +2405,8 @@ class Backlog:
         if line is not None:
             line.note(ahead_read=why or "kept", ahead_wait_ms=round(1000 * waited, 1),
                       ahead_taken_ms=round(1000 * taken, 1))
+            if page_done:
+                line.note(ahead_page_done=True)  # (the page read ahead finished as it was taken up: `behind_lines`)
             line.timings = {"translate": ended - line.t0, "ahead wait": waited, "ahead taken": taken}
 
     def _translate_page(self, pipeline: Any, entry: Entry, stop: Preempt, settings: Any) -> str:
