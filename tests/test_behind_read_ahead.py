@@ -110,11 +110,13 @@ def pages(sample_page, sample_page2):
     return [sample_page, sample_page2, ImageOps.mirror(sample_page)]
 
 
-def _backlog(settings, pages, translator, ocr, book, ahead="off"):
+def _backlog(settings, pages, translator, ocr, book, ahead="off", device="gpu"):
     """A pipeline and its backlog holding *pages* turned past with no page job on them, as the window catches such a
     frame (`backlog.catch_frame`: caught for good, its frame packed, read behind the reader); ``behind_read_ahead``
-    *ahead*. The pipeline's ``read_on``: the thread of each page unit's reading (`Pipeline._ocr_regions`)."""
+    *ahead*, the translator on *device* (``translator_device``: the GPU, where the read ahead runs, on every computer
+    the tests run on). The pipeline's ``read_on``: the thread of each page unit's reading (`Pipeline._ocr_regions`)."""
     settings.behind_read_ahead = ahead
+    settings.translator_device = device
     posted, post = _events()
     b = Backlog(post)
     p = _pipeline(settings, translator, book, ocr=ocr)
@@ -160,10 +162,10 @@ def _final_stages(posted):
     return {(seq, stage): state for seq, stage, state in _stage_trace(posted)}
 
 
-def _run(settings, pages, ahead, book, translator=None, ocr=None):
+def _run(settings, pages, ahead, book, translator=None, ocr=None, device="gpu"):
     ocr = ocr or Reader()
     translator = translator or DictTranslator(EN_TEXTS)
-    p, b, posted = _backlog(settings, pages, translator, ocr, book, ahead)
+    p, b, posted = _backlog(settings, pages, translator, ocr, book, ahead, device)
     steps = _drain(p, b)
     return SimpleNamespace(p=p, b=b, posted=posted, steps=steps, ocr=ocr, translator=translator, stored=_stored(p),
                            asked=[(list(c), list(k["context"])) for c, k in zip(translator.calls, translator.kwargs)])
@@ -192,6 +194,33 @@ def test_off_works_step_for_step_as_before_the_read_ahead_was_there(settings, pa
     assert before.steps == off.steps and before.p.read_on == off.p.read_on and before.asked == off.asked
     assert before.ocr.calls == off.ocr.calls and [s[1:] for s in before.stored] == [s[1:] for s in off.stored]
     assert _stage_trace(before.posted) == _stage_trace(off.posted)
+
+
+def test_with_the_translator_on_the_processor_on_reads_after_the_translation_as_off(settings, pages, monkeypatch):
+    """"on" with the translator on the processor (``translator_device`` "cpu"): the steps of "off", nothing read ahead
+    (there it made the page on show slower: tools/behind_replay.py --processor-only, docs/DEVELOPMENT.md); where the
+    translator runs is asked once in the backlog's life, and a GPU the engine was found unable to use since ends it."""
+    asked: list = []
+    real = backlog_mod.translator_on_gpu
+
+    def on_gpu(s):
+        asked.append(s.translator_device)
+        return real(s)
+
+    monkeypatch.setattr(backlog_mod, "translator_on_gpu", on_gpu)
+    cpu = _run(settings, pages, "on", "Processor", device="cpu")
+    off = _run(settings, pages, "off", "Off")
+    assert cpu.steps == off.steps == ["read", "translate"] * 3 and cpu.p.read_on == off.p.read_on
+    assert cpu.b.aheads == {} and not cpu.b.ahead_waits and cpu.b._translator_gpu is False
+    assert cpu.asked == off.asked and [s[1:] for s in cpu.stored] == [s[1:] for s in off.stored]
+    assert asked == ["cpu"]  # (once for the three translations; "off" never asks)
+    assert not backlog_mod.translator_on_gpu(Settings(translator_device="cpu"))
+    assert backlog_mod.translator_on_gpu(Settings(translator_device="gpu"))
+    from taslation.ocr import place
+
+    monkeypatch.setattr(place, "translator_on_processor", lambda: True)  # (the GPU found unusable meanwhile)
+    gpu = _run(settings, pages, "on", "Unusable")
+    assert gpu.b.aheads == {} and gpu.steps == off.steps and gpu.b._translator_gpu is True
 
 
 # ------------------------------------------------------------------ on: beside the translation, taken up
