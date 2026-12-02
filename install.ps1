@@ -16,9 +16,12 @@ PowerShell window:
 
 Every question comes first: the language you translate into (it decides the
 translation model), the licences, then what to install. The downloads follow
-without another question, so you can leave it running. The questions are in
-this PC's display language where installer-texts.json has it (Japanese for
-now; more can be added there), else in English.
+without another question, so you can leave it running. What this script says,
+its questions and its lines, is in this PC's display language where
+installer-texts.json has it (Japanese for now; more can be added there), else
+in English. The commands a dry run names, the paths, names and version numbers
+stay as they are, and so does what the programs it runs print themselves
+(winget, pip, setup_models.py, and the final check's lines on what is missing).
 
 It can be run again at any time: what is already in place is checked and kept.
 It writes into this folder (.venv, engine and models) and makes one Start-menu
@@ -302,7 +305,8 @@ $PlamoLanguages = @(
 $WindowLanguages = @('English', 'Spanish', 'Portuguese (Brazil)', 'French', 'German', 'Italian', 'Russian', 'Polish',
     'Dutch', 'Turkish', 'Indonesian', 'Vietnamese', 'Thai', 'Chinese (Simplified)', 'Chinese (Traditional)', 'Korean',
     'Arabic', 'Hebrew', 'Hindi', 'Bengali')
-# The questions in this PC's language: the English text, then its translation by TASlation's language code (T).
+# The texts this script prints (its questions and its lines) in this PC's language: the English text, then its
+# translation by TASlation's language code (T).
 $TextsFile = Join-Path $Root 'installer-texts.json'
 $script:Texts = $null
 $script:TextLanguage = ''
@@ -357,15 +361,21 @@ function Write-Step([string]$Text) {
     Write-Host ''
     Write-Host ('[{0}/{1}] {2}' -f $script:StepNo, $StepCount, $Text) -ForegroundColor Cyan
 }
-function Write-Ok([string]$Text) { Write-Host "  ok: $Text" -ForegroundColor Green }
+# The output helpers: *Text* comes through T already (the caller's), and their own words go through T too.
+function Write-Ok([string]$Text) { Write-Host "  $(T 'ok'): $Text" -ForegroundColor Green }
 function Write-Info([string]$Text) { Write-Host "  $Text" }
 function Write-Warn([string]$Text) {
     $script:Warnings.Add($Text)
-    Write-Host "  warning: $Text" -ForegroundColor Yellow
+    Write-Host "  $(T 'warning'): $Text" -ForegroundColor Yellow
 }
-function Write-Plan([string]$Text) { Write-Host "  dry run, would: $Text" -ForegroundColor DarkYellow }
-# A text of the questions in this PC's language (Read-InstallerTexts), else as it is. Always called in parentheses, with
-# the English text itself: the tests check installer-texts.json against these calls.
+function Write-Plan([string]$Text) { Write-Host "  $(T 'dry run, would'): $Text" -ForegroundColor DarkYellow }
+# A command as a real run would run it, after Write-Plan's words: the command itself is shown as it is, never
+# translated (the tests let its argument through).
+function Write-PlanCommand([string]$Command) { Write-Plan $Command }
+# A text in this PC's language (Read-InstallerTexts), else as it is: every line a person reads goes through it, the
+# questions and everything else this script says (not the commands, paths, names and version numbers in them, nor what
+# a program it runs prints itself). Always called in parentheses, with the English text itself: the tests check
+# installer-texts.json against these calls.
 function T([string]$Text) {
     try {
         $value = $script:Texts.PSObject.Properties[$Text].Value.PSObject.Properties[$script:TextLanguage].Value
@@ -374,7 +384,7 @@ function T([string]$Text) {
     return $Text
 }
 # What a reader need not see; a dry run shows it. A failure shows the command that failed (Stop-Install).
-function Write-Detail([string]$Text) { if ($DryRun) { Write-Host "  detail: $Text" -ForegroundColor DarkGray } }
+function Write-Detail([string]$Text) { if ($DryRun) { Write-Host "  $(T 'detail'): $Text" -ForegroundColor DarkGray } }
 function Exit-Install([int]$Code) {
     Stop-OwnOllama  # a stop in the middle of the migration leaves no Ollama server of the run's own running
     if ($script:ConsoleEncoding) { try { [Console]::OutputEncoding = $script:ConsoleEncoding } catch { } }
@@ -407,7 +417,7 @@ function Write-ShortcutState {
         Remove-Item -LiteralPath $ShortcutPath -Force -ErrorAction Stop
         Write-Host (T 'TASlation does not start as it is now, so its Start-menu shortcut is removed: the installation makes it again when it gets to its end.')
     } catch {
-        Write-Detail "the shortcut was not removed: $($_.Exception.Message)"
+        Write-Detail ((T 'the shortcut was not removed: {0}') -f $_.Exception.Message)
         Write-Host (T 'TASlation does not start as it is now: do not start it from the Start menu before the installation gets to its end.')
     }
 }
@@ -450,8 +460,8 @@ function Get-GoOnText {
 
 # A stop for a reason the run can say (*Text*, which says what to do too when the person must do something first).
 function Stop-Install([string]$Text) {
-    Write-Host "  error: $Text" -ForegroundColor Red
-    if ($script:LastCommand) { Write-Host "  last command: $($script:LastCommand)" }
+    Write-Host "  $(T 'error'): $Text" -ForegroundColor Red
+    if ($script:LastCommand) { Write-Host "  $(T 'last command'): $($script:LastCommand)" }
     Write-StopEnd (Get-GoOnText)
     Exit-Install 1
 }
@@ -459,8 +469,8 @@ function Stop-Install([string]$Text) {
 # A stop at a download the server refused or no longer has (*What*, as New-Failure has it): trying again does not
 # help, a newer TASlation names the current file.
 function Stop-Refused([string]$What) {
-    Write-Host ('  error: ' + ((T '{0}: the publisher''s server refused the download or no longer has the file. Running install.cmd again will not help: update TASlation (download its newest copy and run update.cmd), or see the project''s issues page.') -f $What)) -ForegroundColor Red
-    if ($script:LastCommand) { Write-Host "  last command: $($script:LastCommand)" }
+    Write-Host ("  $(T 'error'): " + ((T '{0}: the publisher''s server refused the download or no longer has the file. Running install.cmd again will not help: update TASlation (download its newest copy and run update.cmd), or see the project''s issues page.') -f $What)) -ForegroundColor Red
+    if ($script:LastCommand) { Write-Host "  $(T 'last command'): $($script:LastCommand)" }
     Write-StopEnd (T 'Everything installed and downloaded so far is kept: the installation that update.cmd runs goes on from there.')
     Exit-Install $RefusedCode
 }
@@ -509,17 +519,24 @@ function Invoke-Attempts([scriptblock]$Step) {
     }
 }
 
-# Asks a yes/no question; -Yes, a dry run and a run without a console answer it without a prompt.
-# With -DefaultYes a plain Enter means yes and a dry run counts a yes; without a console it is still no: nobody agreed.
-# With -PersonOnly only a person answers it: -Yes answers no.
+# Asks a yes/no question (*Question* comes through T already); -Yes, a dry run and a run without a console answer it
+# without a prompt. With -DefaultYes a plain Enter means yes and a dry run counts a yes; without a console it is still
+# no: nobody agreed. With -PersonOnly only a person answers it: -Yes answers no. The answers (y, n), the hint ([y/N],
+# [Y/n]) and -Yes stay as they are in every language (update.ps1's texts: one translation serves both).
 function Confirm-Choice([string]$Question, [bool]$DefaultYes = $false, [switch]$PersonOnly) {
     $hint = '[y/N]'
     $counted = 'n'
     if ($DefaultYes) { $hint = '[Y/n]'; $counted = 'y' }
-    if ($Yes -and $PersonOnly) { Write-Info "$Question $hint n (-Yes does not answer this: only a person does)"; return $false }
-    if ($Yes) { Write-Info "$Question $hint y (-Yes)"; return $true }
-    if ($DryRun) { Write-Info "$Question $hint (dry run: would ask; counted as $counted)"; return $DefaultYes }
-    if (-not $Interactive) { Write-Info "$Question $hint n (no console to ask)"; return $false }
+    if ($Yes -and $PersonOnly) {
+        Write-Info ((T '{0} {1} n (-Yes does not answer this: only a person does)') -f $Question, $hint)
+        return $false
+    }
+    if ($Yes) { Write-Info ((T '{0} {1} y (-Yes)') -f $Question, $hint); return $true }
+    if ($DryRun) {
+        Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $Question, $hint, $counted)
+        return $DefaultYes
+    }
+    if (-not $Interactive) { Write-Info ((T '{0} {1} n (no console to ask)') -f $Question, $hint); return $false }
     $answer = Read-Host "  $Question $hint"
     # also what a Japanese input method gives: full-width y and yes, hai
     $words = 'y|yes|\uFF59|\uFF59\uFF45\uFF53|\u306F\u3044'
@@ -541,17 +558,18 @@ function Get-LicenceConsent([string]$Name, [string]$Sentence) {
 
 # What a -Yes run says of a licence's question (*Question*) when its variable *Name* is set (*Consent*, from
 # Get-LicenceConsent: 'agreed' or 'wrong'): the answer that counts, and for an agreement which licence it was and
-# through whom, with the licence's name (*Licence*) and address (*Urls*) as the question's text gives them.
+# through whom, with the licence's name (*Licence*) and address (*Urls*) as the question's text gives them (the
+# question and the licence's name come through T already; the variable's name and the hint stay as they are).
 function Write-LicenceConsent([string]$Question, [string]$Consent, [string]$Name, [string]$Licence, [string[]]$Urls) {
     if ($DryRun -and $Consent -eq 'agreed') {
-        Write-Info "$Question [y/N] (dry run: $Name holds the sentence that agrees, so a real run counts it as y)"
+        Write-Info ((T '{0} [y/N] (dry run: {1} holds the sentence that agrees, so a real run counts it as y)') -f $Question, $Name)
     } elseif ($DryRun) {
-        Write-Info "$Question [y/N] (dry run: $Name is set, but not to the sentence that agrees, so a real run counts it as n; counted as y)"
+        Write-Info ((T '{0} [y/N] (dry run: {1} is set, but not to the sentence that agrees, so a real run counts it as n; counted as y)') -f $Question, $Name)
     } elseif ($Consent -eq 'agreed') {
-        Write-Info "$Question [y/N] y ($Name)"
-        Write-Info ('{0} ({1}) is agreed to through {2}, by whoever set that variable.' -f $Licence, ($Urls -join ', '), $Name)
+        Write-Info ((T '{0} [y/N] y ({1})') -f $Question, $Name)
+        Write-Info ((T '{0} ({1}) is agreed to through {2}, by whoever set that variable.') -f $Licence, ($Urls -join ', '), $Name)
     } else {
-        Write-Info "$Question [y/N] n ($Name is set, but not to the sentence in install.ps1's help that agrees: not agreed)"
+        Write-Info ((T '{0} [y/N] n ({1} is set, but not to the sentence in install.ps1''s help that agrees: not agreed)') -f $Question, $Name)
     }
 }
 
@@ -595,7 +613,7 @@ function Invoke-Console([string]$Exe, [string[]]$Arguments) {
         $p.WaitForExit()
         return $p.ExitCode
     } catch {
-        Write-Info "could not run $Exe`: $_"
+        Write-Info ((T 'could not run {0}: {1}') -f $Exe, "$_")
         return -1
     }
 }
@@ -616,7 +634,7 @@ function Find-BasePython {
         $info = Get-PythonInfo $candidate
         if ($null -eq $info) { continue }
         if ($info.Version -lt $MinPython) {
-            Write-Info "found Python $($info.Version), too old"
+            Write-Info ((T 'found Python {0}, too old') -f $info.Version)
             continue
         }
         return $info
@@ -643,7 +661,7 @@ function Get-StateDir {
     return (Join-Path $env:USERPROFILE '.taslation')
 }
 
-# ---- This PC's display language: the same lines in install.ps1 and update.ps1 (the tests compare them).
+# ---- This PC's display language: the same lines in install.ps1, update.ps1 and uninstall.ps1 (the tests compare them).
 # Windows' display language for this user, as 'ja-JP', read from Windows and not from this PowerShell: Windows
 # PowerShell 5.1, which install.cmd, update.cmd and uninstall.cmd start, may run in English on a Windows shown in
 # another language (seen on a Japanese Windows 11 with a UTF-8 console: Get-UICulture, .NET's CurrentUICulture and
@@ -730,7 +748,7 @@ function Get-WindowTarget([string]$Culture) {
     return $null
 }
 
-# The questions' texts in this PC's display language, from installer-texts.json; English without it.
+# The script's texts in this PC's display language, from installer-texts.json; English without it.
 function Read-InstallerTexts {
     $script:TextLanguage = Get-LanguageCode (Get-UiCulture)
     $script:Texts = $null
@@ -775,9 +793,9 @@ function Select-TargetLanguage($Offered) {
     }
     $question = (T 'Translate into which language? A number or a name; Enter: {0}') -f $Offered.Name
     if ($Yes -or $DryRun -or -not $Interactive) {
-        $why = 'no console to ask'
-        if ($Yes) { $why = '-Yes' } elseif ($DryRun) { $why = 'dry run: would ask' }
-        Write-Info "$question -> $($Offered.Name) ($why)"
+        $why = (T 'no console to ask')
+        if ($Yes) { $why = '-Yes' } elseif ($DryRun) { $why = (T 'dry run: would ask') }
+        Write-Info ((T '{0} -> {1} ({2})') -f $question, $Offered.Name, $why)
         return $Offered
     }
     Write-Host ''
@@ -1113,7 +1131,7 @@ function Install-Torch($Plan) {
         return (New-Failure ((T 'the GPU build of the program files did not download (exit code {0})') -f $pipCode))
     }
     if (Test-TorchCuda) { return 'cuda' }
-    Write-Detail 'the GPU build: no CUDA after its install'
+    Write-Detail (T 'the GPU build: no CUDA after its install')
     Write-Warn (T 'The GPU build did not work on this computer, so the program files come in their CPU build instead.')
     $there = (Get-TorchBuild).Kind
     if ($there -eq 'cpu') { return 'cpu' }
@@ -1139,7 +1157,7 @@ function Clear-HalfInstalledTorch {
     $infos = @(Get-ChildItem -LiteralPath $site -Directory -Filter 'torch-*.dist-info' -ErrorAction SilentlyContinue)
     if ($infos.Count -eq 0) { return $false }
     if (@($infos | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'RECORD') }).Count -gt 0) { return $true }
-    Write-Detail 'the GPU build was left half unpacked: its folders are removed'
+    Write-Detail (T 'the GPU build was left half unpacked: its folders are removed')
     try {
         foreach ($name in @('torch', 'functorch', 'torchgen')) {
             $path = Join-Path $site $name
@@ -1147,7 +1165,7 @@ function Clear-HalfInstalledTorch {
         }
         foreach ($info in $infos) { Remove-Item -LiteralPath $info.FullName -Recurse -Force -ErrorAction Stop }
     } catch {
-        Write-Detail "could not remove them: $($_.Exception.Message)"
+        Write-Detail ((T 'could not remove them: {0}') -f $_.Exception.Message)
         return $true  # pip then says why it cannot install over them
     }
     return $false
@@ -1257,7 +1275,11 @@ function Stop-LeftEngines {
         try { $users = @($server.users | Where-Object { $_ -and (Test-StillRuns $_) }) } catch { $users = @() }
         if ($users.Count -gt 0) { $running = $true; continue }
         Stop-ProcessTree $info.Process
-        if (Get-ProcessInfo ([long]$server.pid)) { $running = $true } else { Write-Detail "stopped the translation program TASlation left running (process $($server.pid))" }
+        if (Get-ProcessInfo ([long]$server.pid)) {
+            $running = $true
+        } else {
+            Write-Detail ((T 'stopped the translation program TASlation left running (process {0})') -f $server.pid)
+        }
     }
     if (-not $running) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
     return $running
@@ -1355,7 +1377,7 @@ function Restore-OneX {
     $added = @($script:OneX.Added | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf } |
         Sort-Object)
     if ($DryRun) {
-        Write-Plan ("put back the {0} files of TASlation {1} kept in .previous, delete the {2} files the update added and remove .previous" -f $kept.Count, $version, $added.Count)
+        Write-Plan ((T 'put back the {0} files of TASlation {1} kept in .previous, delete the {2} files the update added and remove .previous') -f $kept.Count, $version, $added.Count)
         return $true
     }
     $done = 0
@@ -1370,7 +1392,7 @@ function Restore-OneX {
         foreach ($rel in $added) { Remove-Item -LiteralPath (Join-Path $Root $rel) -Force }
         Remove-EmptyFolders $added
     } catch {
-        Write-Host "  error: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "  $(T 'error'): $($_.Exception.Message)" -ForegroundColor Red
         Write-Host ((T 'Only {0} of the {1} files of TASlation {2} were put back; the folder .previous\files still holds them all. Close what uses this folder and copy them over it.') -f $done, $kept.Count, $version) -ForegroundColor Red
         return $true
     }
@@ -1457,7 +1479,7 @@ function Remove-RecordedModel([string]$Name) {
         $record.installed.PSObject.Properties.Remove($Name)
         if (@($record.installed.PSObject.Properties).Count -eq 0) { $record.PSObject.Properties.Remove('installed') }
         [IO.File]::WriteAllText($path, ($record | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
-    } catch { Write-Detail "the record of the translation models could not be written: $_" }
+    } catch { Write-Detail ((T 'the record of the translation models could not be written: {0}') -f "$_") }
 }
 
 # TASlation's own models in Ollama, which the migration removes: PLaMo (a name only TASlation gives) and the ones its
@@ -1480,14 +1502,18 @@ function Clear-OldSetting([string]$Marker, [string]$Name, [string]$Value) {
     if (-not (Test-Path -LiteralPath $Marker)) { return }
     $now = Get-UserEnv $Name
     if ($DryRun) {
-        if ($now -eq $Value) { Write-Plan "clear $Name=$Value for this user, and delete $Marker" } else { Write-Plan "delete $Marker (${Name} is not ${Value}: left as it is)" }
+        if ($now -eq $Value) {
+            Write-Plan ((T 'clear {0}={1} for this user, and delete {2}') -f $Name, $Value, $Marker)
+        } else {
+            Write-Plan ((T 'delete {0} ({1} is not {2}: left as it is)') -f $Marker, $Name, $Value)
+        }
         return
     }
     if ($now -eq $Value) {
         Set-UserEnv $Name $null
         Write-Ok ((T 'cleared {0}={1}, which TASlation 1.x had set for Ollama') -f $Name, $Value)
     } elseif ($now) {
-        Write-Detail "$Name is $now, not ${Value}: it is yours and stays"
+        Write-Detail ((T '{0} is {1}, not {2}: it is yours and stays') -f $Name, $now, $Value)
     }
     Remove-Item -LiteralPath $Marker -Force -ErrorAction SilentlyContinue
 }
@@ -1513,7 +1539,7 @@ function Start-HiddenServe([string]$Exe) {
         $env:OLLAMA_NO_CLOUD = '1'
         return (Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru)
     } catch {
-        Write-Detail "ollama serve did not start: $_"
+        Write-Detail ((T 'ollama serve did not start: {0}') -f "$_")
         return $null
     } finally {
         $env:OLLAMA_NO_CLOUD = $before
@@ -1596,7 +1622,14 @@ function Restore-OllamaAutostart([string]$OllamaExe) {
         return
     }
     if ($DryRun) {
-        foreach ($entry in $before) { Write-Plan "put back Ollama's start with Windows: $($entry.Kind) $($entry.Name)" }
+        # (uninstall.ps1's texts: Read-AutostartMarker gives only these two kinds)
+        foreach ($entry in $before) {
+            if ($entry.Kind -eq 'shortcut') {
+                Write-Plan ((T 'put back Ollama''s start with Windows: shortcut {0}') -f $entry.Name)
+            } else {
+                Write-Plan ((T 'put back Ollama''s start with Windows: run {0}') -f $entry.Name)
+            }
+        }
         return
     }
     $app = Join-Path (Split-Path -Parent $OllamaExe) 'ollama app.exe'
@@ -1633,7 +1666,9 @@ function Invoke-Migration([string]$OllamaExe, [string[]]$OurModels, [bool]$Remov
     $ollamaOurs = Test-Path -LiteralPath $OllamaMarker
     if ($OurModels.Count -gt 0 -and $OllamaExe) {
         if ($DryRun) {
-            foreach ($name in $OurModels) { Write-Plan "ollama rm $name (with ollama serve started in a hidden window first when nothing answers, and stopped again)" }
+            foreach ($name in $OurModels) {
+                Write-Plan ((T '{0} (with ollama serve started in a hidden window first when nothing answers, and stopped again)') -f "ollama rm $name")
+            }
         } else {
             $answers = Start-OwnOllama $OllamaExe
             foreach ($name in $OurModels) {
@@ -1662,7 +1697,8 @@ function Invoke-Migration([string]$OllamaExe, [string[]]$OurModels, [bool]$Remov
     }
     if ($ollamaOurs -or $RemoveOllama) {
         if ($DryRun) {
-            Write-Plan ('winget ' + ($OllamaUninstallArgs -join ' ') + ", then delete $OllamaMarker and $AutostartMarker")
+            $uninstall = 'winget ' + ($OllamaUninstallArgs -join ' ')
+            Write-Plan ((T '{0}, then delete {1} and {2}') -f $uninstall, $OllamaMarker, $AutostartMarker)
             return
         }
         $winget = Get-Command winget -ErrorAction SilentlyContinue
@@ -1683,10 +1719,13 @@ function Invoke-Migration([string]$OllamaExe, [string[]]$OurModels, [bool]$Remov
     Restore-OllamaAutostart $OllamaExe
     if ($KeepOllama) {
         if ($DryRun) {
-            Write-Plan "write $KeptMarker (the question about Ollama is not asked again)"
+            Write-Plan ((T 'write {0} (the question about Ollama is not asked again)') -f $KeptMarker)
         } else {
+            # (the marker's own line is no text for a person, and stays English)
             $about = "Ollama was kept by the person's no to install.ps1's question on $(Get-Date -Format 'yyyy-MM-dd'): not asked again."
-            try { Set-Content -LiteralPath $KeptMarker -Value $about -Encoding UTF8 } catch { Write-Detail "no marker: $_" }
+            try {
+                Set-Content -LiteralPath $KeptMarker -Value $about -Encoding UTF8
+            } catch { Write-Detail ((T 'no marker: {0}') -f "$_") }
         }
     }
 }
@@ -1724,7 +1763,7 @@ function Get-VersionLine {
     if (-not $version) { $version = '?' }
     $newest = Get-ChildItem -LiteralPath (Join-Path $Root 'taslation') -Filter '*.py' -File -Recurse -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($newest) { return ('{0}, files dated {1}' -f $version, $newest.LastWriteTime.ToString('yyyy-MM-dd')) }
+    if ($newest) { return ((T '{0}, files dated {1}') -f $version, $newest.LastWriteTime.ToString('yyyy-MM-dd')) }
     return $version
 }
 
@@ -1736,48 +1775,51 @@ function Show-PythonWay {
 function New-Venv {
     $cmd = $script:basePython.Command
     $code = Invoke-Console $cmd[0] (@($cmd | Select-Object -Skip 1) + @('-m', 'venv', $Venv))
-    if ($code -ne 0 -or -not (Test-Path -LiteralPath $VenvPy)) { Stop-Install "could not create the program folder (exit code $code)." }
+    if ($code -ne 0 -or -not (Test-Path -LiteralPath $VenvPy)) {
+        Stop-Install ((T 'could not create the program folder (exit code {0}).') -f $code)
+    }
 }
 
 # Closing the window while .venv is being made leaves it without pip, and every later run would blame the network.
 function Repair-Pip {
     if ((Invoke-Captured $VenvPy @('-m', 'pip', '--version')).Code -eq 0) { return }
-    Write-Info 'The program files were left unfinished. Repairing them.'
+    Write-Info (T 'The program files were left unfinished. Repairing them.')
     $null = Invoke-Captured $VenvPy @('-m', 'ensurepip', '--default-pip')
     if ((Invoke-Captured $VenvPy @('-m', 'pip', '--version')).Code -eq 0) { return }
     $script:basePython = Find-BasePython
-    if ($null -eq $script:basePython) { Show-PythonWay; Stop-Install 'Python is missing.' }
+    if ($null -eq $script:basePython) { Show-PythonWay; Stop-Install (T 'Python is missing.') }
     Remove-Item -LiteralPath $Venv -Recurse -Force
     New-Venv
     $script:torch = Get-TorchBuild
 }
 
 # ---------------------------------------------------------------- start
-Write-Host 'TASlation installer' -ForegroundColor Cyan
+# The texts in this PC's language before the first line (T).
+Read-InstallerTexts
+Write-Host (T 'TASlation installer') -ForegroundColor Cyan
 # Python puts the current folder first on its path and TASlation reads taslation.toml from it: work in this folder.
 Push-Location -LiteralPath $Root
-Read-InstallerTexts
 $script:WasInstalled = (Test-Path -LiteralPath $VenvPy) -and ((Get-ShortcutTarget) -ieq $VenvPyw)
 $script:OneX = Get-OneXUpdate
-Write-Host "  folder: $Root"
-if ($DryRun) { Write-Host '  DRY RUN: nothing is installed, downloaded or changed.' -ForegroundColor DarkYellow }
+Write-Host ('  ' + ((T 'folder: {0}') -f $Root))
+if ($DryRun) { Write-Host ('  ' + (T 'DRY RUN: nothing is installed, downloaded or changed.')) -ForegroundColor DarkYellow }
 Write-Host ('  ' + (T 'The questions come first. After them you can leave it running.'))
 
 # 1. this computer and the questions: nothing is downloaded before the last answer ---------------------------------
 Write-Step (T 'This computer')
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
-    Stop-Install 'TASlation runs on Windows 10 or 11 (window capture and page turning use Win32).'
+    Stop-Install (T 'TASlation runs on Windows 10 or 11 (window capture and page turning use Win32).')
 }
-if (-not [Environment]::Is64BitOperatingSystem) { Stop-Install 'a 64-bit Windows is needed (PyTorch has no 32-bit build).' }
-Write-Ok ('Windows ' + [Environment]::OSVersion.Version.ToString() + ', 64-bit')
+if (-not [Environment]::Is64BitOperatingSystem) { Stop-Install (T 'a 64-bit Windows is needed (PyTorch has no 32-bit build).') }
+Write-Ok ((T 'Windows {0}, 64-bit') -f [Environment]::OSVersion.Version.ToString())
 if (-not (Test-Path -LiteralPath (Join-Path $Root 'pyproject.toml'))) {
-    Stop-Install "pyproject.toml is not next to this script; unpack the whole ZIP of TASlation and run install.cmd in that folder."
+    Stop-Install (T 'pyproject.toml is not next to this script; unpack the whole ZIP of TASlation and run install.cmd in that folder.')
 }
 if ($Root.Length -gt $MaxRootLength -and -not (Test-Path -LiteralPath $VenvPy) -and -not (Test-LongPathsEnabled)) {
-    Stop-Install "this folder's path is too long ($($Root.Length) characters; $MaxRootLength fit). Move the folder somewhere shorter, such as C:\TASlation."
+    Stop-Install ((T 'this folder''s path is too long ({0} characters; {1} fit). Move the folder somewhere shorter, such as C:\TASlation.') -f $Root.Length, $MaxRootLength)
 }
 foreach ($name in (Find-NestedCopies)) {
-    Write-Warn "The folder $name inside this one holds another copy of TASlation, which is not the one installed. To update from it: run update.cmd and give it the folder $name (or copy the files inside $name over this folder, choose Replace and run install.cmd), then delete $name."
+    Write-Warn ((T 'The folder {0} inside this one holds another copy of TASlation, which is not the one installed. To update from it: run update.cmd and give it the folder {0} (or copy the files inside {0} over this folder, choose Replace and run install.cmd), then delete {0}.') -f $name)
 }
 
 # The first question: the language decides the translation model, and so which licence is asked about further on.
@@ -1791,7 +1833,7 @@ $updateAnswer = $null
 $updateAsked = $false
 $updateSet = Get-UpdateCheck
 if (@('off', 'daily') -contains $updateSet) {
-    Write-Detail "update_check is set already ($updateSet in $(Get-SettingsFile)); not asked"
+    Write-Detail ((T 'update_check is set already ({0} in {1}); not asked') -f $updateSet, (Get-SettingsFile))
 } else {
     $updateAsked = $true
     Write-Host ''
@@ -1827,9 +1869,9 @@ if (-not $ocrReady) {
         Write-LicenceConsent $licenceQuestion $ocrConsent $OcrConsentVar 'CC BY-NC-SA 4.0' @($OcrLicenceUrl)
         $ocrAgreed = $DryRun -or ($ocrConsent -eq 'agreed')
     } elseif ($DryRun) {
-        Write-Info "$licenceQuestion [y/N] (dry run: would ask; counted as y)"
+        Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $licenceQuestion, '[y/N]', 'y')
     } elseif ($Yes) {
-        Write-Info "$licenceQuestion [y/N] (-Yes does not agree to a licence; run install.cmd and answer it yourself)"
+        Write-Info ((T '{0} [y/N] (-Yes does not agree to a licence; run install.cmd and answer it yourself)') -f $licenceQuestion)
         $ocrAgreed = $false
     } else {
         $ocrAgreed = Confirm-Choice $licenceQuestion
@@ -1849,8 +1891,8 @@ $gpu = Get-NvidiaGpu
 if ($gpu) {
     $shown = $gpu.Name
     if ($gpu.MemoryMb) { $shown += ", $($gpu.MemoryMb) MiB" }
-    if ($gpu.DriverText) { $shown += ", driver $($gpu.DriverText)" }
-    Write-Ok "NVIDIA GPU: $shown"
+    if ($gpu.DriverText) { $shown += ', ' + ((T 'driver {0}') -f $gpu.DriverText) }
+    Write-Ok ((T 'NVIDIA GPU: {0}') -f $shown)
 }
 $torch = Get-TorchBuild
 $torchPlan = Get-TorchPlan $torch $gpu $FromUpdate
@@ -1877,9 +1919,11 @@ if (-not $pageReady) {
     if ($pageDefault) { Write-Info (T 'With this computer''s GPU TASlation uses both models by default, so Enter here means yes.') }
     $pageQuestion = (T 'Download these two models?')
     if ($DryRun) {
-        Write-Info "$pageQuestion $pageHint (dry run: would ask; counted as y)"
+        Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $pageQuestion, $pageHint, 'y')
     } elseif ($Yes -or -not (Confirm-Choice $pageQuestion $pageDefault)) {
-        if ($Yes) { Write-Info "$pageQuestion $pageHint (-Yes does not answer this; run install.cmd and answer it yourself)" }
+        if ($Yes) {
+            Write-Info ((T '{0} {1} (-Yes does not answer this; run install.cmd and answer it yourself)') -f $pageQuestion, $pageHint)
+        }
         Write-Info (T 'They are left out. To add them later, run install.cmd again.')
         $pageReady = $true
     }
@@ -1892,19 +1936,19 @@ $venvInfo = $null
 if (Test-Path -LiteralPath $VenvPy) {
     $venvInfo = Get-PythonInfo @($VenvPy)
     if ($null -eq $venvInfo) {
-        Stop-Install ".venv exists but its Python does not run. Delete the folder $Venv (or run uninstall.cmd) and run install.cmd again."
+        Stop-Install ((T '.venv exists but its Python does not run. Delete the folder {0} (or run uninstall.cmd) and run install.cmd again.') -f $Venv)
     }
     if ($venvInfo.Version -lt $MinPython) {
-        Stop-Install ".venv was made with Python $($venvInfo.Version); TASlation needs $MinPython or newer. Delete $Venv and run install.cmd again."
+        Stop-Install ((T '.venv was made with Python {0}; TASlation needs {1} or newer. Delete {2} and run install.cmd again.') -f $venvInfo.Version, $MinPython, $Venv)
     }
-    Write-Ok "program files found (Python $($venvInfo.Version))"
+    Write-Ok ((T 'program files found (Python {0})') -f $venvInfo.Version)
 } else {
     $basePython = Find-BasePython
     if ($null -eq $basePython) {
         Write-Info ((T 'Python {0} or newer was not found.') -f $MinPython)
-        Write-Detail "tried 'py -3', 'python' and $PythonUserExe"
+        Write-Detail ((T 'tried ''py -3'', ''python'' and {0}') -f $PythonUserExe)
         if ($winget) { Write-Info (T 'It is installed with winget, the package manager of Windows: a Y also accepts the terms winget shows for it.') }
-        if (-not $winget) { Show-PythonWay; Stop-Install 'Python is missing.' }
+        if (-not $winget) { Show-PythonWay; Stop-Install (T 'Python is missing.') }
         $wantPython = Confirm-Choice (T 'Install Python 3.13 now (about 30 MB to download; it stays after an uninstall)?') $true
         if (-not $wantPython) {
             Show-PythonWay
@@ -1912,40 +1956,42 @@ if (Test-Path -LiteralPath $VenvPy) {
         }
         $basePython = [pscustomobject]@{ Command = @($PythonUserExe); Version = [version]'3.13'; Exe = $PythonUserExe }
     } else {
-        Write-Ok "Python $($basePython.Version) found"
-        Write-Detail "$($basePython.Command -join ' '): $($basePython.Exe)"
+        Write-Ok ((T 'Python {0} found') -f $basePython.Version)
+        Write-Detail "$($basePython.Command -join ' '): $($basePython.Exe)"  # (a command and its program: no words)
     }
 }
 
 # what is already there: the translation program and the translation model
 $pin = Read-EnginePin
 if ($null -eq $pin) {
-    Stop-Install "engine-pin.json, which names the translation program to install, is missing or cannot be read. Unpack the whole ZIP of TASlation again and run install.cmd."
+    Stop-Install (T 'engine-pin.json, which names the translation program to install, is missing or cannot be read. Unpack the whole ZIP of TASlation again and run install.cmd.')
 }
 # the build chosen in step 1 (on a driver too old for it, the translation program runs on the processor, which the
 # final check says)
 $engineVariant = $engineChoice.Variant
 $engineFiles = @(Get-EngineFiles $pin $engineVariant)
-if ($engineFiles.Count -eq 0) { Stop-Install "engine-pin.json names no $engineVariant build of the translation program. Unpack the whole ZIP of TASlation again." }
+if ($engineFiles.Count -eq 0) {
+    Stop-Install ((T 'engine-pin.json names no {0} build of the translation program. Unpack the whole ZIP of TASlation again.') -f $engineVariant)
+}
 $engineDownloadGB = [math]::Round((($engineFiles | Measure-Object -Property bytes -Sum).Sum) / 1e9, 2)
 $engine = Get-EngineState $pin $engineVariant
-$engineShown = "llama.cpp $($pin.tag), $engineVariant"
+$engineShown = "llama.cpp $($pin.tag), $engineVariant"  # (names: the release and the build)
 if ($engine.Current) {
-    Write-Ok "translation program found (llama.cpp $($engine.Tag), $($engine.Variant))"
+    Write-Ok ((T 'translation program found (llama.cpp {0}, {1})') -f $engine.Tag, $engine.Variant)
 } else {
     if ($engine.Exe) {
         Write-Info ((T 'The translation program is replaced by the one this version names ({0}).') -f $engineShown)
-        Write-Detail "the engine folder holds llama.cpp $($engine.Tag) ($($engine.Variant))"
+        Write-Detail ((T 'the engine folder holds llama.cpp {0} ({1})') -f $engine.Tag, $engine.Variant)
     }
     Write-Info ((T 'The translation program (llama.cpp''s server, MIT licence) is downloaded from llama.cpp''s releases on GitHub: {0}, about {1:N2} GB.') -f $engineShown, $engineDownloadGB)
     # a server of it that runs holds its files: one TASlation left running goes, one that TASlation uses stops the run
     if ($engine.Exe -and @(Get-FolderProcesses $EngineDir).Count -gt 0) {
         if ($DryRun) {
-            Write-Plan "stop the translation program TASlation left running ($EngineDir), or stop here while TASlation uses it"
+            Write-Plan ((T 'stop the translation program TASlation left running ({0}), or stop here while TASlation uses it') -f $EngineDir)
         } else {
             $null = Stop-LeftEngines
             if (@(Get-FolderProcesses $EngineDir).Count -gt 0) {
-                Stop-Install "the translation program in $EngineDir is running (TASlation uses it). Close TASlation and run install.cmd again."
+                Stop-Install ((T 'the translation program in {0} is running (TASlation uses it). Close TASlation and run install.cmd again.') -f $EngineDir)
             }
         }
     }
@@ -1956,7 +2002,7 @@ $modelPresent = Test-ModelFile $models.Path $model
 $wantModel = $false
 $plamoAgreedWhere = 'install'  # where the agreement to PLaMo's licence was given, as setup_models.py records it
 if ($modelPresent) {
-    Write-Ok "translation model $($model.Shown) found"
+    Write-Ok ((T 'translation model {0} found') -f $model.Shown)
 } elseif ($model.Kind -eq 'qwen') {
     $wantModel = Confirm-Choice ((T 'Download the translation model {0} for {1} now (about {2:N1} GB)?') -f $model.Shown, $language.Name, $model.GB) $true
     if (-not $wantModel) {
@@ -1985,14 +2031,15 @@ if ($modelPresent) {
     $plamoQuestion = (T 'Do you agree to the PLaMo Community License (PLaMo is then downloaded)?')
     $plamoConsent = Get-LicenceConsent $PlamoConsentVar $PlamoConsentText
     if ($plamoConsent -ne 'unset') {
-        Write-LicenceConsent $plamoQuestion $plamoConsent $PlamoConsentVar 'The PLaMo Community License' $PlamoLicenceUrls
+        $plamoLicence = (T 'The PLaMo Community License')  # (the licence's name, as the line of the agreement says it)
+        Write-LicenceConsent $plamoQuestion $plamoConsent $PlamoConsentVar $plamoLicence $PlamoLicenceUrls
         $wantModel = $DryRun -or ($plamoConsent -eq 'agreed')
         if ($plamoConsent -eq 'agreed') { $plamoAgreedWhere = $PlamoConsentVar }
     } elseif ($DryRun) {
-        Write-Info "$plamoQuestion [y/N] (dry run: would ask; counted as y)"
+        Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $plamoQuestion, '[y/N]', 'y')
         $wantModel = $true
     } elseif ($Yes) {
-        Write-Info "$plamoQuestion [y/N] (-Yes does not agree to a licence; run install.cmd and answer it yourself)"
+        Write-Info ((T '{0} [y/N] (-Yes does not agree to a licence; run install.cmd and answer it yourself)') -f $plamoQuestion)
     } else {
         $wantModel = Confirm-Choice $plamoQuestion
     }
@@ -2036,7 +2083,7 @@ if ($migrate -or $script:OneX) {
     Write-Info (T 'This cannot be undone: a TASlation updated to 2.0.0 or later cannot be put back to 1.x.')
     $moveQuestion = ((T 'Update this installation of TASlation 1.x to {0}?') -f (Get-VersionText))
     if ($DryRun) {
-        Write-Info "$moveQuestion [y/N] (dry run: would ask; counted as y)"
+        Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $moveQuestion, '[y/N]', 'y')
     } elseif (-not (Confirm-Choice $moveQuestion -PersonOnly)) {
         Stop-Declined (T 'Installation stopped: this installation of TASlation 1.x is not updated to this version.') (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
     }
@@ -2044,7 +2091,7 @@ if ($migrate -or $script:OneX) {
 # (after a yes) an Ollama that was there before 1.x's install is the person's to keep or remove
 if ($migrate -and $ollamaExe -and -not (Test-Path -LiteralPath $OllamaMarker)) {
     if (Test-Path -LiteralPath $KeptMarker) {
-        Write-Detail "Ollama stays: a person said no to its removal before ($KeptMarker)"
+        Write-Detail ((T 'Ollama stays: a person said no to its removal before ({0})') -f $KeptMarker)
     } else {
         Write-Info (T 'Ollama was on this computer before TASlation''s install, and other programs may use it.')
         Write-Info (T 'Its uninstaller (winget uninstall Ollama.Ollama) may also delete the models in Ollama''s model folder.')
@@ -2058,35 +2105,45 @@ if ($migrate -and $ollamaExe -and -not (Test-Path -LiteralPath $OllamaMarker)) {
 Write-Step (T 'Disk space')
 # the GPU build in place of the CPU build's torch; pip keeps its download in the temporary folder while it installs
 $venvGB = $SizeVenvCpu
-$venvWhat = 'program files'
+# Two parts are named as the steps that install them are titled, with those titles' texts: a key of their own would
+# differ from the title's in case alone, which installer-texts.json cannot hold (ConvertFrom-Json refuses two such
+# keys, and T finds a text whatever its case). In English the name stays in lower case, as the list has it.
+$venvWhat = (T 'Program files')
+if ($venvWhat -ceq 'Program files') { $venvWhat = 'program files' }
+$modelsWhat = (T 'Reading model and fonts')
+if ($modelsWhat -ceq 'Reading model and fonts') { $modelsWhat = 'reading model and fonts' }
 $gpuDownload = ($torchPlan.Build -eq 'cuda') -and ($torchPlan.Action -ne 'keep')
 if ($gpuDownload) {
     $venvGB = [math]::Round($SizeVenvCpu - $TorchCpuUnpackedGB + $torchPlan.Cuda.UnpackedGB, 1)
-    $venvWhat = 'program files, GPU build'
+    $venvWhat = (T 'program files, GPU build')
 }
 # the translation program unpacked (engine-pin.json's disk_bytes for the build; its downloads come beside it below:
 # the room needed while it is installed is both, an engine there being moved aside, or into .previous\engine for
 # update.cmd -Back, in this folder, where it takes no more room than now)
 $engineGB = Get-EngineDiskGB $pin $engineVariant $engineDownloadGB
+# (What: each part's name as the list below prints it, in this PC's language)
 $parts = @(
     [pscustomobject]@{ What = $venvWhat; GB = $venvGB; Where = $Venv; Present = ($torch.Kind -ne 'none' -and -not $gpuDownload); Wanted = $true },
-    [pscustomobject]@{ What = 'reading model and fonts'; GB = $SizeModels; Where = $models.Path; Present = $ocrReady; Wanted = $true },
-    [pscustomobject]@{ What = "translation program ($engineShown)"; GB = $engineGB; Where = $EngineDir; Present = $engine.Current; Wanted = $true },
-    [pscustomobject]@{ What = "translation model $($model.Shown)"; GB = $model.GB; Where = (Join-Path $models.Path $TranslatorsDir); Present = $modelPresent; Wanted = $wantModel }
+    [pscustomobject]@{ What = $modelsWhat; GB = $SizeModels; Where = $models.Path; Present = $ocrReady
+                       Wanted = $true },
+    [pscustomobject]@{ What = ((T 'translation program ({0})') -f $engineShown); GB = $engineGB; Where = $EngineDir
+                       Present = $engine.Current; Wanted = $true },
+    [pscustomobject]@{ What = ((T 'translation model {0}') -f $model.Shown); GB = $model.GB
+                       Where = (Join-Path $models.Path $TranslatorsDir); Present = $modelPresent; Wanted = $wantModel }
 )
 if ($wantPython) {
     $parts += [pscustomobject]@{ What = 'Python 3.13'; GB = $SizePython; Where = (Split-Path $PythonUserExe -Parent); Present = $false; Wanted = $true }
 }
 $total = ($parts | Measure-Object -Property GB -Sum).Sum
-Write-Info ("TASlation takes about {0:N1} GB in all:" -f $total)
+Write-Info ((T 'TASlation takes about {0:N1} GB in all:') -f $total)
 $need = @{}
 $downloadGB = 0.0
 foreach ($p in $parts) {
-    $state = 'to download'
-    if ($p.Present) { $state = 'already there' }
-    elseif (-not $p.Wanted) { $state = 'not now' }
-    Write-Info ("  {0,4:N1} GB  {1} ({2})" -f $p.GB, $p.What, $state)
-    Write-Detail "$($p.What) goes to $($p.Where)"
+    $state = (T 'to download')
+    if ($p.Present) { $state = (T 'already there') }
+    elseif (-not $p.Wanted) { $state = (T 'not now') }
+    Write-Info ('  ' + ((T '{0,4:N1} GB  {1} ({2})') -f $p.GB, $p.What, $state))
+    Write-Detail ((T '{0} goes to {1}') -f $p.What, $p.Where)
     if ($p.Wanted -and -not $p.Present) {
         $downloadGB += $p.GB
         $d = Get-DriveName $p.Where
@@ -2101,38 +2158,39 @@ if (-not $engine.Current) {
     if (-not $need.ContainsKey($d)) { $need[$d] = [pscustomobject]@{ GB = 0.0; Path = $Root } }
     $need[$d].GB += $engineDownloadGB
     $downloadGB += $engineDownloadGB - $engineGB
-    Write-Detail "its downloads wait in $(Join-Path $Root $EngineWork[0]) until they are unpacked into $(Join-Path $Root $EngineWork[1])"
+    Write-Detail ((T 'its downloads wait in {0} until they are unpacked into {1}') -f
+        (Join-Path $Root $EngineWork[0]), (Join-Path $Root $EngineWork[1]))
 }
 if ($gpuDownload) {
     $temp = [IO.Path]::GetTempPath()
     $d = Get-DriveName $temp
     if (-not $need.ContainsKey($d)) { $need[$d] = [pscustomobject]@{ GB = 0.0; Path = $temp } }
     $need[$d].GB += $torchPlan.Cuda.DownloadGB
-    Write-Detail "the GPU build's download waits in $temp while pip installs it"
+    Write-Detail ((T 'the GPU build''s download waits in {0} while pip installs it') -f $temp)
 }
 $tooFull = @()
 if ($need.Count -eq 0) {
-    Write-Ok 'nothing new to store'
+    Write-Ok (T 'nothing new to store')
 } else {
     foreach ($d in $need.Keys) {
         $free = Get-FreeGB $need[$d].Path
         if ($null -eq $free) {
-            Write-Info ("{0} about {1:N1} GB needed; free space unknown" -f $d, $need[$d].GB)
+            Write-Info ((T '{0} about {1:N1} GB needed; free space unknown') -f $d, $need[$d].GB)
         } elseif ($free -lt $need[$d].GB) {
             $tooFull += ((T '{0} has {1:N1} GB free, and this needs about {2:N1} GB there') -f $d, $free, $need[$d].GB)
         } else {
-            Write-Ok ("{0} about {1:N1} GB needed, {2:N1} GB free" -f $d, $need[$d].GB, $free)
+            Write-Ok ((T '{0} about {1:N1} GB needed, {2:N1} GB free') -f $d, $need[$d].GB, $free)
         }
     }
 }
 if ($tooFull.Count -gt 0) {
     if ($DryRun) {
-        foreach ($t in $tooFull) { Write-Plan "stop here unless a person goes on: $t" }
+        foreach ($t in $tooFull) { Write-Plan ((T 'stop here unless a person goes on: {0}') -f $t) }
     } else {
         foreach ($t in $tooFull) { Write-Host "  $t" -ForegroundColor Yellow }
         # -Yes is no answer here: a run nobody watches should not fill the disk
         if ($Yes -or -not (Confirm-Choice (T 'There is too little disk space. Go on anyway?'))) {
-            Stop-Install 'too little disk space. Free some space.'
+            Stop-Install (T 'too little disk space. Free some space.')
         }
     }
 }
@@ -2151,9 +2209,9 @@ Write-Step (T 'Program files')
 if ($wantPython) {
     $wingetArgs = $PythonWingetArgs
     if ($DryRun) {
-        Write-Plan ('winget ' + ($wingetArgs -join ' '))
+        Write-PlanCommand ('winget ' + ($wingetArgs -join ' '))
     } else {
-        Write-Info 'Installing Python 3.13.'
+        Write-Info (T 'Installing Python 3.13.')
         Invoke-Attempts {
             param($attemptNo)
             $wingetCode = Invoke-Console $winget.Source $wingetArgs
@@ -2162,43 +2220,46 @@ if ($wantPython) {
             if ($attemptNo -ge $Attempts) { Show-PythonWay }  # (the other way, before the run stops)
             return (New-Failure ((T 'Python 3.13 did not install (winget''s exit code {0})') -f $wingetCode))
         }
-        Write-Ok "Python $($basePython.Version) installed"
+        Write-Ok ((T 'Python {0} installed') -f $basePython.Version)
     }
 }
 if ($venvInfo) {
     if (-not $DryRun) { Repair-Pip }
 } elseif ($DryRun) {
-    Write-Plan "create $Venv with $($basePython.Command -join ' ') -m venv"
+    Write-Plan ((T 'create {0} with {1}') -f $Venv, (($basePython.Command -join ' ') + ' -m venv'))
 } else {
     New-Venv
 }
 $torchPlan = Get-TorchPlan $torch $gpu $FromUpdate  # (again: Repair-Pip may have made the folder anew)
 if ($torchPlan.Action -eq 'keep') {
     if ($torch.Kind -eq 'cuda') {
-        Write-Detail "CUDA build already installed (torch $($torch.Version)); kept (it also runs on the CPU)"
+        Write-Detail ((T 'CUDA build already installed (torch {0}); kept (it also runs on the CPU)') -f $torch.Version)
     } else {
-        Write-Detail "CPU build already installed (torch $($torch.Version)); kept"
+        Write-Detail ((T 'CPU build already installed (torch {0}); kept') -f $torch.Version)
     }
-    Write-Ok 'already there; kept'
+    Write-Ok (T 'already there; kept')
 } elseif ($DryRun -and $torchPlan.Build -eq 'cpu') {
-    Write-Plan ('python -m pip install --disable-pip-version-check torch --index-url ' + $TorchCpuIndex)
+    Write-PlanCommand ('python -m pip install --disable-pip-version-check torch --index-url ' + $TorchCpuIndex)
 } elseif ($DryRun) {
     $force = ''
     if ($torchPlan.Action -eq 'replace') { $force = ' --force-reinstall --no-deps' }
-    Write-Plan ("python -m pip install --disable-pip-version-check --no-cache-dir$force torch --index-url $($torchPlan.Cuda.Index)" +
-                " (driver $($torchPlan.Need) or newer), check torch.cuda on the GPU, and when it fails: python -m pip install" +
-                " --disable-pip-version-check --force-reinstall --no-deps torch --index-url $TorchCpuIndex")
+    # (the two commands as they are, the words between them in this PC's language)
+    $gpuCommand = ("python -m pip install --disable-pip-version-check --no-cache-dir$force torch" +
+                   " --index-url $($torchPlan.Cuda.Index)")
+    $cpuCommand = ('python -m pip install --disable-pip-version-check --force-reinstall --no-deps torch' +
+                   " --index-url $TorchCpuIndex")
+    Write-Plan ((T '{0} (driver {1} or newer), check torch.cuda on the GPU, and when it fails: {2}') -f $gpuCommand, $torchPlan.Need, $cpuCommand)
 } else {
     $built = Install-Torch $torchPlan
     $torch = Get-TorchBuild
-    if ($built -eq 'cuda') { Write-Ok (T 'program files ready, GPU build') } else { Write-Ok 'program files ready' }
+    if ($built -eq 'cuda') { Write-Ok (T 'program files ready, GPU build') } else { Write-Ok (T 'program files ready') }
 }
 
 # 4. TASlation -------------------------------------------------------------
 Write-Step (T 'TASlation and its parts')
 $spec = '{0}[backup]' -f $Root
 if ($DryRun) {
-    Write-Plan "python -m pip install -e `"$spec`""
+    Write-PlanCommand "python -m pip install -e `"$spec`""
 } else {
     # An older install has the headless OpenCV. windows-capture brings the other build, and the two share one cv2
     # folder: the old one goes first, so that nothing is left half overwritten.
@@ -2210,27 +2271,30 @@ if ($DryRun) {
         return (New-Failure ((T 'TASlation and its parts did not install (exit code {0})') -f $pipCode))
     }
     $r = Invoke-Captured $VenvPy @('-c', 'import taslation, os; print(os.path.dirname(taslation.__file__))')
-    if ($r.Code -ne 0) { Stop-Install ('TASlation does not import after the install: ' + ($r.Out -join ' ')) }
-    Write-Ok 'installed'
+    if ($r.Code -ne 0) {
+        # (what Python said follows as it said it)
+        Stop-Install ((T 'TASlation does not import after the install: {0}') -f ($r.Out -join ' '))
+    }
+    Write-Ok (T 'installed')
 }
 # a language chosen other than the one offered: the window starts with it (the one whose model is installed)
 if ($language.Name -ne $offeredLanguage.Name) {
     if ($DryRun) {
-        Write-Plan "keep $($language.Name) as the window's target language (ui.json)"
+        Write-Plan ((T 'keep {0} as the window''s target language (ui.json)') -f $language.Name)
     } elseif (Save-TargetLanguage (Get-StateDir) $language.Name) {
-        Write-Ok "the window will translate into $($language.Name)"
+        Write-Ok ((T 'the window will translate into {0}') -f $language.Name)
     } else {
-        Write-Warn "The window could not be told the language $($language.Name): choose it in its To: box."
+        Write-Warn ((T 'The window could not be told the language {0}: choose it in its To: box.') -f $language.Name)
     }
 }
 # the answer about looking for a new version at the start, kept where TASlation reads its settings
 if ($DryRun -and $updateAsked) {
-    Write-Plan "keep a person's answer about looking for a new version in $(Get-SettingsFile) (update_check)"
+    Write-Plan ((T 'keep a person''s answer about looking for a new version in {0} (update_check)') -f (Get-SettingsFile))
 } elseif ($updateAnswer) {
     # (not a warning: TASlation works without it, the window's default is off, and the next run asks again)
     $settingsFile = Get-SettingsFile
     if (Save-UpdateCheck $settingsFile $updateAnswer) {
-        Write-Ok "update_check = `"$updateAnswer`" kept in $settingsFile"
+        Write-Ok ((T 'update_check = "{0}" kept in {1}') -f $updateAnswer, $settingsFile)
     } else {
         Write-Info (T 'The answer about looking for a new version could not be kept in taslation.toml: Tools > System... in TASlation can set it.')
     }
@@ -2243,16 +2307,17 @@ $setupArgs = @('-u', $setup, '--agreed', '--brief', '--font', '--fonts')
 if ($ocrReady) { $setupArgs += '--skip-ocr' }
 if ($pageReady) { $setupArgs += '--skip-page-models' }
 if ($DryRun) {
-    Write-Plan ('python ' + ($setupArgs -join ' '))
+    Write-PlanCommand ('python ' + ($setupArgs -join ' '))
 } else {
-    # (what setup_models.py downloaded stays as .part files, and its next attempt goes on from there)
+    # (what setup_models.py downloaded stays as .part files, and its next attempt goes on from there; what it prints
+    # reaches the console as it prints it, in English: its --brief lines)
     Invoke-Attempts {
         $setupCode = Invoke-Console $VenvPy $setupArgs
         if ($setupCode -eq 0) { return $null }
         if ($setupCode -eq $RefusedCode) { return (New-Failure (T 'the reading model or the fonts did not download') -Refused) }
         return (New-Failure ((T 'the reading model or the fonts did not download (exit code {0})') -f $setupCode))
     }
-    Write-Ok 'reading model and fonts ready'
+    Write-Ok (T 'reading model and fonts ready')
 }
 
 # 6. the translation program and the translation model, then the move from 1.x ------------------------------------
@@ -2267,9 +2332,9 @@ if ($FromUpdate -and (Test-Path -LiteralPath $PreviousNote) -and -not (Test-Path
     $engineArgs += @('--engine-keep', $PreviousEngine)
 }
 if ($engine.Current) {
-    Write-Ok "translation program already there (llama.cpp $($engine.Tag), $($engine.Variant))"
+    Write-Ok ((T 'translation program already there (llama.cpp {0}, {1})') -f $engine.Tag, $engine.Variant)
 } elseif ($DryRun) {
-    Write-Plan ('python ' + ($engineArgs -join ' '))
+    Write-PlanCommand ('python ' + ($engineArgs -join ' '))
 } else {
     Invoke-Attempts {
         $setupCode = Invoke-Console $VenvPy $engineArgs
@@ -2278,7 +2343,7 @@ if ($engine.Current) {
         if ($setupCode -eq $RefusedCode) { return (New-Failure (T 'the translation program did not download') -Refused) }
         return (New-Failure ((T 'the translation program did not install (exit code {0})') -f $setupCode))
     }
-    Write-Ok "translation program ready ($engineShown)"
+    Write-Ok ((T 'translation program ready ({0})') -f $engineShown)
 }
 # setup_models.py --translator-for: the model's file, checked against its size and SHA-256, in models\translators; it
 # writes down that TASlation installed it (so that only it is ever removed again). A no to the model or its licence
@@ -2286,9 +2351,9 @@ if ($engine.Current) {
 $translatorArgs = @('-u', $setup, '--translator-for', $language.Name, '--brief', '--keep-partial')
 if ($model.Kind -eq 'plamo') { $translatorArgs += @('--plamo-agreed', $plamoAgreedWhere) }
 if ($modelPresent) {
-    Write-Ok "$($model.Shown) is already there"
+    Write-Ok ((T '{0} is already there') -f $model.Shown)
 } elseif ($wantModel -and $DryRun) {
-    Write-Plan ('python ' + ($translatorArgs -join ' '))
+    Write-PlanCommand ('python ' + ($translatorArgs -join ' '))
 } elseif ($wantModel) {
     Invoke-Attempts {
         $setupCode = Invoke-Console $VenvPy $translatorArgs
@@ -2297,22 +2362,27 @@ if ($modelPresent) {
         if ($setupCode -eq $RefusedCode) { return (New-Failure (T 'the translation model did not install') -Refused) }
         return (New-Failure ((T 'the translation model did not install (exit code {0})') -f $setupCode))
     }
-    Write-Ok "$($model.Shown) installed"
+    Write-Ok ((T '{0} installed') -f $model.Shown)
 }
-Write-Detail "translation model $($model.Name) for $($language.Name) (the language from $($language.Source))"
+# (where the language came from, as Get-TargetLanguage and Select-TargetLanguage name it, in this PC's language;
+# taslation.toml is a file's name)
+$languageFrom = @{ 'the window' = (T 'the window'); 'this PC' = (T 'this PC'); 'built-in' = (T 'built-in')
+                   'your answer' = (T 'your answer') }[$language.Source]
+if (-not $languageFrom) { $languageFrom = $language.Source }
+Write-Detail ((T 'translation model {0} for {1} (the language from {2})') -f $model.Name, $language.Name, $languageFrom)
 # TASlation 1.x's Ollama, its models and its settings, once the new translation program and model are in place
 if ($migrate) { Invoke-Migration $ollamaExe $oldModels $removeOllama $keepOllama }
 # ... and the files of 1.x that its update kept in .previous: no version from 2.0.0 on goes back to them (update.ps1
 # -Back refuses), so they go once the move is made (a few MB; a .previous that stays is refused all the same)
 if ($script:OneX) {
     if ($DryRun) {
-        Write-Plan "delete $Previous (the files of TASlation $($script:OneX.Version), which do not go back)"
+        Write-Plan ((T 'delete {0} (the files of TASlation {1}, which do not go back)') -f $Previous, $script:OneX.Version)
     } else {
         try {
             Remove-Item -LiteralPath $Previous -Recurse -Force -ErrorAction Stop
             Write-Ok ((T 'deleted the files of TASlation {0} kept in .previous: a TASlation updated to 2.0.0 does not go back to 1.x') -f $script:OneX.Version)
         } catch {
-            Write-Detail "$Previous was not deleted: $($_.Exception.Message)"
+            Write-Detail ((T '{0} was not deleted: {1}') -f $Previous, $_.Exception.Message)
         }
     }
 }
@@ -2321,14 +2391,15 @@ if ($script:OneX) {
 Write-Step (T 'Final check')
 $canTranslate = $false
 if ($DryRun) {
-    Write-Plan 'run .venv\Scripts\python -m taslation doctor (it starts the translation program for its check, and stops it again)'
+    Write-Plan ((T 'run {0} (it starts the translation program for its check, and stops it again)') -f '.venv\Scripts\python -m taslation doctor')
 } else {
     $r = Invoke-Captured $VenvPy @('-m', 'taslation', 'doctor')
     $canTranslate = ($r.Code -eq 0)
     if ($canTranslate) {
-        Write-Ok 'ready'
+        Write-Ok (T 'ready')
     } else {
-        # doctor's lines on what is missing (taslation/cli.py: ENGINE_MISSING, MODEL_MISSING_HOW, "it did not start")
+        # doctor's lines on what is missing (taslation/cli.py: ENGINE_MISSING, MODEL_MISSING_HOW, "it did not start"),
+        # shown as the program prints them (in English: the patterns match its own words)
         $missing = @($r.Out | Where-Object { $_ -cmatch 'MISSING|NOT INSTALLED|it did not start:|Translation program: error' })
         if ($missing.Count -eq 0) { $missing = $r.Out }  # a crash: the details are all there is
         Write-Info (T 'Not ready yet:')
@@ -2347,6 +2418,7 @@ if ($DryRun) {
         elseif ($builtVariant -eq $engineChoice.Variant -and $engineChoice.Maker) { $driverOf = $engineChoice.Maker }
         Write-Host ''
         Write-Host ('  ' + (T 'The translation program could not use the GPU:')) -ForegroundColor Yellow
+        # (the error line as the translation program gave it)
         Write-Host ('    ' + ($gpuLine.Trim() -replace '^the GPU could not be used:\s*', '')) -ForegroundColor Yellow
         Write-Host ('  ' + ((T 'The {0} graphics driver may be too old for it. Until then TASlation translates on the processor, which is slower.') -f $driverOf)) -ForegroundColor Yellow
         Write-Host ('  ' + ((T 'Updating the {0} graphics driver lets it use the GPU; run install.cmd again afterwards to check.') -f $driverOf)) -ForegroundColor Yellow
@@ -2354,9 +2426,9 @@ if ($DryRun) {
 }
 $hasShortcut = (Get-ShortcutTarget) -ieq $VenvPyw
 if ($hasShortcut) {
-    Write-Ok 'Start-menu shortcut already there'
+    Write-Ok (T 'Start-menu shortcut already there')
 } elseif ($DryRun) {
-    Write-Plan "create the Start-menu shortcut $ShortcutPath"
+    Write-Plan ((T 'create the Start-menu shortcut {0}') -f $ShortcutPath)
     $hasShortcut = $true
 } else {
     try {
@@ -2366,12 +2438,12 @@ if ($hasShortcut) {
         $lnk.Arguments = '-m taslation gui'
         $lnk.WorkingDirectory = $Root
         $lnk.IconLocation = "$Icon,0"
-        $lnk.Description = 'TASlation: offline manga translation for books you own'
+        $lnk.Description = 'TASlation: offline manga translation for books you own'  # (the shortcut's own, in English)
         $lnk.Save()
         $hasShortcut = $true
-        Write-Ok 'Start-menu shortcut made'
+        Write-Ok (T 'Start-menu shortcut made')
     } catch {
-        Write-Warn "The Start-menu shortcut could not be made ($_): run install.cmd again."
+        Write-Warn ((T 'The Start-menu shortcut could not be made ({0}): run install.cmd again.') -f "$_")
     }
 }
 
@@ -2382,18 +2454,18 @@ if ($hasShortcut) {
 $notReady = (T 'TASlation cannot translate yet: run install.cmd again.')
 Write-Host ''
 if ($DryRun) {
-    Write-Host 'Dry run finished; nothing was changed.' -ForegroundColor Cyan
+    Write-Host (T 'Dry run finished; nothing was changed.') -ForegroundColor Cyan
 } elseif ($canTranslate) {
     Write-Host (T 'TASlation is installed.') -ForegroundColor Cyan
 } else {
     Write-Host $notReady -ForegroundColor Yellow
 }
-Write-Host "  Version: $(Get-VersionLine)"
+Write-Host ('  ' + ((T 'Version: {0}') -f (Get-VersionLine)))
 if ($hasShortcut) { Write-Host ('  ' + (T 'To start it: open the Start menu and choose TASlation.')) }
 Write-Host ('  ' + (T 'To remove it: run uninstall.cmd.'))
 if ($script:Warnings.Count -gt 0) {
     Write-Host ''
-    Write-Host "$($script:Warnings.Count) warning(s):" -ForegroundColor Yellow
+    Write-Host ((T '{0} warning(s):') -f $script:Warnings.Count) -ForegroundColor Yellow
     foreach ($w in $script:Warnings) { Write-Host "  - $w" -ForegroundColor Yellow }
     if (-not $DryRun -and -not $canTranslate) {
         Write-Host ''

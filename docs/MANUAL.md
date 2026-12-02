@@ -774,8 +774,8 @@ You only need to install the one your target language needs. install.cmd asks fo
 Answer with a number from the list or with the English name (a language not in the list can also be chosen by name, if PLaMo or Qwen can write it). Enter means
 the language last chosen in TASlation, otherwise the language that matches this PC's display language, otherwise English. If `taslation.toml` has `target_language`,
 that is used without asking. If you choose a language other than the one shown, TASlation also starts with that language (it is written to `ui.json`).
-install.cmd's questions are shown in Japanese if Windows' display language is Japanese (the translations are in `installer-texts.json`, and other languages can be added;
-a language without a translation gets English).
+What install.cmd, update.cmd and uninstall.cmd show, their questions included, is in Japanese if Windows' display language is Japanese (the translations are in `installer-texts.json`, and other languages can be added;
+a language without a translation gets English). Commands, paths and names stay as they are, and so do the lines that the programs they run print themselves, such as a download's progress.
 When you choose a language in the left pane that needs the other model, TASlation asks once whether to download that model (showing its size) and to remove the one no longer needed (showing the room it frees).
 TASlation installs only one translation model at a time, and every file in `models\translators` is its own. The first time PLaMo is installed, it first asks for your agreement to its licence (the PLaMo Community License as revised on November 9, 2026;
 the main points are in `docs/THIRD_PARTY.md`). A PLaMo installed after agreeing to the earlier text goes on working as it is; agreement to the revised text is asked the next time PLaMo is installed.

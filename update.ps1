@@ -58,8 +58,13 @@ the sizes of the downloads for this computer. -Back never puts a version below
 2.0.0 back over 2.0.0 or later; between versions of 2.x it works as above.
 (An installation of 1.x runs 1.x's own update.ps1, which copies the new files
 and then runs the new install.ps1: that one asks there, and a stop of it before
-anything is changed puts the files of 1.x back.) The questions and lines of
-this are in this PC's display language where installer-texts.json has them.
+anything is changed puts the files of 1.x back.)
+What this script says, its questions and its lines, is in this PC's display
+language where installer-texts.json has it (English otherwise). What it shows
+of check_update.py stays as that program and GitHub give it: the changes
+listed (CHANGELOG.md's entries, in English), why GitHub could not be asked and
+the download's own lines (its progress, its tries); the commands a dry run
+names, the paths and the version numbers stay as they are.
 
 .PARAMETER From
 The new copy: a .zip file or a folder. Without it (and without -Download) the
@@ -123,6 +128,7 @@ $Root = $PSScriptRoot
 $Venv = Join-Path $Root '.venv'
 $VenvPy = Join-Path $Venv 'Scripts\python.exe'
 $VenvPyw = Join-Path $Venv 'Scripts\pythonw.exe'
+$StartCommand = '.venv\Scripts\pythonw.exe -m taslation gui'  # TASlation started again, as a dry run names it
 $CheckScript = Join-Path $Root 'check_update.py'
 $Interactive = (-not [Console]::IsInputRedirected) -and [Environment]::UserInteractive
 # Never copied over (at the top of the folder): the person's settings, what install.ps1 made (the program files, the
@@ -151,8 +157,8 @@ $Downloads = Join-Path $env:USERPROFILE 'Downloads'
 # so an installation of an earlier version updated to it never goes back (a person's choice before the update, and
 # -Back refuses it afterwards: Test-NoWayBack).
 $NoWayBackFrom = [version]'2.0.0'
-# The texts of that in this PC's language, as install.ps1 has its own (T): the English text, then its translation by
-# TASlation's language code. The file is this folder's, the version installed now.
+# The texts this script prints, in this PC's language, as install.ps1 has its own (T): the English text, then its
+# translation by TASlation's language code. The file is this folder's, the version installed now.
 $TextsFile = Join-Path $Root 'installer-texts.json'
 $script:Texts = $null
 $script:TextLanguage = ''
@@ -160,12 +166,14 @@ $script:Temp = $null
 $script:DownloadDir = $null
 $script:KeepDownload = $false
 
+# The output helpers: *Text* comes through T already (the caller's), and their own words go through T too.
 function Write-Step([string]$Text) { Write-Host ''; Write-Host $Text -ForegroundColor Cyan }
-function Write-Ok([string]$Text) { Write-Host "  ok: $Text" -ForegroundColor Green }
+function Write-Ok([string]$Text) { Write-Host "  $(T 'ok'): $Text" -ForegroundColor Green }
 function Write-Info([string]$Text) { Write-Host "  $Text" }
-function Write-Plan([string]$Text) { Write-Host "  dry run, would: $Text" -ForegroundColor DarkYellow }
+# (Every plan of this script says in words what it would do: a command or a path in it is a value of its text.)
+function Write-Plan([string]$Text) { Write-Host "  $(T 'dry run, would'): $Text" -ForegroundColor DarkYellow }
 
-# ---- This PC's display language: the same lines in install.ps1 and update.ps1 (the tests compare them).
+# ---- This PC's display language: the same lines in install.ps1, update.ps1 and uninstall.ps1 (the tests compare them).
 # Windows' display language for this user, as 'ja-JP', read from Windows and not from this PowerShell: Windows
 # PowerShell 5.1, which install.cmd, update.cmd and uninstall.cmd start, may run in English on a Windows shown in
 # another language (seen on a Japanese Windows 11 with a UTF-8 console: Get-UICulture, .NET's CurrentUICulture and
@@ -272,30 +280,34 @@ function Exit-Update([int]$Code) {
     }
     if ($env:TASLATION_UPDATE_PAUSE -eq '1' -and $Interactive -and -not $Yes) {
         Write-Host ''
-        [void](Read-Host 'Press Enter to close this window')
+        [void](Read-Host (T 'Press Enter to close this window'))
     }
     exit $Code
 }
 
 function Stop-Update([string]$Text) {
-    Write-Host "  error: $Text" -ForegroundColor Red
+    Write-Host "  $(T 'error'): $Text" -ForegroundColor Red
     Write-Host ''
-    Write-Host 'Nothing was changed.'
+    Write-Host (T 'Nothing was changed.')
     Exit-Update 1
 }
 
-# Asks a yes/no question; -Yes and a dry run answer it without a prompt, a run without a console answers no. With
-# -PersonOnly only a person answers it: -Yes answers no.
+# Asks a yes/no question (*Question* comes through T already); -Yes and a dry run answer it without a prompt, a run
+# without a console answers no. With -PersonOnly only a person answers it: -Yes answers no. The answers (y, n), the
+# hint ([y/N], [Y/n]) and -Yes stay as they are in every language.
 function Confirm-Choice([string]$Question, [bool]$DefaultYes = $false, [switch]$PersonOnly) {
     $hint = '[y/N]'
     if ($DefaultYes) { $hint = '[Y/n]' }
     if ($Yes -and $PersonOnly) {
-        Write-Info "$Question $hint n (-Yes does not answer this: only a person does)"
+        Write-Info ((T '{0} {1} n (-Yes does not answer this: only a person does)') -f $Question, $hint)
         return $false
     }
-    if ($Yes) { Write-Info "$Question $hint y (-Yes)"; return $true }
-    if ($DryRun) { Write-Info "$Question $hint (dry run: would ask; counted as y)"; return $true }
-    if (-not $Interactive) { Write-Info "$Question $hint n (no console to ask)"; return $false }
+    if ($Yes) { Write-Info ((T '{0} {1} y (-Yes)') -f $Question, $hint); return $true }
+    if ($DryRun) {
+        Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $Question, $hint, 'y')
+        return $true
+    }
+    if (-not $Interactive) { Write-Info ((T '{0} {1} n (no console to ask)') -f $Question, $hint); return $false }
     $answer = Read-Host "  $Question $hint"
     # also what a Japanese input method gives: full-width y and yes, hai
     $words = 'y|yes|\uFF59|\uFF59\uFF45\uFF53|\u306F\u3044'
@@ -356,7 +368,10 @@ function Get-VersionLine([string]$Folder) {
     if (-not $version) { $version = '?' }
     $newest = Get-ChildItem -LiteralPath (Join-Path $Folder 'taslation') -Filter '*.py' -File -Recurse -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($newest) { return [pscustomobject]@{ Text = ('{0}, files dated {1}' -f $version, $newest.LastWriteTime.ToString('yyyy-MM-dd')); Date = $newest.LastWriteTime; Version = $version } }
+    if ($newest) {
+        $text = ((T '{0}, files dated {1}') -f $version, $newest.LastWriteTime.ToString('yyyy-MM-dd'))
+        return [pscustomobject]@{ Text = $text; Date = $newest.LastWriteTime; Version = $version }
+    }
     return [pscustomobject]@{ Text = $version; Date = $null; Version = $version }
 }
 
@@ -375,15 +390,17 @@ function Get-Source {
     $offered = $null
     if ($Interactive -and -not $Yes) { $offered = Find-DownloadedZip }
     if ($Yes -or $DryRun -or -not $Interactive) {
-        Write-Info 'Give the new copy with -From <the ZIP or folder>, or -Download for the newest version on GitHub, or run update.cmd and answer its questions.'
+        Write-Info (T 'Give the new copy with -From <the ZIP or folder>, or -Download for the newest version on GitHub, or run update.cmd and answer its questions.')
         Exit-Update 1
     }
-    $question = 'Where is the new TASlation? A ZIP file or its folder (drag it here)'
-    if ($offered) { $question += "; Enter: $offered" }
+    $question = (T 'Where is the new TASlation? A ZIP file or its folder (drag it here)')
+    if ($offered) {
+        $question = ((T 'Where is the new TASlation? A ZIP file or its folder (drag it here); Enter: {0}') -f $offered)
+    }
     $answer = Read-Host "  $question"
     $answer = "$answer".Trim().Trim('"').Trim()
     if (-not $answer -and $offered) { return $offered }
-    if (-not $answer) { Stop-Update 'no new copy given.' }
+    if (-not $answer) { Stop-Update (T 'no new copy given.') }
     return $answer
 }
 
@@ -415,10 +432,12 @@ function Get-Running {
 function Wait-ForTaslation([int]$Id) {
     $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
     if ($null -eq $p) { return }
-    Write-Info "Waiting for TASlation (process $Id) to close ..."
+    Write-Info ((T 'Waiting for TASlation (process {0}) to close ...') -f $Id)
     $done = $true
     try { $done = $p.WaitForExit($WaitForS * 1000) } catch { $done = $true }
-    if (-not $done) { Stop-Update "TASlation (process $Id) did not close within $WaitForS seconds. Close it and run update.cmd again." }
+    if (-not $done) {
+        Stop-Update ((T 'TASlation (process {0}) did not close within {1} seconds. Close it and run update.cmd again.') -f $Id, $WaitForS)
+    }
 }
 
 # Whether the program files' Python runs: check_update.py needs it.
@@ -438,7 +457,9 @@ function Test-VenvPython {
     return $ok
 }
 
-# What check_update.py says of the newest version on GitHub (its one line of JSON); $null when it gave none.
+# What check_update.py says of the newest version on GitHub (its one line of JSON); $null when it gave none. Nothing it
+# prints is shown as it is: its other lines are dropped, and of the answer the version, its date, the changes and the
+# reason are shown in the lines of Get-FromGitHub (the changes and the reason in English, as it gives them).
 function Invoke-Check {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -454,8 +475,9 @@ function Invoke-Check {
     try { return ($line | ConvertFrom-Json) } catch { return $null }
 }
 
-# The ZIP of *Target* downloaded by check_update.py into a temporary folder of its own (its progress on the console);
-# $null when it did not come.
+# The ZIP of *Target* downloaded by check_update.py into a temporary folder of its own; $null when it did not come.
+# Its own lines (stderr: that it downloads, its progress, its tries, why it did not come) reach the console as it
+# writes them, in English; the path it prints at its end is not shown.
 function Invoke-Download([string]$Target) {
     $script:DownloadDir = Join-Path ([IO.Path]::GetTempPath()) ('taslation-download-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $null = New-Item -ItemType Directory -Path $script:DownloadDir -Force
@@ -466,7 +488,7 @@ function Invoke-Download([string]$Target) {
         $null = & $VenvPy -I $CheckScript download --version $Target --to $script:DownloadDir
         $code = $LASTEXITCODE
     } catch {
-        Write-Info "check_update.py did not run: $($_.Exception.Message)"
+        Write-Info ((T 'check_update.py did not run: {0}') -f $_.Exception.Message)
     } finally {
         $ErrorActionPreference = $old
     }
@@ -478,67 +500,94 @@ function Invoke-Download([string]$Target) {
 # The newest version on GitHub (or -Version), agreed to and downloaded: the ZIP's path. $script:Announced is the
 # version it must hold.
 function Get-FromGitHub {
-    if ($IsClone) { Stop-Update 'this folder is a git clone: update it with git (git pull), not from GitHub''s ZIP.' }
+    if ($IsClone) {
+        Stop-Update (T 'this folder is a git clone: update it with git (git pull), not from GitHub''s ZIP.')
+    }
     $nowText = Get-VersionText $Root
     $now = ConvertTo-Version $nowText
-    if ($null -eq $now) { Stop-Update "the version of this TASlation could not be read from pyproject.toml ($nowText)." }
+    if ($null -eq $now) {
+        Stop-Update ((T 'the version of this TASlation could not be read from pyproject.toml ({0}).') -f $nowText)
+    }
     if ($DryRun) {
+        # (the commands as a real run would run them, with a value in words for what is known only then)
+        $check = '.venv\Scripts\python.exe -I check_update.py check'
+        $download = ('.venv\Scripts\python.exe -I check_update.py download --version {0} --to {1}' -f
+            (T '<that version>'), (T '<that folder>'))
         if ($Version) {
-            Write-Plan "take version $Version, without asking GitHub which is the newest (only if it is newer than $nowText)"
+            Write-Plan ((T 'take version {0}, without asking GitHub which is the newest (only if it is newer than {1})') -f $Version, $nowText)
         } else {
-            Write-Plan "ask GitHub for the newest version: .venv\Scripts\python.exe -I check_update.py check (one small file, CHANGELOG.md)"
-            Write-Plan 'show both versions and what changed'
+            Write-Plan ((T 'ask GitHub for the newest version: {0} (one small file, CHANGELOG.md)') -f $check)
+            Write-Plan (T 'show both versions and what changed')
         }
-        if (-not $Confirmed) { Write-Plan "ask: Update this TASlation from $nowText to <that version>?" }
-        Write-Plan 'download its ZIP into a temporary folder: .venv\Scripts\python.exe -I check_update.py download --version <that version> --to <that folder>'
-        Write-Plan 'check that the ZIP holds that version, then update from it as with -From:'
-        Write-Plan 'keep the files the update replaces or deletes in .previous, with a note of this version (update.cmd -Back)'
-        Write-Plan 'copy the new files over these and run install.ps1'
-        if ($Restart) { Write-Plan "start TASlation again when the installation got to its end: .venv\Scripts\pythonw.exe -m taslation gui" }
+        if (-not $Confirmed) {
+            Write-Plan ((T 'ask: Update this TASlation from {0} to {1}?') -f $nowText, (T '<that version>'))
+        }
+        Write-Plan ((T 'download its ZIP into a temporary folder: {0}') -f $download)
+        Write-Plan (T 'check that the ZIP holds that version, then update from it as with -From:')
+        Write-Plan (T 'keep the files the update replaces or deletes in .previous, with a note of this version (update.cmd -Back)')
+        Write-Plan (T 'copy the new files over these and run install.ps1')
+        if ($Restart) {
+            Write-Plan ((T 'start TASlation again when the installation got to its end: {0}') -f $StartCommand)
+        }
         Write-Host ''
-        Write-Host 'Dry run finished; nothing was changed.' -ForegroundColor Cyan
+        Write-Host (T 'Dry run finished; nothing was changed.') -ForegroundColor Cyan
         Exit-Update 0
     }
-    if (-not (Test-Path -LiteralPath $CheckScript)) { Stop-Update 'check_update.py is not in this folder. Download the ZIP yourself and give it to update.cmd.' }
-    if (-not (Test-VenvPython)) { Stop-Update 'looking on GitHub needs the program files'' Python (.venv\Scripts\python.exe), which does not run here. Download the ZIP yourself and give it to update.cmd.' }
+    if (-not (Test-Path -LiteralPath $CheckScript)) {
+        Stop-Update (T 'check_update.py is not in this folder. Download the ZIP yourself and give it to update.cmd.')
+    }
+    if (-not (Test-VenvPython)) {
+        Stop-Update (T 'looking on GitHub needs the program files'' Python (.venv\Scripts\python.exe), which does not run here. Download the ZIP yourself and give it to update.cmd.')
+    }
     $target = $Version
     $asked = $false
     if (-not $target) {
-        Write-Info 'Asking GitHub for the newest version (one small file) ...'
+        Write-Info (T 'Asking GitHub for the newest version (one small file) ...')
         $answer = Invoke-Check
-        if ($null -eq $answer) { Stop-Update 'check_update.py gave no answer. Download the ZIP yourself and give it to update.cmd.' }
-        if ("$($answer.result)" -eq 'could not ask') {
-            Stop-Update "GitHub could not be asked: $($answer.reason) Download the ZIP yourself and give it to update.cmd."
+        if ($null -eq $answer) {
+            Stop-Update (T 'check_update.py gave no answer. Download the ZIP yourself and give it to update.cmd.')
         }
-        Write-Info "this one:   $nowText"
-        Write-Info "the newest: $($answer.newest), of $($answer.date)"
+        if ("$($answer.result)" -eq 'could not ask') {
+            # (the reason is check_update.py's own sentence, in English)
+            Stop-Update ((T 'GitHub could not be asked: {0} Download the ZIP yourself and give it to update.cmd.') -f $answer.reason)
+        }
+        # (each language lines up its own labels)
+        Write-Info ((T 'this one:   {0}') -f $nowText)
+        Write-Info ((T 'the newest: {0}, of {1}') -f $answer.newest, $answer.date)
         if ("$($answer.result)" -ne 'newer') {
             Write-Host ''
-            Write-Host 'This TASlation is the newest version. Nothing was changed.' -ForegroundColor Cyan
+            Write-Host (T 'This TASlation is the newest version. Nothing was changed.') -ForegroundColor Cyan
             Exit-Update 0
         }
-        Write-Info 'What changed since this one:'
+        Write-Info (T 'What changed since this one:')
+        # (the changelog's entries as GitHub has them, in English)
         foreach ($line in ("$($answer.changes)" -split "`n")) { Write-Host "    $line" }
         $target = "$($answer.newest)"
-        if (-not $Confirmed -and -not (Confirm-Choice "Update this TASlation from $nowText to ${target}?" $true)) {
+        if (-not $Confirmed -and
+            -not (Confirm-Choice ((T 'Update this TASlation from {0} to {1}?') -f $nowText, $target) $true)) {
             Write-Host ''
-            Write-Host 'Nothing was changed.'
+            Write-Host (T 'Nothing was changed.')
             Exit-Update 1
         }
         $asked = $true
     }
     $next = ConvertTo-Version $target
-    if ($null -eq $next) { Stop-Update "$target is no version number (X.Y.Z)." }
-    if ($next -le $now) { Stop-Update "TASlation $target is not newer than this one ($nowText): there is nothing to update." }
-    if (-not $asked -and -not $Confirmed -and -not (Confirm-Choice "Update this TASlation from $nowText to ${target}?" $true)) {
+    if ($null -eq $next) { Stop-Update ((T '{0} is no version number (X.Y.Z).') -f $target) }
+    if ($next -le $now) {
+        Stop-Update ((T 'TASlation {0} is not newer than this one ({1}): there is nothing to update.') -f $target, $nowText)
+    }
+    if (-not $asked -and -not $Confirmed -and
+        -not (Confirm-Choice ((T 'Update this TASlation from {0} to {1}?') -f $nowText, $target) $true)) {
         Write-Host ''
-        Write-Host 'Nothing was changed.'
+        Write-Host (T 'Nothing was changed.')
         Exit-Update 1
     }
-    Write-Step "Downloading TASlation $target from GitHub"
+    Write-Step ((T 'Downloading TASlation {0} from GitHub') -f $target)
     $zip = Invoke-Download $target
-    if (-not $zip) { Stop-Update 'the ZIP did not download (what went wrong is said above). Download it yourself and give it to update.cmd.' }
-    Write-Ok 'downloaded'
+    if (-not $zip) {
+        Stop-Update (T 'the ZIP did not download (what went wrong is said above). Download it yourself and give it to update.cmd.')
+    }
+    Write-Ok (T 'downloaded')
     $script:Announced = $target
     return $zip
 }
@@ -563,8 +612,9 @@ function Save-Previous([string[]]$Replaced, [string[]]$Added, $Now, [string]$Nex
         Copy-Item -LiteralPath (Join-Path $Root $rel) -Destination $target -Force
     }
     $when = Get-Date -Format 'yyyy-MM-dd HH:mm'
-    $lines = @("TASlation $($Now.Text), kept on $when before the update to $NextVersion.",
-               'update.cmd -Back puts these files back and deletes the files that update added.',
+    # the first two lines for a person, in this PC's language; the lines after them for Read-PreviousNote, as they are
+    $lines = @(((T 'TASlation {0}, kept on {1} before the update to {2}.') -f $Now.Text, $when, $NextVersion),
+               (T 'update.cmd -Back puts these files back and deletes the files that update added.'),
                "version: $($Now.Version)", "kept: $when", "to: $NextVersion")
     foreach ($rel in $Added) { $lines += "added: $rel" }
     Set-Content -LiteralPath $PreviousNote -Value $lines -Encoding UTF8
@@ -594,9 +644,9 @@ function Write-GoBack {
     if ($null -eq $note) { return }
     if (Test-NoWayBack $note.Version (Get-VersionText $Root)) { return }
     Write-Host ''
-    Write-Host "To go back to TASlation $($note.Version), close this window and run this in a Command Prompt:"
+    Write-Host ((T 'To go back to TASlation {0}, close this window and run this in a Command Prompt:') -f $note.Version)
     Write-Host "  `"$(Join-Path $Root 'update.cmd')`" -Back"
-    Write-Host 'It puts back the program files kept in the folder .previous.'
+    Write-Host (T 'It puts back the program files kept in the folder .previous.')
 }
 
 # Folders that held only files now deleted (and Python's cache of them) removed, up to this folder.
@@ -617,10 +667,10 @@ function Remove-EmptyFolders([string[]]$Rels) {
 
 # TASlation started as its Start-menu shortcut starts it; whether it did not end at once with an error.
 function Start-Taslation {
-    Write-Step 'Starting TASlation again'
-    if ($DryRun) { Write-Plan '.venv\Scripts\pythonw.exe -m taslation gui, in this folder'; return $true }
+    Write-Step (T 'Starting TASlation again')
+    if ($DryRun) { Write-Plan ((T '{0}, in this folder') -f $StartCommand); return $true }
     if (-not (Test-Path -LiteralPath $VenvPyw)) {
-        Write-Host '  TASlation could not be started: .venv\Scripts\pythonw.exe is not there.' -ForegroundColor Red
+        Write-Host ('  ' + (T 'TASlation could not be started: .venv\Scripts\pythonw.exe is not there.')) -ForegroundColor Red
         return $false
     }
     # started without the update's own variables (install.ps1's TASLATION_UPDATING, update.cmd's pause), as its
@@ -634,16 +684,16 @@ function Start-Taslation {
         $p = Start-Process -FilePath $VenvPyw -ArgumentList '-m taslation gui' -WorkingDirectory $Root -PassThru
         $null = $p.Handle
     } catch {
-        Write-Host "  TASlation could not be started: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host ('  ' + ((T 'TASlation could not be started: {0}') -f $_.Exception.Message)) -ForegroundColor Red
         return $false
     } finally {
         foreach ($name in $UpdateVariables) { [Environment]::SetEnvironmentVariable($name, $own[$name], 'Process') }
     }
     if ($p.WaitForExit($StartWatchS * 1000) -and $p.ExitCode -ne 0) {
-        Write-Host "  TASlation did not start: it ended at once (exit code $($p.ExitCode))." -ForegroundColor Red
+        Write-Host ('  ' + ((T 'TASlation did not start: it ended at once (exit code {0}).') -f $p.ExitCode)) -ForegroundColor Red
         return $false
     }
-    Write-Ok 'TASlation started'
+    Write-Ok (T 'TASlation started')
     return $true
 }
 
@@ -651,35 +701,42 @@ function Start-Taslation {
 # translated through Ollama, whose models of TASlation the update to 2.0.0 removes, so it could not translate any more;
 # its files stay in .previous only until that installation removes them (or after a stop of it, until the next run).
 function Invoke-Back {
-    Write-Step 'Going back to the earlier version'
-    if ($IsClone) { Stop-Update 'this folder is a git clone: go back to an earlier version with git (git checkout), not with -Back.' }
+    Write-Step (T 'Going back to the earlier version')
+    if ($IsClone) {
+        Stop-Update (T 'this folder is a git clone: go back to an earlier version with git (git checkout), not with -Back.')
+    }
     $note = Read-PreviousNote
-    if ($null -eq $note) { Stop-Update 'no earlier version is kept here (no .previous folder from an update): there is nothing to go back to.' }
+    if ($null -eq $note) {
+        Stop-Update (T 'no earlier version is kept here (no .previous folder from an update): there is nothing to go back to.')
+    }
     $now = Get-VersionLine $Root
     if (Test-NoWayBack $note.Version $now.Version) {
         Stop-Update ((T 'TASlation {0} is not put back: it translated through Ollama, and the update to 2.0.0 removes TASlation''s models from Ollama, so it could not translate any more.') -f $note.Version)
     }
     $kept = Get-Files $PreviousFiles
     $added = @($note.Added | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf } | Sort-Object)
-    Write-Info "this one: $($now.Text)"
-    Write-Info "kept:     $($note.Version), kept on $($note.Kept) before the update to $($note.To)"
-    Write-Info ("{0} files to put back; {1} files that update added to delete." -f $kept.Count, $added.Count)
+    # (each language lines up its own labels)
+    Write-Info ((T 'this one: {0}') -f $now.Text)
+    Write-Info ((T 'kept:     {0}, kept on {1} before the update to {2}') -f $note.Version, $note.Kept, $note.To)
+    Write-Info ((T '{0} files to put back; {1} files that update added to delete.') -f $kept.Count, $added.Count)
     $engineBack = Test-Path -LiteralPath (Join-Path $PreviousEngine 'llama-server.exe') -PathType Leaf
-    if ($engineBack) { Write-Info 'The translation program that update replaced is put back too.' }
-    Write-Info 'Kept as they are: taslation.toml, .venv (what the newer version installed into it stays), models and your data folder.'
-    if (-not $Confirmed -and -not (Confirm-Choice "Go back to TASlation $($note.Version)?" $true)) {
+    if ($engineBack) { Write-Info (T 'The translation program that update replaced is put back too.') }
+    Write-Info (T 'Kept as they are: taslation.toml, .venv (what the newer version installed into it stays), models and your data folder.')
+    if (-not $Confirmed -and -not (Confirm-Choice ((T 'Go back to TASlation {0}?') -f $note.Version) $true)) {
         Write-Host ''
-        Write-Host 'Nothing was changed.'
+        Write-Host (T 'Nothing was changed.')
         Exit-Update 1
     }
     if ($DryRun) {
-        foreach ($rel in ($kept.Keys | Sort-Object)) { Write-Plan "put back $rel" }
-        foreach ($rel in $added) { Write-Plan "delete $rel" }
-        if ($engineBack) { Write-Plan "put back the translation program kept in $PreviousEngine as $EngineDir" }
-        Write-Plan 'remove the folder .previous'
-        if ($Restart) { Write-Plan 'start TASlation again: .venv\Scripts\pythonw.exe -m taslation gui' }
+        foreach ($rel in ($kept.Keys | Sort-Object)) { Write-Plan ((T 'put back {0}') -f $rel) }
+        foreach ($rel in $added) { Write-Plan ((T 'delete {0}') -f $rel) }
+        if ($engineBack) {
+            Write-Plan ((T 'put back the translation program kept in {0} as {1}') -f $PreviousEngine, $EngineDir)
+        }
+        Write-Plan (T 'remove the folder .previous')
+        if ($Restart) { Write-Plan ((T 'start TASlation again: {0}') -f $StartCommand) }
         Write-Host ''
-        Write-Host 'Dry run finished; nothing was changed.' -ForegroundColor Cyan
+        Write-Host (T 'Dry run finished; nothing was changed.') -ForegroundColor Cyan
         Exit-Update 0
     }
     $done = 0
@@ -706,95 +763,113 @@ function Invoke-Back {
                 throw
             }
             if ($aside) { Remove-Item -LiteralPath $EngineAside -Recurse -Force -ErrorAction SilentlyContinue }
-            Write-Ok 'translation program put back'
+            Write-Ok (T 'translation program put back')
         }
     } catch {
-        Write-Host "  error: $($_.Exception.Message)" -ForegroundColor Red
-        Write-Host "  $done files were put back before it stopped; .previous is kept. Close what uses this folder and run update.cmd -Back again." -ForegroundColor Red
+        Write-Host "  $(T 'error'): $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host ('  ' + ((T '{0} files were put back before it stopped; .previous is kept. Close what uses this folder and run update.cmd -Back again.') -f $done)) -ForegroundColor Red
         Exit-Update 1
     }
     Remove-Item -LiteralPath $Previous -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Ok "$done files put back, $($added.Count) deleted; .previous removed"
+    Write-Ok ((T '{0} files put back, {1} deleted; .previous removed') -f $done, $added.Count)
     Write-Host ''
-    Write-Host "TASlation is back at $($note.Version)." -ForegroundColor Cyan
-    Write-Info 'What the newer version''s installation added to .venv stays. If TASlation does not start, run install.cmd.'
+    Write-Host ((T 'TASlation is back at {0}.') -f $note.Version) -ForegroundColor Cyan
+    Write-Info (T 'What the newer version''s installation added to .venv stays. If TASlation does not start, run install.cmd.')
     if ($Restart -and -not (Start-Taslation)) { Exit-Update 1 }
     Exit-Update 0
 }
 
 # ---------------------------------------------------------------- start
-Write-Host 'TASlation update' -ForegroundColor Cyan
-Push-Location -LiteralPath $Root
+# The texts in this PC's language first: every line from the title on goes through T.
 Read-InstallerTexts
-Write-Host "  folder: $Root"
-if ($DryRun) { Write-Host '  DRY RUN: nothing is copied, deleted, run or asked of GitHub.' -ForegroundColor DarkYellow }
-if (-not (Test-Copy $Root)) { Stop-Update 'this folder holds no TASlation to update. Run update.cmd in the TASlation folder.' }
+Write-Host (T 'TASlation update') -ForegroundColor Cyan
+Push-Location -LiteralPath $Root
+Write-Host ('  ' + ((T 'folder: {0}') -f $Root))
+if ($DryRun) {
+    Write-Host ('  ' + (T 'DRY RUN: nothing is copied, deleted, run or asked of GitHub.')) -ForegroundColor DarkYellow
+}
+if (-not (Test-Copy $Root)) {
+    Stop-Update (T 'this folder holds no TASlation to update. Run update.cmd in the TASlation folder.')
+}
 $ways = 0
 foreach ($way in @([bool]$From, [bool]$Download, [bool]$Back)) { if ($way) { $ways++ } }
-if ($ways -gt 1) { Stop-Update 'give one of -From, -Download and -Back.' }
-if ($Version -and -not $Download) { Stop-Update '-Version goes with -Download.' }
-if ($Version -and $null -eq (ConvertTo-Version $Version)) { Stop-Update "-Version must be written X.Y.Z (digits only), not $Version." }
+if ($ways -gt 1) { Stop-Update (T 'give one of -From, -Download and -Back.') }
+if ($Version -and -not $Download) { Stop-Update (T '-Version goes with -Download.') }
+if ($Version -and $null -eq (ConvertTo-Version $Version)) {
+    Stop-Update ((T '-Version must be written X.Y.Z (digits only), not {0}.') -f $Version)
+}
 $script:Announced = ''
 
 # Python running from the environment (the window, a batch) runs the old files: it is closed first. A TASlation that
 # closes for this update (-WaitFor) is waited for; the launcher of its Python ends a moment after it.
 if ($WaitFor -gt 0) {
-    if ($DryRun) { Write-Plan "wait up to $WaitForS seconds for TASlation (process $WaitFor) to close" } else { Wait-ForTaslation $WaitFor }
+    if ($DryRun) {
+        Write-Plan ((T 'wait up to {0} seconds for TASlation (process {1}) to close') -f $WaitForS, $WaitFor)
+    } else {
+        Wait-ForTaslation $WaitFor
+    }
 }
 $running = @(Get-Running)
 if ($WaitFor -gt 0 -and -not $DryRun) {
     for ($i = 0; $i -lt 10 -and $running.Count -gt 0; $i++) { Start-Sleep -Milliseconds 500; $running = @(Get-Running) }
 }
 if ($running.Count -gt 0 -and -not $DryRun) {
-    $list = ($running | ForEach-Object { "$($_.ProcessName) (pid $($_.Id))" }) -join ', '
-    Stop-Update "TASlation is running from this folder: $list. Close it (and any batch) and run update.cmd again."
+    $list = ($running | ForEach-Object { ((T '{0} (pid {1})') -f $_.ProcessName, $_.Id) }) -join ', '
+    Stop-Update ((T 'TASlation is running from this folder: {0}. Close it (and any batch) and run update.cmd again.') -f $list)
 }
 
 if ($Back) { Invoke-Back }
 
-Write-Step 'The new copy'
+Write-Step (T 'The new copy')
 $fromGitHub = [bool]$Download
 if (-not $Download -and -not $From -and $Interactive -and -not $Yes -and -not $DryRun) {
     if ($IsClone) {
-        Write-Info 'This folder is a git clone: update it with git (git pull), or give a copy you downloaded yourself.'
+        Write-Info (T 'This folder is a git clone: update it with git (git pull), or give a copy you downloaded yourself.')
     } elseif (-not (Test-Path -LiteralPath $CheckScript) -or -not (Test-VenvPython)) {
-        Write-Info 'Looking on GitHub needs the program files'' Python (.venv), which does not run here: give a copy you downloaded yourself.'
+        Write-Info (T 'Looking on GitHub needs the program files'' Python (.venv), which does not run here: give a copy you downloaded yourself.')
     } else {
-        $fromGitHub = Confirm-Choice 'Look on GitHub for the newest version and download it?'
+        $fromGitHub = Confirm-Choice (T 'Look on GitHub for the newest version and download it?')
     }
 }
 if ($fromGitHub) { $source = Get-FromGitHub } else { $source = Get-Source }
-if (-not (Test-Path -LiteralPath $source)) { Stop-Update "there is no file or folder $source." }
+if (-not (Test-Path -LiteralPath $source)) { Stop-Update ((T 'there is no file or folder {0}.') -f $source) }
 $source = Get-FullPath (Resolve-Path -LiteralPath $source).ProviderPath
 $where = $source
 if (Test-Path -LiteralPath $source -PathType Leaf) {
-    if ($source -notmatch '\.zip$') { Stop-Update "$source is neither a ZIP file nor a folder." }
+    if ($source -notmatch '\.zip$') { Stop-Update ((T '{0} is neither a ZIP file nor a folder.') -f $source) }
     $script:Temp = Join-Path ([IO.Path]::GetTempPath()) ('taslation-update-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($source, $script:Temp)
     } catch {
-        Stop-Update "the ZIP could not be unpacked: $($_.Exception.Message)"
+        Stop-Update ((T 'the ZIP could not be unpacked: {0}') -f $_.Exception.Message)
     }
     $where = $script:Temp
 }
 $new = Find-Copy $where
-if ($null -eq $new) { Stop-Update "$source holds no TASlation (no install.ps1, pyproject.toml and taslation folder in it)." }
+if ($null -eq $new) {
+    Stop-Update ((T '{0} holds no TASlation (no install.ps1, pyproject.toml and taslation folder in it).') -f $source)
+}
 $new = Get-FullPath $new
 $here = Get-FullPath $Root
-if ($new -ieq $here) { Stop-Update 'that is this folder itself. Give the ZIP you downloaded, or the folder you unpacked it into.' }
-if ($here.StartsWith($new + '\', [StringComparison]::OrdinalIgnoreCase)) { Stop-Update "$new holds this folder; give the new copy itself." }
+if ($new -ieq $here) {
+    Stop-Update (T 'that is this folder itself. Give the ZIP you downloaded, or the folder you unpacked it into.')
+}
+if ($here.StartsWith($new + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    Stop-Update ((T '{0} holds this folder; give the new copy itself.') -f $new)
+}
 $nested = $new.StartsWith($here + '\', [StringComparison]::OrdinalIgnoreCase)
 
 $now = Get-VersionLine $Root
 $next = Get-VersionLine $new
-Write-Info "this one: $($now.Text)"
-Write-Info "the new:  $($next.Text)"
+# (each language lines up its own labels)
+Write-Info ((T 'this one: {0}') -f $now.Text)
+Write-Info ((T 'the new:  {0}') -f $next.Text)
 if ($script:Announced -and $next.Version -ne $script:Announced) {
-    Stop-Update "the ZIP from GitHub holds version $($next.Version), not $($script:Announced) as GitHub said."
+    Stop-Update ((T 'the ZIP from GitHub holds version {0}, not {1} as GitHub said.') -f $next.Version, $script:Announced)
 }
 $older = ($null -ne $now.Date) -and ($null -ne $next.Date) -and ($next.Date.Date -lt $now.Date.Date)
-if ($older) { Write-Info 'The new copy is OLDER than this one.' }
+if ($older) { Write-Info (T 'The new copy is OLDER than this one.') }
 
 $newFiles = Get-Files $new
 $oldFiles = @{}
@@ -808,14 +883,14 @@ $added = @($newFiles.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Pa
 $keepPrevious = ($now.Version -ne $next.Version)
 # An update from 1.x to 2.0.0 or later, which cannot be undone (Test-NoWayBack)
 $noWayBack = Test-NoWayBack $now.Version $next.Version
-Write-Info ("{0} files to copy over these; {1} program files the new version no longer has to delete." -f $newFiles.Count, $gone.Count)
-Write-Info 'Kept as they are: taslation.toml, .venv, models and your data folder.'
+Write-Info ((T '{0} files to copy over these; {1} program files the new version no longer has to delete.') -f $newFiles.Count, $gone.Count)
+Write-Info (T 'Kept as they are: taslation.toml, .venv, models and your data folder.')
 if ($keepPrevious -and $noWayBack) {
-    Write-Info ("The {0} files it replaces or deletes are kept in the folder .previous first, until the installation has moved this one from 1.x (a stop of it before it changes anything puts them back)." -f $replaced.Count)
+    Write-Info ((T 'The {0} files it replaces or deletes are kept in the folder .previous first, until the installation has moved this one from 1.x (a stop of it before it changes anything puts them back).') -f $replaced.Count)
 } elseif ($keepPrevious) {
-    Write-Info ("The {0} files it replaces or deletes are kept in the folder .previous first (update.cmd -Back goes back to {1})." -f $replaced.Count, $now.Version)
+    Write-Info ((T 'The {0} files it replaces or deletes are kept in the folder .previous first (update.cmd -Back goes back to {1}).') -f $replaced.Count, $now.Version)
 } else {
-    Write-Info 'The new copy is the same version as this one: the earlier version kept in .previous, if any, stays as it is.'
+    Write-Info (T 'The new copy is the same version as this one: the earlier version kept in .previous, if any, stays as it is.')
 }
 # The update from 1.x is a person's choice, asked before anything is changed and in place of the question below:
 # -Confirmed (an Update now of 1.x would have given it: 1.x runs its own update.ps1, though) does not answer it,
@@ -828,28 +903,30 @@ if ($noWayBack) {
     Write-Info (T 'This cannot be undone: a TASlation updated to 2.0.0 or later cannot be put back to 1.x.')
     if (-not (Confirm-Choice ((T 'Update this installation of TASlation 1.x to {0}?') -f $next.Version) -PersonOnly)) {
         Write-Host ''
-        Write-Host 'Nothing was changed.'
+        Write-Host (T 'Nothing was changed.')
         Write-Host (T 'To update it later, run update.cmd yourself and answer its questions.')
         Exit-Update 1
     }
 } elseif (-not $fromGitHub -and -not $Confirmed -and
-          -not (Confirm-Choice "Update this TASlation to $($next.Text)?" (-not $older))) {
+          -not (Confirm-Choice ((T 'Update this TASlation to {0}?') -f $next.Text) (-not $older))) {
     Write-Host ''
-    Write-Host 'Nothing was changed.'
+    Write-Host (T 'Nothing was changed.')
     Exit-Update 1
 }
 
-Write-Step 'Copying'
+Write-Step (T 'Copying')
 if ($DryRun) {
     if ($keepPrevious) {
-        Write-Plan ("keep the {0} files it replaces or deletes in .previous, with a note of {1} and of the {2} files it adds (the .previous of an earlier update goes)" -f $replaced.Count, $now.Version, $added.Count)
+        Write-Plan ((T 'keep the {0} files it replaces or deletes in .previous, with a note of {1} and of the {2} files it adds (the .previous of an earlier update goes)') -f $replaced.Count, $now.Version, $added.Count)
     }
-    foreach ($rel in ($newFiles.Keys | Sort-Object)) { Write-Plan "copy $rel" }
-    foreach ($rel in $gone) { Write-Plan "delete $rel" }
-    Write-Plan 'run install.ps1'
-    if ($Restart) { Write-Plan 'start TASlation again when the installation got to its end: .venv\Scripts\pythonw.exe -m taslation gui' }
+    foreach ($rel in ($newFiles.Keys | Sort-Object)) { Write-Plan ((T 'copy {0}') -f $rel) }
+    foreach ($rel in $gone) { Write-Plan ((T 'delete {0}') -f $rel) }
+    Write-Plan (T 'run install.ps1')
+    if ($Restart) {
+        Write-Plan ((T 'start TASlation again when the installation got to its end: {0}') -f $StartCommand)
+    }
     Write-Host ''
-    Write-Host 'Dry run finished; nothing was changed.' -ForegroundColor Cyan
+    Write-Host (T 'Dry run finished; nothing was changed.') -ForegroundColor Cyan
     Exit-Update 0
 }
 if ($keepPrevious) {
@@ -858,9 +935,9 @@ if ($keepPrevious) {
     } catch {
         $why = $_.Exception.Message
         Remove-Item -LiteralPath $Previous -Recurse -Force -ErrorAction SilentlyContinue
-        Stop-Update "the files of this version could not be kept in .previous: $why"
+        Stop-Update ((T 'the files of this version could not be kept in .previous: {0}') -f $why)
     }
-    Write-Ok "$($replaced.Count) files of $($now.Version) kept in .previous"
+    Write-Ok ((T '{0} files of {1} kept in .previous') -f $replaced.Count, $now.Version)
 }
 $copied = 0
 try {
@@ -873,17 +950,23 @@ try {
     }
     foreach ($rel in $gone) { Remove-Item -LiteralPath (Join-Path $Root $rel) -Force }
 } catch {
-    Write-Host "  error: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "  $copied files were copied before it stopped. Close what uses this folder and run update.cmd again." -ForegroundColor Red
-    if ($fromGitHub) { $script:KeepDownload = $true; Write-Host "  The ZIP downloaded from GitHub is kept for it: $source" }
+    Write-Host "  $(T 'error'): $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ('  ' + ((T '{0} files were copied before it stopped. Close what uses this folder and run update.cmd again.') -f $copied)) -ForegroundColor Red
+    if ($fromGitHub) {
+        $script:KeepDownload = $true
+        Write-Host ('  ' + ((T 'The ZIP downloaded from GitHub is kept for it: {0}') -f $source))
+    }
     Write-GoBack
     Exit-Update 1
 }
-Write-Ok "$copied files copied, $($gone.Count) deleted"
-if ($nested) { Write-Info "The folder $(Split-Path -Leaf $new) inside this one is not needed any more; you can delete it." }
+Write-Ok ((T '{0} files copied, {1} deleted') -f $copied, $gone.Count)
+if ($nested) {
+    Write-Info ((T 'The folder {0} inside this one is not needed any more; you can delete it.') -f (Split-Path -Leaf $new))
+}
 
-Write-Step 'Install'
-Write-Info 'install.ps1 now checks what the new version needs, and asks before any download.'
+# install.ps1's own lines follow, in this PC's language as it has them
+Write-Step (T 'Install')
+Write-Info (T 'install.ps1 now checks what the new version needs, and asks before any download.')
 $shell = (Get-Process -Id $PID).Path
 $installArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'install.ps1'))
 if ($Yes) { $installArgs += '-Yes' }
@@ -896,9 +979,9 @@ if ($code -ne 0) {
     if ($fromGitHub) {
         $script:KeepDownload = $true
         Write-Host ''
-        Write-Host "The ZIP downloaded from GitHub is kept for that: $source"
+        Write-Host ((T 'The ZIP downloaded from GitHub is kept for that: {0}') -f $source)
     }
-    if ($Restart) { Write-Host 'TASlation is not started again: the installation did not get to its end.' }
+    if ($Restart) { Write-Host (T 'TASlation is not started again: the installation did not get to its end.') }
     Write-GoBack
     Exit-Update $code
 }

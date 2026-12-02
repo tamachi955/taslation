@@ -39,6 +39,9 @@ itself and the models in it are never removed here: the last lines say what is
 left there and how to remove it. It never touches anything else: this folder's
 own files, Python (also when install.cmd installed it; it says how to remove
 it) and pip's download cache stay.
+The questions and lines of this are in this PC's display language where
+installer-texts.json has them (read at the start; the file is one of this
+folder's own files, which the uninstall leaves in place).
 
 .PARAMETER Yes
 For unattended runs and checks; uninstall.cmd asks instead. Answers Y to the
@@ -86,17 +89,123 @@ $Interactive = (-not [Console]::IsInputRedirected) -and [Environment]::UserInter
 $script:Deleted = New-Object System.Collections.Generic.List[string]
 $script:Left = New-Object System.Collections.Generic.List[string]
 $script:Failed = $false
+# The texts in this PC's language, as install.ps1 and update.ps1 have their own (T): the English text, then its
+# translation by TASlation's language code. The file is this folder's, read into memory once at the start
+# (Read-InstallerTexts); the uninstall never deletes it (it is one of this folder's own files, which stay).
+$TextsFile = Join-Path $Root 'installer-texts.json'
+$script:Texts = $null
+$script:TextLanguage = ''
 
 function Write-Step([string]$Text) { Write-Host ''; Write-Host $Text -ForegroundColor Cyan }
 function Write-Info([string]$Text) { Write-Host "  $Text" }
-function Write-Plan([string]$Text) { Write-Host "  dry run, would: $Text" -ForegroundColor DarkYellow }
+function Write-Plan([string]$Text) { Write-Host "  $(T 'dry run, would'): $Text" -ForegroundColor DarkYellow }
 
-# With -YesKeeps the question is one -Yes answers no: what a run nobody watches must not destroy.
+# ---- This PC's display language: the same lines in install.ps1, update.ps1 and uninstall.ps1 (the tests compare them).
+# Windows' display language for this user, as 'ja-JP', read from Windows and not from this PowerShell: Windows
+# PowerShell 5.1, which install.cmd, update.cmd and uninstall.cmd start, may run in English on a Windows shown in
+# another language (seen on a Japanese Windows 11 with a UTF-8 console: Get-UICulture, .NET's CurrentUICulture and
+# even GetUserPreferredUILanguages said en-US in it, where PowerShell 7 said ja-JP). The first of these that names a
+# language decides:
+#   1. kernel32's GetUserDefaultUILanguage, the display language Windows uses for this user (Get-NativeUiLanguage);
+#   2. the display language the user chose: PreferredUILanguages in HKCU\Control Panel\Desktop;
+#   3. Windows' own: MachinePreferredUILanguages in HKCU\Control Panel\Desktop\MuiCached;
+#   4. the first of the user's languages: Languages in HKCU\Control Panel\International\User Profile, the list
+#      Get-WinUserLanguageList shows (read here without loading that cmdlet's module);
+#   5. this PowerShell's own culture.
+# No program is started for it (no Add-Type, whose compiler is a program of its own) and nothing is written.
+
+# GetUserDefaultUILanguage through a P/Invoke defined in memory (Reflection.Emit, alike in Windows PowerShell 5.1 and
+# PowerShell 7): its language id as a name, '' for none or for an id that names no one language (0, and the ids of
+# "the default" and of a custom locale, whose primary language is 0: 0x0400, 0x0800, 0x0C00, 0x1000, 0x1400).
+function Get-NativeUiLanguage {
+    try {
+        $name = New-Object Reflection.AssemblyName 'TaslationUiLanguage'
+        $assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($name,
+            [Reflection.Emit.AssemblyBuilderAccess]::Run)
+        $type = $assembly.DefineDynamicModule('TaslationUiLanguage').DefineType('TaslationUiLanguage',
+            [Reflection.TypeAttributes]'Public, Class, Sealed, Abstract')
+        $method = $type.DefinePInvokeMethod('GetUserDefaultUILanguage', 'kernel32.dll',
+            [Reflection.MethodAttributes]'Public, Static, PinvokeImpl', [Reflection.CallingConventions]::Standard,
+            [uint16], [Type[]]@(), [Runtime.InteropServices.CallingConvention]::Winapi,
+            [Runtime.InteropServices.CharSet]::Unicode)
+        $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+        $id = [int]$type.CreateType().GetMethod('GetUserDefaultUILanguage').Invoke($null, $null)
+        if (($id -band 0x3FF) -eq 0) { return '' }
+        return [Globalization.CultureInfo]::GetCultureInfo($id).Name
+    } catch { return '' }
+}
+
+# The first string of a value under HKEY_CURRENT_USER (a multi-string's first), '' without it; through .NET, not a
+# PowerShell drive.
+function Get-UserRegistryFirst([string]$Key, [string]$Value) {
+    try {
+        $opened = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key)
+        if ($null -eq $opened) { return '' }
+        try {
+            $found = @($opened.GetValue($Value))
+            if ($found.Count -gt 0) { return [string]$found[0] }
+            return ''
+        } finally { $opened.Close() }
+    } catch { return '' }
+}
+
+function Get-HostUiCulture { try { return [Globalization.CultureInfo]::CurrentUICulture.Name } catch { return '' } }
+
+# The language tag of the first source above that gives one ('' when none does).
+function Get-UiCulture {
+    $sources = @(
+        { Get-NativeUiLanguage },
+        { Get-UserRegistryFirst 'Control Panel\Desktop' 'PreferredUILanguages' },
+        { Get-UserRegistryFirst 'Control Panel\Desktop\MuiCached' 'MachinePreferredUILanguages' },
+        { Get-UserRegistryFirst 'Control Panel\International\User Profile' 'Languages' },
+        { Get-HostUiCulture })
+    foreach ($source in $sources) {
+        $tag = "$(& $source)".Trim()
+        if ($tag -match '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$') { return $tag }
+    }
+    return ''
+}
+# ---- end of this PC's display language
+
+# A display language such as 'ja-JP' or 'zh-Hant-TW' as TASlation's language code: 'ja', 'zh-tw' (install.ps1's).
+function Get-LanguageCode([string]$Culture) {
+    $c = "$Culture".Trim().ToLowerInvariant()
+    if (-not $c) { return '' }
+    if ($c -match '^zh-(tw|hk|mo|hant)') { return 'zh-tw' }
+    return ($c -split '-')[0]
+}
+
+# The texts in this PC's display language, from installer-texts.json; English without it (install.ps1's).
+function Read-InstallerTexts {
+    $script:TextLanguage = Get-LanguageCode (Get-UiCulture)
+    $script:Texts = $null
+    if (-not $script:TextLanguage -or $script:TextLanguage -eq 'en' -or -not (Test-Path -LiteralPath $TextsFile)) {
+        return
+    }
+    try { $script:Texts = Get-Content -LiteralPath $TextsFile -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { $script:Texts = $null }
+}
+
+# A text in this PC's language (Read-InstallerTexts), else as it is. Always called in parentheses, with the English text
+# itself: the tests check installer-texts.json against these calls and those of install.ps1 and update.ps1. A text
+# with values is a format string, its values given with -f after the call.
+function T([string]$Text) {
+    try {
+        $value = $script:Texts.PSObject.Properties[$Text].Value.PSObject.Properties[$script:TextLanguage].Value
+        if ($value) { return [string]$value }
+    } catch { }
+    return $Text
+}
+
+# With -YesKeeps the question is one -Yes answers no: what a run nobody watches must not destroy. *Question* comes in
+# this PC's language (T) already; [y/N], the answers y and n and the switch -Yes stay as they are typed. The lines
+# that answer it are install.ps1's (the same texts: one translation serves both).
 function Confirm-Choice([string]$Question, [bool]$YesKeeps = $false) {
-    if ($Yes -and $YesKeeps) { Write-Info "$Question [y/N] n (-Yes keeps this)"; return $false }
-    if ($Yes) { Write-Info "$Question [y/N] y (-Yes)"; return $true }
-    if ($DryRun) { Write-Info "$Question [y/N] (dry run: would ask; counted as n)"; return $false }
-    if (-not $Interactive) { Write-Info "$Question [y/N] n (no console to ask)"; return $false }
+    $hint = '[y/N]'
+    if ($Yes -and $YesKeeps) { Write-Info ((T '{0} {1} n (-Yes keeps this)') -f $Question, $hint); return $false }
+    if ($Yes) { Write-Info ((T '{0} {1} y (-Yes)') -f $Question, $hint); return $true }
+    if ($DryRun) { Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f $Question, $hint, 'n'); return $false }
+    if (-not $Interactive) { Write-Info ((T '{0} {1} n (no console to ask)') -f $Question, $hint); return $false }
     $answer = Read-Host "  $Question [y/N]"
     # also what a Japanese input method gives: full-width y and yes, hai
     return ($answer -match '^\s*(y|yes|\uFF59|\uFF59\uFF45\uFF53|\u306F\u3044)\s*$')
@@ -125,29 +234,32 @@ function Test-SafeTarget([string]$Path) {
     return $true
 }
 
+# *What* (what the folder holds, a short noun phrase) comes in this PC's language (T) already; the lists of what went
+# and what is left get it with *Path* in that language's punctuation.
 function Remove-Target([string]$What, [string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) {
-        Write-Info "$What`: not there ($Path)"
+        Write-Info ((T '{0}: not there ({1})') -f $What, $Path)
         return
     }
     if (-not (Test-SafeTarget $Path)) {
-        Write-Info "$What`: $Path is not a folder this script deletes; left"
-        $script:Left.Add("$What ($Path)")
+        Write-Info ((T '{0}: {1} is not a folder this script deletes; left') -f $What, $Path)
+        $script:Left.Add(((T '{0} ({1})') -f $What, $Path))
         return
     }
     $size = Get-SizeText $Path
     if ($DryRun) {
-        Write-Plan "delete $What ($Path, $size)"
-        $script:Deleted.Add("$What ($Path, $size)")
+        Write-Plan ((T 'delete {0} ({1}, {2})') -f $What, $Path, $size)
+        $script:Deleted.Add(((T '{0} ({1}, {2})') -f $What, $Path, $size))
         return
     }
     try {
         Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
-        Write-Info "deleted $What ($Path, $size)"
-        $script:Deleted.Add("$What ($Path, $size)")
+        Write-Info ((T 'deleted {0} ({1}, {2})') -f $What, $Path, $size)
+        $script:Deleted.Add(((T '{0} ({1}, {2})') -f $What, $Path, $size))
     } catch {
-        Write-Host "  could not delete $Path`: $_" -ForegroundColor Red
-        $script:Left.Add("$What ($Path; deletion failed, close what uses it and run uninstall.cmd again)")
+        # (the error's own text is PowerShell's, in the language it runs in)
+        Write-Host ('  ' + ((T 'could not delete {0}: {1}') -f $Path, "$_")) -ForegroundColor Red
+        $script:Left.Add(((T '{0} ({1}; deletion failed, close what uses it and run uninstall.cmd again)') -f $What, $Path))
         $script:Failed = $true
     }
 }
@@ -215,11 +327,11 @@ function Clear-InstallSetting([string]$Marker, [string]$Name, [string]$Value) {
     if (-not (Test-Path -LiteralPath $Marker)) { return }
     if ((Get-UserEnv $Name) -eq $Value) {
         if ($DryRun) {
-            Write-Plan "clear $Name for this user"
+            Write-Plan ((T 'clear {0} for this user') -f $Name)
         } else {
             Set-UserEnv $Name $null
         }
-        $script:Deleted.Add("the Ollama setting TASlation 1.x's install made ($Name=$Value)")
+        $script:Deleted.Add(((T 'the Ollama setting TASlation 1.x''s install made ({0}={1})') -f $Name, $Value))
     }
     if (-not $DryRun) { Remove-Item -LiteralPath $Marker -Force -ErrorAction SilentlyContinue }
 }
@@ -278,22 +390,22 @@ function Stop-LeftEngines($Record, [string]$StateDir) {
         $users = @()
         try { $users = @($server.users | Where-Object { $_ -and (Test-StillRuns $_) }) } catch { $users = @() }
         if ($users.Count -gt 0) {
-            Write-Info "The translation program TASlation started (process $($server.pid)) is left running: a TASlation that uses it still runs, and stops it when it ends."
+            Write-Info ((T 'The translation program TASlation started (process {0}) is left running: a TASlation that uses it still runs, and stops it when it ends.') -f $server.pid)
             $running = $true
             continue
         }
         if ($DryRun) {
-            Write-Plan "stop the translation program TASlation started and left running (process $($server.pid))"
+            Write-Plan ((T 'stop the translation program TASlation started and left running (process {0})') -f $server.pid)
             continue
         }
         Stop-ProcessTree $info.Process
         if (Get-ProcessInfo ([long]$server.pid)) {
-            Write-Info "The translation program TASlation started (process $($server.pid)) did not stop; it ends when you sign out."
-            $script:Left.Add('the translation program TASlation started, still running (it ends when you sign out)')
+            Write-Info ((T 'The translation program TASlation started (process {0}) did not stop; it ends when you sign out.') -f $server.pid)
+            $script:Left.Add((T 'the translation program TASlation started, still running (it ends when you sign out)'))
             $running = $true
         } else {
-            Write-Info "stopped the translation program TASlation had started and left running (process $($server.pid))"
-            $script:Deleted.Add('the translation program TASlation had left running (stopped)')
+            Write-Info ((T 'stopped the translation program TASlation had started and left running (process {0})') -f $server.pid)
+            $script:Deleted.Add((T 'the translation program TASlation had left running (stopped)'))
         }
     }
     if (-not $running -and -not $DryRun -and (Test-Path -LiteralPath $path)) {
@@ -366,7 +478,14 @@ function Undo-AutostartChange([string]$OllamaExe) {
     $app = Get-OllamaApp $OllamaExe
     $before = @(Read-AutostartMarker $AutostartMarker)
     if ($OllamaExe -and $before.Count -gt 0 -and $DryRun) {
-        foreach ($entry in $before) { Write-Plan "put back Ollama's start with Windows: $($entry.Kind) $($entry.Name)" }
+        # (one text per kind, Read-AutostartMarker's two: the kind's word is part of the sentence)
+        foreach ($entry in $before) {
+            if ($entry.Kind -eq 'shortcut') {
+                Write-Plan ((T 'put back Ollama''s start with Windows: shortcut {0}') -f $entry.Name)
+            } else {
+                Write-Plan ((T 'put back Ollama''s start with Windows: run {0}') -f $entry.Name)
+            }
+        }
     } elseif ($OllamaExe -and $before.Count -gt 0) {
         $all = $true
         $names = @(Get-RunValues | ForEach-Object { $_.Name })
@@ -380,17 +499,17 @@ function Undo-AutostartChange([string]$OllamaExe) {
             }
         }
         if ($all) {
-            Write-Info 'Ollama starts with Windows again, as it did before TASlation 1.x''s install (to change that: Task Manager > Startup apps).'
-            $script:Deleted.Add('TASlation 1.x''s change to Ollama''s start with Windows (put back)')
+            Write-Info (T 'Ollama starts with Windows again, as it did before TASlation 1.x''s install (to change that: Task Manager > Startup apps).')
+            $script:Deleted.Add((T 'TASlation 1.x''s change to Ollama''s start with Windows (put back)'))
         } else {
-            Write-Info 'TASlation 1.x''s install had stopped Ollama from starting with Windows, and that could not be put back.'
-            Write-Info 'To have Ollama start with Windows again: press Win+R, type shell:startup, and put a shortcut to "ollama app.exe" (in Ollama''s folder) there.'
-            $script:Left.Add('Ollama not starting with Windows (to change that, see above)')
+            Write-Info (T 'TASlation 1.x''s install had stopped Ollama from starting with Windows, and that could not be put back.')
+            Write-Info (T 'To have Ollama start with Windows again: press Win+R, type shell:startup, and put a shortcut to "ollama app.exe" (in Ollama''s folder) there.')
+            $script:Left.Add((T 'Ollama not starting with Windows (to change that, see above)'))
         }
     }
     if ($OllamaExe -and (Test-Path -LiteralPath $OllamaMarker)) {
-        Write-Info 'Ollama was installed by TASlation 1.x''s install for TASlation alone; TASlation 2 does not use it.'
-        $script:Left.Add('Ollama, which TASlation 1.x installed (remove it: winget uninstall Ollama.Ollama, or Settings > Apps)')
+        Write-Info (T 'Ollama was installed by TASlation 1.x''s install for TASlation alone; TASlation 2 does not use it.')
+        $script:Left.Add((T 'Ollama, which TASlation 1.x installed (remove it: winget uninstall Ollama.Ollama, or Settings > Apps)'))
     }
     if (-not $DryRun) {
         foreach ($m in @($AutostartMarker, $OllamaMarker)) { Remove-Item -LiteralPath $m -Force -ErrorAction SilentlyContinue }
@@ -398,11 +517,13 @@ function Undo-AutostartChange([string]$OllamaExe) {
 }
 
 # ---------------------------------------------------------------- start
-Write-Host 'TASlation uninstaller' -ForegroundColor Cyan
+# the texts in this PC's language, before the first line (and before anything of this folder may go)
+Read-InstallerTexts
+Write-Host (T 'TASlation uninstaller') -ForegroundColor Cyan
 # out of the folders it deletes
 Push-Location -LiteralPath $Root
-Write-Host "  folder: $Root"
-if ($DryRun) { Write-Host '  DRY RUN: nothing is deleted.' -ForegroundColor DarkYellow }
+Write-Host ('  ' + ((T 'folder: {0}') -f $Root))
+if ($DryRun) { Write-Host ('  ' + (T 'DRY RUN: nothing is deleted.')) -ForegroundColor DarkYellow }
 
 # Python running from the environment (the window, a batch) would hold its files open.
 $running = @()
@@ -415,9 +536,9 @@ try {
 if ($running.Count -gt 0) {
     $list = ($running | ForEach-Object { "$($_.ProcessName) (pid $($_.Id))" }) -join ', '
     if ($DryRun) {
-        Write-Info "note: TASlation is running ($list); close it before the real run."
+        Write-Info ((T 'note: TASlation is running ({0}); close it before the real run.') -f $list)
     } else {
-        Write-Host "  TASlation is running from this folder: $list. Close it (and any batch) and run uninstall.cmd again." -ForegroundColor Red
+        Write-Host ('  ' + ((T 'TASlation is running from this folder: {0}. Close it (and any batch) and run uninstall.cmd again.') -f $list)) -ForegroundColor Red
         Pop-Location
         exit 1
     }
@@ -425,17 +546,17 @@ if ($running.Count -gt 0) {
 
 # Double-clicking is no agreement: what goes is listed, and Enter leaves everything.
 Write-Host ''
-Write-Info 'This removes:'
-Write-Info '  - the program files (.venv in this folder)'
-Write-Info '  - the translation program (engine in this folder)'
-Write-Info '  - the models and fonts (models in this folder: reading, layout, inpainting and translation models)'
-if (Test-Path -LiteralPath $Previous) { Write-Info '  - the earlier version an update kept (.previous in this folder)' }
-Write-Info '  - the Start-menu shortcut'
-Write-Info 'Your translations and notes stay, unless you say otherwise after this.'
+Write-Info (T 'This removes:')
+Write-Info ('  - ' + (T 'the program files (.venv in this folder)'))
+Write-Info ('  - ' + (T 'the translation program (engine in this folder)'))
+Write-Info ('  - ' + (T 'the models and fonts (models in this folder: reading, layout, inpainting and translation models)'))
+if (Test-Path -LiteralPath $Previous) { Write-Info ('  - ' + (T 'the earlier version an update kept (.previous in this folder)')) }
+Write-Info ('  - ' + (T 'the Start-menu shortcut'))
+Write-Info (T 'Your translations and notes stay, unless you say otherwise after this.')
 if ($DryRun) {
-    Write-Info 'Remove TASlation? [y/N] (dry run: would ask; counted as y)'
-} elseif (-not (Confirm-Choice 'Remove TASlation?')) {
-    Write-Info 'Nothing was removed.'
+    Write-Info ((T '{0} {1} (dry run: would ask; counted as {2})') -f (T 'Remove TASlation?'), '[y/N]', 'y')
+} elseif (-not (Confirm-Choice (T 'Remove TASlation?'))) {
+    Write-Info (T 'Nothing was removed.')
     Pop-Location
     exit 0
 }
@@ -447,28 +568,34 @@ $startedServers = Get-EngineRecord $stateDir  # (not $engineRecord: PowerShell's
 $oldNames = @(Get-OldModelNames $stateDir)
 
 # 1. the environment, the translation program and the models -----------------
-Write-Step 'Program files, translation program and models in this folder'
+Write-Step (T 'Program files, translation program and models in this folder')
 # a server TASlation left running holds the translation program's files
 Stop-LeftEngines $startedServers $stateDir
-Remove-Target 'the virtual environment' $Venv
-Remove-Target 'the translation program' $EngineDir
+Remove-Target (T 'the virtual environment') $Venv
+Remove-Target (T 'the translation program') $EngineDir
 foreach ($name in $EngineWork) {
     $work = Join-Path $Root $name
-    if (Test-Path -LiteralPath $work) { Remove-Target "what an installation of the translation program left ($name)" $work }
+    if (Test-Path -LiteralPath $work) {
+        Remove-Target ((T 'what an installation of the translation program left ({0})') -f $name) $work
+    }
 }
-Remove-Target 'the models and fonts' $Models
-if (Test-Path -LiteralPath $Previous) { Remove-Target 'the earlier version an update kept' $Previous }
+Remove-Target (T 'the models and fonts') $Models
+if (Test-Path -LiteralPath $Previous) { Remove-Target (T 'the earlier version an update kept') $Previous }
 foreach ($name in @('TASLATION_MODELS_DIR', 'SELFTRANS_MODELS_DIR')) {
     $v = [Environment]::GetEnvironmentVariable($name)
-    if ($v) { $script:Left.Add("models in $v (set by $name; delete by hand if you want)") }
+    if ($v) { $script:Left.Add(((T 'models in {0} (set by {1}; delete by hand if you want)') -f $v, $name)) }
 }
 $tomlModels = Get-TomlValue 'models_dir'
-if ($tomlModels) { $script:Left.Add("models in $tomlModels (models_dir in taslation.toml; delete by hand if you want)") }
+if ($tomlModels) {
+    $script:Left.Add(((T 'models in {0} (models_dir in taslation.toml; delete by hand if you want)') -f $tomlModels))
+}
 $tomlEngine = Get-TomlValue 'engine_path'
-if ($tomlEngine) { $script:Left.Add("the translation program at $tomlEngine (engine_path in taslation.toml; not this folder's)") }
+if ($tomlEngine) {
+    $script:Left.Add(((T 'the translation program at {0} (engine_path in taslation.toml; not this folder''s)') -f $tomlEngine))
+}
 
 # 2. the shortcut ----------------------------------------------------------
-Write-Step 'Start-menu shortcut'
+Write-Step (T 'Start-menu shortcut')
 if (Test-Path -LiteralPath $ShortcutPath) {
     $ours = $false
     try {
@@ -478,42 +605,45 @@ if (Test-Path -LiteralPath $ShortcutPath) {
         $ours = ($lnk.TargetPath -and $lnk.TargetPath.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase))
     } catch { $ours = $false }
     if (-not $ours) {
-        Write-Info "$ShortcutPath points elsewhere (another copy of TASlation?); left"
-        $script:Left.Add("the Start-menu shortcut $ShortcutPath (not this folder's)")
+        Write-Info ((T '{0} points elsewhere (another copy of TASlation?); left') -f $ShortcutPath)
+        $script:Left.Add(((T 'the Start-menu shortcut {0} (not this folder''s)') -f $ShortcutPath))
     } elseif ($DryRun) {
-        Write-Plan "delete the Start-menu shortcut $ShortcutPath"
-        $script:Deleted.Add("the Start-menu shortcut ($ShortcutPath)")
+        Write-Plan ((T 'delete the Start-menu shortcut {0}') -f $ShortcutPath)
+        $script:Deleted.Add(((T 'the Start-menu shortcut ({0})') -f $ShortcutPath))
     } else {
         try {
             Remove-Item -LiteralPath $ShortcutPath -Force -ErrorAction Stop
-            Write-Info "deleted $ShortcutPath"
-            $script:Deleted.Add("the Start-menu shortcut ($ShortcutPath)")
+            Write-Info ((T 'deleted {0}') -f $ShortcutPath)
+            $script:Deleted.Add(((T 'the Start-menu shortcut ({0})') -f $ShortcutPath))
         } catch {
-            Write-Host "  could not delete $ShortcutPath`: $_" -ForegroundColor Red
+            Write-Host ('  ' + ((T 'could not delete {0}: {1}') -f $ShortcutPath, "$_")) -ForegroundColor Red
             $script:Failed = $true
         }
     }
 } else {
-    Write-Info 'none'
+    Write-Info (T 'none')
 }
 
 # 3. the data --------------------------------------------------------------
-Write-Step 'Your data (translation caches, notes, settings)'
+Write-Step (T 'Your data (translation caches, notes, settings)')
+# where the data folder's place comes from, a name in every language: the default folder or the variable that set it
 $stateSource = '~/.taslation'
 foreach ($name in @('TASLATION_STATE_DIR', 'SELFTRANS_STATE_DIR')) {
     if ([Environment]::GetEnvironmentVariable($name) -and $stateSource -eq '~/.taslation') { $stateSource = $name }
 }
 $tomlState = Get-TomlValue 'state_dir'
-if ($tomlState) { $script:Left.Add("data in $tomlState (state_dir in taslation.toml; delete by hand if you want)") }
+if ($tomlState) {
+    $script:Left.Add(((T 'data in {0} (state_dir in taslation.toml; delete by hand if you want)') -f $tomlState))
+}
 if (-not (Test-Path -LiteralPath $stateDir)) {
-    Write-Info "no data folder ($stateDir)"
+    Write-Info ((T 'no data folder ({0})') -f $stateDir)
 } else {
-    Write-Info "$stateDir ($stateSource, $(Get-SizeText $stateDir)) holds your translations, notes and settings."
-    if (Confirm-Choice "Delete $stateDir and everything in it? This cannot be undone" $true) {
-        Remove-Target 'your data folder' $stateDir
+    Write-Info ((T '{0} ({1}, {2}) holds your translations, notes and settings.') -f $stateDir, $stateSource, (Get-SizeText $stateDir))
+    if (Confirm-Choice ((T 'Delete {0} and everything in it? This cannot be undone') -f $stateDir) $true) {
+        Remove-Target (T 'your data folder') $stateDir
     } else {
-        Write-Info 'kept'
-        $script:Left.Add("your data ($stateDir); a later install finds it again")
+        Write-Info (T 'kept')
+        $script:Left.Add(((T 'your data ({0}); a later install finds it again') -f $stateDir))
     }
 }
 
@@ -523,22 +653,25 @@ $ollamaExe = Find-OllamaExe
 $oldMarkers = @(@($KvMarker, $CacheRamMarker, $OllamaMarker, $AutostartMarker) | Where-Object { Test-Path -LiteralPath $_ })
 $oldModels = @($oldNames | Where-Object { Test-StoredModel $_ })
 if ($oldMarkers.Count -gt 0 -or $oldModels.Count -gt 0) {
-    Write-Step 'What TASlation 1.x left for Ollama'
+    Write-Step (T 'What TASlation 1.x left for Ollama')
     Clear-InstallSetting $KvMarker 'OLLAMA_KV_CACHE_TYPE' 'q8_0'
     Clear-InstallSetting $CacheRamMarker 'LLAMA_ARG_CACHE_RAM' '0'
     Undo-AutostartChange $ollamaExe
-    foreach ($name in $oldModels) { $script:Left.Add("the Ollama model $name, which TASlation 1.x installed (remove it: ollama rm $name)") }
+    foreach ($name in $oldModels) {
+        $script:Left.Add(((T 'the Ollama model {0}, which TASlation 1.x installed (remove it: ollama rm {0})') -f $name))
+    }
 }
 if (-not $DryRun) { Remove-Item -LiteralPath $KeptMarker -Force -ErrorAction SilentlyContinue }
 
 # summary ------------------------------------------------------------------
-$script:Left.Add("this folder itself ($Root): delete it by hand when you no longer want it")
-$script:Left.Add('Python, never removed here: other programs may use it (Settings > Apps > Installed apps, or winget uninstall Python.Python.3.13 if the installer put it there)')
+$script:Left.Add(((T 'this folder itself ({0}): delete it by hand when you no longer want it') -f $Root))
+$script:Left.Add((T 'Python, never removed here: other programs may use it (Settings > Apps > Installed apps, or winget uninstall Python.Python.3.13 if the installer put it there)'))
 Write-Host ''
-if ($DryRun) { Write-Host 'Dry run: would delete' -ForegroundColor Cyan } else { Write-Host 'Deleted' -ForegroundColor Cyan }
-if ($script:Deleted.Count -eq 0) { Write-Host '  nothing' }
+if ($DryRun) { Write-Host (T 'Dry run: would delete') -ForegroundColor Cyan } else { Write-Host (T 'Deleted') -ForegroundColor Cyan }
+if ($script:Deleted.Count -eq 0) { Write-Host ('  ' + (T 'nothing')) }
+# (each entry is in this PC's language already, written through T where it was added)
 foreach ($d in $script:Deleted) { Write-Host "  - $d" }
-Write-Host 'Left in place' -ForegroundColor Cyan
+Write-Host (T 'Left in place') -ForegroundColor Cyan
 foreach ($l in $script:Left) { Write-Host "  - $l" }
 Pop-Location
 if ($script:Failed) { exit 1 }
