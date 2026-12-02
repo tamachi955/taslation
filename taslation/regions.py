@@ -12,6 +12,11 @@ Box = tuple[int, int, int, int]  # x0, y0, x1, y1 (exclusive)
 # The status of a region the reader made "erase only" (its kind `annotations.ERASE_ONLY`): its lettering is erased
 # and nothing is set; it is never translated, flagged, or counted as untranslated (`pipeline.Pipeline._erase_only`).
 ERASED = "erase"
+# The tier of a model bubble whose room is its paper closed all round, the lettering in it and nothing of its outline
+# (`render.artwork.bubble_paper`): never on the art, its erase not cut back to an outline
+# (`render.erase.within_outline`: the paper is closed by the outline already, and the strokes run to it were taken for
+# the outline)
+PAPER_TIER = 4
 
 
 @dataclass
@@ -59,7 +64,9 @@ class TextRegion:
     flags: list[str] = field(default_factory=list)  # why the translation deserves a look (taslation.review.REASONS)
     reader_note: str = ""  # a note for the reader (a pun, a reference the translation cannot carry)
     from_model: bool = False  # found by the layout model (`detect.layout`), not by the classical detectors
-    tier: int = 0  # a model region's classical shape: from a classical region (0), its crop (1), a white area (2), none (3)
+    # a model region's classical shape: from a classical region (0), its crop (1), a white area (2), none (3); and a
+    # bubble's paper closed all round with the lettering in it (`PAPER_TIER`, `render.artwork.bubble_paper`)
+    tier: int = 0
     after: Any = None  # a model region's classical shape, taken after the reading (`detect.layout.take_shape`)
     adopted: Any = None  # the classical region that gave a model region its shape (on that shape only)
     repeats: Any = None  # a region left out as a repeat: the region read as text that it repeated

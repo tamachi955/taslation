@@ -28,7 +28,7 @@ import numpy as np
 from .. import analysis
 from ..detect.beyond import big_dark, rings_on_dark
 from ..detect.bubbles import fill_holes
-from ..regions import Box, TextRegion
+from ..regions import PAPER_TIER, Box, TextRegion
 from . import pagescale
 
 STRAY_KINDS = frozenset({"bubble", "dark-bubble"})  # regions whose mask is an interior the lettering can leave
@@ -778,7 +778,8 @@ def erase_region(image: np.ndarray, region: TextRegion, mode: str = "fill", whit
 def _erase(image: np.ndarray, crop: np.ndarray, region: TextRegion, mask: np.ndarray, mode: str,
            white_threshold: int, dark_threshold: int, dark: bool) -> tuple[int, int, int]:
     """`erase_region` in the modes "fill" and "inpaint" (see the module's docstring)."""
-    inside = within_outline(image, region, mask > 0, dark_threshold, dark)
+    # (a bubble's paper closed all round is the room already: the strokes run to its outline are lettering there)
+    inside = mask > 0 if region.tier == PAPER_TIER else within_outline(image, region, mask > 0, dark_threshold, dark)
     if region.kind == "manual":  # the reader's rectangle on a light ground: not past a bubble's outline
         inside = within_paper(crop, inside, dark_threshold)
     cut = not np.array_equal(inside, mask > 0)

@@ -209,6 +209,8 @@ RISKS: dict[str, tuple[str, str, str, str, tuple[str, ...] | None]] = {
                     ("keep_lines",)),
     "see_through": (S2, S3, "the drawing seen through a bubble erased", "ink of the lettering left", ()),
     "closed_room": (S2, S3, "a translation cut or tiny in a bubble with no shape", "a room past an outline", ()),
+    "bubble_paper": (S1, S2, "a cry run to its bubble's outline left under a tiny translation",
+                     "a drawing inside a bubble painted over", ()),
     "big_unsure": (S2, S3, "the picture read as lettering, erased on the drawing", "large lettering left as drawn",
                    ()),
     "sound_word": (S2, S1, "a sound word lettered over the art", "dialogue left as drawn", ("regions.sound",)),

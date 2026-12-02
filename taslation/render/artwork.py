@@ -49,6 +49,7 @@ import copy
 import gc
 import hashlib
 import logging
+import math
 import threading
 import time
 from pathlib import Path
@@ -115,6 +116,29 @@ ROOM_IN = 7  # ... drawn in by an ellipse this wide (px at the page's scale), as
 OWN_PAPER = 0.1  # of the paper in that text box: less, on a piece lying mostly outside the box, is a neighbour's paper
 ROOM_CLOSE = 0.2  # of a glyph: the room closed by a disc of this radius first (strokes of glyphs touching the outline,
 #                   a thin line of the drawing across its paper), before its holes are filled
+# A model bubble's paper (`bubble_paper`): its outline closed all round, the light paper in it in pieces where a cry
+# drawn in thick strokes runs to the outline and cuts it up. The white area its shape takes (`Shaper._white_area`,
+# tier 2) is the one piece its text box lies on - a sliver beside the strokes, the rest of the cry outside it: erased
+# nowhere (the paper fill paints the shape; the stray erase and `_left_out` look only in the text box, at glyph-sized
+# pieces, and the strokes are joined to the outline), and the translation was set in the sliver, turned, at 16 px of
+# a cap of 94. Measured on the fault's own figures (a 108 x 276 px bubble at a 1920 px frame, brush glyphs 60-90 px
+# wide): the text box `_ink_box` made was one small glyph of the three, the shape 3,555 of the bubble's 21,324 px.
+PAPER_IN_BOX = 0.9  # a piece of light paper closed all round that lies this much inside the bubble's box is its own
+#                     (a neighbour's paper reaching into the box lies mostly outside it) ...
+PAPER_PIECE = 0.01  # ... when it is this share of the box or more (less: a glyph's counter, a cell of a drawing: the
+#                     counters come back with the holes filled) ...
+PAPER_LEAST = 0.25  # ... and the pieces together at least this share of the box (else no bubble's paper is there:
+#                     the shape stays; the fault's: 0.47)
+PAPER_BAND = 5  # px at the page's scale: the outline's width where none is measured (its band: ink this near the light
+#                 beyond the outline is the outline, and the tip of a stroke against it or of a spike of a burst's
+#                 outline, never lettering) ...
+PAPER_BAND_MOST = 16  # ... measured as how far from that light the paper begins along the outline (the median, over
+#                       the paper's edge no further than this from it: further in, the edge runs along the strokes)
+PAPER_LEFT = 0.3  # of the ink between the pieces (the lettering) a shape leaving out this share or more takes the
+#                   paper for its room: the fault's left out 0.92; an ordinary bubble's shape holds its lettering as
+#                   holes, and a glyph against its outline is `_left_out`'s
+PAPER_IN = 3  # px (an ellipse, at the page's scale): the room drawn in from the paper's edge (a pixel; the paper ends
+#               where the outline's band does)
 TONE_FILL = True  # a hole on a ground that repeats itself (a screentone, a hatching) is painted from it (`fill_tone`)
 TONE_BAND = 24  # px of ground round the hole its repeats are measured on (`tone_shifts`) ...
 TONE_REPEAT, TONE_DIP = 0.8, 0.3  # ... where it repeats (normalised autocorrelation), after falling under this
@@ -393,6 +417,96 @@ def closed_room(image: np.ndarray, region: TextRegion, scale: float = 1.0) -> np
     room = cv2.morphologyEx(cv2.copyMakeBorder(room, reach, reach, reach, reach, cv2.BORDER_REPLICATE),
                             cv2.MORPH_CLOSE, pagescale.disc(2 * reach + 1, 1.0))[reach:-reach, reach:-reach]
     room = cv2.erode(room, pagescale.disc(ROOM_IN, scale))
+    return room if cv2.countNonZero(room) else None
+
+
+def _between(kind: np.ndarray) -> np.ndarray:
+    """The pixels of *kind* (int8, 1 paper, 2 a stop, 0 anything else) that lie, along their row, between two paper
+    pixels with nothing but other pixels (0) between them (bool)."""
+    h, w = kind.shape
+    cols = np.broadcast_to(np.arange(w), (h, w))
+    rows = np.arange(h)[:, None]
+    at = np.where(kind != 0, cols, -1)
+    left = np.maximum.accumulate(at, axis=1)
+    right = np.flip(np.minimum.accumulate(np.flip(np.where(kind != 0, cols, w), axis=1), axis=1), axis=1)
+    lk = np.where(left >= 0, kind[rows, np.clip(left, 0, w - 1)], 0)
+    rk = np.where(right < w, kind[rows, np.clip(right, 0, w - 1)], 0)
+    return (kind == 0) & (lk == 1) & (rk == 1)
+
+
+@analysis.timed("bubble_paper")
+def bubble_paper(image: np.ndarray, region: TextRegion, scale: float = 1.0,
+                 dark_threshold: int = 140) -> np.ndarray | None:
+    """The room of a model bubble whose shape (tier 0 to 2) leaves out the lettering its paper holds (`PAPER_LEFT`), as
+    a mask of its box: its paper and everything in it but the outline - the lettering to erase, the room to letter
+    in -, or None (the shape stays). The paper is the light pieces (`OUTLINE_LEVEL`, dark ones for a dark bubble)
+    closed all round in the box grown by `erase.MARGIN` px that lie in the box (`PAPER_IN_BOX`, `PAPER_PIECE`),
+    `PAPER_LEAST` of it together; what lies between two of its pixels along a row or a column, and is not within the
+    outline's band (its width measured, else `PAPER_BAND`) of the light beyond the outline, is the lettering between
+    them, and the strokes found so are followed through their ink up to that band (the strokes of a cry run to the
+    outline: the outline and the tail stay, a stroke's tip against the outline with them); the holes of that (the
+    glyphs' counters) are filled. Taken only where the shape left out `PAPER_LEFT` of the ink in it. Drawn in by
+    `PAPER_IN`. Pixels at the page's *scale* (`pagescale`)."""
+    if not region.from_model or region.kind not in ("bubble", "dark-bubble") or region.tier not in (0, 1, 2):
+        return None  # (a plain box, tier 3, is erased by its characters; its closed room is `closed_room`'s)
+    h, w = image.shape[:2]
+    m = pagescale.px(8, scale)  # (`erase.MARGIN`: the outline and the ground just beyond it)
+    ax0, ay0, ax1, ay1 = region.bounds or (0, 0, w, h)
+    wx0, wy0 = max(ax0, region.x0 - m), max(ay0, region.y0 - m)
+    wx1, wy1 = min(ax1, region.x1 + m), min(ay1, region.y1 + m)
+    if wx1 - wx0 < 8 or wy1 - wy0 < 8:
+        return None
+    gray = cv2.cvtColor(np.ascontiguousarray(image[wy0:wy1, wx0:wx1, :3]), cv2.COLOR_RGB2GRAY)
+    if region.dark:
+        gray = 255 - gray
+    n, labels, stats, _ = cv2.connectedComponentsWithStats((gray >= OUTLINE_LEVEL).astype(np.uint8), connectivity=4)
+    edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    beyond = np.zeros(n, bool)
+    beyond[edge[edge > 0]] = True
+    bx0, by0, bx1, by1 = region.x0 - wx0, region.y0 - wy0, region.x1 - wx0, region.y1 - wy0
+    in_box = np.bincount(labels[by0:by1, bx0:bx1].ravel(), minlength=n)
+    box_area = max(1, region.width * region.height)
+    own = (in_box >= PAPER_IN_BOX * stats[:, 4]) & (stats[:, 4] >= PAPER_PIECE * box_area) & ~beyond
+    own[0] = False
+    paper = own[labels]
+    if int(paper.sum()) < PAPER_LEAST * box_area:
+        return None
+    outside = beyond[labels]
+    near = cv2.distanceTransform((~outside).astype(np.uint8), cv2.DIST_L2, 3)
+    # the outline with its anti-aliasing: what lies nearer the light beyond it than the paper begins along it (the
+    # paper's edge within `PAPER_BAND_MOST` of that light runs along the outline; further in, along the strokes)
+    rim = paper & ~(cv2.erode(paper.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+    most = pagescale.px(PAPER_BAND_MOST, scale)
+    along = near[rim & (near <= most)]
+    width = float(np.median(along)) if along.size else float(pagescale.px(PAPER_BAND, scale))
+    band = near < max(width, 1.0) + 1.0
+    kind = np.where(paper, 1, np.where(outside | band, 2, 0)).astype(np.int8)
+    between = (_between(kind) | _between(kind.T).T) & ~paper
+    # the strokes of the glyphs found so, followed through their ink up to the outline's band (a stroke along the
+    # outline lies between the paper and the outline, never between two pieces of paper): as far as a stroke is wide
+    seed = between & (gray < OUTLINE_LEVEL)
+    strokes = seed.copy()
+    if seed.any():
+        wide = cv2.distanceTransform(np.pad(seed, 1).astype(np.uint8), cv2.DIST_L2, 3)[1:-1, 1:-1]
+        reach = int(math.ceil(2.0 * float(np.percentile(wide[seed], 95)))) + 1
+        allowed = (gray < OUTLINE_LEVEL) & ~band & ~outside
+        for _ in range(min(reach, most)):
+            grown = (cv2.dilate(strokes.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & allowed
+            if np.array_equal(grown | strokes, strokes):
+                break
+            strokes |= grown
+    inside = fill_holes((paper | between | strokes).astype(np.uint8) * 255) > 0
+    room = inside[by0:by1, bx0:bx1]
+    ink = (gray < dark_threshold)[by0:by1, bx0:bx1] & room
+    letters = int(ink.sum())
+    if not letters:
+        return None
+    shape = region.mask if region.mask.shape == room.shape else cv2.resize(
+        region.mask, (room.shape[1], room.shape[0]), interpolation=cv2.INTER_NEAREST)
+    held = cv2.dilate(shape, pagescale.disc(ROOM_IN, scale)) > 0  # (a shape is drawn in by that: the ink by its edge)
+    if int((ink & ~held).sum()) < PAPER_LEFT * letters:
+        return None
+    room = cv2.erode(room.astype(np.uint8) * 255, pagescale.disc(PAPER_IN, scale))
     return room if cv2.countNonZero(room) else None
 
 

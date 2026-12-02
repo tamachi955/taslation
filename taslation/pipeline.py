@@ -122,7 +122,8 @@ from .detect import (
 )
 from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_japanese, read_crop, size_sample,
                            usual_size)
-from .regions import ERASED, NESTED, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou, nested_share
+from .regions import (ERASED, NESTED, PAPER_TIER, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou,
+                      nested_share)
 from .render import artwork, pagescale
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
@@ -249,6 +250,8 @@ PLATE_SAME = 8
 PLATE_INK_LEAST = 40
 GROUND_RING = 1.0
 PLATE_FAILED = True  # an erase of lettering on the page judged so: its translation on a plate (False: as erased)
+PAPER_ROOM = True  # a model bubble whose shape leaves out the lettering its paper holds takes that paper, all of it,
+# for its room and its erase (`artwork.bubble_paper`, `_detect`; False: the shape as before)
 
 
 def detector_from_settings(settings: Settings) -> BubbleDetector:
@@ -3998,6 +4001,13 @@ class Pipeline:
                 if room is not None:
                     r.after.mask = room
                     analysis.acted(r, "closed_room")
+            if PAPER_ROOM and r.after.kind in ("bubble", "dark-bubble"):
+                # a bubble whose shape leaves out the lettering its paper holds (a cry run to the outline cuts the
+                # paper up): its paper, all of it, is its room and what is erased (`artwork.bubble_paper`)
+                room = artwork.bubble_paper(rgb, r.after, scale, s.dark_threshold)
+                if room is not None:
+                    r.after.mask, r.after.tier = room, PAPER_TIER
+                    analysis.acted(r, "bubble_paper")
         return [*model, *classical]
 
     def _detect_classical(self, rgb: np.ndarray, cancel: threading.Event | None = None) -> list[TextRegion]:
