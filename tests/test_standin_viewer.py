@@ -154,6 +154,37 @@ def test_a_window_of_another_process_in_front_is_told_with_its_moment():
                standin_e2e.keys_report(director, events, 0.0, turns, (t0 + 30) * 1000, lambda t: t)["moments"])
 
 
+def test_a_window_the_runner_s_tidy_minimised_in_front_is_told_but_is_no_fault_and_any_other_still_is():
+    """(`standin_e2e.keys_report`: "tidied" - a window the runner image left that the run minimised, still minimised
+    at the look, `runner_desktop` - is listed with its moment from ``tidied_fronts`` and does not fail it; "other" in
+    the same run still does)"""
+    t0 = 1000.0
+    terminal = {"class": "CASCADIA_HOSTING_WINDOW_CLASS", "visible": True, "size": [160, 28],
+                "image": "WindowsTerminal.exe", "whose": "foreign"}
+    search = {"class": "Windows.UI.Core.CoreWindow", "visible": True, "size": [1024, 768], "image": "SearchHost.exe",
+              "whose": "foreign"}
+    see = SimpleNamespace(front_kinds=[((t0 + 0.5) * 1000, "tidied"), ((t0 + 2.5) * 1000, "standin"),
+                                       ((t0 + 11.5) * 1000, "other"), ((t0 + 13.0) * 1000, "standin")],
+                          other_fronts=[((t0 + 11.5) * 1000, search)],
+                          tidied_fronts=[((t0 + 0.5) * 1000, terminal)])
+    director = SimpleNamespace(see=see, chooser_rows=[{"answered_t": t0 * 1000}],
+                               notes=SimpleNamespace(app_events=[]))
+    events = [{"ev": "keys", "on": "1", "t": (t0 + 2.5) * 1000}, {"ev": "end", "t": (t0 + 20.0) * 1000}]
+    turns = [{"why": "next", "soft_t": (t0 + 10.0) * 1000}]
+    out = standin_e2e.keys_report(director, events, 0.0, turns, (t0 + 30) * 1000, lambda t: t)
+    start, turn = out["moments"]
+    assert start["in_front"] == ["tidied", "standin"] and start["ok"] and start["tidied_windows"] == [terminal]
+    assert "other_windows" not in start
+    assert turn["in_front"] == ["standin", "other"] and not turn["ok"] and turn["other_windows"] == [search]
+    assert "tidied_windows" not in turn
+    assert [d for _t, d in out["tidied_fronts"]] == [terminal] and [d for _t, d in out["other_fronts"]] == [search]
+    # the same window as "other" (not minimised, or not one the run minimised): the start fails as before
+    see.front_kinds[0], see.tidied_fronts, see.other_fronts = ((t0 + 0.5) * 1000, "other"), [], [
+        ((t0 + 0.5) * 1000, terminal)]
+    start = standin_e2e.keys_report(director, events, 0.0, turns, (t0 + 30) * 1000, lambda t: t)["moments"][0]
+    assert start["in_front"] == ["other", "standin"] and not start["ok"] and start["other_windows"] == [terminal]
+
+
 def test_a_window_in_front_is_described_by_class_size_program_and_whose_and_a_foreign_one_never_by_its_title(
         monkeypatch):
     """(`standin_seethrough.describe_front`, `whose_process`: names from the process table alone; the title is read

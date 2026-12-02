@@ -1479,7 +1479,12 @@ where the side panes of a viewer on the left half would be, a console window and
 SystemPropertiesPerformance.exe). With `--tidy-runner-desktop`, again only where GITHUB_ACTIONS is true, the tool
 minimises exactly those kinds of window - and only ones there before the run began, of neither the run nor the
 stand-in's browser - before the scenarios, recording each in `runner_desktop` (class, size, program), so that a window
-that comes later is still judged.
+that comes later is still judged. A window minimised without activation keeps the foreground it had (ci/see-30,
+2026-12-03: the minimised terminal stayed in front past the keys' first look in scenario fg), so when the window in
+front is one the tidy minimised, the tool then gives the foreground to the stand-in's window (the desktop's when there
+is none), as TASlation gives the viewer the foreground, and records to which. One of those windows in front while
+still minimised is "tidied" to the keys' look (listed with its moment, not a fault, no evidence taken); any other
+process's window, one of those shown again included, is "other" as before.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
 ## Releases

@@ -200,7 +200,9 @@ covered, each a picture of the runner's desktop and a listing of its windows and
 (``evidence`` in the report). The one change to other programs' windows is ``--tidy-runner-desktop``'s, ON GITHUB'S
 RUNNERS ONLY as well (`runner_desktop`): before the scenarios, the windows the runner image left on the desktop
 before the run began (a terminal, a console, the Performance Options dialog) minimised without activation
-(``runner_desktop`` in the report: class, size, program; no title).
+(``runner_desktop`` in the report: class, size, program; no title), and the foreground given to the stand-in's window
+when one of them kept it; one of them in front while still minimised is "tidied" to the keys' look, not "other", and
+takes no evidence.
 
 At the end: the window closed through its own close, the engine's servers stopped as TASlation's end stops them
 (`llama_server.finish_all`) and checked gone (or the canned engine and its server stopped), the browser's process tree
@@ -5238,11 +5240,15 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     # nothing but the port of the translation engine's server on this computer, as the window has it (none until the
     # engine has one: `netguard.follow_port`)
     netguard.install()
+    tidied: frozenset[int] = frozenset()
     if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: what the image left on the desktop
-        import runner_desktop  # before the run began, minimised; the window in front is read after it, as ever)
+        import runner_desktop  # before the run began, minimised - and the foreground given to the stand-in when one of
+        # them kept it; the window in front is read after it, as ever, and one of them in front while minimised is
+        # "tidied" to the watch, not "other")
 
         report["runner_desktop"] = runner_desktop.tidy(getattr(args, "_desktop_before", None), os.getpid(),
-                                                       {pid, *browser.tree})
+                                                       {pid, *browser.tree}, standin=hwnd)
+        tidied = runner_desktop.tidied_windows()
         print(f"runner desktop: {report['runner_desktop']}", flush=True)
     front_before = int(ctypes.windll.user32.GetForegroundWindow() or 0)  # (read only: who is in front before the start)
     import standin_seethrough
@@ -5271,7 +5277,7 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
                                       viewer_pids=lambda: {pid, *browser.tree}, edit=edit,
                                       add=bool(getattr(args, "see_add", False)), standin_said=browser.said,
                                       standin=browser if any(s.name == "s" for s in segments) else None, top=top,
-                                      state_of=lambda image: notes.shown(image).state())
+                                      state_of=lambda image: notes.shown(image).state(), tidied=tidied)
     see.install()
     see.start()
     if getattr(args, "dev_measure", False):  # (developer measuring from the start, nothing asked: `ui.measure`)
@@ -5776,7 +5782,9 @@ KEYS_GRACE_MS = 1000  # a moment's first ms left out of the keys' look: a dialog
 # within HAND_BACK_WAIT_S and a tick, and the stand-in's page says its keys within its KEYS_LOOK_MS
 KEYS_LAG_MS = 200  # ... and a spell of the stand-in in front without its page's keys shorter than this is the
 # looks' lag
-KEYS_FINE = ("standin", "dialog", "menu")  # in front after a moment: the viewer, or a dialog or a menu of TASlation's
+KEYS_FINE = ("standin", "dialog", "menu", "tidied")  # in front after a moment: the viewer, or a dialog or a menu of
+# TASlation's - or, on GitHub's runners, a window the image left that the run minimised, still minimised ("tidied",
+# `runner_desktop`: a window minimised without activation keeps the foreground; on a person's computer there is none)
 KEYS_KEPT = 200  # the changes kept in the report, the first
 
 
@@ -5791,13 +5799,16 @@ def keys_report(director: Any, events: list[dict[str, Any]], offset: float, turn
     the screen ("+dialog") - was in front and the stand-in never without its keys for KEYS_LAG_MS (a page that says
     nothing of its keys: not judged on them). A window of another process in front ("other") is told with the moment
     (``other_windows``: `standin_seethrough.describe_front` - its class, visible or not, size, program's file name and
-    whose, the title only of a process this run started). None without the watch."""
+    whose, the title only of a process this run started), and so is one the runner image left that the run minimised,
+    in front while still minimised ("tidied", ``tidied_windows``: not a fault - any other window of another process,
+    one of those shown again too, is "other"). None without the watch."""
     see = getattr(director, "see", None)
     if see is None:
         return None
     kinds = [(float(t), str(k)) for t, k in list(getattr(see, "front_kinds", []) or [])]
     # (what each window of another process in front was, `standin_seethrough.describe_front`: told with the moment)
     others = [(float(t), d) for t, d in list(getattr(see, "other_fronts", []) or [])]
+    tidied = [(float(t), d) for t, d in list(getattr(see, "tidied_fronts", []) or [])]
     page = [(float(e["t"]) + offset, e.get("on") == "1") for e in events if e.get("ev") == "keys"]
     end = next((float(e["t"]) + offset for e in events if e.get("ev") == "end"), ended)
     answered = [r["answered_t"] for r in getattr(director, "chooser_rows", []) if r.get("answered_t") is not None]
@@ -5818,28 +5829,30 @@ def keys_report(director: Any, events: list[dict[str, Any]], offset: float, turn
         if hi <= lo:
             continue
         cuts = sorted({lo, hi, *[w for w, _k in kinds if lo < w < hi], *[w for w, _v in page if lo < w < hi],
-                       *[w for w, _d in others if lo < w < hi]})
+                       *[w for w, _d in (*others, *tidied) if lo < w < hi]})
         seen: list[str] = []
-        other_windows: list[dict[str, Any]] = []
+        described_by = {"other": (others, []), "tidied": (tidied, [])}  # kind -> (its descriptions, the moment's)
         longest = spell = 0.0
         for a, b in zip(cuts, cuts[1:]):
             kind, keys = at(kinds, a), at(page, a)
             if kind is not None and kind not in seen:
                 seen.append(kind)
-            if kind == "other":
-                described = at(others, a)
-                if described is not None and described not in other_windows:
-                    other_windows.append(described)
+            if kind in described_by:
+                series, windows = described_by[kind]
+                described = at(series, a)
+                if described is not None and described not in windows:
+                    windows.append(described)
             spell = spell + (b - a) if kind == "standin" and keys is False else 0.0
             longest = max(longest, spell)
         bad = [s for s in seen if s not in KEYS_FINE and not s.endswith("+dialog")]
         rows.append({"what": what, "t_s": rel(t), "until_s": rel(hi), "in_front": seen,
                      "standin_without_keys_ms": round(longest), "ok": not bad and longest < KEYS_LAG_MS,
-                     **({"other_windows": other_windows} if other_windows else {})})
+                     **{f"{kind}_windows": windows for kind, (_s, windows) in described_by.items() if windows}})
     return {"moments": rows, "page_said_keys": bool(page),
             "page_keys": [[rel(w), int(v)] for w, v in page][:KEYS_KEPT],
             "front_kinds": [[rel(w), k] for w, k in kinds][:KEYS_KEPT],
-            "other_fronts": [[rel(w), d] for w, d in others][:KEYS_KEPT]}
+            "other_fronts": [[rel(w), d] for w, d in others][:KEYS_KEPT],
+            "tidied_fronts": [[rel(w), d] for w, d in tidied][:KEYS_KEPT]}
 
 
 def capture_route(notes: Notes) -> dict[str, Any]:

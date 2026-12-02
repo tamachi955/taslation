@@ -53,7 +53,7 @@ import time
 from collections import Counter
 from ctypes import wintypes
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 from PIL import Image
@@ -500,8 +500,13 @@ class SeeWatch:
                  front_before: int = 0, activations: Activations | None = None, pane_shot: Path | None = None,
                  viewer_pids: Callable[[], set[int]] | None = None, edit: bool = False, standin: Any = None,
                  top: int = 0, state_of: Callable[[Any], str] | None = None, add: bool = False,
-                 standin_said: Callable[[], list[tuple[float, dict[str, str]]]] | None = None) -> None:
+                 standin_said: Callable[[], list[tuple[float, dict[str, str]]]] | None = None,
+                 tidied: Iterable[int] = ()) -> None:
         self.app, self.hwnd, self.decode = app, int(hwnd), decode
+        # (GitHub's runners alone) the windows the runner image left that the run minimised before its start
+        # (`runner_desktop.tidied_windows`): one of them in front while still minimised is "tidied", not "other"
+        # (`_front_kind`) - told in the report, no evidence taken of it (`_note_tidied`)
+        self.tidied = frozenset(int(h) for h in tidied)
         # what the stand-in's page said so far ((monotonic s, its words), `StandinBrowser.said`): the bars, presses and
         # clicks it had while editing was measured (`_edit_measure`: none, the whole client area being the overlay's)
         self.standin_said = standin_said
@@ -573,6 +578,11 @@ class SeeWatch:
         # came - the first OTHERS_KEPT
         self.other_fronts: list[tuple[float, dict[str, Any]]] = []
         self._other_hwnd = 0
+        # (ms since the epoch, `describe_front`) each window of *tidied* that came in front while minimised
+        # ("tidied"), as it came - the first OTHERS_KEPT
+        self.tidied_fronts: list[tuple[float, dict[str, Any]]] = []
+        self._tidied_hwnd = 0
+        self._last_kind: str | None = None  # (`_note_front`) the kind at the last look
         self.root_child = 0
         # (every 10 ms) the looks at which the window had a pick on trial (`ui.viewers.ViewerMixin._pick_trial`) and
         # at which its right pane said that no page is found in the tab (`_pick_nothing`), and the first of each
@@ -737,10 +747,14 @@ class SeeWatch:
     def _front_kind(self, hwnd: int) -> str:
         """The window in front as the keys' look tells it (`standin_e2e.keys_report`): "standin", "root" (TASlation's
         hidden window), "overlay", "pane", "dialog" (a Tk window of TASlation's own - a dialog, the region editor, the
-        place entry - or a message box), "menu", "own" (another window of TASlation's), "other" or "none"; a window of
-        TASlation's but a dialog or a menu while a dialog of its own is on the screen gets "+dialog". Handles and
-        classes only (no title, no Tk call: the watch's thread)."""
+        place entry - or a message box), "menu", "own" (another window of TASlation's), "tidied" (a window the runner
+        image left that the run minimised, `tidied`, still minimised at the look: what keeps the foreground after it
+        is minimised without activation), "other" (any other process's window - one of *tidied* shown again too) or
+        "none"; a window of TASlation's but a dialog or a menu while a dialog of its own is on the screen gets
+        "+dialog". Handles and classes only (no title, no Tk call: the watch's thread)."""
         who = self._who(hwnd)
+        if who == "other" and hwnd in self.tidied and _user32.IsIconic(hwnd):
+            return "tidied"
         if who not in ("own", "overlay", "pane"):
             return who
         root = int(_user32.GetAncestor(self.root_child, GA_ROOT) or 0) if self.root_child else 0
@@ -766,19 +780,46 @@ class SeeWatch:
         if hwnd == self._other_hwnd or len(self.other_fronts) >= OTHERS_KEPT:
             return
         self._other_hwnd = hwnd
-        try:
-            browser = set(self.viewer_pids()) if self.viewer_pids is not None else set()
-            self.other_fronts.append((looked, describe_front(hwnd, self.own_pid, browser)))
-        except Exception as e:  # noqa: BLE001 - the watch goes on; said by its type
-            self.other_fronts.append((looked, {"error": type(e).__name__}))
+        self.other_fronts.append((looked, self._describe(hwnd)))
         import runner_evidence  # (GitHub's runners with --evidence-dir alone: the first one's picture and listing)
 
         runner_evidence.note("other", f"a window of another process in front: {self.other_fronts[-1][1]}")
 
+    def _note_tidied(self, hwnd: int, looked: float) -> None:
+        """(the watch's thread) A window the run minimised in front while still minimised (*hwnd*, "tidied"; 0: none
+        now) described once as it comes, into ``tidied_fronts`` - and no evidence taken (`runner_evidence`): it is
+        the image's leftover, not a window that came over the run."""
+        if not hwnd:
+            self._tidied_hwnd = 0
+            return
+        if hwnd == self._tidied_hwnd or len(self.tidied_fronts) >= OTHERS_KEPT:
+            return
+        self._tidied_hwnd = hwnd
+        self.tidied_fronts.append((looked, self._describe(hwnd)))
+
+    def _describe(self, hwnd: int) -> dict[str, Any]:
+        try:
+            browser = set(self.viewer_pids()) if self.viewer_pids is not None else set()
+            return describe_front(hwnd, self.own_pid, browser)
+        except Exception as e:  # noqa: BLE001 - the watch goes on; said by its type
+            return {"error": type(e).__name__}
+
+    def _note_front(self, front: int, looked: float) -> str:
+        """(the watch's thread, each look) The window in front, *front*, as the keys' look tells it (`_front_kind`)
+        into ``front_kinds`` at a change, at the look's time *looked*, and described as it comes when it is another
+        process's (`_note_other`, the evidence's "other") or one the run minimised (`_note_tidied`). Its kind."""
+        kind = self._front_kind(front)
+        if kind != self._last_kind:
+            self.front_kinds.append((looked, kind))
+            self._last_kind = kind
+        self._note_other(front if kind == "other" else 0, looked)
+        self._note_tidied(front if kind == "tidied" else 0, looked)
+        return kind
+
     def _run(self) -> None:
         next_hit = next_cpu = next_copy = 0.0
         next_gpu = time.monotonic() + GPU_EVERY_S
-        last_front = last_kind = None
+        last_front = None
         while not self.stop.wait(0.01):
             now = time.monotonic()
             front = int(_user32.GetForegroundWindow() or 0)
@@ -787,11 +828,7 @@ class SeeWatch:
             if who != last_front:
                 self.fronts.append((looked, who))
                 last_front = who
-            kind = self._front_kind(front)
-            if kind != last_kind:
-                self.front_kinds.append((looked, kind))
-                last_kind = kind
-            self._note_other(front if kind == "other" else 0, looked)
+            self._note_front(front, looked)
             self.over()  # (kept)
             for what, on in (("trial", getattr(self.app, "_pick_trial", None) is not None),
                              ("no_page", bool(getattr(self.app, "_pick_nothing", False)))):
