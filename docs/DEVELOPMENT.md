@@ -400,7 +400,12 @@ ahead against 188.9, 148.7 and 155.4 s without it (-14 %, -13 %, -19 %; plain 71
 87.5 s), the page on show no slower (first line median/p90/max 688/1084/2317, 614/978/1854 and 604/1324/1839 ms on
 against 677/1081/2181, 658/1816/1921 and 575/1560/2462 ms off) and the card's peak the same; so `behind_read_ahead`
 is "on" by default since 2.0.0. The long waits of a turn's first request behind a backlog request given up came in
-both modes. Every request is labelled against the last one sent to its slot (`classify`: where its prompt parts
+both modes. With the translator and the readers on the processor (`--processor-only`, 8 pages, a turn every 15 s,
+2026-12-03) the translations were IDENTICAL and 6 reads ahead kept, but the backlog came only 8 % sooner without turns
+(72.0 against 77.9 s) and 1 % with them (152.6 against 153.8 s), and the page on show's first line later
+(median/p90/max 1697/4040/4764 against 1554/4013/4552 ms): the readers and the translator share the processor's cores
+there, so the read ahead runs only where the translator runs on the GPU (`Backlog._reads_ahead`, asked once in the
+window's session). Every request is labelled against the last one sent to its slot (`classify`: where its prompt parts
 from what the slot holds - "extends", "context block", "history cut", ... as `tools/prompt_replay.py` names it -, a
 context element or not, given back from the RAM prompt cache or not, after the other side's or not); a turn is D1
 where its first request was computed in full (under a fifth of its prompt from the cache) and D2 where it waited over

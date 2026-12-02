@@ -362,8 +362,9 @@ class Settings:
     # the work behind the reader (`backlog`): "on" - while it translates a page turned past, the page it would read
     # next is read on a thread of its own beside that translation (`backlog._ReadAhead`: one page at a time, thrown away
     # whole by a turn or when its page leaves the backlog), so that its translation follows at once (the default since
-    # 2.0.0, measured with tools/behind_replay.py: docs/DEVELOPMENT.md); "off" - read after the translation, one step at
-    # a time, the order before it
+    # 2.0.0, measured with tools/behind_replay.py: docs/DEVELOPMENT.md) - only while the translator runs on the GPU
+    # (`backlog.Backlog._reads_ahead`: on the processor it reads after the translation, as "off"); "off" - read after
+    # the translation, one step at a time, the order before it
     behind_read_ahead: str = "on"
 
     # --- app ---

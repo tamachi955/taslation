@@ -438,7 +438,7 @@ def test_its_help_gives_the_command_lines_and_how_to_read_them(capsys):
     assert "--canned 300 --pages 3 --ocr-runs-on cpu" in out and "How to read it" in out
     assert "python tools/behind_replay.py --engine --control" in out and "--server {fresh,kept}" in out
     assert "python tools/behind_replay.py --engine --try E1 --try" in out and "--try NAME[:FLAGS]" in out
-    assert "python tools/behind_replay.py --engine --processor-only" in out
+    assert "python tools/behind_replay.py --engine --processor-only" in out and "--read-ahead-anywhere" in out
 
 
 def test_it_takes_one_translator_and_never_the_program_s_state_folder(tmp_path, monkeypatch):
@@ -488,6 +488,7 @@ def test_its_passes_over_fakes_store_the_same_off_and_on_and_measure_a_page_on_s
     monkeypatch.setattr(br, "SETTLED_S", 0.2)
     images = [sample_page, sample_page2, ImageOps.mirror(sample_page), ImageOps.mirror(sample_page2)]
     pages = [SimpleNamespace(open=lambda language="ja", im=im: im.copy()) for im in images]
+    settings.translator_device = "gpu"  # (the read ahead runs only with the translator on the GPU: `_reads_ahead`)
     began = []  # (the server started anew before each pass: `before_pass`)
     ctx = SimpleNamespace(state=tmp_path, settings=settings, readers=Reader(), canned=None, seed=7, pages=pages[:3],
                           turn_pages=pages[3:], turn_every=0.1, timeout=60.0, nvml=False,
@@ -525,3 +526,9 @@ def test_its_passes_over_fakes_store_the_same_off_and_on_and_measure_a_page_on_s
     assert tried["arm"] == {"label": "E2:-ub 128", "name": "E2", "flags": ["--ubatch-size", "128"], "slots": 1}
     assert (tmp_path / "E2_-ub_128-plain").is_dir() and tried["pages_done"] == 3 and began[-1] == "on"
     assert br.compare(off_side, tried.pop("_compare"))["identical"]
+    settings.translator_device = "cpu"  # (the translator on the processor: "on" reads after the translation, as app)
+    cpu = br.one_pass(ctx, "cpu-on-plain", "on", False)
+    assert cpu["reads_ahead"] == {} and cpu["found_read"] == 0 and cpu["read_ms"]["n"] == 3
+    ctx.ahead_anywhere = True  # (--read-ahead-anywhere: the setting alone, as before that rule)
+    anywhere = br.one_pass(ctx, "cpu-anywhere-plain", "on", False)
+    assert anywhere["reads_ahead"] == {"kept": 2} and anywhere["found_read"] == 2

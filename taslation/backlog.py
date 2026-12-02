@@ -154,8 +154,12 @@ with it: its detection and every unit read, under `_resume_of`'s conditions and 
 read with - else read as ever), so that only the cache's part is left, as the step after would do it (where the book was
 read last put back to where the reader was), the frame let go and the page's translation the next step. Its line in the
 analysis log is a read's with ``ahead`` true; the translation it ran beside says what came of it (``ahead_read``) and
-the translation of that page that it found the page read (``read_ahead``). Measured with `tools/behind_replay.py`
-(docs/DEVELOPMENT.md).
+the translation of that page that it found the page read (``read_ahead``). Only where the translator runs on the GPU
+(`Backlog._reads_ahead`: asked once in the window's session, `translator_on_gpu`): with the translator on the
+processor the backlog reads after the translation, as with "off". Measured with `tools/behind_replay.py`
+(docs/DEVELOPMENT.md): on a 6 GB card the backlog 13 to 19 % sooner and the page on show no slower; on the processor
+the backlog 8 % sooner without turns and 1 % with them, and the page on show's first line later (median 1,697 against
+1,554 ms).
 
 Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
 reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
@@ -1151,9 +1155,23 @@ class _StepLine:
 
 
 def reads_ahead(pipeline: Any) -> bool:
-    """Whether the work behind the reader reads the next page beside a translation (``behind_read_ahead`` "on", the
-    default since 2.0.0: `_ReadAhead`). Settings without the field - a stand-in's, never the program's - read none."""
+    """Whether the setting has the work behind the reader read the next page beside a translation (``behind_read_ahead``
+    "on", the default since 2.0.0: `_ReadAhead`) - which it does only where the translator runs on the GPU as well
+    (`Backlog._reads_ahead`, `translator_on_gpu`). Settings without the field - a stand-in's, never the program's - read
+    none."""
     return getattr(getattr(pipeline, "settings", None), "behind_read_ahead", "off") == "on"
+
+
+def translator_on_gpu(settings: Any) -> bool:
+    """Whether the translation program translates on the GPU for *settings* (`translate.models.on_gpu`:
+    ``translator_device``, else the card and the judgement at the start); False where that cannot be told. It looks at
+    the card (NVML): the backlog asks it once in its life, the window's session (`Backlog._reads_ahead`)."""
+    try:
+        from .translate.models import on_gpu
+
+        return bool(on_gpu(settings))
+    except Exception:  # noqa: BLE001 - not known: taken as the processor, where nothing is read ahead
+        return False
 
 
 class _AheadRefused(Exception):
@@ -1358,6 +1376,9 @@ class Backlog:
         # the seconds the worker waited for one after its translation ended, and where the book was read last as the
         # step under way began: what the read ahead's cache part runs with, as the step after would)
         self._ahead: _ReadAhead | None = None
+        # (whether the translator runs on the GPU, asked once - at the first read ahead that could start -, for the
+        # window's session: `_reads_ahead`; None before)
+        self._translator_gpu: bool | None = None
         self.aheads: dict[str, int] = {}
         self.ahead_waits: list[float] = []
         self._step_seq: Any = None
@@ -2334,12 +2355,29 @@ class Backlog:
         """(the translation of *entry* about to ask its first line) With ``behind_read_ahead`` "on" and a page whose
         read comes next (`_after`), that page read on a thread of its own beside the translation (`_ReadAhead`): one
         at a time, stopped with the step."""
-        if self._ahead is not None or not reads_ahead(pipeline) or stop.is_set():
+        if self._ahead is not None or stop.is_set() or not self._reads_ahead(pipeline):
             return
         with self._lock:
             target = self._after(entry)
         if target is not None:
             self._ahead = _ReadAhead(self, pipeline, target, stop).start()
+
+    def _reads_ahead(self, pipeline: Any) -> bool:
+        """Whether a read ahead may start: the setting says so (`reads_ahead`) and the translator runs on the GPU -
+        asked once in the backlog's life (`translator_on_gpu`: the card is looked at), and not since the engine was
+        found unable to use the GPU (`ocr.place.translator_on_processor`). With the translator on the processor the
+        read ahead made the page on show slower and the backlog little faster (tools/behind_replay.py --processor-only,
+        2026-12-03, docs/DEVELOPMENT.md: the readers and the translator share the processor's cores there), so the
+        backlog reads after the translation, one step at a time, as with "off"."""
+        if not reads_ahead(pipeline):
+            return False
+        if self._translator_gpu is None:
+            self._translator_gpu = translator_on_gpu(getattr(pipeline, "settings", None))
+        if not self._translator_gpu:
+            return False
+        from .ocr import place
+
+        return not place.translator_on_processor()
 
     def _end_ahead(self, pipeline: Any, stop: Preempt, did: str) -> None:
         """(the translation over: *did* "translate", else stopped or failed) The read ahead under way, if any: waited

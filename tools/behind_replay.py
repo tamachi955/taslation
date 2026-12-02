@@ -80,7 +80,9 @@ else, never the app's (`arm_applied`); its flags are the pinned build's (its --h
 
 --processor-only runs the translator on the processor as ``translator_device = "cpu"`` launches it (``-ngl 0``, no
 device) and the readers on the processor (--ocr-runs-on cpu), with 8 pages fed, 8 for the turns and a turn every 15 s
-by default (about five times slower), the read ahead off and on as ever.
+by default (about five times slower), the read ahead off and on as ever - but "on" reads ahead only with the
+translator on the GPU, as the app does since 2026-12-03 (`backlog.Backlog._reads_ahead`), so that there it reads after
+the translation; --read-ahead-anywhere has the setting alone decide, as before that rule (the measurement behind it).
 
     python tools/behind_replay.py --engine
     python tools/behind_replay.py --engine --control
@@ -957,6 +959,8 @@ def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool) -> dict[s
     analysis.start(folder, "on")
     b = backlog_mod.backlog_of(window)  # (as the worker makes it at the first page job: `tracking_for`)
     assert b is not None
+    if getattr(ctx, "ahead_anywhere", False):  # (--read-ahead-anywhere: the setting alone, wherever it translates)
+        b._reads_ahead = backlog_mod.reads_ahead  # type: ignore[method-assign]
     stop = threading.Event()
     worker = threading.Thread(target=_worker, args=(window,), name="behind-replay-worker", daemon=True)
     pump = threading.Thread(target=_pump, args=(window, stop), name="behind-replay-pump", daemon=True)
@@ -1264,6 +1268,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--processor-only", action="store_true",
                     help="the translator on the processor (translator_device \"cpu\": -ngl 0) and the readers too "
                          "(--ocr-runs-on cpu); fewer pages and turns by default")
+    ap.add_argument("--read-ahead-anywhere", action="store_true",
+                    help="the read ahead wherever the translator runs, the setting alone deciding (the app reads ahead "
+                         "only with the translator on the GPU)")
     ap.add_argument("--server", default="fresh", choices=("fresh", "kept"),
                     help="--engine: the translation program started anew before each pass (fresh, the default) or one "
                          "for the whole run (kept)")
@@ -1372,7 +1379,7 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
         fed, rest = pages[:args.pages], pages[args.pages:]
         ctx = SimpleNamespace(state=state, settings=s, readers=readers, canned=canned, seed=args.seed, pages=fed,
                               turn_pages=rest[:args.turn_pages], turn_every=args.turn_every, timeout=args.timeout,
-                              nvml=canned is None, before_pass=before_pass)
+                              nvml=canned is None, before_pass=before_pass, ahead_anywhere=args.read_ahead_anywhere)
         turns = args.turn_every > 0 and bool(ctx.turn_pages)
         if args.turn_every > 0 and not ctx.turn_pages and not args.control:
             print("no page of its own is left for the turns: no turns pass", flush=True)
@@ -1401,7 +1408,8 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
                                   "turn_every_s": args.turn_every, "seed": args.seed, "control": args.control,
                                   "server": args.server if canned is None else None,
                                   "translator": f"canned {args.canned}" if canned is not None else "engine",
-                                  "processor_only": args.processor_only, "readers": placement,
+                                  "processor_only": args.processor_only,
+                                  "read_ahead_anywhere": args.read_ahead_anywhere, "readers": placement,
                                   "arms": [{"label": a.label, "name": a.name, "flags": list(a.flags), "slots": a.slots}
                                            for a in args.arms], "runs": runs}
         # (what is compared: the control's two passes; each arm's plain pass against the base arm's; off and on)
