@@ -149,7 +149,7 @@ def test_follow_ups_come_only_when_their_param_is_set():
     assert [s.code for s in failed.sentences()] == ["pipeline.translated", "pipeline.to_review", "pipeline.page_error"]
     assert dict(failed.sentences()[1].params) == {"review": 2} and dict(failed.sentences()[2].params) == {"error": error}
     assert str(failed) == str(clean) + JOINER + (
-        "2 worth a look (with Reader mode off, Review > Check translations (page)...).") + JOINER + (
+        "2 worth a look: Review > Check translations (page)... (Reader mode off).") + JOINER + (
         "The translation took too long. Press Translate to try again.")
 
 

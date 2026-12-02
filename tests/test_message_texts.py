@@ -197,6 +197,19 @@ def test_messages_name_the_buttons_as_the_window_does():
                 assert label in cat[code], f"{lang} {code}: the window calls the control {label!r}: {cat[code]!r}"
 
 
+def test_the_lines_worth_a_look_say_what_to_open_first_and_reader_mode_after_it():
+    """The status line's sentence on the lines worth a look names the menu and the entry that list them before the
+    rest (the right pane gives it a row of its own: `ui.seethrough.review_apart`), Reader mode last."""
+    from taslation import i18n
+
+    for lang in ALL:
+        window = i18n.CATALOGS.get(lang, {})
+        text = catalog(lang)["pipeline.to_review"]
+        menu, entry, reader = (window.get(key) or key for key in BUTTONS["pipeline.to_review"][1:] + ("Reader mode",))
+        assert text.index(menu) < text.index(entry) < text.index(reader), (lang, text)
+        assert text.index("{review") < text.index(menu), (lang, text)
+
+
 def test_every_window_language_has_a_catalog():
     from taslation import i18n
 
@@ -232,7 +245,7 @@ def test_japanese_reads_as_the_review_asked():
     page = dict(cached=1, new=0, review=0, error="")
     assert render(Message("pipeline.from_cache", bubbles=6, seconds=0.1, **page), ja) == "6 行を以前の翻訳から表示しました。"
     assert render(Message("pipeline.translated", bubbles=6, seconds=2.1, **{**page, "review": 2}), ja) == (
-        "6 行を翻訳しました（2 秒）。" + JOINER + "確認するとよいものが 2 件あります（「読者モード」をオフにして「レビュー」>「訳文確認（ページ）...」）。")
+        "6 行を翻訳しました（2 秒）。" + JOINER + "確認するとよいものが 2 件: 「レビュー」>「訳文確認（ページ）...」（読者モードはオフに）。")
     assert ja["translator.model_missing"].startswith("この言語の翻訳モデル")
 
 

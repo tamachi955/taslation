@@ -62,8 +62,10 @@ where no window lies over it - and the viewer the keys alone.
   plates alone; with the indicators switched off the block goes with them. `panes_tick` (every TICK_MS) acts on the
   clicks on the panes and draws a pane again only when what it says changed. Where the ground beside the page is
   narrower than a pane's rows ask, the pane is as wide as the ground (`panes.width_for`'s *cut*): the left one's
-  words cut with an ellipsis, the whole words in a tip beside the pane once the pointer rests on a row cut
-  (`tip_tick`), the right one's wrapped narrower (its bubble's block only with its buttons whole). A pane that would
+  words cut with an ellipsis, the right one's wrapped narrower (its bubble's block only with its buttons whole). Any
+  row whose words are not all on show - cut so, a text row cut at its last line, the viewer's title shortened - has
+  its whole words in a tip beside the pane once the pointer rests on it (`tip_tick`); the status line's sentence on
+  the lines worth a look has a row of its own, whole (`review_apart`). A pane that would
   come near the page even so hides (`panes.place`); the right one leaves the bubble's block out where it does not
   fit with the foot. The left one hidden so a while with a page on show brings a note, once a session, of Open the
   menu's key; the right one hidden so a while sends the setup's lines to their dialog, as with the indicators off
@@ -135,6 +137,7 @@ from ..capture import seethrough as window
 from ..capture import wgc
 from ..i18n import _
 from ..i18n import current as ui_language
+from ..messages import JOINER
 from ..render.lettering import strip_marks
 from . import groups
 from .constants import PICK_AGAIN, PICK_NO_PAGE, TAB_AWAY, TAB_WAITING
@@ -1271,8 +1274,9 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
     status line's waiting line left out then; a browser window picked whose tab gave no page yet: how to have the tab
     in front read, `PICK_AGAIN`), and while a browser window picked shows no page with text under its tab, one that
     says so and how to choose the window again (`viewers.ViewerMixin._pick_wait`); the status slot (`status_slot`: what the page cannot show itself), the
-    status line, the indicator's lines on the pages behind (the backlog, those that went by too fast: `side_model`);
-    those that do not fit above the
+    status line - the page's lines worth a look and where to open them in a row of its own under it, whole
+    (`review_apart`) -, the indicator's lines on the pages behind (the backlog, those that went by too fast:
+    `side_model`); those that do not fit above the
     foot are left out, the oldest and least urgent first, the warnings last (`_drop_order`). The foot's rows
     (`foot_rows`) stay at the pane's bottom, where they are whatever the rest says: the line of the page filling in
     (its room kept while none is), the mode, where the translator runs (and the readers where they run elsewhere),
@@ -1307,10 +1311,13 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
     if slot:
         rows.append(pn.Row("", slot, "text", warn=bool(want and want[1])))
     foot = foot_rows(app)
+    status, review = review_apart(app, status)
     if status and any(status == row.text for row in (*rows, *foot)):
         status = ""  # (the status line saying a banner's line or a foot's again: once)
     if status:
         rows.append(pn.Row("", status, "text"))
+    if review:  # (its own row, whole whatever the pane's width: what to open, `review_apart`)
+        rows.append(pn.Row("", review, "text", lines=pn.ALL_LINES))
     model = getattr(side, "model", None)
     if model is not None:
         try:
@@ -1325,6 +1332,29 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
         except Exception:  # noqa: BLE001 - the indicator's lines left out
             pass
     return rows, foot
+
+
+def review_apart(app: Any, status: str) -> tuple[str, str]:
+    """The status line *status* and its sentence on the lines of the page worth a look (`pipeline.to_review`: how
+    many, and the Review menu's entry that lists them - a follow-up of the page's line, `StatusMixin._summary`), apart:
+    (the status without it, it), or (*status*, "") where it says none. In the right pane the sentence has a row of its
+    own, wrapped into as many lines as it takes (`pn.ALL_LINES`): joined to the page's line, the pane's four lines
+    cut it before the entry's name, and the reader was left asking which entry. It is found as the window renders it
+    for the page last read (`pipeline.summary` of ``last_result``, in the window's language)."""
+    result = getattr(app, "last_result", None)
+    if JOINER not in status or result is None:
+        return status, ""
+    try:
+        from ..pipeline import summary
+        from .progress import rendered
+
+        said = [rendered(s) for s in summary(result).sentences() if s.code == "pipeline.to_review"]
+    except Exception:  # noqa: BLE001 - (a page as the tests make it: the line as it is)
+        return status, ""
+    for sentence in said:
+        if sentence and JOINER + sentence in status:
+            return status.replace(JOINER + sentence, "", 1).strip(), sentence
+    return status, ""
 
 
 def _readers_at(app: Any) -> str:
@@ -1380,20 +1410,20 @@ def foot_rows(app: Any) -> list[pn.Row]:
     rows.append(pn.Row("", text, "text", lines=FOOT_LINES, alike=tuple(
         _(t) for t in (TRANSLATOR_NOT_YET, *TRANSLATOR_AT.values(), *TRANSLATOR_READERS_AT.values()))))
     win = getattr(app, "selected", None)
-    if win is not None:
+    if win is not None:  # (shortened, its whole words go with it for its tip: `pn.Row.whole`)
         head, _mark, tail = _("Viewer: {title}").partition("{title}")
-        title = pn.middle_cut(_viewer_title(win), lambda t: fits(head + t + tail))
-        rows.append(pn.Row("", head + title + tail, "text", lines=1))
+        whole = _viewer_title(win)
+        title = pn.middle_cut(whole, lambda t: fits(head + t + tail))
+        rows.append(pn.Row("", head + title + tail, "text", lines=1, whole=head + whole + tail))
     else:
         rows.append(pn.Row("", _(NO_VIEWER), "text", lines=1))
     language = _language_shown(app)
     book = str(_get(getattr(app, "book_var", None), "") or "").strip()
+    text = whole = language
     if book:
         lead = f"{language} · "
-        text = lead + pn.middle_cut(book, lambda b: fits(lead + b))
-    else:
-        text = language
-    rows.append(pn.Row("", text, "text", lines=1, spare=True))
+        text, whole = lead + pn.middle_cut(book, lambda b: fits(lead + b)), lead + book
+    rows.append(pn.Row("", text, "text", lines=1, spare=True, whole=whole))
     return rows
 
 
@@ -1488,8 +1518,9 @@ def panes_tick(app: Any) -> None:
     bottom, the foot's rows where they stay (`right_rows`); the bubble's block only where it fits with the foot, else
     the indicators alone; its plates' boxes go with it (the window lets it take a click there alone). A ground
     narrower than a pane's rows ask whole still takes the pane, as wide as the ground (`pn.width_for`'s *cut*: the
-    left one's words cut with an ellipsis, a tip with the whole words over a row cut, `tip_tick`; the right one's
-    words wrapped narrower, its block only with its buttons whole) - by the same widest page, so a pane cut stays as
+    left one's words cut with an ellipsis; the right one's words wrapped narrower, its block only with its buttons
+    whole; a tip with the whole words over any row not all on show, `tip_tick`) - by the same widest page, so a pane
+    cut stays as
     it is while the reader turns pages; a pane that has had no room even so for a while brings a note or a dialog
     (`room_tick`)."""
     over = getattr(app, "_see_through", None)
@@ -1713,13 +1744,16 @@ def room_note(app: Any) -> str:
 
 
 def tip_tick(app: Any, over: Any) -> None:
-    """(`panes_tick`, every tick) The whole words of a pane's row cut with an ellipsis (`pn.Picture.cuts`) in a tip
-    beside the pane, once the pointer has rested on that row `tooltip.TIP_DELAY_MS` (`tooltip.ScreenTip`: shown
-    without being activated - the viewer keeps the keys and the foreground -, beside the pane and never on it: a
-    window over a pane hides the pane); gone as the pointer leaves the row, at a click on a pane, while a menu is up
+    """(`panes_tick`, every tick) The whole words of a pane's row not all on show (`pn.Picture.cuts`: a control's
+    cut with an ellipsis, a text row's cut at its last line - the status line, a setup line, the bubble's Japanese or
+    its translation -, the foot's viewer title or book shortened in the middle) in a tip beside the pane, once the
+    pointer has rested on that row `tooltip.TIP_DELAY_MS` (`tooltip.ScreenTip`: wrapped, shown without being
+    activated - the viewer keeps the keys and the foreground -, on the viewer's monitor, never on either pane's place:
+    a window over a pane hides the pane); gone as the pointer leaves the row, at a click on a pane, while a menu is up
     and with the pane. The panes are no Tk widgets (the see-through window's layered windows), so a row of theirs has
     no tip of Tk's own (`tooltip.Tooltip` follows a widget's events): the pointer is read here at every tick
-    (`capture.seethrough.cursor_pos`, as the lettering's window reads it: no hook, no input taken)."""
+    (`capture.seethrough.cursor_pos`, as the lettering's window reads it: no hook, no input taken) - so a text row,
+    whose clicks go through to the viewer, has its tip as a control has, in editing and in Reader mode alike."""
     from .tooltip import TIP_DELAY_MS
 
     shown_at = getattr(over, "pane_shown", None)

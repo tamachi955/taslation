@@ -4,8 +4,9 @@ monitor's work area (`tip_place`, no Tk). The text is broken by hand at about 32
 Japanese or Thai line wraps too; the colours are the system's for tooltips, else those of the ttk theme's labels. A
 control that is greyed out still shows its tip (its pointer events come as ever): with *disabled*, the line that says
 why it is greyed out, asked at the moment the tip shows, so the code that greys it out need not know. A side pane's
-row cut with an ellipsis has its whole words in a `ScreenTip` beside the pane (`tip_beside`), which
-`seethrough.tip_tick` shows and hides as it reads the pointer: the panes are no Tk widgets."""
+row whose words are not all on show has its whole words in a `ScreenTip` beside the pane and clear of both panes
+(`tip_beside`, `tip_room`), which `seethrough.tip_tick` shows and hides as it reads the pointer: the panes are no Tk
+widgets."""
 
 from __future__ import annotations
 
@@ -21,6 +22,10 @@ TIP_DELAY_MS = 500
 TIP_WRAP_PX = 320
 TIP_GAP = 4  # pixels between the control and its tip
 TIP_POINTER_GAP = 20  # below the pointer, for a control with no room above or below it
+# a side pane's tip (`ScreenTip`) is wrapped narrower than TIP_WRAP_PX where the room beside the panes is less, down to
+# this (some 25 Latin letters, a dozen Japanese characters a line); TIP_EDGE_PX: its label's pads and edge, both sides
+TIP_LEAST_PX = 160
+TIP_EDGE_PX = 2 * (6 + 1)
 
 Box = tuple[int, int, int, int]
 
@@ -147,10 +152,10 @@ class Tooltip:
                 pass
 
 
-def broken(text: str) -> str:
-    """*text* broken into lines at about `TIP_WRAP_PX` pixels of the tips' font."""
+def broken(text: str, width: int = TIP_WRAP_PX) -> str:
+    """*text* broken into lines at about *width* (`TIP_WRAP_PX`) pixels of the tips' font."""
     measure = tkfont.nametofont("TkDefaultFont").measure
-    return "\n".join(line.rstrip(" ") for part in wrap_text(text, TIP_WRAP_PX, measure) for line in part)
+    return "\n".join(line.rstrip(" ") for part in wrap_text(text, width, measure) for line in part)
 
 
 def _label(tip: tk.Toplevel, widget: tk.Misc, text: str) -> tk.Label:
@@ -166,31 +171,49 @@ def _label(tip: tk.Toplevel, widget: tk.Misc, text: str) -> tk.Label:
     return label
 
 
+def tip_room(box: Box, work: Box, avoid: Box | None = None) -> int:
+    """The widest a tip beside a side pane's row at *box* (the pane's width) may be on the work area *work*, clear of
+    the pane and of *avoid* (the other pane's place) by TIP_GAP: the widest stretch of the area's width neither takes
+    (*avoid* taken at every height: the panes stand side by side from the band's top)."""
+    stretches, x = [], work[0]
+    for taken in sorted(b for b in (box, avoid) if b is not None):
+        stretches.append(taken[0] - TIP_GAP - x)
+        x = max(x, taken[2] + TIP_GAP)
+    stretches.append(work[2] - x)
+    return max(stretches)
+
+
 def tip_beside(size: tuple[int, int], box: Box, work: Box, avoid: Box | None = None) -> tuple[int, int]:
     """Where a tip of *size* goes for a row at *box* (left, top, right, bottom on the screen) of a side pane, its
-    width the pane's, on the work area *work*: right of the pane TIP_GAP px off, its top level with the row's; left
-    of it where the work area ends first, or where the right side would meet *avoid* (the other pane's place) and the
-    left one does not; kept on the area, never on the pane (a window over a side pane hides the pane)."""
+    width the pane's, on the work area *work*, its top level with the row's: the first of right of the pane TIP_GAP px
+    off, left of it, then beyond *avoid* (the other pane's place: right of it, left of it) where it lies wholly on the
+    area, off the pane and off *avoid* - never on either pane's place (a window over a side pane hides the pane). With
+    no such place (an area narrower than the panes and the tip), right of the pane, else left of it on the area."""
     width, height = size
     left, top, right, bottom = work
     y = max(top, min(box[1], bottom - height))
 
-    def meets(x: int) -> bool:
-        return avoid is not None and x < avoid[2] and avoid[0] < x + width and y < avoid[3] and avoid[1] < y + height
+    def clear(x: int) -> bool:
+        if x < left or x + width > right or (x < box[2] and box[0] < x + width):
+            return False
+        return avoid is None or not (x < avoid[2] and avoid[0] < x + width and y < avoid[3] and avoid[1] < y + height)
 
+    beyond = (avoid[2] + TIP_GAP, avoid[0] - TIP_GAP - width) if avoid is not None else ()
+    for x in (box[2] + TIP_GAP, box[0] - TIP_GAP - width, *beyond):
+        if clear(x):
+            return x, y
     x = box[2] + TIP_GAP
-    other = max(left, box[0] - TIP_GAP - width)
-    if x + width > right or (meets(x) and not meets(other) and other + width <= box[0]):
-        x = other
-    return x, y
+    return (x if x + width <= right else max(left, box[0] - TIP_GAP - width)), y
 
 
 class ScreenTip:
-    """The tip of a side pane's row cut with an ellipsis (`seethrough.tip_tick`, which follows the pointer: a pane is
-    no Tk widget, so `Tooltip` has no events of it): its whole *text* in a borderless topmost window beside the row's
-    screen *box* (`tip_beside`), in the tips' look (`_label`), shown without being activated (`layout.show_quietly`:
-    the viewer keeps the keyboard and the foreground; `_reveal`, which the tests replace - nothing is mapped there),
-    clear of *avoid* (the other pane's place) where it can be. ``tip`` is that window until `hide`."""
+    """The tip of a side pane's row whose words are not all on show (`seethrough.tip_tick`, which follows the pointer:
+    a pane is no Tk widget, so `Tooltip` has no events of it): its whole *text* in a borderless topmost window beside
+    the row's screen *box* (`tip_beside`) on the work area of the monitor the row is on (the viewer's), in the tips'
+    look (`_label`), wrapped at TIP_WRAP_PX - narrower, down to TIP_LEAST_PX, where the room beside the panes is less
+    (`tip_room`) -, shown without being activated (`layout.show_quietly`: the viewer keeps the keyboard and the
+    foreground; `_reveal`, which the tests replace - nothing is mapped there), clear of *avoid* (the other pane's
+    place). ``tip`` is that window until `hide`."""
 
     def __init__(self, master: tk.Misc, text: str, box: Box, avoid: Box | None = None):
         self.text = text
@@ -199,10 +222,11 @@ class ScreenTip:
         try:
             tip.withdraw()
             tip.overrideredirect(True)
-            _label(tip, master, broken(text))
+            work = layout.work_area(master, box[0], box[1])
+            room = tip_room(box, work, avoid) - TIP_EDGE_PX
+            _label(tip, master, broken(text, max(TIP_LEAST_PX, min(TIP_WRAP_PX, room))))
             tip.update_idletasks()
-            place = tip_beside((tip.winfo_reqwidth(), tip.winfo_reqheight()), box,
-                               layout.work_area(master, box[0], box[1]), avoid)
+            place = tip_beside((tip.winfo_reqwidth(), tip.winfo_reqheight()), box, work, avoid)
             tip.geometry(f"+{place[0]}+{place[1]}")
             tip._placed_at = place  # type: ignore[attr-defined] - (`layout.show_quietly` moves it there once mapped)
             self.tip = tip

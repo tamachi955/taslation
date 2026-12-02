@@ -29,7 +29,7 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "中止しました",
     "pipeline.from_cache": "{bubbles} 行を以前の翻訳から表示しました。",
     "pipeline.translated": "{bubbles} 行を翻訳しました（{seconds:.0f} 秒）。",
-    "pipeline.to_review": "確認するとよいものが {review} 件あります（「読者モード」をオフにして「レビュー」>「訳文確認（ページ）...」）。",
+    "pipeline.to_review": "確認するとよいものが {review} 件: 「レビュー」>「訳文確認（ページ）...」（読者モードはオフに）。",
     "pipeline.page_error": "{error}",
     "pipeline.no_content": "ビューアにページが見つかりません。本が開いているか確かめるか、「ファイル」>「読み取る範囲を手動で設定...」を使ってください。",
     "ollama.unreachable": "TASlation から翻訳プログラムに接続できませんでした。少し待って「翻訳」を押してください。プログラムは自動で起動します。",

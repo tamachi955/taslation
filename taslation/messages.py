@@ -141,7 +141,7 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "cancelled",
     "pipeline.from_cache": "{bubbles} line(s) shown from earlier translations.",
     "pipeline.translated": "{bubbles} line(s) translated in {seconds:.0f} s.",
-    "pipeline.to_review": "{review} worth a look (with Reader mode off, Review > Check translations (page)...).",
+    "pipeline.to_review": "{review} worth a look: Review > Check translations (page)... (Reader mode off).",
     "pipeline.page_error": "{error}",
     "pipeline.no_content": ("No page found in the viewer. Check the book is open, or use File > Set the reading area "
                             "by hand..."),

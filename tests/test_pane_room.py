@@ -3,7 +3,9 @@ language and the frames listed - a whole screen at the monitor's own scale, a tw
 round(1.406 x height) px wide - which step each pane ends in by the program's own rows and rules: whole ("full": as
 it was before the cut), narrower with its words cut with an ellipsis or wrapped ("cut"), or hidden. Where a pane
 fitted before, nothing of it changes, to the pixel; a row cut keeps CUT_CHARS characters and its square button, toggle's
-box and arrowhead whole, and its whole words come in a tip beside the pane; a pane hidden a while for lack of room
+box and arrowhead whole, and its whole words come in a tip beside the pane - as do those of every other row not all on
+show (a text row cut at its last line, the viewer's title shortened in the middle), the tip wrapped and clear of both
+panes; the lines worth a look have a row of their own, whole; a pane hidden a while for lack of room
 brings the note of the menu's key (the left one, once a session) or sends the setup's lines to their dialog (the right
 one). Synthetic frames, the system's fonts where the machine has them (a language whose first font is missing is
 left out); no window is shown, the pointer is never read (its reading is put in its place).
@@ -250,7 +252,9 @@ def test_a_pane_narrower_than_its_rows_whole_is_as_wide_as_its_ground_down_to_it
     assert pn.width_for(words, "en", 96, pn.TEXT_LEAST, fill=True) is None  # (without *cut*: MIN_W, as before)
     assert pn.scaled(pn.TEXT_LEAST, 192) == 136
     narrow = pn.render_column([], words[:1], words[1:], pn.TEXT_LEAST, 400, "en", 96, pn.DARK)
-    assert narrow is not None and narrow.size[0] == pn.TEXT_LEAST and narrow.cuts == ()
+    assert narrow is not None and narrow.size[0] == pn.TEXT_LEAST
+    # (the foot's row of two lines takes more there: cut at its last line, its whole words noted for its tip)
+    assert narrow.cuts == ((narrow.foot[0], "Translator: on the GPU"),)
 
 
 def test_a_cut_row_keeps_its_box_its_arrowhead_and_its_square_and_says_its_whole_words_where_it_is_hit():
@@ -293,6 +297,19 @@ def test_a_word_wider_than_a_line_is_broken_at_a_character_and_other_lines_wrap_
     assert pn.wrap(face, plain, 90) == pn.wrap(face, plain, 90, 9)  # (words that fit: at spaces only)
     assert all(" " not in line or pn._text_w(face, line) <= 90 for line in pn.wrap(face, plain, 90))
     assert pn.wrap(face, "W", 1) == ["W"]  # (a single character wider than the line: kept, never looped on)
+
+
+def test_a_japanese_closing_mark_never_begins_a_line_nor_an_opening_bracket_ends_one():
+    assert pn._pieces("（ページ）。") == ["（ペー", "ジ）。"]
+    assert pn._pieces("件: 「レビュー」>「訳") == ["件: ", "「レ", "ビュー」", ">", "「訳"]
+    assert pn._pieces("Review > Check (page)...") == ["Review ", "> ", "Check ", "(page)..."]  # (words as ever)
+    face = pn.font("ja", pn.FONT_PX)
+    text = "確認するとよいものが 1 件: 「レビュー」>「訳文確認（ページ）...」（読者モードはオフに）。"
+    widest = max(pn._text_w(face, piece) for piece in pn._pieces(text))
+    for width in range(widest, 240, 7):  # (from the widest piece kept whole: none broken at a character)
+        lines = pn.wrap(face, text, width, pn.ALL_LINES)
+        assert "".join(lines).replace(" ", "") == text.replace(" ", ""), width  # (nothing lost)
+        assert not any(line[0] in pn.NO_LINE_START or line[-1] in pn.NO_LINE_END for line in lines), (width, lines)
 
 
 # ------------------------------------------------------------------ the tip of a row cut
@@ -688,5 +705,251 @@ def test_a_tip_goes_left_of_its_pane_where_the_right_side_would_lie_over_the_oth
     row = (300, 200, 450, 230)
     assert tip_beside((200, 40), row, WORK) == (450 + TIP_GAP, 200)  # (as ever, with nothing to avoid)
     assert tip_beside((200, 40), row, WORK, other) == (300 - TIP_GAP - 200, 200)  # (left: clear of it)
-    assert tip_beside((200, 40), (8, 200, 150, 230), WORK, (160, 100, 300, 700)) == (150 + TIP_GAP, 200)  # (no room
-    # on the left: beside the pane as before)
+    # no room on the left, the right side over the other pane: beyond that pane, clear of both
+    assert tip_beside((200, 40), (8, 200, 150, 230), WORK, (160, 100, 300, 700)) == (300 + TIP_GAP, 200)
+
+
+# ------------------------------------------------------------------ every row not all on show has its tip
+# The owner's session: the right pane's status row said "11 lines translated (4 s). - 1 worth a look (with Reader
+# mode off, Review > ..." and ended in "..." at its fourth line, and resting the pointer on it showed nothing (the
+# tip was the control rows' alone). Every row whose words are not all on show is noted now where the pane cuts
+# them, and the sentence on the lines worth a look has a row of its own, whole.
+LONG_TITLE = "Sample Reader - Chapter 12: The Long Road Home (Part 3) - Sample Series, Volume 2 - Library"
+LONG_BOOK = "A book whose name goes on and on " * 3 + "Volume 9"
+BANNER = ("The translation program could not use the graphics card, so the translation runs on the processor and is "
+          "slower; Restart the translator in File tries again.")
+GUARD = "Offline guard: a connection to the internet was refused while TASlation was translating this page."
+SOURCE = "長い吹き出しの日本語がずっと続いていく、とても長い台詞です。" * 3
+TRANSLATION = "A long line of the bubble's translation that goes on well past the five lines a pane gives it. " * 2
+
+
+def page_result(review=1, waiting=2):
+    """A page as the window keeps it once read: 11 lines translated in 4 s, *review* of them worth a look, *waiting*
+    not translated yet; its bubbles 60 px apart from (10, 10, 60, 60), each with a long Japanese line and its
+    translation."""
+    from PIL import Image
+
+    from taslation.regions import PageResult
+
+    frame = Image.new("RGB", (8, 8))
+    regions = [SimpleNamespace(bbox=(10 + 60 * i, 10, 60 + 60 * i, 60), flags=("short",) if i < review else (),
+                               status="translated" if i < 11 else "untranslated", source_text=SOURCE,
+                               translated_text=TRANSLATION) for i in range(11 + waiting)]
+    return PageResult(image=frame, original=frame, regions=regions, timings={"translate": 4.0}, cache_misses=1,
+                      fingerprints=["a" * 16])
+
+
+def every_row(code, role="translator"):
+    """The window as the panes read it in see-through mode with a row of every kind, most of them longer than a
+    narrow pane shows (in the window language *code*, set in force): the left pane's controls; the bubble's block (its
+    Japanese and its translation past BUBBLE_LINES); a setup line, the offline guard, the lines of another tab, the
+    status line of a page read (in the window's words, `StatusMixin._summary`: lines worth a look, lines waiting),
+    the backlog's lines; the foot (a page filling in, the mode, the translator, a viewer of a long title, the target
+    language and a long book name)."""
+    from taslation.capture import WindowInfo
+    from taslation.ui.banner import PROBLEM_COLOURS
+    from taslation.ui.status import StatusMixin
+
+    i18n.set_language(code)
+    result = page_result()
+    backlog = SimpleNamespace(pages=4, lines=40, dropped=0)
+    return SimpleNamespace(
+        _see_hidden=True, _see_through=None, auto_var=Var(True), lang_var=Var("Portuguese (Brazil)"),
+        role_var=Var(role), last_result=result, _compute_where="gpu", book_var=Var(LONG_BOOK),
+        selected=WindowInfo(hwnd=5, title=LONG_TITLE, class_name="Reader", pid=5, rect=(0, 0, 800, 600)),
+        status_var=Var(StatusMixin._summary(result, role == "translator")), guard_var=Var(GUARD),
+        _see_banner_rows=[(BANNER, PROBLEM_COLOURS, None)],
+        _tab_away=True, _pick_trial=object(),
+        _side=SimpleNamespace(slot=None, model=SimpleNamespace(counts=lambda: {"missed": 3}, backlog=backlog)),
+        _fill=SimpleNamespace(final=None, states=["lettered"] * 3 + ["read"] * 5, filled=3),
+        _see_bubble=(id(result.original), (10, 10, 60, 60), 0.0, 0.0),
+        settings=SimpleNamespace(see_through_indicators=True))
+
+
+def drawn_words(monkeypatch):
+    """What the panes write, (y, words) of each line drawn (`ImageDraw.text`, noted and drawn as ever)."""
+    from PIL import ImageDraw
+
+    said = []
+    text = ImageDraw.ImageDraw.text
+
+    def noted(self, xy, words, *args, **kwargs):
+        said.append((xy[1], words))
+        return text(self, xy, words, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", noted)
+    return said
+
+
+def shown_and_noted(rows, width, code, dpi, said):
+    """*rows* drawn *width* px wide (`pn.render`): for each row with words, (the row, the words its plate's lines say,
+    without their spaces, the picture's cut at its plate)."""
+    said.clear()
+    picture = pn.render(rows, width, code, dpi, pn.DARK)
+    out, y, gap = [], 0, pn.scaled(pn.ROW_GAP, dpi)
+    for row, _face, _lines, h, _cut in pn._measure(rows, width, code, dpi):
+        if row.text:
+            shown = "".join(words for at, words in said if y <= at < y + h).replace(" ", "")
+            out.append((row, shown, picture.cut_at(2, y + h // 2)))
+        y += h + gap
+    return out
+
+
+@pytest.mark.skipif(not LANGUAGES, reason="none of the panes' fonts on this machine")
+def test_every_row_whose_words_are_not_all_on_show_has_its_whole_words_noted_for_its_tip(english_after, monkeypatch):
+    said = drawn_words(monkeypatch)
+    cut_kinds, seen = set(), set()
+    for code in [c for c in ("en", "ja", "de") if c in LANGUAGES]:
+        app = every_row(code)
+        changing, foot = ui.right_rows(app)
+        kinds = {BANNER: "setup", GUARD: "guard", ui._(ui.TAB_AWAY): "tab", ui._(ui.PICK_AGAIN): "pick",
+                 SOURCE: "japanese", TRANSLATION.strip(): "translation"}
+        kinds.update(zip((r.text for r in changing[-4:]), ("status", "review", "backlog", "missed")))
+        kinds.update(zip((r.text for r in foot), ("progress", "mode", "translator", "viewer", "book")))
+        assert changing[-3].lines == pn.ALL_LINES and changing[-4].lines == 0  # (the lines worth a look: a row apart)
+        groups = {"left": ui.left_rows(app), "bubble": ui.bubble_rows(app), "changing": changing, "foot": foot}
+        assert len(groups["bubble"]) == 5 and len(changing) == 8 and len(foot) == 5
+        # the words each row stands for, as the pane would say them whole: its own, but for the two its caller
+        # shortens in the middle (the viewer's title, the book's name), told here from what the window has
+        sources = {"viewer": ui._("Viewer: {title}").format(title=LONG_TITLE),
+                   "book": f"{ui._language_shown(app)} · {LONG_BOOK}"}
+        for dpi in (96, 144):
+            for width in (pn.TEXT_LEAST, 100, 140, 200):
+                for name, rows in groups.items():
+                    for row, shown, at in shown_and_noted(rows, pn.scaled(width, dpi), code, dpi, said):
+                        kind = "control" if row.kind != "text" else kinds[row.text]
+                        seen.add(kind)
+                        words = sources.get(kind, row.text)
+                        where = (code, dpi, width, kind, row.text)
+                        if shown == words.replace(" ", ""):
+                            assert at is None, where  # (all on show: no tip)
+                        else:  # (a row cut, whatever cut it: its whole words noted at its plate)
+                            assert at is not None and at[1] == words, where
+                            cut_kinds.add(kind)
+        if code == "en":  # (the title cut in the middle: its tip the pane's own row with the whole title)
+            assert foot[3].whole == "Viewer: " + LONG_TITLE and "…" in foot[3].text
+            assert foot[4].whole == "Portuguese (Brazil) · " + LONG_BOOK
+    assert seen == {"control", "setup", "guard", "tab", "pick", "japanese", "translation", "status", "review",
+                    "backlog", "missed", "progress", "mode", "translator", "viewer", "book"}
+    assert {"control", "setup", "guard", "japanese", "translation", "status", "translator", "viewer",
+            "book"} <= cut_kinds
+    assert "review" not in cut_kinds  # (its own row, as many lines as it takes)
+
+
+def right_pane_on_screen(app, width, at=(1700, 120)):
+    """The right pane of *app*'s rows drawn *width* px wide in a column 1600 px high, shown on the screen at *at*: (its
+    picture, its screen box); the window's memo of it as `panes_tick` leaves it."""
+    changing, foot = ui.right_rows(app)
+    picture = pn.render_column([], changing, foot, width, 1600, "en", 96, pn.DARK)
+    app._see_pane_memo = {"right": (None, picture, (0, 0, *picture.size))}
+    app._see_right_used = "right"
+    return picture, (at[0], at[1], at[0] + picture.size[0], at[1] + picture.size[1])
+
+
+@pytest.mark.parametrize("role", ["translator", "reader"], ids=["editing", "Reader mode"])
+def test_a_status_row_cut_has_its_whole_words_in_a_tip_after_the_delay_and_a_row_whole_none(monkeypatch, english_after,
+                                                                                            role):
+    clock, pointer, made = [100.0], [None], []
+    monkeypatch.setattr(ui.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ui.window, "cursor_pos", lambda: pointer[0])
+    monkeypatch.setattr(ui, "show_tip", lambda window, words, box, avoid=None: made.append((words, box, avoid))
+                        or Shown())
+    app = every_row("en", role)
+    picture, screen = right_pane_on_screen(app, 100)
+    left = (8, 120, 150, 900)
+    over = SimpleNamespace(pane_shown=lambda side: screen if side == "right" else left)
+    status = next(row.text for row in ui.right_rows(app)[0] if row.text.startswith("11 line(s) translated"))
+    (box, words), = [cut for cut in picture.cuts if cut[1] == status]  # (cut at its fourth line)
+    middle = (screen[0] + 10, screen[1] + (box[1] + box[3]) // 2)
+    assert picture.hit(10, (box[1] + box[3]) // 2) == ""  # (a text row: a click there goes to the viewer)
+    pointer[0] = middle
+    ui.tip_tick(app, over)
+    clock[0] += 0.3
+    ui.tip_tick(app, over)
+    assert made == []  # (not before the delay)
+    clock[0] += 0.25
+    ui.tip_tick(app, over)
+    assert made == [(status, (screen[0], screen[1] + box[1], screen[2], screen[1] + box[3]), left)]
+    assert "press Translate" in made[0][0]  # (the words the pane cut)
+    # a row whole - in editing the row of the lines worth a look, as many lines as it takes -: no tip however long the
+    # pointer rests on it
+    tops, y = [], 0
+    for plate in pn._measure(ui.right_rows(app)[0], 100, "en", 96):
+        tops.append((plate[0], y))
+        y += plate[3] + pn.ROW_GAP
+    whole = [(row, top) for row, top in tops if picture.cut_at(10, top + 5) is None]
+    assert whole and (role == "reader") == all(row.lines != pn.ALL_LINES for row, _top in whole)
+    for _row, top in whole:
+        pointer[0] = (screen[0] + 10, screen[1] + top + 5)
+        ui.tip_tick(app, over)
+        clock[0] += 5
+        ui.tip_tick(app, over)
+        assert len(made) == 1 and app._see_tip is None
+
+
+@pytest.mark.parametrize("work, left, right", [
+    ((0, 0, 1920, 1040), (8, 120, 150, 900), (1770, 120, 1912, 900)),  # (a spread on a whole screen: left of its pane)
+    ((0, 0, 1920, 1040), (8, 120, 150, 900), (810, 120, 952, 900)),  # (a viewer on the left half: right of its pane)
+    ((0, 0, 800, 600), (8, 60, 150, 560), (420, 60, 562, 560)),  # (a small screen: wrapped narrower, between them)
+], ids=["spread", "half", "small"])
+def test_a_long_tip_is_wrapped_on_the_viewer_s_monitor_clear_of_both_panes_and_never_activated(hidden_root, monkeypatch,
+                                                                                               work, left, right):
+    import tkinter.font as tkfont
+
+    from taslation.ui import tooltip
+
+    shown = []
+    monkeypatch.setattr(tooltip.ScreenTip, "_reveal", staticmethod(shown.append))
+    monkeypatch.setattr(tooltip.layout, "work_area", lambda widget, x=None, y=None: work)
+    words = ("11 line(s) translated in 4 s. - 2 line(s) not translated yet: press Translate. - the suggested font "
+             "\"Sample Hand\" is not installed")
+    row = (right[0], right[1] + 200, right[2], right[1] + 260)
+    tip = tooltip.ScreenTip(hidden_root, words, row, left)
+    window = tip.tip
+    assert shown == [window] and window.state() == "withdrawn" and window.overrideredirect()  # (`show_quietly` alone)
+    lines = str(window.winfo_children()[0].cget("text")).split("\n")
+    wrap = min(tooltip.TIP_WRAP_PX, tooltip.tip_room(row, work, left) - tooltip.TIP_EDGE_PX)
+    measure = tkfont.nametofont("TkDefaultFont").measure
+    assert len(lines) > 1 and " ".join(lines) == words and all(measure(line) <= wrap for line in lines)
+    x, y = window._placed_at
+    placed = (x, y, x + window.winfo_reqwidth(), y + window.winfo_reqheight())
+    assert work[0] <= placed[0] and placed[2] <= work[2] and work[1] <= placed[1] and placed[3] <= work[3]
+    assert pn.overlap(placed, left) == 0 and pn.overlap(placed, right) == 0  # (neither pane's place)
+    assert placed[1] == row[1]  # (level with its row)
+    tip.hide()
+
+
+# ------------------------------------------------------------------ the lines worth a look: a row of their own
+@pytest.mark.parametrize("code", ["en", "ja", "de"])  # (German: the longest of the three)
+def test_the_lines_worth_a_look_have_a_row_of_their_own_whole_at_200_px_and_at_the_narrowest_pane(code, english_after):
+    from taslation.messages import JOINER, Message
+    from taslation.ui.progress import rendered
+    from taslation.ui.status import StatusMixin
+
+    if code not in LANGUAGES:
+        pytest.skip(f"the panes' font for {code} is not on this machine")
+    i18n.set_language(code)
+    result = page_result(review=1, waiting=0)
+    line = StatusMixin._summary(result)  # (the window's status line: one sentence joined to the page's)
+    review = rendered(Message("pipeline.to_review", review=1))
+    assert line.endswith(JOINER + review)
+    app = every_row(code)
+    app.status_var, app._see_banner_rows, app.guard_var, app._tab_away, app._side = Var(line), [], Var(""), False, None
+    changing, foot = ui.right_rows(app)
+    assert [row.text for row in changing] == [line.removesuffix(JOINER + review), review]
+    assert changing[1].lines == pn.ALL_LINES
+    entry = i18n.tr("Check translations (page)...")
+    assert review.index(entry) < review.index(i18n.tr("Reader mode"))  # (what to open first)
+    for dpi in (96, 144):
+        for width in (200, pn.TEXT_LEAST):  # (the right pane's width, the narrowest it is drawn at)
+            w = pn.scaled(width, dpi)
+            plates = pn._measure([*changing, *foot], w, code, dpi)
+            height = pn._stacked(plates, pn.scaled(pn.ROW_GAP, dpi)) + pn.scaled(pn.ROW_GAP, dpi)
+            picture = pn.render_column([], changing, foot, w, height, code, dpi, pn.DARK)
+            assert picture is not None and review not in {words for _box, words in picture.cuts}, (dpi, width)
+            lines, cut_off = plates[1][2], plates[1][4]
+            assert not cut_off and "".join(lines).replace(" ", "") == review.replace(" ", ""), (dpi, width)
+            if width == 200:  # (whole in four lines, the status line's own rule, and the page's line above it too)
+                assert len(lines) <= pn.TEXT_LINES and not plates[0][4], (dpi, lines)
+    if code != "en":  # (joined as before, the pane's four lines would cut the sentence at 200 px)
+        assert pn._measure([pn.Row("", line, "text")], 200, code, 96)[0][4]

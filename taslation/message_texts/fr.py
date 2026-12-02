@@ -31,7 +31,7 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "annulé",
     "pipeline.from_cache": "Lignes affichées depuis des traductions précédentes : {bubbles}.",
     "pipeline.translated": "Lignes traduites : {bubbles}, en {seconds:.0f} s.",
-    "pipeline.to_review": "À regarder : {review} (Mode lecteur désactivé, Relire > Vérifier les traductions (page)...).",
+    "pipeline.to_review": "{review} à regarder : Relire > Vérifier les traductions (page)... (Mode lecteur désactivé).",
     "pipeline.page_error": "{error}",
     "pipeline.no_content": "Aucune page trouvée dans la visionneuse. Vérifiez que le livre est ouvert, ou utilisez Fichier > Définir à la main la zone de lecture...",
     "ollama.unreachable": "TASlation n'a pas pu joindre le programme de traduction. Appuyez sur Traduire dans un instant ; il démarre tout seul.",

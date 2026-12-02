@@ -114,7 +114,9 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
 
 A pane needs room beside the page: one that would come near the page, or that the viewer's ground is too short for, hides rather than cover the page.
 Where the room is narrower than a pane's rows ask, the pane gets narrower, down to a least: in the left pane a row's words are cut with "..." (their first two characters at least; the square button, a switch's box and a list's arrowhead stay whole),
-and resting the pointer on such a row shows its whole words beside the pane; in the right pane the lines wrap onto more lines.
+in the right pane the lines wrap onto more lines, a row cut with "..." after its last line where it needs more (the status line, a setup line, the bubble's Japanese or its translation), the viewer's title and the book's name shortened in the middle.
+Resting the pointer on any row whose words are not all on show, in either pane, shows its whole words beside the pane, clear of both panes; it takes no keys, and it works in Reader mode too.
+While editing, after a page the right pane says how many of its lines are worth a look and where to open them ("Review > Check translations (page)..."), in a row of its own under the status line; that row is always whole.
 Beside a two-page spread on a whole screen the panes show whole on 1920 x 1080 at 100 % and 125 %, on 2560 x 1440 and on 3840 x 2160; narrower on 1920 x 1080 at 150 %, on 1366 x 768 (the left one, in some languages), on 1920 x 1200 and on 2560 x 1600 at 150 %.
 On 2880 x 1800 at 200 % the left one hides in some languages, and on 2560 x 1600 at 200 % both hide (in a narrow window, or beside a wide page, there may be no room either).
 When the left pane has had no room for a few seconds while a page is on show, a note says once a session which key opens the menu ("Open the menu", see "Keys"; Ctrl+F2 unless you changed it); it goes by itself once the pane is back.

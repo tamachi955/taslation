@@ -27,7 +27,7 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "cancelado",
     "pipeline.from_cache": "{bubbles:línea mostrada|líneas mostradas} de traducciones anteriores.",
     "pipeline.translated": "{bubbles:línea traducida|líneas traducidas} en {seconds:.0f} s.",
-    "pipeline.to_review": "{review:línea merece|líneas merecen} un vistazo (con Modo lector desactivado, Revisar > Revisar traducciones (página)...).",
+    "pipeline.to_review": "{review:línea merece|líneas merecen} un vistazo: Revisar > Revisar traducciones (página)... (Modo lector desactivado).",
     "pipeline.page_error": "{error}",
     "pipeline.no_content": "No se encontró ninguna página en el visor. Comprueba que el libro esté abierto o usa Archivo > Establecer a mano el área de lectura...",
     "ollama.unreachable": "TASlation no pudo conectar con el programa de traducción. Pulsa Traducir dentro de un momento; arranca solo.",
