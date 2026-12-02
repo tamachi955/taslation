@@ -60,11 +60,11 @@ the sizes of the downloads for this computer. -Back never puts a version below
 and then runs the new install.ps1: that one asks there, and a stop of it before
 anything is changed puts the files of 1.x back.)
 What this script says, its questions and its lines, is in this PC's display
-language where installer-texts.json has it (English otherwise). What it shows
-of check_update.py stays as that program and GitHub give it: the changes
-listed (CHANGELOG.md's entries, in English), why GitHub could not be asked and
-the download's own lines (its progress, its tries); the commands a dry run
-names, the paths and the version numbers stay as they are.
+language where installer-texts.json has it (English otherwise), and so is what
+check_update.py says (why GitHub could not be asked, the download's own lines:
+its progress, its tries), which is given the same texts and language. The
+changes listed stay as CHANGELOG.md has them (in English); the commands a dry
+run names, the paths and the version numbers stay as they are.
 
 .PARAMETER From
 The new copy: a .zip file or a folder. Without it (and without -Download) the
@@ -457,14 +457,24 @@ function Test-VenvPython {
     return $ok
 }
 
+# What check_update.py is told of this PC's language after its command: its installer-texts.json and the language,
+# when the texts are in another language than English (Read-InstallerTexts), so that what it says comes in that
+# language too; nothing in English, where it says everything as it always did.
+function Get-CheckLanguageArgs {
+    if ($null -eq $script:Texts) { return @() }
+    return @('--texts', $TextsFile, '--language', $script:TextLanguage)
+}
+
 # What check_update.py says of the newest version on GitHub (its one line of JSON); $null when it gave none. Nothing it
 # prints is shown as it is: its other lines are dropped, and of the answer the version, its date, the changes and the
-# reason are shown in the lines of Get-FromGitHub (the changes and the reason in English, as it gives them).
+# reason are shown in the lines of Get-FromGitHub (the reason in this PC's language, as check_update.py gives it with
+# Get-CheckLanguageArgs; the changes as the changelog has them).
 function Invoke-Check {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $out = @(& $VenvPy -I $CheckScript check 2>$null)
+        $languageArgs = @(Get-CheckLanguageArgs)
+        $out = @(& $VenvPy -I $CheckScript check @languageArgs 2>$null)
     } catch {
         $out = @()
     } finally {
@@ -477,7 +487,7 @@ function Invoke-Check {
 
 # The ZIP of *Target* downloaded by check_update.py into a temporary folder of its own; $null when it did not come.
 # Its own lines (stderr: that it downloads, its progress, its tries, why it did not come) reach the console as it
-# writes them, in English; the path it prints at its end is not shown.
+# writes them, in this PC's language (Get-CheckLanguageArgs); the path it prints at its end is not shown.
 function Invoke-Download([string]$Target) {
     $script:DownloadDir = Join-Path ([IO.Path]::GetTempPath()) ('taslation-download-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $null = New-Item -ItemType Directory -Path $script:DownloadDir -Force
@@ -485,7 +495,8 @@ function Invoke-Download([string]$Target) {
     $ErrorActionPreference = 'Continue'
     $code = -1
     try {
-        $null = & $VenvPy -I $CheckScript download --version $Target --to $script:DownloadDir
+        $languageArgs = @(Get-CheckLanguageArgs)
+        $null = & $VenvPy -I $CheckScript download --version $Target --to $script:DownloadDir @languageArgs
         $code = $LASTEXITCODE
     } catch {
         Write-Info ((T 'check_update.py did not run: {0}') -f $_.Exception.Message)
@@ -513,6 +524,11 @@ function Get-FromGitHub {
         $check = '.venv\Scripts\python.exe -I check_update.py check'
         $download = ('.venv\Scripts\python.exe -I check_update.py download --version {0} --to {1}' -f
             (T '<that version>'), (T '<that folder>'))
+        if ($null -ne $script:Texts) {  # (Get-CheckLanguageArgs)
+            $languageText = ' --texts installer-texts.json --language ' + $script:TextLanguage
+            $check += $languageText
+            $download += $languageText
+        }
         if ($Version) {
             Write-Plan ((T 'take version {0}, without asking GitHub which is the newest (only if it is newer than {1})') -f $Version, $nowText)
         } else {
@@ -548,7 +564,7 @@ function Get-FromGitHub {
             Stop-Update (T 'check_update.py gave no answer. Download the ZIP yourself and give it to update.cmd.')
         }
         if ("$($answer.result)" -eq 'could not ask') {
-            # (the reason is check_update.py's own sentence, in English)
+            # (the reason is check_update.py's own sentence, in this PC's language: Get-CheckLanguageArgs)
             Stop-Update ((T 'GitHub could not be asked: {0} Download the ZIP yourself and give it to update.cmd.') -f $answer.reason)
         }
         # (each language lines up its own labels)

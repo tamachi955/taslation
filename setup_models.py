@@ -40,6 +40,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -88,6 +89,12 @@ NOTO_FONTS = {
 
 
 _brief = False  # install.ps1's run: only the downloads themselves are said
+# The person's language, in install.ps1's run (--texts, --language): every line a --brief run prints goes through `_t`
+# (English -> the text in that language, from installer-texts.json); empty, every line is English as it always was.
+# The window's run (--progress) and a run by hand pass neither, so their lines stay English byte for byte, and the
+# window reads only the JSON lines of `_report` anyway (`tinstall.parse_progress`). A cause put into a line (an error's
+# own words, a file's or a model's name, a size) stays as it is.
+_texts: dict[str, str] = {}
 TIMEOUT_S = 120  # a connection that gives nothing for this long counts as dropped
 RETRIES = 3  # a dropped connection is taken up again so many times in one run, from where it stopped (HTTP Range)
 RETRY_WAIT_S = 2.0  # ... after a wait this long times the try
@@ -100,10 +107,68 @@ class IncompleteDownload(OSError):
     """The connection ended before the whole file came (the part stays, to be taken up again)."""
 
 
+def load_texts(path: Path, language: str) -> dict[str, str]:
+    """installer-texts.json's texts in *language* (TASlation's code: "ja", "zh-tw", ...): English text -> its
+    translation, for each text the file has in that language. Nothing (every line English) when the file cannot be read
+    or is not such a file. check_update.py has the same function (it imports nothing of TASlation)."""
+    try:
+        data = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    found = {}
+    for english, translations in data.items():
+        text = translations.get(language) if isinstance(translations, dict) else None
+        if isinstance(english, str) and isinstance(text, str) and text:
+            found[english] = text
+    return found
+
+
+def _t(english: str, *values: Any) -> str:
+    """*english* in the person's language (`_texts`) when installer-texts.json has it, else as it is; with *values*,
+    formatted as str.format does ({0}, {1:,.1f}). A translation whose placeholders do not fit the values gives the
+    English line instead (the tests keep them alike). Always called with the English text itself, or a constant holding
+    it: the tests check installer-texts.json against these calls.
+
+    A translation keeps a space between a value and the words after it ("{0} をインストールしました。", for a name in
+    Latin letters as "PLaMo 3 Translate 2B"); a value that is itself a translation ending in a full-width bracket
+    ("翻訳プログラム（llama.cpp b1、cpu）") takes no space before those words, so that one space is dropped
+    (`_AFTER_BRACKET`). English is never touched."""
+    text = _texts.get(english, english)
+    if not values:
+        return text
+    try:
+        said = text.format(*values)
+    except (IndexError, KeyError, ValueError):
+        return english.format(*values)
+    return said if text is english else _AFTER_BRACKET.sub("", said)
+
+
+# One space between a full-width closing bracket and a character outside ASCII (see `_t`).
+_AFTER_BRACKET = re.compile("(?<=[）」』】]) (?=[^\x00-\x7f])")
+
+
+def _progress_text(percent: int | None, done_mb: float | None = None, total_mb: float | None = None) -> str:
+    """`tinstall.progress_text` in the person's language: "  45 %  (12.3 of 27.0 MB)" in English, the same text."""
+    if not _texts:
+        return tinstall.progress_text(percent, done_mb, total_mb)
+    parts = []
+    if percent is not None:
+        parts.append(f"{max(0, min(100, int(percent))):3d} %")
+    if done_mb is not None and total_mb and percent is not None:
+        parts.append(_t("({0:,.1f} of {1:,.1f} MB)", done_mb, total_mb))
+    elif done_mb is not None and total_mb:
+        parts.append(_t("{0:,.1f} of {1:,.1f} MB", done_mb, total_mb))
+    elif done_mb is not None:
+        parts.append(f"{done_mb:,.1f} MB")
+    return "  " + "  ".join(parts)
+
+
 class _Shown:
-    """A download's progress for the person at the console (`tinstall.progress_text`: percent and MB): in a console
-    one line written over at every percent, else a line every *step* percent; nothing in the window's run (which
-    reads its own lines, `_report`) or for a file under `QUIET_BYTES`."""
+    """A download's progress for the person at the console (`_progress_text`: percent and MB, in the person's
+    language): in a console one line written over at every percent, else a line every *step* percent; nothing in the
+    window's run (which reads its own lines, `_report`) or for a file under `QUIET_BYTES`."""
 
     def __init__(self, step: int = 10, stream=None):
         self.stream = stream if stream is not None else sys.stdout
@@ -127,7 +192,7 @@ class _Shown:
         if key == self.last:
             return
         self.last = key
-        text = tinstall.progress_text(percent, done_mb, total_mb)
+        text = _progress_text(percent, done_mb, total_mb)
         try:
             if self.over:
                 self.stream.write("\r" + text.ljust(40))
@@ -233,7 +298,7 @@ def _ocr_sums(model: OcrModel, folder: Path) -> dict[str, str]:
     path = folder / "SHA256SUMS"
     _fetch(_base(model) + "SHA256SUMS", path)
     if sha256_of(path) != model.sums_sha256:
-        raise SystemExit(f"The SHA256SUMS of {model.dirname} is not the expected one; it was not installed.")
+        raise SystemExit(_t("The SHA256SUMS of {0} is not the expected one; it was not installed.", model.dirname))
     return {name.lstrip("*"): digest for digest, name in (line.split() for line in path.read_text("utf-8").splitlines() if line.strip())}
 
 
@@ -250,7 +315,8 @@ def download_ocr(model: OcrModel, models_dir: Path) -> Path:
         _fetch(_base(model) + name, path)
         if sha256_of(path) != sums[name]:
             path.unlink()
-            raise SystemExit(f"{name} of {model.dirname} failed its checksum and was removed; please run this again.")
+            raise SystemExit(_t("{0} of {1} failed its checksum and was removed; please run this again.", name,
+                                model.dirname))
     if target.exists():
         shutil.rmtree(target)
     part.replace(target)
@@ -268,7 +334,8 @@ def download_paged(model: PagedModel, models_dir: Path) -> Path:
         _fetch(f"https://huggingface.co/{model.repo}/resolve/{model.revision}/{name}", path)
         if sha256_of(path) != sha:
             path.unlink()
-            raise SystemExit(f"{name} of {model.dirname} failed its checksum and was removed; please run this again.")
+            raise SystemExit(_t("{0} of {1} failed its checksum and was removed; please run this again.", name,
+                                model.dirname))
     if model.installed:  # a checkpoint, checked above, kept as safetensors
         from taslation.render.lama import convert
 
@@ -364,9 +431,9 @@ def refused_code(error: BaseException) -> int | None:
 
 def refused_text(what: str, code: int) -> str:
     """What a person reads when *what* could not be downloaded because the server refused it (`refused_code`)."""
-    return (f"{what} was not installed: the publisher's server refused the download or no longer has this file "
-            f"(HTTP {code}). Running this again will not help: update TASlation (a newer version names the current "
-            "file), or look at the project's issues page. Nothing was left behind.")
+    return _t("{0} was not installed: the publisher's server refused the download or no longer has this file "
+              "(HTTP {1}). Running this again will not help: update TASlation (a newer version names the current "
+              "file), or look at the project's issues page. Nothing was left behind.", what, code)
 
 
 def _on_a_line_of_its_own() -> str:
@@ -398,8 +465,9 @@ def _download(url: str, part: Path, progress: Callable[[int, int | None], None],
             error = e
         tries += 1
         have = part.stat().st_size if part.is_file() else 0
-        print(f"{_on_a_line_of_its_own()}  the connection broke off ({type(error).__name__}); going on from "
-              f"{have / 1e6:,.1f} MB (try {tries + 1} of {RETRIES + 1}) ...", flush=True)
+        print(_on_a_line_of_its_own() + "  " + _t("the connection broke off ({0}); going on from {1:,.1f} MB (try {2} "
+                                                  "of {3}) ...", type(error).__name__, have / 1e6, tries + 1,
+                                                  RETRIES + 1), flush=True)
         time.sleep(RETRY_WAIT_S * tries)
 
 
@@ -411,7 +479,7 @@ def _fetch(url: str, dest: Path) -> None:
     if dest.is_file() and dest.stat().st_size > 0:
         _say(f"already present: {dest.name}")
         return
-    print(f"Downloading {dest.name} ...", flush=True)
+    print(_t("Downloading {0} ...", dest.name), flush=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     shown = _Shown()
     try:
@@ -530,8 +598,8 @@ def download_model(model: TranslatorModel, models_dir: Path, cancel: threading.E
                 licence.unlink(missing_ok=True)
                 _fetch(tinstall.plamo_url(path), licence)
                 _check(licence, sha, name)
-    print(f"Downloading {model.file} ({model.size_bytes / 1e9:.1f} GB) from {model.repo} at {model.revision[:10]} ...",
-          flush=True)
+    print(_t("Downloading {0} ({1:.1f} GB) from {2} at {3} ...", model.file, model.size_bytes / 1e9, model.repo,
+             model.revision[:10]), flush=True)
     _download_checked(tinstall.model_url(model), target, model.size_bytes, model.sha256, cancel, 5,
                       lambda done: _report("download", done, model.size_bytes))
     return target
@@ -551,7 +619,8 @@ def _room(needed_gb: float, *folders: Path) -> str | None:
     for folder in drives.values():
         free = tinstall.free_gb(folder)
         if free is not None and free < share:
-            return f"{free:.1f} GB free on {Path(folder).resolve().anchor or folder}, about {share:.1f} GB needed"
+            return _t("{0:.1f} GB free on {1}, about {2:.1f} GB needed", free, Path(folder).resolve().anchor or folder,
+                      share)
     return None
 
 
@@ -575,28 +644,28 @@ def install_translator(language: str, models_dir: Path, state_dir: Path, agreed:
     needed = model_needed(language, setting)
     name = tinstall.shown_name(needed)
     if model_file(needed, models_dir) is not None:
-        print(f"{name} is already installed.")
+        print(_t("{0} is already installed.", name))
         _report("done", already=True)
         return 0
     try:
         if needed.id == PLAMO.id:
             if not agreed and not tinstall.has_agreed(state_dir):
                 if not agreed_to_plamo():
-                    print("Not agreed: PLaMo was not downloaded. TASlation cannot translate without a translation "
-                          "model.")
+                    print(_t("Not agreed: PLaMo was not downloaded. TASlation cannot translate without a translation "
+                             "model."))
                     return 1
                 agreed = "console"
             tinstall.record_agreement(state_dir, agreed or "console")
         short = _room(tinstall.room_gb(needed), models_dir)
         if short:
-            print(f"Too little disk space for {name}: {short}. Nothing was downloaded.")
+            print(_t("Too little disk space for {0}: {1}. Nothing was downloaded.", name, short))
             _report("error", text=short)
             return tinstall.NO_ROOM
         _report("download", 0, needed.size_bytes)
         download_model(needed, models_dir, cancel)
     except (Cancelled, KeyboardInterrupt) as e:
         tinstall.remove_leftovers(models_dir, needed)
-        print("Stopped: nothing was left behind.")
+        print(_t("Stopped: nothing was left behind."))
         if isinstance(e, Cancelled):
             _report("cancelled")
         return tinstall.CANCELLED
@@ -610,14 +679,14 @@ def install_translator(language: str, models_dir: Path, state_dir: Path, agreed:
             return tinstall.REFUSED
         folder = tinstall.model_dir(needed, models_dir)
         if keep_partial and folder.is_dir() and any(folder.glob("*.part")):
-            print(f"{name} was not installed: {e}. What was downloaded is kept, and the next try goes on from there; "
-                  "check the network and the disk space.")
+            print(_t("{0} was not installed: {1}. What was downloaded is kept, and the next try goes on from there; "
+                     "check the network and the disk space.", name, e))
         else:
-            print(f"{name} was not installed: {e}. Nothing was left behind; check the network and the disk space, and "
-                  "run this again.")
+            print(_t("{0} was not installed: {1}. Nothing was left behind; check the network and the disk space, and "
+                     "run this again.", name, e))
         _report("error", text=str(e))
         return 1
-    print(f"{name} is installed.")
+    print(_t("{0} is installed.", name))
     _report("done")
     return 0
 
@@ -825,21 +894,21 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     try:
         pin = read_engine_pin(pin_file)
     except (OSError, ValueError) as e:
-        print(f"The translation program was not installed: its pin file cannot be read ({e}).")
+        print(_t("The translation program was not installed: its pin file cannot be read ({0}).", e))
         return 1
     if variant not in pin["variants"]:
-        print(f"The translation program was not installed: {pin_file.name} has no variant {variant!r}.")
+        print(_t("The translation program was not installed: {0} has no variant {1}.", pin_file.name, repr(variant)))
         return 1
     files = pin["variants"][variant]
     engine_dir = app_dir / llama_server.ENGINE_FOLDER
-    what = f"the translation program (llama.cpp {pin['tag']}, {variant})"
+    what = _t("the translation program (llama.cpp {0}, {1})", pin["tag"], variant)
     if engine_current(engine_dir, pin, variant):
         there = (engine_stamp(engine_dir) or {}).get("variant")
         if there == variant:
-            print(f"{_say_first(what)} is already installed.")
+            print(_t("{0} is already installed.", _say_first(what)))
         else:  # (a GPU build where the CPU build is wanted)
-            print(f"The translation program (llama.cpp {pin['tag']}, {there}) is already installed; it runs on the "
-                  "processor too.")
+            print(_t("The translation program (llama.cpp {0}, {1}) is already installed; it runs on the processor "
+                     "too.", pin["tag"], there))
         return 0
     # the room it needs while it is installed: the downloads and the unpacked files beside them (an engine there is
     # moved aside, or into .previous\engine for update.cmd -Back, in the same folder: it takes no more room than it
@@ -847,7 +916,7 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     total = sum(item["bytes"] for item in files)
     short = _room((total + engine_disk_bytes(pin, variant)) / 1e9 + 0.1, app_dir)
     if short:
-        print(f"Too little disk space for {what}: {short}. Nothing was downloaded.")
+        print(_t("Too little disk space for {0}: {1}. Nothing was downloaded.", what, short))
         return tinstall.NO_ROOM
     downloads = app_dir / ENGINE_DOWNLOADS
     new = app_dir / ENGINE_NEW
@@ -861,8 +930,8 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
                      and sha256_of(target) == item["sha256"])
             if not whole:
                 target.unlink(missing_ok=True)
-                print(f"Downloading {item['file']} ({item['bytes'] / 1e6:,.0f} MB) from llama.cpp's release "
-                      f"{pin['tag']} ...", flush=True)
+                print(_t("Downloading {0} ({1:,.0f} MB) from llama.cpp's release {2} ...", item["file"],
+                         item["bytes"] / 1e6, pin["tag"]), flush=True)
                 _download_checked(pin["base_url"] + item["file"], target, item["bytes"], item["sha256"], cancel, 10)
             archives.append(target)
         if new.exists():
@@ -884,7 +953,7 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     except (Cancelled, KeyboardInterrupt):
         shutil.rmtree(new, ignore_errors=True)
         shutil.rmtree(downloads, ignore_errors=True)
-        print("Stopped: nothing was left behind.")
+        print(_t("Stopped: nothing was left behind."))
         return tinstall.CANCELLED
     except (OSError, http.client.HTTPException, zipfile.BadZipFile) as e:
         shutil.rmtree(new, ignore_errors=True)
@@ -894,14 +963,14 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
             print(refused_text(_say_first(what), refused))
             return tinstall.REFUSED
         if keep_partial and not isinstance(e, EngineInUse):
-            print(f"{_say_first(what)} was not installed: {e}. What was downloaded is kept, and the next try goes on "
-                  "from there.")
+            print(_t("{0} was not installed: {1}. What was downloaded is kept, and the next try goes on from there.",
+                     _say_first(what), e))
         else:
             shutil.rmtree(downloads, ignore_errors=True)
-            print(f"{_say_first(what)} was not installed: {e}.")
+            print(_t("{0} was not installed: {1}.", _say_first(what), e))
         return 1
     shutil.rmtree(downloads, ignore_errors=True)
-    print(f"{_say_first(what)} is installed.")
+    print(_t("{0} is installed.", _say_first(what)))
     return 0
 
 
@@ -960,10 +1029,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--progress", action="store_true", help=argparse.SUPPRESS)  # the window: progress lines, cancel
     # install.ps1, which tries a failed download again: what was downloaded so far stays for that try
     ap.add_argument("--keep-partial", action="store_true", help=argparse.SUPPRESS)
+    # install.ps1 in a language other than English: its installer-texts.json and the language (`_t`)
+    ap.add_argument("--texts", type=Path, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--language", default="", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    global _brief, _progress
+    global _brief, _progress, _texts
     _brief = args.brief
     _progress = args.progress
+    _texts = load_texts(args.texts, args.language) if args.texts and args.language else {}
     for stream in (sys.stdout, sys.stderr):  # a path this console's code page has no letters for
         try:
             stream.reconfigure(errors="backslashreplace")  # type: ignore[union-attr]
@@ -996,19 +1069,20 @@ def main(argv: list[str] | None = None) -> int:
         wanted = [model for model in OCR_MODELS if model.missing(models_dir)] if not args.skip_ocr else []
         if wanted:
             if not args.agreed and not agreed_to_ocr_licence():
-                print("Not agreed: nothing was downloaded. TASlation cannot read pages without the OCR models.")
+                print(_t("Not agreed: nothing was downloaded. TASlation cannot read pages without the OCR models."))
                 return 1
             for model in wanted:
                 download_ocr(model, models_dir)
                 if not report_dir(model, models_dir):
-                    print("The OCR model download is incomplete; please re-run this script.")
+                    print(_t("The OCR model download is incomplete; please re-run this script."))
                     return 1
         paged = [model for model in PAGE_MODELS if model.missing(models_dir)] if not args.skip_page_models else []
         if paged and (args.agreed or agreed_to_page_models()):
             for model in paged:
                 download_paged(model, models_dir)
         elif paged:
-            print("Not agreed: the layout and inpainting models were not downloaded. TASlation works without them.")
+            print(_t("Not agreed: the layout and inpainting models were not downloaded. TASlation works without "
+                     "them."))
         if args.font:
             download_font(models_dir)
         if args.fonts:
@@ -1016,11 +1090,11 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, http.client.HTTPException) as e:
         refused = refused_code(e)
         if refused is not None:
-            print(f"The download failed: the server refused it or no longer has the file (HTTP {refused}). Running "
-                  "this again will not help: update TASlation (a newer version names the current files), or look at "
-                  "the project's issues page.")
+            print(_t("The download failed: the server refused it or no longer has the file (HTTP {0}). Running this "
+                     "again will not help: update TASlation (a newer version names the current files), or look at the "
+                     "project's issues page.", refused))
             return tinstall.REFUSED
-        print(f"The download failed: {e}. Check the network and the disk space, and run this again.")
+        print(_t("The download failed: {0}. Check the network and the disk space, and run this again.", e))
         return 1
     _say("\nDone. You can go offline now; TASlation itself never needs the network again.")
     return 0

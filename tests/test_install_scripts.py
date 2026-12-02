@@ -15,6 +15,7 @@ translation program a test says was left running is a line in a file, `_processe
 
 from __future__ import annotations
 
+import ast
 import http.server
 import json
 import os
@@ -1646,6 +1647,143 @@ def test_the_attempts_are_three_fifteen_seconds_apart():
     assert "function Wait-BeforeRetry([int]$Seconds) { Start-Sleep -Seconds $Seconds }" in text
 
 
+# ---- pip, quietly: its lines only when it fails, its downloads' progress as the installer's own line
+
+# what pip printed in the owner's run of step 4 (in kind), and one line on stderr after them
+PIP_SAYS = ["Obtaining file:///C:/the/checkout", "  Installing build dependencies: started",
+            "Requirement already satisfied: numpy>=1.26 in c:\\the\\checkout\\.venv\\lib\\site-packages (2.1.3)",
+            "Building wheels for collected packages: taslation", "Successfully installed taslation-2.0.0"]
+PIP_WARNS = "WARNING: a line pip wrote on stderr"
+# A pip that says PIP_SAYS (and PIP_WARNS on stderr) for any install, with its version for --version and, when the
+# variable PIP_PROGRESS_BAR asks for raw progress, the progress of a 40 MB file and of a small one; it writes down its
+# arguments (pip-calls.txt) and the variable (pip-bar.txt), knows no headless OpenCV, and fails its installs of
+# TASlation as `_fail` says ('program').
+CHATTY_PIP = r'''
+here = Path(__file__).parent
+args = sys.argv[1:]
+with open(here / "pip-calls.txt", "a") as f:
+    f.write(" ".join(args) + "\n")
+with open(here / "pip-bar.txt", "a") as f:
+    f.write(args[0] + "=" + os.environ.get("PIP_PROGRESS_BAR", "") + "\n")
+if args == ["--version"]:
+    print("pip VERSION from C:\\fake\\pip (python 3.13)")
+    sys.exit(0)
+if args[:1] == ["show"]:
+    sys.exit(1)
+for line in SAYS:
+    print(line, flush=True)
+if os.environ.get("PIP_PROGRESS_BAR") == "raw":
+    print("  Downloading https://files.example/packages/opencv_python-4.10.0.84-cp37-abi3-win_amd64.whl (40.0 MB)")
+    for done in (0, 4000000, 20000000, 21000000, 40000000):
+        print(f"Progress {done} of 40000000", flush=True)
+    print("Progress 0 of 500000", flush=True)
+print(WARNS, file=sys.stderr, flush=True)
+sys.exit(_failing("program") if "-e" in args else 0)
+'''
+
+
+def _chatty_pip(tmp: Path, version: str = "24.3.1") -> None:
+    """`_whole_install`'s pip replaced by `CHATTY_PIP` of *version*."""
+    (tmp / "fake_modules" / "pip.py").write_text(
+        "import os, sys\nfrom pathlib import Path\n" + _failing(tmp)
+        + CHATTY_PIP.replace("VERSION", version).replace("SAYS", repr(PIP_SAYS)).replace("WARNS", repr(PIP_WARNS)))
+
+
+def _pip_bar(tmp: Path) -> list[str]:
+    return (tmp / "fake_modules" / "pip-bar.txt").read_text().splitlines()
+
+
+# the installer's line for each step of 10 % in a pipe (0, 10, 50: 52 is the same step, 100); the small file's none
+PROGRESS = [f"opencv_python  {p:>3} %  ({d:.1f} of 40.0 MB)" for p, d in ((0, 0), (10, 4), (50, 20), (100, 40))]
+# pip's calls in a whole install: the repair check's version (step 3), the headless OpenCV looked for, the version
+# asked for the progress, and TASlation's install
+PIP_CALLS = ["--version", "show --disable-pip-version-check opencv-python-headless", "--version", "install"]
+TAKES_A_WHILE = "This takes a while: nothing more is shown until it is done."
+
+
+@needs_venv
+def test_pip_that_works_shows_nothing_of_its_own_and_its_download_s_progress_as_one_line(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)
+    _translation_there(co)
+    _chatty_pip(tmp_path)
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = _lines(r.stdout)
+    step = lines.index("[4/7] TASlation and its parts")
+    # pip's own lines, none; its 40 MB file's progress as the installer's line (a line every 10 % in a pipe; in a
+    # console one line written over and taken off again), the small file's none; then the installer's one line
+    assert lines[step + 1:step + 6] == [*PROGRESS, "ok: installed"], lines[step:step + 8]
+    for said in PIP_SAYS + [PIP_WARNS, "Progress ", "Downloading https"]:
+        assert said.strip() not in r.stdout + r.stderr, said
+    assert TAKES_A_WHILE not in r.stdout
+    # raw progress asked of pip for its install alone, through the variable (its command line as it was)
+    assert _pip_bar(tmp_path) == ["--version=", "show=", "--version=", "install=raw"]
+    assert (tmp_path / "fake_modules" / "pip-calls.txt").read_text().splitlines() == [
+        *PIP_CALLS[:-1], f"install --disable-pip-version-check -e {co}[backup]"]
+
+
+@needs_venv
+def test_a_pip_without_raw_progress_gets_one_line_that_it_takes_a_while(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)
+    _translation_there(co)
+    _chatty_pip(tmp_path, version="23.2.1")  # (before 24.1: no --progress-bar raw; asked for it, pip would refuse)
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = _lines(r.stdout)
+    step = lines.index("[4/7] TASlation and its parts")
+    assert lines[step + 1:step + 3] == [TAKES_A_WHILE, "ok: installed"]
+    assert _pip_bar(tmp_path) == ["--version=", "show=", "--version=", "install="] and "Progress" not in r.stdout
+
+
+@needs_venv
+def test_pip_that_fails_shows_all_it_printed_under_each_attempt_and_under_the_stop(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _failing_install(co, tmp_path, "program", 3)
+    _chatty_pip(tmp_path)
+    r = _run(co / "install.ps1", env=env)
+    error = f"{FAILING_STEPS['program']}; tried 3 times. {NETWORK}"
+    lines = _stopped(r, tmp_path, error)
+    # (all it printed but its progress: its lines, the file it downloaded, the line on stderr)
+    printed = [line.strip() for line in PIP_SAYS] + [PIP_WARNS, "Downloading https://files.example/packages/"
+                                                     "opencv_python-4.10.0.84-cp37-abi3-win_amd64.whl (40.0 MB)"]
+    at = lines.index("error: " + error)
+    assert lines[at + 1] == f"last command: python.exe -m pip install --disable-pip-version-check -e {co}[backup]"
+    assert lines[at + 2] == "What pip printed:" and sorted(lines[at + 3:at + 10]) == sorted(printed)
+    assert lines[at + 10] == NOT_INSTALLED_YET  # (then the stop's own last lines)
+    for n in (1, 2):
+        attempt = lines.index(f"Attempt {n} of 3: {FAILING_STEPS['program']}. Trying again in 15 seconds.")
+        assert lines[attempt + 1] == "What pip printed:" and sorted(lines[attempt + 2:attempt + 9]) == sorted(printed)
+    assert "Progress " not in r.stdout and lines.count("What pip printed:") == 3
+    # every pip line is indented under its header: four spaces, as pip printed it after them
+    assert "\n    Obtaining file:///C:/the/checkout" in r.stdout.replace("\r\n", "\n")
+
+
+@needs_venv
+def test_in_japanese_step_4_says_its_one_line_and_setup_models_is_given_the_texts(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path)  # (neither the translation program nor the model there: all three runs)
+    env["FAKE_UI_CULTURE"] = "ja-JP"
+    env["TASLATION_AGREE_PLAMO_LICENCE"] = "I agree to the PLaMo Community License"
+    _chatty_pip(tmp_path)
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    texts = _texts()
+    lines = _lines(r.stdout)
+    step = lines.index("[4/7] " + texts["TASlation and its parts"]["ja"])
+    progress = [line.replace(" of ", " / ") for line in PROGRESS]
+    assert lines[step + 1:step + 6] == [*progress, "OK: " + texts["installed"]["ja"]]
+    for said in PIP_SAYS + [PIP_WARNS]:
+        assert said.strip() not in r.stdout
+    # setup_models.py's three runs, each with the texts and the language last
+    reading, engine, translator = (co / "setup-args.txt").read_text("utf-8").splitlines()
+    for args in (reading, engine, translator):
+        assert args.endswith(f" --texts {co / TEXTS} --language ja"), args
+    assert "--translator-for English --brief --keep-partial --plamo-agreed " in translator
+    assert "--engine cpu --brief --keep-partial --texts " in engine and "--agreed --brief" in reading
+
+
 def _winget_failing(tmp: Path, times: int, then: str) -> Path:
     """A fake winget that fails its first *times* runs (exit code 1, installing nothing), then runs the lines *then*;
     each run's arguments go into the returned file."""
@@ -2944,17 +3082,100 @@ def _t_calls(text: str | None = None) -> list[str]:
     return [m.replace("''", "'") for m in re.findall(r"(?<![\w$-])T '((?:[^']|'')*)'", text)]
 
 
+# The Python programs whose lines install.ps1 and update.ps1 show, given the same texts (--texts, --language): their
+# lines go through their own `_t`.
+SPEAKING_PROGRAMS = ("setup_models.py", "check_update.py")
+
+
+def _py_t_calls(name: str) -> list[str]:
+    """The English texts *name* gives `_t`: a literal, or a module constant holding one (any other argument fails)."""
+    tree = ast.parse((ROOT / name).read_text("utf-8"))
+    constants = {target.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
+                 and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                 for target in node.targets if isinstance(target, ast.Name)}
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_t":
+            arg = node.args[0]
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                found.append(arg.value)
+            else:
+                assert isinstance(arg, ast.Name) and arg.id in constants, f"{name}:{node.lineno}: _t needs its English"
+                found.append(constants[arg.id])
+    return found
+
+
 def test_the_file_of_texts_has_every_question_s_text_and_nothing_else():
     from taslation.i18n import UI_LANGUAGES
 
     texts = _texts()
-    assert set(_t_calls()) == set(texts)
+    programs = {name: _py_t_calls(name) for name in SPEAKING_PROGRAMS}
+    assert all(len(calls) > 20 for calls in programs.values()), {k: len(v) for k, v in programs.items()}
+    assert set(_t_calls()) | {text for calls in programs.values() for text in calls} == set(texts)
     placeholders = re.compile(r"\{\d+(?::[^}]*)?\}")
     for english, translations in texts.items():
         assert translations.get("ja"), english
         assert set(translations) <= set(UI_LANGUAGES) - {"en"}, english  # TASlation's own language codes
         for code, text in translations.items():
             assert sorted(placeholders.findall(text)) == sorted(placeholders.findall(english)), (english, code)
+
+
+# What each program says to a person through (the calls that print or raise a sentence), and the functions whose lines
+# never come in a run install.ps1 or update.ps1 makes: setup_models.py's run by hand (`_say`, the questions, --check)
+# and the window's JSON lines (`_report`).
+PROGRAM_SPEAKERS = {
+    "setup_models.py": ({"print", "SystemExit"}, {"_say", "report_dir", "agreed_to_ocr_licence",
+                                                  "agreed_to_page_models", "agreed_to_plamo", "check_translators",
+                                                  "check_engine", "_report"}),
+    "check_update.py": ({"say", "AskError", "Refused", "Broken", "TooLarge"}, set()),
+}
+
+
+def _untranslated(name: str) -> list[str]:
+    """The calls of *name* that say a sentence (`PROGRAM_SPEAKERS`) without `_t` in it, inside its functions (main's
+    ``if args.check:`` block left out), and failure_sentence's returns likewise: a call of `_t`, or of refused_text
+    (which is one), or ``str(error)`` of an error made with one, passes."""
+    speakers, quiet = PROGRAM_SPEAKERS[name]
+    tree = ast.parse((ROOT / name).read_text("utf-8"))
+    left = []
+
+    def through_t(node: ast.AST) -> bool:
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str"
+                and len(node.args) == 1 and isinstance(node.args[0], ast.Name)):
+            return True
+        return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("_t", "refused_text")
+                   for n in ast.walk(node))
+
+    def visit(node: ast.AST, function: str | None) -> None:
+        if isinstance(node, ast.FunctionDef):
+            if node.name in quiet:
+                return
+            function = node.name
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "args.check":
+            return
+        if function and isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in speakers:
+            if node.args and not through_t(node.args[0]):
+                left.append(f"{name}:{node.lineno}: {ast.unparse(node)}")
+        if function == "failure_sentence" and isinstance(node, ast.Return) and not through_t(node.value):
+            left.append(f"{name}:{node.lineno}: {ast.unparse(node)}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(tree, None)
+    return left
+
+
+@pytest.mark.parametrize("name", SPEAKING_PROGRAMS)
+def test_every_line_the_installer_shows_of_a_program_goes_through_its_t(name):
+    assert _untranslated(name) == []
+
+
+def test_the_walk_of_a_program_finds_a_sentence_outside_t(tmp_path, monkeypatch):
+    probe = tmp_path / "setup_models.py"
+    probe.write_text('def f(e):\n    print(f"Downloading {e} ...")\n    print(_t("Downloading {0} ...", e))\n'
+                     '    print(refused_text("x", 404))\n\ndef _say(text):\n    print(text)\n', "utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert _untranslated("setup_models.py") == ["setup_models.py:2: print(f'Downloading {e} ...')"]
 
 
 @pytest.mark.parametrize("name", SPEAKING_SCRIPTS)

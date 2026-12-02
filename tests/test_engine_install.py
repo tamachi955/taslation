@@ -285,6 +285,30 @@ def test_the_command_line_installs_only_the_engine(release, monkeypatch):
     assert setup_models.engine_stamp(keep)["variant"] == "cpu"
 
 
+def test_install_ps1_s_run_in_japanese_says_its_lines_in_japanese(release, monkeypatch, capsys):
+    """install.ps1 passes --texts and --language in a language other than English: the lines of the engine's install
+    come in it; without them, in English as before."""
+    monkeypatch.setattr(setup_models, "_texts", {})  # (put back after the test: main sets it for each run)
+    texts = ["--texts", str(ROOT / "installer-texts.json"), "--language", "ja"]
+    brief = ["--engine", "cpu", "--brief", "--keep-partial", "--app-dir", str(release.app)]
+    assert setup_models.main(brief + texts) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "llama-b1-bin-win-cpu-x64.zip（0 MB）を llama.cpp のリリース b1 からダウンロードしています...",
+        "翻訳プログラム（llama.cpp b1、cpu）をインストールしました。"]
+    assert setup_models.main(brief + texts) == 0
+    assert capsys.readouterr().out.splitlines() == ["翻訳プログラム（llama.cpp b1、cpu）はインストール済みです。"]
+    assert setup_models.main(brief) == 0
+    assert capsys.readouterr().out.splitlines() == ["The translation program (llama.cpp b1, cpu) is already installed."]
+    release.pin["variants"].pop("cuda")
+    release.write_pin()
+    assert setup_models.main(["--engine", "cuda", "--brief", "--app-dir", str(release.app)]) == 1
+    english = "The translation program was not installed: engine-pin.json has no variant 'cuda'."
+    assert capsys.readouterr().out.splitlines() == [english]
+    assert setup_models.main(["--engine", "cuda", "--brief", "--app-dir", str(release.app)] + texts) == 1
+    japanese = "翻訳プログラムをインストールできませんでした。engine-pin.json に種類 'cuda' がありません。"
+    assert capsys.readouterr().out.splitlines() == [japanese]
+
+
 def test_an_unknown_variant_is_refused(release, capsys):
     assert setup_models.install_engine("metal", release.app) == 1
     assert "has no variant 'metal'" in capsys.readouterr().out

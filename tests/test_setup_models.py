@@ -185,6 +185,67 @@ def test_the_installers_run_says_only_the_downloads(setup, tmp_path, capsys):
     setup._brief = False
 
 
+TEXTS = ROOT / "installer-texts.json"  # what install.ps1 passes with --texts in a language other than English
+
+
+def test_the_installers_run_says_its_lines_in_the_person_s_language_and_in_english_as_before(plain, tmp_path,
+                                                                                               monkeypatch, capsys):
+    """install.ps1 in Japanese passes --texts and --language: each line a --brief run prints comes in Japanese, the
+    cause in it as it is; without them the same run says it in English, byte for byte as it always did."""
+    def fail(request, timeout):
+        raise urllib.error.URLError("no network")
+
+    monkeypatch.setattr(plain.urllib.request, "urlopen", fail)
+    args = ["--models-dir", str(tmp_path), "--agreed", "--brief", "--skip-page-models"]
+    assert plain.main(args) == 1
+    english = capsys.readouterr().out.splitlines()
+    assert plain.main(args + ["--texts", str(TEXTS), "--language", "ja"]) == 1
+    japanese = capsys.readouterr().out.splitlines()
+    tries = [f"  the connection broke off (URLError); going on from 0.0 MB (try {n} of 4) ..." for n in (2, 3, 4)]
+    assert english == ["Downloading SHA256SUMS ...", *tries, "The download failed: <urlopen error no network>. "
+                       "Check the network and the disk space, and run this again."]
+    tries = [f"  接続が切れました（URLError）。0.0 MB から続けます（4 回中 {n} 回目）..." for n in (2, 3, 4)]
+    assert japanese == ["SHA256SUMS をダウンロードしています...", *tries, "ダウンロードできませんでした: <urlopen error "
+                        "no network>。ネットワークとディスクの空きを確かめて、もう一度実行してください。"]
+    # and again without them: English (each run takes its own language)
+    assert plain.main(args) == 1 and capsys.readouterr().out.splitlines() == english
+
+
+def test_a_download_s_progress_in_the_person_s_language(plain, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(plain.urllib.request, "urlopen", lambda request, timeout: Response(b"x" * 3_000_000, 3_000_000))
+    plain._fetch("https://example.invalid/f", tmp_path / "Font.ttf")
+    english = capsys.readouterr().out.splitlines()
+    plain._texts = plain.load_texts(TEXTS, "ja")
+    plain._fetch("https://example.invalid/g", tmp_path / "Other.ttf")
+    japanese = capsys.readouterr().out.splitlines()
+    assert english == ["Downloading Font.ttf ...", "   34 %  (1.0 of 3.0 MB)", "   69 %  (2.1 of 3.0 MB)",
+                       "  100 %  (3.0 of 3.0 MB)"]
+    assert english[1:] == [plain.tinstall.progress_text(p, d, 3.0) for p, d in ((34, 1.048576), (69, 2.097152),
+                                                                                 (100, 3.0))]  # (as before)
+    assert japanese == ["Other.ttf をダウンロードしています...", "   34 %  (1.0 / 3.0 MB)", "   69 %  (2.1 / 3.0 MB)",
+                        "  100 %  (3.0 / 3.0 MB)"]
+
+
+def test_a_text_without_its_translation_or_a_file_that_does_not_read_stays_english(plain, tmp_path):
+    assert plain.load_texts(tmp_path / "missing.json", "ja") == {} and plain.load_texts(TEXTS, "xx") == {}
+    (tmp_path / "list.json").write_text("[1, 2]", "utf-8")
+    assert plain.load_texts(tmp_path / "list.json", "ja") == {}
+    (tmp_path / "texts.json").write_text('{"_about": "x", "Stopped: nothing was left behind.": {"de": "Halt."}, '
+                                         '"{0} is installed.": {"ja": "{1} wrong"}}', "utf-8")
+    plain._texts = plain.load_texts(tmp_path / "texts.json", "ja")
+    assert plain._t("Stopped: nothing was left behind.") == "Stopped: nothing was left behind."  # (none in ja)
+    assert plain._t("{0} is installed.", "PLaMo") == "PLaMo is installed."  # (a translation that does not fit)
+    assert plain._t("Downloading {0} ...", "a.zip") == "Downloading a.zip ..."
+    plain._texts = plain.load_texts(TEXTS, "ja")
+    assert plain._t("{0} is installed.", "PLaMo 3 Translate 2B") == "PLaMo 3 Translate 2B をインストールしました。"
+    # a value ending in a full-width bracket takes no space before the Japanese after it; English keeps its spaces
+    what = plain._t("the translation program (llama.cpp {0}, {1})", "b1", "cpu")
+    assert plain._t("{0} is installed.", what) == "翻訳プログラム（llama.cpp b1、cpu）をインストールしました。"
+    assert plain._t("Downloading {0} ...", "（a） b") == "（a） b をダウンロードしています..."  # (before ASCII: kept)
+    plain._texts = {}
+    assert plain._t("{0} is installed.", "（a）") == "（a） is installed."
+
+
 @pytest.mark.parametrize("answer", ["y", "YES", "\uff59", "\u306f\u3044"])
 def test_by_hand_a_japanese_keyboard_agrees_too(setup, tmp_path, monkeypatch, answer):
     class Console:

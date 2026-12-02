@@ -348,6 +348,82 @@ def test_a_missing_heading_and_an_error_status(tmp_path, server):
     assert answer["installed"] == "0.8.1" and answer["newest"] == ""
 
 
+TEXTS = ROOT / "installer-texts.json"  # what update.ps1 passes with --texts in a language other than English
+JAPANESE = ("--texts", str(TEXTS), "--language", "ja")
+
+
+def test_in_another_language_the_reason_comes_in_it_and_the_window_s_english_stays(tmp_path, server):
+    """update.ps1 in Japanese passes --texts and --language after the command: the reason comes in Japanese. Without
+    them (the window, which maps the English sentence to its own language) it is English as always."""
+    s = server({CHANGELOG_PATH: body(b"oops", status=500)})
+    folder = scratch(tmp_path)
+    assert answer_of(run(folder, "--base", s.base, "check"))["reason"] == "GitHub answered with HTTP 500."
+    answer = answer_of(run(folder, "--base", s.base, "check", *JAPANESE))
+    assert answer["result"] == "could not ask" and answer["reason"] == "GitHub が HTTP 500 で応答しました。"
+    s.routes[CHANGELOG_PATH] = body(CHANGELOG.encode())
+    answer = answer_of(run(folder, "--base", s.base, "check", *JAPANESE))
+    assert answer["result"] == "newer" and answer["changes"].startswith("0.9.0 - 2026-11-25\nUpdates")  # (as written)
+
+
+def test_in_another_language_what_the_download_says_comes_in_it(tmp_path, monkeypatch, capsys):
+    """The download's lines (that it downloads, its tries, why it did not come) in Japanese with --texts and
+    --language; without them in English, word for word as before. Each try is answered with HTTP 503 by a stand-in
+    for `download_once` (the sentence made where the real one makes it): a server in this process would print the
+    tracebacks of the connections it saw broken off into the same captured error output."""
+    monkeypatch.setattr(cu, "_texts", {})  # (put back after the test: main sets it for each run)
+    monkeypatch.setattr(cu.time, "sleep", lambda seconds: None)
+
+    def busy(url, place, part, progress):
+        raise cu.AskError(cu._t("GitHub answered with HTTP {0}.", 503))
+
+    monkeypatch.setattr(cu, "download_once", busy)
+    args = ["--base", "http://127.0.0.1:9", "download", "--version", "0.9.0", "--to", str(tmp_path)]
+    assert cu.main(args) == cu.NOT_DOWNLOADED
+    assert capsys.readouterr().err.splitlines() == [
+        "Downloading TASlation 0.9.0 from GitHub ...",
+        "  Attempt 1 of 3: GitHub answered with HTTP 503. Trying again in 15 seconds.",
+        "  Attempt 2 of 3: GitHub answered with HTTP 503. Trying again in 15 seconds.",
+        "Not downloaded: GitHub answered with HTTP 503. Tried 3 times."]
+    assert cu.main(args + list(JAPANESE)) == cu.NOT_DOWNLOADED
+    assert capsys.readouterr().err.splitlines() == [
+        "GitHub から TASlation 0.9.0 をダウンロードしています...",
+        "  3 回中 1 回目: GitHub が HTTP 503 で応答しました。15 秒後にもう一度試します。",
+        "  3 回中 2 回目: GitHub が HTTP 503 で応答しました。15 秒後にもう一度試します。",
+        "ダウンロードしませんでした: GitHub が HTTP 503 で応答しました。3 回試しました。"]
+    said = io.StringIO()
+    progress = cu.Progress(said)
+    cu._texts = {}  # (the run in Japanese above left its texts)
+    progress.show(150_000, 300_000)
+    cu._texts = cu.load_texts(TEXTS, "ja")
+    progress.show(300_000, 300_000)
+    assert said.getvalue().splitlines() == ["   50 % (0.1 of 0.3 MB)", "  100 % (0.3 / 0.3 MB)"]
+
+
+def test_the_two_programs_read_the_texts_alike(tmp_path):
+    """check_update.py imports nothing of TASlation, so it has its own `load_texts` and `_t`: they behave as
+    setup_models.py's."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("setup_models_texts", ROOT / "setup_models.py")
+    sm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sm)
+    (tmp_path / "list.json").write_text("[1]", "utf-8")
+    for path, language in ((TEXTS, "ja"), (TEXTS, "xx"), (tmp_path / "missing.json", "ja"),
+                           (tmp_path / "list.json", "ja")):
+        assert cu.load_texts(path, language) == sm.load_texts(path, language)
+    texts = cu.load_texts(TEXTS, "ja")
+    assert len(texts) > 400
+    for module in (cu, sm):
+        module._texts = dict(texts, **{"{0} Tried {1} times.": "{2} broken"})
+    try:
+        for english, values in (("Not downloaded: {0}", ("x",)), ("{0} Tried {1} times.", ("Gone.", 3)),
+                                ("GitHub could not be reached.", ()), ("no such text {0}", (1,))):
+            assert cu._t(english, *values) == sm._t(english, *values)
+        assert cu._t("{0} Tried {1} times.", "Gone.", 3) == "Gone. Tried 3 times."  # (a translation that does not fit)
+    finally:
+        cu._texts = {}
+
+
 def test_an_unreadable_installed_version(tmp_path, server):
     s = server({CHANGELOG_PATH: body(CHANGELOG.encode())})
     folder = scratch(tmp_path)

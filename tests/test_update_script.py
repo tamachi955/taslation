@@ -738,6 +738,26 @@ def test_download_shows_what_changed_asks_and_updates_from_the_zip(tmp_path):
     assert "version: 0.1.0" in _note(here) and "To go back to TASlation 0.1.0" in out
 
 
+@pytest.mark.parametrize("culture", ["ja-JP", "en-US"])
+def test_check_update_py_is_given_this_pc_s_language_after_its_command(tmp_path, culture):
+    """In a language other than English check_update.py gets installer-texts.json and the language after its command
+    (what it says then comes in that language); in English neither, and its command lines are as they always were."""
+    here = _installed(tmp_path)
+    shutil.copy2(ROOT / "installer-texts.json", here / "installer-texts.json")
+    _with_github(tmp_path, here, install_code=0)
+    env = _env(tmp_path, FAKE_UI_CULTURE=culture)
+    dry = _run(here / "update.ps1", "-Download", "-DryRun", env=env, utf8=True)  # (the commands a real run runs)
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+    shown = " --texts installer-texts.json --language ja" if culture == "ja-JP" else " ("
+    assert f".venv\\Scripts\\python.exe -I check_update.py check{shown}" in dry.stdout
+    r = _run(here / "update.ps1", "-Download", "-Yes", env=env, utf8=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    check, download = _calls(here)
+    added = f" --texts {here / 'installer-texts.json'} --language ja" if culture == "ja-JP" else ""
+    assert check == "check" + added
+    assert download.startswith("download --version 0.2.0 --to ") and download.endswith(added)
+
+
 def test_a_whole_update_from_github_leaves_no_download_behind(tmp_path):
     here = _installed(tmp_path)
     _with_github(tmp_path, here, install_code=0)

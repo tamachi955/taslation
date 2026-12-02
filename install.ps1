@@ -19,9 +19,12 @@ translation model), the licences, then what to install. The downloads follow
 without another question, so you can leave it running. What this script says,
 its questions and its lines, is in this PC's display language where
 installer-texts.json has it (Japanese for now; more can be added there), else
-in English. The commands a dry run names, the paths, names and version numbers
-stay as they are, and so does what the programs it runs print themselves
-(winget, pip, setup_models.py, and the final check's lines on what is missing).
+in English, and so are the lines of setup_models.py, which is given the same
+texts. pip's and venv's own lines are not shown unless they fail (then in
+full, under the line that says so); a large download shows its progress as
+one line. The commands a dry run names, the paths, names and version numbers
+stay as they are, and so does what other programs it runs print themselves
+(winget, and the final check's lines on what is missing).
 
 It can be run again at any time: what is already in place is checked and kept.
 It writes into this folder (.venv, engine and models) and makes one Start-menu
@@ -347,6 +350,13 @@ $StepCount = 7
 $script:StepNo = 0
 $script:Warnings = New-Object System.Collections.Generic.List[string]
 $script:LastCommand = $null
+# pip's and venv's own lines, kept and not shown (Invoke-Quiet): the last run's, for Write-QuietOut when it failed;
+# whether pip shows its progress as lines this script reads ($null: not asked yet); the files whose progress is shown
+# (pip's downloads of at least so many bytes), in a pipe a line every so many percent
+$script:Quiet = $null
+$script:PipRaw = $null
+$PipProgressBytes = 10e6
+$PipProgressStep = 10
 $script:OwnServer = $null  # the ollama serve the migration started for `ollama rm` (Start-OwnOllama), until it stops
 # Whether this folder was installed before this run (its Start-menu shortcut is there): what a stop says of it
 $script:WasInstalled = $false
@@ -458,10 +468,12 @@ function Get-GoOnText {
     return (T 'Everything installed and downloaded so far is kept: run install.cmd again, and it goes on from there.')
 }
 
-# A stop for a reason the run can say (*Text*, which says what to do too when the person must do something first).
-function Stop-Install([string]$Text) {
+# A stop for a reason the run can say (*Text*, which says what to do too when the person must do something first);
+# with *Quiet* (Invoke-Quiet's record of the pip or venv that failed) what that printed follows the last command.
+function Stop-Install([string]$Text, $Quiet = $null) {
     Write-Host "  $(T 'error'): $Text" -ForegroundColor Red
     if ($script:LastCommand) { Write-Host "  $(T 'last command'): $($script:LastCommand)" }
+    Write-QuietOut $Quiet
     Write-StopEnd (Get-GoOnText)
     Exit-Install 1
 }
@@ -494,27 +506,29 @@ function Stop-Declined([string]$Why, [string]$Again) {
 }
 
 # One failed attempt of a download step: What it was (lower case, for the end of a sentence), Advice (what to do when
-# it still fails), and whether the server Refused it (no attempt more then).
-function New-Failure([string]$What, [string]$Advice = '', [switch]$Refused) {
+# it still fails), whether the server Refused it (no attempt more then), and for pip what it printed (Quiet:
+# Invoke-Quiet's record, shown under the line that says the attempt failed).
+function New-Failure([string]$What, [string]$Advice = '', [switch]$Refused, $Quiet = $null) {
     if (-not $Advice) { $Advice = (T 'Check the network and the disk space.') }
-    return [pscustomobject]@{ What = $What; Advice = $Advice; Refused = [bool]$Refused }
+    return [pscustomobject]@{ What = $What; Advice = $Advice; Refused = [bool]$Refused; Quiet = $Quiet }
 }
 
 function Wait-BeforeRetry([int]$Seconds) { Start-Sleep -Seconds $Seconds }
 
 # A download step (*Step*, called with the attempt's number; it returns $null when it worked, else New-Failure) tried
-# up to $Attempts times, $RetryWaitS seconds apart, each failed attempt said with what failed and the wait; what is
-# downloaded stays for the next attempt, which goes on from there where the download can. A refusal is not tried
-# again: it stops the run at once (Stop-Refused), as does the last failure (Stop-Install), so this returns only when
-# the step worked.
+# up to $Attempts times, $RetryWaitS seconds apart, each failed attempt said with what failed and the wait (and under it
+# what pip printed, Write-QuietOut); what is downloaded stays for the next attempt, which goes on from there where the
+# download can. A refusal is not tried again: it stops the run at once (Stop-Refused), as does the last failure
+# (Stop-Install, with what pip printed in it), so this returns only when the step worked.
 function Invoke-Attempts([scriptblock]$Step) {
     for ($attemptNo = 1; ; $attemptNo++) {
         $script:LastCommand = $null  # the stop's "last command" is this attempt's, when it ran one
         $failure = & $Step $attemptNo
         if ($null -eq $failure) { return }
         if ($failure.Refused) { Stop-Refused $failure.What }
-        if ($attemptNo -ge $Attempts) { Stop-Install ((T '{0}; tried {1} times. {2}') -f $failure.What, $Attempts, $failure.Advice) }
+        if ($attemptNo -ge $Attempts) { Stop-Install ((T '{0}; tried {1} times. {2}') -f $failure.What, $Attempts, $failure.Advice) $failure.Quiet }
         Write-Host ('  ' + ((T 'Attempt {0} of {1}: {2}. Trying again in {3} seconds.') -f $attemptNo, $Attempts, $failure.What, $RetryWaitS)) -ForegroundColor Yellow
+        Write-QuietOut $failure.Quiet
         Wait-BeforeRetry $RetryWaitS
     }
 }
@@ -616,6 +630,121 @@ function Invoke-Console([string]$Exe, [string[]]$Arguments) {
         Write-Info ((T 'could not run {0}: {1}') -f $Exe, "$_")
         return -1
     }
+}
+
+# ---- pip and venv, quietly
+# pip and `python -m venv` print lines of their own, in English and many of them (what they download, what is already
+# there, what they build): a run shows none of them and says its own one line instead. Invoke-Quiet keeps their lines
+# in memory ($script:Quiet, the last run's) and, when the program fails, Write-QuietOut prints them whole under the line
+# that says so (an attempt's line, or the stop's error and last command): nothing is lost for a report. A download that
+# takes long is still seen to go on: with -Progress, pip's own progress (its --progress-bar raw, "Progress <bytes> of
+# <bytes>" lines, asked for through the variable PIP_PROGRESS_BAR so that pip's command line stays as it is) becomes
+# this script's line of the file's name, percent and MB for each file of at least $PipProgressBytes, written over in
+# place in a console (a line every $PipProgressStep percent in a pipe, as setup_models.py does) and taken off again when
+# pip ends. A pip without that option (before 24.1; Test-PipRawProgress) is not asked for it: one line before the step
+# says that it takes a while instead (Write-PipWait).
+
+# Whether the virtual environment's pip has --progress-bar raw (pip 24.1 and later), asked once.
+function Test-PipRawProgress {
+    if ($null -eq $script:PipRaw) {
+        $script:PipRaw = $false
+        $r = Invoke-Captured $VenvPy @('-m', 'pip', '--version')
+        $first = "$(@($r.Out) | Select-Object -First 1)"
+        if ($r.Code -eq 0 -and $first -match '^pip (\d+)\.(\d+)') {
+            $script:PipRaw = ([int]$Matches[1] -gt 24) -or ([int]$Matches[1] -eq 24 -and [int]$Matches[2] -ge 1)
+        }
+    }
+    return $script:PipRaw
+}
+
+# Before a step pip downloads for: one line that it takes a while, when pip shows no progress (Test-PipRawProgress).
+function Write-PipWait {
+    if (-not (Test-PipRawProgress)) { Write-Info (T 'This takes a while: nothing more is shown until it is done.') }
+}
+
+# The distribution a "Downloading <file or address> (<size>)" line of pip names: torch, numpy, opencv_python.
+function Get-PipFileName([string]$Named) {
+    $leaf = ($Named -split '[/\\]')[-1]
+    $leaf = ($leaf -split '[?#]')[0]
+    try { $leaf = [Uri]::UnescapeDataString($leaf) } catch { }
+    $name = ($leaf -split '-')[0]
+    if ($name.Length -gt 24) { $name = $name.Substring(0, 24) }
+    return $name
+}
+
+# One "Progress <bytes> of <bytes>" line of pip (Invoke-Quiet, *Shown*: what is on the screen): the file's progress
+# when it is at least $PipProgressBytes, written over in place in a console, else a line every $PipProgressStep percent.
+function Write-PipProgress($Shown, [double]$Done, [double]$Total) {
+    if ($Total -lt $PipProgressBytes) { return }
+    $percent = [int][Math]::Floor([Math]::Min(100, $Done * 100 / $Total))
+    $over = -not [Console]::IsOutputRedirected
+    $step = $percent
+    if (-not $over) { $step = [int][Math]::Floor($percent / $PipProgressStep) }
+    $key = '{0}|{1}|{2}' -f $Shown.Name, $Total, $step
+    if ($key -eq $Shown.Key) { return }
+    $Shown.Key = $key
+    $text = '  '
+    if ($Shown.Name) { $text += $Shown.Name + '  ' }
+    $text += ('{0,3} %  ' -f $percent) + ((T '({0:N1} of {1:N1} MB)') -f ($Done / 1e6), ($Total / 1e6))
+    if (-not $over) { Write-Host $text; return }
+    if ($text.Length -gt $Shown.Width) { $Shown.Width = $text.Length }
+    Write-Host -NoNewline ("`r" + $text.PadRight($Shown.Width))
+    $Shown.Over = $true
+}
+
+# The progress line written over in place, taken off again (Invoke-Quiet's end).
+function Clear-PipProgress($Shown) {
+    if (-not $Shown.Over) { return }
+    Write-Host -NoNewline ("`r" + (' ' * $Shown.Width) + "`r")
+    $Shown.Over = $false
+}
+
+# Runs pip or `python -m venv` (*Exe* and *Arguments*, as Invoke-Console takes them) without showing what it prints:
+# its lines are kept in $script:Quiet (Name: the module run, pip or venv; Lines) for Write-QuietOut. With -Progress,
+# pip's progress is shown as this script's line (see above). Returns the exit code.
+function Invoke-Quiet([string]$Exe, [string[]]$Arguments, [switch]$Progress) {
+    $script:LastCommand = (Split-Path $Exe -Leaf) + ' ' + ($Arguments -join ' ')
+    $name = 'python'
+    $at = [Array]::IndexOf($Arguments, '-m')
+    if ($at -ge 0 -and $at + 1 -lt $Arguments.Count) { $name = $Arguments[$at + 1] }
+    $kept = New-Object System.Collections.Generic.List[string]
+    $shown = @{ Name = ''; Key = ''; Width = 0; Over = $false }
+    $raw = $Progress -and (Test-PipRawProgress)
+    $oldBar = $env:PIP_PROGRESS_BAR
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $code = -1
+    try {
+        if ($raw) { $env:PIP_PROGRESS_BAR = 'raw' }
+        $null = & $Exe @Arguments 2>&1 | ForEach-Object {
+            $line = "$_"
+            if ($raw -and $line -match '^Progress (\d+) of (\d+)\s*$') {
+                Write-PipProgress $shown ([double]$Matches[1]) ([double]$Matches[2])
+            } else {
+                if ($line -match '^\s*Downloading (\S+)') { $shown.Name = Get-PipFileName $Matches[1] }
+                $kept.Add($line)
+            }
+        }
+        $code = $LASTEXITCODE
+    } catch {
+        $kept.Add("$_")
+        $code = -1
+    } finally {
+        $ErrorActionPreference = $old
+        if ($raw) { $env:PIP_PROGRESS_BAR = $oldBar }
+        Clear-PipProgress $shown
+    }
+    if ($null -eq $code) { $code = 0 }
+    $script:Quiet = [pscustomobject]@{ Name = $name; Lines = $kept.ToArray() }
+    return $code
+}
+
+# What a run of Invoke-Quiet printed (*Quiet*: its $script:Quiet), whole, under the line that says it failed, its lines
+# indented; nothing when it printed nothing.
+function Write-QuietOut($Quiet) {
+    if ($null -eq $Quiet -or @($Quiet.Lines).Count -eq 0) { return }
+    Write-Host ('  ' + ((T 'What {0} printed:') -f $Quiet.Name))
+    foreach ($line in @($Quiet.Lines)) { Write-Host "    $line" }
 }
 
 function Get-PythonInfo([string[]]$Command) {
@@ -1102,22 +1231,27 @@ function Test-TorchCuda {
     return ($r.Code -eq 0 -and (@($r.Out | ForEach-Object { "$_".Trim() }) -contains 'cuda ok'))
 }
 
-# PyTorch into the virtual environment as *Plan* says (Get-TorchPlan; not for 'keep'), with pip's own progress on the
-# console, each download tried again when it fails (Invoke-Attempts) and the run stopped when it still fails: the
-# network or the disk. The GPU build comes without pip's cache (it would keep a second copy of 2.6 GB) and is then
-# tried on the GPU (Test-TorchCuda); when it installed and does not run there, the CPU build takes its place and one
-# line says so: the GPU step never leaves the install broken. A GPU build that does not download stops the run like
-# any other download (a CPU build there stays as it was). Returns the build installed: 'cuda' or 'cpu'.
+# PyTorch into the virtual environment as *Plan* says (Get-TorchPlan; not for 'keep'), pip run quietly with its
+# progress as this script's line (Invoke-Quiet -Progress; else one line that it takes a while, Write-PipWait), each
+# download tried again when it fails (Invoke-Attempts, what pip printed under its line) and the run stopped when it
+# still fails: the network or the disk. The GPU build comes without pip's cache (it would keep a second copy of
+# 2.6 GB) and is then tried on the GPU (Test-TorchCuda); when it installed and does not run there, the CPU build takes
+# its place and one line says so: the GPU step never leaves the install broken. A GPU build that does not download
+# stops the run like any other download (a CPU build there stays as it was). Returns the build installed: 'cuda' or
+# 'cpu'.
 function Install-Torch($Plan) {
     if ($Plan.Build -eq 'cpu') {
+        Write-PipWait
+        $cpuArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', '--index-url', $TorchCpuIndex)
         Invoke-Attempts {
-            $pipCode = Invoke-Console $VenvPy @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', '--index-url', $TorchCpuIndex)
+            $pipCode = Invoke-Quiet $VenvPy $cpuArgs -Progress
             if ($pipCode -eq 0) { return $null }
-            return (New-Failure ((T 'the program files did not download (exit code {0})') -f $pipCode))
+            return (New-Failure ((T 'the program files did not download (exit code {0})') -f $pipCode) -Quiet $script:Quiet)
         }
         return 'cpu'
     }
     Write-Info ((T 'Downloading the GPU build of the program files (about {0:N1} GB).') -f $Plan.Cuda.DownloadGB)
+    Write-PipWait
     $cudaArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir')
     # A CPU build of the same version or a newer one counts as torch already there unless reinstalled; torch alone
     # (its dependencies are there, and the next step's pip install puts in what it lacks).
@@ -1126,9 +1260,9 @@ function Install-Torch($Plan) {
         param($attemptNo)
         # (an attempt that stopped half way through unpacking leaves what pip cannot install over: Clear-HalfInstalledTorch)
         if ($attemptNo -gt 1) { $null = Clear-HalfInstalledTorch }
-        $pipCode = Invoke-Console $VenvPy ($cudaArgs + @('torch', '--index-url', $Plan.Cuda.Index))
+        $pipCode = Invoke-Quiet $VenvPy ($cudaArgs + @('torch', '--index-url', $Plan.Cuda.Index)) -Progress
         if ($pipCode -eq 0) { return $null }
-        return (New-Failure ((T 'the GPU build of the program files did not download (exit code {0})') -f $pipCode))
+        return (New-Failure ((T 'the GPU build of the program files did not download (exit code {0})') -f $pipCode) -Quiet $script:Quiet)
     }
     if (Test-TorchCuda) { return 'cuda' }
     Write-Detail (T 'the GPU build: no CUDA after its install')
@@ -1141,9 +1275,9 @@ function Install-Torch($Plan) {
     # already there unless reinstalled: torch alone again. With none there, pip brings what torch needs as always.
     if ($there -eq 'cuda' -or $listed) { $cpuArgs += @('--force-reinstall', '--no-deps') }
     Invoke-Attempts {
-        $pipCode = Invoke-Console $VenvPy ($cpuArgs + @('torch', '--index-url', $TorchCpuIndex))
+        $pipCode = Invoke-Quiet $VenvPy ($cpuArgs + @('torch', '--index-url', $TorchCpuIndex)) -Progress
         if ($pipCode -eq 0) { return $null }
-        return (New-Failure ((T 'the program files did not download (exit code {0})') -f $pipCode))
+        return (New-Failure ((T 'the program files did not download (exit code {0})') -f $pipCode) -Quiet $script:Quiet)
     }
     return 'cpu'
 }
@@ -1772,11 +1906,12 @@ function Show-PythonWay {
     Write-Info (T '(the 64-bit Windows installer; tick ''Add python.exe to PATH''), then run install.cmd again.')
 }
 
+# The virtual environment, made quietly (Invoke-Quiet): what venv printed is shown when it failed.
 function New-Venv {
     $cmd = $script:basePython.Command
-    $code = Invoke-Console $cmd[0] (@($cmd | Select-Object -Skip 1) + @('-m', 'venv', $Venv))
+    $code = Invoke-Quiet $cmd[0] (@($cmd | Select-Object -Skip 1) + @('-m', 'venv', $Venv))
     if ($code -ne 0 -or -not (Test-Path -LiteralPath $VenvPy)) {
-        Stop-Install ((T 'could not create the program folder (exit code {0}).') -f $code)
+        Stop-Install ((T 'could not create the program folder (exit code {0}).') -f $code) $script:Quiet
     }
 }
 
@@ -2264,11 +2399,19 @@ if ($DryRun) {
     # An older install has the headless OpenCV. windows-capture brings the other build, and the two share one cv2
     # folder: the old one goes first, so that nothing is left half overwritten.
     $r = Invoke-Captured $VenvPy @('-m', 'pip', 'show', '--disable-pip-version-check', 'opencv-python-headless')
-    if ($r.Code -eq 0) { $null = Invoke-Console $VenvPy @('-m', 'pip', 'uninstall', '-y', 'opencv-python-headless') }
+    if ($r.Code -eq 0) {
+        $pipCode = Invoke-Quiet $VenvPy @('-m', 'pip', 'uninstall', '-y', 'opencv-python-headless')
+        if ($pipCode -ne 0) {  # (as before: the install goes on, and says what pip printed)
+            Write-Info ((T 'The older OpenCV could not be removed (exit code {0}); the installation goes on.') -f $pipCode)
+            Write-QuietOut $script:Quiet
+        }
+    }
+    # (pip run quietly: its lines are shown only when it fails; its downloads' progress as this script's line)
+    Write-PipWait
     Invoke-Attempts {
-        $pipCode = Invoke-Console $VenvPy @('-m', 'pip', 'install', '--disable-pip-version-check', '-e', $spec)
+        $pipCode = Invoke-Quiet $VenvPy @('-m', 'pip', 'install', '--disable-pip-version-check', '-e', $spec) -Progress
         if ($pipCode -eq 0) { return $null }
-        return (New-Failure ((T 'TASlation and its parts did not install (exit code {0})') -f $pipCode))
+        return (New-Failure ((T 'TASlation and its parts did not install (exit code {0})') -f $pipCode) -Quiet $script:Quiet)
     }
     $r = Invoke-Captured $VenvPy @('-c', 'import taslation, os; print(os.path.dirname(taslation.__file__))')
     if ($r.Code -ne 0) {
@@ -2303,14 +2446,20 @@ if ($DryRun -and $updateAsked) {
 # 5. OCR model and fonts ---------------------------------------------------
 Write-Step (T 'Reading model and fonts')
 $setup = Join-Path $Root 'setup_models.py'
+# What setup_models.py prints (its --brief lines) in this PC's language, when the texts are in another language than
+# English (Read-InstallerTexts): it is given the same texts and the language, last on its command line; in English it
+# is given neither and says everything as it always did.
+$setupLanguageArgs = @()
+if ($null -ne $script:Texts) { $setupLanguageArgs = @('--texts', $TextsFile, '--language', $script:TextLanguage) }
 $setupArgs = @('-u', $setup, '--agreed', '--brief', '--font', '--fonts')
 if ($ocrReady) { $setupArgs += '--skip-ocr' }
 if ($pageReady) { $setupArgs += '--skip-page-models' }
+$setupArgs += $setupLanguageArgs
 if ($DryRun) {
     Write-PlanCommand ('python ' + ($setupArgs -join ' '))
 } else {
     # (what setup_models.py downloaded stays as .part files, and its next attempt goes on from there; what it prints
-    # reaches the console as it prints it, in English: its --brief lines)
+    # reaches the console as it prints it, in this PC's language: its --brief lines)
     Invoke-Attempts {
         $setupCode = Invoke-Console $VenvPy $setupArgs
         if ($setupCode -eq 0) { return $null }
@@ -2331,6 +2480,7 @@ $engineArgs = @('-u', $setup, '--engine', $engineVariant, '--brief', '--keep-par
 if ($FromUpdate -and (Test-Path -LiteralPath $PreviousNote) -and -not (Test-Path -LiteralPath $PreviousEngine)) {
     $engineArgs += @('--engine-keep', $PreviousEngine)
 }
+$engineArgs += $setupLanguageArgs
 if ($engine.Current) {
     Write-Ok ((T 'translation program already there (llama.cpp {0}, {1})') -f $engine.Tag, $engine.Variant)
 } elseif ($DryRun) {
@@ -2350,6 +2500,7 @@ if ($engine.Current) {
 # stopped the run among the questions: here it is wanted when it is missing.
 $translatorArgs = @('-u', $setup, '--translator-for', $language.Name, '--brief', '--keep-partial')
 if ($model.Kind -eq 'plamo') { $translatorArgs += @('--plamo-agreed', $plamoAgreedWhere) }
+$translatorArgs += $setupLanguageArgs
 if ($modelPresent) {
     Write-Ok ((T '{0} is already there') -f $model.Shown)
 } elseif ($wantModel -and $DryRun) {

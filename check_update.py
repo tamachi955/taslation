@@ -37,6 +37,12 @@ changelog's text is foreign text: it is only printed, never run, never used as a
 
 For tests only, ``--base http://127.0.0.1:PORT`` (or ``localhost``) sends both requests to that address instead; any
 other base is refused. No setting and no environment variable changes where this program asks.
+
+update.ps1 in a language other than English adds ``--texts <installer-texts.json> --language <code>`` after the
+command: what it says on stderr (the download, its progress, its tries, why it did not come) and the check's
+``reason`` then come in that language (`_t`), and so does `OLDER_CHANGES`; the changelog's entries stay as they are
+written. The window passes neither and gets every sentence in English, as it maps each ``reason`` to its own language
+by its English words.
 """
 
 from __future__ import annotations
@@ -84,6 +90,42 @@ _PROJECT_VERSION = re.compile(r'^\s*version\s*=\s*"([^"]*)"')
 _CONTENT_RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+|\*)")
 _CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
+# The person's language, in update.ps1's run (--texts, --language): English text -> the text in that language, from
+# installer-texts.json; empty, every sentence is English as it always was (the window's run, a run by hand).
+_texts: dict[str, str] = {}
+
+
+def load_texts(path: Path, language: str) -> dict[str, str]:
+    """installer-texts.json's texts in *language* (TASlation's code: "ja", "zh-tw", ...): English text -> its
+    translation, for each text the file has in that language. Nothing (every sentence English) when the file cannot be
+    read or is not such a file. As setup_models.py's `load_texts` (this program imports nothing of TASlation's)."""
+    try:
+        data = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    found = {}
+    for english, translations in data.items():
+        text = translations.get(language) if isinstance(translations, dict) else None
+        if isinstance(english, str) and isinstance(text, str) and text:
+            found[english] = text
+    return found
+
+
+def _t(english: str, *values) -> str:
+    """*english* in the person's language (`_texts`) when installer-texts.json has it, else as it is; with *values*,
+    formatted as str.format does ({0}, {1:.1f}). A translation whose placeholders do not fit the values gives the
+    English sentence instead. Always called with the English text itself, or a constant holding it: the tests check
+    installer-texts.json against these calls."""
+    text = _texts.get(english, english)
+    if not values:
+        return text
+    try:
+        return text.format(*values)
+    except (IndexError, KeyError, ValueError):
+        return english.format(*values)
+
 
 class AskError(Exception):
     """What went wrong, as one plain sentence for a person."""
@@ -120,14 +162,15 @@ def installed_version(root: Path = ROOT) -> str:
     try:
         lines = (Path(root) / "pyproject.toml").read_text("utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
-        raise AskError("The installed version could not be read: pyproject.toml is not in the TASlation folder.") from None
+        raise AskError(_t("The installed version could not be read: pyproject.toml is not in the TASlation "
+                          "folder.")) from None
     for line in lines:
         m = _PROJECT_VERSION.match(line)
         if m:
             if version_of(m.group(1)) is None:
                 break
             return m.group(1)
-    raise AskError("The installed version could not be read from pyproject.toml.")
+    raise AskError(_t("The installed version could not be read from pyproject.toml."))
 
 
 def plain(text: str) -> str:
@@ -179,7 +222,7 @@ def verdict(changelog: str, installed: str, whole: bool = True) -> dict:
     last one may be cut where the part ends: left out, unless it is the only one) and then `OLDER_CHANGES`."""
     found = entries(changelog)
     if not found:
-        raise AskError("The newest version could not be read from GitHub's answer.")
+        raise AskError(_t("The newest version could not be read from GitHub's answer."))
     newest, date, _body = found[0]
     floor = version_of(installed)
     newer = version_of(newest) > floor  # (both are X.Y.Z here)
@@ -189,7 +232,8 @@ def verdict(changelog: str, installed: str, whole: bool = True) -> dict:
         changes = _changes_text(found, installed, CHANGES_CAP)
     elif newer:
         came = found[:-1] if len(found) > 1 else found
-        changes = _changes_text(came, installed, CHANGES_CAP - len(OLDER_CHANGES) - 2) + "\n\n" + OLDER_CHANGES
+        older = _t(OLDER_CHANGES)
+        changes = _changes_text(came, installed, CHANGES_CAP - len(older) - 2) + "\n\n" + older
     return {"result": "newer" if newer else "up to date", "installed": installed, "installed_date": installed_date,
             "newest": newest, "date": date, "newer": newer, "changes": changes, "reason": ""}
 
@@ -212,7 +256,7 @@ class Place:
             if (parts.scheme != "http" or (parts.hostname or "") not in TEST_HOSTS or port is None
                     or parts.username or parts.password or parts.path not in ("", "/") or parts.query
                     or parts.fragment):
-                raise AskError("A test address must be http://127.0.0.1:PORT or http://localhost:PORT.")
+                raise AskError(_t("A test address must be http://127.0.0.1:PORT or http://localhost:PORT."))
             self.base = parts
 
     def address(self, url: str) -> str:
@@ -235,7 +279,7 @@ class Place:
         else:
             allowed = parts.scheme == "http" and host == self.base.hostname and port == self.base.port
         if not allowed or parts.username or parts.password:
-            raise AskError(f"GitHub sent the request on to another address ({host or '?'}), which is not asked.")
+            raise AskError(_t("GitHub sent the request on to another address ({0}), which is not asked.", host or "?"))
         return parts
 
 
@@ -251,7 +295,7 @@ def _remaining(deadline: float | None, most: float) -> float:
         return most
     left = deadline - time.monotonic()
     if left <= 0:
-        raise AskError("GitHub did not answer in time.")
+        raise AskError(_t("GitHub did not answer in time."))
     return min(most, left)
 
 
@@ -310,13 +354,13 @@ def open_url(url: str, place: Place, headers: tuple[tuple[str, str], ...] = (), 
         resp.close()
         conn.close()
         if not location:
-            raise AskError("GitHub answered with a redirect that names no address.")
+            raise AskError(_t("GitHub answered with a redirect that names no address."))
         url = urljoin(url, location)
-    raise AskError("GitHub sent the request on too many times.")
+    raise AskError(_t("GitHub sent the request on too many times."))
 
 
 def too_large(cap: int) -> TooLarge:
-    return TooLarge(f"GitHub's answer is larger than expected (more than {cap >> 20} MB).")
+    return TooLarge(_t("GitHub's answer is larger than expected (more than {0} MB).", cap >> 20))
 
 
 def read_capped(answer: Answer, cap: int, deadline: float | None = None, read_s: float = READ_S) -> bytes:
@@ -331,7 +375,7 @@ def read_capped(answer: Answer, cap: int, deadline: float | None = None, read_s:
         piece = answer.read(min(CHUNK, cap + 1 - len(data)), deadline, read_s)
         if not piece:
             if said is not None and len(data) != said:
-                raise AskError("The connection to GitHub broke off.")
+                raise AskError(_t("The connection to GitHub broke off."))
             return bytes(data)
         data += piece
         if len(data) > cap:
@@ -343,18 +387,18 @@ def failure_sentence(error: BaseException, writing: bool = False) -> str:
     if isinstance(error, AskError):
         return str(error)
     if isinstance(error, (socket.timeout, TimeoutError)):
-        return "GitHub did not answer in time."
+        return _t("GitHub did not answer in time.")
     if isinstance(error, ssl.SSLError):
-        return "The secure connection to GitHub could not be made."
+        return _t("The secure connection to GitHub could not be made.")
     if isinstance(error, socket.gaierror):
-        return "GitHub could not be reached: is this computer online?"
+        return _t("GitHub could not be reached: is this computer online?")
     if isinstance(error, ConnectionRefusedError):
-        return "GitHub could not be reached."
+        return _t("GitHub could not be reached.")
     if isinstance(error, (ConnectionError, http.client.HTTPException)):
-        return "The connection to GitHub broke off."
+        return _t("The connection to GitHub broke off.")
     if writing and isinstance(error, OSError):
-        return f"The ZIP could not be written ({error.strerror or type(error).__name__})."
-    return "GitHub could not be reached."
+        return _t("The ZIP could not be written ({0}).", error.strerror or type(error).__name__)
+    return _t("GitHub could not be reached.")
 
 
 # ---------------------------------------------------------------- check
@@ -364,7 +408,7 @@ def _part_is_whole(content_range: str) -> bool:
     """Whether a 206's *content_range* is the whole file; AskError when it is not the file's beginning."""
     m = _CONTENT_RANGE.fullmatch(content_range.strip())
     if m is None or int(m.group(1)) != 0:
-        raise AskError("The newest version could not be read from GitHub's answer.")
+        raise AskError(_t("The newest version could not be read from GitHub's answer."))
     return m.group(3) != "*" and int(m.group(2)) + 1 >= int(m.group(3))
 
 
@@ -380,7 +424,7 @@ def fetch_changelog(place: Place, total_s: float | None = None) -> tuple[str, bo
                       deadline=deadline, read_s=total_s)
     try:
         if answer.status not in (200, 206):
-            raise AskError(f"GitHub answered with HTTP {answer.status}.")
+            raise AskError(_t("GitHub answered with HTTP {0}.", answer.status))
         whole = answer.status == 200 or _part_is_whole(answer.header("Content-Range"))
         data = read_capped(answer, CHANGELOG_CAP, deadline, total_s)
     finally:
@@ -421,7 +465,7 @@ class Progress:
         if total:
             percent = min(100, done * 100 // total)
             key: tuple = ("%", percent if self.over else percent // PROGRESS_STEP)
-            text = f"  {percent:3d} % ({done / 1e6:.1f} of {total / 1e6:.1f} MB)"
+            text = f"  {percent:3d} % " + _t("({0:.1f} of {1:.1f} MB)", done / 1e6, total / 1e6)
         else:
             key = ("MB", int(done / 1e5) if self.over else int(done / 1e6))
             text = f"  {done / 1e6:.1f} MB"
@@ -463,13 +507,13 @@ def download_once(url: str, place: Place, part: Path, progress: Progress) -> Non
         answer = open_url(url, place, (("Range", f"bytes={have}-"),) if have else ())
         try:
             if answer.status in REFUSED_HTTP:
-                raise Refused(f"GitHub has no ZIP of that version (HTTP {answer.status}).")
+                raise Refused(_t("GitHub has no ZIP of that version (HTTP {0}).", answer.status))
             fits = answer.status == 206 and have and _content_range_start(answer.header("Content-Range")) == have
             if have and answer.status in (206, 416) and not fits:
                 part.unlink()
                 continue
             if answer.status not in (200, 206):
-                raise AskError(f"GitHub answered with HTTP {answer.status}.")
+                raise AskError(_t("GitHub answered with HTTP {0}.", answer.status))
             start = have if fits else 0
             length = answer.header("Content-Length")
             total = start + int(length) if length.strip().isdigit() else None
@@ -487,11 +531,11 @@ def download_once(url: str, place: Place, part: Path, progress: Progress) -> Non
                     out.write(piece)
                     progress.show(done, total)
             if total is not None and done != total:
-                raise AskError(f"The download broke off ({done / 1e6:.1f} of {total / 1e6:.1f} MB).")
+                raise AskError(_t("The download broke off ({0:.1f} of {1:.1f} MB).", done / 1e6, total / 1e6))
             return
         finally:
             answer.close()
-    raise AskError("The download could not be taken up again.")
+    raise AskError(_t("The download could not be taken up again."))
 
 
 def whole_zip(path: Path) -> bool:
@@ -511,21 +555,21 @@ def download(version: str, folder: Path, place: Place, attempts: int = ATTEMPTS,
     when it still does not come. A file that came but is no whole ZIP (`whole_zip`) counts as a broken download: it
     is thrown away and asked for whole on the next try."""
     if version_of(version) is None:
-        raise AskError("A version must be given as X.Y.Z.")
+        raise AskError(_t("A version must be given as X.Y.Z."))
     folder = Path(folder)
     if not folder.is_dir():
-        raise AskError("The folder to download into does not exist.")
+        raise AskError(_t("The folder to download into does not exist."))
     target = folder / f"taslation-{version}.zip"
     part = folder / (target.name + ".part")
     url = place.address(ZIP_URL.format(version=version))
     progress = progress or Progress()
-    say(f"Downloading TASlation {version} from GitHub ...")
+    say(_t("Downloading TASlation {0} from GitHub ...", version))
     for attempt in range(1, attempts + 1):
         try:
             download_once(url, place, part, progress)
             progress.end()
             if not whole_zip(part):
-                raise Broken(BROKEN_ZIP)
+                raise Broken(_t(BROKEN_ZIP))
             break
         except (Refused, TooLarge):
             progress.end()
@@ -542,9 +586,10 @@ def download(version: str, folder: Path, place: Place, attempts: int = ATTEMPTS,
             sentence = failure_sentence(e, writing=True)
             if attempt >= attempts:
                 if isinstance(e, Broken):
-                    raise AskError(f"The ZIP from GitHub did not come whole in {attempts} tries.") from None
-                raise AskError(f"{sentence} Tried {attempts} times.") from None
-            say(f"  Attempt {attempt} of {attempts}: {sentence} Trying again in {wait_s:g} seconds.")
+                    raise AskError(_t("The ZIP from GitHub did not come whole in {0} tries.", attempts)) from None
+                raise AskError(_t("{0} Tried {1} times.", sentence, attempts)) from None
+            say("  " + _t("Attempt {0} of {1}: {2} Trying again in {3:g} seconds.", attempt, attempts, sentence,
+                          wait_s))
             time.sleep(wait_s)
     part.replace(target)
     return target
@@ -557,15 +602,20 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="check_update.py", description="Look on GitHub for a newer TASlation.")
     parser.add_argument("--base", help=argparse.SUPPRESS)  # tests only: http://127.0.0.1:PORT or localhost
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="ask GitHub for the newest version and print one line of JSON")
+    ask = commands.add_parser("check", help="ask GitHub for the newest version and print one line of JSON")
     get = commands.add_parser("download", help="download one version's ZIP")
     get.add_argument("--version", required=True)
     get.add_argument("--to", required=True, type=Path)
+    for command in (ask, get):  # update.ps1 in a language other than English, after the command (`_t`)
+        command.add_argument("--texts", type=Path, default=None, help=argparse.SUPPRESS)
+        command.add_argument("--language", default="", help=argparse.SUPPRESS)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    global _texts
     args = _parser().parse_args(argv)
+    _texts = load_texts(args.texts, args.language) if args.texts and args.language else {}
     try:
         place = Place(args.base)
     except AskError as e:
@@ -578,7 +628,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         path = download(args.version, args.to, place)
     except AskError as e:
-        say(f"Not downloaded: {e}")
+        say(_t("Not downloaded: {0}", e))
         return NOT_DOWNLOADED
     print(str(path), flush=True)
     return DOWNLOADED
