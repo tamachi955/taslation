@@ -380,13 +380,20 @@ numbers, nothing else. `tools/behind_replay.py` replays the work behind the read
 window's own backlog as pages turned past (`backlog.catch_frame`), its steps queued by `backlog.tick` and run by a
 worker that takes them as the window's does (`ui.jobs.next_job`), TASlation's readers and translation program as
 the window starts them (`--engine`, or `--canned MS`), no window; two passes a mode from a cold cache each, the same
-seed: plain (the backlog's span, its steps' medians, the reads ahead and what came of them, the requests beside a
+seed, the translation program started anew before each pass (`--server fresh`, the default: no pass begins with
+what the one before left in the server's slot and RAM prompt cache; `--server kept` keeps one for the whole run):
+plain (the backlog's span, its steps' medians, the reads ahead and what came of them, the requests beside a
 read ahead and alone, the GPU's peak by torch and by NVML, and whether off and on stored the very same lines -
-`IDENTICAL`, or how many differ and which input of the first request apart changed) and with turns (every
+`IDENTICAL`, or how many differ, which input of the first call apart changed, and every request to the server
+apart with its number, page and call, its prompt's digest in both, both seeds, the prompt's tokens taken from the
+server's cache against its length in both, and why: prompt, seed, cache or engine) and with turns (every
 `--turn-every` s a page of its own read as a page job while the backlog works: ms to its first line and to its
-end, median/p90/max, and the turns' waits for the step under way). `python tools/behind_replay.py --engine` is the
-run (`--pages 40` by default, `--out FILE` for the JSON); `--help` gives the command lines and how to read the
-table. `tools/still_frames.py`
+end, median/p90/max, the turns' waits for the step under way, and each turn's parts - what it met, the stop, its
+reading, its first request with the server's own ms and the rest, its tokens from the cache -, the slowest ones
+printed). `--control` runs the plain pass twice with the read ahead off and compares them as off and on are: what
+the engine and its cache do of themselves, set against what the read ahead does. `python tools/behind_replay.py
+--engine` is the run (`--pages 40` by default, `--out FILE` for the JSON); `--help` gives the command lines and how
+to read the table. `tools/still_frames.py`
 counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,
