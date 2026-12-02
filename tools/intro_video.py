@@ -780,10 +780,21 @@ class Run:
         def cut(frame: Any) -> Any:
             return None if frame is None or frame.shape[:2] != (ch, cw) else frame[:h, EDGE:EDGE + w]
 
-        before = cut(watch._viewer_frame())
+        first = watch._viewer_frame()
+        before = cut(first)
         t = time.time() * 1000
         copy = ss.screen_copy(x, y, w, h)
-        after = cut(watch._viewer_frame())
+        last = watch._viewer_frame()
+        after = cut(last)
+        if first is None and last is None and not covers:
+            # (the see-through window is there from the start, the viewer chosen in the chooser only: until the
+            # stand-in's window is captured there is no frame of it, and the copy is kept on the window checks, as
+            # before there was a see-through window)
+            if self.check_screen() is None:
+                del copy
+                return
+            self.keep(t, copy, point, (x, y, w, h), None, started)
+            return
         masks = own_masks(over, x, y, self) + window_masks(mine, over, x, y)
         tiles, where = (-2, None) if covers else ss.foreign_tiles(copy, [before, after], masks)
         del before, after
@@ -1664,7 +1675,9 @@ def e2e_argv(args: argparse.Namespace, work: Path) -> list[str]:
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):  # (looked at as the recording started: `main`)
         argv.append("--beside-a-running-one")
-    return [*argv, "--editing", "--chooser"]
+    # (the stand-in goes on drawing whatever lies over it: where a window of TASlation's own covers it wholly for a
+    # moment at the start, its browser stopped drawing and no page was ever read - 330 s, then "timed out")
+    return [*argv, "--standin-draws-covered", "--editing", "--chooser"]
 
 
 def clean_place(args: argparse.Namespace) -> Box:
