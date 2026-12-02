@@ -197,7 +197,10 @@ the reading makes of the frame (`reading_facts`: the page units in the area and 
 distance), numbers only. The one copy of the screen is ``--evidence-dir``'s, ON GITHUB'S RUNNERS ONLY (refused
 elsewhere: `runner_evidence`): the first window of another process in front and the first side pane hidden as
 covered, each a picture of the runner's desktop and a listing of its windows and processes, at most two a run
-(``evidence`` in the report).
+(``evidence`` in the report). The one change to other programs' windows is ``--tidy-runner-desktop``'s, ON GITHUB'S
+RUNNERS ONLY as well (`runner_desktop`): before the scenarios, the windows the runner image left on the desktop
+before the run began (a terminal, a console, the Performance Options dialog) minimised without activation
+(``runner_desktop`` in the report: class, size, program; no title).
 
 At the end: the window closed through its own close, the engine's servers stopped as TASlation's end stops them
 (`llama_server.finish_all`) and checked gone (or the canned engine and its server stopped), the browser's process tree
@@ -4828,6 +4831,10 @@ def run(args: argparse.Namespace) -> int:
                               "front_for_order": getattr(args, "front_for_order", "as-is"),
                               "order_partly": getattr(args, "order_partly", "as-built"),
                               "soft_first": "on" if soft_first else "off"}
+    if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: the windows as the run begins, before
+        import runner_desktop  # the stand-in and TASlation start; `runner_desktop`, refused elsewhere)
+
+        args._desktop_before = runner_desktop.before(True)
     if x_out:
         report["x_left_out"] = x_out
     given = [Path(p) for p in (getattr(args, "pages", "") or "").split(",") if p.strip()]
@@ -5231,6 +5238,12 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
     # nothing but the port of the translation engine's server on this computer, as the window has it (none until the
     # engine has one: `netguard.follow_port`)
     netguard.install()
+    if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: what the image left on the desktop
+        import runner_desktop  # before the run began, minimised; the window in front is read after it, as ever)
+
+        report["runner_desktop"] = runner_desktop.tidy(getattr(args, "_desktop_before", None), os.getpid(),
+                                                       {pid, *browser.tree})
+        print(f"runner desktop: {report['runner_desktop']}", flush=True)
     front_before = int(ctypes.windll.user32.GetForegroundWindow() or 0)  # (read only: who is in front before the start)
     import standin_seethrough
 
@@ -6645,6 +6658,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument(sv.BESIDE, action="store_true",
                     help="start while another TASlation runs on this computer (a person's own window, another run "
                          "of a tool): without it the run does not start then (exit code 3)")
+    ap.add_argument("--tidy-runner-desktop", action="store_true",
+                    help="ON GITHUB'S RUNNERS ONLY (GITHUB_ACTIONS true; refused elsewhere, nothing touched): before "
+                         "the scenarios, the windows the runner image left on the desktop before the run began - a "
+                         "terminal, a console, the Performance Options dialog - minimised without activation "
+                         "(`runner_desktop`, the report's runner_desktop; the workflow's stand-in jobs pass it)")
     ap.add_argument("--evidence-dir", type=Path, default=None, metavar="DIR",
                     help="ON GITHUB'S RUNNERS ONLY (GITHUB_ACTIONS true; refused elsewhere, nothing captured): the "
                          "first window of another process in front and the first side pane hidden as covered, each "
