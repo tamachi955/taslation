@@ -549,6 +549,14 @@ def planned_place(size: str, monitor: int, areas: Sequence[tuple[Box, bool]] | N
     return (left, top, left + min(w, right - left), top + min(h, bottom - top))
 
 
+def margin_box(place: Box, area: Box, margin: int = PLACE_MARGIN) -> Box:
+    """*place* with *margin* px round it, kept within its monitor's work area *area*: a window that lies on the next
+    monitor alone, up to the shared edge, is not on the stand-in's place (a full-screen window of another program's
+    on monitor 1 ended 1 px before monitor 2's first column and refused every recording there)."""
+    return (max(place[0] - margin, area[0]), max(place[1] - margin, area[1]),
+            min(place[2] + margin, area[2]), min(place[3] + margin, area[3]))
+
+
 def front_pid() -> int:
     """The process of the window in front (0: none); no title is read."""
     import standin_viewer as sv
@@ -1272,9 +1280,13 @@ def chooser_program(director: Any, run: Run, dialog: Any) -> Iterator[Any]:
         raise SceneFailed("the viewer chooser names the stand-in's browser")
     if dialog.box.current() != at:
         raise SceneFailed("the stand-in is not preselected in the viewer chooser")
+    # (the chooser lists its windows before it is placed and mapped: until then its box is 1 px at the screen's corner)
+    yield (lambda: (lambda b: b is not None and b[2] - b[0] > 1 and b[3] - b[1] > 1)(widget_box(dialog)), CHOOSER_S,
+           "the viewer chooser on the screen")
     cx, cy, cw, ch = windows._client_box(hwnd)
     box = widget_box(dialog)
     if box is None or not (cx <= box[0] and cy <= box[1] and box[2] <= cx + cw and box[3] <= cy + ch):
+        print(f"the viewer chooser at {box}, the stand-in's client area {(cx, cy, cx + cw, cy + ch)}", flush=True)
         raise SceneFailed("the viewer chooser is not over the stand-in")
     row = {"t": time.time() * 1000, "dialog": id(dialog), "listed": len(dialog.windows), "preselected_standin": True,
            "ok_greyed": bool(dialog.ok_button.instate(["disabled"])), "answered_t": None, "activated": False}
@@ -1658,9 +1670,9 @@ def e2e_argv(args: argparse.Namespace, work: Path) -> list[str]:
 def clean_place(args: argparse.Namespace) -> Box:
     """The stand-in's place (`planned_place`) when no window of another program lies on it nor within PLACE_MARGIN of
     it; else SystemExit (nothing has started: no clean place, no recording)."""
-    place = planned_place(args.standin_size, args.standin_monitor)
-    m = PLACE_MARGIN
-    found = foreign_windows([(place[0] - m, place[1] - m, place[2] + m, place[3] + m)], {os.getpid()})
+    areas = monitor_areas()
+    place = planned_place(args.standin_size, args.standin_monitor, areas)
+    found = foreign_windows([margin_box(place, areas[int(args.standin_monitor) - 1][0])], {os.getpid()})
     if found:
         raise SystemExit(f"no clean place for the stand-in: {len(found)} window(s) of other programs lie on its place "
                          f"{list(place)} (monitor {args.standin_monitor}); nothing was started")

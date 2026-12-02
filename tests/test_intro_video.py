@@ -1326,3 +1326,13 @@ def test_the_readmes_gif_is_small_enough_for_every_visitor():
     assert gif.stat().st_size <= iv.GIF_LIMIT
     with Image.open(gif) as image:
         assert image.format == "GIF" and image.size == iv.SIZE and image.n_frames > 10
+
+
+def test_the_margin_round_the_stand_in_s_place_stays_on_its_monitor():
+    """A window filling monitor 1 (0..1919) does not meet the place at monitor 2's top left; one on monitor 2 does."""
+    area = (1920, 0, 3840, 1032)
+    box = iv.margin_box((1920, 0, 3420, 900), area)
+    assert box == (1920, 0, 3420 + iv.PLACE_MARGIN, 900 + iv.PLACE_MARGIN)
+    assert not iv.meets((0, 0, 1919, 1080), box) and iv.meets((3424, 100, 3600, 300), box)
+    assert iv.margin_box((2000, 100, 3000, 800), area, 8) == (1992, 92, 3008, 808)
+
