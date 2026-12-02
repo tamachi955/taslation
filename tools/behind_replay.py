@@ -49,10 +49,45 @@ scratch folder of its own, the same seed, the same pages:
 --control runs the plain pass twice with the read ahead off (no turns pass) and compares the two as off and on are
 compared: what the server gives the same requests from one run to the next.
 
+Every request to the server is labelled against the last one sent to the same slot, in memory (`classify`: where its
+prompt parts from what the slot holds - tools/prompt_replay.py's reasons: "extends", "context block", "history cut",
+... -, whether it has a ``context`` element, whether the server gave back more than the beginning they share - a state
+of its RAM prompt cache -, whether the other side sent the one before and how that one stood); per pass and side (the
+page on show's, the backlog's) the requests computed in full and why, those given back, and the ms and answer tokens a
+second with a request of the other side in the server - the window's worker sends the two sides' requests one after the
+other, so that is a request given up which the server still computes (estimated) - and alone (`request_kinds`), and
+the pass's ms a computed prompt token. A turn is D1 where its first request
+was computed in full (less than D1_SHARE of its prompt from the cache) and D2 where it waited more than D2_MS before the
+server's own work on it, with the labels of that request and of the backlog's request in flight.
+
+--try NAME[:FLAGS] (repeatable) runs the experiments' arms beside a base arm (today's launch), a plain and a turns pass
+each, the read ahead on (--read-ahead off for the other order), each arm's plain pass compared with the base's as off
+and on are (IDENTICAL, or the requests apart and why). Each changes the engine's launch of its own passes and nothing
+else, never the app's (`arm_applied`); its flags are the pinned build's (its --help), checked against
+`llama_server.NEVER_PASSED`:
+
+* E1 - two slots: ``-np 2``, ``-c`` doubled so that each slot keeps today's context, ``--no-kv-unified``; the page on
+  show's requests pinned to slot 0 and the backlog's to slot 1 (``id_slot`` in the request's body, the tool's alone;
+  the slot the server says it used is kept: ``pinned_elsewhere``): each side's next request finds its own last one
+  in its slot after the other side's (D1), and a page's request is computed beside a given-up one of the backlog's
+  instead of after it (D2). Optional: ``--no-cache-idle-slots`` (the build saves idle slots to the RAM prompt cache on
+  a new task, and clears them with a unified KV cache).
+* E2 - the server's batch sizes: ``-b N`` (``--batch-size``, logical, default 2048) and/or ``-ub N``
+  (``--ubatch-size``, physical, default 512): whether a given-up prompt ends sooner (D2).
+* E3 - the RAM prompt cache and how a prompt finds a state: ``--cache-ram N`` (MiB; today 256),
+  ``-sps X`` (``--slot-prompt-similarity``, default 0.10), ``--cache-reuse N`` (KV shifting, default 0),
+  ``--no-cache-idle-slots``: whether the page's earlier state comes back (D1).
+
+--processor-only runs the translator on the processor as ``translator_device = "cpu"`` launches it (``-ngl 0``, no
+device) and the readers on the processor (--ocr-runs-on cpu), with 8 pages fed, 8 for the turns and a turn every 15 s
+by default (about five times slower), the read ahead off and on as ever.
+
     python tools/behind_replay.py --engine
     python tools/behind_replay.py --engine --control
     python tools/behind_replay.py --engine --control --server kept
     python tools/behind_replay.py --engine --pages 60 --turn-every 6 --out C:/Temp/behind.json
+    python tools/behind_replay.py --engine --try E1 --try "E2:-ub 128" --try "E3:--cache-ram 1024" --out C:/Temp/e.json
+    python tools/behind_replay.py --engine --processor-only --out C:/Temp/cpu.json
     python tools/behind_replay.py --engine --read-ahead on --turn-every 0 --series NAME
     python tools/behind_replay.py --canned 300 --pages 3 --ocr-runs-on cpu --turn-every 4 --turn-pages 1
 
@@ -66,14 +101,18 @@ How to read it: the table's row a pass - "span s" the backlog's time from its fi
 end; "read", "ahead", "transl" the medians (ms) of a read from the frame, a read done ahead, a translation's own time;
 "kept" the reads ahead taken up; "req beside/alone" the median ms of a request while a read ahead ran and else; "first
 line ms" and "page ms" the turns' median/p90/max; "waits ms" the turns' waits for the step under way; "torch" and
-"card" the peaks (MiB). Then whether the plain passes stored the very same translations, with the requests apart;
-then for each turns pass the medians of a turn's parts and its five slowest turns. The JSON (--out) has every number,
-every turn, every request apart, and each pass's summary of its "behind" lines (`analysis.behind_lines`).
+"card" the peaks (MiB). Then whether the plain passes stored the very same translations (off and on; the control's two;
+with --try each arm's against the base's: "base/E1" ...), with the requests apart; then each pass's requests by side
+(computed in full and why, given back, after the other side's, beside the other side and alone); then for each turns
+pass the medians of a turn's parts, the D1 and D2 turns with their labels and its five slowest turns ("[D1]", "[D2]").
+The JSON (--out) has every number, every turn, every request apart, each arm's flags, and each pass's summary of its
+"behind" lines (`analysis.behind_lines`); --keep-state keeps each pass's engine log (counts, no text) in its folder.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -81,15 +120,17 @@ import json
 import logging
 import os
 import queue
+import shlex
 import shutil
 import statistics
 import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = Path(__file__).resolve().parent
@@ -105,6 +146,26 @@ NVML_EVERY_S = 0.2
 WARM_LINE = "こんにちは"  # (each pass's first request, before its log: the model loaded, the server's slot alike)
 SLOWEST = 5  # the turns printed with their parts
 ROWS_PRINTED = 20  # the requests apart printed (all of them in the JSON)
+D1_SHARE = 0.2  # a request the server took less than this share of its prompt for from its cache: computed in full
+D2_MS = 300.0  # a page's first request that waited longer than this before the server's own work on it (D2)
+RESTORED_MARGIN = 32  # tokens the server took from its cache beyond the beginning shared with the slot's last request
+PROCESSOR_DEFAULTS = {"pages": 8, "turn_pages": 8, "turn_every": 15.0}  # --processor-only (about five times slower)
+GPU_DEFAULTS = {"pages": 40, "turn_pages": 40, "turn_every": 6.0}
+SLOT_OF = {"page": 0, "behind": 1}  # E1: the slot each side's requests are pinned to (``id_slot``)
+# The experiments (--try NAME[:FLAGS]): each changes the engine's launch of its passes alone, never the app's. Their
+# flags, with how many values each takes, from the pinned build's --help (2026-12-03); none of them fetches, serves or
+# writes a file (`llama_server.NEVER_PASSED`, refused all the same: `arm_args`). E1: two slots (``-np 2``, the context
+# doubled so that each keeps today's, the KV cache not unified, each side's requests pinned to its slot), its flags
+# optional; E2: the server's batch sizes; E3: its RAM prompt cache and how a prompt finds a slot or a saved state.
+EXPERIMENTS: dict[str, dict[str, int]] = {
+    "E1": {"--cache-idle-slots": 0, "--no-cache-idle-slots": 0},
+    "E2": {"--batch-size": 1, "--ubatch-size": 1},
+    "E3": {"--cache-ram": 1, "--slot-prompt-similarity": 1, "--cache-reuse": 1, "--cache-idle-slots": 0,
+           "--no-cache-idle-slots": 0},
+}
+SPELLINGS = {"-b": "--batch-size", "-ub": "--ubatch-size", "-cram": "--cache-ram", "-sps": "--slot-prompt-similarity"}
+FLOAT_VALUES = {"--slot-prompt-similarity"}  # (the others take whole numbers)
+LEAST = {"--batch-size": 1, "--ubatch-size": 1}  # (the others take 0 or more)
 
 
 # ------------------------------------------------------------------ numbers
@@ -180,6 +241,135 @@ def request_numbers(lines: Sequence[dict[str, Any]]) -> dict[str, Any]:
             "lines_per_s_beside_read": rate(beside), "lines_per_s_alone": rate(alone)}
 
 
+# ------------------------------------------------------------------ the experiments' arms
+@dataclasses.dataclass(frozen=True)
+class Arm:
+    """An arm of --try: its *label* (as given), the experiment's *name* (`EXPERIMENTS`), the engine's *flags* it sets
+    (each in its long spelling, its value after it) and its *slots* (2 for E1)."""
+
+    label: str
+    name: str
+    flags: tuple[str, ...] = ()
+    slots: int = 1
+
+
+def parse_arm(spec: str) -> Arm:
+    """``NAME[:FLAGS]`` as --try takes it ("E1", "E2:-ub 128", "E3:--cache-ram 1024 -sps 0.5"): the experiment and
+    its flags, each one of the experiment's own (`EXPERIMENTS`, short spellings taken: `SPELLINGS`) with a number
+    where it takes a value. ValueError for anything else - another experiment, a flag of another one or none of
+    them, a missing or wrong value, E2 and E3 without a flag."""
+    name, _, rest = spec.partition(":")
+    name = name.strip().upper()
+    if name not in EXPERIMENTS:
+        raise ValueError(f"--try {spec!r}: the experiments are {', '.join(EXPERIMENTS)}")
+    allowed = EXPERIMENTS[name]
+    words = shlex.split(rest)
+    flags: list[str] = []
+    i = 0
+    while i < len(words):
+        flag = SPELLINGS.get(words[i], words[i])
+        if flag not in allowed:
+            raise ValueError(f"--try {spec!r}: {words[i]} is not one of {name}'s flags ({', '.join(allowed)})")
+        if flag in flags:
+            raise ValueError(f"--try {spec!r}: {flag} twice")
+        flags.append(flag)
+        if allowed[flag]:
+            if i + 1 >= len(words):
+                raise ValueError(f"--try {spec!r}: {flag} takes a value")
+            value = words[i + 1]
+            try:
+                number = float(value) if flag in FLOAT_VALUES else int(value)
+            except ValueError:
+                raise ValueError(f"--try {spec!r}: {flag} {value!r} is not a number") from None
+            if number < LEAST.get(flag, 0):
+                raise ValueError(f"--try {spec!r}: {flag} takes {LEAST.get(flag, 0)} or more")
+            flags.append(str(number))
+            i += 2
+        else:
+            i += 1
+    if "--cache-idle-slots" in flags and "--no-cache-idle-slots" in flags:
+        raise ValueError(f"--try {spec!r}: --cache-idle-slots or --no-cache-idle-slots, not both")
+    if name != "E1" and not flags:
+        raise ValueError(f"--try {spec!r}: {name} needs one of its flags ({', '.join(allowed)})")
+    return Arm(spec.strip(), name, tuple(flags), 2 if name == "E1" else 1)
+
+
+def arm_args(args: Sequence[str], arm: Arm | None) -> list[str]:
+    """The engine's command line *args* (`llama_server.Launch.args`'s) as *arm* changes it: E1 two slots (``-np 2``)
+    with the context doubled (``-c``: each slot keeps today's) and the KV cache not unified (``--no-kv-unified``, the
+    build's default for a number of slots given; said so that its idle slots are never cleared - the help's
+    ``--cache-idle-slots``); a flag the launch has already (``--cache-ram``) given the arm's value, the others added.
+    Refuses (ValueError) a command line that would hold a flag of `llama_server.NEVER_PASSED` or a ``--...-default``
+    preset."""
+    from taslation import llama_server
+
+    out = list(args)
+    if arm is None:
+        return out
+    if arm.slots > 1:
+        for flag, value in ((llama_server.FLAGS["parallel"], str(arm.slots)), (llama_server.FLAGS["ctx"], None)):
+            at = out.index(flag)
+            out[at + 1] = value if value is not None else str(int(out[at + 1]) * arm.slots)
+        out.append("--no-kv-unified")
+    i = 0
+    flags = list(arm.flags)
+    while i < len(flags):
+        flag = flags[i]
+        takes = EXPERIMENTS[arm.name].get(flag, 0)
+        value = flags[i + 1] if takes else None
+        if flag in out and value is not None:
+            out[out.index(flag) + 1] = value
+        elif flag not in out:
+            out += [flag] + ([value] if value is not None else [])
+        i += 2 if takes else 1
+    for arg in out[1:]:
+        if arg in llama_server.NEVER_PASSED or (arg.startswith("--") and arg.endswith("-default")):
+            raise ValueError(f"never passed to the engine: {arg}")
+    return out
+
+
+_REQ = threading.local()  # (the request under way on this thread: ``who`` asks it - `Recorder` -, ``slot`` it got)
+_PIN = {"on": False}  # (E1: each side's requests pinned to its slot, `SLOT_OF`)
+
+
+@contextlib.contextmanager
+def arm_applied(arm: Arm | None) -> Iterator[None]:
+    """For the passes of *arm*: the engine started with its command line (`arm_args` over `Launch.args`), E1's
+    requests pinned to their side's slot (``id_slot`` in `llama_http.completion_body`'s body); always, the slot the
+    server says it used kept for the request's record (``id_slot`` of its last object, `llama_http.completion_answer`).
+    Put back as it was afterwards. The tool's alone: the app's client and launch are never changed."""
+    from taslation import llama_server
+    from taslation.translate import llama_http
+
+    real_args, real_body, real_answer = llama_server.Launch.args, llama_http.completion_body, \
+        llama_http.completion_answer
+
+    def args(self: Any, exe: Any) -> list[str]:
+        return arm_args(real_args(self, exe), arm)
+
+    def body(*a: Any, **k: Any) -> dict[str, Any]:
+        out = real_body(*a, **k)
+        slot = SLOT_OF.get(getattr(_REQ, "who", None) or "") if _PIN["on"] else None
+        if slot is not None:
+            out["id_slot"] = slot
+        return out
+
+    def answer(obj: Any, *a: Any, **k: Any) -> Any:
+        _REQ.slot = obj.get("id_slot") if isinstance(obj, dict) else None
+        return real_answer(obj, *a, **k)
+
+    if arm is not None:
+        llama_server.Launch.args = args  # type: ignore[method-assign]
+    llama_http.completion_body, llama_http.completion_answer = body, answer
+    _PIN["on"] = arm is not None and arm.slots > 1
+    try:
+        yield
+    finally:
+        _PIN["on"] = False
+        llama_server.Launch.args = real_args  # type: ignore[method-assign]
+        llama_http.completion_body, llama_http.completion_answer = real_body, real_answer
+
+
 # ------------------------------------------------------------------ what was asked and answered
 def digest(value: Any) -> str:
     """A short digest of a prompt or an answer (text, or messages as JSON): equal or not, nothing of it readable."""
@@ -195,7 +385,9 @@ class Recorder:
     the fed page it works on, or a page on show and its turn), the call it belongs to, its prompt's digest and length,
     its seed and cap, its start and end (`time.perf_counter`), how it ended, the answer's digest, the prompt's tokens
     the server took from its cache (``cache_n``) and computed (``prompt_n``) and its own ms (``prompt_ms``,
-    ``predicted_ms``)."""
+    ``predicted_ms``); the slot it was pinned to (``pinned``, E1) and the one the server says it used (``slot``); and
+    labels of its prompt against the last one sent to that slot (`classify`). The prompts and answers themselves are
+    held in memory only, the last of each slot."""
 
     def __init__(self, translator: Any, where: Callable[[], dict[str, Any]]) -> None:
         self.calls: dict[int, tuple[tuple[str, ...], tuple[tuple[str, str], ...], tuple[str, ...] | None]] = {}
@@ -204,6 +396,7 @@ class Recorder:
         self._lock = threading.Lock()
         self._now = threading.local()  # (``call``: the call under way on this thread)
         self._n = 0
+        self._last: dict[Any, dict[str, Any]] = {}  # slot -> the last request sent there (prompt, answer: memory only)
         real = translator.translate_page
 
         @functools.wraps(real)
@@ -238,9 +431,12 @@ class Recorder:
                                    "prompt": digest(prompt), "prompt_chars": len(prompt) if isinstance(prompt, str)
                                    else None, "seed": kwargs.get("seed"), "max_tokens": kwargs.get("max_tokens"),
                                    "t0": time.perf_counter(), "outcome": "answer"}
+            rec["pinned"] = SLOT_OF.get(rec.get("who") or "") if _PIN["on"] else None
             with self._lock:
                 rec["i"] = len(self.requests)
                 self.requests.append(rec)
+                held = self._sent(rec, prompt)  # (in the order sent: what the slot holds as it comes)
+            before, _REQ.who, _REQ.slot = getattr(_REQ, "who", None), rec.get("who"), None
             try:
                 answer = real(prompt, *args, **kwargs)
             except BaseException as e:
@@ -248,19 +444,68 @@ class Recorder:
                 raise
             finally:
                 rec["t1"] = time.perf_counter()
+                rec["slot"] = getattr(_REQ, "slot", None)
+                _REQ.who = before
             timings = dict(getattr(answer, "timings", None) or {})
             cached = getattr(answer, "cached", None)
             computed = getattr(answer, "computed", None)
-            rec.update(answer=digest(getattr(answer, "text", "")), cache_n=cached, prompt_n=computed,
+            text = getattr(answer, "text", "")
+            if held is not None:
+                held["answer"] = text if isinstance(text, str) else ""
+            rec.update(answer=digest(text), cache_n=cached, prompt_n=computed,
                        prompt_tokens=(int(cached or 0) + int(computed)) if computed is not None else None,
                        prompt_ms=_num(timings.get("prompt_ms")), predicted_ms=_num(timings.get("predicted_ms")),
                        predicted_n=timings.get("predicted_n"))
+            if cached is not None and rec.get("common_tokens") is not None:
+                rec["restored"] = int(cached) > int(rec["common_tokens"]) + RESTORED_MARGIN
             return answer
 
         return request
 
+    def _sent(self, rec: dict[str, Any], prompt: Any) -> dict[str, Any] | None:
+        """(under the lock, as *rec* is sent) Its labels against the last request sent to its slot (`classify`); that
+        last request is now this one (its answer filled in when it comes). None for a prompt that is not one text."""
+        if not isinstance(prompt, str):
+            return None
+        key = rec.get("pinned")
+        prev = self._last.get(key)
+        try:
+            rec.update(classify(prompt, prev, rec.get("who")))
+        except Exception:  # noqa: BLE001 - a prompt not of PLaMo's shape: no labels, the request as ever
+            rec["parts"] = "unknown"
+        held = {"prompt": prompt, "answer": "", "who": rec.get("who"), "rec": rec}
+        self._last[key] = held
+        return held
+
     def call_list(self) -> list[tuple[Any, ...]]:
         return [self.calls[i] for i in sorted(self.calls)]
+
+
+def classify(prompt: str, prev: dict[str, Any] | None, who: Any = None) -> dict[str, Any]:
+    """Labels of a request's *prompt* (a PLaMo prompt, `plamo.pfml_prompt`), sent by *who*, against *prev*, the last
+    request sent to the same slot (its prompt, its answer as far as known, who sent it, its record): where the prompt
+    parts from what the slot holds after *prev* (``parts``: tools/prompt_replay.py's `why` - "extends", "context
+    block", "history cut", "glossary", "joined run", "line not kept", "answer changed", "pair changed" -, "first" with
+    none before), whether it has a ``context`` element (``context``), the tokens of the beginning they share
+    (``common_tokens``, reckoned as the translator reckons them, `plamo.tokens_about`: high) and of the whole prompt
+    (``prompt_est``), whether *prev* was the other side's (``switched``) and how it stood as this one was sent
+    (``prev_outcome``: "answer", "cancelled", another ending, or "running" - this one then waits for it with one
+    slot). Labels and counts only."""
+    import prompt_replay as pr
+
+    from taslation.translate import plamo as pl
+
+    shape = pr.shape_of(prompt)
+    out: dict[str, Any] = {"context": bool(shape.context), "prompt_est": pl.tokens_about(prompt)}
+    if prev is None:
+        return {**out, "parts": "first", "common_tokens": 0, "switched": False, "prev_outcome": None}
+    before = pr.Asked("main", pr.shape_of(prev["prompt"]), prev.get("answer") or "", None, {})
+    parts, _detail = pr.why(pr.Asked("main", shape, "", None, {}), before)
+    shared = pr.common(prompt, before.state)
+    rec = prev.get("rec") or {}
+    return {**out, "parts": parts, "common_tokens": pl.tokens_about(prompt[:shared]),
+            "switched": prev.get("who") != who,
+            "prev_outcome": rec.get("outcome") if "t1" in rec else "running"}
 
 
 def stored_lines(cache: Any) -> dict[str, list[tuple[Any, str]]]:
@@ -374,7 +619,12 @@ def turn_parts(shown: Sequence[dict[str, Any]], requests: Sequence[dict[str, Any
     (``read_ms``: its reading), that request's ms (``request_ms``), the server's own ms of it (``server_ms``: prompt and
     answer) and the rest (``queue_ms``: what it waited for - a request given up computed to its end, the connection),
     its tokens from the cache and the prompt's, the ms from the turn to its first line and to its end, and the page
-    line's stages."""
+    line's stages. And the labels (`classify`) of that first request (``first_parts``, ``first_context``,
+    ``first_restored``: the server took more from its cache than the beginning shared with the slot's last request) and
+    of the backlog's request in flight at the turn (``in_flight_parts``, ``in_flight_new``: its tokens past the
+    beginning it shared with the slot's last request, reckoned high); ``d1``: the first request computed in full
+    (less than `D1_SHARE` of its prompt from the cache), ``d2``: it waited more than `D2_MS` before the server's own
+    work on it."""
     out: list[dict[str, Any]] = []
     for rec in shown:
         k = rec["turn"]
@@ -382,8 +632,9 @@ def turn_parts(shown: Sequence[dict[str, Any]], requests: Sequence[dict[str, Any
                       key=lambda r: r["t0"])
         first = mine[0] if mine else None
         turned, wall = rec["turned"], rec["turned_wall"]
-        in_flight = any(r.get("who") == "behind" and r["t0"] <= turned <= r.get("t1", float("inf"))
-                        for r in requests)
+        flying = next((r for r in requests if r.get("who") == "behind"
+                       and r["t0"] <= turned <= r.get("t1", float("inf"))), None)
+        in_flight = flying is not None
         step = next((ln for ln in lines if ln.get("type") == "behind" and not ln.get("ahead")
                      and (_num(ln.get("t")) or float("inf")) <= wall <= (_num(ln.get("end")) or -1.0)), None)
         page = next((ln for ln in lines if ln.get("type") == "page" and rec.get("started_wall") is not None
@@ -393,6 +644,9 @@ def turn_parts(shown: Sequence[dict[str, Any]], requests: Sequence[dict[str, Any
         if first is not None and (first.get("prompt_ms") is not None or first.get("predicted_ms") is not None):
             server = round((first.get("prompt_ms") or 0.0) + (first.get("predicted_ms") or 0.0), 1)
         request_ms = _ms(first["t0"], first.get("t1")) if first is not None else None
+        queue = round(request_ms - server, 1) if request_ms is not None and server is not None else None
+        cache_n = first.get("cache_n") if first else None
+        tokens = first.get("prompt_tokens") if first else None
         out.append({"turn": k, "under_way": rec.get("under_way"), "ahead": bool(rec.get("ahead")),
                     "in_flight": in_flight,
                     "step": step.get("step") if step else None, "step_did": step.get("did") if step else None,
@@ -400,14 +654,82 @@ def turn_parts(shown: Sequence[dict[str, Any]], requests: Sequence[dict[str, Any
                     "ahead_join_ms": step.get("ahead_wait_ms") if step and step.get("ahead_read") else None,
                     "stop_ms": _ms(turned, rec.get("started")),
                     "read_ms": _ms(rec.get("started"), first["t0"]) if first is not None else None,
-                    "request_ms": request_ms, "server_ms": server,
-                    "queue_ms": round(request_ms - server, 1) if request_ms is not None and server is not None
-                    else None,
-                    "cache_n": first.get("cache_n") if first else None,
-                    "prompt_tokens": first.get("prompt_tokens") if first else None,
+                    "request_ms": request_ms, "server_ms": server, "queue_ms": queue,
+                    "cache_n": cache_n, "prompt_tokens": tokens,
                     "first_line_ms": _ms(turned, rec.get("first")), "page_ms": _ms(turned, rec.get("end")),
                     "cancelled": bool(rec.get("cancelled")),
-                    "stages": dict(page.get("stages") or {}) if page else None})
+                    "stages": dict(page.get("stages") or {}) if page else None,
+                    "first_parts": first.get("parts") if first else None,
+                    "first_context": first.get("context") if first else None,
+                    "first_restored": first.get("restored") if first else None,
+                    "in_flight_parts": flying.get("parts") if flying else None,
+                    "in_flight_new": (int(flying["prompt_est"]) - int(flying.get("common_tokens") or 0))
+                    if flying is not None and flying.get("prompt_est") is not None else None,
+                    "d1": cache_n is not None and bool(tokens) and cache_n < D1_SHARE * tokens,
+                    "d2": queue is not None and queue > D2_MS})
+    return out
+
+
+def request_kinds(requests: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """A pass's requests (`Recorder.requests`) by side (the page on show's, the backlog's): how many, given up, computed
+    in full (less than `D1_SHARE` of the prompt from the cache) and their labels, given back from the server's cache
+    beyond the beginning shared with the slot's last request (``restored``), the labels of all of them (`classify`),
+    those that came after the other side's (``switched``) and of those how many were computed in full, the pinned ones
+    the server put on another slot, and the ms of a request and the answer's tokens a second (the server's own
+    ``predicted_n`` over ``predicted_ms``) while one of the other side was in the server too (``both``) and alone.
+
+    The window's worker runs the backlog's steps and the page jobs one after the other, so the two sides' requests
+    never overlap as the client sees them; in the server they do where a request was given up (a turn): the server
+    computes its prompt to the end all the same. Such a request counts as in the server until its new tokens (the
+    prompt's past the beginning shared with its slot's last request, `classify`: reckoned high) were computed at the
+    pass's own pace (the median ms a computed prompt token of its answered requests: ``ms_per_prompt_token``) - an
+    estimate, generous rather than short."""
+    out: dict[str, Any] = {}
+    paces = [float(r["prompt_ms"]) / int(r["prompt_n"]) for r in requests
+             if r.get("outcome") == "answer" and isinstance(r.get("prompt_n"), int) and r["prompt_n"] >= 32
+             and _num(r.get("prompt_ms"))]
+    pace = statistics.median(paces) if paces else None
+    out["ms_per_prompt_token"] = round(pace, 3) if pace is not None else None
+
+    def until(q: dict[str, Any]) -> float:
+        """When *q* is done in the server, as far as the tool can tell (a request given up: estimated)."""
+        end = q.get("t1", float("inf"))
+        if q.get("outcome") == "cancelled" and pace is not None and q.get("prompt_est") is not None:
+            new = max(0, int(q["prompt_est"]) - int(q.get("common_tokens") or 0))
+            end = max(end, q["t0"] + new * pace / 1000.0)
+        return end
+
+    def full(r: dict[str, Any]) -> bool:
+        return (r.get("cache_n") is not None and bool(r.get("prompt_tokens"))
+                and r["cache_n"] < D1_SHARE * r["prompt_tokens"])
+
+    for who in ("page", "behind"):
+        mine = [r for r in requests if r.get("who") == who]
+        others = [r for r in requests if r.get("who") not in (who, None)]
+
+        def beside(r: dict[str, Any], others: list[dict[str, Any]] = others) -> bool:
+            end = r.get("t1", float("inf"))
+            return any(q["t0"] < end and until(q) > r["t0"] for q in others)
+
+        def rate(r: dict[str, Any]) -> float | None:
+            n, ms = r.get("predicted_n"), r.get("predicted_ms")
+            return 1000.0 * float(n) / float(ms) if isinstance(n, (int, float)) and ms else None
+
+        both = [r for r in mine if r.get("outcome") == "answer" and beside(r)]
+        alone = [r for r in mine if r.get("outcome") == "answer" and not beside(r)]
+        switched = [r for r in mine if r.get("switched")]
+        out[who] = {
+            "n": len(mine), "given_up": sum(1 for r in mine if r.get("outcome") == "cancelled"),
+            "full": sum(1 for r in mine if full(r)), "full_parts": dict(Counter(r.get("parts") for r in mine
+                                                                                if full(r))),
+            "restored": sum(1 for r in mine if r.get("restored")), "parts": dict(Counter(r.get("parts") for r in mine)),
+            "switched": len(switched), "switched_full": sum(1 for r in switched if full(r)),
+            "pinned_elsewhere": sum(1 for r in mine if r.get("pinned") is not None and r.get("slot") is not None
+                                    and r["slot"] != r["pinned"]),
+            "ms_both": spread([_ms(r["t0"], r["t1"]) for r in both]),
+            "ms_alone": spread([_ms(r["t0"], r["t1"]) for r in alone]),
+            "tok_s_both": spread([x for x in (rate(r) for r in both) if x is not None]),
+            "tok_s_alone": spread([x for x in (rate(r) for r in alone) if x is not None])}
     return out
 
 
@@ -416,9 +738,18 @@ PARTS = ("stop_ms", "read_ms", "request_ms", "queue_ms", "first_line_ms", "page_
 
 def turn_summary(parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """The turns' parts (`turn_parts`) in numbers: each part's spread, and by what the turn met (``under_way``, with
-    "+ahead" where a read ahead ran) the count and the spreads of the stop and of the first line."""
+    "+ahead" where a read ahead ran) the count and the spreads of the stop and of the first line; the D1 and D2 turns
+    with the labels of their first request (D1) and of the backlog's request in flight (D2)."""
     out: dict[str, Any] = {key: spread([p[key] for p in parts if p.get(key) is not None]) for key in PARTS}
     out["in_flight"] = sum(1 for p in parts if p.get("in_flight"))
+    d1 = [p for p in parts if p.get("d1")]
+    d2 = [p for p in parts if p.get("d2")]
+    out["d1"] = {"n": len(d1), "parts": dict(Counter(p.get("first_parts") for p in d1)),
+                 "context": sum(1 for p in d1 if p.get("first_context")),
+                 "first_line_ms": spread([p["first_line_ms"] for p in d1 if p.get("first_line_ms") is not None])}
+    out["d2"] = {"n": len(d2), "in_flight_parts": dict(Counter(p.get("in_flight_parts") for p in d2)),
+                 "queue_ms": spread([p["queue_ms"] for p in d2]),
+                 "first_line_ms": spread([p["first_line_ms"] for p in d2 if p.get("first_line_ms") is not None])}
     by: dict[str, list[dict[str, Any]]] = {}
     for p in parts:
         by.setdefault(f"{p.get('under_way') or 'idle'}{'+ahead' if p.get('ahead') else ''}", []).append(p)
@@ -431,17 +762,32 @@ def turn_summary(parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def turn_rows(parts: Sequence[dict[str, Any]], n: int = SLOWEST) -> list[str]:
-    """The *n* slowest turns to their first line, each with its parts."""
+    """The *n* slowest turns to their first line, each with its parts (and the labels of the backlog's request in
+    flight and of the first request, where the requests had them: `classify`)."""
     def f(v: Any) -> str:
         return "-" if v is None else f"{v:.0f}"
 
+    def flying(p: dict[str, Any]) -> str:
+        if not p.get("in_flight"):
+            return ""
+        said = ", a request in the server"
+        if p.get("in_flight_parts"):
+            said += f" [{p['in_flight_parts']}, ~{f(p.get('in_flight_new'))} new]"
+        return said
+
+    def labels(p: dict[str, Any]) -> str:
+        if not p.get("first_parts"):
+            return ""
+        return (f", {p['first_parts']}" + (", context" if p.get("first_context") else "")
+                + (", restored" if p.get("first_restored") else ""))
+
     slow = sorted((p for p in parts if p.get("first_line_ms") is not None), key=lambda p: -p["first_line_ms"])[:n]
     return [f"  turn {p['turn']:2d}: first line {f(p['first_line_ms'])} ms = stop {f(p['stop_ms'])} "
-            f"(met {p.get('under_way') or 'idle'}{'+ahead' if p.get('ahead') else ''}"
-            f"{', a request in the server' if p.get('in_flight') else ''}"
+            f"(met {p.get('under_way') or 'idle'}{'+ahead' if p.get('ahead') else ''}{flying(p)}"
             f"{', join ' + f(p['ahead_join_ms']) if p.get('ahead_join_ms') is not None else ''}) + read "
             f"{f(p['read_ms'])} + first request {f(p['request_ms'])} (server {f(p['server_ms'])}, waited "
-            f"{f(p['queue_ms'])}, cache {p.get('cache_n')}/{p.get('prompt_tokens')}) + lettering" for p in slow]
+            f"{f(p['queue_ms'])}, cache {p.get('cache_n')}/{p.get('prompt_tokens')}{labels(p)}) + lettering"
+            + (" [D1]" if p.get("d1") else "") + (" [D2]" if p.get("d2") else "") for p in slow]
 
 
 # ------------------------------------------------------------------ the window, as the backlog sees it
@@ -562,10 +908,31 @@ def _let_go() -> None:
 
 
 # ------------------------------------------------------------------ one pass
-def one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool) -> dict[str, Any]:
-    """One pass *name* (see the module's docstring): the read ahead *mode*, with *turns* or not; a pipeline, a cache,
-    a translator and a backlog of its own over the tool's readers and engine (``ctx.before_pass`` first: the server
-    started anew, its model loaded), the pages fed, the turns made, until the backlog is done; its numbers."""
+def one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool, arm: Arm | None = None) -> dict[str, Any]:
+    """One pass *name* (see the module's docstring): the read ahead *mode*, with *turns* or not, the engine launched
+    and its requests sent as *arm* says (`arm_applied`; None: today's); a pipeline, a cache, a translator and a backlog
+    of its own over the tool's readers and engine (``ctx.before_pass`` first: the server started anew, its model
+    loaded), the pages fed, the turns made, until the backlog is done; its numbers. The engine's log (counts, no text:
+    `llama_server`'s docstring, "Its log") is kept in the pass's folder."""
+    with arm_applied(arm):
+        out = _one_pass(ctx, name, mode, turns)
+    out["arm"] = None if arm is None else {"label": arm.label, "name": arm.name, "flags": list(arm.flags),
+                                           "slots": arm.slots}
+    for log in sorted(Path(ctx.state).glob("engine*.log")):
+        try:
+            shutil.copyfile(log, Path(ctx.state) / folder_name(name) / log.name)
+        except OSError:
+            pass
+    return out
+
+
+def folder_name(name: str) -> str:
+    """A pass's folder in the state folder: its name with every character but letters, digits, ".", "_" and "-" made
+    "_" (an arm's label holds a colon and spaces)."""
+    return "".join(c if c.isascii() and (c.isalnum() or c in "._-") else "_" for c in name)
+
+
+def _one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool) -> dict[str, Any]:
     from taslation import analysis
     from taslation import backlog as backlog_mod
     from taslation.cache import CacheStore
@@ -573,7 +940,7 @@ def one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool) -> dict[st
     from taslation.pipeline import Pipeline, keeps_answered, turn_away
     from taslation.translate.models import make_translator
 
-    folder = ctx.state / name
+    folder = ctx.state / folder_name(name)
     folder.mkdir(parents=True, exist_ok=True)
     s = dataclasses.replace(ctx.settings, behind_read_ahead=mode)
     before = getattr(ctx, "before_pass", None)
@@ -722,6 +1089,7 @@ def one_pass(ctx: SimpleNamespace, name: str, mode: str, turns: bool) -> dict[st
                            "timed_out": timed_out, "fed": fed, **step_numbers(lines),
                            "requests": request_numbers(lines),
                            "turn_waits_ms": spread([1000 * w for w in b.waits]),
+                           "request_kinds": request_kinds(recorder.requests),
                            "gpu": {"torch_start_mib": torch_start, "torch_peak_mib": torch_peak,
                                    "card_used_before_mib": card.before, "card_used_peak_mib": card.peak},
                            "summary": analysis.behind_lines(lines)}
@@ -796,19 +1164,83 @@ def turns_said(name: str, show: dict[str, Any]) -> list[str]:
     for kind, d in (parts.get("by_under_way") or {}).items():
         out.append(f"  met {kind}: {d['n']} turns, stop {mpm(d.get('stop_ms'))}, first line "
                    f"{mpm(d.get('first_line_ms'))}")
+    d1, d2 = parts.get("d1"), parts.get("d2")
+    if d1 is not None and d2 is not None:
+        out.append(f"  D1 (first request computed in full): {d1['n']} turns {d1['parts']}, {d1['context']} with a "
+                   f"context element, first line {mpm(d1.get('first_line_ms'))}; D2 (waited over {D2_MS:.0f} ms): "
+                   f"{d2['n']} turns, the backlog's request in flight {d2['in_flight_parts']}, waited "
+                   f"{mpm(d2.get('queue_ms'))}, first line {mpm(d2.get('first_line_ms'))}")
     return out + turn_rows(show.get("turns_each") or [])
 
 
-def plan(read_ahead: str, control: bool, turns: bool) -> list[tuple[str, str, bool]]:
-    """The passes in their order: (name, read ahead, turns or not). --control: the plain pass twice, off."""
+def kinds_said(name: str, kinds: dict[str, Any]) -> list[str]:
+    """A pass's requests by side (`request_kinds`), one line each."""
+    def m(d: dict[str, Any] | None) -> str:
+        return "-" if not d or not d.get("n") else f"{d['median']:.0f}"
+
+    out = []
+    for who in ("page", "behind"):
+        k = kinds.get(who) or {}
+        if not k.get("n"):
+            continue
+        out.append(f"{name} {who}: {k['n']} requests ({k['given_up']} given up), computed in full {k['full']} "
+                   f"{k['full_parts']}, restored {k['restored']}, after the other side's {k['switched']} (in full "
+                   f"{k['switched_full']}), on another slot than pinned {k['pinned_elsewhere']}; ms both/alone "
+                   f"{m(k.get('ms_both'))}/{m(k.get('ms_alone'))}, answer tokens a second both/alone "
+                   f"{m(k.get('tok_s_both'))}/{m(k.get('tok_s_alone'))}")
+    if out and kinds.get("ms_per_prompt_token") is not None:
+        out.append(f"{name}: a prompt token computed in {kinds['ms_per_prompt_token']} ms (the answered requests' "
+                   "median)")
+    return out
+
+
+def plan(read_ahead: str, control: bool, turns: bool,
+         arms: Sequence[Arm] = ()) -> list[tuple[str, str, bool, Arm | None]]:
+    """The passes in their order: (name, read ahead, turns or not, arm). --control: the plain pass twice, off. With
+    arms (--try): "base" (today's launch) then each arm, a plain pass and a turns pass each, the read ahead *read_ahead*
+    ("both" is "on" there)."""
     if control:
-        return [("off-plain", "off", False), ("off-plain-again", "off", False)]
+        return [("off-plain", "off", False, None), ("off-plain-again", "off", False, None)]
+    kinds = [False, True] if turns else [False]
+    if arms:
+        mode = "on" if read_ahead == "both" else read_ahead
+        return [(f"{label}-{'turns' if t else 'plain'}", mode, t, arm)
+                for label, arm in [("base", None)] + [(a.label, a) for a in arms] for t in kinds]
     modes = MODES if read_ahead == "both" else (read_ahead,)
-    return [(f"{mode}-{'turns' if t else 'plain'}", mode, t) for mode in modes for t in ([False, True] if turns
-                                                                                       else [False])]
+    return [(f"{mode}-{'turns' if t else 'plain'}", mode, t, None) for mode in modes for t in kinds]
 
 
 # ------------------------------------------------------------------ the run
+def resolve(args: argparse.Namespace) -> argparse.Namespace:
+    """The command line made whole: the defaults (`GPU_DEFAULTS`, or `PROCESSOR_DEFAULTS` with --processor-only, the
+    readers then on the processor), the arms of --try (`parse_arm`, as ``args.arms``), and SystemExit for what does
+    not go together: one translator, counts below their least, --processor-only with the readers elsewhere, --try with
+    --control or with --server kept (each arm's passes need a server started with its own launch)."""
+    if args.canned < 0 or bool(args.engine) == bool(args.canned):
+        raise SystemExit("one translator: --engine (TASlation's own translation program) or --canned MS")
+    defaults = PROCESSOR_DEFAULTS if args.processor_only else GPU_DEFAULTS
+    for key, value in defaults.items():
+        if getattr(args, key) is None:
+            setattr(args, key, value)
+    if args.ocr_runs_on is None:
+        args.ocr_runs_on = "cpu" if args.processor_only else "auto"
+    elif args.processor_only and args.ocr_runs_on != "cpu":
+        raise SystemExit("--processor-only runs the readers on the processor: --ocr-runs-on cpu or none")
+    if args.pages < 1 or args.turn_pages < 0 or args.turn_every < 0:
+        raise SystemExit("--pages 1 or more; --turn-pages and --turn-every 0 or more")
+    try:
+        args.arms = [parse_arm(spec) for spec in args.tries]
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    if args.arms and args.control:
+        raise SystemExit("--try or --control, not both")
+    if args.arms and args.server == "kept":
+        raise SystemExit("--try starts the translation program anew for each pass: not with --server kept")
+    if len({a.label for a in args.arms}) < len(args.arms) or any(a.label == "base" for a in args.arms):
+        raise SystemExit("--try: each arm once")
+    return args
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                  epilog=__doc__[__doc__.index("    python"):],
@@ -817,20 +1249,33 @@ def main(argv: list[str] | None = None) -> int:
                     help="TASlation's own translation program (llama-server, started for the run, stopped at its end)")
     ap.add_argument("--canned", type=int, default=0, metavar="MS",
                     help="a canned engine answering each line after MS ms (tools/canned_engine.py), no model")
-    ap.add_argument("--pages", type=int, default=40, help="the pages fed to the backlog (default 40)")
+    ap.add_argument("--pages", type=int, default=None,
+                    help="the pages fed to the backlog (default 40; 8 with --processor-only)")
     ap.add_argument("--series", default="", help="the sample set's series to take them from (default: all, in order)")
-    ap.add_argument("--read-ahead", default="both", choices=("off", "on", "both"))
+    ap.add_argument("--read-ahead", default="both", choices=("off", "on", "both"),
+                    help="the read ahead of the passes (default both: off, then on; with --try, both is on)")
     ap.add_argument("--control", action="store_true",
                     help="the plain pass twice with the read ahead off, compared as off and on are (no turns pass)")
+    ap.add_argument("--try", dest="tries", action="append", default=[], metavar="NAME[:FLAGS]",
+                    help="an experiment's arm, beside the base arm (today's launch): E1 (two slots, each side's "
+                         "requests pinned to its own), 'E2:-ub N' / 'E2:-b N' (the server's batch sizes), "
+                         "'E3:--cache-ram N' / 'E3:-sps X' / 'E3:--cache-reuse N' / 'E3:--no-cache-idle-slots'; "
+                         "repeatable")
+    ap.add_argument("--processor-only", action="store_true",
+                    help="the translator on the processor (translator_device \"cpu\": -ngl 0) and the readers too "
+                         "(--ocr-runs-on cpu); fewer pages and turns by default")
     ap.add_argument("--server", default="fresh", choices=("fresh", "kept"),
                     help="--engine: the translation program started anew before each pass (fresh, the default) or one "
                          "for the whole run (kept)")
-    ap.add_argument("--turn-every", type=float, default=6.0, metavar="S",
-                    help="a page on show every S seconds in the turns pass (default 6; 0: no turns pass)")
-    ap.add_argument("--turn-pages", type=int, default=40, help="the pages of their own for the turns (default 40)")
+    ap.add_argument("--turn-every", type=float, default=None, metavar="S",
+                    help="a page on show every S seconds in the turns pass (default 6; 15 with --processor-only; 0: "
+                         "no turns pass)")
+    ap.add_argument("--turn-pages", type=int, default=None,
+                    help="the pages of their own for the turns (default 40; 8 with --processor-only)")
     ap.add_argument("--seed", type=int, default=7, help="the translator's sampling seed (default 7)")
     ap.add_argument("--timeout", type=float, default=1800.0, help="a pass's seconds at the most (default 1800)")
-    ap.add_argument("--ocr-runs-on", default="auto", choices=("auto", "cpu", "gpu"))
+    ap.add_argument("--ocr-runs-on", default=None, choices=("auto", "cpu", "gpu"),
+                    help="where the readers run (default auto; cpu with --processor-only)")
     ap.add_argument("--models", type=Path, default=None, help="the models folder (default: TASLATION_MODELS_DIR, "
                                                               "else the program's own)")
     ap.add_argument("--root", type=Path, default=None, help="the sample set's folder (default "
@@ -841,11 +1286,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--beside-a-running-one", action="store_true",
                     help="run while another TASlation runs on this computer (without it the tool does not start then: "
                          "exit code 3)")
-    args = ap.parse_args(argv)
-    if args.canned < 0 or bool(args.engine) == bool(args.canned):
-        raise SystemExit("one translator: --engine (TASlation's own translation program) or --canned MS")
-    if args.pages < 1 or args.turn_pages < 0 or args.turn_every < 0:
-        raise SystemExit("--pages 1 or more; --turn-pages and --turn-every 0 or more")
+    args = resolve(ap.parse_args(argv))
     state = args.state or Path(tempfile.mkdtemp(prefix="taslation-behind-"))
     home = Path.home().resolve()
     if any(state.resolve() == home / n or home / n in state.resolve().parents for n in REAL_STATES):
@@ -895,6 +1336,7 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
     from taslation.translate.models import make_translator
 
     s = Settings(ocr_runs_on=args.ocr_runs_on, analysis_log="on",
+                 translator_device="cpu" if args.processor_only else "",
                  **({"models_dir": args.models} if args.models else {}))
     s.validate()
     canned: Any = None
@@ -934,14 +1376,18 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
         turns = args.turn_every > 0 and bool(ctx.turn_pages)
         if args.turn_every > 0 and not ctx.turn_pages and not args.control:
             print("no page of its own is left for the turns: no turns pass", flush=True)
-        passes = plan(args.read_ahead, args.control, turns)
+        passes = plan(args.read_ahead, args.control, turns, args.arms)
+        note = ""
+        if canned is not None and args.arms:
+            note = " (the canned engine takes no flag: the arms differ in the slot asked for alone)"
         print(f"{len(fed)} pages fed, {len(ctx.turn_pages)} for the turns; translator "
-              f"{'canned ' + str(args.canned) + ' ms' if canned is not None else 'engine, server ' + args.server}; "
+              f"{'canned ' + str(args.canned) + ' ms' if canned is not None else 'engine, server ' + args.server}"
+              f"{note}{', processor only' if args.processor_only else ''}; "
               f"passes {', '.join(p[0] for p in passes)}; turns every {args.turn_every:g} s", flush=True)
         runs: dict[str, dict[str, Any]] = {}
         compared: dict[str, Any] = {}
-        for name, mode, with_turns in passes:
-            result = one_pass(ctx, name, mode, with_turns)
+        for name, mode, with_turns, arm in passes:
+            result = one_pass(ctx, name, mode, with_turns, arm)
             _let_go()
             compared[name] = result.pop("_compare", None)
             runs[name] = result
@@ -955,15 +1401,33 @@ def _run(args: argparse.Namespace, pages: list[Any], state: Path) -> int:
                                   "turn_every_s": args.turn_every, "seed": args.seed, "control": args.control,
                                   "server": args.server if canned is None else None,
                                   "translator": f"canned {args.canned}" if canned is not None else "engine",
-                                  "readers": placement, "runs": runs}
-        pair = ("off-plain", "off-plain-again") if args.control else ("off-plain", "on-plain")
-        if compared.get(pair[0]) and compared.get(pair[1]):
-            report["identical"] = compare(compared[pair[0]], compared[pair[1]])
+                                  "processor_only": args.processor_only, "readers": placement,
+                                  "arms": [{"label": a.label, "name": a.name, "flags": list(a.flags), "slots": a.slots}
+                                           for a in args.arms], "runs": runs}
+        # (what is compared: the control's two passes; each arm's plain pass against the base arm's; off and on)
+        if args.arms:
+            pairs = [(f"base/{a.label}", "base-plain", f"{a.label}-plain") for a in args.arms]
+        elif args.control:
+            pairs = [("off/off (control)", "off-plain", "off-plain-again")]
+        else:
+            pairs = [("off/on", "off-plain", "on-plain")]
+        said: list[tuple[str, dict[str, Any]]] = []
+        for label, a, b in pairs:
+            if compared.get(a) and compared.get(b):
+                said.append((label, compare(compared[a], compared[b])))
+        if said and not args.arms:
+            report["identical"] = said[0][1]
+        elif said:
+            report["identical_arms"] = {label: same for label, same in said}
         print("")
         for row in table(runs):
             print(row)
-        if "identical" in report:
-            for row in compare_lines("off/off (control)" if args.control else "off/on", report["identical"]):
+        for label, same in said:
+            for row in compare_lines(label, same):
+                print(row)
+        print("")
+        for name, r in runs.items():
+            for row in kinds_said(name, r.get("request_kinds") or {}):
                 print(row)
         for name, r in runs.items():
             if r.get("page_on_show"):
