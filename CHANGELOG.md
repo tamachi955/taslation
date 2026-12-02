@@ -3,6 +3,149 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.0.0 - UNRELEASED
+
+TASlation has no window of its own any more. The translations lie over the page in your viewer, and two panes beside
+the page hold the controls and what TASlation has to say.
+
+Reading
+
+* The lettering is a see-through layer over the viewer's own window. Every click and every key goes to the viewer:
+  you turn pages, zoom and go full screen there, as without TASlation. TASlation sends the viewer no key and no
+  click, and never moves or resizes its window (a viewer that 1.0.1 left enlarged is put back once).
+* Left pane: Translate (Stop while a page is translated) with a small circular arrow that asks for the page anew,
+  Auto-translate, the language to translate into (a click lists all 20 beside the pane), Show translation, Reader
+  mode, and the seven menus File, Edit, Format, View, Review, Tools and Help (see "Menus and keys"). Right pane: above, what changes - how far the page and the pages
+  behind have come, and what needs your attention (a missing model, a translator that stopped), which used to come
+  as a box over the book; below, what lasts - the mode, where the translator and the readers run, the viewer, the
+  language and the book.
+* The viewer is chosen from a list at every start, the one you chose last first; the list comes up at once, while
+  the models load ("Loading the models..." in the right pane). Nothing is chosen for you. A browser
+  window is read only while it shows the tab you chose it with. A viewer known on this computer (an area set for it,
+  or a book read in it before) is read at once; in a tab picked for the first time, a blank page or a page of text
+  with no picture is not read, and Translate always reads the page on show.
+* A page's lettering shows whole for as long as the viewer shows the page it was made for. It gives way only to what
+  is really there: another program's window over the place, a bar of the viewer's, another tab, the pointer resting
+  on a bubble, the region open in the editor. A bubble cut by the edge of the area is read and lettered up to it.
+  What was read from a frame the viewer had not yet drawn sharp is not shown.
+* After another program was in front, a click on the page or on a pane brings the viewer back to the front, so its
+  keys work again.
+* In Reader mode, put the pointer on a translation and that bubble shows the original (after 0.45 s; the delay is in
+  View > "Appearance...", 0 for at once). The right pane shows that bubble's Japanese and its translation, and stays on it when
+  the pointer leaves, with "Copy the Japanese", "Copy the translation" and "Ask again" for that bubble alone.
+* TASlation has an ordinary button on the taskbar. Closing it there quits the program; a click on it brings the
+  viewer to the front, or opens the menu at the pointer while the left pane has no room beside the page.
+* The panes need some of the viewer's ground beside the page. A pane that would come too near the page hides
+  instead of covering it, and never lies over the page. A pane is at most 300 pixels from the widest page shown in
+  that window (on an ultrawide monitor too), and it stands still from spreads to single pages.
+
+Editing
+
+* TASlation starts in editing; "Reader mode" in the left pane (checked: you only read) replaces the Translator
+  role's window. While editing, the page's regions are outlined over the viewer with their reading-order numbers and
+  the viewer gets the keys only. A click selects a region (corner handles; a drag moves it, a corner resizes it,
+  Shift+click selects several), a double click opens the region editor beside it, Delete removes the selected
+  regions, a click on a number plate types its place in the reading order, a drag on the empty page adds a region,
+  and the pointer resting on a region shows the original.
+* Insert adds a place to translate, in Reader mode too (View > "Appearance..." can switch the key off).
+* "Set area..." is now File > "Set the reading area by hand...". A strip of a few rows along the area's edge that never changes
+  (a browser's own frame under an area set a little short) is no longer taken for a bar of the viewer's.
+* What the menubar held for editing is in the menus Edit, Format and Review.
+* The rotate handle is gone; the editor's Slant does it.
+
+Lettering
+
+* Settings has a section "Fitting lettering into bubbles": what is tried for a translation that does not fit, and in
+  what order - the line turned a quarter in a tall, narrow bubble (on), narrower glyphs (on), a hyphen (on, at most
+  one in a word), running over the outline (off) - and the smallest size. A translation is never shortened to fit.
+* Erasing follows the size the viewer shows the page at: lettering in a white bubble is never handed to the
+  inpainting model (it left dark specks there), lettering on a screentone is painted over with the tone, the line
+  between two joined bubbles and a tail through lettering stay, and a bubble the drawing shows through is erased as
+  lettering on the drawing.
+* A bubble whose shape the detectors could not take is lettered within its paper, not across its outline. Upright
+  lettering is no longer set at a slant because of one glyph.
+* Two bubbles joined in a pair each keep their own lettering: neither one's translation covers the other's, the
+  column beside the outline they share is erased, and the outline stays. A word that could only be broken is turned
+  with its line where that keeps every word whole.
+* A bubble the drawing shows through gets lettering as large as the bubble allows; a line of the drawing seen
+  through it no longer makes the translation small.
+* Hand-lettered sound words the program recognises on the page are lettered as sound effects, as large as they fit
+  and at their slant; into English, 395 of them get a fixed rendering. Short kana on the page that each reader read
+  differently and that is no known sound word is left as drawn.
+
+Speed
+
+* With an NVIDIA GPU the readers replay recorded computation graphs: their part of a page about a third shorter on
+  the test computer (596 to 379 ms summed over a page's calls), the readings unchanged, for about 260 MiB more of
+  the GPU's memory and 2.4 s more at the start. Where the memory is short, the readers run without them.
+* On a spread the left page no longer waits for the right one. The readers stay on the GPU while the translator
+  answers (they moved to the processor for that time), the left page is read at normal priority beside the right
+  page's translation, and the watch over the viewer skips a frame that is the same as the one before. On ten spreads
+  of a real book the left page's idle wait went from 2.2 s to 0.2 s (median) and from 10.2 s to 2.5 s (longest).
+* The check of the GPU's memory at the start counts the card's capacity against what TASlation's parts need as
+  measured, and nothing of the moment: one card with the same settings is judged the same at every start. A 6 GB
+  card holds every part. Where the capacity is too small, the box at the start offers "Start on the processor"
+  and "Quit". What other programs hold on the card is not looked at.
+* Every page has a time budget (15 s with a GPU, 45 s without). Past its share of it, lettering on the drawing is
+  filled the quick way, not by the inpainting model, and large lettering on a colour picture that was read with
+  little confidence (a cover's title) is left as drawn.
+
+Network
+
+* The translation server TASlation starts (Ollama) is told not to use its cloud features (`OLLAMA_NO_CLOUD=1`).
+  Without that, Ollama 0.40 asks ollama.com for two lists at every start and again about every four hours; 1.0.1 and
+  earlier started it so. A model download is the one time a server of TASlation's runs without the setting. An
+  Ollama you started yourself is used as it is.
+
+Menus and keys
+
+* The left pane's "Settings..." and "Menu" rows are replaced by seven menus, as an office program has them:
+  File (the viewer, the reading area, the book, the bookshelf, Copy a report, Quit), Edit (Undo, Redo, the
+  regions, the reading order, Find and replace...), Format (kind, text size, formats, "Lettering settings..."),
+  View (Show translation, Indicators, Language, "Appearance..."), Review, Tools ("System...", "Shortcut keys...",
+  Open settings file) and Help. An entry that cannot act at the moment is greyed, not hidden.
+* The Settings dialog is three: Format > "Lettering settings...", View > "Appearance..." and Tools > "System...".
+* New names: "Auto" is "Auto-translate", the "Lettering" switch is "Show translation", "Add area" and "Add a text
+  area" are the one entry "Add a place to translate", "Saved translations..." is "Translation bookshelf...",
+  "Review..." is "Check translations (page)...", "Lines to review..." is "Check translations (whole book)...",
+  "My corrections..." is "Corrected translations...", "Series sheet..." is "Series dictionary...", "Names rendered
+  in more than one way..." is "Check name spellings...".
+* Keys while the viewer is in front: F2 shows or hides the translation, Shift+F2 translates the page, Ctrl+F2
+  opens the menu, Insert adds a place to translate, Delete drops the chosen regions, and, while the page is edited
+  with the translation shown, Ctrl+Z and Ctrl+Y undo and redo (in Reader mode they are the viewer's). Every other
+  key goes to the viewer. Tools > "Shortcut keys..." changes them; a key another program holds is marked "(not available)".
+
+Settings
+
+* The System page lists each stage of a page (finding the lettering, reading it, translating, erasing and
+  lettering) with where it runs and which model does it. Below the list are two choices only: start without asking
+  when the GPU's memory is short, and the daily update check.
+* Out of the dialog, still in `taslation.toml`: `ollama_num_gpu`, `load_model_at_start`, `ocr_runs_on`,
+  `ollama_window_cache`, `detect_model`, `art_erase`. The seconds each stage took are in "Copy a report".
+
+Help
+
+* File > "Copy a report" puts what TASlation knows of the page on show on the clipboard (regions, panes,
+  screen, program, the log's end), with no page text and no titles, to paste into a problem report.
+
+Removed
+
+* The window with the page in it, and with it: zoom, "Show original" and the hover choices, the hover panel, "Always
+  on top", "Over the full-screen viewer" and its hot keys, TASlation's own full screen, "Move TASlation aside", the
+  column of pages beside the page, the first-steps popup, the menubar (what still has a meaning is in the left pane's
+  menus) and Help → "Keys...".
+* "Release the model now": to free the GPU for another program, quit TASlation.
+* Page keys: TASlation no longer passes a key on to the viewer, so "Page keys..." and the command `taslation keys`
+  are gone.
+* Settings that are gone: `next_page_key`, `prev_page_key`, `always_on_top`, `over_book`, `bubble_zoom`,
+  `hover_shows`, `hover_reveal`, `side_indicator`, `panel_font_size`. A `taslation.toml` that still holds them loads
+  as before; they do nothing. `ui_scale` and `theme` act on the dialogs only.
+* `gui --on-top`, `--full-screen` and `--reading` are accepted and do nothing.
+
+Documents
+
+* The README, the manual, the installation guide and the in-program help describe the one way of reading.
+
 ## 1.0.1 - 2026-11-23
 
 Speed

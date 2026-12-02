@@ -6,23 +6,31 @@ This is a translation. The Japanese text, [README.ja.md](README.ja.md), is the o
 
 **A tool for reading your own manga on your own computer, translating as you read**
 
-The TASlation (Tool Assisting Self-translation of manga) window reads the manga page your viewer is showing, translates it on this computer, and shows the translation laid over the page. In Japan, the Copyright Act allows copying a work for your own private use (Article 30) and translating it for that use (Article 47-6); [docs/LEGAL.md](docs/LEGAL.md) sums up what 30 countries allow.
+TASlation (Tool Assisting Self-translation of manga) reads the manga page your viewer is showing, translates it on this computer, and shows the translation laid over the page in the viewer. It has no window of its own: a see-through layer over the viewer and two panes beside the page are all there is.
 
-https://github.com/user-attachments/assets/04b17420-58c0-4362-a92a-64e0dc060dae
+* **No limits**: no limit on pages or on how often you ask, and no account.
+* **Nothing leaves your computer**: not the pages, not the lines, not what you read.
+* **Read as you always do**: in your usual viewer, turning pages with its usual keys.
+
+In Japan, the Copyright Act allows copying a work for your own private use (Article 30) and translating it for that use (Article 47-6); [docs/LEGAL.md](docs/LEGAL.md) sums up what 30 countries allow.
+
+![TASlation over a viewer: the bubbles fill in reading order, the two side panes, the original under the pointer, editing](docs/media/taslation-intro.gif)
 
 
-The pages in the video are from the [OpenMantra dataset](https://github.com/mantra-inc/open-mantra-dataset) (published by Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021): the title バルーンドリーム by Mitsuki Kuchitaka (朽鷹みつき). The dataset is provided under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (attribution, non-commercial); the pages in the video are changed.
+The pages in the picture above are from the [OpenMantra dataset](https://github.com/mantra-inc/open-mantra-dataset) (published by Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021): the title バルーンドリーム by Mitsuki Kuchitaka (朽鷹みつき). The dataset is provided under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (attribution, non-commercial); the pages in the picture are changed.
 
 ## Features
 
-* **Real-time translation**: when you turn a page, its bubbles are replaced by their translations there and then, in reading order (from the top right). On the recommended computer the first bubble comes about 0.7 seconds after the turn on a screen showing one page (about 1 second on one showing two pages), and from there the translation generally moves faster than you read.
-* **Background translation**: a page you turn past before its translation is finished goes on being read and translated in the background (a page the viewer showed for 0.8 seconds or more). When you turn back to it, the translation is there. The margin beside the page shows how far each page has come.
-* **Many languages**: 20 languages to translate into (English, Spanish, Portuguese (Brazil), French, German, Italian, Russian, Polish, Dutch, Turkish, Indonesian, Vietnamese, Thai, Chinese (Simplified), Chinese (Traditional), Korean, Arabic, Hebrew, Hindi, Bengali), and 17 languages for the window itself.
-* **Accurate translation**: the text is read by three OCR models, and where their readings differ, the one closest to the other two is taken. Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under lettering on the drawing, the inpainting model LaMa fills the drawing in). The translation is made by PLaMo 3 Translate 2B, a model built for translation, which is given the pages before as context and your list of names and terms.
-* **Any viewer**: TASlation captures the viewer's window as the screen shows it and lays the translation over that picture. A page key you press in TASlation is passed on to the viewer. It works with every viewer that a screenshot can be taken of.
-* **Fully local**: the reading and the translating happen on this computer, and no page and no translation is sent outside. No model is trained further.
+* **Real-time translation**: when you turn a page in the viewer, its bubbles are replaced by their translations there and then, in reading order (from the top right). On the recommended computer the first bubble comes about 0.7 seconds after the turn on a screen showing one page (about 1 second on one showing two pages), and from there the translation generally moves faster than you read.
+* **Laid over the viewer**: the translations appear as a see-through layer over the page the viewer shows. Every key still goes to the viewer, so turning pages stays the viewer's (TASlation takes a few keys of its own: F2 shows or hides the translation, Shift+F2 translates the page, Ctrl+F2 opens the menu, and, in editing, Insert adds a place to translate, Delete drops the chosen regions, and Ctrl+Z and Ctrl+Y undo and redo. Tools → "Shortcut keys..." changes them). Check "Reader mode" in the left pane and every click and the wheel go to the viewer as well. In Reader mode, put the pointer on a translation and that bubble alone shows the original, while the pane beside the page shows the original and the translation, to copy or to ask for again.
+* **Background translation**: a page you turn past before its translation is finished goes on being read and translated in the background (a page the viewer showed for 0.8 seconds or more). When you turn back to it, the translation is there. The right pane shows how far the pages have come.
+* **No limits**: free for as many pages as you read and as often as you ask again. No account and no quota.
+* **Fully local**: the reading and the translating happen on this computer, and no page and no translation is sent outside. The record of what you read exists on this computer only. No model is trained further.
+* **Any viewer**: TASlation reads the viewer's window as the screen shows it. It works with every viewer that a screenshot can be taken of. TASlation sends the viewer no key and no click, and never moves its window.
+* **Many languages**: 20 languages to translate into (English, Spanish, Portuguese (Brazil), French, German, Italian, Russian, Polish, Dutch, Turkish, Indonesian, Vietnamese, Thai, Chinese (Simplified), Chinese (Traditional), Korean, Arabic, Hebrew, Hindi, Bengali), and 17 languages for the panes and dialogs.
+* **Accurate translation**: the text is read by three OCR models, and where their readings differ, the one closest to the other two is taken. Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under lettering on the drawing, the inpainting model LaMa fills the drawing in). The translation is made by PLaMo 3 Translate 2B, a model built for translation, which is given the pages before as context and your list of names and terms. Where a translation does not fit a tall, narrow bubble across, its line is turned a quarter and set down the bubble; the translation is never shortened to fit. Hand-lettered sound effects the program recognises are lettered as sound effects.
+* **Tools for editing a translation**: TASlation starts in editing, where you correct the page right over the viewer (check "Reader mode" when you only read): a click selects a region, a drag moves or resizes it, a double click opens its editor, Delete removes it, and the pointer resting on it shows the original; add regions; change their reading order; rewrite a translation; choose its font, bold and italic; keep a list of names and terms (the series sheet); find and replace. Edit → "Undo" (Ctrl+Z) takes back a change.
 * **Free**: the author makes no profit from this program. It is free, with no advertising, no donations and no paid version.
-* **Tools for editing a translation**: add, move, resize and turn the regions that are read; rewrite a translation; choose its font, bold and italic; keep a list of names and terms (the series sheet); find and replace. Ctrl+Z takes back a change to a page or to this book's translations.
 * **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. It runs without a GPU too, and translating then takes about 4 times as long.
 
 ## What it does not do
@@ -38,13 +46,13 @@ TASlation is developed with respect for the law and for the rights holders. For 
 
 1. [Download the ZIP](https://github.com/tamachi955/taslation/archive/refs/heads/main.zip) and extract all of it.
 2. Double-click `install.cmd`.
-3. Start it from "TASlation" in the Start menu.
+3. Open your book in the viewer and start "TASlation" from the Start menu. Quit with File → "Quit" in the left pane, or from TASlation's button on the taskbar.
 
 The questions (the language to translate into, agreeing to the models' licences and so on) are all asked at the beginning. After that it takes about 15 to 60 minutes.
 
 ### Updating
 
-In the TASlation window, choose Help → "Check for updates..." and press "Update now". Or download the new ZIP, close TASlation, and double-click `update.cmd`. A TASlation of version 0.8.1 or earlier is updated with the ZIP once.
+In the left pane, choose Help → "Check for updates..." and press "Update now". Or download the new ZIP, close TASlation, and double-click `update.cmd`. A TASlation of version 0.8.1 or earlier is updated with the ZIP once.
 
 ### Uninstalling
 
@@ -56,11 +64,14 @@ Double-click `uninstall.cmd`, and delete the folder when it has finished.
 |---|---|
 | OS | Windows 10 / 11 (64-bit) |
 | GPU | An NVIDIA GPU (6 GB of memory) recommended. It runs without one |
-| Screen | 1920×1080 or larger, 16:9 or wider |
+| Graphics driver | With an NVIDIA GPU, the current NVIDIA driver (confirmed with 621.47 of December 2026). With an older one, translation runs on the processor until the driver is updated |
+| Screen | 1920×1080 or larger, 16:9 or wider (the panes need some margin beside the page) |
 | RAM | 16 GB recommended |
 | Free disk space | About 7.5 GB (the translation model, about 1.8 GB, included). On a computer with an NVIDIA GPU, about 3.7 GB more |
 | Network | Used only when installing and updating |
 | Viewer | An app or a browser that shows the book |
+
+The translation program TASlation starts answers only to TASlation, on this computer, and is stopped when TASlation closes.
 
 Translating into Portuguese (Brazil) or Turkish uses another translation model (about 3.3 GB), and then about 9.0 GB of free disk space is needed.
 
