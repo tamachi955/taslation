@@ -876,6 +876,7 @@ TASlation の次の起動から適用されます（「保存」でもそう表�
 `load_model_at_start`（既定はオン）は起動時に翻訳プログラムを翻訳モデルとともに起動し（後述の「GPU で動かすもの」）、`translator_window_cache` は翻訳プログラムが翻訳モデルのウィンドウ全体のキャッシュを持つかどうかを決めます
 （`"auto"`（既定）か `"on"` で持ち、`"off"` で持ちません。後述）。いま動いている翻訳プログラムが使っているかどうかは、報告の `server` の行に出ます。
 `engine_path` には、翻訳に使うほかの `llama-server.exe` を指定できます（空欄が既定で、TASlation と一緒に入れた `engine` フォルダーのものを使います）。
+`behind_read_ahead = "on"` にすると、めくって通り過ぎたページ（上の「めくったページ」）のうち、前のページを翻訳しているあいだに次のページを読み取ります（一度に1ページだけ）。ページをめくると両方とも止め、その読み取りは捨てて、あとで読み直します。既定の `"off"` では、これまでどおり翻訳のあとに読み取ります。
 1.x の設定は新しい名前で読みます。`ollama_model`、`ollama_timeout`、`ollama_temperature`、`ollama_num_ctx`、`ollama_keep_alive`、`ollama_window_cache` は同じ名前の `translator_*` の設定として、
 `ollama_num_gpu` は `translator_device` として読みます（`"0"` は `"cpu"`、ほかの値は `""`）。両方の名前があるファイルでは新しいほうが効き、「保存」すると古い名前の行はコメントになります。
 `ollama_url`、`ollama_host`、`ollama_port` はもう使いません。翻訳プログラムのアドレスは起動のたびに変わります。
@@ -908,6 +909,7 @@ translator_device = ""       # "" where the check at the start puts it, "cpu" th
 load_model_at_start = true   # TASlation starts the translation program at start, beside the OCR models; false: the first line to translate does
 translator_window_cache = "auto"  # the cache of the model's whole window ("auto", "on"); "off": without it
 engine_path = ""             # another llama-server.exe to translate with; "": the one in the folder engine
+behind_read_ahead = "off"    # "on": the next page turned past is read while the one before it is translated
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"

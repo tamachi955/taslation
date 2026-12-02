@@ -359,6 +359,11 @@ class Settings:
     # look every auto_interval_ms, no recheck after that (F5 reads the page again) - | "frames" (as before: the
     # viewer's frames watched, early_start and catch_on_sight as above; to be removed once "keys" has been confirmed)
     follow_turns: str = "keys"
+    # the work behind the reader (`backlog`): "on" - while it translates a page turned past, the page it would read
+    # next is read on a thread of its own beside that translation (`backlog._ReadAhead`: one page at a time, thrown away
+    # whole by a turn or when its page leaves the backlog), so that its translation follows at once; "off" (the default
+    # until it is measured on a real session: tools/behind_replay.py) - read after the translation, one step at a time
+    behind_read_ahead: str = "off"
 
     # --- app ---
     # the mode at the start (the left side pane's Reader mode, `ui.see_edit`): "translator" (editing: the page's
@@ -473,6 +478,8 @@ class Settings:
             raise ConfigError("follow must be 'events' or 'poll'")
         if self.follow_turns not in ("keys", "frames"):
             raise ConfigError("follow_turns must be 'keys' or 'frames'")
+        if self.behind_read_ahead not in ("on", "off"):
+            raise ConfigError("behind_read_ahead must be 'on' or 'off'")
         if self.role not in ("reader", "translator"):
             raise ConfigError("role must be 'reader' or 'translator'")
         if self.update_check not in ("off", "daily"):
