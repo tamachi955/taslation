@@ -2,8 +2,9 @@
 past is translated, the page whose read comes next is read on a thread of its own beside it - only when a translation
 begins and another page waits to be read, one page at a time -, taken up as the translation ends (the next step
 translates it, nothing read again), thrown away whole by a turn or when its page leaves the backlog (read from its
-frame later, as ever), the page on show getting the readers within one region's read; off, the steps are today's, one
-at a time; on, what is read, asked and stored is the very same. Invented lines only (`helpers`).
+frame later, as ever), the page on show getting the readers within one region's read; "on" is the default since
+2.0.0; "off", given, the steps are those before it, one at a time; on, what is read, asked and stored is the very
+same. Invented lines only (`helpers`).
 
 What a read reads is followed by `Pipeline._ocr_regions`, called once for a page unit's regions on the thread that
 reads them (the readings themselves are memoised by their crops: a page read again asks the reader nothing new)."""
@@ -170,9 +171,10 @@ def _run(settings, pages, ahead, book, translator=None, ocr=None):
 
 # ------------------------------------------------------------------ off: today's steps
 def test_off_works_step_for_step_as_before_the_read_ahead_was_there(settings, pages, monkeypatch):
-    """Off (the default), the backlog's steps are those of before: read, translate, page by page on the worker, no
-    thread of its own, nothing noted of a read ahead - the very trace of the translation step without its wrapper."""
-    assert Settings().behind_read_ahead == "off"
+    """Off (given: "on" is the default since 2.0.0), the backlog's steps are those of before: read, translate, page by
+    page on the worker, no thread of its own, nothing noted of a read ahead - the very trace of the translation step
+    without its wrapper."""
+    assert Settings().behind_read_ahead == "on" and Settings(behind_read_ahead="off").behind_read_ahead == "off"
     analysis.start(None, "on")
     try:
         off = _run(settings, pages, "off", "Off")
@@ -344,6 +346,24 @@ def test_a_read_ahead_whose_page_left_the_backlog_is_thrown_away(settings, pages
     assert b.aheads == {"left": 1} and not b.entries and not second.ahead and second.units is None
 
 
+def test_a_read_ahead_whose_page_left_before_its_first_look_never_tells_it_at_work(settings, pages):
+    """A page let go (`_make_room`: told "missed", its entry gone, its screen kept) between the start of its read ahead
+    and the read ahead's first look is never told "working" after that: its screen would stay told at work, for nothing
+    of the backlog's tells it again."""
+    from taslation.backlog import Preempt, _ReadAhead
+
+    p, b, posted = _backlog(settings, pages[:2], DictTranslator(EN_TEXTS), Reader(), "Left", "on")
+    entry = b.entries[1]
+    with b._lock:
+        b.entries.remove(entry)  # (let go: its frame not yet released - the moment between the two)
+    b.tell(entry.screen, "read", "missed")
+    ahead = _ReadAhead(b, p, entry, Preempt()).start()
+    ahead.thread.join(10)
+    assert not ahead.thread.is_alive() and ahead.why == "no_frame" and not ahead.complete
+    assert entry.screen.stages.get("read") == "missed" and p.read_on == []  # (nothing read, nothing told)
+    assert ("working" not in [d["state"] for k, d in posted if k == "page_stage" and d["seq"] == entry.screen.seq])
+
+
 @pytest.mark.parametrize("change", ["sizes", "settings"])
 def test_a_read_ahead_is_not_taken_once_what_a_read_depends_on_changed(settings, pages, change):
     """The book's character sizes (a page read meanwhile) or a setting changed after it was read: the page is read
@@ -450,13 +470,17 @@ def test_the_setting_is_read_from_the_file_alone_and_documented(tmp_path):
     loaded = Settings.from_toml(path)
     assert loaded.behind_read_ahead == "on" and loaded.ignored_keys == ()
     assert backlog_mod.reads_ahead(SimpleNamespace(settings=loaded))
-    assert not backlog_mod.reads_ahead(SimpleNamespace(settings=Settings()))
+    assert backlog_mod.reads_ahead(SimpleNamespace(settings=Settings()))  # ("on" by default since 2.0.0)
+    path.write_text('behind_read_ahead = "off"\n', encoding="utf-8")
+    assert not backlog_mod.reads_ahead(SimpleNamespace(settings=Settings.from_toml(path)))  # (the order before it)
+    assert not backlog_mod.reads_ahead(SimpleNamespace(settings=SimpleNamespace()))  # (a stand-in's settings: none)
     with pytest.raises(ConfigError):
         Settings(behind_read_ahead="yes").validate()
     example = (ROOT / "taslation.toml.example").read_text(encoding="utf-8")
-    assert 'behind_read_ahead = "off"' in example
+    assert 'behind_read_ahead = "on"' in example
     for manual in ("docs/MANUAL.md", "docs/MANUAL.ja.md"):
-        assert "`behind_read_ahead" in (ROOT / manual).read_text(encoding="utf-8"), manual
+        text = (ROOT / manual).read_text(encoding="utf-8")
+        assert "`behind_read_ahead" in text and 'behind_read_ahead = "on"' in text, manual
     from taslation.ui.dialogs import settings as dialog
 
     assert "behind_read_ahead" not in dialog.KEYS  # (the file's alone)
