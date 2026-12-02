@@ -76,29 +76,51 @@ An unstated training set is disclosed here and is no reason to leave a model out
 
 ## The translation models
 
-TASlation translates with one model at a time, run by Ollama on this computer, and only the one the target language
-needs is installed (TASlation offers the other when the language changes, and removes only a model it installed
-itself; `taslation/translator_install.py` keeps the record, `translator_models.json` in the data folder). Neither is in
-this repository or bundled: `setup_models.py --translator-for LANGUAGE` installs it, after a person said yes (install.ps1
-asks, TASlation and the command line ask when the language changes).
+TASlation translates with one model at a time, served on this computer by the translation program (llama.cpp's server,
+below), and only the one the target language needs is installed (TASlation offers the other when the language changes,
+and removes the one no longer needed: every file under `models\translators` is TASlation's own;
+`taslation/translator_install.py` keeps the record of the licences agreed to, `translator_models.json` in the data
+folder). Neither is in this repository or bundled: `setup_models.py --translator-for LANGUAGE` installs it, after a
+person said yes (install.ps1 asks, TASlation and the command line ask when the language changes). Each is one GGUF file
+from Hugging Face at a fixed revision, checked against its size and SHA256 and kept as it is in
+`models\translators\<model>\`.
 
 | Model | Licence | Lineage | Training data |
 |---|---|---|---|
-| [PLaMo 3 Translate 2B GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (`plamo-3-translate-2b-Q4_K_M.gguf`, 1.81 GB), revision `4f672106`; every target language but the two below | [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en) ([Japanese](https://plamo.preferredai.jp/info/plamo-community-license-ja)); its English and Japanese texts are in the repository's `LICENSE/` folder and saved next to the Modelfile | Preferred Networks (PFN). Built on PLaMo 3 NICT, a pretrained model of joint research by PFN and the National Institute of Information and Communications Technology (NICT), then trained further for translation; quantized for llama.cpp by PFN. | "Tens of billions of tokens of translation-focused data", says its card; where that data, or PLaMo 3 NICT's, comes from is not stated there. |
-| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba; Ollama library `qwen3.5:4b`, about 3.3 GB); Portuguese (Brazil) and Turkish | Apache-2.0 | Alibaba's Qwen3.5 family; Ollama's own build. | Not reviewed for this table; see its card. |
+| [PLaMo 3 Translate 2B GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (`plamo-3-translate-2b-Q4_K_M.gguf`, 1.81 GB), revision `4f672106`; every target language but the two below | [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en) ([Japanese](https://plamo.preferredai.jp/info/plamo-community-license-ja)); its English and Japanese texts are in the repository's `LICENSE/` folder and saved next to the model file | Preferred Networks (PFN). Built on PLaMo 3 NICT, a pretrained model of joint research by PFN and the National Institute of Information and Communications Technology (NICT), then trained further for translation; quantized for llama.cpp by PFN. | "Tens of billions of tokens of translation-focused data", says its card; where that data, or PLaMo 3 NICT's, comes from is not stated there. |
+| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba), as the GGUF of [lmstudio-community/Qwen3.5-4B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF) (`Qwen3.5-4B-Q4_K_M.gguf`, 2.71 GB), revision `f9f88ac3`; Portuguese (Brazil) and Turkish | Apache-2.0, as that repository states | Alibaba's Qwen3.5 family; converted to GGUF and quantized by a third party, that repository's publisher, not by Alibaba. | Not reviewed for this table; see its card. |
 
 PLaMo is downloaded from Hugging Face as that one file at that revision, checked against its SHA256
-(`1ffd9073...69e0276c13`, 1,807,203,040 bytes), imported into Ollama as `taslation-plamo3-translate-2b` with a
-Modelfile beside it (the GGUF, `num_ctx`, the stop tokens `<|plamo:tag|>` and `<|plamo:bos|>`; no template: TASlation
-sends its prompts raw), and the GGUF is then deleted: Ollama's copy is the one used. The licence texts saved beside it
+(`1ffd9073...69e0276c13`, 1,807,203,040 bytes), and served as it is by the translation program under the name
+`taslation-plamo3-translate-2b` (TASlation sends its prompts raw, with no template). The licence texts saved beside it
 come from the same revision. The name has "PLaMo" in it, as article 4 of the licence asks of a model made from it.
+Qwen3.5 4B is downloaded the same way (SHA256 `25082a7d...dfa1418c`, 2,707,513,696 bytes) and served under the name
+`qwen3.5:4b` with its own chat template.
 
 The revision pinned before, `f2b4599d` (SHA256 `2c288ecc...c4cc060787`, 1,807,192,480 bytes), is refused by Hugging
 Face's storage since PFN's revision of November 9, 2026, which moved the chat template into system messages and
 revised the licence. Its file and the new one hold the same tensors and the same metadata byte for byte, but for the
-embedded chat template, which TASlation does not use: a model imported from the old file stays as it is, needs no new
-download, and translates the same (504 OpenMantra lines, 445 requests with context, glossary and earlier lines: the
-same answer to each).
+embedded chat template, which TASlation does not use, and they translate the same (504 OpenMantra lines, 445 requests
+with context, glossary and earlier lines: the same answer to each).
+
+## The translation program
+
+TASlation translates through [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server, `llama-server.exe` (MIT;
+built on the [ggml](https://github.com/ggml-org/ggml) library, MIT), which TASlation starts on 127.0.0.1 and stops
+itself. It is not in this repository and not bundled: install.ps1 (through `setup_models.py --engine`) downloads one
+build of the release `engine-pin.json` names (`b12894` now) from llama.cpp's official releases on GitHub, on the
+computer it runs on, checks each file against the size and SHA-256 written there, and unpacks it into `<app>\engine`.
+Of the programs the release holds only `llama-server.exe` is kept, with its libraries and the release's licence files,
+which stay in `<app>\engine` beside it.
+
+* The CUDA build (with an NVIDIA GPU): `llama-b12894-bin-win-cuda-13.5-x64.zip` and llama.cpp's
+  `cudart-llama-bin-win-cuda-13.5-x64.zip`, which holds NVIDIA's CUDA runtime libraries that the build needs. These
+  come under NVIDIA's own licence terms for them, not MIT. install.ps1 downloads them from llama.cpp's release on the
+  computer it runs on; the project never redistributes them, and neither TASlation's repository nor its releases hold
+  them.
+* The Vulkan build (with a GPU of another maker): `llama-b12894-bin-win-vulkan-x64.zip`, the same MIT program built
+  for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already.
+* The CPU build (otherwise): `llama-b12894-bin-win-cpu-x64.zip`.
 
 What the PLaMo Community License, as revised on November 9, 2026, means here, in short (the licence itself decides):
 
@@ -162,12 +184,10 @@ External program and models (not bundled, not required to install TASlation):
 
 | Program / model | License | Role |
 |---|---|---|
-| [Ollama](https://github.com/ollama/ollama) | MIT | runs the translation model locally; reached only at `127.0.0.1:11434` |
-| [PLaMo 3 Translate 2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (PFN; imported as `taslation-plamo3-translate-2b`) | PLaMo Community License | default translation model (see "The translation models" above) |
-| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba; Ollama tag `qwen3.5:4b`) | Apache-2.0 | translation model for Portuguese (Brazil) and Turkish, pulled through Ollama |
-| [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (Alibaba; Ollama tag `qwen3:4b-instruct-2507-q4_K_M`) | Apache-2.0 | documented text-only alternative of the same size |
-| [Qwen3-30B-A3B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-30B-A3B-Instruct-2507) (Alibaba; Ollama tag `qwen3:30b-a3b-instruct-2507-q4_K_M`) | Apache-2.0 | documented higher-quality option (about 20 GB of RAM) |
-| [Shisa V2.1 8B](https://huggingface.co/shisa-ai/shisa-v2.1-qwen3-8b) (GGUF by [XpressAI](https://huggingface.co/XpressAI/shisa-v2.1-qwen3-8b-GGUF)) | Apache-2.0 | documented alternative for English (Japanese-English tuned) |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe`, with [ggml](https://github.com/ggml-org/ggml) (release `b12894`, as `engine-pin.json` names it) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 from llama.cpp's official releases in its CUDA, Vulkan or CPU build; its licence files stay in `<app>\engine` (see "The translation program" above) |
+| NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-13.5-x64.zip` | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 from llama.cpp's release, never redistributed by the project |
+| [PLaMo 3 Translate 2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (PFN; served as `taslation-plamo3-translate-2b`) | PLaMo Community License | default translation model (see "The translation models" above) |
+| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba; the GGUF of [lmstudio-community/Qwen3.5-4B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF), served as `qwen3.5:4b`) | Apache-2.0 | translation model for Portuguese (Brazil) and Turkish |
 
 ## Hyphenation patterns (bundled) and line breaking
 

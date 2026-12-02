@@ -7,11 +7,13 @@ This is a translation. The Japanese text, [INSTALL.ja.md](INSTALL.ja.md), is the
 ## Requirements
 
 * Windows 10/11 (64-bit)
-* A screen of 1920×1080 or larger, 16:9 or wider
-* About 7.5 GB of free disk space (about 9.0 GB when you translate into Portuguese (Brazil) or Turkish; of the translation models, PLaMo 3 Translate 2B takes about 1.8 GB (about 3.8 GB only while it is being imported), and Qwen3.5 4B, used for Portuguese (Brazil) and Turkish, about 3.3 GB; only one of the two is installed, whichever your target language needs).
-  On a computer with an NVIDIA GPU, PyTorch's GPU build needs about 3.7 GB more (and, during the installation only, about 2.6 GB more again)
-* 16 GB of RAM recommended (measured: TASlation itself used up to about 2.5 GB, and Ollama, which does the translating, up to about 2 GB with a GPU and about 4 GB without one. Those are the figures with Ollama's cache switched off (TASlation sets it so for the Ollama it starts). With the cache, Ollama used up to about 10 GB with a GPU and about 7.4 GB without. When you close TASlation, the Ollama it started stops too, and that RAM is free again. It has not been tried on a computer with 8 GB)
-* An NVIDIA GPU (6 GB of memory) recommended. Measured: the translation model used about 1.9 GB and the model that erases lettering on the art about 0.5 GB, besides what Windows and your other programs use. On a 4 GB GPU not everything fits with the default settings: TASlation says so as it starts, and runs what does not fit on the processor (the models that read the text first, the translation model last), which is slower. It also runs without a GPU (translation is then about 4 times slower). AMD and Intel GPUs are not used (it runs on the CPU).
+* A screen of 1920×1080 or larger recommended. A smaller screen, or a 16:10 one, works too: where the room beside the page is short, the panes get narrower (docs/MANUAL.md, "The side panes").
+  Where even that leaves no room (a two-page spread at full screen on a 16:10 screen at 200 % display scale, for example), "Open the menu" opens the menu: its key is shown in Tools > "Shortcut keys..." (Ctrl+F2 unless you changed it)
+* About 4.6 GB of free disk space (about 5.5 GB when you translate into Portuguese (Brazil) or Turkish). Of it, the translation model takes about 1.8 GB (PLaMo 3 Translate 2B) or, for Portuguese (Brazil) and Turkish, about 2.7 GB (Qwen3.5 4B); only one of the two is installed, whichever your target language needs. The translation program takes about 0.1 GB.
+  On a computer with an NVIDIA GPU, PyTorch's GPU build needs about 3.7 GB more and the translation program's CUDA build about 0.7 GB more (and, during the installation only, up to about 3.3 GB more again for their downloads)
+* 16 GB of RAM recommended (measured with TASlation 1.x, whose server ran the same translation program: TASlation itself used up to about 2.5 GB, and the translation program up to about 2 GB with a GPU and about 4 GB without one. When you close TASlation, the translation program stops too, and that RAM is free again. It has not been tried on a computer with 8 GB)
+* An NVIDIA GPU (6 GB of memory) recommended, with the current NVIDIA graphics driver (confirmed with 621.47 of December 2026; with an older one, translation runs on the processor until the driver is updated). Measured: the translation model used about 1.9 GB and the model that erases lettering on the art about 0.5 GB, besides what Windows and your other programs use. On a 4 GB GPU everything goes on the GPU but the third OCR reader, without asking. On a GPU with less memory not everything fits: TASlation says so as it starts, and runs what does not fit on the processor (the models that read the text first, the translation model last), which is slower. It also runs without a GPU (a screen of two pages then takes about 3.5 times as long).
+  With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver, and reading the page (the OCR and the erasing) runs on the processor. The project has not measured this on such hardware. With "Translate on" in Tools > "System..." set to "The processor", translation stays on the processor
 * A viewer that shows the book (an app or a browser)
 
 | Step | With a GPU | Without a GPU |
@@ -28,10 +30,11 @@ The computer used for the measurements has an Intel Core i7-9700F (8 cores), 48 
 2. Double-click `install.cmd`. If a warning appears, go on with "More info" → "Run anyway".
 3. First it asks for the language to translate into (a number or the English name; Enter takes the language shown). This language decides the translation model.
    Next it asks, once only, for your agreement to the terms of use of the three OCR models (about 700 MB in all) (non-commercial only, CC BY-NC-SA 4.0). TASlation cannot read pages without these models,
-   so if you do not agree, it does not install. If the target language is neither Portuguese (Brazil) nor Turkish, it also asks for your agreement to the licence (the PLaMo Community License) of the translation model PLaMo 3 Translate 2B (about 1.8 GB), and if you do not agree, it does not install either (those two languages use Qwen3.5 4B, about 3.3 GB, whose licence needs no agreement).
+   so if you do not agree, it does not install. If the target language is neither Portuguese (Brazil) nor Turkish, it also asks for your agreement to the licence (the PLaMo Community License) of the translation model PLaMo 3 Translate 2B (about 1.8 GB), and if you do not agree, it does not install either (those two languages use Qwen3.5 4B, about 2.7 GB, whose licence needs no agreement).
    The main points of PLaMo's licence (as revised on November 9, 2026): free for non-commercial use with no registration, 18 or older or a guardian's consent, the rights needed for what goes in and what comes out are yours to secure, and what you must say when you give a translation to someone or make it public (`docs/THIRD_PARTY.md`; TASlation asks you not to publish translations). If you answer the remaining questions with Enter, this computer gets everything it needs.
-   When Python, Ollama or the translation model is missing and you answer No to the question whether to install it, TASlation could not run or could not translate, so the installation also stops then and there, with nothing installed. Running `install.cmd` again asks again.
-   If you answer Y to the questions whether to install Python and Ollama, you also agree to the terms of use shown by winget (Windows' package manager), which installs them (so that winget does not ask you partway through).
+   When Python or the translation model is missing and you answer No to the question whether to install it, TASlation could not run or could not translate, so the installation also stops then and there, with nothing installed. Running `install.cmd` again asks again.
+   If you answer Y to the question whether to install Python, you also agree to the terms of use shown by winget (Windows' package manager), which installs it (so that winget does not ask you partway through).
+   The translation program needs no question: it is downloaded in the build for this computer (below), and the installer says which.
    It also asks whether to install the two models that find and erase lettering on the drawing (a layout model, about 170 MB, and an inpainting model, LaMa, about 200 MB).
    On a computer with an NVIDIA GPU, Enter installs them ([Y/n]; TASlation uses both on the GPU by default),
    and on a computer without a GPU, Enter does not ([y/N]; on such a computer they are models not used by default). A run without a console, and `-Yes`, do not install them on either kind of computer.
@@ -49,69 +52,48 @@ and as the CPU build (about 0.13 GB) on a computer without one. Whether there is
 The sizes of the downloads are shown during the questions, before any download starts. The GPU build needs NVIDIA driver 528.33 or later (580 or later for the RTX 50 series and the like);
 with an older driver, it says so and installs the CPU build (update the driver and run install.cmd again to get the GPU build). After installing the GPU build, it checks it by computing once on the GPU,
 and if it did not run on the GPU, it says so in one line, installs the CPU build and goes on with the installation. When the GPU build could not be downloaded in three attempts, the installation stops, as for any other download
-(a CPU build already installed stays as it is). AMD and Intel GPUs are not counted as GPUs.
+(a CPU build already installed stays as it is). PyTorch's GPU build runs on NVIDIA's GPUs only: with a GPU of another maker, PyTorch's CPU build is installed (the translation program still translates on that GPU, below).
 A GPU build already installed is left as it is. On a computer where a version before this one installed the CPU build, running install.cmd again replaces it with the GPU build (`update.cmd` does not replace it).
 
-Ollama runs only while TASlation uses it. An Ollama you started yourself is left running.
+The translation program is llama.cpp's server (`llama-server.exe`, MIT licence). The installer downloads it without a question from the llama.cpp release that `engine-pin.json` in this folder names,
+checks every file against the size and SHA-256 written there before anything is unpacked, and puts it into the folder `engine`.
+It comes in one of three builds, chosen by what the computer has; the installer says in one line which, and why:
 
-* When the installer installs Ollama, it keeps it from starting with Windows, and leaves nothing of Ollama running after the installation.
-  Ollama's app sets itself to start with Windows when it first starts; the installer removes that, and writes so into `.ollama-by-install` in this folder.
-  TASlation starts Ollama when it translates and stops it when it ends. To use Ollama yourself, start it from the Start menu.
-* An Ollama that was there before is left as it was, running or not. When it starts with Windows, the installer asks once whether to stop that
-  (the default is "No"; `-Yes` never answers it). After a "Yes" it writes what it removed into `.ollama-autostart-by-install`, and `uninstall.cmd` puts it back.
-  The Ollama running now keeps running until you quit it or sign out.
-* When it puts the translation model into Ollama and Ollama is not running, the installer starts `ollama serve` in a hidden window (never Ollama's app),
-  and stops it before its final check.
+| Build | For | Download | On disk |
+|---|---|---|---|
+| CUDA (with NVIDIA's CUDA runtime) | a computer with an NVIDIA GPU (as `nvidia-smi` says; also beside a GPU of another maker) | about 0.66 GB | about 0.8 GB |
+| Vulkan | a computer with a GPU of another maker (AMD, Intel, ...), with that maker's driver | about 0.04 GB | about 0.11 GB |
+| CPU | any other computer | about 0.03 GB | about 0.06 GB |
 
-There are two settings for Ollama. TASlation gives both to the Ollama it starts, so the installer sets nothing for this Windows user for them.
-For an Ollama that was there before, the installer makes both without asking. Each is made only when its environment variable is not set yet, neither for this Windows user nor in the window running the installation,
-and Ollama is restarted once afterwards. A value that is already there is left as it is. Only when the restarted server answers does it say "ok"; otherwise it warns
-and tells you to start Ollama from the Start menu or restart the PC (the settings are saved and apply from its next start).
+The downloads are deleted once unpacked. Of the programs the release comes with, only `llama-server.exe` is kept, with the libraries it needs and the release's licence files.
+Which build is installed, and whether it is the release this version of TASlation expects, is shown under "Translation program" in Tools > "System..." (docs/MANUAL.md, "Settings").
+A computer whose GPU changes gets the build for it when install.cmd runs again.
 
-* The environment variable `LLAMA_ARG_CACHE_RAM=0`. Without it, Ollama uses up to 8 GB of RAM
-  for a cache of earlier requests. In TASlation's measurements that cache made translation faster only without a GPU, by about 8 %
-  (while Ollama then used about 3.3 GB more RAM). When the installer sets it for this user, it applies to the Ollama this user runs, and to any other
-  program of this user that reads llama.cpp's `LLAMA_ARG_*` environment variables.
-* If the NVIDIA GPU has 6 GB of memory or less, it also sets `OLLAMA_KV_CACHE_TYPE=q8_0`. Ollama then uses less GPU memory, so the translation model fits on the GPU more easily.
+TASlation starts the translation program itself and stops it when it ends, and also after 5 minutes without a translation (`translator_keep_alive` in `taslation.toml`); the next page starts it again.
+It listens only on this computer (127.0.0.1), on a port chosen anew at each start, and answers only TASlation, which gives it a key made anew at each start. It is started offline, so that it fetches nothing.
+The installer sets nothing for your Windows user for it, and nothing starts with Windows.
 
-`uninstall.cmd` removes each value the installer set if it still has that value. To undo one by hand, search the Start menu for "environment variables",
-open "Edit environment variables for your account", delete the variable and restart Ollama.
+The translation program gets what suits the computer, without a setting:
 
-The Ollama TASlation starts also gets the full window cache: `LLAMA_ARG_SWA_FULL=1`, and `LLAMA_ARG_CACHE_RAM=256` instead of `0`
-(the setting `ollama_window_cache` in `taslation.toml`). As above, a variable that is already set
-(in TASlation's environment, or kept by Windows for this user or this computer) is passed on as it is.
-With it, llama.cpp keeps the cache of the translation model's whole window, so that each request goes on from the one before instead of computing its whole prompt again,
-and keeps 256 MB of earlier requests in RAM. `"auto"` (the default) and `"on"` use it, `"off"` does not.
-The check of the GPU's memory as TASlation starts counts the translation model with the window cache (docs/MANUAL.md, "What runs on the GPU"):
-on a 6 GB GPU with the default settings everything goes on the GPU, about 1.8 GB of it left at the peak; on a 4 GB GPU it asks at every start.
-The report (File > "Copy a report") says in its `server` line whether the Ollama TASlation started has it.
+* the full-size cache of the translation model's window, so that each request goes on from the one before instead of computing its whole prompt again (with PLaMo 3 Translate 2B, measured on 2026-12-01: about 50 ms instead of 750 ms a request), and 256 MB of RAM for earlier requests. `translator_window_cache = "off"` in `taslation.toml` turns both off;
+* on a GPU of 6 GB or less, and with the Vulkan build on any GPU, a smaller cache of the model's context (`q8_0`), so that the translation model fits on the GPU more easily.
 
-For an Ollama you run yourself, neither the installer nor TASlation sets these two variables. To use the window cache there,
-set `LLAMA_ARG_SWA_FULL=1` and `LLAMA_ARG_CACHE_RAM=256` for your account as above and restart Ollama; they apply to every model that Ollama runs.
-What TASlation measured with its translation model (PLaMo 3 Translate 2B, the 214 pages of the OpenMantra dataset, Ollama 0.40.16, an NVIDIA GPU with 6 GB;
-docs/OFFLINE_VERIFICATION.md, "The full-size window cache"):
-
-| | Without (`LLAMA_ARG_CACHE_RAM=0`) | With (`LLAMA_ARG_SWA_FULL=1`, `LLAMA_ARG_CACHE_RAM=256`) |
-|---|---|---|
-| Translating all 214 pages in one pass (as the whole-book run of earlier versions did) | 401 s | 296 s |
-| Translating page by page | 412 s | 299 s |
-| Without a GPU, per line | 1.28 s | 0.98 s |
-| GPU memory of the loaded model, `OLLAMA_KV_CACHE_TYPE=q8_0` | 1,933 MB | 2,065 MB |
-| GPU memory of the loaded model, Ollama's default KV cache (f16) | 2,009 MB | 2,229 MB |
-| RAM of the model's server at its peak (all pages in one pass) | 2.0 GB | 0.9 GB |
-
-The translations scored the same (chrF 41.18 and 40.99 for all pages in one pass; the difference is within what one run to the next varies).
-For a model with windowed layers and a long context, the full window cache can take much more GPU memory than it does here.
+The check of the GPU's memory as TASlation starts counts the translation model with that cache (docs/MANUAL.md, "What runs on the GPU"):
+on a 6 GB GPU with the default settings everything goes on the GPU, about 1.9 GB of it left at the peak; on a 4 GB GPU everything but the third OCR reader goes on the GPU, without asking.
+The report (File > "Copy a report") says in its `server` line what the translation program got.
 
 When a download fails, it is tried again after 15 seconds, three times in all (it says what failed, which attempt it was and how long it waits).
 When all three fail, the installation stops. When the publisher's server refused a download or no longer has the file
 (HTTP 401, 403, 404, 410), trying again will not help, so it stops at once and tells you to update TASlation (download its newest copy and run `update.cmd`)
 or to see the project's issues page. What a stop means is under "If the installation stops" below.
 
-When the installation gets to its end but TASlation cannot translate yet (the final check found something missing, or Ollama could not be installed because there is no winget),
+When the installation gets to its end but TASlation cannot translate yet (the final check found something missing, or the translation program did not start),
 its last line says so, and what to do. Any warnings are listed before it.
+The final check starts the translation program once and stops it again. When the program could not use the GPU, the installation says so, with the reason:
+TASlation then translates on the processor, which is slower, and a graphics driver too old for the build is the usual cause (NVIDIA's for the CUDA build, the GPU maker's for the Vulkan build).
+Update that driver, then run install.cmd again to check.
 
-The network is used during the installation: Python, Ollama and the translation model are downloaded, with your agreement, if they are missing.
+The network is used during the installation: Python and the translation model are downloaded with your agreement if they are missing, and the translation program, the Python packages and the models that read the page are downloaded as the installation needs them.
 After that, TASlation connects to nothing outside this computer, except to download a translation model when you agree to it (TASlation offers this when the language you translate into needs a model that is not installed),
 and to look for a new version only if you turn that on or choose Help > "Check for updates..." (then `check_update.py`, a program of its own, asks GitHub; see "Updating" below).
 
@@ -174,7 +156,7 @@ The Start-menu shortcut stays only if TASlation starts as it is now. Running `up
 
 The installation after an update uses the PyTorch already installed, as it is. When the CPU build is installed although there is an NVIDIA GPU (installed by a version before this one),
 it does not start a download of about 2.6 GB without asking; it says so instead. To get the GPU build, run `install.cmd`.
-The installation after an update also makes the Ollama settings above (so an Ollama that was there before gets `LLAMA_ARG_CACHE_RAM` too, on a computer installed with a version before this one).
+When the new version names another release of the translation program, the installation after the update downloads it, and the one it replaces is kept in `.previous\engine`.
 
 `taslation.toml`, `.venv`, `models` and the data folder (`~/.taslation`) stay as they are. The program folder `taslation\` gets the same contents as the new version
 (files that are not in the new version are deleted); no other file is deleted.
@@ -186,18 +168,45 @@ You can also check the current version and its date under Help > "About TASlatio
 To copy by hand, close TASlation, copy the **contents** of the `taslation-main` folder in the ZIP into the folder that holds `install.cmd`
 (do not copy the folder itself; when asked, choose "Replace"), and run `install.cmd`.
 
+### Updating from TASlation 1.x
+
+TASlation 1.x translated through Ollama; 2.0.0 has a translation program of its own and does not use Ollama.
+The update from 1.x ("Update now" in 1.x, or its `update.cmd`) moves the installation over once, and this cannot be undone: a TASlation updated to 2.0.0 or later never goes back to 1.x.
+Before anything is changed, it says what the move removes and what it downloads for this computer (the translation program in its build and the translation model, with their sizes),
+and asks "Update this installation of TASlation 1.x to 2.0.0?". Enter is No, and only a person answers it: `-Yes`, and a run without a console, count as No.
+After a No, nothing is changed: the run stops (exit code 3), and the files of 1.x that the update had already copied over are put back, so that 1.x is as it was. Running `update.cmd` again asks again.
+A stop for another reason before the downloads begin (too little disk space, for example) puts the files of 1.x back too.
+
+After a Yes, once the new translation program and translation model are in place:
+
+* TASlation's own translation models are removed from Ollama (PLaMo, and the models 1.x's record says it installed). Your other models stay. When Ollama is not running, it is started for that in a hidden window and stopped again.
+* The environment variables 1.x set for your Windows user (`LLAMA_ARG_CACHE_RAM=0`, and `OLLAMA_KV_CACHE_TYPE=q8_0` on a GPU of 6 GB or less) are cleared if they still have that value. A value you set yourself stays.
+* An Ollama that 1.x's installer installed for TASlation (the file `.ollama-by-install` in the TASlation folder says so) is uninstalled with winget.
+* An Ollama that was there before is asked about once ("Uninstall Ollama too?"; the default is No, and `-Yes` never answers it). Its uninstaller may also delete the models in Ollama's model folder.
+  After a No, the file `.ollama-kept-by-install` says so, and the question does not come again. An Ollama that stays starts with Windows again if 1.x's installer had stopped that.
+* Ollama's model folder (`~/.ollama`) is never deleted by the installer.
+* The files of 1.x kept in `.previous` are deleted.
+
+When the run stops after the downloads have begun, the new version's files stay copied over those of 1.x, which `update.cmd -Back` does not put back (its last lines say so).
+Run `update.cmd` again with the same ZIP, and it goes on from there.
+
+The settings of 1.x in `taslation.toml` keep working under their new names (docs/MANUAL.md, "Settings"): each `ollama_*` setting is read as the `translator_*` one of the same name (`ollama_num_gpu` as `translator_device`).
+`ollama_url`, `ollama_host` and `ollama_port` are no longer used.
+
 ### Going back to the earlier version
 
 `update.cmd` keeps the program files it replaces or deletes in the folder `.previous` in the TASlation folder, with a note of their version and of the files the update added.
 It keeps only the version just before: the next update replaces it, and an update to the same version leaves it as it is.
 To go back, close TASlation and run `update.cmd -Back` in a Command Prompt (the end of an update prints the line to use).
-It puts the kept files back and deletes the files the update added. What the newer version's installation put into `.venv` stays; if TASlation does not start, run `install.cmd`.
+It puts the kept files back, and the translation program kept in `.previous\engine` when the installation after the update had replaced it, and deletes the files the update added.
+What the newer version's installation put into `.venv` stays; if TASlation does not start, run `install.cmd`.
+A version below 2.0.0 is never put back over 2.0.0 or later: `update.cmd -Back` then says why and changes nothing ("Updating from TASlation 1.x" above).
 `uninstall.cmd` removes `.previous` too. In a git clone, `update.cmd` neither updates nor goes back, and says to use git.
 
 ## Uninstalling
 
 Double-click `uninstall.cmd`: it shows a list of what will be removed and asks you to confirm (the default is "No"). It also asks, then and there, whether to delete data such as the translation cache (the default is to keep it).
-It removes the Ollama environment variables the installer set (`LLAMA_ARG_CACHE_RAM`, `OLLAMA_KV_CACHE_TYPE`) if they still have that value. A value you have set again yourself stays. An Ollama that is running keeps the old settings until it restarts.
-An Ollama that TASlation started and left running is stopped (not while another program has a model loaded in it). To remove Ollama's models when Ollama is not running, it starts `ollama serve` in a hidden window and stops it when done.
-When Ollama is kept, an Ollama you stopped from starting with Windows with a "Yes" during the installation starts with Windows again, as before.
-An Ollama installed for TASlation is left not starting with Windows, and it tells you how to change that. Finally, delete the folder.
+It removes the program files (`.venv`), the translation program (`engine`, with its licence files), the models (`models`: the OCR models, the page models, the fonts and the translation model), `.previous` and the Start-menu shortcut.
+A translation program TASlation left running is stopped (not while a TASlation still uses it). Python stays (when the installer installed it, the last lines say how to remove it), and so does pip's download cache.
+Ollama and its models are never removed by `uninstall.cmd`. On a computer where they are still there from TASlation 1.x, its last lines say what is left and how to remove it.
+For an installation of 1.x that the installation of 2.0.0 never ran over, it also clears the environment variables 1.x set if they still have that value, and an Ollama whose start with Windows 1.x's installer had stopped starts with Windows again. Finally, delete the folder.

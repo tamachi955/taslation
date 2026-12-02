@@ -31,7 +31,7 @@ The pages in the picture above are from the [OpenMantra dataset](https://github.
 * **Accurate translation**: the text is read by three OCR models, and where their readings differ, the one closest to the other two is taken. Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under lettering on the drawing, the inpainting model LaMa fills the drawing in). The translation is made by PLaMo 3 Translate 2B, a model built for translation, which is given the pages before as context and your list of names and terms. Where a translation does not fit a tall, narrow bubble across, its line is turned a quarter and set down the bubble; the translation is never shortened to fit. Hand-lettered sound effects the program recognises are lettered as sound effects.
 * **Tools for editing a translation**: TASlation starts in editing, where you correct the page right over the viewer (check "Reader mode" when you only read): a click selects a region, a drag moves or resizes it, a double click opens its editor, Delete removes it, and the pointer resting on it shows the original; add regions; change their reading order; rewrite a translation; choose its font, bold and italic; keep a list of names and terms (the series sheet); find and replace. Edit → "Undo" (Ctrl+Z) takes back a change.
 * **Free**: the author makes no profit from this program. It is free, with no advertising, no donations and no paid version.
-* **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. It runs without a GPU too, and translating then takes about 4 times as long.
+* **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. It runs without a GPU too; a screen of two pages then takes about 3.5 times as long.
 
 ## What it does not do
 
@@ -54,6 +54,8 @@ The questions (the language to translate into, agreeing to the models' licences 
 
 In the left pane, choose Help → "Check for updates..." and press "Update now". Or download the new ZIP, close TASlation, and double-click `update.cmd`. A TASlation of version 0.8.1 or earlier is updated with the ZIP once.
 
+An update from TASlation 1.x to 2.0.0 or later cannot be undone. It removes TASlation's models from Ollama, which 2.0.0 no longer uses, so it asks once before anything is changed.
+
 ### Uninstalling
 
 Double-click `uninstall.cmd`, and delete the folder when it has finished.
@@ -65,15 +67,19 @@ Double-click `uninstall.cmd`, and delete the folder when it has finished.
 | OS | Windows 10 / 11 (64-bit) |
 | GPU | An NVIDIA GPU (6 GB of memory) recommended. It runs without one |
 | Graphics driver | With an NVIDIA GPU, the current NVIDIA driver (confirmed with 621.47 of December 2026). With an older one, translation runs on the processor until the driver is updated |
-| Screen | 1920×1080 or larger, 16:9 or wider (the panes need some margin beside the page) |
+| Screen | 1920×1080 or larger recommended. A smaller screen, or a 16:10 one, works too: the panes beside the page get narrower where there is little room |
 | RAM | 16 GB recommended |
-| Free disk space | About 7.5 GB (the translation model, about 1.8 GB, included). On a computer with an NVIDIA GPU, about 3.7 GB more |
+| Free disk space | About 4.6 GB (the translation model, about 1.8 GB, included). On a computer with an NVIDIA GPU, about 4.5 GB more |
 | Network | Used only when installing and updating |
 | Viewer | An app or a browser that shows the book |
 
 The translation program TASlation starts answers only to TASlation, on this computer, and is stopped when TASlation closes.
 
-Translating into Portuguese (Brazil) or Turkish uses another translation model (about 3.3 GB), and then about 9.0 GB of free disk space is needed.
+With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver; reading the page (the OCR and the erasing) runs on the processor. The project has not measured this on such hardware. With "Translate on" in Tools → "System..." set to "The processor", translation stays on the processor.
+
+Where even narrower panes leave no room (a two-page spread at full screen on a 16:10 screen at 200 % display scale, for example), "Open the menu" opens the menu: its key is shown in Tools → "Shortcut keys..." (Ctrl+F2 unless you changed it).
+
+Translating into Portuguese (Brazil) or Turkish uses another translation model (about 2.7 GB), and then about 5.5 GB of free disk space is needed.
 
 | Step | With a GPU | Without a GPU |
 |---|---|---|
@@ -91,6 +97,6 @@ Measured on an Intel Core i7-9700F with 48 GB of RAM and a GeForce GTX 1660 Ti (
 
 ## Licence
 
-TASlation's code is under the MIT licence (`LICENSE`). The projects and models it uses, and their licences, are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). The weights of the three OCR models are under CC BY-NC-SA 4.0, and each person agrees to them and fetches them when installing.
+TASlation's code is under the MIT licence (`LICENSE`). The projects and models it uses, and their licences, are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). The weights of the three OCR models are under CC BY-NC-SA 4.0, and each person agrees to them and fetches them when installing. The translation program is llama.cpp's server (MIT licence), which the installer downloads from llama.cpp's official releases.
 
 Built with PLaMo: translation uses PLaMo 3 Translate 2B by Preferred Networks (PLaMo Community License, revised November 9, 2026). Portuguese (Brazil) and Turkish use Qwen3.5 4B (Apache-2.0).

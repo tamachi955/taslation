@@ -6,7 +6,46 @@ What changed for someone who uses TASlation, newest first. The version is under 
 ## 2.0.0 - UNRELEASED
 
 TASlation has no window of its own any more. The translations lie over the page in your viewer, and two panes beside
-the page hold the controls and what TASlation has to say.
+the page hold the controls and what TASlation has to say. It translates with a program of its own and no longer uses
+Ollama.
+
+Updating from 1.x cannot be undone. The update removes TASlation's models from Ollama (your other models stay), and
+Ollama itself when TASlation's installer had installed it; an Ollama that was there before is removed only if you say
+yes. `update.cmd -Back` does not go back to 1.x afterwards. Before anything is changed, the update says what it
+removes and what it downloads for this computer, with the sizes, and asks once (Enter is no); a no leaves 1.x as it
+was.
+
+The translation program
+
+* TASlation starts its own translation program, llama.cpp's server, when it translates, and stops it when it closes.
+  There is no separate server to install, start or keep running.
+* The installer downloads it from llama.cpp's official release that `engine-pin.json` names, checks every file
+  against its size and SHA-256, and installs the build for this computer: CUDA with an NVIDIA GPU (about 0.66 GB to
+  download), Vulkan with a GPU of another maker (about 0.04 GB), the CPU build otherwise (about 0.03 GB). It says
+  which, and why, in one line.
+* The translation model is a plain file under `models\translators`: PLaMo 3 Translate 2B (1.8 GB), or Qwen3.5 4B for
+  Portuguese (Brazil) and Turkish (2.7 GB). Without Ollama's program, TASlation takes about 3 GB less disk space
+  (about 2 GB less on a computer with an NVIDIA GPU).
+* The program listens on this computer only, on a port chosen at each start, and answers only requests that carry a
+  key made anew at each start. TASlation starts it offline and passes it its settings: nothing is set for your
+  Windows user and nothing starts with Windows.
+* With an NVIDIA GPU it needs a current graphics driver (confirmed with 621.47 of December 2026); with an older one
+  translation runs on the processor until the driver is updated. With a GPU of another maker, translation runs on
+  that GPU through Vulkan with the maker's current driver, and reading the page stays on the processor (not measured
+  on such hardware by the project).
+* Translation on the GPU is as fast as before. The check of the GPU's memory at the start counts the translation
+  model at what it takes in the new program: a 4 GB card now holds every part but the third OCR reader without
+  asking.
+* `taslation doctor` names the translation program and the translation model, starts the program as a page would,
+  and says whether it answers on the GPU or on the processor and, when the GPU could not be used, why and what to do.
+* The settings are renamed: `translator_model`, `translator_timeout`, `translator_temperature`, `translator_num_ctx`,
+  `translator_keep_alive`, `translator_window_cache`, and `translator_device` in place of `ollama_num_gpu` (empty:
+  as the check at the start decides; "cpu": the processor; the model runs wholly on one or the other). A settings
+  file with the `ollama_*` names is still read: `ollama_num_gpu = "0"` as "cpu", any other number as empty, and an
+  `ollama_model` naming a model of your own as "auto". New: `engine_path`. `ollama_url`, `ollama_host` and
+  `ollama_port` are gone, and so is `--ollama-url` on the command line.
+* `uninstall.cmd` removes the translation program with the rest. It never removes Ollama or a model in it: its last
+  lines say what is left there and how to remove it.
 
 Reading
 
@@ -90,12 +129,21 @@ Speed
   filled the quick way, not by the inpainting model, and large lettering on a colour picture that was read with
   little confidence (a cover's title) is left as drawn.
 
-Network
+The graphics driver and the System page
 
-* The translation server TASlation starts (Ollama) is told not to use its cloud features (`OLLAMA_NO_CLOUD=1`).
-  Without that, Ollama 0.40 asks ollama.com for two lists at every start and again about every four hours; 1.0.1 and
-  earlier started it so. A model download is the one time a server of TASlation's runs without the setting. An
-  Ollama you started yourself is used as it is.
+* When the graphics driver is too old for the translation program's GPU build, a dialog says so at the start that
+  finds it, with the driver's version and how to update it. "Continue on the processor" goes on with translation on
+  the processor for that session; "Quit" closes TASlation.
+* Tools > "System..." has a group "Translation program": whether it is installed, its release and build against the
+  one this version expects, the graphics card, the graphics driver, the GPU support, and where it translates this
+  session and why. Its one choice, "Translate on" ("Automatic" or "The processor"), takes effect from the next start.
+
+Side panes
+
+* Where the room beside the page is narrower than a pane, the pane gets narrower instead of hiding: the left pane's
+  words are cut with "..." (resting the pointer on the row shows them whole), the right pane's lines wrap. Where even
+  that leaves no room, a note says once a session which key opens the menu, and the right pane's setup lines come in
+  a small dialog of their own.
 
 Menus and keys
 
@@ -118,10 +166,20 @@ Menus and keys
 Settings
 
 * The System page lists each stage of a page (finding the lettering, reading it, translating, erasing and
-  lettering) with where it runs and which model does it. Below the list are two choices only: start without asking
-  when the GPU's memory is short, and the daily update check.
-* Out of the dialog, still in `taslation.toml`: `ollama_num_gpu`, `load_model_at_start`, `ocr_runs_on`,
-  `ollama_window_cache`, `detect_model`, `art_erase`. The seconds each stage took are in "Copy a report".
+  lettering) with where it runs and which model does it, then the translation program with "Translate on". Below are
+  two more choices: start without asking when the GPU's memory is short, and the daily update check.
+* Out of the dialog, still in `taslation.toml`: `load_model_at_start`, `ocr_runs_on`, `translator_window_cache`,
+  `detect_model`, `art_erase`, and `translator_device = "gpu"`. The seconds each stage took are in "Copy a report".
+
+Fixes
+
+* The installer spoke English on every computer (since 0.1.0); it now follows Windows' display language (Japanese
+  where Windows shows Japanese).
+* Where Windows' WMI does not answer, a console window no longer flashes up at each start.
+* The left pane's note about the menu key goes by itself once the pane is back, and neither that note nor the setup's
+  dialog lies over the other pane.
+* The right pane's setup lines were shown nowhere while that pane had no room; they now come in their own dialog
+  until it is back.
 
 Help
 
@@ -134,6 +192,7 @@ Removed
   on top", "Over the full-screen viewer" and its hot keys, TASlation's own full screen, "Move TASlation aside", the
   column of pages beside the page, the first-steps popup, the menubar (what still has a meaning is in the left pane's
   menus) and Help → "Keys...".
+* Ollama: TASlation no longer installs, starts or asks it, and a model of your own in it can no longer be chosen.
 * "Release the model now": to free the GPU for another program, quit TASlation.
 * Page keys: TASlation no longer passes a key on to the viewer, so "Page keys..." and the command `taslation keys`
   are gone.
@@ -144,7 +203,9 @@ Removed
 
 Documents
 
-* The README, the manual, the installation guide and the in-program help describe the one way of reading.
+* The README, the manual, the installation guide and the in-program help describe the one way of reading and the
+  translation program.
+* `docs/THIRD_PARTY.md` lists llama.cpp, and the NVIDIA CUDA runtime that its CUDA build brings.
 
 ## 1.0.1 - 2026-11-23
 

@@ -174,26 +174,28 @@ TASlation's taskbar button is wherever Windows shows it (with one taskbar, on th
 While you drag an edge or a corner of the viewer's window, the lettering and the panes hide and nothing is taken from the viewer. Once you let go, they come back at the new size: the panes a moment later, the lettering at once where the page was shown at that size before, else within a second or two.
 Snapping the window to half the screen, maximising it and restoring it work the same way.
 An open region editor stays where it is and goes on with its bubble at the new size; should it now lie over the bubble, it moves beside it.
-When the window becomes too narrow for the panes beside the page, they hide and the menus come from a click on TASlation's taskbar button ("The side panes"); make it wider and they come back.
+When the window becomes too narrow for the panes beside the page, they get narrower, then hide, and the menus come from a click on TASlation's taskbar button ("The side panes"); make it wider and they come back.
 
 ### Starting a book: the setup and the book's name
 
 Each page is translated when you open it (what "Auto-translate" and "Translate" do), with only the few pages just before it as context, and the pages you turn past go on being read and translated in the background ("Pages you turn past" above).
 
-When something translating needs is missing (Ollama not running, the model or the OCR models not installed),
+When something translating needs is missing (the translation program did not start, or the translation program, the model or the OCR models are not installed),
 the right pane says what is missing and how to fix it, and checks again every 10 seconds until it is fixed (with "View > Indicators" off, a small dialog says it).
+A translation program that is not installed is put in place by running `install.cmd` again; the line says so.
 
 **The buttons of the setup's lines.** A line gets a button when it is something TASlation can fix for you; the buttons are the first entries of "File" (and the small dialog's).
 
 | The line says | Button | Pressing it |
 |---|---|---|
-| The translation program (Ollama) is not running | Start translator again | Starts Ollama there and then, and checks the setup again |
+| The translation program did not start | Start translator again | Starts the translation program there and then, and checks the setup again |
 | The translation model the target language needs is not installed | Download model | Asks whether to download it, showing its size (it asks even if you answered "Not now" before) |
 | The viewer's window is minimised | Show viewer | Restores the viewer to its size (no key is pressed, and the focus does not move) |
 | The viewer stays black | Show viewer | Brings the viewer's window in front of the other windows. Click the book and reload it |
 
-If, at start, translation turns out to run on the processor (CPU) (judged by whether Ollama's log names a graphics card),
+When translation runs on the processor (CPU) in this session (there is no GPU the translation program can use, "Translate on" says "The processor", the GPU's memory is short, or the translation program could not use the graphics card),
 the right pane shows once roughly how many seconds a page takes to translate. Its "Close" in "File" removes it for the rest of that session.
+When the translation program could not use the graphics card because of the graphics driver, a dialog says so as well ("What runs on the GPU").
 
 When the viewer window's title gives the book no name, a small dialog asks for the book's name on its first page.
 At the start it comes as soon as the viewer is chosen and its page is seen, while the models are still loading; the page is read once they are there.
@@ -708,7 +710,7 @@ the letter next to theirs.
 taslation                      start TASlation over the viewer (the same as `taslation gui`)
 taslation gui --window "<title>"   start with the viewer chosen (Auto-translate on; --no-auto starts with it off)
 taslation windows              list the windows that can be captured
-taslation doctor               check the models, fonts, Ollama, the network guard, and whether each stage runs on the GPU or the CPU
+taslation doctor               check the models, fonts, the translation program, the network guard, and whether each stage runs on the GPU or the CPU
 taslation notice [--country CODE] [--reset]   show the legal notice of the start for a country (ISO code); --reset shows it again at the next start
 taslation cache export <book> --out FILE [--force] [--confirm]   export the book's translations, page information, series sheet and series' defaults to a file encrypted with your own passphrase (a backup for yourself, or for another computer of yours); --force overwrites an existing FILE
 taslation cache export --series NAME | --all --out FILE   every cached volume of a series in the target language, or every book, in one file
@@ -732,9 +734,9 @@ taslation audit page.png       run the processing and show every network connect
 taslation annotations list [--json]          list the books that have a notes file on this PC (pages, frames, memos, skipped pages, reading orders; no text is shown)
 ```
 
-Global options: `--model NAME` (the default is the setting `ollama_model = "auto"`: the target language decides the model; see "Choosing the model"), `--ollama-url http://127.0.0.1:11434`,
+Global options: `--model NAME` (the default is the setting `translator_model = "auto"`: the target language decides the model; see "Choosing the model"),
 `--margins L,T,R,B`, `--font path.ttf`, `--uppercase`, `--language German`,
-`--models-dir DIR`, `--config taslation.toml`.
+`--models-dir DIR`, `--config taslation.toml`. There is no `--ollama-url` any more: TASlation starts its own translation program, on an address that changes at each start.
 
 `gui` options of earlier versions that were for TASlation's own window (`--on-top`, `--full-screen`, `--reading`) are accepted and ignored
 (the log says so), so a shortcut or a script that still has them goes on working. There is no `keys` command any more: TASlation sends no key to the viewer.
@@ -747,24 +749,26 @@ and again when it is opened anew after it was closed.
 
 ### Choosing the model
 
-By default (`ollama_model = "auto"`), the target language decides the model.
+By default (`translator_model = "auto"`), the target language decides the model.
 
-| Target language | Model (Ollama name) | Download | Licence | How it translates |
+| Target language | Model (its name in TASlation) | Download | Licence | How it translates |
 |---|---|---|---|---|
 | Every language except Brazilian Portuguese and Turkish | PLaMo 3 Translate 2B (Preferred Networks; `taslation-plamo3-translate-2b`, Q4_K_M) | 1.8 GB | PLaMo Community License | One line at a time |
-| Brazilian Portuguese, Turkish | Qwen3.5 4B (`qwen3.5:4b`) | 3.3 GB | Apache-2.0 | About 30 lines at a time |
+| Brazilian Portuguese, Turkish | Qwen3.5 4B (`qwen3.5:4b`, Q4_K_M) | 2.7 GB | Apache-2.0 | About 30 lines at a time |
 
-PLaMo 3 Translate is a model made only for translation. TASlation builds its PFML3 prompt itself and sends it as it is to Ollama's `/api/generate`
-(the form the model's card recommends for production use; the model's own chat template is not used: the template in the earlier revision's file could not be told
-the target language through Ollama, and ended up translating back into Japanese, and the one in the current file builds the same prompt as TASlation). Each line is one request,
+Each model is one file, fetched from Hugging Face at a fixed revision, checked against its size and SHA-256, and kept in `models\translators`; the translation program serves it (docs/THIRD_PARTY.md says where each comes from).
+
+PLaMo 3 Translate is a model made only for translation. TASlation builds its PFML3 prompt itself and sends it as it is to the translation program's raw completion (`/completion`)
+(the form the model's card recommends for production use; the model's own chat template is not used). Each line is one request,
 which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too), and, as a glossary, the series sheet's renderings that appear in that line.
-The earlier lines grow from page to page and are cut back to the newest 20 only once they pass 60, so that each request's prompt begins with the one before it and Ollama does not compute that part again
+The earlier lines grow from page to page and are cut back to the newest 20 only once they pass 60, so that each request's prompt begins with the one before it and the translation program does not compute that part again
 (when they moved on by a page at every page, the first request of each page took about 1,050 ms instead of 142).
 A region's hint for the model goes into the reference information of that line alone: in a test with invented lines it was followed in 38 of 78 answers (17 without it) and spoilt none,
 but never for the register or for who is addressed, and hints that should change nothing changed the wording of 5 of 30 answers (docs/OFFLINE_VERIFICATION.md); the region editor says so.
 The context is 8192 tokens, and it takes about 1.9 GB of GPU memory. On OpenMantra (Japanese to English, whole books, three runs each with fixed seeds),
 its chrF was 5.9 higher than Qwen3.5 4B's (a bootstrap interval of roughly +4.7 to +7.2), and it was about twice as fast.
-It cannot write Brazilian Portuguese or Turkish (it answers in another language), so for these two only, Qwen3.5 4B translates, in the JSON chat format.
+It cannot write Brazilian Portuguese or Turkish (it answers in another language), so for these two only, Qwen3.5 4B translates, in the JSON chat format, through the translation program's chat completion with the model's own chat template.
+Its context is 16384 tokens (`translator_num_ctx`), its vision weights are not used, and thinking mode is turned off for every request.
 
 You only need to install the one your target language needs. install.cmd asks for the target language in its first question and fetches that language's model.
 Answer with a number from the list or with the English name (a language not in the list can also be chosen by name, if PLaMo or Qwen can write it). Enter means
@@ -772,67 +776,21 @@ the language last chosen in TASlation, otherwise the language that matches this 
 that is used without asking. If you choose a language other than the one shown, TASlation also starts with that language (it is written to `ui.json`).
 install.cmd's questions are shown in Japanese if Windows' display language is Japanese (the translations are in `installer-texts.json`, and other languages can be added;
 a language without a translation gets English).
-When you choose a language in the left pane that needs the other model, TASlation offers to download that model (showing its size) and to remove the one no longer needed.
-TASlation installs only one translation model at a time. For a model TASlation did not install (a `qwen3.5:4b` you had installed yourself, for example),
-it asks separately whether to remove it, and keeps it by default. The first time PLaMo is installed, it first asks for your agreement to its licence (the PLaMo Community License as revised on November 9, 2026;
+When you choose a language in the left pane that needs the other model, TASlation asks once whether to download that model (showing its size) and to remove the one no longer needed (showing the room it frees).
+TASlation installs only one translation model at a time, and every file in `models\translators` is its own. The first time PLaMo is installed, it first asks for your agreement to its licence (the PLaMo Community License as revised on November 9, 2026;
 the main points are in `docs/THIRD_PARTY.md`). A PLaMo installed after agreeing to the earlier text goes on working as it is; agreement to the revised text is asked the next time PLaMo is installed.
 When the publisher's server refused the download or no longer has the file, trying again will not help, so it tells you to update TASlation or to see the project's issues page.
 On the command line, `--language` asks the same, and `python setup_models.py --translator-for "Turkish"` installs it too.
-When `ollama_model` names a model of your own, nothing is offered.
 When PLaMo is not installed but Qwen is, it translates with Qwen meanwhile, and the right pane says so.
 When the model the target language needs is not installed and there is nothing to stand in for it, the right pane says that model is not installed. In both cases,
 "Download model" in "File" installs it there and then, without running install.cmd again.
-If `ollama_model` names another model, that model is used with the chat prompts (what follows is the record of such choices).
 
 Both models only translate. No further requests are made of the model, such as writing translation notes on the volume, reviewing translations, shortening translations that are too long,
 or offering alternatives (removed on 2026-11-06). Only lines returned in Japanese as they were, and lines left out, are asked again automatically.
+How Qwen3.5 4B, the default until November 2026, was chosen among other open models is recorded in docs/OFFLINE_VERIFICATION.md ("Lighter models compared" and "A knockout among the 4B models").
 
-What follows is the record of how Qwen3.5 4B, the default until November 2026, was chosen.
-
-The OCR models read the lettering, so what the language model sees is text. No pixels at all are sent to the language model. A text-only model will do. The vision weights of the models that take images (Gemma 4,
-Qwen 3.5/3.6, Ministral 3) are a small burden at 4B and a large one at 9B and above. Besides translation quality,
-translation needs a long context, support for a wide range of languages, and the ability to follow a glossary.
-
-The candidates are open, text-only models that run on an ordinary PC, chosen from
-[JP-TL-Bench](https://github.com/shisa-ai/jp-tl-bench), the only public benchmark that specialises in scoring Japanese-to-English translation (pairwise comparison by an LLM,
-an "LT" score from 0 to 10; the figures are for the JA→EN direction in [the paper](https://arxiv.org/abs/2601.00223)).
-
-| Model (Ollama name) | JA→EN LT | Download | Context | Licence |
-|---|---|---|---|---|
-| `qwen3:30b-a3b-instruct-2507-q4_K_M` (highest quality) | 9.77 | 19 GB | 256K | Apache-2.0 |
-| `hf.co/XpressAI/shisa-v2.1-unphi4-14b-GGUF:Q4_K_M` | 9.36 | ~9 GB | 16K | MIT |
-| `hf.co/XpressAI/shisa-v2.1-qwen3-8b-GGUF:Q4_K_M` | 9.02 | ~5 GB | 40K | Apache-2.0 |
-| `qwen3:8b` | 7.94 | 5.2 GB | 40K | Apache-2.0 |
-| `qwen3:4b-instruct-2507-q4_K_M` | not listed (the 4B base: 5.34) | 2.5 GB | 256K | Apache-2.0 |
-| **`qwen3.5:4b`** (the default for Brazilian Portuguese and Turkish) | not listed | 3.3 GB | 256K | Apache-2.0 |
-
-`qwen3.5:4b` won a knockout among 4B-class
-models on a real volume ("Lighter models compared" and "A knockout among the 4B models" in `docs/OFFLINE_VERIFICATION.md`).
-Translated the way the whole-book run of earlier versions translated, its translations are as close to the 30B's as those of the best build of Qwen3 4B (chrF 45.7 over 401 lines;
-Qwen3 4B 46.2 at Q6_K, 44.5 at Q4_K_M), it follows the series sheet about as well (39 of 45 checks; the 30B 41),
-and it is the fastest model among them. With Ollama's KV cache quantised (see "Installation"), it generates 60 tokens a second on a 6 GB
-GPU while keeping a 16K context, about four times as fast as the 30B on the same machine. Its vision weights are not used,
-and thinking mode is turned off for every request. In a blind evaluation with the 30B as judge,
-Qwen3 4B came out slightly below the 30B (of 162 lines, the 30B's translation was preferred for 89, Qwen3 4B's for 63).
-
-For the highest quality, use `qwen3:30b-a3b-instruct-2507-q4_K_M`. It is an MoE with 3B active parameters, and
-needs about 20 GB of RAM, but uses little GPU memory. On the development machine it generates 17 tokens a second with a short context,
-and 11 tokens a second with a 32K context. If you have RAM to spare, fetch it and set `ollama_model` and
-`ollama_num_ctx = 32768`. The other candidates fared as follows.
-
-* Shisa V2.1 8B (tuned for Japanese-English; other target languages are not intended) matches the 30B in quality, but it is a dense model,
-  so with a practical context it does not fit on a 6 GB card.
-* Hy-MT2 (`kaelri/hy-mt2`; translation only) is even faster at 1.8B but clearly worse,
-  and the 7B mixes up bubbles in long requests.
-* TranslateGemma 4B does not follow structured requests (one decent translation in 40 requests).
-* Index-Translate (`hf.co/IndexTeam/Index-Translate-2B-GGUF:Q4_K_M` and the 9B) lost too. The 2B leaves one line in eight untranslated,
-  and the 9B does not fit on a 6 GB card, is five times slower, and does not come close to the 30B.
-* The only model higher than these on JP-TL-Bench is `ministral-3:14b` (9.88), but it includes vision weights,
-  and needs a 12 GB GPU to be comfortable. Gemma 4, Qwen 3.5 and TranslateGemma are
-  not on JP-TL-Bench. On Nejumi 4, a general Japanese leaderboard, Qwen3.5-9B (0.749) is well above Gemma 4
-  E4B (0.669).
-
-Switch models with `--model NAME` or `ollama_model` in the settings file (`"auto"` goes back to the choice by target language).
+`translator_model` takes `"auto"` or the name in TASlation of one of the two models, which is then used whatever the target language (`--model NAME` does the same for one run; `"auto"` goes back to the choice by target language).
+A model of your own can no longer be chosen: the translation program serves only these two files. A settings file of 1.x whose `ollama_model` names another model is read as `"auto"`, and the log says so.
 
 ### Settings
 
@@ -897,10 +855,18 @@ Settings changed in the file take effect from the next start.
 TASlation's keys are not in these dialogs nor in the settings file: they are listed and changed in "Tools > Shortcut keys..." (see "Keys").
 
 "System" ("Tools > System...") lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
-For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and runs where Ollama loaded it,
-and when only part of it is in video memory, it shows something like "GPU and CPU (60 % on the GPU)" (when no model is loaded, it says "Not loaded now").
-For erasing, the paper fill runs on the CPU, and when the inpainting is used, LaMa erases the part on the drawing on the GPU (on the CPU with `art_erase = "lama"` and no GPU). Only NVIDIA GPUs with CUDA are counted as GPUs,
-and it neither loads a model nor starts Ollama to find out. "Look again" refreshes it. When the start was short of GPU memory, or a part failed on the GPU, a note under the list says so and what runs on the processor.
+For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and where the translation program serves it, all of it on the GPU or all of it on the processor
+(when the translation program is not running now, it says "Not loaded now").
+For erasing, the paper fill runs on the CPU, and when the inpainting is used, LaMa erases the part on the drawing on the GPU (on the CPU with `art_erase = "lama"` and no GPU). Only NVIDIA GPUs with CUDA are counted as GPUs in the list,
+and it neither loads a model nor starts the translation program to find out. "Look again" refreshes it. When the start was short of GPU memory, or a part failed on the GPU, a note under the list says so and what runs on the processor.
+
+Under the list, the group "Translation program" says, read from its files and nothing started for it:
+"Program" ("Installed", or "Missing": run `install.cmd` again); "Release", the release of llama.cpp installed with its build, against the one this version of TASlation expects ("installed b12894 (CUDA), expected b12894", say; a grey line under it when they differ);
+"Graphics card" (the NVIDIA GPU's name and memory, or "No NVIDIA GPU found"); "Graphics driver" (the NVIDIA driver's version); "GPU support" ("Present (CUDA 13)", say, "Present (Vulkan)" for the Vulkan build, or "Not installed" for the CPU build);
+and "This session": "On the GPU", "On the processor" with why (no NVIDIA GPU, as chosen in "Translate on", the GPU's memory too small, or "The graphics card could not be used:" with the translation program's reason and, where the driver is the matter, the advice to update it), or "Not started yet".
+With the Vulkan build, a line under the list says that the translation program uses the GPU through Vulkan, which is not limited to NVIDIA.
+Under the group, "Translate on" chooses where the translation program translates: "Automatic" (the default: on the GPU where TASlation can use it, else on the processor) or "The processor" (for a graphics card that translates more slowly than the processor, as a GPU built into the processor may).
+It takes effect from the next start of TASlation ("Save" says so). In the settings file it is `translator_device` (`""` or `"cpu"`); `"gpu"`, the file's alone, puts it on the GPU whatever the check at the start says, and the row then shows "The GPU (as the settings file says)".
 `taslation doctor` prints the same as "Where each stage runs:", with how many seconds a page each stage took, and the report has those seconds too ("Reporting a problem"). They are the average of the last 20 pages lettered, saved in `timings.json` in the state folder when TASlation quits (numbers only; nothing of the pages' content).
 Under the list, the box "When the GPU's memory is short at the start, start with part of the work on the processor without asking" (`gpu_short`) decides what a start does when its check finds the GPU's memory short ("What runs on the GPU", below).
 Off (the default), it says by how much and asks; on, it starts with what does not fit on the processor. It applies from the next start.
@@ -912,12 +878,14 @@ and `update.cmd` downloads the new version, updates and starts TASlation again (
 The time of the last look and the newest version it found are kept in `update-check.json` in the state folder (nothing else is written there). In a git clone there is no look at the start.
 
 The other settings of where the work runs are in the settings file alone (an earlier version had them on the System page; a file where it saved them loads and works as before). Like every setting in the file, they apply from the next start:
-`ollama_num_gpu` decides how much of the translation model Ollama puts on the GPU, for both translators (PLaMo and Qwen).
-Empty (the default) leaves it to Ollama, and the requests are exactly as before. `"0"` runs it on the processor only and leaves the GPU free (translating several times slower); a number up to 999 puts that many of the model's layers on the GPU and the rest on the processor.
-It is sent as the `num_gpu` option of Ollama's requests. With a number of layers set, a model split between the GPU and the processor is neither loaded again nor reported (it was asked for).
+`translator_device = "gpu"` puts the translation program on the GPU whatever the check at the start says (`""` and `"cpu"` are "Translate on", above); the translation program runs all of the model on the one or all of it on the other.
 `ocr_runs_on` chooses where the OCR readers run: `"auto"` (the default: the GPU when it has room), `"cpu"` (the processor) or `"gpu"` (see "What runs on the GPU", below); where they run, and why, is in the OCR row of "System" ("Tools > System...").
-`load_model_at_start` (on by default) loads the translation model at the start ("What runs on the GPU", below), and `ollama_window_cache` decides whether the Ollama TASlation starts keeps the cache of the translation model's whole window
-(`"auto"`, the default, or `"on"`: with it; `"off"`: without it; below). It applies from the next start of Ollama; the report's `server` line says whether the Ollama running now has it.
+`load_model_at_start` (on by default) starts the translation program with the translation model at the start ("What runs on the GPU", below), and `translator_window_cache` decides whether the translation program keeps the cache of the translation model's whole window
+(`"auto"`, the default, or `"on"`: with it; `"off"`: without it; below). The report's `server` line says whether the translation program running now has it.
+`engine_path` names another `llama-server.exe` to translate with (empty, the default: the one installed with TASlation, in the folder `engine`).
+The settings of 1.x are read under these names: `ollama_model`, `ollama_timeout`, `ollama_temperature`, `ollama_num_ctx`, `ollama_keep_alive` and `ollama_window_cache` as the `translator_*` setting of the same name,
+and `ollama_num_gpu` as `translator_device` (`"0"` as `"cpu"`, any other value as `""`). Where a file has both names, the new one counts; "Save" turns the line with the old name into a comment.
+`ollama_url`, `ollama_host` and `ollama_port` are no longer used: the translation program's address changes at each start.
 
 The settings file `taslation.toml` is looked for in this order: the one given with `--config`, `./taslation.toml` in the folder it was run from, and `taslation.toml` in the state folder (`~/.taslation`,
 or the place in the environment variable `TASLATION_STATE_DIR`); the first one found is read (with none, the defaults apply).
@@ -926,8 +894,8 @@ Put it in the state folder. `taslation doctor` shows which file was read.
 A `taslation.toml` placed in the working directory or in this folder is read (optional):
 
 ```toml
-ollama_model = "auto"        # "auto": PLaMo 3 Translate 2B, or Qwen3.5 4B for Brazilian Portuguese and Turkish; or a model of your own
-ollama_num_ctx = 16384       # the chat translator's context window; PLaMo has its own (8192)
+translator_model = "auto"    # "auto": PLaMo 3 Translate 2B, or Qwen3.5 4B for Brazilian Portuguese and Turkish; or "taslation-plamo3-translate-2b" / "qwen3.5:4b"
+translator_num_ctx = 16384   # the chat translator's context window; PLaMo has its own (8192)
 target_language = "English"
 uppercase = false            # scanlation-style capitals (Latin script only)
 size_emphasis = true         # the part the original letters larger is set larger in the translation too, where it is found there
@@ -941,11 +909,12 @@ erase_mode = "fill"          # "fill": the bubble's own paper, flat or along its
                              # "inpaint": the same way, inpainted; "classic": the erase before 2026-10-30, byte for byte
 art_erase = "auto"           # with "fill", lettering on the drawing is inpainted by LaMa once installed: "auto" only where PyTorch has a CUDA GPU (else as "off"), "lama" also on the CPU, "off"
 detect_model = "auto"        # the layout model first, the classical detectors add what it missed: "auto" (where art_erase runs), "on", "off" (the default of earlier versions)
-ollama_keep_alive = "5m"     # how long Ollama keeps the model after a request: "2h", "90s", seconds; "-1" never
-                             # unloads, "0" unloads after every request
-ollama_num_gpu = ""          # the model's layers on the GPU: "" Ollama decides, "0" the processor only, or a number
-load_model_at_start = true   # TASlation loads the translation model at start, beside the OCR models; false: the first line to translate does
-ollama_window_cache = "auto" # the Ollama TASlation starts: the cache of the model's whole window ("auto", "on"); "off": without it
+translator_keep_alive = "5m" # how long the translation program runs after a request: "2h", "90s", seconds; "-1" never
+                             # stops it, "0" stops it after every request
+translator_device = ""       # "" where the check at the start puts it, "cpu" the processor only, "gpu" the GPU whatever it says
+load_model_at_start = true   # TASlation starts the translation program at start, beside the OCR models; false: the first line to translate does
+translator_window_cache = "auto"  # the cache of the model's whole window ("auto", "on"); "off": without it
+engine_path = ""             # another llama-server.exe to translate with; "": the one in the folder engine
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
@@ -1041,9 +1010,9 @@ and the application never downloads them. Only `setup_models.py` downloads them.
 `setup_models.py` shows the progress of large files in percent and MB. When the connection breaks partway, it continues from where it broke, up to 3 times in the same run
 (when the server honours HTTP Range; if not, it starts that file again). For the OCR models, the page models
 and the fonts, a failure leaves the partial file (`.part`), and the next run fetches the rest. A file completed this way, too,
-is put in place only after the checksum of the whole file has been checked. PLaMo's files, on a failure or a cancellation, have their partial file deleted too
+is put in place only after the checksum of the whole file has been checked. The translation model's file, on a failure or a cancellation, has its partial file deleted too
 (because an installation from TASlation leaves nothing behind); only `install.cmd`, which tries a failed download 3 times and then stops, keeps it, so that its next attempt or run goes on from there. A file the server refused or no longer has (HTTP 401, 403, 404, 410) is not fetched again,
-and the script ends with exit code 5 (running it again would not help, so it tells you to update TASlation or to see the project's issues page). When winget installs Python and Ollama, your Y to the question is passed on to winget
+and the script ends with exit code 5 (running it again would not help, so it tells you to update TASlation or to see the project's issues page). When winget installs Python, your Y to the question is passed on to winget
 as agreement to its terms of use (`--accept-source-agreements --accept-package-agreements`; this is said before the question).
 
 If an earlier installation has only manga-ocr-charspot-small, TASlation works with that model alone. The status line says so in one line,
@@ -1060,8 +1029,9 @@ It counts the translation model whole (with its window cache when it has one, be
 When it does not all fit, the third OCR reader (manga-ocr-base-CPT-flex) reads on the CPU first, without asking: it reads only a few lines a page, and earlier versions always read it there. The box below comes only when the rest does not fit either.
 Those 500 MB are what the graphics driver keeps free (with less, it moves the memory of a program that is not computing just then into the computer's RAM, and that program waits for it at its next turn).
 The same card with the same settings is judged the same at every start.
-When Ollama has the translation model loaded already as TASlation asks for it, it is counted at the size it was loaded at, and not loaded again. Loaded at another context length (by another program, or an earlier version), the server would load it again, so TASlation loads it again at the start rather than at the first page.
-The check comes after the legal notice, while the viewer is being chosen, once Ollama answers and before any model is loaded. It asks nothing over the network (the figures are this computer's card's and Ollama's).
+The translation model is counted as the translation program was measured to take with it on the GPU, the model and its cache together.
+The check comes after the legal notice, while the viewer is being chosen, before the translation program starts and before any model is loaded. It asks nothing over the network (the figures are this computer's card's and TASlation's own).
+With `translator_device = "cpu"` ("Translate on": "The processor", in "Tools > System...") the translation model is not counted, as it runs on the processor; with `"gpu"` it goes on the GPU whatever the check says.
 
 When it all fits, the models load in the background while you choose the viewer (and give the book's name, when it is asked for). The right pane says "Loading the models..." from the start until they are all there. A page shown before that waits until what it needs is there, and is read then.
 With `load_model_at_start = false`, the translation model loads at the first page that needs it, but its room is counted at the start all the same.
@@ -1072,47 +1042,66 @@ When it does not fit, a box comes before anything loads, once the viewer is chos
 The order puts first what loses the least time: the OCR reads beside the translation (a page about 1.2 s on the CPU, about 0.6 s on the GPU), LaMa erases only lettering on the drawing (about 1.7 s a place on the CPU, about 0.2 s on the GPU), the layout model works on every page before its first bubble (about 0.5 s a page unit on the CPU, about 0.06 s on the GPU), and the translation model translates about four times slower on the CPU.
 With "Do not ask again on this computer" ticked, the next starts do so without asking (`gpu_short = "processor"`; the box "When the GPU's memory is short at the start, start with part of the work on the processor without asking" in "Tools > System..." is that setting).
 "System" ("Tools > System...") then says, under its list, by how much the start was short and what runs on the processor this session.
-On a 6 GB card with the default settings (PLaMo, both page models, a screen up to 1440 pixels high), everything goes on the GPU, and at their peak TASlation's parts leave about 1.8 GB of the card (about 1.5 GB with a taller screen): other programs can use that less the 500 MB before the driver begins to move memory. On a 4 GB card the box comes at every start, and "Start on the processor" puts the OCR readers on the CPU. The larger translation model (Qwen3.5 4B) goes on a 6 GB card too, with the third OCR reader on the CPU and the first two a little slower, but leaves only about 650 MB of it: about 150 MB for other programs.
+On a 6 GB card with the default settings (PLaMo, both page models, a screen up to 1440 pixels high), everything goes on the GPU, and at their peak TASlation's parts leave about 1.9 GB of the card (about 1.6 GB with a taller screen): other programs can use that less the 500 MB before the driver begins to move memory. On a 4 GB card the box does not come: the third OCR reader reads on the CPU, the first two read on the GPU a little slower, and everything else goes on the GPU. The larger translation model (Qwen3.5 4B) goes on a 6 GB card with everything else too, but leaves only about 730 MB of it: about 250 MB for other programs.
 
 A computer without an NVIDIA GPU never sees the box. Neither do the `taslation` commands and the developer's tools, which cannot ask: they do as "Start on the processor" does.
-`ocr_runs_on`'s `"cpu"` and `"gpu"`, and a number of layers in `ollama_num_gpu`, put those parts there whatever the room. With a part put on the GPU that way, the start never asks: it starts as the settings say and shows in "System" by how much it is short.
+`ocr_runs_on`'s `"cpu"` and `"gpu"`, and `translator_device`'s, put those parts there whatever the room. With a part put on the GPU that way, the start never asks: it starts as the settings say and shows in "System" by how much it is short.
 
 The memory other programs take is theirs: TASlation does not count it, at the start or later. On Windows a card used past its memory gives no error; it gets slower, because the driver moves memory to and fro and the reading and the translation wait for it (on the 6 GB card a request began 0.2 to 0.5 s later, and with another program computing on a card it had filled, the OCR read more slowly than on the CPU and some requests to the translation model got no answer). "System" still says GPU meanwhile. Close the other program.
 When a part fails on the GPU (its memory runs out, a CUDA error), it goes on on the CPU until the session ends, the page comes out as usual, and "System" says so. The readings are the same on both.
 While the translation model answers (the next page of a spread is read meanwhile, for one), the OCR readers on the GPU go on reading there (the first two about 0.02 to 0.05 s a line; on the CPU meanwhile, shared with the page's other work, about 0.2 to 0.5 s). Only when a part was put on the GPU by a setting and the start was short of memory do they read on the CPU meanwhile.
 
-Ollama's model is put in GPU memory only while it is needed. TASlation loads it at start, while the OCR models load (`load_model_at_start = true`, the default,
-in the settings file), so the first page to translate does not wait for it. Nothing is shown for this load,
-and when Ollama is not running or the model is not installed it does nothing (the first page that needs the model says what is wrong, as before).
-With the setting off, and for the `taslation` commands, the model is loaded when a line that needs translating comes up
-(this takes a few seconds and shows in the status). It is not loaded for a page whose translations are in the cache. A loaded model stays for
-`ollama_keep_alive` ("5m" by default) after the last request (or after the load at start), then is released automatically; with `ollama_keep_alive = "0"` nothing is loaded at start. While you read on through untranslated pages, each request
-extends this, so it is not loaded again for every page. When TASlation quits, and at the end of a run of a `taslation` command, it is released at once.
-While you read a page and nothing is being translated, TASlation has Ollama compute the beginning of the next page's first request (the series sheet and the earlier lines that request starts from) when Ollama does not hold it already, as after the earlier lines were cut back to the newest: the next untranslated page you turn to does not wait for it (a second or so).
-It sends what that request would send and keeps nothing of the answer, so the requests are what they are without it; as when Ollama computes a request from another starting point, the model can word a line slightly otherwise (on a test set about one line in ten, with about the same score). It shows nothing, is done only while the model is loaded wholly on the graphics card, and stops as soon as you turn.
-With `ollama_keep_alive = "-1"`, as before, it is loaded at start, before the OCR models, and never released.
-When only part of the loaded model fits on the graphics card, you are told so (it is not loaded again).
-Ollama runs only while TASlation uses it. When it translates and Ollama is not running, TASlation starts Ollama's server (`ollama serve`)
-in a window that is never shown (never Ollama's app), and writes down that it did in `ollama-started.json` in the state folder
-(the process's number, its program, when it started and the TASlation processes that use it; no text of a book). When you quit TASlation, or when a `taslation` command that translated ends,
-it stops that Ollama. It does not stop it while another TASlation still uses it, nor while another program has a model loaded in it (in the second case TASlation no longer treats it as its own).
-When it does not stop, the record is kept, and it is stopped the next time TASlation ends. When TASlation crashed and left Ollama running, the next TASlation that uses it takes it over.
-An Ollama you started yourself (from the Start menu, or with `ollama serve`) was not started by TASlation, and is never stopped by it.
-When a message such as "The translation program did not start" tells you to restart your PC, that is to end for certain an Ollama that stopped answering. After the restart, TASlation starts it again when it translates.
-TASlation gives the Ollama it starts three environment variables. When TASlation's own environment lacks one, it passes on the value Windows keeps for this user (or this computer),
-and only when there is none, its own; a value that is set is never changed.
-On an NVIDIA GPU with 6 GB of memory or less, `OLLAMA_KV_CACHE_TYPE` is `q8_0` (Ollama then uses less GPU memory).
-`LLAMA_ARG_SWA_FULL=1` makes llama.cpp keep the cache of the translation model's whole window, so that each request goes on from the one before instead of computing its whole prompt again,
-and `LLAMA_ARG_CACHE_RAM=256` keeps 256 MB of earlier requests in RAM (without the variable Ollama uses up to 8 GB for them).
-In TASlation's measurements on a 6 GB GPU, translating took about a quarter less time with them (296 s instead of 401 s for 214 pages translated in one pass,
-0.98 s instead of 1.28 s a line without a GPU), and the model took 130 MB more GPU memory (220 MB with Ollama's default KV cache).
-The setting `ollama_window_cache` in the settings file decides: `"auto"` (the default) or `"on"` passes both,
-`"off"` `LLAMA_ARG_CACHE_RAM=0` alone, as before. The check at the start counts the translation model with its window cache (130 MB) (the start of this section);
-the window cache is no longer left out to keep the OCR readers on the GPU. What it chose is in the log, one line each time it starts Ollama,
+The translation program (llama.cpp's server, which TASlation starts itself) has the translation model in memory while it runs. TASlation starts it at its start, while the OCR models load (`load_model_at_start = true`, the default,
+in the settings file), so the first page to translate does not wait for it (a start took 2 to 5 seconds with the model's file in Windows' disk cache, about 16 seconds from a cold disk). Nothing is shown for this start,
+and when the translation program or the model is not installed it does nothing (the first page that needs the model says what is wrong, as before).
+With the setting off, and for the `taslation` commands, it is started when a line that needs translating comes up
+(this shows in the status). It is not started for a page whose translations are in the cache. It runs for
+`translator_keep_alive` ("5m" by default) after the last request (or after the start), then is stopped; with `translator_keep_alive = "0"` nothing is started at the start, and it stops after every request. While you read on through untranslated pages, each request
+extends this, so it is not started again for every page. When TASlation quits, and at the end of a run of a `taslation` command, it is stopped at once.
+With `translator_keep_alive = "-1"` it is started at the start, before the OCR models, and is not stopped while TASlation runs.
+While you read a page and nothing is being translated, TASlation has the translation program compute the beginning of the next page's first request (the series sheet and the earlier lines that request starts from) when it does not hold it already, as after the earlier lines were cut back to the newest: the next untranslated page you turn to does not wait for it (a second or so).
+It sends what that request would send and keeps nothing of the answer, so the requests are what they are without it; as when the translation program computes a request from another starting point, the model can word a line slightly otherwise (on a test set about one line in ten, with about the same score). It shows nothing, is done only while the model is on the graphics card, and stops as soon as you turn.
+
+The translation program listens only on this computer (127.0.0.1), on a port chosen anew at each start, and answers only requests that carry a key TASlation makes anew at each start. It is started offline, with nothing that fetches, and its window is never shown.
+TASlation writes down that it started it in `engine-started.json` in the state folder (the process's number, its program, when it started, its address and the TASlation processes that use it; no text of a book), and its output goes to `engine.log` in the state folder, made anew at each start (the model's loading and timings; no line of a book).
+When you quit TASlation, or when a `taslation` command that translated ends, it stops the translation program, except while another TASlation still uses it. When TASlation crashed and left it running, the next TASlation takes it over when it serves the same model in the same way, and otherwise stops it.
+When a message such as "The translation program did not start" tells you to restart your PC, that is to end for certain a translation program that stopped answering. "Start translator again" in "File" tries once more first.
+
+It runs the translation model all on the GPU or all on the processor. On the GPU it gets a smaller cache of the model's context (`q8_0`) on a card of 6 GB or less, and with the Vulkan build on any card; elsewhere, and on the processor, the usual one (`f16`).
+It also keeps the cache of the translation model's whole window, so that each request goes on from the one before instead of computing its whole prompt again (with PLaMo 3 Translate 2B, measured on 2026-12-01: about 50 ms instead of 750 ms a request),
+and 256 MB of earlier requests in RAM. The model takes about 130 MB more GPU memory with it (220 MB with the usual cache). The setting `translator_window_cache` in the settings file decides: `"auto"` (the default) or `"on"` uses both, `"off"` neither.
+The check at the start counts the translation model with its window cache (the start of this section). What the translation program got is in the log, one line each time it starts,
 and in the report's `server` line ("Reporting a problem").
-For an Ollama that was there before, `install.cmd` sets `LLAMA_ARG_CACHE_RAM=0` and, on a GPU of 6 GB or less, `OLLAMA_KV_CACHE_TYPE=q8_0` as environment variables of this Windows user
-("Installation" in docs/INSTALL.md, which also says how to give your own Ollama the window cache). Because Windows keeps them, the Ollama TASlation starts on that computer gets `LLAMA_ARG_CACHE_RAM=0` too: the window cache without the 256 MB in RAM
-(317 s instead of 296 s in the measurement above).
+
+When the translation program cannot use the GPU (it ends as it starts there, or its log says it found no GPU it can use), it is started again on the processor, and for the rest of the session it translates there: no start on the GPU again.
+The right pane says so once, and "System" says why under "This session".
+When the reason is the graphics driver (a driver older than the build of the translation program needs: measured with NVIDIA's driver 610.88, while 621.47 works), a dialog says so once at the start of the session that found it,
+after the viewer is chosen and the book's name given: "The graphics card could not be used for translation with the graphics driver installed.", the installed driver's version, the advice to update the driver (NVIDIA's, with the NVIDIA app or from NVIDIA's driver download page; for another maker's card, from the card's maker), "Until then, translation runs on the processor, which is slower.", and the reason in small grey letters.
+"Continue on the processor" (Enter, Esc, or closing the dialog) goes on with translation on the processor; "Quit" closes TASlation. Once the driver is updated, start TASlation again: the GPU is tried anew at every start.
+`taslation doctor` says the same in its lines ("Reporting a problem").
+
+The translation program comes in one of three builds, which the installer chooses for the computer (docs/INSTALL.md, "Installation"): the CUDA build with an NVIDIA GPU, the Vulkan build with a GPU of another maker, else the CPU build.
+"System" says which under "Release" and "GPU support" (the translation program's group, "Settings"), and so does `python setup_models.py --check`.
+With the Vulkan build, translation runs on that GPU with no check of its memory, and the OCR, LaMa and the layout model run on the processor (PyTorch's GPU build needs an NVIDIA GPU). The project has not measured TASlation on such hardware.
+With "Translate on" set to "The processor", translation stays on the processor: for a GPU that translates more slowly than the processor, as a GPU built into the processor may.
+
+### The translation program: checking, updating and uninstalling
+
+`taslation doctor` (in PowerShell in the folder that holds `install.cmd`: `.\.venv\Scripts\taslation.exe doctor`) checks the translation program as a command that translates would use it. Its lines on it:
+
+* `Translation program: <its path>`, or `Translation program: MISSING (llama-server.exe under <folder>) -> run install.cmd again`;
+* `  translation model '<name>' for <language> (translator_model "auto"): installed`, or `NOT INSTALLED -> run install.cmd again` in place of `installed` (`configured` in place of the language when `translator_model` names a model);
+* `  translating with '<name>' for now` when Qwen3.5 4B stands in for a PLaMo not installed, and `  installed: ...`, the translation models installed;
+* `  answers: '<name>' on the GPU, started in 3.2 s` (or `on the processor`), then `  (it was not running: it was started for this check, and is stopped again when the check ends)`; for a translation program another TASlation runs, `(started by another TASlation)` instead. Or `  it did not start: ...` with the reason;
+* `  the GPU could not be used: <reason>` when it could not, followed, where the graphics driver is the matter, by `  -> update the NVIDIA graphics driver (with the NVIDIA app or from NVIDIA's driver download page), then start TASlation again` (for a card of another maker, `  -> update the graphics driver of your graphics card (from the card's maker), then start TASlation again`).
+
+The installation's final check runs the same check.
+
+The update from TASlation 1.x to 2.0.0 or later moves the installation from Ollama to the translation program once, and cannot be undone. Before anything is changed, the update says what it removes (TASlation's models in Ollama, and Ollama itself when TASlation's installer had installed it) and what it downloads, and asks once (Enter is No); a No leaves 1.x as it was.
+Your other models in Ollama stay, an Ollama that was there before is removed only after a Yes to a question of its own, and Ollama's model folder is never deleted (docs/INSTALL.md, "Updating from TASlation 1.x").
+Between versions from 2.0.0 on, `update.cmd -Back` goes back to the version before, with the translation program the update replaced. It never puts 1.x back over 2.0.0 or later: it then says why and changes nothing.
+
+`uninstall.cmd` removes the translation program (the folder `engine`) and the translation model (in the folder `models`). It never removes Ollama or its models: on a computer where they are still there from TASlation 1.x, its last lines say what is left and how to remove it (docs/INSTALL.md, "Uninstalling").
 
 ### Trying it without a book
 
@@ -1123,13 +1112,13 @@ and the lettering over it all work.
 ### The error log and "Copy details"
 
 TASlation records errors in `log.txt` in the state folder (when it grows large, it moves on to a next file, and the oldest are deleted, so it is about 1 MB in all).
-It writes the environment at start (TASlation's version and date, Python, Tk, Windows, torch and the graphics card, Ollama's version), the names and values of settings changed from their defaults,
+It writes the environment at start (TASlation's version and date, Python, Tk, Windows, torch and the graphics card), the names and values of settings changed from their defaults,
 warnings, and errors with where they happened (the program's file name and line).
 It does not write the page's text, OCR results, translations, book titles or window titles. For file locations, it writes only the state folder and the models folder, by name (`<state dir>` and the like),
 and replaces the file names beyond them, and any other place, with `<path>`. Quotations in error messages, and characters that are not ASCII (Japanese and so on), are replaced with `…`.
 
 "Copy details", in "Help > About TASlation" and on the screens that report an error, puts the same content (environment, changed settings, the last error) on the clipboard,
-with the offline guard's state added (on or off, the address of Ollama on this computer it can reach, and how many connection attempts it blocked).
+with the offline guard's state added (on or off, the address of the translation program on this computer it can reach, and how many connection attempts it blocked).
 Paste it when you report a problem. It sends nothing anywhere. On the screen shown when it could not start, too, "Yes" copies it.
 
 ### Reporting a problem
@@ -1144,7 +1133,7 @@ It is plain text between two lines of three backquotes, in sections with English
 - the page: its key as the log names it, its size, single page or spread, from the cache or read now, the regions by state, how many of those lettered show, the times of the page jobs (started, first request, first line lettered, finished or cancelled and why) and the translator's requests;
 - the screen: the monitors, the viewer's window (a browser or an app, never its name), its place, DPI and state, whether it is in front and what covers it, the capture, the frames per second and what the frames were lately, the capture area, the page box at rest, the band where bars never come and the bars;
 - the side panes and the lettering's window: where each shows, or why it is hidden and for how long; since the viewer was chosen, how soon each pane first showed and how long it was hidden for each reason; for a window over the viewer that hid a pane, its kind of window and its program, never its title; whether the lettering takes the mouse, TASlation's keys on the page, the last changes of the window in front;
-- the program: its version and commit, Python, Windows, torch and the GPU with its memory free, the languages, the mode, the models and where each runs, how many short lines this session reused, the seconds a page each stage took, the translation program (with whether the Ollama TASlation started has the window cache), the offline guard, the settings changed and the last error;
+- the program: its version and commit, Python, Windows, torch and the GPU with its memory free, the languages, the mode, the models and where each runs, how many short lines this session reused, the seconds a page each stage took, the translation program (the model, the GPU or the processor, the context, the cache, whether it has the window cache, how long it took to start, and why the GPU could not be used when it could not), the offline guard, the settings changed and the last error;
 - the log: the kinds of warnings and errors of this session and how many, without their values.
 
 Under it, "File" has "Copy a report of the chosen regions" (those first and in full) and "Copy a report with this region's text", greyed until regions are chosen while editing (the second, until one alone is).
@@ -1153,11 +1142,10 @@ In the region editor, "Copy a report of this region" does it for its region; che
 ## Checking for yourself that it works offline
 
 What the guard covers is TASlation's own process: the one the Start menu starts (`taslation gui`) and every `taslation` command. Before anything heavy is loaded, it makes every connection and every name lookup fail
-unless it goes to this computer (loopback) on Ollama's port (11434 by default), and it tells the libraries that load models to stay offline.
-It does not cover other programs. Ollama, which does the translating, is a program of its own: TASlation starts its server when it is not running (`ollama serve`, which TASlation stops again when it no longer uses it), and asks it, on 127.0.0.1, to load and release the translation model
-and to translate the lines TASlation sends (`/api/generate`, `/api/chat`, `/api/ps`, `/api/tags`, `/api/version`); through the `ollama` command it lists the models
-and removes one no longer needed when you agree (`ollama list`, `ollama rm`); and the downloader asks it to fetch or import a translation model
-(`ollama pull`, `ollama create`). What else Ollama does is not under TASlation's control.
+unless it goes to this computer (loopback) on the port of the translation program TASlation started (chosen anew at each start; before the translation program starts, no port at all), and it tells the libraries that load models to stay offline.
+It does not cover other programs. The translation program, which does the translating (llama.cpp's server, `llama-server.exe` in the folder `engine`), is a program of its own: TASlation starts it on 127.0.0.1, offline (`--offline`) and with no option that fetches anything or saves a prompt,
+gives it the translation model's file, asks it to translate the lines TASlation sends (`/completion`, `/v1/chat/completions`, `/health`, `/props`) with a key made anew at each start, and stops it when it no longer uses it.
+What else the translation program does is not under TASlation's control.
 The downloader (`setup_models.py`, which TASlation and the command line run as a separate process when you agree to download a model) and the installer (`install.cmd`, which `update.cmd` also runs) run without the guard: they download.
 The third is `check_update.py`, the program that looks for a new version: TASlation runs it as a process of its own when you choose "Help > Check for updates..." and, when you turned on the look at the start, once a day;
 `update.cmd` runs it when it is asked to look for and download a new version. It runs without the guard too, and the TASlation package never imports it.
@@ -1171,20 +1159,20 @@ With an installation made with `install.cmd`, TASlation's program is `.venv\Scri
 Open PowerShell in that folder (with the folder open in File Explorer, type `powershell` in the address bar and press Enter), then:
 
 1. `.\.venv\Scripts\taslation.exe doctor` prints, among its lines,
-   `Network guard: ON (loopback:11434 only; 0 attempt(s) blocked)`.
-   In TASlation, "Copy details" in "Help > About TASlation" copies the same state, as a line `Offline guard: on; ...`. The right pane shows something
+   `Network guard: ON (loopback:none yet only; 0 attempt(s) blocked)` (the line comes before doctor starts the translation program for its check, so no port is allowed yet).
+   In TASlation, "Copy details" in "Help > About TASlation" copies the same state, as a line `Offline guard: on; ...` with the translation program's port once it has started. The right pane shows something
    only when the guard has blocked an attempt to connect (it then stays until you quit TASlation).
 2. `.\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png --translator echo`
    runs detection and OCR on a sample page that comes with TASlation, with a stand-in translator that sends nothing, and lists every network connection the process made.
    Under `--- network audit ---` it says `allowed calls: none (no network call at all)` and `blocked attempts: none`.
    Its last part, `--- saved files (at rest) ---`, counts the saved files with text of a book in the data folder and ends with `plain files with text of a book: none` when every one is protected; it changes nothing.
-3. The same command without `--translator echo` translates the page with Ollama (starting it when it is not running, and stopping it at the end):
-   the allowed calls listed are lookups of and connections to `127.0.0.1` on port `11434` only (for the request that loads the model, and the page's requests).
-4. Turn off Wi-Fi or unplug the cable, and use it as usual. Ollama goes on answering, and the OCR models and the page models
+3. The same command without `--translator echo` translates the page with the translation program (starting it, and stopping it at the end):
+   the allowed calls listed are lookups of and connections to `127.0.0.1` on the translation program's port only (for the looks that it answers, and the page's requests).
+4. Turn off Wi-Fi or unplug the cable, and use it as usual. The translation program goes on answering, and the OCR models and the page models
    are loaded from `models\`.
 
 From a source checkout with the development tools (`pip install -e .[dev]`), the tests check the guard and the protection of the saved files:
-`python -m pytest tests/test_netguard.py -q` (name lookups, direct connections, UDP and a loopback port other than Ollama's are refused, and a subprocess using the raw socket module is stopped by the audit hook)
+`python -m pytest tests/test_netguard.py -q` (name lookups, direct connections, UDP and a loopback port other than the translation program's are refused, and a subprocess using the raw socket module is stopped by the audit hook)
 and `python -m pytest tests/test_protect.py -q` (with Windows' data protection, in a temporary folder).
 
 `docs/OFFLINE_VERIFICATION.md` records the procedure and the results of the checks made during development.
@@ -1193,7 +1181,7 @@ and `python -m pytest tests/test_protect.py -q` (with Windows' data protection, 
 
 See `docs/ARCHITECTURE.md` for the details. In outline: a page on the screen is identified by a 320-bit perceptual page fingerprint (one page at a time for a spread; the fingerprint is taken over the inked area on that page's paper, and in a viewer with a dark background, the page's large bright part and what lines up with it are taken as paper; any text in the area is treated as belonging to the page above, below or beside it),
 and if it is in the cache, the saved translations are laid over the live page. If not, it detects the text (with the layout model and OpenCV's classical detection where the inpainting runs, with OpenCV alone elsewhere), runs the OCR,
-translates with the Ollama model (with the series sheet and the pages just before as context; PLaMo one line at a time, Qwen once per page), erases and letters, and saves the translations in the cache.
+translates with the translation model, through the translation program TASlation starts (with the series sheet and the pages just before as context; PLaMo one line at a time, Qwen once per page), erases and letters, and saves the translations in the cache.
 The program's icon is drawn by `tools/make_icon.py`
 with Pillow alone and kept in `taslation/ui/assets/`. Run it again if you change the drawing.
 
@@ -1224,7 +1212,7 @@ with Pillow alone and kept in `taslation/ui/assets/`. Run it again if you change
 * Capture only the page part (for a viewer read in a browser,
   leaving out the browser's tabs and address bar is enough; the reader's own toolbar is ignored automatically). A spread is split into two pages. In a viewer with a dark background, even on a page whose lower half is a black panel, the bubbles and panels lined up with the bright part are taken as one page, and the reader's slider, buttons and bars are not captured. Where the page's edge is the same black as the viewer, that part falls outside the page, but its text is read as part of the neighbouring page. Text in the area that belongs to no page is read as part of the nearest page, so keep the reader's own bars out of the area. While the reader shows a header or page slider over the page, it is read together with its bar, so the page fingerprint changes.
 * Bubbles with screentone or a dark colour inside, and bubbles with a broken outline, may be missed.
-* The quality of the translation depends on the Ollama model. Larger models do better, and are slower for it.
+* The quality of the translation depends on the translation model.
   In languages the model is weak in, the translations are worse.
 * Names are rendered consistently only when they are written in the series sheet. A name not written there is read by the model line by line, so its rendering may vary.
   Find such names with the review flags or "Find and replace...", and add them to the series sheet.
