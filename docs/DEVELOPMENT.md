@@ -417,7 +417,29 @@ requests alone, never the app's client), `E2:-ub N` / `E2:-b N` the server's bat
 `E3:-sps X`, `E3:--cache-reuse N` or `E3:--no-cache-idle-slots` the RAM prompt cache and how a prompt finds a state;
 the flags are the pinned build's (its `--help`), never one of `llama_server.NEVER_PASSED`.
 `--processor-only` replays with the translator on the processor (`translator_device = "cpu"`: `-ngl 0`) and the
-readers too (8 pages, 8 for the turns, a turn every 15 s by default), the read ahead off and on. `tools/still_frames.py`
+readers too (8 pages, 8 for the turns, a turn every 15 s by default), the read ahead off and on.
+
+None of E1 to E3 was taken (2026-12-03, 6 GB card, 40 pages fed, 40 for the turns, a turn every 6 s; first line
+median/p90/max ms, the turns pass's span; the switches stay in the tool to say so). Base: 607/1992/2082, 119.1 s,
+3 D1 turns (all "history cut"), 3 D2 turns (the backlog's request in flight a "history cut" of about 770 to 790 new
+tokens; waits 938 to 1151 ms). E1, two slots: 1546/2118/3338, 189.4 s, 10 D1 turns (9 "history cut"), 3 lines apart
+(engine), the card 182 MiB higher - worse. E2 `-b 256 -ub 256`: 597/1967/2032, 119.1 s, D1 3, D2 1, 27 lines apart
+(194 requests, engine); `-b 128 -ub 128`: 551/1865/2148, 117.1 s, D1 2, D2 2, 18 lines apart - within the noise, and
+the answers moved. E3 `--cache-ram 1024`: 517/1859/2143, 118.0 s, D1 3, D2 1, IDENTICAL - nothing gained;
+`--cache-reuse 256`: 746/3166/4904, 353.9 s, 206 lines apart (290 requests), the "context block" requests computed in
+full 14 to 19 times - far worse. The slow first requests are not the backlog holding the slot but the cut of the
+earlier pairs (`translate.base.GrowingContext.take`: more than `CONTEXT_GROWS_TO` = 60 pairs, cut back to the newest
+`CONTEXT_CUT_TO` = 20, about once in 50 requests): everything after the premises is computed again (about 570 to 800
+tokens, 1.5 to 2 s at 3.3 ms a token), and that falls on the page's first request (D1) or on a backlog request the
+page then waits behind (D2). Three arms of the replay's own (no flag reaches the engine, nothing of the app changes)
+try it: `E4a` computes the beginning after a cut - the premises and the pairs cut back - as soon as a job of the
+worker leaves a cut for the next request (`Pipeline.warm_soon`, in steps of `plamo.WARM_STEP` tokens, a turn ending
+it between two steps); `E4b` computes a backlog request's beginning that the server holds less than
+`plamo.WARM_LEAST` tokens short of in the same steps before it, the step's stop (a turn) looked at between them, so
+that a turn waits for one step, not one long prompt; `E4c:--cut-to N` cuts back to N pairs instead of 20 (with N under
+20, a cut every 61 - N pairs, each computing fewer again; this changes the prompts). Each pass gives its cuts and its
+warming steps (how many, their tokens and ms; E4a's warmings and why each ended, E4b's stepped requests): `python
+tools/behind_replay.py --engine --try E4a --try E4b --try "E4c:--cut-to 10" --out FILE`. `tools/still_frames.py`
 counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,
