@@ -165,18 +165,25 @@ The cut of the earlier pairs (``warm_cut`` "on", a setting of the file alone and
 order before it): PLaMo's requests start from the earlier pairs, grown to 60 and then cut back to the newest 20
 (`translate.base.GrowingContext`, about one request in 50), after which the server holds nothing of the prompt past
 the premises and computes some 570 to 800 tokens again (1.5 to 2 s on a 6 GB card). The cut is known as soon as the
-last request's pairs were added (`Pipeline.cut_pending`), and the next step of the work behind the reader is then the
-warming of the beginning the next request will start from (`_warm`, `Pipeline.warm_cut`: the premises and the pairs
-cut back, in the steps of the window's own warming, `PlamoTranslator.warm_prefix`), before the page it would work on -
-whoever asks next, the page the reader turns to or this work's next translation, finds it computed. And a request of
-this work's whose beginning the server does not hold - after such a cut, after the page on show's requests with a
-context element of their own, after a load - has that beginning computed in the same steps first
-(`stepped_behind`, `PlamoTranslator.stepped`), the request then computing its glossary and its line alone. Either way
-the step's `Preempt` is looked at before every step (about 0.2 to 0.4 s on a 6 GB card), so that a turn waits for one
-step in the server, never for one long prompt. The prompts, seeds and sampling are what they are without it; the
+last request's pairs were added (`Pipeline.cut_pending`), and its beginning - the premises and the pairs cut back - is
+then computed at once, in the steps of the window's own warming (`Pipeline.warm_cut`, `PlamoTranslator.warm_prefix`),
+whoever asks next, the page the reader turns to or this work's next translation, finding it computed: a translation of
+this work's whose pairs left it pending warms it as it ends, beside the taking up of the page read beside it
+(`_CutWarming`: the readers, no request), the worker waiting for the warming after that; a cut left pending otherwise
+(a page job's pairs, a warming stopped) is warmed by the next step, as a step of its own (`_warm`), before the page it
+would work on; and a page job that finds a cut pending not warmed yet - the one its turn's own stop left (the lines a
+translation answered by then kept as earlier pairs), or one whose warming the turn stopped - warms it while its page is
+read (`Pipeline.warm_for_page`), its first request computing only what is left. A cut never becomes pending in the
+middle of a translation: its run takes the pairs once, as it begins (`GrowingContext.take`), and adds its own as it ends
+or is stopped. And a request of this work's whose beginning the server does not hold - after such a cut, after the page
+on show's requests with a context element of their own, after a load - has that beginning computed in the same steps
+first (`stepped_behind`, `PlamoTranslator.stepped`), the request then computing its glossary and its line alone. Either
+way the step's `Preempt` is looked at before every step (about 0.2 to 0.4 s on a 6 GB card), so that a turn waits for
+one step in the server, never for one long prompt. The prompts, seeds and sampling are what they are without it; the
 answers differ a little all the same, as the server computes the same beginning in other batches (23 of 292 lines in
-the measurement: docs/DEVELOPMENT.md). Only where the translator serves its model wholly on the GPU, as the window's own
-warming: on the processor a step of 75 to 100 tokens takes 1 to 1.5 s, and nothing changes there.
+the measurement, the first answer apart computed from the very prompt, the others' prompts apart through that answer
+as one of their earlier pairs: docs/DEVELOPMENT.md). Only where the translator serves its model wholly on the GPU, as
+the window's own warming: on the processor a step of 75 to 100 tokens takes 1 to 1.5 s, and nothing changes there.
 
 Developer measuring (`taslation.devmeasure`) changes none of this: a page job gets its `Tracking` as in normal
 reading (`tracking_for`), so that a session measures what normal reading does behind the reader, but over the
@@ -273,6 +280,7 @@ MERGE_WITHIN = 2  # a page that went by is the next screen confirmed when their 
 # ``fingerprint_max_distance`` apart at most (a soft picture of the page, drawn first, and its sharp one)
 HOLD_S = 0.0  # a step of the backlog that asks the model waits until the reader has stayed this long on a finished page
 WAIT_STEP_S = 0.05  # how often a `Preempt` waited on looks whether a job waits for the worker
+CUT_WARM_THREAD = "taslation-warm-cut"  # the thread of a cut's warming as a translation ends (`_CutWarming`)
 DONE_CAP_MB = 64  # the regions as read kept of the pages done (`Backlog.keep_done`: a page shown again is read nowhere)
 # a page turned past whose frame was not confirmed for good is caught on sight (`Tracking._catch_on_sight`) once its
 # frame was known on show this long after it came to the capture (`PageGate.frame_held_ms`, from `PageGate.held_since`:
@@ -1226,6 +1234,76 @@ def stepped_behind(pipeline: Any, translator: Any) -> Any:
     return stepped() if warms_cut(pipeline) and callable(stepped) else nullcontext()
 
 
+class _CutWarming:
+    """(``warm_cut`` "on": `Backlog._translate`) The cut of the earlier pairs a translation's own pairs left pending,
+    warmed as soon as that translation ends: its beginning taken on the worker (`Pipeline.cut_beginning`, while nothing
+    changes the book's names), computed on a thread of its own (`Pipeline.warm_cut`, one class below the desktop as the
+    translation was: `asking_behind`) while the worker waits for the page read beside the translation and takes it up
+    (`Backlog._end_ahead`: the readers and the cache, no request); then the worker waits for the warming (``doing``
+    "warm"). The step's `Preempt` - a turn, any job - is looked at before each of its steps, so that a turn waits for
+    the step in the server at the most, and a warming stopped is taken up by a later step while the cut is still pending
+    (`Backlog._warm`, from what the server holds). Before, the warming was the next step's, after the read's taking up
+    and the window's next look: a turn that came meanwhile found the cut pending and nothing warmed (2026-12-03). What
+    it did goes on the translation's line (``warm_why``, ``warm_steps``, ``warm_tokens``, ``warm_left``, ``warm_ms``:
+    the warming's own time; the stage ``warm``: what the worker waited for it after the taking up) and into
+    `Backlog.warms` as a step of its own counts there; a turn that came meanwhile is counted in ``waits`` to the end of
+    the step the warming had in the server."""
+
+    def __init__(self, backlog: "Backlog", pipeline: Any, stop: "Preempt") -> None:
+        self.backlog, self.pipeline, self.stop = backlog, pipeline, stop
+        beginning = getattr(pipeline, "cut_beginning", None)
+        try:
+            self.key = beginning() if callable(beginning) else None
+        except Exception:  # noqa: BLE001 - not known: nothing warmed here (a later step looks again)
+            LOG.debug("backlog: the cut's beginning could not be taken", exc_info=True)
+            self.key = None
+        self.facts: dict[str, Any] = {}
+        self.failed = False
+        self.began = self.ended = 0.0
+        self.thread = threading.Thread(target=self._run, name=CUT_WARM_THREAD, daemon=True)
+
+    def start(self) -> "_CutWarming | None":
+        """The warming begun; None, and nothing begun, without a beginning to warm."""
+        if self.key is None:
+            return None
+        self.began = self.ended = time.perf_counter()
+        self.thread.start()
+        return self
+
+    def _run(self) -> None:
+        try:
+            with asking_behind(self.pipeline.translator):
+                self.facts = dict(self.pipeline.warm_cut(self.stop, self.key) or {})
+        except Exception:  # noqa: BLE001 - never a box over the book: the next request computes what was not warmed
+            self.failed = True
+            LOG.exception("backlog: a warming of the cut failed")
+        finally:
+            self.ended = time.perf_counter()
+
+    def end(self) -> None:
+        """(the worker, the read beside the translation taken up or thrown away) The warming waited for and said."""
+        b = self.backlog
+        b.doing = "warm"
+        waited_from = time.perf_counter()
+        self.thread.join()
+        waited = time.perf_counter() - waited_from
+        did = "failed" if self.failed else "stopped" if self.facts.get("why") == "stopped" else "warmed"
+        with b._lock:
+            b.warms[did] = b.warms.get(did, 0) + 1
+        if self.stop.set_at is not None:  # (a turn, a job: what it waited for - the read, its taking up, a step)
+            b.last_wait = time.monotonic() - self.stop.set_at
+            b.waits.append(b.last_wait)
+        line = b._line
+        if line is None:
+            return
+        line.note(warm_why=str(self.facts.get("why") or ("failed" if self.failed else "done")),
+                  warm_steps=int(self.facts.get("steps") or 0), warm_tokens=int(self.facts.get("tokens") or 0),
+                  warm_left=int(self.facts.get("left") or 0), warm_ms=round(1000.0 * (self.ended - self.began), 1))
+        timings = dict(line.timings) if line.timings else {"translate": self.began - line.t0}
+        timings["warm"] = waited
+        line.timings = timings
+
+
 class _AheadRefused(Exception):
     """(`_ReadAhead.resume`) What a read ahead gave is not taken: the page is read from its frame as ever (*why*)."""
 
@@ -2165,7 +2243,9 @@ class Backlog:
     def _step(self, pipeline: Any, waiting: Callable[[], bool] | None, settings: Any, hold: bool) -> str:
         """`step`'s work: *hold* - a read only, stopped as the hold's time is up (not a turn: no wait counted). Outside
         a hold, a cut of the earlier pairs pending whose beginning the server was not given yet is warmed first
-        (``warm_cut``: `_warm`), the step's whole work; the page's step comes at the next."""
+        (``warm_cut``: `_warm`), the step's whole work; the page's step comes at the next. (A cut a translation's own
+        pairs left pending is warmed as that translation ends, in its step: `_CutWarming`; one left by a page job, or a
+        warming a turn stopped, comes here.)"""
         if not hold and _warms_cut(pipeline):
             return self._warm(pipeline, waiting)
         nxt = self._next(reads_only=hold)
@@ -2262,11 +2342,13 @@ class Backlog:
         did = ""
         try:
             line = self._line = _StepLine(pipeline, "warm", None)
+            began = time.perf_counter()
             with asking_behind(pipeline.translator):  # (computed one class below the desktop, as a translation's)
                 facts = pipeline.warm_cut(stop) or {}
             did = "stopped" if facts.get("why") == "stopped" else "warmed"
             line.note(warm_why=str(facts.get("why") or "done"), warm_steps=int(facts.get("steps") or 0),
-                      warm_tokens=int(facts.get("tokens") or 0), warm_left=int(facts.get("left") or 0))
+                      warm_tokens=int(facts.get("tokens") or 0), warm_left=int(facts.get("left") or 0),
+                      warm_ms=round(1000.0 * (time.perf_counter() - began), 1))
             return did
         except Exception:  # noqa: BLE001 - never a box over the book: the request computes what was not warmed
             did = "failed"
@@ -2434,13 +2516,22 @@ class Backlog:
     def _translate(self, pipeline: Any, entry: Entry, stop: Preempt, settings: Any) -> str:
         """*entry*'s translation (`_translate_page`, `_translate_apart`) and, with ``behind_read_ahead`` "on", the read
         of the page after it done beside it (`_start_ahead`: begun as the translation asks its first line): taken up as
-        the translation ends (`_end_ahead`), thrown away whole when it is stopped or fails."""
+        the translation ends (`_end_ahead`), thrown away whole when it is stopped or fails. With ``warm_cut`` "on", a
+        cut of the earlier pairs the translation's own pairs left pending is warmed as soon as it ends, beside that
+        taking up (`_CutWarming`), the worker waiting for the warming after it: the page the reader turns to meanwhile
+        finds it begun or done, never left for a step of its own (2026-12-03: a turn that came while the read ahead was
+        taken up paid the cut whole, 1.6 s)."""
         try:
             did = self._translate_page(pipeline, entry, stop, settings)
         except BaseException:
             self._end_ahead(pipeline, stop, "")  # (stopped - a turn, any job, Stop - or failed: nothing of it kept)
             raise
-        self._end_ahead(pipeline, stop, did)
+        warming = _CutWarming(self, pipeline, stop).start() if did == "translate" and _warms_cut(pipeline) else None
+        try:
+            self._end_ahead(pipeline, stop, did, counts_wait=warming is None)
+        finally:
+            if warming is not None:
+                warming.end()  # (waited for, said on the step's line; a turn's wait counted to its end)
         return did
 
     def _after(self, entry: Entry) -> Entry | None:
@@ -2484,7 +2575,7 @@ class Backlog:
 
         return not place.translator_on_processor()
 
-    def _end_ahead(self, pipeline: Any, stop: Preempt, did: str) -> None:
+    def _end_ahead(self, pipeline: Any, stop: Preempt, did: str, counts_wait: bool = True) -> None:
         """(the translation over: *did* "translate", else stopped or failed) The read ahead under way, if any: waited
         for (stopped at its next region by a turn meanwhile) and taken up by the backlog's read of the frame (`_read`
         with it: only the cache's part left, the frame let go, the page to translate next) when the translation ran to
@@ -2492,7 +2583,8 @@ class Backlog:
         away whole, the page read from its frame as ever. The step's line says what came of it (``ahead_read``:
         "kept" or why not), how long the worker waited for it after the translation (``ahead_wait_ms``) and how long
         taking it up took (``ahead_taken_ms``): its stages ``ahead wait`` and ``ahead taken`` beside ``translate``. A
-        turn that came after the translation ended waited for this: counted in ``waits`` as a stopped step's wait is."""
+        turn that came after the translation ended waited for this: counted in ``waits`` as a stopped step's wait is
+        (not with *counts_wait* False: a warming of a cut goes on after it, `_CutWarming.end` counts the wait whole)."""
         ahead, self._ahead = self._ahead, None
         if ahead is None:
             return
@@ -2547,7 +2639,8 @@ class Backlog:
             self.aheads[why or "kept"] = self.aheads.get(why or "kept", 0) + 1
             if did == "translate":
                 self.ahead_waits.append(waited)
-        if did == "translate" and stop.set_at is not None:  # (a turn waited for the read's end or its taking up)
+        if did == "translate" and stop.set_at is not None and counts_wait:  # (a turn waited for the read's end or its
+            # taking up)
             self.last_wait = time.monotonic() - stop.set_at
             self.waits.append(self.last_wait)
         if line is not None:
