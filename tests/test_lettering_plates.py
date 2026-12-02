@@ -102,16 +102,16 @@ def wavy(cx, cy, rx, ry, waves=9, amp=0.06, n=180):
     return pts
 
 
-def hand_page():
-    """A hatched page with a white bubble of a wavy outline holding a cry: thick strokes, one long stroke run on through
-    them (one piece: the classical detectors take it for a drawing) and three dots. The page, the strokes, the outline
-    and the bubble's interior (bool masks)."""
+def hand_page(bubble=(450, 490, 95, 300), poly=None):
+    """A hatched page with a white bubble of a wavy outline (*bubble*: centre and radii; or the outline *poly*) holding
+    a cry that fills it: thick strokes, one long stroke run on through them (one piece: the classical detectors take it
+    for a drawing) and three dots. The page, the strokes, the outline and the bubble's interior (bool masks)."""
     w, h = 900, 1300
     img = Image.new("RGB", (w, h), (235, 235, 235))
     d = ImageDraw.Draw(img)
     for k in range(0, 1300, 11):
         d.line([(k, 0), (k - 300, h)], fill=(120, 120, 120), width=2)
-    poly = wavy(450, 520, 170, 360)
+    poly = poly or wavy(*bubble)
     inside = Image.new("L", (w, h), 0)
     ImageDraw.Draw(inside).polygon(poly, fill=255)
     d.polygon(poly, fill="white")
@@ -148,19 +148,23 @@ def test_hand_lettering_in_a_bubble_s_paper_is_a_line_of_the_bubble_erased_to_it
     bx0, by0, bx1, by1 = box_of(interior)
     assert abs(r.x0 - bx0) <= 8 and abs(r.y0 - by0) <= 8 and abs(r.x1 - bx1) <= 8 and abs(r.y1 - by1) <= 8
     r.status, r.translated_text = "translated", "Waaah!"
+    erased = rgb.copy()
+    p._erase_or_plate(erased, r)  # (the erase alone: the strokes gone, to the bubble's paper)
+    assert ((erased.mean(axis=2) < 100) & ink).sum() < 0.01 * ink.sum() and r.plate == ""
     out = rgb.copy()
     p._render(out, [r])
-    # the bubble's paper: its strokes gone, its interior paper within a few levels of white
     core = interior & ~(np.asarray(grown(outline, 15)) > 0)
-    stroke_left = (out.mean(axis=2) < 100) & ink
-    assert stroke_left.sum() < 0.05 * ink.sum()  # (what is dark there now is the translation)
     # the outline as it was
     assert (out[outline] == rgb[outline]).all(axis=1).mean() > 0.97
     # the translation inside the interior, near its strokes' size (within the size cap and `max_font_size`)
     changed = (out != rgb).any(axis=2)
-    assert not (changed & ~interior).any()
+    assert (changed & ~interior).sum() <= 4  # (a pixel of the outline's inner edge, where a stroke came near it)
+    # (set across the bubble, not in the cry's column: before, 21 px in a column of 128 px glyphs)
     glyph = pl._glyph_of(r)
-    assert r.font_size >= min(settings.max_font_size, int(0.45 * glyph)) and r.fitted != plates.PLATE_FRAME
+    lx0, _ly0, lx1, _ly1 = box_of((out != erased).any(axis=2))
+    ix0, _iy0, ix1, _iy1 = box_of(interior)
+    assert lx1 - lx0 >= 0.6 * (ix1 - ix0) and r.fitted != plates.PLATE_FRAME
+    assert r.font_size >= min(settings.max_font_size, int(0.33 * glyph))
     # the paper round the translation (clear of its letters and their anti-aliasing): white
     paper = core & ~(np.asarray(grown(out.mean(axis=2) < 250, 7)) > 0)
     assert paper.sum() > 0.5 * core.sum() and np.abs(out[paper].astype(int) - 255).max() <= 12
@@ -181,24 +185,36 @@ def test_a_page_from_the_cache_finds_the_same_bubble_and_its_hand_lettering(sett
     assert (again.kind, again.bbox, again.hand, again.angle) == ("bubble", r.bbox, True, 0.0)
     assert np.array_equal(again.mask, r.mask)
     assert p._look_of(again) == "shout"  # (no hand lettering in the sheet: a shout's, heavier)
-    # a page an earlier version cached, the cry a sound word at its slant: in the bubble, upright, no sound word (and
-    # in the bubble's ordinary lettering: what it was read as large is not in that cache)
+    # a page an earlier version cached (no word of its hand lettering): lettered as it was, a sound word at its slant
     old = CachedBubble(box=unit.normalize(box_of(ink)), text="Waaah!", sfx=True, angle=12.0)
     live = shaped(rgb, model_text(box_of(ink)))
     (again,) = [q for q in p._apply_cached(unit, CachedPage("f" * 16, 1.0, [old]), [live], rgb)
                 if q.status == "translated"]
-    assert (again.kind, again.bbox, again.tag, again.angle, again.hand) == ("bubble", r.bbox, "", 0.0, False)
+    assert (again.kind, again.tag, again.angle, again.hand) == ("text", "sfx", 12.0, False)
 
 
-def test_lettering_on_a_panel_s_white_ground_with_a_drawing_in_it_takes_no_bubble(settings):
-    rgb, ink, _outline, interior = hand_page()
-    face = Image.fromarray(rgb)
-    ImageDraw.Draw(face).ellipse([316, 540, 352, 700], fill=(0, 0, 0))  # (a drawing in the paper, off the lettering)
-    page = np.asarray(face).copy()
-    r = model_text(box_of(ink))
+def test_large_lettering_in_paper_that_is_no_bubble_s_takes_none(settings):
+    """The paper round the cry is no bubble's: it holds a drawing off the lettering; it is a panel's white ground far
+    larger than the lettering; it is drawn round irregularly (a panel's ground between its drawings). The same cry
+    in a round bubble it fills takes that bubble."""
     p = Pipeline(settings, ocr=Reader("うわああ"), translator=None)
-    assert p._shell_of(page, r) is None
+    tall = (450, 540, 90, 400)  # (room under the cry: paper past the ink's reach, inside the bubble)
+    rgb, ink, _outline, _interior = hand_page(tall)
+    r = model_text(box_of(ink))
     assert p._shell_of(rgb, r) is not None
+    face = Image.fromarray(rgb)
+    ImageDraw.Draw(face).ellipse([430, 840, 470, 880], fill=(0, 0, 0))  # (a drawing in the paper, off the lettering)
+    assert p._shell_of(np.asarray(face).copy(), r) is None
+    panel = [(150, 120), (750, 120), (750, 1000), (150, 1000)]  # (a panel's white ground: 6 times the lettering's box)
+    rgb, ink, _outline, _interior = hand_page(poly=panel)
+    assert p._shell_of(rgb, model_text(box_of(ink))) is None
+    # (paper as tight round the cry as a bubble's, with a spur reaching off it: two thirds of its convex hull)
+    ragged = [(380, 200), (520, 200), (520, 780), (380, 780), (380, 620), (200, 620), (200, 560), (380, 560)]
+    rgb, ink, _outline, _interior = hand_page(poly=ragged)
+    assert p._shell_of(rgb, model_text(box_of(ink))) is None
+    straight = [(380, 200), (520, 200), (520, 780), (380, 780)]  # (the same paper without the spur: a box it fills)
+    rgb, ink, _outline, _interior = hand_page(poly=straight)
+    assert p._shell_of(rgb, model_text(box_of(ink))) is not None
 
 
 # ------------------------------------------------------------------ (b) display lettering on a picture in colour

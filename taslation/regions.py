@@ -104,10 +104,9 @@ class TextRegion:
     # left as drawn), "none" (two readers read alike, no sound word). Memory only
     sound: str = ""
     # lettering set on the page that lies in a bubble's paper closed round it (`Pipeline._shell_of`): the region took
-    # that paper as its own, a bubble now, and is erased and lettered as one; True where that lettering was large (the
-    # display size, `Pipeline._display_size`): its translation is set in the series sheet's hand lettering where it
-    # styles one, else as a shout (`Pipeline._look_of`), at its own size cap. Kept with the cached page
-    # (`CachedBubble.hand`)
+    # that paper as its own, a bubble now, and is erased and lettered as one (only large lettering, the display size or
+    # more: `Pipeline._display_size`); its translation is set in the series sheet's hand lettering where it styles one,
+    # else as a shout (`Pipeline._look_of`), at its own size cap. Kept with the cached page (`CachedBubble.hand`)
     hand: bool = False
     # why its original lettering stays as drawn while its translation is set beside it on a plate (`render.plate`):
     # "display" (display lettering on a picture in colour, `Pipeline._display_kept`), decided as it is read and kept

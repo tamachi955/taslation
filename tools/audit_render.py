@@ -177,7 +177,8 @@ CODES = {
     "T_INK_OUT": "made-up page: lettering outside its bubble's interior (exact layer)",
     "T_FALSE": "made-up page: a region on no made-up text (bait: map, clothes, ...)",
     "PLATE": "the original kept as drawn on purpose (display lettering on a colour picture, an erase judged a failure) "
-             "and the translation set on a plate beside it (`taslation.render.plate`): its residue is not counted",
+             "and the translation set on a plate beside it (`taslation.render.plate`): its residue and ghosts (the "
+             "original itself) are not counted",
 }
 PAGE_CODES = {"MISSED": "a gold or made-up text with no region", "OCR_DROPPED": "a text found but its reading dropped",
               "T_LEFT": "made-up page: a text's lettering left dark on the page after every erase (exact layer)"}
@@ -1638,7 +1639,7 @@ def measure_page(orig: Any, erased: Any, final: Any, regions: Sequence[Any], rec
             o_letters, o_lines = _pieces(dark, tbg, g, win, others) if dark_ground and lama else (letters, lines_)
             o_inter = (_interior(O, _pieces(dark, tbg, g, win, others, joined=False)[0], tb, win)
                        if dark_ground and lama else inter)
-            if o_inter is not None and ((light and not dark_ground) or lama):
+            if o_inter is not None and ((light and not dark_ground) or lama) and id(r) not in plated:
                 k = max(5, int(g / 2) | 1)
                 core = cv2.erode(_filled(o_inter, win).astype(np.uint8),
                                  cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0

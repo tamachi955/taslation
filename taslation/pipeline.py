@@ -219,16 +219,22 @@ ONE_LINE = 0.5  # a glyph this share of its lettering box's short side: the lett
 LARGE_LETTERING = 2.0  # glyphs this many times the book's usual size (the readable one at least) are display lettering
 ENCLOSED_LARGE = 2.0  # ... and this many times that again in a closed block (its enclosure is mostly a bubble's)
 PANEL_SURE = 0.8  # a region this much inside the box of the panel it was put in is in that panel (its room stays in it)
-# Lettering set on the page in a bubble's paper (`Pipeline._shell_of`): hand lettering in a bubble - a cry in brush
-# strokes, a stroke run on through its characters - that the classical detectors took for a drawing (one piece too
-# large for a glyph) and the layout model for lettering of its own, not a bubble's text. Left as lettering set on the
-# page, its translation was set in its own narrow box (a column: its size there, a fifth of the original's) and its
-# erase was the one of lettering on the drawing. A bubble's paper is light (dark) paper closed all round the lettering
-# box (`artwork.closed_interior`) that holds no more than SHELL_ROOM_MOST times the box (a panel's white ground round
-# a word is larger) and a bubble's largest share of the page (`Settings.max_bubble_area_ratio`), whose ink lies within
-# SHELL_INK_REACH glyphs of the box all but SHELL_FOREIGN of the lettering's own (more: the paper holds a drawing, a
-# panel's, never painted over as a bubble's paper is)
-SHELL_ROOM_MOST = 12.0
+# Large lettering (the display size or more, `Pipeline._display_size`) set on the page in a bubble's paper
+# (`Pipeline._shell_of`): hand lettering in a bubble - a cry in brush strokes, a stroke run on through its characters -
+# that the classical detectors took for a drawing (one piece too large for a glyph) and the layout model for lettering
+# of its own, not a bubble's text. Left as lettering set on the page it was a sound word, its translation set at its
+# slant in its own narrow box (a column: a fifth of the original's size) and its erase the one of lettering on the
+# drawing. A bubble's paper is light (dark) paper closed all round the lettering box (`artwork.closed_interior`) that
+# its lettering fills - no more than SHELL_ROOM_MOST times the box, and a bubble's largest share of the page
+# (`Settings.max_bubble_area_ratio`) -, as round as a bubble (its area SHELL_SOLID of its convex hull at least), whose
+# ink lies within SHELL_INK_REACH glyphs of the box all but SHELL_FOREIGN of the lettering's own (more: the paper holds
+# a drawing, a panel's, never painted over as a bubble's paper is). Measured on the sample set's pages at full size
+# (the 16 regions a first version took a bubble for, at 12 times the box and any shape): the two cries filling round
+# bubbles had paper 1.0 and 1.1 times their box, round 0.95 and 0.93; the rest - lines in paper drawn round them
+# irregularly (left as before), white grounds round sound words and drawings - were rounder than 0.85 three times,
+# their paper 1.8 to 4.0 times the box (two of them, 1.8 and 2.2, still pass)
+SHELL_ROOM_MOST = 3.0
+SHELL_SOLID = 0.85
 SHELL_INK_REACH = 1.0  # glyphs (the lettering box's short side where none was measured: a column's width)
 SHELL_FOREIGN = 0.05
 # The original lettering left as it is (`TextRegion.plate`, `render.plate`): an erase that left this share of the
@@ -5537,17 +5543,18 @@ class Pipeline:
                 check_cancel(cancel)  # (the other readers take most of a region's time)
                 reading = self._settle(rgb, r, box, reading, view)
                 status = self._verdict(r, reading, pieces, usual, unanimous)
-            shell = self._shell_of(rgb, r) if status == "untranslated" else None
+            r.char_size = max((max(c.box[2] - c.box[0], c.box[3] - c.box[1]) for c in reading.chars), default=0.0)
+            large = status == "untranslated" and _glyph_of(r) >= self._display_size()
+            shell = self._shell_of(rgb, r) if large else None
             if shell is None:
                 reading, status = self._sound_word(r, reading, status)
-            else:  # lettering in a bubble's paper: a line of the bubble, no sound word, set upright in it
+            else:  # large lettering in a bubble's paper: a line of the bubble, no sound word, set upright in it
                 r.sound = ""
                 r.angle = 0.0
                 if isinstance(r.tilt, Tilt):
                     r.tilt = replace(r.tilt, angle=0.0)
             self._doubtful_slant(rgb, r, box, view)
             r.source_text = reading.text
-            r.char_size = max((max(c.box[2] - c.box[0], c.box[3] - c.box[1]) for c in reading.chars), default=0.0)
             boxes = None
             if r.from_model:
                 if not r.glyph and reading.chars:
@@ -5603,9 +5610,10 @@ class Pipeline:
     @analysis.timed("hand_shell")
     def _shell_of(self, rgb: np.ndarray, r: TextRegion) -> tuple[Box, np.ndarray] | None:
         """The bubble whose paper holds lettering set on the page (`LOOSE_KINDS`; none the reader gave a kind): light
-        paper closed all round its lettering box (dark paper for light lettering, `artwork.closed_interior`), as large
-        as a bubble's (`SHELL_ROOM_MOST` of the box, ``max_bubble_area_ratio`` of the page) and holding no ink of a
-        drawing (`SHELL_INK_REACH`, `SHELL_FOREIGN`), as (its box on the page, its interior: the paper closed over by
+        paper closed all round its lettering box (dark paper for light lettering, `artwork.closed_interior`) that the
+        lettering fills (`SHELL_ROOM_MOST` of the box at most, ``max_bubble_area_ratio`` of the page), as round as a
+        bubble (`SHELL_SOLID`) and holding no ink of a drawing (`SHELL_INK_REACH`, `SHELL_FOREIGN`), as (its box on
+        the page, its interior: the paper closed over by
         `artwork.ROOM_CLOSE` of a glyph, its holes filled, drawn in as a bubble's interior is, uint8 of that box);
         None for any other. Measured from the detection alone (the glyph a classical block measured, else the lettering
         box's short side): a page from the cache finds the same bubble (`_apply_cached`)."""
@@ -5631,6 +5639,10 @@ class Pipeline:
         area = int(filled.sum())
         if area > SHELL_ROOM_MOST * (bx1 - bx0) * (by1 - by0) or area > s.max_bubble_area_ratio * w * h:
             return None
+        outer, _ = cv2.findContours(filled.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        hull = max((cv2.contourArea(cv2.convexHull(c)) for c in outer), default=0.0)
+        if area < SHELL_SOLID * hull:  # (paper drawn round irregularly: a panel's ground between its drawings)
+            return None
         gray = cv2.cvtColor(np.ascontiguousarray(rgb[wy0:wy1, wx0:wx1, :3]), cv2.COLOR_RGB2GRAY)
         ink = filled & ((gray > 255 - s.dark_threshold) if r.dark else (gray < s.dark_threshold))
         near = np.zeros_like(filled)
@@ -5654,10 +5666,11 @@ class Pipeline:
         mask[:part.shape[0], :part.shape[1]] = part
         return box, mask
 
-    def _take_shell(self, r: TextRegion, shell: tuple[Box, np.ndarray], hand: bool | None = None) -> None:
-        """*r* takes the bubble `_shell_of` found round its lettering: its box and interior, the kind of a bubble (a
-        dark one for light lettering), as the layout model's bubble with a white area for its shape (tier 2). *hand*:
-        its lettering large (`TextRegion.hand`; None: the display size or more, `_display_size`, as read)."""
+    @staticmethod
+    def _take_shell(r: TextRegion, shell: tuple[Box, np.ndarray]) -> None:
+        """*r* takes the bubble `_shell_of` found round its large lettering: its box and interior, the kind of a bubble
+        (a dark one for light lettering), as the layout model's bubble with a white area for its shape (tier 2), and
+        the look of hand lettering (`TextRegion.hand`)."""
         box, mask = shell
         dark = r.dark
         r.x0, r.y0, r.x1, r.y1 = box
@@ -5665,7 +5678,7 @@ class Pipeline:
         r.kind = "dark-bubble" if dark else "bubble"
         if r.from_model:
             r.tier, r.adopted, r.after = 2, None, None
-        r.hand = bool(_glyph_of(r) >= self._display_size()) if hand is None else hand
+        r.hand = True
         analysis.acted(r, "hand_shell")
 
     @analysis.timed("slant_doubtful")
@@ -6505,10 +6518,11 @@ class Pipeline:
                     mask = np.full((y1 - y0, x1 - x0), 255, np.uint8)
                 r = TextRegion(x0=x0, y0=y0, x1=x1, y1=y1, mask=mask, text_box=box, kind="cached", joined=cb.joined)
             take_shape(r)  # (a model's region: it was read when it was translated)
-            shell = self._shell_of(rgb, r)  # (lettering in a bubble's paper: that bubble, as the page read found it)
+            # (large lettering read in a bubble's paper: that bubble again, as the page read found it)
+            shell = self._shell_of(rgb, r) if cb.hand else None
             if shell is not None:
-                self._take_shell(r, shell, cb.hand)
-            r.hand = r.hand or cb.hand
+                self._take_shell(r, shell)
+            r.hand = cb.hand
             r.kept = cb.kept
             r.translated_text = cb.text
             r.status = "translated"
@@ -6519,8 +6533,8 @@ class Pipeline:
             r.reused_text = cb.text if cb.reused else ""
             r.large = locate_large.checked(cb.text, cb.large)  # (the part set larger as it was: no request for it)
             r.angle, r.tilt = cb.angle, "set"  # (the slant it was lettered at: the cache's, never measured again)
-            if shell is not None:  # (upright in the bubble and no sound word, as the page read sets it: a cache from
-                r.angle = 0.0      # before had its slant and its sound word)
+            if shell is not None:  # (upright in the bubble and no sound word, as the page read set it)
+                r.angle = 0.0
             elif cb.sfx and not r.tag:  # (a sound effect as the reading found it; the reader's kind, if any, stands)
                 r.tag = "sfx"
             regions.append(r)
