@@ -377,6 +377,11 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
 * **Regions**: every text region has a box with its number (a region of your own is added with "Edit > Add a place to translate": "Adding a text area", above).
   On the drawing, only the lettering inside a region is erased and the drawing under it filled in (by the inpainting model where it runs, otherwise from the drawing around the strokes);
   in a bubble or on a flat box, the rectangle is wiped on its paper, and the outline and the drawing beyond it stay.
+  Large hand lettering that fills a round closed bubble (a cry in brush strokes twice the book's usual size or more, which the usual detection takes for a drawing) is a line of that bubble: it is erased with the bubble's paper colour, and its translation is set upright across the bubble, at most about the original's size,
+  in the series sheet's lettering for handwriting, or in a shout's heavier lettering where the sheet has none.
+  Large lettering on a picture in colour (a cover's title: two and a half times the dialogue's size or more) is not erased. The picture stays as it is, and the translation is set on a small backing (light or dark as the picture under it is, the picture showing through a little)
+  inside the lettering's box, at its foot or its top, whichever covers less of the lettering, or just past the box's edge where both would cover much of it. It is set at most at three quarters of the book's usual character size, and never under the review size (`readable_font_size`).
+  Lettering on the drawing whose erase left most of its strokes as they were is put back as it was, and its translation goes on such a backing too: a translation is never set over the strokes it translates.
   A slant is set in the region editor ("Slant"); a slanted region keeps its slant when it is moved or resized.
   "Drop the chosen regions" removes them, and a removed region is remembered as "not text" on that page, so a false detection never comes back.
 * **Areas ignored on every page**: for things that appear at the same place on every page and that you do not want translated, such as watermarks, page numbers or a band printed on every page, choose the region and
@@ -392,6 +397,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
+  Where its erase left most of its strokes, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.
   Into English, a sound word PLaMo gets wrong is given TASlation's own rendering of it ("Ba-dump" for ドキッ), unless the series sheet has one.
   PLaMo 3 Translate (the model of every target language but Brazilian Portuguese and Turkish, see "Choosing the model") follows a hint only sometimes (about half the time in a test), and the editor says so under it:
@@ -1207,6 +1213,10 @@ with Pillow alone and kept in `taslation/ui/assets/`. Run it again if you change
   it does not paint over thin outlines broken by anti-aliasing (on the test volume, the pixels changed outside bubbles fell from 67,624 to 19,882,
   and the pixels of broken outlines from 13,398 to 166). `erase_mode = "classic"` brings back the earlier way of erasing.
   Letters drawn into the outline itself, parts without a clear outline (ink splatter and the like), and one or two characters in a small bubble may be left unerased.
+* Large lettering on a picture in colour is never erased, so the original stays beside its translation, and the backing covers a little of the picture. Whether lettering is that large goes by the dialogue's size (taken as a thirtieth of the page's height at the most).
+  A failed erase is told by the strokes left exactly as they were: an erase that took only part of the lettering, or smeared it, is not told, and its translation is set over what is left.
+  Large hand lettering is taken as a bubble's line only where it fills a round bubble closed round it with no drawing inside: in paper drawn round it irregularly or far larger than it (a panel's white ground), and as two hand-lettered lines in one bubble, it is lettered as before.
+  Pages cached by an earlier version letter both kinds of lettering as before until they are translated again.
 * Regions the OCR model can only guess at (faces, highlights, illegible sound effects) are dropped by the confidence filter (`ocr_min_confidence`). One or two characters in a small region (`min_short_bubble`,
   under 60 px on a page 1170 px high or more, proportionally less on a smaller one) are taken for dots in the drawing and the like, but a short line with a confidence of 0.95 or more that starts with hiragana or kanji,
   in a bubble with an outline, is translated. Katakana in a small region (mostly parts of drawn sound effects) and lone symbols (exclamation marks,

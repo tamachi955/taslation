@@ -103,6 +103,19 @@ class TextRegion:
     # right: another reader's, or one kana changed), "unsure" (each reader read another thing and none is a sound word:
     # left as drawn), "none" (two readers read alike, no sound word). Memory only
     sound: str = ""
+    # lettering set on the page that lies in a bubble's paper closed round it (`Pipeline._shell_of`): the region took
+    # that paper as its own, a bubble now, and is erased and lettered as one (only large lettering, the display size or
+    # more: `Pipeline._display_size`); its translation is set in the series sheet's hand lettering where it styles one,
+    # else as a shout (`Pipeline._look_of`), at its own size cap. Kept with the cached page (`CachedBubble.hand`)
+    hand: bool = False
+    # why its original lettering stays as drawn while its translation is set beside it on a plate (`render.plate`):
+    # "display" (display lettering on a picture in colour, `Pipeline._display_kept`), decided as it is read and kept
+    # with the cached page (`CachedBubble.kept`); "" = erased as ever
+    kept: str = ""
+    # why its last render set its translation on a plate (`render.plate`): its ``kept``, or "failed" (lettering set on
+    # the page whose erase left most of it as it was, `Pipeline._erase_failed`: the drawing is put back as it was). ""
+    # = lettered in its place. Written by the render; memory only
+    plate: str = ""
     # what the session's analysis log knows of it (`taslation.analysis.acted`, `taslation.analysis.note`): the helpers
     # that changed its outcome and, with developer measuring on, what each reader read. None while the log is off.
     # Memory only; shared by the copies a change keeps (`ui.history.snapshot`)

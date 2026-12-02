@@ -70,6 +70,7 @@ NBox = tuple[float, float, float, float]
 MAX_COORD = 1e5  # a normalised coordinate beyond this is no bubble (a page is 1 wide; a capture some thousand pixels)
 INDEXED_WITHIN = 6  # the distance in bits within which a page replaces another that the index serves (`_PageIndex`)
 SAME_BOX = 1e-3  # two normalised boxes this close are the same box (a saved file keeps four decimals)
+KEPT_REASONS = ("display",)  # why a bubble's original lettering is kept (`CachedBubble.kept`): the ones stored
 # optional header fields: the book as its colophon names it (written only when known), with their length bounds
 DETAIL_FIELDS = ("title", "volume", "author", "publisher", "isbn")
 DETAIL_LIMITS = {"title": 120, "volume": 16, "author": 120, "publisher": 120, "isbn": 20}
@@ -124,6 +125,13 @@ class CachedBubble:
     # did (`Pipeline._apply_cached`), with no reading done again; written only when so, as ``"sfx": true``. Versions
     # before it ignore the key (and letter it as speech)
     sfx: bool = False
+    # its original lettering stays as drawn and its translation is set on a plate beside it (`TextRegion.kept`:
+    # "display", display lettering on a picture in colour); written only when so, as ``"kept": "display"``. Versions
+    # before it ignore the key (and erase it as before)
+    kept: str = ""
+    # large lettering in a bubble's closed paper that the reading took for a bubble's (`TextRegion.hand`): set in the
+    # sheet's hand lettering, else as a shout; written only when so, as ``"hand": true``. Versions before it ignore it
+    hand: bool = False
 
     def to_json(self) -> dict[str, Any]:
         d: dict[str, Any] = {"box": [round(v, 4) for v in self.box], "text": self.text}
@@ -146,6 +154,10 @@ class CachedBubble:
             d["joined"] = True
         if self.sfx:
             d["sfx"] = True
+        if self.kept in KEPT_REASONS:
+            d["kept"] = self.kept
+        if self.hand:
+            d["hand"] = True
         return d
 
     @classmethod
@@ -166,7 +178,8 @@ class CachedBubble:
         return cls(box=box, text=text, poly=poly, flags=flags,  # type: ignore[arg-type]
                    note=str(d.get("note", "") or ""), angle=angle if abs(angle) < 90 else 0.0,
                    reused=d.get("reused") is True, edited=d.get("edited") is True, large=large,
-                   joined=d.get("joined") is True, sfx=d.get("sfx") is True)
+                   joined=d.get("joined") is True, sfx=d.get("sfx") is True,
+                   kept=d["kept"] if d.get("kept") in KEPT_REASONS else "", hand=d.get("hand") is True)
 
 
 @dataclass

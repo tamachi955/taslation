@@ -73,7 +73,8 @@ class ErasedRegion:
     *box* (the part of the page the erase changed) and *changed* (`np.packbits` of the pixels it changed there, row by
     row). *new_mask*: the region's mask as the erase left it, when it cut the mask back to the bubble's outline
     (`erase_region` sets it; the lettering is fitted to it), zlib-packed, with *mask_shape*; empty when the erase left
-    the mask alone."""
+    the mask alone. *plate*: why the erase left the region's lettering as it was and its translation goes on a plate
+    (`TextRegion.plate`; "" = none)."""
 
     key: bytes
     background: tuple[int, int, int]
@@ -81,6 +82,7 @@ class ErasedRegion:
     changed: bytes
     new_mask: bytes = b""
     mask_shape: tuple[int, int] = (0, 0)
+    plate: str = ""
 
     def mask(self) -> np.ndarray:
         x0, y0, x1, y1 = self.box
@@ -88,7 +90,8 @@ class ErasedRegion:
         return np.unpackbits(np.frombuffer(self.changed, np.uint8), count=n).reshape(y1 - y0, x1 - x0).astype(bool)
 
     def settle(self, region: Any) -> None:
-        """*region* as its erase would have left it: the mask cut back, when it was."""
+        """*region* as its erase would have left it: the mask cut back, when it was, and its plate's reason."""
+        region.plate = self.plate
         if self.new_mask:
             region.mask = np.frombuffer(zlib.decompress(self.new_mask), np.uint8).reshape(self.mask_shape).copy()
 
