@@ -1032,7 +1032,9 @@ rows' languages.
   recording once the GIF is written; `render --sample` renders made-up frames. The recording and the GIF hold CC BY-NC
   4.0 material. Each card line and step names the sentences of docs/MANUAL.md it follows, or is marked as the tool's
   own words; `tests/test_intro_video.py` fails when one of those sentences no longer stands word for word, so change
-  the line with the document.
+  the line with the document. `record` acts a plan (`RecordPlan`: the scenes' program, the scenes that must be done,
+  the stand-in's script, editing or Reader mode, the chooser or not, more facts for the recording); the README's GIF
+  is `readme_plan`, and `tools/promo_video.py`'s recorders bring plans of their own to the same run, guard and checks.
 * `tools/judge_order_check.py` reads pages with each region judged as soon as it is read and with all of a unit's
   regions read first (`pipeline.JUDGE_AT_READ`), with one pipeline and the book's sizes put back between the two, and
   compares every field of every region, the progress told and the book's sizes after, counts only: the repository's
@@ -1454,32 +1456,38 @@ rows' languages.
   whose client area's origin is the lettering's, the book's own window lying within the first one's place), the
   panes, the right pane's line, the window followed, and the ms from the book's page drawn again to the panes and to
   the lettering (tab6: to the book's own window followed, and lettered there).
-* `tools/promo_video.py` makes short videos of the time from a page turn to the lettered page. `record` pictures
-  TASlation's own window, so it runs only a package before 2.0.0 (`--package` another checkout's; from 2.0.0 on the
-  window is hidden and such a package, this checkout's too, is refused before anything starts): the real
-  window in English, page by page, over OpenMantra pages on the browser-type stand-in viewer (the guard, the scratch
-  state and the offline guard of the two tools above; no key or click is sent) and starts only once the model is
-  loaded and a page that is not shown has been translated; then it turns N pages at a set pace and keeps pictures of
-  TASlation's own window, each with its time, in a recording file (`--ollama` another server on this computer,
-  `--package` another checkout of the package, `--label` for each; `--start-ollama PORT` with
-  `--ollama-window-cache` and `--ocr-runs-on`: the old package's own starter starts its Ollama on a spare port, and
-  the recording keeps what it chose and where the OCR readers read while the pictures were taken - those switches are
-  the packages' before 2.0.0, which translated through Ollama, and stay for them alone). `render` makes a video of one
-  recording or two
-  side by side at real speed: only a pause between pages may be shortened, and the caption says so; per page a
-  stopwatch from the turn to the last bubble lettered and the count of bubbles lettered, both sides starting each
-  page together; title and end cards; the sample pages' credit on every frame. MP4 (H.264 by Media Foundation through
-  OpenCV, read back to check) or else a GIF of at most 15 MB. `info` prints a recording's pages and times; `sample`
-  renders made-up frames to check the layout. The videos go to `promo/` (listed in `.git/info/exclude`: never
-  committed, never shipped) or another folder git ignores; recordings go to a scratch folder outside the repository.
-  The start can be recorded too: `record --from-start` takes pictures from the window's first one on and times the
-  page the stand-in shows at the launch from the window's appearance (its first picture not of one colour) to its
-  first and last bubble (`--turns 0`: that page alone); `record --turn-at-ready` turns the stand-in's page right
-  after the window has handled its "ready" event and times that turn as any other. The window opens at its recorded size and place
-  from its first picture. `render` then starts both sides' clocks at the appearance (from the start) or at the turn
-  (at ready, each window shown from its appearance), adds the first bubble's time and the start's own clock to each
-  side, and shows the quiet stretch of the start `--start-speed` times faster (4 by default, 1 in full) with a badge
-  ("x4") on the pictures and the caption saying so; the clocks show real seconds throughout.
+* `tools/promo_video.py` makes the introduction video for posts (a dev tool, never part of a release; the videos and
+  recordings hold CC BY-NC 4.0 material): an opening (the viewer alone; TASlation's see-through layer coming in
+  between it and you and the four steps of a page turned; TASlation taken apart into its layers - read, erase,
+  translate, letter -, each doing its work again as it is named; then the speed in real time), a run of feature beats
+  in the order of the README's Features list (what it does not do, easy region editing, rich translation editing,
+  and more; with `--with background=REC` the background beat first), and an end card of facts (the name, the version
+  from the code, the README's idea and Free lines, the address). Its pictures come from three recorders, each a run of
+  `tools/intro_video.py`'s `record` with a plan of its own (the stand-in on monitor 2, sharp from the start, its
+  window picked by its token - never the chooser -, the engine TASlation starts, the intro tool's guard, foreground
+  guard and checked screen copies; the tool's pointer is its own drawing, its clicks and drags are posted to
+  TASlation's own windows): `record --out SPEED.zip` turns one screen in Reader mode and times it as the README's
+  figures are (standin_e2e's turn rows, from the stand-in's sharp frame), with the GPU the computer reports;
+  `opening-record --out ASSETS.zip` keeps the stand-in's own picture and the see-through layer before a turn and as the
+  page turned to fills in, and that page's capture, regions, lines, lettered and erased page in an assets file (the
+  recording made on the way deleted); `features-record --out FEATURES.zip` acts the feature scenes editing (a box
+  moved, resized, dropped and drawn again; one rewritten, one given bold, italic and a font; a name put in the series
+  sheet; a word found and replaced; Reader mode checked; the original under the pointer) - a needed scene that fails
+  ends it, an optional one (add, sheet, find and replace) is noted and its tile left out of the video -, and
+  `features-record --beat background` turns three screens past and one back in Reader mode while the right pane
+  counts the pages to go. What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
+  FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
+  FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
+  (`--keep-recording` keeps them); `--sample` draws made-up pictures in place of all of them (no window, no model, no
+  page), `--stills-only` with `--stills` writes a frame of each beat and of the end card, `--parts` a preview. Every
+  text names the sentence of README.md, docs/MANUAL.md or docs/LEGAL.md it follows, or is marked as the tool's own
+  words; `tests/test_promo_video.py` fails when one of those sentences no longer stands word for word. The README's
+  speed figures are said only where the recorded turn agrees with them (about 0.7 s to the first bubble and about 3 s
+  a screen of one page; about 0.8 s and about 6 s for two). `opening` makes the opening alone (with `--end-card`, a
+  video of its own); `render` puts recordings of `record`'s side by side at real speed with a stopwatch a page (the
+  comparison video of 1.x), `info` prints a recording's numbers, `sample` renders made-up recordings. The videos go to
+  `promo/` (listed in `.git/info/exclude`: never committed, never shipped) or another folder git ignores; recordings go
+  to a scratch folder outside the repository.
 
 ## The README and the manual
 

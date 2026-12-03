@@ -1556,10 +1556,36 @@ class Act:
         return False
 
 
-def director_class(e2e: Any) -> type:
+@dataclass
+class RecordPlan:
+    """What a `record` acts and keeps: its *program* of scenes on the stand-in run's loop (`scenes_program`'s shape:
+    it yields waits and raises `SceneFailed`), the *scenes* it must act - every one of them, done and not failed, or
+    no recording is kept -, the stand-in's *script* (held, turned, ...; the program lets its holds go), whether
+    TASlation starts editing (*editing*, else in Reader mode) and asks for the viewer (*chooser*, else the stand-in's
+    window is picked by its token, as in every stand-in run), the scenario's *title*, and *meta*: more facts for the
+    recording, asked for once the run has ended (numbers and ids only: `check_no_text` looks at them). `record` puts
+    its report in *report*. The README's GIF is `readme_plan`; `tools/promo_video.py` records with its own."""
+
+    program: Callable[[Any, Run], Iterator[Any]]
+    scenes: tuple[str, ...]
+    script: tuple[str, ...] = SCRIPT
+    editing: bool = True
+    chooser: bool = True
+    title: str = "the README's introduction (tools/intro_video.py)"
+    meta: Callable[[], dict[str, Any]] | None = None
+    report: dict[str, Any] = field(default_factory=dict)
+
+
+def readme_plan() -> RecordPlan:
+    """The README's GIF: `SCENES`, acted by `scenes_program` with the chooser first."""
+    return RecordPlan(scenes_program, SCENE_IDS)
+
+
+def director_class(e2e: Any, plan: RecordPlan | None = None) -> type:
     """standin_e2e's Director with the viewer chooser acted as a scene (`chooser_program`, in place of its own answer
-    to it) and the other scenes (`scenes_program`) in place of its scenarios once its first release is made; the run
-    ends when the scenes are done, or stops when one fails or a check stopped it."""
+    to it) and the other scenes (*plan*'s program, `scenes_program` by default) in place of its scenarios once its
+    first release is made; the run ends when the scenes are done, or stops when one fails or a check stopped it."""
+    program = (plan or readme_plan()).program
 
     class IntroDirector(e2e.Director):
         def __init__(self, *a: Any, **k: Any) -> None:
@@ -1598,7 +1624,7 @@ def director_class(e2e: Any) -> type:
             if self.act is None:
                 super().step()
                 if SCENARIO in self.released and self.phase == "running" and not self.over:
-                    self.act = Act(scenes_program(self, run))
+                    self.act = Act(program(self, run))
                 return
             try:
                 done = self.act.advance()
@@ -1664,10 +1690,12 @@ def remember_viewer(state: Path, hwnd: int) -> bool:
     return True
 
 
-def e2e_argv(args: argparse.Namespace, work: Path) -> list[str]:
+def e2e_argv(args: argparse.Namespace, work: Path, plan: RecordPlan | None = None) -> list[str]:
     """The stand-in run's command line: this tool's scenario, the stand-in sharp at once, its window's size and
-    monitor, TASlation starting editing and asking for the viewer (its flags last). No port: the translator is the
-    engine TASlation starts itself (standin_e2e's real mode), on a free port of its own."""
+    monitor, TASlation starting editing and asking for the viewer (its flags last; as *plan* asks: without
+    ``--editing`` it starts in Reader mode, without ``--chooser`` the stand-in's window is picked by its token). No
+    port: the translator is the engine TASlation starts itself (standin_e2e's real mode), on a free port of its own."""
+    plan = plan or readme_plan()
     argv = ["--out", str(work), "--scenario", SCENARIO, "--soft-first", "off", "--standin-size", args.standin_size,
             "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
             "--first", str(args.first)]
@@ -1677,7 +1705,8 @@ def e2e_argv(args: argparse.Namespace, work: Path) -> list[str]:
         argv.append("--beside-a-running-one")
     # (the stand-in goes on drawing whatever lies over it: where a window of TASlation's own covers it wholly for a
     # moment at the start, its browser stopped drawing and no page was ever read - 330 s, then "timed out")
-    return [*argv, "--standin-draws-covered", "--editing", "--chooser"]
+    return [*argv, "--standin-draws-covered", *(["--editing"] if plan.editing else []),
+            *(["--chooser"] if plan.chooser else [])]
 
 
 def clean_place(args: argparse.Namespace) -> Box:
@@ -1692,9 +1721,11 @@ def clean_place(args: argparse.Namespace) -> Box:
     return place
 
 
-def record(args: argparse.Namespace) -> int:
-    """The recording (see the module's notes); what was made, said as JSON."""
+def record(args: argparse.Namespace, plan: RecordPlan | None = None) -> int:
+    """The recording (see the module's notes) of *plan*'s scenes (`readme_plan` by default); what was made, said as
+    JSON and kept in *plan*'s report."""
     global RUN
+    plan = plan or readme_plan()
     if sys.platform != "win32":
         raise SystemExit("record needs Windows (the stand-in run)")
     out = pv.check_scratch_path(args.out)
@@ -1716,12 +1747,12 @@ def record(args: argparse.Namespace) -> int:
     import standin_e2e as e2e
     import standin_seethrough as ss
 
-    e2e.SCENARIOS[SCENARIO] = ("the README's introduction (tools/intro_video.py)", list(SCRIPT))
+    e2e.SCENARIOS[SCENARIO] = (plan.title, list(plan.script))
     if SCENARIO not in e2e.NAMED_ONLY:
         e2e.NAMED_ONLY = (*e2e.NAMED_ONLY, SCENARIO)
     run = RUN = Run(out, args.fps)
     guard = run.guard = ForegroundGuard(run.pids)
-    e2e.Director = director_class(e2e)
+    e2e.Director = director_class(e2e, plan)
     real_mode = e2e.translator_mode
 
     def real_only(e2e_args: Any, models_dir: Path) -> str:  # (the README's lettering is the real translator's)
@@ -1756,7 +1787,7 @@ def record(args: argparse.Namespace) -> int:
     sv.StandinBrowser.__init__, sv.StandinBrowser.close = started, closed  # type: ignore[method-assign]
     demo_video.scratch_state = state_made
     try:
-        code = e2e.main(e2e_argv(args, work))
+        code = e2e.main(e2e_argv(args, work, plan))
     except BaseException:
         run.writer.abandon()
         clear_run_folder(work, args.keep_run)
@@ -1772,8 +1803,10 @@ def record(args: argparse.Namespace) -> int:
     facts = code_facts()
     done = [s for s in run.scenes if s["t1"] is not None and not s["failed"]]
     director_failed = str(getattr(run.director, "failed", "") or "") if run.director is not None else "no run"
-    ok = not run.failed and not director_failed and len(done) == len(SCENES)
+    ok = not run.failed and not director_failed and {s["id"] for s in done} >= set(plan.scenes)
     meta = run.meta(facts)
+    if plan.meta is not None:
+        meta.update(plan.meta())
     check_no_text(meta)
     fronts = getattr(run.watch, "fronts", None) or []
     report = {"recording": str(out), "kept": run.kept, "refused": dict(run.refused),
@@ -1796,6 +1829,7 @@ def record(args: argparse.Namespace) -> int:
         run.writer.abandon()
         report["recording"] = None
     report["run_folder_deleted"] = clear_run_folder(work, args.keep_run)
+    plan.report.update(report)
     print(json.dumps(report, indent=1, default=str))
     return 0 if ok else 1
 
