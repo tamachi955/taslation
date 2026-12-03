@@ -111,6 +111,14 @@ Lettering
 * Hand-lettered sound words the program recognises on the page are lettered as sound effects, as large as they fit
   and at their slant; into English, 395 of them get a fixed rendering. Short kana on the page that each reader read
   differently and that is no known sound word is left as drawn.
+* On a page in colour (a cover, a contents page, a title page), lettering that lies on the picture is left as it is
+  drawn - nothing of the picture is painted over - and its translation is set on a small plate beside it: below or
+  above a block, beside a column, never over another line's place. Lettering in a paper bubble or a flat box on such
+  a page is erased and lettered as on any page. Black-and-white pages are unchanged.
+* Where lettering on the drawing could not be erased (the page's time ran out, or most of the strokes were still
+  there), the drawing is put back as it was and the translation goes on a plate, in place of letters over a smear.
+* Large hand lettering that fills a bubble (a drawn-out cry) is erased with the bubble's paper and its translation
+  set in the bubble at a size near its own; it was left standing with a small turned line beside it.
 
 Speed
 
@@ -128,6 +136,17 @@ Speed
 * Every page has a time budget (15 s with a GPU, 45 s without). Past its share of it, lettering on the drawing is
   filled the quick way, not by the inpainting model, and large lettering on a colour picture that was read with
   little confidence (a cover's title) is left as drawn.
+* With the translator on the GPU, the pages you turned past are worked on without a pause between them: the next
+  page is read while the current one is translated. On the test computer the work behind the reader ended 13 to 19 %
+  sooner (40 sample pages, a turn every 6 s), the translations unchanged. `behind_read_ahead = "off"` in
+  `taslation.toml` gives the earlier order.
+* A turn while pages are worked on behind you waits less for its first bubble. When the earlier lines given to the
+  model as context are cut back, what follows is computed again (about 1.5 s on the test computer); that is now done
+  ahead in short steps - at the end of the translation that made it due, and while the page you turned to is read -
+  and a long request behind you is computed in steps a turn can stop. The slowest tenth of the turns went from about
+  1.9 s to about 1.4 s to the first bubble; the median stays near 0.6 s. A few lines come out worded otherwise than
+  without it (23 of 292 on the sample pages), since the same context is computed in other steps.
+  `warm_cut = "off"` gives the earlier behaviour.
 
 The graphics driver and the System page
 
@@ -144,6 +163,10 @@ Side panes
   words are cut with "..." (resting the pointer on the row shows them whole), the right pane's lines wrap. Where even
   that leaves no room, a note says once a session which key opens the menu, and the right pane's setup lines come in
   a small dialog of their own.
+* Every row of a pane whose words are not all on show - a control, a status line, a bubble's text, the viewer's
+  title - shows them whole in a tip when the pointer rests on it, in Reader mode too.
+* The line about translations worth a look says where to open them first ("Review > Check translations (page)...")
+  and has a row of its own, so it is never cut off before the menu's name.
 
 Menus and keys
 
@@ -175,6 +198,8 @@ Fixes
 
 * The installer spoke English on every computer (since 0.1.0); it now follows Windows' display language (Japanese
   where Windows shows Japanese).
+* install.cmd, update.cmd and uninstall.cmd say every line in that language, the download lines too, and show the
+  package installer's own lines only when it fails.
 * Where Windows' WMI does not answer, a console window no longer flashes up at each start.
 * The left pane's note about the menu key goes by itself once the pane is back, and neither that note nor the setup's
   dialog lies over the other pane.
