@@ -1000,8 +1000,10 @@ rows' languages.
   CC BY-NC 4.0 material. From version 0.9.4 to 1.0.1 the README showed a video instead (an attachment kept by GitHub)
   and the repository held no recording; since the one mode it holds the GIF `tools/intro_video.py` makes (the next
   entry). With the whole-book run gone (2026-11-22) this tool only says so and ends (exit code 2).
-* `tools/intro_video.py` makes the README's introduction, `docs/media/taslation-intro.gif` (a dev tool, never part
-  of a release; the repository holds that GIF again since the program's one mode). `record --out SCRATCH/intro.zip`
+* `tools/intro_video.py` makes an introduction as a GIF (a dev tool, never part of a release). Until 2.0.0 the
+  repository held it as `docs/media/taslation-intro.gif` and the README showed it; since 2.0.0 the README shows the
+  video `tools/promo_video.py features` makes, by the address GitHub gave its upload, and the repository holds no
+  recording. `record --out SCRATCH/intro.zip`
   is a run of `tools/standin_e2e.py` on a scenario of its own: the stand-in viewer on OpenMantra pages drawn sharp at
   once, the real program in English with its lettering over the stand-in and its two side panes, the translator the
   engine TASlation starts (`record` refuses to begin where the translation program or PLaMo's file is missing, so that

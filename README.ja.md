@@ -12,9 +12,9 @@ TASlation（Tool Assisting Self-translation of manga）は、お使いのビュ�
 
 日本では、著作権法が私的使用のための複製（第30条）と、その目的での翻訳（第47条の6）を認めています。ほかの国については、[docs/LEGAL.ja.md](docs/LEGAL.ja.md) に30か国の扱いをまとめています。
 
-![ビューアの上の TASlation：読む順に埋まる吹き出し、左右のペイン、ポインターの下の原文、編集](docs/media/taslation-intro.gif)
+https://github.com/user-attachments/assets/e1318069-003c-423c-a461-87cc9b2c30e1
 
-上の画像に映っているページは [OpenMantra データセット](https://github.com/mantra-inc/open-mantra-dataset)（Mantra Inc. 公開。Hinami, Ishiwatari, Yasuda, Matsui「Towards Fully Automated Manga Translation」AAAI 2021）に収録されている『バルーンドリーム』（朽鷹みつき 作）のもので、データセットは [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)（表示・非営利）で提供されています（画像では改変あり）。
+上の動画に映っているページは [OpenMantra データセット](https://github.com/mantra-inc/open-mantra-dataset)（Mantra Inc. 公開。Hinami, Ishiwatari, Yasuda, Matsui「Towards Fully Automated Manga Translation」AAAI 2021）に収録されている『バルーンドリーム』（朽鷹みつき 作）のもので、データセットは [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)（表示・非営利）で提供されています（画像では改変あり）。
 
 ## 特徴
 
