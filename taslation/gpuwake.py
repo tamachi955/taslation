@@ -18,7 +18,7 @@ model 64 to 86 ms; every 0.1 s: 58 ms and 64 to 130 ms (the card at about 96 W, 
 idle); back to back: the program's own requests beside it slowed by the sharing (279 / 168 / 201 ms wall where 139 /
 84 / 103 alone; at 0.1 s 204 / 94 / 153, at 0.4 s nearly none). So real work of this kind every KEEP_WARM_S while
 nothing else runs, stopped the moment real work begins. The owner's decision (2026-12-03): the response first, the
-power may be spent, the work may run all the time the viewer is read.
+power may be spent, the work may run all the time the viewer is read, whatever the power source.
 
 KEEP WARM ("on"): while a viewer is chosen and in front (the window's `front_of`: the viewer or one of TASlation's own
 windows in front, the viewer not minimised; FRONT_GRACE_S more after it left the front), the layout model and the
@@ -32,11 +32,9 @@ runs the layout model's pass on a blank square of its input size (`detect.layout
 looked at before each pass under this module's lock, and a page job counted under it as it begins: from the moment a
 job, a detection, a request or a step begins no pass of its own begins, and the one in flight (about 65 ms on a warm
 card) is the most anything waits for (a detection's wait counted on its page as ever: ``layout_model.waits.wake``, the
-lock's holder named "wake"). Developer measuring writing its lines is no reason to stop (it does not use the card). On
-battery (`on_battery`: Windows' GetSystemPowerStatus, read at most every BATTERY_LOOK_S) "on" is "turn": nobody's
-battery is drained by work while they read.
+lock's holder named "wake"). Developer measuring writing its lines is no reason to stop (it does not use the card).
 
-AT A TURN ("turn", and "on" while the card is not being kept warm - on battery, or in the pause after work): at the
+AT A TURN ("turn", and "on" while the card is not being kept warm - in the pause after work, say): at the
 earliest moment TASlation knows the page is about to change - the turn input (a turn key with the viewer in front, a
 wheel tick over it, a click on it: `capture.turnkeys.TurnKeys`, the hooks' thread, `GpuWake.ask`, which only sets an
 event), or, with no input to see, a picture of the viewer's whose page job is not started at once (a soft first picture
@@ -66,9 +64,7 @@ kept: the pass's input is a blank square, its boxes thrown away."""
 
 from __future__ import annotations
 
-import ctypes
 import logging
-import sys
 import threading
 import time
 from collections import Counter
@@ -90,9 +86,8 @@ KEEP_WARM_AFTER_S = 0.3
 # the viewer out of the front so long (another program's window over it, minimised) stops the keep-warm; back in front
 # it goes on at once
 FRONT_GRACE_S = 3.0
-KEEP_LOOK_S = 0.5  # the keep-warm looks again so often while a lasting reason holds it (not in front, on battery, ...)
+KEEP_LOOK_S = 0.5  # the keep-warm looks again so often while a lasting reason holds it (not in front, ...)
 BUSY_LOOK_S = 0.03  # ... and so often while TASlation's own work uses the card (to resume KEEP_WARM_AFTER_S after it)
-BATTERY_LOOK_S = 30.0  # Windows asked whether the computer runs on battery at most so often
 # a turn's wake runs its passes so long after the newest ask at the most: a viewer that draws soft first draws the sharp
 # picture about a second after the turn, and the page's job starts on it; a turn that brings no page (the last page, a
 # key the viewer ignores) costs no more than this
@@ -132,36 +127,6 @@ class Wake:
     stop_at: float | None = None
     waited: float | None = None
     taken: bool = False
-
-
-_battery: tuple[float, bool] | None = None  # (when asked, the answer)
-
-
-def on_battery() -> bool:
-    """Whether Windows says the computer runs on battery now (GetSystemPowerStatus: the AC line off), asked at most
-    every BATTERY_LOOK_S; False outside Windows or when it cannot say."""
-    global _battery
-    now = time.monotonic()
-    kept = _battery
-    if kept is not None and now - kept[0] < BATTERY_LOOK_S:
-        return kept[1]
-    answer = False
-    if sys.platform == "win32":
-        try:
-            from ctypes import wintypes
-
-            class PowerStatus(ctypes.Structure):
-                _fields_ = [("ac_line", wintypes.BYTE), ("battery_flag", wintypes.BYTE),
-                            ("battery_percent", wintypes.BYTE), ("saver", wintypes.BYTE),
-                            ("life_s", wintypes.DWORD), ("full_life_s", wintypes.DWORD)]
-
-            status = PowerStatus()
-            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
-                answer = int(status.ac_line) & 0xFF == 0  # (0 offline - on battery; 1 online; 255 not known)
-        except Exception:  # noqa: BLE001 - not known: as on the mains
-            answer = False
-    _battery = (now, answer)
-    return answer
 
 
 class GpuWake:
@@ -205,13 +170,6 @@ class GpuWake:
         value = str(getattr(getattr(self.pipeline, "settings", None), "wake_gpu", "off") or "off")
         return value if value in MODES else "off"
 
-    def mode(self) -> str:
-        """What is done now: the setting, but "on" is "turn" on battery (`on_battery`)."""
-        value = self.setting()
-        if value == "on" and on_battery():
-            return "turn"
-        return value
-
     def wanted(self) -> bool:
         """Whether the setting asks for anything ("on" or "turn")."""
         return self.setting() != "off"
@@ -234,7 +192,7 @@ class GpuWake:
         never raises. A wake under way goes on, CAP_S from this ask now; one stopped already (a detection began, a job
         ended) leaves the ask to the thread, which takes it up as a wake of its own once that one is over."""
         try:
-            if self._closed or self._broken or self.mode() == "off":
+            if self._closed or self._broken or self.setting() == "off":
                 return
             now = self.clock()
             with self._lock:
@@ -421,7 +379,7 @@ class GpuWake:
             return "closed"
         if self._broken:
             return "failed"
-        if self.mode() == "off":
+        if self.setting() == "off":
             return "off"
         p = self.pipeline
         layout = getattr(p, "layout", None)
@@ -438,15 +396,13 @@ class GpuWake:
         return ""
 
     def keep_refusal(self) -> str:
-        """Why the keep-warm does not run a pass now ("" for none): the setting ("turn", "off"; "battery" for "on" on
-        battery), the window ("no_window": none to say the viewer is in front; "not_front" for FRONT_GRACE_S), the
-        model (`refusal`), the translation program not wholly on the GPU ("translator"), TASlation's own work on the
-        card (`busy`) or ended within KEEP_WARM_AFTER_S ("after")."""
+        """Why the keep-warm does not run a pass now ("" for none): the setting ("turn", "off"), the window
+        ("no_window": none to say the viewer is in front; "not_front" for FRONT_GRACE_S), the model (`refusal`), the
+        translation program not wholly on the GPU ("translator"), TASlation's own work on the card (`busy`) or ended
+        within KEEP_WARM_AFTER_S ("after")."""
         setting = self.setting()
         if setting != "on":
             return setting
-        if on_battery():
-            return "battery"
         why = self.refusal()
         if why:
             return why
@@ -544,7 +500,7 @@ class GpuWake:
         by, at, warm, idle = asked
         w = Wake(by, at, at, warm=warm, idle=idle)
         why = self.refusal()
-        if not why and warm and self.mode() == "on":
+        if not why and warm and self.setting() == "on":
             why = "warm"  # (kept warm: nothing more to do)
         with self._lock:
             self._wake = w

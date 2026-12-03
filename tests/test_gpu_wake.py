@@ -2,8 +2,8 @@
 viewer is in front, the layout model and the translator on the GPU and nothing of TASlation's uses the card, the layout
 model's pass on a blank square every KEEP_WARM_S; no pass begins once a page job, a detection, a request to the
 translator or a step behind the reader has begun (the one in flight the most anything waits for), and it resumes
-KEEP_WARM_AFTER_S after that work; out of the front, on battery (as "turn"), with the translator on the processor, or
-after a failed pass (none again), none. "turn": a turn input (`TurnKeys.on_input`, `on_release`) asks a wake whose
+KEEP_WARM_AFTER_S after that work; out of the front, with the translator on the processor, or after a failed pass (none
+again), none. "turn": a turn input (`TurnKeys.on_input`, `on_release`) asks a wake whose
 passes run back to back - waiting while TASlation's own work uses the card - until the page's own detection begins
 (`GpuWake.stop_for_detection`, `Pipeline._detect`, which waits for the one pass in flight at the most, its wait counted
 as the wake's), or the cap from the newest ask has passed, or a page job begun after the ask ends without a detection;
@@ -101,10 +101,9 @@ def _ended(wake: GpuWake) -> bool:
 
 
 @pytest.fixture(autouse=True)
-def on_the_gpu_and_the_mains(monkeypatch):
-    """The session's plan holds the layout model on the GPU; the computer on the mains (never this machine's own)."""
+def on_the_gpu(monkeypatch):
+    """The session's plan holds the layout model on the GPU."""
     monkeypatch.setattr(gpuwake, "_planned_on_gpu", lambda: True)
-    monkeypatch.setattr(gpuwake, "on_battery", lambda: False)
 
 
 @pytest.fixture
@@ -229,19 +228,6 @@ def test_a_turn_that_finds_the_card_kept_warm_needs_no_wake_and_its_page_says_so
     assert facts["wake_by"] == "key" and facts["warm_at_turn"] is True and facts["wake_refused"] == "warm"
     assert facts["idle_at_turn_ms"] < 1000 * KEEP_WARM_S + 100 and facts["keep_warm_forwards"] >= 2
     assert wake.counters()["refused_warm"] == 1 and "woke" not in wake.counters()
-
-
-def test_on_battery_on_is_turn_and_nothing_is_kept_warm(tmp_path, made, monkeypatch):
-    monkeypatch.setattr(gpuwake, "on_battery", lambda: True)
-    _model_, passes, wake, _front = _kept(tmp_path, made)
-    time.sleep(0.4)
-    assert passes.calls == [] and wake.keep_refusal() == "battery" and wake.mode() == "turn"
-    wake.ask("wheel")  # (a turn: woken as with "turn")
-    assert _until(lambda: len(passes.of()) >= 2)
-    taken = wake.stop_for_detection()
-    wake.detection_ended()
-    facts = wake.facts(taken)
-    assert facts["warm_at_turn"] is False and facts["wake_end"] == "detection" and facts["wake_forwards"] >= 2
 
 
 @pytest.mark.parametrize("case, why", [("turn", "turn"), ("off", "off"), ("translator", "translator"),
@@ -481,14 +467,6 @@ def test_the_lock_s_holder_is_the_wake_while_its_pass_runs_and_closing_it_stops_
     wake.ask("key")
     time.sleep(0.1)
     assert len(passes.calls) == count
-
-
-def test_on_battery_is_asked_of_windows_at_most_every_battery_look_s(monkeypatch):
-    monkeypatch.undo()  # (the module's own, not the fixture's stand-in)
-    monkeypatch.setattr(gpuwake, "_battery", (time.monotonic(), True))
-    assert gpuwake.on_battery() is True  # (the answer kept)
-    monkeypatch.setattr(gpuwake, "_battery", (time.monotonic() - gpuwake.BATTERY_LOOK_S - 1, True))
-    assert isinstance(gpuwake.on_battery(), bool) and gpuwake._battery[0] > time.monotonic() - 5  # (asked anew)
 
 
 # ------------------------------------------------------------------ the window

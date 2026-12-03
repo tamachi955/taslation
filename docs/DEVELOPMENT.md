@@ -566,16 +566,15 @@ the card warm - the layout model's pass every `KEEP_WARM_S` = 0.15 s while the v
 over it) is in front and not minimised, the layout model and the translation program on the GPU, and no page job,
 detection, request to the translator or step behind the reader under way or ended within `KEEP_WARM_AFTER_S` = 0.3 s;
 the work is looked at before each pass and a job counted as it begins, so what begins waits for the one pass in flight
-at the most (about 65 ms on a warm card, ``layout_model.waits.wake`` on its page). On battery (Windows' power status,
-read at most every 30 s) "on" is "turn". Developer measuring writing its lines is no reason to stop. "turn" - the
-first build of the idea, kept as the lesser mode - wakes the card at a turn input only: the pass back to back from the
-key, the wheel tick or the click (`TurnKeys`'s *on_turn*; with no input to see, a soft first picture held or a page
-started once settled asks "frame") until the page's own detection begins (1.5 s at the most), waiting while the app's
-own work uses the card. "off": nothing. The OCR readers are not run for it - their CUDA graphs replay under one lock
-shared with every read (`ocr.graphs`), so a read of the keep-warm's in flight would hold up the page's first crops by
-a whole batch - and neither is the translation program: it has one slot, which a request of the keep-warm's would take
-from the page's first request, and its own light requests did not keep it ready (above); the layout model's passes in
-this process did, for both.
+at the most (about 65 ms on a warm card, ``layout_model.waits.wake`` on its page). Developer measuring writing its lines
+is no reason to stop. "turn" - the first build of the idea, kept as the lesser mode - wakes the card at a turn input
+only: the pass back to back from the key, the wheel tick or the click (`TurnKeys`'s *on_turn*; with no input to see, a
+soft first picture held or a page started once settled asks "frame") until the page's own detection begins (1.5 s at
+the most), waiting while the app's own work uses the card. "off": nothing. The OCR readers are not run for it - their
+CUDA graphs replay under one lock shared with every read (`ocr.graphs`), so a read of the keep-warm's in flight would
+hold up the page's first crops by a whole batch - and neither is the translation program: it has one slot, which a
+request of the keep-warm's would take from the page's first request, and its own light requests did not keep it ready
+(above); the layout model's passes in this process did, for both.
 
 What the page's line says: with "on", ``keep_warm_s`` and ``keep_warm_forwards`` (the session's so far); for a page
 whose detection took a turn's ask, ``wake_by``, ``warm_at_turn`` (the card being kept warm as the input came),

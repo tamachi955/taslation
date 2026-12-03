@@ -380,10 +380,10 @@ class Settings:
     # page's work at once (the layout model about 70 instead of 200 to 400 ms a page unit on a 6 GB card, the
     # translation program's prompt part about 60 to 110 instead of 180 to 310 ms, 2026-12-03): "on" - while the viewer
     # is in front and nothing of TASlation's uses the card, the layout model runs on a blank square every 0.15 s (the
-    # card at about 95 W instead of 27 on the test card), stopped the moment real work begins; on battery as "turn";
-    # "turn" - only at a turn input (a turn key, a wheel tick, a click on the viewer), back to back until the page's
-    # own detection begins (1.5 s at the most); "off" - nothing. Only with the layout model loaded on the GPU (and for
-    # "on" the translation program on the GPU too), never on the processor
+    # card at about 95 W instead of 27 on the test card), stopped the moment real work begins; "turn" - only at a
+    # turn input (a turn key, a wheel tick, a click on the viewer), back to back until the page's own detection begins
+    # (1.5 s at the most); "off" - nothing. Only with the layout model loaded on the GPU (and for "on" the translation
+    # program on the GPU too), never on the processor
     wake_gpu: str = "on"
 
     # --- app ---
