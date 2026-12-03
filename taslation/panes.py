@@ -114,7 +114,10 @@ class Row:
     its translation; *lines*: a text row wrapped into at most so many lines (0: TEXT_LINES; ALL_LINES: as many as its
     words take), the last cut with an ellipsis where they take more; *whole*: the row's words before its caller
     shortened them to *text* ("": *text* is all of them) - the viewer's title, the book's name, cut in the middle to a
-    line (`middle_cut`) -, said in a tip over the row (`Picture.cuts`). A row of the right
+    line (`middle_cut`) -, said in a tip over the row (`Picture.cuts`); *middle*: such a row's parts (what stands
+    before, the words cut in the middle, what stands after) - where the pane is drawn narrower than its caller
+    reckoned with, the words are cut in the middle again for the room there is, not at the line's end on top of the
+    cut they have ("Stand-in r…" never ends in a second ellipsis). A row of the right
     pane's foot (`render_column`) keeps its height whatever it says: *alike* holds the other texts it may say, and
     its plate is as high as the longest of them all wraps to; one whose *text* is "" keeps its room with nothing
     drawn (the line of the page filling in, while none is); a *spare* one is left out where the foot would take
@@ -135,6 +138,7 @@ class Row:
     alike: tuple[str, ...] = ()
     spare: bool = False
     whole: str = ""
+    middle: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -420,7 +424,11 @@ def _measure(rows: list[Row], width: int, language: str, dpi: float) -> list[Pla
         cut_off = False
         if row.kind == "text":
             room, most = width - 2 * pad - _lead(row, dpi), row.lines or TEXT_LINES
-            lines, cut_off = wrapped(face, row.text, room, most)
+            text = row.text
+            if len(row.middle) == 3 and most == 1 and _text_w(face, text) > room:  # (a narrower pane: cut again)
+                head, words, tail = row.middle
+                text = head + middle_cut(words, lambda t: _text_w(face, head + t + tail) <= room) + tail
+            lines, cut_off = wrapped(face, text, room, most)
             count = max([len(lines)] + [len(wrap(face, text, room, most)) for text in row.alike])
         else:
             lines, count = [row.text], 1

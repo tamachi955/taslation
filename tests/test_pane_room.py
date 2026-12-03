@@ -955,3 +955,15 @@ def test_the_lines_worth_a_look_have_a_row_of_their_own_whole_at_200_px_and_at_t
                 assert len(lines) <= pn.TEXT_LINES and not plates[0][4], (dpi, lines)
     if code != "en":  # (joined as before, the pane's four lines would cut the sentence at 200 px)
         assert pn._measure([pn.Row("", line, "text")], 200, code, 96)[0][4]
+
+
+def test_a_row_cut_in_the_middle_is_cut_there_again_in_a_narrower_pane_not_at_its_end_too():
+    face = pn.font("en", pn.scaled(pn.FONT_PX, 96))
+    head, words = "Viewer: ", "Stand-in reader t2dd26a4bc3"
+    wide = pn.middle_cut(words, pn.fits_line("en", 96))
+    row = pn.Row("", head + wide, "text", lines=1, whole=head + words, middle=(head, words, ""))
+    for width in (150, 120, 96):
+        (_row, _face, lines, _h, cut_off), = pn._measure([row], width, "en", 96)
+        assert len(lines) == 1 and not cut_off and "..." not in lines[0] and lines[0].count("…") == 1, (width, lines)
+        assert pn._text_w(face, lines[0]) <= width - 2 * pn.scaled(pn.PAD, 96), (width, lines)
+        assert lines[0].startswith(head + "S") and lines[0].endswith("3"), (width, lines)

@@ -1414,16 +1414,18 @@ def foot_rows(app: Any) -> list[pn.Row]:
         head, _mark, tail = _("Viewer: {title}").partition("{title}")
         whole = _viewer_title(win)
         title = pn.middle_cut(whole, lambda t: fits(head + t + tail))
-        rows.append(pn.Row("", head + title + tail, "text", lines=1, whole=head + whole + tail))
+        rows.append(pn.Row("", head + title + tail, "text", lines=1, whole=head + whole + tail,
+                           middle=(head, whole, tail)))
     else:
         rows.append(pn.Row("", _(NO_VIEWER), "text", lines=1))
     language = _language_shown(app)
     book = str(_get(getattr(app, "book_var", None), "") or "").strip()
     text = whole = language
+    middle: tuple[str, ...] = ()
     if book:
         lead = f"{language} · "
-        text, whole = lead + pn.middle_cut(book, lambda b: fits(lead + b)), lead + book
-    rows.append(pn.Row("", text, "text", lines=1, spare=True, whole=whole))
+        text, whole, middle = lead + pn.middle_cut(book, lambda b: fits(lead + b)), lead + book, (lead, book, "")
+    rows.append(pn.Row("", text, "text", lines=1, spare=True, whole=whole, middle=middle))
     return rows
 
 
