@@ -139,6 +139,11 @@ PAPER_LEFT = 0.3  # of the ink between the pieces (the lettering) a shape leavin
 #                   holes, and a glyph against its outline is `_left_out`'s
 PAPER_IN = 3  # px (an ellipse, at the page's scale): the room drawn in from the paper's edge (a pixel; the paper ends
 #               where the outline's band does)
+PAPER_SHAPE_MOST = 0.5  # of the paper room: a shape this large or larger is the bubble's own paper already, whatever
+#                         ink the left-out measure counts (on the sample set the bubbles it took had shapes of 0.67 to
+#                         0.9 of the room - their outline's inner edge and the lettering beside it counted as left out
+#                         -, and their erase without `erase.within_outline` cut their outlines: 113 regions); the
+#                         fault's sliver is 0.18 of it, the same cry without its swept stroke 0.42
 TONE_FILL = True  # a hole on a ground that repeats itself (a screentone, a hatching) is painted from it (`fill_tone`)
 TONE_BAND = 24  # px of ground round the hole its repeats are measured on (`tone_shifts`) ...
 TONE_REPEAT, TONE_DIP = 0.8, 0.3  # ... where it repeats (normalised autocorrelation), after falling under this
@@ -445,8 +450,8 @@ def bubble_paper(image: np.ndarray, region: TextRegion, scale: float = 1.0,
     outline's band (its width measured, else `PAPER_BAND`) of the light beyond the outline, is the lettering between
     them, and the strokes found so are followed through their ink up to that band (the strokes of a cry run to the
     outline: the outline and the tail stay, a stroke's tip against the outline with them); the holes of that (the
-    glyphs' counters) are filled. Taken only where the shape left out `PAPER_LEFT` of the ink in it. Drawn in by
-    `PAPER_IN`. Pixels at the page's *scale* (`pagescale`)."""
+    glyphs' counters) are filled. Taken only where the shape left out `PAPER_LEFT` of the ink in it and is under
+    `PAPER_SHAPE_MOST` of the room. Drawn in by `PAPER_IN`. Pixels at the page's *scale* (`pagescale`)."""
     if not region.from_model or region.kind not in ("bubble", "dark-bubble") or region.tier not in (0, 1, 2):
         return None  # (a plain box, tier 3, is erased by its characters; its closed room is `closed_room`'s)
     h, w = image.shape[:2]
@@ -507,7 +512,10 @@ def bubble_paper(image: np.ndarray, region: TextRegion, scale: float = 1.0,
     if int((ink & ~held).sum()) < PAPER_LEFT * letters:
         return None
     room = cv2.erode(room.astype(np.uint8) * 255, pagescale.disc(PAPER_IN, scale))
-    return room if cv2.countNonZero(room) else None
+    taken = cv2.countNonZero(room)
+    if not taken or cv2.countNonZero(shape) >= PAPER_SHAPE_MOST * taken:
+        return None  # (no paper left, or the shape is most of it: the bubble's own)
+    return room
 
 
 def _own_paper(inside: np.ndarray, region: TextRegion, corner: tuple[int, int]) -> np.ndarray:

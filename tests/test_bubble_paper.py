@@ -287,3 +287,20 @@ def test_a_bubble_open_to_the_page_has_no_paper_room():
     r.tier = 2
     r.mask[130:190, 50:100] = 255
     assert artwork.bubble_paper(rgb, r) is None
+
+
+def test_a_bubble_whose_shape_is_most_of_its_paper_keeps_it_whatever_ink_it_leaves_out(monkeypatch):
+    """A bubble's shape that is most of its paper (here 3/4 of it) but leaves a column of its lettering out - as the
+    sample set's bubbles did, their outline's inner edge and the lettering beside it counted as left out - keeps its
+    shape (`PAPER_SHAPE_MOST`): taken, the erase without `within_outline` cut their outlines. Only a shape under half
+    of the paper (the cry's sliver: 0.18) takes the paper."""
+    rgb = ordinary_page()
+    r = TextRegion(240, 210, 431, 551, np.zeros((341, 191), np.uint8), (295, 250, 390, 480), kind="bubble",
+                   from_model=True)
+    yy, xx = np.mgrid[0:341, 0:191]
+    r.mask = ((((xx + 240 - 335) / 85.0) ** 2 + ((yy + 210 - 380) / 160.0) ** 2) <= 1.0).astype(np.uint8) * 255
+    r.mask[:, 295 - 240:335 - 240] = 0  # (the first column of lettering left out of the shape)
+    r.tier = 2
+    assert artwork.bubble_paper(rgb, r) is None
+    monkeypatch.setattr(artwork, "PAPER_SHAPE_MOST", 1.0)  # (without the gate: the paper taken)
+    assert artwork.bubble_paper(rgb, r) is not None
