@@ -70,7 +70,7 @@ NBox = tuple[float, float, float, float]
 MAX_COORD = 1e5  # a normalised coordinate beyond this is no bubble (a page is 1 wide; a capture some thousand pixels)
 INDEXED_WITHIN = 6  # the distance in bits within which a page replaces another that the index serves (`_PageIndex`)
 SAME_BOX = 1e-3  # two normalised boxes this close are the same box (a saved file keeps four decimals)
-KEPT_REASONS = ("display",)  # why a bubble's original lettering is kept (`CachedBubble.kept`): the ones stored
+KEPT_REASONS = ("display", "colour")  # why a bubble's original lettering is kept (`CachedBubble.kept`): the ones stored
 # optional header fields: the book as its colophon names it (written only when known), with their length bounds
 DETAIL_FIELDS = ("title", "volume", "author", "publisher", "isbn")
 DETAIL_LIMITS = {"title": 120, "volume": 16, "author": 120, "publisher": 120, "isbn": 20}
@@ -126,8 +126,9 @@ class CachedBubble:
     # before it ignore the key (and letter it as speech)
     sfx: bool = False
     # its original lettering stays as drawn and its translation is set on a plate beside it (`TextRegion.kept`:
-    # "display", display lettering on a picture in colour); written only when so, as ``"kept": "display"``. Versions
-    # before it ignore the key (and erase it as before)
+    # "display", display lettering on a picture in colour; "colour", lettering on the art of a page in colour); written
+    # only when so, as ``"kept": "display"``. Versions before it ignore the key (and erase it as before), and one that
+    # knows "display" alone reads "colour" as nothing kept
     kept: str = ""
     # large lettering in a bubble's closed paper that the reading took for a bubble's (`TextRegion.hand`): set in the
     # sheet's hand lettering, else as a shout; written only when so, as ``"hand": true``. Versions before it ignore it
