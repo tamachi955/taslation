@@ -805,7 +805,7 @@ def test_the_speeds_figures_are_the_recordings_own(tmp_path):
         assert page["first_s"] == round((page["first_t"] - page["sharp_t"]) / 1000, 1)
         assert page["page_s"] == round((page["stop_t"] - page["sharp_t"]) / 1000, 1)
         assert (page["first_s"], page["page_s"], page["bubbles"]) == (1.5, 3.7, 3)
-        assert speed.agrees == (False, True)  # (1.5 s is not "about 0.7"; 3.7 s is "about 3" for one page)
+        assert speed.agrees == (False, False)  # (1.5 s is not "about 0.7", nor 3.7 s "about 2" for one page)
 
         def said(i):
             c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
@@ -814,7 +814,7 @@ def test_the_speeds_figures_are_the_recordings_own(tmp_path):
 
         end = said(len(speed) - 1)
         assert "3.7 s" in end and "1.5 s" in end and not any(t.startswith("Turn ") for t in end)
-        assert pv.SAID["speed_first_readme"].text not in end and pv.SAID["speed_page_readme"].text in end
+        assert pv.SAID["speed_first_readme"].text not in end and pv.SAID["speed_page_readme"].text not in end
         joined = " ".join(end)  # (a line wrapped: its pieces in order)
         assert pv.SAID["speed_page"].text.replace("{bubbles}", "3") in joined  # (a screen of one page)
         assert "One page turn at its real speed: nothing sped up, nothing cut." in joined
