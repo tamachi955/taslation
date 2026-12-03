@@ -153,8 +153,8 @@ Speed
   front and TASlation has nothing to do, that model now runs on a blank picture about seven times a second, and stops
   the moment a page is to be read. The first bubble on a screen of one page came after about 0.65 s where it took
   0.84 s (0.78 s for 0.9 s with two pages). It costs power: about 95 W where the resting card took 27 W on the test
-  computer. On battery it is done only as a page is turned; `wake_gpu = "turn"` in `taslation.toml` does the same
-  everywhere, `"off"` nothing. Only with an NVIDIA GPU.
+  computer. `wake_gpu = "turn"` in `taslation.toml` wakes the card only as a page is turned, `"off"` does nothing.
+  Only with an NVIDIA GPU.
 
 The graphics driver and the System page
 
