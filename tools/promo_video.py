@@ -1,165 +1,125 @@
-"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: short videos of the live page-by-page flow, one feature a video, for
-posts - the real TASlation window, in English, over public sample pages on the browser-type stand-in viewer, recorded
-as the stand-in turns its pages, and made into a video at real speed with a stopwatch per page. Never part of a
-release; the videos show CC BY-NC pages and are never committed or shipped.
+"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: the introduction video of TASlation 2.0.0 for posts - the opening
+(the four steps of a page turned, TASlation's layers, its speed in real time), a run of feature beats, an end card -
+made from recordings of the stand-in viewer with TASlation's see-through layer and panes over it, over public sample
+pages, in English. Never part of a release; the videos and the recordings show CC BY-NC pages and are never committed
+or shipped.
 
-    python tools/promo_video.py record --out REC.zip [--label L] [--ollama URL] [--package CHECKOUT] [--turns 6]
-                                       [--pace 2] [--series 1] [--first 2] [--layout single|spread] [--fps 15]
-                                       [--start-ollama PORT] [--ollama-window-cache auto|off|on]
-                                       [--ocr-runs-on auto|cpu|gpu] [--from-start | --turn-at-ready]
-    python tools/promo_video.py render REC.zip [REC_B.zip] --out promo/NAME.mp4 [--title TEXT] [--end LINE]...
-                                       [--labels A B] [--pages FROM-TO] [--max-pause 2.5] [--format auto|mp4|gif]
-                                       [--start-speed 4] [--start-head 1] [--real-before 1.5]
+    python tools/promo_video.py record --out SPEED.zip [--turns 1]                    (the speed, Reader mode)
+    python tools/promo_video.py opening-record --out ASSETS.zip                       (the opening's pictures)
+    python tools/promo_video.py features-record --out FEATURES.zip                    (the feature run's scenes)
+    python tools/promo_video.py features-record --out BACKGROUND.zip --beat background
+        every recorder also takes [--fps 12] [--standin-size 1500x900] [--standin-monitor 2] [--browser auto|chrome|
+        edge] [--series 1] [--first N] [--models DIR] [--beside-a-running-one]
+    python tools/promo_video.py features --out NAME.mp4 (--sample | --recording FEATURES.zip --assets ASSETS.zip
+                                         --speed SPEED.zip) [--with background=BACKGROUND.zip] [--no-opening]
+                                         [--stills FOLDER] [--turn-stills FOLDER] [--stills-only] [--parts a,b]
+                                         [--bitrate 2.5] [--profile baseline|main|high] [--keep-recording]
+    python tools/promo_video.py opening --out NAME.mp4 (--sample | --assets ASSETS.zip) [--speed SPEED.zip |
+                                        --no-speed] [--size 1280x720] [--fps 30] [--end-card [--news LINE]]
+                                        [--stills FOLDER]
+    python tools/promo_video.py render REC.zip [REC_B.zip] --out NAME.mp4 [--title TEXT] [--fmt auto|mp4|gif]
     python tools/promo_video.py info REC.zip [REC_B.zip]
-    python tools/promo_video.py sample --out FOLDER [--format auto|mp4|gif]
+    python tools/promo_video.py sample --out FOLDER [--fmt auto|mp4|gif]
 
-**record** runs the window once and keeps what it showed in a recording file (*--out*, a ZIP outside any repository
-and outside ``~/.taslation``: the scratch folder), so that a video can be made again without a run:
+**The recorders** (*record*, *opening-record*, *features-record*) are runs of `tools/intro_video.py`'s record with a
+plan of this tool's (`intro_video.RecordPlan`), and so of `tools/standin_e2e.py` in its real mode:
 
-* the stand-in: `standin_viewer`'s page in a throwaway Chrome or Edge window of its own (``--app``, a scratch profile,
-  deleted at the end), as `tools/standin_e2e.py` starts it: a band at the top, a dark ground, every turn drawn soft
-  first and sharp a while later (*--soft*, seeded by *--seed*). Its pages are OpenMantra's ("Towards Fully Automated
-  Manga Translation", Ryota Hinami, Shonosuke Ishiwatari, Kazuhiko Yasuda, Yusuke Matsui, AAAI 2021; published by
-  Mantra Inc., CC BY-NC 4.0), read in place from ``~/.taslation/datasets/openmantra`` by file URL: the *--series*-th
-  series of the sorted list (never named here), the page before *--first* to start on, then one page (*--layout
-  single*) or one spread a turn. The page turns BY ITSELF from the script in its URL, each turn released by this tool
-  through the control file in the scratch folder: no key, no click, nothing is sent to any window;
-* TASlation's window in this process (`ui.app.App` as ``taslation gui --book NAME`` opens it: page by page, Auto on,
-  the Reader role), in English, on a scratch state folder (TASLATION_STATE_DIR: the legal notice dismissed, the
-  first start's popup seen, the reader's capture area 0,85,0,0 as on a browser reader), the offline guard on (only
-  the translator's port on this computer can be reached), the real OCR models (TASLATION_MODELS_DIR) and the default
-  translator through the Ollama at *--ollama* (127.0.0.1:11435 by default, a second server of the developer's own;
-  Ollama's usual port 11434, where the person's own server is likely to be, only with *--usual-port*; requests only:
-  never started, stopped or set up here; what the window loaded it lets go of at its close, and what is still loaded
-  of it at the end that was not before is unloaded).
-  *--package* runs another checkout's ``taslation`` package (the one under that folder) in the same way, so that two
-  versions can be recorded alike; *--label* names the recording (default: TASlation and the package's version).
-  The pictures are of TASlation's own window, so the package is one that shows it: one before 2.0.0. From 2.0.0 on
-  the window is hidden and the lettering lies over the viewer's own window (see-through mode, the program's one
-  mode): such a package is refused (`own_window_shown`) - this checkout's too -, before anything is started.
-  This is why the translator here is an Ollama, though this checkout's TASlation has none (from 2.0.0 on it starts
-  llama-server itself, `taslation.llama_server`): every package `record` runs translates through Ollama, and the
-  helpers for it (`ollama_get`, `loaded_models`, `ollama_unload`, `stop_started`) are this tool's own.
-  With *--start-ollama PORT* the package's own starter (``taslation.ollama_start``) starts Ollama instead, as that
-  package's `tools/standin_e2e.py --start-ollama` had it: on that loopback port, where nothing may answer (never the
-  default port, whose server is the person's), with the environment the starter chooses for the window's settings
-  (*--ollama-window-cache*, *--ocr-runs-on*: the window's settings ``ollama_window_cache`` and ``ocr_runs_on``, the
-  app's defaults where not given); the port is set
-  in this process alone, the server told it by OLLAMA_HOST in this process's environment (with OLLAMA_NOPRUNE: the
-  model store stays as it is); what the starter chose goes into the recording (``server``), and the server is stopped
-  as TASlation's own end stops it. Where the OCR readers read while the pictures were taken goes in as well
-  (``readers``, looked at every half second);
-* the guard of `tools/demo_video.py`, as `tools/standin_e2e.py` has it: the window list the app sees holds the
-  stand-in alone (found by the process tree this tool started AND the token in its title; no other window's title
-  is read), every function that captures, moves, raises or enlarges a window acts on the stand-in or this process's
-  own windows, keys and clicks are refused outright, the global hot keys of a package that has them are never
-  registered with Windows (`HotKeys`), the
-  window chosen is checked at every step and anything but the stand-in ends the run at once; the window is told the
-  viewer is in front (the reader's case), and the foreground is never changed by this tool;
-* the run: the stand-in starts on the page before *--first*; once the window has loaded the translation model and
-  translated that page (the start-up: left out, unless *--from-start* or *--turn-at-ready* below) and rests for a
-  moment, the pictures begin, and then
-  *--turns* turns, each released *--pace* seconds after the window finished the page before (its result on the
-  page), each timed: the stand-in's own draw of the new page (the turn), the first lettered bubble, the last, the
-  finished page and the bubbles lettered (the window's own page events: what its page showed, when);
-* pictures of TASlation's OWN window only (PrintWindow of its handle, the client area; never a copy of the screen,
-  never the stand-in's window), about *--fps* a second, each with its time, into the recording file (JPEG, a picture
-  the same as the one before kept once); *--grab tk* takes them from the Tk loop as `tools/demo_video.py` does,
-  *--grab thread* (the default) from a thread of their own;
-* *--from-start*: the start-up IS recorded. The pictures begin as the window is made (the first picture is asked for
-  right after `App` is made, before its loop runs) and the window's start is timed: ``launch_t`` just before `App` is
-  made, ``appeared_t`` the first picture of the window that is not of one colour (the window drawn: THE WINDOW'S
-  APPEARANCE, where the clocks of a start begin), ``ready_t`` as the window takes its "ready" event (the status line
-  says Ready). The window opens at its size and place from its first picture on (kept for it in the scratch state as
-  its place at the last close; a package that keeps none opens as at a first start and is moved). The page the
-  stand-in shows at the launch (the one before *--first*) is the recording's first page, timed from the appearance
-  to its first bubble and its last; *--turns* (0 allowed) turns follow it as usual;
-* *--turn-at-ready* (a recording from the start as well): the stand-in shows the page before *--first* at the
-  launch, and its first turn is released at the moment the window says it is ready (from the window's own handler
-  of the "ready" event, right after it ran: the turn a person makes as the window becomes ready); that turn is
-  timed as any turn, from the stand-in's draw of the new page, and its sharp frame is noted too.
+* the stand-in: `standin_viewer`'s page in a throwaway Chrome or Edge window of its own (a scratch profile, deleted
+  at the end) at the top left of monitor *--standin-monitor* (no window of another program may lie there), sharp from
+  the start (no wait of the viewer's in the figures). Its pages are OpenMantra's ("Towards Fully Automated Manga
+  Translation", Ryota Hinami, Shonosuke Ishiwatari, Kazuhiko Yasuda, Yusuke Matsui, AAAI 2021; published by Mantra
+  Inc., CC BY-NC 4.0), read in place from the public sample set ``~/.taslation/datasets/openmantra`` by file URL: the
+  *--series*-th series of the sorted list (never named here), from *--first*. The stand-in turns its pages BY ITSELF
+  from its script (each hold let go by the scenes through the control file in the scratch folder): no key, no click
+  of the system's is ever sent to any window;
+* TASlation in this process as `tools/standin_e2e.py` starts it: its see-through layer and panes over the stand-in
+  (its window picked by the token in its title, never by the viewer chooser), in English, on a scratch state folder,
+  the offline guard on, the real OCR models (TASLATION_MODELS_DIR) and the translation engine TASlation starts itself
+  on a free port of its own (and stops at its end); in Reader mode (*record*, *opening-record*, the background beat)
+  or editing (*features-record*);
+* the pictures: copies of the screen in the stand-in's client area, about *--fps* a second, each kept only after the
+  intro tool's checks (no window of another program over the copy, the foreground never taken) - so the see-through
+  layer and the panes are in them as a person sees them. The pointer in them is the tool's own drawing; its clicks
+  and drags are messages POSTED to TASlation's own windows, and its dialogs' buttons are called by their own actions:
+  never the system's pointer or keyboard;
+* what the scenes note goes into the recording beside the pictures - moments, boxes of regions and of dialogs' parts
+  (the copy's pixels), counts - numbers and ids only (`intro_video.check_no_text`); nothing of the pages' text is
+  printed, logged or kept.
 
-Nothing of the pages' text is printed or logged: the tool prints numbers. At the end: the window closed through its
-own close, the browser's process tree (and nothing else) ended, its profile and the scratch state deleted.
+**record** (`speed_program`): the first page translated and at rest, then *--turns* turns, each let go by the scene,
+its page translated, the window at rest before and after; timed as the README's figures are (`speed_meta`:
+`tools/standin_e2e.py`'s turn rows, from the stand-in's sharp frame of the turn to the first picture of the page with
+lettering, and to the finished page), with the GPU the computer reports; the figures printed.
+**opening-record** (`opening_program`): the stand-in's own picture and the see-through layer before a turn and as the
+page turned to fills in, and that page's capture, regions, lines (in memory, drawn into a picture), lettered page and
+erased page (erased as the render erased it), into an assets file; the recording made on the way is deleted.
+**features-record** (`feature_program`, editing): a box put back onto its bubble (dragged off it first), one resized,
+one drawn on the empty ground (dropped first), one rewritten in the region editor, one given bold, italic and a font,
+a name of the page put in the series sheet, a word found and replaced, Reader mode checked in the left pane, the
+original under the pointer. A scene of `FEATURE_NEEDED` that fails ends the recording; another that fails is noted
+and its tile is left out of the video (the report says which). *--beat background* (`behind_program`, Reader mode):
+three screens turned past, each on show for 0.9 s, the page on show translated first, the pages turned past done in
+the background while the right pane counts them down, then one turned back to - there lettered (shown in real time
+from the turn to its lettering: `behind_plan`).
 
-**render** makes the video of one recording, or of two side by side (for two server set-ups, *--ollama*, or two
-versions, *--package*; each side with its label):
+**features** makes the whole video (1280x720, 30 frames a second, an MP4 at 2.5 Mbit/s through Media Foundation's
+own sink writer): the opening (*--assets*, *--speed*), the run of feature beats (`FEATURES`: data, in the order of
+the README's Features list, each beat a picture composed for the frame from close cuts of the recorded window,
+arrows, labels and rings, or a drawing; *--with background=REC* puts the background beat first), and an end card of
+facts (the name, the version from the code, the README's idea, its Free line, the address). Each cut runs in real
+time; the waits between its moments are cut, never shown faster. *--stills* writes a frame of each beat at its
+fullest and one of the end card, *--turn-stills* the frames where texts take their turns, *--parts* a preview of some
+parts; *--sample* draws made-up pictures (no window, no model, no manga page). The recordings are deleted once the
+video is written (*--keep-recording* keeps them).
 
-* real speed, no speed-up: a page is shown for as long as it took, from the turn to its last bubble lettered and on;
-  a pause between two pages longer than *--max-pause* is shortened (never the time a page takes), and the caption
-  says so while it is on show; two sides start each page at the same moment (the caption says so too), so the faster
-  side waits on its finished page;
-* per page and side a stopwatch that starts at the turn and stops when the page's last bubble is lettered, and the
-  count of bubbles lettered; *--pages FROM-TO* takes a stretch of the recorded turns (pages next to each other only,
-  so that nothing in between is left out);
-* a recording from the start (two side by side: both of the same kind): with *--from-start*, the first page's
-  stopwatch starts at each window's appearance (``appeared_t``; both sides at the same moment of the video) and stops
-  at its page's last bubble; with *--turn-at-ready*, the video shows each window from its appearance to the turn
-  (both turns at the same moment of the video, the side that appeared later empty before it appeared) and the
-  stopwatch starts at the turn. Under it: the first bubble's time on the same clock, and the start's own clock
-  (from the appearance; stopped at the window's "ready"). The start's quiet stretch is shown *--start-speed* times
-  faster (1: in full): from *--start-head* s after the appearance to *--real-before* s before the first of the
-  sides' first bubbles (from the start) or before the turn (at ready); while it is, every picture carries an "x4"
-  badge and the caption says so, and the clocks go on showing real seconds (they run faster with the pictures);
-* a title card (*--title*, ``\\n`` for a new line) and an end card of up to four lines (*--end*, once a line: what
-  was done, the percentage, the computer it was measured on, the project's address); text on the cards comes from
-  the command line, the tool's own words state facts only;
-* on every frame, small but readable, the credit the dataset's licence asks for (`CREDIT`);
-* MP4 with H.264 (the Windows Media Foundation encoder through OpenCV, no hardware encoder asked for; the written
-  file read back: its sample entry must be ``avc1``, its frames all there, and its ``moov`` put first for streaming),
-  at most *--width* (1280) pixels wide, *--fps* (30) frames a second; where that cannot be made, an animated GIF of at
-  most *--gif-limit-mb* (15) MB (Pillow, one palette, made smaller until it fits). The report says which was made.
-  The video may be written into a repository only where git ignores the path (``promo/`` of the main checkout, in
-  ``.git/info/exclude``).
+**opening** makes the opening alone (with *--end-card*, a whole video of its own). The speed in it: TASlation's
+see-through layer over the stand-in in real time while a recording of *record*'s is turned, a clock from the turn's
+sharp frame, and the recording's own times to the first bubble and to the whole screen; the README's figures (for a
+screen of one page or of two) said only where every turn agrees with them; the caption names the GPU the recording's
+computer reported; once the screen is finished, a line that it runs without a GPU too.
 
-**info** prints a recording's facts (numbers only). **sample** proves the rendering without a window, a model or a
-manga page: made-up recordings of drawn rectangles and text, rendered alone and side by side, and as a GIF."""
+Every text of the video follows a sentence of README.md, docs/MANUAL.md or docs/LEGAL.md (`Cite`, checked by the
+tests word for word) or is marked as the tool's own words (`Said.own`). On every frame that shows a page, small but
+readable, the credit the dataset's licence asks for (`CREDIT`). The video may be written into a repository only where
+git ignores the path (``promo/`` of the main checkout).
+
+**render** puts recordings of *record*'s side by side at real speed with a stopwatch a page (the comparison video of
+1.x, kept for recordings made with it); **info** prints a recording's facts (numbers only); **sample** proves that
+rendering without a window, a model or a manga page."""
 
 from __future__ import annotations
 
 import argparse
 import bisect
 import contextlib
-import faulthandler
 import hashlib
-import http.client
 import io
 import json
-import logging
 import math
 import os
-import queue
-import secrets
-import shutil
+import re
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import traceback
 import zipfile
-from dataclasses import dataclass, field
+from collections import OrderedDict
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
-if str(TOOLS) not in sys.path:
-    sys.path.insert(0, str(TOOLS))
-
 REAL_STATE = Path.home() / ".taslation"
 CREDIT = "Sample pages: OpenMantra dataset (Mantra Inc., CC BY-NC 4.0), modified"
 PROJECT = "github.com/tamachi955/taslation"
 FORMAT = 1  # the recording file's
-BOOK = "OpenMantra sample"
-PLAMO = "taslation-plamo3-translate-2b"
-DEFAULT_PORT = 11434  # Ollama's usual port: the person's own server is likely there (--ollama only with --usual-port)
-DEFAULT_OLLAMA = "http://127.0.0.1:11435"  # --ollama's default: a second server of the developer's own
 LETTERED_KINDS = ("filling", "final", "translated")  # what the window's page shows when it shows lettering
 MAX_END_LINES = 4
 CUT_TOLERANCE_MS = 60.0  # a pause shown this much shorter than it was is one cut
@@ -169,16 +129,7 @@ NOTE_START = "Real time. The clock starts as the window appears"
 NOTE_START_SIDES = "Real time. Both clocks start as each window appears"
 MODES = ("turns", "start", "turn_at_ready")  # a recording of turns after the start-up; from the start; a turn at ready
 MIN_SPED_MS = 1000.0  # a stretch of the start shorter than this is shown as it was
-
-# the record's pace
-TICK_MS = 40
-REST_S = 1.5  # the window at rest so long after the first page before the pictures begin
-PREROLL_S = 1.0  # the pictures this long before the first turn
-END_HOLD_S = 2.5  # ... and this long after the last page finished
-PLACEMENT_EVERY_S = 0.5  # where the OCR readers read, looked at so often
-TURN_WAIT_S = 10.0  # the stand-in's draw of a turn released, at most this long after
-END_DUMP_S = 90.0  # the end of a run taking longer than this: where its threads are, said
-GRAB_TK_MIN_MS = 10
+END_HOLD_S = 2.5  # a made-up recording goes on this long after its last page finished
 
 # colours of the video
 BG = (16, 16, 18)
@@ -275,6 +226,15 @@ class RecordingWriter:
             self._digest = digest
             self.frames.append((t, name))
             return True
+
+    def put(self, name: str, image: Image.Image) -> str:
+        """*image* kept beside the pictures as the PNG file *name* (a page as the window lettered it, which a video
+        is composed from); its name."""
+        buffer = io.BytesIO()
+        image.convert("RGB").save(buffer, format="PNG")
+        with self.lock:
+            self.zip.writestr(name, buffer.getvalue())
+        return name
 
     def finish(self, meta: dict[str, Any]) -> Path:
         with self.lock:
@@ -515,6 +475,9 @@ class Options:
     start_speed: float = 4.0
     start_head_ms: float = 1000.0
     real_before_ms: float = 1500.0
+    # the feature's name in the caption of every page frame (a video after the opening has no title card: its
+    # feature is named in its own part)
+    feature: str = ""
 
 
 @dataclass
@@ -748,6 +711,14 @@ class Video:
         return self.segments[k], ms - self.starts[k]
 
     def note(self, seg: Segment, u: float, speed: float = 1.0) -> str:
+        return self.named(self._note(seg, u, speed))
+
+    def named(self, note: str) -> str:
+        """*note* after the feature's name, where the video has one (`Options.feature`)."""
+        feature = " ".join(self.opts.feature.replace("\\n", " ").split())
+        return f"{feature}. {note}" if feature else note
+
+    def _note(self, seg: Segment, u: float, speed: float = 1.0) -> str:
         if speed > 1.0:
             return sped_note(speed)
         two = len(self.recs) == 2
@@ -774,12 +745,12 @@ class Video:
 
     def notes(self) -> set[str]:
         """Every caption the video's page frames can say (to lay the caption strip out once)."""
-        out = {NOTE_SIDES if len(self.recs) == 2 else NOTE_REAL}
+        out = {self.named(NOTE_SIDES if len(self.recs) == 2 else NOTE_REAL)}
         for seg in self.segments:
             if seg.kind == "page":
                 for u in (-1.0, 1.0, seg.body + 1.0):
                     out.add(self.note(seg, u))
-                out.update(sped_note(factor) for _a, _b, factor in seg.speeds)
+                out.update(self.note(seg, 0.0, factor) for _a, _b, factor in seg.speeds)
         return out
 
     def scaled(self, side: int, name: str) -> Image.Image:
@@ -1162,30 +1133,192 @@ def faststart(path: Path) -> bool:
     return True
 
 
-def write_mp4(frames: Iterator[Image.Image], path: Path, size: tuple[int, int], fps: float, count: int
-              ) -> dict[str, Any]:
+MF_GUIDS = {  # (Media Foundation's own names for what an H.264 stream and its input are told)
+    "MF_MT_MAJOR_TYPE": "48eba18e-f8c9-4687-bf11-0a74c9f96a8f", "MF_MT_SUBTYPE": "f7e34c9a-42e8-4714-b74b-cb29d72c35e5",
+    "MF_MT_AVG_BITRATE": "20332624-fb0d-4d9e-bd0d-cbf6786c102e",
+    "MF_MT_INTERLACE_MODE": "e2724bb8-e676-4806-b4b2-a8d6efb44ccd",
+    "MF_MT_FRAME_SIZE": "1652c33d-d6b2-4012-b834-72030849a37d",
+    "MF_MT_FRAME_RATE": "c459a2e8-3d2c-4e44-b132-fee5156c7bb0",
+    "MF_MT_PIXEL_ASPECT_RATIO": "c6376a1e-8d0a-4027-be45-6d9a0ad39bb6",
+    "MF_MT_DEFAULT_STRIDE": "644b4e48-1e02-4516-b0eb-c01ca9d49ac6",
+    "MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS": "a634a91c-822b-41b9-a494-4de4643612b0",
+    "MF_MT_MPEG2_PROFILE": "ad76a80b-2d5c-4e0b-b375-64e520137036",
+    "CODECAPI_AVEncCommonRateControlMode": "1c0608e9-370c-4710-8a58-cb6181c42423",
+    "CODECAPI_AVEncCommonMeanBitRate": "f7222374-2144-4815-b550-a37f8e12ee52",
+    "MFMediaType_Video": "73646976-0000-0010-8000-00aa00389b71",
+    "MFVideoFormat_H264": "34363248-0000-0010-8000-00aa00389b71",
+    "MFVideoFormat_RGB32": "00000016-0000-0010-8000-00aa00389b71"}
+H264_PROFILES = {"baseline": 66, "main": 77, "high": 100}  # eAVEncH264VProfile
+RATE_CONTROL_VBR = 2  # eAVEncCommonRateControlMode_UnconstrainedVBR: the bits go where the pictures change, the mean
+# kept (CBR, 0, the encoder's own default, spends them evenly: a still picture as much as a cut)
+
+
+def write_frames_mf(frames: Iterable[Image.Image], path: Path, size: tuple[int, int], fps: float, bitrate: int,
+                    profile: str = "baseline", vbr: bool = False) -> int:
+    """The frames into the H.264 MP4 *path* through Windows Media Foundation's sink writer, as OpenCV's writer does it
+    (RGB32 rows in, the system's software encoder) but at *bitrate* bits a second: OpenCV gives the encoder no say in
+    it, and its files of moving pages come out several times larger. *profile*: the H.264 profile (`H264_PROFILES`);
+    *vbr*: a variable rate of that mean, else a constant one. Returns the frames written; `VideoError` where Media
+    Foundation refuses."""
+    if profile not in H264_PROFILES:
+        raise VideoError(f"no H.264 profile {profile!r}")
+    import ctypes
+    import uuid
+    from ctypes import POINTER, byref, c_uint32, c_uint64, c_void_p, wintypes
+
+    import cv2
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_ulong), ("b", ctypes.c_ushort), ("c", ctypes.c_ushort), ("d", ctypes.c_ubyte * 8)]
+
+    g = {name: GUID.from_buffer_copy(uuid.UUID(value).bytes_le) for name, value in MF_GUIDS.items()}
+
+    def call(obj: c_void_p, index: int, *args: Any, types: Sequence[Any] = ()) -> None:
+        table = ctypes.cast(obj, POINTER(POINTER(c_void_p)))[0]
+        ctypes.WINFUNCTYPE(ctypes.HRESULT, c_void_p, *types)(table[index])(obj, *args)
+
+    def release(obj: c_void_p) -> None:
+        if obj:
+            table = ctypes.cast(obj, POINTER(POINTER(c_void_p)))[0]
+            ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(table[2])(obj)
+
+    ref = POINTER(GUID)
+
+    def set_guid(obj: c_void_p, key: str, value: str) -> None:
+        call(obj, 24, byref(g[key]), byref(g[value]), types=(ref, ref))  # IMFAttributes::SetGUID
+
+    def set_u32(obj: c_void_p, key: str, value: int) -> None:
+        call(obj, 21, byref(g[key]), c_uint32(value), types=(ref, c_uint32))  # ::SetUINT32
+
+    def set_u64(obj: c_void_p, key: str, hi: int, lo: int) -> None:
+        call(obj, 22, byref(g[key]), c_uint64((hi << 32) | lo), types=(ref, c_uint64))  # ::SetUINT64
+
+    w, h = size
+    num, den = (int(round(fps * 1000)), 1000) if abs(fps - round(fps)) > 1e-6 else (int(round(fps)), 1)
+    mfplat, mfrw, ole32 = ctypes.WinDLL("mfplat"), ctypes.WinDLL("mfreadwrite"), ctypes.WinDLL("ole32")
+    ole32.CoInitializeEx(None, 0)  # (S_FALSE or another mode already: Media Foundation runs either way)
+    objs: list[c_void_p] = []
+
+    def made(fn: Any, *args: Any) -> c_void_p:
+        obj = c_void_p()
+        fn(*args, byref(obj))
+        objs.append(obj)
+        return obj
+
+    for fn in (mfplat.MFStartup, mfplat.MFCreateAttributes, mfplat.MFCreateMediaType, mfplat.MFCreateSample,
+               mfplat.MFCreateMemoryBuffer, mfrw.MFCreateSinkWriterFromURL):
+        fn.restype = ctypes.HRESULT
+    written = 0
+    try:
+        mfplat.MFStartup(wintypes.ULONG(0x00020070), wintypes.DWORD(0))
+        try:
+            attrs = c_void_p()
+            mfplat.MFCreateAttributes(byref(attrs), c_uint32(1))  # (its pointer first, unlike the others)
+            objs.append(attrs)
+            set_u32(attrs, "MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS", 0)  # (the software encoder, as OpenCV asks)
+            writer = made(mfrw.MFCreateSinkWriterFromURL, wintypes.LPCWSTR(str(path)), c_void_p(), attrs)
+            out = made(mfplat.MFCreateMediaType)
+            set_guid(out, "MF_MT_MAJOR_TYPE", "MFMediaType_Video")
+            set_guid(out, "MF_MT_SUBTYPE", "MFVideoFormat_H264")
+            set_u32(out, "MF_MT_AVG_BITRATE", int(bitrate))
+            if profile != "baseline":  # (the encoder's default)
+                set_u32(out, "MF_MT_MPEG2_PROFILE", H264_PROFILES[profile])
+            set_u32(out, "MF_MT_INTERLACE_MODE", 2)  # progressive
+            set_u64(out, "MF_MT_FRAME_SIZE", w, h)
+            set_u64(out, "MF_MT_FRAME_RATE", num, den)
+            set_u64(out, "MF_MT_PIXEL_ASPECT_RATIO", 1, 1)
+            stream = wintypes.DWORD()
+            call(writer, 3, out, byref(stream), types=(c_void_p, POINTER(wintypes.DWORD)))  # IMFSinkWriter::AddStream
+            inp = made(mfplat.MFCreateMediaType)
+            set_guid(inp, "MF_MT_MAJOR_TYPE", "MFMediaType_Video")
+            set_guid(inp, "MF_MT_SUBTYPE", "MFVideoFormat_RGB32")
+            set_u32(inp, "MF_MT_INTERLACE_MODE", 2)
+            set_u32(inp, "MF_MT_DEFAULT_STRIDE", 4 * w)  # (rows top down)
+            set_u64(inp, "MF_MT_FRAME_SIZE", w, h)
+            set_u64(inp, "MF_MT_FRAME_RATE", num, den)
+            set_u64(inp, "MF_MT_PIXEL_ASPECT_RATIO", 1, 1)
+            params = c_void_p()
+            if vbr:  # (the encoder told through the attributes SetInputMediaType hands it)
+                mfplat.MFCreateAttributes(byref(params), c_uint32(2))
+                objs.append(params)
+                set_u32(params, "CODECAPI_AVEncCommonRateControlMode", RATE_CONTROL_VBR)
+                set_u32(params, "CODECAPI_AVEncCommonMeanBitRate", int(bitrate))
+            call(writer, 4, stream, inp, params, types=(wintypes.DWORD, c_void_p, c_void_p))  # ::SetInputMediaType
+            call(writer, 5)  # ::BeginWriting
+            length = 4 * w * h
+            step = 10_000_000 * den / num  # (100 ns units)
+            for frame in frames:
+                if frame.size != size:
+                    raise VideoError("a frame of another size")
+                bgra = np.ascontiguousarray(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGRA))
+                buffer = c_void_p()
+                mfplat.MFCreateMemoryBuffer(wintypes.DWORD(length), byref(buffer))
+                sample = c_void_p()
+                try:
+                    data = POINTER(ctypes.c_ubyte)()
+                    call(buffer, 3, byref(data), None, None, types=(c_void_p, c_void_p, c_void_p))  # ::Lock
+                    ctypes.memmove(data, bgra.ctypes.data, length)
+                    call(buffer, 4)  # ::Unlock
+                    call(buffer, 6, wintypes.DWORD(length), types=(wintypes.DWORD,))  # ::SetCurrentLength
+                    mfplat.MFCreateSample(byref(sample))
+                    call(sample, 42, buffer, types=(c_void_p,))  # IMFSample::AddBuffer
+                    start = int(round(written * step))
+                    call(sample, 36, ctypes.c_int64(start), types=(ctypes.c_int64,))  # ::SetSampleTime
+                    call(sample, 38, ctypes.c_int64(int(round((written + 1) * step)) - start),
+                         types=(ctypes.c_int64,))  # ::SetSampleDuration
+                    call(writer, 6, stream, sample, types=(wintypes.DWORD, c_void_p))  # IMFSinkWriter::WriteSample
+                finally:
+                    release(sample)
+                    release(buffer)
+                written += 1
+            call(writer, 11)  # ::Finalize
+        finally:
+            for obj in reversed(objs):
+                release(obj)
+            objs.clear()
+            mfplat.MFShutdown()
+    except OSError as e:
+        raise VideoError(f"Media Foundation refused the H.264 file ({e})") from e
+    return written
+
+
+def write_mp4(frames: Iterator[Image.Image], path: Path, size: tuple[int, int], fps: float, count: int,
+              bitrate: int | None = None, profile: str = "baseline", vbr: bool = False) -> dict[str, Any]:
     """The frames as an H.264 MP4 through OpenCV's Windows Media Foundation writer (software: no hardware encoder is
-    asked for), then checked: the sample entry ``avc1``, *count* frames, read back by another decoder (OpenCV's
-    FFmpeg) frame by frame; ``moov`` moved first. Raises `VideoError` when any of it fails (nothing is left)."""
+    asked for; with *bitrate*, bits a second, through Media Foundation's own sink writer at that rate, in *profile*,
+    variable with *vbr*: `write_frames_mf`), then checked: the sample entry ``avc1``, *count* frames, read back by
+    another decoder (OpenCV's FFmpeg) frame by frame; ``moov`` moved first. Raises `VideoError` when any of it fails
+    (nothing is left)."""
     try:
         import cv2
     except ImportError as e:
         raise VideoError("OpenCV is not installed") from e
     path = Path(path)
     temporary = path.with_name(path.stem + ".part.mp4")
-    params = [cv2.VIDEOWRITER_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_NONE]
-    writer = cv2.VideoWriter(str(temporary), cv2.CAP_MSMF, cv2.VideoWriter_fourcc(*"H264"), float(fps), size, params)
+    if bitrate:
+        try:
+            written = write_frames_mf(frames, temporary, size, fps, bitrate, profile, vbr)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                temporary.unlink()
+            raise
+        writer, hardware = None, 0.0
+    else:
+        params = [cv2.VIDEOWRITER_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_NONE]
+        writer = cv2.VideoWriter(str(temporary), cv2.CAP_MSMF, cv2.VideoWriter_fourcc(*"H264"), float(fps), size,
+                                 params)
     try:
-        if not writer.isOpened():
-            raise VideoError("Media Foundation's H.264 writer did not open")
-        hardware = writer.get(cv2.VIDEOWRITER_PROP_HW_ACCELERATION)
-        written = 0
-        for frame in frames:
-            if frame.size != size:
-                raise VideoError("a frame of another size")
-            writer.write(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR))
-            written += 1
-        writer.release()
+        if writer is not None:
+            if not writer.isOpened():
+                raise VideoError("Media Foundation's H.264 writer did not open")
+            hardware = writer.get(cv2.VIDEOWRITER_PROP_HW_ACCELERATION)
+            written = 0
+            for frame in frames:
+                if frame.size != size:
+                    raise VideoError("a frame of another size")
+                writer.write(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR))
+                written += 1
+            writer.release()
         facts = mp4_facts(temporary)
         if facts.get("entry") not in ("avc1", "avc3"):
             raise VideoError(f"the file holds {facts.get('entry')!r}, not H.264")
@@ -1208,12 +1341,15 @@ def write_mp4(frames: Iterator[Image.Image], path: Path, size: tuple[int, int], 
         if read != written:
             raise VideoError(f"{read} frames read back of {written}")
         facts.update(format="mp4", codec="H.264", read_back_frames=read, hardware_acceleration=hardware,
-                     writer="OpenCV Media Foundation (MSMF)")
+                     writer="OpenCV Media Foundation (MSMF)" if writer is not None else
+                     f"Media Foundation's sink writer at {int(bitrate or 0) / 1e6:.2f} Mbit/s"
+                     + (" (variable)" if vbr else ""))
         os.replace(temporary, path)
         return facts
     except BaseException:
-        with contextlib.suppress(Exception):
-            writer.release()
+        if writer is not None:
+            with contextlib.suppress(Exception):
+                writer.release()
         with contextlib.suppress(OSError):
             temporary.unlink()
         raise
@@ -1275,8 +1411,10 @@ def write_gif(make: Callable[[float, float], Video], path: Path, limit: int, wid
 # ---------------------------------------------------------------------------------------------------- render
 def render(recs: Sequence[Recording], out: Path, opts: Options, title: str = "", end_lines: Sequence[str] = (),
            labels: Sequence[str] | None = None, fps: float = 30.0, width: int = 1280, fmt: str = "auto",
-           gif_limit: int = 15 * 1024 * 1024) -> dict[str, Any]:
-    """The video of *recs* into *out* (see the module's docstring); what was made."""
+           gif_limit: int = 15 * 1024 * 1024, opening: OpeningAssets | None = None,
+           opening_speed: Recording | None = None) -> dict[str, Any]:
+    """The video of *recs* into *out* (see the module's docstring); what was made. With *opening* (`OpeningAssets`)
+    the opening comes first, at the video's size (and its speed from *opening_speed*): an MP4 only."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1288,6 +1426,18 @@ def render(recs: Sequence[Recording], out: Path, opts: Options, title: str = "",
     seconds = video.ms / 1000
     if not 20 <= seconds <= 40:
         report["length_note"] = f"{seconds:.1f} s: aimed at 20 to 40 s (--pages, --max-pause, the cards' times)"
+    if opening is not None:
+        if fmt == "gif":
+            raise SystemExit("the opening goes into an MP4 only")
+        first = Opening(opening, video.layout.size, fps, opening_speed)
+        report["opening"] = first.summary()
+        frames, count = with_opening(first, video.frames(), len(video))
+        target = out.with_suffix(".mp4")
+        report["result"] = write_mp4(frames, target, video.layout.size, fps, count, bitrate=OPENING_BITRATE)
+        report["result"]["path"] = str(target)
+        report["result"]["megabytes"] = round(target.stat().st_size / 2 ** 20, 2)
+        report["result"]["seconds"] = round(count / fps, 2)
+        return report
     if fmt in ("auto", "mp4"):
         target = out.with_suffix(".mp4")
         try:
@@ -1514,1016 +1664,5043 @@ def sample(out: Path, fmt: str = "auto") -> dict[str, Any]:
     return report
 
 
-# ---------------------------------------------------------------------------------------------------- the record
-def script_of(turns: int) -> str:
-    """The stand-in's script: each turn waits for its release (``gK``, the control file's go), then the next screen."""
-    return ",".join([f"g{k},n" for k in range(1, turns + 1)] + ["e"])
+# ---------------------------------------------------------------------------------------------------- the opening
+# What TASlation is, before a video's feature: the viewer alone, from the front; seen from the side on a monitor, with
+# TASlation between it and you; the four steps of a page turned; then TASlation taken apart into its layers, each
+# coming forward as it is named; then the speed, while two pages of a recording are turned in real time. Every picture
+# of a window or a page is real (an assets file, `save_opening_assets`, and a recording of `record`'s) or, with
+# `opening --sample`, made up; the monitor, the arrows, the finger, the eye, the numbers and the texts are drawings,
+# drawn after the pictures at full sharpness.
+OPENING_FORMAT = 1  # an assets file's ``opening_format``
+OPENING_SIZE = (1280, 720)  # the size the opening is laid out for: every place below is in these pixels
+OPENING_FPS = 30.0
+OPENING_BITRATE = 1_800_000  # bits a second: about 8 MB for the opening's half minute at most
+README = "README.md"
+MANUAL = "docs/MANUAL.md"
+LEGAL = "docs/LEGAL.md"
+CONCEPT = "A see-through translator for the viewer you already use"  # the owner's name for the idea, in English
+OWNER = "the owner's wording"
+LABEL = "a label of the drawing"
 
 
-def record_mode(args: argparse.Namespace) -> str:
-    """The kind of recording the command line asks for (`MODES`)."""
-    if getattr(args, "turn_at_ready", False):
-        return "turn_at_ready"
-    return "start" if getattr(args, "from_start", False) else "turns"
+@dataclass(frozen=True)
+class Cite:
+    """A sentence of a document that a text follows: *doc* is its path from the checkout's root, and *quote* stands in
+    it word for word (a run of white space reading as one space, bold marks ``**`` left out of both). The
+    tests check that every quote still stands, so that a text cannot go stale silently when its document changes."""
+
+    doc: str
+    quote: str
 
 
-def check_turns(mode: str, turns: int) -> None:
-    """--turns: 1 to 40; 0 too from the start (the page on show at the start alone); at ready 1 at least (the turn)."""
-    low = 0 if mode == "start" else 1
-    if not low <= turns <= 40:
-        raise SystemExit(f"--turns is {low} to 40" + (" with --from-start" if mode == "start" else ""))
+def cites(doc: str, *quotes: str) -> tuple[Cite, ...]:
+    return tuple(Cite(doc, quote) for quote in quotes)
 
 
-def pages_needed(turns: int, layout: str) -> int:
-    """The pages the stand-in is given: the page (or spread) the start-up translates, then one a turn."""
-    return (turns + 1) * (2 if layout == "spread" else 1)
+@dataclass(frozen=True)
+class Said:
+    """A text of the opening, and the sentences of a document it follows (`follows`) or, for the tool's own words,
+    whose words they are (`own`)."""
+
+    text: str
+    follows: tuple[Cite, ...] = ()
+    own: str = ""
 
 
-def places(areas: Sequence[tuple[tuple[int, int, int, int], bool]], viewer: tuple[int, int], app: tuple[int, int]
-           ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
-    """(the stand-in's rect, TASlation's) as x, y, width, height: the stand-in on the primary monitor's left,
-    TASlation on another monitor when there is one, else on the primary's right, side by side, neither over the
-    other (a browser window wholly covered stops drawing)."""
-    (left, top, right, bottom), _primary = areas[0] if areas else ((0, 0, 1920, 1040), True)
-    width, height = right - left, bottom - top
-    if len(areas) > 1:
-        vw = min(viewer[0], width)
-        (l2, t2, r2, b2), _p = areas[1]
-        own = (l2 + 40, t2 + 20, min(app[0], r2 - l2 - 80), min(app[1], b2 - t2 - 90))
-    else:
-        vw = min(viewer[0], width // 2)
-        aw = min(app[0], width - vw - 30)
-        own = (right - aw - 10, top + 10, aw, min(app[1], height - 90))
-    return (left, top, vw, min(viewer[1], height)), own
+# the README's times: the first bubble, and a screen of one page and of two
+README_FIRST_ONE = "the first bubble comes about 0.7 seconds after the turn on a screen showing one page"
+README_FIRST_TWO = "(about 0.8 seconds on one showing two pages)"
+README_ROW_ONE = "| One screen showing one page (about 9 lines; without a GPU about 5) | about 3 s |"
+README_ROW_TWO = "| One screen showing two pages (about 18 lines) | about 6 s |"
+TURN_IN_VIEWER = (cites(MANUAL, "Read in the viewer as it is: turn the pages there, with its own keys, buttons or clicks.")
+                  + cites(README, "**Read as you always do**: in your usual viewer, turning pages with its usual keys."))
+SAID: dict[str, Said] = {
+    # the viewer alone
+    "viewer_title": Said("Your viewer", own=LABEL),
+    "viewer_note": Said("any app or browser a screenshot can be taken of",
+                        follows=cites(README, "It works with every viewer that a screenshot can be taken of.",
+                                      "| Viewer | An app or a browser that shows the book |")),
+    # TASlation between you and your viewer, and the four steps of a page turned
+    "title": Said(CONCEPT, own=OWNER + " (the idea's name, in English)"),
+    "sub": Said("TASlation sits between you and your viewer and translates in real time.", own=OWNER),
+    "viewer": Said("YOUR VIEWER", own=LABEL),
+    "tas": Said("TASLATION", own=LABEL),
+    "tas_note": Said("a see-through layer over the viewer",
+                     follows=cites(README, "It has no window of its own: a see-through layer over the viewer and two "
+                                           "panes beside the page are all there is.")),
+    "you": Said("YOU", own=LABEL),
+    "key": Said("key or click", own=LABEL),
+    "shot": Said("screenshot", own=LABEL),
+    "shown": Said("translation", own=LABEL),
+    "step1": Said("You turn the page in your viewer, with its own keys or clicks.", follows=TURN_IN_VIEWER),
+    "step2": Said("TASlation takes a screenshot of the viewer's window.",
+                  follows=cites(README, "TASlation reads the viewer's window as the screen shows it.",
+                                "It works with every viewer that a screenshot can be taken of.")),
+    "step3": Said("It translates the page on this computer.",
+                  follows=cites(README, "reads the manga page your viewer is showing, translates it on this computer")),
+    "step4": Said("It shows the translation over the page, on its see-through layer.",
+                  follows=cites(README, "**Laid over the viewer**: the translations appear as a see-through layer over "
+                                        "the page the viewer shows.")),
+    # inside TASlation
+    "inside": Said("Inside TASlation: read, erase, translate, letter", own="the four layers' names"),
+    "inside_sub": Said("All four steps run on this computer.",
+                       follows=cites(README, "**Fully local**: the reading and the translating happen on this "
+                                             "computer, and no page and no translation is sent outside.")),
+    "screenshot": Said("SCREENSHOT", own=LABEL),
+    "from_viewer": Said("← YOUR VIEWER", own=LABEL),
+    "before": Said("BEFORE", own=LABEL),
+    "after": Said("AFTER", own=LABEL),
+    "credit": Said(CREDIT, own="the credit the dataset's licence asks for"),
+    # the speed, while a page is really turned
+    "speed": Said("Fast on a modest computer",
+                  follows=cites(README, "**Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough.")),
+    "speed_sub": Said("Real time. Measured on a {computer}.", own="what the recording is; the GPU as its computer "
+                                                                  "reported it"),
+    "speed_sub_cpu": Said("Real time. Measured without a GPU.", own="what the recording is"),
+    "speed_sub_made_up": Said("Made-up frames: measured on no computer.", own="what the sample is"),
+    "speed_key": Said("page turn", own=LABEL),
+    "speed_key_note": Said("You turn the page in the viewer", follows=TURN_IN_VIEWER),
+    "speed_first": Said("The first bubble is translated",
+                        follows=cites(README, "On the recommended computer the first bubble comes about 0.7 seconds "
+                                              "after the turn on a screen showing one page")),
+    "speed_page": Said("The whole page is translated ({bubbles} bubbles)", follows=cites(README, README_ROW_ONE)),
+    "speed_page_two": Said("Both pages are translated ({bubbles} bubbles)", follows=cites(README, README_ROW_TWO)),
+    "speed_first_readme": Said("about 0.7 s in the README", follows=cites(README, README_FIRST_ONE)),
+    "speed_first_readme_two": Said("about 0.8 s in the README", follows=cites(README, README_FIRST_TWO)),
+    "speed_page_readme": Said("about 3 s in the README", follows=cites(README, README_ROW_ONE)),
+    "speed_page_readme_two": Said("about 6 s in the README", follows=cites(README, README_ROW_TWO)),
+    "speed_note": Said("{turns} at its real speed: nothing sped up, nothing cut.", own="what the video shows"),
+    "speed_clock": Said("since the page turn", own=LABEL),
+    "speed_cpu": Said("No GPU? It runs on the CPU alone too.", follows=cites(README, "It runs without a GPU too")),
+    # the end card (`opening --end-card`): facts only; {languages} is the code's own count (`code_languages`)
+    "end_name": Said("TASlation", own="the program's name"),
+    "end_concept": Said(CONCEPT, own=OWNER + " (the idea's name, in English)"),
+    "end_idea": Said("A tool for reading your own manga on your own computer, translating as you read",
+                     follows=cites(README, "**A tool for reading your own manga on your own computer, translating as "
+                                           "you read**")),
+    "end_free": Said("Free. Everything runs on your own computer.",
+                     follows=cites(README, "It is free, with no advertising, no donations and no paid version.",
+                                   "**Fully local**: the reading and the translating happen on this computer")),
+    "end_languages": Said("{languages} languages to translate into",
+                          follows=cites(README, "**Many languages**: {languages} languages to translate into")),
+    "end_free_plain": Said("Free: no advertising, no donations, no paid version.",
+                           follows=cites(README, "**Free**: the author makes no profit from this program.",
+                                         "It is free, with no advertising, no donations and no paid version.")),
+    "end_address": Said(PROJECT, own="the project's address"),
+    "end_version": Said("Version {version}", own="the version from the code (taslation.__version__)"),
+    # the background beat's: each page turned back to as measured (none shown in the beat itself)
+    "back_figure": Said("Turn back {k}: translation shown {s} s after the turn",
+                        own="measured in the recording: from the turn back to the first picture of the page lettered"),
+    # the feature run's
+    "your_computer": Said("YOUR COMPUTER", own=LABEL),
+}
+README_FIRST_S = {False: (0.5, 1.0), True: (0.55, 1.1)}  # the README's about 0.7 s (one page) and 0.8 s (two pages)
+# to the first bubble, said where every screen agrees ...
+README_PAGE_S = {False: (2.0, 4.0), True: (4.5, 7.5)}  # ... and its about 3 s a page, about 6 s two (with a GPU)
+LAYERS: tuple[tuple[str, Said], ...] = (  # the layers after the screenshot, in the order they work: (name, line)
+    ("OCR", Said("Accurate bubble reading by a majority vote of three OCR models", own=OWNER)),
+    ("ERASE", Said("Not just erasing the text: the drawing underneath is filled in", own=OWNER)),
+    ("TRANSLATE", Said("Accurate, fast translation by PLaMo 3 Translate", own=OWNER)),
+    ("LETTER", Said("Set along each bubble, keeping the sizes and emphasis of the original", own=OWNER)),
+)
 
 
-def loopback(url: str, usual: bool = False) -> str:
-    """*url* as *--ollama* takes it: an http address on this computer with its port - Ollama's usual one
-    (`DEFAULT_PORT`) only when *usual* (*--usual-port*: the server there is likely the person's own)."""
-    from urllib.parse import urlparse
+@dataclass(frozen=True)
+class Beat:
+    """A part of the opening: its id, how many seconds it takes, and what it shows."""
 
-    parsed = urlparse(url)
-    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1") or not parsed.port:
-        raise SystemExit(f"--ollama is an http address on this computer with its port (got {url!r})")
-    if parsed.port == DEFAULT_PORT and not usual:
-        raise SystemExit(f"--ollama on port {DEFAULT_PORT} is Ollama's usual port (the person's own server is likely "
-                         "there): give another, or add --usual-port if that is meant")
-    return url.rstrip("/")
+    id: str
+    seconds: float
+    shows: str
 
 
-def started_url(port: int) -> str:
-    """The address of the server TASlation's starter starts for *--start-ollama PORT*: a spare loopback port, never
-    Ollama's default one (the server there is the person's own, never started, stopped or set up here)."""
-    if not 1024 < port < 65536 or port == DEFAULT_PORT:
-        raise SystemExit(f"--start-ollama is a spare port above 1024, not {DEFAULT_PORT} (got {port})")
-    return f"http://127.0.0.1:{port}"
+OPENING_BEATS: tuple[Beat, ...] = (
+    Beat("viewer", 1.8, "the viewer alone, large and from the front, its page on show"),
+    Beat("together", 2.2, "it turns to be seen from the side on a monitor; TASlation's see-through layer comes in "
+                          "between it and you"),
+    Beat("steps", 5.0, "the four steps of a page turned, each lit in turn"),
+    Beat("inside", 2.0, "the view moves in on TASlation, which comes apart into its layers"),
+    Beat("layers", 8.4, "each layer comes forward as it is named and does its work again, a bubble at a time; the "
+                        "erase shown before and after"),
+    Beat("hold", 0.6, "a short hold before the feature"),
+)
+OPENING_SECONDS = round(sum(b.seconds for b in OPENING_BEATS), 3)
+# the steps (seconds into "steps"): 1 the turn - your finger, its way through the see-through layer to the viewer,
+# which turns its page (the layer's lettering of the page before going with it); 2 the screenshot, its way from the
+# viewer to the layer; 3 the page translated on this computer (rings on the layer's page); 4 the layer filling in,
+# a bubble at a time, and its way to you
+STEP_AT = (0.0, 1.5, 2.45, 3.4)  # each step lit
+STEP_MOMENTS = {"pressed": 0.5, "key_arrives": 1.15, "turned": 1.4, "screenshot": 1.6, "shot_arrives": 2.3,
+                "work_from": 2.5, "work_to": 3.35, "filled_from": 3.45, "filled_to": 4.35, "to_you": 3.9,
+                "seen": 4.5}
+TAG_AT = {"key": STEP_MOMENTS["pressed"] + 0.1, "shot": STEP_MOMENTS["screenshot"] + 0.3,
+          "shown": STEP_MOMENTS["to_you"] + 0.2}  # each arrow's name lit as its arrow goes
+LISTED = (1.6, 2.2)  # the steps and the arrows' names come up, dimmed, in this (seconds into "together")
+# each layer named: from, for how long (into "layers"); the read, the translation and the lettering a little longer
+# than a layer's turn needs, for their work to be seen a bubble at a time (the read fast, as on a GPU: its boxes
+# added one by one)
+NAMED = ((0.45, 1.6), (2.05, 2.3), (4.35, 2.0), (6.35, 1.7))
+FORWARD_S = 0.4  # a layer named comes forward in this long, and goes back in this long
+ERASE_SHOWS = ((0.15, 0.4, 0.0), (0.85, 1.0, 1.0), (1.4, 1.5, 0.0), (1.7, 1.8, 1.0))  # (from, to, erased) into ERASE
+TO_EYE_AT = 8.05  # the arrow from the lettered layer to the eye (into "layers")
+COLUMN_IN = (1.4, 1.95)  # the layers' names and lines come up, dimmed, in this (seconds into "inside")
+# A layer that works a bubble at a time (the read, the translation, the lettering) shows its result in its place, as
+# the erase does; named, it goes back to its start as it comes forward and does its work again: its parts (a box
+# found and read, a word of a translation, a bubble's lettering) one after another in reading order, each in its
+# WORK_TAKE, from WORK_FROM after it is named to WORK_HOLD before it goes back.
+WORK_RESET = (0.05, 0.25)  # back to its start in this (seconds after it is named)
+WORK_FROM = 0.3
+WORK_HOLD = 0.15
+WORK_TAKE = {1: 0.24, 3: 0.08, 4: 0.25}  # (by layer: a box, a word, a bubble's lettering)
+LINE_PAUSE = 1.5  # between two lines of the translation, this many words' room
+
+# colours of the opening
+O_BG = (14, 16, 20)
+O_INK = (236, 238, 242)
+O_DONE = (190, 194, 204)
+O_DIM = (150, 156, 168)
+O_FAINT = (92, 98, 110)
+O_CREDIT = (128, 134, 146)
+O_KEY = (245, 166, 35)  # the turn's way: you -> the viewer
+O_SHOT = (74, 158, 255)  # the screenshot's way: the viewer -> TASlation -> you
+O_GREEN = (72, 190, 120)
+O_VIOLET = (170, 130, 255)
+LAYER_COLOURS = (O_DIM, O_SHOT, O_GREEN, O_VIOLET, O_KEY)
+STEP_COLOURS = (O_KEY, O_SHOT, O_GREEN, O_SHOT)  # the four steps' (the turn, the screenshot, the work, to you)
+GROUND_RGB = (0x2B, 0x2B, 0x2B)  # the stand-in's ground round its pages (`demo_video.GROUND`)
+
+# the world the planes stand in (units: pixels at the viewer's screen in the first part; x right, y down, z away)
+SCREEN_W, SCREEN_H = 720.0, 450.0  # the viewer's screen
+BEZEL = 16.0
+NECK = (92.0, 60.0)  # the monitor's stand: its neck and its base (width, height)
+BASE = (300.0, 14.0)
+GAP = 420.0  # from the viewer's screen to TASlation's see-through layer (the screen's size: its lettering in front of
+# the bubbles it is made for); you are about as far again in front of it
+GLASS = (196, 214, 238)  # the see-through layer's tint and edge
+GLASS_TINT = 0.08
+LAYER_GAP = 240.0  # between two layers once TASlation has come apart
+INSIDE = (440.0, 430.0, 300.0)  # the layers apart: where their middle is on the frame, and how high the middle one is
+EYE_RIGHT = 74.0  # the eye, this far right of the lettered layer once TASlation has come apart
+EYE_AHEAD = 1.7  # you, this many GAPs in front of the viewer's screen (seen from the side)
+EDGE_GAP = 6.0  # an arrow stops this many pixels short of a page's edge (it never lies over lettering)
+KEY_V = 0.97  # the turn's arrow goes this far down the screens (under the pages' bubbles) ...
+FINGER_AHEAD = 1.35  # ... from your finger, this many GAPs in front of the viewer's screen
+FRONT = (470.0, 408.0, 500.0)  # a layer named: where it comes forward to (its centre, its height)
+
+# the fixed texts' places
+TITLE_AT, SUB_AT = (56.0, 30.0), (58.0, 82.0)
+TITLE_SIZE, SUB_SIZE = 36, 18
+STEPS_X, STEPS_Y, STEPS_W, STEP_SIZE, STEP_LINE, STEP_GAP = 878.0, 236.0, 362.0, 18, 26, 18
+COLUMN_X, COLUMN_Y, COLUMN_W, COLUMN_SIZE, COLUMN_LINE = 992.0, 196.0, 270.0, 17, 23
+CREDIT_SIZE = 14
+NOTE_W = 210.0  # the viewer's note beside the monitor, wrapped at this width
 
 
-# the Ollama of a package before 2.0.0: `record` runs only such packages (`own_window_shown`), and they translate
-# through an Ollama - a server of the developer's own (*--ollama*), or one their starter starts (*--start-ollama*);
-# this checkout's TASlation starts llama-server itself (`taslation.llama_server`), but its window is not pictured
-def ollama_get(url: str, path: str, timeout: float = 3.0) -> Any:
-    """GET *path* of the Ollama at *url* (a loopback address): its JSON, None when it does not answer."""
-    host, _, port = url.split("//", 1)[1].partition(":")
-    conn = http.client.HTTPConnection(host, int(port or 80), timeout=timeout)
-    try:
-        conn.request("GET", path)
-        resp = conn.getresponse()
-        return json.loads(resp.read().decode("utf-8")) if resp.status == 200 else None
-    except (OSError, ValueError, http.client.HTTPException):
-        return None
-    finally:
-        conn.close()
+def ease(u: float) -> float:
+    """Slow in, slow out (0 to 1)."""
+    u = min(1.0, max(0.0, u))
+    return u * u * (3.0 - 2.0 * u)
 
 
-def ollama_unload(url: str, model: str) -> bool:
-    """*model* let go of by the Ollama at *url* (``keep_alive`` 0); whether it said so."""
-    host, _, port = url.split("//", 1)[1].partition(":")
-    conn = http.client.HTTPConnection(host, int(port or 80), timeout=15)
-    try:
-        conn.request("POST", "/api/generate", body=json.dumps({"model": model, "keep_alive": 0, "stream": False}),
-                     headers={"Content-Type": "application/json"})
-        return conn.getresponse().status == 200
-    except (OSError, http.client.HTTPException):
-        return False
-    finally:
-        conn.close()
+def ease_out(u: float) -> float:
+    u = min(1.0, max(0.0, u))
+    return 1.0 - (1.0 - u) ** 3
 
 
-def loaded_models(url: str) -> list[str] | None:
-    """The models the Ollama at *url* holds loaded (``/api/ps``), sorted; None when it does not answer."""
-    data = ollama_get(url, "/api/ps")
-    if not isinstance(data, dict):
-        return None
-    return sorted(str(m.get("name") or m.get("model") or "") for m in data.get("models") or [])
+def ramp(t: float, a: float, b: float) -> float:
+    return min(1.0, max(0.0, (t - a) / (b - a))) if b > a else float(t >= b)
 
 
-def stop_started(url: str, state: Path) -> dict[str, Any]:
-    """``--start-ollama``, once the window has closed: what the package's starter chose for the server it started
-    (`ollama_start.setup_of`), the models still loaded in it (none: the window let go of its model), and the server
-    stopped as the package's own end stops it (`ollama_start.finish_all`; the scratch state still holds its record).
-    The package's modules (`record` imports ``ollama_start`` from it before the window is made)."""
-    from taslation import ollama_start
-    from taslation.ocr import place
+def lerp(a: float, b: float, u: float) -> float:
+    return a + (b - a) * u
 
-    setup = ollama_start.setup_of(url, state)
-    plan = place.session()
-    out: dict[str, Any] = {"setup": setup.to_record() if setup is not None else None,
-                           "gpu_plan": None if plan is None else {
-                               "gpu": list(plan.gpu), "cpu": list(plan.cpu), "short_mib": plan.short,
-                               "left_mib": plan.left, "why": plan.why,
-                               "failed": {p: place.failure(p) for p in place.TO_PROCESSOR if place.failure(p)}},
-                           "loaded_at_close": loaded_models(url)}
-    mine = [m for m in out["loaded_at_close"] or [] if m.split(":")[0] == PLAMO]
-    if mine:
-        out["unloaded_by_driver"] = [ollama_unload(url, m) for m in mine]
-    out["finish"] = ollama_start.finish_all()
-    out["stopped"] = ollama_get(url, "/api/version") is None
+
+def mix(a: Sequence[int], b: Sequence[int], u: float) -> tuple[int, int, int]:
+    return tuple(int(round(lerp(x, y, u))) for x, y in zip(a, b))  # type: ignore[return-value]
+
+
+# A text of a part that has a turn (a step, a layer's line, a tile's label...) is on the screen from the part's first
+# frame, dimmed so that it can be read; at its turn a short pulse of its accent colour, then full ink with its accent
+# mark (a badge, a frame, a ring), while its picture plays.
+DIM_INK = 0.58  # a text before its turn: this much of its full ink over the ground
+FLASH_S = 0.25  # its turn's pulse: up to its accent at its brightest in the first FLASH_PEAK of this, then to full ink
+FLASH_PEAK = 1.0 / 3.0
+
+
+def lit(t: float, at: float) -> float:
+    """How far a text whose turn is at *at* is lit at *t*: 0 before its turn (dimmed), 1 from its flash's end on."""
+    return ease(ramp(t, at, at + FLASH_S))
+
+
+def pulse(t: float, at: float) -> float:
+    """The flash of a text whose turn is at *at*, at *t*: 0 outside its FLASH_S, 1 at its brightest."""
+    if not at < t < at + FLASH_S:
+        return 0.0
+    u = (t - at) / FLASH_S
+    return ease(u / FLASH_PEAK) if u < FLASH_PEAK else 1.0 - ease((u - FLASH_PEAK) / (1.0 - FLASH_PEAK))
+
+
+def dimmed(ink: Sequence[int], ground: Sequence[int] = O_BG) -> tuple[int, int, int]:
+    """*ink* before its turn: DIM_INK of it over *ground*."""
+    return mix(ground, ink, DIM_INK)
+
+
+def turn_colour(ink: Sequence[int], accent: Sequence[int], t: float, at: float,
+                ground: Sequence[int] = O_BG) -> tuple[int, int, int]:
+    """The colour of a text whose turn is at *at*, at *t*: *ink* dimmed over *ground* before it, *accent* at its
+    brightest in its flash, *ink* after it."""
+    base = mix(dimmed(ink, ground), ink, lit(t, at))
+    return mix(base, mix(accent, (255, 255, 255), 0.3), pulse(t, at))
+
+
+def work_starts(i: int, places: Sequence[float]) -> list[float]:
+    """When each part of layer *i*'s work begins (seconds into "layers"; i: 1 the read, 3 the translation, 4 the
+    lettering), its parts at *places* (0 for the first, then one more for each next one; a pause between two lines
+    has a room of its own): spread from WORK_FROM after the layer is named to its last part done WORK_HOLD before it
+    goes back."""
+    a, d = NAMED[i - 1]
+    first, last = a + WORK_FROM, a + d - FORWARD_S - WORK_HOLD - WORK_TAKE[i]
+    top = max(places) if places and max(places) > 0 else 1.0
+    return [first + (last - first) * p / top for p in places]
+
+
+def beat_spans() -> dict[str, tuple[float, float]]:
+    """Each part's start and end, in seconds from the opening's start."""
+    out: dict[str, tuple[float, float]] = {}
+    t = 0.0
+    for beat in OPENING_BEATS:
+        out[beat.id] = (round(t, 6), round(t + beat.seconds, 6))
+        t += beat.seconds
     return out
 
 
-def settings_for(settings_cls: Any, asked: Sequence[str] = (), **values: Any) -> Any:
-    """Settings with those of *values* the package's `Settings` has (another checkout may lack some); a setting named
-    in *asked* (given on the command line) that it lacks ends the run instead."""
-    import dataclasses
-
-    names = {f.name for f in dataclasses.fields(settings_cls)}
-    lacking = sorted(k for k in asked if k not in names)
-    if lacking:
-        raise SystemExit(f"this package's settings have no {', '.join(lacking)}")
-    return settings_cls(**{k: v for k, v in values.items() if k in names})
-
-
-def own_window_shown(settings_cls: Any, has_see_through: bool) -> bool:
-    """Whether the package running shows TASlation's own window, which `record` pictures: every package before 2.0.0,
-    with no see-through mode (*has_see_through*: it has ``taslation.ui.seethrough``) or with one as a setting of its
-    window (`Settings.see_through`, off by default). From 2.0.0 on see-through mode is the program's one mode, the
-    window hidden: nothing of it to picture."""
-    import dataclasses
-
-    return not has_see_through or "see_through" in {f.name for f in dataclasses.fields(settings_cls)}
+@lru_cache(maxsize=16)
+def ja_font(size: int) -> Any:
+    """A face with Japanese letters (the lines layer, drawn where the texts are)."""
+    for name in ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return font(size)
 
 
-class HotKeys:
-    """The global hot keys of a package that has them (`capture.overlay.HotKeys`, before 2.0.0) as this tool lets the
-    window have them: none is registered with Windows - the keys stay the system's and their owner's -, the names the
-    window holds are kept, and no press ever comes (this tool presses nothing)."""
-
-    def __init__(self) -> None:
-        self.names: set[str] = set()
-
-    @property
-    def registered(self) -> frozenset[str]:
-        return frozenset(self.names)
-
-    def register(self, name: str, vk: int, mods: int = 0) -> bool:
-        self.names.add(name)
-        return True
-
-    def unregister(self, name: str) -> None:
-        self.names.discard(name)
-
-    def clear(self) -> None:
-        self.names.clear()
-
-    def close(self) -> None:
-        self.clear()
-
-    def take(self) -> list[str]:
-        return []
-
-
-def readers_during(records: Sequence[dict[str, Any]], start: float | None, end: float | None) -> dict[str, Any]:
-    """Where the OCR readers read while the pictures were taken, from the placements noted as they changed
-    (`standin_e2e.Notes.placement`: each with its time, the rule's device and why, and each reader's device): the one
-    in force at *start* and those after it until *end*; *all_gpu* when each of them had every reader on the GPU."""
-    if start is None:
-        return {"placements": [], "all_gpu": False}
-    before = [r for r in records if float(r["t"]) <= start]
-    inside = [r for r in records if start < float(r["t"]) <= (end if end is not None else float("inf"))]
-    held = ([before[-1]] if before else []) + inside
-    seen = [{"device": r.get("device"), "why": r.get("why"), "engines": list(r.get("engines") or [])} for r in held]
-    unique = [s for k, s in enumerate(seen) if s not in seen[:k]]
-    ok = bool(held) and all(r.get("engines") and all(e == "cuda" for e in r["engines"]) for r in held)
-    return {"placements": unique, "all_gpu": ok}
-
-
-def server_summary(started: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What the package's starter chose for the server it started (`stop_started`'s record), and whether it was
-    stopped: the KV cache, the full-size window cache, the RAM cache and why."""
-    if not started:
+@lru_cache(maxsize=8)
+def emoji_font(size: int) -> Any:
+    try:
+        return ImageFont.truetype("seguiemj.ttf", size)
+    except OSError:
         return None
-    setup = started.get("setup") or {}
-    return {"full_window": setup.get("full_window"), "cache_ram_mib": setup.get("cache_ram"),
-            "kv_cache": setup.get("kv_cache"), "why": setup.get("why"), "gpu_plan": started.get("gpu_plan"),
-            "stopped": started.get("stopped"), "loaded_at_close": started.get("loaded_at_close")}
 
 
-class Probe:
-    """What the window's page showed, as it drew it (`standin_e2e.Notes.display`: the screen by the stand-in's code,
-    what it showed, the bubbles lettered), and each finished page as the window took it (its result put on the
-    page: when, which screen, how many bubbles)."""
-
-    def __init__(self, notes: Any):
-        self.notes = notes
-        self.results: list[dict[str, Any]] = []
-        self.errors: dict[str, int] = {}
-        self.chosen: set[int] = set()  # every window the app chose
-        self.lock = threading.Lock()
-        self.ready_t: float | None = None  # the window took its "ready" event (its handler began)
-        self.on_ready: Callable[[Any], None] | None = None  # called once, right after the window's handler of it ran
-
-    def ready(self, app: Any, before: bool) -> None:
-        """The window's "ready" event: its time as the handler begins (*before*), and `on_ready` once it has run."""
-        try:
-            if before:
-                self.ready_t = self.ready_t or now_ms()
-            elif self.on_ready is not None:
-                call, self.on_ready = self.on_ready, None
-                call(app)
-        except Exception as e:  # noqa: BLE001 - noted, never in the app's way
-            self.error("ready", e)
-
-    def error(self, where: str, e: BaseException) -> None:
-        key = f"{where}: {type(e).__name__}"
-        self.errors[key] = self.errors.get(key, 0) + 1
-
-    def displayed(self, app: Any) -> None:
-        try:
-            self.notes.display(app)
-        except Exception as e:  # noqa: BLE001 - noted, never in the app's way
-            self.error("display", e)
-
-    def result(self, app: Any, data: dict[str, Any]) -> None:
-        try:
-            result = data.get("result")
-            if result is None or getattr(app, "last_result", None) is not result:
-                return  # (held until its frame is confirmed: it comes again)
-            shown = self.notes.shown(getattr(result, "original", None))
-            with self.lock:
-                self.results.append({"t": now_ms(), "screen": [shown.page, int(shown.spread)] if shown.screen else None,
-                                     "bubbles": len(getattr(result, "translated", None) or [])})
-        except Exception as e:  # noqa: BLE001
-            self.error("result", e)
-
-    def displays(self) -> list[dict[str, Any]]:
-        out = []
-        for d in list(self.notes.displays):
-            known = d.get("state") in ("soft", "sharp", "spinner")
-            out.append({"t": round(float(d["t"]), 1), "screen": [d["page"], int(bool(d["spread"]))] if known else None,
-                        "state": d.get("state"), "kind": d.get("kind"), "lettered": int(d.get("lettered") or 0)})
-        return out
-
-
-# functions an older package's `capture.windows` has that the guard's table no longer names: before 2.0.0 the keys and
-# clicks a page turn passed on, and the viewer's window enlarged (the stand-in's alone); 0.7.0 and before also a real
-# click at a screen position and a raise with an ALT tap of its own. The keys and clicks are refused outright where
-# they are there (here the stand-in is turned by the tool)
-OLDER_GUARDED = {"press_key": "never", "press_briefly": "never", "post_key": "never", "post_click": "never",
-                 "enlarge_window": "ours", "click_screen": "never", "bring_to_front": "never"}
-
-
-def older_guarded(windows: Any, table: dict[str, Any], target: Callable[..., Any]) -> dict[str, tuple[str, Any]]:
-    """The functions of `OLDER_GUARDED` that *windows* (a package's `capture.windows`) has and *table* does not
-    name, each with whom it may act on and where its window is (*target*)."""
-    return {name: (allow, target) for name, allow in OLDER_GUARDED.items()
-            if name not in table and callable(getattr(windows, name, None))}
-
-
-def install(guard: Any, viewer_info: Callable[[], Any], hotkeys: Any, probe: Probe) -> dict[str, Any]:
-    """The guard of `tools/demo_video.py` as `tools/standin_e2e.py` has it (keys and clicks refused outright; the
-    global hot keys of a package that has them this tool's, never Windows'), the window told the viewer is in front
-    (over the book too, in a package that has it), and the probe on the window's page (`App._redisplay`) and on its
-    results (`App._handle_event`); what was replaced."""
-    import importlib
-
-    import demo_video
-
-    import taslation.capture.wgc as wgc
-    import taslation.capture.windows as windows
-    from taslation.ui import app as app_mod
-    from taslation.ui import live
-
-    def optional(name: str) -> Any:  # (a module of a package before 2.0.0, None in one without it)
-        try:
-            return importlib.import_module(name)
-        except ImportError:
-            return None
-
-    overlay, overbook = optional("taslation.capture.overlay"), optional("taslation.ui.overbook")
-
-    table = {name: (("never" if allow == "viewer" else allow), target)
-             for name, (allow, target) in demo_video.GUARDED.items()}  # (TASlation sends no key, no click here)
-    table.update(older_guarded(windows, table, demo_video.first_arg))
-    done = {"list_windows": demo_video.replace_everywhere(windows.list_windows,
-                                                          lambda include_own=False: [w for w in [viewer_info()] if w])}
-    for name, (allow, target) in table.items():
-        original = getattr(windows, name)
-        done[name] = demo_video.replace_everywhere(original, guard.wrap(name, original, allow, target))
-    latest = wgc.latest
-
-    def compositor(hwnd: int, *a: Any, **k: Any) -> Any:
-        if guard.is_viewer(hwnd):
-            return latest(hwnd, *a, **k)
-        if guard.is_own(hwnd):
-            return None  # PrintWindow: the viewer's capture session is never taken for a picture of the window
-        guard.refuse("a capture session")
-
-    wgc.latest = compositor
-    if overlay is not None and hasattr(overlay, "HotKeys"):
-        overlay.HotKeys.start = classmethod(lambda cls, *a, **k: hotkeys)  # type: ignore[assignment]
-    App = app_mod.App
-    redisplay, handle_event, chosen = App._redisplay, App._handle_event, App._on_window_selected
-
-    def drawn(self: Any) -> Any:
-        out = redisplay(self)
-        probe.displayed(self)
-        return out
-
-    def handled(self: Any, kind: str, data: dict[str, Any]) -> Any:
-        if kind == "ready":
-            probe.ready(self, before=True)
-        out = handle_event(self, kind, data)
-        if kind == "result":
-            probe.result(self, data)
-        elif kind == "ready":
-            probe.ready(self, before=False)
-        return out
-
-    def selected(self: Any, *a: Any, **k: Any) -> Any:
-        out = chosen(self, *a, **k)
-        if getattr(self, "selected", None) is not None:
-            probe.chosen.add(int(self.selected.hwnd))
-        return out
-
-    App._redisplay, App._handle_event, App._on_window_selected = drawn, handled, selected
-    real_owner = live.foreground_owner
-    live.foreground_owner = lambda hwnd, viewer, *a, **k: (real_owner(hwnd, viewer, *a, **k), "viewer")[1]
-    if overbook is not None and hasattr(overbook, "foreground_owner"):
-        over_owner = overbook.foreground_owner
-
-        def over(hwnd: int, viewer: int, *a: Any, **k: Any) -> str:
-            got = over_owner(hwnd, viewer, *a, **k)
-            return "viewer" if got != "own" else got
-
-        overbook.foreground_owner = over
-    return done
-
-
-def one_colour(image: Image.Image) -> bool:
-    """Whether every pixel of *image* is of one colour (a window not drawn yet)."""
-    extrema = image.getextrema()
-    if extrema and isinstance(extrema[0], tuple):
-        return all(lo == hi for lo, hi in extrema)
-    return extrema[0] == extrema[1]
-
-
-class Recorder:
-    """Pictures of TASlation's own window (*hwnd*, checked to be this process's and not the stand-in's): about *fps*
-    a second, from a thread of their own (*on_tk* False) or from the Tk loop, each with its time, handed to a saver
-    thread that writes them into the recording (*writer*). *failed* is set once a picture is refused."""
-
-    def __init__(self, app: Any, hwnd: int, guard: Any, writer: RecordingWriter, fps: float, on_tk: bool):
-        if not guard.is_own(hwnd) or guard.is_viewer(hwnd):
-            raise SystemExit("the window to picture is not TASlation's own")
-        self.app, self.hwnd, self.writer, self.period, self.on_tk = app, hwnd, writer, 1.0 / fps, on_tk
-        self.saving: queue.Queue[Any] = queue.Queue(maxsize=240)
-        self.on = False
-        self.failed = ""
-        self.taken = self.missed = self.dropped = 0
-        self.capture_ms: list[float] = []
-        self.began = self.ended = 0.0
-        self.appeared: float | None = None  # the time of the first picture not of one colour (the window drawn)
-        self.saver = threading.Thread(target=self._save, name="promo-save", daemon=True)
-        self.grabber: threading.Thread | None = None
-
-    def start(self) -> None:
-        self.on, self.began = True, now_ms()
-        self.saver.start()
-        if self.on_tk:
-            self.app.after(0, self._tick)
+def wrap_chars(text: str, face: Any, width: float) -> list[str]:
+    """*text* in lines no wider than *width*, broken between any two characters (Japanese)."""
+    out, line = [], ""
+    for ch in text:
+        if line and text_width(line + ch, face) > width:
+            out.append(line)
+            line = ch
         else:
-            self.grabber = threading.Thread(target=self._loop, name="promo-grab", daemon=True)
-            self.grabber.start()
+            line += ch
+    return out + ([line] if line else [])
 
-    def halt(self) -> None:
-        """No picture after this one (the Tk loop goes on, so that a picture under way, which may need the window's
-        own thread to draw it, can end)."""
-        if self.on:
-            self.on = False
-            self.ended = now_ms()
 
-    def grabbing(self) -> bool:
-        return self.grabber is not None and self.grabber.is_alive()
+def steps_layout() -> tuple[list[tuple[int, float, list[str]]], float]:
+    """The four steps at the right: (step, top, lines) each, and where the last one ends."""
+    out, y = [], STEPS_Y
+    for k in range(4):
+        lines = wrap(SAID[f"step{k + 1}"].text, font(STEP_SIZE), STEPS_W - 40)
+        out.append((k, y, lines))
+        y += len(lines) * STEP_LINE + STEP_GAP
+    return out, y - STEP_GAP
 
-    def stop(self) -> None:
-        """The pictures over and all of them saved."""
-        self.halt()
-        if self.grabber is not None:
-            self.grabber.join(10)
-        if self.saver.is_alive():
-            self.saving.put(None)
-            self.saver.join(120)
 
-    def _grab(self) -> None:
-        from taslation.capture import windows
+def column_layout() -> tuple[list[tuple[int, float, list[str]]], float]:
+    """The four layers' names and lines at the right: (layer, top, lines) each, and where the last one ends."""
+    out, y = [], COLUMN_Y
+    for i, (_name, said) in enumerate(LAYERS):
+        lines = wrap(said.text, font(COLUMN_SIZE), COLUMN_W - 36)
+        out.append((i + 1, y, lines))
+        y += 27 + len(lines) * COLUMN_LINE + 16
+    return out, y - 16
 
-        t = now_ms()
-        began = time.perf_counter()
-        try:
-            image = windows.capture_window(self.hwnd, client_only=True, allow_screen_fallback=False)
-        except Exception as e:  # noqa: BLE001 - a refused call ends the run; another picture missed is noted
-            if type(e).__name__ == "Refused":
-                self.failed = "a picture was refused"
-                self.on = False
-            self.missed += 1
-            return
-        self.capture_ms.append((time.perf_counter() - began) * 1000)
-        self.taken += 1
-        if self.appeared is None and not one_colour(image):
-            self.appeared = t
-        try:
-            self.saving.put_nowait((t, image))
-        except queue.Full:
-            self.dropped += 1
 
-    def _loop(self) -> None:
-        due = time.perf_counter()
-        while self.on:
-            self._grab()
-            due += self.period
-            wait = due - time.perf_counter()
-            if wait > 0:
-                time.sleep(wait)
+def opening_turns() -> dict[str, list[tuple[str, float]]]:
+    """Every text of the opening that has a turn, by the part it is in: its name and its turn (seconds into the part).
+    Each is on the screen, dimmed, from the part's first frame: the steps and the arrows' names come up in LISTED, the
+    layers' names and lines in COLUMN_IN, before the part."""
+    return {"steps": [(f"step{k + 1}", at) for k, at in enumerate(STEP_AT)] + list(TAG_AT.items()),
+            "layers": [(f"layer {name}", NAMED[i][0]) for i, (name, _said) in enumerate(LAYERS)]}
+
+
+def opening_problems() -> list[str]:
+    """Every fixed text of the opening that would not fit where it goes (none, as it should be)."""
+    problems = []
+    width = OPENING_SIZE[0]
+    for key, size, bold in (("title", TITLE_SIZE, True), ("sub", SUB_SIZE, False), ("inside", TITLE_SIZE, True),
+                            ("inside_sub", SUB_SIZE, False), ("viewer_title", TITLE_SIZE, True),
+                            ("viewer_note", SUB_SIZE, False)):
+        if TITLE_AT[0] + text_width(SAID[key].text, font(size, bold=bold)) > width - 40:
+            problems.append(f"{key} is too wide")
+    steps, end = steps_layout()
+    if end > STEPS_Y + 4 * 2 * STEP_LINE + 3 * STEP_GAP or end > 660:
+        problems.append("the steps run too low")
+    for k, _y, lines in steps:
+        if len(lines) > 2 or any(STEPS_X + 40 + text_width(line, font(STEP_SIZE)) > width - 20 for line in lines):
+            problems.append(f"step {k + 1} does not fit")
+    column, end = column_layout()
+    if end > OPENING_SIZE[1] - 40:
+        problems.append("the layers' lines run into the credit")
+    for i, _y, lines in column:
+        name = LAYERS[i - 1][0]
+        if len(lines) > 3 or any(COLUMN_X + 36 + text_width(line, font(COLUMN_SIZE)) > width - 12 for line in lines):
+            problems.append(f"{name}'s line does not fit")
+    note = wrap(SAID["viewer_note"].text, font(15), NOTE_W)
+    if len(note) > 3:
+        problems.append("the viewer's note takes too many lines")
+    if text_width(CREDIT, font(CREDIT_SIZE)) > width - 40:
+        problems.append("the credit is too wide")
+    return problems
+
+
+# the pictures
+class Picture:
+    """A picture on a plane, as an array with an edge of 2 px that is transparent but of the picture's own colour (so
+    that its sides come out smooth when it is warped, never dark), made smaller in steps as it is shown smaller (from
+    a cache: no picture is scaled afresh every frame). A picture with an alpha channel (RGBA: the see-through layer)
+    keeps it: clear where it is clear."""
+
+    STEP = 1.15
+
+    def __init__(self, image: Image.Image):
+        self.rgb = np.ascontiguousarray(np.asarray(image.convert("RGB")))
+        self.alpha = (np.ascontiguousarray(np.asarray(image.getchannel("A"))) if image.mode == "RGBA" else None)
+        self.h, self.w = self.rgb.shape[:2]
+        self.cache: dict[int, np.ndarray] = {}
+
+    def at(self, w_px: float, h_px: float) -> np.ndarray:
+        k = min(1.0, 1.3 * max(w_px / self.w, h_px / self.h, 1e-3))
+        n = 0 if k >= 1.0 else int(math.floor(math.log(1.0 / k) / math.log(self.STEP)))
+        padded = self.cache.get(n)
+        if padded is None:
+            import cv2
+
+            kb = self.STEP ** -n
+            size = (max(2, round(self.w * kb)), max(2, round(self.h * kb)))
+            rgb = self.rgb if n == 0 else cv2.resize(self.rgb, size, interpolation=cv2.INTER_AREA)
+            edge = cv2.copyMakeBorder(rgb, 2, 2, 2, 2, cv2.BORDER_REPLICATE)
+            alpha = np.zeros(edge.shape[:2], np.uint8)
+            if self.alpha is None:
+                alpha[2:-2, 2:-2] = 255
             else:
-                due = time.perf_counter()
+                alpha[2:-2, 2:-2] = self.alpha if n == 0 else cv2.resize(self.alpha, size, interpolation=cv2.INTER_AREA)
+            padded = np.ascontiguousarray(np.dstack([edge, alpha]))
+            if len(self.cache) > 12:
+                self.cache.clear()
+            self.cache[n] = padded
+        return padded
 
-    def _tick(self) -> None:
-        if not self.on:
+
+class Canvas:
+    """A frame being drawn: the planes warped on it with a real perspective, their shadows, then the drawings (lines,
+    arrows, rings; antialiased, at a sixteenth of a pixel) and last the texts (Pillow). Places are in the 1280x720
+    layout's pixels, scaled by *s* and moved by *off* onto the frame."""
+
+    def __init__(self, size: tuple[int, int], s: float, off: tuple[float, float]):
+        self.w, self.h = size
+        self.s, self.off = s, off
+        self.a = np.empty((self.h, self.w, 3), np.uint8)
+        self.a[:] = O_BG
+        self.texts: list[tuple[Any, ...]] = []
+
+    def px(self, pts: Any) -> np.ndarray:
+        p = np.asarray(pts, float).reshape(-1, 2)
+        return p * self.s + np.asarray(self.off)
+
+    def _box(self, q: np.ndarray, pad: float) -> tuple[int, int, int, int] | None:
+        x0 = max(0, int(math.floor(q[:, 0].min() - pad)))
+        y0 = max(0, int(math.floor(q[:, 1].min() - pad)))
+        x1 = min(self.w, int(math.ceil(q[:, 0].max() + pad)))
+        y1 = min(self.h, int(math.ceil(q[:, 1].max() + pad)))
+        return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+    def warp(self, pic: Picture, quad: Any, alpha: float = 1.0, dim: float = 0.0) -> None:
+        """*pic* on the plane whose corners show at *quad* (top left, top right, bottom right, bottom left)."""
+        import cv2
+
+        if alpha <= 0.003:
             return
-        began = time.perf_counter()
-        self._grab()
-        spent = time.perf_counter() - began
-        self.app.after(max(GRAB_TK_MIN_MS, int((self.period - spent) * 1000)), self._tick)
+        q = self.px(quad)
+        box = self._box(q, 1.0)
+        if box is None:
+            return
+        x0, y0, x1, y1 = box
+        wq = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]))
+        hq = max(np.linalg.norm(q[3] - q[0]), np.linalg.norm(q[2] - q[1]))
+        src = pic.at(wq, hq)
+        h, w = src.shape[0] - 4, src.shape[1] - 4
+        sp = np.float32([[1.5, 1.5], [w + 1.5, 1.5], [w + 1.5, h + 1.5], [1.5, h + 1.5]])
+        dp = np.float32(q - 0.5 - np.array([x0, y0]))
+        m = cv2.getPerspectiveTransform(sp, dp)
+        out = cv2.warpPerspective(src, m, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                                  borderValue=(0, 0, 0, 0))
+        a = out[..., 3:4].astype(np.float32) * (min(1.0, alpha) / 255.0)
+        colour = out[..., :3].astype(np.float32)
+        if dim > 0:
+            colour += (np.asarray(O_BG, np.float32) - colour) * min(1.0, dim)
+        roi = self.a[y0:y1, x0:x1].astype(np.float32)
+        self.a[y0:y1, x0:x1] = np.clip(roi + (colour - roi) * a + 0.5, 0, 255).astype(np.uint8)
 
-    def _save(self) -> None:
-        while True:
-            item = self.saving.get()
-            if item is None:
-                return
-            t, image = item
-            try:
-                self.writer.add(t, image)
-            except Exception:  # noqa: BLE001 - said once, the run goes on
-                self.failed = self.failed or "a picture could not be saved"
+    def shadow(self, quad: Any, alpha: float = 0.5, shift: tuple[float, float] = (14.0, 18.0), blur: float = 13.0
+               ) -> None:
+        """A soft shadow of the plane at *quad*, a little below and to the right of it."""
+        import cv2
 
-    def facts(self) -> dict[str, Any]:
-        ms = sorted(self.capture_ms)
-        seconds = max(0.001, (self.ended or now_ms()) - self.began) / 1000
+        if alpha <= 0.003:
+            return
+        q = self.px(np.asarray(quad, float) + np.asarray(shift))
+        r = blur * self.s * 3
+        box = self._box(q, r)
+        if box is None:
+            return
+        x0, y0, x1, y1 = box
+        k = 4
+        mw, mh = (x1 - x0) // k + 2, (y1 - y0) // k + 2
+        mask = np.zeros((mh, mw), np.uint8)
+        pts = np.round((q - np.array([x0, y0])) / k * 16).astype(np.int32)
+        cv2.fillPoly(mask, [pts], 255, cv2.LINE_AA, shift=4)
+        soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), max(0.5, blur * self.s / k))
+        soft = cv2.resize(soft, (mw * k, mh * k), interpolation=cv2.INTER_LINEAR)[: y1 - y0, : x1 - x0]
+        roi = self.a[y0:y1, x0:x1].astype(np.float32)
+        roi *= 1.0 - (soft[..., None] / 255.0) * min(1.0, alpha)
+        self.a[y0:y1, x0:x1] = np.clip(roi + 0.5, 0, 255).astype(np.uint8)
 
-        def q(p: float) -> float | None:
-            return round(ms[min(len(ms) - 1, int(p * len(ms)))], 1) if ms else None
+    # the drawings
+    def _vec(self, pts: Any, pad: float, alpha: float, draw: Callable[[np.ndarray, Callable[..., Any]], None]
+             ) -> None:
+        """*draw*(image, fix) at *alpha*: *fix* turns a layout point into the drawing's fixed-point pixels."""
+        if alpha <= 0.003:
+            return
+        q = self.px(pts)
 
-        return {"where": "tk" if self.on_tk else "thread", "taken": self.taken, "missed": self.missed,
-                "dropped": self.dropped, "kept": self.writer.stored, "per_second": round(self.taken / seconds, 2),
-                "capture_ms_median": q(0.5), "capture_ms_p95": q(0.95), "capture_ms_max": q(1.0),
-                "failed": self.failed}
+        def fix_at(x0: int, y0: int) -> Callable[..., Any]:
+            def fix(p: Any) -> tuple[int, int]:
+                x = p[0] * self.s + self.off[0] - 0.5 - x0
+                y = p[1] * self.s + self.off[1] - 0.5 - y0
+                return int(round(x * 16)), int(round(y * 16))
 
+            return fix
 
-class Director:
-    """The run on the Tk loop: the guard looked at every TICK_MS; the start-up's page translated and the window at
-    rest, then the pictures; each turn released *--pace* s after the page before was finished; the turns' times from
-    what the stand-in said."""
+        if alpha >= 0.997:
+            draw(self.a, fix_at(0, 0))
+            return
+        box = self._box(q, pad * self.s + 3)
+        if box is None:
+            return
+        x0, y0, x1, y1 = box
+        roi = self.a[y0:y1, x0:x1]
+        work = np.ascontiguousarray(roi.copy())
+        draw(work, fix_at(x0, y0))
+        import cv2
 
-    def __init__(self, app: Any, browser: Any, guard: Any, selection: Any, probe: Probe, writer: RecordingWriter,
-                 args: argparse.Namespace, standin_dir: Path, warm_screen: tuple[int, bool], mode: str = "turns"):
-        self.app, self.browser, self.guard, self.selection = app, browser, guard, selection
-        self.probe, self.writer, self.args, self.standin_dir = probe, writer, args, standin_dir
-        self.warm_screen = warm_screen
-        self.mode = mode  # `MODES`: from the start, the pictures from the window's first on, and no rest
-        self.phase, self.phase_at = ("warm" if mode == "turns" else "start"), time.monotonic()
-        self.began = time.monotonic()
-        self.turns: list[dict[str, Any]] = []
-        self.k = 0
-        self.seen = 0
-        self.lags: list[float] = []
-        self.idle_since: float | None = None
-        self.recorder: Recorder | None = None
-        self.over = False
-        self.failed = ""
-        self.facts: dict[str, Any] = {}
-        self.mono0, self.epoch0 = time.monotonic(), now_ms()
-        self.placed_at = 0.0
+        self.a[y0:y1, x0:x1] = cv2.addWeighted(work, float(alpha), roi, 1.0 - float(alpha), 0.0)
 
-    def start(self) -> None:
-        if self.mode != "turns":  # the pictures from the first the window gives (its loop runs after this)
-            if self.mode == "turn_at_ready":
-                self.probe.on_ready = self.turn_at_ready
-            self.pictures()
-        self.app.after(TICK_MS, self.tick)
+    def thick(self, width: float) -> int:
+        return max(1, int(round(width * self.s)))
 
-    def pictures(self) -> bool:
-        """The pictures of TASlation's own window begin."""
-        hwnd = self.app._own_hwnd() if hasattr(self.app, "_own_hwnd") else None
-        if not hwnd:
-            self.stop("TASlation's own window has no handle")
+    def line(self, a: Any, b: Any, colour: Sequence[int], width: float = 2.0, alpha: float = 1.0) -> None:
+        import cv2
+
+        self._vec([a, b], width, alpha, lambda im, fix: cv2.line(im, fix(a), fix(b), tuple(colour), self.thick(width),
+                                                                 cv2.LINE_AA, 4))
+
+    def dashed(self, a: Any, b: Any, colour: Sequence[int], dash: float = 9.0, alpha: float = 1.0) -> None:
+        import cv2
+
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        n = max(2, int(np.linalg.norm(b - a) / dash))
+
+        def draw(im: np.ndarray, fix: Callable[..., Any]) -> None:
+            for i in range(0, n, 2):
+                cv2.line(im, fix(a + (b - a) * i / n), fix(a + (b - a) * min(n, i + 1) / n), tuple(colour),
+                         self.thick(1.2), cv2.LINE_AA, 4)
+
+        self._vec([a, b], 2, alpha, draw)
+
+    def poly(self, pts: Any, colour: Sequence[int], width: float = 0.0, alpha: float = 1.0) -> None:
+        """A polygon filled (*width* 0) or its outline."""
+        import cv2
+
+        pts = np.asarray(pts, float)
+
+        def draw(im: np.ndarray, fix: Callable[..., Any]) -> None:
+            p = np.array([fix(x) for x in pts], np.int32)
+            if width > 0:
+                cv2.polylines(im, [p], True, tuple(colour), self.thick(width), cv2.LINE_AA, 4)
+            else:
+                cv2.fillPoly(im, [p], tuple(colour), cv2.LINE_AA, 4)
+
+        self._vec(pts, width + 2, alpha, draw)
+
+    def circle(self, c: Any, r: float, colour: Sequence[int], width: float = 0.0, alpha: float = 1.0) -> None:
+        import cv2
+
+        c = np.asarray(c, float)
+
+        def draw(im: np.ndarray, fix: Callable[..., Any]) -> None:
+            cv2.circle(im, fix(c), int(round(r * self.s * 16)), tuple(colour),
+                       self.thick(width) if width > 0 else -1, cv2.LINE_AA, 4)
+
+        self._vec([c - r, c + r], width + 2, alpha, draw)
+
+    def arrow(self, a: Any, b: Any, colour: Sequence[int], width: float = 5.0, head: float = 17.0,
+              alpha: float = 1.0) -> None:
+        """A line from *a* to *b* with its head at *b* (none where it is too short to have one)."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        d = b - a
+        n = float(np.linalg.norm(d))
+        if n < 2:
+            return
+        u = d / n
+        head = min(head, n)
+        base = b - u * head
+        side = np.array([-u[1], u[0]]) * head * 0.55
+        self.line(a, base + u * 2, colour, width, alpha)
+        self.poly([b, base + side, base - side], colour, alpha=alpha)
+
+    def round_box(self, box: Sequence[float], r: float, fill: Sequence[int] | None,
+                  outline: Sequence[int] | None = None, width: float = 1.0, alpha: float = 1.0) -> None:
+        x0, y0, x1, y1 = box
+        r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
+        pts = []
+        for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
+            for k in range(7):
+                ang = math.radians(a0 + 15 * k)
+                pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+        if fill is not None:
+            self.poly(pts, fill, alpha=alpha)
+        if outline is not None:
+            self.poly(pts, outline, width=width, alpha=alpha)
+
+    def badge(self, c: Any, text: str, colour: Sequence[int], r: float = 13.0, alpha: float = 1.0) -> None:
+        self.circle(c, r, colour, alpha=alpha)
+        self.text(c, text, 15 * r / 13, bold=True, colour=(12, 14, 18), alpha=alpha, anchor="mm")
+
+    def eye(self, c: Any, size: float, alpha: float = 1.0) -> None:
+        """An eye, drawn: an almond of white, its iris and pupil."""
+        x, y = float(c[0]), float(c[1])
+        w, h = size, size * 0.56
+        top = [(x + w / 2 * math.cos(math.pi * k / 16), y - h / 2 * math.sin(math.pi * k / 16) ** 0.8)
+               for k in range(17)]
+        bottom = [(x - w / 2 * math.cos(math.pi * k / 16), y + h / 2 * math.sin(math.pi * k / 16) ** 0.8)
+                  for k in range(1, 16)]
+        self.poly(top + bottom, (238, 240, 244), alpha=alpha)
+        self.circle((x, y), h * 0.42, (78, 128, 196), alpha=alpha)
+        self.circle((x, y), h * 0.2, (16, 18, 22), alpha=alpha)
+        self.circle((x - h * 0.13, y - h * 0.13), h * 0.08, (255, 255, 255), alpha=alpha)
+        self.poly(top + bottom, (120, 126, 138), width=1.5, alpha=alpha)
+
+    def camera_icon(self, c: Any, size: float, alpha: float = 1.0) -> None:
+        """A camera, drawn: a body, its top and its lens."""
+        x, y = float(c[0]), float(c[1])
+        w, h = size, size * 0.66
+        self.round_box((x - w * 0.18, y - h / 2 - size * 0.14, x + w * 0.18, y - h / 2 + 2), 3, (196, 200, 210),
+                       alpha=alpha)
+        self.round_box((x - w / 2, y - h / 2, x + w / 2, y + h / 2), size * 0.12, (210, 214, 222), alpha=alpha)
+        self.circle((x, y + 1), h * 0.34, (36, 40, 48), alpha=alpha)
+        self.circle((x, y + 1), h * 0.2, O_SHOT, alpha=alpha)
+
+    def fill(self, quad: Any, colour: Sequence[int], alpha: float) -> None:
+        self.poly(quad, colour, alpha=alpha)
+
+    # the texts (drawn last, over everything)
+    def text(self, xy: Any, text: str, size: float, bold: bool = False, colour: Sequence[int] = O_INK,
+             alpha: float = 1.0, anchor: str = "la", ja: bool = False) -> None:
+        if alpha > 0.003 and text:
+            self.texts.append(("text", (float(xy[0]), float(xy[1])), text, size, bold, tuple(colour), alpha, anchor))
+
+    def glyph(self, xy: Any, glyph: str, size: float, alpha: float = 1.0) -> bool:
+        """A colour glyph of the emoji face (False where this computer has none)."""
+        if emoji_font(max(8, round(size * self.s))) is None:
             return False
-        self.recorder = Recorder(self.app, int(hwnd), self.guard, self.writer, self.args.fps, self.args.grab == "tk")
-        self.recorder.start()
-        self.say("pictures begin")
+        if alpha > 0.003:
+            self.texts.append(("glyph", (float(xy[0]), float(xy[1])), glyph, size, False, (255, 255, 255), alpha, "mm"))
         return True
 
-    def turn_at_ready(self, _app: Any) -> None:
-        """--turn-at-ready: the first turn released as the window has taken its "ready" event."""
-        if self.over or self.phase != "start" or self.k:
-            return
-        self.say("the window is ready: the turn is released")
-        self.release()
+    def icon(self, xy: Any, glyph: str, size: float, alpha: float = 1.0) -> bool:
+        """A colour glyph of the emoji face centred on *xy* by what it draws (a variation selector after it adds to
+        its width, so the face's own middle is not its picture's); False where this computer has none."""
+        if emoji_font(max(8, round(size * self.s))) is None:
+            return False
+        if alpha > 0.003:
+            self.texts.append(("icon", (float(xy[0]), float(xy[1])), glyph, size, False, (255, 255, 255), alpha, "la"))
+        return True
 
-    def tick(self) -> None:
-        if self.over:
-            return
-        try:
-            self.check()
-            if not self.over:
-                self.pull()
-                self.step()
-        except Exception as e:  # noqa: BLE001 - said by its type, and the run ends
-            traceback.print_exc()
-            self.stop(f"{type(e).__name__} in the driver")
-        if not self.over:
-            self.app.after(TICK_MS, self.tick)
+    def image(self) -> Image.Image:
+        frame = Image.fromarray(self.a)
+        draw = ImageDraw.Draw(frame)
+        for kind, (x, y), text, size, bold, colour, alpha, anchor in self.texts:
+            face = (emoji_font(max(8, round(size * self.s))) if kind in ("glyph", "icon")
+                    else font(max(8, round(size * self.s)), bold=bold))
+            at = (x * self.s + self.off[0], y * self.s + self.off[1])
+            extra = {"embedded_color": True} if kind in ("glyph", "icon") else {}
+            if kind == "icon":
+                text = text.replace("\ufe0f", "")  # (the face draws these glyphs in colour without it)
+                b = draw.textbbox((0, 0), text, font=face, anchor="la", **extra)
+                at = (at[0] - (b[0] + b[2]) / 2, at[1] - (b[1] + b[3]) / 2)
+            if alpha >= 0.997:
+                draw.text(at, text, fill=colour, font=face, anchor=anchor, **extra)
+                continue
+            x0, y0, x1, y1 = draw.textbbox(at, text, font=face, anchor=anchor, **extra)
+            box = (max(0, int(x0) - 2), max(0, int(y0) - 2), min(self.w, int(x1) + 3), min(self.h, int(y1) + 3))
+            if box[2] <= box[0] or box[3] <= box[1]:
+                continue
+            under = frame.crop(box)
+            over = under.copy()
+            ImageDraw.Draw(over).text((at[0] - box[0], at[1] - box[1]), text, fill=colour, font=face, anchor=anchor,
+                                      **extra)
+            frame.paste(Image.blend(under, over, float(alpha)), box[:2])
+        return frame
+
+
+# the world seen through a camera
+@dataclass(frozen=True)
+class Camera:
+    """A camera looking at *pivot* from *dist* away, turned *yaw* degrees round it to your left (0: from straight in
+    front), *focal* its image distance, the pivot shown at *at* (layout pixels): a real perspective."""
+
+    pivot: tuple[float, float, float]
+    yaw: float
+    dist: float
+    focal: float
+    at: tuple[float, float]
+
+    def project(self, points: Any) -> np.ndarray:
+        p = np.asarray(points, float).reshape(-1, 3)
+        a = math.radians(self.yaw)
+        d = np.array([math.sin(a), 0.0, math.cos(a)])
+        right = np.array([math.cos(a), 0.0, -math.sin(a)])
+        rel = p - (np.asarray(self.pivot, float) - self.dist * d)
+        z = np.maximum(rel @ d, 1.0)
+        return np.stack([self.at[0] + self.focal * (rel @ right) / z, self.at[1] + self.focal * rel[:, 1] / z], axis=1)
+
+
+def camera_between(a: Camera, b: Camera, u: float) -> Camera:
+    pivot = tuple(lerp(x, y, u) for x, y in zip(a.pivot, b.pivot))
+    return Camera(pivot, lerp(a.yaw, b.yaw, u),  # type: ignore[arg-type]
+                  lerp(a.dist, b.dist, u), lerp(a.focal, b.focal, u), (lerp(a.at[0], b.at[0], u),
+                                                                       lerp(a.at[1], b.at[1], u)))
+
+
+CAM_FRONT = Camera((0.0, 10.0, 0.0), 0.0, 1800.0, 2070.0, (640.0, 404.0))
+# (the figure seen from the side takes the left three fifths of the frame, its pages large enough to tell the English
+# bubbles from the Japanese ones, the viewer's page clear of TASlation's window)
+CAM_SIDE = Camera((0.0, 0.0, -GAP), 58.0, 2300.0, 1900.0, (537.0, 410.0))
+
+
+def rect3(c: Sequence[float], w: float, h: float) -> np.ndarray:
+    """The corners of an upright plane of *w* by *h* centred at *c*, facing you: top left, top right, bottom right,
+    bottom left."""
+    x, y, z = c
+    return np.array([[x - w / 2, y - h / 2, z], [x + w / 2, y - h / 2, z], [x + w / 2, y + h / 2, z],
+                     [x - w / 2, y + h / 2, z]], float)
+
+
+def on_rect(c: Sequence[float], w: float, h: float, u: float, v: float) -> np.ndarray:
+    return np.array([c[0] + (u - 0.5) * w, c[1] + (v - 0.5) * h, c[2]], float)
+
+
+VIEWER_SCREEN = (1080, 675)  # the viewer's screen's picture
+
+
+def screen_fit(capture: tuple[int, int], size: tuple[int, int] = VIEWER_SCREEN) -> tuple[float, int, int]:
+    """How a capture of *capture* pixels is shown on the viewer's screen's picture (`viewer_screen`): its scale and
+    the top left corner it is put at (under the title bar)."""
+    w, h = size
+    bar = round(24 * w / SCREEN_W)
+    room_h = h - bar
+    scale = min(w / capture[0], room_h / capture[1])
+    shown_w, shown_h = max(1, round(capture[0] * scale)), max(1, round(capture[1] * scale))
+    return scale, (w - shown_w) // 2, bar + (room_h - shown_h) // 2
+
+
+def page_on_screen(capture: Image.Image, size: tuple[int, int] = VIEWER_SCREEN) -> tuple[float, float, float, float]:
+    """Where the page of a capture of the stand-in (`page_box`) is on the viewer's screen, as parts of its width and
+    height (0 to 1)."""
+    scale, left, top = screen_fit(capture.size, size)
+    x0, y0, x1, y1 = page_box(capture)
+    return ((left + x0 * scale) / size[0], (top + y0 * scale) / size[1], (left + x1 * scale) / size[0],
+            (top + y1 * scale) / size[1])
+
+
+def viewer_screen(capture: Image.Image, size: tuple[int, int] = VIEWER_SCREEN) -> Image.Image:
+    """The viewer's screen: its window filling it, a title bar over what TASlation captured of it (the capture fitted on
+    the stand-in's ground, as the stand-in shows its pages)."""
+    w, h = size
+    k = w / SCREEN_W
+    bar = round(24 * k)
+    screen = Image.new("RGB", size, GROUND_RGB)
+    scale, left, top = screen_fit(capture.size, size)
+    shown = capture.convert("RGB").resize((max(1, round(capture.width * scale)), max(1, round(capture.height * scale))),
+                                          Image.LANCZOS)
+    screen.paste(shown, (left, top))
+    d = ImageDraw.Draw(screen)
+    d.rectangle((0, 0, w, bar), fill=(236, 237, 240))
+    d.text((round(12 * k), bar / 2), "Sample Viewer - OpenMantra sample", fill=(52, 54, 60), font=font(round(13 * k)),
+           anchor="lm")
+    for i, glyph in enumerate(("–", "□", "×")):
+        d.text((w - round((86 - 28 * i) * k), bar / 2), glyph, fill=(80, 82, 88), font=font(round(13 * k)), anchor="mm")
+    return screen
+
+
+def layer_screen(layer: Image.Image, size: tuple[int, int] = VIEWER_SCREEN) -> Image.Image:
+    """TASlation's see-through layer over the viewer's screen (`viewer_screen`): *layer* (RGBA, of the capture's size:
+    the lettering and the panes, clear elsewhere) fitted as the capture is, clear round it."""
+    screen = Image.new("RGBA", size, (0, 0, 0, 0))
+    scale, left, top = screen_fit(layer.size, size)
+    shown = layer.convert("RGBA").resize((max(1, round(layer.width * scale)), max(1, round(layer.height * scale))),
+                                         Image.LANCZOS)
+    screen.paste(shown, (left, top))
+    return screen
+
+
+def monitor_frame(k: float = 1.5) -> Image.Image:
+    """The monitor round the viewer's screen (its bezel and its stand), the screen itself left clear."""
+    w = round((SCREEN_W + 2 * BEZEL) * k)
+    h = round((SCREEN_H + 2 * BEZEL + NECK[1] + BASE[1]) * k)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    face = round((SCREEN_H + 2 * BEZEL) * k)
+    d.rounded_rectangle((0, 0, w - 1, face - 1), radius=round(10 * k), fill=(58, 62, 70, 255))
+    inner = round(4 * k)
+    d.rounded_rectangle((inner, inner, w - 1 - inner, face - 1 - inner), radius=round(7 * k), fill=(44, 47, 54, 255))
+    neck = round(NECK[0] * k / 2)
+    d.rectangle((w // 2 - neck, face, w // 2 + neck, h - round(BASE[1] * k)), fill=(46, 50, 58, 255))
+    base = round(BASE[0] * k / 2)
+    d.rounded_rectangle((w // 2 - base, h - round(BASE[1] * k), w // 2 + base, h - 1), radius=round(5 * k),
+                        fill=(58, 62, 70, 255))
+    return im
+
+
+def found_picture(page: Image.Image, boxes: Sequence[Sequence[float]]) -> Image.Image:
+    """The page with each text region found framed (the OCR layer)."""
+    a = np.ascontiguousarray(np.asarray(page.convert("RGB")).copy())
+    for box in boxes:
+        found_box(a, box, page.height)
+    return Image.fromarray(a)
+
+
+def found_box(a: np.ndarray, box: Sequence[float], height: int, q: float = 1.0, alpha: float = 1.0) -> None:
+    """A text region found, drawn on the picture *a* (of a page *height* pixels high) as the read has come to it
+    (*q*: 0 to 1): its frame comes up a little larger and settles, a light runs down it as it is read and goes; at 1
+    the frame alone, as `found_picture` draws it. *alpha*: how much of it is drawn."""
+    import cv2
+
+    width = max(2, round(height / 240))
+    x0, y0, x1, y1 = (float(v) for v in box)
+    frame_a = ease(ramp(q, 0.0, 0.35)) * alpha
+    if frame_a <= 0.003:
+        return
+    grow = 0.12 * (1.0 - ease(ramp(q, 0.0, 0.35)))
+    gx, gy = (x1 - x0) * grow / 2, (y1 - y0) * grow / 2
+    corners = ((int(round(x0 - 2 - gx)), int(round(y0 - 2 - gy))), (int(round(x1 + 2 + gx)), int(round(y1 + 2 + gy))))
+    light = 0.3 * (1.0 - ease(ramp(q, 0.8, 1.0))) * alpha
+    down = ramp(q, 0.2, 0.8)
+    if light > 0.003 and down > 0:  # (the light, down to where the read is)
+        ly0, ly1 = max(0, int(round(y0))), min(a.shape[0], int(round(y0 + (y1 - y0) * down)))
+        lx0, lx1 = max(0, int(round(x0))), min(a.shape[1], int(round(x1)))
+        if ly1 > ly0 and lx1 > lx0:
+            roi = a[ly0:ly1, lx0:lx1].astype(np.float32)
+            a[ly0:ly1, lx0:lx1] = np.clip(roi + (np.asarray(O_SHOT, np.float32) - roi) * light + 0.5, 0, 255
+                                          ).astype(np.uint8)
+    if frame_a >= 0.997:
+        cv2.rectangle(a, corners[0], corners[1], O_SHOT, width, cv2.LINE_AA)
+        return
+    bx0, by0 = max(0, corners[0][0] - width - 2), max(0, corners[0][1] - width - 2)
+    bx1, by1 = min(a.shape[1], corners[1][0] + width + 3), min(a.shape[0], corners[1][1] + width + 3)
+    if bx1 <= bx0 or by1 <= by0:
+        return
+    roi = a[by0:by1, bx0:bx1]
+    work = np.ascontiguousarray(roi.copy())
+    cv2.rectangle(work, (corners[0][0] - bx0, corners[0][1] - by0), (corners[1][0] - bx0, corners[1][1] - by0), O_SHOT,
+                  width, cv2.LINE_AA)
+    a[by0:by1, bx0:bx1] = cv2.addWeighted(work, float(frame_a), roi, 1.0 - float(frame_a), 0.0)
+
+
+LINES_GROUND = (24, 27, 33)  # the lines picture's ground (`lines_picture`)
+
+
+@dataclass(frozen=True)
+class LinesLayout:
+    """Where the parts of a lines picture (`lines_picture`) are, found by their colours (boxes in its pixels): for each
+    line it shows, the rows of the line as it was read (*sources*) and the words of its translation in reading order
+    (*words*); the "..." that says the page has more (*more*, or None)."""
+
+    sources: tuple[tuple[tuple[int, int, int, int], ...], ...]
+    words: tuple[tuple[tuple[int, int, int, int], ...], ...]
+    more: tuple[int, int, int, int] | None
+
+
+def lines_layout(picture: Image.Image) -> LinesLayout:
+    """The layout of *picture*, a lines picture (`lines_picture`): its bands of rows apart from its ground, each told
+    by its colours - a line as read (light grey), an arrow (violet), a translation (white, its words apart where the
+    gap is wider than a sixth of the row's height), the "..." (dim) - in order down the picture."""
+    a = np.asarray(picture.convert("RGB")).astype(np.int16)
+    off = np.abs(a - np.asarray(LINES_GROUND, np.int16)).max(axis=2) > 6
+    rows = off.any(axis=1)
+    bands, y = [], 0
+    while y < len(rows):
+        if rows[y]:
+            y0 = y
+            while y < len(rows) and rows[y]:
+                y += 1
+            bands.append((y0, y))
+        y += 1
+    sources: list[list[tuple[int, int, int, int]]] = []
+    words: list[list[tuple[int, int, int, int]]] = []
+    more = None
+    state = "before"
+    for y0, y1 in bands:
+        mask = off[y0:y1]
+        cols = np.flatnonzero(mask.any(axis=0))
+        px = a[y0:y1][mask]
+        white = int((px.min(axis=1) >= 245).sum())
+        violet = int(((px[:, 2] - px[:, 0]) > 50).sum())
+        box = (int(cols[0]), y0, int(cols[-1]) + 1, y1)
+        if violet > max(5, white):
+            state = "arrow"
+        elif white > 20:
+            if not words:  # (a translation with no line above it: a line of its own)
+                sources.append([])
+                words.append([])
+            state = "target"
+            gap = max(3, (y1 - y0) / 6)
+            runs, x = [], int(cols[0])
+            on = mask.any(axis=0)
+            while x <= int(cols[-1]):
+                if on[x]:
+                    x0 = x
+                    while x <= int(cols[-1]) and on[x]:
+                        x += 1
+                    runs.append([x0, x])
+                else:
+                    x += 1
+            merged: list[list[int]] = []
+            for r in runs:
+                if merged and r[0] - merged[-1][1] < gap:
+                    merged[-1][1] = r[1]
+                else:
+                    merged.append(r)
+            words[-1].extend((x0, y0, x1, y1) for x0, x1 in merged)
+        elif int(px.max()) >= 190:
+            if state != "source":  # (a new line)
+                sources.append([])
+                words.append([])
+            state = "source"
+            sources[-1].append(box)
+        else:
+            more = box
+    return LinesLayout(tuple(tuple(s) for s in sources), tuple(tuple(w) for w in words), more)
+
+
+def letter_masks(erased: Image.Image, lettered: Image.Image, boxes: Sequence[Sequence[float]]) -> list[np.ndarray]:
+    """Where each bubble's lettering is on the lettered page: what differs from the erased page, each patch of it given
+    to the text region nearest to it (*boxes*, in reading order), a little grown and softened; one float array (0 to
+    1) for each box."""
+    import cv2
+
+    if not boxes:
+        return []
+    e = np.asarray(erased.convert("RGB")).astype(np.int16)
+    letters = np.asarray(lettered.convert("RGB")).astype(np.int16)
+    diff = (np.abs(letters - e).max(axis=2) > 18).astype(np.uint8)
+    diff = cv2.dilate(diff, np.ones((5, 5), np.uint8))
+    n, labels, _stats, centres = cv2.connectedComponentsWithStats(diff, connectivity=8)
+    owner = np.full(n, -1, np.int32)
+    for k in range(1, n):
+        cx, cy = centres[k]
+        owner[k] = int(np.argmin([math.hypot(max(b[0] - cx, 0.0, cx - b[2]), max(b[1] - cy, 0.0, cy - b[3]))
+                                  for b in boxes]))
+    out = []
+    for j in range(len(boxes)):
+        mask = np.isin(labels, np.flatnonzero(owner == j)).astype(np.float32)
+        out.append(np.clip(cv2.GaussianBlur(mask, (0, 0), 1.2) * 1.25, 0.0, 1.0))
+    return out
+
+
+def lines_picture(pairs: Sequence[tuple[str, str]], size: tuple[int, int], more: bool = False) -> Image.Image:
+    """Some of a page's lines and their translations, as a picture (the TRANSLATE layer): each line as it was read, an
+    arrow, its translation in bold; "..." where the page has more. Drawn where the texts are (in memory: the record
+    keeps this picture alone, never the texts)."""
+    w, h = size
+    k = w / 540
+    im = Image.new("RGB", size, (24, 27, 33))
+    d = ImageDraw.Draw(im)
+    source_face, target_face, arrow_face = ja_font(round(30 * k)), font(round(34 * k), bold=True), font(round(28 * k),
+                                                                                                       bold=True)
+    x, y, room = round(40 * k), round(52 * k), w - round(80 * k)
+    shown = 0
+    for source, target in pairs:
+        src = wrap_chars("".join(source.split()), source_face, room)[:2]
+        dst = wrap(" ".join(target.replace("*", "").split()), target_face, room)[:3]
+        need = (len(src) * 42 + 40 + len(dst) * 46 + 40) * k
+        if y + need > h - 80 * k:
+            break
+        for line in src:
+            d.text((x, y), line, font=source_face, fill=(200, 204, 212))
+            y += round(42 * k)
+        d.text((x, y), "↓", font=arrow_face, fill=O_VIOLET)
+        y += round(40 * k)
+        for line in dst:
+            d.text((x, y), line, font=target_face, fill=(255, 255, 255))
+            y += round(46 * k)
+        y += round(40 * k)
+        shown += 1
+    if more or shown < len(pairs):
+        d.text((x, h - round(70 * k)), "…", font=font(round(40 * k), bold=True), fill=O_DIM)
+    return im
+
+
+@dataclass
+class OpeningAssets:
+    """What the opening shows of real windows and pages (made-up ones where *made_up*), in memory: the viewer's own
+    picture of its window before the turn and after it (*viewer*, RGB, of the screen copies' size); TASlation's
+    see-through layer over it (RGBA of the same size: the lettering and the side panes as the screen showed them,
+    clear elsewhere) before the turn (*window_before*) and from the turn on (*window_after*: the layer as the new page
+    came - its lettering gone with the page before, then the new page lettered bubble by bubble, in that order, the
+    last one finished); where the page is in those pictures (*page_in_window*, pixels); the layers' pictures, all of one
+    size - the page as captured (*screenshot*), erased (*erased*), some of its lines and their translations (*lines*),
+    lettered (*lettered*) - and the text regions found on it (*found*, in the layers' pixels)."""
+
+    viewer: list[Image.Image]
+    window_before: Image.Image
+    window_after: list[Image.Image]
+    page_in_window: tuple[float, float, float, float]
+    screenshot: Image.Image
+    erased: Image.Image
+    lines: Image.Image
+    lettered: Image.Image
+    found: list[tuple[float, float, float, float]]
+    made_up: bool = True
+    facts: dict[str, Any] = field(default_factory=dict)
 
     def check(self) -> None:
-        why = self.selection.check(getattr(self.app, "selected", None))
-        if why:
-            self.stop(why)
-        elif self.guard.refused:
-            self.stop("a call was refused: " + ", ".join(sorted(set(self.guard.refused))))
-        elif not self.browser.alive():
-            self.stop("the stand-in browser ended")
-        elif self.recorder is not None and self.recorder.failed:
-            self.stop(self.recorder.failed)
-        if time.monotonic() - self.placed_at >= PLACEMENT_EVERY_S:  # where the OCR readers read, as it changes
-            self.placed_at = time.monotonic()
-            self.probe.notes.placement(self.app)
+        if len(self.viewer) != 2:
+            raise ValueError("the viewer's window before the turn and after it")
+        if len(self.window_after) < 2:
+            raise ValueError("TASlation's layer after the turn: the page as it came, and at least the page finished")
+        if any(p.size != self.window_after[0].size for p in [*self.viewer, self.window_before, *self.window_after]):
+            raise ValueError("the viewer's pictures and TASlation's layer of one size")
+        if any(p.size != self.screenshot.size for p in (self.erased, self.lines, self.lettered)):
+            raise ValueError("the layers' pictures of one size")
+        x0, y0, x1, y1 = self.page_in_window
+        w, h = self.window_before.size
+        if not (0 <= x0 < x1 <= w + 1 and 0 <= y0 < y1 <= h + 1):
+            raise ValueError("the page is not inside TASlation's window")
 
-    def stop(self, why: str) -> None:
-        if self.over:
-            return
-        self.over = True
-        # (the end takes seconds: where every thread is, said on standard error each END_DUMP_S it takes longer;
-        # code places only, no text of a page)
-        faulthandler.dump_traceback_later(END_DUMP_S, repeat=True, file=sys.stderr)
-        if why != "done":
-            self.failed = why
-            print(f"run stopped: {why}", file=sys.stderr, flush=True)
-        if self.recorder is not None:
-            self.recorder.halt()
-        self._quit_once_still(time.monotonic() + 10)
 
-    def _quit_once_still(self, deadline: float) -> None:
-        """The window's loop ends once no picture is under way (the Tk loop runs meanwhile: never a wait on it)."""
-        if self.recorder is not None and self.recorder.grabbing() and time.monotonic() < deadline:
-            self.app.after(20, lambda: self._quit_once_still(deadline))
-            return
-        self.app.after_idle(self.app.quit)
+OPENING_PICTURES = ("viewer/before", "viewer/after", "window/before", "layers/screenshot", "layers/erased",
+                    "layers/lines", "layers/lettered")
 
-    def say(self, what: str) -> None:
-        print(f"{time.monotonic() - self.began:7.1f} s  {what}", file=sys.stderr, flush=True)
 
-    def go(self, phase: str, at: float | None = None) -> None:
-        self.phase, self.phase_at = phase, time.monotonic() if at is None else at
+def save_opening_assets(assets: OpeningAssets, path: Path) -> Path:
+    """The assets into a file (a ZIP in a scratch folder: it holds pictures of the sample pages): the pictures, and
+    their facts in ``meta.json`` - numbers only."""
+    assets.check()
+    path = Path(path)
+    pictures = dict(zip(OPENING_PICTURES, (*assets.viewer, assets.window_before, assets.screenshot, assets.erased,
+                                           assets.lines, assets.lettered)))
+    for i, picture in enumerate(assets.window_after):
+        pictures[f"window/after_{i:03d}"] = picture
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as z:
+        for name, picture in pictures.items():
+            buffer = io.BytesIO()
+            if name.startswith("window/"):  # (the see-through layer: clear where it is clear)
+                picture.convert("RGBA").save(buffer, format="PNG", optimize=False)
+                z.writestr(name + ".png", buffer.getvalue())
+            elif name.startswith("layers/"):
+                picture.convert("RGB").save(buffer, format="PNG", optimize=False)
+                z.writestr(name + ".png", buffer.getvalue())
+            else:
+                picture.convert("RGB").save(buffer, format="JPEG", quality=92, subsampling=0)
+                z.writestr(name + ".jpg", buffer.getvalue())
+        meta = {"opening_format": OPENING_FORMAT, "made_up": bool(assets.made_up),
+                "page_in_window": [round(float(v), 2) for v in assets.page_in_window],
+                "found": [[round(float(v), 1) for v in b] for b in assets.found],
+                "window_after": len(assets.window_after), "facts": assets.facts}
+        z.writestr("meta.json", json.dumps(meta, indent=0, default=str))
+    return path
 
-    def epoch(self, mono: float) -> float:
-        return self.epoch0 + (mono - self.mono0) * 1000.0
 
-    def pull(self) -> None:
-        """What the stand-in said since the last tick: the draw of each turn (its own time) and of its sharp frame."""
-        for mono, said in self.browser.said(self.seen):
-            self.seen += 1
-            with contextlib.suppress(KeyError, ValueError):
-                t = float(said["t"])
-                self.lags.append(self.epoch(mono) - t)
-                turn = self.turns[-1] if self.turns else None
-                if said.get("ev") != "draw" or turn is None:
+def load_opening_assets(path: Path) -> OpeningAssets:
+    """An assets file read back into memory (`save_opening_assets`)."""
+    with zipfile.ZipFile(Path(path), "r") as z:
+        meta = json.loads(z.read("meta.json").decode("utf-8"))
+        if meta.get("opening_format") != OPENING_FORMAT:
+            raise SystemExit(f"{path}: not an opening's assets file of this tool's")
+        names = set(z.namelist())
+
+        def picture(name: str) -> Image.Image:
+            for suffix in (".png", ".jpg"):
+                if name + suffix in names:
+                    return Image.open(io.BytesIO(z.read(name + suffix))).convert(
+                        "RGBA" if name.startswith("window/") else "RGB")
+            raise SystemExit(f"{path}: {name} is missing")
+
+        got = {name: picture(name) for name in OPENING_PICTURES}
+        after = [picture(f"window/after_{i:03d}") for i in range(int(meta["window_after"]))]
+    assets = OpeningAssets(viewer=[got["viewer/before"], got["viewer/after"]], window_before=got["window/before"],
+                           window_after=after, page_in_window=tuple(meta["page_in_window"]),  # type: ignore[arg-type]
+                           screenshot=got["layers/screenshot"], erased=got["layers/erased"], lines=got["layers/lines"],
+                           lettered=got["layers/lettered"],
+                           found=[tuple(b) for b in meta["found"]],  # type: ignore[misc]
+                           made_up=bool(meta.get("made_up")), facts=dict(meta.get("facts") or {}))
+    assets.check()
+    return assets
+
+
+# made-up pictures (no window, no model, no manga page)
+def made_up_page(seed: int, state: str = "read", lettered: int | None = None, size: tuple[int, int] = (600, 846)
+                 ) -> tuple[Image.Image, list[tuple[int, int, int, int]]]:
+    """A drawn page, no manga: a sky with a tower and clouds under two big lines of lettering, two panels under it
+    with shapes and three bubbles of text (blocks for its letters). *state*: "read" (as the viewer shows it), "erased"
+    (no lettering, the drawing whole under the big lines, the bubbles empty) or "lettered" (lines across in place of
+    the text: in the first *lettered* text regions, or all). Its text regions, in reading order."""
+    w, h = size
+    rng = np.random.default_rng(seed)
+    m = round(w * 0.05)
+    cut = round(h * 0.52)
+    sky = np.linspace(196, 250, cut - m)[:, None].repeat(w - 2 * m, 1)
+    page = Image.new("RGB", size, (255, 255, 255))
+    page.paste(Image.fromarray(sky.astype(np.uint8)).convert("RGB"), (m, m))
+    d = ImageDraw.Draw(page)
+    for _ in range(6):  # clouds
+        cx, cy, r = rng.uniform(m, w - m), rng.uniform(m + 40, cut - 120), rng.uniform(30, 70)
+        d.ellipse((cx - r * 1.6, cy - r * 0.6, cx + r * 1.6, cy + r * 0.6), fill=(238, 240, 242))
+    tx = w * rng.uniform(0.38, 0.5)  # a tower with a rocket
+    d.polygon([(tx - 46, cut - 40), (tx - 14, m + 70), (tx + 14, m + 70), (tx + 46, cut - 40)], fill=(128, 130, 136))
+    for k in range(9):
+        y = m + 90 + k * (cut - m - 150) / 9
+        d.line((tx - 40 + k * 2, y, tx + 40 - k * 2, y + 14), fill=(84, 86, 92), width=3)
+    d.ellipse((tx - 9, m + 40, tx + 9, m + 120), fill=(220, 222, 226), outline=(70, 72, 78), width=3)
+    d.rectangle((m, cut - 46, w - m, cut), fill=(70, 72, 78))
+    for k in range(14):
+        x = m + k * (w - 2 * m) / 14
+        d.ellipse((x, cut - 64, x + 52, cut - 30), fill=(96, 98, 104))
+    d.rectangle((m, m, w - m, cut), outline=(20, 20, 20), width=3)
+    lower = ((m, cut + m // 2, w // 2 - m // 4, h - m), (w // 2 + m // 4, cut + m // 2, w - m, h - m))
+    for x0, y0, x1, y1 in lower:
+        d.rectangle((x0, y0, x1, y1), outline=(20, 20, 20), width=3)
+        for _ in range(3):
+            gx, gy = rng.uniform(x0 + 10, x1 - 80), rng.uniform(y0 + 80, y1 - 90)
+            d.rounded_rectangle((gx, gy, gx + rng.uniform(40, 90), gy + rng.uniform(50, 80)), radius=10,
+                                fill=(190, 192, 196))
+    regions: list[tuple[int, int, int, int]] = []
+    big = round(w * 0.085)
+    for k in range(2):  # two big lines over the sky, the right one first
+        x1 = w - m - round(w * 0.05) - k * round(big * 1.4)
+        y0 = m + round(h * 0.03) + k * round(h * 0.05)
+        regions.append((x1 - big, y0, x1, y0 + round(h * (0.30 - 0.05 * k))))
+    bubbles = ((0.79, 0.68, 0.13, 0.10), (0.58, 0.83, 0.11, 0.09), (0.24, 0.70, 0.13, 0.11))
+    for fx, fy, rw, rh in bubbles:
+        cx, cy, bw, bh = fx * w, fy * h, rw * w, rh * h
+        d.ellipse((cx - bw, cy - bh, cx + bw, cy + bh), fill=(255, 255, 255), outline=(10, 10, 10), width=3)
+        regions.append((round(cx - bw * 0.45), round(cy - bh * 0.62), round(cx + bw * 0.45), round(cy + bh * 0.62)))
+    for n, (x0, y0, x1, y1) in enumerate(regions):
+        on = state == "lettered" and (lettered is None or n < lettered)
+        if state == "erased" or on:
+            if n >= 2 or state == "erased":
+                pass  # (the drawing under the big lines stays as it was drawn: filled in)
+            if on:  # lines across, as a translation set in the region
+                rows = 3 if n >= 2 else 4
+                for r in range(rows):
+                    y = y0 + (y1 - y0) * (r + 1) / (rows + 1)
+                    half = (x1 - x0) * (0.42 if n >= 2 else 0.7) * (0.75 + 0.25 * ((r + n) % 2))
+                    cx = (x0 + x1) / 2
+                    d.line((cx - half, y, cx + half, y), fill=(24, 24, 24), width=max(3, round((y1 - y0) / 22)))
+            continue
+        cols = 1 if n < 2 else 2  # letters: blocks in columns, from the right
+        cw = (x1 - x0) / cols
+        for c in range(cols):
+            cx0 = x1 - (c + 1) * cw
+            step = cw * 1.05
+            y = y0
+            while y + cw * 0.8 <= y1:
+                pad = cw * 0.12
+                if n < 2:  # big lettering on the drawing: white edged
+                    d.rounded_rectangle((cx0 + pad - 3, y - 3, cx0 + cw - pad + 3, y + cw * 0.8 + 3), radius=6,
+                                        fill=(255, 255, 255))
+                d.rounded_rectangle((cx0 + pad, y, cx0 + cw - pad, y + cw * 0.8), radius=max(2, round(cw / 10)),
+                                    fill=(18, 18, 18))
+                y += step
+    return page, regions
+
+
+def made_up_capture(page: Image.Image, size: tuple[int, int] = (1600, 900)
+                    ) -> tuple[Image.Image, tuple[float, float, float]]:
+    """The viewer's window as TASlation would capture it: *page* fitted with 20 px round it and centred on the
+    stand-in's ground; where it went (x, y, scale)."""
+    w, h = size
+    k = min((w - 40) / page.width, (h - 40) / page.height)
+    shown = page.resize((round(page.width * k), round(page.height * k)), Image.LANCZOS)
+    capture = Image.new("RGB", size, GROUND_RGB)
+    x, y = (w - shown.width) // 2, (h - shown.height) // 2
+    capture.paste(shown, (x, y))
+    return capture, (float(x), float(y), k)
+
+
+def made_up_layer(size: tuple[int, int], at: tuple[float, float, float], regions: Sequence[Sequence[float]],
+                  lettered: int | None = None) -> Image.Image:
+    """TASlation's see-through layer as a drawing over a made-up capture of *size* whose page went to *at* (x, y,
+    scale): the first *lettered* of the page's *regions* (page pixels; all with None) lettered - a white patch with
+    lines across -, the two side panes at the capture's sides (rows of grey, marked MADE-UP), clear elsewhere."""
+    w, h = size
+    x, y, k = at
+    layer = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for n, (x0, y0, x1, y1) in enumerate(regions):
+        if lettered is not None and n >= lettered:
+            break
+        box = (x + x0 * k, y + y0 * k, x + x1 * k, y + y1 * k)
+        d.rectangle(box, fill=(252, 252, 252, 255))
+        rows = 3
+        for r in range(rows):
+            yy = box[1] + (box[3] - box[1]) * (r + 1) / (rows + 1)
+            half = (box[2] - box[0]) * 0.36
+            d.line(((box[0] + box[2]) / 2 - half, yy, (box[0] + box[2]) / 2 + half, yy), fill=(24, 24, 24, 255),
+                   width=max(2, round((box[3] - box[1]) / 14)))
+    pane_w = max(60, round(w * 0.13))
+    for left in (12, w - 12 - pane_w):
+        d.rounded_rectangle((left, 40, left + pane_w, h - 40), radius=8, fill=(28, 29, 33, 236))
+        for r in range(9):
+            yy = 60 + r * 34
+            d.rounded_rectangle((left + 10, yy, left + pane_w - 10 - (r % 3) * 12, yy + 14), radius=4,
+                                fill=(92, 96, 106, 255))
+        d.text((left + pane_w / 2, h - 60), "MADE-UP", fill=(150, 152, 158, 255), font=font(13, bold=True),
+               anchor="mm")
+    return layer
+
+
+def sample_opening_assets() -> OpeningAssets:
+    """Made-up assets: drawn pages in a drawn viewer under a drawn see-through layer (no window, no model, no manga
+    page)."""
+    page_b, regions = made_up_page(1, "read")
+    capture_b, (bx, by, bk) = made_up_capture(page_b)
+    page_a, regions_a = made_up_page(2, "read")
+    capture_a, at_a = made_up_capture(page_a)
+    margin = 8
+    crop = (bx - margin, by - margin, bx + page_b.width * bk + margin, by + page_b.height * bk + margin)
+    crop_i = tuple(int(round(v)) for v in crop)
+    on_capture = [(bx + x0 * bk, by + y0 * bk, bx + x1 * bk, by + y1 * bk) for x0, y0, x1, y1 in regions]
+    found = [(x0 - crop_i[0], y0 - crop_i[1], x1 - crop_i[0], y1 - crop_i[1]) for x0, y0, x1, y1 in on_capture]
+    window_before = made_up_layer(capture_a.size, at_a, regions_a)
+    window_after = [made_up_layer(capture_b.size, (bx, by, bk), regions, k) for k in range(0, len(regions) + 1)]
+    screenshot = capture_b.crop(crop_i)
+    erased = made_up_capture(made_up_page(1, "erased")[0])[0].crop(crop_i)
+    lettered = made_up_capture(made_up_page(1, "lettered")[0])[0].crop(crop_i)
+    pairs = [("作り事の一行目", "A made-up first line"), ("作り事の二行目", "The second line, made up"),
+             ("三行目", "Third"), ("四行目", "Fourth")]
+    lines = lines_picture(pairs, screenshot.size, more=True)
+    return OpeningAssets(viewer=[capture_a, capture_b], window_before=window_before, window_after=window_after,
+                         page_in_window=tuple(float(v) for v in crop_i),  # type: ignore[arg-type]
+                         screenshot=screenshot, erased=erased, lines=lines, lettered=lettered, found=found,
+                         made_up=True, facts={"made_up": True})
+
+
+# the frames
+def label_box(corner: Any, i: int, label: str) -> tuple[float, float, float, float]:
+    """The box of the *i*-th layer's name over its top left *corner* (`Opening.layer_label`)."""
+    x, y = float(corner[0]), float(corner[1])
+    return (x - 4, y - 46, x + (32 if i else 8) + text_width(label, font(16, bold=True)) + 10, y - 14)
+
+
+def quad_box(quad: Any) -> tuple[float, float, float, float]:
+    """The box around a quad's corners."""
+    q = np.asarray(quad, float)
+    return (float(q[:, 0].min()), float(q[:, 1].min()), float(q[:, 0].max()), float(q[:, 1].max()))
+
+
+def boxes_meet(a: Sequence[float], b: Sequence[float]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+class Opening:
+    """The opening's frames from *assets* at *size* (laid out at 1280x720 and scaled to fit any other size, centred on
+    the dark ground), *fps* a second: ``len()``, `frame` (the i-th) and `frames` (all, in order). With *speed* (a
+    recording of `record`'s, SPEED_PAGES turns or more) the speed follows the layers (`Speed`). Every frame carries the
+    dataset's credit in the same place (`credit_box`)."""
+
+    def __init__(self, assets: OpeningAssets, size: tuple[int, int] = OPENING_SIZE, fps: float = OPENING_FPS,
+                 speed: Recording | None = None, end_card: bool = False, news: str = ""):
+        assets.check()
+        self.assets = assets
+        self.size = (int(size[0]), int(size[1]))
+        self.fps = float(fps)
+        w, h = self.size
+        self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
+        self.off = ((w - OPENING_SIZE[0] * self.s) / 2, (h - OPENING_SIZE[1] * self.s) / 2)
+        self.parts = max(1, int(round(OPENING_SECONDS * self.fps)))  # the frames before the speed
+        self.speed = Speed(speed, self.fps) if speed is not None else None
+        self.end_from = self.parts + (len(self.speed) if self.speed is not None else 0)  # the end card's first frame
+        self.end = end_lines(news) if end_card else None  # (an opening that is the whole video ends on a card)
+        self.end_count = int(round(END_CARD_S * self.fps)) if end_card else 0
+        self.count = self.end_from + self.end_count
+        self._last: Image.Image | None = None  # the layers' last frame, which the speed comes in over
+        self._before_end: Image.Image | None = None  # the frame the end card comes in over
+        self.spans = beat_spans()
+        self.screens = [Picture(viewer_screen(v)) for v in assets.viewer]
+        self.viewer_page = [page_on_screen(v) for v in assets.viewer]  # (the arrows stop at the pages' edges)
+        self.monitor = Picture(monitor_frame())
+        self.window_before = Picture(layer_screen(assets.window_before))
+        self.window_after = [Picture(layer_screen(p)) for p in assets.window_after]
+        found = found_picture(assets.screenshot, assets.found)
+        self.layers = [Picture(p) for p in (assets.screenshot, found, assets.erased, assets.lines, assets.lettered)]
+        # (the work a bubble at a time: the boxes found, the translation's words, each bubble's lettering)
+        self.rgb = {name: np.ascontiguousarray(np.asarray(p.convert("RGB")))
+                    for name, p in (("screenshot", assets.screenshot), ("lines", assets.lines))}
+        self.lines = lines_layout(assets.lines)
+        self.masks = letter_masks(assets.erased, assets.lettered, assets.found)
+        self.erased_f = np.asarray(assets.erased.convert("RGB")).astype(np.float32)
+        self.letters_f = np.asarray(assets.lettered.convert("RGB")).astype(np.float32) - self.erased_f
+        places: list[float] = []  # (the translation's words, a pause between two lines; the "..." after the last)
+        for words in self.lines.words:
+            start = places[-1] + 1 + LINE_PAUSE if places else 0.0
+            places += [start + k for k in range(len(words))]
+        if self.lines.more is not None:
+            places.append(places[-1] + 1 if places else 0.0)
+        self.starts = {1: work_starts(1, list(range(len(assets.found)))), 3: work_starts(3, places),
+                       4: work_starts(4, list(range(len(self.masks))))}
+        self._pictures: dict[Any, Picture] = {}
+        # (the layer lies over the viewer's screen at its size, in front of it: its page where the viewer's is)
+        ww, wh = VIEWER_SCREEN
+        self.tas_w, self.tas_h = SCREEN_W, SCREEN_H
+        scale, left, top = screen_fit(assets.window_before.size)
+        x0, y0, x1, y1 = (left + assets.page_in_window[0] * scale, top + assets.page_in_window[1] * scale,
+                          left + assets.page_in_window[2] * scale, top + assets.page_in_window[3] * scale)
+        self.page_wh = (self.tas_w * (x1 - x0) / ww, self.tas_h * (y1 - y0) / wh)
+        self.page_c = (-self.tas_w / 2 + self.tas_w * (x0 + x1) / 2 / ww,
+                       -self.tas_h / 2 + self.tas_h * (y0 + y1) / 2 / wh, -GAP)
+        ix, iy, ih = INSIDE
+        self.cam_inside = Camera(self.page_c, 50.0, 2100.0, 2100.0 * ih / self.page_wh[1], (ix, iy))
+        self.tas_page_u = (x0 / ww, x1 / ww)
+        self.eye_side = (0.0, -self.tas_h * 0.2, -GAP * EYE_AHEAD)
+        self.steps, _ = steps_layout()
+        self.column, _ = column_layout()
+        n = len(self.window_after)
+        lo, hi = STEP_MOMENTS["filled_from"], STEP_MOMENTS["filled_to"]
+        self.after_at = [STEP_MOMENTS["turned"]] + [lo + (hi - lo) * j / max(1, n - 2) for j in range(n - 1)]
+
+    def __len__(self) -> int:
+        return self.count
+
+    def frames(self) -> Iterator[Image.Image]:
+        for i in range(self.count):
+            yield self.frame(i)
+
+    def frame(self, i: int) -> Image.Image:
+        if i >= self.end_from and self.end is not None:
+            return self.end_frame(i - self.end_from)
+        if self.speed is None or i < self.parts:
+            return self.at(i / self.fps)
+        return self.speed_frame(i - self.parts)
+
+    @property
+    def seconds(self) -> float:
+        return self.count / self.fps
+
+    def speed_frame(self, j: int) -> Image.Image:
+        """Frame *j* of the speed: for its first SPEED_FADE_S the layers' last frame goes dark (but for the credit),
+        and the speed comes up out of it (never the one seen through the other)."""
+        assert self.speed is not None
+        u = j / self.fps
+        half = SPEED_FADE_S / 2
+
+        def credit_only() -> Image.Image:
+            c = Canvas(self.size, self.s, self.off)
+            c.text((OPENING_SIZE[0] - 18, OPENING_SIZE[1] - 12), CREDIT, CREDIT_SIZE, colour=O_CREDIT, anchor="rd")
+            return c.image()
+
+        if u < half:
+            if self._last is None:
+                self._last = self.at((self.parts - 1) / self.fps)
+            return Image.blend(self._last, credit_only(), ease(u / half))
+        c = Canvas(self.size, self.s, self.off)
+        self.speed.draw(c, j)
+        c.text((OPENING_SIZE[0] - 18, OPENING_SIZE[1] - 12), CREDIT, CREDIT_SIZE, colour=O_CREDIT, anchor="rd")
+        image = c.image()
+        if u < SPEED_FADE_S:
+            image = Image.blend(credit_only(), image, ease((u - half) / half))
+        return image
+
+    def credit_box(self) -> tuple[int, int, int, int]:
+        """Where the credit is on every frame (and nothing else is)."""
+        face = font(max(8, round(CREDIT_SIZE * self.s)))
+        x1, y1 = (OPENING_SIZE[0] - 18) * self.s + self.off[0], (OPENING_SIZE[1] - 12) * self.s + self.off[1]
+        return (int(x1 - text_width(CREDIT, face)) - 3, int(y1 - face.size * 1.3) - 2, int(math.ceil(x1)) + 3,
+                int(math.ceil(y1)) + 3)
+
+    def local(self, t: float, beat: str) -> float:
+        return t - self.spans[beat][0]
+
+    def camera(self, t: float) -> Camera:
+        together, inside = self.local(t, "together"), self.local(t, "inside")
+        first = self.spans["viewer"][1]
+        front_end = Camera(CAM_FRONT.pivot, 0.0, CAM_FRONT.dist * 1.03, CAM_FRONT.focal, CAM_FRONT.at)
+        if together < 0:  # (the viewer drawn back a little as it is shown)
+            return camera_between(CAM_FRONT, front_end, ease(t / first))
+        if inside < 0:
+            return camera_between(front_end, CAM_SIDE, ease(ramp(together, 0.0, 1.5)))
+        return camera_between(CAM_SIDE, self.cam_inside, ease(ramp(inside, 0.0, 1.4)))
+
+    def window_picture(self, steps: float) -> Picture:
+        if steps < self.after_at[0]:
+            return self.window_before
+        k = max(j for j, at in enumerate(self.after_at) if at <= steps)
+        return self.window_after[k]
+
+    def forward(self, layers: float, i: int) -> float:
+        """How far layer *i* (1 to 4) has come forward (0: in its place, 1: forward)."""
+        a, d = NAMED[i - 1]
+        return ease(ramp(layers, a, a + FORWARD_S)) * (1.0 - ease(ramp(layers, a + d - FORWARD_S, a + d)))
+
+    def erased_shown(self, layers: float) -> float:
+        """How much of the erased page the erase layer shows (1) against the screenshot (0): before and after in turn
+        while it is forward, the erased page in its place."""
+        u = layers - NAMED[1][0]
+        value = 1.0
+        for a, b, to in ERASE_SHOWS:
+            value = lerp(value, to, ease(ramp(u, a, b)))
+        return value
+
+    def work(self, i: int, layers: float) -> tuple[float, list[float]]:
+        """Layer *i*'s work at *layers* seconds into "layers" (1: the read, 3: the translation, 4: the lettering): how
+        far it has gone back to its start as it came forward (0 to 1), and how far each of its parts has come since
+        (0 to 1, one after another)."""
+        a = NAMED[i - 1][0]
+        back = ease(ramp(layers, a + WORK_RESET[0], a + WORK_RESET[1]))
+        take = WORK_TAKE[i]
+        return back, [ease(ramp(layers, s, s + take)) for s in self.starts[i]]
+
+    def shown(self, i: int, layers: float) -> list[float]:
+        """How much of each part of layer *i*'s work it shows at *layers*: all of its result in its place before it is
+        named, none once it has gone back to its start, then each part as it comes."""
+        back, parts = self.work(i, layers)
+        return [(1.0 - back) + back * p for p in parts]
+
+    def layer_picture(self, i: int, layers: float) -> Picture:
+        """Layer *i*'s picture at *layers* seconds into "layers": its result, or its work part of the way."""
+        if i not in self.starts:
+            return self.layers[i]
+        back, parts = self.work(i, layers)
+        if back <= 0.0 or all(p >= 1.0 for p in parts):
+            return self.layers[i]
+        key = (i, round(back, 3), tuple(round(p, 3) for p in parts))
+        picture = self._pictures.get(key)
+        if picture is None:
+            if len(self._pictures) > 16:
+                self._pictures.clear()
+            picture = self._pictures[key] = Picture(self.work_image(i, back, parts))
+        return picture
+
+    def work_image(self, i: int, back: float, parts: Sequence[float]) -> Image.Image:
+        """Layer *i*'s picture with its work part of the way (`work`): the boxes found and read so far on the page as
+        captured; the lines as read, with the words of their translations that have come; the erased page with the
+        bubbles lettered so far."""
+        if i == 1:
+            a = self.rgb["screenshot"].copy()
+            for box, p in zip(self.assets.found, parts):
+                if p > 0:
+                    found_box(a, box, a.shape[0], p)
+                elif back < 1:
+                    found_box(a, box, a.shape[0], 1.0, 1.0 - back)
+            return Image.fromarray(a)
+        if i == 3:
+            a = self.rgb["lines"].copy()
+            boxes = [w for words in self.lines.words for w in words]
+            boxes += [self.lines.more] if self.lines.more is not None else []
+            ground = np.asarray(LINES_GROUND, np.float32)
+            for (x0, y0, x1, y1), p in zip(boxes, parts):
+                s = (1.0 - back) + back * p
+                if s >= 0.997:
                     continue
-                if said.get("why") == "next" and turn["t"] is None:
-                    turn["t"] = t
-                    turn["screen"] = [int(said.get("page", -1)), int(said.get("spread", "0") or 0)]
-                elif said.get("why") == "sharp" and turn["t"] is not None and turn["sharp_t"] is None:
-                    turn["sharp_t"] = t
+                x0, x1 = max(0, x0 - 1), min(a.shape[1], x1 + 1)
+                roi = a[y0:y1, x0:x1].astype(np.float32)
+                a[y0:y1, x0:x1] = np.clip(ground + (roi - ground) * s + 0.5, 0, 255).astype(np.uint8)
+            return Image.fromarray(a)
+        weight = np.zeros(self.erased_f.shape[:2], np.float32)
+        for mask, p in zip(self.masks, parts):
+            s = (1.0 - back) + back * p
+            if s > 0:
+                weight += mask * s
+        np.clip(weight, 0.0, 1.0, out=weight)
+        return Image.fromarray(np.clip(self.erased_f + self.letters_f * weight[..., None] + 0.5, 0, 255
+                                       ).astype(np.uint8))
 
-    def idle(self) -> bool:
-        app = self.app
-        return bool(getattr(app, "ready", False) and not getattr(app, "busy", False)
-                    and getattr(app, "_queued", None) is None)
+    def column_in(self, layers: float) -> float:
+        """How far the layers' names and lines have come up (dimmed) at *layers* seconds into "layers"."""
+        inside = layers + self.spans["layers"][0] - self.spans["inside"][0]
+        return ease(ramp(inside, *COLUMN_IN))
 
-    def result_for(self, screen: Any, after: float) -> dict[str, Any] | None:
-        want = _screen(screen)
-        with self.probe.lock:
-            return next((r for r in self.probe.results if float(r["t"]) >= after
-                         and _screen(r.get("screen")) in (want, None)), None)
+    def stack(self, cam: Camera, apart: float, layers: float) -> list[np.ndarray]:
+        """The five layers' corners on the frame: in their places along the axis, the one named coming forward."""
+        out = []
+        pw, ph = self.page_wh
+        for i in range(5):
+            c = (self.page_c[0], self.page_c[1], self.page_c[2] + (2 - i) * LAYER_GAP * apart)
+            quad = cam.project(rect3(c, pw, ph))
+            if i:
+                f = self.forward(layers, i)
+                if f > 0:
+                    fx, fy, fh = FRONT
+                    fw = fh * pw / ph
+                    left, top, right, bottom = fx - fw / 2, fy - fh / 2, fx + fw / 2, fy + fh / 2
+                    front = np.array([[left, top], [right, top], [right, bottom], [left, bottom]])
+                    quad = quad + (front - quad) * f
+            out.append(quad)
+        return out
 
-    def step(self) -> None:
-        now = time.monotonic()
-        waited = now - self.phase_at
-        args = self.args
-        if self.phase == "start":  # a recording from the start: the window's start under way, the pictures taken
-            warm = self.result_for(list(self.warm_screen), 0.0) if self.mode == "start" else None
-            if warm is not None and getattr(self.app, "ready", False):
-                self.facts["start_up_s"] = round(now - self.began, 1)
-                self.facts["start_up_page_bubbles"] = warm["bubbles"]
-                self.say(f"the page on show at the start translated ({warm['bubbles']} bubbles)")
-                self.go("pace", now - max(0.0, now_ms() - float(warm["t"])) / 1000)
-            elif waited > args.start_timeout:
-                self.stop("the window did not translate the page on show at the start within --start-timeout"
-                          if self.mode == "start" else "the window was not ready within --start-timeout")
-        elif self.phase == "warm":
-            warm = self.result_for(list(self.warm_screen), 0.0)
-            if getattr(self.app, "ready", False) and warm is not None:
-                self.facts["start_up_s"] = round(now - self.began, 1)
-                self.facts["start_up_page_bubbles"] = warm["bubbles"]
-                self.say(f"the start-up's page translated ({warm['bubbles']} bubbles)")
-                self.go("rest")
-            elif waited > args.start_timeout:
-                self.stop("the window did not translate the start-up's page within --start-timeout")
-        elif self.phase == "rest":
-            self.idle_since = (self.idle_since or now) if self.idle() else None
-            if self.idle_since is not None and now - self.idle_since >= REST_S:
-                if self.pictures():
-                    self.go("roll")
-            elif waited > 60:
-                self.stop("the window did not come to rest after the start-up")
-        elif self.phase == "roll":
-            if waited >= PREROLL_S:
-                self.release()
-        elif self.phase == "turning":
-            turn = self.turns[-1]
-            if turn["t"] is not None:
-                self.go("page")
-            elif waited > TURN_WAIT_S:
-                self.stop("the stand-in did not turn its page")
-        elif self.phase == "page":
-            turn = self.turns[-1]
-            result = self.result_for(turn["screen"], turn["t"])
-            if result is not None:
-                turn["result_seen_t"] = result["t"]
-                self.say(f"page {turn['k']} finished: {result['bubbles']} bubbles, "
-                         f"{(result['t'] - turn['t']) / 1000:.2f} s after the turn")
-                self.go("pace", now - max(0.0, now_ms() - float(result["t"])) / 1000)
-            elif waited > args.page_timeout:
-                turn["timed_out"] = True
-                self.say(f"page {turn['k']} not finished within --page-timeout")
-                self.go("pace")
-        elif self.phase == "pace":
-            if waited >= args.pace:
-                if self.k < args.turns:
-                    self.release()
+    def at(self, t: float) -> Image.Image:
+        """The frame *t* seconds into the opening."""
+        return self.canvas_at(t).image()
+
+    def canvas_at(self, t: float) -> Canvas:
+        """The frame *t* seconds into the opening, drawn but for its texts (`Canvas.texts`)."""
+        c = Canvas(self.size, self.s, self.off)
+        together, steps = self.local(t, "together"), self.local(t, "steps")
+        inside, layers = self.local(t, "inside"), self.local(t, "layers")
+        cam = self.camera(t)
+        gone = ease(ramp(inside, 0.0, 0.35))  # the steps' drawings and texts, gone as the view moves in
+        monitor = 1.0 - ease(ramp(inside, 0.1, 1.0))
+        bezel = ease(ramp(together, 0.2, 1.0)) * monitor
+        slide = ease_out(ramp(together, 0.45, 1.6))
+        chrome = ease(ramp(inside, 0.15, 0.75))  # TASlation's window giving way to its page
+        apart = ease(ramp(inside, 0.7, 2.0))
+        eye = cam.project(np.asarray(self.eye_side))[0]
+        if inside > 0:  # (to the right of the layers apart)
+            last = self.stack(self.cam_inside, 1.0, -10.0)[4]
+            there = np.array([last[:, 0].max() + EYE_RIGHT, (last[1][1] + last[2][1]) / 2])
+            eye = eye + (there - eye) * ease(ramp(inside, 0.0, 1.4))
+        tas_c = (lerp(900.0, 0.0, slide), 0.0, -GAP)
+
+        # the viewer's monitor
+        screen_q = cam.project(rect3((0.0, 0.0, 0.0), SCREEN_W, SCREEN_H))
+        frame_h = SCREEN_H + 2 * BEZEL + NECK[1] + BASE[1]
+        frame_q = cam.project(rect3((0.0, -SCREEN_H / 2 - BEZEL + frame_h / 2, 0.0), SCREEN_W + 2 * BEZEL, frame_h))
+        if monitor > 0:
+            c.shadow(screen_q, 0.5 * monitor * (1 - bezel))
+            c.shadow(frame_q, 0.5 * bezel)
+            c.warp(self.monitor, frame_q, bezel)
+            turned = ease(ramp(steps, STEP_MOMENTS["key_arrives"], STEP_MOMENTS["turned"]))
+            if turned < 1:
+                c.warp(self.screens[0], screen_q, monitor)
+            if turned > 0:
+                c.warp(self.screens[1], screen_q, monitor * turned)
+            if steps >= STEP_MOMENTS["screenshot"]:  # the screenshot taken: a flash
+                c.fill(screen_q, (255, 255, 255), 0.5 * monitor * (1 - ramp(steps, STEP_MOMENTS["screenshot"],
+                                                                              STEP_MOMENTS["screenshot"] + 0.35)))
+        # TASlation, and the lines from corner to corner
+        tas_q = cam.project(rect3(tas_c, self.tas_w, self.tas_h))
+        tas = slide * (1 - chrome)
+        dashes = ease(ramp(together, 1.3, 1.8)) * monitor * (1 - chrome)
+        for a, b in zip(screen_q, tas_q):
+            c.dashed(a, b, (100, 106, 118), alpha=dashes)
+        if tas > 0:  # (a sheet of glass: the viewer seen through it, its lettering and panes on it)
+            c.fill(tas_q, GLASS, GLASS_TINT * tas)
+            c.warp(self.window_picture(steps), tas_q, tas)
+            c.poly(tas_q, GLASS, width=1.5, alpha=tas)
+            if steps >= STEP_MOMENTS["shot_arrives"]:
+                c.fill(tas_q, (255, 255, 255), 0.25 * tas * (1 - ramp(steps, STEP_MOMENTS["shot_arrives"],
+                                                                       STEP_MOMENTS["shot_arrives"] + 0.3)))
+        # the layers
+        quads = self.stack(cam, apart, layers) if chrome > 0 else []
+        if quads:
+            fwd = [0.0] + [self.forward(layers, i) for i in range(1, 5)]
+            order = sorted(range(5), key=lambda i: fwd[i])
+            for i in order:
+                others = max(f for j, f in enumerate(fwd) if j != i)
+                c.shadow(quads[i], 0.45 * chrome * (1 + 0.4 * fwd[i]), shift=(10 + 10 * fwd[i], 14 + 12 * fwd[i]))
+                if i == 2:
+                    shown = self.erased_shown(layers)
+                    if shown < 1:
+                        c.warp(self.layers[0], quads[i], chrome, dim=0.55 * others)
+                    c.warp(self.layers[2], quads[i], chrome * shown, dim=0.55 * others)
                 else:
-                    self.go("hold")
-        elif self.phase == "hold":
-            if waited >= END_HOLD_S:
-                self.stop("done")
+                    c.warp(self.layer_picture(i, layers), quads[i], chrome, dim=0.55 * others)
+                named = 1.0 if i == 0 else ease(ramp(layers, NAMED[i - 1][0], NAMED[i - 1][0] + 0.3))
+                colour = mix(O_FAINT, LAYER_COLOURS[i], max(named, 0.35))
+                c.poly(quads[i], colour, width=1.5 + 1.0 * fwd[i], alpha=chrome * (1 - 0.6 * others))
+        self.drawings(c, t, cam, tas_c, quads, eye, gone)
+        self.words(c, t, screen_q, frame_q, tas_q, quads, gone, slide)
+        c.text((OPENING_SIZE[0] - 18, OPENING_SIZE[1] - 12), CREDIT, CREDIT_SIZE, colour=O_CREDIT, anchor="rd")
+        return c
 
-    def release(self) -> None:
-        import standin_viewer as sv
+    def drawings(self, c: Canvas, t: float, cam: Camera, tas_c: Sequence[float], quads: list[np.ndarray],
+                 eye: np.ndarray, gone: float) -> None:
+        """The arrows, the finger, the camera, the rings, the eye and the numbers."""
+        together, steps, layers = self.local(t, "together"), self.local(t, "steps"), self.local(t, "layers")
+        shown = 1.0 - gone
+        eye_a = ease(ramp(together, 1.4, 1.9))
+        m = STEP_MOMENTS
+        listed = ease(ramp(together, *LISTED)) * shown  # (the arrows' names there, dimmed, before their arrows)
+        if listed > 0:
+            def on_screen(u: float, v: float) -> np.ndarray:
+                return cam.project(on_rect((0, 0, 0), SCREEN_W, SCREEN_H, u, v))[0]
 
-        self.k += 1
-        self.turns.append({"k": self.k, "t": None, "screen": None, "sharp_t": None, "released_t": round(now_ms(), 1)})
-        sv.write_control(self.standin_dir, self.k)
-        self.go("turning")
+            def on_tas(u: float, v: float) -> np.ndarray:
+                return cam.project(on_rect(tas_c, self.tas_w, self.tas_h, u, v))[0]
+
+            # (the arrows stop short of the pages' edges, so that none lies over lettering: the turn's under the pages
+            # to the viewer's, the screenshot's from the right of the viewer's page to the left of the layer's, the
+            # camera between the two; the translation's from the right of the layer's page to you)
+            edge = np.array([EDGE_GAP, 0.0])
+            low = KEY_V
+            u_right = self.viewer_page[0][2]
+            key_to = on_screen(u_right, low)
+            finger3 = on_rect(tas_c, self.tas_w, self.tas_h, u_right + 0.06, low)
+            finger3[2] = -GAP * FINGER_AHEAD  # (your finger in front of the layer, between it and you)
+            press = cam.project(finger3)[0]
+            shot_from = on_screen(self.viewer_page[1][2], 0.3) + edge
+            shot_to = on_tas(self.tas_page_u[0], 0.3) - edge
+            shot_at = (shot_from + shot_to) / 2 - np.array([0.0, 44.0])
+            out_from = on_tas(min(1.0, self.tas_page_u[1] + 0.02), 0.3)
+            seen = eye - np.array([46.0, -2.0])
+            # 1: your finger turns the page in the viewer: its way through the see-through layer, the page turning
+            came = ease_out(ramp(steps, 0.0, m["pressed"]))
+            finger = press + (np.array([150.0, 46.0]) * (1 - came)) + np.array([30.0, 4.0])
+            if not c.glyph(finger, "\U0001F448", 46, alpha=came * shown):
+                c.circle(finger, 14, O_KEY, alpha=came * shown)
+            c.badge(finger + np.array([52.0, -4.0]), "1", O_KEY, alpha=ease(ramp(steps, 0.5, 0.75)) * shown)
+            go = ease(ramp(steps, m["pressed"], m["key_arrives"]))
+            if go > 0:
+                c.arrow(press, press + (key_to - press) * go, O_KEY, alpha=shown)
+            ring = ramp(steps, m["key_arrives"], m["key_arrives"] + 0.45)
+            if 0 < ring < 1:
+                c.circle(key_to, lerp(8, 30, ring), O_KEY, width=3, alpha=(1 - ring) * shown)
+            # 2: the screenshot of the viewer's window, its way to the layer
+            cam_a = ease(ramp(steps, m["screenshot"] - 0.1, m["screenshot"] + 0.1)) * shown
+            c.camera_icon(shot_at, 30, alpha=cam_a)
+            c.badge(shot_at + np.array([0.0, -34.0]), "2", O_SHOT, alpha=cam_a)
+            go = ease(ramp(steps, m["screenshot"] + 0.1, m["shot_arrives"]))
+            if go > 0:
+                c.arrow(shot_from, shot_from + (shot_to - shot_from) * go, O_SHOT, alpha=shown)
+            # 3: the page translated on this computer: rings going out from the layer's page
+            work = ramp(steps, m["work_from"], m["work_to"])
+            middle = on_tas((self.tas_page_u[0] + self.tas_page_u[1]) / 2, 0.5)
+            if 0 < work < 1:
+                for k in range(3):
+                    u = (work * 2.0 + k / 3) % 1.0
+                    c.circle(middle, lerp(14, 70, u), O_GREEN, width=3, alpha=(1 - u) * shown)
+            c.badge(middle + np.array([0.0, -86.0]), "3", O_GREEN,
+                    alpha=ease(ramp(steps, m["work_from"], m["work_from"] + 0.2)) * shown)
+            # 4: the translation shown over the page, to you
+            go = ease(ramp(steps, m["to_you"], m["seen"]))
+            if go > 0:
+                c.arrow(out_from, out_from + (seen - out_from) * go, O_SHOT, alpha=shown)
+            c.badge(eye + np.array([42.0, -30.0]), "4", O_SHOT, alpha=ease(ramp(steps, m["seen"] - 0.1,
+                                                                                m["seen"] + 0.15)) * shown)
+            # the arrows' names, over them: each there (dimmed) with the steps, lit as its arrow goes
+            for key, colour, at in (("key", O_KEY, (press + key_to) / 2 + np.array([0.0, 14.0])),
+                                    ("shot", O_SHOT, (shot_from + shot_to) / 2 + np.array([0.0, 12.0])),
+                                    ("shown", O_SHOT, (out_from + seen) / 2 + np.array([10.0, -34.0]))):
+                self.tag(c, at, SAID[key].text, colour, listed, turn=(steps, TAG_AT[key]))
+        if quads:  # the way out of the layers to you
+            go = ease(ramp(layers, TO_EYE_AT, TO_EYE_AT + 0.35))
+            if go > 0:
+                a = (quads[4][1] + quads[4][2]) / 2 + np.array([10.0, 0.0])
+                b = eye - np.array([42.0, 0.0])
+                c.arrow(a, a + (b - a) * go, O_KEY, width=4)
+        c.eye(eye, 58, alpha=eye_a)
+
+    def tag(self, c: Canvas, centre: Any, text: str, colour: Sequence[int], alpha: float,
+            turn: tuple[float, float] | None = None) -> None:
+        """A word on a dark pill (an arrow's name); with *turn* (the time, and the word's turn) dimmed before its turn,
+        its edge and the word flashing at it."""
+        w = text_width(text, font(15, bold=True))
+        x, y = float(centre[0]), float(centre[1])
+        box = (x - w / 2 - 9, y - 2, x + w / 2 + 9, y + 24)
+        c.round_box(box, 7, (14, 16, 20), alpha=alpha * 0.92)
+        if turn is not None:
+            p = pulse(*turn)
+            if p > 0:
+                c.round_box(box, 7, None, mix(colour, (255, 255, 255), 0.3), 1.0 + 2.0 * p, alpha=alpha * p)
+            colour = turn_colour(colour, colour, *turn)
+        c.text((x, y + 11), text, 15, bold=True, colour=colour, alpha=alpha, anchor="mm")
+
+    def words(self, c: Canvas, t: float, screen_q: np.ndarray, frame_q: np.ndarray, tas_q: np.ndarray,
+              quads: list[np.ndarray], gone: float, slide: float) -> None:
+        """The titles, the names of the three places, the steps, and the layers' names and lines."""
+        together, steps = self.local(t, "together"), self.local(t, "steps")
+        inside, layers = self.local(t, "inside"), self.local(t, "layers")
+        shown = 1.0 - gone
+        # the titles
+        first = ease(ramp(t, 0.15, 0.55)) * (1 - ease(ramp(together, 0.0, 0.35)))
+        note = SAID["viewer_note"].text
+        c.text(TITLE_AT, SAID["viewer_title"].text, TITLE_SIZE, bold=True, alpha=first)
+        c.text(SUB_AT, note[0].upper() + note[1:], SUB_SIZE, colour=O_DIM, alpha=first)
+        c.text(TITLE_AT, SAID["title"].text, TITLE_SIZE, bold=True, alpha=ease(ramp(together, 0.9, 1.4)) * shown)
+        c.text(SUB_AT, SAID["sub"].text, SUB_SIZE, colour=O_DIM, alpha=ease(ramp(together, 1.1, 1.6)) * shown)
+        c.text(TITLE_AT, SAID["inside"].text, TITLE_SIZE, bold=True, alpha=ease(ramp(inside, 0.45, 0.95)))
+        c.text(SUB_AT, SAID["inside_sub"].text, SUB_SIZE, colour=O_DIM, alpha=ease(ramp(inside, 0.6, 1.1)))
+        # the three places
+        named = ease(ramp(together, 1.5, 2.0)) * shown
+        x, y = frame_q[0]
+        c.text((x - 6, y - 74), SAID["viewer"].text, 17, bold=True, alpha=named)
+        for k, line in enumerate(wrap(note, font(15), NOTE_W)):
+            c.text((x - 6, y - 50 + 20 * k), line, 15, colour=O_DIM, alpha=named)
+        x, y = tas_q[3]
+        c.text((x + 6, y + 16), SAID["tas"].text, 17, bold=True, alpha=named * slide)
+        c.text((x + 6, y + 40), SAID["tas_note"].text, 15, colour=O_DIM, alpha=named * slide)
+        eye = self.camera(t).project(np.asarray(self.eye_side))[0]
+        c.text((eye[0], eye[1] + 56), SAID["you"].text, 17, bold=True, alpha=ease(ramp(together, 1.5, 2.0)) * shown,
+               anchor="mm")
+        # the steps: all there (dimmed) from the part's start, each lit in its turn
+        listed = ease(ramp(together, *LISTED)) * shown
+        if listed > 0:
+            for k, top, lines in self.steps:
+                done = ease(ramp(steps, STEP_AT[k + 1], STEP_AT[k + 1] + 0.25)) if k < 3 else 0.0
+                own = STEP_COLOURS[k]
+                ink = mix(turn_colour(O_INK, own, steps, STEP_AT[k]), O_DONE, done)
+                p = pulse(steps, STEP_AT[k])
+                if p > 0:
+                    c.round_box((STEPS_X - 6, top - 7, STEPS_X + STEPS_W, top + len(lines) * STEP_LINE + 3), 9, own,
+                                alpha=0.2 * p * listed)
+                c.badge((STEPS_X + 14, top + 13), str(k + 1), turn_colour(own, own, steps, STEP_AT[k]), r=14,
+                        alpha=listed)
+                for j, line in enumerate(lines):
+                    c.text((STEPS_X + 40, top + j * STEP_LINE), line, STEP_SIZE, colour=ink, alpha=listed)
+        # the layers' names, and their lines at the right: all there (dimmed) from the part's start
+        if not quads:
+            return
+        fwd = [0.0] + [self.forward(layers, i) for i in range(1, 5)]
+        column_in = self.column_in(layers)
+        for i, (label, a) in enumerate(self.labels(layers, quads)):
+            self.layer_label(c, quads[i][0], i, label, a, pulse(layers, NAMED[i - 1][0]) if i else 0.0)
+        x, y = quads[0][3]
+        c.text((x, y + 14), SAID["from_viewer"].text, 15, bold=True, colour=O_DIM, alpha=column_in)
+        if fwd[2] > 0:  # the erase: before and after, in the same place
+            erased = self.erased_shown(layers)
+            q = quads[2]
+            x, y = (q[2][0] + q[3][0]) / 2, max(q[2][1], q[3][1]) + 18
+            which = SAID["after"].text if erased >= 0.5 else SAID["before"].text
+            colour = O_GREEN if erased >= 0.5 else O_DIM
+            self.tag(c, (x, y), which, colour, fwd[2])
+        for i, top, lines in self.column:
+            a, _d = NAMED[i - 1]
+            done = ease(ramp(layers, NAMED[i][0], NAMED[i][0] + 0.3)) if i < 4 else 0.0
+            colour = LAYER_COLOURS[i]
+            ink = mix(turn_colour(O_INK, colour, layers, a), O_DONE, done)
+            own = turn_colour(colour, colour, layers, a)
+            p = pulse(layers, a)
+            if p > 0:
+                c.round_box((COLUMN_X - 8, top - 7, COLUMN_X + COLUMN_W, top + 27 + len(lines) * COLUMN_LINE + 3), 9,
+                            colour, alpha=0.2 * p * column_in)
+            c.badge((COLUMN_X + 13, top + 12), str(i), own, alpha=column_in)
+            c.text((COLUMN_X + 36, top), LAYERS[i - 1][0], COLUMN_SIZE, bold=True, colour=own, alpha=column_in)
+            for j, line in enumerate(lines):
+                c.text((COLUMN_X + 36, top + 27 + j * COLUMN_LINE), line, COLUMN_SIZE, colour=ink, alpha=column_in)
+
+    def labels(self, layers: float, quads: list[np.ndarray]) -> list[tuple[str, float]]:
+        """The layers' names and how much of each is drawn at *layers* seconds into the layers: each there (dimmed)
+        from the layers' start, lit from its turn; a name dims while another layer is in front, and goes where that
+        layer's card would cover it."""
+        fwd = [0.0] + [self.forward(layers, i) for i in range(1, 5)]
+        front = int(np.argmax(fwd))
+        card = quad_box(quads[front]) if fwd[front] > 0 else None
+        column_in = self.column_in(layers)
+        out = []
+        for i, quad in enumerate(quads):
+            if i == 0:
+                label, a = SAID["screenshot"].text, column_in
+            else:
+                label = LAYERS[i - 1][0]
+                a = column_in * (DIM_INK + (1.0 - DIM_INK) * lit(layers, NAMED[i - 1][0]))
+            a *= 1 - 0.7 * max(f for j, f in enumerate(fwd) if j != i)
+            if card is not None and i != front and boxes_meet(label_box(quad[0], i, label), card):
+                a *= 1 - fwd[front]
+            out.append((label, a))
+        return out
+
+    def layer_label(self, c: Canvas, corner: Any, i: int, label: str, alpha: float, flash: float = 0.0) -> None:
+        """A layer's name in a box over its top left corner (with its number after the screenshot); *flash*: its
+        turn's pulse (`pulse`)."""
+        if alpha <= 0.003:
+            return
+        x, y = float(corner[0]), float(corner[1])
+        left = x + (32 if i else 8)
+        colour = LAYER_COLOURS[i]
+        box = label_box(corner, i, label)
+        if flash > 0:
+            c.round_box((box[0] - 4, box[1] - 4, box[2] + 4, box[3] + 4), 11, colour, alpha=0.3 * flash * alpha)
+        c.round_box(box, 8, (14, 16, 20), outline=colour, alpha=alpha)
+        if i:
+            c.badge((x + 13, y - 30), str(i), colour, r=12, alpha=alpha)
+        c.text((left, y - 30), label, 16, bold=True, colour=colour, alpha=alpha, anchor="lm")
+
+    def summary(self) -> dict[str, Any]:
+        return {"seconds": round(self.seconds, 2), "frames": self.count, "fps": self.fps, "size": list(self.size),
+                "made_up": self.assets.made_up, "beats": {b.id: b.seconds for b in OPENING_BEATS},
+                "before_the_speed_s": OPENING_SECONDS,
+                "speed": self.speed.facts() if self.speed is not None else None,
+                "end_card_s": round(self.end_count / self.fps, 2) if self.end is not None else None}
+
+    def end_frame(self, j: int) -> Image.Image:
+        """Frame *j* of the end card: what came before it gives way to its ground in END_IN_S (the credit kept), and its
+        lines come up one after another."""
+        assert self.end is not None
+
+        def before() -> Image.Image:
+            if self._before_end is None:
+                self._before_end = self.frame(self.end_from - 1)
+            return self._before_end
+
+        return end_card_frame(self.size, self.s, self.off, self.end, j / self.fps, before)
 
 
-def record(args: argparse.Namespace) -> int:
-    """The run (see the module's docstring): the recording into *args.out*, its facts printed (numbers only)."""
+END_CARD_S = 5.0  # the end card (`opening --end-card`): this long, the last frames' crossfade into it included
+END_IN_S = 0.4  # what came before gives way to it in this long
+END_STAGGER_S = 0.15  # its lines come up this far apart
+END_NEWS_Y = 640.0  # the news line, small and dim at the bottom
+
+
+def code_languages() -> int:
+    """How many languages TASlation translates into: the code's own list, as the intro tool counts them."""
+    from taslation.ui.constants import LANGUAGES
+
+    return len(LANGUAGES)
+
+
+END_ROWS = ("end_name", "end_concept", "end_free", "end_languages", "end_address")  # the opening's own end card
+END_LOOK = {"end_name": (64, True, O_INK, 0.0), "end_concept": (28, False, O_INK, 74.0),
+            "end_free": (24, False, O_DONE, 62.0), "end_languages": (24, False, O_DONE, 40.0),
+            "end_free_plain": (24, False, O_DONE, 52.0), "end_idea": (27, False, O_INK, 66.0),
+            "end_version": (20, False, O_DIM, 52.0),
+            "end_address": (24, True, GREEN, 62.0)}  # each line's size, boldness, colour and gap above it
+
+
+def end_lines(news: str = "", languages: int | None = None, rows: Sequence[str] = END_ROWS, version: str = ""
+              ) -> list[tuple[str, int, bool, tuple[int, int, int], float]]:
+    """The end card's lines, each (text, size, bold, colour, where its middle is): *rows* of `SAID` (the name, the idea,
+    free and local, the languages, the address by default; the address a little apart from what is above it), and
+    *news* small and dim at the bottom (left out when empty); *version* in place of ``{version}``."""
+    n = code_languages() if languages is None else int(languages)
+    picked = []
+    for k, key in enumerate(rows):
+        size, bold, colour, gap = END_LOOK[key]
+        text = SAID[key].text.replace("{languages}", str(n)).replace("{version}", version)
+        picked.append((text, size, bold, colour, 0.0 if k == 0 else gap))
+    height = sum(gap for *_rest, gap in picked)
+    y = 330.0 - height / 2
+    out = []
+    for text, size, bold, colour, gap in picked:
+        y += gap
+        out.append((text, size, bold, colour, y))
+    if news.strip():
+        out.append((" ".join(news.split()), 16, False, O_DIM, END_NEWS_Y))
+    return out
+
+
+def end_card_frame(size: tuple[int, int], s: float, off: tuple[float, float], lines: Sequence[Any], u: float,
+                   before: Callable[[], Image.Image], credit: bool = True) -> Image.Image:
+    """The end card *u* seconds in: what came before (*before*, asked for once it is needed) gives way to its ground
+    in END_IN_S (the credit kept; or, with *credit* False, going with the page it was for), and its lines come up one
+    after another."""
+    c = Canvas(size, s, off)
+    for k, (text, tsize, bold, colour, y) in enumerate(lines):
+        a = ease(ramp(u, END_IN_S * 0.6 + END_STAGGER_S * k, END_IN_S * 0.6 + END_STAGGER_S * k + 0.4))
+        if a > 0:
+            c.text((OPENING_SIZE[0] / 2, y), text, tsize, bold=bold, colour=colour, alpha=a, anchor="mm")
+    if credit:
+        c.text((OPENING_SIZE[0] - 18, OPENING_SIZE[1] - 12), CREDIT, CREDIT_SIZE, colour=O_CREDIT, anchor="rd")
+    card = c.image()
+    if u >= END_IN_S:
+        return card
+    return Image.blend(before(), card, ease(u / END_IN_S))
+
+
+def end_card_problems(news: str = "") -> list[str]:
+    """Every line of the end card that would not fit (none, as it should be)."""
+    return [f"{text!r} is too wide" for text, size, bold, _colour, _y in end_lines(news, 20)
+            if text_width(text, font(size, bold=bold)) > OPENING_SIZE[0] - 120]
+
+
+SPEED_PAGES = 1  # the turns the speed shows (at the stand-in's size each to a screen of two pages)
+SPEED_LEAD_S = 0.6  # the window shown this long before the first turn (the still wait before it is cut)
+SPEED_HOLD_S = 2.5  # ... and this long after the last page's last bubble (the CPU's line shown in it)
+SPEED_CPU_IN_S = 0.3  # the CPU's line comes up in this long once the last page is finished ...
+SPEED_CPU_DOWN = 52.0  # ... this far under the "Page n of m" line
+SPEED_FADE_S = 0.4  # the layers give way to the speed in this long
+SPEED_BOX = (56.0, 128.0, 820.0, 690.0)  # where TASlation's window is shown (fitted, its shape kept)
+SPEED_X = 862.0  # the moments at the right
+SPEED_GREEN = (86, 211, 120)
+
+
+def gpu_name(name: str) -> str:
+    """A GPU's name as a person says it ("GeForce GTX 1660 Ti", without the maker's name before it)."""
+    name = " ".join(str(name).split())
+    return name[len("NVIDIA "):] if name.upper().startswith("NVIDIA ") else name
+
+
+def computer_facts() -> dict[str, Any]:
+    """The GPU this computer reports (its name and memory; None without one, or with the GPU hidden from this process
+    as a run on the CPU hides it), for the speed's caption: what the recording was measured on. Nothing else of the
+    computer is kept."""
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "x").strip() in ("", "-1"):
+        return {"gpu": None, "gpu_memory_gb": None}
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            props = torch.cuda.get_device_properties(0)
+            return {"gpu": gpu_name(props.name), "gpu_memory_gb": int(round(props.total_memory / 2 ** 30))}
+    except Exception:  # noqa: BLE001 - asked of the driver's own tool below
+        pass
+    try:
+        done = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                              capture_output=True, text=True, timeout=20)
+        if done.returncode == 0 and done.stdout.strip():
+            name, memory = done.stdout.strip().splitlines()[0].rsplit(",", 1)
+            return {"gpu": gpu_name(name), "gpu_memory_gb": int(round(float(memory) / 1024))}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return {"gpu": None, "gpu_memory_gb": None}
+
+
+def computer_text(rec: Recording, said: Said | None = None) -> str:
+    """The speed's caption under its title: real time, and the GPU the recording's computer reported (into *said*'s
+    ``{computer}``, `SAID`'s speed_sub by default)."""
+    if rec.meta.get("made_up"):
+        return SAID["speed_sub_made_up"].text
+    computer = rec.meta.get("computer") or {}
+    if not computer.get("gpu") or (rec.meta.get("settings_asked") or {}).get("ocr_runs_on") == "cpu":
+        return SAID["speed_sub_cpu"].text
+    memory = computer.get("gpu_memory_gb")
+    name = f"{computer['gpu']} ({memory} GB)" if memory else str(computer["gpu"])
+    return (said or SAID["speed_sub"]).text.replace("{computer}", name)
+
+
+def speed_pages(rec: Recording, count: int = SPEED_PAGES) -> list[dict[str, Any]]:
+    """The first *count* pages of *rec* that were finished, each timed from its turn - the stand-in's sharp frame of
+    it, or its draw where none is noted - to its first lettered bubble and to its last (the recording's own figures,
+    in seconds)."""
+    out = []
+    for page in rec.pages:
+        if page.get("start") or not page.get("finished") or page.get("stop_t") is None:
+            continue
+        zero = float(page["sharp_t"]) if page.get("sharp_t") is not None else float(page["t"])
+        first = page.get("first_t")
+        out.append({**page, "zero_t": zero, "first_s": None if first is None else round((first - zero) / 1000, 1),
+                    "page_s": round((float(page["stop_t"]) - zero) / 1000, 1)})
+        if len(out) == count:
+            break
+    if len(out) < count:
+        raise SystemExit(f"the speed needs {count} finished pages in its recording, it holds {len(out)}")
+    return out
+
+
+def two_pages(page: dict[str, Any]) -> bool:
+    """Whether a page of the speed was a screen showing two pages (the stand-in's spread)."""
+    screen = _screen(page.get("screen"))
+    return bool(screen[1]) if screen is not None else False
+
+
+def readme_agrees(pages: Sequence[dict[str, Any]]) -> tuple[bool, bool]:
+    """Whether every page agrees with the README's figures for its screen (one page or two): about 0.7 s (0.8 s) to
+    the first bubble, and about 3 s (6 s) the screen."""
+    first = all(p["first_s"] is not None and README_FIRST_S[two_pages(p)][0] <= p["first_s"]
+                <= README_FIRST_S[two_pages(p)][1] for p in pages)
+    whole = all(README_PAGE_S[two_pages(p)][0] <= p["page_s"] <= README_PAGE_S[two_pages(p)][1] for p in pages)
+    return first, whole
+
+
+class Speed:
+    """The opening's last part: TASlation's real window large, in real time, while the recording's pages are turned
+    (nothing sped up, nothing cut but the still wait before the first turn), a clock from each turn, and at the right
+    the page key, the first bubble's time and the whole page's - the recording's own figures, lit as they happen."""
+
+    def __init__(self, rec: Recording, fps: float = OPENING_FPS, pages: int = SPEED_PAGES):
+        self.rec, self.fps = rec, float(fps)
+        self.pages = speed_pages(rec, pages)
+        self.t0 = self.pages[0]["t"] - SPEED_LEAD_S * 1000
+        self.t1 = min(rec.end, float(self.pages[-1]["stop_t"]) + SPEED_HOLD_S * 1000)
+        self.count = max(1, int(round((self.t1 - self.t0) / 1000 * self.fps)))
+        self.agrees = readme_agrees(self.pages)
+        self.sub = computer_text(rec)
+        w, h = rec.size
+        # (a copy of the stand-in's window: the rows above its page - its title and band - cut off, as the render of
+        # a recording cuts them)
+        self.top = min(max(0, int(rec.meta.get("crop_top") or 0)), h // 3)
+        h -= self.top
+        x0, y0, x1, y1 = SPEED_BOX
+        k = min((x1 - x0) / w, (y1 - y0) / h)
+        self.box = (x0, y0, x0 + w * k, y0 + h * k)
+        self._pictures: dict[str, Picture] = {}
+
+    def __len__(self) -> int:
+        return self.count
+
+    @property
+    def seconds(self) -> float:
+        return self.count / self.fps
+
+    def picture(self, name: str) -> Picture:
+        pic = self._pictures.get(name)
+        if pic is None:
+            if len(self._pictures) > 8:
+                self._pictures.clear()
+            image = self.rec.picture(name)
+            if self.top:
+                image = image.crop((0, self.top, image.width, image.height))
+            pic = self._pictures[name] = Picture(image)
+        return pic
+
+    def facts(self) -> dict[str, Any]:
+        return {"seconds": round(self.seconds, 2), "frames": self.count,
+                "pages": [{k: p.get(k) for k in ("first_s", "page_s", "bubbles")} for p in self.pages],
+                "readme_first_agrees": self.agrees[0], "readme_page_agrees": self.agrees[1], "caption": self.sub}
+
+    def real(self, i: int) -> float:
+        """The recording's moment frame *i* shows (ms since the epoch): one frame is 1/fps s of it, nothing faster."""
+        return self.t0 + i * 1000.0 / self.fps
+
+    def draw(self, c: Canvas, i: int) -> None:
+        """Frame *i* of the speed onto *c*."""
+        real = self.real(i)
+        x0, y0, x1, y1 = self.box
+        quad = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        c.shadow(quad, 0.5)
+        c.warp(self.picture(self.rec.at(real)), quad)
+        c.poly(quad, (96, 102, 114), width=1.5)
+        c.text(TITLE_AT, SAID["speed"].text, TITLE_SIZE, bold=True)
+        c.text(SUB_AT, self.sub, SUB_SIZE, colour=O_DIM)
+        k = max([j for j, p in enumerate(self.pages) if p["t"] <= real] or [-1])
+        page = self.pages[max(0, k)]
+        # the clock, from the turn: running to the last bubble, then stopped there
+        if k < 0 or real < page["zero_t"]:
+            value, colour = 0.0, O_DIM
+        elif real < page["stop_t"]:
+            value, colour = (real - page["zero_t"]) / 1000, O_KEY
+        else:
+            value, colour = page["page_s"], SPEED_GREEN
+        cx, cy = x1 - 150, y1 - 86
+        c.round_box((cx, cy, cx + 138, cy + 74), 10, (14, 16, 20), outline=colour, width=2, alpha=0.94)
+        c.text((cx + 16, cy + 6), f"{value:.1f} s", 34, bold=True, colour=colour)
+        c.text((cx + 16, cy + 50), SAID["speed_clock"].text, 12, colour=O_DIM)
+        # the moments at the right, lit as they happen
+        turned = k >= 0
+        firsted = turned and page.get("first_t") is not None and real >= float(page["first_t"])
+        stopped = turned and real >= float(page["stop_t"])
+        width = OPENING_SIZE[0] - SPEED_X - 30
+        two = "_two" if two_pages(page) else ""
+        rows = [(SAID["speed_key"].text, SAID["speed_key_note"].text, O_KEY, turned, ""),
+                (f"{page['first_s']:.1f} s" if firsted else "–", SAID["speed_first"].text, O_SHOT, firsted,
+                 SAID[f"speed_first_readme{two}"].text if self.agrees[0] else ""),
+                (f"{page['page_s']:.1f} s" if stopped else "–",
+                 SAID[f"speed_page{two}"].text.replace("{bubbles}", str(page.get("bubbles") or 0)), SPEED_GREEN,
+                 stopped, SAID[f"speed_page_readme{two}"].text if self.agrees[1] else "")]
+        y = 176.0
+        pressed = (real - page["t"]) / 600.0 if turned else -1.0
+        if 0 <= pressed < 1:  # the key pressed: a ring beside its row
+            c.circle((SPEED_X - 18, y + 20), lerp(4.0, 15.0, pressed), O_KEY, width=2.5, alpha=1.0 - pressed)
+        for big, note, colour, lit, readme in rows:
+            c.text((SPEED_X, y), big, 30, bold=True, colour=colour if lit else O_FAINT)
+            y += 44
+            for line in wrap(note, font(18), width):
+                c.text((SPEED_X, y), line, 18, colour=O_INK if lit else O_FAINT)
+                y += 26
+            if readme:
+                c.text((SPEED_X, y + 2), readme, 15, colour=O_DIM if lit else O_FAINT)
+                y += 22
+            y += 28
+        note = SAID["speed_note"].text.replace("{turns}", turns_said(len(self.pages)))
+        for line in wrap(note, font(15), width):
+            c.text((SPEED_X, y + 6), line, 15, colour=O_DIM)
+            y += 22
+        if len(self.pages) > 1:
+            c.text((SPEED_X, y + 18), f"Turn {max(1, k + 1)} of {len(self.pages)}", 15, colour=O_DIM)
+        shown = self.cpu_shown(real)
+        if shown > 0:  # (once the last page is finished, to the end of the part)
+            c.text((SPEED_X, y + 18 + SPEED_CPU_DOWN), SAID["speed_cpu"].text, 18, colour=O_INK, alpha=shown)
+
+    def cpu_shown(self, real: float) -> float:
+        """How far the CPU's line has come up at the recording's moment *real* (0 until the last page is finished)."""
+        stop = float(self.pages[-1]["stop_t"])
+        return ease(ramp(real, stop, stop + SPEED_CPU_IN_S * 1000))
+
+
+NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+
+
+def turns_said(n: int) -> str:
+    """"One page turn", "Two page turns"...: the speed's note's ``{turns}``."""
+    word = NUMBER_WORDS.get(n, str(n))
+    return f"{word[:1].upper()}{word[1:]} page turn{'' if n == 1 else 's'}"
+SAMPLE_SPEED_PAGES = ((5600.0, 7), (6100.0, 9))  # the made-up speed's pages (ms from the turn to the last bubble)
+
+
+def sample_speed(folder: Path) -> Path:
+    """A made-up recording for the speed (`made_up`: drawn frames, no page, no window), two pages turned, at about
+    TASlation's window's shape; into the scratch *folder*."""
+    return made_up(Path(folder) / "opening_speed_made_up.zip", "Made-up frames", SAMPLE_SPEED_PAGES, pauses=1000.0,
+                   size=(930, 645), fps=15.0, seed=3)
+
+
+def still_moments(opening: Opening) -> list[float]:
+    """Six moments that show the opening's parts (seconds): the viewer, the steps, the layers apart, the erase before
+    and after, and the speed (or the lettered layer forward, without one)."""
+    spans = opening.spans
+    steps, layers = spans["steps"][0], spans["layers"][0]
+    erase = layers + NAMED[1][0]
+    out = [spans["viewer"][0] + 1.2, steps + 4.6, spans["inside"][1] - 0.1, erase + 0.5, erase + 1.2]
+    if opening.speed is not None:
+        page = opening.speed.pages[0]
+        out.append(OPENING_SECONDS + (float(page["first_t"] or page["stop_t"]) - opening.speed.t0) / 1000 + 0.8)
+    else:
+        out.append(layers + NAMED[3][0] + 0.9)
+    if opening.end is not None:  # (and the end card, all its lines up)
+        out.append(opening.end_from / opening.fps + END_CARD_S * 0.7)
+    return [round(s, 2) for s in out]
+
+
+def speed_problems(pages: int = SPEED_PAGES) -> list[str]:
+    """Every fixed text of the speed that would not fit (none, as it should be)."""
+    problems = []
+    width = OPENING_SIZE[0] - SPEED_X - 30
+    for key in ("speed_key_note", "speed_first", "speed_page", "speed_page_two"):
+        text = SAID[key].text.replace("{bubbles}", "88")
+        if len(wrap(text, font(18), width)) > 2:
+            problems.append(f"{key} takes too many lines")
+    for key in ("speed_first_readme", "speed_page_readme", "speed_first_readme_two", "speed_page_readme_two"):
+        if text_width(SAID[key].text, font(15)) > width:
+            problems.append(f"{key} is too wide")
+    if text_width(SAID["speed_cpu"].text, font(18)) > width:
+        problems.append("the CPU's line is too wide")
+    sub = SAID["speed_sub"].text.replace("{computer}", "GeForce RTX 4090 Laptop GPU (16 GB)")
+    if TITLE_AT[0] + text_width(sub, font(SUB_SIZE)) > OPENING_SIZE[0] - 40:
+        problems.append("the speed's caption is too wide for a long GPU name")
+    return problems
+
+
+def with_opening(opening: Opening, frames: Iterable[Image.Image], count: int) -> tuple[Iterator[Image.Image], int]:
+    """*opening*'s frames, then *frames* (*count* of them, of the opening's size): what a writer (`write_mp4`) is
+    given, and how many there are in all."""
+    import itertools
+
+    return itertools.chain(opening.frames(), frames), len(opening) + int(count)
+
+
+def write_opening(opening: Opening, out: Path) -> dict[str, Any]:
+    """The opening alone into the MP4 *out*; what was made."""
+    report = {"opening": opening.summary()}
+    report["result"] = write_mp4(opening.frames(), Path(out), opening.size, opening.fps, len(opening),
+                                 bitrate=OPENING_BITRATE)
+    report["result"]["path"] = str(out)
+    report["result"]["megabytes"] = round(Path(out).stat().st_size / 2 ** 20, 2)
+    return report
+
+
+def opening_command(args: argparse.Namespace) -> dict[str, Any]:
+    """`opening`: the opening alone into *args.out* (made-up pictures with *--sample*), its stills where asked."""
+    out = check_video_path(args.out)
+    if out.suffix.lower() != ".mp4":
+        raise SystemExit("the opening is an MP4: --out NAME.mp4")
+    if args.news and not args.end_card:
+        raise SystemExit("--news is a line of the end card: give --end-card too")
+    stills = check_scratch_path(args.stills) if args.stills else None
+    assets = sample_opening_assets() if args.sample else load_opening_assets(args.assets)
+    with tempfile.TemporaryDirectory(prefix="opening-") as tmp:
+        path = args.speed
+        if path is None and args.sample and not args.no_speed:
+            path = sample_speed(Path(tmp))
+        rec = Recording(path) if path is not None and not args.no_speed else None
+        try:
+            opening = Opening(assets, args.size, args.fps, rec, end_card=args.end_card, news=args.news or "")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            report = write_opening(opening, out)
+            if stills is not None:
+                report["stills"] = opening_stills(opening, stills, still_moments(opening))
+        finally:
+            if rec is not None:
+                rec.close()
+    seconds = report["opening"]["seconds"] - (END_CARD_S if args.end_card else 0.0)
+    if report["result"]["megabytes"] > 8:
+        report["size_note"] = "over 8 MB"
+    if rec is not None and not 25 <= seconds <= 36:
+        report["length_note"] = f"{seconds:.1f} s before the end card: aimed at about 30 s"
+    return report
+
+
+def opening_stills(opening: Opening, folder: Path, seconds: Sequence[float]) -> list[str]:
+    """Frames at *seconds* as PNG files in *folder* (to look at; a scratch folder: those of real assets show the sample
+    pages)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for s in seconds:
+        i = min(len(opening) - 1, max(0, int(round(s * opening.fps))))
+        path = folder / f"opening_{s:05.2f}s.png"
+        opening.frame(i).save(path)
+        out.append(str(path))
+    return out
+
+
+def intro_tool() -> Any:
+    """`tools/intro_video.py`, whose record (its stand-in viewer, its guard, its pictures) the opening's assets are
+    recorded with (imported here: it imports this tool)."""
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    import intro_video
+
+    return intro_video
+
+
+def page_box(capture: Image.Image, ground: Sequence[int] = GROUND_RGB) -> tuple[int, int, int, int]:
+    """Where the page is on a capture of the stand-in (its client area: the page on the dark *ground*): the rows and
+    columns that are not of the ground; the whole capture where none is found."""
+    a = np.asarray(capture.convert("RGB"), np.int16)
+    off = np.abs(a - np.asarray(ground, np.int16)).max(axis=2) > 40
+    cols, rows = np.flatnonzero(off.mean(axis=0) > 0.02), np.flatnonzero(off.mean(axis=1) > 0.02)
+    if len(cols) < 2 or len(rows) < 2:
+        return (0, 0, capture.width, capture.height)
+    return (int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1)
+
+
+def erased_page(pipeline: Any, page: Image.Image, regions: Sequence[Any]) -> np.ndarray:
+    """*page* with *regions* erased in their order as the window's render erases them (the paper fill, and LaMa on
+    the art when the settings have it), the regions erased as copies (nothing of them changes): the pipeline's own
+    `erase_page` where the package has one, else its erase of one region (`_erased_record`, keyed by `erase_key` on
+    the page before any erase, as the render keys it) region after region, as that method did."""
+    import copy
+
+    if hasattr(pipeline, "erase_page"):
+        return pipeline.erase_page(page, regions)[0]
+    out = np.array(page.convert("RGB"), dtype=np.uint8, copy=True)
+    keys = [pipeline.erase_key(out, r) for r in regions]
+    for region, key in zip(regions, keys):
+        pipeline._erased_record(out, copy.copy(region), key)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------- the feature run
+# After the opening, the features one after another, FEATURE_S each unless a beat says otherwise (`FEATURES`: data,
+# in the order of the README's Features list for what the opening has not shown, then what the list does not name; a
+# new day's feature goes where its weight puts it), then an end card. A beat is a picture composed for the frame in
+# the opening's style: close cuts of the real window (a bubble, a region with its frame, a part of a dialog) placed
+# and sized for it, with arrows, labels and rings, or a drawing. Each cut runs in real time through its moments
+# (before, the action, after); a wait between them is cut, never shown faster, and nothing says or suggests how long
+# the program took. In a beat of tiles, every tile is on the screen from the beat's start, dimmed with its label, each
+# one's picture before held until its action begins - its turn: the first TILE_FIRST_S into the beat, each next one
+# TILE_STAGGER_S later, left to right, the top row first, its frame and label flashing (`turn_colour`) - and its picture
+# after held from its last moment to the beat's end; the last BEAT_STILL_S of every beat is still.
+FEATURE_S = 2.0
+FEATURES_END_S = 3.5
+SLIDE_S = 0.15  # a beat slides in over the one before in this long (part of its own seconds)
+TILE_FIRST_S = 0.35  # a beat's first tile begins its action this far into the beat (the slide in over, a moment to
+# see the tiles as they are)
+TILE_STAGGER_S = 0.3  # ... each next tile this much later
+TILE_ACT_S = 1.65  # a tile's moments take this long in all (`tile_cuts`): the picture before a moment, the action at
+# its own pace, the picture after
+BEAT_STILL_S = 0.5  # the last part of every beat, where nothing moves
+FEATURES_BITRATE = 2_500_000  # bits a second: about 13 MB for the whole video (--bitrate another: a smaller file, for a
+# page that takes videos up to a size, the same frames)
+FEATURES_BITRATES = (0.5, 8.0)  # --bitrate, in Mbit/s, within these
+FEATURES_END_ROWS = ("end_name", "end_version", "end_idea", "end_free_plain", "end_address")
+HEADLINE_SIZE = 40
+SUB_LINE_SIZE = 19
+MAX_ZOOM = 1.6  # a cut is never shown larger than this (a picture of the screen grows soft)
+O_CARD = (25, 28, 35)  # a tile's ground
+O_EDGE = (62, 68, 80)
+O_NO = (232, 86, 86)  # a thing barred: its ring and stroke
+O_FENCE = (120, 190, 140)  # your computer's fence
+MARK = O_KEY  # a tile's arrows and rings
+@dataclass(frozen=True)
+class Tile:
+    """A part of a beat: what it shows (*kind*: a cut `tile_cuts` knows, or a thing barred's icon in NOT_ICONS), its
+    label under it (or beside it), a small note under that (or none) and its width against the others' in a row."""
+
+    kind: str
+    label: Said
+    note: Said | None = None
+    weight: float = 1.0
+
+
+@dataclass(frozen=True)
+class Feature:
+    """A beat of the feature run: its headline, the entry of the README's Features list it follows (its bold name; None
+    where the list does not name it), how it is laid out ("languages", "not_done", "background": drawn; "row",
+    "grid": its tiles side by side, or two by two), its tiles, the line under its headline (or none) and how long it
+    takes; for a beat the run leaves out unless asked (`OPTIONAL_FEATURES`), the beat it goes before."""
+
+    id: str
+    headline: Said
+    place: str | None
+    layout: str
+    tiles: tuple[Tile, ...] = ()
+    sub: Said | None = None
+    seconds: float = FEATURE_S
+    before: str | None = None
+
+
+LOCAL = ("**Fully local**: the reading and the translating happen on this computer, and no page and no translation is "
+         "sent outside.")
+NOT_DONE = "TASlation is developed with respect for the law and for the rights holders."
+NOT_ICONS = {"outside": "☁", "saving": "\U0001F4BE", "operating": "\U0001F5B1", "protection": "\U0001F513",
+             "sharing": "\U0001F465", "commercial": "\U0001F4B0"}  # a cloud, a floppy disk, a mouse, an open lock,
+# people, a bag of money
+EDITING = "Tools for editing a translation"
+MOVE_RESIZE = "Like shapes in office software, a region is moved by dragging and resized with its corner handles"
+READER = ("In Reader mode, put the pointer on a translation and that bubble alone shows the original, while the pane "
+          "beside the page shows the original and the translation, to copy or to ask for again.")
+FEATURES: tuple[Feature, ...] = (
+    # (the README's "What it does not do" stands under its Features list; the beat goes where "Fully local" is, the
+    # first of the entries it speaks of)
+    Feature("not_done", Said("What it does not do", follows=cites(README, "## What it does not do")), "Fully local",
+            "not_done", seconds=3.0,
+            sub=Said("Developed with respect for the law and for the rights holders.", follows=cites(README, NOT_DONE)),
+            tiles=(Tile("outside", Said("sending pages outside", follows=cites(README, LOCAL))),
+                   Tile("saving", Said("saving page images", follows=cites(README, NOT_DONE, "* saving page images"))),
+                   Tile("operating", Said("operating the viewer by itself",
+                                          follows=cites(README, NOT_DONE, "* operating the viewer by itself"))),
+                   Tile("protection", Said("getting round capture protection",
+                                           follows=cites(README, NOT_DONE, "* getting round capture protection"))),
+                   Tile("sharing", Said("sharing over a network",
+                                        follows=cites(README, NOT_DONE, "* sharing over a network"))),
+                   Tile("commercial", Said("commercial use", follows=cites(LEGAL, "use of TASlation is limited to "
+                                                                                  "non-commercial use"))))),
+    Feature("regions", Said("Easy region editing", follows=cites(README, "a drag moves or resizes it", "add regions")),
+            EDITING, "row", seconds=3.5,
+            tiles=(Tile("move", Said("Move", follows=cites(MANUAL, MOVE_RESIZE))),
+                   Tile("resize", Said("Resize", follows=cites(MANUAL, MOVE_RESIZE))),
+                   Tile("add", Said("Add", follows=cites(MANUAL, "While editing, a rectangle dragged on the page's "
+                                                                 "empty ground adds a text area in the same way."))))),
+    Feature("editing", Said("Rich translation editing",
+                            follows=cites(README, "rewrite a translation; choose its font, bold and italic; keep a list "
+                                                  "of names and terms (the series sheet); find and replace.")),
+            EDITING, "grid", seconds=4.0,
+            tiles=(Tile("rewrite", Said("Rewrite", follows=cites(README, "rewrite a translation"))),
+                   Tile("font", Said("Font and emphasis", follows=cites(README, "choose its font, bold and italic"))),
+                   Tile("names", Said("Names and terms",
+                                      follows=cites(README, "keep a list of names and terms (the series sheet)"))),
+                   Tile("find", Said("Find and replace", follows=cites(README, "find and replace."))))),
+    Feature("more", Said("And more", own=OWNER), None, "row", seconds=3.5,
+            tiles=(Tile("original", weight=1.4,  # (the bubble and the pane beside the page: wider than the other)
+                        label=Said("See the original", follows=cites(README, READER))),
+                   Tile("reader", Said("Reader mode: every click to the viewer",
+                                       follows=cites(README, "Check \"Reader mode\" in the left pane and every click "
+                                                             "and the wheel go to the viewer as well."))))),
+)
+TILE_SCENES = {"move": "move", "resize": "resize", "add": "add_region", "rewrite": "edit", "font": "font",
+               "names": "sheet", "find": "find_replace", "original": "original", "reader": "reader"}  # the scene of
+# the features recording each tile is cut from
+
+# Beats whose pictures come from a recording of their own (`features-record --beat ID`), put in the run with
+# `features --with ID=RECORDING` (the run leaves them out without one) before the beat they name.
+BACKGROUND = ("**Background translation**: a page you turn past before its translation is finished goes on being read "
+              "and translated in the background")
+OPTIONAL_FEATURES: tuple[Feature, ...] = (
+    Feature("background", Said("Background translation", follows=cites(README, "**Background translation**")),
+            "Background translation", "background", seconds=5.5,
+            sub=Said("A page you turn past goes on being translated in the background.",
+                     follows=cites(README, BACKGROUND)),
+            tiles=(Tile("turning", Said("You keep turning pages.", follows=TURN_IN_VIEWER)),
+                   Tile("on_show", Said("The page on show is translated first.",
+                                        follows=cites(MANUAL, "so that turning a page, and the page you are on, come "
+                                                              "first"))),
+                   Tile("behind", Said("The pages you turned past go on being read and translated.",
+                                       follows=cites(README, BACKGROUND)),
+                        note=Said("the right pane",
+                                  follows=cites(README, "The right pane shows how far the pages have come."))),
+                   Tile("back", Said("Turn back: the translation is there.",
+                                     follows=cites(README, "When you turn back to it, the translation is there.")))),
+            before="not_done"),
+)
+BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
+
+
+def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = ()) -> list[Feature]:
+    """The run's beats: `FEATURES`, with each beat of `OPTIONAL_FEATURES` that *asked* names before the one it goes
+    before (none unless asked), and without the tiles of the kinds *left_out* names."""
+    optional = {f.id: f for f in OPTIONAL_FEATURES}
+    unknown = [a for a in asked if a not in optional]
+    if unknown:
+        raise SystemExit(f"no beat {', '.join(unknown)} to add (there are: {', '.join(optional)})")
+    out = list(FEATURES)
+    for f in OPTIONAL_FEATURES:
+        if f.id in asked:
+            at = next((k for k, g in enumerate(out) if g.id == f.before), len(out))
+            out.insert(at, f)
+    if left_out:
+        out = [replace(f, tiles=tuple(t for t in f.tiles if t.kind not in left_out)) for f in out]
+    return out
+
+
+def filled(text: str) -> str:
+    return text.replace("{languages}", str(code_languages()))
+
+
+def readme_features(readme: str) -> list[str]:
+    """The bold names of the README's Features list, in its order."""
+    out, inside = [], False
+    for line in readme.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## Features"
+            continue
+        m = re.match(r"\*\s+\*\*(.+?)\*\*:", line) if inside else None
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+# the pictures a beat is cut from
+class WindowClips:
+    """The pictures of a recording of the feature run (`features-record`; an `intro_video.ZipSource`: screen copies
+    of the stand-in's window with TASlation's see-through layer and panes over it, all in the copy's pixels): a cut of
+    them by time and a box, the tool's pointer, and what the scenes noted - their moments (``beats``), the boxes of
+    dialogs' parts (``cuts``) and of regions (``regions``), and where the page is (``page``)."""
+
+    def __init__(self, src: Any):
+        self.src = src
+        meta = src.meta
+        self.beats: dict[str, dict[str, float]] = meta.get("beats") or {}
+        self.cut_notes: list[dict[str, Any]] = meta.get("cuts") or []
+        self.region_notes: list[dict[str, Any]] = meta.get("regions") or []
+        self.scenes = {s["id"]: s for s in meta.get("scenes", []) if s.get("t0") is not None and not s.get("failed")}
+        w, h = (meta.get("client") or [0, 0])[:2] or (0, 0)
+        if not w or not h:
+            first = src.frame_at(src.frames[0][0]) if getattr(src, "frames", None) else None
+            w, h = src.image(first).size if first else (1, 1)
+        self.size = (int(w), int(h))
+        page = meta.get("page")
+        self.page = tuple(float(v) for v in page) if page else None
+        self._cuts: OrderedDict[Any, Image.Image] = OrderedDict()
+
+    def has(self, scene: str) -> bool:
+        return scene in self.scenes
+
+    def moment(self, scene: str, name: str, part: float) -> float:
+        """The moment *name* the scene noted (ms), else *part* of the way through the scene."""
+        got = self.beats.get(scene, {}).get(name)
+        if got is not None:
+            return float(got)
+        s = self.scenes.get(scene)
+        if s is None:
+            raise SystemExit(f"the recording has no scene {scene!r}")
+        return float(s["t0"]) + part * (float(s["t1"]) - float(s["t0"]))
+
+    def box(self, scene: str, what: str, last: bool = True) -> tuple[float, float, float, float] | None:
+        """The box (the copy's pixels) of a part of a dialog or a region the scene noted as *what* (its last one, or
+        its first)."""
+        found = [n for n in self.cut_notes + self.region_notes if n.get("what") == what
+                 and n.get("scene", scene) == scene]
+        if not found:
+            return None
+        return tuple(float(v) for v in (found[-1] if last else found[0])["box"])  # type: ignore[return-value]
+
+    def need(self, scene: str, what: str, last: bool = True) -> tuple[float, float, float, float]:
+        got = self.box(scene, what, last)
+        if got is None:
+            raise SystemExit(f"the recording's scene {scene!r} noted no {what!r}: record it again")
+        return got
+
+    def press_after(self, t: float) -> tuple[float, float]:
+        """When the pointer was first pressed after *t* (ms), and when it was let go again."""
+        down = next((float(p[0]) for p in self.src.pointer if p[0] >= t and p[3]), None)
+        if down is None:
+            raise SystemExit("the recording has no press of the pointer where a scene drags")
+        up = next((float(p[0]) for p in self.src.pointer if p[0] > down and not p[3]), down + 1000.0)
+        return down, up
+
+    def page_box_at(self, _t: float) -> tuple[float, float, float, float] | None:
+        """Where the page is (the copy's pixels; the stand-in's window never moves in a recording)."""
+        return self.page  # type: ignore[return-value]
+
+    def ground(self) -> tuple[float, float, float, float]:
+        """The copy below the rows above the stand-in's page (``crop_top``: its title and band, never in a tile)."""
+        top = min(max(0, int(self.src.meta.get("crop_top") or 0)), self.size[1] // 3)
+        return (0.0, float(top), float(self.size[0]), float(self.size[1]))
+
+    def page_picture(self) -> Image.Image:
+        """The whole window at the page lettered: the frame at the moment the recording noted (``page`` of the
+        scene ``page``), else its first scene's start; without the rows above the stand-in's page (``crop_top``)."""
+        t = self.beats.get("page", {}).get("lettered")
+        if t is None:
+            starts = sorted(float(s["t0"]) for s in self.scenes.values())
+            t = starts[0] if starts else self.src.frames[0][0]
+        picture = self.picture(self.src.frame_at(float(t)))
+        top = min(max(0, int(self.src.meta.get("crop_top") or 0)), picture.height // 3)  # (the stand-in's title and
+        return picture.crop((0, top, picture.width, picture.height)) if top else picture  # band cut off)
+
+    def where(self, t: float) -> tuple[str | None, tuple[float, float, float, float]]:
+        """The picture shown at *t* and where it is (the copy's own pixels: from its top left)."""
+        return self.src.frame_at(t), (0.0, 0.0, float(self.size[0]), float(self.size[1]))
+
+    def picture(self, name: str) -> Image.Image:
+        return self.src.image(name)
+
+    def cut(self, t: float, box: Sequence[float], size: tuple[int, int]) -> Image.Image:
+        """The part *box* (the copy's pixels) of the picture at *t*, *size* pixels large (the ground of a tile where it
+        is off the picture)."""
+        name, at = self.where(t)
+        key = (name, tuple(round(v, 1) for v in box), size)
+        got = self._cuts.get(key)
+        if got is None:
+            got = cut_of(self.picture(name) if name else None, [box[0] - at[0], box[1] - at[1], box[2] - at[0],
+                                                                 box[3] - at[1]], size)
+            self._cuts[key] = got
+            while len(self._cuts) > 400:
+                self._cuts.popitem(last=False)
+        else:
+            self._cuts.move_to_end(key)
+        return got
+
+    def pointer(self, t: float) -> tuple[float, float, bool] | None:
+        p = self.src.pointer_at(t)
+        return None if p is None else (float(p[0]), float(p[1]), bool(p[2]))
+
+    def screen(self, t: float) -> tuple[float, float, float, float]:
+        return self.where(t)[1]
+
+    def close(self) -> None:
+        self.src.close()
+
+
+def cut_of(image: Image.Image | None, box: Sequence[float], size: tuple[int, int]) -> Image.Image:
+    """*box* (pixels of *image*) at *size*: a picture of the screen made smaller smoothly or larger sharply; what lies
+    off *image* is a tile's ground."""
+    w, h = max(1, int(size[0])), max(1, int(size[1]))
+    x0, y0, x1, y1 = (float(v) for v in box)
+    if image is None or x1 <= x0 or y1 <= y0:
+        return Image.new("RGB", (w, h), O_CARD)
+    ix0, iy0, ix1, iy1 = math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1)
+    part = Image.new("RGB", (ix1 - ix0, iy1 - iy0), O_CARD)
+    part.paste(image.convert("RGB").crop((max(0, ix0), max(0, iy0), min(image.width, ix1), min(image.height, iy1))),
+               (max(0, -ix0), max(0, -iy0)))
+    k = w / max(1e-6, x1 - x0)
+    return part.resize((w, h), Image.LANCZOS if k < 1 else Image.BICUBIC,
+                       box=(x0 - ix0, y0 - iy0, x1 - ix0, y1 - iy0))
+
+
+# the cuts of a tile
+@dataclass
+class Cut:
+    """A cut of a clip: the box it shows (the copy's pixels), its moments - (ms where it begins, seconds it is shown)
+    - a box it rings in its last moment (or none), whether the pointer is drawn over it, the box it is kept inside
+    where it is made larger to fit its place (the page, for a cut of the page), how much larger than the screen it may
+    be shown, and *delay*: the seconds into the beat its first moment begins (its first picture held until then; its
+    last one is held after its moments, to the beat's end)."""
+
+    clip: Any
+    box: tuple[float, float, float, float]
+    segments: tuple[tuple[float, float], ...]
+    ring: tuple[float, float, float, float] | None = None
+    pointer: bool = True
+    within: tuple[float, float, float, float] | None = None
+    zoom: float = MAX_ZOOM
+    delay: float = 0.0
+
+    def clock(self, u: float) -> float:
+        """The clip's time (ms) *u* seconds into the beat."""
+        at = self.delay
+        if u < at:
+            return self.segments[0][0]
+        for start, seconds in self.segments:
+            if u < at + seconds:
+                return start + (u - at) * 1000.0
+            at += seconds
+        start, seconds = self.segments[-1]
+        return start + seconds * 1000.0 - 1.0
+
+    @property
+    def seconds(self) -> float:
+        """How long its moments take (its delay not counted)."""
+        return sum(seconds for _start, seconds in self.segments)
+
+    @property
+    def ends(self) -> float:
+        """Seconds into the beat where its moments end (its last picture held from then)."""
+        return self.delay + self.seconds
+
+    def last_from(self) -> float:
+        """Seconds into the beat where its last moment begins."""
+        return self.delay + sum(seconds for _start, seconds in self.segments[:-1])
+
+
+def grown(box: Sequence[float], pad: float, more: float = 0.0) -> tuple[float, float, float, float]:
+    """*box* grown by *pad* pixels and *more* of its larger side on every side."""
+    x0, y0, x1, y1 = (float(v) for v in box)
+    m = pad + more * max(x1 - x0, y1 - y0)
+    return (x0 - m, y0 - m, x1 + m, y1 + m)
+
+
+def union(*boxes: Sequence[float] | None) -> tuple[float, float, float, float] | None:
+    got = [b for b in boxes if b is not None]
+    if not got:
+        return None
+    return (min(b[0] for b in got), min(b[1] for b in got), max(b[2] for b in got), max(b[3] for b in got))
+
+
+def shaped(box: Sequence[float], slot: tuple[float, float], anchor: str = "centre",
+           max_zoom: float = MAX_ZOOM) -> tuple[float, float, float, float]:
+    """*box* made the shape of *slot* (w, h) - grown round its middle, or to the right from its left edge with
+    *anchor* "start" - and grown again where the slot would show it larger than *max_zoom*."""
+    x0, y0, x1, y1 = (float(v) for v in box)
+    w, h = max(1.0, x1 - x0), max(1.0, y1 - y0)
+    sw, sh = slot
+    k = min(sw / w, sh / h, max_zoom)
+    nw, nh = sw / k, sh / k
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    if anchor == "start":
+        return (x0, cy - nh / 2, x0 + nw, cy + nh / 2)
+    return (cx - nw / 2, cy - nh / 2, cx + nw / 2, cy + nh / 2)
+
+
+def kept_in(box: Sequence[float], bounds: Sequence[float] | None) -> tuple[float, float, float, float]:
+    """*box* moved (never made smaller) to lie inside *bounds* where it fits, centred on them where it does not."""
+    x0, y0, x1, y1 = (float(v) for v in box)
+    if bounds is None:
+        return (x0, y0, x1, y1)
+    out = []
+    for a, b, lo, hi in ((x0, x1, bounds[0], bounds[2]), (y0, y1, bounds[1], bounds[3])):
+        size = b - a
+        if size >= hi - lo:
+            a = (lo + hi) / 2 - size / 2
+        else:
+            a = min(max(a, lo), hi - size)
+        out.append((a, a + size))
+    (x0, x1), (y0, y1) = out
+    return (x0, y0, x1, y1)
+
+
+def field(box: Sequence[float], label: float, width: float | None = None) -> tuple[float, float, float, float]:
+    """A field of a dialog with its label at its left (*label* pixels), *width* pixels wide in all (or to the
+    field's own end)."""
+    x0, y0, x1, y1 = (float(v) for v in box)
+    left = x0 - label
+    return (left - 2, y0 - 3, (left + width) if width else x1 + 3, y1 + 3)
+
+
+FIELD_W = 245.0  # a dialog's field is cut this wide (the copy's pixels): its label and the start of what is typed
+
+
+def tile_cuts(kind: str, clips: Any) -> list[Cut]:
+    """The cuts of a tile of *kind* from the feature run's recording *clips* (`WindowClips`): for a tile of a dialog
+    and a bubble, the dialog's parts first and the bubble last. Each cut's moments: before, the action, after - the
+    time between them cut - TILE_ACT_S in all, at a pace the eye can follow (the run gives each tile its delay)."""
+    scene = TILE_SCENES.get(kind)
+    if scene is None:
+        raise SystemExit(f"no such tile: {kind}")
+
+    def m(name: str) -> float:
+        return clips.moment(scene, name, 0.5)
+
+    def on_page(box: Sequence[float], segments: tuple[tuple[float, float], ...], pad: float = 14.0,
+                more: float = 0.1, **kw: Any) -> Cut:
+        return Cut(clips, grown(box, pad, more), segments, within=clips.page_box_at(segments[-1][0]), **kw)
+
+    if kind == "move":  # a box off its bubble dragged back onto it by its middle (the drag's first second), then
+        # the bubble lettered again (`act_move`)
+        down, _up = clips.press_after(m("handle"))
+        box = union(clips.need(scene, "moving"), clips.need(scene, "moved"))
+        return [on_page(box, ((down - 250, 0.25), (down, 1.0), (m("done") + 100, 0.4)), 26, 0.12)]
+    if kind == "resize":  # a corner's handle dragged (the drag's first second), then the region lettered again
+        down, _up = clips.press_after(m("handle"))
+        box = union(clips.need(scene, "resizing"), clips.need(scene, "resized"))
+        return [on_page(box, ((down - 250, 0.25), (down, 1.0), (m("done") + 100, 0.4)), 26, 0.12)]
+    if kind == "add":  # a rectangle drawn where no text was found; then read and translated
+        down, _up = clips.press_after(m("drawing"))
+        return [on_page(clips.need(scene, "added"), ((down - 200, 0.25), (down + 600, 0.9), (m("done") + 100, 0.5)),
+                        30, 0.15)]
+    if kind == "rewrite":  # the editor's text selected, a rewording typed a word at a time, the bubble following
+        typing = m("typing")
+        typed = clips.beats.get(scene, {}).get("typed", typing + 3000.0)
+        mid = max(typing + 600.0, typing + 0.6 * (typed - typing))  # (part of it typed)
+        seg = ((m("selected") + 50, 0.3), (typing + 100, 0.5), (mid, 0.35), (m("followed") - 100, 0.5))
+        text = clips.need(scene, "text")
+        line = (text[0] + 2, text[1], text[0] + 2 + FIELD_W, text[1] + 24)  # (its first line)
+        return [Cut(clips, line, seg), on_page(clips.need(scene, "edited"), seg, pointer=False)]
+    if kind == "font":  # bold, italic and a font set in the region editor; the bubble lettered again
+        bold, italic = m("bold"), m("italic")
+        seg = ((bold - 300, 0.3), (bold + 50, 0.35), (italic + 50, 0.35), (m("followed") - 200, 0.65))
+        faces = union(clips.need(scene, "bold"), clips.need(scene, "italic"))
+        return [Cut(clips, grown(faces, 4), seg), Cut(clips, field(clips.need(scene, "font"), 38), seg),
+                on_page(clips.need(scene, "styled", last=False), seg, pointer=False)]
+    if kind == "names":  # the series sheet: a term and its rendering added; the bubble that carries it
+        typing, added = m("typing"), m("added")
+        seg = ((typing + 300, 0.4), (m("typed") - 150, 0.45), (added + 100, 0.8))
+        named = clips.need(scene, "named")
+        start = float(clips.scenes[scene]["t0"]) if scene in clips.scenes else typing - 3000
+        return [Cut(clips, field(clips.need(scene, "term_entry"), 36), seg),
+                Cut(clips, field(clips.need(scene, "rendering_entry"), 64), seg),
+                on_page(named, ((start + 300, 0.85), (m("done") + 100, 0.8)), ring=named, pointer=False)]
+    if kind == "find":  # find and replace: a word and its replacement, the bubble it changed
+        seg = ((m("opened") + 300, 0.35), (m("typed") + 100, 0.5), (m("done") + 150, 0.8))
+        rows = union(clips.need(scene, "find"), clips.need(scene, "replace"))
+        bubble = clips.need(scene, "replacing")
+        return [Cut(clips, field(rows, 82, FIELD_W), seg),
+                on_page(bubble, seg, ring=bubble, pointer=False)]
+    if kind == "original":  # the pointer rests on a bubble: that bubble shows its original, the right pane both
+        on, panel = m("on"), m("panel")
+        box = grown(union(clips.need(scene, "hovered"), clips.need(scene, "panel")), 10)
+        return [Cut(clips, box, ((on - 500, 0.5), (panel - 200, 0.5), (panel + 300, 0.65)), within=clips.ground())]
+    if kind == "reader":  # "Reader mode" checked in the left pane: the page's boxes go
+        clicked = m("clicked")
+        seg = ((clicked - 700, 0.45), (clicked - 250, 0.4), (m("done") + 200, 0.8))
+        control = clips.need(scene, "control")
+        box = union(control, clips.need(scene, "boxes"))
+        return [Cut(clips, grown(box, 10), seg, ring=grown(control, 4), within=clips.ground())]
+    raise SystemExit(f"no such tile: {kind}")
+
+
+# the composition
+ROW_TOP, ROW_BOTTOM, GRID_TOP = 112.0, 594.0, 96.0
+NOT_FENCE = (52.0, 168.0, 410.0, 640.0)  # your computer's fence
+NOT_COLS = (476.0, 880.0)  # the things barred: two columns of three, their icons' left edges
+NOT_ROW0, NOT_ROW_GAP = 232.0, 152.0
+NOT_R = 46.0  # a thing barred: its ring's radius
+NOT_LABEL_W = 270.0  # ... its words wrapped at this width
+NOT_TRAVEL = (0.3, 0.8)  # a page leaves the computer and is stopped at the fence (seconds into the beat)
+NOT_MARKS = (0.95, 0.25)  # the first ring comes down at this, the next ones this far apart
+NOT_CAMERA = Camera((0.0, 39.0, 0.0), 40.0, 1800.0, 900.0, (244.0, 408.0))  # the computer, turned to the things
+
+
+class FeatureRun:
+    """The run's beats (*features*) at *size* (laid out at 1280x720), *fps* a second, from the feature run's recording
+    (*clips*, `WindowClips`): ``len()``, `beat_image` (a beat's frame, without the credit), `frame` (with the beat
+    before sliding out under the first SLIDE_S of each, and the credit). *extra*: the recordings of the beats of
+    `OPTIONAL_FEATURES` among *features*, by id (`WindowClips`); *plans*: a background beat's moments made already, by
+    id, instead of `behind_plan`'s."""
+
+    def __init__(self, features: Sequence[Feature], clips: Any, size: tuple[int, int] = OPENING_SIZE,
+                 fps: float = OPENING_FPS, extra: dict[str, Any] | None = None,
+                 plans: dict[str, BehindPlan] | None = None):
+        self.features = list(features)
+        self.clips = clips
+        self.extra = dict(extra or {})
+        plans = dict(plans or {})
+        lacking = [f.id for f in self.features if f.layout == "background" and f.id not in self.extra]
+        if lacking:
+            raise SystemExit(f"the beat {', '.join(lacking)} needs its own recording (--with ID=RECORDING)")
+        self.behind = {f.id: plans[f.id] if f.id in plans else behind_plan(self.extra[f.id], f.seconds)
+                       for f in self.features if f.layout == "background"}
+        self.size, self.fps = (int(size[0]), int(size[1])), float(fps)
+        w, h = self.size
+        self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
+        self.off = ((w - OPENING_SIZE[0] * self.s) / 2, (h - OPENING_SIZE[1] * self.s) / 2)
+        self.lengths = [max(1, int(round(f.seconds * self.fps))) for f in self.features]
+        self.starts = [sum(self.lengths[:k]) for k in range(len(self.lengths))]
+        self.count = sum(self.lengths)
+        self.tiles = {f.id: staggered(f, [(t, tile_cuts(t.kind, clips)) for t in f.tiles])
+                      for f in self.features if f.layout in ("row", "grid")}
+        self._computer: tuple[Picture, Picture] | None = None
+        self._last: dict[int, Image.Image] = {}
+
+    def __len__(self) -> int:
+        return self.count
+
+    @property
+    def seconds(self) -> float:
+        return self.count / self.fps
+
+    def beat_of(self, i: int) -> tuple[int, float]:
+        k = max(0, bisect.bisect_right(self.starts, i) - 1)
+        return k, (i - self.starts[k]) / self.fps
+
+    def frame(self, i: int, before: Callable[[], Image.Image] | None = None) -> Image.Image:
+        """Frame *i* of the run; *before*: the frame the first beat slides in over (the opening's last, its credit
+        left out)."""
+        k, u = self.beat_of(i)
+        image = self.beat_image(k, u)
+        if u < SLIDE_S:
+            prev = self.last_image(k - 1) if k > 0 else (before() if before is not None else None)
+            if prev is not None:
+                e = ease(u / SLIDE_S)
+                both = Image.new("RGB", self.size, O_BG)
+                both.paste(prev, (int(round(-self.size[0] * e)), 0))
+                both.paste(image, (int(round(self.size[0] * (1 - e))), 0))
+                image = both
+        return with_credit(image, self.s, self.off)
+
+    def last_image(self, k: int) -> Image.Image:
+        if k not in self._last:
+            self._last[k] = self.beat_image(k, (self.lengths[k] - 1) / self.fps)
+        return self._last[k]
+
+    def beat_image(self, k: int, u: float) -> Image.Image:
+        """Beat *k* at *u* seconds, without the credit."""
+        return self.beat_canvas(k, u).image()
+
+    def beat_canvas(self, k: int, u: float) -> Canvas:
+        """Beat *k* at *u* seconds, drawn but for its texts (`Canvas.texts`), without the credit."""
+        f = self.features[k]
+        c = Canvas(self.size, self.s, self.off)
+        getattr(self, f"draw_{f.layout}")(c, f, u)
+        c.text((56.0, 30.0), filled(f.headline.text), HEADLINE_SIZE, bold=True, colour=O_INK)
+        if f.sub is not None:
+            c.text((58.0, 88.0), f.sub.text, SUB_LINE_SIZE, colour=O_DIM)
+        return c
+
+    def turns(self, k: int) -> list[tuple[str, float]]:
+        """Every text of beat *k* that has a turn: its words and its turn (seconds into the beat). Each is on the
+        screen, dimmed, from the beat's first frame, and lit at its turn."""
+        f = self.features[k]
+        if f.layout == "not_done":
+            return [(tile.label.text, NOT_MARKS[0] + NOT_MARKS[1] * i) for i, tile in enumerate(f.tiles)]
+        if f.layout == "background":
+            parts = self.behind[f.id].parts
+            return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, BEHIND_PARTS)]
+        return [(tile.label.text, tile_turn(cuts)) for tile, cuts in self.tiles[f.id]]
+
+    # the drawn beats
+    def fitted(self, picture: Image.Image, slot: Sequence[float], max_zoom: float = MAX_ZOOM, valign: str = "middle"
+               ) -> tuple[float, float, float, float]:
+        """Where *picture* goes fitted into *slot* (layout pixels; never larger than *max_zoom*), centred across, and
+        at the slot's middle, "top" or "bottom"."""
+        sw, sh = slot[2] - slot[0], slot[3] - slot[1]
+        k = min(sw / picture.width, sh / picture.height, max_zoom)
+        w, h = picture.width * k, picture.height * k
+        top = {"top": slot[1], "bottom": slot[3] - h}.get(valign, (slot[1] + slot[3] - h) / 2)
+        return ((slot[0] + slot[2] - w) / 2, top, (slot[0] + slot[2] + w) / 2, top + h)
+
+    def picture_card(self, c: Canvas, picture: Image.Image, slot: Sequence[float], alpha: float,
+                     max_zoom: float = MAX_ZOOM) -> tuple[float, float, float, float]:
+        """*picture* fitted into *slot* with a thin edge; where it went."""
+        box = self.fitted(picture, slot, max_zoom)
+        put(c, picture, box, alpha)
+        c.round_box((box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1), 3, None, O_EDGE, 1.5, alpha)
+        return box
+
+    def computer(self) -> tuple[Picture, Picture]:
+        """The monitor's frame and its screen: the viewer with the page lettered over it and the panes beside it (the
+        recording's own picture, `WindowClips.page_picture`), on a dark ground."""
+        if self._computer is None:
+            page = self.clips.page_picture()
+            w, h = VIEWER_SCREEN
+            screen = Image.new("RGB", (w, h), (32, 33, 36))
+            k = min(w / page.width, h / page.height)
+            pw, ph = max(1, round(page.width * k)), max(1, round(page.height * k))
+            screen.paste(page.convert("RGB").resize((pw, ph), Image.LANCZOS), ((w - pw) // 2, (h - ph) // 2))
+            frame = monitor_frame()  # (on the ground: a Picture has no transparency)
+            ground = Image.new("RGBA", frame.size, (*O_BG, 255))
+            self._computer = (Picture(Image.alpha_composite(ground, frame)), Picture(screen))
+        return self._computer
+
+    def draw_not_done(self, c: Canvas, f: Feature, u: float) -> None:
+        """Your computer (the opening's monitor with a page lettered on it) inside a dashed fence; at the right the
+        things TASlation does not do, each an icon and its words. A page leaves the computer and is stopped at the
+        fence; then a ring and a stroke come down on each thing, one after another."""
+        frame_pic, screen_pic = self.computer()
+        cam = NOT_CAMERA
+        screen_q = cam.project(rect3((0.0, 0.0, 0.0), SCREEN_W, SCREEN_H))
+        frame_h = SCREEN_H + 2 * BEZEL + NECK[1] + BASE[1]
+        frame_q = cam.project(rect3((0.0, -SCREEN_H / 2 - BEZEL + frame_h / 2, 0.0), SCREEN_W + 2 * BEZEL, frame_h))
+        face_q = cam.project(rect3((0.0, 0.0, 0.0), SCREEN_W + 2 * BEZEL, SCREEN_H + 2 * BEZEL))
+        c.shadow(face_q, 0.5)
+        c.warp(frame_pic, frame_q)
+        c.warp(screen_pic, screen_q)
+        fence(c, NOT_FENCE, SAID["your_computer"].text)
+        # the page that would leave
+        x_stop = NOT_FENCE[2] - 16
+        start = cam.project(on_rect((0, 0, 0), SCREEN_W, SCREEN_H, 0.62, 0.42))[0]
+        stop = np.array((x_stop, NOT_ROW0))
+        a, b = NOT_TRAVEL
+        go = ease_out(ramp(u, a, b))
+        hit = ramp(u, b, b + 0.18)
+        if u >= a:
+            at = start + (stop - start) * go - np.array((10.0, 0.0)) * math.sin(math.pi * hit)
+            k = lerp(0.45, 1.0, go)
+            sheet(c, at, k, alpha=min(1.0, ramp(u, a, a + 0.08)))
+        if u >= b:
+            x = NOT_FENCE[2]
+            c.line((x, NOT_ROW0 - 18), (x, NOT_ROW0 + 18), O_NO, 7)
+        # the things barred: all there (dimmed) from the beat's start, each lit as its ring comes down
+        for i, tile in enumerate(f.tiles):
+            col, row = i // 3, i % 3
+            cx, cy = NOT_COLS[col] + NOT_R + 2, NOT_ROW0 + row * NOT_ROW_GAP
+            at = NOT_MARKS[0] + NOT_MARKS[1] * i
+            on = DIM_INK + (1.0 - DIM_INK) * lit(u, at)
+            lines = wrap(tile.label.text, font(23, bold=True), NOT_LABEL_W)
+            p = pulse(u, at)
+            if p > 0:
+                w = max(text_width(line, font(23, bold=True)) for line in lines)
+                c.round_box((cx + NOT_R + 10, cy - 15.5 * len(lines) - 8, cx + NOT_R + 30 + w, cy + 15.5 * len(lines)
+                             + 8), 9, O_NO, alpha=0.2 * p)
+            if not c.icon((cx, cy), NOT_ICONS[tile.kind], 54, alpha=on):
+                c.circle((cx, cy), 24, O_DIM, alpha=on)
+            for j, line in enumerate(lines):
+                c.text((cx + NOT_R + 20, cy - 15.5 * len(lines) + 31 * j + 15.5), line, 23, bold=True,
+                       colour=turn_colour(O_INK, O_NO, u, at), anchor="lm")
+            down = ease_out(ramp(u, at, at + 0.16))
+            if down > 0:
+                y = cy - 26 * (1 - down)
+                c.circle((cx, y), NOT_R * lerp(1.2, 1.0, down), O_NO, width=6, alpha=down)
+                stroke = ease(ramp(u, at + 0.1, at + 0.22))
+                if stroke > 0:
+                    d = NOT_R * math.sqrt(0.5)
+                    c.line((cx - d, y - d), (cx - d + 2 * d * stroke, y - d + 2 * d * stroke), O_NO, 6)
+
+    def draw_background(self, c: Canvas, f: Feature, u: float) -> None:
+        """The viewer's page and the right pane beside it (a cut of the beat's own recording, `behind_plan`), at the
+        right the beat's steps, each coming as its moment does: pages turned (the finger on the page, a key or a
+        click), the page on show translated (its frame), the pages turned past going on (the right pane's frame and
+        name), then a turn back: the page there at once, its translation on it (the page's frame)."""
+        plan = self.behind[f.id]
+        x0, y0, x1, y1 = BEHIND_SLOT
+        page, side = plan.page, plan.side
+        pw, ph = page[2] - page[0], page[3] - page[1]
+        sw = 0.0 if side is None else side[2] - side[0]
+        low, high = (page[1], page[3]) if side is None else (min(page[1], side[1]), max(page[3], side[3]))
+        gap = 0.0 if side is None else BEHIND_GAP
+        k = min((x1 - x0 - gap) / (pw + sw), (y1 - y0) / (high - low), MAX_ZOOM)
+        top = y0 + ((y1 - y0) - (high - low) * k) / 2
+        page_x = x0  # (the right pane at the right of the page, as on the screen)
+        side_x = x0 + pw * k + gap
+
+        def on(x: float, y: float, of: Sequence[float] = page) -> tuple[float, float]:
+            left = page_x if of is page else side_x
+            return left + (x - of[0]) * k, top + (y - low) * k
+
+        def turn_of(part: str) -> float:  # (each step's turn: its frame and its words there, dimmed, before it)
+            return plan.parts[part][0]
+
+        def frame_colour(colour: Sequence[int], part: str) -> tuple[int, int, int]:
+            return turn_colour(colour, colour, u, turn_of(part))
+
+        def frame_width(part: str) -> float:
+            return lerp(2.5, 4.0, lit(u, turn_of(part))) + 2.0 * pulse(u, turn_of(part))
+
+        t = plan.cut.clock(u)
+        for cut in (plan.cut, plan.side_cut):
+            if cut is None:
+                continue
+            a, b = on(cut.box[0], cut.box[1], cut.box), on(cut.box[2], cut.box[3], cut.box)
+            px = (max(1, round((b[0] - a[0]) * self.s)), max(1, round((b[1] - a[1]) * self.s)))
+            put(c, cut.clip.cut(t, cut.box, px), (a[0], a[1], b[0], b[1]), 1.0, exact=True)
+            c.round_box((a[0] - 2, a[1] - 2, b[0] + 2, b[1] + 2), 3, None, (96, 102, 114), 2.0)
+        right = on(side[2], side[3], side)[0] if side is not None else on(page[2], page[3])[0]
+        # 2: the page on show, translated first; 4: the page turned back to, its translation there (the frame turns
+        # to its colour)
+        p0, p1 = on(page[0], page[1]), on(page[2], page[3])
+        back = lit(u, turn_of("back"))
+        edge = mix(frame_colour(O_SHOT, "on_show"), frame_colour(O_BACK, "back"), back)
+        c.round_box((p0[0] - 3, p0[1] - 3, p1[0] + 3, p1[1] + 3), 6, None, edge,
+                    frame_width("back") if back > 0 or pulse(u, turn_of("back")) > 0 else frame_width("on_show"))
+        c.badge((p1[0] - 22, p0[1] + 24), "2", frame_colour(O_SHOT, "on_show"), 15.0)
+        c.badge((p0[0] + 22, p0[1] + 24), "4", frame_colour(O_BACK, "back"), 15.0)
+        # 3: the pages turned past, going on in the background (the right pane says how far)
+        if side is not None:
+            s0, s1 = on(side[0], side[1], side), on(side[2], side[3], side)
+            box = (s0[0] - 3, s0[1] - 3, s1[0] + 3, s1[1] + 3)
+            c.round_box(box, 8, None, frame_colour(O_BEHIND, "behind"), frame_width("behind"))
+            c.badge((box[2], box[1] + 4), "3", frame_colour(O_BEHIND, "behind"), 15.0)
+            name = f.tiles[2].note.text if len(f.tiles) > 2 and f.tiles[2].note is not None else ""
+            if name:
+                face = font(15, bold=True)
+                lines = wrap(name, face, box[2] - box[0] - 8)
+                for j, line in enumerate(reversed(lines)):
+                    tw = text_width(line, face)
+                    mid, yy = (box[0] + box[2]) / 2, box[3] - 17 - 21 * j
+                    c.round_box((mid - tw / 2 - 6, yy - 11, mid + tw / 2 + 6, yy + 10), 5, (14, 16, 20), alpha=0.92)
+                    c.text((mid, yy), line, 15, bold=True, colour=frame_colour(O_BEHIND, "behind"), anchor="mm")
+        # 1: the finger on the page, pressing at each turn
+        press = on(page[2] - 60.0, page[3] - 80.0)
+        came = ease(ramp(u, 0.0, 0.15))
+        for at in plan.presses:
+            ring = ramp(u, at, at + 0.3)
+            if 0 < ring < 1:
+                c.circle(press, lerp(8, 30, ring), O_KEY, width=3, alpha=1 - ring)
+        c.circle(press, 14, O_KEY, width=3, alpha=came)
+        finger = (press[0] + 38, press[1] - 2)
+        if not c.glyph(finger, "\U0001F448", 44, alpha=came):
+            c.circle(finger, 12, O_KEY, alpha=came)
+        c.badge((press[0] - 34, press[1] - 2), "1", O_KEY, 15.0, came)
+        tag = SAID["key"].text  # (the turn: a key or a click in the viewer)
+        tw = text_width(tag, font(15, bold=True))
+        c.round_box((press[0] - tw / 2 - 9, press[1] + 22, press[0] + tw / 2 + 9, press[1] + 48), 7, (14, 16, 20),
+                    alpha=0.92 * came)
+        c.text((press[0], press[1] + 35), tag, 15, bold=True, colour=O_KEY, alpha=came, anchor="mm")
+        # the steps
+        x = right + BEHIND_STEPS_GAP
+        y = BEHIND_STEPS_Y
+        width = OPENING_SIZE[0] - x - 36 - 44
+        face = font(21)
+        for tile, colour, part in zip(f.tiles, (O_KEY, O_SHOT, O_BEHIND, O_BACK), BEHIND_PARTS):
+            lines = wrap(tile.label.text, face, width)
+            p = pulse(u, turn_of(part))
+            if p > 0:
+                c.round_box((x - 6, y - 7, x + 44 + width + 6, y + 30 * len(lines) + 1), 9, colour, alpha=0.2 * p)
+            c.badge((x + 15, y + 14), str(f.tiles.index(tile) + 1), frame_colour(colour, part), 15.0)
+            for line in lines:
+                c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn_of(part)))
+                y += 30
+            y += 26
+        # under the last step: each page turned back to, how soon it was there lettered (measured in the recording)
+        y -= 18
+        for j, (at, ms) in enumerate(plan.backs):
+            came = ease(ramp(u, at, at + 0.25))
+            if came > 0:
+                words = SAID["back_figure"].text.format(k=j + 1, s=f"{ms / 1000.0:.1f}")
+                c.text((x + 44, y), words, 18, colour=mix(O_INK, O_BACK, 0.45), alpha=came)
+            y += 27
+
+    # the beats of tiles
+    def draw_row(self, c: Canvas, f: Feature, u: float) -> None:
+        x = 40.0
+        for (tile, cuts), w in zip(self.tiles[f.id], row_widths(f.tiles)):
+            self.draw_tile(c, tile, cuts, (x, ROW_TOP, x + w, ROW_BOTTOM), u)
+            x += w + ROW_GAP
+
+    def draw_grid(self, c: Canvas, f: Feature, u: float) -> None:
+        tiles = self.tiles[f.id]
+        w, h, gap_x, gap_y = 590.0, GRID_H, 20.0, GRID_GAP
+        for j, (tile, cuts) in enumerate(tiles):
+            col, row = j % 2, j // 2
+            x, y = 40.0 + col * (w + gap_x), GRID_TOP + row * (h + gap_y)
+            self.draw_tile(c, tile, cuts, (x, y, x + w, y + h), u, pair=True)
+
+    def draw_tile(self, c: Canvas, tile: Tile, cuts: list[Cut], box: Sequence[float], u: float,
+                  pair: bool = False) -> None:
+        x0, y0, x1, y1 = box
+        at = tile_turn(cuts)
+        on, p = lit(u, at), pulse(u, at)
+        c.round_box(box, 14, O_CARD, None)
+        label_y = y1 + 9
+        size = 22 if not pair else 21
+        if p > 0:
+            w = text_width(tile.label.text, font(size, bold=True))
+            c.round_box(((x0 + x1) / 2 - w / 2 - 10, label_y - 5, (x0 + x1) / 2 + w / 2 + 10, label_y + size + 11), 8,
+                        MARK, alpha=0.2 * p)
+        c.text(((x0 + x1) / 2, label_y), tile.label.text, size, bold=True, colour=turn_colour(O_INK, MARK, u, at),
+               anchor="ma")
+        if tile.note is not None:
+            for k, line in enumerate(wrap(tile.note.text, font(14), x1 - x0)):
+                c.text(((x0 + x1) / 2, label_y + 34 + 18 * k), line, 14, colour=turn_colour(O_DIM, MARK, u, at),
+                       anchor="ma")
+        pad = 14.0
+        inner = (x0 + pad, y0 + pad, x1 - pad, y1 - pad)
+        if pair and len(cuts) >= 2:
+            self.draw_pair(c, cuts, inner, u)
+        elif len(cuts) >= 2:  # (parts of one dialog, one under the other)
+            self.draw_stack(c, cuts, inner, u)
+        else:
+            self.draw_cut(c, cuts[0], inner, u)
+        if on < 1:  # (before its turn the tile is dimmed as its words are)
+            c.round_box((x0 + 1, y0 + 1, x1 - 1, y1 - 1), 13, O_CARD, alpha=(1.0 - DIM_INK) * (1.0 - on))
+        edge = mix(mix(O_EDGE, MARK, TILE_MARK * on), mix(MARK, (255, 255, 255), 0.3), p)
+        c.round_box(box, 14, None, edge, 1.5 + 2.5 * p)
+
+    def draw_cut(self, c: Canvas, cut: Cut, slot: Sequence[float], u: float, anchor: str = "centre"
+                 ) -> tuple[float, float, float, float]:
+        """*cut* at *u* in *slot* (layout pixels), its ring and the pointer over it where they are on it."""
+        sw, sh = slot[2] - slot[0], slot[3] - slot[1]
+        box = kept_in(shaped(cut.box, (sw, sh), anchor, cut.zoom), cut.within)
+        t = cut.clock(u)
+        px = (max(1, round(sw * self.s)), max(1, round(sh * self.s)))
+        put(c, cut.clip.cut(t, box, px), slot, 1.0, exact=True)
+        k = sw / (box[2] - box[0])
+
+        def on(x: float, y: float) -> tuple[float, float]:
+            return slot[0] + (x - box[0]) * k, slot[1] + (y - box[1]) * k
+
+        if cut.ring is not None and u >= cut.last_from():
+            a = ease(ramp(u, cut.last_from() + 0.1, cut.last_from() + 0.35))
+            r0, r1 = on(cut.ring[0], cut.ring[1]), on(cut.ring[2], cut.ring[3])
+            c.round_box((r0[0] - 7, r0[1] - 7, r1[0] + 7, r1[1] + 7), 10, None, MARK, 4.0, a)
+        if cut.pointer:
+            p = cut.clip.pointer(t)
+            if p is not None and box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3]:
+                draw_pointer(c, on(p[0], p[1]), p[2])
+        c.round_box((slot[0] - 1, slot[1] - 1, slot[2] + 1, slot[3] + 1), 4, None, O_EDGE, 1.2)
+        return (float(slot[0]), float(slot[1]), float(slot[2]), float(slot[3]))
+
+    def parts_at(self, cuts: Sequence[Cut], width: float, gap: float, zoom: float) -> list[tuple[float, float]]:
+        """Each part's width and height (layout pixels) as wide as *width* at most, at *zoom* at most."""
+        out = []
+        for cut in cuts:
+            w, h = cut.box[2] - cut.box[0], cut.box[3] - cut.box[1]
+            k = min(zoom, width / w)
+            out.append((w * k, h * k))
+        return out
+
+    def draw_stack(self, c: Canvas, cuts: list[Cut], inner: Sequence[float], u: float) -> None:
+        """Parts of a dialog one under another, centred, each as large as the tile's width lets it be."""
+        x0, y0, x1, y1 = inner
+        gap = 26.0
+        sizes = self.parts_at(cuts, x1 - x0, gap, PART_ZOOM)
+        y = (y0 + y1) / 2 - (sum(h for _w, h in sizes) + gap * (len(cuts) - 1)) / 2
+        for cut, (w, h) in zip(cuts, sizes):
+            self.draw_cut(c, cut, ((x0 + x1) / 2 - w / 2, y, (x0 + x1) / 2 + w / 2, y + h), u)
+            y += h + gap
+
+    def draw_pair(self, c: Canvas, cuts: list[Cut], inner: Sequence[float], u: float) -> None:
+        """A dialog's parts at the left, one under another and started from their left, the bubble they change at the
+        right, an arrow between."""
+        x0, y0, x1, y1 = inner
+        parts, bubble = cuts[:-1], cuts[-1]
+        right_w = (x1 - x0) * 0.36
+        left_w = (x1 - x0) - right_w - 64
+        gap = 16.0
+        sizes = self.parts_at(parts, left_w, gap, PART_ZOOM)
+        y = (y0 + y1) / 2 - (sum(h for _w, h in sizes) + gap * (len(parts) - 1)) / 2
+        for cut, (w, h) in zip(parts, sizes):
+            self.draw_cut(c, cut, (x0, y, x0 + w, y + h), u, anchor="start")
+            y += h + gap
+        mid = (y0 + y1) / 2
+        c.arrow((x0 + left_w + 12, mid), (x1 - right_w - 12, mid), MARK, 4, 13)
+        self.draw_cut(c, bubble, (x1 - right_w, y0, x1, y1), u)
+
+
+
+GRID_H, GRID_GAP = 242.0, 50.0  # the two by two tiles' height, and the room between their rows (for the labels)
+ROW_GAP = 30.0
+
+
+TILE_MARK = 0.5  # a tile's frame after its turn: this much of the way from its edge colour to the accent
+
+
+def tile_turn(cuts: Sequence[Cut]) -> float:
+    """A tile's turn: when its action begins (seconds into its beat; `staggered`)."""
+    return min((cut.delay for cut in cuts), default=0.0)
+
+
+def staggered(f: Feature, tiles: list[tuple[Tile, list[Cut]]]) -> list[tuple[Tile, list[Cut]]]:
+    """The tiles of the beat *f* with their cuts' delays: the first tile's action TILE_FIRST_S into the beat, each next
+    one's TILE_STAGGER_S later (in the tiles' order: left to right, the top row first); the beat's last BEAT_STILL_S
+    has to be still."""
+    out = []
+    for j, (tile, cuts) in enumerate(tiles):
+        delay = TILE_FIRST_S + TILE_STAGGER_S * j
+        cuts = [replace(cut, delay=delay) for cut in cuts]
+        if max(cut.ends for cut in cuts) > f.seconds - BEAT_STILL_S + 1e-6:
+            raise SystemExit(f"the beat {f.id!r} is too short for its tile {tile.kind!r}: it would still move in "
+                             f"the beat's last {BEAT_STILL_S} s")
+        out.append((tile, cuts))
+    return out
+
+
+def row_widths(tiles: Sequence[Tile]) -> list[float]:
+    """The widths of tiles side by side across the frame (layout pixels), by their weights."""
+    room = 1200.0 - ROW_GAP * (len(tiles) - 1)
+    total = sum(t.weight for t in tiles) or 1.0
+    return [room * t.weight / total for t in tiles]
+PART_ZOOM = 1.25  # a part of a dialog is shown at most this much larger than on the screen
+def put(c: Canvas, image: Image.Image, box: Sequence[float], alpha: float = 1.0, exact: bool = False) -> None:
+    """*image* onto the canvas into *box* (layout pixels): resized to it (or as it is, *exact*: made for it)."""
+    x0, y0 = int(round(box[0] * c.s + c.off[0])), int(round(box[1] * c.s + c.off[1]))
+    w = max(1, int(round((box[2] - box[0]) * c.s)))
+    h = max(1, int(round((box[3] - box[1]) * c.s)))
+    im = image if (exact and image.size == (w, h)) else image.convert("RGB").resize((w, h), Image.LANCZOS)
+    a = np.asarray(im.convert("RGB"))
+    cx0, cy0, cx1, cy1 = max(0, x0), max(0, y0), min(c.w, x0 + w), min(c.h, y0 + h)
+    if cx1 <= cx0 or cy1 <= cy0:
+        return
+    part = a[cy0 - y0:cy1 - y0, cx0 - x0:cx1 - x0]
+    if alpha >= 0.997:
+        c.a[cy0:cy1, cx0:cx1] = part
+    else:
+        roi = c.a[cy0:cy1, cx0:cx1].astype(np.float32)
+        c.a[cy0:cy1, cx0:cx1] = np.clip(roi + (part.astype(np.float32) - roi) * alpha + 0.5, 0, 255).astype(np.uint8)
+
+
+def draw_pointer(c: Canvas, at: Sequence[float], down: bool, k: float = 1.25) -> None:
+    """The pointer, drawn (the intro tool's arrow), *k* times its size, a ring round it while pressed."""
+    x, y = float(at[0]), float(at[1])
+    shape = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)]
+    if down:
+        c.circle((x, y), 12 * k, MARK, width=2.5)
+    c.poly([(x + px * k, y + py * k) for px, py in shape], (255, 255, 255))
+    c.poly([(x + px * k, y + py * k) for px, py in shape], (0, 0, 0), width=1.2)
+
+
+def fence(c: Canvas, box: Sequence[float], name: str) -> None:
+    """A dashed fence round *box* (layout pixels), its *name* over its top edge at the left."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    around = 2 * (w + h)
+
+    def at(d: float) -> tuple[float, float]:
+        d %= around
+        if d < w:
+            return x0 + d, y0
+        if d < w + h:
+            return x1, y0 + d - w
+        if d < 2 * w + h:
+            return x1 - (d - w - h), y1
+        return x0, y1 - (d - 2 * w - h)
+
+    d = 0.0
+    while d < around:
+        # (a dash round a corner is drawn as two)
+        ends = sorted({d, min(d + 12.0, around)} | {e for e in (w, w + h, 2 * w + h) if d < e < d + 12.0})
+        for a, b in zip(ends, ends[1:]):
+            c.line(at(a), at(b - 1e-6), O_FENCE, 3)
+        d += 22.0
+    face = font(15, bold=True)
+    c.poly([(x0 + 12, y0 - 12), (x0 + 28 + text_width(name, face), y0 - 12), (x0 + 28 + text_width(name, face),
+                                                                            y0 + 12), (x0 + 12, y0 + 12)], O_BG)
+    c.text((x0 + 20, y0), name, 15, bold=True, colour=O_FENCE, anchor="lm")
+
+
+def sheet(c: Canvas, at: Sequence[float], k: float, alpha: float = 1.0) -> None:
+    """A page, drawn small (white, a few lines on it), its middle at *at*, *k* times its size."""
+    x, y = float(at[0]), float(at[1])
+    w, h = 26 * k, 34 * k
+    c.round_box((x - w / 2, y - h / 2, x + w / 2, y + h / 2), 3 * k, (240, 242, 246), alpha=alpha)
+    for j in range(4):
+        yy = y - h / 2 + h * (0.24 + 0.17 * j)
+        c.line((x - w * 0.3, yy), (x + w * (0.3 if j < 3 else 0.05), yy), (150, 156, 168), 2.0 * k, alpha=alpha)
+
+
+def with_credit(image: Image.Image, s: float, off: tuple[float, float]) -> Image.Image:
+    """*image* with the dataset's credit where the opening has it."""
+    c = Canvas(image.size, s, off)
+    c.a[:] = np.asarray(image.convert("RGB"))
+    c.text((OPENING_SIZE[0] - 18, OPENING_SIZE[1] - 12), CREDIT, CREDIT_SIZE, colour=O_CREDIT, anchor="rd")
+    return c.image()
+
+
+# the background beat: the moments of its recording (`features-record --beat background`, its scene
+# ``background``), cut close round the viewer's page and the right pane beside it
+BEHIND_SCENE = "background"
+BEHIND_SLOT = (48.0, 132.0, 686.0, 692.0)  # the page and the right pane are fitted in here (their shape kept)
+BEHIND_STEPS_GAP, BEHIND_STEPS_Y = 44.0, 190.0  # the steps: this far right of the picture, from this high
+BEHIND_GAP = 14.0  # the right pane's cut and the page's, this far apart (on the screen, the viewer's ground is between)
+BEHIND_TURN_S = (1.2, 0.45)  # the pages turned are shown this long in all, each at most the second, from just
+# before the window shows its new page
+BEHIND_SHOW_S = (0.16, 0.26)  # the page on show half lettered, then lettered
+BEHIND_BACK_S = 0.5  # the turn back at the least: the key, and the page there - in real time until it is lettered,
+# however long that took (`behind_plan`) - then held for the beat's still end, BEAT_STILL_S
+BEHIND_BAR_MIN_S = 0.1  # a bar filled is shown this long at least (where more filled than that leaves room for, some
+# are left out, evenly)
+O_BEHIND = (72, 190, 120)  # the pages turned past
+O_BACK = O_VIOLET  # the page turned back to
+
+
+@dataclass
+class BehindPlan:
+    """The background beat's cuts of its recording - the page on show (*cut*) and the right pane beside it
+    (*side_cut*, or none), at the same moments, each close round its box (the copy's pixels) -, its parts ("turning",
+    "on_show", "behind", "back") as (from, to) seconds into the beat, and when a page was turned in it (seconds)."""
+
+    cut: Cut
+    side_cut: Cut | None
+    parts: dict[str, tuple[float, float]]
+    presses: list[float]
+    backs: tuple[tuple[float, float], ...] = ()  # each page turned back to: when it is lettered (seconds into the
+    # beat) and how long after its turn, measured in the recording (ms); shown under the last step (none in the beat)
+
+    @property
+    def page(self) -> tuple[float, float, float, float]:
+        return self.cut.box
+
+    @property
+    def side(self) -> tuple[float, float, float, float] | None:
+        return None if self.side_cut is None else self.side_cut.box
+
+
+def frame_after(clips: Any, t: float) -> float | None:
+    """When the window's first picture taken after *t* (ms) was taken (one that was not the one before again)."""
+    last = clips.src.frame_at(t)
+    for ft, name in clips.src.frames:
+        if ft > t + 20.0 and name != last:
+            return float(ft)
+    return None
+
+
+def small_grey(clips: Any, t: float, box: Sequence[float]) -> np.ndarray:
+    """The window's picture in *box* (screen pixels) at *t* (ms), small and grey, to tell pictures apart."""
+    return np.asarray(clips.cut(t, box, (64, 64)).convert("L"), np.float32)
+
+
+def picture_change(clips: Any, t0: float, t1: float, box: Sequence[float], threshold: float = 6.0) -> float | None:
+    """The first moment after *t0* (up to *t1*, ms) the window's picture in *box* (screen pixels) differs from what it
+    was at *t0*: a new page on show."""
+    before, last = small_grey(clips, t0, box), clips.src.frame_at(t0)
+    for ft, name in clips.src.frames:
+        if not t0 < ft <= t1 or name == last:
+            continue
+        last = name
+        if float(np.abs(small_grey(clips, ft, box) - before).mean()) > threshold:
+            return float(ft)
+    return None
+
+
+def lettered_at(clips: Any, t0: float, t1: float, box: Sequence[float], final: float) -> float | None:
+    """The first moment from *t0* (up to *t1*, ms) the window's picture in *box* (screen pixels) is as it is at *final*
+    (within BEHIND_SAME_PAGE): the page turned back to, lettered."""
+    want, last = small_grey(clips, final, box), None
+    for ft, name in clips.src.frames:
+        if not t0 <= ft <= t1 or name == last:
+            continue
+        last = name
+        if float(np.abs(small_grey(clips, ft, box) - want).mean()) <= BEHIND_SAME_PAGE:
+            return float(ft)
+    return None
+
+
+def forward(segments: Sequence[tuple[float, float]]) -> tuple[tuple[float, float], ...]:
+    """*segments* with each one's start moved on to where the one before it ends, where it would show that again."""
+    out: list[tuple[float, float]] = []
+    for start, seconds in segments:
+        if out:
+            start = max(start, out[-1][0] + out[-1][1] * 1000.0)
+        out.append((float(start), float(seconds)))
+    return tuple(out)
+
+
+def behind_plan(clips: Any, seconds: float) -> BehindPlan:
+    """The background beat's moments in its recording *clips* (`WindowClips`; `features-record --beat background`),
+    *seconds* in all: each page turned (from just before the viewer showed its new page), the page on show half
+    lettered and lettered, the right pane as the pages turned past went down (from the picture before each step of
+    its count), then the turn back and the page there lettered, held for the beat's last BEAT_STILL_S. The turn back
+    is shown in real time from the key to the page lettered, nothing of it cut: in 2.0.0 the lettering of a page done
+    behind the reader fills in as the window draws it (on the stand-in, 2026-12-04: its first bubble 0.18 s after the
+    turn, the page 1.6 s, no request to the translator). A page that took longer than BEHIND_AT_ONCE_MS from the
+    turn to its lettering, or whose wait leaves the count no room, makes no beat."""
+    scene = BEHIND_SCENE
+    beats = clips.beats.get(scene, {})
+    meta = clips.src.meta
+
+    def m(name: str) -> float:
+        got = beats.get(name)
+        if got is None:
+            raise SystemExit(f"the background recording noted no {name!r}: record it again")
+        return float(got)
+
+    page = grown(clips.need(scene, "page", last=False), 4.0)
+    side = clips.box(scene, "side", last=False)
+    turns = sorted(int(k.split("_")[1]) for k in beats if re.fullmatch(r"turn_\d+", k))
+    if not turns:
+        raise SystemExit("the background recording turned no page")
+    segments: list[tuple[float, float]] = []
+    parts: dict[str, tuple[float, float]] = {}
+    presses: list[float] = []
+    u = 0.0
+    each = min(BEHIND_TURN_S[1], BEHIND_TURN_S[0] / len(turns))
+    for k in turns:
+        t = m(f"turn_{k}")
+        shown_at = picture_change(clips, t, t + 1500.0, page) or t + 200.0
+        segments.append((shown_at - 140.0, each))
+        presses.append(u)
+        u += each
+    parts["turning"] = (0.0, u)
+    shown, last_turn = m("shown"), m(f"turn_{turns[-1]}")
+    fills = sorted(float(t) for t, n in meta.get("fill", []) if last_turn <= float(t) <= shown and int(n) > 0)
+    half = fills[len(fills) // 2] if fills else shown - 1500.0
+    a, b = BEHIND_SHOW_S
+    start = u
+    segments += [(half - 80.0, a), (shown - 220.0, b)]
+    u += a + b
+    parts["on_show"] = (start, u)
+    back, result = m("back_1"), m("back_shown_1")
+    back_shown = picture_change(clips, back, result + 1000.0, page) or result
+    lettered = lettered_at(clips, back_shown, result + 1000.0, page, result + 400.0)
+    back_s = BEHIND_BACK_S if lettered is None else max(BEHIND_BACK_S, (lettered + 40.0 - (back - 60.0)) / 1000.0)
+    if (back_shown - back > BEHIND_AT_ONCE_MS or lettered is None or lettered - back > BEHIND_AT_ONCE_MS
+            or seconds - u - back_s - BEAT_STILL_S < BEHIND_BAR_MIN_S):
+        # (a page that long without its lettering was not done behind the reader; the beat shows the turn back in
+        # real time, and it would not fit)
+        raise SystemExit(f"the page turned back to took {(result - back) / 1000:.1f} s to show lettered: it was not "
+                         "done behind the reader; record the beat again")
+    room = seconds - u - back_s - BEAT_STILL_S
+    counts = sorted(([float(t), int(lines)] for t, _pages, lines in meta.get("backlog", [])), key=lambda r: r[0])
+    filled = [t for (t, lines), (_t0, before) in zip(counts[1:], counts[:-1])
+              if lines < before and shown - 500.0 < t <= back]  # (each step down of the lines to go)
+    fit = max(1, min(len(filled), int(room / BEHIND_BAR_MIN_S + 1e-9)))
+    picked = [filled[round(i * (len(filled) - 1) / max(1, fit - 1))] for i in range(fit)] if filled else []
+    start = u
+    if picked:
+        each = room / len(picked)
+        for t in picked:  # (the picture before the count went down, then the one after)
+            seen = frame_after(clips, t) or t + 100.0
+            segments.append((seen - each * 400.0, each))
+    else:
+        segments.append((m("behind") - room * 1000.0, room))
+    u += room
+    parts["behind"] = (start, u)
+    start = u
+    segments.append((back - 60.0, back_s))  # (the turn and the page lettered, in real time)
+    presses.append(u)
+    parts["back"] = (start, seconds)
+    segments = list(forward(segments))
+    return BehindPlan(Cut(clips, page, tuple(segments), pointer=False),
+                      None if side is None else Cut(clips, side, tuple(segments), pointer=False), parts, presses)
+
+
+class FeaturesVideo:
+    """The whole video: the opening (or none), the feature run, the end card (FEATURES_END_S, the `SAID` lines *rows*,
+    with *version* in place of ``{version}``): ``len()``, `frame`, `frames`; every frame that shows a page with the
+    dataset's credit in the same place (the end card shows none, and has none once the run's last frame has given way
+    to it)."""
+
+    def __init__(self, opening: Opening | None, run: FeatureRun, rows: Sequence[str] = FEATURES_END_ROWS,
+                 version: str = ""):
+        self.opening, self.run = opening, run
+        self.size, self.fps, self.s, self.off = run.size, run.fps, run.s, run.off
+        self.n_open = len(opening) if opening is not None else 0
+        self.end = end_lines(rows=rows, version=version)
+        self.n_end = int(round(FEATURES_END_S * self.fps))
+        self.count = self.n_open + len(run) + self.n_end
+        self._open_last: Image.Image | None = None
+        self._run_last: Image.Image | None = None
+
+    def __len__(self) -> int:
+        return self.count
+
+    @property
+    def seconds(self) -> float:
+        return self.count / self.fps
+
+    def frames(self) -> Iterator[Image.Image]:
+        for i in range(self.count):
+            yield self.frame(i)
+
+    def opening_last(self) -> Image.Image:
+        """The opening's last frame without its credit (the first beat slides in over it; the credit stays put)."""
+        if self._open_last is None:
+            assert self.opening is not None
+            image = self.opening.frame(self.n_open - 1).copy()
+            ImageDraw.Draw(image).rectangle(self.opening.credit_box(), fill=O_BG)
+            self._open_last = image
+        return self._open_last
+
+    def frame(self, i: int) -> Image.Image:
+        if i < self.n_open:
+            assert self.opening is not None
+            return self.opening.frame(i)
+        j = i - self.n_open
+        if j < len(self.run):
+            return self.run.frame(j, self.opening_last if self.opening is not None else None)
+
+        def before() -> Image.Image:
+            if self._run_last is None:
+                self._run_last = self.run.frame(len(self.run) - 1)
+            return self._run_last
+
+        # (no page on the card: the credit goes with the run's last frame as the card comes up)
+        return end_card_frame(self.size, self.s, self.off, self.end, (j - len(self.run)) / self.fps, before,
+                              credit=False)
+
+    def beat_starts(self) -> list[float]:
+        """Where each beat of the run begins (seconds into the video)."""
+        return [round((self.n_open + start) / self.fps, 3) for start in self.run.starts]
+
+    def part_frames(self, ids: Sequence[str]) -> list[int]:
+        """The frames of the parts *ids* (the opening's beats, "speed" for the opening's speed, the run's beats by id,
+        "end" for the end card), in the video's order."""
+        spans: dict[str, tuple[int, int]] = {}
+        if self.opening is not None:
+            for beat, (a, b) in self.opening.spans.items():
+                spans[beat] = (int(round(a * self.fps)), int(round(b * self.fps)))
+            spans["speed"] = (self.opening.parts, self.n_open)
+        for k, f in enumerate(self.run.features):
+            spans[f.id] = (self.n_open + self.run.starts[k], self.n_open + self.run.starts[k] + self.run.lengths[k])
+        spans["end"] = (self.n_open + len(self.run), self.count)
+        unknown = [i for i in ids if i not in spans]
+        if unknown:
+            raise SystemExit(f"no part {', '.join(unknown)} (there are: {', '.join(spans)})")
+        return sorted({i for part in ids for i in range(*spans[part])})
+
+    def summary(self) -> dict[str, Any]:
+        return {"seconds": round(self.seconds, 2), "frames": self.count, "fps": self.fps, "size": list(self.size),
+                "opening_s": round(self.n_open / self.fps, 2), "run_s": round(len(self.run) / self.fps, 2),
+                "end_card_s": round(self.n_end / self.fps, 2), "beats": [f.id for f in self.run.features],
+                "beat_starts_s": self.beat_starts()}
+
+
+def features_problems() -> list[str]:
+    """Every fixed text of the run that would not fit where it goes (none, as it should be)."""
+    problems = []
+    for f in (*FEATURES, *OPTIONAL_FEATURES):
+        if f.layout == "background":
+            if [t.kind for t in f.tiles] != list(BEHIND_PARTS) or f.tiles[2].note is None:
+                problems.append(f"{f.id} has not its four steps and the column's name")
+            for tile in f.tiles:  # (the steps at the right of a picture at least 520 px wide)
+                if len(wrap(tile.label.text, font(21), OPENING_SIZE[0] - BEHIND_SLOT[0] - 520 - BEHIND_STEPS_GAP
+                            - 80)) > 3:
+                    problems.append(f"{tile.label.text!r} takes more than three lines")
+        if 56 + text_width(filled(f.headline.text), font(HEADLINE_SIZE, bold=True)) > OPENING_SIZE[0] - 40:
+            problems.append(f"{f.id}'s headline is too wide")
+        if f.sub is not None and 58 + text_width(f.sub.text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
+            problems.append(f"{f.id}'s line under its headline is too wide")
+        widths = {"row": row_widths(f.tiles), "grid": [590.0] * len(f.tiles)}.get(f.layout, [])
+        for tile, width in zip(f.tiles, widths):
+            if text_width(tile.label.text, font(22, bold=True)) > width - 20:
+                problems.append(f"{tile.kind}'s label is too wide")
+            if tile.note is not None and len(wrap(tile.note.text, font(14), width)) > 3:
+                problems.append(f"{tile.kind}'s note takes too many lines")
+        if f.layout == "not_done":
+            if len(f.tiles) > 2 * 3:
+                problems.append("more things barred than two columns of three")
+            for tile in f.tiles:
+                if tile.kind not in NOT_ICONS:
+                    problems.append(f"{tile.kind} has no icon")
+                if len(wrap(tile.label.text, font(23, bold=True), NOT_LABEL_W)) > 2:
+                    problems.append(f"{tile.label.text!r} takes more than two lines")
+    return problems
+
+
+def write_features(video: FeaturesVideo, out: Path, bitrate: int = FEATURES_BITRATE,
+                   profile: str = "baseline") -> dict[str, Any]:
+    """*video* as an MP4 at *bitrate* bits a second in the H.264 *profile* (Media Foundation's sink writer), its
+    facts."""
+    report = {"video": video.summary()}
+    report["result"] = write_mp4(video.frames(), Path(out), video.size, video.fps, len(video), bitrate=int(bitrate),
+                                 profile=profile)
+    report["result"]["path"] = str(out)
+    report["result"]["megabytes"] = round(Path(out).stat().st_size / 2 ** 20, 2)
+    return report
+
+
+def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
+    """One frame of each beat at its fullest (all its tiles at their last moment, all its bubbles up) and one of the
+    end card, as PNG files in the scratch *folder* (they show the sample pages)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for k, f in enumerate(video.run.features):
+        i = video.n_open + video.run.starts[k] + video.run.lengths[k] - int(round(0.2 * video.fps))
+        path = folder / f"beat_{k + 1}_{f.id}.png"
+        video.frame(i).save(path)
+        out.append(str(path))
+    path = folder / "end_card.png"
+    video.frame(video.count - int(round(0.6 * video.fps))).save(path)
+    return out + [str(path)]
+
+
+TURN_STILL_AT = (0.35, 0.7)  # a layer's work shown part of the way: this far through it
+
+
+def turn_stills(video: FeaturesVideo, folder: Path) -> list[str]:
+    """For each part whose texts take turns, a frame at its first moment (every text there, dimmed) and one at the
+    brightest of its middle text's flash; for the read, the translation and the lettering of the opening's layers a
+    frame at their work's start (gone back, nothing of it done again yet) and two of it part of the way
+    (TURN_STILL_AT), as PNG files in the scratch *folder* (they show the sample pages)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+
+    def save(name: str, image: Image.Image) -> None:
+        path = folder / f"{name}.png"
+        image.save(path)
+        out.append(str(path))
+
+    peak = FLASH_S * FLASH_PEAK
+
+    def middle(turns: Sequence[tuple[str, float]]) -> float:  # (the middle turn in time)
+        return sorted(at for _text, at in turns)[len(turns) // 2]
+
+    op = video.opening
+    if op is not None:
+        for part, turns in opening_turns().items():
+            start = op.spans[part][0]
+            save(f"opening_{part}_start", op.at(start))
+            save(f"opening_{part}_flash", op.at(start + middle(turns) + peak))
+        start = op.spans["layers"][0]
+        for i, name in ((1, "read"), (3, "translate"), (4, "letter")):
+            first, last = op.starts[i][0], op.starts[i][-1] + WORK_TAKE[i]
+            save(f"opening_layers_{name}_start", op.at(start + first))
+            for j, part in enumerate(TURN_STILL_AT):
+                save(f"opening_layers_{name}_{j + 1}", op.at(start + lerp(first, last, part)))
+    run = video.run
+    for k, f in enumerate(run.features):
+        turns = run.turns(k)
+        if not turns:
+            continue
+        save(f"beat_{k + 1}_{f.id}_start", with_credit(run.beat_image(k, 0.0), run.s, run.off))
+        save(f"beat_{k + 1}_{f.id}_flash", with_credit(run.beat_image(k, middle(turns) + peak), run.s, run.off))
+    return out
+
+
+def features_command(args: argparse.Namespace) -> dict[str, Any]:
+    """`features`: the whole video - the opening, the feature run, the end card - into *args.out*, from the feature
+    run's recording (deleted afterwards unless kept) and the opening's assets and speed; made-up ones with
+    *args.sample*. A tile whose scene the recording lacks (one that failed while recording) is left out, and said."""
+    out = check_video_path(args.out)
+    if out.suffix.lower() != ".mp4":
+        raise SystemExit("the video is an MP4: --out NAME.mp4")
+    rate = float(getattr(args, "bitrate", FEATURES_BITRATE / 1e6))
+    low, high = FEATURES_BITRATES
+    if not low <= rate <= high:
+        raise SystemExit(f"--bitrate is in Mbit/s, from {low:g} to {high:g}")
+    stills = check_scratch_path(args.stills) if args.stills else None
+    turn_folder = check_scratch_path(args.turn_stills) if getattr(args, "turn_stills", None) else None
+    parts = [p.strip() for p in (getattr(args, "parts", "") or "").split(",") if p.strip()]
+    asked: dict[str, Path | None] = {}
+    for item in getattr(args, "with_beats", None) or []:
+        beat, _eq, path = str(item).partition("=")
+        asked[beat.strip()] = Path(path) if path.strip() else None
+    recording = None
+    speed = None
+    extra: dict[str, Any] = {}
+    kept: list[Path] = []
+    if args.sample:
+        clips = sample_feature_sources()
+        assets = None if args.no_opening else sample_opening_assets()
+        extra = {beat: sample_behind_source() for beat in asked}
+    else:
+        if args.recording is None:
+            raise SystemExit("--recording (or --sample)")
+        lacking = [beat for beat, path in asked.items() if path is None]
+        if lacking:
+            raise SystemExit(f"--with {lacking[0]}=RECORDING: the beat's own recording")
+        recording = check_scratch_path(args.recording)
+        for beat, path in asked.items():
+            kept.append(check_scratch_path(path))  # type: ignore[arg-type]
+            extra[beat] = WindowClips(intro_tool().ZipSource(kept[-1]))
+        clips = WindowClips(intro_tool().ZipSource(recording))
+        assets = None if args.no_opening or args.assets is None else load_opening_assets(args.assets)
+        speed = Recording(args.speed) if args.speed is not None and assets is not None else None
+    missing = sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
+    beats = features_of(list(asked), missing)
+    try:
+        opening = Opening(assets, OPENING_SIZE, OPENING_FPS, speed) if assets is not None else None
+        run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra)
+        video = FeaturesVideo(opening, run, version=code_version())
+        report: dict[str, Any] = {"made_up": bool(args.sample), "tiles_left_out": missing}
+        if stills is not None:
+            report["stills"] = features_stills(video, stills)
+        if turn_folder is not None:
+            report["turn_stills"] = turn_stills(video, turn_folder)
+        if parts and not args.stills_only:  # (a preview of some parts: the recording kept)
+            frames = video.part_frames(parts)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            report["parts"] = {"ids": parts, "frames": len(frames), "seconds": round(len(frames) / video.fps, 2)}
+            report["result"] = write_mp4((video.frame(i) for i in frames), out, video.size, video.fps, len(frames),
+                                         bitrate=round(rate * 1e6), profile=getattr(args, "profile", "baseline"))
+            report["result"]["megabytes"] = round(out.stat().st_size / 2 ** 20, 2)
+        elif not args.stills_only:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            report.update(write_features(video, out, round(rate * 1e6), getattr(args, "profile", "baseline")))
+        if opening is not None and opening.speed is not None:
+            report["speed"] = opening.speed.facts()
+    finally:
+        clips.close()
+        for more in extra.values():
+            more.close()
+        if speed is not None:
+            speed.close()
+    if recording is not None and not args.stills_only and not parts and not args.keep_recording:
+        for path in [recording, *kept]:
+            path.unlink(missing_ok=True)
+        report["recording_deleted"] = not any(p.exists() for p in [recording, *kept])
+    return report
+
+
+def code_version() -> str:
+    """TASlation's version, from the code (the end card's)."""
+    from taslation import __version__
+
+    return str(__version__)
+
+
+BEHIND_AT_ONCE_MS = 2500.0  # the page turned back to, done behind the reader, shows and comes lettered this soon after
+# the turn, or there is no beat (`behind_plan`)
+BEHIND_SAME_PAGE = 1.0  # ... a picture of it as it is once lettered (64 x 64 grey, mean difference: the page there
+# without its lettering differs by about 2)
+
+
+# ---------------------------------------------------------------------------------------------------- made-up sources
+SAMPLE_WINDOW = (960, 540)  # the made-up recordings' copies of the stand-in's client area
+SAMPLE_MOMENTS = {  # each made-up scene's moments (ms from its start) and where its pointer is pressed
+    "move": ({"handle": 1000, "done": 3000}, (1400, 2400)),
+    "resize": ({"handle": 1000, "done": 3000}, (1400, 2400)),
+    "add_region": ({"drawing": 1000, "done": 3000}, (1300, 2500)),
+    "edit": ({"selected": 1000, "typing": 1500, "typed": 3000, "followed": 4000}, None),
+    "font": ({"bold": 1000, "italic": 1600, "followed": 3200}, None),
+    "sheet": ({"typing": 1000, "typed": 2000, "added": 2600, "done": 3200}, None),
+    "find_replace": ({"opened": 700, "typed": 1800, "done": 2800}, None),
+    "original": ({"on": 1000, "panel": 1600}, None),
+    "reader": ({"clicked": 1500, "done": 2200}, None),
+}
+
+
+def sample_window(lettered: int | None, size: tuple[int, int] = SAMPLE_WINDOW, seed: int = 1
+                  ) -> tuple[Image.Image, tuple[float, float, float, float], list[tuple[float, float, float, float]]]:
+    """A made-up copy of the stand-in's window with the see-through layer over it (`made_up_layer`: its first
+    *lettered* bubbles lettered, all with None; the two panes): the picture, where its page is and its bubbles (the
+    copy's pixels)."""
+    page, regions = made_up_page(seed, "read")
+    capture, (x, y, k) = made_up_capture(page, size)
+    layer = made_up_layer(capture.size, (x, y, k), regions, lettered)
+    picture = Image.alpha_composite(capture.convert("RGBA"), layer).convert("RGB")
+    boxes = [(x + a * k, y + b * k, x + c * k, y + d * k) for a, b, c, d in regions]
+    return picture, (x, y, x + page.width * k, y + page.height * k), boxes
+
+
+def sample_feature_sources() -> WindowClips:
+    """A made-up recording of the feature run (drawn pages under a drawn see-through layer, its panes marked MADE-UP;
+    no window, no model, no manga page)."""
+    iv = intro_tool()
+    a, page, boxes = sample_window(2)
+    b, _page, _boxes = sample_window(None)
+    images = {"frames/a.png": a, "frames/b.png": b}
+    bubble = boxes[0] if boxes else (420.0, 120.0, 520.0, 240.0)
+    pane = (SAMPLE_WINDOW[0] - 12 - max(60, round(SAMPLE_WINDOW[0] * 0.13)), 40.0, SAMPLE_WINDOW[0] - 12.0,
+            SAMPLE_WINDOW[1] - 40.0)
+    t = 1_700_000_000_000.0
+    meta: dict[str, Any] = {"intro_format": iv.FORMAT, "made_up": True, "client": list(SAMPLE_WINDOW),
+                            "page": [round(v, 1) for v in page], "scenes": [], "beats": {"page": {"lettered": t}},
+                            "cuts": [], "regions": [], "pointer": [], "frames": [], "panes": [], "foot": []}
+    for scene, (moments, press) in SAMPLE_MOMENTS.items():
+        meta["scenes"].append({"id": scene, "t0": t, "t1": t + 6000.0, "failed": ""})
+        meta["beats"][scene] = {k: t + v for k, v in moments.items()}
+        meta["frames"] += [[t, "frames/a.png"], [t + 2500.0, "frames/b.png"]]
+        for what in ("moving", "moved", "resizing", "resized", "added", "edited", "styled", "named", "replacing",
+                     "hovered", "boxes"):
+            meta["regions"].append({"t": t, "what": what, "box": list(bubble), "scene": scene})
+        for what in ("text", "bold", "italic", "font", "term_entry", "rendering_entry", "find", "replace", "control"):
+            meta["cuts"].append({"t": t, "what": what, "box": [pane[0] + 6, 60.0, pane[2] - 6, 82.0], "scene": scene})
+        meta["cuts"].append({"t": t, "what": "panel", "box": list(pane), "scene": scene})
+        for step in range(0, 6000, 100):
+            down = press is not None and press[0] <= step < press[1]
+            meta["pointer"].append([t + step, 300 + step // 30, 200 + step // 60, int(down)])
+        t += 7000.0
+    return WindowClips(iv.MemorySource(meta, images))
+
+
+BEHIND_TURNS = 3  # the background recording's pages turned past (`BEHIND_SCRIPT`)
+
+
+def sample_behind_source(raw_ms: float | None = None) -> WindowClips:
+    """A made-up recording of the background beat's (a drawn page and the right pane beside it whose line of pages to
+    go counts down, marked MADE-UP FRAMES; no window, no model, no manga page; a picture at least every 200 ms, as the
+    record keeps the one before when nothing changed); *raw_ms*: the page turned back to stands this long as captured
+    before it is lettered (lettered at once without)."""
+    iv = intro_tool()
+    size, page, side = (900, 620), (120.0, 40.0, 560.0, 600.0), (640.0, 30.0, 780.0, 610.0)
+    images: dict[str, Image.Image] = {}
+
+    def window(name: str, shade: int, togo: int, lines: int) -> str:
+        image = Image.new("RGB", size, (32, 32, 32))
+        d = ImageDraw.Draw(image)
+        d.rectangle(page, fill=(shade, shade, shade))
+        for j in range(lines):
+            d.rectangle((page[0] + 60, page[1] + 60 + 40 * j, page[2] - 80, page[1] + 76 + 40 * j), fill=(40, 40, 46))
+        d.rounded_rectangle(side, radius=8, fill=(28, 29, 33))
+        for j in range(togo):
+            y = side[1] + 40 + 30 * j
+            d.rounded_rectangle((side[0] + 10, y, side[2] - 10 - (j % 3) * 12, y + 14), radius=4, fill=(92, 96, 106))
+        d.text((page[0] + 16, page[3] - 16), "MADE-UP FRAMES", fill=(90, 90, 96), font=font(15, bold=True),
+               anchor="ld")
+        images[f"frames/{name}.png"] = image
+        return f"frames/{name}.png"
+
+    t0 = 1_700_000_000_000.0
+    beats: dict[str, float] = {}
+    frames = [[t0, window("start", 230, 0, 6)]]
+    for k in range(1, BEHIND_TURNS + 1):
+        beats[f"turn_{k}"] = t0 + 1000.0 * k
+        frames.append([t0 + 1000.0 * k + 150.0, window(f"turn{k}", 120 if k % 2 else 230, k - 1, 0)])
+    last = t0 + 1000.0 * BEHIND_TURNS
+    shade = 120 if BEHIND_TURNS % 2 else 230
+    fill = [[last + 400.0 + 300.0 * j, j + 1] for j in range(6)]
+    for j in range(6):
+        frames.append([last + 400.0 + 300.0 * j, window(f"show{j}", shade, BEHIND_TURNS - 1, j + 1)])
+    beats["shown"] = last + 2400.0
+    backlog = [[beats["shown"], BEHIND_TURNS - 1, 2 * (BEHIND_TURNS - 1) * 3]]
+    togo = 2 * (BEHIND_TURNS - 1) * 3
+    for j in range(2 * (BEHIND_TURNS - 1)):
+        t = beats["shown"] + 400.0 + 350.0 * j
+        togo -= 3
+        backlog.append([t, (togo + 5) // 6, togo])
+        frames.append([t + 120.0, window(f"bar{j}", shade, max(0, (togo + 2) // 3), 6)])
+    beats["behind"] = beats["shown"] + 400.0 + 350.0 * (2 * BEHIND_TURNS - 2)
+    beats["back_1"] = beats["behind"] + 1500.0
+    beats["back_shown_1"] = beats["back_1"] + 350.0 + (raw_ms or 0.0)
+    if raw_ms:
+        frames.append([beats["back_1"] + 250.0, window("back_raw", 200, 0, 0)])
+    frames.append([beats["back_1"] + 250.0 + (raw_ms or 0.0), window("back", 200, 0, 6)])
+    end = beats["back_shown_1"] + 2000.0
+    kept = []  # (the picture before again where none came for 200 ms)
+    for (t, name), (t_next, _next) in zip(frames, frames[1:] + [[end, ""]]):
+        kept.append([t, name])
+        kept += [[t + 200.0 * j, name] for j in range(1, math.ceil((t_next - t) / 200.0))]
+    meta: dict[str, Any] = {
+        "intro_format": iv.FORMAT, "made_up": True, "client": list(size), "page": list(page),
+        "scenes": [{"id": BEHIND_SCENE, "t0": t0, "t1": end, "failed": "", "fast": []}],
+        "beats": {BEHIND_SCENE: beats}, "regions": [], "pointer": [], "panes": [], "foot": [],
+        "cuts": [{"t": beats["shown"], "what": "page", "box": list(page), "scene": BEHIND_SCENE},
+                 {"t": beats["shown"], "what": "side", "box": list(side), "scene": BEHIND_SCENE}],
+        "frames": kept, "fill": fill, "backlog": backlog}
+    return WindowClips(iv.MemorySource(meta, images))
+
+
+# ---------------------------------------------------------------------------------------------------- the recorders
+# Every recording is a run of the stand-in viewer with the engine TASlation starts (`intro_video.record` with a plan
+# of this tool's, `intro_video.RecordPlan`): the stand-in's window on its monitor, its pages turned by the stand-in
+# itself (its script's holds let go by the scenes), TASlation's see-through layer and panes over it; the frames are
+# copies of the screen in the stand-in's client area, kept only after the intro tool's checks (no window of another
+# program on it, the foreground never taken), and the tool's pointer, clicks and drags are its own drawing and
+# messages POSTED to TASlation's own windows - never the system's pointer or keyboard. What the scenes note is
+# numbers and ids only (`intro_video.check_no_text`).
+RECORD_FPS = 12.0  # the recorders' copies of the screen a second
+SPEED_TURNS = 1  # the speed recording's turns (at the stand-in's size a screen shows two pages)
+SPEED_REST_S = 2.0  # before each turn of the speed recording and after its last page, the window at rest
+FONT_CHOICES = ("Georgia", "Times New Roman", "Comic Sans MS")  # the font scene chooses the first one installed
+FEATURE_SCENES = ("move", "resize", "add_region", "edit", "font", "sheet", "find_replace", "reader", "original")
+FEATURE_NEEDED = ("move", "resize", "edit", "font", "original", "reader")  # a recording without one of these is not
+# kept; the others' tiles are left out of the video where their scene failed (`features_command` says which)
+BEHIND_SCRIPT = ("h1", "n", "w900", "n", "w900", "n", "h2", "p", "h3")  # three screens turned past, each on show
+# 0.9 s (a page the viewer showed for 0.8 s or more goes on in the background), held on the third; then one back
+BEHIND_DRAIN_S = 120.0  # the background recording waits so long at the most for the pages turned past to be done
+TYPE_PAUSE_S = (0.12, 0.45)  # the rewrite scene types a word at a time: after each, and after every third
+
+
+class Notes:
+    """What a recording's scenes note for the video, numbers and ids only: their moments (``beats``), the boxes of
+    dialogs' parts (``cuts``) and of regions (``regions``) in the copy's pixels, where the page is (``page``) and what
+    more a recording keeps (``extra``: the fill of the page on show, the backlog's counts, the pages' times)."""
+
+    def __init__(self) -> None:
+        self.beats: dict[str, dict[str, float]] = {}
+        self.cuts: list[dict[str, Any]] = []
+        self.regions: list[dict[str, Any]] = []
+        self.page: list[float] | None = None
+        self.extra: dict[str, Any] = {}
+        self.failed: dict[str, str] = {}
+
+    def beat(self, scene: str, name: str, t: float | None = None) -> None:
+        self.beats.setdefault(scene, {})[name] = round(now_ms() if t is None else float(t), 1)
+
+    def box(self, kind: str, scene: str, what: str, box: Sequence[float] | None) -> None:
+        if box is not None:
+            getattr(self, kind).append({"t": round(now_ms(), 1), "what": what, "scene": scene,
+                                        "box": [round(float(v), 1) for v in box]})
+
+    def meta(self) -> dict[str, Any]:
+        return {"beats": self.beats, "cuts": self.cuts, "regions": self.regions, "page": self.page,
+                "scenes_failed": dict(self.failed), **self.extra}
+
+
+class Stage:
+    """The scenes' hands on a stand-in run (*director*, *run*: `intro_video`'s): TASlation's see-through window, the
+    copy's pixels, the waits a scene can catch (`wait`: a time-out raised inside the scene), the tool's pointer and
+    its posted clicks and drags, and the latest copy kept (`last`)."""
+
+    def __init__(self, director: Any, run: Any, notes: Notes) -> None:
+        self.iv = intro_tool()
+        self.director, self.run, self.notes, self.app = director, run, notes, director.app
+        self.last: tuple[float, Any] | None = None
+        self.name_seen: tuple[tuple[str, str], tuple[int, ...]] | None = None  # (`find_name` at the start; memory)
+        keep = run.keep
+
+        def kept(t: float, copy: Any, point: Any, area: Any, over: Any, started: float) -> None:
+            keep(t, copy, point, area, over, started)
+            self.last = (t, copy)
+
+        run.keep = kept
+
+    def over(self) -> Any:
+        o = self.run.watch.over() if self.run.watch is not None else None
+        if o is None:
+            raise self.iv.SceneFailed("the see-through window is gone")
+        return o
+
+    def wait(self, until: Callable[[], bool], limit: float, what: str) -> Iterator[Any]:
+        """A wait the scene's own try can catch: ticks until *until*, SceneFailed after *limit* seconds."""
+        end = time.monotonic() + float(limit)
+        while not until():
+            if time.monotonic() > end:
+                raise self.iv.SceneFailed(f"timed out: {what}")
+            yield self.iv.TICK_S
+
+    def first_page(self) -> Iterator[Any]:
+        iv = self.iv
+
+        def ready() -> bool:
+            o = self.run.watch.over() if self.run.watch is not None else None
+            return o is not None and iv.held(self.director, 1) and iv.page_done(self.director, o)
+
+        yield from self.wait(ready, iv.FIRST_PAGE_S, "the first page translated")
+
+    def copy_xy(self) -> tuple[int, int]:
+        """Where the copy's top left is on the screen."""
+        from taslation.capture import windows
+
+        cx, cy, _cw, _ch = windows._client_box(self.run.watch.hwnd)
+        return cx + self.iv.EDGE, cy
+
+    def copy_size(self) -> tuple[int, int]:
+        from taslation.capture import windows
+
+        _cx, _cy, cw, ch = windows._client_box(self.run.watch.hwnd)
+        return cw - 2 * self.iv.EDGE, ch - self.iv.EDGE
+
+    def origin(self) -> tuple[int, int]:
+        """Where the lettering's page area's top left is on the screen."""
+        look = getattr(self.over(), "_last_look", None)
+        if look is None:
+            raise self.iv.SceneFailed("the see-through window has not looked at the viewer")
+        return int(look[5][0]), int(look[5][1])
+
+    def screen(self, point: Sequence[float]) -> tuple[int, int]:
+        """A point of the page area on the screen."""
+        ox, oy = self.origin()
+        return int(ox + point[0]), int(oy + point[1])
+
+    def page_to_copy(self, box: Sequence[float]) -> tuple[float, float, float, float]:
+        (ox, oy), (cx, cy) = self.origin(), self.copy_xy()
+        return (ox + box[0] - cx, oy + box[1] - cy, ox + box[2] - cx, oy + box[3] - cy)
+
+    def screen_to_copy(self, box: Sequence[float] | None) -> tuple[float, float, float, float] | None:
+        if box is None:
+            return None
+        cx, cy = self.copy_xy()
+        return (box[0] - cx, box[1] - cy, box[2] - cx, box[3] - cy)
+
+    def widget_copy(self, widget: Any) -> tuple[float, float, float, float] | None:
+        return self.screen_to_copy(self.iv.widget_box(widget))
+
+    def viewer_frame(self) -> Image.Image:
+        """The stand-in's own picture of its client area (no layer over it), cut as the copies are."""
+        frame = self.run.watch._viewer_frame()
+        if frame is None:
+            raise self.iv.SceneFailed("no frame of the viewer")
+        w, h = self.copy_size()
+        return Image.fromarray(np.ascontiguousarray(frame[:h, self.iv.EDGE:self.iv.EDGE + w]))
+
+    def note_page(self) -> None:
+        """Where the page is (the copy's pixels): found below the rows the render cuts off (`intro_video.crop_of`:
+        the stand-in's title and band, which are not of its ground)."""
+        frame = self.viewer_frame()
+        top = max(0, int(self.run.crop_top or 0))
+        x0, y0, x1, y1 = page_box(frame.crop((0, top, frame.width, frame.height)))
+        self.notes.page = [float(x0), float(y0 + top), float(x1), float(y1 + top)]
+
+    def glide(self, point: Sequence[int], seconds: float) -> Iterator[Any]:
+        yield from self.iv.glide(self.run, (int(point[0]), int(point[1])), seconds)
+
+    def park(self) -> tuple[int, int]:
+        """A point beside the page (the viewer's ground, above the left pane) for the pointer to rest at."""
+        left = self.over().pane_shown("left")
+        if left is None:
+            x, y = self.copy_xy()
+            return x + 30, y + 30
+        return (left[0] + left[2]) // 2, max(left[1] - 24, 0)
+
+    def drag_point(self, start: Sequence[int], by: Sequence[int], seconds: float = 0.8,
+                   box: Sequence[int] | None = None, how: str = "draw") -> Iterator[Any]:
+        """A press at *start* (page-area px), the moves by *by* and the release, POSTED to the lettering's own window,
+        the tool's pointer following (pressed). What the drag sweeps is told to the copies' check
+        (``run.drag_box``: Edit draws the box and its number plate where they are going, which the stand-in's frame
+        does not hold - `drag_sweep`): *box* moved ("move"), grown from its lower right corner ("corner"), or the
+        rectangle drawn from *start* ("draw"). The press is taken as one made while the viewer is the window in
+        front, as a reader's is: the stand-in's window never has the foreground in a recording (it opens without
+        taking it, and `intro_video.ForegroundGuard` refuses what would give it), so `SeeThrough._wake_viewer` would
+        take every press as the way back to the book - one on the empty ground then does nothing else ("woke_only"),
+        and no rectangle is drawn. The sweep stays noted until the scene puts it away (once the page has it)."""
+        import standin_seethrough as ss
+
+        iv, run, o = self.iv, self.run, self.over()
+        ox, oy = self.origin()
+        x, y = int(start[0]), int(start[1])
+        o._edit_held = lambda: None  # (a posted press holds no button of the system's: not given up for that)
+        o._wake_viewer = lambda why: False  # (no foreground to hand on: see above)
+        run.watch.fake_point = (ox + x, oy + y)
+        run.down = True
+        iv.post(o.hwnd, ss.WM_LBUTTONDOWN, ss.MK_LBUTTON, x, y)
+        yield 0.12
+        n = max(2, round(seconds / iv.TICK_S))
+        for k in range(1, n + 1):
+            u = iv.ease(k / n)
+            dx, dy = round(by[0] * u), round(by[1] * u)
+            run.drag_box = drag_sweep(how, (x, y), box, (dx, dy))
+            iv.post(o.hwnd, ss.WM_MOUSEMOVE, ss.MK_LBUTTON, x + dx, y + dy)
+            run.watch.fake_point = (ox + x + dx, oy + y + dy)
+            yield iv.TICK_S
+        iv.post(o.hwnd, ss.WM_LBUTTONUP, 0, x + int(by[0]), y + int(by[1]))
+        run.down = False
+        yield iv.TICK_S
+
+    def click_widget(self, widget: Any, seconds: float = 0.5, invoke: Callable[[], Any] | None = None
+                     ) -> Iterator[Any]:
+        """The tool's pointer glided to a widget of TASlation's own, drawn pressed, and the widget's own action
+        called (*invoke*, else its ``invoke``): no click of the system's."""
+        box = self.iv.widget_box(widget)
+        if box is None:
+            raise self.iv.SceneFailed("a widget the scene needs is gone")
+        yield from self.glide(self.iv.middle(box), seconds)
+        self.run.down = True
+        yield 0.12
+        (invoke or widget.invoke)()
+        self.run.down = False
+        yield self.iv.TICK_S
+
+    def settled(self) -> bool:
+        return self.iv.edit_settled(self.director, self.over())
+
+    def boxes(self) -> list[tuple[int, int, int, int]]:
+        marks = getattr(self.over(), "_marks_live", None)
+        return [tuple(int(v) for v in b) for b in (marks.boxes if marks is not None else ())]  # type: ignore[misc]
+
+    def select(self, index: int, box: Sequence[int]) -> Iterator[Any]:
+        """A click on Edit's box *box*: selected, its corner handles on it."""
+        iv = self.iv
+        inside = iv.middle(box)
+        yield from self.glide(self.screen(inside), 0.7)
+        yield 0.2
+        yield from iv.click_at(self.run, self.over(), inside)
+        yield from self.wait(lambda: iv.selected(self.app, self.over(), index, box), 10.0, "the box selected")
+        yield 0.5
+
+    def lettered_after(self, before: int | None) -> Callable[[], bool]:
+        """Whether the page on show was lettered again (a finished set of another serial than *before*) and is at
+        rest, editing."""
+        iv = self.iv
+
+        def done() -> bool:
+            chosen = iv.final_set(self.over())
+            return chosen is not None and chosen.serial != before and self.settled()
+
+        return done
+
+    def serial(self) -> int | None:
+        chosen = self.iv.final_set(self.over())
+        return chosen.serial if chosen is not None else None
+
+    def regions(self) -> list[Any]:
+        """The translated regions of the page on show, in reading order (memory only)."""
+        result = getattr(self.app, "last_result", None)
+        found = [r for r in (getattr(result, "regions", None) or ()) if getattr(r, "status", "") == "translated"
+                 and (getattr(r, "translated_text", "") or "").strip()]
+        return sorted(found, key=lambda r: getattr(r, "order", 0))
+
+    def box_of(self, region: Any) -> tuple[int, Sequence[int]] | None:
+        """Edit's box of *region* (its index and box, page-area px), or None."""
+        return self.box_at(region.bbox)
+
+    def box_at(self, bbox: Sequence[float]) -> tuple[int, Sequence[int]] | None:
+        """Edit's box within 2 px of *bbox* (a region's, page-area px): its index and box, or None."""
+        target = tuple(int(v) for v in bbox)
+        for i, b in enumerate(self.boxes()):
+            if max(abs(a - c) for a, c in zip(b, target)) <= 2:
+                return i, b
+        return None
+
+    def find_name(self) -> tuple[tuple[str, str], tuple[int, ...]] | None:
+        """The first translated region of the page on show that reads as a name (`note_name`): (term, rendering) and
+        its box, or None (memory only). The page's regions can come without their readings once it has been read again
+        (seen after the add scene: every region's reading empty, its translation there), so the feature run looks for
+        the name once at its start (``name_seen``) as well as in the sheet's scene."""
+        for r in self.regions():
+            pair = note_name(getattr(r, "source_text", "") or "", getattr(r, "translated_text", "") or "")
+            if pair is not None:
+                return pair, tuple(int(v) for v in r.bbox)
+        return None
+
+    def toplevel(self, kind: type) -> Any:
+        return next((w for w in self.app.winfo_children() if isinstance(w, kind) and w.winfo_exists()), None)
+
+    def beside_page(self, dialog: Any, region_box: Sequence[float] | None = None) -> None:
+        """*dialog* (a window of TASlation's own) moved over the stand-in's window, on the side of the page away from
+        *region_box* (page-area px), so that it is in the copies and the bubble stays in sight."""
+        with contextlib.suppress(Exception):
+            dialog.update_idletasks()
+            (cx, cy), (w, h) = self.copy_xy(), self.copy_size()
+            dw, dh = dialog.winfo_width(), dialog.winfo_height()
+            right = region_box is not None and self.screen(region_box)[0] < cx + w // 2
+            x = cx + w - dw - 24 if right else cx + 24
+            dialog.geometry(f"+{int(x)}+{int(cy + max(8, (h - dh) // 3))}")
+
+
+def name_ends(text: str) -> str:
+    """*text* without the punctuation and symbols before and after it (`note_name`)."""
+    import unicodedata
+
+    def mark(c: str) -> bool:
+        return unicodedata.category(c)[0] in "PSZ" and c != "ー"
+
+    start, end = 0, len(text)
+    while start < end and mark(text[start]):
+        start += 1
+    while end > start and mark(text[end - 1]):
+        end -= 1
+    return text[start:end]
+
+
+def name_shape(region: Any) -> str:
+    """Why a region with a short reading or translation is no name (`note_name`), in letters and numbers only - never
+    a character of the page's - for a scene's failure: the reading's length, "k" where it is all kanji or katakana
+    (else "x"), the translation's words, "c" where each is a capitalised word (else "x"), "s" plus its status where
+    that is not "translated"; "" for a region with a longer reading and translation."""
+    term = name_ends("".join((getattr(region, "source_text", "") or "").split()))
+    words = (getattr(region, "translated_text", "") or "").strip().rstrip(".,;:!?…").split()
+    if len(term) > 6 and len(words) > 3:
+        return ""
+    kanji = term and all(0x4E00 <= ord(c) <= 0x9FFF or 0x30A1 <= ord(c) <= 0x30FA or c == "ー" for c in term)
+    caps = words and all(w[:1].isupper() and all(p.isalpha() for p in re.split(r"[-']", w)) for w in words)
+    status = str(getattr(region, "status", ""))
+    return (f"{len(term)}{'k' if kanji else 'x'}{len(words)}{'c' if caps else 'x'}"
+            + ("" if status == "translated" else "s" + "".join(c for c in status if c.isalnum())[:12]))
+
+
+def note_name(source: str, translated: str) -> tuple[str, str] | None:
+    """(term, rendering) where a region reads as a name: two to six kanji or katakana in its Japanese (what stands
+    before or after them - brackets, a stop, a comma of either width - left out), one to three capitalised words in
+    its translation (the stop or comma after it left out - a name the speaker goes on from is translated with a
+    comma -, a word's parts joined by a hyphen or an apostrophe each a word); else None (memory only)."""
+    term = name_ends("".join(source.split()))
+    words = translated.strip().rstrip(".,;:!?…").split()
+    if not (2 <= len(term) <= 6 and all(0x4E00 <= ord(c) <= 0x9FFF or 0x30A1 <= ord(c) <= 0x30FA or c == "ー"
+                                        for c in term)):
+        return None
+    if not (1 <= len(words) <= 3 and all(w[:1].isupper() and all(p.isalpha() for p in re.split(r"[-']", w))
+                                         for w in words)):
+        return None
+    return term, " ".join(words)
+
+
+def feature_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The feature run's scenes (`FEATURE_SCENES`) on the first page, editing: a box put back onto its bubble, one
+    resized, one dropped
+    and drawn again on the empty ground, one rewritten in the region editor, one given bold, italic and a font, a name
+    of the page put in the series sheet, a word found and replaced, the original under the pointer in Reader mode."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        stage = Stage(director, run, notes)
+        iv, app = stage.iv, stage.app
+        yield from stage.first_page()
+        yield from stage.wait(lambda: iv.edit_ready(director, stage.over()), iv.PAGE_S, "editing, the page's boxes")
+        yield 1.0
+        run.crop_top = iv.crop_of(director)
+        o = stage.over()
+        if o.pane_shown("left") is None or o.pane_shown("right") is None:
+            raise iv.SceneFailed("a side pane has no room beside the page")
+        run.watch.fake_point = stage.park()
+        run.on.set()
+        yield 0.6
+        stage.note_page()
+        stage.name_seen = stage.find_name()
+        notes.beat("page", "lettered")
+        acts = {"move": act_move, "resize": act_resize, "add_region": act_add, "edit": act_rewrite,
+                "font": act_font, "sheet": act_sheet, "find_replace": act_find, "original": act_original,
+                "reader": act_reader}
+        for scene in FEATURE_SCENES:
+            run.begin(scene)
+            try:
+                yield from acts[scene](stage, scene)
+            except iv.SceneFailed as e:
+                if scene in FEATURE_NEEDED:
+                    raise
+                entry = next(s for s in reversed(run.scenes) if s["id"] == scene)
+                entry["failed"] = str(e)[:iv.LONGEST_VALUE]
+                notes.failed[scene] = str(e)[:iv.LONGEST_VALUE]
+                yield from settle_after_failure(stage)
+            run.end(scene)
+            yield 0.4
+        run.on.clear()
+        run.watch.fake_point = None
+        yield 0.2
+
+    return program
+
+
+def settle_after_failure(stage: Stage) -> Iterator[Any]:
+    """After an optional scene that failed: TASlation's dialogs it opened closed (its own windows), the page at rest."""
+    from taslation.ui.dialogs.find_replace import FindReplaceDialog
+    from taslation.ui.dialogs.glossary import GlossaryDialog
+
+    stage.run.drag_box = None  # (a drag's sweep the scene left noted)
+    for kind in (GlossaryDialog, FindReplaceDialog):
+        dialog = stage.toplevel(kind)
+        if dialog is not None:
+            with contextlib.suppress(Exception):
+                dialog.destroy()
+    editor = getattr(stage.app, "_editor", None)
+    if editor is not None:
+        with contextlib.suppress(Exception):
+            if editor.winfo_exists():
+                editor.destroy()
+    with contextlib.suppress(Exception):
+        yield from stage.wait(stage.settled, 30.0, "the page at rest")
+    yield 0.5
+
+
+def pick_box(stage: Stage, skip: Sequence[int] = ()) -> tuple[int, tuple[int, int, int, int]]:
+    """A box the scenes can take (`intro_video.drag_box_pick`'s rules), another than those at *skip* where there is."""
+    iv = stage.iv
+    o = stage.over()
+    picked = iv.drag_box_pick(o)
+    if picked is None:
+        raise iv.SceneFailed("no box the scene can take")
+    if picked[0] not in skip:
+        return picked
+    panes = [b for b in (o.pane_shown(s) for s in ("left", "right")) if b is not None]
+    origin = stage.origin()
+    least = 40
+    best = None
+    for i, b in enumerate(stage.boxes()):
+        if i in skip or i in o._left_out or b[2] - b[0] < least or b[3] - b[1] < least:
+            continue
+        cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+        if any(p[0] <= origin[0] + cx < p[2] and p[1] <= origin[1] + cy < p[3] for p in panes):
+            continue
+        area = (b[2] - b[0]) * (b[3] - b[1])
+        if best is None or area > best[0]:
+            best = (area, i, b)
+    if best is None:
+        return picked
+    return best[1], best[2]
+
+
+def act_move(stage: Stage, scene: str) -> Iterator[Any]:
+    """A box put right: first dragged off its bubble by its middle (the region read and lettered there, part of its
+    words lost - the scene's start, which the tile does not show), then dragged back onto it by its middle, the
+    bubble lettered again with its own line - as a box found a little off its bubble is put right. The page is as it
+    was for the scenes after it."""
+    from taslation import seethrough as st
+
+    iv = stage.iv
+    index, box = pick_box(stage)
+    yield from stage.select(index, box)
+    dpi = getattr(stage.over(), "_dpi", st.BASE_DPI)
+    by = (st.scaled(iv.DRAG[0], dpi), st.scaled(iv.DRAG[1], dpi))
+    off = (box[0] + by[0], box[1] + by[1], box[2] + by[0], box[3] + by[1])
+    before = stage.serial()
+    yield from stage.drag_point(iv.middle(box), by, box=box, how="move")
+    yield from stage.wait(lambda: iv.box_near(stage.over(), off, 4) is not None and stage.lettered_after(before)(),
+                          iv.PAGE_S, "the box off its bubble, lettered there")
+    stage.run.drag_box = None
+    off = iv.box_near(stage.over(), off, 4) or off
+    yield 1.0
+    yield from stage.glide(stage.screen(iv.middle(off)), 0.5)
+    yield 0.3
+    stage.notes.box("regions", scene, "moving", stage.page_to_copy(off))
+    before = stage.serial()
+    stage.notes.beat(scene, "handle")
+    back = (box[0] - off[0], box[1] - off[1])
+    yield from stage.drag_point(iv.middle(off), back, box=off, how="move")
+    yield from stage.glide(stage.screen(beside(stage, box)), 0.4)  # (off the bubble: its lettering in sight)
+    yield from stage.wait(lambda: iv.box_near(stage.over(), box, 4) is not None and stage.lettered_after(before)(),
+                          iv.PAGE_S, "the box back on its bubble, lettered again")
+    stage.notes.beat(scene, "done")
+    stage.notes.box("regions", scene, "moved", stage.page_to_copy(iv.box_near(stage.over(), box, 4) or box))
+    stage.run.drag_box = None
+    yield 1.2
+    found = iv.index_near(stage.over(), box, 4)
+    stage.notes.extra["moved_index"] = int(found if found is not None else index)
+
+
+def beside(stage: Stage, box: Sequence[int], gap: int = 36) -> tuple[int, int]:
+    """A point *gap* px beside *box* (page-area px) - right of it, else left, below, above - on the page area and in
+    no box of Edit's, for the pointer to go to once a drag is let go: the bubble under the pointer shows its original
+    (`act_original`), so a pointer left on the box would hide the lettering the scene shows. The box's right side
+    where every side is taken."""
+    w, h = stage.over()._last_look[6]
+    boxes = stage.boxes()
+    cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    for x, y in ((box[2] + gap, cy), (box[0] - gap, cy), (cx, box[3] + gap), (cx, box[1] - gap)):
+        if 0 <= x < w and 0 <= y < h and not any(b[0] - 4 <= x <= b[2] + 4 and b[1] - 4 <= y <= b[3] + 4
+                                                     for b in boxes):
+            return int(x), int(y)
+    return int(min(w - 1, box[2] + gap)), int(cy)
+
+
+def act_resize(stage: Stage, scene: str) -> Iterator[Any]:
+    """The lower right corner of a box dragged out; the region read again and lettered."""
+    from taslation import seethrough as st
+
+    iv = stage.iv
+    index, box = pick_box(stage)
+    if not iv.selected(stage.app, stage.over(), index, box):
+        yield from stage.select(index, box)
+    stage.notes.box("regions", scene, "resizing", stage.page_to_copy(box))
+    dpi = getattr(stage.over(), "_dpi", st.BASE_DPI)
+    by = (st.scaled(26, dpi), st.scaled(18, dpi))
+    corner = (box[2] - 1, box[3] - 1)
+    marks = stage.over()._marks_live
+    reach = st.scaled(st.GRIP_PX, dpi)
+    if st.edit_grip(marks, corner, reach, stage.over()._left_out) != (index, "se"):
+        raise iv.SceneFailed("no corner handle the scene can take")
+    yield from stage.glide(stage.screen(corner), 0.6)
+    yield 0.2
+    before = stage.serial()
+    stage.notes.beat(scene, "handle")
+    yield from stage.drag_point(corner, by, box=box, how="corner")
+    grown_box = (box[0], box[1], box[2] + by[0], box[3] + by[1])
+    yield from stage.glide(stage.screen(beside(stage, grown_box)), 0.4)  # (off the bubble: its lettering in sight)
+    yield from stage.wait(lambda: iv.box_near(stage.over(), grown_box, 6) is not None
+                          and stage.lettered_after(before)(), iv.PAGE_S, "the box resized, lettered again")
+    stage.run.drag_box = None
+    stage.notes.beat(scene, "done")
+    stage.notes.box("regions", scene, "resized", stage.page_to_copy(iv.box_near(stage.over(), grown_box, 6)
+                                                                     or grown_box))
+    yield 1.2
+
+
+def drag_sweep(how: str, start: Sequence[int], box: Sequence[int] | None, by: Sequence[int]
+               ) -> tuple[int, int, int, int]:
+    """What a drag has swept so far (page-area px; `Stage.drag_point`): *box* and where it is moved to by *by*
+    ("move"), *box* and itself grown by *by* from its lower right corner ("corner"), or the rectangle from *start* to
+    *start* moved by *by* ("draw", and wherever *box* is None)."""
+    dx, dy = int(by[0]), int(by[1])
+    if box is None or how == "draw":
+        x, y = int(start[0]), int(start[1])
+        return min(x, x + dx), min(y, y + dy), max(x, x + dx), max(y, y + dy)
+    x0, y0, x1, y1 = (int(v) for v in box)
+    if how == "move":
+        return min(x0, x0 + dx), min(y0, y0 + dy), max(x1, x1 + dx), max(y1, y1 + dy)
+    if how == "corner":
+        return x0, y0, max(x1, x1 + dx), max(y1, y1 + dy)
+    raise ValueError(f"no such drag: {how}")
+
+
+def free_corner(stage: Stage, box: Sequence[int], pad: int) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """A rectangle round *box* (page-area px) *pad* wider, from a corner on the empty ground (`seethrough.edit_grip`
+    takes nothing there) to the corner across; None where every corner takes something."""
+    from taslation import seethrough as st
+
+    o = stage.over()
+    marks = o._marks_live
+    reach = st.scaled(st.GRIP_PX, getattr(o, "_dpi", st.BASE_DPI)) + 4
+    x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
+    w, h = o._last_look[6]
+    for start, end in (((x0, y0), (x1, y1)), ((x1, y1), (x0, y0)), ((x1, y0), (x0, y1)), ((x0, y1), (x1, y0))):
+        if not (0 <= start[0] < w and 0 <= start[1] < h and 0 <= end[0] < w and 0 <= end[1] < h):
+            continue
+        near = [(start[0] + dx, start[1] + dy) for dx in (-reach, 0, reach) for dy in (-reach, 0, reach)]
+        if all(st.edit_grip(marks, p, 1, o._left_out) is None for p in near):
+            return (int(start[0]), int(start[1])), (int(end[0]), int(end[1]))
+    return None
+
+
+def act_add(stage: Stage, scene: str) -> Iterator[Any]:
+    """A box selected and dropped (Delete's action, the app's own), then a rectangle drawn round where it was on the
+    empty ground: the region read, translated and lettered."""
+    iv = stage.iv
+    used = [int(stage.notes.extra.get("moved_index", -1))]
+    index, box = pick_box(stage, used)
+    yield from stage.select(index, box)
+    yield 0.3
+    count = len(stage.boxes())
+    stage.app._drop_chosen()
+    yield from stage.wait(lambda: len(stage.boxes()) == count - 1 and stage.settled(), iv.PAGE_S, "the box dropped")
+    stage.notes.beat(scene, "dropped")
+    yield 1.0
+    corners = free_corner(stage, box, 8)
+    if corners is None:
+        raise iv.SceneFailed("no free corner to draw the rectangle from")
+    start, end = corners
+    yield from stage.glide(stage.screen(start), 0.6)
+    yield 0.2
+    before = stage.serial()
+    stage.notes.beat(scene, "drawing")
+    yield from stage.drag_point(start, (end[0] - start[0], end[1] - start[1]), 1.0)
+    stage.notes.beat(scene, "drawn")
+    drawn = (min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1]))
+    stage.notes.box("regions", scene, "added", stage.page_to_copy(drawn))
+    yield from stage.glide(stage.screen(beside(stage, drawn)), 0.4)  # (off the bubble: its lettering in sight)
+    yield from stage.wait(lambda: len(stage.boxes()) >= count and stage.lettered_after(before)(), iv.PAGE_S,
+                          "the new region read and lettered")
+    stage.run.drag_box = None
+    stage.notes.beat(scene, "done")
+    yield 1.5
+
+
+def open_editor(stage: Stage, index: int, box: Sequence[int]) -> Iterator[Any]:
+    """The region editor opened on Edit's box with a double click (posted), beside its region; the editor."""
+    iv = stage.iv
+    inside = iv.middle(box)
+    yield from stage.glide(stage.screen(inside), 0.7)
+    yield 0.3
+    rest = iv.double_click_s() + 0.2  # (no double click with a click before it)
+    yield rest
+    yield from iv.double_click_at(stage.run, stage.over(), inside)
+    yield from stage.wait(lambda: getattr(stage.app, "_editor", None) is not None
+                          and stage.app._editor.winfo_exists() and stage.run.watch._editor_window() != 0, 20.0,
+                          "the region editor")
+    editor = stage.app._editor
+    yield 0.8
+    return editor
+
+
+def close_editor(stage: Stage, editor: Any, scene: str, before: int | None) -> Iterator[Any]:
+    iv = stage.iv
+    yield from stage.click_widget(editor.save_btn, 0.6)
+    yield from stage.wait(lambda: not editor.winfo_exists() and stage.run.watch._editor_window() == 0, 10.0,
+                          "the region editor closed")
+    yield from stage.wait(stage.lettered_after(before), iv.PAGE_S, "the page lettered")
+    stage.notes.beat(scene, "done")
+    yield from stage.glide(stage.park(), 0.6)
+    yield 1.0
+
+
+def act_rewrite(stage: Stage, scene: str) -> Iterator[Any]:
+    """The region editor on a bubble: its text selected and typed again a word at a time (the model's own words), the
+    bubble following on the page; saved."""
+    iv = stage.iv
+    index, box = pick_box(stage)
+    stage.notes.box("regions", scene, "edited", stage.page_to_copy(box))
+    before = stage.serial()
+    editor = yield from open_editor(stage, index, box)
+    stage.notes.beat(scene, "opened")
+    stage.notes.box("cuts", scene, "editor", stage.widget_copy(editor))
+    stage.notes.box("cuts", scene, "text", stage.widget_copy(editor.text))
+    new = " ".join(editor.text.get("1.0", "end-1c").split())  # (memory only)
+    if not new:
+        raise iv.SceneFailed("the region has no translation to type")
+    box_t = iv.widget_box(editor.text)
+    yield from stage.glide(iv.middle(box_t) if box_t else stage.park(), 0.5)
+    editor.text.tag_add("sel", "1.0", "end-1c")
+    stage.notes.beat(scene, "selected")
+    yield 0.6
+    editor.text.delete("1.0", "end")
+    stage.notes.beat(scene, "typing")
+    words = new.split(" ")
+    for i, word in enumerate(words):
+        editor.text.insert("end", word if i == len(words) - 1 else word + " ")
+        yield TYPE_PAUSE_S[1] if i % 3 == 2 else TYPE_PAUSE_S[0]
+    stage.notes.beat(scene, "typed")
+    yield 1.2
+    stage.notes.beat(scene, "followed")
+    yield from close_editor(stage, editor, scene, before)
+
+
+def act_font(stage: Stage, scene: str) -> Iterator[Any]:
+    """The region editor on a bubble, its formatting bar unfolded: Bold and Italic ticked and another installed
+    family chosen as the Font, the page following each; saved."""
+    import tkinter.font as tkfont
+
+    iv = stage.iv
+    index, box = pick_box(stage)
+    stage.notes.box("regions", scene, "styled", stage.page_to_copy(box))
+    before = stage.serial()
+    editor = yield from open_editor(stage, index, box)
+    if not editor.bar.winfo_ismapped():
+        yield from stage.click_widget(editor.format_btn, 0.5)
+        yield 0.8
+    stage.notes.beat(scene, "opened")
+    stage.notes.box("cuts", scene, "editor", stage.widget_copy(editor))
+    for name in ("bold", "italic"):
+        widget = editor.face_boxes[name]
+        stage.notes.box("cuts", scene, name, stage.widget_copy(widget))
+        yield from stage.click_widget(widget, 0.5)
+        stage.notes.beat(scene, name)
+        yield 1.0
+    families = set(tkfont.families(stage.app))
+    family = next((f for f in FONT_CHOICES if f in families), None)
+    if family is None:
+        raise iv.SceneFailed("none of the fonts to choose is installed")
+    stage.notes.box("cuts", scene, "font", stage.widget_copy(editor.font_box))
+    yield from stage.click_widget(editor.font_box, 0.5, lambda: editor.font_var.set(family))
+    stage.notes.beat(scene, "font")
+    yield 1.6
+    stage.notes.beat(scene, "followed")
+    yield from close_editor(stage, editor, scene, before)
+
+
+def act_sheet(stage: Stage, scene: str) -> Iterator[Any]:
+    """The series sheet (Review > Series dictionary..., the app's own action) beside the page: a name the page holds
+    and its rendering typed in a character at a time and added; the bubble that carries it ringed."""
+    from taslation.ui.dialogs.glossary import GlossaryDialog
+
+    iv = stage.iv
+    seen = stage.find_name() or stage.name_seen
+    if seen is None:
+        regions = stage.regions()
+        shapes = sorted((s for s in (name_shape(r) for r in regions) if s), key=lambda s: "k" not in s)
+        raise iv.SceneFailed(f"no name on the page ({len(regions)} regions; {' '.join(shapes)})")
+    pair, bbox = seen
+    found = stage.box_at(bbox)
+    if found is None:
+        raise iv.SceneFailed("no box for the name's region")
+    stage.app.open_glossary()
+    yield from stage.wait(lambda: stage.toplevel(GlossaryDialog) is not None, 10.0, "the series sheet")
+    dialog = stage.toplevel(GlossaryDialog)
+    stage.beside_page(dialog, found[1])
+    yield 1.0
+    stage.notes.beat(scene, "opened")
+    stage.notes.box("cuts", scene, "dialog", stage.widget_copy(dialog))
+    entries = [w for w in walk(dialog) if w.winfo_class() == "TEntry"]
+    if len(entries) < 2:
+        raise iv.SceneFailed("the sheet has no term and rendering fields")
+    stage.notes.box("cuts", scene, "term_entry", stage.widget_copy(entries[0]))
+    stage.notes.box("cuts", scene, "rendering_entry", stage.widget_copy(entries[1]))
+    stage.notes.beat(scene, "typing")
+    for var, text, entry in ((dialog.term_var, pair[0], entries[0]), (dialog.rend_var, pair[1], entries[1])):
+        box = iv.widget_box(entry)
+        if box is not None:
+            yield from stage.glide(iv.middle(box), 0.5)
+        for i in range(1, len(text) + 1):
+            var.set(text[:i])
+            yield 0.06
+        yield 0.3
+    stage.notes.beat(scene, "typed")
+    add = find_button(dialog, _("Add / update"))
+    if add is None:
+        raise iv.SceneFailed("no button to add the term")
+    yield from stage.click_widget(add, 0.5)
+    stage.notes.beat(scene, "added")
+    yield 1.0
+    with contextlib.suppress(Exception):
+        dialog.destroy()
+    yield from stage.wait(lambda: stage.toplevel(GlossaryDialog) is None, 5.0, "the series sheet closed")
+    yield from stage.wait(stage.settled, iv.PAGE_S, "the page at rest")
+    stage.notes.beat(scene, "done")
+    stage.notes.box("regions", scene, "named", stage.page_to_copy(found[1]))
+    stage.notes.extra["name_found"] = True
+    stage._name = pair  # type: ignore[attr-defined]  (memory only, for the find scene)
+    yield from stage.glide(stage.park(), 0.6)
+    yield 1.0
+
+
+def act_find(stage: Stage, scene: str) -> Iterator[Any]:
+    """Find and replace (Edit > Find and replace..., the app's own action) beside the page: a word of a bubble's
+    translation looked for and the same word in capitals put in its place in that bubble alone (its row selected,
+    Replace selected); the bubble lettered again."""
+    from taslation.ui.dialogs.find_replace import FindReplaceDialog
+
+    iv = stage.iv
+    pick = None
+    for r in stage.regions():
+        words = [w.strip(".,!?…\"'") for w in (getattr(r, "translated_text", "") or "").split()]
+        word = next((w for w in words if len(w) >= 4 and w.isalpha() and not w.isupper()), None)
+        if word is not None and stage.box_of(r) is not None:
+            pick = (r, word)
+            break
+    if pick is None:
+        raise iv.SceneFailed("no word to find")
+    region, word = pick
+    found = stage.box_of(region)
+    assert found is not None
+    stage.notes.box("regions", scene, "replacing", stage.page_to_copy(found[1]))
+    before = stage.serial()
+    stage.app.open_find_replace()
+    yield from stage.wait(lambda: stage.toplevel(FindReplaceDialog) is not None, 10.0, "find and replace")
+    dialog = stage.toplevel(FindReplaceDialog)
+    stage.beside_page(dialog, found[1])
+    yield 1.0
+    stage.notes.beat(scene, "opened")
+    stage.notes.box("cuts", scene, "dialog", stage.widget_copy(dialog))
+    stage.notes.box("cuts", scene, "find", stage.widget_copy(dialog.find_entry))
+    stage.notes.box("cuts", scene, "replace", stage.widget_copy(dialog.replace_entry))
+    for entry, var, text in ((dialog.find_entry, dialog.find_var, word), (dialog.replace_entry, dialog.replace_var,
+                                                                          word.upper())):
+        box = iv.widget_box(entry)
+        if box is not None:
+            yield from stage.glide(iv.middle(box), 0.5)
+        for i in range(1, len(text) + 1):
+            var.set(text[:i])
+            yield 0.06
+        yield 0.3
+    stage.notes.beat(scene, "typed")
+    yield from stage.wait(lambda: bool(dialog.hits), 10.0, "the matches listed")
+    yield 0.4
+    wanted = " ".join((getattr(region, "translated_text", "") or "").split())
+    row = next((i for i, h in enumerate(dialog.hits[:len(dialog.rows)]) if " ".join(h.text.split()) == wanted), None)
+    if row is None:
+        raise iv.SceneFailed("the bubble's match is not listed")
+    dialog.tree.see(str(row))
+    yield 0.2
+    dialog.tree.selection_set(str(row))
+    stage.notes.beat(scene, "selected")
+    yield 0.5
+    yield from stage.click_widget(dialog.selected_btn, 0.5)
+    stage.notes.beat(scene, "replaced")
+    yield from stage.wait(stage.lettered_after(before), iv.PAGE_S, "the page lettered again")
+    stage.notes.beat(scene, "done")
+    yield 1.5
+    with contextlib.suppress(Exception):
+        dialog.destroy()
+    yield from stage.wait(lambda: stage.toplevel(FindReplaceDialog) is None, 5.0, "find and replace closed")
+    yield from stage.glide(stage.park(), 0.6)
+    yield 0.6
+
+
+def act_reader(stage: Stage, scene: str) -> Iterator[Any]:
+    """"Reader mode" checked in the left pane (a click posted to the pane): the page's boxes go."""
+    from taslation.ui import see_edit
+
+    iv, app = stage.iv, stage.app
+    at = iv.pane_point(app, stage.over(), "left", "edit")
+    if at is None:
+        raise iv.SceneFailed("no Reader mode in the left pane")
+    left = stage.over().pane_shown("left")
+    hit = dict(app._see_pane_memo["left"][1].hits).get("edit")
+    stage.notes.box("cuts", scene, "control", stage.screen_to_copy((left[0] + hit[0], left[1] + hit[1],
+                                                                    left[0] + hit[2], left[1] + hit[3])))
+    boxes = [stage.page_to_copy(b) for b in stage.boxes()]
+    page = stage.notes.page
+    if page and boxes:  # (those of the half of the page beside the left pane: the tile shows them and the control
+        # large enough to read, below the stand-in's title)
+        middle = (page[0] + page[2]) / 2
+        boxes = [b for b in boxes if (b[0] + b[2]) / 2 < middle] or boxes
+    if boxes:
+        stage.notes.box("regions", scene, "boxes", (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                                                    max(b[2] for b in boxes), max(b[3] for b in boxes)))
+    yield from stage.glide(at[0], 0.8)
+    yield 0.4
+    stage.notes.beat(scene, "clicked")
+    yield from iv.click_pane(stage.run, stage.over(), "left", at[1])
+    yield from stage.wait(lambda: not getattr(stage.over(), "_edit_takes", False) and see_edit.reader_mode(app)
+                          and stage.director.idle(), 15.0, "Reader mode")
+    stage.notes.beat(scene, "done")
+    yield 1.4
+
+
+def act_original(stage: Stage, scene: str) -> Iterator[Any]:
+    """Reader mode first (the left pane's control); the pointer rests on the biggest bubble: that bubble shows its
+    original, the right pane the original and the translation."""
+    from taslation.ui import see_edit
+
+    iv, app = stage.iv, stage.app
+    if not see_edit.reader_mode(app):
+        at = iv.pane_point(app, stage.over(), "left", "edit")
+        if at is None:
+            raise iv.SceneFailed("no Reader mode in the left pane")
+        yield from stage.glide(at[0], 0.7)
+        yield from iv.click_pane(stage.run, stage.over(), "left", at[1])
+        yield from stage.wait(lambda: not getattr(stage.over(), "_edit_takes", False) and see_edit.reader_mode(app)
+                              and stage.director.idle(), 15.0, "Reader mode")
+        yield 1.0
+    o = stage.over()
+    picked = iv.biggest_patch(o, [b for b in (o.pane_shown("left"), o.pane_shown("right")) if b is not None])
+    if picked is None:
+        raise iv.SceneFailed("no bubble lettered on the page")
+    serial, index, spot = picked
+    chosen = iv.final_set(o)
+    patch_box = chosen.patches[index].box
+    stage.notes.box("regions", scene, "hovered", stage.page_to_copy(patch_box))
+    yield from stage.glide(spot, 0.9)
+    stage.notes.beat(scene, "on")
+    yield float(getattr(o, "_hover_delay", 0.0) or 0.0) + iv.HOVER_REST_S
+    yield from stage.wait(lambda: (lambda s: s is not None and s[0] == serial and index not in s[1])(
+        stage.over().shown()) and getattr(app, "_see_right_used", "") == "bubble", 6.0,
+        "the original under the pointer")
+    stage.notes.beat(scene, "panel")
+    stage.notes.box("cuts", scene, "panel", stage.screen_to_copy(stage.over().pane_shown("right")))
+    yield 2.0
+    yield from stage.glide(stage.park(), 0.6)
+    yield 1.0
+
+
+def walk(widget: Any) -> Iterator[Any]:
+    """*widget* and every widget under it."""
+    yield widget
+    for child in widget.winfo_children():
+        yield from walk(child)
+
+
+def find_button(dialog: Any, label: str) -> Any:
+    return next((w for w in walk(dialog) if w.winfo_class() == "TButton" and str(w.cget("text")) == label), None)
+
+
+def _(text: str) -> str:
+    """A label as TASlation's dialogs show it (they are made in the session's language: English in the recordings)."""
+    try:
+        from taslation.i18n import _ as tr
+
+        return tr(text)
+    except Exception:  # noqa: BLE001 - as written
+        return text
+
+
+def layer_now(stage: Stage) -> Image.Image:
+    """TASlation's see-through layer as it is now, in the copy's pixels (RGBA): the side panes (their pixels from the
+    latest copy kept) and the patches shown, clear elsewhere."""
+    o = stage.over()
+    w, h = stage.copy_size()
+    cx, cy = stage.copy_xy()
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if stage.last is not None:
+        copy = Image.fromarray(stage.last[1])
+        for side in ("left", "right"):
+            b = o.pane_shown(side)
+            if b is not None:
+                box = (max(0, b[0] - cx), max(0, b[1] - cy), min(w, b[2] - cx), min(h, b[3] - cy))
+                if box[2] > box[0] and box[3] > box[1]:
+                    layer.paste(copy.crop(box).convert("RGBA"), box[:2])
+    shown = o.shown()
+    if shown is None:
+        return layer
+    serial, indices, origin, _size = shown
+    with o._lock:
+        sets = list(o._store.sets)
+    chosen = next((s for s in sets if s.serial == serial), None)
+    if chosen is None:
+        return layer
+    for i in indices:
+        patch = chosen.patches[i]
+        bgra = np.asarray(patch.bgra, np.float32)
+        a = bgra[..., 3:4]
+        rgb = np.where(a > 0, bgra[..., 2::-1] * 255.0 / np.maximum(a, 1.0), 0.0)
+        rgba = np.concatenate([np.clip(rgb + 0.5, 0, 255), a], axis=2).astype(np.uint8)
+        x, y = int(origin[0] + patch.box[0] - cx), int(origin[1] + patch.box[1] - cy)
+        piece = Image.fromarray(rgba, "RGBA")
+        left, top = max(0, -x), max(0, -y)
+        piece = piece.crop((left, top, min(piece.width, w - x), min(piece.height, h - y)))
+        if piece.width > 0 and piece.height > 0:
+            layer.alpha_composite(piece, (x + left, y + top))
+    return layer
+
+
+def frame_crop(stage: Stage, image: Image.Image) -> Image.Image:
+    """A picture of the viewer's frame (`PageResult.original`, `.image`: the frame the lettering's page area shows)
+    in the copy's pixels."""
+    (ox, oy), (cx, cy), (w, h) = stage.origin(), stage.copy_xy(), stage.copy_size()
+    dx, dy = cx - ox, cy - oy
+    return image.convert("RGB").crop((dx, dy, dx + w, dy + h))
+
+
+OPENING_LAYERS = 24  # the layer filling in is kept at this many moments at the most (evenly)
+
+
+def opening_program(kept: dict[str, Any], notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The opening's pictures, Reader mode: the first page translated (the viewer's picture and the layer kept), the
+    stand-in let turn, the layer as it fills in on the page turned to (each change kept), that page's viewer picture,
+    its result's regions, lines and lettered page, and the page erased as the render erased it (in a thread). Memory
+    only until `opening_record` saves the assets."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        from taslation.pipeline import erases
+
+        stage = Stage(director, run, notes)
+        iv, app = stage.iv, stage.app
+        yield from stage.first_page()
+        yield 1.5
+        run.crop_top = iv.crop_of(director)
+        kept["crop_top"] = int(run.crop_top)
+        run.on.set()
+        yield from stage.wait(lambda: stage.last is not None, 10.0, "a copy kept")
+        yield 0.6
+        run.begin("before")
+        kept["before"] = {"viewer": stage.viewer_frame(), "layer": layer_now(stage)}
+        run.end("before")
+        run.begin("turn")
+        first = iv.final_set(stage.over())
+        before = first.serial if first is not None else None
+        since = len(director.events)
+        layers: list[Image.Image] = []
+        last_shown: list[Any] = [None]
+
+        def note_layer() -> None:
+            shown = stage.over().shown()
+            key = None if shown is None else (shown[0], tuple(shown[1]))
+            if key != last_shown[0]:
+                last_shown[0] = key
+                turned = any(e.get("ev") == "draw" and e.get("why") == "next" for e in director.events[since:])
+                if turned:
+                    layers.append(layer_now(stage))
+
+        iv.release_hold(director, 1)
+        yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == "next"
+                                          for e in director.events[since:]), 10.0, "the stand-in's turn")
+        yield from stage.wait(lambda: (note_layer(), iv.page_done(director, stage.over(), before))[1], iv.PAGE_S,
+                              "the page turned to, translated")
+        yield 1.2
+        layers.append(layer_now(stage))
+        result = getattr(app, "last_result", None)
+        if result is None or not getattr(result, "regions", None):
+            raise iv.SceneFailed("no page translated to keep")
+        done = sorted(result.regions, key=lambda r: r.order)
+        (ox, oy), (cx, cy) = stage.origin(), stage.copy_xy()
+        dx, dy = ox - cx, oy - cy
+        kept["after"] = {
+            "viewer": stage.viewer_frame(), "layers": layers, "lettered": frame_crop(stage, result.image),
+            "found": [(r.text_box[0] + dx, r.text_box[1] + dy, r.text_box[2] + dx, r.text_box[3] + dy) for r in done
+                      if r.status in ("translated", "untranslated")],
+            "pairs": [(" ".join(r.source_text.split()), " ".join(r.translated_text.split())) for r in done
+                      if r.status == "translated" and r.translated_text]}
+        run.end("turn")
+        run.on.clear()
+        run.begin("erase")
+        out: dict[str, Any] = {}
+
+        def work() -> None:
+            try:
+                page = erased_page(app.pipeline, result.original, [r for r in result.regions if erases(r)])
+                out["erased"] = Image.fromarray(page)
+            except Exception as e:  # noqa: BLE001 - said by its type
+                out["error"] = type(e).__name__
+
+        yield from stage.wait(lambda: not app.busy, 120.0, "the window idle before the erase")
+        threading.Thread(target=work, name="opening-erase", daemon=True).start()
+        yield from stage.wait(lambda: bool(out), 900.0, "the page erased")
+        if "erased" not in out:
+            raise iv.SceneFailed(f"the erase failed ({out.get('error')})")
+        kept["after"]["erased"] = frame_crop(stage, out["erased"])
+        kept["after"]["erased_with"] = str(getattr(app.pipeline.settings, "art_erase", ""))
+        run.end("erase")
+        yield 0.2
+
+    return program
+
+
+def opening_assets_of(kept: dict[str, Any]) -> OpeningAssets:
+    """The opening's assets from what `opening_program` kept (the copy's pixels throughout), without the rows above the
+    stand-in's page (``crop_top``: its title and band, as the render of a recording cuts them off)."""
+    before, after = kept["before"], kept["after"]
+    top = max(0, int(kept.get("crop_top", 0) or 0))
+
+    def cut(picture: Image.Image) -> Image.Image:
+        return picture.crop((0, top, picture.width, picture.height)) if top else picture
+
+    viewer_b = cut(after["viewer"])
+    page = page_box(viewer_b)
+    found = [(x0 - page[0], y0 - top - page[1], x1 - page[0], y1 - top - page[1])
+             for x0, y0, x1, y1 in after["found"]]
+    screenshot = viewer_b.crop(page)
+    lines = lines_picture(after["pairs"], screenshot.size)
+    layers = list(after["layers"])
+    if len(layers) > OPENING_LAYERS:
+        layers = [layers[round(i * (len(layers) - 1) / (OPENING_LAYERS - 1))] for i in range(OPENING_LAYERS)]
+    layers = [cut(p) for p in layers]
+    empty = Image.new("RGBA", viewer_b.size, (0, 0, 0, 0))
+    facts = {"regions_found": len(found), "lines": len(after["pairs"]), "window_after": len(layers) + 1,
+             "page": list(page), "capture": list(viewer_b.size), "cut_above": top,
+             "erased_with": after.get("erased_with")}
+    return OpeningAssets(viewer=[cut(before["viewer"]), viewer_b], window_before=cut(before["layer"]),
+                         window_after=[empty, *layers], page_in_window=tuple(float(v) for v in page),  # type: ignore
+                         screenshot=screenshot, erased=cut(after["erased"]).crop(page), lines=lines,
+                         lettered=cut(after["lettered"]).crop(page), found=found, made_up=False, facts=facts)
+
+
+def speed_program(notes: Notes, holder: dict[str, Any], turns: int = SPEED_TURNS
+                  ) -> Callable[[Any, Any], Iterator[Any]]:
+    """The speed's turns, Reader mode, the stand-in sharp from the start: the first page translated and the window at
+    rest, then *turns* turns, each let go by the scene and its page translated, the window at rest before each and
+    after the last; the bubbles of each page counted once it is done (its result's translated regions: the layer's
+    patches are pieces of changed pixels, not bubbles)."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        stage = Stage(director, run, notes)
+        iv = stage.iv
+        holder["director"] = director
+        yield from stage.first_page()
+        yield 2.0
+        run.crop_top = iv.crop_of(director)
+        run.on.set()
+        counts: list[int] = []
+        notes.extra["bubbles"] = counts
+        run.begin("speed")
+        yield SPEED_REST_S
+        for k in range(1, turns + 1):
+            first = iv.final_set(stage.over())
+            before = first.serial if first is not None else None
+            prior = getattr(stage.app, "last_result", None)
+            since = len(director.events)
+            iv.release_hold(director, k)
+            yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == "next"
+                                              for e in director.events[since:]), 10.0, "the stand-in's turn")
+            yield from stage.wait(lambda: iv.page_done(director, stage.over(), before), iv.PAGE_S,
+                                  "the page turned to, translated")
+            yield from stage.wait(lambda: getattr(stage.app, "last_result", None) is not prior, 10.0,
+                                  "the page's result in the window")
+            counts.append(len(stage.regions()))
+            notes.beat("speed", f"done_{k}")
+            yield SPEED_REST_S
+        run.end("speed")
+        run.on.clear()
+        yield 0.2
+
+    return program
+
+
+def speed_meta(notes: Notes, holder: dict[str, Any]) -> dict[str, Any]:
+    """The speed recording's pages in the recording's own format (`Recording`: ``turns``, ``displays``, ``results``),
+    timed as the README's figures are: standin_e2e's turn rows (`standin_e2e.turn_rows`: from the stand-in's sharp
+    frame of the turn to the first picture of the page with lettering, and to the finished page), and the computer's
+    GPU."""
+    import standin_e2e as e2e
+
+    director = holder.get("director")
+    out: dict[str, Any] = {"mode": "turns", "turns": [], "displays": [], "results": [], "computer": computer_facts(),
+                           "label": "TASlation"}
+    if director is None:
+        return out
+    events = list(director.events)
+    lat = [e["recv"] - e["t"] for e in events]
+    offset = min(lat) if lat else 0.0
+    end = now_ms()
+    turns = [t for t in e2e.turns_of(events, offset, end) if t.get("why") == "next"]
+    rows = [r for r in e2e.turn_rows(turns, director.notes, end)]
+    counts = list(notes.extra.get("bubbles", []))
+    figures = []
+    for k, (turn, row) in enumerate(zip(turns, rows)):
+        sharp = turn["sharp_t"] if turn["sharp_t"] is not None else turn["soft_t"]
+        screen = [int(turn["screen"][0]), int(bool(turn["screen"][1]))]
+        first, finished = row.get("first_lettered_ms"), row.get("finished_ms")
+        bubbles = counts[k] if k < len(counts) else 0
+        out["turns"].append({"k": k + 1, "t": round(sharp, 1), "screen": screen, "sharp_t": round(sharp, 1)})
+        figures.append({"first_ms": first, "finished_ms": finished, "bubbles": bubbles, "spread": bool(screen[1])})
+        if first is None or finished is None:
+            continue
+        a, b = sharp + float(first), sharp + float(finished)
+        out["displays"].append({"t": round(a, 1), "screen": screen, "kind": "filling", "lettered": 1})
+        out["displays"].append({"t": round(b, 1), "screen": screen, "kind": "final", "lettered": max(1, bubbles)})
+        out["results"].append({"t": round(b, 1), "screen": screen, "bubbles": max(1, bubbles)})
+    out["figures"] = figures
+    out["end_t"] = round(end, 1)
+    return out
+
+
+def behind_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The background beat, Reader mode: the stand-in turns three screens on, each on show 0.9 s, and holds on the
+    third (each turn noted); the page on show translated first (its bubbles counted as they come); the pages turned
+    past going on in the background (the right pane's counts noted) until done; then the stand-in turns back one and
+    the page is there, lettered."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        stage = Stage(director, run, notes)
+        iv, app = stage.iv, stage.app
+        scene = BEHIND_SCENE
+        yield from stage.first_page()
+        yield 1.5
+        run.crop_top = iv.crop_of(director)
+        run.on.set()
+        yield 0.6
+        stage.note_page()
+        fill: list[list[float]] = []
+        backlog: list[list[float]] = []
+        notes.extra.update(fill=fill, backlog=backlog)
+
+        def sample() -> None:
+            shown = stage.over().shown()
+            n = len(shown[1]) if shown is not None else 0
+            if not fill or fill[-1][1] != n:
+                fill.append([round(now_ms(), 1), n])
+            model = getattr(getattr(app, "_side", None), "model", None)
+            told = getattr(model, "backlog", None)
+            if told is not None:
+                row = [int(getattr(told, "pages", 0) or 0), int(getattr(told, "lines", 0) or 0)]
+                if not backlog or backlog[-1][1:] != row:
+                    backlog.append([round(now_ms(), 1), *row])
+
+        def drawn_next(since: int, count: int) -> list[float]:
+            return [float(e["recv"]) for e in director.events[since:]
+                    if e.get("ev") == "draw" and e.get("why") == "next"][:count]
+
+        run.begin(scene)
+        o = stage.over()
+        notes.box("cuts", scene, "page", notes.page)
+        right = o.pane_shown("right")
+        notes.box("cuts", scene, "side", stage.screen_to_copy(right))
+        yield 0.8
+        first = iv.final_set(o)
+        before = first.serial if first is not None else None
+        since = len(director.events)
+        iv.release_hold(director, 1)
+        yield from stage.wait(lambda: (sample(), len(drawn_next(since, 3)) >= 3 and iv.held(director, 2))[1], 20.0,
+                              "the stand-in's three turns")
+        for k, t in enumerate(drawn_next(since, 3), start=1):
+            notes.beat(scene, f"turn_{k}", t)
+        yield from stage.wait(lambda: (sample(), iv.page_done(director, stage.over(), before))[1], iv.PAGE_S,
+                              "the page on show translated")
+        notes.beat(scene, "shown")
+        shown_serial = stage.serial()
+        yield from stage.wait(lambda: (sample(), bool(backlog) and backlog[-1][1] == 0 and backlog[-1][2] == 0
+                                       and len(backlog) > 1)[1], BEHIND_DRAIN_S, "the pages turned past done")
+        notes.beat(scene, "behind")
+        yield 1.5
+        since = len(director.events)
+        iv.release_hold(director, 2)
+        yield from stage.wait(lambda: (sample(), bool([e for e in director.events[since:] if e.get("ev") == "draw"
+                                                       and e.get("why") == "previous"]))[1], 10.0, "the turn back")
+        back = next(float(e["recv"]) for e in director.events[since:] if e.get("ev") == "draw"
+                    and e.get("why") == "previous")
+        notes.beat(scene, "back_1", back)
+        yield from stage.wait(lambda: (sample(), iv.page_done(director, stage.over(), shown_serial))[1], 30.0,
+                              "the page turned back to, lettered")
+        notes.beat(scene, "back_shown_1")
+        yield 2.0
+        run.end(scene)
+        run.on.clear()
+        yield 0.2
+
+    return program
+
+
+def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) -> argparse.Namespace:
+    """The intro tool's record options for *out*, from this tool's (the stand-in's size and monitor, the browser,
+    the sample's series and first page, the models)."""
+    argv = ["record", "--out", str(out), "--fps", str(fps), "--standin-size", args.standin_size,
+            "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
+            "--first", str(args.first)]
+    if args.models:
+        argv += ["--models", args.models]
+    if getattr(args, "beside_a_running_one", False):
+        argv.append("--beside-a-running-one")
+    return intro_tool().parse(argv)
+
+
+def speed_record(args: argparse.Namespace) -> int:
+    """`record`: the speed's recording (`speed_program`) into *args.out*, in the recording format `Speed` reads; its
+    figures printed."""
+    iv = intro_tool()
+    out = check_scratch_path(args.out)
+    notes, holder = Notes(), {}
+    turns = int(args.turns)
+    script = tuple(x for k in range(1, turns + 1) for x in (f"h{k}", "n")) + (f"h{turns + 1}",)
+    plan = iv.RecordPlan(speed_program(notes, holder, turns), ("speed",), script=script, editing=False,
+                         chooser=False, title="the promotional video's speed (tools/promo_video.py)",
+                         meta=lambda: {**notes.meta(), **speed_meta(notes, holder)})
+    code = iv.record(record_args(out, args, args.fps), plan)
+    if code == 0 and out.exists():
+        rec = Recording(out)
+        try:
+            print(json.dumps({"speed": [{k: p.get(k) for k in ("first_ms", "page_ms", "bubbles", "finished")}
+                                        for p in rec.pages], "figures": rec.meta.get("figures"),
+                              "computer": rec.meta.get("computer")}, indent=1))
+        finally:
+            rec.close()
+    return code
+
+
+def opening_record(args: argparse.Namespace) -> int:
+    """`opening-record`: the opening's real pictures (`opening_program`) into the assets file *args.out*; the
+    recording made on the way deleted; numbers printed."""
+    iv = intro_tool()
     out = check_scratch_path(args.out)
     if out.exists():
         raise SystemExit(f"{out} is there already: give another --out")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if args.first < (3 if args.layout == "spread" else 2):
-        raise SystemExit("--first is a page after the one the start-up translates (2 or more; 3 with spreads)")
-    url = started_url(args.start_ollama) if args.start_ollama else loopback(args.ollama, args.usual_port)
-    package = Path(args.package).resolve() if args.package else ROOT
-    if not (package / "taslation" / "__init__.py").is_file():
-        raise SystemExit(f"{package} holds no taslation package")
-    models = args.models or os.environ.get("TASLATION_MODELS_DIR") or ""
-    if not models:
-        guess = [ROOT / "models", ROOT.parent / "models", Path("C:/Temp/CleranTrans/models")]
-        models = str(next((g for g in guess if g.is_dir()), ""))
-    if not models or not Path(models).is_dir():
-        raise SystemExit("set TASLATION_MODELS_DIR (or --models) to the folder of the installed models")
-
-    import standin_e2e as e2e
-    import standin_viewer as sv
-
-    refused = sv.refuse_beside_running("promo_video record", args.beside_a_running_one)  # (before any window)
-    if refused is not None:
-        return refused
-    count = pages_needed(args.turns, args.layout)
-    start_page = args.first - (2 if args.layout == "spread" else 1)
-    pictures = e2e.dataset_pages(args.series, start_page, count)
-    if not pictures or len(pictures) < count:
-        raise SystemExit("the dataset's pages are needed (tools/fetch_openmantra.py), enough of them from --first")
-    if args.start_ollama:  # the server the package's starter starts (as its `tools/standin_e2e.py --start-ollama` did)
-        if ollama_get(url, "/api/version") is not None:
-            raise SystemExit(f"something answers at {url} already: --start-ollama needs a port where nothing does")
-        ps_before: list[str] | None = []
-    else:
-        tags = ollama_get(url, "/api/tags")
-        there = [str(m.get("name", "")) for m in (tags or {}).get("models", [])] if isinstance(tags, dict) else []
-        if not any(name.split(":")[0] == PLAMO for name in there):
-            raise SystemExit(f"the Ollama at {url} does not answer, or has no {PLAMO}: start the server set-up first")
-        ps_before = loaded_models(url)
-    found = sv.find_browser(args.browser)
-    if found is None:
-        raise SystemExit("neither Chrome nor Edge is installed here")
-
-    scratch = Path(tempfile.mkdtemp(prefix="promo-run-", dir=out.parent))
-    state, standin_dir = scratch / "state", scratch / "standin"
-    state.mkdir()
-    standin_dir.mkdir()
-    os.environ["TASLATION_STATE_DIR"] = str(state)  # (before TASlation is imported: nothing finds ~/.taslation)
-    os.environ.pop("SELFTRANS_STATE_DIR", None)
-    os.environ["TASLATION_MODELS_DIR"] = models
-    if args.start_ollama:  # (this process alone: the server is told its port, and leaves the model store as it is)
-        os.environ["OLLAMA_HOST"] = f"127.0.0.1:{args.start_ollama}"
-        os.environ["OLLAMA_NOPRUNE"] = "1"
-    sys.path.insert(0, str(package))
-    import taslation
-    from taslation.capture import enable_dpi_awareness
-
-    if not Path(taslation.__file__).resolve().is_relative_to(package):
-        raise SystemExit(f"taslation comes from {taslation.__file__}, not from {package}")
-    import importlib.util
-
-    from taslation.config import Settings
-
-    if not own_window_shown(Settings, importlib.util.find_spec("taslation.ui.seethrough") is not None):
-        shutil.rmtree(scratch, ignore_errors=True)
-        raise SystemExit("this package shows no window of its own to picture (2.0.0 on: the lettering lies over the "
-                         "viewer's window, TASlation's hidden): give --package a checkout before 2.0.0")
-    if args.start_ollama:
-        try:
-            from taslation import ollama_start
-        except ImportError:
-            raise SystemExit("this package has no starter of its own for Ollama: --start-ollama needs one") from None
-        ollama_start.DEFAULT_PORT = args.start_ollama  # (this process alone: the port its starter starts Ollama on)
-    version = str(getattr(taslation, "__version__", "?"))
-    label = args.label or f"TASlation {version}"
-    sv.write_page_list(standin_dir, pictures)
-    sv.write_control(standin_dir, 0)
-    enable_dpi_awareness()
-    standin_rect, app_rect = places(e2e.Monitors().areas, args.viewer_size, args.size)
-    token = "t" + secrets.token_hex(5)
-    soft = args.soft
-    page = sv.page_url(token, sv.parse_script(script_of(args.turns)), standin_dir, seed=args.seed, soft=soft,
-                       layout=args.layout)
-    writer = RecordingWriter(out)
-    report: dict[str, Any] = {"label": label, "version": version, "turns": args.turns, "layout": args.layout}
-    browser = sv.StandinBrowser(found[1], page, standin_dir / "profile", standin_rect, token)
-    closed: dict[str, Any] = {}
-    meta: dict[str, Any] | None = None
+    raw = out.with_name(out.stem + ".recording.zip")
+    if raw.exists():
+        raise SystemExit(f"{raw} is there already")
+    kept: dict[str, Any] = {}
+    notes = Notes()
+    plan = iv.RecordPlan(opening_program(kept, notes), ("before", "turn", "erase"), script=("h1", "n", "h2"),
+                         editing=False, chooser=False, title="the promotional video's opening (tools/promo_video.py)",
+                         meta=notes.meta)
+    report: dict[str, Any] = {}
     try:
-        hwnd = browser.wait_window()
-        ready = browser.wait_event("ready", 30)
-        since = len(browser.said())
-        e2e.place_own(hwnd, standin_rect, top=True)
-        ready = e2e.placed_view(browser, ready, since)
-        meta = run_window(args, browser, hwnd, ready, standin_dir, url, app_rect, writer)
-    except BaseException as e:  # noqa: BLE001 - said, then everything is closed
-        if not isinstance(e, SystemExit):
-            traceback.print_exc()
-        report["failed"] = str(e) if isinstance(e, SystemExit) else f"{type(e).__name__} in the driver"
+        code = iv.record(record_args(raw, args, args.fps), plan)
+        if code != 0 or "after" not in kept or "erased" not in kept["after"]:
+            report["failed"] = plan.report.get("failed") or "the page turned to was not kept"
+            print(json.dumps(report, indent=1, default=str))
+            return 1
+        assets = opening_assets_of(kept)
+        save_opening_assets(assets, out)
     finally:
-        closed = browser.close()
-        if args.start_ollama:  # what the starter chose, and the server stopped as TASlation's own end stops it
-            try:
-                report["server_started"] = stop_started(url, state)
-            except Exception as e:  # noqa: BLE001 - said; the cleanup below still runs
-                report["server_started"] = {"error": type(e).__name__}
-        report["cleanup"] = cleanup(state, scratch, url, ps_before)
-        report["cleanup"]["browser"] = closed
-    server = server_summary(report.get("server_started"))
-    report["server"] = server
-    if meta is not None:
-        meta["server"] = server
-        meta["settings_asked"] = {"ollama_window_cache": args.ollama_window_cache, "ocr_runs_on": args.ocr_runs_on}
-        report["readers"] = meta.get("readers")
-    if meta is None or meta.get("failed"):
-        writer.abandon()
-        report["failed"] = report.get("failed") or (meta or {}).get("failed")
-        print(json.dumps(report, indent=1, default=str))
-        return 1
-    meta.update(label=label, version=version, package=str(package), ollama=url,
-                ollama_started_by_taslation=bool(args.start_ollama), fps=args.fps, pace_s=args.pace,
-                layout=args.layout, soft_ms=list(soft), seed=args.seed, series=args.series, first=args.first,
-                made_up=False)
-    writer.finish(meta)
-    rec = Recording(out)
-    try:
-        report["pages"] = [{k: p.get(k) for k in ("k", "first_ms", "page_ms", "result_ms", "bubbles", "finished")}
-                           for p in rec.pages]
-        spans = [p["page_ms"] for p in rec.pages if p.get("page_ms") is not None]
-        report["page_ms_median"] = round(float(np.median(spans)), 1) if spans else None
-        report["pictures"] = meta.get("pictures")
-        if rec.from_start:
-            report["start"] = start_facts(rec)
-            report["start"]["appeared_on_first_picture"] = meta.get("appeared_on_first_picture")
-            report["start"]["first_picture_after_construction_ms"] = meta.get("first_picture_after_construction_ms")
-        report["recording"] = str(out)
-    finally:
-        rec.close()
+        raw.unlink(missing_ok=True)  # (the pictures go on in the assets file alone)
+    report.update(assets=str(out), recording_deleted=not raw.exists(), facts=assets.facts, bytes=out.stat().st_size)
     print(json.dumps(report, indent=1, default=str))
     return 0
 
 
-def run_window(args: argparse.Namespace, browser: Any, hwnd: int, ready: dict[str, str], standin_dir: Path,
-               url: str, app_rect: tuple[int, int, int, int], writer: RecordingWriter) -> dict[str, Any]:
-    """TASlation's window on the stand-in (*hwnd*), driven by the `Director` until its turns are done; the
-    recording's facts (the pictures went into *writer* meanwhile)."""
-    import demo_video
-    import standin_e2e as e2e
-    import standin_viewer as sv
-
-    from taslation import errorlog, netguard
-    from taslation.capture import WindowInfo, client_rect_on_screen, program_name, window_class, window_rect
-    from taslation.config import Settings
-    from taslation.pagekeys import Profiles
-    from taslation.ui import app as app_mod
-    from taslation.ui.translator import remember_role
-
-    # every module in place before the guard replaces what they import
-    import importlib
-
-    from taslation import frames, pipeline  # noqa: F401
-    from taslation.ui import jobs, live, trouble, viewers  # noqa: F401
-    from taslation.ui.dialogs import caches, start  # noqa: F401
-
-    for name in ("taslation.ui.overbook", "taslation.ui.reading"):  # (a package before 2.0.0 has them too)
-        with contextlib.suppress(ImportError):
-            importlib.import_module(name)
-
-    guard = demo_video.Guard(hwnd)
-    if guard.is_own(hwnd) or sv.find_window(browser.tree, browser.token) != hwnd:
-        raise SystemExit("the stand-in's window is not what it should be")
-    _x, _y, _w, client_h = client_rect_on_screen(hwnd)
-    dpr = float(ready.get("dpr", 1) or 1)
-    top = client_h - round(float(ready["vh"]) * dpr)
-    area = e2e.AREA
-    sv.write_control(standin_dir, 0, band=round((area[1] - top) / dpr))
-    selection = sv.SelectionGuard(hwnd)
-    pid = next(p for w, p in sv.top_windows() if w == hwnd)
-
-    def viewer_info() -> Any:
-        if not guard.is_viewer(hwnd) or pid not in browser.tree:
-            return None
-        return WindowInfo(hwnd, sv.window_text(hwnd), window_class(hwnd), pid, window_rect(hwnd), program_name(pid))
-
-    notes = e2e.Notes(top, dpr)
-    hotkeys = HotKeys()
-    probe = Probe(notes)
-    patched = install(guard, viewer_info, hotkeys, probe)
-    state = demo_video.scratch_state()
-    info = viewer_info()
-    remember_role(state, BOOK, "reader")
-    profiles = Profiles(state / "profiles.json")
-    profiles.set_margins(info, area)
-    with contextlib.suppress(TypeError):  # (a package before 2.0.0: the area of the viewer's window it enlarged too)
-        profiles.set_margins(info, area, large=True)
-    chosen = {k: v for k, v in (("ollama_window_cache", args.ollama_window_cache), ("ocr_runs_on", args.ocr_runs_on))
-              if v is not None}
-    settings = settings_for(Settings, asked=list(chosen), state_dir=state, ui_language="en", target_language="English",
-                            over_book=False, always_on_top=False, models_dir=Path(os.environ["TASLATION_MODELS_DIR"]),
-                            ollama_url=url, **chosen)
-    settings.validate()
-    errorlog.setup(settings)
-    tap = e2e.LogTap(notes)  # (where the OCR readers went, by the log's templates: codes and numbers only)
-    logging.getLogger().addHandler(tap)
-    netguard.install(settings.ollama_port)  # nothing but the translator's port on this computer
-    mode = record_mode(args)
-    if mode != "turns":  # (pictured from its first: the window opens at its size and place, not moved there after)
-        open_at(state, app_rect)
-    launch_t = now_ms()  # (from the start: the launch, just before the window is made; its start begins in it)
-    app = app_mod.App(settings, window_query=browser.token, book=BOOK, auto=True)
-    constructed_t = now_ms()
-    x, y, w, h = app_rect
-    app.geometry(f"{w}x{h}+{x}+{y}")
-    app.after(600, lambda: app.geometry(f"{w}x{h}+{x}+{y}"))
-    warm = (0, args.layout == "spread")  # (the stand-in's screens count its own list: the start-up's page is 0)
-    director = Director(app, browser, guard, selection, probe, writer, args, standin_dir, warm, mode)
-    director.start()
-    try:
-        app.mainloop()
-    finally:
-        if director.recorder is not None:
-            director.recorder.stop()
-        if director.failed and selection.stopped:
-            with contextlib.suppress(Exception):
-                app.destroy()  # (another window was chosen: nothing more is done with it)
-        else:
-            demo_video.finish_app(app)
-        logging.getLogger().removeHandler(tap)
-    lags = sorted(director.lags)
-    offset = lags[0] if lags else 0.0
-    turns = [dict(t) for t in director.turns]
-    if offset < 0:  # the browser's clock ahead of this one: its times moved back by as much (never shortening a page)
-        for turn in turns:
-            for key in ("t", "sharp_t"):
-                if turn.get(key) is not None:
-                    turn[key] = turn[key] + offset
-    recorder = director.recorder.facts() if director.recorder is not None else {}
-    failed = director.failed or ("" if writer.stored else "no picture was taken")
-    start_t = director.recorder.began if director.recorder else None
-    end_t = director.recorder.ended if director.recorder else None
-    appeared_t = director.recorder.appeared if director.recorder else None
-    if mode != "turns" and not failed and (appeared_t is None or probe.ready_t is None):
-        failed = "the window's appearance or its ready was not seen"
-    with notes.lock:
-        placements = [dict(r) for r in notes.ocr]
-        ocr_log = [dict(r) for r in notes.ocr_log]
-    # (from the start: where the readers read once they were loaded, from the window's ready on)
-    read_from = probe.ready_t if mode != "turns" and probe.ready_t is not None else start_t
-    readers = {**readers_during(placements, read_from, end_t), "all_placements": [
-        {**r, "t": round(float(r["t"]) - (start_t or 0.0), 1)} for r in placements],
-        "log": [{**r, "t": round(float(r["t"]) - (start_t or 0.0), 1)} for r in ocr_log]}
-    start: dict[str, Any] = {}
-    if mode != "turns":
-        start = {"mode": mode, "launch_t": round(launch_t, 1), "constructed_t": round(constructed_t, 1),
-                 "appeared_t": round(appeared_t, 1) if appeared_t is not None else None,
-                 "ready_t": round(probe.ready_t, 1) if probe.ready_t is not None else None,
-                 "start_screen": list(warm[:1]) + [int(warm[1])],
-                 # (the window drawn on its first picture already: it may have appeared a moment before it)
-                 "appeared_on_first_picture": bool(writer.frames) and appeared_t == writer.frames[0][0],
-                 "first_picture_after_construction_ms": round(writer.frames[0][0] - constructed_t, 1)
-                 if writer.frames else None}
-    return {**start, "failed": failed, "turns": turns, "displays": probe.displays(), "results": probe.results,
-            "start_t": start_t, "end_t": end_t, "readers": readers,
-            # (from the start: the window's size once it is laid out, its last picture's; the first may be 1 by 1)
-            "picture": list((writer.last_size if mode != "turns" else writer.size) or ()) or None,
-            "pictures": recorder, "start_up": director.facts,
-            "clock": {"standin_lag_ms_min": round(offset, 1), "standin_lag_ms_median":
-                      round(lags[len(lags) // 2], 1) if lags else None},
-            "probe_errors": probe.errors,
-            "guard": {"patched": patched, "refused": guard.refused, "reached_the_stand_in": guard.used,
-                      "chosen": sorted(probe.chosen), "stand_in": hwnd,
-                      "only_the_stand_in_chosen": probe.chosen <= {hwnd},
-                      "hot_keys_held_at_the_end": sorted(hotkeys.registered)}}
-
-
-def open_at(state: Path, rect: tuple[int, int, int, int]) -> bool:
-    """The window opens at *rect* (x, y, width, height) from its first picture on: the size and place the window keeps
-    in the scratch state for its next start (``window_place`` in ui.json, with the rectangle of its monitor), as the
-    package has it; False where it has no such place (the window opens as at a first start, then is moved)."""
-    try:
-        from taslation.ui.layout import monitor_at
-        from taslation.ui.overbook import keep_place
-    except ImportError:
-        return False
-    x, y, w, h = rect
-    monitor = monitor_at(x + 40, y + 10)
-    if monitor is None:
-        return False
-    keep_place(state, f"{w}x{h}+{x}+{y}", False, monitor)
-    return True
-
-
-def cleanup(state: Path, scratch: Path, url: str, ps_before: list[str] | None) -> dict[str, Any]:
-    """What the window loaded at the Ollama and left loaded let go of, the app's log in the scratch state let go of,
-    the scratch folder (the state, the stand-in's files and profile) deleted."""
-    import logging
-
-    out: dict[str, Any] = {}
-    after = loaded_models(url)
-    mine = [m for m in (after or []) if m.split(":")[0] == PLAMO and m not in (ps_before or [])]
-    out["ollama_loaded_before"], out["ollama_loaded_after_close"] = ps_before, after
-    if mine:
-        out["unloaded"] = [ollama_unload(url, m) for m in mine]
-        out["ollama_loaded_at_end"] = loaded_models(url)
-    root = logging.getLogger()
-    for handler in list(root.handlers):
-        name = getattr(handler, "baseFilename", "")
-        if name and Path(name).resolve().is_relative_to(state.resolve()):
-            root.removeHandler(handler)
-            handler.close()
-    for _attempt in range(20):
-        shutil.rmtree(scratch, ignore_errors=True)
-        if not scratch.exists():
-            break
-        time.sleep(0.5)
-    out["scratch_deleted"] = not scratch.exists()
-    return out
+def features_record(args: argparse.Namespace) -> int:
+    """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
+    background beat's (`behind_program`, Reader mode), into *args.out*."""
+    iv = intro_tool()
+    out = check_scratch_path(args.out)
+    notes = Notes()
+    if args.beat == "background":
+        plan = iv.RecordPlan(behind_program(notes), (BEHIND_SCENE,), script=BEHIND_SCRIPT, editing=False,
+                             chooser=False, title="the promotional video's background beat (tools/promo_video.py)",
+                             meta=notes.meta)
+    elif args.beat:
+        raise SystemExit(f"no beat {args.beat} to record (there is: background)")
+    else:
+        plan = iv.RecordPlan(feature_program(notes), FEATURE_NEEDED, script=("h1",), editing=True, chooser=False,
+                             title="the promotional video's features (tools/promo_video.py)", meta=notes.meta)
+    code = iv.record(record_args(out, args, args.fps), plan)
+    if notes.failed:
+        print(json.dumps({"scenes_failed": notes.failed}, indent=1))
+    return code
 
 
 # ---------------------------------------------------------------------------------------------------- the command line
 def size_arg(text: str) -> tuple[int, int]:
     w, h = (int(v) for v in text.lower().split("x"))
     return w, h
-
-
-def range_arg(text: str) -> tuple[int, int]:
-    lo, _sep, hi = text.partition("-")
-    return int(lo), int(hi or lo)
 
 
 def info(paths: Sequence[Path]) -> dict[str, Any]:
@@ -2533,135 +6710,115 @@ def info(paths: Sequence[Path]) -> dict[str, Any]:
         try:
             out[str(path)] = {"label": rec.label, "version": rec.meta.get("version"),
                               "made_up": rec.meta.get("made_up"), "pictures": len(rec.frames),
-                              "seconds": round((rec.end - rec.first) / 1000, 1),
-                              "size": list(rec.size),
+                              "seconds": round((rec.end - rec.first) / 1000, 1), "size": list(rec.size),
                               "pages": [{k: p.get(k) for k in ("k", "first_ms", "page_ms", "result_ms", "bubbles",
                                                                "finished")} for p in rec.pages],
-                              "recorder": rec.meta.get("pictures"), "start_up": rec.meta.get("start_up"),
-                              "settings_asked": rec.meta.get("settings_asked"), "server": rec.meta.get("server"),
-                              "readers": {k: v for k, v in (rec.meta.get("readers") or {}).items()
-                                          if k in ("placements", "all_gpu")},
+                              "figures": rec.meta.get("figures"), "computer": rec.meta.get("computer"),
                               "kind": rec.mode, "start": start_facts(rec)}
         finally:
             rec.close()
     return out
 
 
+def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> None:
+    """The options every recorder takes: those of the stand-in run (`intro_video record`'s)."""
+    iv = intro_tool()
+    p.add_argument("--fps", type=float, default=fps, help="copies of the screen a second")
+    p.add_argument("--standin-size", default=iv.STANDIN_SIZE, metavar="WxH")
+    p.add_argument("--standin-monitor", type=int, default=iv.STANDIN_MONITOR, metavar="N")
+    p.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
+    p.add_argument("--series", type=int, default=1, help="the sample dataset's series, by its place in the sorted list")
+    p.add_argument("--first", type=int, default=iv.FIRST_PAGE, help="its first page (from 1)")
+    p.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
+    p.add_argument("--beside-a-running-one", action="store_true",
+                   help="record while another TASlation runs on this computer: without it the recording does not "
+                        "start then (exit code 3)")
+
+
 def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap = argparse.ArgumentParser(prog="promo_video", description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
-    rec = sub.add_parser("record", help="run the window once and keep what it showed")
-    rec.add_argument("--out", type=Path, required=True, help="the recording file (a ZIP in a scratch folder)")
-    rec.add_argument("--label", default="", help="the recording's name in a video (default: TASlation VERSION)")
-    rec.add_argument("--ollama", default=DEFAULT_OLLAMA,
-                     help="the translator's server on this computer (default: 127.0.0.1:11435; Ollama's usual port "
-                          "11434 only with --usual-port)")
-    rec.add_argument("--usual-port", action="store_true",
-                     help="--ollama on Ollama's usual port 11434 is meant (the server there is likely the person's own)")
-    rec.add_argument("--start-ollama", type=int, default=None, metavar="PORT",
-                     help="TASlation's own starter starts Ollama on this loopback port, where nothing may answer (not "
-                          "the default port; instead of --ollama), with the environment it chooses; stopped at the end")
-    rec.add_argument("--ollama-window-cache", default=None, choices=("auto", "off", "on"),
-                     help="the window's setting ollama_window_cache (default: the app's)")
-    rec.add_argument("--ocr-runs-on", default=None, choices=("auto", "cpu", "gpu"),
-                     help="the window's setting ocr_runs_on (default: the app's)")
-    rec.add_argument("--package", type=Path, default=None, help="another checkout whose taslation package runs")
-    rec.add_argument("--turns", type=int, default=6)
-    rec.add_argument("--pace", type=float, default=2.0, help="seconds from a finished page to the next turn")
-    rec.add_argument("--series", type=int, default=1, help="the dataset's series, by its place in the sorted list")
-    rec.add_argument("--first", type=int, default=2, help="the first page shown (from 1; the page before it is the "
-                                                          "start-up's)")
-    rec.add_argument("--layout", default="single", choices=("single", "spread"))
-    rec.add_argument("--soft", type=range_arg, default=(150, 400), help="the stand-in's soft time per turn, ms (A-B)")
-    rec.add_argument("--seed", type=int, default=1, help="the stand-in's draws")
-    rec.add_argument("--fps", type=float, default=15.0, help="pictures of the window a second")
-    rec.add_argument("--grab", default="thread", choices=("thread", "tk"), help="where the pictures are taken")
-    rec.add_argument("--size", type=size_arg, default=(860, 1000), help="TASlation's window, WIDTHxHEIGHT")
-    rec.add_argument("--viewer-size", type=size_arg, default=(760, 1000), help="the stand-in's window")
-    rec.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
-    rec.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
-    rec.add_argument("--start-timeout", type=float, default=600.0, help="seconds for the start-up's page")
-    rec.add_argument("--page-timeout", type=float, default=120.0, help="seconds a page may take")
-    rec.add_argument("--beside-a-running-one", action="store_true",
-                     help="record while another TASlation runs on this computer (a person's own window, another run "
-                          "of a tool): without it the recording does not start then (exit code 3)")
-    start = rec.add_mutually_exclusive_group()
-    start.add_argument("--from-start", action="store_true",
-                       help="record the start too: from the window's first picture, the page on show at the launch "
-                            "timed from the window's appearance (--turns may be 0)")
-    start.add_argument("--turn-at-ready", action="store_true",
-                       help="record the start too, and release the first turn as the window says it is ready")
-    ren = sub.add_parser("render", help="make the video of one recording or two side by side")
+    rec = sub.add_parser("record", help="record the speed: pages turned on the stand-in viewer, Reader mode")
+    rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
+    rec.add_argument("--turns", type=int, default=SPEED_TURNS, help="the pages (screens) turned")
+    recorder_options(rec)
+    op_rec = sub.add_parser("opening-record", help="record the opening's pictures (the stand-in viewer, one turn)")
+    op_rec.add_argument("--out", type=Path, required=True, help="the assets file (a .zip in a scratch folder)")
+    recorder_options(op_rec)
+    fe_rec = sub.add_parser("features-record", help="record the feature run's scenes (or --beat background)")
+    fe_rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
+    fe_rec.add_argument("--beat", default="", help="background: the background beat's own recording")
+    recorder_options(fe_rec)
+    op = sub.add_parser("opening", help="the opening alone (a video's first part, or a whole video with --end-card)")
+    op.add_argument("--out", type=Path, required=True)
+    op.add_argument("--assets", type=Path, default=None, help="the assets file opening-record made")
+    op.add_argument("--speed", type=Path, default=None, help="the speed's recording (record)")
+    op.add_argument("--no-speed", action="store_true")
+    op.add_argument("--sample", action="store_true", help="made-up pictures (no window, no model, no page)")
+    op.add_argument("--size", type=size_arg, default=OPENING_SIZE)
+    op.add_argument("--fps", type=float, default=OPENING_FPS)
+    op.add_argument("--end-card", action="store_true")
+    op.add_argument("--news", default="", help="a line of the end card (with --end-card)")
+    op.add_argument("--stills", type=Path, default=None, help="a scratch folder for PNG stills")
+    fe = sub.add_parser("features", help="the whole video: the opening, the feature run, the end card")
+    fe.add_argument("--out", type=Path, required=True)
+    fe.add_argument("--recording", type=Path, default=None, help="the feature run's recording (features-record)")
+    fe.add_argument("--assets", type=Path, default=None, help="the opening's assets (opening-record)")
+    fe.add_argument("--speed", type=Path, default=None, help="the speed's recording (record)")
+    fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
+                    help="an optional beat with its own recording (background=REC.zip)")
+    fe.add_argument("--no-opening", action="store_true")
+    fe.add_argument("--no-update", action="store_true", help="(the default: the run has no update tile)")
+    fe.add_argument("--sample", action="store_true", help="made-up pictures (no window, no model, no page)")
+    fe.add_argument("--stills", type=Path, default=None, help="a scratch folder for a still of each beat")
+    fe.add_argument("--turn-stills", type=Path, default=None, help="a scratch folder for the stills of the turns")
+    fe.add_argument("--stills-only", action="store_true")
+    fe.add_argument("--parts", default="", help="a,b,c: these parts only (a preview; the recording kept)")
+    fe.add_argument("--bitrate", type=float, default=FEATURES_BITRATE / 1e6, help="Mbit/s")
+    fe.add_argument("--profile", default="baseline", choices=("baseline", "main", "high"))
+    fe.add_argument("--keep-recording", action="store_true")
+    ren = sub.add_parser("render", help="recordings side by side, with a stopwatch (the comparison video)")
     ren.add_argument("recordings", type=Path, nargs="+")
-    ren.add_argument("--out", type=Path, required=True, help="the video (.mp4; .gif where no MP4 can be made)")
-    ren.add_argument("--labels", nargs="+", default=None)
-    ren.add_argument("--title", default="", help="the title card's text (\\n: a new line; empty: no title card)")
-    ren.add_argument("--end", action="append", default=[], help="a line of the end card (up to four)")
-    ren.add_argument("--pages", type=range_arg, default=None, help="FROM-TO of the recorded turns")
-    ren.add_argument("--lead", type=float, default=0.5, help="seconds before a turn shown at a page's start")
-    ren.add_argument("--first-lead", type=float, default=0.0, help="... before the first page's turn")
-    ren.add_argument("--max-pause", type=float, default=2.5, help="seconds a pause between pages is shown at most")
-    ren.add_argument("--end-hold", type=float, default=2.0, help="seconds after the last page")
-    ren.add_argument("--title-s", type=float, default=2.5)
-    ren.add_argument("--end-s", type=float, default=4.5)
-    ren.add_argument("--width", type=int, default=1280, help="the video's width at most")
-    ren.add_argument("--fps", type=float, default=30.0)
-    ren.add_argument("--format", default="auto", choices=("auto", "mp4", "gif"))
-    ren.add_argument("--gif-limit-mb", type=float, default=15.0)
-    ren.add_argument("--start-speed", type=float, default=4.0,
-                     help="a recording from the start: its quiet stretch shown this many times faster (1: in full)")
-    ren.add_argument("--start-head", type=float, default=1.0, help="... from this many seconds after the appearance")
-    ren.add_argument("--real-before", type=float, default=1.5,
-                     help="... to this many seconds before the first of the first bubbles (from the start) or before "
-                          "the turn (at ready)")
-    inf = sub.add_parser("info", help="a recording's facts, numbers only")
+    ren.add_argument("--out", type=Path, required=True)
+    ren.add_argument("--title", default="")
+    ren.add_argument("--fmt", default="auto", choices=("auto", "mp4", "gif"))
+    smp = sub.add_parser("sample", help="made-up recordings rendered side by side (no window, no model, no page)")
+    smp.add_argument("--out", type=Path, required=True, help="a scratch folder")
+    smp.add_argument("--fmt", default="auto", choices=("auto", "mp4", "gif"))
+    inf = sub.add_parser("info", help="what recordings hold (numbers only)")
     inf.add_argument("recordings", type=Path, nargs="+")
-    sam = sub.add_parser("sample", help="made-up recordings rendered: no window, no model, no manga")
-    sam.add_argument("--out", type=Path, required=True, help="a scratch folder")
-    sam.add_argument("--format", default="auto", choices=("auto", "mp4", "gif"))
     return ap.parse_args(argv)
-
-
-def options_of(args: argparse.Namespace) -> Options:
-    """The render's command line as `Options`."""
-    if args.start_speed < 1:
-        raise SystemExit("--start-speed is 1 (in full) or more")
-    return Options(lead_ms=args.lead * 1000, first_lead_ms=args.first_lead * 1000, max_pause_ms=args.max_pause * 1000,
-                   end_hold_ms=args.end_hold * 1000, title_ms=args.title_s * 1000 if args.title else 0.0,
-                   end_ms=args.end_s * 1000 if args.end else 0.0, pages=args.pages, start_speed=args.start_speed,
-                   start_head_ms=args.start_head * 1000, real_before_ms=args.real_before * 1000)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse(argv)
-    if args.command == "record":
-        if sys.platform != "win32":
-            raise SystemExit("the record needs Windows (window capture)")
-        check_turns(record_mode(args), args.turns)
+    if args.command in ("record", "opening-record", "features-record"):
+        import standin_viewer as sv
+
+        refused = sv.refuse_beside_running(f"promo_video {args.command}", args.beside_a_running_one)
+        if refused is not None:  # (before any window: another TASlation runs on this computer)
+            return refused
+        return {"record": speed_record, "opening-record": opening_record,
+                "features-record": features_record}[args.command](args)
+    if args.command == "opening":
+        report = opening_command(args)
+    elif args.command == "features":
+        report = features_command(args)
+    elif args.command == "render":
+        recs = [Recording(p) for p in args.recordings]
         try:
-            return record(args)
+            report = render(recs, check_video_path(args.out), Options(), args.title, fmt=args.fmt)
         finally:
-            faulthandler.cancel_dump_traceback_later()
-    if args.command == "info":
-        print(json.dumps(info(args.recordings), indent=1, default=str))
-        return 0
-    if args.command == "sample":
-        print(json.dumps(sample(args.out, args.format), indent=1, default=str))
-        return 0
-    out = check_video_path(args.out)
-    for suffix in (".mp4", ".gif"):  # (either may be written)
-        check_video_path(out.with_suffix(suffix))
-    opts = options_of(args)
-    recs = [Recording(p) for p in args.recordings]
-    try:
-        report = render(recs, out, opts, args.title, args.end, args.labels, args.fps, args.width, args.format,
-                        int(args.gif_limit_mb * 1024 * 1024))
-    finally:
-        for rec in recs:
-            rec.close()
+            for rec in recs:
+                rec.close()
+    elif args.command == "sample":
+        report = sample(args.out, args.fmt)
+    else:
+        report = info(args.recordings)
     print(json.dumps(report, indent=1, default=str))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
