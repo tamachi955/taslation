@@ -116,13 +116,22 @@ class TextRegion:
     # else as a shout (`Pipeline._look_of`), at its own size cap. Kept with the cached page (`CachedBubble.hand`)
     hand: bool = False
     # why its original lettering stays as drawn while its translation is set beside it on a plate (`render.plate`):
-    # "display" (display lettering on a picture in colour, `Pipeline._display_kept`), decided as it is read and kept
+    # "display" (display lettering on a picture in colour, `Pipeline._display_kept`), "colour" (lettering on the art of
+    # a page in colour, `Pipeline._colour_kept`), decided as it is read (a page from the cache: as it is shown) and kept
     # with the cached page (`CachedBubble.kept`); "" = erased as ever
     kept: str = ""
     # why its last render set its translation on a plate (`render.plate`): its ``kept``, or "failed" (lettering set on
     # the page whose erase left most of it as it was, `Pipeline._erase_failed`: the drawing is put back as it was). ""
     # = lettered in its place. Written by the render; memory only
     plate: str = ""
+    # on a page in colour (`render.artwork.colour_page`), where its plate may go (`render.plate.place_plate`): the page
+    # unit's box and the boxes of the unit's other regions, the ground nearer to them than to its own box being theirs
+    # (`Pipeline._colour_kept`); None on a page in black and white, whose plates go where they went before. Memory only
+    beside: tuple[Box, tuple[Box, ...]] | None = None
+    # its last erase was the inpainting refused by the page's budget, OpenCV's fill in its place
+    # (`render.artwork.ArtEraser.erase`): lettering set on the page is then put back as drawn, its translation on a
+    # plate (`Pipeline._erase_or_plate`). Memory only
+    refused: bool = False
     # what the session's analysis log knows of it (`taslation.analysis.acted`, `taslation.analysis.note`): the helpers
     # that changed its outcome and, with developer measuring on, what each reader read. None while the log is off.
     # Memory only; shared by the copies a change keeps (`ui.history.snapshot`)
@@ -237,12 +246,12 @@ def _moved(box: Any, dx: int, dy: int) -> Any:
 def move_regions(regions: Any, dx: int, dy: int, seen: set[int] | None = None) -> None:
     """*regions* (TextRegions) moved by (dx, dy) on the page, in place: every page coordinate a region holds - its
     box, text box, core, lettering and beyond boxes, the box it had before a column beyond was taken in, its panel,
-    the capture area it was found in, the box of what it cedes, its characters' boxes and turned boxes, the glyphs its
-    larger part was measured from (`size_mix.SizeMix.chars`) - and those of the regions it points at (`after`,
-    `adopted`, `repeats`, `spare`), each region once (*seen*: their ids, shared by calls for one page). What is in
-    the region's own terms stays: its mask and outline (in its box), its slant, LaMa's fill (in the terms of the window
-    round it). For a page read on one frame and placed on another where it lies so many px aside
-    (`backlog.Backlog.check_shown`)."""
+    the capture area it was found in, the page and the boxes its plate keeps off (`beside`), the box of what it
+    cedes, its characters' boxes and turned boxes, the glyphs its larger part was measured from
+    (`size_mix.SizeMix.chars`) - and those of the regions it points at (`after`, `adopted`, `repeats`, `spare`), each
+    region once (*seen*: their ids, shared by calls for one page). What is in the region's own terms stays: its mask
+    and outline (in its box), its slant, LaMa's fill (in the terms of the window round it). For a page read on one
+    frame and placed on another where it lies so many px aside (`backlog.Backlog.check_shown`)."""
     from dataclasses import replace
 
     seen = set() if seen is None else seen
@@ -257,6 +266,9 @@ def move_regions(regions: Any, dx: int, dy: int, seen: set[int] | None = None) -
         r.beyond_box = _moved(r.beyond_box, dx, dy)
         r.panel = _moved(r.panel, dx, dy)
         r.bounds = _moved(r.bounds, dx, dy)
+        if r.beside is not None:
+            page, others = r.beside
+            r.beside = (_moved(page, dx, dy), tuple(_moved(b, dx, dy) for b in others))
         if r.before_beyond is not None:
             bbox, text_box, *rest = r.before_beyond
             r.before_beyond = (_moved(bbox, dx, dy), _moved(text_box, dx, dy), *rest)

@@ -187,8 +187,9 @@ interior round its text, joined over the drawing's thin lines and their holes fi
 `LOOSE_SIZE` 0.6 of its cap, `room_loose`), and made-up layout 20 holds tall bubbles over hair, a tone and a
 hatching: one drawn see-through (the strands cross its paper), three semi-transparent (the drawing faint on their
 paper), two narrow white ones and one toned inside. From version 12 a region whose original is kept as drawn on
-purpose, its translation on a plate (`TextRegion.plate`: display lettering on a colour picture, an erase judged a
-failure; `taslation.render.plate`), gets `PLATE` (S4) and no residue codes, and its text counts as taken.
+purpose, its translation on a plate (`TextRegion.plate`: display lettering on a colour picture, lettering on the art
+of a page in colour, an erase judged a failure or refused; `taslation.render.plate`), gets `PLATE` (S4) and no residue
+codes, and its text counts as taken.
 
 `soundwords.RENDERINGS_TEXT` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate
 gets wrong as a sound effect into English, written for the program like the list (no dictionary or site copied);
@@ -359,8 +360,32 @@ defects S1 17, S2 12, S3 211, S4 129):
 | ring_erase | S3 | 0.0 | S2 | 7.8 (24) - candidate |
 | page_caps, slant, slant_doubtful | S4 | n/c | S3, S4, S4 | 38.9 (73), 48.2 (87), 0.1 |
 
-The sample set has no colour pages and few tones; a helper that changes nothing there may still prevent its defect
-on a real book, which is why the candidates wait for the read-through.
+The sample set has few tones and eight pages in colour (`artwork.colour_share` `COLOUR_PAGE` 0.12 or more: seven
+of one title, 0.135 to 0.220, and another title's first page, 0.435; two more pages of the first title are in pale
+colours under the line, 0.084 and 0.107, and are lettered as black and white); a helper that changes nothing there
+may still prevent its defect on a real book, which is why the candidates wait for the read-through.
+
+Three helpers came from the owner's pages, not the sample set. `bubble_paper` (S1 prevented: a hand-lettered cry run to
+its bubble's outline, its shape a sliver of the paper, came out unerased under a tiny turned translation; S2 it can
+cause: a bubble's paper taken whole for its room) takes the paper of two regions of the sample set (CPU audit, full
+scale), set larger there (9 to 13 px, 13 to 26 px; `SMALL`, `SQUEEZED`, `ROOM_LOOSE`, `GHOST` and `LEFT_BY_LINE` gone,
+one `LINE_CUT` new); without its gate, `PAPER_SHAPE_MOST` 0.5 (the shape's share of the paper; the sample's bubbles 0.67
+to 0.9, the cry's 0.18 and 0.42), it took the paper of 113 ordinary bubbles, and the audit's `LINE_CUT` rose by 113.
+`colour_kept` (S2 prevented: lettering on a picture in colour smeared by the erase, or past the page's budget filled
+flat; S4 caused: a plate beside the original) keeps two regions of the sample set's colour pages as drawn (a short
+column on a page of 0.147, a model's plain box on one of 0.170); the bubble under the first no longer has its outline
+cut by that erase, and every region of every other page, made-up ones included, comes out the same field for field (the
+audit's one other change is a measure: a bubble finished with the plate's reach is recorded with a mask 203 px larger,
+its erased and finished pixels the very bytes they were, and 66 px of a line kept there count as `LEFT_BY_LINE`).
+`COLOUR_PAGE` 0.12 lies between the black-and-white pages measured (the sample set's under 0.05, the owner's 0.0 to
+0.06) and the colour ones (the sample set's 0.135 to 0.435; the owner's cover 0.249, contents page 0.555, another 0.215,
+some pages 0.27 to 0.29), the tint of cream or sepia paper taken out first (`TINT_LIGHT`, `TINT_PAPER`, `TINT_MOST`); a
+colour page in pale colours under it is lettered as before. Its plates go beside the box (`plate.place_beside`,
+`own_ground`): the list entries of the owner's contents page (boxes of 347 x 91, 314 x 84, 291 x 79 and 371 x 51) take
+one line each at three quarters of the dialogue's size, the first above, the two in the middle to the right, the last
+below. `plate_refused` (S2 prevented: the quick fill used where the page's budget refused the inpainting smears the
+drawing; S4 caused: a plate) puts the drawing back and sets a plate; on the sample set (CPU audit, LaMa on) no page's
+budget refused one.
 
 ### A spread's next unit, the readers and the watch
 

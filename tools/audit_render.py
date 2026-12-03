@@ -39,8 +39,8 @@ region is measured:
 * the sound words (``sound``, the kind ``sfx``: `taslation.soundwords`): found, their reading set right, left as
   drawn, and the codes on the sound effects lettered (`sound_lines`);
 * the regions whose original is kept as drawn on purpose, their translation on a plate beside it (``plate``: display
-  lettering on a colour picture, an erase judged a failure; `taslation.render.plate`): their text counts as taken, the
-  original left is no residue.
+  lettering on a colour picture, lettering on the art of a page in colour, an erase judged a failure or refused;
+  `taslation.render.plate`): their text counts as taken, the original left is no residue.
 
 A region whose measure crosses its threshold gets a reason code (`CODES`), and each code has its level on the
 owner's scale (`CODE_LEVELS`: S1 reading fails, S2 content lost or damaged, S3 readable but hard, S4 cosmetic);
@@ -176,9 +176,9 @@ CODES = {
     "T_INK_ON_LINE": "made-up page: lettering on the outline (exact layer)",
     "T_INK_OUT": "made-up page: lettering outside its bubble's interior (exact layer)",
     "T_FALSE": "made-up page: a region on no made-up text (bait: map, clothes, ...)",
-    "PLATE": "the original kept as drawn on purpose (display lettering on a colour picture, an erase judged a failure) "
-             "and the translation set on a plate beside it (`taslation.render.plate`): its residue and ghosts (the "
-             "original itself) are not counted",
+    "PLATE": "the original kept as drawn on purpose (display lettering on a colour picture, lettering on the art of a "
+             "page in colour, an erase judged a failure or refused) and the translation set on a plate beside it "
+             "(`taslation.render.plate`): its residue and ghosts (the original itself) are not counted",
 }
 PAGE_CODES = {"MISSED": "a gold or made-up text with no region", "OCR_DROPPED": "a text found but its reading dropped",
               "T_LEFT": "made-up page: a text's lettering left dark on the page after every erase (exact layer)"}

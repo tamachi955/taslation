@@ -252,6 +252,17 @@ GROUND_RING = 1.0
 PLATE_FAILED = True  # an erase of lettering on the page judged so: its translation on a plate (False: as erased)
 PAPER_ROOM = True  # a model bubble whose shape leaves out the lettering its paper holds takes that paper, all of it,
 # for its room and its erase (`artwork.bubble_paper`, `_detect`; False: the shape as before)
+# A page in colour (`artwork.colour_page`): its lettering on the art stays as drawn and its translation goes on a plate
+# beside it (`_colour_kept`; False: as before, display lettering alone, by `_display_kept`). Erased, it came out on the
+# owner's colour pages as a logo not erased under its translation, a saturated glyph half dissolved beside two left
+# whole (the inpainting's hole was the glow alone: saturated blue is no ink by its grey), a column filled flat yellow,
+# glyph fragments under outlined lines, and on a computer without the inpainting the paper fill paints a flat patch on
+# the picture; the ring round each region, which `_display_kept` and `_big_unsure` ask for its colour, is a dark
+# ground on a cover (no colour), so neither acted. Kept, the picture stays whole and the translation reads on its plate.
+COLOUR_KEPT = True
+PLATE_BODY = 24  # px at the page's scale: the body lettering's size, the least a plate on a page in colour is set from
+PLATE_COLOUR_INK = 64  # levels in a channel off the ground's colour: lettering's ink on a page in colour, in place of
+#                        its grey (`_erase_failed`)
 
 
 def detector_from_settings(settings: Settings) -> BubbleDetector:
@@ -4977,6 +4988,7 @@ class Pipeline:
             usual = _taken(usual)
             left = self._prose(rgb, regions, usual, report, fill, cancel, among, read)
             self._titles(regions, usual, fill, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
+            self._colour_kept(rgb, regions, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
             self._big_unsure(rgb, regions, usual, fill, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
             self._display_kept(rgb, regions, usual, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
             self._erase_only(regions, fill)
@@ -5113,6 +5125,7 @@ class Pipeline:
             if fill is not None:
                 fill.read(r)
         self._titles(regions, usual, fill, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
+        self._colour_kept(rgb, regions, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
         self._big_unsure(rgb, regions, usual, fill, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
         self._display_kept(rgb, regions, usual, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
         self._erase_only(regions, fill)
@@ -5213,7 +5226,7 @@ class Pipeline:
         of the lettering) and could destroy the drawing (S2); left as drawn it is S3 at the most. Read with
         confidence, or on paper, it stays to translate."""
         read = [r for r in regions if r.status == "untranslated" and r.source_text and not r.kind.startswith("manual")
-                and float(r.ocr_confidence) < OCR_UNSURE and r.char_size > 0 and loose(r)]
+                and float(r.ocr_confidence) < OCR_UNSURE and r.char_size > 0 and loose(r) and not r.kept]
         if not read:
             return
         least = big_size(self._sizes_seen(), usual, unit_box)
@@ -5236,7 +5249,7 @@ class Pipeline:
         what was left, white and outlined, read as neither (S2); kept, the picture stays whole and the translation
         reads on its plate (S4 at the most: a plate over the picture)."""
         read = [r for r in regions if r.status == "untranslated" and r.source_text and not r.kind.startswith("manual")
-                and not r.tag and r.char_size > 0 and loose(r)]
+                and not r.tag and r.char_size > 0 and loose(r) and not r.kept]
         if not read:
             return
         least = big_size(self._sizes_seen(), usual, unit_box)
@@ -5246,6 +5259,28 @@ class Pipeline:
             if r.char_size >= least and artwork.on_colour_picture(rgb, r):
                 r.kept = "display"
                 analysis.acted(r, "display_kept")
+
+    def _colour_kept(self, rgb: np.ndarray, regions: Sequence[TextRegion], unit_box: Box,
+                     status: str = "untranslated") -> None:
+        """On a page in colour (*unit_box* of *rgb*, `artwork.colour_page`: a cover, a colour page of a black-and-white
+        book) every region learns where its plate may go (`TextRegion.beside`: the page, the other regions' boxes), and
+        its lettering on the art (`_on_the_art`: lettering set on the page whose ground round it is not flat, or a
+        model's bubble with no shape and no paper closed round its lettering) read as text (*status*: "untranslated"
+        as a page is read, "translated" on a page from the cache with nothing kept) stays as drawn, its translation on
+        a plate beside it (``kept`` "colour", `render.plate.place_beside`): whatever its size and however sure its
+        reading (one read unsure is no longer left as drawn untranslated by `_big_unsure`: the picture is untouched,
+        and a plate read wrong costs little). Lettering in a bubble or a closed box, a region the reader drew or gave a
+        kind of their own (but a sound word's), and one made "erase only" are as before (`COLOUR_KEPT`)."""
+        if not COLOUR_KEPT or not regions or not artwork.colour_page(rgb, unit_box):
+            return
+        page = tuple(int(v) for v in unit_box)
+        for r in regions:
+            r.beside = (page, _beside_boxes(r, regions, page))  # type: ignore[assignment]
+        for r in regions:
+            if (r.status == status and (r.source_text or r.translated_text) and not r.kept
+                    and not r.kind.startswith("manual") and r.tag in ("", "sfx") and _on_the_art(rgb, r)):
+                r.kept = "colour"
+                analysis.acted(r, "colour_kept")
 
     # Lettering set across (`detect.prose`): looked for round every region read with `WORDS_CARRY` kana and kanji or
     # more, in the ink of its box grown by PROSE_GROW glyphs (its reading's largest character), the area grown again as
@@ -6679,6 +6714,8 @@ class Pipeline:
             r.status = "unmatched"
             regions.append(r)
         self._erase_only(regions)  # (its translation, if the cache has one, kept for when it is lettered again)
+        # (a page in colour: its lettering on the art stays as drawn, as a page read now would keep it)
+        self._colour_kept(rgb, regions, unit.box, status="translated")
         self._order_read(rgb, unit.box, regions)  # (the translations among themselves, as a fresh page's)
         return regions
 
@@ -6686,8 +6723,9 @@ class Pipeline:
         """*region* erased on the page *out* (`_erase`) for its translation to be lettered in its place, its paper's
         colour - or its original kept as drawn and its translation set on a plate beside it (`TextRegion.plate`,
         `render.plate`): a region kept so as it was read (`TextRegion.kept`: nothing erased, the colour of the ground
-        round it), and lettering set on the page whose erase failed (`_erase_failed`: the part of the page the erase
-        may change put back as it was, ``plate`` "failed"). "Erase only" is always erased."""
+        round it), and lettering set on the page whose erase failed (`_erase_failed`) or whose inpainting the page's
+        budget refused (OpenCV's fill in its place smears the drawing: `TextRegion.refused`): the part of the page the
+        erase may change put back as it was, ``plate`` "failed". "Erase only" is always erased."""
         region.plate = ""
         if region.kept and region.status != ERASED:  # (kept as drawn: its translation on a plate)
             region.toned = False
@@ -6699,11 +6737,12 @@ class Pipeline:
         wx0, wy0, wx1, wy1 = window = self._erase_reach(out, region)
         before = out[wy0:wy1, wx0:wx1].copy()
         bg = self._erase(out, region, quick)
-        if self._erase_failed(before, out, region, window):
+        # (the inpainting refused by the page's budget: OpenCV's fill smears the drawing, so it is put back too)
+        if region.refused or self._erase_failed(before, out, region, window):
             out[wy0:wy1, wx0:wx1] = before  # (the drawing as it was: the translation goes beside it)
             region.toned = False
             region.plate = "failed"
-            analysis.acted(region, "plate_failed")
+            analysis.acted(region, "plate_refused" if region.refused else "plate_failed")
         return bg
 
     @analysis.timed("erase")
@@ -6715,7 +6754,7 @@ class Pipeline:
         s = self.settings
         eraser = self.art_eraser  # (the window may build another meanwhile)
         dark = is_dark(region)
-        region.toned = False
+        region.toned = region.refused = False
         if eraser is not None and not quick:
             return eraser.erase(out, region, s.erase_mode, s.white_threshold, s.dark_threshold, dark)
         if not quick and s.erase_mode == "fill":
@@ -6730,13 +6769,23 @@ class Pipeline:
         its ground (`render.plate.ink_of` in its lettering box, `artwork.box_of`, within its reading's characters' boxes
         where it has them, less the share of ink `GROUND_RING` glyphs round the box has: a tone's, a drawing's, which
         an erase keeps), `ERASE_LEFT_MOST` or more is as it was (*before*: *window* of the page before it, `PLATE_SAME`
-        levels), and that ink is `PLATE_INK_LEAST` pixels or more at the page's scale."""
+        levels), and that ink is `PLATE_INK_LEAST` pixels or more at the page's scale. On a page in colour
+        (`TextRegion.beside`) the ink is instead what lies `PLATE_COLOUR_INK` levels or more off its ground's colour
+        (the median of that ring) in a channel: saturated lettering is no darker nor lighter by its grey than `ink_of`
+        asks (an inpainting that took its glow alone left it whole, judged erased), and lettering read as dark on a
+        dark picture would take the picture itself for its ink (all of it the ground's: nothing judged)."""
         wx0, wy0, wx1, wy1 = window
         x0, y0, x1, y1 = artwork.box_of(out, region)
         x0, y0, x1, y1 = max(x0, wx0), max(y0, wy0), min(x1, wx1), min(y1, wy1)
         if x1 <= x0 or y1 <= y0:
             return False
         ink = plates.ink_of(before, is_dark(region), self.settings.dark_threshold)  # (the window's, before the erase)
+        g = max(2, int(round(GROUND_RING * (_glyph_of(region) or min(x1 - x0, y1 - y0)))))
+        ring = np.zeros(ink.shape, bool)
+        ring[max(0, y0 - g - wy0):y1 + g - wy0, max(0, x0 - g - wx0):x1 + g - wx0] = True
+        ring[y0 - wy0:y1 - wy0, x0 - wx0:x1 - wx0] = False
+        if region.beside is not None and ring.any():  # (a page in colour: ink by its colour off the ground's)
+            ink = plates.colour_ink(before, np.median(before[ring][:, :3], axis=0), PLATE_COLOUR_INK)
         held = np.zeros(ink.shape, bool)
         if region.char_boxes:
             for cx0, cy0, cx1, cy1 in region.char_boxes:  # (within the lettering box)
@@ -6744,10 +6793,6 @@ class Pipeline:
                 held[top:foot, max(int(cx0), x0) - wx0:max(0, min(int(cx1), x1) - wx0)] = True
         else:
             held[y0 - wy0:y1 - wy0, x0 - wx0:x1 - wx0] = True
-        g = max(2, int(round(GROUND_RING * (_glyph_of(region) or min(x1 - x0, y1 - y0)))))
-        ring = np.zeros(ink.shape, bool)
-        ring[max(0, y0 - g - wy0):y1 + g - wy0, max(0, x0 - g - wx0):x1 + g - wx0] = True
-        ring[y0 - wy0:y1 - wy0, x0 - wx0:x1 - wx0] = False
         ground = float(ink[ring].mean()) if ring.any() else 0.0  # (the ground's own ink: a tone, a drawing)
         expected = ground * int(held.sum())
         ink &= held
@@ -7011,6 +7056,9 @@ class Pipeline:
         local.panel = _shift(region.panel, -x0, -y0) if region.panel is not None else None
         local.ceded = shifted(region.ceded, -x0, -y0)
         local.char_boxes = [_shift(b, -x0, -y0) for b in region.char_boxes]  # (what a plate covers least of)
+        if region.beside is not None:  # (where a plate may go on a page in colour)
+            page, others = region.beside
+            local.beside = (_shift(page, -x0, -y0), tuple(_shift(b, -x0, -y0) for b in others))
         around = Image.fromarray(out[y0:y1, x0:x1].copy())
         done = self._set_text(around, local, text, bg, style, part=part)
         out[y0:y1, x0:x1] = np.asarray(around)
@@ -7128,10 +7176,15 @@ class Pipeline:
 
     def _plate_top(self, region: TextRegion) -> int:
         """The largest size a plate's lettering is set at (`render.plate.PLATE_SIZE` of the book's usual character size
-        so far, else of 24 px at the page's scale), within the readable size and ``max_font_size``."""
+        so far, else of `PLATE_BODY` px at the page's scale; on a page in colour, `TextRegion.beside`, of the larger of
+        the two: a book's first pages give too few sizes, a title page's or a credits page's, to tell its dialogue's),
+        within the readable size and ``max_font_size``."""
         s = self.settings
         sizes = self._book_sizes
-        usual = float(np.median(sizes)) if sizes else 24.0 * pagescale.of(region)
+        body = PLATE_BODY * pagescale.of(region)
+        usual = float(np.median(sizes)) if sizes else body
+        if region.beside is not None:
+            usual = max(usual, body)
         return max(s.readable_font_size, min(s.max_font_size, int(round(plates.PLATE_SIZE * usual))))
 
     def _set_plate(self, image: Image.Image | None, region: TextRegion, text: str, lettering: Lettering,
@@ -7353,6 +7406,10 @@ class Pipeline:
         backgrounds: dict[int, tuple[int, int, int]] = {}
         analysis.traced(regions)
         self.share_rooms(regions, (out.shape[1], out.shape[0]), among)
+        every = [*regions, *among]
+        for r in regions:  # (a page in colour: the ground its plate keeps off, as the regions are now - an edit's too)
+            if r.beside is not None:
+                r.beside = (r.beside[0], _beside_boxes(r, every, r.beside[0]))
         todo = [i for i, r in enumerate(regions) if erases(r)]
         keys = [self.erase_key(out, regions[i]) for i in todo]
         place = {i: n for n, i in enumerate(todo)}
@@ -7411,7 +7468,7 @@ class Pipeline:
         erase = _union(r.bbox, (max(0, ax0 - g), max(0, ay0 - g), min(w, ax1 + g), min(h, ay1 + g)))
         room = _art_room(r, (w, h), large)
         ink = _grow(_union(r.bbox, room.bbox), pagescale.px(OVERRUN_PX, scale) + FINISH_INK_PX, w, h)
-        if r.kept:
+        if r.kept or _plated_beside(r):  # (a page in colour: an erase judged failed goes on a plate beside it too)
             ink = _union(ink, plates.plate_frame(r, w, h, self._plate_top(r), self.settings.line_spacing))
         return _union(self._erase_reach(page, r), ink), _union(erase, ink), erase
 
@@ -7783,6 +7840,31 @@ def _plain(r: TextRegion) -> bool:
     return r.from_model and r.tier == 3
 
 
+def _on_the_art(rgb: np.ndarray, r: TextRegion) -> bool:
+    """Whether *r*'s lettering lies on the art (`Pipeline._colour_kept`): lettering set on the page (`LOOSE_KINDS`)
+    whose ground round it is not one flat colour (`artwork.on_art`; on a flat ground the erase paints that ground), or
+    a model's bubble with no shape of its own (`_plain`) and no paper closed round its lettering (a bubble drawn
+    see-through over the art is a bubble still)."""
+    if r.kind in LOOSE_KINDS:
+        return artwork.on_art(rgb, r)
+    if r.kind in ("bubble", "dark-bubble") and (_plain(r) or (r.after is not None and r.after.tier == 3)):
+        return artwork.closed_interior(rgb, artwork.box_of(rgb, r), r.dark, pagescale.of(r), r.bounds) is None
+    return False
+
+
+def _beside_boxes(r: TextRegion, regions: Sequence[TextRegion], page: Box) -> tuple[Box, ...]:
+    """The boxes of *regions* but *r* (and one repeating another's lettering) that lie on the page unit *page* (their
+    centre in it): the ground *r*'s plate keeps off (`TextRegion.beside`)."""
+    out = []
+    for q in regions:
+        if q is r or q.status == "repeated":
+            continue
+        cx, cy = (q.x0 + q.x1) / 2.0, (q.y0 + q.y1) / 2.0
+        if page[0] <= cx < page[2] and page[1] <= cy < page[3]:
+            out.append(tuple(int(v) for v in q.bbox))
+    return tuple(out)  # type: ignore[return-value]
+
+
 OUTLINED = frozenset({"bubble", "dark-bubble"})  # a bubble closed by its outline, the kind a detector gives (`_apart`)
 
 
@@ -8080,10 +8162,17 @@ def _own_ground(linked: np.ndarray, mask: np.ndarray) -> np.ndarray:
 
 def _around(region: TextRegion, shape: tuple[int, ...]) -> Box:
     """The part of the page (of *shape*) a region's erase and lettering may change (`Pipeline.letter_region`): its box
-    grown by its own width and height."""
+    grown by its own width and height, and where its plate may go on a page in colour (`render.plate.plate_reach`)."""
     h, w = shape[:2]
-    return (max(0, region.x0 - region.width), max(0, region.y0 - region.height), min(w, region.x1 + region.width),
-            min(h, region.y1 + region.height))
+    box = (max(0, region.x0 - region.width), max(0, region.y0 - region.height), min(w, region.x1 + region.width),
+           min(h, region.y1 + region.height))
+    return _union(box, plates.plate_reach(region, w, h)) if _plated_beside(region) else box
+
+
+def _plated_beside(region: TextRegion) -> bool:
+    """Whether *region* may be set on a plate beside it on a page in colour (`TextRegion.beside`): kept as drawn, or
+    lettering set on the page whose erase may be judged failed."""
+    return region.beside is not None and (bool(region.kept) or (PLATE_FAILED and region.kind in ON_ART_KINDS))
 
 
 def _changed_box(box: Box, window: Box, before: np.ndarray, page: np.ndarray) -> Box:

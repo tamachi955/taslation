@@ -74,6 +74,20 @@ FLAT_GROUND = 6.0  # grey levels: nine in ten pixels of a ring this close to its
 RING_OUT, RING_IN = 14, 2  # px: the ring round a region's box its ground is judged on
 COLOUR_SPREAD = 24  # a pixel with a channel this far from another is colour (as the analysis log's facts) ...
 COLOUR_SHARE = 0.35  # ... and a ring with this share of such pixels lies on a picture in colour (`on_colour_picture`)
+# A page in colour (`colour_page`): the share of its pixels in colour, on a `COLOUR_GRID` x `COLOUR_GRID` grid of the
+# page unit, as the analysis log's page facts count it (``colour``). On the owner's pages the log gave a colour cover
+# 0.249, a colour contents spread 0.555, another colour page 0.215 and others 0.27-0.29, and the black-and-white pages
+# 0.0 to 0.06 (a coloured viewer's edge, a bubble tinted with a hair of colour): the line lies between the two, about
+# twice the black-and-white pages' most and half the colour pages' least.
+COLOUR_PAGE = 0.12
+COLOUR_GRID = 64
+# A page whose paper is tinted (a cream scan, a viewer's sepia mode: every light pixel a channel 24 levels or more off
+# another, and the page mostly paper) is no page in colour for that: its pixels are judged with the paper's tint taken
+# out first (each channel scaled to make the paper's median grey), where the paper (`TINT_LIGHT` grey levels or more)
+# is `TINT_PAPER` of the page or more and its tint at most `TINT_MOST` levels between channels (more: paper in colour)
+TINT_LIGHT = 200
+TINT_PAPER = 0.5
+TINT_MOST = 60
 PIECE = 80  # px: a dark piece longer than this, or than 1.15 times the box's short side, is not a glyph ...
 WIDE_GLYPH = 1.15  # ... (big lettering: a glyph as wide as its column)
 DARK, RINGED = 150, 200  # grey levels of a stroke, and of the white ring round it
@@ -297,6 +311,32 @@ def on_colour_picture(image: np.ndarray, region: TextRegion) -> bool:
         return False
     grey = px.mean(axis=1)
     return float((np.abs(grey - np.median(grey)) <= FLAT_GROUND).mean()) < 0.9
+
+
+def colour_share(image: np.ndarray, box: tuple[int, int, int, int]) -> float:
+    """The share of the page unit *box* of *image* in colour: of a `COLOUR_GRID` x `COLOUR_GRID` grid of its pixels,
+    those with a channel `COLOUR_SPREAD` or more from another (the analysis log's page facts, ``colour``), its paper's
+    tint taken out first where the page is mostly tinted paper (`TINT_PAPER`, `TINT_MOST`)."""
+    h, w = image.shape[:2]
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    if x1 - x0 < 2 or y1 - y0 < 2 or image.ndim < 3:
+        return 0.0
+    ys = np.linspace(y0, y1 - 1, COLOUR_GRID).astype(np.intp)  # (a grid of pixels: no copy of the page, no filtering)
+    xs = np.linspace(x0, x1 - 1, COLOUR_GRID).astype(np.intp)
+    small = image[np.ix_(ys, xs)][..., :3].astype(np.float32)
+    light = small.mean(axis=2) >= TINT_LIGHT
+    if float(light.mean()) >= TINT_PAPER:
+        tint = np.median(small[light], axis=0)
+        if float(tint.max() - tint.min()) <= TINT_MOST:  # (a tint, not paper in colour: the paper made grey)
+            small = small * (float(tint.mean()) / np.maximum(tint, 1.0))
+    spread = small.max(axis=2) - small.min(axis=2)
+    return float((spread >= COLOUR_SPREAD).mean())
+
+
+def colour_page(image: np.ndarray, box: tuple[int, int, int, int]) -> bool:
+    """Whether the page unit *box* of *image* is a page in colour (`colour_share`, `COLOUR_PAGE`): a cover, a colour
+    page of a black-and-white book. Its lettering on the art stays as drawn (`Pipeline._colour_kept`)."""
+    return colour_share(image, box) >= COLOUR_PAGE
 
 
 def as_judged(region: TextRegion) -> TextRegion:
@@ -1274,7 +1314,7 @@ class ArtEraser:
         paper colour is what its lettering is drawn against. What the model filled is kept on the region (memory only)
         and used again while the part of the page it saw is the same (a page lettered again, a preview)."""
         app = lambda: self.fallback(image, region, mode, white_threshold, dark_threshold, dark)  # noqa: E731
-        region.toned = False
+        region.toned = region.refused = False
         judged = as_judged(region)
         scale = pagescale.of(region)
         if self.failed or not on_art(image, region):
@@ -1321,6 +1361,7 @@ class ArtEraser:
                 self.counts["telea"] += 1
                 analysis.count(f"lama.refused.{refused}")
                 analysis.acted(region, "telea")
+                region.refused = True  # (lettering set on the page is put back: `Pipeline._erase_or_plate`)
                 where, pixels = paste(part, telea(part, hole), hole)
                 part[where] = pixels
                 return paper_colour(*self._crop_mask(image, region), dark)

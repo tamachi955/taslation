@@ -254,7 +254,11 @@ def cover_page():
     return page, mask, box_of(mask), lines
 
 
-def test_display_lettering_on_a_colour_picture_stays_as_drawn_and_its_translation_goes_on_a_plate(settings):
+def test_display_lettering_on_a_colour_picture_stays_as_drawn_and_its_translation_goes_on_a_plate(settings,
+                                                                                                 monkeypatch):
+    # (the rule by the ring round the lettering alone, as on a page not judged in colour: `COLOUR_KEPT` takes this
+    # page's lettering on the art whatever its size, tests/test_colour_pages.py)
+    monkeypatch.setattr(pl, "COLOUR_KEPT", False)
     page, glyphs, column, lines = cover_page()
     regions = [model_text(column)] + [model_text(b) for b in lines]
     for r in regions:
@@ -285,7 +289,9 @@ def test_display_lettering_on_a_colour_picture_stays_as_drawn_and_its_translatio
     assert under.std(axis=(0, 1)).max() < page[y0:y1, x0:x1].astype(np.float32).std(axis=(0, 1)).max() + 60
 
 
-def test_display_lettering_read_unsure_is_left_as_drawn_and_one_the_reader_gave_a_kind_is_lettered(settings):
+def test_display_lettering_read_unsure_is_left_as_drawn_and_one_the_reader_gave_a_kind_is_lettered(settings,
+                                                                                                   monkeypatch):
+    monkeypatch.setattr(pl, "COLOUR_KEPT", False)  # (as above; on a page in colour it goes on a plate)
     page, _glyphs, column, lines = cover_page()
     regions = [model_text(column)] + [model_text(b) for b in lines]
     for r in regions:
