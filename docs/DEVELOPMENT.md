@@ -1471,14 +1471,17 @@ rows' languages.
   `opening-record --out ASSETS.zip` keeps the stand-in's own picture and the see-through layer before a turn and as the
   page turned to fills in, and that page's capture, regions, lines, lettered and erased page in an assets file (the
   recording made on the way deleted); `features-record --out FEATURES.zip` acts the feature scenes editing (a box
-  moved, resized, dropped and drawn again; one rewritten, one given bold, italic and a font; a name put in the series
-  sheet; a word found and replaced; Reader mode checked; the original under the pointer) - a needed scene that fails
-  ends it, an optional one (add, sheet, find and replace) is noted and its tile left out of the video -, and
+  dragged off its bubble and back onto it, one resized, one dropped and drawn again; one rewritten, one given bold,
+  italic and a font; a name put in the series sheet; a word found and replaced; Reader mode checked; the original
+  under the pointer) - a needed scene that fails ends it, an optional one (add, sheet, find and replace) is noted and
+  its tile left out of the video -, and
   `features-record --beat background` turns three screens past and one back in Reader mode while the right pane
   counts the pages to go. What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
-  (`--keep-recording` keeps them); `--sample` draws made-up pictures in place of all of them (no window, no model, no
+  (`--keep-recording` keeps them); for a video that must stay under about 10 MB, `--bitrate 1.55 --profile high`
+  (the 2.0.0 video: 50 s, 9.2 MB; High keeps the frames where the whole picture changes readable at that rate, where
+  Baseline breaks them into blocks); `--sample` draws made-up pictures in place of all of them (no window, no model, no
   page), `--stills-only` with `--stills` writes a frame of each beat and of the end card, `--parts` a preview. Every
   text names the sentence of README.md, docs/MANUAL.md or docs/LEGAL.md it follows, or is marked as the tool's own
   words; `tests/test_promo_video.py` fails when one of those sentences no longer stands word for word. The README's

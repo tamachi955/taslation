@@ -111,7 +111,8 @@ def test_one_recording_at_real_speed(tmp_path):
             assert side.source_t == pytest.approx(page["t"] + u)  # one ms of the video is one ms of the run
         assert pv.side_state(rec, seg.index, seg.body - 1).watch == "running"
         stopped = pv.side_state(rec, seg.index, seg.body + 200)
-        assert stopped.watch == "stopped" and stopped.watch_ms == page["page_ms"] and stopped.lettered == page["bubbles"]
+        assert stopped.watch == "stopped" and stopped.watch_ms == page["page_ms"]
+        assert stopped.lettered == page["bubbles"]
     # the pauses (2 s after a page finished, as the record's pace) shown as they were
     for a, b in zip(pages, pages[1:]):
         real = rec.pages[b.index]["t"] - (rec.pages[a.index]["t"] + a.body)
@@ -613,7 +614,7 @@ def test_the_openings_speed_is_in_real_time(opening):
     steps = [speed.real(i + 1) - speed.real(i) for i in range(len(speed) - 1)]
     assert steps == pytest.approx([1000 / opening.fps] * len(steps), abs=1e-3)  # (a 30th of a second: nothing faster)
     assert len(speed) == round((speed.t1 - speed.t0) / 1000 * opening.fps)
-    assert 26 <= opening.seconds <= 30
+    assert 27 <= opening.seconds <= 30
     for i in (0, opening.parts - 1, opening.parts, opening.parts + 7, len(opening) - 1):
         assert opening.frame(i).size == pv.OPENING_SIZE
 
@@ -744,6 +745,25 @@ def test_the_opening_as_the_whole_video_ends_on_a_card_of_facts(tmp_path):
         pv.opening_command(pv.parse(["opening", "--sample", "--out", str(tmp_path / "x.mp4"), "--news", news]))
 
 
+def test_the_speed_leaves_out_the_rows_above_the_stand_ins_page(tmp_path):
+    rec = pv.Recording(pv.sample_speed(tmp_path))
+    try:
+        w, h = rec.size
+        plain = pv.Speed(rec)
+        rec.meta["crop_top"] = 24
+        cut = pv.Speed(rec)
+        name = rec.frames[0][1]
+        assert plain.top == 0 and cut.top == 24
+        assert (cut.picture(name).w, cut.picture(name).h) == (w, h - 24)
+        assert (plain.picture(name).w, plain.picture(name).h) == (w, h)
+        bw, bh = cut.box[2] - cut.box[0], cut.box[3] - cut.box[1]
+        assert bw / bh == pytest.approx(w / (h - 24), rel=1e-3)  # (the window's shape without its top rows)
+        rec.meta["crop_top"] = h
+        assert pv.Speed(rec).top == h // 3  # (never more than a third of it)
+    finally:
+        rec.close()
+
+
 def test_every_frame_of_the_opening_carries_the_credit(opening):
     box = opening.credit_box()
     c = pv.Canvas(opening.size, opening.s, opening.off)
@@ -853,13 +873,14 @@ def test_the_speed_recordings_turn_is_timed_as_the_readmes_figures(tmp_path, mon
     monkeypatch.setattr(standin_e2e, "turn_rows", turn_rows)
     monkeypatch.setattr(pv, "computer_facts", lambda: {"gpu": "GeForce GTX 1660 Ti", "gpu_memory_gb": 6})
     notes = pv.Notes()
-    notes.extra.update(bubbles=[9], fill=[[10500.0, 0], [10800.0, 1], [12000.0, 4], [15600.0, 9]])
+    notes.extra.update(bubbles=[9])
     director = SimpleNamespace(events=[{"recv": 105.0, "t": 100.0}, {"recv": 210.0, "t": 200.0}], notes="notes")
     meta = pv.speed_meta(notes, {"director": director})
     assert asked["offset"] == 5.0  # (the stand-in's clock against this one's: the least latency)
     assert meta["turns"] == [{"k": 1, "t": 10000.0, "screen": [3, 1], "sharp_t": 10000.0}]
     assert meta["figures"] == [{"first_ms": 800.0, "finished_ms": 5600.0, "bubbles": 9, "spread": True}]
-    assert [d["lettered"] for d in meta["displays"]] == [1, 4, 9] and meta["results"][0]["bubbles"] == 9
+    assert [(d["t"], d["lettered"]) for d in meta["displays"]] == [(10800.0, 1), (15600.0, 9)]
+    assert meta["results"] == [{"t": 15600.0, "screen": [3, 1], "bubbles": 9}]
     assert meta["mode"] == "turns" and meta["computer"]["gpu"] == "GeForce GTX 1660 Ti"
     writer = pv.RecordingWriter(tmp_path / "speed.zip")
     for t in range(9000, 18000, 100):
@@ -928,8 +949,8 @@ def test_the_beats_texts():
     words += [pv.SAID[key].text for key in pv.FEATURES_END_ROWS]
     assert not any(w in text.lower().split() for text in words for w in ("ai", "train", "training", "trained"))
     assert [pv.SAID[key].text for key in pv.FEATURES_END_ROWS] == [
-        "TASlation", "Version {version}", pv.SAID["end_idea"].text, "Free: no advertising, no donations, no paid version.",
-        pv.PROJECT]
+        "TASlation", "Version {version}", pv.SAID["end_idea"].text,
+        "Free: no advertising, no donations, no paid version.", pv.PROJECT]
     more = next(f for f in pv.FEATURES if f.id == "more")
     assert [t.kind for t in more.tiles] == ["original", "reader"]  # (no update tile, no full screen)
     kinds = {t.kind for f in pv.FEATURES if f.layout in ("row", "grid") for t in f.tiles}
@@ -948,7 +969,7 @@ def test_the_feature_runs_times_add_up(run):
                 assert cut.delay == pytest.approx(pv.TILE_FIRST_S + pv.TILE_STAGGER_S * j), (f.id, tile.kind)
                 assert cut.ends <= f.seconds - pv.BEAT_STILL_S + 1e-9, (f.id, tile.kind)
     video = pv.FeaturesVideo(None, run, version="9.8.7")
-    assert video.n_end == 90 and len(video) == 420 + 90
+    assert video.n_end == 105 and len(video) == 420 + 105
     assert video.beat_starts() == [0.0, 3.0, 6.5, 10.5]
     assert [line[0] for line in video.end][:2] == ["TASlation", "Version 9.8.7"]
     a, b = pv.NOT_TRAVEL
@@ -1149,7 +1170,12 @@ def test_the_background_beats_texts_follow_the_readme_and_the_manual():
         "Turn back: the translation is there.", "the right pane"]
     for said in (beat.headline, beat.sub, *(t.label for t in beat.tiles), beat.tiles[2].note):
         assert said.follows and not said.own, said.text  # (the README's and the manual's own sentences)
-    assert beat.place == "Background translation" and beat.before == "not_done" and beat.seconds == 4.5
+    assert beat.place == "Background translation" and beat.before == "not_done" and beat.seconds == 5.5
+    # (the whole video: the opening of 20 s and its speed, the beats, the end card - 50 to 60 s with a turn of a
+    # spread of about 4 s to 6 s)
+    run_s = sum(f.seconds for f in pv.features_of(["background"])) + pv.FEATURES_END_S
+    for page_s in (4.0, 6.0):
+        assert 50 <= pv.OPENING_SECONDS + pv.SPEED_LEAD_S + page_s + pv.SPEED_HOLD_S + run_s <= 60
 
 
 def test_the_background_beat_cuts_its_moments_in_real_time_in_their_order(behind_run):
@@ -1184,9 +1210,9 @@ def test_the_background_beat_cuts_its_moments_in_real_time_in_their_order(behind
         assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
 
 
-def test_the_page_turned_back_to_may_stand_as_captured_for_a_glance_and_is_shown_lettered_at_the_end():
+def test_the_page_turned_back_to_is_shown_in_real_time_until_it_is_lettered():
     beat = next(f for f in pv.OPTIONAL_FEATURES if f.id == "background")
-    for raw in (100.0, 250.0):  # (the page as captured for one picture, then lettered)
+    for raw in (100.0, 250.0, 1300.0):  # (the page as captured for a while, then lettered: 2.0.0 fills it in)
         clips = pv.sample_behind_source(raw)
         try:
             plan = pv.behind_plan(clips, beat.seconds)
@@ -1194,10 +1220,12 @@ def test_the_page_turned_back_to_may_stand_as_captured_for_a_glance_and_is_shown
             lettered = back + 250.0 + raw
             assert plan.cut.clock(beat.seconds) >= lettered  # (what is held at the end: the page lettered)
             start, seconds = plan.cut.segments[-1]
-            assert start + seconds * 1000 >= lettered and plan.cut.segments[-1 if raw < 200 else -2][0] <= back
+            assert start <= back - 59.0 and start + seconds * 1000 >= lettered  # (one piece: nothing of it cut)
+            assert seconds >= pv.BEHIND_BACK_S and plan.cut.seconds == pytest.approx(beat.seconds - pv.BEAT_STILL_S)
+            assert plan.parts["back"][1] - plan.parts["back"][0] == pytest.approx(seconds + pv.BEAT_STILL_S)
         finally:
             clips.close()
-    clips = pv.sample_behind_source(pv.BEHIND_LETTERED_MS + 200.0)  # (standing in Japanese longer: no beat)
+    clips = pv.sample_behind_source(pv.BEHIND_AT_ONCE_MS)  # (standing in Japanese that long: not done behind; no beat)
     try:
         with pytest.raises(SystemExit, match="record the beat again"):
             pv.behind_plan(clips, beat.seconds)
@@ -1256,6 +1284,43 @@ def test_the_openings_assets_are_made_of_what_its_program_kept():
     picked = [p.getpixel((0, 0))[0] for p in after[1:]]
     assert picked[0] == 0 and picked[-1] == 29 and picked == sorted(picked)  # (evenly, the first and the last kept)
     assert assets.facts["lines"] == 1 and "作り事" not in json.dumps(assets.facts)  # (numbers, never a text)
+    assert assets.facts["cut_above"] == 0
+
+
+def test_the_openings_assets_leave_out_the_rows_above_the_stand_ins_page():
+    def with_title(page, size=(400, 300)):  # (the stand-in's own title bar, bright, across its top 40 rows)
+        image = a_capture(page, size)
+        ImageDraw.Draw(image).rectangle((0, 0, size[0] - 1, 39), fill=(235, 235, 240))
+        return image
+
+    viewer = with_title((100, 50, 300, 250))
+    layers = [Image.new("RGBA", (400, 300), (k, 0, 0, 255)) for k in range(3)]
+    kept = {"crop_top": 40,
+            "before": {"viewer": with_title((120, 60, 280, 260)), "layer": Image.new("RGBA", (400, 300))},
+            "after": {"viewer": viewer, "layers": layers, "lettered": viewer.copy(), "erased": viewer.copy(),
+                      "found": [(150.0, 60.0, 190.0, 120.0)], "pairs": [("作り事", "Made up")], "erased_with": "lama"}}
+    assets = pv.opening_assets_of(kept)
+    assets.check()
+    assert assets.page_in_window == (100.0, 10.0, 300.0, 210.0)  # (the page, not the title bar and the page)
+    assert assets.found == [(50.0, 10.0, 90.0, 70.0)]  # (the same place on the page as without the cut)
+    assert all(p.size == (400, 260) for p in (*assets.viewer, assets.window_before, *assets.window_after))
+    assert assets.screenshot.size == (200, 200) and assets.facts["cut_above"] == 40
+    assert assets.viewer[0].getpixel((5, 5)) == pv.GROUND_RGB  # (no row of the title left)
+
+
+def test_the_window_clips_ground_and_page_picture_leave_out_the_rows_above_the_page():
+    clips = pv.sample_feature_sources()
+    try:
+        w, h = clips.size
+        assert clips.ground() == (0.0, 0.0, float(w), float(h))  # (the made-up recording cuts nothing)
+        clips.src.meta["crop_top"] = 30
+        assert clips.ground() == (0.0, 30.0, float(w), float(h))
+        assert clips.page_picture().size == (w, h - 30)
+        clips.src.meta["crop_top"] = h  # (never more than a third of it)
+        assert clips.ground()[1] == float(h // 3) and clips.page_picture().height == h - h // 3
+    finally:
+        clips.src.meta.pop("crop_top", None)
+        clips.close()
 
 
 def test_the_openings_erased_page_is_erased_as_the_render_erases_it():
@@ -1323,4 +1388,26 @@ def test_the_recorders_scripts_and_notes():
     assert meta["scenes_failed"] == {"sheet": "timed out: the sheet's row"}
     pv.intro_tool().check_no_text(meta)  # (numbers and ids only)
     assert pv.note_name("山田", "Yamada") == ("山田", "Yamada")
+    assert pv.note_name("山田太郎、", "Taro Yamada,") == ("山田太郎", "Taro Yamada")  # (a name the line goes on from)
+    assert pv.note_name("山田", "O'Yama-Da") == ("山田", "O'Yama-Da")
+    assert pv.note_name("「山田」，", "Yamada!") == ("山田", "Yamada") and pv.name_ends("…ー山田ー…") == "ー山田ー"
     assert pv.note_name("山田さん", "Mr Yamada") is None and pv.note_name("これは", "This") is None
+    assert pv.note_name("山田", "Yamada 2") is None and pv.note_name("山田", "yamada") is None
+    region = SimpleNamespace(source_text="「山田」", translated_text="yamada san", status="translated")
+    assert pv.name_shape(region) == "2k2x"
+    region = SimpleNamespace(source_text="山田さん", translated_text="Mr. Yamada!", status="repeated")
+    assert pv.name_shape(region) == "4x2xsrepeated"  # ("Mr." has a stop in it)
+    region = SimpleNamespace(source_text="いいぞぉ相川さん", translated_text="Way to go, Aikawa, my friend", status="")
+    assert pv.name_shape(region) == ""
+    pv.intro_tool().check_no_text({"failed": pv.name_shape(region) + "1k1c2x3c"})
+
+
+def test_a_drag_sweep_covers_where_the_box_goes():
+    box = (100, 200, 160, 260)
+    assert pv.drag_sweep("move", (130, 230), box, (64, -30)) == (100, 170, 224, 260)
+    assert pv.drag_sweep("corner", (159, 259), box, (26, 18)) == (100, 200, 186, 278)
+    assert pv.drag_sweep("corner", (159, 259), box, (-10, -10)) == box  # (shrunk: the box itself)
+    assert pv.drag_sweep("draw", (300, 400), None, (-50, 20)) == (250, 400, 300, 420)
+    assert pv.drag_sweep("move", (0, 0), None, (5, 5)) == (0, 0, 5, 5)  # (no box: the rectangle drawn)
+    with pytest.raises(ValueError):
+        pv.drag_sweep("spin", (0, 0), box, (1, 1))
