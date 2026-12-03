@@ -94,13 +94,17 @@ class Turn:
 class TurnKeys:
     """The turn inputs for the following of the turns: `on_input` is the body of the hooks' callback for a key down
     and a wheel tick, a plain function of what Windows said (testable with fakes); a turn is queued for the Tk thread
-    (`take`) and *wake*() called (it only sets an event). *secure*() gives the capture's newest frame of the viewer
-    (`wgc.secure` of the viewer chosen). ``viewer_root`` is the viewer's top-level window, set by the Tk thread."""
+    (`take`), *on_turn*(turn) called (the GPU's wake: it only sets an event) and *wake*() called (it only sets an
+    event). *secure*() gives the capture's newest frame of the viewer (`wgc.secure` of the viewer chosen).
+    ``viewer_root`` is the viewer's top-level window, set by the Tk thread."""
 
     def __init__(self, secure: Callable[[], Any] | None = None, wake: Callable[[], None] | None = None,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, on_turn: Callable[[Turn], None] | None = None):
         self.secure = secure or (lambda: None)
         self.wake = wake or (lambda: None)
+        # (each turn as it is queued, on the hooks' thread: the GPU's wake, `gpuwake.GpuWake.ask_turn` - which only
+        # sets an event; None: nothing)
+        self.on_turn = on_turn
         self.clock = clock
         self.viewer_root = 0
         self._turns: deque[Turn] = deque(maxlen=TURNS_KEPT)
@@ -129,6 +133,12 @@ class TurnKeys:
         with self._lock:
             self._turns.append(turn)
             self.turns += 1
+        on_turn = self.on_turn
+        if on_turn is not None:
+            try:
+                on_turn(turn)  # (the GPU woken at the turn: an event set, the earliest moment the page is known to go)
+            except Exception:  # noqa: BLE001 - never in the way of a key
+                pass
         self.wake()
         return turn
 

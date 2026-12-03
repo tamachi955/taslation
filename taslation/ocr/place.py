@@ -457,11 +457,12 @@ def plan_for(settings: Any) -> Plan:
 
 
 def reset() -> None:
-    """No plan and no failure (a new session in the same process: the tests)."""
-    global _plan
+    """No plan and no failure, no request ended (a new session in the same process: the tests)."""
+    global _plan, _translated_at
     with _plan_lock:
         _plan = None
         _failed.clear()
+    _translated_at = None
 
 
 def failed(part: str, why: str) -> None:
@@ -755,6 +756,18 @@ def _plain_tensors(value: Any, device: str, memo: dict[int, Any]) -> None:
 
 _translating = 0  # requests to the translation model under way (`translating`)
 _translating_lock = threading.Lock()
+_translated_at: float | None = None  # when the last of them ended (`time.perf_counter`)
+
+
+def requests_under_way() -> int:
+    """How many requests to the translation model are under way now (`translating`; the graphics card's keep-warm
+    runs no pass while any is: `gpuwake`)."""
+    return _translating
+
+
+def last_request_end() -> float | None:
+    """When the last request to the translation model ended (`time.perf_counter`; None for none this session)."""
+    return _translated_at
 
 
 @contextlib.contextmanager
@@ -766,7 +779,7 @@ def translating() -> Iterator[None]:
     23.4 and nar 47 ms a crop through back-to-back requests, 2026-11-28, against 182 and 487 on the CPU; once 687 ms,
     both readers, against 127 on the CPU, on a card past its memory), a graph's replay is one launch (18.6 and 39). The
     readings are the same on either device."""
-    global _translating
+    global _translating, _translated_at
     from .. import analysis
 
     with _translating_lock:
@@ -775,9 +788,11 @@ def translating() -> Iterator[None]:
     try:
         yield
     finally:
+        ended = time.perf_counter()
         with _translating_lock:
             _translating -= 1
-        analysis.requested(began, time.perf_counter())  # (the analysis log: when the translator computed)
+            _translated_at = ended
+        analysis.requested(began, ended)  # (the analysis log: when the translator computed)
 
 
 def graphed(networks: tuple[Any, ...]) -> bool:

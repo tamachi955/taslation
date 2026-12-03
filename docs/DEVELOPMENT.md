@@ -533,6 +533,70 @@ beginning computed in the warming's steps, in other batches: slightly other valu
 later request carries that answer as an earlier pair, so its prompt really differs - the tool's E4a and E4b arms had
 the same 23 lines. Nothing of what the app gives the model changed.
 
+The graphics card kept ready for the next page (``wake_gpu``). Measured on the 6 GB card on 2026-12-03 (scratch
+scripts and benches; the engine started as the app starts it, PLaMo on the GPU, a warmed beginning; the GPU otherwise
+idle):
+
+* the layout model's pass (`LayoutModel._forward`, one page unit) takes 58 to 70 ms back to back, 62 to 71 after 0.5 s
+  of idle, 70 to 246 after 1 s, 205 to 403 after 2 to 6 s - the pass itself (the resize 3 ms, the copy to the card 1
+  to 2, the rest 0). In the stand-in's sharp runs of that day the layout model took a median of 316 to 375 ms a
+  one-page unit (min 109 to 156), the detection 324 to 387, where docs/OFFLINE_VERIFICATION.md records 62: every turn
+  came after seconds of idle (one page: the first request 560 ms after the turn, the first bubble 887 to 957 ms);
+* the translation program pays the same: a request back to back has a prompt part of 45 ms (wall 65 to 165 ms by the
+  answer's length), after 4 s of idle 184 to 307 ms (wall 250 to 420). With the layout model's quarter of a second, a
+  turn after a pause lost 0.4 to 0.5 s before its first bubble;
+* what did NOT keep the card ready: a trivial CUDA call just before the pass (0.8 ms, then the pass 208 to 215 ms);
+  the main thread spinning instead of sleeping; a small matrix product every 0.02 to 0.5 s on a thread (the clocks at
+  1500 MHz, P2, the pass still 213 to 406 ms); a 4096 x 4096 product every 0.3 to 0.7 s (66 to 336 ms: only
+  sometimes); the engine asked for 1 token of its cached beginning every 1.0 / 0.5 / 0.25 s (its prompt part after
+  idle still 165 to 252 / 160 to 213 / 128 to 190 ms, a tick about 30 ms, and the layout model's pass 184 to 268 ms) or
+  for 8 tokens every 0.5 s (56 to 179 ms);
+* what did: the layout model itself on a blank square, run by a thread of this process. Every 0.7 s: the real pass 58
+  to 83 ms (17 to 25 % of the GPU, 44 to 67 W against 12 W idle in the first bench); the engine's prompt part after 4 s
+  of nothing else a median of 107 ms (56 to 198), the layout model 64 to 86 ms (one 230), the card about 93 W. Every
+  0.4 s: 80 ms (77 to 153), 86 to 132. Every 0.2 s: 117 ms (69 to 169), 85 to 151. Every 0.1 s: 58 ms (46 to 94), 64
+  to 130, about 96 W and 51 C. Back to back: 88 ms, 65 to 130, about 119 W and 63 C - and the engine's own requests
+  beside it slowed by the sharing (wall 279 / 168 / 201 ms where 139 / 84 / 103 alone; at 0.1 s 204 / 94 / 153, at
+  0.4 s nearly none: 143 / 84 / 117). Idle without any of it: about 27 W, 37 C.
+
+So the cure is real load of the app's own, about every 0.1 to 0.25 s, while nothing else runs, stopped the moment real
+work begins. The owner's decision (2026-12-03): the response first, the power may be spent, the work may run all the
+time the viewer is read. `wake_gpu` (`taslation/gpuwake.py`, a setting of the file alone): "on", the default, keeps
+the card warm - the layout model's pass every `KEEP_WARM_S` = 0.15 s while the viewer (or one of TASlation's windows
+over it) is in front and not minimised, the layout model and the translation program on the GPU, and no page job,
+detection, request to the translator or step behind the reader under way or ended within `KEEP_WARM_AFTER_S` = 0.3 s;
+the work is looked at before each pass and a job counted as it begins, so what begins waits for the one pass in flight
+at the most (about 65 ms on a warm card, ``layout_model.waits.wake`` on its page). On battery (Windows' power status,
+read at most every 30 s) "on" is "turn". Developer measuring writing its lines is no reason to stop. "turn" - the
+first build of the idea, kept as the lesser mode - wakes the card at a turn input only: the pass back to back from the
+key, the wheel tick or the click (`TurnKeys`'s *on_turn*; with no input to see, a soft first picture held or a page
+started once settled asks "frame") until the page's own detection begins (1.5 s at the most), waiting while the app's
+own work uses the card. "off": nothing. The OCR readers are not run for it - their CUDA graphs replay under one lock
+shared with every read (`ocr.graphs`), so a read of the keep-warm's in flight would hold up the page's first crops by
+a whole batch - and neither is the translation program: it has one slot, which a request of the keep-warm's would take
+from the page's first request, and its own light requests did not keep it ready (above); the layout model's passes in
+this process did, for both.
+
+What the page's line says: with "on", ``keep_warm_s`` and ``keep_warm_forwards`` (the session's so far); for a page
+whose detection took a turn's ask, ``wake_by``, ``warm_at_turn`` (the card being kept warm as the input came),
+``idle_at_turn_ms`` (since the card's last work of TASlation's), and ``wake_refused`` ("warm" for a card kept warm, or
+why not) or what the turn's wake did (``wake_ms``, ``wake_forwards``, ``wake_first_ms``, ``wake_lead_ms``,
+``wake_waited_ms``, ``wake_busy_ms``, ``wake_end``); the layout model's own time stays its helper's, ``layout_model``.
+The session's tables (`analysis.wake_lines`) give the keep-warm's seconds and passes, how many turns met a card kept
+warm, and the layout model's ms a call on the pages kept warm or woken against the others; the following's numbers
+(``gpu_wake_*``: `GpuWake.counters`) are among the window's.
+
+To measure the three against each other with the stand-in, with the same seed: `python tools/standin_e2e.py --scenario
+a,f2,f3 --wait-done 120 --seed 1 --soft-first off --set wake_gpu=off`, then `--set wake_gpu=turn` and `--set
+wake_gpu=on`, and the same three without `--soft-first off`; the run's `analysis.txt` has the tables, each page's line
+in `analysis.jsonl` its facts. The scenarios turn by their own script; with `--follow-turns keys`, the default, every
+`n` and `p` of it is said `TURN_LEAD_MS` = 60 ms before the stand-in makes it and handed to the window as the key its
+hooks would see - the turn input a turn's wake starts at -, while the stand-in's first page and a narrowed window's
+come with no input and ask "frame" only where their job waits for a soft first picture to sharpen. The keep-warm's
+"viewer in front" is the window's own `ui.live.Following.owner`, which `--front viewer`, the tool's default, answers
+"viewer" whoever is in front: it is met in a stand-in run. The keep-warm also needs the translation program served on
+the GPU (`gpu_share` 1.0; a run's `server_started` says where it was).
+
 `tools/still_frames.py` counts the frames a capture session delivers for a window standing still - windows of its own on the monitor given,
 or with `--pick-front S` the window in front S seconds after its start - under each variant of the session's options
 and of what lies over the window, and with `--engine winrt` each frame's dirty regions (docs/OFFLINE_VERIFICATION.md,
@@ -986,12 +1050,13 @@ rows' languages.
   any other is chosen), reads and translates with the real OCR and the default model, served by the engine the window
   starts itself, as in a person's session (llama.cpp's server from the program's `engine` folder on a free loopback
   port with a key of its own, stopped as the window closes and by `llama_server.finish_all`; `--window-cache` and
-  `--translator-device` set those settings; the report's `server_started`: what the server got, its start, why the GPU
-  could not be used if it could not, and whether every server the run started was stopped - the runners' summary fails
-  a run where one was left). `--canned` puts a made-up answerer in its place (`tools/canned_engine.py`: a canned
-  llama-server answering "Line N." after a set time, and an engine the program uses as its own), and so does a
-  computer without the translation program or PLaMo's file; the report's `translator` says which and why. The tool
-  writes numbers (the sharp frame to the first request, the first lettered
+  `--translator-device` set those settings, `--set NAME=VALUE` any other of the window's for the run - the report's
+  `settings_set` says which, e.g. `--set wake_gpu=off` -; the report's `server_started`: what the server got, its
+  start, why the GPU could not be used if it could not, and whether every server the run started was stopped - the
+  runners' summary fails a run where one was left). `--canned` puts a made-up answerer in its place
+  (`tools/canned_engine.py`: a canned llama-server answering "Line N." after a set time, and an engine the program
+  uses as its own), and so does a computer without the translation program or PLaMo's file; the report's
+  `translator` says which and why. The tool writes numbers (the sharp frame to the first request, the first lettered
   bubble and the finished page; the requests sent for nothing, for frames that changed, with what they cost; the
   lines sent to the translator as they were read (`streamed_lines`: those sent early, those that stood and those
   taken back - a unit's first line among them - and why, the requests so thrown away, counted apart from those sent

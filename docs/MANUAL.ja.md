@@ -890,6 +890,7 @@ TASlation の次の起動から適用されます（「保存」でもそう表�
 `engine_path` には、翻訳に使うほかの `llama-server.exe` を指定できます（空欄が既定で、TASlation と一緒に入れた `engine` フォルダーのものを使います）。
 `behind_read_ahead = "on"`（既定）では、めくって通り過ぎたページ（上の「めくったページ」）のうち、前のページを翻訳しているあいだに次のページを読み取ります（一度に1ページだけ）。ページをめくると両方とも止め、その読み取りは捨てて、あとで読み直します。これは翻訳プログラムが GPU で翻訳しているときだけです。プロセッサー（CPU）で翻訳しているときは、`"off"` と同じく翻訳のあとに読み取ります（そこでは並べて読むと、めくった先のページが遅くなりました）。`"off"` にすると、2.0.0 より前と同じく、翻訳のあとに1段階ずつ読み取ります。
 `warm_cut = "on"`（既定）は、各行と一緒に翻訳モデルに渡す前の行がまとめて減らされるとき（およそ50行に1回）のためのものです。そのあと翻訳プログラムは次の行のリクエストの始まりをもう一度処理し直すことになります（6 GB のカードで1.5〜2秒）。オンでは、めくったページの翻訳がその始まりを次のページより先にすぐ処理し、また自分の行のうち始まりを翻訳プログラムがまだ持っていないものは、まずその始まりを小さな段階に分けて処理します。こうしてページをめくっても、待つのはリクエスト全体ではなく小さな段階1つ分（およそ0.2〜0.4秒）になります。これは翻訳プログラムが GPU で翻訳しているときだけで、プロセッサーでは何も変わりません。`"off"` にすると、2.0.0 より前と同じく、どちらもしません。
+`wake_gpu` は、次のページのためにグラフィックカードをすぐ動ける状態にしておく設定です。1秒以上何もしていなかったカードは最初の処理への応答が遅くなります。6 GB のテスト用カードでは、レイアウトモデルが1ページにおよそ60ミリ秒のところ200〜400ミリ秒、翻訳プログラムが最初の語までおよそ45ミリ秒のところ180〜310ミリ秒かかり、しばらく読んでからめくったページでは最初の吹き出しまで合わせて約0.5秒遅れていました。`"on"`（既定）では、ビューアーが前面にあり、TASlation がカードでほかに何もしていないあいだ、0.15秒ごとに白い正方形にレイアウトモデルを実行し、ページ自体の処理が始まった時点で止めます。そのため、ビューアーが前面にあるあいだは電力を使います。テスト用カードではこの状態でおよそ95 W、何もしていないときはおよそ27 Wでした。これはレイアウトモデルと翻訳プログラムがどちらも GPU で動いているときだけで、バッテリー駆動中は行いません（そのときの `"on"` は `"turn"` と同じ動作です）。`"turn"` では、ページをめくるときだけカードを起こします。めくるキー、ホイール、またはビューアーのクリックの時点で、白い正方形にレイアウトモデルを繰り返し実行し、新しいページ自体の検出が始まるか1.5秒たつと止めます。`"off"` にすると、カードはページ自体の処理で起きます。
 1.x の設定は新しい名前で読みます。`ollama_model`、`ollama_timeout`、`ollama_temperature`、`ollama_num_ctx`、`ollama_keep_alive`、`ollama_window_cache` は同じ名前の `translator_*` の設定として、
 `ollama_num_gpu` は `translator_device` として読みます（`"0"` は `"cpu"`、ほかの値は `""`）。両方の名前があるファイルでは新しいほうが効き、「保存」すると古い名前の行はコメントになります。
 `ollama_url`、`ollama_host`、`ollama_port` はもう使いません。翻訳プログラムのアドレスは起動のたびに変わります。
@@ -924,6 +925,7 @@ translator_window_cache = "auto"  # the cache of the model's whole window ("auto
 engine_path = ""             # another llama-server.exe to translate with; "": the one in the folder engine
 behind_read_ahead = "on"     # the next page turned past is read while the one before it is translated; "off": after it
 warm_cut = "on"              # after the earlier lines are cut back, the next request's start is worked through at once, in small steps (GPU only); "off": not
+wake_gpu = "on"              # the card kept ready while the viewer is in front (GPU only, not on battery); "turn": woken at a turn only; "off": not
 ocr_threads = 0              # CPU threads for the OCR model (0 = torch's default, one per core); while
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"

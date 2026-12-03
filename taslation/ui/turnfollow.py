@@ -7,9 +7,13 @@ TASlation sees the key and the click first (`capture.turnkeys`).
 * A TURN (a turn key with the viewer in front, a wheel tick over it: `turnkeys.TurnKeys.on_input`; a click of the left
   button on it, pressed and let go within DRAG_PX: `on_press`, `on_release`) secures the capture's newest frame by
   reference in the hooks' callback (`wgc.secure`) - the page the reader leaves, as it was on show the moment the key
-  (the button) went down - and wakes the Tk thread. The page is left only once the viewer has drawn another picture
-  after the input (`Leave`, carried out at the first frame of bytes of its own after it, `_turns_leave`): a key at the
-  last page, one the viewer ignores, a click that turns nothing, brings no such frame, and the page stays as it is -
+  (the button) went down -, asks the graphics card's wake for the page to come (`_wake_gpu`: `gpuwake`,
+  ``wake_gpu``; with no input to see, a picture whose job waits - a soft first one held, one started once settled -
+  asks it) and wakes the Tk thread. The following also starts the card's keep-warm and tells it whether the viewer is
+  in front and what the work behind the reader does (`_wake_gpu_ready`, `_viewer_in_front`). The page is left only
+  once the viewer has drawn another picture after the input (`Leave`, carried out at the first frame of bytes of its
+  own after it, `_turns_leave`): a key at the last page, one the viewer ignores, a click that turns nothing, brings no
+  such frame, and the page stays as it is -
   its job goes on, its lettering stays, nothing is read again. A changed frame that comes page_turn_wait_ms or more
   after the input is no answer to it (``no_change``), nor is a picture of the page on show (`Leave.upto`): its sharper
   picture (the viewer finishing the page the reader leaves) or one no further than another page on the thumbnail (a
@@ -95,7 +99,7 @@ import numpy as np
 from PIL import Image
 
 from .. import analysis
-from ..capture import CaptureError, window_exists
+from ..capture import CaptureError, window_exists, window_minimised
 from ..capture import wgc
 from ..capture.turnkeys import Hooks, Turn, TurnKeys
 from ..capture.windows import captured_frame, frame_image, window_pid
@@ -301,8 +305,9 @@ class TurnFollowMixin:
             return self._turn_state.on
         if not self._turns_wanted() or not wgc.route() == wgc.ROUTE:
             return False
-        keys = TurnKeys(secure=self._turns_secure)
+        keys = TurnKeys(secure=self._turns_secure, on_turn=lambda turn: self._wake_gpu(str(turn.by)))
         t = self._turn_state = TurnState(keys)
+        self._wake_gpu_ready()
         try:
             self.bind(WAKE_EVENT, lambda _e: self._turns_wake(), add="+")
         except Exception:  # noqa: BLE001 - (the event pump takes the wakes)
@@ -319,6 +324,54 @@ class TurnFollowMixin:
         log.info("following the page turns by the reader's keys")
         return True
 
+    def _wake_gpu(self, by: str) -> None:
+        """(the hooks' thread at a turn input; the Tk thread for a picture whose job waits) The graphics card woken for
+        the page to come (`gpuwake.GpuWake.ask` of the window's pipeline: an event set, nothing waited for)."""
+        wake = getattr(getattr(self, "pipeline", None), "gpu_wake", None)
+        if wake is not None:
+            wake.ask(by)
+
+    def _wake_gpu_ready(self) -> None:
+        """(the Tk thread, as the following begins, at its heartbeats and at each of its wakes: the pipeline is made
+        once the models are loaded) The graphics card's keep-warm told what the work behind the reader's step does
+        (`Backlog.doing`, "read" while its read ahead runs: no pass while any step is under way) and whether the viewer
+        is in front (`_viewer_in_front`), and its thread started, with the setting "on" or "turn": the keep-warm runs
+        from now on, and a turn input only sets an event. Once done, a look at three attributes."""
+        wake = getattr(getattr(self, "pipeline", None), "gpu_wake", None)
+        try:
+            if wake is None or (wake.step_of is not None and wake.front_of is not None and wake.started()):
+                return
+            if wake.step_of is None:
+                from ..backlog import backlog_of
+
+                def step() -> str:  # (the wake's thread: two looks, no lock)
+                    b = backlog_of(self, make=False)
+                    ahead = getattr(b, "_ahead", None)
+                    thread = getattr(ahead, "thread", None)
+                    if thread is not None and thread.is_alive():
+                        return "read"  # (the read ahead beside a translation: the layout model and the readers)
+                    return str(getattr(b, "doing", "") or "")
+
+                wake.step_of = step
+            if wake.front_of is None:
+                wake.front_of = self._viewer_in_front
+            if wake.wanted():
+                wake.start()
+        except Exception:  # noqa: BLE001 - never in the way of the following: nothing kept warm then
+            log.debug("the graphics card's keep-warm not made ready", exc_info=True)
+
+    def _viewer_in_front(self) -> bool:
+        """(the keep-warm's thread: a look at the window's attributes and one at the viewer's window) Whether a viewer
+        is chosen and in front - the viewer's window, or one of TASlation's own over it, as Windows' notes said last
+        (`ui.live.Following.owner`: "viewer" or "own") - and not minimised. A tool that tells the window the viewer is
+        in front whoever is (tools/standin_e2e.py's ``--front viewer``: `ui.live.foreground_owner` answered so) has it
+        in front too."""
+        win = getattr(self, "selected", None)
+        if win is None:
+            return False
+        owner = getattr(getattr(self, "_following", None), "owner", "")
+        return owner in ("viewer", "own") and not window_minimised(int(getattr(win, "hwnd", 0) or 0))
+
     def _turns_hooks_wanted(self, me: int) -> bool:
         """(the hooks' thread) Whether the viewer's window or one of TASlation's is the foreground window."""
         t = getattr(self, "_turn_state", None)
@@ -331,7 +384,7 @@ class TurnFollowMixin:
 
     def _turns_end(self) -> None:
         """The following of the turns ended (the window closes): the hooks removed, the listener and the waker let go,
-        the timers cancelled, what was held let go."""
+        the timers cancelled, what was held let go, the GPU's wake closed."""
         t = getattr(self, "_turn_state", None)
         if t is None or not t.on:
             return
@@ -346,6 +399,9 @@ class TurnFollowMixin:
         t.leave = t.shown = t.job_shown = None
         if t.catcher is not None:
             t.catcher.shutdown(wait=False)
+        wake = getattr(getattr(self, "pipeline", None), "gpu_wake", None)
+        if wake is not None:  # (no wake from now on: the one under way stops before its next pass, `gpuwake`)
+            wake.close()
 
     def _turns_watch(self, hwnd: int) -> None:
         """The viewer *hwnd* (0: none) followed from now on: what was held of the one before let go, its top-level
@@ -389,6 +445,9 @@ class TurnFollowMixin:
         out = {k: float(v) for k, v in t.counts.items()}
         out.update({f"facts_{k}": v for k, v in fact_costs(self).items()})
         out.update({f"keys_{k}": float(v) for k, v in t.keys.counters().items()})
+        wake = getattr(getattr(self, "pipeline", None), "gpu_wake", None)
+        if wake is not None:  # (the GPU's wakes at the turns: `gpuwake.GpuWake.counters`)
+            out.update({f"gpu_wake_{k}": v for k, v in wake.counters().items()})
         if t.waker is not None:
             out.update({"woken": float(t.waker.wakes), "wake_events": float(t.waker.sent),
                         "wake_failed": float(t.waker.failed)})
@@ -405,6 +464,7 @@ class TurnFollowMixin:
         if t is None or not t.on:
             return
         _count(t, "wakes")
+        self._wake_gpu_ready()
         try:
             for turn in t.keys.take():
                 self._turns_input(turn)
@@ -433,6 +493,7 @@ class TurnFollowMixin:
         cannot capture is so looked at through PrintWindow."""
         t = self._turn_state
         now = time.monotonic()
+        self._wake_gpu_ready()  # (the keep-warm started once the pipeline is there: `gpuwake`)
         if f.owner == "other" and not f.unseen:
             return
         if t.hwnd and not wgc.live(t.hwnd) and (t.revived_at is None or now - t.revived_at >= wgc.RETRY_S):
@@ -1097,9 +1158,13 @@ class TurnFollowMixin:
         if lets is not None and not lets(image):
             early = False
         if not settled and soft:
+            if not shown.held_soft:  # (once a picture: its job comes with the sharp one, the GPU woken meanwhile)
+                self._wake_gpu("frame")
             shown.held_soft = True
             return
         if not settled and not early:
+            if not shown.later:  # (once a picture: its job comes once it has settled)
+                self._wake_gpu("frame")
             shown.later = True
             return
         gate = PageGate(0.0)

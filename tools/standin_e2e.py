@@ -14,6 +14,7 @@ part of a release.
                                 [--start-behind cover|part|max|front|minimised] [--behind-s S] [--behind-before-s S]
                                 [--behind-end close|raise] [--chooser] [--standin-bars-held MS]
                                 [--standin-start-tab plain|japanese] [--pages PNG[,PNG...]]
+                                [--set NAME=VALUE ...]
 
 What runs, all on this computer:
 
@@ -5148,6 +5149,47 @@ class FollowWatch:
         return out
 
 
+SET_TRUE = ("true", "on", "yes", "1")
+SET_FALSE = ("false", "off", "no", "0")
+
+
+def set_settings(settings: Any, pairs: Sequence[str]) -> dict[str, Any]:
+    """*--set NAME=VALUE*: each named field of the run's *settings* (`taslation.config.Settings`) given its value,
+    converted to the type the field's value has - a yes or no from true/false/on/off/yes/no/1/0, a whole number, a
+    number, else the text as given (a field holding a tuple or a path is refused) -, after the values the tool's other
+    options set; what was set, for the report (``settings_set``). A name that is no field, a value that does not
+    convert: SystemExit - `main` tries the pairs on settings of its own before anything starts, and `Settings.validate`
+    judges the values in both places (``--set wake_gpu=maybe`` stops the run before a window or a server)."""
+    import dataclasses
+
+    names = {f.name for f in dataclasses.fields(settings)}
+    done: dict[str, Any] = {}
+    for pair in pairs:
+        name, sep, text = pair.partition("=")
+        name = name.strip()
+        if not sep or name not in names:
+            raise SystemExit(f"--set {pair!r}: NAME=VALUE with NAME a field of the settings "
+                             "(taslation.config.Settings)")
+        now = getattr(settings, name)
+        value: Any
+        if isinstance(now, bool):
+            low = text.strip().lower()
+            if low not in SET_TRUE + SET_FALSE:
+                raise SystemExit(f"--set {pair!r}: {name} is a yes or no ({'/'.join(SET_TRUE + SET_FALSE)})")
+            value = low in SET_TRUE
+        elif isinstance(now, (tuple, list, dict, Path)):
+            raise SystemExit(f"--set {pair!r}: {name} holds a {type(now).__name__}; "
+                             "this option sets single values only")
+        else:
+            try:
+                value = int(text) if isinstance(now, int) else float(text) if isinstance(now, float) else text
+            except ValueError:
+                raise SystemExit(f"--set {pair!r}: {name} is a {type(now).__name__}") from None
+        setattr(settings, name, value)
+        done[name] = value
+    return done
+
+
 def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.StandinBrowser, hwnd: int,
             ready: dict[str, str], segments: list[Segment], out: Path, standin_dir: Path, canned: Any,
             app_rect: tuple[int, int, int, int], narrow_rect: tuple[int, int, int, int], mode: str) -> dict[str, Any]:
@@ -5233,6 +5275,7 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
                         translator_window_cache=args.window_cache, translator_device=args.translator_device,
                         see_through_indicators=getattr(args, "see_indicators", "on") == "on",
                         follow_turns=getattr(args, "follow_turns", "keys"))
+    report["settings_set"] = set_settings(settings, getattr(args, "set", None) or [])
     settings.validate()
     errorlog.setup(settings)
     tap = LogTap(notes, asks)
@@ -6590,6 +6633,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                          "hooks would see (no input hook installed, nothing pressed); frames - the following by the "
                          "viewer's frames as before. The report's follow block: captures and frame counts per turn "
                          "and per minute standing still")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="one of the window's settings (a field of config.Settings, the file-only ones too) given "
+                         "this value in the run's scratch settings, after the ones the other options set (again for "
+                         "more; e.g. --set wake_gpu=off to measure the GPU's wake at the turns off against on); the "
+                         "report's settings_set says what was set")
     ap.add_argument("--see-truth", action="store_true",
                     help="copies of the stand-in's place on the screen, every "
                          f"{1000 * 0.033:.0f} ms in memory, checked for old patches over a new page; two of them into "
@@ -6695,6 +6743,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--scale is 1 to 3")
     if args.wait_done is not None and args.wait_done <= 0:
         raise SystemExit("--wait-done is a number of seconds above 0")
+    if args.set:  # (the pairs tried on settings of their own, paths given so that no folder is looked for)
+        sys.path.insert(0, str(ROOT))  # (as `run` puts it, before its check of where the package comes from)
+        from taslation.config import ConfigError, Settings
+
+        trial = Settings(state_dir=Path("."), models_dir=Path("."))
+        set_settings(trial, args.set)
+        try:
+            trial.validate()
+        except ConfigError as e:
+            raise SystemExit(f"--set: {e}") from None
     refused = sv.refuse_beside_running("standin_e2e", args.beside_a_running_one)  # (before any window or server)
     if refused is not None:
         return refused

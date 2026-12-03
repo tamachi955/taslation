@@ -376,6 +376,15 @@ class Settings:
     # either way (the default since 2.0.0, measured with tools/behind_replay.py: docs/DEVELOPMENT.md) - only while the
     # translator runs on the GPU, as the window's own warming; "off" - neither, the order before it
     warm_cut: str = "on"
+    # the graphics card kept ready for the next page (`gpuwake`), so that a card idle while the person read answers the
+    # page's work at once (the layout model about 70 instead of 200 to 400 ms a page unit on a 6 GB card, the
+    # translation program's prompt part about 60 to 110 instead of 180 to 310 ms, 2026-12-03): "on" - while the viewer
+    # is in front and nothing of TASlation's uses the card, the layout model runs on a blank square every 0.15 s (the
+    # card at about 95 W instead of 27 on the test card), stopped the moment real work begins; on battery as "turn";
+    # "turn" - only at a turn input (a turn key, a wheel tick, a click on the viewer), back to back until the page's
+    # own detection begins (1.5 s at the most); "off" - nothing. Only with the layout model loaded on the GPU (and for
+    # "on" the translation program on the GPU too), never on the processor
+    wake_gpu: str = "on"
 
     # --- app ---
     # the mode at the start (the left side pane's Reader mode, `ui.see_edit`): "translator" (editing: the page's
@@ -494,6 +503,8 @@ class Settings:
             raise ConfigError("behind_read_ahead must be 'on' or 'off'")
         if self.warm_cut not in ("on", "off"):
             raise ConfigError("warm_cut must be 'on' or 'off'")
+        if self.wake_gpu not in ("on", "turn", "off"):
+            raise ConfigError("wake_gpu must be 'on', 'turn' or 'off'")
         if self.role not in ("reader", "translator"):
             raise ConfigError("role must be 'reader' or 'translator'")
         if self.update_check not in ("off", "daily"):

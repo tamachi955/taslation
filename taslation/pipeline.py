@@ -90,6 +90,7 @@ from .size_mix import SizeMix
 from .pageimages import ErasedRegion, packed_mask, region_digest
 from .render.memo import Detections, ErasedRegions, ShownPages, changed_pixels, pixels_digest, rows_digest, signature
 from .devices import StageTimes
+from .gpuwake import GpuWake
 from .cache import INDEXED_WITHIN, SAME_BOX, BookCache, CachedBubble, CachedPage
 from .name_variants import RunLine
 from .colophon import AUTHOR_LABELS, LABELS
@@ -2289,6 +2290,11 @@ class Pipeline:
         self.art_eraser: artwork.ArtEraser | None = None
         self.layout: LayoutModel | None = None
         self._warming: threading.Thread | None = None  # `warm_page_models`, while it loads
+        # the graphics card kept ready (``wake_gpu``, `gpuwake.GpuWake`): kept warm while nothing of TASlation's uses it
+        # ("on"; the window starts it and says whether the viewer is in front), woken at a turn input ("turn", or "on"
+        # where it is not kept warm); `process` and `_detect` stop it as their work begins, `_detect` puts what it did
+        # on the page's line
+        self.gpu_wake = GpuWake(self)
         self.shaper = Shaper()
         self._models_for: tuple[Any, ...] | None = None  # the settings `art_eraser` and `layout` were made for
         self._build_detectors()
@@ -2959,12 +2965,18 @@ class Pipeline:
         while the log is on) and its time budget kept round it (`taslation.budget`: what LaMa may still spend of it; a
         page read for the window over it is said in the log, `over_budget`). With developer measuring on
         (`measuring`) the cache is read and written as ever when it is the session's own, never when it is another
-        (`foreign_cache`: the page is then read afresh)."""
+        (`foreign_cache`: the page is then read afresh). The graphics card's keep-warm runs no pass while it is under
+        way (`gpuwake.GpuWake.job_began`, `job_ended`), and a page on show (*timed*) that ends stops a turn's wake asked
+        before it began (a page done without a detection)."""
         if self.foreign_cache():
             use_cache = False
+        wake = getattr(self, "gpu_wake", None)
+        began = wake.clock() if wake is not None else 0.0
         page = analysis.begin(None, self.settings.margins, ahead=not timed)
         size = getattr(image, "size", None)
         spending = budget.begin(int(size[0]) * int(size[1]) if isinstance(size, tuple) and len(size) == 2 else 0)
+        if wake is not None:
+            wake.job_began()
         try:
             result = self._process(image, use_cache=use_cache, translate=translate, progress=progress,
                                    complete=complete, events=events, cancel=cancel, on_slow=on_slow, reuse=reuse,
@@ -2973,6 +2985,8 @@ class Pipeline:
             analysis.end(page, None, outcome=type(e).__name__.lower())
             raise
         finally:
+            if wake is not None:  # (the page a turn brought done without a detection - from the cache -: a turn's
+                wake.job_ended(began if timed else None)  # wake stopped; the keep-warm resumes after it)
             budget.end(spending)
             self.end_page_warm()  # (its own warming of a cut, `warm_for_page`, if still under way)
         line = None
@@ -3968,7 +3982,10 @@ class Pipeline:
         their next look at it, and what they found is dropped), between the model's regions while their classical
         shapes are rebuilt, between the classical detectors and within them (`_detect_classical`). Nothing is kept of a
         detection stopped: a page is detected whole or not at all, as `process` and `scan` take it (only a whole one
-        is kept for the next look at the same pixels, `_detect_kept`)."""
+        is kept for the next look at the same pixels, `_detect_kept`). The graphics card's keep-warm and a turn's wake
+        (`gpuwake.GpuWake`) are stopped right before the model's pass - which then waits for their pass in flight at
+        the most - and none begins until it is over; what the wake did goes on the page's line (``wake_*``,
+        ``warm_at_turn``, ``keep_warm_s``, ...)."""
         cancel = None
         if getattr(_ON_SHOW, "rgb", None) is rgb:
             parallel = True
@@ -3984,10 +4001,17 @@ class Pipeline:
         check_cancel(cancel)  # (nothing begun for a page turned past already)
         beside = _detect_pool().submit(_for_page(analysis.current(), classical_of), rgb) if parallel else None
         boxes = [u.box for u in (units if units is not None else fp.analyze(rgb, s.margins))]
+        wake = getattr(self, "gpu_wake", None)
+        # (the GPU's wake at the turn: no pass of its own from now on, `gpuwake`)
+        woken = wake.stop_for_detection() if wake is not None else None
         try:
             found = (layout.boxes(rgb, boxes, cancel=cancel) if cancel is not None and accepts(layout.boxes, "cancel")
                      else layout.boxes(rgb, boxes))
         finally:
+            if wake is not None:
+                wake.detection_ended()
+                for key, value in wake.facts(woken).items():  # (what it did, on this page's line)
+                    analysis.fact(key, value)
             # (waited for whatever happened - but for no page turned past: `_beside`)
             classical = _beside(beside, cancel) if beside is not None else None
         check_cancel(cancel)

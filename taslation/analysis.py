@@ -50,7 +50,16 @@ the processor in turn, the plan - `ocr.place.say_judgement`). A page's line hold
   "partial", or why not: "none", "frame", "size", "units", "settings"; for "size" and "units" ``lent_apart``, what was
   apart in numbers as a ``sight_check`` line has it) and ``behind_did`` (what the backlog had done of the page before
   it came on show: "read", "translated" or "none"), so that a page shown again from the backlog's work - ``cached``
-  with nothing read - says where it came from.
+  with nothing read - says where it came from;
+* the graphics card kept ready (``wake_gpu``, `gpuwake.GpuWake.facts`): with "on", on every page detected, the
+  session's keep-warm so far (``keep_warm_s``, ``keep_warm_forwards``); for a page whose detection took the wake a
+  turn asked for, what asked it (``wake_by``: "key", "wheel", "click", "frame"), whether the card was being kept warm
+  as it came (``warm_at_turn``) and how long it had been idle of TASlation's work (``idle_at_turn_ms``), and either
+  why no wake ran (``wake_refused``: "warm" for a card kept warm) or its ms up to the detection or its end
+  (``wake_ms``), its passes (``wake_forwards``, ``wake_first_ms``, ``wake_last_ms``), the ms from the ask to the
+  detection (``wake_lead_ms``), what the detection waited for the pass in flight (``wake_waited_ms``, counted in
+  ``layout_model.waits.wake`` too), what the wake waited for TASlation's own work (``wake_busy_ms``) and why it ended
+  (``wake_end``); the layout model's own time stays its helper's (``layout_model``).
 
 The work behind the reader writes lines of its own, never mixed into the pages': a ``turned_past`` line for each page
 the reader turned past (`turned_past`: caught for good, on sight or not and, when not for good, the condition that
@@ -1281,7 +1290,8 @@ def level_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
 def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[str]:
     """The session's tables from its *lines* (numbers only): first the defects by level (`level_lines`); then per
     stage and helper the total seconds, the share of the session, the median and the 95th percentile per page; the
-    slowest pages with their facts; per helper the regions it changed; the work behind the reader apart
+    slowest pages with their facts; the GPU's wake at the turns (`wake_lines`); per helper the regions it changed; the
+    work behind the reader apart
     (`behind_lines`: none of it is counted among the pages); fits, sound words, patches withheld, panes hidden, edits by
     kind and by what had acted on the region; what the log cost. The following of the page turns by the keys comes
     after the see-through watch (`follow_lines`)."""
@@ -1295,6 +1305,9 @@ def summary_lines(lines: Sequence[dict[str, Any]], slowest: int = 10) -> list[st
                f"{total_ms / 1000:.1f} s in pages")
     if pages:
         out += _time_lines(pages, slowest, total_ms)
+        wake = wake_lines(pages)
+        if wake:
+            out += [""] + wake
         out += [""] + risk_lines(lines)
     units = unit_lines(lines, slowest)
     if units:
@@ -1757,6 +1770,65 @@ def _time_lines(pages: Sequence[dict[str, Any]], slowest: int, total_ms: float) 
                    f"{'yes' if p.get('cached') else 'no':>5} {f.get('colour', 0):6.2f} {f.get('ink', 0):5.2f} "
                    f"{f.get('dark', 0):5.2f} {f.get('drawn', 0):5.2f} {(p.get('regions') or {}).get('n', 0):7d}  {top}")
     return out
+
+
+def wake_lines(pages: Sequence[dict[str, Any]]) -> list[str]:
+    """The graphics card kept ready (``wake_gpu``, `gpuwake`; the pages' facts): with "on", the session's keep-warm
+    (its seconds and passes, the newest page's ``keep_warm_s`` and ``keep_warm_forwards``); how many pages' detections
+    took a turn's wake, how many of those turns met a card kept warm (``warm_at_turn``) and the median ms the card had
+    been idle of TASlation's work at the turn, how many wakes ran and why the others were refused, how they ended,
+    their passes (the first pass's ms: how far asleep the card was), the ms from the ask to the detection and what the
+    detection waited for the pass in flight (median and the most); then the layout model's ms a call (a page unit) -
+    median and 95th percentile - on the pages a turn met with a card kept warm or a wake that ran beside the other
+    pages read (refused otherwise, or none asked): the gain. Empty without a page that says any of it (the setting
+    "off": the helpers' table has ``layout_model`` a page)."""
+    took = [p for p in pages if p.get("wake_by")]
+    kept = [p for p in pages if isinstance(p.get("keep_warm_s"), (int, float))]
+    if not took and not kept:
+        return []
+    lines: list[str] = []
+    if kept:
+        last = max(kept, key=lambda p: float(p.get("keep_warm_s") or 0.0))
+        lines.append(f"GPU kept warm: {float(last.get('keep_warm_s') or 0.0):.1f} s, "
+                     f"{int(last.get('keep_warm_forwards') or 0)} passes (by the newest page detected)")
+    if not took:
+        return lines
+    ran = [p for p in took if not p.get("wake_refused")]
+    refused = Counter(str(p.get("wake_refused")) for p in took if p.get("wake_refused"))
+    ends = Counter(str(p.get("wake_end") or "none") for p in ran)
+    warm = [p for p in took if p.get("warm_at_turn")]
+
+    def values(group: Sequence[dict[str, Any]], key: str) -> list[float]:
+        return [float(p[key]) for p in group if isinstance(p.get(key), (int, float)) and not isinstance(p[key], bool)]
+
+    def per_call(group: Sequence[dict[str, Any]]) -> list[float]:
+        out: list[float] = []
+        for p in group:
+            v = (p.get("helpers") or {}).get("layout_model")
+            if isinstance(v, list) and len(v) == 2 and int(v[1] or 0) > 0:
+                out.append(float(v[0]) / int(v[1]))
+        return out
+
+    def med(xs: list[float]) -> str:
+        return f"{_median(xs):.0f}" if xs else "-"
+
+    waited = values(ran, "wake_waited_ms")
+    lines += [f"GPU at the turns: {len(took)} pages' detections took a turn, {len(warm)} met a card kept warm (idle "
+              f"at the turn median {med(values(took, 'idle_at_turn_ms'))} ms); wakes {len(ran)} ran"
+              + (f", refused: {', '.join(f'{k} {n}' for k, n in sorted(refused.items()))}" if refused else "")
+              + (f"; ended: {', '.join(f'{k} {n}' for k, n in sorted(ends.items()))}" if ends else ""),
+              f"  passes median {med(values(ran, 'wake_forwards'))} (first pass median "
+              f"{med(values(ran, 'wake_first_ms'))} ms), ask to detection median "
+              f"{med(values(ran, 'wake_lead_ms'))} ms, the detection waited median {med(waited)} ms, "
+              f"the most {max(waited) if waited else 0:.0f} ms"]
+    ready = [p for p in took if p.get("warm_at_turn") or not p.get("wake_refused")]
+    with_wake = per_call(ready)
+    readied = {id(p) for p in ready}
+    others = per_call([p for p in pages if not p.get("cached") and id(p) not in readied])
+    lines.append(f"  layout_model ms a call (median / p95): kept warm or woken {med(with_wake)} / "
+                 f"{_quantile(with_wake, 0.95) if with_wake else 0:.0f} ({len(with_wake)} pages), the other pages read "
+                 f"{med(others)} / {_quantile(others, 0.95) if others else 0:.0f} ({len(others)} pages)")
+    return lines
 
 
 def _count_lines(lines: Sequence[dict[str, Any]], pages: Sequence[dict[str, Any]], total_ms: float) -> list[str]:
