@@ -1710,8 +1710,8 @@ class Said:
 # the README's times: the first bubble, and a screen of one page and of two
 README_FIRST_ONE = "the first bubble comes about 0.7 seconds after the turn on a screen showing one page"
 README_FIRST_TWO = "(about 0.8 seconds on one showing two pages)"
-README_ROW_ONE = "| One screen showing one page (about 9 lines; without a GPU about 5) | about 3 s |"
-README_ROW_TWO = "| One screen showing two pages (about 18 lines) | about 6 s |"
+README_ROW_ONE = "| One screen showing one page (about 7 lines) | about 2 s |"
+README_ROW_TWO = "| One screen showing two pages (about 17 lines) | about 5 s |"
 TURN_IN_VIEWER = (cites(MANUAL, "Read in the viewer as it is: turn the pages there, with its own keys, buttons or clicks.")
                   + cites(README, "**Read as you always do**: in your usual viewer, turning pages with its usual keys."))
 SAID: dict[str, Said] = {
@@ -1767,8 +1767,8 @@ SAID: dict[str, Said] = {
     "speed_page_two": Said("Both pages are translated ({bubbles} bubbles)", follows=cites(README, README_ROW_TWO)),
     "speed_first_readme": Said("about 0.7 s in the README", follows=cites(README, README_FIRST_ONE)),
     "speed_first_readme_two": Said("about 0.8 s in the README", follows=cites(README, README_FIRST_TWO)),
-    "speed_page_readme": Said("about 3 s in the README", follows=cites(README, README_ROW_ONE)),
-    "speed_page_readme_two": Said("about 6 s in the README", follows=cites(README, README_ROW_TWO)),
+    "speed_page_readme": Said("about 2 s in the README", follows=cites(README, README_ROW_ONE)),
+    "speed_page_readme_two": Said("about 5 s in the README", follows=cites(README, README_ROW_TWO)),
     "speed_note": Said("{turns} at its real speed: nothing sped up, nothing cut.", own="what the video shows"),
     "speed_clock": Said("since the page turn", own=LABEL),
     "speed_cpu": Said("No GPU? It runs on the CPU alone too.", follows=cites(README, "It runs without a GPU too")),
@@ -1796,7 +1796,7 @@ SAID: dict[str, Said] = {
 }
 README_FIRST_S = {False: (0.5, 1.0), True: (0.55, 1.1)}  # the README's about 0.7 s (one page) and 0.8 s (two pages)
 # to the first bubble, said where every screen agrees ...
-README_PAGE_S = {False: (2.0, 4.0), True: (4.5, 7.5)}  # ... and its about 3 s a page, about 6 s two (with a GPU)
+README_PAGE_S = {False: (1.3, 3.0), True: (3.5, 6.5)}  # ... and its about 2 s a page, about 5 s two (with a GPU)
 LAYERS: tuple[tuple[str, Said], ...] = (  # the layers after the screenshot, in the order they work: (name, line)
     ("OCR", Said("Accurate bubble reading by a majority vote of three OCR models", own=OWNER)),
     ("ERASE", Said("Not just erasing the text: the drawing underneath is filled in", own=OWNER)),

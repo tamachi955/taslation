@@ -831,11 +831,11 @@ def test_the_readme_is_said_only_where_every_screen_agrees():
     def pages(*rows):
         return [{"first_s": f, "page_s": p, "screen": [1, two]} for f, p, two in rows]
 
-    assert pv.readme_agrees(pages((0.6, 2.8, 0), (0.9, 3.4, 0))) == (True, True)
-    assert pv.readme_agrees(pages((0.6, 2.8, 0), (1.2, 3.4, 0))) == (False, True)
-    assert pv.readme_agrees(pages((0.6, 4.6, 0), (None, 3.4, 0))) == (False, False)
-    # a screen of two pages against the README's about 0.8 s and about 6 s
-    assert pv.readme_agrees(pages((0.8, 6.1, 1))) == (True, True)
+    assert pv.readme_agrees(pages((0.6, 2.2, 0), (0.9, 2.6, 0))) == (True, True)
+    assert pv.readme_agrees(pages((0.6, 2.2, 0), (1.2, 2.6, 0))) == (False, True)
+    assert pv.readme_agrees(pages((0.6, 4.6, 0), (None, 2.6, 0))) == (False, False)
+    # a screen of two pages against the README's about 0.8 s and about 5 s
+    assert pv.readme_agrees(pages((0.8, 5.2, 1))) == (True, True)
     assert pv.readme_agrees(pages((0.8, 3.0, 1))) == (True, False)
     assert pv.two_pages({"screen": [3, 4]}) and not pv.two_pages({"screen": [3, 0]}) and not pv.two_pages({})
     assert pv.turns_said(1) == "One page turn" and pv.turns_said(2) == "Two page turns"
@@ -891,7 +891,7 @@ def test_the_speed_recordings_turn_is_timed_as_the_readmes_figures(tmp_path, mon
         speed = pv.Speed(rec)
         (page,) = speed.pages
         assert (page["first_s"], page["page_s"], page["bubbles"]) == (0.8, 5.6, 9)
-        assert speed.agrees == (True, True)  # (a screen of two pages: about 0.8 s and about 6 s)
+        assert speed.agrees == (True, True)  # (a screen of two pages: about 0.8 s and about 5 s)
         assert speed.sub == "Real time. Measured on a GeForce GTX 1660 Ti (6 GB)."
         c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
         speed.draw(c, len(speed) - 1)

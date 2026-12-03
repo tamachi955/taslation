@@ -83,8 +83,8 @@ Translating into Portuguese (Brazil) or Turkish uses another translation model (
 
 | Step | With a GPU | Without a GPU |
 |---|---|---|
-| One screen showing one page (about 9 lines; without a GPU about 5) | about 3 s | about 6 s |
-| One screen showing two pages (about 18 lines) | about 6 s | about 21 s |
+| One screen showing one page (about 7 lines) | about 2 s | about 8 s |
+| One screen showing two pages (about 17 lines) | about 5 s | about 18 s |
 
 Measured on an Intel Core i7-9700F with 48 GB of RAM and a GeForce GTX 1660 Ti (6 GB).
 

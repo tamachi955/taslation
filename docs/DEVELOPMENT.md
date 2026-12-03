@@ -1487,8 +1487,8 @@ rows' languages.
   page), `--stills-only` with `--stills` writes a frame of each beat and of the end card, `--parts` a preview. Every
   text names the sentence of README.md, docs/MANUAL.md or docs/LEGAL.md it follows, or is marked as the tool's own
   words; `tests/test_promo_video.py` fails when one of those sentences no longer stands word for word. The README's
-  speed figures are said only where the recorded turn agrees with them (about 0.7 s to the first bubble and about 3 s
-  a screen of one page; about 0.8 s and about 6 s for two). `opening` makes the opening alone (with `--end-card`, a
+  speed figures are said only where the recorded turn agrees with them (about 0.7 s to the first bubble and about 2 s
+  a screen of one page; about 0.8 s and about 5 s for two). `opening` makes the opening alone (with `--end-card`, a
   video of its own); `render` puts recordings of `record`'s side by side at real speed with a stopwatch a page (the
   comparison video of 1.x), `info` prints a recording's numbers, `sample` renders made-up recordings. The videos go to
   `promo/` (listed in `.git/info/exclude`: never committed, never shipped) or another folder git ignores; recordings go
