@@ -342,7 +342,8 @@ def _pieces(text: str) -> list[str]:
     """*text* as the pieces a line may break after: words with their space, or single characters where a script
     writes no spaces - what may not begin a line (a closing bracket, a stop, a small kana, the long vowel mark) kept
     with the piece before it, what may not end one (an opening bracket) with the piece after it, as the window's own
-    lines are broken (`ui.wrap.NO_LINE_START`, `NO_LINE_END`): "（ページ）。" never leaves "）。" at a line's start."""
+    lines are broken (`ui.wrap.NO_LINE_START`, `NO_LINE_END`): "（ページ）。" never leaves "）。" at a line's start. A number
+    stays with the unit written after its space in such a script ("（4 秒）" is one piece)."""
     out: list[str] = []
     word = ""
     for ch in text:
@@ -362,6 +363,8 @@ def _pieces(text: str) -> list[str]:
     for piece in out:
         if kept and not kept[-1].endswith(" ") and (piece[:1] in NO_LINE_START or kept[-1][-1:] in NO_LINE_END):
             kept[-1] += piece
+        elif kept and kept[-1][-2:-1].isdigit() and kept[-1].endswith(" ") and ord(piece[:1] or " ") >= 0x0E00:
+            kept[-1] += piece  # (a number and the unit after its space, "4 秒": never apart)
         else:
             kept.append(piece)
     return kept

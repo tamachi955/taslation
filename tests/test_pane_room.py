@@ -303,6 +303,8 @@ def test_a_japanese_closing_mark_never_begins_a_line_nor_an_opening_bracket_ends
     assert pn._pieces("（ページ）。") == ["（ペー", "ジ）。"]
     assert pn._pieces("件: 「レビュー」>「訳") == ["件: ", "「レ", "ビュー」", ">", "「訳"]
     assert pn._pieces("Review > Check (page)...") == ["Review ", "> ", "Check ", "(page)..."]  # (words as ever)
+    assert pn._pieces("しました（4 秒）。")[-1] == "（4 秒）。"  # (a number and its unit: one piece)
+    assert pn._pieces("12 行を") == ["12 行", "を"] and pn._pieces("page 4 of 9") == ["page ", "4 ", "of ", "9"]
     face = pn.font("ja", pn.FONT_PX)
     text = "確認するとよいものが 1 件: 「レビュー」>「訳文確認（ページ）...」（読者モードはオフに）。"
     widest = max(pn._text_w(face, piece) for piece in pn._pieces(text))
