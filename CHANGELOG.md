@@ -3,6 +3,16 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.1.0 - 2026-12-05
+
+- A name the translations bring that the series dictionary does not have is offered to it: a row in the right pane
+  ("New name: ..."), and a click on it opens a small box with the name's rendering and the person's sex (Add to the
+  series dictionary / Not a person's name / Later). Nothing opens by itself. With a person's name and sex in the
+  series dictionary the name is spelt alike on every page, and "Mr."/"Ms." and "he"/"she" follow the sex where the
+  line names the person.
+- The region editor's speaker list goes on after the series dictionary's names with "A woman", "A man" and "Another
+  person", for someone the line does not name.
+
 ## 2.0.0 - 2026-12-04
 
 TASlation has no window of its own any more. The translations lie over the page in your viewer, and two panes beside
