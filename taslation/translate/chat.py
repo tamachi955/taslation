@@ -100,6 +100,7 @@ from .. import analysis
 from .. import llama_server
 from ..messages import Cancelled, Message
 from ..ocr import place as ocr_place
+from ..speakers import for_model, is_unnamed
 from .base import HINT_FOLLOWS, TranslationError
 from .llama_http import Answer, Client, NoAnswer, status_is
 
@@ -770,7 +771,14 @@ class ChatTranslator:
             if meta and i < len(meta) and meta[i]:
                 item.update({k: v for k, v in meta[i].items() if k in ("speaker", "kind", "continues", "note", "room") and v})
             items.append(item)
-        cut = request_terms(notes, items)
+        cut = request_terms(notes, items)  # (by the speakers as the regions keep them: a key names no one)
+        for item in items:  # the region editor's speakers for someone unnamed, as the model is told; a name as ever
+            if is_unnamed(str(item.get("speaker", ""))):
+                said = for_model(str(item["speaker"]))  # ("a woman", "a man"; another person: no speaker)
+                if said:
+                    item["speaker"] = said
+                else:
+                    del item["speaker"]
         system = SYSTEM_PROMPT.format(language=self.target_language)
         parts: list[str] = []
         if notes.strip():

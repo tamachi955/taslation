@@ -18,7 +18,8 @@ What the pipeline hands a translator maps to it like this:
 
 * the premises (the reader's series sheet as text: `Pipeline.premises`) -> ``context``, the same for every line of a
   request, so that the server reuses the cached beginning of the prompt; a speaker the reader gave a line is added to it
-  for that line;
+  for that line (a name as the reader gave it; the region editor's speakers for someone the line does not name as
+  "a woman" or "a man", and "another person" not at all: `speakers.for_model`);
 * the earlier bubbles (the ``context`` pairs, the book's own lines before these) and the lines of this request done so
   far -> the earlier pairs, the oldest left out first when the prompt would not fit (`PROMPT_SHARE`). The pipeline and
   the backlog give it pairs that only grow, cut back rarely (``grows_context``, `base.GrowingContext`, cut
@@ -97,6 +98,7 @@ from typing import Any, Callable, Iterator, Sequence
 from .. import analysis
 from ..messages import Cancelled, Message
 from ..ocr import place as ocr_place
+from ..speakers import for_model
 from .base import CONTEXT_GROWS_TO, HINT_SOMETIMES, SentPair, TranslationError
 from .chat import KEEP_ALIVE, ChatTranslator, unloads_at_once
 from .continuation import MAX_JOINED, joined, runs, split_back
@@ -356,7 +358,8 @@ def pfml_prompt(source: str, target: str, context: str = "", history: Sequence[t
 def glossary_for(notes: str, source: str, speaker: str = "") -> list[tuple[str, str]]:
     """(the Japanese as *source* writes it, the rendering) for every entry of the premises' sheet (``notes.sheet``,
     `annotations.Premises`) that *source* names, as the term check finds them (`terms._sheet_hits`: terms, the forms
-    *speaker* uses, names, a name with its honorific), and the parts of its names it knows (`terms.name_words`, as
+    *speaker* uses - none for a speaker the line does not name, `speakers.named` -, names, a name with its honorific),
+    and the parts of its names it knows (`terms.name_words`, as
     the chat translator's cut entries have them: 樫戸 alone where the sheet has 樫戸 as a part of a full name); without
     a sheet, the "- Japanese = rendering" lines of *notes* whose Japanese stands in *source*. Then the book's names
     held so far (`renderings.BookNames`, when *notes* carry them) that none of these covers. The longer Japanese
@@ -574,12 +577,15 @@ class PlamoTranslator(ChatTranslator):
         return [(source, found[0])] if found is not None else []
 
     def _context(self, notes: str, speaker: str = "", following: Sequence[str] = (), hint: str = "") -> str:
-        """The reference text of a line: the premises; for a line the reader gave a speaker, who says it; the
-        reader's hint for the model on the line (*hint*: `_hint`, for the request of that line alone); and the
-        Japanese that follows it (*following*), as the surrounding text the format's ``context`` is for."""
+        """The reference text of a line: the premises; for a line the reader gave a speaker, who says it (a name as
+        the reader gave it, byte for byte as ever; "a woman" or "a man" for the region editor's keys, and no line for
+        another person: `speakers.for_model`); the reader's hint for the model on the line (*hint*: `_hint`, for the
+        request of that line alone); and the Japanese that follows it (*following*), as the surrounding text the
+        format's ``context`` is for."""
         parts = [str(notes or "").strip()]
-        if speaker:
-            parts.append(f"Speaker of the line: {speaker}")
+        said = for_model(speaker) if speaker else ""
+        if said:
+            parts.append(f"Speaker of the line: {said}")
         if hint:
             parts.append(hint)
         after = "\n".join(" ".join(str(t).split()) for t in following if str(t).strip())

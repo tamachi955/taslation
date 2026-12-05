@@ -1,0 +1,62 @@
+"""The window's words for the speakers the region editor offers after the series sheet's names (`taslation.speakers`):
+a woman, a man, another person - someone the line does not name. A region keeps a fixed key for each, never these
+words; they are shown in the editor's list and field and in a box's label in translator mode.
+
+Machine-translated; no native review."""
+
+TEXTS: dict[str, dict[str, str]] = {
+    "A woman": {
+        "ja": "女",
+        "es": "Una mujer",
+        "pt": "Uma mulher",
+        "fr": "Une femme",
+        "de": "Eine Frau",
+        "it": "Una donna",
+        "nl": "Een vrouw",
+        "pl": "Kobieta",
+        "ru": "Женщина",
+        "tr": "Bir kadın",
+        "id": "Perempuan",
+        "vi": "Phụ nữ",
+        "zh": "女性",
+        "zh-tw": "女性",
+        "ko": "여자",
+        "th": "ผู้หญิง",
+    },
+    "A man": {
+        "ja": "男",
+        "es": "Un hombre",
+        "pt": "Um homem",
+        "fr": "Un homme",
+        "de": "Ein Mann",
+        "it": "Un uomo",
+        "nl": "Een man",
+        "pl": "Mężczyzna",
+        "ru": "Мужчина",
+        "tr": "Bir erkek",
+        "id": "Laki-laki",
+        "vi": "Đàn ông",
+        "zh": "男性",
+        "zh-tw": "男性",
+        "ko": "남자",
+        "th": "ผู้ชาย",
+    },
+    "Another person": {
+        "ja": "その他",
+        "es": "Otra persona",
+        "pt": "Outra pessoa",
+        "fr": "Une autre personne",
+        "de": "Eine andere Person",
+        "it": "Un'altra persona",
+        "nl": "Iemand anders",
+        "pl": "Inna osoba",
+        "ru": "Другой человек",
+        "tr": "Başka biri",
+        "id": "Orang lain",
+        "vi": "Người khác",
+        "zh": "其他人",
+        "zh-tw": "其他人",
+        "ko": "다른 사람",
+        "th": "คนอื่น",
+    },
+}

@@ -21,6 +21,9 @@ from ...i18n import _
 from ...locate_large import checked, follow
 from ...regions import ERASED
 from ...review import reason_label
+from ...speakers import choices as speaker_choices
+from ...speakers import shown as shown_speaker
+from ...speakers import stored as stored_speaker
 from ...textclean import clean_reading
 from ...translate.base import accepts
 from .. import shortcuts, theme
@@ -444,7 +447,10 @@ class ReviewDialog(tk.Toplevel):
 
 class EditBubbleDialog(tk.Toplevel):
     """Translator mode: who says it, what kind of text it is, whether it continues, a remark, the translation and
-    how it is lettered; the model can be asked for one more translation, or for others to pick from. The header names
+    how it is lettered; the model can be asked for one more translation, or for others to pick from. Who says it is
+    typed, or picked from the series sheet's names (*speakers*) and then a woman, a man, another person - someone the
+    line does not name -, which the region keeps as fixed keys and the field shows in the window's language
+    (`taslation.speakers`: `choices`, `shown`, `stored`). The header names
     the bubble by its place on the page (*place*: its number and how many there are) and its state. While the model
     is asked, a line says so and the buttons wait (Cancel closes all the same); the line says when the answer came.
 
@@ -555,9 +561,14 @@ class EditBubbleDialog(tk.Toplevel):
         grid.pack(fill="x", pady=(8, 0))
         label = ttk.Label(grid, text=_("Speaker:"))
         label.grid(row=0, column=0, sticky="w")
-        self.speaker_var = tk.StringVar(value=region.speaker)
-        speaker_box = ttk.Combobox(grid, textvariable=self.speaker_var, values=speakers)
-        fit_combobox(speaker_box, [*speakers, region.speaker], min_chars=24, max_chars=40)
+        # the sheet's names, then a woman, a man, another person (`speakers.choices`): the window's words for the keys
+        # a region keeps (`speakers.stored`, in `_data`), so that the field shows a key in the window's language
+        self._speakers = [str(n) for n in speakers]
+        self.speaker_var = tk.StringVar(value=shown_speaker(region.speaker))
+        listed = speaker_choices(self._speakers)
+        speaker_box = ttk.Combobox(grid, textvariable=self.speaker_var, values=listed)
+        fit_combobox(speaker_box, [*listed, shown_speaker(region.speaker)], min_chars=24, max_chars=40)
+        self.speaker_box = speaker_box
         speaker_box.grid(row=0, column=1, sticky="w", padx=(4, 12))
         tip(_("Who says this line. It helps the translation keep their way of speaking."), label, speaker_box)
         label = ttk.Label(grid, text=_("Kind:"))
@@ -1417,7 +1428,8 @@ class EditBubbleDialog(tk.Toplevel):
         the part of the translation set larger ("large": `part`) and whether the translation is the model's answer
         to Ask again as it came ("asked": not the person's own, `CachedBubble.edited`)."""
         text = self.text.get("1.0", "end").strip()
-        return {"text": text, "speaker": self.speaker_var.get().strip(),
+        speaker = stored_speaker(self.speaker_var.get(), str(getattr(self.region, "speaker", "") or ""), self._speakers)
+        return {"text": text, "speaker": speaker,
                 "kind": kind_of(self.kind_var.get().strip()), "continues": bool(self.cont_var.get()),
                 "note": self.note_var.get().strip(), "reader_note": self.reader_var.get().strip(),
                 "style": self.style(), "source": self._source(), "large": self.part(),

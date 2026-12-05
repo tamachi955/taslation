@@ -676,8 +676,8 @@ class TranslatorMixin:
         self._jobs.put(settle)
 
     def _speaker_names(self) -> list[str]:
-        """The speakers the series sheet knows, for the editor's list; none (and the status line says why) when the
-        sheet cannot be opened."""
+        """The speakers the series sheet knows, for the editor's list (which goes on with a woman, a man and another
+        person: `speakers.choices`); none (and the status line says why) when the sheet cannot be opened."""
         book = self.book_var.get().strip()
         if not book:
             return []

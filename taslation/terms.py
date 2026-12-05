@@ -25,6 +25,7 @@ from difflib import SequenceMatcher
 from typing import NamedTuple, Sequence
 
 from .annotations import Glossary
+from .speakers import named
 
 HONORIFICS = (("さん", "san"), ("ちゃん", "chan"), ("くん", "kun"), ("君", "kun"), ("さま", "sama"), ("様", "sama"),
               ("先輩", "senpai"), ("せんぱい", "senpai"), ("先生", "sensei"), ("せんせい", "sensei"))
@@ -194,7 +195,8 @@ def _sheet_hits(glossary: Glossary, source: str, speaker: str = "",
                 known: tuple[dict[str, str], bool] | None = None) -> list[_Hit]:
     """What the sheet says about *source*, in the order of `required_renderings`: glossary terms; the forms the
     speaker uses (or, without a speaker, a form every character sheet agrees on); full names no such form covers;
-    names with an honorific."""
+    names with an honorific. A speaker the region editor offers for someone the line does not name (a woman, a man,
+    another person: `speakers.UNNAMED`) is no speaker here: the sheet is not looked up by it (`speakers.named`)."""
     hits: list[_Hit] = []
 
     def hit(at: int, ja: str, rendering: str, entry: str = "") -> None:
@@ -204,6 +206,7 @@ def _sheet_hits(glossary: Glossary, source: str, speaker: str = "",
         at = find_term(e.term, source)
         if at >= 0 and e.rendering.strip():
             hit(at, e.term, e.rendering, f"- {e.term} = {e.rendering}" + (f" ({e.note})" if e.note else ""))
+    speaker = named(speaker)
     speaker_sheet = glossary.get_character(speaker) if speaker else None
     sheets = [speaker_sheet] if speaker_sheet is not None else list(glossary.characters)
     forms: dict[str, set[str]] = {}

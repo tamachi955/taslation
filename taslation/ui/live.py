@@ -139,6 +139,7 @@ from ..messages import Message
 from ..pagekeys import viewer_key
 from ..pipeline import PageGate, turn_away
 from ..regions import PageResult
+from ..speakers import shown as shown_speaker
 from . import area, order, seethrough
 from .constants import (
     BLANK_SPREAD,
@@ -966,8 +967,8 @@ class LiveViewMixin(BlackViewerMixin):
             label = "" if r.status == "translated" else status_word(r.status)
             if getattr(r, "flags", None):
                 colour, label = "#ff5e5e", "?"  # flagged for a look: see `taslation review`
-            if r.speaker:
-                label = (label + " " if label else "") + r.speaker
+            if r.speaker:  # (a woman, a man, another person: the window's word for the key, `speakers.shown`)
+                label = (label + " " if label else "") + shown_speaker(r.speaker)
             if r.continues:
                 label += " ..."
             number = next((i for i, n in enumerate(noted, 1) if n is r), 0)  # (by identity: `==` reaches the masks)

@@ -344,7 +344,7 @@ class RegionNote:
     lettering."""
 
     box: NBox
-    speaker: str = ""  # who says it (a character name as in the series sheet)
+    speaker: str = ""  # who says it (a character name as in the series sheet, or a key of `speakers.UNNAMED`)
     kind: str = ""  # one of REGION_KINDS
     continues: bool = False  # the sentence goes on in the next bubble
     note: str = ""  # a remark for the translator: a pun, who is addressed; never a line of the book
