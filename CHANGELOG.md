@@ -3,6 +3,13 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.2.0 - 2026-12-05
+
+- The box that offers a new name proposes the person's sex where the book's own Japanese lines suggest it (a form
+  such as お嬢様 or 兄さん after the name, ちゃん or くん in two lines or more, or the first person of lines whose
+  speaker is that person), with a line saying what it went by and in how many lines. Anything pointing both ways gives
+  no guess, and nothing is written until you press Add.
+
 ## 2.1.1 - 2026-12-05
 
 - The README and the installation guide say what holds now: Windows 10 from version 1903, what a GPU with 4 GB of
