@@ -527,6 +527,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   When the translations bring a name the dictionary does not have yet (a name written with an honorific, or with its reading in brackets), the right pane offers it in one row,
   "New name: <the name as the book writes it> = <its rendering>" ("New names: <how many>" for several). No box opens by itself. A click on the row opens a small box for each name in turn:
   the name as the book writes it, its rendering as the translations gave it (you can change it), and the person's sex ("(not set)", "Female", "Male" or "Genderless").
+  Where the book's own Japanese lines suggest the person's sex - by how they write or address the name (such as お嬢様 or 兄さん right after it, or ちゃん or くん in two lines or more), or by the first person the person uses in lines of the page on show whose speaker is set to them (such as 俺 or あたし) -, that choice is already selected,
+  and a line under the choices says what it went by and in how many lines. It is only a proposal for you to check: you can choose another, and nothing is written before "Add to the series dictionary".
   "Add to the series dictionary" adds the person as a character, and the pages translated from then on use it (lines already translated stay as they are: "Ask again" or the circular arrow translates them again);
   "Not a person's name" keeps it from being offered again for this series and language (it is kept in the series dictionary's file); "Later" leaves the offer as it is.
   "Remove selected" for terms and characters shows how many and which will be removed, and asks first (the default button is "Keep them").

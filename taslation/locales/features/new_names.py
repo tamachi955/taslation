@@ -1,8 +1,9 @@
 """The window's strings for the names the translations brought that the series sheet lacks (`ui.new_names`,
 `dialogs.new_names.NewNameDialog`): the right pane's row that offers them, the dialog's explanation, its counter, the
-choice of the person's sex and its two answers (Later, "(not set)", Name (as in the book), Rendering and Gender are
-the window's words already), and the status lines once a name is answered. The examples "Mr.", "Ms.", "he" and "she"
-stay in English: they are the target language's words in the example.
+choice of the person's sex, the line that says what a sex guessed from the book's lines went by (`sexguess`; its
+{evidence} is Japanese as the book writes it) and its two answers (Later, "(not set)", Name (as in the book),
+Rendering and Gender are the window's words already), and the status lines once a name is answered. The examples
+"Mr.", "Ms.", "he" and "she" stay in English: they are the target language's words in the example.
 
 Machine-translated; no native review."""
 
@@ -106,6 +107,24 @@ TEXTS: dict[str, dict[str, str]] = {
         "ja": "男性", "es": "Masculino", "pt": "Masculino", "fr": "Masculin", "de": "Männlich", "it": "Maschile",
         "nl": "Mannelijk", "pl": "Mężczyzna", "ru": "Мужской", "tr": "Erkek", "id": "Laki-laki", "vi": "Nam",
         "zh": "男", "zh-tw": "男", "ko": "남성", "th": "ชาย",
+    },
+    "Guessed from the book: {evidence} (in {n} line(s)). Please check.": {
+        "ja": "本の台詞から推測: {evidence}（{n} 行）。確かめてください。",
+        "es": "Deducido del libro: {evidence} (en {n} línea(s)). Compruébelo, por favor.",
+        "pt": "Deduzido do livro: {evidence} (em {n} linha(s)). Confira, por favor.",
+        "fr": "Déduit du livre : {evidence} (dans {n} ligne(s)). Vérifiez, s'il vous plaît.",
+        "de": "Aus dem Buch erschlossen: {evidence} (in {n} Zeile(n)). Bitte prüfen.",
+        "it": "Dedotto dal libro: {evidence} (in {n} riga/righe). Controlla, per favore.",
+        "nl": "Afgeleid uit het boek: {evidence} (in {n} regel(s)). Controleer dit.",
+        "pl": "Odgadnięte z książki: {evidence} (wiersze: {n}). Proszę sprawdzić.",
+        "ru": "Догадка по книге: {evidence} (строк: {n}). Проверьте, пожалуйста.",
+        "tr": "Kitaptan tahmin edildi: {evidence} ({n} satırda). Lütfen denetleyin.",
+        "id": "Ditebak dari buku: {evidence} (di {n} baris). Mohon periksa.",
+        "vi": "Đoán từ cuốn sách: {evidence} (trong {n} dòng). Hãy kiểm tra lại.",
+        "zh": "根据书中台词推测：{evidence}（{n} 行）。请确认。",
+        "zh-tw": "根據書中台詞推測：{evidence}（{n} 行）。請確認。",
+        "ko": "책의 대사에서 추측: {evidence}({n}줄). 확인해 주세요.",
+        "th": "เดาจากในเล่ม: {evidence} (ใน {n} บรรทัด) โปรดตรวจดู",
     },
     "Add to the series dictionary": {
         "ja": "シリーズ辞書に追加",

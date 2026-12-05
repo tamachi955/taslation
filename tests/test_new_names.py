@@ -2,8 +2,9 @@
 new (the sheet has it as a character, as a term, among the names it renders, declined - or not), the right pane's
 row that offers them (its words, its count, its font, its plate), what a click opens and that nothing opens by itself,
 the dialog's answers (`dialogs.new_names`), what Add writes (a character with its rendering and sex, the sheet in use
-taken again) and the declined names kept in the sheet's own file across a restart. Headless: fake windows, a scratch
-store, the dialog on the hidden root."""
+taken again), the declined names kept in the sheet's own file across a restart, and the sex the book's lines suggest
+(the lines gathered, the choice shown selected with what it went by, written only by Add). Headless: fake windows, a
+scratch store, the dialog on the hidden root."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from taslation.annotations import GENDERS, CharacterSheet, Glossary, GlossarySto
 from taslation.i18n import CATALOGS, set_language
 from taslation.locales.features import new_names as texts
 from taslation.notes import series_key, sheet_key
+from taslation.sexguess import NO_GUESS, Evidence, Guess
 from taslation.translate.renderings import BookNames
 from taslation.ui import new_names as nn
 from taslation.ui import seethrough as ui
@@ -283,6 +285,115 @@ def test_the_click_opens_the_dialog_on_the_names_waiting_and_its_add_writes_the_
     d.close()
 
 
+# ------------------------------------------------------------------ the sex the book's lines suggest
+GUESSES = {"柚葉": Guess("female", Evidence("柚葉お嬢様", 2)), "竜司": Guess("male", Evidence("俺", 1))}
+
+
+def regions(*specs):
+    """The page on show's regions: (status, Japanese, speaker) each."""
+    return SimpleNamespace(regions=[SimpleNamespace(status=s, source_text=t, speaker=p) for s, t, p in specs])
+
+
+def test_a_guessed_sex_is_chosen_when_its_name_is_shown_with_one_line_that_says_what_it_went_by(hidden_root):
+    d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha"), ("竜司", "Ryuji"), ("芦藤", "Ashifuji")], "Sample", "English",
+                      on_add=lambda *a: True, on_decline=lambda n: True, guesses=GUESSES)
+    assert d.gender_var.get() == "female" and d.guess_note.winfo_manager() == "grid"
+    assert str(d.guess_note.cget("text")) == "Guessed from the book: 柚葉お嬢様 (in 2 line(s)). Please check."
+    d.later()  # (each name its own guess and line)
+    assert d.gender_var.get() == "male" and str(d.guess_note.cget("text")).startswith("Guessed from the book: 俺 (in 1 ")
+    d.later()  # (a name with no guess: "(not set)" and no line, as before)
+    assert d.gender_var.get() == "" and str(d.guess_note.cget("text")) == "" and d.guess_note.winfo_manager() == ""
+    d.close()
+    set_language("ja")
+    try:
+        d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha")], "Sample", "English", on_add=lambda *a: True,
+                          on_decline=lambda n: True, guesses=GUESSES)
+        assert str(d.guess_note.cget("text")) == "本の台詞から推測: 柚葉お嬢様（2 行）。確かめてください。"
+        d.close()
+    finally:
+        set_language("en")
+
+
+def test_without_a_guess_the_box_shows_not_set_and_no_line_as_before(hidden_root):
+    for guesses in (None, {}, {"柚葉": NO_GUESS}, {"芦藤": GUESSES["柚葉"]}):
+        d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha")], "Sample", "English", on_add=lambda *a: True,
+                          on_decline=lambda n: True, guesses=guesses)
+        assert d.gender_var.get() == "" and d.guess_note.winfo_manager() == "", guesses
+        assert str(d.guess_note.cget("text")) == ""
+        d.close()
+
+
+def test_a_guess_is_written_only_by_add_and_the_readers_choice_wins_over_it(hidden_root):
+    added, declined = [], []
+    guesses = {**GUESSES, "芦藤": Guess("male", Evidence("芦藤くん", 2))}
+    d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha"), ("竜司", "Ryuji"), ("芦藤", "Ashifuji")], "Sample", "English",
+                      on_add=lambda *a: added.append(a) or True, on_decline=lambda n: declined.append(n) or True,
+                      guesses=guesses)
+    d.later()  # (Later: the guessed female goes nowhere)
+    assert added == [] and d.name_var.get() == "竜司"
+    d.gender_var.set("")  # (the reader takes the guess back: not stated)
+    d.add()
+    assert added == [("竜司", "Ryuji", "")]
+    d.decline()  # (no person's name: the guessed male goes nowhere)
+    assert declined == ["芦藤"] and len(added) == 1 and d.closed
+    d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha")], "Sample", "English",
+                      on_add=lambda *a: added.append(a) or True, on_decline=lambda n: True, guesses=GUESSES)
+    d.gender_var.set("genderless")  # (another choice)
+    d.add()
+    assert added[-1] == ("柚葉", "Yuzuha", "genderless")
+    d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha")], "Sample", "English",
+                      on_add=lambda *a: added.append(a) or True, on_decline=lambda n: True, guesses=GUESSES)
+    d.close()  # (Esc, the close button)
+    assert len(added) == 2
+    d = NewNameDialog(hidden_root, [("柚葉", "Yuzuha")], "Sample", "English",
+                      on_add=lambda *a: added.append(a) or True, on_decline=lambda n: True, guesses=GUESSES)
+    d.add()  # (Add as proposed)
+    assert added[-1] == ("柚葉", "Yuzuha", "female")
+
+
+def test_the_lines_are_the_books_translated_ones_each_once_with_the_speakers_of_the_page_on_show(sheets):
+    names = BookNames()
+    names.learn("柚葉ちゃん 来て", "Come, Yuzuha-chan.")  # (a line joined with a space, as a translator asks it)
+    names.learn("柚葉ちゃん 来て", "Yuzuha-chan, come here.")  # (asked again: still one line)
+    names.learn("芦藤だ", "It's Ashifuji.")
+    window = Window(sheets, names=names)
+    assert nn.book_lines(window, names) == [("柚葉ちゃん来て", ""), ("芦藤だ", "")]
+    window.last_result = regions(("translated", "柚葉ちゃん\n来て", "竜司"), ("untranslated", "柚葉ちゃん！", ""),
+                                 ("dropped", "柚葉ちゃんだ", ""))
+    assert nn.book_lines(window, names) == [("柚葉ちゃん来て", "竜司"), ("芦藤だ", "")]
+    assert nn.sex_guesses(window, [("柚葉", "Yuzuha")], names) == {"柚葉": NO_GUESS}  # (one line: one point)
+    window.last_result.regions.append(SimpleNamespace(status="translated", source_text="柚葉お嬢様", speaker=""))
+    assert nn.book_lines(window, names)[-1] == ("柚葉お嬢様", "")  # (given without the model: the names never saw it)
+    assert nn.sex_guesses(window, [("柚葉", "Yuzuha")], names)["柚葉"] == Guess("female", Evidence("柚葉お嬢様", 1))
+    assert nn.book_lines(window, SimpleNamespace()) == [("柚葉ちゃん来て", "竜司"), ("柚葉お嬢様", "")]
+    assert nn.sex_guesses(window, [], names) == {}
+
+
+def test_the_click_offers_each_name_with_the_sex_its_lines_suggest_and_add_writes_what_is_chosen(sheets, hidden_root,
+                                                                                                  monkeypatch):
+    lady = [("柚葉お嬢様、お茶です", "Your tea, Lady Yuzuha."), ("柚葉お嬢様！", "Lady Yuzuha!")]
+    window = Window(sheets, names=names_from(PAIRS[:2] + lady))
+    window.last_result = regions(("translated", "俺が\n行く", "竜司"), ("dropped", "あたしが行く", "竜司"))
+    opened: list[NewNameDialog] = []
+
+    def made(_master, *a, **k):
+        opened.append(NewNameDialog(hidden_root, *a, **k))
+        return opened[-1]
+
+    monkeypatch.setattr(dialog_mod, "NewNameDialog", made)
+    assert nn.open_offer(window)
+    (d,) = opened
+    assert d.names == [("柚葉", "Yuzuha"), ("竜司", "Ryuji")]
+    assert d.guesses == {"柚葉": Guess("female", Evidence("柚葉お嬢様", 2)), "竜司": Guess("male", Evidence("俺", 1))}
+    assert d.gender_var.get() == "female" and "柚葉お嬢様" in str(d.guess_note.cget("text"))
+    assert sheet_of(sheets).get_character("柚葉") is None  # (shown, not written)
+    d.add()
+    assert sheet_of(sheets).get_character("柚葉").gender == "female"
+    assert d.name_var.get() == "竜司" and d.gender_var.get() == "male"
+    d.later()
+    assert d.closed and sheet_of(sheets).get_character("竜司") is None
+
+
 # ------------------------------------------------------------------ words
 def test_the_sex_is_kept_as_the_words_the_sheet_already_has_for_it():
     assert GENDERS == ("", "female", "male", "genderless")
@@ -293,7 +404,8 @@ def test_every_new_word_is_in_every_language():
     languages = set(CATALOGS) - {"en"}
     shown = [nn.ONE, nn.ONE_PLAIN, nn.SEVERAL, nn.ADDED, nn.DECLINED, dialog_mod.ABOUT, dialog_mod.COUNTER,
              dialog_mod.ADD, dialog_mod.NOT_A_NAME, *dialog_mod.GENDER_WORDS.values(), dialog_mod.LATER,
-             "Name (as in the book)", "Rendering", "Gender", "Series dictionary - {series} [{language}]"]
+             dialog_mod.GUESSED, "Name (as in the book)", "Rendering", "Gender",
+             "Series dictionary - {series} [{language}]"]
     for key in shown:
         for lang in languages:
             assert CATALOGS[lang].get(key, "").strip(), (lang, key)

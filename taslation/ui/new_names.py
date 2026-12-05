@@ -21,19 +21,21 @@ time - but a reader does not know that it pays, and has to open the dictionary a
   by itself. Its words are cut to one line of the pane (the whole in a tip) and set in a font that draws them all
   (`panes.covers`: the window's, the Japanese one, the target language's); where none does, the rendering alone.
 * A click on it (`open_offer`, `seethrough.PANE_ACTIONS`, as a request of the reader's: the box takes the keys) opens
-  `dialogs.new_names.NewNameDialog` on the names waiting then: Add to the series dictionary writes a character of the
-  name with the rendering and the sex chosen (`add_name`: the sheet opened and saved as `_propose_renderings` does it,
-  a character of that name the reader made meanwhile keeping its facts and getting only those it lacks), and the
-  sheet in use is taken again in the worker (`TranslatorMixin._refresh_premises`), so that the next pages are
-  translated with it; lines already translated are not asked again by themselves (the bubble's Ask again, the circular
-  arrow's Translate again do that). Not a person's name keeps the name in the sheet's declined names (`decline_name`).
-  Later leaves the offer as it is.
+  `dialogs.new_names.NewNameDialog` on the names waiting then, each with the person's sex as the book's own Japanese
+  lines suggest it (`sex_guesses`, `sexguess.guess`: the lines the book's names were looked for in, with the speakers
+  of the page on show, `book_lines`; memory only, text only) - a proposal the box shows chosen with what it went by,
+  never written without Add. Add to the series dictionary writes a character of the name with the rendering and the
+  sex chosen (`add_name`: the sheet opened and saved as `_propose_renderings` does it, a character of that name the
+  reader made meanwhile keeping its facts and getting only those it lacks), and the sheet in use is taken again in
+  the worker (`TranslatorMixin._refresh_premises`), so that the next pages are translated with it; lines already
+  translated are not asked again by themselves (the bubble's Ask again, the circular arrow's Translate again do that).
+  Not a person's name keeps the name in the sheet's declined names (`decline_name`). Later leaves the offer as it is.
 
 Nothing here is logged or printed: the names go to the reader's own window and the sheet only."""
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 from .. import panes as pn
 from .. import seethrough as st
@@ -43,6 +45,7 @@ from ..i18n import _
 from ..i18n import current as ui_language
 from ..names import language_key
 from ..notes import legacy_series_key, series_key, sheet_key
+from ..sexguess import Guess, guess
 from ..terms import FOLD_MIN_CHARS, fold_kana, name_words
 
 ROW_NAME = "new_names"  # the right pane's row (`seethrough.PANE_ACTIONS`)
@@ -162,9 +165,51 @@ def offer_row(window: Any, dpi: int = st.BASE_DPI, target_font: str = "") -> pn.
     return pn.Row(ROW_NAME, shown, "button", lang="" if lang == own else lang, whole=text if shown != text else "")
 
 
+def _plain(text: Any) -> str:
+    """A line as it is compared: its spaces and line breaks taken out (a translator may have joined its lines with a
+    space: `plamo.one_line`)."""
+    return "".join(str(text or "").split())
+
+
+def book_lines(window: Any, names: Any) -> list[tuple[str, str]]:
+    """(a Japanese line of the book translated in this session, its speaker or "") for each line once (`_plain`): the
+    lines the book's names (*names*, `renderings.BookNames`) were looked for in - the (line, translation) pairs it
+    learnt from (`BookNames.state`), which keep no speaker -, and the translated regions of the page on show
+    (``last_result``), which give their lines' speakers, and a line given without the model (`linememo`) that the
+    names never saw. Memory only, text only: nothing is read from disk, and nothing kept."""
+    lines: dict[str, str] = {}
+    try:
+        learnt = names.state()[2]
+    except Exception:  # noqa: BLE001 - (names as a test makes them, or none: the page on show alone)
+        learnt = ()
+    for source in sorted({str(pair[0]) for pair in learnt}):
+        key = _plain(source)
+        if key:
+            lines.setdefault(key, "")
+    result = getattr(window, "last_result", None)
+    for region in list(getattr(result, "regions", None) or ()):
+        if getattr(region, "status", "") != "translated":
+            continue
+        key = _plain(getattr(region, "source_text", ""))
+        speaker = str(getattr(region, "speaker", "") or "").strip()
+        if key and (speaker or key not in lines):
+            lines[key] = speaker
+    return list(lines.items())
+
+
+def sex_guesses(window: Any, names: Sequence[tuple[str, str]], book_names: Any) -> dict[str, Guess]:
+    """The sex of each person of *names* ((the name as the book writes it, its rendering)) as the book's lines suggest
+    it (`sexguess.guess` over `book_lines`), by name: a proposal for the dialog to show chosen, never written by
+    itself."""
+    if not names:
+        return {}
+    lines = book_lines(window, book_names)
+    return {name: guess(name, lines, rendering) for name, rendering in names}
+
+
 def open_offer(window: Any) -> bool:
-    """The row clicked: the dialog of the names waiting (`dialogs.new_names.NewNameDialog`), or the one open brought
-    up. False when none is waiting (nothing opens)."""
+    """The row clicked: the dialog of the names waiting (`dialogs.new_names.NewNameDialog`), each with the sex its
+    lines suggest (`sex_guesses`), or the one open brought up. False when none is waiting (nothing opens)."""
     from .dialogs.new_names import NewNameDialog
 
     dialog = getattr(window, "_new_name_dialog", None)
@@ -178,11 +223,12 @@ def open_offer(window: Any) -> bool:
     found, names = in_use(window), waiting(window)
     if found is None or not names:
         return False
-    book, language, sheet, _names = found
+    book, language, sheet, book_names = found
     window._new_name_dialog = NewNameDialog(
         window, names, sheet.series, language,
         on_add=lambda name, rendering, gender: add_name(window, book, language, name, rendering, gender),
-        on_decline=lambda name: decline_name(window, book, language, name))
+        on_decline=lambda name: decline_name(window, book, language, name),
+        guesses=sex_guesses(window, names, book_names))
     return True
 
 
@@ -240,5 +286,5 @@ def decline_name(window: Any, book: str, language: str, name: str) -> bool:
     return True
 
 
-__all__ = ["ADDED", "DECLINED", "ONE", "ONE_PLAIN", "ROW_NAME", "SEVERAL", "add_name", "decline_name", "in_use",
-           "known_names", "new_names", "offer_row", "open_offer", "waiting"]
+__all__ = ["ADDED", "DECLINED", "ONE", "ONE_PLAIN", "ROW_NAME", "SEVERAL", "add_name", "book_lines", "decline_name",
+           "in_use", "known_names", "new_names", "offer_row", "open_offer", "sex_guesses", "waiting"]
