@@ -2222,6 +2222,14 @@ class _UsualLater:
             self.pipeline._add_sizes(samples)
         return self.value
 
+    def so_far(self) -> float:
+        """The size as far as it is known now, nothing read for it: taken, or from the samples taken so far (the book's
+        sizes without one), as `usual_size` gives it (the line stream's reach of lettering set across,
+        `streaming.HOLD_FOR_PROSE`)."""
+        if self.value is not None:
+            return self.value
+        return usual_size([s for s in self.samples.values() if s is not None], self.pipeline._sizes_seen())
+
 
 def _taken(usual: "float | _UsualLater") -> float:
     """The usual size *usual* gives (`_UsualLater` taken now)."""
@@ -4995,6 +5003,8 @@ class Pipeline:
             usual = _UsualLater(self, rgb, whole, cancel)
         else:
             usual = self._usual(rgb, whole, cancel)  # (from all its regions, read first)
+        if stream is not None:
+            stream.usual = usual  # (as far as known: the reach of lettering set across, `streaming.HOLD_FOR_PROSE`)
         first = [r for r in regions if r.from_model]
         later = [r for r in regions if not r.from_model]  # (as listed now: a model region may take a classical reading)
         among = [*whole, *read]  # (what a short line may lie on: `_on_lettering`)
@@ -5328,6 +5338,48 @@ class Pipeline:
     PROSE_HEADING = 1.6  # ... and beside a page's paragraphs, this many times their size too (`_prose_beside`)
     PROSE_LONG = 20  # characters: a reading this long not taken as text is looked round (`_prose_anchor`)
 
+    @staticmethod
+    def _prose_live(r: TextRegion) -> bool:
+        """Whether `_prose` may change region *r*: not left out already, not the reader's own, not "erase only"."""
+        return r.status not in ("dropped", "repeated") and not r.kind.startswith("manual") and r.tag != ERASE_ONLY
+
+    @classmethod
+    def prose_anchor(cls, r: TextRegion) -> bool:
+        """Whether `_prose` looks round region *r* for lettering set across - one of its anchors: a region it may change
+        (`_prose_live`) read with `WORDS_CARRY` kana and kanji or more, as no sound word and no empty or failed reading,
+        round which lines set across may lie (`_prose_anchor`). The line stream asks it too (`prose_reach`)."""
+        return (cls._prose_live(r) and bool(r.source_text) and r.status not in ("sfx", "ocr-empty", "ocr-unavailable")
+                and len(_WORDS_RE.findall(r.source_text)) >= WORDS_CARRY and cls._prose_anchor(r))
+
+    @classmethod
+    def prose_reach(cls, a: TextRegion, usual: float = 0.0) -> Box | None:
+        """Where `_prose` may leave a region read as text out round its anchor *a* (`prose_anchor`): *a*'s box grown
+        by `PROSE_GROW` glyphs `PROSE_ROUNDS` times, as far as `_paragraphs_round` looks round it, the glyph the
+        largest of the sizes it looks at there (`_prose_scales`; *usual*: the page's usual size). None for an anchor
+        that is a column in a closed bubble or box (neither `loose` nor running across, `_across`), an anchor for its
+        digits, Latin letters or a chapter's label alone ("OK", "10年" in a bubble): `_prose` leaves nothing read as
+        text out round it (`prose_may_take`; on the sample pages it found nothing there to take), so that such a line
+        and the lines round it leave as early as any."""
+        if not (loose(a) or _across(a.text_box)):
+            return None
+        grow = cls.PROSE_GROW * cls.PROSE_ROUNDS * max(cls._prose_scales(a, usual))
+        return (int(a.x0 - grow), int(a.y0 - grow), int(a.x1 + grow), int(a.y1 + grow))
+
+    @staticmethod
+    def prose_may_take(r: TextRegion, reaches: Sequence[Box]) -> bool:
+        """Whether `_prose` may leave region *r* out at the reading's end, its anchors' reaches being *reaches*
+        (`prose_reach`): a region not read as text, wherever it lies; one read as text where its text box meets a
+        reach, but for a column in a bubble (`OUTLINED`, neither `loose` nor running across: the bubble's own
+        lettering - the pieces `_prose` took on the sample pages were lines across, the anchors themselves nearly all,
+        and once a closed block's column on the page). The one rule of both: `_prose` leaves a paragraph whose pieces
+        would take another region read as text as it was found, and the line stream holds a line it may take, and the
+        lines after it, until the unit's final request (`streaming.HOLD_FOR_PROSE`)."""
+        if not (r.status == "untranslated" and r.source_text):
+            return True
+        if r.kind in OUTLINED and not (loose(r) or _across(r.text_box)):
+            return False
+        return any(_box_inter(r.text_box, b) > 0 for b in reaches)
+
     def _prose(self, rgb: np.ndarray, regions: list[TextRegion], usual: float, report: ProgressFn,
                fill: PageFill | None, cancel: threading.Event | None, among: Sequence[TextRegion] = (),
                read: Sequence[TextRegion] = ()) -> list[TextRegion]:
@@ -5345,15 +5397,18 @@ class Pipeline:
         A block read with `PROSE_LIST` chapter labels or more (a contents list, its rows one under the other) is read
         row by row too, and when `PROSE_LIST` rows or more read as headings (`headings.heading`), each row is a region
         of its own, its translation lettered in its row. Never on what was read before (*read*: a page's translated
-        regions), never on a region the reader drew or made "erase only"."""
+        regions), never on a region the reader drew or made "erase only". A region read as text is left out only where
+        `prose_may_take` allows it - within the reach of an anchor that is no column in a closed bubble or box
+        (`prose_reach`), and no column in a bubble itself -, which the line stream foresees
+        (`streaming.HOLD_FOR_PROSE`): a paragraph that would take another one is left as it was found (on the sample
+        pages and the pages of tests/test_prose.py, none was)."""
         if self.ocr is None:
             return []
-        live = [r for r in regions if r.status not in ("dropped", "repeated") and not r.kind.startswith("manual")
-                and r.tag != ERASE_ONLY]
-        anchors = [r for r in live if r.source_text and r.status not in ("sfx", "ocr-empty", "ocr-unavailable")
-                   and len(_WORDS_RE.findall(r.source_text)) >= WORDS_CARRY and self._prose_anchor(r)]
+        live = [r for r in regions if self._prose_live(r)]
+        anchors = [r for r in live if self.prose_anchor(r)]
         if not anchors:
             return []
+        reaches = [b for b in (self.prose_reach(a, usual) for a in anchors) if b is not None]
         h, w = rgb.shape[:2]
         bound = (0, 0, w, h)  # (not the unit's box: a dark page beside a light one may lie outside every unit's)
         gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
@@ -5412,6 +5467,8 @@ class Pipeline:
                 return  # read as it is
             if not listed and any(id(r) in holder_ids and not loose(r) for r in as_text):
                 return  # a bubble's lettering, read as text: the bubble's
+            if any(not self.prose_may_take(r, reaches) for r in as_text):
+                return  # a region read as text `_prose` takes no part of: the line stream may have sent it (as found)
             # lines that may be the rows of lettering set down are read only as a contents list's rows: where a reading
             # round them holds a chapter's label or digits (a contents list's page numbers or the numerals of its
             # labels, read as a column), else they are left as found
@@ -5461,7 +5518,7 @@ class Pipeline:
                     gone_ids.discard(id(r))
             replaced[:] = [r for r in replaced if id(r) in gone_ids]
         for r in live:  # a region read in two paragraphs' pieces, or not read as text where they are: theirs
-            if id(r) in gone_ids or not made:
+            if id(r) in gone_ids or not made or not self.prose_may_take(r, reaches):
                 continue
             shares = [(_box_inter(r.text_box, b), n) for n, b in made]
             if sum(s for s, _n in shares) >= self.PROSE_PIECE * max(1, _box_area(r.text_box)):

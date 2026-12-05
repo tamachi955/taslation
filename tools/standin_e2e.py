@@ -4159,6 +4159,11 @@ def streamed_lines(stream_log: list[dict[str, Any]], requests: list[dict[str, An
             "held_ms": dist([v for e in stream_log for v in e.get("held_ms") or ()]),
             # what foreseeing the unit's order once read cost a unit (`streaming.ORDER_AS_READ`, on the reading's thread)
             "order_ms": dist([e["order_ms"] for e in stream_log if e.get("order_ms") is not None]),
+            # the lines held until their unit's final request for lettering set across (`streaming.HOLD_FOR_PROSE`),
+            # for how long after the rule without it would have known them, and what the test cost a unit
+            "lines_held_prose": total("lines_held_prose"),
+            "prose_held_ms": dist([v for e in stream_log for v in e.get("prose_held_ms") or ()]),
+            "prose_ms": dist([e["prose_ms"] for e in stream_log if e.get("prose_ms") is not None]),
             "final_from_taken_back": total("final_from_taken_back", finished),
             "early_left_at_close": total("early_left", finished),
             "early_left_at_result": sum(int(j.get("early_left_at_result") or 0) for j in by_id.values()
@@ -6369,7 +6374,9 @@ def print_table(report: dict[str, Any], path: Path) -> None:
               f"taken-back lettering on show {st['withdrawn_on_show_ms']}; left: final {st['final_from_taken_back']}, "
               f"on show at close {st['early_left_at_close']}, at result {st['early_left_at_result']}; why taken back "
               f"{st['why_taken_back']}; held for a classical candidate {st.get('lines_held')} lines, "
-              f"{st.get('held_ms')} ms; order foreseen {st.get('order_ms')} ms a unit")
+              f"{st.get('held_ms')} ms; order foreseen {st.get('order_ms')} ms a unit; held for lettering set across "
+              f"{st.get('lines_held_prose')} lines, {st.get('prose_held_ms')} ms (its test {st.get('prose_ms')} ms "
+              f"a unit)")
     tail = run_.get("jobs_cancelled_past_their_page") or {}
     print(f"jobs cancelled past their page {tail.get('jobs')}: cancel after the result {tail.get('cancel_after_result_ms')}"
           f", done after the cancel {tail.get('done_after_cancel_ms')}; not cancelled, result to done "

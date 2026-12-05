@@ -17,6 +17,13 @@ glossary, names and draws that `PlamoTranslator.translate_page` makes for the sa
   text so far covers: it is left out unread at its turn (`HOLD_FOR_CLASSICAL`). Both since 2026-11-22: before, the
   lines went in the order before the reading with the classical candidates taken for no text, and 15 % of the lines
   sent early on the stand-in were taken back for the order, none since (docs/OFFLINE_VERIFICATION.md),
+* neither it nor a line before it in that order is one that lettering set across, read again once the unit is read,
+  may still leave out (`HOLD_FOR_PROSE`, since 2026-12-05: `Pipeline._prose` takes a line read as text only where its
+  text box meets the reach of an anchor, and never a column in a bubble, `Pipeline.prose_reach` / `prose_may_take`;
+  the stream asks the same of the anchors judged so far, a test on their boxes): such a line and those after it wait
+  for the unit's final request. Before, a paragraph read again took the lines of its pieces sent early back: on the
+  sample pages read without a window, 1 to 15 lines a run in 1 to 4 units, none since, 23 to 73 lines held in 5 to 13
+  units of 111 to 212 (docs/OFFLINE_VERIFICATION.md),
 * an open-ended line (`continuation.ends_open`, or one the reader marked as going on) has its next line,
 * and a joined run has all its members (or `continuation.MAX_JOINED` of them and the line after them).
 
@@ -60,6 +67,11 @@ HOLD_FOR_CLASSICAL = True
 # the lines known are put in the order the unit will be read in once all of it is read (`Pipeline._order_read`: the
 # regions read as text ordered among themselves), not in its order before the reading (False: that one)
 ORDER_AS_READ = True
+# 2026-12-05: a line that lettering set across, read again once the unit is read, may leave out (`Pipeline._prose`: a
+# line, no column in a bubble, whose text box meets the reach of an anchor judged so far, `Pipeline.prose_reach` /
+# `prose_may_take`) holds back itself and the lines after it until the unit's final request (False: it leaves as any
+# line, the rule until 2026-12-05, under which such lines were sent early and taken back at the end)
+HOLD_FOR_PROSE = True
 WAIT_STEP_S = 0.01  # how often a wait of the stream looks at the page's cancel
 # the facts of a line its request is made of (`plamo.PageSession.run`: the speaker, the reader's hint, whether its
 # sentence goes on, its page unit, and its kind where the prompt says it: `plamo.PROMPT_KINDS`): two runs with the same
@@ -201,9 +213,15 @@ class LineStream:
         self.judged_ids: set[int] = set()
         self.has_models = bool(self.unjudged_models)
         self.rgb: Any = None  # the page (`Pipeline._ocr_regions` sets it): the order foreseen (`ORDER_AS_READ`)
+        # the page's usual character size (`Pipeline._ocr_regions` sets it: a number, or `_UsualLater` as far as it is
+        # known): the reach of the anchors of lettering set across (`HOLD_FOR_PROSE`)
+        self.usual: Any = 0.0
         self.panels: dict[tuple[tuple[int, ...], ...], Any] = {}  # (its panels, per set of lettering boxes)
         self.reading_done = False
         self.held: dict[int, float] = {}  # (the counts: lines known to the earlier rule, not yet here - since when)
+        self.prose_held: dict[int, float] = {}  # (the counts: lines held for `HOLD_FOR_PROSE` - since when)
+        self.prose_ever: set[int] = set()
+        self.prose_let: set[int] = set()  # (the lines `_for_prose` has let go: never held again)
         self.clones: dict[int, Any] = {}
         self.notes = pipeline.premises()
         self.context = pipeline._grown.peek(context_fits(self.translator, self.notes))  # (what `context_pairs` takes)
@@ -231,7 +249,7 @@ class LineStream:
                                     "requests_taken_back": 0, "first_taken_back": False, "requests": 0,
                                     "final_lines": 0, "final_from_taken_back": 0, "tokens_taken_back": [],
                                     "first_answer_ms": None, "reconciled_ms": None, "outcome": "",
-                                    "why_taken_back": "", "held_ms": []}
+                                    "why_taken_back": "", "held_ms": [], "lines_held_prose": 0, "prose_held_ms": []}
 
     # --- the worker's side, while the unit is read ------------------------------------------------------------------
     def judged(self, region: Any) -> None:
@@ -243,8 +261,11 @@ class LineStream:
         self.judged_ids.add(id(region))
         self.unjudged_models.discard(id(region))
         try:
-            if self._text(region) and id(region) not in self.clones:
-                clone = copy.copy(region)  # (what the drafts layer letters: shaped as the region will be, never it)
+            if (id(region) not in self.clones
+                    and (self._text(region) or (HOLD_FOR_PROSE and self.pipeline.prose_anchor(region)))):
+                # (what the drafts layer letters, and an anchor of lettering set across as `_prose` will find it: shaped
+                # as the region will be, never it)
+                clone = copy.copy(region)
                 if getattr(clone, "after", None) is not None:
                     take_shape(clone)
                 self.clones[id(region)] = clone
@@ -400,6 +421,68 @@ class LineStream:
         for i in [i for i in self.held if i in known]:
             self.log["held_ms"].append(round((now - self.held.pop(i)) * 1000.0, 1))
 
+    def _for_prose(self, prov: list[Any]) -> list[Any]:
+        """*prov* (`_provisional`) up to the first line that lettering set across, read again once the unit is read, may
+        still leave out (`HOLD_FOR_PROSE`; `Pipeline._prose` takes no other: `Pipeline.prose_may_take`): one, no
+        column in a bubble, whose text box meets the reach (`Pipeline.prose_reach`) of an anchor judged so far
+        (`_prose_reaches`). Held, it and the lines after it wait for the unit's final request, where `_prose` has
+        decided. A line let go once is not held again when an anchor judged later reaches it (it may have been sent:
+        holding it would take it back, whatever `_prose` does). A test on the boxes alone: nothing is read for it. A
+        unit without readers is not read again."""
+        if not HOLD_FOR_PROSE or not prov or getattr(self.pipeline, "ocr", None) is None:
+            return prov
+        t = time.perf_counter()
+        reaches = self._prose_reaches()
+        out = prov
+        if reaches:
+            may_take = self.pipeline.prose_may_take
+            cut = next((k for k, r in enumerate(prov)
+                        if id(r) not in self.prose_let and may_take(self.clones.get(id(r), r), reaches)), len(prov))
+            out = prov[:cut]
+        self.prose_let.update(id(r) for r in out)
+        now = time.monotonic()
+        for r in prov[len(out):]:
+            self.prose_held.setdefault(id(r), now)
+            self.prose_ever.add(id(r))
+        known = {id(r) for r in out}
+        for i in [i for i in self.prose_held if i in known]:  # (let go before the final request: a reach sized anew)
+            self.log["prose_held_ms"].append(round((now - self.prose_held.pop(i)) * 1000.0, 1))
+        self.log["prose_ms"] = round(self.log.get("prose_ms", 0.0) + (time.perf_counter() - t) * 1000.0, 1)
+        return out
+
+    def _prose_reaches(self) -> list[Any]:
+        """The boxes round which `Pipeline._prose` may leave a region read as text out (`_for_prose`): the reach of each
+        anchor judged so far (`Pipeline.prose_anchor`, `Pipeline.prose_reach`, on its shaped copy as `_prose` will
+        find it), on the page's usual size as known now. A candidate not judged yet is not looked at: looking at the
+        loose ones and those running across too, which may become an anchor, held lines in 60 to 146 units of 111 to
+        212 on the sample pages, the first line of most of them about 0.2 s later, and was needed in none of them
+        (docs/OFFLINE_VERIFICATION.md, 2026-12-05); a line judged that is an anchor itself holds itself."""
+        p = self.pipeline
+        usual = self._usual_now()
+        out = []
+        for r in self.order:
+            if id(r) not in self.judged_ids:
+                continue
+            c = self.clones.get(id(r))
+            if c is not None and p.prose_anchor(c) and (b := p.prose_reach(c, usual)) is not None:
+                out.append(b)
+        return out
+
+    def _usual_now(self) -> float:
+        """The page's usual character size as known now, nothing read for it (`HOLD_FOR_PROSE`): taken already, or from
+        the samples taken so far (`_UsualLater.so_far`)."""
+        u = self.usual
+        if hasattr(u, "so_far"):
+            return float(u.so_far())
+        return float(u or 0.0)
+
+    def _prose_released(self) -> None:
+        """(the counts) The unit's final request is made: the lines held for `HOLD_FOR_PROSE` leave with it."""
+        now = time.monotonic()
+        for since in self.prose_held.values():
+            self.log["prose_held_ms"].append(round((now - since) * 1000.0, 1))
+        self.prose_held.clear()
+
     def _runs_known(self) -> tuple[list[tuple[RunSpec, list[Any]]], list[tuple[Any, str]]]:
         """The runs of the lines known now that may leave (see the module's docstring), in order, up to the first that
         may not yet; and the lines known whose translation the book's lines give (`linememo.Plan.served`: no request),
@@ -409,6 +492,7 @@ class LineStream:
 
         prov = self._provisional()
         self._held_since(prov)
+        prov = self._for_prose(prov)
         if not prov:
             return [], []
         meta = facts_of(prov, [(r.unit, self.unit_box) for r in prov])
@@ -580,6 +664,7 @@ class LineStream:
         """The translator's `translate_page` for the unit's final lines (*texts*, *meta*: those `linememo.Plan.ask`
         asks), made of the runs sent that stand and the rest asked now (see the module's docstring): the same
         answers in the same order to *on_item*, the same pairs in *computed*, the same errors."""
+        self._prose_released()
         if not texts:
             return []
         final = page_runs(self.translator, texts, meta, upcoming)
@@ -786,6 +871,7 @@ class LineStream:
         log["final_from_taken_back"] = sum(1 for s in self.sent if s.final and s.token in gone)
         log["first_answer_ms"] = None if self.first_answer_ms is None else round(self.first_answer_ms, 1)
         log["lines_held"] = len(log["held_ms"])
+        log["lines_held_prose"] = len(self.prose_ever)  # (those of a unit that asked nothing have no time: none left)
         if self.fill is not None:
             log.update(self.fill.early_log())
         return log

@@ -5284,3 +5284,74 @@ The developer tools start the translation program as the window does and stop
 it with `llama_server.finish_all` at their end; none asks an Ollama on the
 computer anything (`tools/gpu_room_bench.py` lists such a server's memory, as
 the role `ollama`, and nothing more).
+
+## Lines held for lettering set across read again (2026-12-05)
+
+Since the lines leave in the order their unit will have (2026-11-22, above), the lines still taken back on the
+stand-in were mostly those of page 8's unit: once the unit was read, its lettering set across was read again as one
+paragraph (`Pipeline._prose`), the pieces sent early were left out as repeats of it, and their runs and the runs after
+them were taken back at the end.
+
+**How it was measured.** Without any window, and not on the stand-in viewer: a script outside the repository made
+the pipeline as the window makes it (default settings, the three OCR readers and the layout model on the GPU, a new
+state folder for each run) and read every screen of the 214 sample pages as the window's page job reads it
+(`Pipeline.page_on_show`, `process`), the stream deciding and counting as in the window (`Pipeline.stream_log`). The
+translator was a stand-in answering each request at once (PLaMo's class, the server's answer made in the script):
+every run the stream wants leaves at once - the most that can be sent early -, and nothing of a real translator's
+timing is in these figures. The pages were shown four ways: the stand-in's two-page screens as `standin.html` lays
+them out in the capture area of a 1300x900 window (1284x807), the same at 1000x640 (where page 8's unit took its
+lines back as on the stand-in), each page alone as the narrow stand-in shows it (844x907), and each page's own
+picture, unscaled. One run of each, before (2.2.0) and after.
+
+**What changed.** `Pipeline._prose` and the stream now keep to one rule (`Pipeline.prose_anchor`, `prose_reach`,
+`prose_may_take`): a line read as text is left out by a paragraph read again only where its text box meets the reach
+of an anchor - the anchor's box grown by `PROSE_GROW` glyphs `PROSE_ROUNDS` times, as far as `_paragraphs_round`
+looks round it, at the largest size it looks at - and never when it is a column in a bubble; an anchor that is itself
+a column in a closed bubble or box ("OK", "10年" in a bubble) has no reach. `_prose` leaves a paragraph that would take
+another line as it was found. The stream (`HOLD_FOR_PROSE`) holds the first line that meets the reach of an anchor
+judged so far, on its shaped copy and the page's usual size as far as it is known, and the lines after it, until the
+unit's final request; a line let go once is not held again. It costs a unit a median 0.8 to 0.9 ms on the reading's
+thread (3.1 ms at most), beside a median 19 to 35 ms for the order foreseen in the same runs.
+
+| Lines (units) | Two pages, 1284x807 | Two pages, 1000x640 | One page, 844x907 | One page, own picture |
+|---|---|---|---|---|
+| Units streamed | 112 | 111 | 210 | 212 |
+| Sent early, before / after | 777 / 747 | 764 / 741 | 1479 / 1432 | 1485 / 1410 |
+| Stood, before / after | 772 / 745 | 756 / 740 | 1468 / 1430 | 1466 / 1408 |
+| Taken back for `_prose`, before | 1 (1) | 6 (2) | 6 (1) | 15 (4) |
+| Taken back for `_prose`, after | 0 | 0 | 0 | 0 |
+| Taken back otherwise, before | 4 (2) | 2 (2) | 5 (3) | 4 (2) |
+| Taken back otherwise, after | 2 (1) | 1 (1) | 2 (1) | 2 (1) |
+| Held for `_prose`, after | 30 (7) | 23 (5) | 44 (10) | 73 (13) |
+| Units whose first request left later | 1: 96 ms | 1: 54 ms | 2: 57, 147 ms | 4: 127 to 311 ms |
+| A held line's wait, median / most | 142 / 215 ms | 42 / 120 ms | 133 / 332 ms | 161 / 425 ms |
+
+The units held are those of pages 2, 8, 153 and 210 (whose pieces were taken back before) and others round an anchor:
+a line set across read as text, which holds itself and what follows it, or a long unsure reading on the page; in every
+other unit - 105, 106, 200 and 199 of them - the lines sent early were the same lines as before. The lines held still
+leave before the whole page is lettered: the last one of a unit waited 0.04 to 0.42 s, the time the reading had left;
+a unit's first request left as before but in 1 to 4 units a run, whose first line was held. The other take-backs are
+not the rule's: a unit whose only lines turn out to be print ("nothing asked: no line", page 76; one or two other such
+units, lines across next to an anchor, are held now instead) and one line taken back for the order while read (pages
+54-55 at 1000x640).
+
+**`_prose`'s results are the same.** The final regions' boxes, statuses, readings, kinds and order were the same before
+and after on every screen of the four ways (the stream on). On the 1000x640 spreads every field of every region was
+compared too, the pages read by both trees with the stream on and with it off: all the same but the memo of LaMa's
+fill (`TextRegion.inpainted`) of one region of one screen, which differs as much between two runs of the same tree.
+On the pages of `tests/test_prose.py`, `prose_may_take` refused nothing.
+
+**A rule that looked at the candidates not read yet too** - the loose ones and those running across, which may still
+become an anchor - held lines in 70, 60, 128 and 146 of the units: the first line of most of them about 0.2 s later
+(medians 183 to 238 ms, at most 0.6 to 1.0 s; part of those runs shared the processor with tests), while the anchors
+judged alone took nothing back for `_prose` either. And a rule that held again a line let go before an anchor near it
+was judged took 4 lines back itself (two units at 1284x807) where `_prose` took nothing: hence a line let go stays so.
+
+**Not covered.** An anchor judged after lines its paragraph takes were let go (none on the sample pages: the anchors
+were the lines set across themselves, which hold themselves); a usual size estimated smaller than the one `_prose`
+takes (the reach is smaller then; the size is taken from the samples read so far); a paragraph put in where no line
+read as text was (none on the sample pages). Each would take lines back as before. Not measured: the stand-in viewer
+with its window, and a real translator's timing.
+`tests/test_stream_lines.py`: lines set across round an anchor wait for the final request while the columns before
+them leave, a line let go is not held again, a column in a bubble with Latin letters or digits leaves as early as any,
+and without the switch the lines leave as before.
