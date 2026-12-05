@@ -3,6 +3,13 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.2.1 - 2026-12-06
+
+- A translation no longer appears and vanishes again where a page holds lines written across (a note, a letter, a
+  page of text): those lines were read once more as one paragraph when the page was read to its end, and the
+  translations of their pieces, already shown, were taken away. They now wait for the paragraph. The lines of
+  bubbles appear as early as before.
+
 ## 2.2.0 - 2026-12-05
 
 - The box that offers a new name proposes the person's sex where the book's own Japanese lines suggest it (a form
