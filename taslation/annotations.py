@@ -108,7 +108,7 @@ CHARACTER_FIELDS = ("rendering", "gender", "age", "pronoun", "style", "role")
 # a character's sex as the window's choice writes it in `CharacterSheet.gender` (the offer of a name new to the sheet,
 # `ui.new_names`): not stated, or the English word the sheet's text tells the model - the words a sheet typed in the
 # series dictionary's free Gender field has for it too; the dictionary's field takes any other words as ever
-GENDERS = ("", "female", "male", "other")
+GENDERS = ("", "female", "male", "genderless")
 MAX_NOT_NAMES = 2000  # the names a sheet keeps as declined (`Glossary.not_names`) at the most
 STYLE_FIELDS = ("honorifics", "tone", "font")  # the style guide's policies compared one by one (and the lettering)
 # whose a store file is (`names.StoreFiles`): an annotations file records the book, a series sheet its series and

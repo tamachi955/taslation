@@ -285,7 +285,7 @@ def test_the_click_opens_the_dialog_on_the_names_waiting_and_its_add_writes_the_
 
 # ------------------------------------------------------------------ words
 def test_the_sex_is_kept_as_the_words_the_sheet_already_has_for_it():
-    assert GENDERS == ("", "female", "male", "other")
+    assert GENDERS == ("", "female", "male", "genderless")
     assert set(dialog_mod.GENDER_WORDS) == set(GENDERS)
 
 
