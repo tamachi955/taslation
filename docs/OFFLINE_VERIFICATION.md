@@ -5303,12 +5303,13 @@ them out in the capture area of a 1300x900 window (1284x807), the same at 1000x6
 lines back as on the stand-in), each page alone as the narrow stand-in shows it (844x907), and each page's own
 picture, unscaled. One run of each, before (2.2.0) and after.
 
-**What changed.** `Pipeline._prose` and the stream now keep to one rule (`Pipeline.prose_anchor`, `prose_reach`,
-`prose_may_take`): a line read as text is left out by a paragraph read again only where its text box meets the reach
+**What changed.** The stream foresees what `Pipeline._prose` may take by one rule (`Pipeline.prose_anchor`,
+`prose_reach`, `prose_may_take`): a line read as text is left out by a paragraph read again where its text box meets the reach
 of an anchor - the anchor's box grown by `PROSE_GROW` glyphs `PROSE_ROUNDS` times, as far as `_paragraphs_round`
 looks round it, at the largest size it looks at - and never when it is a column in a bubble; an anchor that is itself
-a column in a closed bubble or box ("OK", "10年" in a bubble) has no reach. `_prose` leaves a paragraph that would take
-another line as it was found. The stream (`HOLD_FOR_PROSE`) holds the first line that meets the reach of an anchor
+a column in a closed bubble or box ("OK", "10年" in a bubble) has no reach. `_prose` itself is unchanged: a paragraph
+that takes a line outside the rule is still joined, and that line, if sent early, is taken back as before (none on
+the pages below). The stream (`HOLD_FOR_PROSE`) holds the first line that meets the reach of an anchor
 judged so far, on its shaped copy and the page's usual size as far as it is known, and the lines after it, until the
 unit's final request; a line let go once is not held again. It costs a unit a median 0.8 to 0.9 ms on the reading's
 thread (3.1 ms at most), beside a median 19 to 35 ms for the order foreseen in the same runs.

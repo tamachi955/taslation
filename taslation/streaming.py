@@ -18,8 +18,8 @@ glossary, names and draws that `PlamoTranslator.translate_page` makes for the sa
   lines went in the order before the reading with the classical candidates taken for no text, and 15 % of the lines
   sent early on the stand-in were taken back for the order, none since (docs/OFFLINE_VERIFICATION.md),
 * neither it nor a line before it in that order is one that lettering set across, read again once the unit is read,
-  may still leave out (`HOLD_FOR_PROSE`, since 2026-12-05: `Pipeline._prose` takes a line read as text only where its
-  text box meets the reach of an anchor, and never a column in a bubble, `Pipeline.prose_reach` / `prose_may_take`;
+  may still leave out (`HOLD_FOR_PROSE`, since 2026-12-05: on the sample pages `Pipeline._prose` took a line read as text only where
+  its text box met the reach of an anchor, and never a column in a bubble, `Pipeline.prose_reach` / `prose_may_take`;
   the stream asks the same of the anchors judged so far, a test on their boxes): such a line and those after it wait
   for the unit's final request. Before, a paragraph read again took the lines of its pieces sent early back: on the
   sample pages read without a window, 1 to 15 lines a run in 1 to 4 units, none since, 23 to 73 lines held in 5 to 13
@@ -423,7 +423,7 @@ class LineStream:
 
     def _for_prose(self, prov: list[Any]) -> list[Any]:
         """*prov* (`_provisional`) up to the first line that lettering set across, read again once the unit is read, may
-        still leave out (`HOLD_FOR_PROSE`; `Pipeline._prose` takes no other: `Pipeline.prose_may_take`): one, no
+        still leave out (`HOLD_FOR_PROSE`; what `Pipeline._prose` took on the sample pages: `Pipeline.prose_may_take`): one, no
         column in a bubble, whose text box meets the reach (`Pipeline.prose_reach`) of an anchor judged so far
         (`_prose_reaches`). Held, it and the lines after it wait for the unit's final request, where `_prose` has
         decided. A line let go once is not held again when an anchor judged later reaches it (it may have been sent:

@@ -5371,9 +5371,11 @@ class Pipeline:
         (`prose_reach`): a region not read as text, wherever it lies; one read as text where its text box meets a
         reach, but for a column in a bubble (`OUTLINED`, neither `loose` nor running across: the bubble's own
         lettering - the pieces `_prose` took on the sample pages were lines across, the anchors themselves nearly all,
-        and once a closed block's column on the page). The one rule of both: `_prose` leaves a paragraph whose pieces
-        would take another region read as text as it was found, and the line stream holds a line it may take, and the
-        lines after it, until the unit's final request (`streaming.HOLD_FOR_PROSE`)."""
+        and once a closed block's column on the page). What the line stream foresees with it: it holds a line this
+        says yes to, and the lines after it, until the unit's final request (`streaming.HOLD_FOR_PROSE`). `_prose`
+        itself is not bound by it (a paragraph worth joining is joined wherever it lies): on the sample pages and the
+        pages of tests/test_prose.py it took nothing this says no to, and a line it does take outside it is taken
+        back as before 2026-12-05."""
         if not (r.status == "untranslated" and r.source_text):
             return True
         if r.kind in OUTLINED and not (loose(r) or _across(r.text_box)):
@@ -5397,18 +5399,14 @@ class Pipeline:
         A block read with `PROSE_LIST` chapter labels or more (a contents list, its rows one under the other) is read
         row by row too, and when `PROSE_LIST` rows or more read as headings (`headings.heading`), each row is a region
         of its own, its translation lettered in its row. Never on what was read before (*read*: a page's translated
-        regions), never on a region the reader drew or made "erase only". A region read as text is left out only where
-        `prose_may_take` allows it - within the reach of an anchor that is no column in a closed bubble or box
-        (`prose_reach`), and no column in a bubble itself -, which the line stream foresees
-        (`streaming.HOLD_FOR_PROSE`): a paragraph that would take another one is left as it was found (on the sample
-        pages and the pages of tests/test_prose.py, none was)."""
+        regions), never on a region the reader drew or made "erase only". Which regions read as text it may leave out
+        the line stream foresees (`prose_may_take`, `streaming.HOLD_FOR_PROSE`)."""
         if self.ocr is None:
             return []
         live = [r for r in regions if self._prose_live(r)]
         anchors = [r for r in live if self.prose_anchor(r)]
         if not anchors:
             return []
-        reaches = [b for b in (self.prose_reach(a, usual) for a in anchors) if b is not None]
         h, w = rgb.shape[:2]
         bound = (0, 0, w, h)  # (not the unit's box: a dark page beside a light one may lie outside every unit's)
         gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
@@ -5467,8 +5465,6 @@ class Pipeline:
                 return  # read as it is
             if not listed and any(id(r) in holder_ids and not loose(r) for r in as_text):
                 return  # a bubble's lettering, read as text: the bubble's
-            if any(not self.prose_may_take(r, reaches) for r in as_text):
-                return  # a region read as text `_prose` takes no part of: the line stream may have sent it (as found)
             # lines that may be the rows of lettering set down are read only as a contents list's rows: where a reading
             # round them holds a chapter's label or digits (a contents list's page numbers or the numerals of its
             # labels, read as a column), else they are left as found
@@ -5518,7 +5514,7 @@ class Pipeline:
                     gone_ids.discard(id(r))
             replaced[:] = [r for r in replaced if id(r) in gone_ids]
         for r in live:  # a region read in two paragraphs' pieces, or not read as text where they are: theirs
-            if id(r) in gone_ids or not made or not self.prose_may_take(r, reaches):
+            if id(r) in gone_ids or not made:
                 continue
             shares = [(_box_inter(r.text_box, b), n) for n, b in made]
             if sum(s for s, _n in shares) >= self.PROSE_PIECE * max(1, _box_area(r.text_box)):
