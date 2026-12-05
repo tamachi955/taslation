@@ -3974,12 +3974,12 @@ FEATURES: tuple[Feature, ...] = (
                                                                  "empty ground adds a text area in the same way."))))),
     Feature("editing", Said("Rich translation editing",
                             follows=cites(README, "rewrite a translation; choose its font, bold and italic; keep a list "
-                                                  "of names and terms (the series sheet); find and replace.")),
+                                                  "of names and terms (the series dictionary); find and replace.")),
             EDITING, "grid", seconds=4.0,
             tiles=(Tile("rewrite", Said("Rewrite", follows=cites(README, "rewrite a translation"))),
                    Tile("font", Said("Font and emphasis", follows=cites(README, "choose its font, bold and italic"))),
                    Tile("names", Said("Names and terms",
-                                      follows=cites(README, "keep a list of names and terms (the series sheet)"))),
+                                      follows=cites(README, "keep a list of names and terms (the series dictionary)"))),
                    Tile("find", Said("Find and replace", follows=cites(README, "find and replace."))))),
     Feature("more", Said("And more", own=OWNER), None, "row", seconds=3.5,
             tiles=(Tile("original", weight=1.4,  # (the bubble and the pane beside the page: wider than the other)

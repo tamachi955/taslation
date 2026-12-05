@@ -29,9 +29,9 @@ The pages in the video above are from the [OpenMantra dataset](https://github.co
 * **Any viewer**: TASlation reads the viewer's window as the screen shows it. It works with every viewer that a screenshot can be taken of. TASlation sends the viewer no key and no click, and never moves its window.
 * **Many languages**: 20 languages to translate into (English, Spanish, Portuguese (Brazil), French, German, Italian, Russian, Polish, Dutch, Turkish, Indonesian, Vietnamese, Thai, Chinese (Simplified), Chinese (Traditional), Korean, Arabic, Hebrew, Hindi, Bengali), and 17 languages for the panes and dialogs.
 * **Accurate translation**: the text is read by three OCR models, and where their readings differ, the one closest to the other two is taken. Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under lettering on the drawing, the inpainting model LaMa fills the drawing in). The translation is made by PLaMo 3 Translate 2B, a model built for translation, which is given the pages before as context and your list of names and terms. Where a translation does not fit a tall, narrow bubble across, its line is turned a quarter and set down the bubble; the translation is never shortened to fit. Hand-lettered sound effects the program recognises are lettered as sound effects.
-* **Tools for editing a translation**: TASlation starts in editing, where you correct the page right over the viewer (check "Reader mode" when you only read): a click selects a region, a drag moves or resizes it, a double click opens its editor, Delete removes it, and the pointer resting on it shows the original; add regions; change their reading order; rewrite a translation; choose its font, bold and italic; keep a list of names and terms (the series sheet); find and replace. Edit → "Undo" (Ctrl+Z) takes back a change.
+* **Tools for editing a translation**: TASlation starts in editing, where you correct the page right over the viewer (check "Reader mode" when you only read): a click selects a region, a drag moves or resizes it, a double click opens its editor, Delete removes it, and the pointer resting on it shows the original; add regions; change their reading order; rewrite a translation; choose its font, bold and italic; keep a list of names and terms (the series dictionary); find and replace. Edit → "Undo" (Ctrl+Z) takes back a change.
 * **Free**: the author makes no profit from this program. It is free, with no advertising, no donations and no paid version.
-* **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. It runs without a GPU too; a screen of two pages then takes about 3.5 times as long.
+* **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. One with 4 GB runs everything but the third OCR model on the GPU (not tried on a 4 GB GPU). It runs without a GPU too; a screen of two pages then takes about 3.5 times as long.
 
 ## What it does not do
 
@@ -64,8 +64,8 @@ Double-click `uninstall.cmd`, and delete the folder when it has finished.
 
 | Item | What is needed |
 |---|---|
-| OS | Windows 10 / 11 (64-bit) |
-| GPU | An NVIDIA GPU (6 GB of memory) recommended. It runs without one |
+| OS | Windows 10 (version 1903 or later) / 11 (64-bit) |
+| GPU | An NVIDIA GPU (6 GB of memory) recommended. It runs with 4 GB, and without one |
 | Graphics driver | With an NVIDIA GPU, the current NVIDIA driver (confirmed with 621.47 of December 2026). With an older one, translation runs on the processor until the driver is updated |
 | Screen | 1920×1080 or larger recommended. A smaller screen, or a 16:10 one, works too: the panes beside the page get narrower where there is little room |
 | RAM | 16 GB recommended |
