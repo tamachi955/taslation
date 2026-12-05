@@ -967,7 +967,7 @@ class LiveViewMixin(BlackViewerMixin):
             label = "" if r.status == "translated" else status_word(r.status)
             if getattr(r, "flags", None):
                 colour, label = "#ff5e5e", "?"  # flagged for a look: see `taslation review`
-            if r.speaker:  # (a woman, a man, another person: the window's word for the key, `speakers.shown`)
+            if r.speaker:  # (a woman, a man, a genderless being: the window's word for the key, `speakers.shown`)
                 label = (label + " " if label else "") + shown_speaker(r.speaker)
             if r.continues:
                 label += " ..."

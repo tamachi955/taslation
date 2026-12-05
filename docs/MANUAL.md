@@ -399,7 +399,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   page; neither applies to pages of a very different shape (a spread made into a single image and the like). Adding one can be taken back with one "Undo",
   whatever page is shown. The translations inside the area stay in the cache, so taking it back brings them back as they were. All that is saved is the area's four numbers,
   the side of the spread and the page's aspect ratio.
-* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Another person" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Another person" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex), the **kind** (Speech,
+* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex), the **kind** (Speech,
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
@@ -526,7 +526,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   ("Mr." or "Ms.", "he" or "she") follow the sex in the lines that name the person; a line that leaves the person unnamed is not helped.
   When the translations bring a name the dictionary does not have yet (a name written with an honorific, or with its reading in brackets), the right pane offers it in one row,
   "New name: <the name as the book writes it> = <its rendering>" ("New names: <how many>" for several). No box opens by itself. A click on the row opens a small box for each name in turn:
-  the name as the book writes it, its rendering as the translations gave it (you can change it), and the person's sex ("(not set)", "Female", "Male" or "Other").
+  the name as the book writes it, its rendering as the translations gave it (you can change it), and the person's sex ("(not set)", "Female", "Male" or "Genderless").
   "Add to the series dictionary" adds the person as a character, and the pages translated from then on use it (lines already translated stay as they are: "Ask again" or the circular arrow translates them again);
   "Not a person's name" keeps it from being offered again for this series and language (it is kept in the series dictionary's file); "Later" leaves the offer as it is.
   "Remove selected" for terms and characters shows how many and which will be removed, and asks first (the default button is "Keep them").
@@ -779,7 +779,7 @@ Each model is one file, fetched from Hugging Face at a fixed revision, checked a
 
 PLaMo 3 Translate is a model made only for translation. TASlation builds its PFML3 prompt itself and sends it as it is to the translation program's raw completion (`/completion`)
 (the form the model's card recommends for production use; the model's own chat template is not used). Each line is one request,
-which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Another person"), and, as a glossary, the series sheet's renderings that appear in that line.
+which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Genderless"), and, as a glossary, the series sheet's renderings that appear in that line.
 The earlier lines grow from page to page and are cut back to the newest 20 only once they pass 60, so that each request's prompt begins with the one before it and the translation program does not compute that part again
 (when they moved on by a page at every page, the first request of each page took about 1,050 ms instead of 142).
 A region's hint for the model goes into the reference information of that line alone: in a test with invented lines it was followed in 38 of 78 answers (17 without it) and spoilt none,

@@ -30,7 +30,7 @@ ABOUT = ("This name is not in the series dictionary yet. With a person's name an
 COUNTER = "Name {i} of {n}"  # with several names waiting
 # the choice of the person's sex, by what the sheet keeps (`annotations.GENDERS`); not stated is the dictionary's own
 # word for a choice left open
-GENDER_WORDS = {"": "(not set)", "female": "Female", "male": "Male", "other": "Other"}
+GENDER_WORDS = {"": "(not set)", "female": "Female", "male": "Male", "other": "Genderless"}
 ADD = "Add to the series dictionary"
 NOT_A_NAME = "Not a person's name"
 LATER = "Later"

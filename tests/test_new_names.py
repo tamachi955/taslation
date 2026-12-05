@@ -241,7 +241,7 @@ def test_the_dialog_goes_through_the_names_and_gives_each_answer(hidden_root):
                       on_add=lambda *a: added.append(a) or True, on_decline=lambda n: declined.append(n) or True)
     assert d.name_entry.instate(["readonly"]) and d.name_var.get() == "柚葉" and d.rendering_var.get() == "Yuzuha"
     assert str(d.counter.cget("text")) == "Name 1 of 3" and d.gender_var.get() == ""
-    assert [str(r.cget("text")) for r in d.gender_radios] == ["(not set)", "Female", "Male", "Other"]
+    assert [str(r.cget("text")) for r in d.gender_radios] == ["(not set)", "Female", "Male", "Genderless"]
     d.rendering_var.set("Yuzuha ")
     d.gender_var.set("female")
     d.add()

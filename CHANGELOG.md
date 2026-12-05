@@ -10,8 +10,8 @@ What changed for someone who uses TASlation, newest first. The version is under 
   series dictionary / Not a person's name / Later). Nothing opens by itself. With a person's name and sex in the
   series dictionary the name is spelt alike on every page, and "Mr."/"Ms." and "he"/"she" follow the sex where the
   line names the person.
-- The region editor's speaker list goes on after the series dictionary's names with "A woman", "A man" and "Another
-  person", for someone the line does not name.
+- The region editor's speaker list goes on after the series dictionary's names with "A woman", "A man" and
+  "Genderless" (a monster, say), for someone the line does not name.
 
 ## 2.0.0 - 2026-12-04
 

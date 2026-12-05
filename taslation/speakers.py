@@ -1,4 +1,4 @@
-"""The speakers the region editor offers besides the series sheet's names: a woman, a man and another person, for a line
+"""The speakers the region editor offers besides the series sheet's names: a woman, a man and a genderless being (a monster, say), for a line
 whose speaker the reader knows to be no one the sheet names, or no one named at all (the owner's decision of
 2026-12-05).
 
@@ -9,14 +9,14 @@ premises keeps it (`textclean.clean_text` takes out controls, not private use), 
 typed or pasted (`stored`), so that no name a reader types is ever read as a key. A speaker saved before has none and
 loads, is shown and is sent to the model as before.
 
-* `shown`: the window's word for a key ("A woman", "A man", "Another person", through `i18n`: the region editor's list
+* `shown`: the window's word for a key ("A woman", "A man", "Genderless", through `i18n`: the region editor's list
   and field, the box's label in translator mode); a name as it is.
 * `stored`: what the editor's field keeps: the speaker it opened with while the field still shows it, the sheet's name
   where the field holds one, a key where it holds the window's word for it, else the text typed, `MARK` taken out.
 * `named`: the speaker as a character of the series sheet may be looked up by (`terms._sheet_hits`, and through it the
   term check, the review flags, the line memo and the translators' glossaries): "" for a key, which names no one.
 * `for_model`: what a translator is told of the speaker (`plamo.PlamoTranslator._context`, `chat.ChatTranslator.
-  build_messages`): "a woman", "a man", nothing for another person (kept and shown, never sent), a name as it is, byte
+  build_messages`): "a woman", "a man", nothing for a genderless being (kept and shown, never sent), a name as it is, byte
   for byte as before. Whether a woman or a man so told changes a translation was not measured; it can matter where the
   target language's words follow the speaker's sex.
 
@@ -31,7 +31,7 @@ WOMAN = MARK + "woman"
 MAN = MARK + "man"
 ANOTHER = MARK + "another"
 UNNAMED = (WOMAN, MAN, ANOTHER)  # in the order the editor's list has them, after the sheet's names
-WORDS = {WOMAN: "A woman", MAN: "A man", ANOTHER: "Another person"}  # the window's words (`shown`)
+WORDS = {WOMAN: "A woman", MAN: "A man", ANOTHER: "Genderless"}  # the window's words (`shown`)
 FOR_MODEL = {WOMAN: "a woman", MAN: "a man", ANOTHER: ""}  # what a translator is told ("": nothing)
 
 
@@ -46,7 +46,7 @@ def named(speaker: str) -> str:
 
 
 def for_model(speaker: str) -> str:
-    """What a translator is told of *speaker*: the plain English of a key ("" for another person, and for a key this
+    """What a translator is told of *speaker*: the plain English of a key ("" for a genderless being, and for a key this
     version does not know), a name as it is."""
     if not is_unnamed(speaker):
         return str(speaker or "")

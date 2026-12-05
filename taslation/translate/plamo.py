@@ -19,7 +19,7 @@ What the pipeline hands a translator maps to it like this:
 * the premises (the reader's series sheet as text: `Pipeline.premises`) -> ``context``, the same for every line of a
   request, so that the server reuses the cached beginning of the prompt; a speaker the reader gave a line is added to it
   for that line (a name as the reader gave it; the region editor's speakers for someone the line does not name as
-  "a woman" or "a man", and "another person" not at all: `speakers.for_model`);
+  "a woman" or "a man", and a genderless being not at all: `speakers.for_model`);
 * the earlier bubbles (the ``context`` pairs, the book's own lines before these) and the lines of this request done so
   far -> the earlier pairs, the oldest left out first when the prompt would not fit (`PROMPT_SHARE`). The pipeline and
   the backlog give it pairs that only grow, cut back rarely (``grows_context``, `base.GrowingContext`, cut
@@ -579,7 +579,7 @@ class PlamoTranslator(ChatTranslator):
     def _context(self, notes: str, speaker: str = "", following: Sequence[str] = (), hint: str = "") -> str:
         """The reference text of a line: the premises; for a line the reader gave a speaker, who says it (a name as
         the reader gave it, byte for byte as ever; "a woman" or "a man" for the region editor's keys, and no line for
-        another person: `speakers.for_model`); the reader's hint for the model on the line (*hint*: `_hint`, for the
+        a genderless being: `speakers.for_model`); the reader's hint for the model on the line (*hint*: `_hint`, for the
         request of that line alone); and the Japanese that follows it (*following*), as the surrounding text the
         format's ``context`` is for."""
         parts = [str(notes or "").strip()]

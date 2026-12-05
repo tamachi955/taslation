@@ -107,11 +107,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "nl": "Mannelijk", "pl": "Mężczyzna", "ru": "Мужской", "tr": "Erkek", "id": "Laki-laki", "vi": "Nam",
         "zh": "男", "zh-tw": "男", "ko": "남성", "th": "ชาย",
     },
-    "Other": {
-        "ja": "その他", "es": "Otro", "pt": "Outro", "fr": "Autre", "de": "Anderes", "it": "Altro", "nl": "Anders",
-        "pl": "Inna", "ru": "Другой", "tr": "Diğer", "id": "Lainnya", "vi": "Khác", "zh": "其他", "zh-tw": "其他",
-        "ko": "기타", "th": "อื่น ๆ",
-    },
     "Add to the series dictionary": {
         "ja": "シリーズ辞書に追加",
         "es": "Añadir al diccionario de la serie",

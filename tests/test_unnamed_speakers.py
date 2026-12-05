@@ -1,7 +1,7 @@
-"""The region editor's speaker list goes on after the series sheet's names with a woman, a man and another person -
+"""The region editor's speaker list goes on after the series sheet's names with a woman, a man and a genderless being -
 someone the line does not name (`taslation.speakers`). A region keeps a fixed key for them, the same in every window
 language, shown in the window's language in the editor and in a box's label in translator mode. PLaMo's reference
-text says "Speaker of the line: a woman" or "a man", and nothing for another person; the chat translator's bubble says
+text says "Speaker of the line: a woman" or "a man", and nothing for a genderless being; the chat translator's bubble says
 the same. The sheet is never looked up by a key. A typed speaker and the sheet's names go as before, byte for byte;
 a region saved before loads as it did. Headless: no server, no model."""
 from __future__ import annotations
@@ -48,8 +48,8 @@ def test_the_keys_are_fixed_and_no_typed_name_is_one():
 
 
 def test_the_list_is_the_sheets_names_then_a_woman_a_man_another_person():
-    assert choices(["柚葉", "Yuzuha"]) == ["柚葉", "Yuzuha", "A woman", "A man", "Another person"]
-    assert choices([]) == ["A woman", "A man", "Another person"]  # (no book, no sheet: the three all the same)
+    assert choices(["柚葉", "Yuzuha"]) == ["柚葉", "Yuzuha", "A woman", "A man", "Genderless"]
+    assert choices([]) == ["A woman", "A man", "Genderless"]  # (no book, no sheet: the three all the same)
 
 
 def test_every_word_is_in_every_language():
@@ -62,12 +62,12 @@ def test_every_word_is_in_every_language():
 
 
 def test_a_key_is_shown_in_the_windows_language():
-    assert [shown(k) for k in UNNAMED] == ["A woman", "A man", "Another person"]
+    assert [shown(k) for k in UNNAMED] == ["A woman", "A man", "Genderless"]
     set_language("ja")
     try:
-        assert [shown(k) for k in UNNAMED] == ["女", "男", "その他"]
+        assert [shown(k) for k in UNNAMED] == ["女", "男", "無性"]
         assert shown("柚葉") == "柚葉" and shown("") == ""  # a name as it is
-        assert stored("女") == WOMAN and stored("その他") == ANOTHER
+        assert stored("女") == WOMAN and stored("無性") == ANOTHER
         assert stored("女", names=["女"]) == "女"  # a name the sheet has comes before the window's word
     finally:
         set_language("en")
@@ -91,9 +91,9 @@ def _values(box):
 
 def test_the_editors_list_and_the_key_it_keeps(hidden_root):
     d = _editor(hidden_root, _region())
-    assert _values(d.speaker_box) == ["柚葉", "Yuzuha", "A woman", "A man", "Another person"]
+    assert _values(d.speaker_box) == ["柚葉", "Yuzuha", "A woman", "A man", "Genderless"]
     assert d._data()["speaker"] == "" and not d.changed()
-    for word, key in zip(("A woman", "A man", "Another person"), UNNAMED):
+    for word, key in zip(("A woman", "A man", "Genderless"), UNNAMED):
         d.speaker_var.set(word)
         assert d._data()["speaker"] == key and d.changed()
     d.speaker_var.set("柚葉")
@@ -109,7 +109,7 @@ def test_a_region_with_a_key_reopens_with_the_word_of_the_windows_language(hidde
     set_language("ja")
     d = _editor(hidden_root, _region(WOMAN))
     assert d.speaker_var.get() == "女" and d._data()["speaker"] == WOMAN and not d.changed()
-    assert _values(d.speaker_box)[-3:] == ["女", "男", "その他"]
+    assert _values(d.speaker_box)[-3:] == ["女", "男", "無性"]
     d.speaker_var.set("男")
     assert d._data()["speaker"] == MAN
     d.destroy()

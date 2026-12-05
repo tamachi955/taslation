@@ -448,7 +448,7 @@ class ReviewDialog(tk.Toplevel):
 class EditBubbleDialog(tk.Toplevel):
     """Translator mode: who says it, what kind of text it is, whether it continues, a remark, the translation and
     how it is lettered; the model can be asked for one more translation, or for others to pick from. Who says it is
-    typed, or picked from the series sheet's names (*speakers*) and then a woman, a man, another person - someone the
+    typed, or picked from the series sheet's names (*speakers*) and then a woman, a man, a genderless being - someone the
     line does not name -, which the region keeps as fixed keys and the field shows in the window's language
     (`taslation.speakers`: `choices`, `shown`, `stored`). The header names
     the bubble by its place on the page (*place*: its number and how many there are) and its state. While the model
@@ -561,7 +561,7 @@ class EditBubbleDialog(tk.Toplevel):
         grid.pack(fill="x", pady=(8, 0))
         label = ttk.Label(grid, text=_("Speaker:"))
         label.grid(row=0, column=0, sticky="w")
-        # the sheet's names, then a woman, a man, another person (`speakers.choices`): the window's words for the keys
+        # the sheet's names, then a woman, a man, a genderless being (`speakers.choices`): the window's words for the keys
         # a region keeps (`speakers.stored`, in `_data`), so that the field shows a key in the window's language
         self._speakers = [str(n) for n in speakers]
         self.speaker_var = tk.StringVar(value=shown_speaker(region.speaker))

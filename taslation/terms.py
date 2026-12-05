@@ -196,7 +196,7 @@ def _sheet_hits(glossary: Glossary, source: str, speaker: str = "",
     """What the sheet says about *source*, in the order of `required_renderings`: glossary terms; the forms the
     speaker uses (or, without a speaker, a form every character sheet agrees on); full names no such form covers;
     names with an honorific. A speaker the region editor offers for someone the line does not name (a woman, a man,
-    another person: `speakers.UNNAMED`) is no speaker here: the sheet is not looked up by it (`speakers.named`)."""
+    a genderless being: `speakers.UNNAMED`) is no speaker here: the sheet is not looked up by it (`speakers.named`)."""
     hits: list[_Hit] = []
 
     def hit(at: int, ja: str, rendering: str, entry: str = "") -> None:

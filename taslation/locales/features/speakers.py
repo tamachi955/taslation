@@ -1,5 +1,5 @@
 """The window's words for the speakers the region editor offers after the series sheet's names (`taslation.speakers`):
-a woman, a man, another person - someone the line does not name. A region keeps a fixed key for each, never these
+a woman, a man, a genderless being (a monster, say) - someone the line does not name. A region keeps a fixed key for each, never these
 words; they are shown in the editor's list and field and in a box's label in translator mode.
 
 Machine-translated; no native review."""
@@ -41,22 +41,22 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "남자",
         "th": "ผู้ชาย",
     },
-    "Another person": {
-        "ja": "その他",
-        "es": "Otra persona",
-        "pt": "Outra pessoa",
-        "fr": "Une autre personne",
-        "de": "Eine andere Person",
-        "it": "Un'altra persona",
-        "nl": "Iemand anders",
-        "pl": "Inna osoba",
-        "ru": "Другой человек",
-        "tr": "Başka biri",
-        "id": "Orang lain",
-        "vi": "Người khác",
-        "zh": "其他人",
-        "zh-tw": "其他人",
-        "ko": "다른 사람",
-        "th": "คนอื่น",
+    "Genderless": {
+        "ja": "無性",
+        "es": "Sin género",
+        "pt": "Sem gênero",
+        "fr": "Sans genre",
+        "de": "Geschlechtslos",
+        "it": "Senza genere",
+        "nl": "Geslachtloos",
+        "pl": "Bezpłciowy",
+        "ru": "Бесполый",
+        "tr": "Cinsiyetsiz",
+        "id": "Tanpa jenis kelamin",
+        "vi": "Vô tính",
+        "zh": "无性别",
+        "zh-tw": "無性別",
+        "ko": "무성",
+        "th": "ไม่มีเพศ",
     },
 }

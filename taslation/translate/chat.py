@@ -774,7 +774,7 @@ class ChatTranslator:
         cut = request_terms(notes, items)  # (by the speakers as the regions keep them: a key names no one)
         for item in items:  # the region editor's speakers for someone unnamed, as the model is told; a name as ever
             if is_unnamed(str(item.get("speaker", ""))):
-                said = for_model(str(item["speaker"]))  # ("a woman", "a man"; another person: no speaker)
+                said = for_model(str(item["speaker"]))  # ("a woman", "a man"; a genderless being: no speaker)
                 if said:
                     item["speaker"] = said
                 else:
