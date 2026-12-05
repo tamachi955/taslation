@@ -494,6 +494,87 @@ def test_a_unit_that_asks_nothing_after_all_takes_back_every_run_sent_and_says_w
     assert log["why_taken_back"] == "nothing asked: every line reused"
 
 
+# --- lines that lettering set across, read again once the unit is read, may leave out (`HOLD_FOR_PROSE`) -----------
+def _lettering(text: str, box: tuple[int, int, int, int], kind: str = "bubble", char: float = 0.0) -> TextRegion:
+    """A region read as text whose text box is *box* (its region 10 px round it), of *kind*, its reading's largest
+    character *char* px."""
+    x0, y0, x1, y1 = box
+    r = TextRegion(x0 - 10, y0 - 10, x1 + 10, y1 + 10, np.full((y1 - y0 + 20, x1 - x0 + 20), 255, np.uint8), box,
+                   status="untranslated", source_text=text, kind=kind)
+    r.char_size = char
+    return r
+
+
+def _reading_stream(settings, regions) -> streaming.LineStream:
+    """`_stream` with readers (`Pipeline._prose` reads nothing without them) and the page (the order foreseen)."""
+    p = Pipeline(settings, ocr=FakeOcr(), translator=Recorded())
+    stream = streaming.LineStream(p, _Unit(), regions, None, threading.Event(), None, True, None)
+    stream._start = lambda: None  # (no sender: only what may leave is looked at)
+    stream.rgb = np.full((1200, 800, 3), 255, np.uint8)
+    return stream
+
+
+def _bubbles_and_lines_across() -> list[TextRegion]:
+    """Two columns in bubbles at the top (the right one first), and under them, far from them, a line set across on
+    the page with a year in it and two lines across under it (the classical text blocks cut a paragraph so)."""
+    return [_lettering("ありがとう", (500, 20, 560, 280)), _lettering("大丈夫だよ", (300, 20, 360, 280)),
+            _lettering("2026年の春", (100, 600, 700, 640), "text", 20.0),
+            _lettering("二人は駅で会った", (100, 660, 700, 700), "text", 20.0),
+            _lettering("それが始まりだった", (100, 720, 700, 760), "text", 20.0)]
+
+
+def test_lines_set_across_round_an_anchor_wait_for_the_final_request_and_the_lines_before_them_leave(settings):
+    # (`Pipeline._prose` may read the three again as one paragraph and leave them out as its repeats: sent early, they
+    # were taken back at the end - held, nothing is; the columns far from them leave as soon as they are read)
+    regions = _bubbles_and_lines_across()
+    stream = _reading_stream(settings, regions)
+    for r in regions:
+        stream.judged(r)
+    assert _wanted(stream) == [("ありがとう",), ("大丈夫だよ",)]
+    stream.read_done()  # (they wait for the final request, made once `_prose` has decided)
+    assert _wanted(stream) == [("ありがとう",), ("大丈夫だよ",)]
+    assert all(stream.pipeline.prose_anchor(r) and stream.pipeline.prose_reach(r) is not None for r in regions[2:])
+    assert stream.close()["lines_held_prose"] == 3
+
+
+def test_a_line_let_go_is_not_held_again_by_an_anchor_read_after_it(settings):
+    # (a column in a closed block on the page may be a piece of a paragraph across; let go before the anchor near it
+    # was read, it may have been sent: holding it then would take it back whatever `_prose` does)
+    block = _lettering("まさかね", (520, 380, 570, 560), "text-on-page")
+    anchor = _lettering("2026年の春", (100, 600, 700, 640), "text", 20.0)
+    stream = _reading_stream(settings, [block, anchor])
+    stream.judged(block)
+    assert _wanted(stream) == [("まさかね",)]
+    stream.judged(anchor)  # (its reach meets the block)
+    assert stream.pipeline.prose_may_take(block, [stream.pipeline.prose_reach(anchor)])
+    assert _wanted(stream) == [("まさかね",)]
+    assert stream.close()["lines_held_prose"] == 1
+
+
+def test_a_column_in_a_bubble_with_latin_letters_or_digits_leaves_as_early_as_any_line(settings):
+    # (an anchor of `_prose` for its Latin letters or digits, but a column in a closed bubble: no line set across that
+    # `_prose` takes lies round it, and it leaves nothing read as text out there - the lines leave as before)
+    regions = [_lettering("OKだよ", (500, 20, 560, 280)), _lettering("10年たった", (400, 20, 460, 280)),
+               _lettering("大丈夫だよ", (300, 20, 360, 280))]
+    stream = _reading_stream(settings, regions)
+    for r in regions:
+        stream.judged(r)
+    assert _wanted(stream) == [("OKだよ",), ("10年たった",), ("大丈夫だよ",)]
+    assert all(stream.pipeline.prose_anchor(r) and stream.pipeline.prose_reach(r) is None for r in regions[:2])
+    assert stream.close()["lines_held_prose"] == 0
+
+
+def test_without_the_hold_for_lines_set_across_they_leave_as_before(settings, monkeypatch):
+    monkeypatch.setattr(streaming, "HOLD_FOR_PROSE", False)  # (the rule until 2026-12-05)
+    regions = _bubbles_and_lines_across()
+    stream = _reading_stream(settings, regions)
+    for r in regions:
+        stream.judged(r)
+    assert _wanted(stream) == [("ありがとう",), ("大丈夫だよ",), ("2026年の春",),
+                               ("二人は駅で会った",), ("それが始まりだった",)]
+    assert stream.close()["lines_held_prose"] == 0
+
+
 def _fake_machine(monkeypatch) -> Machine:
     """This computer as `llama_server` sees it, faked as tests/test_llama_server.py fakes it (its `Machine`): no process
     is started, stopped or looked at, no server asked."""
