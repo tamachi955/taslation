@@ -3,6 +3,12 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.1.1 - 2026-12-05
+
+- The README and the installation guide say what holds now: Windows 10 from version 1903, what a GPU with 4 GB of
+  memory runs, the series dictionary by the name the window gives it, and the RAM TASlation and the translation
+  program use, measured with 2.1.0. Nothing in the program changed.
+
 ## 2.1.0 - 2026-12-05
 
 - A name the translations bring that the series dictionary does not have is offered to it: a row in the right pane
