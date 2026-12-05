@@ -767,6 +767,12 @@ def correctness(report: dict[str, Any], timeout_s: float | None = None) -> list[
     check("all", "the run went through its scenarios (the tool did not stop it)", not failed, failed)
     captures = run.get("captures") or {}
     readable = int(captures.get("sharp") or 0) + int(captures.get("soft") or 0)
+    if names == ["tab0"] and _picked_with_another_tab(run):
+        # the window picked with the other tab in front and nothing else run: that tab's frames are what the window
+        # is to capture, and no page of the book is read by design (the right pane asks for the window to be chosen
+        # again; a frame of the book came only where the tab was brought back within the pick's first looks, which a
+        # slow computer misses: three first attempts in a row on 2026-12-05, the window ready after 3.8 s or more)
+        readable += int(captures.get("tab") or 0)
     check("all", "the window captured the stand-in's frames", readable > 0, dict(captures))
     guard = run.get("guard") or {}
     refused = sorted(set(guard.get("refused") or []))

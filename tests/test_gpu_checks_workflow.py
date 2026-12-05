@@ -841,6 +841,26 @@ def test_a_stand_in_run_passes_on_its_criteria_of_correctness_with_its_slowness_
                    "--check"]) == 1
 
 
+def test_the_tab_picked_with_another_one_in_front_is_what_that_run_captures():
+    """(tab0 alone, the window picked in its chooser with the other tab on show: no page of the book is read by
+    design, so that tab's frames are the frames the window is to capture; a frame of the book came only on a fast
+    computer. Any other run needs a frame of a page.)"""
+    s = _summarise()
+    criterion = "the window captured the stand-in's frames"
+
+    def held(scenarios: list[str], **run) -> bool:
+        report = {**_report(**run), "scenarios": scenarios}
+        return next(c["ok"] for c in s.correctness(report) if c["criterion"] == criterion)
+
+    picked = {"picked": True, "start_tab": "plain"}
+    assert held(["tab0"], captures={"tab": 13}, tabs=picked)
+    assert held(["tab0"], captures={"tab": 13, "sharp": 1}, tabs=picked)
+    assert not held(["tab0"], captures={}, tabs=picked)  # (nothing captured at all)
+    assert not held(["tab0"], captures={"tab": 13}, tabs={"start_tab": "plain"})  # (the window named: it reads the book)
+    assert not held(["tab0", "tab1"], captures={"tab": 13}, tabs=picked)  # (more than the pick: pages are read after it)
+    assert not held(["c", "a"], captures={"tab": 13})
+
+
 def test_a_stand_in_run_fails_on_a_fault_and_only_on_one():
     s = _summarise()
     fails = {
