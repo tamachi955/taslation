@@ -52,15 +52,18 @@ where no window lies over it - and the viewer the keys alone.
   left it, so that the pointer can go to the pane, until another bubble is under it or the viewer shows another
   page: `bubble_tick`; Ask again asks the translator for that line alone, with no question first: `ask_bubble`),
   then the changing lines - the setup banner's, the offline guard's, what the status slot says, the status line,
-  the backlog and the pages that went by too fast (the indicator's own lines) -, cut before the foot where the band
+  the backlog and the pages that went by too fast (the indicator's own lines), and the offer of the names the
+  translations brought that the series sheet lacks (`new_names.offer_row`: a plate a click opens their dialog
+  with) -, cut before the foot where the band
   is short: the oldest and least urgent first, the warnings last (`_drop_order`). At the bottom the foot, whose rows
   keep their places whatever the rest says (each of one height: `panes.Row.alike`): how far the page filling in is
   (lines lettered of the lines read; its room kept while none fills in), the mode (editing or Reader mode), where
   the translator runs (the readers too where they run elsewhere), the viewer followed (its title shortened in the
   middle), and the target language with the book where the band has room (`foot_rows`) - the window's words as they
   are: they name the panes' controls and the menus' entries, no key. The right pane takes a click on the block's
-  plates alone; with the indicators switched off the block goes with them. `panes_tick` (every TICK_MS) acts on the
-  clicks on the panes and draws a pane again only when what it says changed. Where the ground beside the page is
+  plates and the names' offer alone; with the indicators switched off they go with them. `panes_tick` (every
+  TICK_MS) acts on the clicks on the panes and draws a pane again only when what it says changed. Where the ground
+  beside the page is
   narrower than a pane's rows ask, the pane is as wide as the ground (`panes.width_for`'s *cut*): the left one's
   words cut with an ellipsis, the right one's wrapped narrower (its bubble's block only with its buttons whole). Any
   row whose words are not all on show - cut so, a text row cut at its last line, the viewer's title shortened - has
@@ -1276,7 +1279,8 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
     says so and how to choose the window again (`viewers.ViewerMixin._pick_wait`); the status slot (`status_slot`: what the page cannot show itself), the
     status line - the page's lines worth a look and where to open them in a row of its own under it, whole
     (`review_apart`) -, the indicator's lines on the pages behind (the backlog, those that went by too fast:
-    `side_model`); those that do not fit above the
+    `side_model`), and the offer of the names new to the series sheet (`new_names.offer_row`: a plate, the one row
+    here a click acts on - it opens their dialog, `_new_names`); those that do not fit above the
     foot are left out, the oldest and least urgent first, the warnings last (`_drop_order`). The foot's rows
     (`foot_rows`) stay at the pane's bottom, where they are whatever the rest says: the line of the page filling in
     (its room kept while none is), the mode, where the translator runs (and the readers where they run elsewhere),
@@ -1331,6 +1335,15 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
                 rows.append(pn.Row("", _("{n} turned too fast to catch: turn back to them in the viewer to have them read.").format(n=missed), "text"))
         except Exception:  # noqa: BLE001 - the indicator's lines left out
             pass
+    from . import new_names
+
+    try:  # (a name the translations brought that the series sheet lacks: a plate a click opens its dialog with)
+        offer = new_names.offer_row(app, int(getattr(app, "_see_dpi", st.BASE_DPI)), TARGET_FONTS.get(target(app), ""))
+    except Exception:  # noqa: BLE001 - (the offer left out: the pane says the rest)
+        log.debug("see-through mode: the offer of new names left out", exc_info=True)
+        offer = None
+    if offer is not None:
+        rows.append(offer)
     return rows, foot
 
 
@@ -2135,6 +2148,15 @@ def ask_bubble(app: Any, result: Any, region: Any) -> bool:
     return True
 
 
+def _new_names(app: Any) -> None:
+    """The right pane's row of the names new to the series sheet: their dialog (`new_names.open_offer`), which the
+    reader asked for: it takes the keys (`asked`)."""
+    from . import new_names
+
+    asked(app)
+    new_names.open_offer(app)
+
+
 def _menu_by_key(app: Any) -> None:
     from . import see_menu
 
@@ -2169,6 +2191,7 @@ PANE_ACTIONS: dict[str, Any] = {
     "bubble_source": _copy_source,  # (the right pane: the bubble last under the pointer)
     "bubble_translation": _copy_translation,
     "bubble_again": _ask_bubble,
+    "new_names": _new_names,  # (the right pane: the names new to the series sheet, `new_names.offer_row`)
 }
 
 

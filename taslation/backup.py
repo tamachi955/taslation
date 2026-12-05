@@ -723,10 +723,11 @@ def _incoming_marks(raw: Any) -> "BookAnnotations":
 def _incoming_sheet(raw: Any) -> "Glossary":
     """A series sheet a bundle holds (*raw*, its JSON), read as its store reads a file: checked (`_head`, the store's
     caps), cleaned (`_clean_tree`)."""
-    from .annotations import MAX_CHARACTERS, MAX_TERMS, SCHEMA_VERSION, Glossary
+    from .annotations import MAX_CHARACTERS, MAX_NOT_NAMES, MAX_TERMS, SCHEMA_VERSION, Glossary
 
     _head(raw, "glossary", "series", SCHEMA_VERSION, "a series sheet")
-    _lists_within(raw, {"entries": MAX_TERMS, "characters": MAX_CHARACTERS}, "a series sheet")
+    _lists_within(raw, {"entries": MAX_TERMS, "characters": MAX_CHARACTERS, "not_names": MAX_NOT_NAMES},
+                  "a series sheet")
     try:
         sheet = Glossary.from_json(_clean_tree(raw), Path())
     except BackupError:

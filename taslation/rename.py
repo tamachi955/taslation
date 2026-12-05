@@ -466,7 +466,7 @@ def _answer(join: _Join, answers: Answers | None, series: str) -> tuple[int, int
     counts = apply_review(join.review, join.own)
     body = join.own.to_json()
     data = {**join.there, "series": series, "updated": _now(),
-            **{name: body[name] for name in ("entries", "characters", "style")}}
+            **{name: body[name] for name in ("entries", "characters", "style", "not_names") if name in body}}
     if not isinstance(join.there.get("language"), str):
         data["language"] = join.view.language
     join.move.data = data

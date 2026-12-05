@@ -105,6 +105,11 @@ INK_NAMES = ("", "black", "white")
 STORE_KINDS = ("annotations", "glossary")
 CONFLICT_AREAS = ("term", "character", "style")  # what two series sheets may say otherwise (`compare_sheets`)
 CHARACTER_FIELDS = ("rendering", "gender", "age", "pronoun", "style", "role")
+# a character's sex as the window's choice writes it in `CharacterSheet.gender` (the offer of a name new to the sheet,
+# `ui.new_names`): not stated, or the English word the sheet's text tells the model - the words a sheet typed in the
+# series dictionary's free Gender field has for it too; the dictionary's field takes any other words as ever
+GENDERS = ("", "female", "male", "other")
+MAX_NOT_NAMES = 2000  # the names a sheet keeps as declined (`Glossary.not_names`) at the most
 STYLE_FIELDS = ("honorifics", "tone", "font")  # the style guide's policies compared one by one (and the lettering)
 # whose a store file is (`names.StoreFiles`): an annotations file records the book, a series sheet its series and
 # language; each says its schema number and its kind
@@ -1270,7 +1275,11 @@ class StyleGuide:
 
 
 class Glossary:
-    """The series sheet: glossary terms, character sheets and the style guide (one JSON file per series and language)."""
+    """The series sheet: glossary terms, character sheets and the style guide (one JSON file per series and language).
+    It also keeps the names the reader declined when the window offered them as new to the sheet ("Not a person's
+    name": `not_names`, `ui.new_names`), so that they are not offered again for this series and language; they are
+    never told to the model (`format_sheet` leaves them out) and are written only once there is one (a sheet without
+    any is written as before)."""
 
     def __init__(self, path: Path, series: str, language: str = "English"):
         self.path = Path(path)
@@ -1279,6 +1288,7 @@ class Glossary:
         self.entries: list[GlossaryEntry] = []
         self.characters: list[CharacterSheet] = []
         self.style = StyleGuide()
+        self.not_names: list[str] = []  # names as the book writes them, declined as no person's name
         self.updated = _now()
 
     @classmethod
@@ -1308,9 +1318,12 @@ class Glossary:
             except (ValueError, TypeError, AttributeError):
                 continue
         self.style = StyleGuide.from_json(data.get("style") or {})
+        raw_names = data.get("not_names")
+        names = [_text(n, 80) for n in raw_names[:MAX_NOT_NAMES]] if isinstance(raw_names, list) else []
+        self.not_names = list(dict.fromkeys(n for n in names if n))
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "schema": SCHEMA_VERSION,
             "app": "taslation",
             "kind": "glossary",
@@ -1323,6 +1336,9 @@ class Glossary:
             "characters": [c.to_json() for c in self.characters],
             "style": self.style.to_json(),
         }
+        if self.not_names:
+            d["not_names"] = list(self.not_names)
+        return d
 
     def save(self) -> None:
         """Write the file, all or nothing. When it is the series' own file and another process gave it to another
@@ -1385,8 +1401,20 @@ class Glossary:
                     names.append(n)
         return names
 
+    def decline(self, name: str) -> bool:
+        """*name* (as the book writes it) kept as no person's name: not offered as new to the sheet again
+        (`ui.new_names`). False when it was kept so already, or when the sheet keeps MAX_NOT_NAMES of them."""
+        name = _text(name, 80)
+        if not name or name in self.not_names or len(self.not_names) >= MAX_NOT_NAMES:
+            return False
+        self.not_names.append(name)
+        return True
+
     def merge(self, other: "Glossary") -> int:
-        """Take over what this sheet lacks (own renderings and facts are kept); returns how many items were added."""
+        """Take over what this sheet lacks (own renderings and facts are kept); returns how many items were added (the
+        names the other sheet declined join this one's, uncounted: they tell the model nothing)."""
+        for name in other.not_names:
+            self.decline(name)
         added = 0
         for e in other.entries:
             if self.get(e.term) is None:

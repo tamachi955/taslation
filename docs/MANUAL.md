@@ -89,10 +89,10 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   "Show translation" (checked: the translation over the page; unchecked: the page as the viewer has it); "Reader mode" (checked: the mouse is the viewer's; unchecked: editing);
   then the seven groups of the menus: "File", "Edit", "Format", "View", "Review", "Tools" and "Help" (below). A click on a control never takes the keyboard from the viewer, and in Reader mode a click between the rows goes to the viewer.
 * **The right pane** (while "View > Indicators" is on) shows, at its top, the bubble last under the pointer (see "The bubble under the pointer"); under it what changes: the lines of the setup
-  (what is missing and how to fix it), the status line and how many pages turned past are still to do. Its foot keeps its rows in their places whatever the rest says:
+  (what is missing and how to fix it), the status line, how many pages turned past are still to do, and a name the translations brought that the series dictionary does not have yet ("New name: ..."; see "Series dictionary..." under "Editing: correcting the page"). Its foot keeps its rows in their places whatever the rest says:
   how far the page on show is, the mode ("Editing: turn pages with the keys" or "Reader mode"), where the translator runs (on the GPU or the processor; and the OCR, where it runs elsewhere),
   the viewer followed ("Viewer: <title>", a long title shortened in the middle), and, where there is room, the target language with the book's name. What does not fit above the foot is left out,
-  the oldest lines first and the warnings last. In Reader mode, clicks on it go to the viewer, except on the bubble's three buttons. With "View > Indicators" off (or "Indicators at the right of the viewer" in "View > Appearance...", `see_through_indicators`; the choice is kept for the next starts),
+  the oldest lines first and the warnings last. In Reader mode, clicks on it go to the viewer, except on the bubble's three buttons and the "New name" row. With "View > Indicators" off (or "Indicators at the right of the viewer" in "View > Appearance...", `see_through_indicators`; the choice is kept for the next starts),
   the right pane is not shown, and the lines of the setup come in a small dialog of their own while there is something to say.
 * **The menus**: a click on a group's row opens its menu at the right edge of the pane, level with the row; a click on an entry acts, and a click elsewhere, or Esc, closes the menu with nothing done.
   Every entry is always in its place: an entry that acts only while editing ("Reader mode" unchecked), on the regions chosen or on something copied is greyed until it can act, never hidden.
@@ -522,6 +522,13 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Neue (it can also be set with `taslation glossary font`; the lettering-font and per-kind typeface boxes can also be chosen from a list,
   where, as in the editor, the starred fonts and the recently used fonts come first, and the ☆ beside one stars it);
   if that font is installed on this computer, it is used wherever it has the glyphs; if not, this is said and the automatically chosen font is used.
+  A character entered with the rendering of their name and their sex ("Gender": female or male) has that name spelt the same on every page, and forms of address and pronouns
+  ("Mr." or "Ms.", "he" or "she") follow the sex in the lines that name the person; a line that leaves the person unnamed is not helped.
+  When the translations bring a name the dictionary does not have yet (a name written with an honorific, or with its reading in brackets), the right pane offers it in one row,
+  "New name: <the name as the book writes it> = <its rendering>" ("New names: <how many>" for several). No box opens by itself. A click on the row opens a small box for each name in turn:
+  the name as the book writes it, its rendering as the translations gave it (you can change it), and the person's sex ("(not set)", "Female", "Male" or "Other").
+  "Add to the series dictionary" adds the person as a character, and the pages translated from then on use it (lines already translated stay as they are: "Ask again" or the circular arrow translates them again);
+  "Not a person's name" keeps it from being offered again for this series and language (it is kept in the series dictionary's file); "Later" leaves the offer as it is.
   "Remove selected" for terms and characters shows how many and which will be removed, and asks first (the default button is "Keep them").
   "Undo" at the bottom takes back the last change made in this dialog (an addition, update, removal or saved style guide), one step.
   When you change the rendering or spelling of a term or character (also when you bring one back with "Undo"), it shows how many translated lines use the old rendering,

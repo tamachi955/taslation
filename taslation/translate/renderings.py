@@ -19,7 +19,8 @@ What counts as a name is never the model's guess. A word is a name when the book
 The first rendering a name gets is the one held (a reading in brackets outranks it); the sheet's entries outrank
 both. Nothing here is written to the series sheet: the reader adds a name to the sheet through the window (the
 names a run rendered two ways, `name_variants.find_variants`; the sheet's own dialog; a rendering offered after an
-edit, `ui.translator._propose_renderings`). Nothing here is printed or logged.
+edit, `ui.translator._propose_renderings`; a name held here that the sheet lacks, offered in the right pane with its
+rendering and the person's sex to choose, `ui.new_names`). Nothing here is printed or logged.
 """
 
 from __future__ import annotations

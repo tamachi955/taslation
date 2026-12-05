@@ -2,9 +2,10 @@
 ground, and their pictures (`ui.seethrough` fills them, `capture.seethrough` shows them).
 
 * Two panes on the viewer's ground at the two outer edges of the capture area: the LEFT one holds the controls
-  (`Row`s a click acts on), the RIGHT one the indicators (rows of text) under the bubble last under the pointer (three
-  plates a click acts on, then its Japanese and its translation, each in its own script's font: `Row.lang`). Each is
-  placed from the capture area's
+  (`Row`s a click acts on), the RIGHT one the indicators (rows of text; and one plate a click acts on that offers the
+  names new to the series sheet, set in a font that draws them: `covers`) under the bubble last under the pointer
+  (three plates a click acts on, then its Japanese and its translation, each in its own script's font: `Row.lang`).
+  Each is placed from the capture area's
   columns, a page box and the steady band of the viewer's frame (`place`), from the band's top GAP px down (the
   band: where a viewer's bars never come, so a pane never lies over them): inside the area GAP px in from its edge,
   its edge toward the page GAP px from that box at the least and MAX_FROM_PAGE px at the most (on an ultrawide
@@ -224,6 +225,29 @@ def font(language: str, px: int) -> Any:
         except OSError:
             pass
     return ImageFont.load_default(px)
+
+
+NO_SUCH_CHARACTER = "\U000F0000"  # (`has_glyph`) a character no font of the panes has: what the font draws for none
+
+
+@lru_cache(maxsize=4096)
+def has_glyph(language: str, ch: str) -> bool:
+    """Whether the panes' font of *language* (`font`; "" the English one) draws the character *ch*: what it draws for
+    it is not what it draws for a character it has none for (its box of a missing glyph). A row whose words mix
+    scripts - a name as the book writes it in a row of the window's words - picks its `Row.lang` by this
+    (`ui.new_names.offer_row`): the panes set a row in one font, with no fallback to another. A space is drawn."""
+    if ch.isspace():
+        return True
+    face = font(language, FONT_PX)
+    try:
+        return bytes(face.getmask(ch)) != bytes(face.getmask(NO_SUCH_CHARACTER))
+    except (OSError, ValueError):
+        return False
+
+
+def covers(language: str, text: str) -> bool:
+    """Whether the panes' font of *language* draws every character of *text* (`has_glyph`)."""
+    return all(has_glyph(language, ch) for ch in dict.fromkeys(text))
 
 
 # ------------------------------------------------------------------ sizes
