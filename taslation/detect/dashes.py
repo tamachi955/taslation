@@ -1,6 +1,6 @@
 """A long dash that opens or closes a line of lettering, found past the end of the line's box.
 
-Lettering often opens a line with a long dash (a pause: ――だったら) or closes it with one. The readers seldom write it
+Lettering often opens a line with a long dash (a pause: ――それなら) or closes it with one. The readers seldom write it
 (the sample set's transcription holds it, the readings of the same lines leave it out), and a box drawn round the
 characters - the layout model's text box above all - may stop short of it, so that its region's erase left it on the
 page as drawn while the rest of the line was erased and lettered over: a dark stroke and its white ring standing among

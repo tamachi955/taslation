@@ -174,7 +174,7 @@ def model_line(**more) -> TextRegion:
     box = (137, 197, 164, 300)  # (the glyphs and their rings, not the dash)
     kw = dict(x0=box[0], y0=box[1], x1=box[2], y1=box[3],
               mask=np.full((box[3] - box[1], box[2] - box[0]), 255, np.uint8), text_box=box, kind="text",
-              from_model=True, tier=3, status="untranslated", source_text="だったら",
+              from_model=True, tier=3, status="untranslated", source_text="それなら",
               glyph=float(G))
     kw.update(more)
     return TextRegion(**kw)

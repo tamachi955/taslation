@@ -5243,7 +5243,7 @@ class Pipeline:
     @analysis.timed("line_dashes")
     def _take_dashes(rgb: np.ndarray, regions: Sequence[TextRegion]) -> None:
         """The long dashes that open or close a line of the lettering of *regions* past its box
-        (`detect.dashes.line_dashes`: ――だったら, a column whose box the layout model drew round its characters alone)
+        (`detect.dashes.line_dashes`: ――それなら, a column whose box the layout model drew round its characters alone)
         taken into the region's lettering box (`TextRegion.letter_box`, the box of the lettering that is erased; the
         strokes as found kept in `TextRegion.dashes`) and, where its reading gave its characters' boxes, among them
         (`char_boxes`), each `DASH_GROW` round: the erase takes such a dash with its white ring as it takes the glyphs
