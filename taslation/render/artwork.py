@@ -1006,12 +1006,12 @@ def _ground(image: np.ndarray, hole: np.ndarray, box: tuple[int, int, int, int] 
     """The part of the page round *hole* (`GROUND_BAND`, within *box*), the hole and the ground band in it (bool, and
     in *within* when given), and the smooth surface fitted to the band (`paper_surface`); None when there is too
     little of it."""
-    ys, xs = np.nonzero(hole)
-    if not xs.size:
+    ys, xs = np.flatnonzero(hole.any(axis=1)), np.flatnonzero(hole.any(axis=0))  # (the hole's rows and columns: its
+    if not xs.size:  # box in 0.12 ms on a page against 2 ms for `np.nonzero`, which took 12 ms a page of the sample set)
         return None
     h, w = hole.shape[:2]
     pad = pagescale.px(GROUND_BAND, scale)
-    x0, y0, x1, y1 = max(0, xs.min() - pad), max(0, ys.min() - pad), min(w, xs.max() + 1 + pad), min(h, ys.max() + 1 + pad)
+    x0, y0, x1, y1 = max(0, xs[0] - pad), max(0, ys[0] - pad), min(w, xs[-1] + 1 + pad), min(h, ys[-1] + 1 + pad)
     if box is not None:
         x0, y0, x1, y1 = max(x0, box[0]), max(y0, box[1]), min(x1, box[2]), min(y1, box[3])
         if x1 - x0 < 4 or y1 - y0 < 4:

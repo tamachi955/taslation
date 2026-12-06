@@ -6993,14 +6993,19 @@ class Pipeline:
         (`TextRegion.beside`) the ink is instead what lies `PLATE_COLOUR_INK` levels or more off its ground's colour
         (the median of that ring) in a channel: saturated lettering is no darker nor lighter by its grey than `ink_of`
         asks (an inpainting that took its glow alone left it whole, judged erased), and lettering read as dark on a
-        dark picture would take the picture itself for its ink (all of it the ground's: nothing judged)."""
+        dark picture would take the picture itself for its ink (all of it the ground's: nothing judged). All of it is
+        judged within the box and the ring round it: the window is cut to them first (pixel by pixel all the same; LaMa's
+        window is many times the box, and judging all of it cost 23 ms a page of the sample set on the processor)."""
         wx0, wy0, wx1, wy1 = window
         x0, y0, x1, y1 = artwork.box_of(out, region)
         x0, y0, x1, y1 = max(x0, wx0), max(y0, wy0), min(x1, wx1), min(y1, wy1)
         if x1 <= x0 or y1 <= y0:
             return False
-        ink = plates.ink_of(before, is_dark(region), self.settings.dark_threshold)  # (the window's, before the erase)
         g = max(2, int(round(GROUND_RING * (_glyph_of(region) or min(x1 - x0, y1 - y0)))))
+        kx0, ky0, kx1, ky1 = max(wx0, x0 - g), max(wy0, y0 - g), min(wx1, x1 + g), min(wy1, y1 + g)
+        before = before[ky0 - wy0:ky1 - wy0, kx0 - wx0:kx1 - wx0]
+        wx0, wy0, wx1, wy1 = kx0, ky0, kx1, ky1
+        ink = plates.ink_of(before, is_dark(region), self.settings.dark_threshold)  # (the window's, before the erase)
         ring = np.zeros(ink.shape, bool)
         ring[max(0, y0 - g - wy0):y1 + g - wy0, max(0, x0 - g - wx0):x1 + g - wx0] = True
         ring[y0 - wy0:y1 - wy0, x0 - wx0:x1 - wx0] = False
