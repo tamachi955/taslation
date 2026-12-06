@@ -1553,6 +1553,27 @@ def test_a_line_drawing_on_white_is_no_tone_to_paint_with():
     assert not artwork.fill_fine(page, hole) and np.array_equal(page, before)
 
 
+def test_lettering_on_a_tone_fading_into_white_paper_is_painted_with_the_tone_s_shade_and_grain(monkeypatch):
+    """A fine tone fading into white paper below the lettering: under a third of the ground round the hole is tone, and
+    the paper fill painted the glyphs' shape white, its lower end a straight edge across the fade. The tone is enough
+    (`FINE_TONE`), and the fill carries the fade on through the hole."""
+    box = (150, 120, 230, 380)
+    tone = fine_tone(np.full((500, 500), 225.0), ink=150).astype(np.float32)
+    fade = np.clip(1 - np.arange(500) / 170, 0, 1)[:, None, None]
+    truth = np.round(tone * fade + 255 * (1 - fade)).astype(np.uint8)
+    inside = (slice(130, 370), slice(160, 220))
+    pages = []
+    for least in (0.3, artwork.FINE_TONE):
+        monkeypatch.setattr(artwork, "FINE_TONE", least)
+        page = white_ringed(truth.copy())
+        r = region("text", box)
+        Pipeline._erase(no_model_host(), page, r)
+        pages.append((page, bool(r.toned), np.abs(smooth(page) - smooth(truth))[inside].max()))
+    (_white, toned_before, white_off), (_page, toned, off) = pages
+    assert not toned_before and toned
+    assert off < 7 < 10 < white_off  # the fade carried on, where the paper fill's white was 10 levels and more off
+
+
 def test_the_hole_s_pieces_beside_the_lettering_the_reading_found_are_the_drawing_s():
     """A bubble's outline by the lettering box's corner, taken into the hole as lettering the box cut off: with no
     model to draw it back, the pieces of the hole that hold none of the reading's characters stay as drawn."""

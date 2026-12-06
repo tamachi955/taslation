@@ -238,7 +238,9 @@ FINE_CROSS = 40  # px (an area, at the page's scale): a line of the drawing this
 #                  px inside, 1208 out; the lettering's strokes none out, a glyph joined to a hair's line 1290 inside,
 #                  52 out but on the glyphs, a hair's line touching the hole's edge 1 inside)
 FINE_FLAT = 5  # grey levels: a ground whose pixels, two round each, span no more is flat (paper, a cloud), else tone
-FINE_TONE = 0.3  # of the ground in the band at the least: tone in pieces wider than `FINE_WIDE` ...
+FINE_TONE = 0.18  # of the ground in the band at the least: tone in pieces wider than `FINE_WIDE` ... (on the sample
+#                  set a tone fading into white paper round the hole had 0.225, painted white with a straight edge at
+#                  0.3; a white gradient box with a speckle of the drawing 0.137, where the paper fill is as good)
 FINE_WIDE = 9  # ... px (a disc, at the page's scale): a tone's area; the band along a line of a drawing on white is not
 FINE_LINE = 4  # px (at the page's scale): a dark piece (`DARK`) this long is a line of the drawing, not a tone's dot
 FINE_INK = 70  # grey levels: ... its pixels this much darker than the lightest within `FINE_LINE` px round them ...
@@ -1607,7 +1609,8 @@ def _fine_grounds(part: np.ndarray, taken: np.ndarray, scale: float, glyphs: np.
     *glyphs*: the window's glyph boxes, bool, or None, is the lettering's), where the band (`GROUND_BAND` round the
     hole) is less than `FINE_GROUND` ground (the drawing round it: no tone to carry on, and the hole likely holds some
     of it, which the fill cannot draw back) or its ground less than `FINE_TONE` such tone (a white ground, a line
-    drawing on it: the paper fill's)."""
+    drawing on it: the paper fill's; a tone fading into white paper round the hole is tone enough, its white the plain
+    ground)."""
     grey = cv2.cvtColor(np.ascontiguousarray(part[..., :3]), cv2.COLOR_RGB2GRAY)
     walls = _walls(grey, scale)
     inked = cv2.dilate(walls.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0

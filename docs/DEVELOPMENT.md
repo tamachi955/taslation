@@ -286,7 +286,8 @@ is bounded by it:
 * **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than
   `TONE_MOST_PX` either, and its membranes take `MEMBRANE_ROUNDS` (24) rounds a level. On the sample set's 469 page runs
   erased with no model (the three scales and the recorded frames, 3,498 regions) it was asked 112 times, painted 21
-  regions and took 3.2 s in all (some 29 ms an ask); the whole erase took 44.3 s against 46.7 s before it. With LaMa
+  regions and took 3.2 s in all (some 29 ms an ask); the whole erase took 44.3 s against 46.7 s before it (23 regions
+  since `FINE_TONE` is 0.18: a tone fading into white paper, at two of the page's three sizes). With LaMa
   there (`FINE_SURE`) it is asked for each region the tone fill leaves to LaMa, before LaMa: on the same runs on that
   path it was asked 112 times and painted 4 (a grey bubble's dot tone); a refusal took 4.3 ms (median, 13 ms at the
   most, 38 ms on a page at the most), a region it paints 45 to 68 ms where LaMa took 138 ms on the GPU (GTX 1660 Ti,
