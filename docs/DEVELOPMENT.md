@@ -36,6 +36,29 @@ by a gated test (`tests/test_realdata_frames.py`, run with `TASLATION_REALDATA=1
 (`ocr_gold.json` in the book's snapshot folder) and prints the character error rate and counts only, never the text.
 The transcription is the book's own text and stays with the snapshots.
 
+## Setting OCR readers against each other
+
+`python tools/ocr_knockout.py` scores the readers alone and in combinations on the same crops, cut as the pipeline
+cuts them (each annotated box's region through `Pipeline.process` with nothing translated: the crop its readers were
+given, `Pipeline._chosen`; an annotated box no region matched is cut as annotated, "gold-box"). `sample` takes the
+sample set's 1,586 annotated boxes (`--crops DIR` keeps the crops in a scratch folder and reuses them, `--readings DIR`
+each reader's readings), `gold --book "<name>"` a book's `ocr_gold.json` (numbers only: no crop kept, no reading
+cached). `--readers` names the readers (`readers` lists them), `--combos` the combinations (the module's docstring:
+a reader alone; `agree:A,B,C`, today's rule; `pick:A,B,C`, C a tie-break only; `third:A,B,C`; `conf:A,C@T`), and
+it prints exact match and CER after `ocr_gold.norm` and the share right in its characters alone (`content`: marks
+and the size of kana left out, since the sample set's annotation and each reader count dots, long marks and dashes
+their own way) by length band, region kind, the gate and the slanted and outside ones, how often a third reader is
+asked and what it changes, time a crop and a page, GPU memory and load time (`--device cuda`; `--time` also through
+the engines, CUDA graphs and all). `--scale 0.73` reads the crops reduced. Its pipeline pass runs with the layout
+model on (`--detect-model on`, as the application on a computer with a GPU); `ocr_gold.py`'s default is off.
+
+Besides the program's own three readers it knows published OCR models as candidates (`tools/ocrbench/`), each rebuilt
+in plain PyTorch from its published architecture or built with the installed `transformers`' own classes (local files
+only, never remote code). Their weights are never in the repository: `--candidates` names the folder that holds them
+(default `TASLATION_OCR_CANDIDATES`, else `~/.taslation/ocr-candidates/`, one folder each), and a rebuild whose
+upstream code carries a licence the repository cannot take lives outside it too (`--extra DIR`). The tool installs the
+network guard before anything and says at the end what it saw; nothing in it downloads.
+
 ## OpenMantra, the sample everyone can use
 
 The evaluation dataset of "Towards Fully Automated Manga Translation" (Ryota Hinami, Shonosuke Ishiwatari, Kazuhiko
