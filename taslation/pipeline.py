@@ -7003,8 +7003,9 @@ class Pipeline:
         (the median of that ring) in a channel: saturated lettering is no darker nor lighter by its grey than `ink_of`
         asks (an inpainting that took its glow alone left it whole, judged erased), and lettering read as dark on a
         dark picture would take the picture itself for its ink (all of it the ground's: nothing judged). All of it is
-        judged within the box and the ring round it: the window is cut to them first (pixel by pixel all the same; LaMa's
-        window is many times the box, and judging all of it cost 23 ms a page of the sample set on the processor)."""
+        judged within the box and the ring round it: the window is cut to them first (pixel by pixel all the same;
+        LaMa's window is many times the box, and judging all of it cost 23 ms a page of the sample set on the
+        processor)."""
         wx0, wy0, wx1, wy1 = window
         x0, y0, x1, y1 = artwork.box_of(out, region)
         x0, y0, x1, y1 = max(x0, wx0), max(y0, wy0), min(x1, wx1), min(y1, wy1)

@@ -10,9 +10,10 @@ comes back under the same translation, nothing moves. One region a step, until n
 
 What comes first: a page job, a turn (the step under way stops at once, between regions and while the model runs:
 `backlog.Preempt`, as the backlog's step stops; the model's run on its own thread pauses after the network's layer at
-work, at the most a third of a second, and goes on at the next step for the same window), the backlog's work behind the reader (the next pages' reading and translation: `backlog.holds_warming`),
-an editor, a reading order or a place entry open, Stop (until the next page job, as the backlog). A page is first
-looked at `HOLD_S` after it was shown, so that a page turned past at once costs the model nothing.
+work, at the most a third of a second, and goes on at the next step for the same window), the backlog's work behind
+the reader (the pages turned past while they were at work, read and translated on: `backlog.holds_warming`), an
+editor, a reading order or a place entry open, Stop (until the next page job, as the backlog). A page is first looked
+at `HOLD_S` after it was shown, so that a page turned past at once costs the model nothing.
 
 Nothing is written to disk; the person sees no new word: the page simply shows the drawing where the first fill was.
 The developer report says which fill each region shows (`ui.report`)."""

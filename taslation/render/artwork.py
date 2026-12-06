@@ -1012,8 +1012,10 @@ def _ground(image: np.ndarray, hole: np.ndarray, box: tuple[int, int, int, int] 
     """The part of the page round *hole* (`GROUND_BAND`, within *box*), the hole and the ground band in it (bool, and
     in *within* when given), and the smooth surface fitted to the band (`paper_surface`); None when there is too
     little of it."""
-    ys, xs = np.flatnonzero(hole.any(axis=1)), np.flatnonzero(hole.any(axis=0))  # (the hole's rows and columns: its
-    if not xs.size:  # box in 0.12 ms on a page against 2 ms for `np.nonzero`, which took 12 ms a page of the sample set)
+    # (the hole's box from its rows and columns: 0.12 ms on a page against 2 ms for `np.nonzero`, which took 12 ms a
+    # page of the sample set)
+    ys, xs = np.flatnonzero(hole.any(axis=1)), np.flatnonzero(hole.any(axis=0))
+    if not xs.size:
         return None
     h, w = hole.shape[:2]
     pad = pagescale.px(GROUND_BAND, scale)
@@ -2053,9 +2055,10 @@ class Refining:
     """A region's erase in the refinement pass (`ArtEraser.refining`): the model fills it now. *budget*: the page's
     budget for the model in the pass (`budget.PageBudget`, kept for the page across the pass's steps; None: none);
     *cancel*: what stops the wait for the model (a turn, a page job: `messages.Cancelled`; the run on its own thread
-    pauses after the network's layer at work and goes on at the next try for its window). After the erase, *outcome*: "lama" (filled by the model), the
-    budget's reason it was refused ("windows", "pixels", "hole"), "failed" (the model could not run), or "" (the
-    region needed no model after all). *charged*: the windows (by what the model sees) charged to *budget* so far."""
+    pauses after the network's layer at work and goes on at the next try for its window). After the erase, *outcome*:
+    "lama" (filled by the model), the budget's reason it was refused ("windows", "pixels", "hole"), "failed" (the
+    model could not run), or "" (the region needed no model after all). *charged*: the windows (by what the model
+    sees) charged to *budget* so far."""
 
     def __init__(self, budget: Any = None, cancel: Any = None, charged: set[bytes] | None = None) -> None:
         self.budget, self.cancel = budget, cancel
