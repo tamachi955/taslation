@@ -1919,3 +1919,18 @@ def test_a_dash_a_little_lighter_than_a_stroke_in_places_is_taken_whole_within_i
     page[150:156, 147:149] = 165  # (a gap in the ring, to the ground)
     mask = art_mask(page, r)
     assert mask[172:186, 149:151].all() and not mask[140:150, 149:151].any()
+
+
+def test_a_dash_among_a_bubble_s_characters_is_no_line_of_the_drawing():
+    """`Pipeline._take_dashes` puts the dash it found, grown, among the reading's character boxes: the cut of the
+    drawing's lines out of a bubble's hole (`_drawing_out`) keeps it in the hole as lettering, where a stroke as long
+    in the hole past the glyphs, running out of it, is cut as a line of the drawing."""
+    page = flat(255)
+    page[60:118, 189:191] = 0  # the dash opening the column, its upper end past the hole
+    hole = np.zeros(page.shape[:2], bool)
+    hole[100:380, 150:230] = True
+    grown = (184, 54, 197, 124)  # (the dash, `DASH_GROW` of a glyph round it)
+    r = region("bubble", BOX, from_model=True, tier=3, char_boxes=[*read_chars(), grown])
+    assert np.array_equal(artwork._drawing_out(page, hole, r), hole)
+    r = region("bubble", BOX, from_model=True, tier=3, char_boxes=read_chars())
+    assert not artwork._drawing_out(page, hole, r)[100:118, 189:191].any()  # (without it: cut as a line)
