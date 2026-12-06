@@ -72,7 +72,8 @@ the README's Features list, each beat a picture composed for the frame from clos
 arrows, labels and rings, or a drawing; *--with background=REC* puts the background beat first), and an end card of
 facts (the name, the version from the code, the README's idea, its Free line, the address). Before them all, where
 the opening's assets hold lettering on the drawing, the erase beat (`ERASE_BEAT`, the README's sentence of the
-erase): a cut close round that lettering (`erase_close`) in the assets' own pictures, in three states one after
+erase): a cut close round that lettering and the translation lettered for it (`erase_close`, never cutting it off at
+the page's edge) in the assets' own pictures, in three states one after
 another in one place - the page as the viewer shows it, the lettering erased with the drawing filled in by LaMa, the
 translation lettered on it - each with its step at the right (assets that hold none, or say nothing of it, leave the
 beat out, and the report says so). Each cut runs in real time; the waits between its moments are cut, never shown
@@ -4056,7 +4057,12 @@ ERASE_AT = (0.2, 1.45, 3.0)  # each state's turn (seconds into the beat): its st
 ERASE_FADE_S = 0.3  # ... in this long
 ERASE_SLOT = (48.0, 132.0, 812.0, 652.0)  # the close cut fills this (its box is made of its shape)
 ERASE_STEPS_GAP, ERASE_STEPS_Y = 44.0, 210.0  # the steps: this far right of the picture, from this high
-ERASE_PAD = (28.0, 0.2)  # the cut shows this many pixels and this much of the lettering's larger side round it at least
+ERASE_PAD = (28.0, 0.04)  # the cut shows this many pixels and this much of the lettering's larger side round it at
+# least (where its page leaves room)
+ERASE_JOIN_ZOOM = 1.25  # regions on the drawing of one page are shown together while the cut stays this much larger
+# than the screen (a close cut: the opening shows the page smaller than the screen)
+ERASE_DRAWN_DIFF, ERASE_DRAWN_JOIN = 40, 7  # the lettered picture's lettering: where it differs from the erased one by
+# more than this (0-255, its largest colour), its glyphs joined into words over this many pixels
 ERASE_COLOURS = (O_SHOT, O_GREEN, O_KEY)  # the states' (the screenshot's way, the ERASE layer's, the LETTER layer's)
 
 
@@ -4083,26 +4089,63 @@ def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = (), erase: 
 @dataclass(frozen=True)
 class EraseClose:
     """The erase beat's cut of the assets' layers' pictures (their pixels): the box it shows (*box*, of the slot's
-    shape), the lettering on the drawing in it (*lettering*: its regions' boxes together) and the page it is kept on
-    (*within*: of a spread, the page that holds the lettering)."""
+    shape), the lettering on the drawing in it (*lettering*: its regions' boxes together), the page it is kept on
+    (*within*: of a spread, the page that holds the lettering) and the translation the render lettered there (*drawn*:
+    its box, which may be set wider than the lines it stands for, and over the page's edge; None where none is
+    seen)."""
 
     box: tuple[float, float, float, float]
     lettering: tuple[float, float, float, float]
     within: tuple[float, float, float, float]
+    drawn: tuple[float, float, float, float] | None = None
+
+
+def lettering_drawn(assets: OpeningAssets, box: Sequence[float]) -> tuple[float, float, float, float] | None:
+    """The box of the translation the render lettered for the region *box*: where the lettered picture differs from
+    the erased one (ERASE_DRAWN_DIFF), its glyphs joined into words (ERASE_DRAWN_JOIN), the words that touch *box*,
+    kept within the region's larger side round it (a neighbour's lettering never pulls it far). None where nothing
+    lettered touches it or the pictures differ in size."""
+    import cv2
+
+    a = np.asarray(assets.lettered.convert("RGB"), np.int16)
+    b = np.asarray(assets.erased.convert("RGB"), np.int16)
+    if a.shape != b.shape:
+        return None
+    h, w = a.shape[:2]
+    mask = (np.abs(a - b).max(axis=2) > ERASE_DRAWN_DIFF).astype(np.uint8)
+    mask = cv2.dilate(mask, np.ones((ERASE_DRAWN_JOIN, ERASE_DRAWN_JOIN), np.uint8))
+    _n, labels, stats, _c = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    x0, y0 = max(0, int(math.floor(box[0]))), max(0, int(math.floor(box[1])))
+    x1, y1 = min(w, int(math.ceil(box[2]))), min(h, int(math.ceil(box[3])))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    touched = [int(i) for i in np.unique(labels[y0:y1, x0:x1]) if i]
+    if not touched:
+        return None
+    near = grown(box, max(box[2] - box[0], box[3] - box[1]))
+    words = []
+    for i in touched:
+        x, y, ww, hh = (int(v) for v in stats[i, :4])
+        words.append((max(float(x), near[0]), max(float(y), near[1]),
+                      min(float(x + ww), near[2]), min(float(y + hh), near[3])))
+    return union(*words)
 
 
 def erase_close(assets: OpeningAssets, slot: Sequence[float] = ERASE_SLOT) -> EraseClose | None:
     """Where the erase beat cuts the assets' pictures: round the largest region the render judged lettering on the
-    drawing (`OpeningAssets.art`), with the regions on the drawing beside it on the same page (a line under a title,
-    the next column) as long as all of them fit the slot at the screen's size or larger; the cut of the *slot*'s shape
-    (layout pixels), never larger than MAX_ZOOM, kept on that page (of a spread: the half the lettering is on). None
-    where no region is on the drawing (or the assets say nothing of it: recorded before 2.2.1)."""
+    drawing (`OpeningAssets.art`) with the translation lettered for it (`lettering_drawn`), joined by the other
+    regions on the drawing of the same page, the nearest first, as long as all of them still fit the slot
+    ERASE_JOIN_ZOOM times as large as the screen or larger; the cut of the *slot*'s shape (layout pixels), never larger
+    than MAX_ZOOM, kept on that page (of a spread: the half the lettering is on) but where the translation is lettered
+    over its edge - made smaller rather than show more of the next page. None where no region is on the drawing (or
+    the assets say nothing of it: recorded before 2.2.1)."""
     on = [tuple(float(v) for v in b) for b, art in zip(assets.found, assets.art) if art]
     if not on:
         return None
     w, h = assets.screenshot.size
+    picture = (0.0, 0.0, float(w), float(h))
     pages = ([(0.0, 0.0, w / 2, float(h)), (w / 2, 0.0, float(w), float(h))] if w > h * 1.05
-             else [(0.0, 0.0, float(w), float(h))])  # (a spread: its two pages side by side, alike)
+             else [picture])  # (a spread: its two pages side by side, alike)
 
     def page_of(b: Sequence[float]) -> tuple[float, float, float, float]:
         cx = (b[0] + b[2]) / 2
@@ -4111,23 +4154,36 @@ def erase_close(assets: OpeningAssets, slot: Sequence[float] = ERASE_SLOT) -> Er
     def area(b: Sequence[float]) -> float:
         return (b[2] - b[0]) * (b[3] - b[1])
 
+    def gap(a: Sequence[float], b: Sequence[float]) -> float:
+        return math.hypot(max(0.0, b[0] - a[2], a[0] - b[2]), max(0.0, b[1] - a[3], a[1] - b[3]))
+
+    def fits(b: Sequence[float]) -> bool:  # (shown ERASE_JOIN_ZOOM times as large as seen, with the cut's pad round)
+        g = grown(b, *ERASE_PAD)
+        return (g[2] - g[0]) * ERASE_JOIN_ZOOM <= room[0] and (g[3] - g[1]) * ERASE_JOIN_ZOOM <= room[1]
+
     room = (slot[2] - slot[0], slot[3] - slot[1])
     first = max(on, key=area)
     within = page_of(first)
+    drawn_of = {b: lettering_drawn(assets, b) for b in on if page_of(b) == within}
     group: tuple[float, float, float, float] = first  # type: ignore[assignment]
-    reach = max(16.0, 0.75 * min(first[2] - first[0], first[3] - first[1]))
-    left = [b for b in on if b is not first and page_of(b) == within]
-    while True:
-        near = next((b for b in left if boxes_meet(grown(group, reach), b)), None)
-        if near is None:
-            break
-        left.remove(near)
-        both = union(group, near)
+    drawn = drawn_of[first]
+    shown = union(group, drawn)
+    for b in sorted((b for b in drawn_of if b != first), key=lambda b: gap(first, b)):
+        both = union(shown, b, drawn_of[b])
         assert both is not None
-        if both[2] - both[0] <= room[0] and both[3] - both[1] <= room[1]:  # (still shown at least as large as seen)
-            group = both
-    box = kept_in(shaped(grown(group, *ERASE_PAD), room), within)
-    return EraseClose(box, group, within)
+        if fits(both):
+            group, drawn, shown = union(group, b), union(drawn, drawn_of[b]), both  # type: ignore[assignment]
+    assert shown is not None
+    bounds = union(within, grown(drawn, ERASE_PAD[0] / 2) if drawn is not None else None)
+    assert bounds is not None
+    bounds = (max(bounds[0], 0.0), max(bounds[1], 0.0), min(bounds[2], float(w)), min(bounds[3], float(h)))
+    x0, y0, x1, y1 = shaped(grown(shown, *ERASE_PAD), room)
+    k = max(min(1.0, (bounds[2] - bounds[0]) / (x1 - x0), (bounds[3] - bounds[1]) / (y1 - y0)),  # (on its page,)
+            (shown[2] - shown[0]) / (x1 - x0), (shown[3] - shown[1]) / (y1 - y0),  # (never losing the lettering,)
+            room[0] / MAX_ZOOM / (x1 - x0))  # (nor larger than MAX_ZOOM)
+    cx, cy, hw, hh = (shown[0] + shown[2]) / 2, (shown[1] + shown[3]) / 2, k * (x1 - x0) / 2, k * (y1 - y0) / 2
+    box = kept_in(kept_in((cx - hw, cy - hh, cx + hw, cy + hh), bounds), picture)
+    return EraseClose(box, group, within, drawn)
 
 
 def filled(text: str) -> str:

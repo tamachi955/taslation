@@ -1474,10 +1474,13 @@ rows' languages.
   figures are (standin_e2e's turn rows, from the stand-in's sharp frame), with the GPU the computer reports;
   `opening-record --out ASSETS.zip` keeps the stand-in's own picture and the see-through layer before a turn and as
   the page turned to fills in, and that page's capture, regions (each with whether the render judges it lettering on
-  the drawing, `artwork.on_art`: the erase close is cut round those; an assets file from before 2.2.1 says nothing of
-  it and makes no erase close), lines, lettered and erased page in an assets file (the recording made on the way
-  deleted; `--series 1 --first 1` turns to the sample's title page, lettering across the drawing, which the 2.2.1
-  video shows); `features-record --out FEATURES.zip` acts the feature scenes editing (a box
+  the drawing, `artwork.on_art`: the erase close is cut round those and the translation lettered for them, nearest
+  first while the cut stays 1.25 times the screen, on their page but where that translation is set over its edge;
+  an assets file from before 2.2.1 says nothing of it and makes no erase close), lines, lettered and erased page in
+  an assets file (the recording made on the way deleted; `--series 3 --first 45` turns to page 47, a panel of large
+  lettering on the drawing, which the 2.2.1 video shows - the sample's title page, `--series 1 --first 1`, is no
+  case for it: the regions found there leave its lettering out); `features-record --out FEATURES.zip` acts the
+  feature scenes editing (a box
   dragged off its bubble and back onto it, one resized, one dropped and drawn again; one rewritten, one given bold,
   italic and a font; a name put in the series sheet; a word found and replaced; Reader mode checked; the original
   under the pointer) - a needed scene that fails ends it, an optional one (add, sheet, find and replace) is noted and
@@ -1487,8 +1490,9 @@ rows' languages.
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
   (`--keep-recording` keeps them); for a video that must stay under about 10 MB, `--bitrate 1.55 --profile high`
-  (the 2.0.0 video: 50 s, 9.2 MB; High keeps the frames where the whole picture changes readable at that rate, where
-  Baseline breaks them into blocks); `--sample` draws made-up pictures in place of all of them (no window, no model, no
+  (the 2.0.0 video: 50 s, 9.2 MB; the 2.2.1 video, 53.5 s with the erase close, at `--bitrate 1.4`: 9.6 MB; High
+  keeps the frames where the whole picture changes readable at that rate, where Baseline breaks them into blocks);
+  `--sample` draws made-up pictures in place of all of them (no window, no model, no
   page), `--stills-only` with `--stills` writes a frame of each beat and of the end card, `--parts` a preview. Every
   text names the sentence of README.md, docs/MANUAL.md or docs/LEGAL.md it follows, or is marked as the tool's own
   words; `tests/test_promo_video.py` fails when one of those sentences no longer stands word for word. The README's

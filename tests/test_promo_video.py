@@ -1371,6 +1371,20 @@ def test_the_erase_cut_is_close_round_the_lettering_on_the_drawing():
     close = pv.erase_close(spread)
     assert close.lettering == (600, 100, 900, 210) and close.within == (500.0, 0.0, 1000.0, 700.0)
     assert 500 <= close.box[0] and close.box[2] <= 1000 and close.box[1] >= 0  # (on that page)
+    # the translation lettered wider than its line and over the page's edge: in the cut whole, with no more of the
+    # next page than a pad round it; a far column of the same page joined while the cut stays close
+    erased = Image.new("RGB", (1000, 700), (90, 90, 90))
+    lettered = erased.copy()
+    ImageDraw.Draw(lettered).rectangle((470, 200, 640, 240), fill=(250, 250, 250))
+    spread = pv.replace(assets, screenshot=erased, erased=erased, lettered=lettered,
+                        found=[(520, 100, 580, 400), (900, 100, 960, 300)], art=[True, True])
+    close = pv.erase_close(spread)
+    assert close.lettering == (520, 100, 960, 400) and close.within == (500.0, 0.0, 1000.0, 700.0)
+    assert close.drawn is not None and close.drawn[0] <= 470 and close.drawn[2] >= 640
+    x0, y0, x1, y1 = close.box
+    assert x0 <= close.drawn[0] and x0 >= close.drawn[0] - pv.ERASE_PAD[0] / 2 - 1e-6 and x1 >= 960
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(sw / sh) and sw / (x1 - x0) >= pv.ERASE_JOIN_ZOOM - 1e-9
+    assert pv.lettering_drawn(spread, (900, 100, 960, 300)) is None  # (nothing lettered touches it)
     with pytest.raises(SystemExit, match="lettering on the drawing"):
         pv.FeatureRun(pv.features_of(erase=True), None, erase=pv.replace(assets, art=[]))
     with pytest.raises(SystemExit, match="opening's assets"):
