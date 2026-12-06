@@ -112,19 +112,31 @@ def test_a_region_the_model_would_fill_gets_the_fill_without_it_and_is_owed(tmp_
 
 # ------------------------------------------------------------------ a step of the pass
 class _Model:
-    """LaMa's stand-in for the pass: fills the hole with 77, keeps what it was given; *gate* holds a run back."""
+    """LaMa's stand-in for the pass: fills the hole with 77, keeps what it was given; *gate* holds a run back; it
+    runs *layers* layers of *layer_s* each with the pass's pause between them (`between`), counted in *ran*."""
 
-    def __init__(self, gate: threading.Event | None = None):
+    def __init__(self, gate: threading.Event | None = None, layers: int = 1, layer_s: float = 0.0):
         self.given: list[tuple[np.ndarray, np.ndarray]] = []
         self.gate = gate
+        self.layers, self.layer_s, self.ran = layers, layer_s, 0
 
-    def __call__(self, eraser, device, part, hole):
+    def __call__(self, eraser, device, part, hole, between=None):
         self.given.append((part.copy(), hole.copy()))
         if self.gate is not None:
             self.gate.wait(10)
+        for i in range(self.layers):
+            time.sleep(self.layer_s)
+            self.ran += 1
+            if between is not None and i < self.layers - 1:
+                between()
         out = part.copy()
         out[hole] = 77
         return out, ""
+
+
+def _as_try(model):
+    """*model* in place of `ArtEraser._try`."""
+    return lambda self, device, part, hole, between=None: model(self, device, part, hole, between)
 
 
 @pytest.fixture
@@ -133,7 +145,7 @@ def later_pipeline(settings, monkeypatch):
     monkeypatch.setattr(artwork, "later_here", lambda models_dir, setting="auto", cuda=None: True)
     monkeypatch.setattr(ArtEraser, "ready", lambda self: True)
     model = _Model()
-    monkeypatch.setattr(ArtEraser, "_try", lambda self, device, part, hole: model(self, device, part, hole))
+    monkeypatch.setattr(ArtEraser, "_try", _as_try(model))
     p = Pipeline(settings, translator=None, cache=None)
     assert p.art_eraser is not None and p.art_eraser.later and p.layout is None
     return p, model
@@ -208,7 +220,7 @@ def test_a_turn_stops_the_wait_at_once_and_the_fill_is_taken_at_the_next_step(la
     p, _model = later_pipeline
     gate = threading.Event()
     model = _Model(gate)
-    monkeypatch.setattr(ArtEraser, "_try", lambda self, device, part, hole: model(self, device, part, hole))
+    monkeypatch.setattr(ArtEraser, "_try", _as_try(model))
     page, r0 = _translated()
     p._render(page.copy(), [copy.deepcopy(r0)])
     cancel = threading.Event()
@@ -224,11 +236,72 @@ def test_a_turn_stops_the_wait_at_once_and_the_fill_is_taken_at_the_next_step(la
     assert step.refined == 1 and len(model.given) == 1 and held[0].lama_windows == 1  # (its fill taken, charged once)
 
 
+def test_a_turn_pauses_the_run_after_its_layer_and_the_next_step_lets_it_go_on(later_pipeline, monkeypatch):
+    p, _model = later_pipeline
+    model = _Model(layers=40, layer_s=0.02)
+    monkeypatch.setattr(ArtEraser, "_try", _as_try(model))
+    page, r0 = _translated()
+    p._render(page.copy(), [copy.deepcopy(r0)])
+    cancel = threading.Event()
+    held = p._refine_budget(b"page", page.shape[0] * page.shape[1])
+    threading.Timer(0.15, cancel.set).start()
+    with pytest.raises(Cancelled):
+        _step(p, page, copy.deepcopy(r0), pl._RefineStep(cancel, *held))
+    time.sleep(0.1)  # (the layer at work ends)
+    paused = model.ran
+    time.sleep(0.3)
+    assert 0 < paused < 40 and model.ran == paused  # (no layer runs while no step waits)
+    step = pl._RefineStep(None, *held)
+    _step(p, page, copy.deepcopy(r0), step)
+    assert step.refined == 1 and model.ran == 40 and len(model.given) == 1  # (the same run went on to its end)
+
+
+def test_a_paused_run_is_given_up_for_another_window_or_after_a_while(tmp_path, monkeypatch):
+    calls, app = fallback_calls()
+    eraser = ArtEraser(tmp_path, "auto", app, later=True)
+    model = _Model(layers=40, layer_s=0.02)
+    monkeypatch.setattr(ArtEraser, "_try", _as_try(model))
+    part = np.full((64, 64, 3), 200, np.uint8)
+    hole = np.zeros((64, 64), bool)
+    hole[20:40, 20:40] = True
+
+    def stopped(key):
+        cancel = threading.Event()
+        threading.Timer(0.1, cancel.set).start()
+        with pytest.raises(Cancelled):
+            eraser._fill_later(part, hole, key, cancel)
+        return eraser._later_jobs[key]
+
+    first = stopped(b"a")
+    filled = eraser._fill_later(part, hole, b"b")  # (another window: the paused run is given up, the model free)
+    assert (filled[hole] == 77).all() and first.done.wait(1) and first.why == artwork.GIVEN_UP
+    assert b"a" not in eraser._later_jobs and len(model.given) == 2
+    monkeypatch.setattr(artwork, "LATER_PAUSE_S", 0.1)
+    second = stopped(b"a")
+    assert second.done.wait(1) and second.why == artwork.GIVEN_UP and second.filled is None  # (paused too long)
+    filled = eraser._fill_later(part, hole, b"a")  # (asked again: run afresh)
+    assert (filled[hole] == 77).all() and len(model.given) == 4
+
+
+def test_the_network_a_layer_at_a_time_gives_the_very_same_picture():
+    torch = pytest.importorskip("torch")
+    from taslation.render import lama
+
+    torch.manual_seed(3)
+    net = lama.Lama().eval()
+    image, mask = torch.rand(1, 3, 32, 40), (torch.rand(1, 1, 32, 40) > 0.7).float()
+    calls = []
+    with torch.inference_mode():
+        plain = net(image, mask)
+        stepped = net.stepped(image, mask, lambda: calls.append(1))
+    assert torch.equal(plain, stepped) and len(calls) == len(net.model) - 1
+
+
 def test_the_pass_runs_the_model_on_few_threads_below_normal(later_pipeline, monkeypatch):
     p, _model = later_pipeline
     seen = {}
 
-    def run(self, device, part, hole):
+    def run(self, device, part, hole, between=None):
         from taslation.threads import thread_priority
 
         seen["priority"] = thread_priority()

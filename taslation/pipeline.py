@@ -3472,7 +3472,8 @@ class Pipeline:
         place of the page shown, so that the page shown next, and the window now, show it. The model runs on a thread
         of its own at below-normal priority on few of the processor's threads (`ArtEraser._forward_later`); *cancel*
         (a turn, a job for the worker) stops the step at once between regions and while the model runs
-        (`messages.Cancelled`; the run goes on, its fill taken at the next step). Nothing is written to disk: a page
+        (`messages.Cancelled`; the run pauses after the network's layer at work and goes on at the next step for the
+        same window, `ArtEraser._fill_later`). Nothing is written to disk: a page
         left before it was filled keeps its owed regions in memory (`erased_regions`, `shown_pages`) and the pass goes
         on when it is shown again, as long as these still hold it. The page's budget for the model applies across its
         steps (`_refine_budget`). The page lettered by the step, None where nothing could be (no pass here, not kept

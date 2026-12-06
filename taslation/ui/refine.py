@@ -9,8 +9,8 @@ place of the one on show (`shown`) when it is still the page on show and its let
 comes back under the same translation, nothing moves. One region a step, until none is owed.
 
 What comes first: a page job, a turn (the step under way stops at once, between regions and while the model runs:
-`backlog.Preempt`, as the backlog's step stops; the model's run goes on on its own thread and its fill is taken at the
-next step), the backlog's work behind the reader (the next pages' reading and translation: `backlog.holds_warming`),
+`backlog.Preempt`, as the backlog's step stops; the model's run on its own thread pauses after the network's layer at
+work, at the most a third of a second, and goes on at the next step for the same window), the backlog's work behind the reader (the next pages' reading and translation: `backlog.holds_warming`),
 an editor, a reading order or a place entry open, Stop (until the next page job, as the backlog). A page is first
 looked at `HOLD_S` after it was shown, so that a page turned past at once costs the model nothing.
 

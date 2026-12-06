@@ -308,10 +308,16 @@ SMALLEST = 256  # px: a page narrower than this is left to the paper fill (the n
 # cap, so that the pass ends with the fills art_erase "lama" gives at once: a smaller window costs less (384 x 512
 # 3.8 s on one thread of the 8-thread test computer against 6.1 s at 512 x 640, 2026-12-07), but 384 x 384 drew worse
 # on most of the sample set's regions where the two differ (272 of 3518: hair broken into blots, a face's shading
-# smeared). The run is on LATER_THREADS threads of the processor at below-normal priority (`_forward_later`), so that
-# the next page's reading and translation lose next to nothing to it (docs/DEVELOPMENT.md).
+# smeared). The run is on a thread of its own at below-normal priority on LATER_THREADS threads of the processor
+# (`_forward_later`): one, for the OpenMP library starts the threads a run takes more of at normal priority (measured
+# 2026-12-07), and those would take the processor from the next page's reading and translation; one thread takes
+# 6.3 s a window, three 2.7 s. A turn that stops the wait for the run pauses it after the network's layer at work
+# (`lama.Lama.stepped`: at the most 0.33 s on one thread) until a step asks for that window again; a run paused
+# LATER_PAUSE_S, or when a step asks for another window, is given up (the region stays owed), so that it frees the
+# model and its thread.
 LATER_PART_PX = LAMA_PART_CPU_PX
 LATER_THREADS = 1
+LATER_PAUSE_S = 60.0
 LATER = "later"  # `TextRegion.inpainted` of a region whose fill the model still owes: the page shows its first fill
 DROPPED = "dropped"  # ... and of one the pass gave up on (the page's budget for the model spent, another lettering)
 # ... and of one that shows the model's fill whose pixels are not kept on it: a page kept in memory (`memo.ShownPages`
@@ -2016,21 +2022,38 @@ def _omp_threads(count: int) -> bool:
         return False
 
 
+class _GivenUp(Exception):
+    """A run of the pass given up between two of the network's layers (`_Forward.between`)."""
+
+
+GIVEN_UP = "given up"  # `_Forward.why` of such a run
+
+
 class _Forward:
     """One run of the model for the refinement pass (`ArtEraser._fill_later`): done once *filled* is set (None:
-    it could not run)."""
+    it could not run, or it was given up: *why*). *go* is set while a step waits for it; between the network's
+    layers the run waits for it (`between`)."""
 
     def __init__(self) -> None:
         self.done = threading.Event()
+        self.go = threading.Event()
+        self.abandoned = False
         self.filled: np.ndarray | None = None
         self.why = ""
+
+    def between(self) -> None:
+        """(the run's thread, after each of the network's layers: `lama.Lama.stepped`) Go on while a step waits for
+        the fill; else wait for one, and give the run up (`_GivenUp`) when a step asked for another window
+        (*abandoned*) or none asked again within `LATER_PAUSE_S`."""
+        if not self.go.wait(LATER_PAUSE_S) or self.abandoned:
+            raise _GivenUp
 
 
 class Refining:
     """A region's erase in the refinement pass (`ArtEraser.refining`): the model fills it now. *budget*: the page's
     budget for the model in the pass (`budget.PageBudget`, kept for the page across the pass's steps; None: none);
-    *cancel*: what stops the wait for the model (a turn, a page job: `messages.Cancelled`; the run goes on on its own
-    thread and its fill is kept for the next try). After the erase, *outcome*: "lama" (filled by the model), the
+    *cancel*: what stops the wait for the model (a turn, a page job: `messages.Cancelled`; the run on its own thread
+    pauses after the network's layer at work and goes on at the next try for its window). After the erase, *outcome*: "lama" (filled by the model), the
     budget's reason it was refused ("windows", "pixels", "hole"), "failed" (the model could not run), or "" (the
     region needed no model after all). *charged*: the windows (by what the model sees) charged to *budget* so far."""
 
@@ -2254,13 +2277,19 @@ class ArtEraser:
         with analysis.timing("lama.load"):
             self._model = LamaInpainter(self.models_dir / LAMA_MODEL.dirname / LAMA_MODEL.installed[0], device)
 
-    def _try(self, device: str, part: np.ndarray, hole: np.ndarray) -> tuple[np.ndarray | None, str]:
+    def _try(self, device: str, part: np.ndarray, hole: np.ndarray,
+             between: Callable[[], None] | None = None) -> tuple[np.ndarray | None, str]:
         """LaMa on *device* (loaded there first when it is not): the filled part, or None and why not. The exception is
-        let go here, before anything is freed: its traceback holds the tensors of the failed step."""
+        let go here, before anything is freed: its traceback holds the tensors of the failed step. *between*: called
+        between the network's layers (the pass's run, `_Forward.between`; its `_GivenUp` goes on up)."""
         try:
             if self._model is None:
                 self._load(device)
+            if between is not None:
+                return self._model.run(part, hole, between), ""
             return self._model.run(part, hole), ""
+        except _GivenUp:
+            raise
         except Exception as e:  # noqa: BLE001 - out of memory, a broken file: not worth a page
             return None, type(e).__name__
 
@@ -2505,34 +2534,47 @@ class ArtEraser:
 
     def _fill_later(self, part: np.ndarray, hole: np.ndarray, key: bytes, cancel: Any = None) -> np.ndarray | None:
         """(the pass) *part* with *hole* filled by the model, run on a thread of its own (`_forward_later`) and waited
-        for here until it is done or *cancel* is set: then `messages.Cancelled` at once (within 50 ms), the run goes
-        on, and its fill is taken by the next wait for the same window (*key*: what the model sees). None: the model
-        could not run."""
-        with self._later_guard:
-            job = self._later_jobs.get(key)
-            if job is None:
-                job = _Forward()
-                self._later_jobs[key] = job
-                for old in [k for k, j in self._later_jobs.items() if j.done.is_set() and k != key][:-2]:
-                    del self._later_jobs[old]  # (fills a turn left behind, never asked again: the newest two kept)
-                threading.Thread(target=self._forward_later, args=(job, np.array(part), hole.copy()),
-                                 name="taslation-refine", daemon=True).start()
-        started = time.perf_counter()
-        while not job.done.wait(0.05):
-            if cancel is not None and cancel.is_set():
-                analysis.count("refine.stopped")
-                raise Cancelled
-        analysis.count("refine.wait_ms", int(1000 * (time.perf_counter() - started)))
-        with self._later_guard:
-            self._later_jobs.pop(key, None)
-        return job.filled
+        for here until it is done or *cancel* is set: then `messages.Cancelled` at once (within 50 ms), the run pauses
+        after the network's layer at work, and the next wait for the same window (*key*: what the model sees) lets it
+        go on, or takes its fill. A wait for another window gives a paused run up first (`_Forward.between`), so that
+        the model is free for it. None: the model could not run."""
+        while True:
+            with self._later_guard:
+                job = self._later_jobs.get(key)
+                if job is None or (job.done.is_set() and job.why == GIVEN_UP):
+                    for k, other in list(self._later_jobs.items()):
+                        if not other.done.is_set():  # (paused by a turn on another window: never asked again)
+                            other.abandoned = True
+                            other.go.set()
+                            del self._later_jobs[k]
+                            analysis.count("refine.abandoned")
+                    job = _Forward()
+                    self._later_jobs[key] = job
+                    for old in [k for k, j in self._later_jobs.items() if j.done.is_set() and k != key][:-2]:
+                        del self._later_jobs[old]  # (fills a turn left behind, never asked again: the newest two kept)
+                    threading.Thread(target=self._forward_later, args=(job, np.array(part), hole.copy()),
+                                     name="taslation-refine", daemon=True).start()
+                job.go.set()
+            started = time.perf_counter()
+            while not job.done.wait(0.05):
+                if cancel is not None and cancel.is_set():
+                    job.go.clear()
+                    analysis.count("refine.stopped")
+                    raise Cancelled
+            analysis.count("refine.wait_ms", int(1000 * (time.perf_counter() - started)))
+            with self._later_guard:
+                if self._later_jobs.get(key) is job:
+                    del self._later_jobs[key]
+            if job.why != GIVEN_UP:  # (else paused too long just as this wait began: run afresh)
+                return job.filled
 
     def _forward_later(self, job: _Forward, part: np.ndarray, hole: np.ndarray) -> None:
         """(the pass's thread) The model run on the processor for *job*: below normal priority and on `LATER_THREADS`
         of its threads (`_omp_threads`), the window scaled to `LATER_PART_PX` at the most and its fill scaled back
-        (`scaled_part`, as `_fill`). Under the model's lock, which no page waits for with *later* (the pages' erases
-        never run it). A model that cannot run ends the pass for the session (`later_failed`): the pages keep their
-        first fills."""
+        (`scaled_part`, as `_fill`), a layer of the network at a time with *job*'s pause between them
+        (`_Forward.between`). Under the model's lock, which no page waits for with *later* (the pages' erases never
+        run it; `release` never waits for it). A model that cannot run ends the pass for the session
+        (`later_failed`): the pages keep their first fills. A run given up leaves *job* done with no fill."""
         try:
             lower_priority()
             _omp_threads(LATER_THREADS)
@@ -2540,7 +2582,7 @@ class ArtEraser:
                 if self.failed or self.later_failed:
                     return
                 small, small_hole = scaled_part(part, hole, LATER_PART_PX)
-                filled, why = self._try("cpu", small, small_hole)
+                filled, why = self._try("cpu", small, small_hole, job.between)
                 if filled is None:
                     LOG.warning("inpainting failed in the pass after the page (%s): first fills from now on", why)
                     self.later_failed = why or "failed"
@@ -2553,6 +2595,9 @@ class ArtEraser:
                 if self._release_asked:
                     self._release_asked = False
                     self._drop("cpu")
+        except _GivenUp:
+            job.why = GIVEN_UP
+            analysis.count("refine.given_up")
         except Exception as e:  # noqa: BLE001 - the region keeps its first fill
             job.why = type(e).__name__
         finally:
