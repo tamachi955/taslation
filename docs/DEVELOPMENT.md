@@ -1463,16 +1463,21 @@ rows' languages.
   between it and you and the four steps of a page turned; TASlation taken apart into its layers - read, erase,
   translate, letter -, each doing its work again as it is named; then the speed in real time), a run of feature beats
   in the order of the README's Features list (what it does not do, easy region editing, rich translation editing,
-  and more; with `--with background=REC` the background beat first), and an end card of facts (the name, the version
-  from the code, the README's idea and Free lines, the address). Its pictures come from three recorders, each a run of
-  `tools/intro_video.py`'s `record` with a plan of its own (the stand-in on monitor 2, sharp from the start, its
-  window picked by its token - never the chooser -, the engine TASlation starts, the intro tool's guard, foreground
-  guard and checked screen copies; the tool's pointer is its own drawing, its clicks and drags are posted to
-  TASlation's own windows): `record --out SPEED.zip` turns one screen in Reader mode and times it as the README's
+  and more; with `--with background=REC` the background beat first, and before everything, where the opening's
+  assets hold lettering on the drawing, the erase close: a cut round that lettering, large, as the viewer shows it,
+  erased with the drawing filled in by LaMa, and lettered, one after another), and an end card of facts (the name,
+  the version from the code, the README's idea and Free lines, the address). Its pictures come from three recorders,
+  each a run of `tools/intro_video.py`'s `record` with a plan of its own (the stand-in on monitor 2, sharp from the
+  start, its window picked by its token - never the chooser -, the engine TASlation starts, the intro tool's guard,
+  foreground guard and checked screen copies; the tool's pointer is its own drawing, its clicks and drags are posted
+  to TASlation's own windows): `record --out SPEED.zip` turns one screen in Reader mode and times it as the README's
   figures are (standin_e2e's turn rows, from the stand-in's sharp frame), with the GPU the computer reports;
-  `opening-record --out ASSETS.zip` keeps the stand-in's own picture and the see-through layer before a turn and as the
-  page turned to fills in, and that page's capture, regions, lines, lettered and erased page in an assets file (the
-  recording made on the way deleted); `features-record --out FEATURES.zip` acts the feature scenes editing (a box
+  `opening-record --out ASSETS.zip` keeps the stand-in's own picture and the see-through layer before a turn and as
+  the page turned to fills in, and that page's capture, regions (each with whether the render judges it lettering on
+  the drawing, `artwork.on_art`: the erase close is cut round those; an assets file from before 2.2.1 says nothing of
+  it and makes no erase close), lines, lettered and erased page in an assets file (the recording made on the way
+  deleted; `--series 1 --first 1` turns to the sample's title page, lettering across the drawing, which the 2.2.1
+  video shows); `features-record --out FEATURES.zip` acts the feature scenes editing (a box
   dragged off its bubble and back onto it, one resized, one dropped and drawn again; one rewritten, one given bold,
   italic and a font; a name put in the series sheet; a word found and replaced; Reader mode checked; the original
   under the pointer) - a needed scene that fails ends it, an optional one (add, sheet, find and replace) is noted and

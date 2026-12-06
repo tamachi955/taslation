@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import struct
 import sys
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -534,7 +535,7 @@ def documents() -> dict[str, str]:
 def every_said():
     yield from pv.SAID.items()
     yield from ((f"layer {name}", said) for name, said in pv.LAYERS)
-    for f in (*pv.FEATURES, *pv.OPTIONAL_FEATURES):
+    for f in (pv.ERASE_BEAT, *pv.FEATURES, *pv.OPTIONAL_FEATURES):
         yield f"{f.id} headline", f.headline
         if f.sub is not None:
             yield f"{f.id} sub", f.sub
@@ -791,8 +792,22 @@ def test_the_opening_assets_go_into_a_file_and_back(tmp_path):
     assert back.found == [tuple(round(v, 1) for v in b) for b in assets.found]
     for name in ("screenshot", "erased", "lines", "lettered"):  # (the layers kept without a loss)
         assert np.array_equal(np.asarray(getattr(back, name)), np.asarray(getattr(assets, name).convert("RGB")))
+    assert back.art == assets.art == [True, True, False, False, False]  # (which regions lie on the drawing)
     with pytest.raises(ValueError):
         pv.OpeningAssets(**{**back.__dict__, "window_after": back.window_after[:1]}).check()
+    with pytest.raises(ValueError, match="judgement"):
+        pv.OpeningAssets(**{**back.__dict__, "art": [True]}).check()
+    # a file recorded before 2.2.1 says nothing of the drawing: it is read, its regions unjudged
+    old = tmp_path / "old.zip"
+    with zipfile.ZipFile(tmp_path / "assets.zip") as z, zipfile.ZipFile(old, "w") as out:
+        for name in z.namelist():
+            data = z.read(name)
+            if name == "meta.json":
+                meta = json.loads(data)
+                del meta["art"]
+                data = json.dumps(meta).encode("utf-8")
+            out.writestr(name, data)
+    assert pv.load_opening_assets(old).art == []
 
 
 # ---------------------------------------------------------------------------------------------------- the speed
@@ -922,6 +937,18 @@ def behind_run():
     behind.close()
 
 
+@pytest.fixture(scope="module")
+def erase_run():
+    """The run as the video has it: the erase beat first (from the made-up opening's assets), then the background
+    beat and the others."""
+    clips = pv.sample_feature_sources()
+    behind = pv.sample_behind_source()
+    yield pv.FeatureRun(pv.features_of(["background"], erase=True), clips, extra={"background": behind},
+                        erase=pv.sample_opening_assets())
+    clips.close()
+    behind.close()
+
+
 def test_the_beats_follow_the_order_of_the_readmes_features_list():
     listed = pv.readme_features((ROOT / pv.README).read_text(encoding="utf-8"))
     assert listed[:3] == ["Real-time translation", "Laid over the viewer", "Background translation"]
@@ -933,6 +960,12 @@ def test_the_beats_follow_the_order_of_the_readmes_features_list():
     assert [f.id for f in pv.FEATURES] == ["not_done", "regions", "editing", "more"]
     assert [f.id for f in pv.features_of(["background"])] == ["background", "not_done", "regions", "editing", "more"]
     assert not any(f.layout == "languages" for f in (*pv.FEATURES, *pv.OPTIONAL_FEATURES))  # (no languages beat)
+    # the erase, close: first, before the background beat (the close look of what the opening's ERASE layer shows
+    # small, from its assets), the README's entry it follows named; the others in the list's order after it
+    both = pv.features_of(["background"], erase=True)
+    assert [f.id for f in both] == ["erase", "background", "not_done", "regions", "editing", "more"]
+    assert [f.id for f in pv.features_of(erase=True)] == ["erase", "not_done", "regions", "editing", "more"]
+    assert both[0] is pv.ERASE_BEAT and pv.ERASE_BEAT.place in listed and pv.ERASE_BEAT not in pv.FEATURES
 
 
 def test_the_beats_texts():
@@ -998,8 +1031,9 @@ def test_a_cut_shows_its_moments_in_real_time_and_waits_are_cut(run):
     assert later.clock(2.5) == later.clock(9.0) == 6499.0
 
 
-def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_lit_inside_it(run, behind_run):
-    for each in (run, behind_run):
+def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_lit_inside_it(run, behind_run,
+                                                                                              erase_run):
+    for each in (run, behind_run, erase_run):
         for k, f in enumerate(each.features):
             turns = each.turns(k)
             assert len(turns) == len(f.tiles), f.id
@@ -1014,8 +1048,8 @@ def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_l
                 assert [at for _t, at in turns] == [pv.TILE_FIRST_S + pv.TILE_STAGGER_S * j for j in range(len(turns))]
 
 
-def test_the_last_half_second_of_every_beat_is_still(run, behind_run):
-    for each in (run, behind_run):
+def test_the_last_half_second_of_every_beat_is_still(run, behind_run, erase_run):
+    for each in (run, behind_run, erase_run):
         for k, f in enumerate(each.features):
             still = each.beat_image(k, f.seconds - pv.BEAT_STILL_S)
             for u in (f.seconds - pv.BEAT_STILL_S / 2, f.seconds - 1 / each.fps):
@@ -1069,7 +1103,7 @@ def credit_reference(video):
     return ref, box
 
 
-def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none(run):
+def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none(run, erase_run):
     video = pv.FeaturesVideo(None, run)
     ref, box = credit_reference(video)
     slides = {s + k for s in run.starts for k in range(int(pv.SLIDE_S * run.fps) + 1)}
@@ -1077,6 +1111,11 @@ def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none
         assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
     for i in range(len(run) + int(round(pv.END_IN_S * run.fps)) + 1, len(video), 7):
         assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - pv.O_BG).max() <= 4, i
+    # every frame of the erase beat (a page close): the credit in its place, as on every other frame of a page
+    video = pv.FeaturesVideo(None, erase_run)
+    assert erase_run.features[0].id == "erase"
+    for i in range(erase_run.lengths[0]):
+        assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
 
 
 def test_the_beats_slide_in_over_the_one_before(run):
@@ -1171,11 +1210,11 @@ def test_the_background_beats_texts_follow_the_readme_and_the_manual():
     for said in (beat.headline, beat.sub, *(t.label for t in beat.tiles), beat.tiles[2].note):
         assert said.follows and not said.own, said.text  # (the README's and the manual's own sentences)
     assert beat.place == "Background translation" and beat.before == "not_done" and beat.seconds == 5.5
-    # (the whole video: the opening of 20 s and its speed, the beats, the end card - 50 to 60 s with a turn of a
-    # spread of about 4 s to 6 s)
-    run_s = sum(f.seconds for f in pv.features_of(["background"])) + pv.FEATURES_END_S
+    # (the whole video: the opening of 20 s and its speed, the beats - the erase beat first -, the end card: 50 to 57
+    # s with a turn of a spread of about 4 s to 6 s)
+    run_s = sum(f.seconds for f in pv.features_of(["background"], erase=True)) + pv.FEATURES_END_S
     for page_s in (4.0, 6.0):
-        assert 50 <= pv.OPENING_SECONDS + pv.SPEED_LEAD_S + page_s + pv.SPEED_HOLD_S + run_s <= 60
+        assert 50 <= pv.OPENING_SECONDS + pv.SPEED_LEAD_S + page_s + pv.SPEED_HOLD_S + run_s <= 57
 
 
 def test_the_background_beat_cuts_its_moments_in_real_time_in_their_order(behind_run):
@@ -1255,6 +1294,115 @@ def test_the_features_command_puts_a_beat_of_its_own_recording_in_only_when_aske
         clips.close()
 
 
+# ---------------------------------------------------------------------------------------------------- the erase beat
+ERASE_SENTENCE = ("Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under "
+                  "lettering on the drawing, the inpainting model LaMa fills the drawing in).")
+
+
+def test_the_erase_beats_texts_follow_the_readmes_sentence_word_for_word():
+    beat = pv.ERASE_BEAT
+    assert pv.ERASE_README == ERASE_SENTENCE and ERASE_SENTENCE in documents()[pv.README]
+    assert [t.kind for t in beat.tiles] == list(pv.ERASE_STATES) == ["viewer", "erased", "lettered"]
+    assert [beat.headline.text, beat.sub.text, *(t.label.text for t in beat.tiles)] == [
+        "Lettering erased, the drawing filled in",
+        "Under lettering on the drawing, the inpainting model LaMa fills the drawing in.",
+        "The page as your viewer shows it", "The lettering erased, the drawing filled in by LaMa",
+        "The translation lettered on it"]
+    for said in (beat.headline, beat.tiles[1].label):  # (the README's sentence of the erase, whole)
+        assert [(c.doc, c.quote) for c in said.follows] == [(pv.README, ERASE_SENTENCE)] and not said.own
+    (cite,) = beat.sub.follows
+    assert cite.doc == pv.README and cite.quote in ERASE_SENTENCE and not beat.sub.own
+    assert beat.sub.text == cite.quote[0].upper() + cite.quote[1:] + "."  # (the README's own words, as a sentence)
+    for tile in (beat.tiles[0], beat.tiles[2]):  # (the tool's own short labels)
+        assert tile.label.own == pv.LABEL and not tile.label.follows
+    assert beat.place == "Accurate translation" and beat.layout == "erase" and 4.0 <= beat.seconds <= 5.0
+
+
+def test_the_erase_beat_shows_its_three_states_one_after_another_in_one_place(erase_run):
+    f = erase_run.features[0]
+    assert f is pv.ERASE_BEAT
+    at, fade = pv.ERASE_AT, pv.ERASE_FADE_S
+    held = [at[1], at[2] - (at[1] + fade), f.seconds - (at[2] + fade)]  # (each state whole before the next comes)
+    assert all(1.1 <= s <= 1.7 for s in held), held
+    assert at[2] + fade <= f.seconds - pv.BEAT_STILL_S  # (the last one whole for the beat's still end)
+    # in the slot: the page as captured, then erased, then lettered (the assets' own pictures, cut alike), each one
+    # exactly, never one going back
+    x0, y0, x1, y1 = (int(v) for v in pv.ERASE_SLOT)
+    inner = (slice(60, -8), slice(60, -8))  # (past the state's number in its corner and the frame)
+
+    def apart(u):
+        shown = np.asarray(erase_run.beat_image(0, u)).astype(np.float32)[y0:y1, x0:x1][inner]
+        return [float(np.abs(shown - cut[inner]).mean()) for cut in erase_run.erase_cuts]
+
+    for u, state in ((0.0, 0), (at[1] - 0.05, 0), (at[1] + fade + 0.05, 1), (at[2] - 0.05, 1), (at[2] + fade, 2),
+                     (f.seconds - 0.01, 2)):
+        d = apart(u)
+        assert d[state] < 0.01 and min(v for j, v in enumerate(d) if j != state) > 1.0, (u, d)
+    weights = [erase_run.erase_shown(i / erase_run.fps) for i in range(erase_run.lengths[0])]
+    assert all(sum(w) == pytest.approx(1.0) for w in weights)
+    states = [w.index(max(w)) for w in weights]
+    assert states == sorted(states) and states[0] == 0 and states[-1] == 2
+    # the three states differ where the lettering was: the erased page is the captured one but for the lettering
+    viewer, erased, lettered = erase_run.erase_cuts
+    assert float(np.abs(viewer - erased).mean()) > 1.0 and float(np.abs(erased - lettered).mean()) > 1.0
+    # each step lit at its turn, in the colour of its state; the picture's frame in the colour of the state on show
+    assert [text for text, _at in erase_run.turns(0)] == [t.label.text for t in f.tiles]
+    assert [a for _text, a in erase_run.turns(0)] == list(at)
+
+
+def test_the_erase_cut_is_close_round_the_lettering_on_the_drawing():
+    assets = pv.sample_opening_assets()
+    assert assets.art == [True, True, False, False, False]  # (the made-up page's two big lines on the sky)
+    close = pv.erase_close(assets)
+    assert close is not None and close.lettering == pv.union(*assets.found[:2])  # (both lines, side by side)
+    sw, sh = pv.ERASE_SLOT[2] - pv.ERASE_SLOT[0], pv.ERASE_SLOT[3] - pv.ERASE_SLOT[1]
+    x0, y0, x1, y1 = close.box
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(sw / sh)  # (the slot's shape) ...
+    assert sw / (x1 - x0) <= pv.MAX_ZOOM + 1e-9  # (... never larger than a copy of the screen bears)
+    lx0, ly0, lx1, ly1 = close.lettering
+    assert x0 <= lx0 and y0 <= ly0 and lx1 <= x1 and ly1 <= y1
+    assert pv.erase_close(pv.replace(assets, art=[False] * len(assets.found))) is None  # (none on the drawing)
+    assert pv.erase_close(pv.replace(assets, art=[])) is None  # (assets that say nothing of it: recorded before)
+    # a spread: the largest region on the drawing with the line under it, kept on its own page; neither the far one
+    # on the same page nor the other page's
+    spread = pv.replace(assets, screenshot=Image.new("RGB", (1000, 700)),
+                        found=[(100, 100, 300, 160), (600, 100, 900, 160), (650, 180, 850, 210), (620, 600, 640, 620)],
+                        art=[True, True, True, True])
+    close = pv.erase_close(spread)
+    assert close.lettering == (600, 100, 900, 210) and close.within == (500.0, 0.0, 1000.0, 700.0)
+    assert 500 <= close.box[0] and close.box[2] <= 1000 and close.box[1] >= 0  # (on that page)
+    with pytest.raises(SystemExit, match="lettering on the drawing"):
+        pv.FeatureRun(pv.features_of(erase=True), None, erase=pv.replace(assets, art=[]))
+    with pytest.raises(SystemExit, match="opening's assets"):
+        pv.FeatureRun(pv.features_of(erase=True), None)
+
+
+def test_the_features_command_puts_the_erase_beat_first_with_the_openings_assets(tmp_path, monkeypatch):
+    def stills(name):
+        args = pv.parse(["features", "--sample", "--out", str(tmp_path / "v.mp4"), "--with", "background",
+                         "--stills", str(tmp_path / name), "--stills-only"])
+        report = pv.features_command(args)
+        return report, [Path(p).name for p in report["stills"]]
+
+    report, names = stills("a")
+    beats = [n for n in names if n.startswith("beat_")]
+    assert beats[:4] == ["beat_1_erase_viewer.png", "beat_1_erase_erased.png", "beat_1_erase_lettered.png",
+                         "beat_2_background.png"]
+    assert len([n for n in names if n.startswith("opening_")]) == 6 and names[-1] == "end_card.png"
+    assert len(report["erase_cut"]) == 4 and "erase_left_out" not in report
+    # each state's still at its fullest: the three differ in the slot alone
+    x0, y0, x1, y1 = (int(v) for v in pv.ERASE_SLOT)
+    shots = [np.asarray(Image.open(tmp_path / "a" / n)).astype(int) for n in beats[:3]]
+    for a, b in zip(shots, shots[1:]):
+        assert np.abs(a[y0 + 60:y1 - 8, x0 + 60:x1 - 8] - b[y0 + 60:y1 - 8, x0 + 60:x1 - 8]).mean() > 1.0
+    # assets with no lettering on the drawing: no erase beat, and the report says why
+    made = pv.sample_opening_assets
+    monkeypatch.setattr(pv, "sample_opening_assets", lambda: pv.replace(made(), art=[]))
+    report, names = stills("b")
+    assert not any("erase" in n for n in names) and "beat_1_background.png" in names
+    assert "lettering on the drawing" in report["erase_left_out"]
+
+
 # ---------------------------------------------------------------------------------------------------- the recorders
 def a_capture(page=(100, 50, 300, 250), size=(400, 300)) -> Image.Image:
     """A copy of the stand-in's client area: its dark ground, a page on it."""
@@ -1273,9 +1421,11 @@ def test_the_openings_assets_are_made_of_what_its_program_kept():
     layers = [Image.new("RGBA", (400, 300), (k, 0, 0, 255)) for k in range(30)]
     kept = {"before": {"viewer": a_capture((120, 40, 280, 260)), "layer": Image.new("RGBA", (400, 300))},
             "after": {"viewer": viewer, "layers": layers, "lettered": viewer.copy(), "erased": viewer.copy(),
-                      "found": [(150.0, 60.0, 190.0, 120.0)], "pairs": [("作り事", "Made up")], "erased_with": "lama"}}
+                      "found": [(150.0, 60.0, 190.0, 120.0)], "pairs": [("作り事", "Made up")], "erased_with": "lama",
+                      "art": [True]}}
     assets = pv.opening_assets_of(kept)
     assets.check()
+    assert assets.art == [True] and assets.facts["on_the_drawing"] == 1  # (the render's judgement, kept)
     assert not assets.made_up and assets.screenshot.size == (200, 200) == assets.lines.size == assets.erased.size
     assert assets.found == [(50.0, 10.0, 90.0, 70.0)]  # (on the page, as the layers show it)
     assert assets.page_in_window == (100.0, 50.0, 300.0, 250.0)
@@ -1306,6 +1456,7 @@ def test_the_openings_assets_leave_out_the_rows_above_the_stand_ins_page():
     assert all(p.size == (400, 260) for p in (*assets.viewer, assets.window_before, *assets.window_after))
     assert assets.screenshot.size == (200, 200) and assets.facts["cut_above"] == 40
     assert assets.viewer[0].getpixel((5, 5)) == pv.GROUND_RGB  # (no row of the title left)
+    assert assets.art == [] and assets.facts["on_the_drawing"] == 0  # (nothing judged: no erase beat from these)
 
 
 def test_the_window_clips_ground_and_page_picture_leave_out_the_rows_above_the_page():

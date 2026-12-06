@@ -1,8 +1,9 @@
-"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: the introduction video of TASlation 2.0.0 for posts - the opening
-(the four steps of a page turned, TASlation's layers, its speed in real time), a run of feature beats, an end card -
-made from recordings of the stand-in viewer with TASlation's see-through layer and panes over it, over public sample
-pages, in English. Never part of a release; the videos and the recordings show CC BY-NC pages and are never committed
-or shipped.
+"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: the introduction video of TASlation (made for 2.0.0, the erase shown
+close since 2.2.1) for posts - the opening (the four steps of a page turned, TASlation's layers, its speed in real
+time), a run of feature beats (the first of them lettering on the drawing erased and the drawing filled in, close), an
+end card - made from recordings of the stand-in viewer with TASlation's see-through layer and panes over it, over
+public sample pages, in English. Never part of a release; the videos and the recordings show CC BY-NC pages and are
+never committed or shipped.
 
     python tools/promo_video.py record --out SPEED.zip [--turns 1]                    (the speed, Reader mode)
     python tools/promo_video.py opening-record --out ASSETS.zip                       (the opening's pictures)
@@ -51,8 +52,11 @@ its page translated, the window at rest before and after; timed as the README's 
 `tools/standin_e2e.py`'s turn rows, from the stand-in's sharp frame of the turn to the first picture of the page with
 lettering, and to the finished page), with the GPU the computer reports; the figures printed.
 **opening-record** (`opening_program`): the stand-in's own picture and the see-through layer before a turn and as the
-page turned to fills in, and that page's capture, regions, lines (in memory, drawn into a picture), lettered page and
-erased page (erased as the render erased it), into an assets file; the recording made on the way is deleted.
+page turned to fills in, and that page's capture, regions (with, for each, whether the render judges it lettering on
+the drawing, which LaMa fills in: `artwork.on_art`), lines (in memory, drawn into a picture), lettered page and erased
+page (erased as the render erased it), into an assets file; the recording made on the way is deleted. The page that
+shows the erase best is one with lettering on the drawing on the screen turned to: *--first* picks it (the stand-in
+pairs the pages from *--first* on two by two, the first of a pair on the right).
 **features-record** (`feature_program`, editing): a box put back onto its bubble (dragged off it first), one resized,
 one drawn on the empty ground (dropped first), one rewritten in the region editor, one given bold, italic and a font,
 a name of the page put in the series sheet, a word found and replaced, Reader mode checked in the left pane, the
@@ -66,9 +70,14 @@ from the turn to its lettering: `behind_plan`).
 own sink writer): the opening (*--assets*, *--speed*), the run of feature beats (`FEATURES`: data, in the order of
 the README's Features list, each beat a picture composed for the frame from close cuts of the recorded window,
 arrows, labels and rings, or a drawing; *--with background=REC* puts the background beat first), and an end card of
-facts (the name, the version from the code, the README's idea, its Free line, the address). Each cut runs in real
-time; the waits between its moments are cut, never shown faster. *--stills* writes a frame of each beat at its
-fullest and one of the end card, *--turn-stills* the frames where texts take their turns, *--parts* a preview of some
+facts (the name, the version from the code, the README's idea, its Free line, the address). Before them all, where
+the opening's assets hold lettering on the drawing, the erase beat (`ERASE_BEAT`, the README's sentence of the
+erase): a cut close round that lettering (`erase_close`) in the assets' own pictures, in three states one after
+another in one place - the page as the viewer shows it, the lettering erased with the drawing filled in by LaMa, the
+translation lettered on it - each with its step at the right (assets that hold none, or say nothing of it, leave the
+beat out, and the report says so). Each cut runs in real time; the waits between its moments are cut, never shown
+faster. *--stills* writes frames of the opening's parts, a frame of each beat at its fullest (of the erase beat, each
+state) and one of the end card, *--turn-stills* the frames where texts take their turns, *--parts* a preview of some
 parts; *--sample* draws made-up pictures (no window, no model, no manga page). The recordings are deleted once the
 video is written (*--keep-recording* keeps them).
 
@@ -2670,7 +2679,9 @@ class OpeningAssets:
     came - its lettering gone with the page before, then the new page lettered bubble by bubble, in that order, the
     last one finished); where the page is in those pictures (*page_in_window*, pixels); the layers' pictures, all of one
     size - the page as captured (*screenshot*), erased (*erased*), some of its lines and their translations (*lines*),
-    lettered (*lettered*) - and the text regions found on it (*found*, in the layers' pixels)."""
+    lettered (*lettered*) - and the text regions found on it (*found*, in the layers' pixels), with, for each, whether
+    the render judged it lettering on the drawing, which LaMa fills in (*art*: `artwork.on_art`; empty in an assets
+    file recorded before 2.2.1, where `erase_close` judges by the pictures)."""
 
     viewer: list[Image.Image]
     window_before: Image.Image
@@ -2683,8 +2694,11 @@ class OpeningAssets:
     found: list[tuple[float, float, float, float]]
     made_up: bool = True
     facts: dict[str, Any] = field(default_factory=dict)
+    art: list[bool] = field(default_factory=list)
 
     def check(self) -> None:
+        if self.art and len(self.art) != len(self.found):
+            raise ValueError("a judgement of the drawing for each region found, or none")
         if len(self.viewer) != 2:
             raise ValueError("the viewer's window before the turn and after it")
         if len(self.window_after) < 2:
@@ -2727,7 +2741,7 @@ def save_opening_assets(assets: OpeningAssets, path: Path) -> Path:
         meta = {"opening_format": OPENING_FORMAT, "made_up": bool(assets.made_up),
                 "page_in_window": [round(float(v), 2) for v in assets.page_in_window],
                 "found": [[round(float(v), 1) for v in b] for b in assets.found],
-                "window_after": len(assets.window_after), "facts": assets.facts}
+                "art": [bool(a) for a in assets.art], "window_after": len(assets.window_after), "facts": assets.facts}
         z.writestr("meta.json", json.dumps(meta, indent=0, default=str))
     return path
 
@@ -2754,7 +2768,8 @@ def load_opening_assets(path: Path) -> OpeningAssets:
                            screenshot=got["layers/screenshot"], erased=got["layers/erased"], lines=got["layers/lines"],
                            lettered=got["layers/lettered"],
                            found=[tuple(b) for b in meta["found"]],  # type: ignore[misc]
-                           made_up=bool(meta.get("made_up")), facts=dict(meta.get("facts") or {}))
+                           made_up=bool(meta.get("made_up")), facts=dict(meta.get("facts") or {}),
+                           art=[bool(a) for a in meta.get("art") or []])
     assets.check()
     return assets
 
@@ -2904,7 +2919,8 @@ def sample_opening_assets() -> OpeningAssets:
     return OpeningAssets(viewer=[capture_a, capture_b], window_before=window_before, window_after=window_after,
                          page_in_window=tuple(float(v) for v in crop_i),  # type: ignore[arg-type]
                          screenshot=screenshot, erased=erased, lines=lines, lettered=lettered, found=found,
-                         made_up=True, facts={"made_up": True})
+                         made_up=True, facts={"made_up": True},
+                         art=[n < 2 for n in range(len(found))])  # (the two big lines lie on the drawing)
 
 
 # the frames
@@ -4015,10 +4031,39 @@ OPTIONAL_FEATURES: tuple[Feature, ...] = (
 )
 BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
 
+# The erase, close: the run's first beat whenever the video has the opening's assets (`features --assets`, or
+# `--sample`) and they hold lettering on the drawing - what the opening's ERASE layer shows small, large enough to
+# see the drawing go on where the lettering was. Its pictures are the assets' own (the page as TASlation captured it,
+# the page erased as the render erased it, the page lettered): one cut of them close round the lettering on the
+# drawing (`erase_close`: the render's own judgement, `OpeningAssets.art`), shown in three states one after another
+# in one place - the page as the viewer shows it, erased with the drawing filled in, the translation lettered on it -
+# each coming in over the one before at its turn (ERASE_AT), when its step at the right is lit.
+ERASE_README = ("Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under "
+                "lettering on the drawing, the inpainting model LaMa fills the drawing in).")
+ERASE_BEAT = Feature(
+    "erase", Said("Lettering erased, the drawing filled in", follows=cites(README, ERASE_README)),
+    "Accurate translation", "erase", seconds=4.6,
+    sub=Said("Under lettering on the drawing, the inpainting model LaMa fills the drawing in.",
+             follows=cites(README, "under lettering on the drawing, the inpainting model LaMa fills the drawing in")),
+    tiles=(Tile("viewer", Said("The page as your viewer shows it", own=LABEL)),
+           Tile("erased", Said("The lettering erased, the drawing filled in by LaMa",
+                               follows=cites(README, ERASE_README))),
+           Tile("lettered", Said("The translation lettered on it", own=LABEL))))
+ERASE_STATES = ("viewer", "erased", "lettered")  # the beat's states in the tiles' order: the assets' screenshot,
+# erased and lettered pictures
+ERASE_AT = (0.2, 1.45, 3.0)  # each state's turn (seconds into the beat): its step lit, its picture coming in over the
+# one before (the first one's on show from the beat's start)
+ERASE_FADE_S = 0.3  # ... in this long
+ERASE_SLOT = (48.0, 132.0, 812.0, 652.0)  # the close cut fills this (its box is made of its shape)
+ERASE_STEPS_GAP, ERASE_STEPS_Y = 44.0, 210.0  # the steps: this far right of the picture, from this high
+ERASE_PAD = (28.0, 0.2)  # the cut shows this many pixels and this much of the lettering's larger side round it at least
+ERASE_COLOURS = (O_SHOT, O_GREEN, O_KEY)  # the states' (the screenshot's way, the ERASE layer's, the LETTER layer's)
 
-def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = ()) -> list[Feature]:
+
+def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = (), erase: bool = False) -> list[Feature]:
     """The run's beats: `FEATURES`, with each beat of `OPTIONAL_FEATURES` that *asked* names before the one it goes
-    before (none unless asked), and without the tiles of the kinds *left_out* names."""
+    before (none unless asked), and without the tiles of the kinds *left_out* names; with *erase*, the erase beat
+    (`ERASE_BEAT`) first."""
     optional = {f.id: f for f in OPTIONAL_FEATURES}
     unknown = [a for a in asked if a not in optional]
     if unknown:
@@ -4028,9 +4073,61 @@ def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = ()) -> list
         if f.id in asked:
             at = next((k for k, g in enumerate(out) if g.id == f.before), len(out))
             out.insert(at, f)
+    if erase:
+        out.insert(0, ERASE_BEAT)
     if left_out:
         out = [replace(f, tiles=tuple(t for t in f.tiles if t.kind not in left_out)) for f in out]
     return out
+
+
+@dataclass(frozen=True)
+class EraseClose:
+    """The erase beat's cut of the assets' layers' pictures (their pixels): the box it shows (*box*, of the slot's
+    shape), the lettering on the drawing in it (*lettering*: its regions' boxes together) and the page it is kept on
+    (*within*: of a spread, the page that holds the lettering)."""
+
+    box: tuple[float, float, float, float]
+    lettering: tuple[float, float, float, float]
+    within: tuple[float, float, float, float]
+
+
+def erase_close(assets: OpeningAssets, slot: Sequence[float] = ERASE_SLOT) -> EraseClose | None:
+    """Where the erase beat cuts the assets' pictures: round the largest region the render judged lettering on the
+    drawing (`OpeningAssets.art`), with the regions on the drawing beside it on the same page (a line under a title,
+    the next column) as long as all of them fit the slot at the screen's size or larger; the cut of the *slot*'s shape
+    (layout pixels), never larger than MAX_ZOOM, kept on that page (of a spread: the half the lettering is on). None
+    where no region is on the drawing (or the assets say nothing of it: recorded before 2.2.1)."""
+    on = [tuple(float(v) for v in b) for b, art in zip(assets.found, assets.art) if art]
+    if not on:
+        return None
+    w, h = assets.screenshot.size
+    pages = ([(0.0, 0.0, w / 2, float(h)), (w / 2, 0.0, float(w), float(h))] if w > h * 1.05
+             else [(0.0, 0.0, float(w), float(h))])  # (a spread: its two pages side by side, alike)
+
+    def page_of(b: Sequence[float]) -> tuple[float, float, float, float]:
+        cx = (b[0] + b[2]) / 2
+        return next((p for p in pages if p[0] <= cx <= p[2]), pages[-1])
+
+    def area(b: Sequence[float]) -> float:
+        return (b[2] - b[0]) * (b[3] - b[1])
+
+    room = (slot[2] - slot[0], slot[3] - slot[1])
+    first = max(on, key=area)
+    within = page_of(first)
+    group: tuple[float, float, float, float] = first  # type: ignore[assignment]
+    reach = max(16.0, 0.75 * min(first[2] - first[0], first[3] - first[1]))
+    left = [b for b in on if b is not first and page_of(b) == within]
+    while True:
+        near = next((b for b in left if boxes_meet(grown(group, reach), b)), None)
+        if near is None:
+            break
+        left.remove(near)
+        both = union(group, near)
+        assert both is not None
+        if both[2] - both[0] <= room[0] and both[3] - both[1] <= room[1]:  # (still shown at least as large as seen)
+            group = both
+    box = kept_in(shaped(grown(group, *ERASE_PAD), room), within)
+    return EraseClose(box, group, within)
 
 
 def filled(text: str) -> str:
@@ -4367,11 +4464,12 @@ class FeatureRun:
     (*clips*, `WindowClips`): ``len()``, `beat_image` (a beat's frame, without the credit), `frame` (with the beat
     before sliding out under the first SLIDE_S of each, and the credit). *extra*: the recordings of the beats of
     `OPTIONAL_FEATURES` among *features*, by id (`WindowClips`); *plans*: a background beat's moments made already, by
-    id, instead of `behind_plan`'s."""
+    id, instead of `behind_plan`'s; *erase*: the opening's assets, whose pictures the erase beat (`ERASE_BEAT`) is cut
+    from."""
 
     def __init__(self, features: Sequence[Feature], clips: Any, size: tuple[int, int] = OPENING_SIZE,
                  fps: float = OPENING_FPS, extra: dict[str, Any] | None = None,
-                 plans: dict[str, BehindPlan] | None = None):
+                 plans: dict[str, BehindPlan] | None = None, erase: OpeningAssets | None = None):
         self.features = list(features)
         self.clips = clips
         self.extra = dict(extra or {})
@@ -4385,6 +4483,16 @@ class FeatureRun:
         w, h = self.size
         self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
         self.off = ((w - OPENING_SIZE[0] * self.s) / 2, (h - OPENING_SIZE[1] * self.s) / 2)
+        self.erase: EraseClose | None = None
+        self.erase_cuts: list[np.ndarray] = []  # (the three states' pictures at the slot's size, as floats to blend)
+        if any(f.layout == "erase" for f in self.features):
+            self.erase = erase_close(erase) if erase is not None else None
+            if erase is None or self.erase is None:
+                raise SystemExit("the erase beat needs the opening's assets (--assets) with lettering on the drawing")
+            px = (max(1, round((ERASE_SLOT[2] - ERASE_SLOT[0]) * self.s)),
+                  max(1, round((ERASE_SLOT[3] - ERASE_SLOT[1]) * self.s)))
+            self.erase_cuts = [np.asarray(cut_of(p, self.erase.box, px), np.float32)
+                               for p in (erase.screenshot, erase.erased, erase.lettered)]
         self.lengths = [max(1, int(round(f.seconds * self.fps))) for f in self.features]
         self.starts = [sum(self.lengths[:k]) for k in range(len(self.lengths))]
         self.count = sum(self.lengths)
@@ -4447,6 +4555,8 @@ class FeatureRun:
         if f.layout == "background":
             parts = self.behind[f.id].parts
             return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, BEHIND_PARTS)]
+        if f.layout == "erase":
+            return [(tile.label.text, at) for tile, at in zip(f.tiles, ERASE_AT)]
         return [(tile.label.text, tile_turn(cuts)) for tile, cuts in self.tiles[f.id]]
 
     # the drawn beats
@@ -4536,6 +4646,49 @@ class FeatureRun:
                 if stroke > 0:
                     d = NOT_R * math.sqrt(0.5)
                     c.line((cx - d, y - d), (cx - d + 2 * d * stroke, y - d + 2 * d * stroke), O_NO, 6)
+
+    def erase_shown(self, u: float) -> list[float]:
+        """How much of each state's picture is on show *u* seconds into the erase beat: the first one from the beat's
+        start, each next one coming in over the one before from its turn (ERASE_AT) in ERASE_FADE_S."""
+        weights = [1.0, 0.0, 0.0]
+        for i in (1, 2):
+            come = ease(ramp(u, ERASE_AT[i], ERASE_AT[i] + ERASE_FADE_S))
+            weights = [w * (1.0 - come) for w in weights]
+            weights[i] += come
+        return weights
+
+    def draw_erase(self, c: Canvas, f: Feature, u: float) -> None:
+        """The close cut round the lettering on the drawing (`erase_close`) filling ERASE_SLOT, its three states one
+        after another in that place - the page as the viewer shows it, erased with the drawing filled in, lettered -
+        its frame and number in the colour of the state on show; at the right the three steps, each lit at its turn."""
+        weights = self.erase_shown(u)
+        if max(weights) >= 0.999:
+            picture = self.erase_cuts[weights.index(max(weights))]
+        else:
+            picture = sum(cut * w for cut, w in zip(self.erase_cuts, weights))
+        put(c, Image.fromarray(np.clip(picture + 0.5, 0, 255).astype(np.uint8)), ERASE_SLOT, 1.0, exact=True)
+        x0, y0, x1, y1 = ERASE_SLOT
+        now = max(i for i, at in enumerate(ERASE_AT) if u >= at or i == 0)
+        at = ERASE_AT[now]
+        edge = turn_colour(ERASE_COLOURS[now], ERASE_COLOURS[now], u, at)
+        if now:  # (from the colour of the state before, as its picture gives way)
+            edge = mix(ERASE_COLOURS[now - 1], edge, ease(ramp(u, at, at + ERASE_FADE_S)))
+        c.round_box((x0 - 3, y0 - 3, x1 + 3, y1 + 3), 6, None, edge, lerp(2.5, 4.0, lit(u, at)) + 2.0 * pulse(u, at))
+        c.badge((x0 + 24, y0 + 24), str(now + 1), edge, 15.0)
+        # the steps: all there (dimmed) from the beat's start, each lit at its turn
+        x, y = x1 + ERASE_STEPS_GAP, ERASE_STEPS_Y
+        width = OPENING_SIZE[0] - x - 36 - 44
+        face = font(21)
+        for i, (tile, colour, turn) in enumerate(zip(f.tiles, ERASE_COLOURS, ERASE_AT)):
+            lines = wrap(tile.label.text, face, width)
+            p = pulse(u, turn)
+            if p > 0:
+                c.round_box((x - 6, y - 7, x + 44 + width + 6, y + 30 * len(lines) + 1), 9, colour, alpha=0.2 * p)
+            c.badge((x + 15, y + 14), str(i + 1), turn_colour(colour, colour, u, turn), 15.0)
+            for line in lines:
+                c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn))
+                y += 30
+            y += 26
 
     def draw_background(self, c: Canvas, f: Feature, u: float) -> None:
         """The viewer's page and the right pane beside it (a cut of the beat's own recording, `behind_plan`), at the
@@ -5109,7 +5262,17 @@ class FeaturesVideo:
 def features_problems() -> list[str]:
     """Every fixed text of the run that would not fit where it goes (none, as it should be)."""
     problems = []
-    for f in (*FEATURES, *OPTIONAL_FEATURES):
+    for f in (ERASE_BEAT, *FEATURES, *OPTIONAL_FEATURES):
+        if f.layout == "erase":
+            if [t.kind for t in f.tiles] != list(ERASE_STATES) or len(ERASE_AT) != len(ERASE_STATES):
+                problems.append(f"{f.id} has not its three states")
+            last = ERASE_AT[-1] + max(ERASE_FADE_S, FLASH_S)
+            if list(ERASE_AT) != sorted(ERASE_AT) or last > f.seconds - BEAT_STILL_S:
+                problems.append(f"{f.id}'s states do not come one after another before its still end")
+            width = OPENING_SIZE[0] - ERASE_SLOT[2] - ERASE_STEPS_GAP - 36 - 44
+            for tile in f.tiles:
+                if len(wrap(tile.label.text, font(21), width)) > 3:
+                    problems.append(f"{tile.label.text!r} takes more than three lines")
         if f.layout == "background":
             if [t.kind for t in f.tiles] != list(BEHIND_PARTS) or f.tiles[2].note is None:
                 problems.append(f"{f.id} has not its four steps and the column's name")
@@ -5151,16 +5314,27 @@ def write_features(video: FeaturesVideo, out: Path, bitrate: int = FEATURES_BITR
 
 
 def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
-    """One frame of each beat at its fullest (all its tiles at their last moment, all its bubbles up) and one of the
-    end card, as PNG files in the scratch *folder* (they show the sample pages)."""
+    """The opening's moments (`still_moments`, where the video has an opening), one frame of each beat at its fullest
+    (all its tiles at their last moment, all its bubbles up; of the erase beat, each state at its fullest, just before
+    the next one comes) and one of the end card, as PNG files in the scratch *folder* (they show the sample pages)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     out = []
+    if video.opening is not None:
+        for s in still_moments(video.opening):
+            path = folder / f"opening_{s:05.2f}s.png"
+            video.frame(min(video.n_open - 1, max(0, int(round(s * video.fps))))).save(path)
+            out.append(str(path))
     for k, f in enumerate(video.run.features):
-        i = video.n_open + video.run.starts[k] + video.run.lengths[k] - int(round(0.2 * video.fps))
-        path = folder / f"beat_{k + 1}_{f.id}.png"
-        video.frame(i).save(path)
-        out.append(str(path))
+        start = video.n_open + video.run.starts[k]
+        at = [int(round(turn * video.fps)) - 1 for turn in ERASE_AT[1:]] if f.layout == "erase" else []
+        at.append(video.run.lengths[k] - int(round(0.2 * video.fps)))
+        names = [f"beat_{k + 1}_{f.id}_{state}.png" for state in ERASE_STATES] if f.layout == "erase" else [
+            f"beat_{k + 1}_{f.id}.png"]
+        for name, i in zip(names, at):
+            path = folder / name
+            video.frame(start + i).save(path)
+            out.append(str(path))
     path = folder / "end_card.png"
     video.frame(video.count - int(round(0.6 * video.fps))).save(path)
     return out + [str(path)]
@@ -5250,12 +5424,17 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         assets = None if args.no_opening or args.assets is None else load_opening_assets(args.assets)
         speed = Recording(args.speed) if args.speed is not None and assets is not None else None
     missing = sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
-    beats = features_of(list(asked), missing)
+    erase = assets is not None and erase_close(assets) is not None  # (the erase beat: from the opening's assets)
+    beats = features_of(list(asked), missing, erase=erase)
     try:
         opening = Opening(assets, OPENING_SIZE, OPENING_FPS, speed) if assets is not None else None
-        run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra)
+        run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra, erase=assets if erase else None)
         video = FeaturesVideo(opening, run, version=code_version())
         report: dict[str, Any] = {"made_up": bool(args.sample), "tiles_left_out": missing}
+        if assets is not None and not erase:
+            report["erase_left_out"] = "the opening's assets hold no lettering on the drawing (or say nothing of it)"
+        elif erase:
+            report["erase_cut"] = [round(v, 1) for v in run.erase.box]  # type: ignore[union-attr]
         if stills is not None:
             report["stills"] = features_stills(video, stills)
         if turn_folder is not None:
@@ -6352,6 +6531,7 @@ def opening_program(kept: dict[str, Any], notes: Notes) -> Callable[[Any, Any], 
 
     def program(director: Any, run: Any) -> Iterator[Any]:
         from taslation.pipeline import erases
+        from taslation.render import artwork
 
         stage = Stage(director, run, notes)
         iv, app = stage.iv, stage.app
@@ -6392,12 +6572,12 @@ def opening_program(kept: dict[str, Any], notes: Notes) -> Callable[[Any, Any], 
         if result is None or not getattr(result, "regions", None):
             raise iv.SceneFailed("no page translated to keep")
         done = sorted(result.regions, key=lambda r: r.order)
+        found = [r for r in done if r.status in ("translated", "untranslated")]
         (ox, oy), (cx, cy) = stage.origin(), stage.copy_xy()
         dx, dy = ox - cx, oy - cy
         kept["after"] = {
             "viewer": stage.viewer_frame(), "layers": layers, "lettered": frame_crop(stage, result.image),
-            "found": [(r.text_box[0] + dx, r.text_box[1] + dy, r.text_box[2] + dx, r.text_box[3] + dy) for r in done
-                      if r.status in ("translated", "untranslated")],
+            "found": [(r.text_box[0] + dx, r.text_box[1] + dy, r.text_box[2] + dx, r.text_box[3] + dy) for r in found],
             "pairs": [(" ".join(r.source_text.split()), " ".join(r.translated_text.split())) for r in done
                       if r.status == "translated" and r.translated_text]}
         run.end("turn")
@@ -6408,6 +6588,8 @@ def opening_program(kept: dict[str, Any], notes: Notes) -> Callable[[Any, Any], 
         def work() -> None:
             try:
                 page = erased_page(app.pipeline, result.original, [r for r in result.regions if erases(r)])
+                out["art"] = [bool(erases(r) and artwork.on_art(np.asarray(result.original.convert("RGB")), r))
+                              for r in found]  # (the render's own judgement: lettering on the drawing, LaMa's)
                 out["erased"] = Image.fromarray(page)
             except Exception as e:  # noqa: BLE001 - said by its type
                 out["error"] = type(e).__name__
@@ -6418,6 +6600,7 @@ def opening_program(kept: dict[str, Any], notes: Notes) -> Callable[[Any, Any], 
         if "erased" not in out:
             raise iv.SceneFailed(f"the erase failed ({out.get('error')})")
         kept["after"]["erased"] = frame_crop(stage, out["erased"])
+        kept["after"]["art"] = out["art"]
         kept["after"]["erased_with"] = str(getattr(app.pipeline.settings, "art_erase", ""))
         run.end("erase")
         yield 0.2
@@ -6445,13 +6628,14 @@ def opening_assets_of(kept: dict[str, Any]) -> OpeningAssets:
         layers = [layers[round(i * (len(layers) - 1) / (OPENING_LAYERS - 1))] for i in range(OPENING_LAYERS)]
     layers = [cut(p) for p in layers]
     empty = Image.new("RGBA", viewer_b.size, (0, 0, 0, 0))
+    art = [bool(a) for a in after.get("art") or []]
     facts = {"regions_found": len(found), "lines": len(after["pairs"]), "window_after": len(layers) + 1,
              "page": list(page), "capture": list(viewer_b.size), "cut_above": top,
-             "erased_with": after.get("erased_with")}
+             "erased_with": after.get("erased_with"), "on_the_drawing": sum(art)}
     return OpeningAssets(viewer=[cut(before["viewer"]), viewer_b], window_before=cut(before["layer"]),
                          window_after=[empty, *layers], page_in_window=tuple(float(v) for v in page),  # type: ignore
                          screenshot=screenshot, erased=cut(after["erased"]).crop(page), lines=lines,
-                         lettered=cut(after["lettered"]).crop(page), found=found, made_up=False, facts=facts)
+                         lettered=cut(after["lettered"]).crop(page), found=found, made_up=False, facts=facts, art=art)
 
 
 def speed_program(notes: Notes, holder: dict[str, Any], turns: int = SPEED_TURNS
