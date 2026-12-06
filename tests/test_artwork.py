@@ -1219,6 +1219,22 @@ def test_the_pipeline_takes_the_page_scale_from_the_paper_or_the_capture_area():
     assert (r.unit, r.scale) == (1, 0.8)
 
 
+def test_a_capture_area_hugging_the_page_takes_the_page_scale_from_the_paper_below_the_viewer_bar():
+    """The see-through mode's capture area hugs the page's sides and may take in the viewer's bar above it: with no
+    background at its sides the paper is looked for on the whole capture, within the area - its height was taken for
+    the page's (950 px for a page of 800: the erase's measures too large)."""
+    viewer = flat(43, (1000, 1400))  # a dark viewer, its bar across the top, a page 800 px high
+    viewer[:54] = 60
+    viewer[100:900, 300:1100] = 255
+    viewer[300:340, 500:540] = 0
+    host = SimpleNamespace(settings=SimpleNamespace(margins=(300, 0, 300, 50)))  # the area: the page's sides, the bar
+    assert Pipeline.page_scale(host, viewer) == pytest.approx(800 / 1170, abs=0.01)
+    host.settings.margins = (310, 0, 310, 50)  # an area narrower than the paper: its height within the area
+    assert Pipeline.page_scale(host, viewer.copy()) == pytest.approx(800 / 1170, abs=0.01)
+    host.settings.margins = (300, 150, 300, 50)  # an area cutting into the page: no more than the area's height
+    assert Pipeline.page_scale(host, viewer.copy()) == pytest.approx(750 / 1170, abs=0.01)
+
+
 # ------------------------------------------------------------------ a ground that repeats itself
 def dot_tone(size=(500, 500), pitch=6, dot=2):
     """A screentone: dark dots every *pitch* px on white, in rows offset by half a pitch."""
@@ -1275,13 +1291,24 @@ def test_with_no_inpainting_model_lettering_on_a_tone_is_painted_over_with_the_t
     Pipeline._erase(host, quick, region("text", box), quick=True)
     Pipeline._paper_erase(paper, region("text", box))
     assert np.array_equal(quick, paper)  # an early look: the paper fill
-    for ground in (drawn(), flat(255)):
-        page, paper = white_ringed(ground.copy()), white_ringed(ground.copy())
-        q = region("text", box)
-        q.toned = True  # (what its last erase did, not this one)
-        Pipeline._erase(host, page, q)
-        Pipeline._paper_erase(paper, region("text", box))
-        assert np.array_equal(page, paper) and not q.toned
+    page, paper = white_ringed(flat(255)), white_ringed(flat(255))
+    q = region("text", box)
+    q.toned = True  # (what its last erase did, not this one)
+    Pipeline._erase(host, page, q)
+    Pipeline._paper_erase(paper, region("text", box))
+    assert np.array_equal(page, paper) and not q.toned
+    # a ground of a drawing's texture (no repeat to copy) round a layout model's bubble (a classical text block on it is
+    # judged within the light paper closed round it): its shade and grain (`artwork.fill_fine`), where the paper fill
+    # painted the glyphs' shape white on it
+    ground = drawn()
+    page, paper = white_ringed(ground.copy()), white_ringed(ground.copy())
+    q = region("bubble", box, from_model=True, tier=2)
+    Pipeline._erase(host, page, q)
+    Pipeline._paper_erase(paper, region("bubble", box, from_model=True, tier=2))
+    assert q.toned
+    inside = (slice(130, 370), slice(160, 220))
+    assert abs(float(page[inside].mean()) - float(ground[inside].mean())) < 3 < 20 < float(paper[inside].mean()
+                                                                                            - ground[inside].mean())
 
 
 def test_hatching_repeats_itself_too_and_a_drawing_does_not():
@@ -1367,6 +1394,16 @@ def test_a_tone_that_ends_at_white_paper_goes_on_through_the_hole_to_its_edge_an
     assert all((page[y:y + 6, 200:260] < 100).any() for y in range(100, 238, 6))  # its dots, every row of them
 
 
+def fine_tone(paper, ink=60):
+    """A dot tone repeating every 2.3 px (a sample page's sky at 1170 px) on the grey ground *paper* (500 x 500)."""
+    yy, xx = np.mgrid[0:2000, 0:2000].astype(np.float32) / 4
+    row = np.round(yy / 2.3)
+    across = xx - (row % 2) * 1.15
+    fine = ((across - np.round(across / 2.3) * 2.3) ** 2 + (yy - row * 2.3) ** 2 <= 0.49).astype(np.float32)
+    cover = cv2.resize(fine, (500, 500), interpolation=cv2.INTER_AREA)
+    return np.dstack([np.round(np.asarray(paper) * (1 - cover) + ink * cover).astype(np.uint8)] * 3)
+
+
 def test_a_tone_as_fine_as_the_pages_pixels_is_left_to_the_model():
     """A dot tone repeating every 2.3 px (a sample page's sky at 1170 px): what repeats further off is the beat of its
     moire, and copying each column of the hole down by it made stripes and blocks; such a tone is LaMa's. Hatching
@@ -1380,12 +1417,7 @@ def test_a_tone_as_fine_as_the_pages_pixels_is_left_to_the_model():
         for k in range(-500, 500, spacing):
             cv2.line(hatched, (k, 0), (k + 500, 500), (60, 60, 60), width)
         assert artwork.tone_shifts(hatched, column) is not None
-    yy, xx = np.mgrid[0:2000, 0:2000].astype(np.float32) / 4
-    row = np.round(yy / 2.3)
-    across = xx - (row % 2) * 1.15
-    fine = ((across - np.round(across / 2.3) * 2.3) ** 2 + (yy - row * 2.3) ** 2 <= 0.49).astype(np.float32)
-    cover = cv2.resize(fine, (500, 500), interpolation=cv2.INTER_AREA)
-    tone = np.dstack([np.round(shading(150, 235) * (1 - cover) + 60 * cover).astype(np.uint8)] * 3)
+    tone = fine_tone(shading(150, 235))
     page = white_ringed(tone.copy())
     hole = (page != tone).any(axis=2)
     before = page.copy()
@@ -1442,3 +1474,191 @@ def test_a_flat_or_smoothly_shaded_ground_is_painted_pixel_for_pixel_as_before(g
         assert artwork.fill_ground(page, hole)
         pages.append(page)
     assert np.array_equal(*pages)
+
+
+# ------------------------------------------------------------------ a tone too fine to copy, with no inpainting model
+def local_range(a):
+    """The range of each pixel's 5 x 5 neighbourhood (a grey array), on average: the grain."""
+    k = np.ones((5, 5), np.uint8)
+    return float((cv2.dilate(a, k).astype(int) - cv2.erode(a, k)).mean())
+
+
+def no_model_host():
+    return SimpleNamespace(settings=SimpleNamespace(erase_mode="fill", white_threshold=225, dark_threshold=140),
+                           art_eraser=None, _paper_erase=Pipeline._paper_erase, ERASE_REACH=Pipeline.ERASE_REACH)
+
+
+def test_with_no_inpainting_model_a_tone_too_fine_to_copy_is_painted_with_its_shade_and_grain():
+    """A dot tone every 2.3 px on a shading: the tone fill refuses it (its repeats past the pixels' own are the beats of
+    its moire), and the paper fill painted the glyphs' shape white on it. Painted with its shade and grain
+    (`artwork.fill_fine`): the shade row by row as the tone's, the grain as fine, the same pixels on every run."""
+    box = (150, 120, 230, 380)
+    tone = fine_tone(shading(185, 235), ink=150)  # (a light sky's: its dots no ink, the box's ground grey)
+    pages = []
+    for _ in range(2):
+        page = white_ringed(tone.copy())
+        r = region("bubble", box, from_model=True, tier=2)  # (the layout model's, as on the sample page)
+        Pipeline._erase(no_model_host(), page, r)
+        assert r.toned
+        pages.append(page)
+    assert np.array_equal(*pages)
+    paper = white_ringed(tone.copy())
+    Pipeline._paper_erase(paper, region("bubble", box, from_model=True, tier=2))
+    inside = (slice(130, 370), slice(160, 220))
+    off, white = np.abs(smooth(page) - smooth(tone))[inside].max(), np.abs(smooth(paper) - smooth(tone))[inside].max()
+    assert off < 4 < 30 < white  # the shade row by row, where the paper fill's white blobs were 30 levels and more off
+    grain, own = local_range(page[inside][..., 0]), local_range(tone[inside][..., 0])
+    assert 0.7 * own < grain < 1.3 * own
+
+
+def test_a_fine_tone_beside_a_white_cloud_goes_on_to_the_cloud_s_edge_and_the_cloud_stays_white():
+    """A column across the edge of a fine tone (a sky above a white cloud): above the edge the tone's shade and grain,
+    below it the cloud's white, and the edge between them carried through the hole where it runs beside it (lumpy, a
+    few pixels either way, as a cloud's: `FINE_WOBBLE`)."""
+    truth = fine_tone(np.full((500, 500), 200.0))
+    truth[250:] = 255
+    page = truth.copy()
+    hole = struck(page, (200, 100, 260, 400))
+    assert artwork.fill_fine(page, hole)
+    assert (page[262:400, 200:260] >= 245).all()  # no tone in the white
+    assert np.abs(smooth(page) - smooth(truth))[100:230, 206:254].max() < 4  # no white in the tone
+    assert local_range(page[100:230, 206:254, 0]) > 0.7 * local_range(truth[100:230, 206:254, 0])
+    edge = [int(np.argmax(page[200:262, x, 0] >= 245)) + 200 for x in range(206, 254)]
+    assert 242 <= min(edge) and max(edge) <= 258  # the edge where it was, give or take its lumps
+
+
+def test_a_dark_tone_s_dots_are_no_lines_of_the_drawing_and_a_line_across_it_is():
+    """The dots of a fine tone on a mid grey fall under `DARK` and touch: taken as lines, they walled the whole tone off
+    from the hole, and the paper fill painted it. A line drawn across the tone walls it as before."""
+    page = fine_tone(np.full((500, 500), 200.0))
+    grey = np.ascontiguousarray(page[..., 0])
+    assert (grey < artwork.DARK).mean() > 0.1
+    assert artwork._walls(grey).mean() < 0.01
+    cv2.line(grey, (0, 250), (499, 260), 20, 2)
+    walls = artwork._walls(grey)
+    assert walls[245:266].any(axis=0).all() and walls[:240].mean() < 0.01
+
+
+def test_a_line_drawing_on_white_is_no_tone_to_paint_with():
+    """The band along the lines of a drawing on white is no flat ground either; its grain was the lines' pixels, a
+    speckled patch over the white where the paper fill leaves it clean. Neither the tone fill nor this one takes it."""
+    page = flat(255)
+    for k in range(0, 500, 23):
+        cv2.ellipse(page, (250, 250), (k, k // 2 + 5), 0, 0, 360, (40, 40, 40), 1)
+    page = white_ringed(page)
+    hole = np.zeros(page.shape[:2], bool)
+    hole[120:380, 150:230] = True
+    before = page.copy()
+    assert not artwork.fill_fine(page, hole) and np.array_equal(page, before)
+
+
+def test_the_hole_s_pieces_beside_the_lettering_the_reading_found_are_the_drawing_s():
+    """A bubble's outline by the lettering box's corner, taken into the hole as lettering the box cut off: with no
+    model to draw it back, the pieces of the hole that hold none of the reading's characters stay as drawn."""
+    hole = np.zeros((300, 300), bool)
+    hole[50:200, 100:140] = True  # the lettering
+    hole[220:250, 80:110] = True  # the outline by the box's corner
+    r = region("bubble", (90, 40, 150, 240), char_boxes=[(105, 60, 135, 90), (105, 100, 135, 130)])
+    kept = artwork._lettering_pieces(hole, r)
+    assert kept[100, 120] and not kept[230, 90]
+    assert np.array_equal(artwork._lettering_pieces(hole, region("bubble", (90, 40, 150, 240))), hole)  # none read
+
+
+def test_a_hole_with_the_drawing_round_it_is_left_to_the_paper_fill():
+    """A hole whose band crosses the drawing (a figure, a bubble's outline the lettering box took in) holds some of it,
+    which the shade and grain cannot draw back: painted over, a figure's arm went under the sky and a bubble was cut
+    open. Where more than `FINE_GROUND` of the band is the drawing's lines, the fill paints nothing."""
+    page = fine_tone(np.full((500, 500), 200.0))
+    hole = np.zeros(page.shape[:2], bool)
+    hole[150:350, 200:260] = True
+    for x in range(150, 320, 7):  # the drawing's lines across the hole's band and into it
+        cv2.line(page, (x, 120), (x + 30, 380), (20, 20, 20), 2)
+    before = page.copy()
+    assert not artwork.fill_fine(page, hole) and np.array_equal(page, before)
+
+
+def test_a_hole_a_line_of_the_drawing_runs_across_is_left_to_the_paper_fill():
+    """A bubble's outline the lettering box took in runs on through the hole: painted over with the tone, the bubble
+    was cut open. One such line is enough (the band round the hole is still nearly all tone); the same hole on the
+    tone alone is painted, and so is one whose lettering strokes lie inside it, or whose glyph the reading found is
+    joined to a line running out of the hole (lettering on a hair's lines)."""
+    hole = np.zeros((500, 500), bool)
+    hole[150:350, 200:260] = True
+    page = fine_tone(np.full((500, 500), 200.0), ink=150)
+    crossed = page.copy()
+    cv2.ellipse(crossed, (230, 120), (150, 200), 0, 0, 180, (20, 20, 20), 3)  # (its lower arc through the hole)
+    before = crossed.copy()
+    assert not artwork.fill_fine(crossed, hole) and np.array_equal(crossed, before)
+    lettered = page.copy()
+    for y in range(170, 340, 30):  # strokes of lettering, inside the hole
+        cv2.line(lettered, (210, y), (250, y + 12), (20, 20, 20), 3)
+    assert artwork.fill_fine(lettered, hole)
+    assert artwork.fill_fine(page, hole)
+    joined = page.copy()
+    cv2.line(joined, (215, 200), (245, 240), (20, 20, 20), 3)  # a glyph's stroke ...
+    cv2.line(joined, (245, 240), (330, 330), (20, 20, 20), 3)  # ... joined to a line running out of the hole
+    glyphs = np.zeros(hole.shape, bool)
+    glyphs[195:245, 210:250] = True
+    before = joined.copy()
+    assert not artwork.fill_fine(before.copy(), hole)
+    assert artwork.fill_fine(joined, hole, glyphs=glyphs)
+
+
+def test_the_membrane_carries_a_plane_through_a_hole_and_never_past_the_values_round_it():
+    """A shade climbing a grey level every 2 px or so across a hole 60 x 80 px (a page's steepest shading) is carried
+    through it to within half a level; a step is never overshot."""
+    yy, xx = np.mgrid[0:120, 0:160].astype(np.float32)
+    plane = 0.6 * xx + 0.4 * yy + 10
+    known = np.ones(plane.shape, bool)
+    known[30:90, 40:120] = False
+    assert np.abs(artwork._membrane(plane, known) - plane).max() < 0.5
+    step = np.where(xx < 80, 200.0, 250.0).astype(np.float32)
+    out = artwork._membrane(step, known)
+    assert out.min() >= 200 - 1e-3 and out.max() <= 250 + 1e-3
+    rgb = np.dstack([plane, plane + 1, plane + 2])
+    assert np.abs(artwork._membrane(rgb, known) - rgb).max() < 0.5
+
+
+def test_the_grain_of_a_fine_tone_has_the_tone_s_fineness():
+    """Each pixel of the hole a tone pixel picked at random had the tone's values and no fineness: a tone of dots a
+    pixel apart became sand. The grain has the tone's own correlation between neighbours, and its values."""
+    yy, xx = np.mgrid[0:200, 0:200]
+    checker = np.where((yy + xx) % 2 == 0, 1.0, -1.0).astype(np.float32)
+    unit = np.dstack([checker] * 3)
+    taken = np.zeros(checker.shape, bool)
+    taken[60:140, 80:120] = True
+    pool = ~(cv2.dilate(taken.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+    grain = artwork._grain_like(unit, pool, taken)[60:140, 80:120, 0]
+    assert np.array_equal(grain, artwork._grain_like(unit, pool, taken)[60:140, 80:120, 0])  # the same hole, the same
+    assert set(np.unique(grain)) <= {-1.0, 1.0}
+    beside = float((grain[:, 1:] * grain[:, :-1]).mean())
+    across = float((grain[1:, 1:] * grain[:-1, :-1]).mean())
+    assert beside < -0.5 and across > 0.5  # a checker: unlike its neighbour, like the one across the corner
+
+
+def _sky_with_a_cloud():
+    """A light tone (its dots no ink) with a white cloud, and a column of white-ringed lettering running into the
+    cloud: the paper closed round the lettering is the glyphs' rings joined to the cloud."""
+    page = dots_on(np.full((600, 500), 200.0), ink=170)
+    cv2.ellipse(page, (230, 430), (80, 60), 0, 0, 360, (255, 255, 255), -1)
+    box = (200, 150, 260, 400)
+    return white_ringed(page, box), box
+
+
+def test_a_layout_model_bubble_on_a_toned_sky_whose_glyph_rings_close_on_a_cloud_is_on_the_art(monkeypatch):
+    """Judged within the paper closed round it (the rings and the cloud, white and flat), the layout model's bubble
+    went to the paper fill, which painted its whole shape white over the sky. Its box's ground is grey
+    (`artwork._grey_ground`): on the art. A classical text block stays judged within the paper (its box round a sound
+    word may hold a figure beside it, which the inpainting's hole would take); a white bubble on a tone stays off it."""
+    page, box = _sky_with_a_cloud()
+    assert artwork.closed_interior(page, box) is not None and artwork._grey_ground(page, box)
+    assert on_art(page, region("bubble", box, from_model=True, tier=2))
+    assert not on_art(page, region("text", box))
+    monkeypatch.setattr(artwork, "CLOSED_GREY", 2.0)  # (no box's ground grey: as before)
+    assert not on_art(page, region("bubble", box, from_model=True, tier=2))
+    monkeypatch.undo()
+    bubble = dots_on(np.full((600, 500), 200.0), ink=170)
+    cv2.ellipse(bubble, (230, 280), (90, 170), 0, 0, 360, (0, 0, 0), 3)
+    cv2.ellipse(bubble, (230, 280), (87, 167), 0, 0, 360, (255, 255, 255), -1)
+    white_ringed(bubble, box)
+    assert not artwork._grey_ground(bubble, box) and not on_art(bubble, region("bubble", box, from_model=True, tier=2))

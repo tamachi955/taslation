@@ -2693,13 +2693,25 @@ class Pipeline:
         """The scale of the page(s) the capture *rgb* shows, at which the erase takes its measures in px
         (`pagescale.page_scale`): the height of the paper on a viewer with a dark background (`fp.paper_box`), else
         of the capture area - a page shown whole is about as high, a spread's pages too. (Not a page unit's: a unit is
-        cropped to the ink.) The last capture's is kept for the next ask (a page's reading asks it more than once; the
-        paper is looked for in some 18 ms on a large capture)."""
+        cropped to the ink.) Where the capture area has no background at its sides - it hugs the page, as the
+        see-through mode's does (`ui.live._find_page`) - the paper is looked for on the whole capture, within the
+        area: such an area may still take in the viewer's bar above the page or its foot below, and its height was
+        then the page's: on a stand-in page 859 px high under the viewer's bar, an area 960 px high, the erase's
+        measures some 12 % too large. The last capture's is kept for the next ask (a page's reading asks it more than
+        once; the paper is looked for in some 18 ms on a large capture)."""
         margins = tuple(self.settings.margins)
         seen = _SCALE_SEEN[0]
         if seen is not None and seen[0]() is rgb and seen[1] == margins:
             return seen[2]
-        box = fp.paper_box(rgb, margins) or fp.capture_area(rgb.shape[1], rgb.shape[0], margins)
+        area = fp.capture_area(rgb.shape[1], rgb.shape[0], margins)
+        box = fp.paper_box(rgb, margins)
+        if box is None and any(margins):
+            whole = fp.paper_box(rgb)
+            if whole is not None:
+                box = (max(whole[0], area[0]), max(whole[1], area[1]), min(whole[2], area[2]),
+                       min(whole[3], area[3]))
+                box = box if box[2] > box[0] and box[3] > box[1] else None
+        box = box or area
         scale = pagescale.page_scale(box[3] - box[1])
         try:
             _SCALE_SEEN[0] = (weakref.ref(rgb), margins, scale)
@@ -3535,7 +3547,11 @@ class Pipeline:
 
     def _scan(self, image: Image.Image, skip_cached: bool, progress: ProgressFn | None,
               cancel: threading.Event | None, behind: bool, keep: Any, held_apart: bool) -> PageScan:
-        """`scan`'s reading; *held_apart*: nothing that lasts changes (`scan`'s *apart*)."""
+        """`scan`'s reading; *held_apart*: nothing that lasts changes (`scan`'s *apart*). Its regions are placed on
+        their page units at the page's scale before they are read (`_place`), as a page read live places them: the
+        OCR's views (`_shell_of`, `_ocr_view`), its judge's least size of a short bubble and its look at the art
+        (`_on_the_art`) take their measures in px at it. (They were read at the measures of a page 1170 px high, and
+        placed only when the reader came to them: a page read behind the reader could be read otherwise than live.)"""
         s = self.settings
         report = progress or (lambda _msg: None)
         timer = _Timer()
@@ -3581,6 +3597,7 @@ class Pipeline:
             for unit in units:
                 self.annotations.record_sequence(unit.fingerprint, unit.aspect)
         plans: list[tuple[fp.PageUnit, list[TextRegion], tuple[CachedPage, int] | None]] = []
+        scale = self.page_scale(rgb)  # (read at the page's measures, as `_process` reads: `_place`)
         for unit in units:
             hit = None
             if skip_cached and self.cache is not None and held_apart:
@@ -3595,6 +3612,8 @@ class Pipeline:
         for unit, unit_regions, hit in plans:
             su = ScannedUnit(index=unit.index, box=unit.box, fingerprint=unit.fingerprint, aspect=unit.aspect)
             taken = unit.index in prior_read  # (read by the read stopped before: as it read it, ordered and roomed)
+            for r in unit_regions:  # (the OCR's views, its judge's sizes, the art's look: at the page's measures)
+                _place(r, unit, scale)
             left_out = (self._ocr_regions(rgb, unit_regions, report, None, cancel, unit_box=unit.box)
                         if unit_regions and not taken else [])
             self._take_corrections(unit, unit_regions)

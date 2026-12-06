@@ -147,6 +147,32 @@ def test_stale_cached_bubbles_are_not_drawn_and_are_pruned_on_rescan(sample_page
     assert again.cached and again.dropped == 0 and len(again.kept) == len(texts)
 
 
+def test_a_page_read_behind_the_reader_is_read_at_the_page_scale_as_one_read_live(sample_page, settings, monkeypatch):
+    """`scan` (the read behind the reader) places its regions at the page's scale before reading them, as `process`
+    does: the OCR's views and judge take their measures in px at it. They were read at the measures of a page 1170 px
+    high (no scale set), and placed only when the reader came."""
+    settings.margins = (0, 0, 0, 0)
+    pipeline = Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS))
+    sample_page = sample_page.resize((sample_page.width // 2, sample_page.height // 2), Image.LANCZOS)  # 877 px
+    scale = pipeline.page_scale(np.asarray(sample_page))
+    assert 0 < scale < 1.0
+    seen: list[tuple[str, float]] = []
+    reading = pipeline._ocr_regions
+
+    def read(rgb, regions, *args, **kwargs):
+        seen.extend(("scan" if scanning else "live", r.scale) for r in regions)
+        return reading(rgb, regions, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "_ocr_regions", read)
+    scanning = True
+    scan = pipeline.scan(sample_page)
+    assert scan.units and len(scan.units[0].japanese()) >= 6
+    scanning = False
+    pipeline.process(sample_page, use_cache=False)
+    assert {how for how, _s in seen} == {"scan", "live"}
+    assert all(s == scale for _how, s in seen), seen
+
+
 def test_is_real_translation():
     from taslation.pipeline import is_real_translation
 

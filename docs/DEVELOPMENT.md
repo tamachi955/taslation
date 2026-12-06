@@ -283,6 +283,10 @@ is bounded by it:
   hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it).
 * **The tone fill** looks at no window of more than `TONE_MOST_PX` (900,000 px) and tries `TONE_ROUNDS` (400) rounds of
   shifts at the most.
+* **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than
+  `TONE_MOST_PX` either, and its membranes take `MEMBRANE_ROUNDS` (24) rounds a level. On the sample set's 469 page runs
+  erased with no model (the three scales and the recorded frames, 3,498 regions) it was asked 112 times, painted 21
+  regions and took 3.2 s in all (some 29 ms an ask); the whole erase took 44.3 s against 46.7 s before it.
 * **Large unsure lettering on a colour picture** is left as drawn (`Pipeline._big_unsure`): a region not in a bubble,
   read with a confidence under 0.8, its characters 2.5 times the body lettering or more (the smallest of the page's
   usual size, the book's median and a thirtieth of the page's height), on a colour picture (a ring round it with 35 %
@@ -1488,7 +1492,10 @@ rows' languages.
   large ones.
   Looked at and left: series 1 page 1, turned back to with `--back` (its large lines on a toned sky: the one judged
   on the drawing erased as a striped block with a white one under it, the other as grey ghosts of its glyphs - a
-  smear the close would show large), page 2 (its large lines on white sky: no lettering on the drawing, so no erase
+  smear the close would show large; mended since: the tone fill measures the tone's repeats on its pattern, the
+  layout model's lettering whose box's ground is grey is judged on the drawing although the white rings of its glyphs
+  close on a cloud, `artwork._grey_ground`, and the page is measured at its own height under the stand-in's bar,
+  `Pipeline.page_scale`), page 2 (its large lines on white sky: no lettering on the drawing, so no erase
   close) and page 3 (its lettering not found), series 2 page 20 (bubbles only), series 3 pages 14, 43 and 47 (sound
   words in or beside the cut, or on the page beside it); `features-record --out FEATURES.zip`
   acts the feature scenes editing (a box

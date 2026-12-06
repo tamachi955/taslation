@@ -121,6 +121,14 @@ CLOSED_WIDE = 10.0  # ... and, where the paper runs out of that, this (two bubbl
 CLOSED_SHARE = 0.9  # ... which holds this share of the light pixels in the box ...
 CLOSED_PAPER = 0.03  # ... and of the box's area at least this much paper clear of the ink (`closed_interior`; the
 #                      white rings of outlined lettering closed on the made-up layouts' tones and gradients had none)
+CLOSED_GREY = 0.05  # of a lettering box's ground (its pixels neither ink, `DARK`, nor within `GREY_NEAR` of it): grey
+#                     (under `OUTLINE_LEVEL`) this share or more is a tone's, a shading's, the drawing's - the paper
+#                     closed round the layout model's lettering is no ground of its (`_grey_ground`, judged for the
+#                     model's regions alone: `_ring_not_flat`). On the sample set a white bubble's paper had 0.018 at
+#                     the most; series 1's page 1, its large lines on a toned sky that fades into a white cloud, 0.28
+#                     to 0.33 (the bubble the layout model found round the left columns of its top panel), its lower
+#                     panel's lines on the sky and on a figure 0.22 to 0.26 and 0.06 to 0.12 ...
+GREY_NEAR = 5  # ... px (a disc, at the page's scale): the anti-aliasing round the ink, left out of that ground
 PAPER_SURE = 0.95  # ... and a rectangle whose own ground, white (`RINGED` or lighter), is this even lies on a bubble's
 THROUGH_HOLE = 0.15  # of a glyph past the reading's characters: the hole of a plain box's lettering (as
 #                      `pipeline.CHAR_GROW`); the ink joined to it (`THROUGH_LEVEL`) that runs on past ...
@@ -183,12 +191,12 @@ TONE_ROUNDS = 400  # rounds of painting from the hole's edge inwards at the most
 # steep shade 3.7 grey levels off on average before, 0.55 now), and the pattern left over, with the pattern's local
 # contrast (its RMS, blurred the same way). The repeats are measured on the pattern (`tone_shifts`), the pixels far
 # off it left out - a line of the drawing in the band (the panel's border beside a column), the ring's anti-aliasing:
-# on a toned sky beside the border, a page's lettering at the measures of 1170 px took shifts straight along the border
-# alone, and the fill copied each column of the hole down from its top, stripes. `fill_tone` paints the pattern,
-# scaled to the contrast it had where it came from, onto the shade and the contrast fitted where it goes, wherever the
-# ground's shade or contrast changes across its band (`TONE_SHADED`): a tone with a gradient, a tone that fades into a
-# white cloud, which it painted before as copies of its pixels, the shade of where they came from (the white of the
-# cloud copied up into the tone as a block).
+# on a toned sky beside the border, a page's lettering (taken as a page some 960 px high where it was 859) took shifts
+# straight along the border alone, and the fill copied each column of the hole down from its top, stripes. `fill_tone`
+# paints the pattern, scaled to the contrast it had where it came from, onto the shade and the contrast fitted where it
+# goes, wherever the ground's shade or contrast changes across its band (`TONE_SHADED`): a tone with a gradient, a tone
+# that fades into a white cloud, which it painted before as copies of its pixels, the shade of where they came from
+# (the white of the cloud copied up into the tone as a block).
 TONE_SHADE = True
 TONE_FINE = 0.7  # normalised autocorrelation: a pattern back at this nearer than TONE_LEAST is too fine to copy
 TONE_DETREND = 10  # px (a Gaussian's sigma, at the page's scale): the shade taken out before the repeats are measured
@@ -213,6 +221,37 @@ TONE_PLAIN_SHARE = 0.1  # ... and where it is this share of the band, a ground o
 # as before, pixel for pixel.
 GROUND_GRAIN = True
 GRAIN_LEAST = 2.0  # grey levels (RMS) of the band past the surface fitted to it
+# With no inpainting model (`tone_erase`, a computer without a GPU), lettering on a tone the tone fill cannot copy - a
+# tone too fine (`_too_fine`), or seen so small that it no longer repeats -, as on series 1's page 1 the sky of its
+# top panel fading into a white cloud, is painted with the tone's shade and grain (`fill_fine`) rather than left to
+# the paper fill, which painted the glyphs' shape white (a column of white blobs on the sky). The shade is the tone's
+# carried into the hole as a membrane (`_membrane`), the grain noise with the tone's own autocorrelation put in the
+# order of the tone's values (`_grain_like`), and where a flat ground lies beside the tone (the cloud) each pixel takes
+# the two in the share of the tone round it, carried into the hole the same way: the cloud's edge goes on through it.
+FINE_FILL = True
+FINE_GROUND = 0.86  # of the band round the hole at the least: tone or plain ground, not ink nor a line of the drawing
+#                    (on the sample set the regions whose hole took in a figure or a bubble's outline, which the fill
+#                    painted over, had 0.81 to 0.85; a sky, a gradient box, a bubble's tone 0.87 to 1)
+FINE_FRINGE = 3  # px (at the page's scale) round the hole left out of the ground: what is left of a white ring
+FINE_CROSS = 40  # px (an area, at the page's scale): a line of the drawing this much inside the hole and as much out,
+#                  on no glyph of the reading, is the drawing run across it (on the sample set a bubble's outline: 411
+#                  px inside, 1208 out; the lettering's strokes none out, a glyph joined to a hair's line 1290 inside,
+#                  52 out but on the glyphs, a hair's line touching the hole's edge 1 inside)
+FINE_FLAT = 5  # grey levels: a ground whose pixels, two round each, span no more is flat (paper, a cloud), else tone
+FINE_TONE = 0.3  # of the ground in the band at the least: tone in pieces wider than `FINE_WIDE` ...
+FINE_WIDE = 9  # ... px (a disc, at the page's scale): a tone's area; the band along a line of a drawing on white is not
+FINE_LINE = 4  # px (at the page's scale): a dark piece (`DARK`) this long is a line of the drawing, not a tone's dot
+FINE_INK = 70  # grey levels: ... its pixels this much darker than the lightest within `FINE_LINE` px round them ...
+FINE_DEEP = 50  # ... or darker than this (a black fill's inside): a dark tone's dots are not darker than its paper so
+FINE_PLAIN = 20  # px (at the page's scale): a plain ground (a cloud) holds a piece at least this side squared in area
+#                  - a ring's residue, a white of the drawing between its lines, do not
+FINE_EDGE = 5.0  # the tone's share carried into the hole sharpened this much round a half: the cloud's edge ...
+FINE_REACH = 2.0  # ... that share blurred at this many times the shade's sigma on the ground ...
+FINE_WOBBLE = 0.08  # ... with smooth noise of this spread added in the hole (none at its edge, all of it a blur in) ...
+FINE_WOBBLE_SIGMA = 4.0  # ... blurred at this many px (at the page's scale): the bumps of a cloud's edge
+FINE_GRAIN = 2.5  # of the tone's local contrast: its pattern's pixels further off are not given as grain (a dot of ink)
+FINE_CORR = 6  # px (at the page's scale, three at the least): the reach of the tone's autocorrelation the grain takes
+MEMBRANE_ROUNDS = 24  # rounds of the neighbours' mean at each size of the membrane's coarse-to-fine solve (`_membrane`)
 WINDOW = 512  # px: the part of the page the model sees (at least)
 # The pixels the model is run on at the most, on the GPU and on the processor: a larger part is scaled down to them
 # for the run and its fill scaled back up into the hole alone (`ArtEraser._fill`). Measured 2026-11-28 (GTX 1660
@@ -318,12 +357,14 @@ def on_art(image: np.ndarray, region: TextRegion, flat: float = FLAT_GROUND) -> 
     """Whether *region* is lettering on the page whose ground, in a ring round its box, is not one flat colour; a
     bubble the classical detectors could not close, and a rectangle of the reader's (`drawn_on_art`), are judged as
     the module's docstring says. Lettering on paper closed all round (`closed_interior`) is judged within that paper
-    (`_ring_not_flat`), and a model bubble with no shape of its own is on the art off such paper, or where the drawing
-    shows through it (`see_through`)."""
+    (`_ring_not_flat`), and a model bubble with no shape of its own is on the art off such paper, where the drawing
+    shows through it (`see_through`), or where that paper is no ground of its lettering's (`_grey_ground`: a tone, a
+    shading round the white rings of its glyphs)."""
     if region.kind in ("bubble", "dark-bubble"):
         if region.tier == 3:
-            closed = closed_interior(image, box_of(image, region), region.dark, pagescale.of(region), region.bounds)
-            return closed is None or see_through(image, region, closed)
+            box, scale = box_of(image, region), pagescale.of(region)
+            closed = closed_interior(image, box, region.dark, scale, region.bounds)
+            return closed is None or see_through(image, region, closed) or _grey_ground(image, box, region.dark, scale)
         if region.tier != 2:
             return False
     elif region.kind in MANUAL_KINDS:
@@ -402,7 +443,15 @@ def _ring_not_flat(image: np.ndarray, region: TextRegion, flat: float) -> bool:
     Lettering on paper closed all round (`closed_interior`: a bubble, whatever found it or missed it) is judged on the
     ring's part inside that paper alone: round a box that nearly fills its bubble (a tall narrow one) the ring reaches
     the outline and the ground beyond, which are no ground of the lettering's, and the inpainting it was sent to left
-    grey ghosts of the glyphs on the bubble's paper."""
+    grey ghosts of the glyphs on the bubble's paper. Not, for the layout model's regions, where the box's own ground is
+    grey (`_grey_ground`): the paper closed round its lettering is then the white rings of its glyphs joined to a white
+    of the drawing (a cloud, closed by the panel's border), set on a tone, whose ring within that paper was white and
+    flat - the paper fill painted a layout model's bubble on a toned sky white, its whole shape, over the sky and the
+    cloud. (The model's box holds its lettering; a classical text block's, round a sound word on a line drawing, may
+    hold a figure drawn beside it as well - its ground grey from the figure's lines and shading - whose strokes the
+    inpainting's hole takes in with the lettering's (`art_mask`): on the sample set a standing figure was erased with
+    the sound word at her feet, which the paper fill, erasing the block's own pieces, had left. Those stay judged
+    within the paper.)"""
     x0, y0, x1, y1 = box_of(image, as_judged(region))
     if x1 - x0 < 4 or y1 - y0 < 4:
         return False
@@ -417,7 +466,7 @@ def _ring_not_flat(image: np.ndarray, region: TextRegion, flat: float) -> bool:
     ring = np.ones(gray.shape, bool)
     ring[max(0, y0 - inn - oy0):y1 + inn - oy0, max(0, x0 - inn - ox0):x1 + inn - ox0] = False
     closed = closed_interior(image, (x0, y0, x1, y1), region.dark, scale, region.bounds)
-    if closed is not None:
+    if closed is not None and not (region.from_model and _grey_ground(image, (x0, y0, x1, y1), region.dark, scale)):
         (wx0, wy0, wx1, wy1), inside, paper = closed
         # (its paper clear of the ink: the rim of a bubble with no outline, white on black, shades off into the black
         # within it, and the ring of a small one reached it)
@@ -429,6 +478,27 @@ def _ring_not_flat(image: np.ndarray, region: TextRegion, flat: float) -> bool:
     if ground.size < 16:
         return False
     return float(np.percentile(np.abs(ground - np.median(ground)), 90)) >= flat
+
+
+def _grey_ground(image: np.ndarray, box: tuple[int, int, int, int], dark: bool = False, scale: float = 1.0) -> bool:
+    """Whether the ground of the lettering box *box* is grey: of its pixels that are neither ink (`DARK`, light ones
+    for light lettering on black) nor within `GREY_NEAR` of it (the ink's anti-aliasing), `CLOSED_GREY` or more lie
+    under the paper's level (`OUTLINE_LEVEL`) - a tone, a shading, the drawing between the glyphs. A bubble's lettering
+    lies on its paper, all of it that light but for the strokes' fringe; the paper `closed_interior` finds round
+    lettering whose glyphs have white rings, set on a tone, is those rings joined to a white of the drawing, and no
+    ground of the lettering's. Pixels at the page's *scale* (`pagescale`)."""
+    x0, y0, x1, y1 = box
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return False
+    gray = cv2.cvtColor(np.ascontiguousarray(image[y0:y1, x0:x1, :3]), cv2.COLOR_RGB2GRAY)
+    if dark:
+        gray = 255 - gray
+    ink = gray < DARK
+    ground = ~(cv2.dilate(ink.astype(np.uint8), pagescale.disc(GREY_NEAR, scale)) > 0)
+    rest = int(ground.sum())
+    if not rest:
+        return False
+    return int((ground & (gray < OUTLINE_LEVEL)).sum()) >= CLOSED_GREY * rest
 
 
 @analysis.timed("closed_interior")
@@ -1209,6 +1279,45 @@ def _blur(values: np.ndarray, sigma: float) -> np.ndarray:
     return out[..., None] if values.ndim == 3 and out.ndim == 2 else out
 
 
+_CROSS = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]], np.float32) / 4
+
+
+def _membrane(values: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """*values* (float32, a channel axis or none) with every pixel not *known* (bool) set to the smooth surface the
+    known ones hold: each the mean of its four neighbours (Laplace's equation, the edges of the picture free), solved
+    coarse to fine - the known values summed by blocks of two by two, the half-size picture solved so, and its surface
+    made twice as large, `MEMBRANE_ROUNDS` rounds of the neighbours' mean from there. A shade across a hole is carried
+    on through it as it climbs (a plane nearly stays a plane: within half a grey level for a shade that climbs a level
+    every 2 px across a hole 80 px wide) and never past the values round it: no step at the hole's edge where the
+    ground beside it fades into a cloud (the plane fitted there, `_plane`, went on darkening into the hole)."""
+    v = np.ascontiguousarray(values, np.float32)
+    if known.all() or not known.any():
+        return v
+    h, w = known.shape
+    k = known.astype(np.float32)
+    weighted = v * (k[..., None] if v.ndim == 3 else k)
+    if max(h, w) > 4:
+        h2, w2 = (h + 1) // 2, (w + 1) // 2
+        pad = ((0, 2 * h2 - h), (0, 2 * w2 - w)) + (((0, 0),) if v.ndim == 3 else ())
+        ks = np.pad(k, pad[:2]).reshape(h2, 2, w2, 2).sum(axis=(1, 3))
+        vs = np.pad(weighted, pad).reshape((h2, 2, w2, 2) + v.shape[2:]).sum(axis=(1, 3))
+        coarse_known = ks > 0
+        coarse = vs / np.maximum(ks, 1e-9)[..., None] if v.ndim == 3 else vs / np.maximum(ks, 1e-9)
+        coarse = _membrane(coarse.astype(np.float32), coarse_known)
+        start = cv2.resize(coarse, (2 * w2, 2 * h2), interpolation=cv2.INTER_LINEAR)[:h, :w]
+        start = start.reshape(v.shape)
+        rounds = MEMBRANE_ROUNDS
+    else:
+        start = np.broadcast_to(weighted.sum(axis=(0, 1)) / k.sum(), v.shape).astype(np.float32)
+        rounds = 4 * (h + w)
+    u = np.where(known[..., None] if v.ndim == 3 else known, v, start).astype(np.float32)
+    free = ~known
+    for _ in range(rounds):
+        mean = cv2.filter2D(u, -1, _CROSS, borderType=cv2.BORDER_REPLICATE).reshape(v.shape)
+        u[free] = mean[free]
+    return u
+
+
 def _shade_and_pattern(part: np.ndarray, ground: np.ndarray, taken: np.ndarray, shifts: list[tuple[int, int]],
                        scale: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     """The ground *ground* (bool) of the window *part* split for `fill_tone`, where its shade or contrast changes
@@ -1259,6 +1368,242 @@ def _shade_and_pattern(part: np.ndarray, ground: np.ndarray, taken: np.ndarray, 
             contrast[where] = c[where]
         pattern = rgb - shade
     return shade, pattern, contrast, textured
+
+
+@analysis.timed("fine_fill")
+def fill_fine(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, glyphs: np.ndarray | None = None) -> bool:
+    """Paint *hole* (bool, the page) in place with the shade and the grain of the tone round it, where the tone fill
+    cannot copy that tone (`fill_tone`: too fine, `_too_fine`, or seen too small to repeat): `tone_erase`, with no
+    inpainting model. The tone's shade is its blur on the tone alone, carried into the hole as a membrane
+    (`_shade_over`, `_membrane`), and its pattern (the tone less its shade, at the contrast of one: the contrast its
+    RMS, carried in the same way and held to the band's upper quartile) is put back on it as a grain with the tone's
+    own fineness and values (`_grain_like`: seeded by the hole, the same hole the same grain). Where a plain ground
+    lies beside the tone (a white cloud, `_fine_grounds`) it has a shade of its own, and each pixel of the hole takes
+    the two in the share of the tone round it (`_tone_share`): the cloud's edge goes on through the hole as a soft,
+    lumpy line, the cloud stays white and the tone toned. The hole is taken as `fill_tone` takes it (`TONE_GROW`
+    wider, with what it encloses). Whether it was painted (nothing is painted otherwise: too large a window,
+    `TONE_MOST_PX`, or no tone to paint with or a drawing round the hole or run across it, `_fine_grounds`; *glyphs*,
+    the page's glyph boxes of the reading, `_glyphs`, or None, tell the lettering's strokes from the drawing's
+    lines)."""
+    grown = cv2.dilate(hole.astype(np.uint8), np.ones((2 * TONE_GROW + 1,) * 2, np.uint8)) > 0
+    ys, xs = np.nonzero(grown)
+    if not xs.size:
+        return False
+    h, w = grown.shape
+    pad = pagescale.px(TONE_BAND, scale)
+    x0, y0 = max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad)
+    x1, y1 = min(w, int(xs.max()) + 1 + pad), min(h, int(ys.max()) + 1 + pad)
+    if (x1 - x0) * (y1 - y0) > TONE_MOST_PX:
+        analysis.count("fine_fill.too_large")
+        return False
+    part = image[y0:y1, x0:x1]
+    taken = _closed(grown[y0:y1, x0:x1])
+    found = _fine_grounds(part, taken, scale, None if glyphs is None else glyphs[y0:y1, x0:x1])
+    if found is None:
+        return False
+    tone, plain, band, rim = found
+    rgb = part[..., :3].astype(np.float32)
+    sigma = max(1.5 * min(1.0, scale), 2.0 * TONE_SHADE_SIGMA)  # (the tone's repeat taken as two pixels: too fine)
+    shade = _shade_over(rgb, tone, sigma)
+    pattern = rgb - shade
+    # the contrast and the grain taken off the tone's edges (beside the cloud, a line: its shade's step is no grain),
+    # the contrast held to the band's upper quartile (what is left of a line's blur made a rougher patch)
+    core = cv2.erode(tone.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    core = core if (core & band).any() else tone
+    contrast = np.sqrt(np.maximum(_shade_over((pattern ** 2).mean(axis=2), core, 2 * sigma), 0.0))
+    contrast = np.minimum(contrast, float(np.percentile(contrast[band & core], 75)))
+    unit = pattern / np.maximum(contrast, 1.0)[..., None]
+    pool = core & (np.abs(unit).max(axis=2) < FINE_GRAIN)
+    if not pool.any():
+        pool = core
+    filled = shade + _grain_like(unit, pool, taken, scale, sigma) * contrast[..., None]
+    if plain.any():
+        share = _tone_share(tone | (rim & ~plain), plain, taken, sigma, scale)[..., None]
+        filled = share * filled + (1.0 - share) * _shade_over(rgb, plain, sigma)
+    part[taken] = np.clip(np.round(filled[taken]), 0, 255).astype(np.uint8)
+    return True
+
+
+def _tone_share(tone: np.ndarray, plain: np.ndarray, taken: np.ndarray, sigma: float, scale: float = 1.0
+                ) -> np.ndarray:
+    """The tone's share of each pixel of `fill_fine`'s window where a plain ground (*plain*, bool) lies beside the tone
+    (*tone*) round the hole *taken* (float32, 0 to 1): the tone's edge carried through the hole. Each pixel of either
+    ground holds its own share (a thin strip of tone between the hole and a panel's border held none, and the cloud
+    below reached up along the border as a white notch), blurred at `FINE_REACH` times the shade's *sigma*, carried
+    into the hole as a membrane (`_shade_over`) and sharpened round a half (`FINE_EDGE`): the softness the membrane
+    gives it kept (the share's edge made a pixel or two wide all along was a hard, smooth curve through a fluffy cloud,
+    plainly cut). A cloud's edge is lumpy: smooth noise (`FINE_WOBBLE`, `FINE_WOBBLE_SIGMA`; none at the hole's own
+    edge, all of it a blur in) is added to the share before it is sharpened. (How rough the edge round the hole is
+    was no measure to go by: the band holds a few pixels of it, and a straight edge measured as rough as a cloud's.)"""
+    share = _shade_over(tone.astype(np.float32), tone | plain, FINE_REACH * sigma, 0.0)
+    if FINE_WOBBLE:
+        reach = FINE_WOBBLE_SIGMA * max(scale, 0.5)
+        noise = _blur(np.random.default_rng(_seed(taken) + 1).standard_normal(taken.shape).astype(np.float32), reach)
+        depth = cv2.distanceTransform(taken.astype(np.uint8), cv2.DIST_L2, 3)
+        share = share + FINE_WOBBLE * noise / max(float(noise.std()), 1e-6) * np.clip(depth / reach, 0.0, 1.0)
+    return np.clip((share - 0.5) * FINE_EDGE + 0.5, 0.0, 1.0).astype(np.float32)
+
+
+def _grain_like(unit: np.ndarray, pool: np.ndarray, taken: np.ndarray, scale: float = 1.0,
+                shade_sigma: float = 2.0) -> np.ndarray:
+    """A grain for the hole *taken* (bool) of a window like the tone's pattern *unit* (float32 RGB, at the contrast of
+    one) on its pixels *pool* (bool), seeded by the hole (the same hole, the same grain): noise with the pattern's own
+    autocorrelation (measured on the pool alone, within `FINE_CORR` px, tapered: its spectrum's amplitudes with phases
+    at random), less its blur at twice *shade_sigma* (the shade's, which the grain is laid on), its values then put in
+    the pool's order - each pixel of the hole takes the pool's pixel of the same rank, its colours too. A pool pixel
+    picked at random for each pixel of the hole had the pattern's values but not its fineness: a tone of dots a pixel
+    apart became a coarser sand, seen at three times. (float32 RGB, the window's size, the hole's pixels alone set.)"""
+    h, w = taken.shape
+    grain = np.zeros(unit.shape, np.float32)
+    ty, tx = np.nonzero(taken)
+    py, px_ = np.nonzero(pool)
+    if not ty.size or not py.size:
+        return grain
+    rng = np.random.default_rng(_seed(taken))
+    reach = min(pagescale.px(FINE_CORR, scale, 3), (min(h, w) - 1) // 2)
+    z = unit.mean(axis=2).astype(np.float64)
+    z = (z - float(z[pool].mean())) * pool
+    size = (h + 2 * reach, w + 2 * reach)
+    fz, fm = np.fft.rfft2(z, size), np.fft.rfft2(pool.astype(np.float64), size)
+    cross = np.fft.irfft2(np.conj(fz) * fz, size)
+    count = np.fft.irfft2(np.conj(fm) * fm, size)
+    lags = np.arange(-reach, reach + 1)
+    ly, lx = np.meshgrid(lags, lags, indexing="ij")
+    seen = count[ly % size[0], lx % size[1]]
+    corr = np.where(seen > 0.5, cross[ly % size[0], lx % size[1]] / np.maximum(seen, 1.0), 0.0)
+    corr = corr / max(float(corr[reach, reach]), 1e-9)
+    corr *= np.outer(1 - np.abs(lags) / (reach + 1), 1 - np.abs(lags) / (reach + 1))  # (a spectrum of no negatives)
+    kernel = np.zeros((h, w))
+    kernel[ly % h, lx % w] = corr
+    amplitude = np.sqrt(np.maximum(np.fft.rfft2(kernel).real, 0.0))
+    noise = np.fft.irfft2(np.fft.rfft2(rng.standard_normal((h, w))) * amplitude, (h, w)).astype(np.float32)
+    # (its shade taken out: the taper leaves the spectrum a little of the shade's slow changes, and the grain's own
+    # blotches showed over the shade, which is the shade fill's)
+    noise = noise - _blur(noise, 2.0 * shade_sigma)
+    rank = np.argsort(noise[ty, tx], kind="stable")
+    order = np.argsort(unit[py, px_].mean(axis=1), kind="stable")
+    pick = order[(np.arange(ty.size) * py.size) // ty.size]
+    values = unit[py[pick], px_[pick]]
+    # (on the shade, about nought: the pool leaves out a tone's darkest pixels with the ink's, and the grain lay a few
+    # grey levels lighter than the tone)
+    grain[ty[rank], tx[rank]] = values - values.mean(axis=0)
+    return grain
+
+
+def _seed(hole: np.ndarray) -> int:
+    """A seed for what is made up at random for *hole* (bool, not empty): from its size and its first pixel, so the
+    same hole gets the same grain on every run and every computer."""
+    ys, xs = np.nonzero(hole)
+    return int(ys.size) * 7919 + int(ys[0]) * 31 + int(xs[0])
+
+
+def _shade_over(values: np.ndarray, own: np.ndarray, sigma: float, full: float = TONE_SHADE_FULL) -> np.ndarray:
+    """*values* (float32, a channel axis or none) blurred over the pixels of *own* (bool) alone at *sigma* px (a
+    normalised Gaussian), that blur kept where *own* fills *full* of the disc round a pixel and carried everywhere
+    else as a membrane (`_membrane`): the shade of a ground over its window, its hole too."""
+    w = own.astype(np.float32)
+    mass = _blur(w, sigma)
+    total = _blur(values * (w[..., None] if values.ndim == 3 else w), sigma)
+    level = total / np.maximum(mass, 1e-9)[..., None] if values.ndim == 3 else total / np.maximum(mass, 1e-9)
+    known = own & (mass >= full)
+    return _membrane(level.astype(np.float32), known if known.any() else own)
+
+
+def _fine_grounds(part: np.ndarray, taken: np.ndarray, scale: float, glyphs: np.ndarray | None = None
+                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """The grounds `fill_fine` paints the hole *taken* (bool) of the window *part* with, as (the tone, the plain ground
+    beside it, the band right round the hole, the tone's rim: bool each), or None. Ground: what the hole sees - the
+    pixels not walled off from it by the drawing's lines (`_walls`, and a pixel round them: the white cells of a drawn
+    tower beside the lettering are no cloud; a tone's dark dots are no line) -, less the lines and the hole's fringe
+    (`FINE_FRINGE`: what is left of a white ring). The plain ground: the ground flat round each pixel (two pixels each
+    way within `FINE_FLAT` grey levels), the flat pieces that hold a piece at least `FINE_PLAIN` px square (a white of
+    the drawing between its lines, a ring's residue, do not); the tone: the ground not flat, the pieces of it that hold
+    an area of it (`FINE_WIDE`), as far as they lie within twice that of such an area. The rim: the pixels of the
+    hole's fringe that are no line and not flat (a ring's residue is), as near such an area - the tone right beside
+    the hole, where the ground between it and a panel's border is no wider than the fringe; the tone's share knew none
+    of it there, and the cloud below was carried up along the border as a white notch. None where a line of the
+    drawing runs into the hole from outside it (`FINE_CROSS`: a bubble's outline; a line on a glyph of the reading,
+    *glyphs*: the window's glyph boxes, bool, or None, is the lettering's), where the band (`GROUND_BAND` round the
+    hole) is less than `FINE_GROUND` ground (the drawing round it: no tone to carry on, and the hole likely holds some
+    of it, which the fill cannot draw back) or its ground less than `FINE_TONE` such tone (a white ground, a line
+    drawing on it: the paper fill's)."""
+    grey = cv2.cvtColor(np.ascontiguousarray(part[..., :3]), cv2.COLOR_RGB2GRAY)
+    walls = _walls(grey, scale)
+    inked = cv2.dilate(walls.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    fringe = cv2.dilate(taken.astype(np.uint8), pagescale.disc(2 * FINE_FRINGE + 1, scale)) > 0
+    # a line of the drawing run into the hole from outside it - `FINE_CROSS` of it inside the hole and as much outside
+    # its fringe, on no glyph the reading found (a bubble's outline the lettering box took in): painted over, the
+    # bubble was cut open. The lettering's own strokes lie inside the hole; a glyph joined to a hair's line is on one
+    deep = cv2.erode(taken.astype(np.uint8), pagescale.disc(2 * FINE_FRINGE + 1, scale)) > 0
+    n, pieces = cv2.connectedComponents(walls.astype(np.uint8), connectivity=8)
+    least = pagescale.area(FINE_CROSS, scale)
+    across = (np.bincount(pieces[deep], minlength=n) >= least) & (np.bincount(pieces[~fringe], minlength=n) >= least)
+    if glyphs is not None:
+        across &= np.bincount(pieces[glyphs], minlength=n) == 0
+    across[0] = False
+    if across.any():
+        analysis.count("fine_fill.line_across")
+        return None
+    _n, labels = cv2.connectedComponents((~inked | fringe).astype(np.uint8), connectivity=4)
+    seen = np.isin(labels, np.unique(labels[taken]))
+    ground = seen & ~inked & ~fringe
+    band = (cv2.dilate(taken.astype(np.uint8), pagescale.disc(2 * pagescale.px(GROUND_BAND, scale) + 1, 1.0)) > 0
+            ) & ~fringe
+    if int(band.sum()) < 16 or int((band & ground).sum()) < FINE_GROUND * int(band.sum()):
+        analysis.count("fine_fill.little_ground")
+        return None
+    k = np.ones((5, 5), np.uint8)
+    span = (cv2.dilate(np.where(ground, grey, 0).astype(np.uint8), k).astype(np.int16)
+            - cv2.erode(np.where(ground, grey, 255).astype(np.uint8), k))
+    flat = ground & (span <= FINE_FLAT)
+    # the tone: the ground that is not flat, as far as it holds an area of it (`FINE_WIDE`): the band along a line of a
+    # drawing on white is not flat either, and its grain was the line's pixels, a speckled patch over the white
+    tone = ground & ~flat
+    wide = cv2.morphologyEx(tone.astype(np.uint8), cv2.MORPH_OPEN, pagescale.disc(FINE_WIDE, scale)) > 0
+    if int((band & wide).sum()) < FINE_TONE * int((band & ground).sum()):
+        analysis.count("fine_fill.no_tone")
+        return None
+    # (as far as it lies near such an area: the anti-aliasing along a line of the drawing, joined to the tone, ran on
+    # into the white beside the lettering, and the grain was painted there as a speckled patch on the white)
+    by_wide = cv2.dilate(wide.astype(np.uint8), pagescale.disc(2 * FINE_WIDE + 1, scale)) > 0
+    tone = _pieces_holding(tone, wide) & by_wide
+    # the plain ground: the whole of the flat ground large flat pieces lie in - a strip of a cloud two pixels wide
+    # between a panel's border and the hole is the cloud's too (left out, the tone was carried down beside it, a seam
+    # at the hole's edge)
+    opened = cv2.morphologyEx(flat.astype(np.uint8), cv2.MORPH_OPEN, pagescale.disc(5, scale))
+    _n, pieces, stats, _ = cv2.connectedComponentsWithStats(opened, connectivity=8)
+    big = stats[:, cv2.CC_STAT_AREA] >= pagescale.area(FINE_PLAIN ** 2, scale)
+    big[0] = False
+    out = ~taken
+    near = (cv2.dilate(np.where(out, grey, 0).astype(np.uint8), k).astype(np.int16)
+            - cv2.erode(np.where(out, grey, 255).astype(np.uint8), k))
+    rim = fringe & out & ~inked & (near > FINE_FLAT) & by_wide
+    return tone, _pieces_holding(flat, big[pieces]), band, rim
+
+
+def _walls(grey: np.ndarray, scale: float = 1.0) -> np.ndarray:
+    """The lines of a drawing in *grey* (uint8) that wall a ground off from a hole, as `_fine_grounds` takes them
+    (bool): the pieces (eight-connected) at least `FINE_LINE` long of the pixels darker than `DARK` that are dark
+    against what is round them - `FINE_INK` grey levels under the lightest pixel within `FINE_LINE` px - or plain
+    black (`FINE_DEEP`). A tone's dots are seldom darker than its paper by as much, and the darkest of them lie apart:
+    taken as they were, as every pixel under `DARK`, the dots of a dark tone, or of a fine one on a mid grey, joined
+    into one piece over the whole tone, and the hole saw no ground at all."""
+    reach = 2 * pagescale.px(FINE_LINE, scale) + 1
+    lightest = cv2.dilate(grey, np.ones((reach, reach), np.uint8))
+    dark = (grey < DARK) & ((lightest.astype(np.int16) - grey >= FINE_INK) | (grey < FINE_DEEP))
+    _n, labels, stats, _ = cv2.connectedComponentsWithStats(dark.astype(np.uint8), connectivity=8)
+    line = np.maximum(stats[:, 2], stats[:, 3]) >= pagescale.px(FINE_LINE, scale)
+    line[0] = False
+    return line[labels]
+
+
+def _pieces_holding(mask: np.ndarray, seeds: np.ndarray) -> np.ndarray:
+    """The pieces of *mask* (bool, eight-connected) that hold a pixel of *seeds* (bool)."""
+    n, labels = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
+    keep = np.zeros(n, bool)
+    keep[np.unique(labels[seeds & mask])] = True
+    keep[0] = False
+    return keep[labels]
 
 
 def on_paper(image: np.ndarray, region: TextRegion) -> bool:
@@ -1491,6 +1836,32 @@ def _put_back(image: np.ndarray, kept: Kept | None, region: TextRegion | None = 
         image[y0:y1, x0:x1][lines] = pixels
 
 
+def _lettering_pieces(hole: np.ndarray, region: TextRegion) -> np.ndarray:
+    """The pieces of *hole* (bool, the page) that hold lettering the reading found (`TextRegion.char_boxes`, a pixel
+    round each); all of it where the reading gave none, or none of its pieces holds one. A piece beside them is the
+    drawing's, taken as lettering the box cut off (`art_mask`): a bubble's outline by the lettering box's corner, with
+    the white inside it for its ring; a strut of a drawn tower the ring of the last glyph touches. Painted over with
+    the tone round it, the outline was cut and the white of the page beyond it smeared into the bubble."""
+    chars = _glyphs(region, hole.shape)
+    if chars is None:
+        return hole
+    kept = _pieces_holding(hole, chars)
+    return kept if kept.any() else hole
+
+
+def _glyphs(region: TextRegion, shape: tuple[int, ...]) -> np.ndarray | None:
+    """The glyph boxes the reading found for *region* (`TextRegion.char_boxes`, a pixel round each) on a page of
+    *shape* (bool), or None where it gave none."""
+    boxes = getattr(region, "char_boxes", None) or ()
+    if not boxes:
+        return None
+    h, w = shape[:2]
+    chars = np.zeros((h, w), bool)
+    for x0, y0, x1, y1 in boxes:
+        chars[max(0, y0 - 1):min(h, y1 + 1), max(0, x0 - 1):min(w, x1 + 1)] = True
+    return chars
+
+
 def _hole(image: np.ndarray, region: TextRegion, judged: TextRegion, full: np.ndarray) -> np.ndarray:
     """The hole the art's erase fills for *region* (*full*, `art_mask` of the region as judged), taking in the model's
     text box too where the region is judged as another one (`as_judged`)."""
@@ -1505,8 +1876,12 @@ def tone_erase(image: np.ndarray, region: TextRegion, dark: bool = False) -> tup
     """The tone fill with no inpainting model (`Pipeline._erase` where LaMa is not set to run, as on a computer without
     a GPU): lettering on the art (`on_art`, not on paper: `on_paper`) whose ground round it is no flat colour or smooth
     shading (`plain_ground`) but repeats itself - a screentone's dots, a hatching, stripes - is painted over with that
-    ground (`fill_tone`), as the art eraser does (`ArtEraser.erase`), and its paper colour is returned; None, nothing
-    touched, where the tone fill does not take it: the paper fill erases it as before."""
+    ground (`fill_tone`), as the art eraser does (`ArtEraser.erase`), and its paper colour is returned; a tone the tone
+    fill cannot copy (too fine, seen too small) is painted with its shade and grain (`fill_fine`, `FINE_FILL`: the
+    paper fill painted the glyphs' shape white on it). Of the hole the inpainting would fill, the pieces that hold the
+    lettering its reading found are painted (`_lettering_pieces`): with no model to draw it back, a piece of the drawing
+    the hole took beside them stays as drawn. None, nothing touched, where neither fill takes it: the paper fill erases
+    it as before."""
     if not TONE_FILL or not on_art(image, region) or on_paper(image, region):
         return None
     judged = as_judged(region)
@@ -1514,9 +1889,13 @@ def tone_erase(image: np.ndarray, region: TextRegion, dark: bool = False) -> tup
     scale = pagescale.of(region)
     if full is None or plain_ground(image, full, scale=scale):
         return None
-    if not fill_tone(image, _hole(image, region, judged, full), scale):
+    hole = _lettering_pieces(_hole(image, region, judged, full), region)
+    if fill_tone(image, hole, scale):
+        analysis.acted(region, "tone_fill")
+    elif FINE_FILL and fill_fine(image, hole, scale, _glyphs(region, image.shape)):
+        analysis.acted(region, "fine_fill")
+    else:
         return None
-    analysis.acted(region, "tone_fill")
     return paper_colour(*ArtEraser._crop_mask(image, region), dark)
 
 
