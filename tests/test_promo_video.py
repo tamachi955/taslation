@@ -916,6 +916,15 @@ def test_the_speed_recordings_turn_is_timed_as_the_readmes_figures(tmp_path, mon
     finally:
         rec.close()
     assert pv.speed_meta(pv.Notes(), {})["turns"] == []  # (no run: nothing timed)
+    # --back: the script's one turn goes to the screen before, and that turn alone is timed
+    monkeypatch.setattr(standin_e2e, "turn_rows",
+                        lambda turns, notes, end: ([] if [t["why"] for t in turns] != ["previous"]
+                                                   else [{"first_lettered_ms": 700.0, "finished_ms": 3100.0}]))
+    back = pv.Notes()
+    back.extra.update(bubbles=[4], turned="previous")
+    meta = pv.speed_meta(back, {"director": director})
+    assert meta["turns"] == [{"k": 1, "t": 30100.0, "screen": [1, 1], "sharp_t": 30100.0}]
+    assert meta["figures"] == [{"first_ms": 700.0, "finished_ms": 3100.0, "bubbles": 4, "spread": True}]
 
 
 # ---------------------------------------------------------------------------------------------------- the feature run
@@ -1533,6 +1542,20 @@ def test_the_recorders_on_the_command_line(tmp_path):
     for bad in ("--package", "--gpu", "--label"):  # (gone with the recorder of TASlation's own window)
         with pytest.raises(SystemExit):
             pv.parse(["record", "--out", "x.zip", bad, "1"])
+    # --back: the stand-in opened one screen further on (a book left there), the one turn going back to --first's
+    # page - a series' first page, which no page comes before
+    assert not plain.back and pv.record_args(tmp_path / "r.zip", plain).standin_at == 0
+    for size, at in (("860x1000", 1), ("1500x900", 2)):  # (single pages, or spreads: the stand-in's own rule)
+        args = pv.parse(["opening-record", "--out", str(tmp_path / "o.zip"), "--back", "--first", "1",
+                         "--standin-size", size])
+        intro = pv.record_args(tmp_path / "o.zip", args)
+        assert (intro.first, intro.standin_at, intro.standin_size) == (1, at, size)
+    assert pv.turn_script(1) == ("h1", "n", "h2") and pv.turn_script(1, back=True) == ("h1", "p", "h2")
+    assert pv.turn_script(2) == ("h1", "n", "h2", "n", "h3")
+    with pytest.raises(SystemExit, match="one screen"):
+        pv.turn_script(2, back=True)
+    with pytest.raises(SystemExit, match="--back is the opening"):  # (refused before any window)
+        pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "f.zip"), "--back"]))
 
 
 def test_the_recorders_scripts_and_notes():

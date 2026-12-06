@@ -519,6 +519,23 @@ def test_a_lead_says_each_turn_of_the_script_first_and_the_driver_hands_the_wind
     assert out["following"] == {"looks": 2.0} and "following" not in off.report(app, [], 0.0, 1000.0)
 
 
+def test_the_stand_in_opens_where_the_book_was_left_with_at(tmp_path):
+    """``at=N``: the page opens on the screen holding page N of its list (its first screen there, a spread's or a
+    single page's), so that the pages before it are there to turn back to; none asked, the URL as it always was."""
+    from urllib.parse import parse_qs, urlparse
+
+    steps = sv.parse_script("h1,p,h2")
+    assert "at=" not in sv.page_url("t1234", steps, tmp_path)
+    assert parse_qs(urlparse(sv.page_url("t1234", steps, tmp_path, at=1)).query)["at"] == ["1"]
+    with pytest.raises(ValueError, match="at is"):
+        sv.page_url("t1234", steps, tmp_path, at=-1)
+    html = sv.HTML.read_text(encoding="utf-8")
+    assert 'at: Math.max(0, Math.round(num("at", 0))),' in html
+    begin = html[html.index("function begin("):]
+    begin = begin[:begin.index('drawScreen(false, "start").then(() => {\n    say("ready"')]
+    assert "index = first(Math.min(cfg.at, entries.length - 1));" in begin and "keepNear(index);" in begin
+
+
 def test_the_window_is_at_rest_only_once_the_following_of_the_turns_has_nothing_still_to_come():
     """(`Director.idle`, `Director.rested_since_resize`: a window resized for the next scenario, its new frame not
     seen yet by the following of the turns, was called at rest, and the next scenario's turn cut its page short - e's

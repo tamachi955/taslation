@@ -207,7 +207,7 @@ def page_url(token: str, steps: Sequence[Step], folder: Path, seed: int = 1, ban
              soft: tuple[int, int] = (150, 400), factor: int = 6, flash_ms: int = 800, layout: str = "auto",
              soft_first: bool | None = None, slider: int = 0, profile: str = "",
              options: dict[str, Any] | None = None, start_tab: int | None = None, held: bool = False,
-             lead: int = 0) -> str:
+             lead: int = 0, at: int = 0) -> str:
     """The stand-in page's URL: the page itself (`HTML`), its token, the page list and the control file in the
     scratch *folder*, its draws; the script in the hash. *soft_first* False (``soft_first=0`` in the query): the page
     draws every turn sharp at once and nothing after it; *slider* 1 or 2 (``slider=N``): the page slider under the
@@ -217,10 +217,13 @@ def page_url(token: str, steps: Sequence[Step], folder: Path, seed: int = 1, ban
     *start_tab* 0 or 1 (``tab=N``): the other tab on show from the start, once the control file's ``tab`` says so;
     *held* (``held=1``): the book's own window, opened at the start and waiting for the book's tab to be moved out
     into it (the script's ``z``, the control file's *out*); *lead* N ms (``lead=N``): each n and p of the script said
-    first (``ev=lead``) and made N ms later, a key's notice for the driver to hand the window. With none of them the URL
-    is what it always was."""
+    first (``ev=lead``) and made N ms later, a key's notice for the driver to hand the window; *at* N (``at=N``): the
+    page opens on the screen holding page N of its list (from 0), the pages before it there to turn back to. With none
+    of them the URL is what it always was."""
     if lead < 0:
         raise ValueError("lead is 0 or more ms")
+    if at < 0:
+        raise ValueError("at is a page of the list, from 0")
     if slider not in (0, 1, 2):
         raise ValueError("slider is 0, 1 or 2")
     if start_tab is not None and start_tab not in range(len(OTHER_TITLES)):
@@ -246,7 +249,8 @@ def page_url(token: str, steps: Sequence[Step], folder: Path, seed: int = 1, ban
                        **({"slider": slider} if slider else {}), **({"profile": profile} if profile else {}),
                        **{k: options[k] for k in PROFILE_OPTIONS if k in options},
                        **({"tab": start_tab} if start_tab is not None else {}),
-                       **({"held": 1} if held else {}), **({"lead": int(lead)} if lead else {})})
+                       **({"held": 1} if held else {}), **({"lead": int(lead)} if lead else {}),
+                       **({"at": int(at)} if at else {})})
     return file_url(HTML) + "?" + query + "#s=" + format_script(steps)
 
 

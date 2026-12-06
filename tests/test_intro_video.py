@@ -555,6 +555,12 @@ def test_the_e2e_run_places_its_stand_in_where_the_tool_looked():
     assert parsed.standin_monitor == iv.STANDIN_MONITOR and parsed.standin_size == iv.STANDIN_SIZE
     assert parsed.chooser is True and parsed.editing is True and parsed.soft_first == "off"
     assert not parsed.canned and parsed.translator_device == "" and parsed.window_cache == "auto"
+    assert parsed.standin_at == 0 and "--standin-at" not in iv.e2e_argv(iv.parse(["record", "--out", "x.zip"]),
+                                                                          Path("work"))
+    # the stand-in opened further on (to turn back to --first's page): passed on as asked
+    back = e2e.parse(iv.e2e_argv(iv.parse(["record", "--out", "x.zip", "--first", "1", "--standin-at", "1"]),
+                                 Path("work")))
+    assert (back.first, back.standin_at) == (1, 1)
 
 
 def test_its_scenario_holds_until_the_first_scene_turns_once_and_holds_to_the_end(monkeypatch):

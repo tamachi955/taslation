@@ -24,7 +24,9 @@ when the window gets the focus, a key pressed meanwhile lost; now and then a spi
 steps change nothing then): a viewer that never draws a page soft, for timing what TASlation itself takes. With
 ``lead=N`` (ms) every n and p of the script is said first (``ev=lead dir=next|previous ms=N``) and made N ms later: the
 key a reader presses, which Windows' low-level hooks show TASlation before the viewer gets it (the driver hands the
-window that key as its hooks would: ``--follow-turns keys``); nothing is pressed for it.
+window that key as its hooks would: ``--follow-turns keys``); nothing is pressed for it. With ``at=N`` it opens on the
+screen that holds page N of its list (from 0; 0, the default: the first), as a viewer opens a book where it was left:
+the pages before it are there to turn back to.
 
 Nothing is fetched from anywhere: no network, no external resource. The query names two files in a scratch folder,
 both loaded as scripts: the page list (`pages`, `standinPages({...})`: file URLs of the pictures, read where they
@@ -124,6 +126,7 @@ const cfg = {
   held: query.get("held") === "1", skip: 0,
   startTab: ["0", "1"].includes(query.get("tab")) ? Number(query.get("tab")) : null,  // the other tab from the start
   lead: Math.max(0, num("lead", 0)),  // a script's turn said so many ms before it is made (``ev=lead``: a key's notice)
+  at: Math.max(0, Math.round(num("at", 0))),  // the page of the list the window opens on (its screen): a book left there
 };
 
 // ------------------------------------------------------------------------------------------------ the profiles
@@ -1280,7 +1283,8 @@ function begin() {
     });
     return;
   }
-  keepNear(0);
+  index = first(Math.min(cfg.at, entries.length - 1));  // (``at=N``: opened where the book was left; 0: the first)
+  keepNear(index);
   drawScreen(false, "start").then(() => {
     say("ready", "w=" + view.width + " h=" + view.height + " vw=" + innerWidth + " vh=" + innerHeight + " dpr=" + dpr() +
         " count=" + entries.length + " cell=" + CELL + " x=" + CODE_X + " y=" + CODE_Y +

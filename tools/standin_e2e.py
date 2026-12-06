@@ -4948,8 +4948,11 @@ def run(args: argparse.Namespace) -> int:
     token = "t" + secrets.token_hex(5)
     lead = TURN_LEAD_MS if getattr(args, "follow_turns", "keys") == "keys" else 0  # (the key's notice: `FollowWatch`)
     report["follow_turns"] = getattr(args, "follow_turns", "keys")
+    at = max(0, int(getattr(args, "standin_at", 0) or 0))
     page = sv.page_url(token, steps, standin_dir, seed=args.seed, soft_first=soft_first, slider=args.standin_slider,
-                       profile=args.standin_profile, options=profile_options, start_tab=start_tab, lead=lead)
+                       profile=args.standin_profile, options=profile_options, start_tab=start_tab, lead=lead, at=at)
+    if at:
+        report["standin_at"] = at
 
     if start_tab is not None:
         report["standin_start_tab"] = args.standin_start_tab
@@ -6568,6 +6571,9 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--seed", type=int, default=1, help="the stand-in's draws (soft times, waits)")
     ap.add_argument("--series", type=int, default=1, help="the dataset's series, by its place in the sorted list")
     ap.add_argument("--first", type=int, default=1, help="its first page (from 1)")
+    ap.add_argument("--standin-at", type=int, default=0, metavar="N",
+                    help="the stand-in opens on the screen holding page N of its list (from 0; default 0: the first), "
+                         "as a viewer opens a book where it was left - the pages before it there to turn back to")
     ap.add_argument("--synthetic", action="store_true", help="the repository's test pages, not the dataset")
     ap.add_argument("--pages", default="", metavar="PNG[,PNG...]",
                     help="made-up pages of the developer's (`tools/make_sample_page.py --layout ...`) in place of the "

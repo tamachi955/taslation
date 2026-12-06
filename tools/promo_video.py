@@ -6613,12 +6613,12 @@ def opening_program(kept: dict[str, Any], notes: Notes) -> Callable[[Any, Any], 
             key = None if shown is None else (shown[0], tuple(shown[1]))
             if key != last_shown[0]:
                 last_shown[0] = key
-                turned = any(e.get("ev") == "draw" and e.get("why") == "next" for e in director.events[since:])
+                turned = any(e.get("ev") == "draw" and e.get("why") in TURNED for e in director.events[since:])
                 if turned:
                     layers.append(layer_now(stage))
 
         iv.release_hold(director, 1)
-        yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == "next"
+        yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") in TURNED
                                           for e in director.events[since:]), 10.0, "the stand-in's turn")
         yield from stage.wait(lambda: (note_layer(), iv.page_done(director, stage.over(), before))[1], iv.PAGE_S,
                               "the page turned to, translated")
@@ -6694,12 +6694,14 @@ def opening_assets_of(kept: dict[str, Any]) -> OpeningAssets:
                          lettered=cut(after["lettered"]).crop(page), found=found, made_up=False, facts=facts, art=art)
 
 
-def speed_program(notes: Notes, holder: dict[str, Any], turns: int = SPEED_TURNS
+def speed_program(notes: Notes, holder: dict[str, Any], turns: int = SPEED_TURNS, back: bool = False
                   ) -> Callable[[Any, Any], Iterator[Any]]:
     """The speed's turns, Reader mode, the stand-in sharp from the start: the first page translated and the window at
     rest, then *turns* turns, each let go by the scene and its page translated, the window at rest before each and
     after the last; the bubbles of each page counted once it is done (its result's translated regions: the layer's
-    patches are pieces of changed pixels, not bubbles)."""
+    patches are pieces of changed pixels, not bubbles). The turns are the next screen's, or with *back* the one
+    before (``notes.extra["turned"]``: the stand-in's why= of them, which `speed_meta` times)."""
+    way = "previous" if back else "next"
 
     def program(director: Any, run: Any) -> Iterator[Any]:
         stage = Stage(director, run, notes)
@@ -6710,7 +6712,7 @@ def speed_program(notes: Notes, holder: dict[str, Any], turns: int = SPEED_TURNS
         run.crop_top = iv.crop_of(director)
         run.on.set()
         counts: list[int] = []
-        notes.extra["bubbles"] = counts
+        notes.extra.update(bubbles=counts, turned=way)
         run.begin("speed")
         yield SPEED_REST_S
         for k in range(1, turns + 1):
@@ -6719,7 +6721,7 @@ def speed_program(notes: Notes, holder: dict[str, Any], turns: int = SPEED_TURNS
             prior = getattr(stage.app, "last_result", None)
             since = len(director.events)
             iv.release_hold(director, k)
-            yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == "next"
+            yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == way
                                               for e in director.events[since:]), 10.0, "the stand-in's turn")
             yield from stage.wait(lambda: iv.page_done(director, stage.over(), before), iv.PAGE_S,
                                   "the page turned to, translated")
@@ -6739,7 +6741,8 @@ def speed_meta(notes: Notes, holder: dict[str, Any]) -> dict[str, Any]:
     """The speed recording's pages in the recording's own format (`Recording`: ``turns``, ``displays``, ``results``),
     timed as the README's figures are: standin_e2e's turn rows (`standin_e2e.turn_rows`: from the stand-in's sharp
     frame of the turn to the first picture of the page with lettering, and to the finished page), and the computer's
-    GPU."""
+    GPU. The turns timed are the script's (``notes.extra["turned"]``: next, or previous with --back), no other.
+    """
     import standin_e2e as e2e
 
     director = holder.get("director")
@@ -6751,7 +6754,8 @@ def speed_meta(notes: Notes, holder: dict[str, Any]) -> dict[str, Any]:
     lat = [e["recv"] - e["t"] for e in events]
     offset = min(lat) if lat else 0.0
     end = now_ms()
-    turns = [t for t in e2e.turns_of(events, offset, end) if t.get("why") == "next"]
+    way = notes.extra.get("turned", "next")
+    turns = [t for t in e2e.turns_of(events, offset, end) if t.get("why") == way]
     rows = [r for r in e2e.turn_rows(turns, director.notes, end)]
     counts = list(notes.extra.get("bubbles", []))
     figures = []
@@ -6855,6 +6859,8 @@ def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) ->
     argv = ["record", "--out", str(out), "--fps", str(fps), "--standin-size", args.standin_size,
             "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
             "--first", str(args.first)]
+    if getattr(args, "back", False):
+        argv += ["--standin-at", str(back_at(args.standin_size))]
     if args.models:
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):
@@ -6869,8 +6875,9 @@ def speed_record(args: argparse.Namespace) -> int:
     out = check_scratch_path(args.out)
     notes, holder = Notes(), {}
     turns = int(args.turns)
-    script = tuple(x for k in range(1, turns + 1) for x in (f"h{k}", "n")) + (f"h{turns + 1}",)
-    plan = iv.RecordPlan(speed_program(notes, holder, turns), ("speed",), script=script, editing=False,
+    script = turn_script(turns, getattr(args, "back", False))
+    plan = iv.RecordPlan(speed_program(notes, holder, turns, getattr(args, "back", False)), ("speed",),
+                         script=script, editing=False,
                          chooser=False, title="the promotional video's speed (tools/promo_video.py)",
                          meta=lambda: {**notes.meta(), **speed_meta(notes, holder)})
     code = iv.record(record_args(out, args, args.fps), plan)
@@ -6897,7 +6904,8 @@ def opening_record(args: argparse.Namespace) -> int:
         raise SystemExit(f"{raw} is there already")
     kept: dict[str, Any] = {}
     notes = Notes()
-    plan = iv.RecordPlan(opening_program(kept, notes), ("before", "turn", "erase"), script=("h1", "n", "h2"),
+    plan = iv.RecordPlan(opening_program(kept, notes), ("before", "turn", "erase"),
+                         script=turn_script(1, getattr(args, "back", False)),
                          editing=False, chooser=False, title="the promotional video's opening (tools/promo_video.py)",
                          meta=notes.meta)
     report: dict[str, Any] = {}
@@ -6920,6 +6928,8 @@ def features_record(args: argparse.Namespace) -> int:
     """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
     background beat's (`behind_program`, Reader mode), into *args.out*."""
     iv = intro_tool()
+    if getattr(args, "back", False):
+        raise SystemExit("--back is the opening's and the speed's (one turn back to --first's page)")
     out = check_scratch_path(args.out)
     notes = Notes()
     if args.beat == "background":
@@ -6970,9 +6980,32 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--series", type=int, default=1, help="the sample dataset's series, by its place in the sorted list")
     p.add_argument("--first", type=int, default=iv.FIRST_PAGE, help="its first page (from 1)")
     p.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
+    p.add_argument("--back", action="store_true",
+                   help="the stand-in opens on the screen after --first's (a book opened where it was left) and the "
+                        "turn goes back to --first's: a series' first page, which no page comes before (record and "
+                        "opening-record, one turn)")
     p.add_argument("--beside-a-running-one", action="store_true",
                    help="record while another TASlation runs on this computer: without it the recording does not "
                         "start then (exit code 3)")
+
+
+def back_at(size: str) -> int:
+    """With --back, the page of the stand-in's list it opens on (`standin_e2e --standin-at`): the screen after the
+    first - the third page where the window shows spreads (wider than high, as the stand-in's own rule), else the
+    second."""
+    w, h = (int(v) for v in str(size).lower().split("x"))
+    return 2 if w > h else 1
+
+
+def turn_script(turns: int, back: bool = False) -> tuple[str, ...]:
+    """The stand-in's script of a recorder's turns: each held until the scene lets it go (hN), then made - the next
+    screen (n), or with *back* the one before (p; one turn only: the stand-in opened one screen further on)."""
+    if back and turns != 1:
+        raise SystemExit("--back turns one screen: back to --first's")
+    return tuple(x for k in range(1, turns + 1) for x in (f"h{k}", "p" if back else "n")) + (f"h{turns + 1}",)
+
+
+TURNED = ("next", "previous")  # a turn's draw of the stand-in's (why=), either way
 
 
 def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
