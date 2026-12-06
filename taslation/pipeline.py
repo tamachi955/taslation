@@ -2674,7 +2674,12 @@ class Pipeline:
         for old in (self.layout, self.art_eraser):  # models made for other settings: let go
             if old is not None:
                 old.release()
-        later = s.erase_mode == "fill" and artwork.later_here(s.models_dir, s.art_erase)
+        # (not with the layout model asked for: its regions are erased from the reading's character boxes, which the
+        # cache does not keep, so the page a step of the pass letters again from the cache is erased otherwise than
+        # the page shown and finds none of its owed erases - measured on series 1 page 1, 0 of 6; such a computer
+        # erases with no model on "auto", as before)
+        later = (s.erase_mode == "fill" and s.detect_model != "on"
+                 and artwork.later_here(s.models_dir, s.art_erase))
         self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later)
                            if s.erase_mode == "fill" and (later or artwork.available(s.models_dir, s.art_erase))
                            else None)
@@ -3373,7 +3378,8 @@ class Pipeline:
                     analysis.count(name, n)
             if step is not None:
                 step.pending = owed
-        if shown_key is not None and not result.error:
+        if shown_key is not None and not result.error and (step is None or step.refined or step.dropped):
+            # (a step that found none of the page's owed erases changed nothing: the page as shown stays kept)
             self.shown_pages.put(shown_key, rgb, out, all_regions, result.notes, self.last_seq)
         if fill is not None:
             fill.finish(result.image)
@@ -3477,7 +3483,9 @@ class Pipeline:
         left before it was filled keeps its owed regions in memory (`erased_regions`, `shown_pages`) and the pass goes
         on when it is shown again, as long as these still hold it. The page's budget for the model applies across its
         steps (`_refine_budget`). The page lettered by the step, None where nothing could be (no pass here, not kept
-        whole in the cache), and the step (what it filled, gave up, what is still owed)."""
+        whole in the cache) or the step changed nothing (none of the page's erases owed under the keys of its regions
+        as the cache gives them: a region whose erase hangs on what the reading found that the cache does not keep),
+        and the step (what it filled, gave up, what is still owed)."""
         step = _RefineStep(cancel)
         if not self.refines() or self.cache is None or self.foreign_cache():
             return None, step
@@ -3486,7 +3494,7 @@ class Pipeline:
             result = self.process(image, cancel=cancel, timed=False)
         finally:
             _REFINE.step = None
-        return (result if step.whole else None), step
+        return (result if step.whole and (step.refined or step.dropped) else None), step
 
     def _detect_kept(self, rgb: np.ndarray, units: Sequence[fp.PageUnit]) -> tuple[list[TextRegion], bool]:
         """`_detect` of the capture *rgb* (its page units *units*) for the window's work - a page job, the lettering

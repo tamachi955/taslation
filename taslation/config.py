@@ -282,8 +282,9 @@ class Settings:
     # the layout model first, the classical detectors adding what it missed: "auto", the default (where lettering on
     # the art is inpainted too, as `art_erase` decides for this computer: the extra regions lie on the art, and the
     # paper fill would damage it; so on a computer without a GPU, or without the two page models installed, the
-    # classical detectors alone, as before), "on" (with or without that) or "off" (the classical detectors alone, the
-    # default of earlier versions)
+    # classical detectors alone, as before), "on" (with or without that; on a computer without a GPU, art_erase "auto"
+    # then erases with no model, as before: no fill after the page, `Pipeline._build_models`) or "off" (the
+    # classical detectors alone, the default of earlier versions)
     detect_model: str = "auto"
     margins: tuple[int, int, int, int] = (0, 0, 0, 0)  # left, top, right, bottom pixels of the capture to ignore
 

@@ -90,14 +90,15 @@ def column_widths(width: int) -> list[int]:
 
 def with_later_erase(settings: Any, rows: list[devices.StageDevice]) -> list[devices.StageDevice]:
     """*rows* (`devices.stage_devices`) with LaMa named in the erase's row on the CPU where it fills in after the page
-    is shown (`render.artwork.later_here`: art_erase "auto", no GPU, the model installed; `Pipeline.refine`), which
-    `devices.stage_devices` counts as no inpainting at all (it decides the layout model by the same rule)."""
+    is shown (`render.artwork.later_here`: art_erase "auto", no GPU, the model installed, the layout model not asked
+    for; `Pipeline.refine`), which `devices.stage_devices` counts as no inpainting at all (it decides the layout model
+    by the same rule)."""
     from dataclasses import replace
 
     from ...render import artwork
 
-    if getattr(settings, "erase_mode", "fill") != "fill" or not artwork.later_here(
-            settings.models_dir, getattr(settings, "art_erase", "auto")):
+    if (getattr(settings, "erase_mode", "fill") != "fill" or getattr(settings, "detect_model", "auto") == "on"
+            or not artwork.later_here(settings.models_dir, getattr(settings, "art_erase", "auto"))):
         return rows
     return [replace(r, device="cpu", models=(devices.LAMA_NAME, *r.models))
             if r.stage == "erase" and devices.LAMA_NAME not in r.models else r for r in rows]

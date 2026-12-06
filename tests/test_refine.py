@@ -55,7 +55,7 @@ def test_a_pipeline_without_a_gpu_makes_the_later_erase_and_no_layout_model_unle
         p = Pipeline(s, translator=None, cache=None)
         made[name] = (p.art_eraser is not None and p.art_eraser.later, p.art_eraser is not None, p.layout is not None)
     assert made["default"] == (True, True, False)  # (the layout model on the processor: 0.8 s a page before reading)
-    assert made["layout on"] == (True, True, True)
+    assert made["layout on"] == (False, False, True)  # (its regions' erases from the reading: as before, no model)
     assert made["lama"] == (False, True, True)  # (at once on the processor, the layout model with it: as before)
     assert made["off"] == (False, False, False) and made["classic"] == (False, False, False)
 
@@ -84,7 +84,7 @@ def test_the_system_page_names_lama_in_the_erase_where_it_fills_in_after_the_pag
     rows = [devices.StageDevice("detect", "cpu", ("classical",)), devices.StageDevice("erase", "cpu", ("fill",))]
     later = with_later_erase(Settings(state_dir=tmp_path / "a", models_dir=models), rows)
     assert later[0] is rows[0] and later[1].models == (devices.LAMA_NAME, "fill") and later[1].device == "cpu"
-    for extra in ({"art_erase": "off"}, {"art_erase": "lama"}, {"erase_mode": "classic"}):
+    for extra in ({"art_erase": "off"}, {"art_erase": "lama"}, {"erase_mode": "classic"}, {"detect_model": "on"}):
         assert with_later_erase(Settings(state_dir=tmp_path / "b", models_dir=models, **extra), rows) == rows
     torch_says(True)
     assert with_later_erase(Settings(state_dir=tmp_path / "c", models_dir=models), rows) == rows
