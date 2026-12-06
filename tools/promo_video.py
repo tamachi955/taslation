@@ -5508,7 +5508,9 @@ def turn_stills(video: FeaturesVideo, folder: Path) -> list[str]:
 def features_command(args: argparse.Namespace) -> dict[str, Any]:
     """`features`: the whole video - the opening, the feature run, the end card - into *args.out*, from the feature
     run's recording (deleted afterwards unless kept) and the opening's assets and speed; made-up ones with
-    *args.sample*. A tile whose scene the recording lacks (one that failed while recording) is left out, and said."""
+    *args.sample*. A tile whose scene the recording lacks (one that failed while recording) is left out, and said.
+    The erase beat is cut from the opening's assets, or with *args.erase_from* from another opening-record's (a page
+    whose lettering on the drawing shows the erase better than the opening's page, which may hold none)."""
     out = check_video_path(args.out)
     if out.suffix.lower() != ".mp4":
         raise SystemExit("the video is an MP4: --out NAME.mp4")
@@ -5544,18 +5546,23 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         clips = WindowClips(intro_tool().ZipSource(recording))
         assets = None if args.no_opening or args.assets is None else load_opening_assets(args.assets)
         speed = Recording(args.speed) if args.speed is not None and assets is not None else None
+    cut_from = assets  # (the erase beat: from the opening's assets, or from --erase-from's)
+    if getattr(args, "erase_from", None) is not None and assets is not None:
+        cut_from = load_opening_assets(check_scratch_path(args.erase_from))
     missing = sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
-    erase = assets is not None and erase_close(assets) is not None  # (the erase beat: from the opening's assets)
+    erase = cut_from is not None and erase_close(cut_from) is not None
     beats = features_of(list(asked), missing, erase=erase)
     try:
         opening = Opening(assets, OPENING_SIZE, OPENING_FPS, speed) if assets is not None else None
-        run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra, erase=assets if erase else None)
+        run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra, erase=cut_from if erase else None)
         video = FeaturesVideo(opening, run, version=code_version())
         report: dict[str, Any] = {"made_up": bool(args.sample), "tiles_left_out": missing}
-        if assets is not None and not erase:
-            report["erase_left_out"] = "the opening's assets hold no lettering on the drawing (or say nothing of it)"
+        whose = "the opening's assets" if cut_from is assets else "the assets of --erase-from"
+        if cut_from is not None and not erase:
+            report["erase_left_out"] = f"{whose} hold no lettering on the drawing (or say nothing of it)"
         elif erase:
             report["erase_cut"] = [round(v, 1) for v in run.erase.box]  # type: ignore[union-attr]
+            report["erase_from"] = "opening" if cut_from is assets else "erase-from"
         if stills is not None:
             report["stills"] = features_stills(video, stills)
         if turn_folder is not None:
@@ -7110,6 +7117,9 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     fe.add_argument("--recording", type=Path, default=None, help="the feature run's recording (features-record)")
     fe.add_argument("--assets", type=Path, default=None, help="the opening's assets (opening-record)")
     fe.add_argument("--speed", type=Path, default=None, help="the speed's recording (record)")
+    fe.add_argument("--erase-from", type=Path, default=None, metavar="ASSETS.zip",
+                    help="the erase beat cut from this opening-record's assets in place of the opening's (another "
+                         "page, whose lettering on the drawing shows the erase; with --assets)")
     fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
                     help="an optional beat with its own recording (background=REC.zip)")
     fe.add_argument("--no-opening", action="store_true")

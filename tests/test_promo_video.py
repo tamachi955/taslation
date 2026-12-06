@@ -1438,9 +1438,9 @@ def test_the_erase_cut_stays_in_the_panel_and_holds_its_columns_whole():
 
 
 def test_the_features_command_puts_the_erase_beat_first_with_the_openings_assets(tmp_path, monkeypatch):
-    def stills(name):
+    def stills(name, *more):
         args = pv.parse(["features", "--sample", "--out", str(tmp_path / "v.mp4"), "--with", "background",
-                         "--stills", str(tmp_path / name), "--stills-only"])
+                         "--stills", str(tmp_path / name), "--stills-only", *more])
         report = pv.features_command(args)
         return report, [Path(p).name for p in report["stills"]]
 
@@ -1449,7 +1449,8 @@ def test_the_features_command_puts_the_erase_beat_first_with_the_openings_assets
     assert beats[:4] == ["beat_1_erase_viewer.png", "beat_1_erase_erased.png", "beat_1_erase_lettered.png",
                          "beat_2_background.png"]
     assert len([n for n in names if n.startswith("opening_")]) == 6 and names[-1] == "end_card.png"
-    assert len(report["erase_cut"]) == 4 and "erase_left_out" not in report
+    assert len(report["erase_cut"]) == 4 and "erase_left_out" not in report and report["erase_from"] == "opening"
+    first_cut = report["erase_cut"]
     # each state's still at its fullest: the three differ in the slot alone
     x0, y0, x1, y1 = (int(v) for v in pv.ERASE_SLOT)
     shots = [np.asarray(Image.open(tmp_path / "a" / n)).astype(int) for n in beats[:3]]
@@ -1461,6 +1462,20 @@ def test_the_features_command_puts_the_erase_beat_first_with_the_openings_assets
     report, names = stills("b")
     assert not any("erase" in n for n in names) and "beat_1_background.png" in names
     assert "lettering on the drawing" in report["erase_left_out"]
+    # the opening's page holds none, another opening-record's assets give the erase beat: cut from those
+    pv.save_opening_assets(made(), tmp_path / "other.zip")
+    report, names = stills("c", "--erase-from", str(tmp_path / "other.zip"))
+    assert [n for n in names if n.startswith("beat_")][:4] == beats[:4]
+    assert report["erase_from"] == "erase-from" and report["erase_cut"] == first_cut
+    for n in beats[:3]:  # (the same cut; its pictures came through the file, a grey level or two apart at most)
+        c, a = (np.asarray(Image.open(tmp_path / k / n)).astype(int) for k in ("c", "a"))
+        assert np.abs(c - a).max() <= 3
+    # the opening's own stills are of its own page still (its assets, not those of --erase-from)
+    assert len([n for n in names if n.startswith("opening_")]) == 6
+    # and assets of --erase-from with no lettering on the drawing are named in the report
+    pv.save_opening_assets(pv.replace(made(), art=[]), tmp_path / "none.zip")
+    report, names = stills("d", "--erase-from", str(tmp_path / "none.zip"))
+    assert not any("erase" in n for n in names) and "--erase-from" in report["erase_left_out"]
 
 
 # ---------------------------------------------------------------------------------------------------- the recorders
