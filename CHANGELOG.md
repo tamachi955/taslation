@@ -3,7 +3,17 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
-## 2.2.2 - 2026-12-06
+## 2.3.0 - 2026-12-07
+
+- On a computer without a GPU the inpainting model now draws the art behind erased lettering too, if it is installed:
+  the page is shown at once with the quick fill, and the model's drawing replaces it place by place afterwards, while
+  you read. Turning a page does not wait for it. With a GPU nothing changes: the model draws before the page is shown.
+- The third OCR reader is manga-ocr-base-CPT in the place of manga-ocr-base-CPT-flex: long lines and lettering
+  outside the bubbles are read right more often (on a hand-checked book 83.2 % of the lines against 81.4 %), at the
+  same speed. `update.cmd` asks for the reading models' licence once more and fetches it (about 450 MB); until then
+  TASlation reads with the models it has. The earlier reader's folder may be deleted afterwards (about 440 MB).
+- The long dashes of a line (――) are erased with it instead of being left on the page.
+- In a bubble that lies over the drawing, the drawing's lines beside the lettering are kept instead of being redrawn.
 
 - Large lettering on a toned sky or on a tone that fades into white no longer leaves a white block, stripes or grey
   shadows of the letters where it stood: the ground behind it is drawn on through the place, the edge of a cloud

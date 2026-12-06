@@ -1622,7 +1622,7 @@ rows' languages.
   comes before, turned to all the same, not read from the cache. With `--state-from DIR` (every recorder) the run's
   state begins with the files of a scratch state folder (`standin_e2e --state-from`; never the repository or
   ~/.taslation): a series sheet filled in with `taslation glossary set` while TASLATION_STATE_DIR names that folder,
-  so that the opening and the speed letter the same words. The 2.2.2 video shows series 1 alone (the one title the
+  so that the opening and the speed letter the same words. The 2.3.0 video shows series 1 alone (the one title the
   README credits): its opening and speed are recorded with `--series 1 --first 16 --back --standin-size 860x1000` (a
   window taller than wide shows single pages: the stand-in opens on page 17 and the turn goes back to page 16; both
   pages hold bubbles only, no hand-drawn sound word, and the erased page 16 keeps no lettering at all) and
@@ -1657,7 +1657,7 @@ rows' languages.
   (`--keep-recording` keeps them); `--erase-from ASSETS.zip` cuts the erase beat from another opening-record's assets
   than the opening's (a page whose lettering on the drawing shows the erase, where the opening's page has none); for a
   video that must stay under about 10 MB, `--bitrate 1.55 --profile high` (the 2.0.0 video: 50 s, 9.2 MB; the 2.2.1
-  video, 52.5 s with the erase close, at `--bitrate 1.4`: 9.4 MB; the 2.2.2 video, 53.1 s, at `--bitrate 1.4`: 9.2 MB;
+  video, 52.5 s with the erase close, at `--bitrate 1.4`: 9.4 MB; the 2.3.0 video, 53.1 s, at `--bitrate 1.4`: 9.2 MB;
   High keeps the frames where the whole picture changes readable at that rate, where Baseline breaks them into
   blocks);
   `--sample` draws made-up pictures in place of all of them (no window, no model, no

@@ -307,7 +307,11 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
            ocr_device(settings, ocr, cuda, name)]
     out.append(_translator_device(settings, translator, name))
     fill = _("The paper fill")
-    out.append(StageDevice("erase", "gpu" if lama_gpu else "cpu", (LAMA_NAME, fill) if lama else (fill,),
+    # without a GPU, "auto" with the model installed inpaints after the page is shown (`artwork.later_here`; not with
+    # detect_model "on"): LaMa is named there too, on the processor
+    later = (not cuda and not lama and detect_model != "on" and getattr(settings, "erase_mode", "fill") == "fill"
+             and artwork.later_here(models_dir, art_erase, cuda=cuda))
+    out.append(StageDevice("erase", "gpu" if lama_gpu else "cpu", (LAMA_NAME, fill) if lama or later else (fill,),
                            name if lama_gpu else ""))
     return out
 

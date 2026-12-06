@@ -172,6 +172,25 @@ def test_without_cuda_the_default_inpainting_is_the_paper_fill_and_auto_takes_no
         assert declined["detect"].models == CLASSICAL and declined["erase"].models == FILL
 
 
+TRUE_LATER = artwork.__dict__["later_here"]  # (taken before the suite's fixture stands it down)
+
+
+def test_without_cuda_the_inpainting_after_the_page_names_lama_on_the_cpu(tmp_path, models, monkeypatch):
+    """art_erase "auto" with the model installed and no GPU: LaMa draws after the page is shown (`artwork.later_here`),
+    and the list names it, on the CPU, with no layout model; not with detect_model "on", "off" or no weights."""
+    monkeypatch.setattr(artwork, "later_here", TRUE_LATER)
+    models.update(layout=True, lama=True)
+    rows = _by_stage(stage_devices(_settings(tmp_path), Ps(None), cuda=False))
+    assert rows["erase"].device == "cpu" and rows["erase"].models == ("LaMa", *FILL)
+    assert rows["detect"].models == CLASSICAL
+    on = _by_stage(stage_devices(_settings(tmp_path, detect_model="on"), Ps(None), cuda=False))
+    assert on["erase"].models == FILL
+    off = _by_stage(stage_devices(_settings(tmp_path, art_erase="off"), Ps(None), cuda=False))
+    assert off["erase"].models == FILL
+    models.update(lama=False)
+    assert _by_stage(stage_devices(_settings(tmp_path), Ps(None), cuda=False))["erase"].models == FILL
+
+
 def test_the_system_page_and_the_pipeline_ask_torch_the_same_question(tmp_path, models, monkeypatch):
     """Without *cuda*, the stages take the rule's answer (`artwork.has_cuda`, asked once a session)."""
     models.update(lama=True)
