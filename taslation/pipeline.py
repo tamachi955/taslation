@@ -5250,8 +5250,8 @@ class Pipeline:
         (`artwork.box_of`, `art_mask`; the plain box's paper erase, `_paper_erase`, past the region's box too; the
         fills that paint the pieces of the hole holding the reading's characters, `artwork._lettering_pieces`).
         Before, the line was erased and lettered over and the dash stood among the translation, a dark stroke in a
-        white ring (or a darker patch where the inpainting saw it). The inpainting's hole takes it only where
-        `artwork.ringed` finds its ring (a ring a pixel wide at a small scale is not found). For the regions whose
+        white ring (or a darker patch where the inpainting saw it). The inpainting's hole takes it whatever
+        its ring (`artwork._dashes_in`: lettering on the reading's word). For the regions whose
         lettering is erased - read as text, translated (a page from the cache), "erase only" - but a
         reader's own rectangle (its box is the reader's), a sound word (hand lettering: no set dash) and one kept as
         drawn; each judged at its glyph (`_glyph_of`; a model region from the cache, whose reading is not kept, at the
