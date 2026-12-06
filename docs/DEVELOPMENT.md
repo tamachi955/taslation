@@ -1477,14 +1477,20 @@ rows' languages.
   the drawing, `artwork.on_art`: the erase close is cut round those and the translation lettered for them, nearest
   first while the cut stays 1.25 times the screen, on their page but where that translation is set over its edge;
   an assets file from before 2.2.1 says nothing of it and makes no erase close), lines, lettered and erased page in
-  an assets file (the recording made on the way deleted). The 2.2.1 video's opening and speed are recorded with
+  an assets file (the recording made on the way deleted). With `--back` (record and opening-record) the stand-in
+  opens one screen on, as a viewer opens a book where it was left (`standin_e2e --standin-at`), and the one turn goes
+  back to --first's page: a series' first page, which no page comes before, turned to all the same, not read from the
+  cache. The 2.2.1 video's opening and speed are recorded with
   `--series 5 --first 29 --standin-size 860x1000`: a window taller than wide shows single pages, and the turn goes
   to page 30 alone - a panel whose large title line lies on the drawing, with no hand-drawn sound word in it (the
   render mostly leaves hand-drawn sound words as drawing; the erase close must hold none). The erased whole page
   keeps only a small sound word of the panel at the bottom left; on a spread, either page beside page 30 brings
   large ones.
-  Looked at and left: series 1 page 3 (its lettering not found), series 2 page 20 (bubbles only), series 3 pages
-  14, 43 and 47 (sound words in or beside the cut, or on the page beside it); `features-record --out FEATURES.zip`
+  Looked at and left: series 1 page 1, turned back to with `--back` (its large lines on a toned sky: the one judged
+  on the drawing erased as a striped block with a white one under it, the other as grey ghosts of its glyphs - a
+  smear the close would show large), page 2 (its large lines on white sky: no lettering on the drawing, so no erase
+  close) and page 3 (its lettering not found), series 2 page 20 (bubbles only), series 3 pages 14, 43 and 47 (sound
+  words in or beside the cut, or on the page beside it); `features-record --out FEATURES.zip`
   acts the feature scenes editing (a box
   dragged off its bubble and back onto it, one resized, one dropped and drawn again; one rewritten, one given bold,
   italic and a font; a name put in the series sheet; a word found and replaced; Reader mode checked; the original
