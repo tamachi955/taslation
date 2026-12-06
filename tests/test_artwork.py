@@ -1793,3 +1793,56 @@ def test_a_piece_of_the_model_s_hole_that_is_no_line_running_out_of_it_leaves_th
             outcomes[kept] = artwork.fill_fine(page, hole, 1.0, hole, whole)
         assert np.array_equal(page[350:], before[350:])  # (the piece itself stays as drawn either way)
     assert outcomes == {"line": True, "glyph": False} and record.counts["fine_fill.unsure.left"] == 1
+
+
+# ------------------------------------------------------------------ the drawing's lines left out of a bubble's hole
+def test_lines_of_the_drawing_a_bubble_s_hole_took_far_from_its_glyphs_are_left_out_of_it():
+    """A see-through bubble's hole took a strand of hair drawn through the bubble beside its lettering, and LaMa wiped
+    it. Past `GLYPH_MARGIN` of the reading's glyphs a dark line that runs on outside the hole is the drawing's: it is
+    left out with its ring. A glyph the reading missed, closed within its ring in the hole, stays in it, and so does
+    the column; a dark mass is no line (a dark ground the lettering's ink joins), and other kinds of lettering keep
+    their hole as it was (a subtitle on a dark sky, a ruby joined to a hand's outline were left on the page)."""
+    page = flat(255)
+    cv2.line(page, (300, 0), (300, 499), (30, 30, 30), 2)  # a strand of hair through the bubble
+    cv2.rectangle(page, (250, 250), (262, 262), (20, 20, 20), 2)  # a glyph the reading missed
+    hole = np.zeros(page.shape[:2], bool)
+    hole[110:380, 150:330] = True
+    r = region("bubble", BOX, from_model=True, tier=3, char_boxes=read_chars())
+    record = analysis.Page(0, 0.0)
+    with analysis.adopt(record):
+        kept = artwork._drawing_out(page, hole, r)
+    assert not kept[200:300, 296:305].any() and kept[200:300, 320].all()  # the hair and its ring alone
+    assert kept[250:263, 250:263].all() and kept[130:360, 160:220].all()  # the missed glyph, the column
+    assert record.counts["drawing_out.cut"] == 1
+    assert np.array_equal(artwork._drawing_out(page, hole, region("text", BOX, char_boxes=read_chars())), hole)
+    assert np.array_equal(artwork._drawing_out(page, hole, region("bubble", BOX, from_model=True, tier=3)), hole)
+    dark = page.copy()
+    dark[:, 280:] = 40
+    assert np.array_equal(artwork._drawing_out(dark, hole, r), hole)
+
+
+def test_the_model_is_given_the_hole_less_the_drawing_s_lines_and_the_fine_fill_the_hole_as_it_was(tmp_path,
+                                                                                                    monkeypatch):
+    """The lines are left out of the hole the model fills alone: the shade and grain fill's judgement sees the whole
+    hole (its own rule keeps a line running out of the hole as drawn, `_unsure`), and with no line cut the model is
+    given the hole as before."""
+    asked = {}
+
+    def cut(image, hole, region, scale=1.0):
+        asked["hole"] = hole.copy()
+        out = hole.copy()
+        out[:, 200:] = False
+        return out
+
+    monkeypatch.setattr(artwork, "_drawing_out", cut)
+    masks = []
+    model = FakeModel()
+    held = model.run
+    model.run = lambda image, mask: (masks.append(mask.copy()), held(image, mask))[1]
+    _, page = grey_bubble()
+    cv2.line(page, (240, 250), (340, 250), (20, 20, 20), 2)  # (the fine fill unsure: a line near)
+    r = region("bubble", BOX, from_model=True, tier=2, char_boxes=read_chars())
+    eraser = ArtEraser(tmp_path, "auto", fallback_calls()[1])
+    eraser._model = model
+    eraser.erase(page, r)
+    assert model.runs == 1 and masks[0].sum() == asked["hole"][:, :200].sum() < asked["hole"].sum()

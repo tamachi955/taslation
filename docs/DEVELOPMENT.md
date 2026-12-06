@@ -293,6 +293,9 @@ is bounded by it:
   most, 38 ms on a page at the most), a region it paints 45 to 68 ms where LaMa took 138 ms on the GPU (GTX 1660 Ti,
   medians of 7 runs; the region's whole erase 77 to 131 ms against 169 to 215), and the page of the two bubbles at its
   full size was erased in 241 ms against 391 ms.
+* **The drawing's lines left out of a bubble's hole** (`artwork._drawing_out`) take some 0.1 ms a region (median; 6 ms
+  at the most, 80 to 90 ms over the 108 regions LaMa fills on the sample set's 469 page runs) and look at the hole's
+  box and the glyphs' reach round it alone.
 * **Large unsure lettering on a colour picture** is left as drawn (`Pipeline._big_unsure`): a region not in a bubble,
   read with a confidence under 0.8, its characters 2.5 times the body lettering or more (the smallest of the page's
   usual size, the book's median and a thirtieth of the page's height), on a colour picture (a ring round it with 35 %

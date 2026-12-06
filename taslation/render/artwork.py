@@ -101,6 +101,17 @@ RING_SHARE = 0.55  # the share of a piece's edge that is white when it is ringed
 LIGHT_REACH, LIGHT = 6, 190  # px round a stroke in which the pixels at least this light are its white ring ...
 FRINGE = 215  # ... and the grey level under which the pixel right round it is its anti-aliasing
 GROW = 2  # px the hole is grown past all that: one that ends on the ring's anti-aliasing has LaMa draw it back
+# The hole LaMa fills for a bubble on the art leaves out the drawing's lines it took far from the glyphs the reading
+# found (`_drawing_out`): a strand of hair drawn through a see-through bubble, which LaMa wiped, and the bubble's own
+# outline its box took in, which LaMa drew again beside itself. Not for other kinds of lettering: there the lettering's
+# ink joins the drawing where the reading has no box for it (a subtitle's kana joined to a dark sky, a ruby to a hand's
+# outline, a colour page's glyph outlines to hair), and it was left on the page.
+HOLE_LINES = True
+LINES_KINDS = ("bubble",)  # the region kinds it is done for
+GLYPH_MARGIN = 10  # px (at the page's scale) round each character box in which the hole stays as it is ...
+GLYPH_MARGIN_SHARE = 0.25  # ... or this share of the boxes' median short side, where more
+LINE_RING = LIGHT_REACH + GROW + 1  # px (at the page's scale) round such a line left out with it: its ring and growth
+LINE_FILL = 0.35  # a dark piece filling more of its box than this, wider than a glyph each way, is a mass, no line
 MIN_MASK = 0.03  # of the box: less lettering than this is not worth a model
 REACH = 8  # px (or a tenth of the box's short side) past the box the lettering is followed
 EDGE = 4  # px along a model bubble's box edge where a piece is its outline ...
@@ -1946,6 +1957,57 @@ def _glyphs(region: TextRegion, shape: tuple[int, ...]) -> np.ndarray | None:
     return chars
 
 
+def _drawing_out(image: np.ndarray, hole: np.ndarray, region: TextRegion, scale: float = 1.0) -> np.ndarray:
+    """*hole* (bool, the page), the hole LaMa fills for *region*, less the drawing's lines it took far from the glyphs
+    the reading found, for a bubble (`LINES_KINDS`; `HOLE_LINES`): past `GLYPH_MARGIN` px of every character box (or
+    `GLYPH_MARGIN_SHARE` of their median short side) at the page's *scale*, a dark piece (`DARK`) that lies in the hole
+    there and runs on outside it is a line of the drawing - a strand of hair through a see-through bubble, the bubble's
+    outline its box took in -, and it is left out with `LINE_RING` px round it. A glyph the reading missed lies closed
+    within its ring in the hole and stays; a dark piece filling more than `LINE_FILL` of its box and wider than a glyph
+    each way is a mass (a dark ground, black hair), no line. *hole* as it is for other kinds, a light lettering on a
+    dark ground, or where the reading gave no box."""
+    boxes = getattr(region, "char_boxes", None) or ()
+    if not boxes or region.dark or region.kind not in LINES_KINDS:
+        return hole
+    ys, xs = np.nonzero(hole)
+    if not xs.size:
+        return hole
+    h, w = hole.shape[:2]
+    side = sorted(min(x1 - x0, y1 - y0) for x0, y0, x1, y1 in boxes)[len(boxes) // 2]
+    m = max(pagescale.px(GLYPH_MARGIN, scale), int(GLYPH_MARGIN_SHARE * side))
+    ring = pagescale.px(LINE_RING, scale)
+    pad = ring + 2 * m
+    y0, y1 = max(0, int(ys.min()) - pad), min(h, int(ys.max()) + 1 + pad)
+    x0, x1 = max(0, int(xs.min()) - pad), min(w, int(xs.max()) + 1 + pad)
+    part = hole[y0:y1, x0:x1]
+    zone = np.zeros(part.shape, bool)
+    for bx0, by0, bx1, by1 in boxes:
+        zone[max(0, by0 - m - y0):max(0, by1 + m - y0), max(0, bx0 - m - x0):max(0, bx1 + m - x0)] = True
+    far = part & ~zone
+    if not far.any():
+        return hole
+    ink = cv2.cvtColor(np.ascontiguousarray(image[y0:y1, x0:x1, :3]), cv2.COLOR_RGB2GRAY) < DARK
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
+    lines = np.zeros(n, bool)
+    lines[np.unique(labels[ink & far])] = True  # (in the hole past the glyphs' reach ...
+    out = np.zeros(n, bool)
+    out[np.unique(labels[ink & ~part])] = True  # ... and outside it)
+    bw, bh, area = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT], stats[:, cv2.CC_STAT_AREA]
+    lines &= out & ~((area > LINE_FILL * bw * bh) & (np.minimum(bw, bh) > side))
+    lines[0] = False
+    if not lines.any():
+        return hole
+    near = cv2.dilate(lines[labels].astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ring + 1,) * 2))
+    cut = far & (near > 0)
+    if not cut.any():
+        return hole
+    kept = hole.copy()
+    kept[y0:y1, x0:x1] &= ~cut
+    analysis.count("drawing_out.cut")
+    analysis.count("drawing_out.px", int(cut.sum()))
+    return kept
+
+
 def _hole(image: np.ndarray, region: TextRegion, judged: TextRegion, full: np.ndarray) -> np.ndarray:
     """The hole the art's erase fills for *region* (*full*, `art_mask` of the region as judged), taking in the model's
     text box too where the region is judged as another one (`as_judged`)."""
@@ -2115,7 +2177,8 @@ class ArtEraser:
         and used again while the part of the page it saw is the same (a page lettered again, a preview). Lettering on a
         ground that repeats itself is painted from it (`fill_tone`) and, where that ground is a tone too fine to copy,
         with its shade and grain where they are surely as good as the model (`fill_fine` with the model's hole,
-        `FINE_SURE`): no model run, ``counts`` "tone" and "fine", the region ``toned``."""
+        `FINE_SURE`): no model run, ``counts`` "tone" and "fine", the region ``toned``. For a bubble the model's hole
+        leaves out the drawing's lines it took far from the glyphs (`_drawing_out`)."""
         app = lambda: self.fallback(image, region, mode, white_threshold, dark_threshold, dark)  # noqa: E731
         region.toned = region.refused = False
         judged = as_judged(region)
@@ -2158,6 +2221,8 @@ class ArtEraser:
             region.toned = True
             analysis.acted(region, "fine_fill")
             return paper_colour(*self._crop_mask(image, region), dark)
+        if HOLE_LINES:  # a bubble's: the drawing's lines it took far from the glyphs left as drawn (`_drawing_out`)
+            full = _drawing_out(image, full, region, scale)
         x0, y0, x1, y1 = box_of(image, region)
         wx0, wy0, wx1, wy1 = window(image.shape, x0, y0, y1 - y0, x1 - x0)
         part, hole = image[wy0:wy1, wx0:wx1], full[wy0:wy1, wx0:wx1]
