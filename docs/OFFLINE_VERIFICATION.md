@@ -5360,8 +5360,9 @@ and without the switch the lines leave as before.
 ## The OCR readers against published ones (2026-12-07)
 
 Are charspot, nar and CPT-flex, and today's rule for them (`readers.agree`: charspot and nar, CPT asked where they
-differ, the medoid of the three), still the best choice among the Japanese manga OCR models published since? Nothing
-of the program changed; the readers stay as they are.
+differ, the medoid of the three), still the best choice among the Japanese manga OCR models published since? On the
+sample set nothing changed; after a book's own transcription (below) manga-ocr-base-CPT took CPT-flex's place as the
+third reader, the rule the same.
 
 **How it was measured.** `tools/ocr_knockout.py` (docs/DEVELOPMENT.md, "Setting OCR readers against each other") on
 the sample set's 1,586 annotated boxes with text, cut as the pipeline cuts them with the layout model on (935 in
@@ -5453,16 +5454,46 @@ asked on 8 of the 199); manga-ocr-base-CPT in its place 201; manga-ocr-base-CPT 
 fast as today's rule on the CPU, where on the GPU it is twice as slow (66 against 30 ms). Loading took at most 1 s
 (manga-ocr-base-CPT 6.2 s, `transformers` imported with it).
 
-**Decision: the readers stay.** No published model reads the sample set's crops clearly better than today's rule (at
-most 6 lines of 1,586 by content), and none is faster for the first bubble: a
-single reader with charspot as the gate costs 66 to 120 ms a crop on the GPU against 27 ms for charspot and nar, and
-loses the readers' disagreement that flags a region (`readers.split`) and settles a short line
-(`Readers.unanimous`). The one change that wins on every set but the sound words is manga-ocr-base-CPT in CPT-flex's
-place (the same mangaOCR network as CPT-flex, its input a 224 x 224 square, lines up to 298 tokens; the same licence,
-446 MB more to fetch): +0.2 points on the sample set, +3.5 on long lines, +6.7 on turned ones, 20 MiB more on the
-GPU and 10 ms more on the 6 % of crops where it is asked. It waits for a book's own transcription (`ocr_knockout.py
-gold`) before anything is adopted. tiny-manga-ocr (exact match only), PaddleOCR-VL (2 s a crop, 1.8 GB), baberu-ocr,
-the manga-ocr-base family and nar's own variants are dropped.
+**Decision on the sample set: the readers stay.** No published model reads the sample set's crops clearly better than
+today's rule (at most 6 lines of 1,586 by content), and none is faster for the first bubble: a single reader with
+charspot as the gate costs 66 to 120 ms a crop on the GPU against 27 ms for charspot and nar, and loses the readers'
+disagreement that flags a region (`readers.split`) and settles a short line (`Readers.unanimous`). The one change
+that wins on every set but the sound words is manga-ocr-base-CPT in CPT-flex's place (the same mangaOCR network as
+CPT-flex, its input a 224 x 224 square, lines up to 298 tokens; the same licence, 446 MB more to fetch): +0.2 points
+on the sample set, +3.5 on long lines, +6.7 on turned ones, 20 MiB more on the GPU and 10 ms more on the 6 % of crops
+where it is asked. It waits for a book's own transcription (`ocr_knockout.py gold`) before anything is adopted.
+tiny-manga-ocr (exact match only), PaddleOCR-VL (2 s a crop, 1.8 GB), baberu-ocr, the manga-ocr-base family and nar's
+own variants are dropped.
+
+**A book's own transcription.** A real book's lettering, transcribed and checked by hand (736 crops on 92 pages; not
+public, and nothing of it in the repository: `ocr_knockout.py gold` prints and writes numbers only), read by today's
+rule and by the same rule with manga-ocr-base-CPT in CPT-flex's place:
+
+| | Today's rule | manga-ocr-base-CPT for CPT-flex |
+|---|---|---|
+| Right, all 736 crops (%) | 81.4 | 83.2 |
+| CER (%) | 9.12 | 8.52 |
+| Lines of 31 characters or more, right (%) | 72.8 | 77.7 |
+| Lines of 11 to 30 characters, right (%) | 88.9 | 91.3 |
+| Lettering outside the bubbles, right (%) | 71.9 | 73.6 |
+| Lines of 1 or 2 characters, right (%) | 67.9 | 67.9 |
+
+A real book's lines are longer and harder than the sample set's, and there the new third reader gains 1.8 points
+(0.2 on the sample set: 96.1 to 96.3 % by content, 30.0 to 30.4 ms a crop on the GTX 1660 Ti), the most on the long
+lines nar and CPT-flex end at 64 characters (+4.9). ar-experimental reached 84.6 % on the book, but it needs its
+repository's own model code (CC BY-NC-SA 4.0), which this project does not copy; hayai-ocr is 3 to 4 times slower.
+
+**Decision: manga-ocr-base-CPT in CPT-flex's place** (2026-12-07; `config.OCR_CPT`, `taslation/ocr/cpt.py`). The rule
+does not change (`Readers.settle`, `agree`, `medoid`); CPT on the GPU is counted 20 MiB more (`place.CPT_MIB`, 470
+MiB: 490 against 470 alone on the card in the table above, not measured beside the other parts). The program reads
+the model with its own code, the same network as CPT-flex under transformers' names (`cpt.from_ved`) and its input
+squeezed to 224 x 224 (`cpt.square`), and reads as transformers' VisionEncoderDecoderModel does: the same text on 397
+of 397 crops (every 4th annotated box of the sample set) and on 40 of 40 lines of four boxes joined (23 of them over 64
+characters, the longest 89), on the CPU 213 ms a crop against transformers' 239; CPT-flex read the same 397 crops the
+same with the code before and after. Its repository keeps no SHA256SUMS: each file's SHA-256 is pinned with it. An
+update from 2.2.1 or before asks for the OCR licence again and fetches manga-ocr-base-CPT alone (446 MB); until it is
+there, and after a no, CPT-flex goes on reading as the third reader (`config.third_reader`; `taslation doctor` says
+so), and its folder is kept for update.cmd -Back's earlier version (`setup_models.py --check` says it may be deleted).
 
 **Sound words.** 172 sound words drawn on the art were boxed on 75 pages at development time by a cloud model looking
 at the pages (105 sure, 67 likely; 19 seen and left out; three series' last pages not looked at): 100 of one or two

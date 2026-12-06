@@ -124,7 +124,7 @@ The notice is shown at every start until you tick "Do not show this again".
 
 ## Disclaimer and trademarks
 
-TASlation's code is free software under the MIT licence, provided as is, without any warranty. However, the weights of the three OCR models needed to read pages (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) are CC BY-NC-SA 4.0, so **use of TASlation is limited to non-commercial use**. To the extent the law allows, the author
+TASlation's code is free software under the MIT licence, provided as is, without any warranty. However, the weights of the three OCR models needed to read pages (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT) are CC BY-NC-SA 4.0, so **use of TASlation is limited to non-commercial use**. To the extent the law allows, the author
 is not liable for any damage or legal consequence arising from the use of this software, from the books read with it, or from the information on this page and in the notice (a summary of laws that can change, not legal advice). Whether to use it is for you to decide, where you are.
 The notice at start says so too, and asks for your agreement before TASlation goes on.
 

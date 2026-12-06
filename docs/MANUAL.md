@@ -876,7 +876,7 @@ Settings changed in the file take effect from the next start.
 TASlation's keys are not in these dialogs nor in the settings file: they are listed and changed in "Tools > Shortcut keys..." (see "Keys").
 
 "System" ("Tools > System...") lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
-For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and where the translation program serves it, all of it on the GPU or all of it on the processor
+For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and where the translation program serves it, all of it on the GPU or all of it on the processor
 (when the translation program is not running now, it says "Not loaded now").
 For erasing, the paper fill runs on the CPU, and when the inpainting is used, LaMa erases the part on the drawing on the GPU (on the CPU with `art_erase = "lama"` and no GPU). Only NVIDIA GPUs with CUDA are counted as GPUs in the list,
 and it neither loads a model nor starts the translation program to find out. "Look again" refreshes it. When the start was short of GPU memory, or a part failed on the GPU, a note under the list says so and what runs on the processor.
@@ -1025,7 +1025,7 @@ that the text is at most three times the page's usual character size, and that i
 That is why a line of a single character is skipped. In that case, add the region by hand ("Edit > Add a place to translate", or Insert). A region added by hand
 is never put through this check.
 
-A region that passes the check is also read by manga-ocr-nar-small. If the two readings are the same, that reading is taken. If not, manga-ocr-base-CPT-flex reads it too,
+A region that passes the check is also read by manga-ocr-nar-small. If the two readings are the same, that reading is taken. If not, manga-ocr-base-CPT reads it too,
 and of the three, the reading closest to the other two is taken (on a tie, charspot, then nar). When all three differ widely,
 the line is flagged "TASlation may have misread the Japanese" for review. A region added by hand is read by all three models.
 
@@ -1045,6 +1045,11 @@ as agreement to its terms of use (`--accept-source-agreements --accept-package-a
 If an earlier installation has only manga-ocr-charspot-small, TASlation works with that model alone. The status line says so in one line,
 and it is not an error. Running `install.cmd` installs the other two.
 
+TASlation 2.2.1 and earlier read with manga-ocr-base-CPT-flex as the third model. After an update, `install.cmd` asks for your agreement to
+the same terms once more and downloads manga-ocr-base-CPT (about 450 MB); until it is there, TASlation reads with manga-ocr-base-CPT-flex
+as before (`taslation doctor` says so). The folder `models\manga-ocr-base-CPT-flex` is left as it is, for going back to the earlier version
+(`update.cmd -Back`); you may delete it (about 440 MB).
+
 On the CPU, the OCR models share the `ocr_threads` setting. When the CPU is busy with
 other work, setting `ocr_threads` to half the number of cores can make it faster.
 The third OCR model reads only a few lines a page; where the three read is in the next section.
@@ -1053,7 +1058,7 @@ The third OCR model reads only a few lines a page; where the three read is in th
 
 With an NVIDIA GPU, TASlation checks once, as it starts, whether the card's memory holds everything its settings put there.
 It counts the translation model whole (with its window cache when it has one, below), the three OCR readers (`ocr_runs_on`), LaMa and the layout model when they are used (LaMa needs more on a screen taller than 1440 pixels, where the lettering is larger in pixels) and PyTorch's own memory, against the card's whole memory, with about 500 MB of it left free. What other programs hold is not counted.
-When it does not all fit, the third OCR reader (manga-ocr-base-CPT-flex) reads on the CPU first, without asking: it reads only a few lines a page, and earlier versions always read it there. The box below comes only when the rest does not fit either.
+When it does not all fit, the third OCR reader (manga-ocr-base-CPT) reads on the CPU first, without asking: it reads only a few lines a page, and earlier versions always read it there. The box below comes only when the rest does not fit either.
 Those 500 MB are what the graphics driver keeps free (with less, it moves the memory of a program that is not computing just then into the computer's RAM, and that program waits for it at its next turn).
 The same card with the same settings is judged the same at every start.
 The translation model is counted as the translation program was measured to take with it on the GPU, the model and its cache together.

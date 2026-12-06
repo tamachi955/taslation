@@ -180,7 +180,7 @@ def _fake_checkout(tmp: Path, name: str = "checkout") -> Path:
     (co / ".venv" / "pyvenv.cfg").write_text("home = nowhere\n")
     for model, files in (("manga-ocr-charspot-small", ("model.safetensors", "vocab.json", "config.json")),
                          ("manga-ocr-nar-small", ("model.safetensors", "nar_vocabulary_6817.json", "config.json")),
-                         ("manga-ocr-base-CPT-flex", ("model.safetensors", "nar_vocabulary_6817.json", "config.json"))):
+                         ("manga-ocr-base-CPT", ("model.safetensors", "vocab.txt", "config.json"))):
         (co / "models" / model).mkdir(parents=True)
         for name in files:
             (co / "models" / model / name).write_text("{}")
@@ -779,7 +779,7 @@ def _old_install(tmp: Path) -> Path:
     co = _fake_checkout(tmp)
     shutil.rmtree(co / ".venv")
     shutil.rmtree(co / "models" / "manga-ocr-nar-small")
-    shutil.rmtree(co / "models" / "manga-ocr-base-CPT-flex")
+    shutil.rmtree(co / "models" / "manga-ocr-base-CPT")
     return co
 
 
@@ -799,6 +799,34 @@ def test_a_no_on_an_old_install_leaves_it_reading_with_the_model_it_has(tmp_path
     r = _run(co / "install.ps1", env=_tools(tmp_path))
     assert "goes on reading with the one model it has" in r.stdout and STOPPED not in r.stdout
     assert "[3/7]" in r.stdout  # past the questions (the fake py ends it at the program folder)
+
+
+def _earlier_third_reader(tmp: Path) -> Path:
+    """An install of 2.2.1 or before: its third reader manga-ocr-base-CPT-flex, the new one not there yet."""
+    co = _fake_checkout(tmp)
+    shutil.rmtree(co / ".venv")
+    shutil.rmtree(co / "models" / "manga-ocr-base-CPT")
+    (co / "models" / "manga-ocr-base-CPT-flex").mkdir()
+    for name in ("model.safetensors", "nar_vocabulary_6817.json", "config.json"):
+        (co / "models" / "manga-ocr-base-CPT-flex" / name).write_text("{}")
+    return co
+
+
+def test_an_update_with_the_earlier_third_reader_is_asked_again_and_fetches_the_new_one(tmp_path):
+    co = _earlier_third_reader(tmp_path)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count(LICENCE) == 1 and "--skip-ocr" not in r.stdout and "manga-ocr-base-CPT" in r.stdout
+
+
+def test_a_no_on_an_update_leaves_it_reading_with_the_three_it_has(tmp_path):
+    co = _earlier_third_reader(tmp_path)
+    _answering(co / "install.ps1", {LICENCE: "", PLAMO_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=_tools(tmp_path))
+    assert "goes on reading with the models it has" in r.stdout and STOPPED not in r.stdout
+    assert "the one model it has" not in r.stdout
+    assert "[3/7]" in r.stdout  # past the questions (the fake py ends it at the program folder)
+    assert (co / "models" / "manga-ocr-base-CPT-flex" / "model.safetensors").is_file()
 
 
 def test_the_layout_and_inpainting_models_are_asked_about_and_fetched_on_a_yes(tmp_path):
@@ -3237,7 +3265,7 @@ OUTPUT_OUTSIDE_T = {
     ("install.ps1", '"ollama rm "'),  # the command each of 1.x's models is removed with, in a dry run's plan
     ("install.ps1", "' -m venv'"),  # the command the folder .venv is made with
     ("install.ps1", "'.venv\\Scripts\\python -m taslation doctor'"),  # the final check's command
-    ("install.ps1", "'  manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex'"),  # model names
+    ("install.ps1", "'  manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT'"),  # model names
     ("install.ps1", "'CC BY-NC-SA 4.0'"),  # the licence's name
     ("install.ps1", "'^the GPU could not be used:\\s*'"),  # the translation program's own words, taken off its line
     ("update.ps1", "'update.cmd'"),  # the command that goes back to the version before

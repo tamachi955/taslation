@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .atomic import write_atomic
-from .config import LAYOUT_MODEL, OCR_CHARSPOT, OCR_CPT, OCR_MODELS, OCR_SECOND_READERS
+from .config import LAYOUT_MODEL, OCR_CHARSPOT, OCR_CPT, OCR_NAR, OCR_SECOND_READERS, reading_models
 from .i18n import _
 
 STAGES = ("detect", "ocr", "translate", "erase")
@@ -324,7 +324,9 @@ OCR_NOTES = {  # the short note under the OCR readers, by why they are where the
 PART_NAMES = {"readers": "the OCR readers", "lama": "the erase model on the art (LaMa)",
               "layout": "the layout model", "translator": "the translation model"}
 # the parts named by a model's public name, the same in every language: CPT alone (`ocr.place.CPT`; with the readers
-# among the parts named, "the OCR readers" says all three: CPT goes to the processor before them)
+# among the parts named, "the OCR readers" says all three: CPT goes to the processor before them) - by the name of the
+# third reader the session loaded where it is not this one (`ocr.place.third_loaded`: CPT-flex, left by an earlier
+# version, until manga-ocr-base-CPT is installed)
 PART_MODELS = {"cpt": OCR_CPT.dirname}
 PLAN_SHORT = ("The GPU's memory is {mb} MB too small for all of TASlation's parts: {parts} run on the processor this "
               "session.")
@@ -341,9 +343,12 @@ def short_mb(mib: int) -> int:
 def parts_text(parts: Iterable[str]) -> str:
     """*parts* (`ocr.place`'s names) in the window's language, as a list; CPT by its model's name, but with the
     readers among them (then "the OCR readers" are all three)."""
+    from .ocr.place import CPT, third_loaded
+
     parts = list(parts)
-    named = [_(PART_NAMES[p]) if p in PART_NAMES else PART_MODELS[p] for p in parts
-             if p in PART_NAMES or (p in PART_MODELS and "readers" not in parts)]
+    models = {**PART_MODELS, CPT: third_loaded() or PART_MODELS[CPT]}
+    named = [_(PART_NAMES[p]) if p in PART_NAMES else models[p] for p in parts
+             if p in PART_NAMES or (p in models and "readers" not in parts)]
     return _(", ").join(named)
 
 
@@ -372,15 +377,21 @@ def plan_text(translator: bool = True) -> str:
 
 
 def ocr_readers(ocr: Any, settings: Any) -> tuple[str, ...]:
-    """The OCR readers that read, by their public names: the three, or charspot alone where a second one is missing
-    (*ocr*'s ``missing``, the window's `Readers`; without readers, the models folder of *settings*)."""
+    """The OCR readers that read, by their public names: the three - the third the one *ocr* loaded (its ``third``,
+    the window's `Readers`: manga-ocr-base-CPT, or CPT-flex where an earlier version left it and the new one is not
+    there yet), else the one the models folder of *settings* holds (`config.third_reader`) -, or charspot alone where a
+    second one is missing (*ocr*'s ``missing``; without readers, that folder's)."""
     missing = getattr(ocr, "missing", None)
-    if missing is None:
+    third = getattr(ocr, "third", "") or ""
+    if missing is None or not third:
         try:
-            missing = [m.dirname for m in OCR_SECOND_READERS if m.missing(Path(settings.models_dir))]
+            found = reading_models(Path(settings.models_dir))
         except (OSError, AttributeError, TypeError):
-            missing = []
-    return (OCR_CHARSPOT.dirname,) if missing else tuple(m.dirname for m in OCR_MODELS)
+            found = OCR_SECOND_READERS  # (no folder to look in: the three, as before)
+        if missing is None:
+            missing = [] if found else [OCR_NAR.dirname]
+        third = third or (found[1] if found else OCR_CPT).dirname
+    return (OCR_CHARSPOT.dirname,) if missing else (OCR_CHARSPOT.dirname, OCR_NAR.dirname, third)
 
 
 def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
@@ -407,11 +418,11 @@ def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
     placement = where("placement", place.readers_placement)
     on_gpu = placement.device == "gpu"
     names = ocr_readers(ocr, settings)
-    cpt = where("cpt_placement", place.cpt_placement) if OCR_CPT.dirname in names else placement
+    third = names[2] if len(names) > 2 else ""  # (CPT, by the name of the third reader that reads)
+    cpt = where("cpt_placement", place.cpt_placement) if third else placement
     cpt_gpu = cpt.device == "gpu"
     if on_gpu or cpt_gpu:
-        names = tuple(f"{n} ({_('GPU') if (cpt_gpu if n == OCR_CPT.dirname else on_gpu) else _('CPU')})"
-                      for n in names)
+        names = tuple(f"{n} ({_('GPU') if (cpt_gpu if n == third else on_gpu) else _('CPU')})" for n in names)
     why = placement if placement.why in OCR_NOTES or cpt_gpu else cpt
     note = _(OCR_NOTES[why.why]).format(error=why.error or "?") if why.why in OCR_NOTES else ""
     return StageDevice("ocr", "gpu" if on_gpu or cpt_gpu else "cpu", names, gpu if on_gpu or cpt_gpu else "",

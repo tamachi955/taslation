@@ -255,7 +255,7 @@ jobs:
               if ($ran) { Set-Fact 'program' ([ordered]@{ python = $info[0]; torch = $info[1]; cuda = $info[2] }) }
               # the three OCR models, as TASlation itself checks them
               $models = @(& $VenvPy -c "from taslation.config import OCR_MODELS, default_models_dir; d = default_models_dir(); [print(m.dirname + ' ' + (','.join(m.missing(d)) or 'complete')) for m in OCR_MODELS]" | ForEach-Object { "$_" })
-              foreach ($name in 'manga-ocr-charspot-small', 'manga-ocr-nar-small', 'manga-ocr-base-CPT-flex') {
+              foreach ($name in 'manga-ocr-charspot-small', 'manga-ocr-nar-small', 'manga-ocr-base-CPT') {
                   $line = @($models | Where-Object { $_.StartsWith("$name ") }) | Select-Object -First 1
                   Add-Check $step "the OCR model $name is complete" ($line -eq "$name complete") "$line"
               }

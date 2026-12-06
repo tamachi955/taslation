@@ -651,7 +651,7 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
 
     from .capture import capture_route
     from .health import page_models_missing
-    from .config import OCR_SECOND_READERS
+    from .config import OCR_CPT, reading_models
     from .ocr.charspot import check_model_dir
     from .ocr.readers import missing_readers
     from .render import find_font
@@ -679,7 +679,11 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         if fewer:
             print(f"  reading with this model alone: {', '.join(fewer)} not installed -> run install.cmd again to read better")
         else:
-            print(f"  and {', '.join(m.dirname for m in OCR_SECOND_READERS)} (the same licence)")
+            second = reading_models(settings.models_dir)
+            print(f"  and {', '.join(m.dirname for m in second)} (the same licence)")
+            if second[1] is not OCR_CPT:  # (an earlier version's third reader, until the new one is there)
+                print(f"  {OCR_CPT.dirname}, the third reader of this version, is not installed: {second[1].dirname}, "
+                      "the one before it, reads in its place -> run install.cmd again to read better")
     if page_models_missing(settings):
         print(f"Layout and inpainting models: not all in {settings.models_dir} -> run install.cmd again; "
               "until then pages are read and erased the classical way")

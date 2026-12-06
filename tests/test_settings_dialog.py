@@ -400,7 +400,7 @@ def _shown_rows():
     return [StageDevice("detect", "gpu", ("comic-text-and-bubble-detector", "The classical detectors"),
                         "NVIDIA Test GPU"),
             StageDevice("ocr", "gpu", ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)",
-                                       "manga-ocr-base-CPT-flex (CPU)"), "NVIDIA Test GPU"),
+                                       "manga-ocr-base-CPT (CPU)"), "NVIDIA Test GPU"),
             StageDevice("translate", "", ("PLaMo 3 Translate 2B",), note="Not loaded now"),
             StageDevice("erase", "cpu", ("The paper fill",))]
 

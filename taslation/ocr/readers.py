@@ -2,8 +2,11 @@
 
 charspot (`taslation.ocr.charspot`) finds each character on its own, so it does not lose its way in a long line, and its
 boxes and scores say whether something is lettering at all; manga-ocr-nar-small (`.nar`) reads a line in one go, and
-manga-ocr-base-CPT-flex (`.cpt`) writes it out. They go wrong in different places, so two of them seldom go wrong the
-same way.
+manga-ocr-base-CPT (`.cpt`) writes it out from the crop squeezed to a square. They go wrong in different places, so
+two of them seldom go wrong the same way. (The third reader was manga-ocr-base-CPT-flex, the same network fitted to the
+crop's aspect, until 2026-12-07: manga-ocr-base-CPT read 0.2 points more of the sample set's crops right and 1.8 more
+of a book's, docs/OFFLINE_VERIFICATION.md. Where an earlier version left CPT-flex and the new one is not there yet,
+CPT-flex is the third reader, `config.third_reader`.)
 
 Charspot stays the gate (`charspot_accepts`, ``Pipeline._verdict``): the others are not asked about what it turned
 down, so a crop without text costs what it cost before, but for a short line in a bubble (one or two characters,
@@ -20,7 +23,9 @@ before). Crops come from memory; nothing here writes an image. The weights of al
 4.0: never bundled, never fetched by the application (``setup_models.py``, after a person agreed in ``install.ps1``).
 
 An install from before the three has charspot alone: `Readers` then works with it, `settle` changes nothing, and one
-line says so (``ocr.one_reader`` in the window's status line, a line of ``taslation doctor``).
+line says so (``ocr.one_reader`` in the window's status line, a line of ``taslation doctor``). So does one without nar
+or without any third reader (`missing_readers`). One that reads with CPT-flex for want of the new third reader is told
+by ``taslation doctor`` and the log (`Readers.third`), not in the window: it reads with three all the same.
 """
 
 from __future__ import annotations
@@ -35,7 +40,7 @@ from typing import Any
 
 from PIL import Image
 
-from ..config import OCR_CHARSPOT, OCR_SECOND_READERS
+from ..config import OCR_CHARSPOT, OCR_CPT, OCR_NAR, OCR_SECOND_READERS, reading_models, third_reader
 from . import place
 from .charspot import CharspotEngine, CharspotReading, written
 
@@ -94,8 +99,14 @@ def agree(charspot: str, nar: str, cpt: Callable[[], str]) -> tuple[str, bool]:
 
 
 def missing_readers(models_dir: Path) -> list[str]:
-    """The names of the second readers not in *models_dir*; nothing missing means all three read."""
-    return [m.dirname for m in OCR_SECOND_READERS if m.missing(Path(models_dir))]
+    """The names of the second readers not in *models_dir*: nar's, and manga-ocr-base-CPT's where no third reader is
+    there (`config.third_reader`: CPT-flex, left by an earlier version, reads in its place until it is); nothing missing
+    means all three read."""
+    models_dir = Path(models_dir)
+    missing = [OCR_NAR.dirname] if OCR_NAR.missing(models_dir) else []
+    if third_reader(models_dir) is None:
+        missing.append(OCR_CPT.dirname)
+    return missing
 
 
 def place_with(ocr: Any, settings: Any) -> Any:
@@ -108,7 +119,8 @@ def place_with(ocr: Any, settings: Any) -> Any:
 
 class Readers:
     """The OCR models in *models_dir*. Raises `ModelNotInstalled` without charspot. Without either of the others
-    (`missing`) charspot reads alone, as an install from before them did.
+    (`missing`) charspot reads alone, as an install from before them did. The third reader is the one
+    `config.third_reader` finds (`third`: its folder's name, "" without one): manga-ocr-base-CPT, else CPT-flex.
 
     Where they run (`taslation.ocr.place`): given the *settings* in force (here, or later by `use` / `place_with`: the
     window's own object), charspot and nar go where the session's plan has them (`place.readers_placement`: the
@@ -122,6 +134,7 @@ class Readers:
     settings: Any = None
     placement = place.Placement("cpu", place.NOT_ASKED)
     cpt_placement = place.Placement("cpu", place.NOT_ASKED)
+    third = ""
 
     def __init__(self, models_dir: Path, threads: int = 0, settings: Any = None):
         models_dir = Path(models_dir)
@@ -129,6 +142,7 @@ class Readers:
         self.missing = missing_readers(models_dir)
         self._nar: Any = None
         self._cpt: Any = None
+        self.third = ""  # the third reader's folder name ("" while charspot reads alone)
         self.settings = settings
         self.placement = place.Placement("cpu", place.NOT_ASKED)  # where charspot and nar read now, and why
         self.cpt_placement = place.Placement("cpu", place.NOT_ASKED)  # where CPT reads now, and why
@@ -140,9 +154,15 @@ class Readers:
             from .cpt import CptEngine
             from .nar import NarEngine
 
-            nar_model, cpt_model = OCR_SECOND_READERS
+            # (the folder's, as `missing_readers` found them; this version's two where a test's stand-in for it said
+            # all three are there)
+            nar_model, cpt_model = reading_models(models_dir) or OCR_SECOND_READERS
             self._nar = NarEngine(models_dir / nar_model.dirname)
             self._cpt = CptEngine(models_dir / cpt_model.dirname)
+            self.third = place.third_loaded(cpt_model.dirname)
+            if cpt_model is not OCR_CPT:
+                LOG.info("the third reader is %s, the one before %s: %s not installed (install.cmd adds it)",
+                         cpt_model.dirname, OCR_CPT.dirname, OCR_CPT.dirname)
         for engine in self._movable():
             engine.on_gpu_failure = self._gpu_failed
         if isinstance(self._cpt, place.DeviceModels):

@@ -35,7 +35,7 @@ it cost nothing a page showed: on made-up spreads of lettering over drawn and to
 erased 8 windows a spread (2026-11-30, `tools/gpu_room_bench.py`, three rounds each way), CPT read 15 lines of 84
 crops in 95-102 ms each on the processor against 35-38 on the GPU, the first lettered line came 820-852 ms after the
 page against 826-866 with CPT on the GPU and the pages took 4,454-4,492 ms against 4,444-4,465. Where the graphs alone
-do not make enough room, CPT goes and the graphs stay: it makes more room than they do (450 MiB against 270). Asked
+do not make enough room, CPT goes and the graphs stay: it makes more room than they do (470 MiB against 270). Asked
 about, CPT would make the start ask where it need not.
 
 What a fuller card does (Windows' driver model; GTX 1660 Ti 6 GB, driver 610.88, measured 2026-11-22 under Ollama
@@ -173,7 +173,13 @@ READERS_GRAPHS_MIB = 270
 # every crop is 196 patches and the decoder's slots are fixed, so any crop's peak is the largest. (It was counted at
 # its weights and a quarter more, 530, before it was measured.) It is its own part (`CPT`), judged after the readers'
 # graphs and before any part that is asked about (the module's docstring).
-CPT_MIB = 450
+# That was manga-ocr-base-CPT-flex. manga-ocr-base-CPT, the third reader since, is the same network (the same
+# 110,935,974 parameters as `cpt.from_ved` takes them from its file, its input always 196 patches) with lines of up to
+# 298 characters, its decoder's slots 300 instead of 66:
+# 20 MiB more on the GPU, as measured for the comparison of 2026-12-07 on the same card (`tools/ocr_knockout.py`, the
+# GPU MiB of each reader alone: 490 against 470; docs/OFFLINE_VERIFICATION.md) and not measured again since. CPT-flex,
+# where it is still the third reader (`config.third_reader`), is counted at the same figure: 20 MiB too many for it.
+CPT_MIB = 470
 # this process's CUDA context with the libraries the networks load there (Windows' dedicated memory less torch's
 # reserved): 77 MiB bare, 99 with all of them (2026-11-19); 76 bare, 86 with the readers' and the layout model's
 # (2026-11-22). The largest, rounded up to 10 MiB.
@@ -219,7 +225,7 @@ UNKNOWN_SHARE = 1.6  # a model at a context not measured: its file's size times 
 # the highest, 484, rounded up. The margin is that floor alone: TASlation's own parts, counted at their peaks, never
 # take the card past it. What other programs hold is not counted (their memory is the person's to manage, the owner's
 # decision of 2026-11-30): it comes out of what is left above the floor and out of what the count holds beyond any
-# measured peak - on the 6 GB card every part counted leaves 1,894 MiB, and the art spreads' peak, measured, left the
+# measured peak - on the 6 GB card every part counted leaves 1,874 MiB, and the art spreads' peak, measured, left the
 # card 1.2-1.3 GB free beside 0.8-1.0 GB of the desktop's (2026-11-30). (The margin also held, before, the most other
 # programs' memory was seen to rise within 30 s after the start had read it - 220 MiB; nothing is read now, and that
 # part went with it.)
@@ -422,6 +428,18 @@ def say_judgement(facts: GpuFacts, needs: Iterable[Need], plan: Plan, choice: st
 _plan: Plan | None = None
 _failed: dict[str, str] = {}  # part -> the type name of its failure on the GPU this session (`failed`)
 _plan_lock = threading.Lock()
+# the third reader's folder name as the session's readers loaded it (`readers.Readers`: manga-ocr-base-CPT, or CPT-flex
+# where an earlier version left it and the new one is not there yet), the name the part `CPT` goes by
+# (`devices.parts_text`); "" before they load
+_third = ""
+
+
+def third_loaded(name: str | None = None) -> str:
+    """The third reader's folder name this session ("" before the readers load); with *name*, that one from now on."""
+    global _third
+    if name is not None:
+        _third = str(name)
+    return _third
 
 
 def settle(plan: Plan) -> Plan:
@@ -457,12 +475,14 @@ def plan_for(settings: Any) -> Plan:
 
 
 def reset() -> None:
-    """No plan and no failure, no request ended (a new session in the same process: the tests)."""
-    global _plan, _translated_at
+    """No plan and no failure, no request ended, no third reader loaded (a new session in the same process: the
+    tests)."""
+    global _plan, _translated_at, _third
     with _plan_lock:
         _plan = None
         _failed.clear()
     _translated_at = None
+    _third = ""
 
 
 def failed(part: str, why: str) -> None:

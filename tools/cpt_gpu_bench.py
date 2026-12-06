@@ -1,13 +1,13 @@
-"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: manga-ocr-base-CPT-flex (CPT) on the GPU, numbers only - what it holds
-on the card and how long a call takes there against the processor, for the figure the judgement at the start counts it
-at (`taslation.ocr.place.CPT_MIB`, provisional until measured so).
+"""DEVELOPER TOOL, NOT PART OF THE APPLICATION: the third reader (CPT: manga-ocr-base-CPT, `config.OCR_CPT`; until
+2026-12-07 manga-ocr-base-CPT-flex) on the GPU, numbers only - what it holds on the card and how long a call takes
+there against the processor, for the figure the judgement at the start counts it at (`taslation.ocr.place.CPT_MIB`).
 
 CPT alone in this process: the CUDA context made first and measured, then CPT loaded on the CPU and copied to the GPU as
 the program copies it (`cpt.CptEngine.to`, `cpt.CptNet.to`), then the crops of the two sample pages (tests/fixtures,
 made-up pages: CROPS crops cut around their text boxes as the tests cut them) read --rounds times on the GPU (the first
 call apart: its kernels loaded there) and --cpu-rounds times on the CPU. Its input is always 196 patches and its
-decoder's slots `cpt.MAX_NEW` + 1, whatever the crop: every crop needs the same memory, a longer line only more steps,
-so the peak over these crops is any crop's.
+decoder's slots the model's longest line + 1 (`cpt.CptNet.max_new`), whatever the crop: every crop needs the same
+memory, a longer line only more steps, so the peak over these crops is any crop's.
 
 Printed, in MiB and ms: the card's used memory (NVIDIA's driver library, every program's: `devices.nvml_usage_mib`)
 before CUDA, with the context, with CPT's copy and the highest after any call; torch's reserved and allocated memory
@@ -165,7 +165,7 @@ def measure(models: Path, rounds: int, cpu_rounds: int) -> int:
     weights = weights_mib(engine._net)
     own = None if highest is None or context is None else highest - context
     print(f"crops {len(pieces)}, rounds on the GPU {rounds}, on the CPU {cpu_rounds}; torch {torch.__version__}")
-    print(f"weights {weights:.1f} MiB (fp32); CPT_MIB {place.CPT_MIB} (provisional: the weights x 1.25)")
+    print(f"{model.dirname}: weights {weights:.1f} MiB (fp32); CPT_MIB {place.CPT_MIB}")
     print(f"card used: before CUDA {mib(before)}, with the context {mib(context)}, with the copy {mib(copied)}, "
           f"highest after a call {mib(highest)} MiB")
     print(f"CPT's part as the judgement counts it (highest less the context's): {mib(own)} MiB"

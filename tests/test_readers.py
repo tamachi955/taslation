@@ -13,9 +13,10 @@ from helpers import FakeOcr
 from PIL import Image
 
 from taslation import netguard
-from taslation.config import OCR_MODELS, OCR_SECOND_READERS, Settings
+from taslation.config import (OCR_CPT, OCR_CPT_FLEX, OCR_MODELS, OCR_NAR, OCR_SECOND_READERS, Settings,
+                              reading_models, third_reader)
 from taslation.messages import Cancelled, Message
-from taslation.ocr import Readers
+from taslation.ocr import Readers, place
 from taslation.ocr import readers as R
 from taslation.ocr.charspot import CharspotChar, CharspotReading, confidence
 from taslation.ocr.readers import agree, distance, edits, medoid, missing_readers, normal, split
@@ -348,6 +349,63 @@ def test_missing_readers_looks_at_each_required_file(tmp_path):
     assert missing_readers(tmp_path) == []
     (tmp_path / OCR_SECOND_READERS[1].dirname / "model.safetensors").unlink()
     assert missing_readers(tmp_path) == [OCR_SECOND_READERS[1].dirname]
+    for name in OCR_CPT.required:  # without any one of its files the third reader is not there
+        install(tmp_path / name, OCR_CPT)
+        (tmp_path / name / OCR_CPT.dirname / name).unlink()
+        assert third_reader(tmp_path / name) is None
+
+
+def test_the_third_reader_is_cpt_and_cpt_flex_only_where_cpt_is_not_there(tmp_path):
+    assert OCR_SECOND_READERS == (OCR_NAR, OCR_CPT) and OCR_CPT.dirname == "manga-ocr-base-CPT"
+    assert third_reader(tmp_path) is None and reading_models(tmp_path) == ()
+    install(tmp_path, OCR_NAR, OCR_CPT_FLEX)
+    assert third_reader(tmp_path) is OCR_CPT_FLEX and reading_models(tmp_path) == (OCR_NAR, OCR_CPT_FLEX)
+    assert missing_readers(tmp_path) == []  # an update from 2.2.1 that has not fetched the new one reads with three
+    install(tmp_path, OCR_CPT)
+    assert third_reader(tmp_path) is OCR_CPT and reading_models(tmp_path) == (OCR_NAR, OCR_CPT)
+    (tmp_path / OCR_NAR.dirname / "model.safetensors").unlink()
+    assert reading_models(tmp_path) == () and missing_readers(tmp_path) == [OCR_NAR.dirname]
+
+
+class _Engine:
+    def __init__(self, path):
+        self.path = Path(path)
+
+
+def stub_second_readers(monkeypatch) -> None:
+    from taslation.ocr import cpt, nar
+
+    monkeypatch.setattr(nar, "NarEngine", _Engine)
+    monkeypatch.setattr(cpt, "CptEngine", _Engine)
+
+
+def test_an_update_without_the_new_third_reader_reads_with_the_one_before(tmp_path, monkeypatch, caplog):
+    install(tmp_path, OCR_MODELS[0], OCR_NAR, OCR_CPT_FLEX)
+    stub_charspot(monkeypatch)
+    stub_second_readers(monkeypatch)
+    with caplog.at_level(logging.INFO, logger=R.__name__):
+        readers = Readers(tmp_path)
+    assert readers.missing == [] and readers.third == OCR_CPT_FLEX.dirname == place.third_loaded()
+    assert readers._cpt.path == tmp_path / OCR_CPT_FLEX.dirname and readers._nar.path == tmp_path / OCR_NAR.dirname
+    assert [r.levelno for r in caplog.records] == [logging.INFO] and OCR_CPT.dirname in caplog.records[0].getMessage()
+
+
+def test_with_the_new_third_reader_the_one_before_is_left_alone(tmp_path, monkeypatch, caplog):
+    install(tmp_path, OCR_MODELS[0], OCR_NAR, OCR_CPT, OCR_CPT_FLEX)
+    stub_charspot(monkeypatch)
+    stub_second_readers(monkeypatch)
+    with caplog.at_level(logging.INFO, logger=R.__name__):
+        readers = Readers(tmp_path)
+    assert readers.third == OCR_CPT.dirname == place.third_loaded() and not caplog.records
+    assert readers._cpt.path == tmp_path / OCR_CPT.dirname and (tmp_path / OCR_CPT_FLEX.dirname).is_dir()
+
+
+def test_without_any_third_reader_charspot_reads_alone(tmp_path, monkeypatch):
+    install(tmp_path, OCR_MODELS[0], OCR_NAR)
+    stub_charspot(monkeypatch)
+    readers = Readers(tmp_path)
+    assert readers.missing == [OCR_CPT.dirname] and readers.third == "" == place.third_loaded()
+    assert readers._nar is None and readers._cpt is None
 
 
 def test_a_window_with_one_reader_says_so_in_a_line_of_its_own_message():

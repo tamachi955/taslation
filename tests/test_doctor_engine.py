@@ -204,3 +204,33 @@ def test_a_doctor_look_that_fails_is_said_and_the_rest_goes_on(tmp_path, monkeyp
     lines = capsys.readouterr().out.splitlines()
     assert "Translation program: error the look failed" in lines
     assert lines[-1] == "Result: something is missing (see above)"
+
+
+def test_doctor_names_the_third_reader_that_reads_and_says_when_it_is_the_one_before(tmp_path, monkeypatch, capsys):
+    """An update from 2.2.1 that has not fetched manga-ocr-base-CPT yet reads with three all the same, CPT-flex the
+    third: doctor names it and says how to read better; with the new one there, it names that one alone."""
+    from taslation.config import OCR_CHARSPOT, OCR_CPT, OCR_CPT_FLEX, OCR_NAR
+
+    s = _settings(tmp_path)
+    monkeypatch.setattr(cli, "doctor_engine", lambda settings: True)  # (the OCR's lines are what this looks at)
+
+    def install(model):
+        (s.models_dir / model.dirname).mkdir(parents=True)
+        for name in model.required:
+            (s.models_dir / model.dirname / name).write_text("{}")
+
+    for model in (OCR_CHARSPOT, OCR_NAR, OCR_CPT_FLEX):
+        install(model)
+    cli.cmd_doctor(SimpleNamespace(config=None), s)
+    lines = capsys.readouterr().out.splitlines()
+    ready = next(i for i, line in enumerate(lines) if line.startswith("OCR model: ready"))
+    assert lines[ready + 1:ready + 3] == [
+        "  and manga-ocr-nar-small, manga-ocr-base-CPT-flex (the same licence)",
+        "  manga-ocr-base-CPT, the third reader of this version, is not installed: manga-ocr-base-CPT-flex, the one "
+        "before it, reads in its place -> run install.cmd again to read better"]
+    install(OCR_CPT)
+    cli.cmd_doctor(SimpleNamespace(config=None), s)
+    lines = capsys.readouterr().out.splitlines()
+    ready = next(i for i, line in enumerate(lines) if line.startswith("OCR model: ready"))
+    assert lines[ready + 1] == "  and manga-ocr-nar-small, manga-ocr-base-CPT (the same licence)"
+    assert not any("CPT-flex" in line for line in lines)

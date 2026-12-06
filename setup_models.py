@@ -4,10 +4,13 @@
 This is the ONLY part of TASlation that uses the network, and it is a separate
 script you run once, by hand. It fetches:
 
-* the three OCR models (muscgab/manga-ocr-charspot-small, muscgab/manga-ocr-nar-small, muscgab/manga-ocr-base-CPT-flex)
+* the three OCR models (muscgab/manga-ocr-charspot-small, muscgab/manga-ocr-nar-small, muscgab/manga-ocr-base-CPT)
   from Hugging Face, each into its folder under ``<models>`` (about 700 MB in all), at fixed revisions and checked
-  against their SHA256SUMS; one already there stays. Their weights are CC BY-NC-SA 4.0: non-commercial use only, so a
-  person agrees first (install.ps1 asks; run by hand, this script asks);
+  against their SHA256SUMS (manga-ocr-base-CPT's repository keeps none: against its files' SHA-256 pinned in
+  taslation/config.py); one already there stays. Their weights are CC BY-NC-SA 4.0: non-commercial use only, so a
+  person agrees first (install.ps1 asks; run by hand, this script asks). The third reader before manga-ocr-base-CPT,
+  manga-ocr-base-CPT-flex, is never fetched any more; a folder of it an earlier version left stays where it is, and
+  TASlation reads with it until manga-ocr-base-CPT is there;
 * the layout model and the inpainting model (ogkalu/comic-text-and-bubble-detector, Apache-2.0;
   dreMaz/AnimeMangaInpainting, LaMa, MIT; about 360 MB), each into its folder under ``<models>``, at fixed revisions and
   checked file by file, after a person agreed too (Enter agrees where torch has a CUDA GPU, which both models then run
@@ -57,8 +60,8 @@ APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 from taslation import llama_server  # noqa: E402
 from taslation import translator_install as tinstall  # noqa: E402
-from taslation.config import (OCR_MODELS, PAGE_MODELS, ConfigError, OcrModel, PagedModel, Settings,  # noqa: E402
-                              default_models_dir, default_state_dir)
+from taslation.config import (OCR_CPT, OCR_CPT_FLEX, OCR_MODELS, PAGE_MODELS, ConfigError, OcrModel,  # noqa: E402
+                              PagedModel, Settings, default_models_dir, default_state_dir)
 from taslation.translate.models import (AUTO, MODELS, PLAMO, TranslatorModel, by_id, model_file,  # noqa: E402
                                         model_for_language, model_path, wanted_name)
 
@@ -294,7 +297,10 @@ def agreed_to_page_models(default_yes: bool | None = None) -> bool:
 
 
 def _ocr_sums(model: OcrModel, folder: Path) -> dict[str, str]:
-    """File name -> sha256 from the model's SHA256SUMS, fetched into *folder* and itself checked."""
+    """File name -> sha256 from the model's SHA256SUMS, fetched into *folder* and itself checked; for a repository
+    that keeps none, the files' own sums pinned with the model (`OcrModel.sums`), and nothing fetched."""
+    if model.sums:
+        return dict(model.sums)
     path = folder / "SHA256SUMS"
     _fetch(_base(model) + "SHA256SUMS", path)
     if sha256_of(path) != model.sums_sha256:
@@ -1055,6 +1061,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         ok = all([report_dir(model, models_dir) for model in OCR_MODELS])
+        earlier = OCR_CPT_FLEX.dirname
+        if OCR_CPT.missing(models_dir) and not OCR_CPT_FLEX.missing(models_dir):
+            print(f"{earlier} (the third reader before {OCR_CPT.dirname}) is there: TASlation reads with it until "
+                  f"{OCR_CPT.dirname} is installed")
+        elif not OCR_CPT.missing(models_dir) and (models_dir / earlier).is_dir():
+            print(f"{earlier} is no longer read ({OCR_CPT.dirname} reads in its place): it is kept for an earlier "
+                  f"version (update.cmd -Back); you may delete it ({OCR_CPT_FLEX.mb} MB)")
         for paged in PAGE_MODELS:
             lacking = paged.missing(models_dir)
             print(f"{paged.dirname}: " + (f"not installed ({', '.join(lacking)}); TASlation works without it" if lacking else "ready"))

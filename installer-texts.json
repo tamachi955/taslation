@@ -20,6 +20,7 @@
   "TASlation itself is MIT, but it cannot read pages without these models.": {"ja": "TASlation 自体は MIT ライセンスですが、これらのモデルがないとページを読めません。"},
   "Do you agree to the terms of the OCR models?": {"ja": "OCR モデルのライセンス条件に同意しますか?"},
   "TASlation goes on reading with the one model it has. To agree later, run install.cmd again.": {"ja": "TASlation は、今ある1つのモデルで読み続けます。あとで同意するには、install.cmd をもう一度実行してください。"},
+  "TASlation goes on reading with the models it has. To agree later, run install.cmd again.": {"ja": "TASlation は、今あるモデルで読み続けます。あとで同意するには、install.cmd をもう一度実行してください。"},
   "Installation stopped: TASlation cannot read pages without the OCR models.": {"ja": "インストールを中止しました。OCR モデルがないと、TASlation はページを読めません。"},
   "Nothing was installed. To agree later, run install.cmd again.": {"ja": "何もインストールしていません。あとで同意するには、install.cmd をもう一度実行してください。"},
   "Installation stopped: TASlation cannot run without Python.": {"ja": "インストールを中止しました。Python がないと、TASlation は動きません。"},

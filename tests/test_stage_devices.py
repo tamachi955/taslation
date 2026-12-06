@@ -313,7 +313,7 @@ def test_the_stage_names_are_in_the_window_s_language(tmp_path, models):
 
 
 # ------------------------------------------------------------------ Tools > System...
-OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT-flex (CPU)")
+OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (CPU)")
 
 
 def _rows():

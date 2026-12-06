@@ -28,7 +28,8 @@ REPO_DIR = PACKAGE_DIR.parent
 class OcrModel:
     """One of the OCR's models: where it comes from, its folder under the models folder, the files it cannot read
     without (*required*) and the others that come with it (*notices*), the SHA-256 of its SHA256SUMS at *revision*,
-    and its download size."""
+    and its download size. A repository that keeps no SHA256SUMS has its files' own SHA-256 here instead (*sums*:
+    name -> SHA-256 at *revision*, every file of *required* and *notices*; *sums_sha256* is then empty)."""
 
     repo: str
     revision: str
@@ -37,6 +38,7 @@ class OcrModel:
     notices: tuple[str, ...]
     sums_sha256: str
     mb: int
+    sums: tuple[tuple[str, str], ...] = ()
 
     def missing(self, models_dir: Path) -> list[str]:
         """The *required* files that are not in this model's folder under *models_dir*."""
@@ -53,14 +55,47 @@ OCR_NAR = OcrModel("muscgab/manga-ocr-nar-small", "81ff4f3313263d1da349946a9dd20
                    "manga-ocr-nar-small", ("model.safetensors", "nar_vocabulary_6817.json", "config.json"),
                    ("LICENSE_MODEL", "NOTICE.md", "THIRD_PARTY_LICENSE_MONKEYOCRV2"),
                    "07b878928bcd4178af6747562680dd7d3cc8c5316d907e9f83e5036bb8727bd4", 217)
-OCR_CPT = OcrModel("muscgab/manga-ocr-base-CPT-flex", "9cc15742f8dc37cb5222a6569839bc774dfc0392",
-                   "manga-ocr-base-CPT-flex", ("model.safetensors", "nar_vocabulary_6817.json", "config.json"),
-                   ("LICENSE_MODEL", "NOTICE.md"),
-                   "6a69b29ea9bbe76b04d9b5beccab994ae82d475a967a32aed7efd089b98c0bab", 444)
+# The third reader (`taslation.ocr.cpt`), since 2026-12-07: the mangaOCR network with its input squeezed to 224 x 224
+# (docs/OFFLINE_VERIFICATION.md, "The OCR readers against published ones"). Its repository keeps no SHA256SUMS: the
+# files' own SHA-256, taken from the files fetched at this revision for the comparison.
+OCR_CPT = OcrModel("muscgab/manga-ocr-base-CPT", "783a691a35530dd6d09ca6331b5d58ba9e17bc39",
+                   "manga-ocr-base-CPT", ("model.safetensors", "vocab.txt", "config.json"),
+                   ("LICENSE_MODEL", "NOTICE.md"), "", 446,
+                   (("model.safetensors", "03ba67c51b84d0d87e08055678983f4f9f5ef6e0fc9910302ae39d15d5d77b63"),
+                    ("vocab.txt", "a380ec969e2d73858cd84f43cdadb78b8527b12194ea4f797368ac21a24fa98c"),
+                    ("config.json", "93a5f3ea83114a3e00e6881d6b17841a637d1783a600a2539c9169ddd13b60df"),
+                    ("LICENSE_MODEL", "e66c269d4819aaab34b49ef5220c4ddab6756f21bb5180761a4eb8561f2b7bbd"),
+                    ("NOTICE.md", "6e29661fe069208a3539899e47d0b9a32e405912f0b9736111d35bec33d48004")))
+# The third reader before it (the same network, its input fitted with the crop's aspect kept). Never fetched any more,
+# but read with where an earlier version installed it and manga-ocr-base-CPT is not there yet (`third_reader`): an
+# update brings the new one only once the person agreed to the licence again in install.ps1. Its folder is left where
+# it is (update.cmd -Back's earlier version reads with it; uninstall.cmd removes the models folder whole).
+OCR_CPT_FLEX = OcrModel("muscgab/manga-ocr-base-CPT-flex", "9cc15742f8dc37cb5222a6569839bc774dfc0392",
+                        "manga-ocr-base-CPT-flex", ("model.safetensors", "nar_vocabulary_6817.json", "config.json"),
+                        ("LICENSE_MODEL", "NOTICE.md"),
+                        "6a69b29ea9bbe76b04d9b5beccab994ae82d475a967a32aed7efd089b98c0bab", 444)
 OCR_SECOND_READERS = (OCR_NAR, OCR_CPT)
 OCR_MODELS = (OCR_CHARSPOT, *OCR_SECOND_READERS)
 OCR_MODEL_DIRNAME = OCR_CHARSPOT.dirname
 OCR_REQUIRED_FILES = OCR_CHARSPOT.required
+
+
+def third_reader(models_dir: Path) -> OcrModel | None:
+    """The third reader the OCR reads with from *models_dir*: manga-ocr-base-CPT (`OCR_CPT`) where it is complete, else
+    the one before it where an earlier version left it (`OCR_CPT_FLEX`), else None."""
+    for model in (OCR_CPT, OCR_CPT_FLEX):
+        if not model.missing(Path(models_dir)):
+            return model
+    return None
+
+
+def reading_models(models_dir: Path) -> tuple[OcrModel, ...]:
+    """The second readers *models_dir* holds for the OCR, nar first: (nar, the `third_reader`) - or () where either is
+    missing (charspot then reads alone)."""
+    third = third_reader(models_dir)
+    if third is None or OCR_NAR.missing(Path(models_dir)):
+        return ()
+    return OCR_NAR, third
 
 
 @dataclass(frozen=True)

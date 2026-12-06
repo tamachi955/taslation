@@ -91,6 +91,9 @@ def _nar(models: Path, _candidates: Path) -> Reader:
 
 
 class Cpt(Reader):
+    """The third reader's engine (`taslation.ocr.cpt.CptEngine`) on either model it reads: manga-ocr-base-CPT, or
+    manga-ocr-base-CPT-flex, the third reader before it."""
+
     program = True
     limit = 64
 
@@ -98,6 +101,7 @@ class Cpt(Reader):
         from taslation.ocr.cpt import CptEngine
 
         self.engine = CptEngine(model_dir)
+        self.limit = self.engine._net.max_new - 1
 
     def to(self, device: str) -> None:
         if not self.engine.to(device):
@@ -111,25 +115,26 @@ class Cpt(Reader):
     def read(self, image: Image.Image) -> Reading:
         import torch
 
-        from taslation.ocr.cpt import END, HEADS, MAX_NEW, NSPEC, START, D, _heads, _lin, preprocess
+        from taslation.ocr.cpt import END, HEADS, NSPEC, START, D, _heads, _lin
 
-        patches, valid, gh, gw = preprocess(image)
+        patches, valid, gh, gw = self.engine.inputs(image)
         cpu_net = self.engine._cpu_models[0]
         net = self._net()
         device = self.device
+        steps = net.max_new
         with torch.inference_mode():
             pe = cpu_net.pe(gh, gw)
             mem, mask = net.encode(torch.from_numpy(patches)[None].to(device), torch.from_numpy(valid)[None].to(device),
                                    pe[None].to(device))
             ckv = [(_heads(_lin(mem, L["ck"]), 1), _heads(_lin(mem, L["cv"]), 1)) for L in net.dec]
-            sk = [torch.zeros(1, HEADS, MAX_NEW + 1, D // HEADS, device=device) for _ in net.dec]
-            sv = [torch.zeros(1, HEADS, MAX_NEW + 1, D // HEADS, device=device) for _ in net.dec]
-            slot = torch.arange(MAX_NEW + 1, device=device)
+            sk = [torch.zeros(1, HEADS, steps + 1, D // HEADS, device=device) for _ in net.dec]
+            sv = [torch.zeros(1, HEADS, steps + 1, D // HEADS, device=device) for _ in net.dec]
+            slot = torch.arange(steps + 1, device=device)
             xm = mask[:, None, None, :]
             tok = torch.tensor([START], device=device)
             ids: list[int] = []
             sure: list[float] = []
-            for t in range(MAX_NEW):
+            for t in range(steps):
                 pos = slot[t:t + 1]
                 p = net.step(tok, pos, sk, sv, ckv, xm, (slot <= pos)[None, None, None, :]).float().softmax(-1)
                 best, tok = p.max(-1)
@@ -146,6 +151,11 @@ class Cpt(Reader):
         return Reading(written(self.engine.read(image)))
 
 
-@register("cpt", "manga-ocr-base-CPT-flex: the application's third reader")
+@register("cpt", "manga-ocr-base-CPT: the application's third reader (since 2026-12-07)")
 def _cpt(models: Path, _candidates: Path) -> Reader:
+    return Cpt(models / "manga-ocr-base-CPT")
+
+
+@register("cpt-flex", "manga-ocr-base-CPT-flex: the application's third reader until 2026-12-07")
+def _cpt_flex(models: Path, _candidates: Path) -> Reader:
     return Cpt(models / "manga-ocr-base-CPT-flex")

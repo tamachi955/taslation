@@ -110,14 +110,14 @@ def test_a_6_gb_card_puts_everything_on_the_gpu():
     readers' graphs and CPT among them, nothing asked - on a screen up to 1440 px and on a taller one (LaMa's larger
     windows); with the figures measured for the engine (2026-12-02) the chat model of two languages too."""
     plan = judge(_card(), _every())
-    assert plan == Plan((TRANSLATOR, READERS, CPT, LAMA, LAYOUT), (), 0, 1894, place.ROOM, place.TO_PROCESSOR)
+    assert plan == Plan((TRANSLATOR, READERS, CPT, LAMA, LAYOUT), (), 0, 1874, place.ROOM, place.TO_PROCESSOR)
     assert plan.graphs and not plan.asks
     tall = judge(_card(), _every(lama=LAMA_TALL_MIB))
-    assert tall.cpu == () and tall.graphs and tall.left == 1604 and tall.why == place.ROOM
+    assert tall.cpu == () and tall.graphs and tall.left == 1584 and tall.why == place.ROOM
     plain = judge(_card(), _every(translator=PLAMO))  # (a server without the window cache)
-    assert plain.cpu == () and plain.left == 1924
+    assert plain.cpu == () and plain.left == 1904
     chat = judge(_card(), _every(translator=QWEN))
-    assert chat.cpu == () and chat.graphs and not chat.asks and chat.why == place.ROOM and chat.left == 734
+    assert chat.cpu == () and chat.graphs and not chat.asks and chat.why == place.ROOM and chat.left == 714
 
 
 @pytest.mark.parametrize("total", [8192, 10240, 12288, 16384, 24576])
@@ -199,20 +199,21 @@ def test_where_parts_go_to_the_processor_the_graphs_stay_if_the_rest_has_room_fo
 
 def test_cpt_goes_to_the_processor_unasked_after_the_graphs_where_the_room_is_short_with_it():
     """CPT is a part of its own at its measured figure (442 MiB of this process at most beside the rest, its weights'
-    423.2 among them, 2026-11-30), the first of `TO_PROCESSOR`, and goes there without asking (on the processor it
-    cost the made-up art spreads nothing measurable): where the start is short with everything, the readers' graphs are
-    left off first, then CPT goes, the graphs kept after all where the rest has room for them. Everything with 4740 MiB
-    of the card (`EDGE` + 720; the 6 GB card has 1404 to spare); CPT on the GPU without the graphs down to 4470; CPT on
-    the processor with the graphs down to 4290, without them down to `EDGE`; below it short as ever, asked about by
-    what the rest lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
-    assert CPT_MIB == 450 and -(-442 // 10) * 10 == CPT_MIB
+    423.2 among them, 2026-11-30, for manga-ocr-base-CPT-flex; manga-ocr-base-CPT 20 MiB more, as measured for the
+    comparison of 2026-12-07), the first of `TO_PROCESSOR`, and goes there without asking (on the processor it cost the
+    made-up art spreads nothing measurable): where the start is short with everything, the readers' graphs are left off
+    first, then CPT goes, the graphs kept after all where the rest has room for them. Everything with 4760 MiB of the
+    card (`EDGE` + 740; the 6 GB card has 1384 to spare); CPT on the GPU without the graphs down to 4490; CPT on the
+    processor with the graphs down to 4290, without them down to `EDGE`; below it short as ever, asked about by what
+    the rest lacks (CPT on the processor already), and Start on the processor sends the readers there too."""
+    assert CPT_MIB == 470 and -(-442 // 10) * 10 + 20 == CPT_MIB
     assert EDGE == 4020  # (PLaMo with the window cache as measured with the engine, 1970)
     both = _every()
-    everything = judge(_card(EDGE + 720), both)
+    everything = judge(_card(EDGE + 740), both)
     assert everything.gpu == (TRANSLATOR, READERS, CPT, LAMA, LAYOUT) and everything.cpu == () and everything.graphs
     assert everything.left == MARGIN_MIB and everything.why == place.ROOM and everything.could == place.TO_PROCESSOR
-    for total, gpu, graphs, left in ((EDGE + 719, True, False, MARGIN_MIB + 269), (EDGE + 450, True, False, MARGIN_MIB),
-                                     (EDGE + 449, False, True, MARGIN_MIB + 179),
+    for total, gpu, graphs, left in ((EDGE + 739, True, False, MARGIN_MIB + 269), (EDGE + 470, True, False, MARGIN_MIB),
+                                     (EDGE + 469, False, True, MARGIN_MIB + 199),
                                      (EDGE + 270, False, True, MARGIN_MIB),
                                      (EDGE + 269, False, False, MARGIN_MIB + 269), (EDGE, False, False, MARGIN_MIB)):
         plan = judge(_card(total), both)
@@ -225,6 +226,8 @@ def test_cpt_goes_to_the_processor_unasked_after_the_graphs_where_the_room_is_sh
     offer = judge(_card(EDGE - 1), both, "processor")
     assert offer.cpu == (CPT, READERS) and offer.gpu == (TRANSLATOR, LAMA, LAYOUT) and offer.short == 1
     assert devices.parts_text(offer.cpu) == "the OCR readers"  # (all three: CPT went before them)
+    assert devices.parts_text((CPT,)) == "manga-ocr-base-CPT"
+    place.third_loaded("manga-ocr-base-CPT-flex")  # (the readers of an update that has not fetched it yet)
     assert devices.parts_text((CPT,)) == "manga-ocr-base-CPT-flex"
 
 
@@ -316,15 +319,15 @@ def test_a_judgement_says_what_it_stood_on_in_numbers(tmp_path, monkeypatch, cap
     assert said == [
         f"the GPU at the judgement: capacity {EDGE + 404} MiB; needs translator {PLAMO_WINDOW}, readers "
         f"{OCR + READERS_GRAPHS_MIB} (graphs {READERS_GRAPHS_MIB}), cpt {CPT_MIB}, lama {LAMA_MIB}, layout {LAYOUT_MIB}, "
-        f"the context {CONTEXT_MIB}, the margin {MARGIN_MIB}; left 174 MiB at the peak, short by 316; short with each "
-        f"part on the processor in turn: graphs 46, cpt 0, readers 0, lama 0, layout 0, translator 0; the plan: "
+        f"the context {CONTEXT_MIB}, the margin {MARGIN_MIB}; left 154 MiB at the peak, short by 336; short with each "
+        f"part on the processor in turn: graphs 66, cpt 0, readers 0, lama 0, layout 0, translator 0; the plan: "
         f"translator, readers, lama, layout on the GPU, cpt on the processor (room, graphs kept, 624 MiB left)"]
     assert {k: v for k, v in line.items() if k not in ("v", "t")} == {
         "type": "gpu", "capacity": EDGE + 404, "context": CONTEXT_MIB, "margin": MARGIN_MIB, "choice": "ask",
         "needs": [["translator", PLAMO_WINDOW], ["readers", OCR + READERS_GRAPHS_MIB], ["cpt", CPT_MIB],
                   ["lama", LAMA_MIB], ["layout", LAYOUT_MIB]],
-        "graphs_mib": READERS_GRAPHS_MIB, "fixed": [], "left": 174, "short": 316,
-        "short_after": [["graphs", 46], ["cpt", 0], ["readers", 0], ["lama", 0], ["layout", 0], ["translator", 0]],
+        "graphs_mib": READERS_GRAPHS_MIB, "fixed": [], "left": 154, "short": 336,
+        "short_after": [["graphs", 66], ["cpt", 0], ["readers", 0], ["lama", 0], ["layout", 0], ["translator", 0]],
         "gpu": ["translator", "readers", "lama", "layout"], "cpu": ["cpt"], "why": "room", "graphs": True,
         "plan_short": 0, "plan_left": 624}
     assert json.dumps(line)  # (numbers and names only: what the log keeps)
@@ -363,7 +366,7 @@ def test_the_needs_follow_the_settings(tmp_path, monkeypatch, page_models):
     assert place.needs(s, cuda=True) == _needs(ocr=CHARSPOT_MIB, graphs=g)  # (charspot alone: its graphs all of it)
     monkeypatch.setattr(graphs, "ENABLED", False)
     assert place.needs(s, cuda=True) == _needs(ocr=CHARSPOT_MIB)  # (no graphs captured, none counted)
-    monkeypatch.setattr(readers, "missing_readers", lambda models_dir: ["manga-ocr-base-CPT-flex"])
+    monkeypatch.setattr(readers, "missing_readers", lambda models_dir: ["manga-ocr-base-CPT"])
     assert place.needs(s, cuda=True) == _needs(ocr=CHARSPOT_MIB)  # (without CPT charspot reads alone too)
 
 
@@ -574,7 +577,7 @@ def test_cpt_goes_where_the_plan_has_it_by_the_readers_setting_and_its_own_failu
     assert place.cpt_placement(_settings(tmp_path, ocr_runs_on="gpu"), cuda=False) == Placement("cpu", place.NO_CUDA)
     with_cpt = _needs(graphs=READERS_GRAPHS_MIB, cpt=CPT_MIB)
     place.settle(judge(_card(), with_cpt))
-    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, 1894)  # (the 6 GB card: all of it)
+    assert place.cpt_placement(s, cuda=True) == Placement("gpu", place.ROOM, 1874)  # (the 6 GB card: all of it)
     place.settle(judge(_card(EDGE + 404), with_cpt))  # (a card of 4424 MiB: CPT on the processor, the graphs kept)
     assert place.cpt_placement(s, cuda=True) == Placement("cpu", place.PROCESSOR, 624)
     assert place.readers_placement(s, cuda=True) == Placement("gpu", place.ROOM, 624)
@@ -1074,7 +1077,7 @@ def _ocr_row(settings, ocr=None, cuda=True):
                          ocr=ocr)[1]
 
 
-READER_NAMES = ("manga-ocr-charspot-small", "manga-ocr-nar-small", "manga-ocr-base-CPT-flex")
+READER_NAMES = ("manga-ocr-charspot-small", "manga-ocr-nar-small", "manga-ocr-base-CPT")
 
 
 def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
@@ -1091,20 +1094,20 @@ def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
 
     on = row("gpu", place.ROOM, 1500)
     assert on.where() == f"GPU ({GPU})" and on.note == ""
-    assert on.models == ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT-flex (CPU)")
+    assert on.models == ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (CPU)")
     every = row("gpu", place.ROOM, 714, cpt=Placement("gpu", place.ROOM, 714))
     assert every.where() == f"GPU ({GPU})" and every.note == ""
     assert every.models == tuple(f"{n} (GPU)" for n in READER_NAMES)
     unasked = row("gpu", place.ROOM, 624, cpt=Placement("cpu", place.PROCESSOR, 624))  # (a card of 4.4 GB)
     assert unasked.where() == f"GPU ({GPU})"
     assert unasked.note == "The GPU's memory is too small for all of TASlation's parts"
-    assert unasked.models[2] == "manga-ocr-base-CPT-flex (CPU)"
+    assert unasked.models[2] == "manga-ocr-base-CPT (CPU)"
     cpt_failed = row("gpu", place.ROOM, 714, cpt=Placement("cpu", place.FAILED, error="CudaError"))
     assert cpt_failed.note == "On the CPU since the GPU failed (CudaError)" and cpt_failed.models[0].endswith("(GPU)")
     others_failed = row("cpu", place.FAILED, error="CudaError", cpt=Placement("gpu", place.ROOM, 714))
     assert others_failed.where() == f"GPU ({GPU})" and others_failed.note == "On the CPU since the GPU failed (CudaError)"
     assert others_failed.models == ("manga-ocr-charspot-small (CPU)", "manga-ocr-nar-small (CPU)",
-                                    "manga-ocr-base-CPT-flex (GPU)")
+                                    "manga-ocr-base-CPT (GPU)")
     assert row("cpu", place.SET, cpt=Placement("cpu", place.SET)).note == "As set in ocr_runs_on"
     alone = row("gpu", place.ROOM, 1500, missing=["manga-ocr-nar-small"])  # (an install from before the three)
     assert alone.models == ("manga-ocr-charspot-small (GPU)",)
@@ -1115,6 +1118,26 @@ def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
     assert short.where() == "CPU" and short.note == "The GPU's memory is too small for all of TASlation's parts"
     assert row("cpu", place.UNKNOWN).note == "The room on the GPU is not known"
     assert row("cpu", place.NO_CUDA).note == "" and row("cpu", place.NO_CUDA).models == READER_NAMES
+    earlier = SimpleNamespace(placement=Placement("gpu", place.ROOM, 714), settings=s, missing=[],
+                              cpt_placement=Placement("gpu", place.ROOM, 714), third="manga-ocr-base-CPT-flex")
+    assert _ocr_row(s, earlier).models == ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)",
+                                           "manga-ocr-base-CPT-flex (GPU)")  # (the third reader the readers loaded)
+
+
+def test_without_loaded_readers_the_third_reader_is_the_one_the_models_folder_holds(tmp_path):
+    from taslation.config import OCR_CHARSPOT, OCR_CPT, OCR_CPT_FLEX, OCR_NAR
+
+    s = _settings(tmp_path)
+    for model in (OCR_CHARSPOT, OCR_NAR, OCR_CPT_FLEX):
+        (tmp_path / "models" / model.dirname).mkdir(parents=True)
+        for name in model.required:
+            (tmp_path / "models" / model.dirname / name).write_text("{}")
+    assert devices.ocr_readers(None, s) == (OCR_CHARSPOT.dirname, OCR_NAR.dirname, OCR_CPT_FLEX.dirname)
+    (tmp_path / "models" / OCR_CPT.dirname).mkdir()
+    for name in OCR_CPT.required:
+        (tmp_path / "models" / OCR_CPT.dirname / name).write_text("{}")
+    assert devices.ocr_readers(None, s) == (OCR_CHARSPOT.dirname, OCR_NAR.dirname, OCR_CPT.dirname)
+    assert devices.ocr_readers(SimpleNamespace(missing=["manga-ocr-nar-small"]), s) == (OCR_CHARSPOT.dirname,)
 
 
 def test_without_loaded_readers_the_plan_is_asked_now(tmp_path, monkeypatch):
@@ -1165,7 +1188,7 @@ def test_the_note_under_the_list_says_what_the_start_found_short_and_what_failed
     assert devices.plan_text().splitlines()[-1] == devices.PLAN_FAILED.format(parts="the layout model")
     place.failed(CPT, "CudaError")
     assert devices.plan_text().splitlines()[-1] == devices.PLAN_FAILED.format(
-        parts="manga-ocr-base-CPT-flex, the layout model")
+        parts="manga-ocr-base-CPT, the layout model")
     place.settle(judge(_card(EDGE - 896), _needs(cpt=CPT_MIB), "processor"))  # (CPT unasked, then the readers and LaMa)
     assert place.session().cpu == (CPT, READERS, LAMA) and devices.plan_text().splitlines()[0] == (
         devices.PLAN_SHORT.format(mb=900, parts="the OCR readers, the erase model on the art (LaMa)"))
@@ -1251,6 +1274,129 @@ def _cpt_weights(device: str = "meta") -> dict:
     return {name: torch.empty(shape, device=device) for name, shape in shapes.items()}
 
 
+def _ved_weights(vocab: int = 6822) -> dict:
+    """Tensors of the names and shapes of manga-ocr-base-CPT's model.safetensors, as transformers'
+    VisionEncoderDecoderModel names them (on the meta device), the pooler and the second output bias among them."""
+    import torch
+
+    d, ff, e, b, head = 768, 3072, "encoder.", "decoder.bert.", "decoder.cls.predictions."
+    shapes = {e + "embeddings.cls_token": (1, 1, d), e + "embeddings.position_embeddings": (1, 197, d),
+              e + "embeddings.patch_embeddings.projection.weight": (d, 3, 16, 16),
+              e + "embeddings.patch_embeddings.projection.bias": (d,),
+              b + "embeddings.word_embeddings.weight": (vocab, d),
+              b + "embeddings.position_embeddings.weight": (512, d),
+              b + "embeddings.token_type_embeddings.weight": (2, d), head + "bias": (vocab,),
+              head + "decoder.bias": (vocab,), head + "transform.dense.weight": (d, d)}
+
+    def pair(name, *shape):
+        shapes[name + ".weight"], shapes[name + ".bias"] = shape, shape[:1]
+
+    for name in (e + "layernorm", b + "embeddings.LayerNorm", head + "transform.LayerNorm"):
+        pair(name, d)
+    shapes[head + "transform.dense.bias"] = (d,)
+    pair(e + "pooler.dense", d, d)
+    for i in range(12):
+        for n in "query key value".split():
+            pair(f"{e}encoder.layer.{i}.attention.attention.{n}", d, d)
+        pair(f"{e}encoder.layer.{i}.attention.output.dense", d, d)
+        for n in "layernorm_before layernorm_after".split():
+            pair(f"{e}encoder.layer.{i}.{n}", d)
+        pair(f"{e}encoder.layer.{i}.intermediate.dense", ff, d)
+        pair(f"{e}encoder.layer.{i}.output.dense", d, ff)
+    for i in range(2):
+        for att in "attention crossattention".split():
+            for n in "query key value".split():
+                pair(f"{b}encoder.layer.{i}.{att}.self.{n}", d, d)
+            pair(f"{b}encoder.layer.{i}.{att}.output.dense", d, d)
+            pair(f"{b}encoder.layer.{i}.{att}.output.LayerNorm", d)
+        pair(f"{b}encoder.layer.{i}.intermediate.dense", ff, d)
+        pair(f"{b}encoder.layer.{i}.output.dense", d, ff)
+        pair(f"{b}encoder.layer.{i}.output.LayerNorm", d)
+    return {name: torch.empty(shape, device="meta") for name, shape in shapes.items()}
+
+
+def test_manga_ocr_base_cpt_s_tensors_are_cpt_flex_s_network_under_transformers_names():
+    """manga-ocr-base-CPT's file (263 tensors, 111,534,156 parameters with the pooler, the second output bias and token
+    type 1, none of them read) is CPT-flex's network: the same 260 tensors of the same shapes once `from_ved` has named
+    them, the output layer's bias the output layer's own (cls.predictions.decoder.bias, as transformers reads it);
+    `kind_of` tells the two files apart, and a file of neither or with a tensor missing is refused."""
+    from taslation.ocr import cpt
+
+    ved, flex = _ved_weights(), _cpt_weights()
+    assert len(ved) == 263 and sum(t.numel() for t in ved.values()) == 111_534_156
+    assert cpt.kind_of(ved) == cpt.SQUARE and cpt.kind_of(flex) == cpt.FLEX
+    w = cpt.from_ved(ved)
+    assert {k: tuple(t.shape) for k, t in w.items()} == {k: tuple(t.shape) for k, t in flex.items()}
+    assert sum(t.numel() for t in w.values()) == 110_935_974
+    assert w["dec.out_bias"] is ved["decoder.cls.predictions.decoder.bias"]
+    assert w["dec.word"] is ved["decoder.bert.embeddings.word_embeddings.weight"]
+    with pytest.raises(ValueError):
+        cpt.kind_of({"something.else": None})
+    del ved["decoder.cls.predictions.decoder.bias"]
+    with pytest.raises(ValueError, match="decoder.bias"):
+        cpt.from_ved(ved)
+
+
+def test_the_square_input_through_the_patch_weights_is_the_encoder_s_convolution():
+    """`square` squeezes the crop to 224 x 224 in grey and flattens each 16 x 16 patch as the encoder's convolution
+    weights are laid out (channel, row, column), patches row by row: the linear map of `from_ved`'s reshaped weights
+    over them is that convolution over the squeezed image."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    from taslation.ocr import cpt
+
+    image = Image.fromarray(np.random.default_rng(7).integers(0, 256, (90, 30, 3), dtype=np.uint8))
+    patches, valid, gh, gw = cpt.square(image)
+    assert patches.shape == (196, 768) and valid.shape == (196,) and valid.all() and (gh, gw) == (14, 14)
+    rgb = image.convert("L").convert("RGB").resize((224, 224), Image.Resampling.BILINEAR)
+    pixels = torch.from_numpy((np.asarray(rgb, np.float32) / 255 - 0.5) / 0.5).permute(2, 0, 1)[None]
+    conv = torch.randn(768, 3, 16, 16, generator=torch.Generator().manual_seed(7))
+    want = torch.nn.functional.conv2d(pixels, conv, stride=16).flatten(2).transpose(1, 2)[0]
+    assert torch.allclose(torch.from_numpy(patches) @ conv.reshape(768, -1).T, want, atol=1e-3)
+    assert float(patches.min()) >= -1 and float(patches.max()) <= 1
+
+
+def test_manga_ocr_base_cpt_s_characters_come_from_its_vocab_txt(tmp_path):
+    from taslation.ocr import cpt
+
+    path = tmp_path / cpt.VED_VOCAB
+    path.write_text("\n".join([*cpt.VED_SPECIAL, "あ", "##い", "う"]) + "\n", encoding="utf-8")
+    assert cpt.ved_characters(path, 7) == ["あ", "い"] and cpt.ved_characters(path, 8) == ["あ", "い", "う"]
+    with pytest.raises(ValueError):
+        cpt.ved_characters(path, 10)  # (fewer tokens than the model's output rows)
+    path.write_text("\n".join(["[UNK]", "[PAD]", *cpt.VED_SPECIAL[2:], "あ", "い"]) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        cpt.ved_characters(path, 7)  # (the special tokens not where the model has them)
+
+
+def test_cpt_reads_manga_ocr_base_cpt_from_the_squeezed_crop_with_its_own_characters_and_longest_line(tmp_path,
+                                                                                                   monkeypatch):
+    import torch
+    from PIL import Image
+
+    from taslation.ocr import cpt
+
+    seen, made = [], []
+
+    class Net:
+        def pe(self, gh, gw):
+            seen.append(("rows", gh, gw))
+            return torch.zeros(196, 768)
+
+        def greedy(self, P, V, pe):
+            seen.append((tuple(P.shape), int(V.sum())))
+            return [cpt.NSPEC + 1, cpt.NSPEC, cpt.END, cpt.NSPEC]
+
+    (tmp_path / cpt.VED_VOCAB).write_text("\n".join([*cpt.VED_SPECIAL, "あ", "い"]) + "\n", encoding="utf-8")
+    monkeypatch.setattr(cpt, "load_file", lambda path: _ved_weights(vocab=7))
+    monkeypatch.setattr(cpt, "CptNet", lambda weights, max_new: made.append((len(weights), max_new)) or Net())
+    engine = cpt.CptEngine(tmp_path)
+    assert engine.kind == cpt.SQUARE and made == [(260, cpt.VED_MAX_NEW)] and cpt.VED_MAX_NEW == 299
+    assert engine.read(Image.new("L", (40, 120), 255)) == "いあ" and seen == [("rows", 14, 14), ((1, 196, 768), 196)]
+
+
 def test_cpt_s_figure_stands_on_its_weights_and_its_copy_moves_each_tensor_once():
     """CPT_MIB is the weights' fp32 bytes (110,935,974 parameters, the model's own count) and a quarter more; the
     copy to a device holds every tensor there, the tied embedding as one tensor, the CPU's left as they are, and no
@@ -1317,9 +1463,11 @@ def test_cpt_reads_on_its_copy_with_the_cpu_s_position_rows_and_on_the_cpu_after
             return [cpt.NSPEC + 1, cpt.NSPEC, cpt.END, cpt.NSPEC]
 
     (tmp_path / cpt.VOCAB).write_text(json.dumps({"characters": ["あ", "い"]}), encoding="utf-8")
-    monkeypatch.setattr(cpt, "load_file", lambda path: {})
-    monkeypatch.setattr(cpt, "CptNet", lambda weights: Net())
+    monkeypatch.setattr(cpt, "load_file", lambda path: {"enc.patch.weight": None})  # (CPT-flex's tensors)
+    made = []
+    monkeypatch.setattr(cpt, "CptNet", lambda weights, max_new: made.append(max_new) or Net())
     engine = cpt.CptEngine(tmp_path)
+    assert engine.kind == cpt.FLEX and made == [cpt.MAX_NEW] and cpt.MAX_NEW == 65
     crop = Image.new("L", (40, 120), 255)
     assert engine.read(crop) == "いあ" and engine.device == "cpu" and engine.name == "cpt"
     assert engine.to("meta") and engine.device == "meta"

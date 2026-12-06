@@ -59,6 +59,17 @@ only, never remote code). Their weights are never in the repository: `--candidat
 upstream code carries a licence the repository cannot take lives outside it too (`--extra DIR`). The tool installs the
 network guard before anything and says at the end what it saw; nothing in it downloads.
 
+The program's third reader is manga-ocr-base-CPT since 2026-12-07 (docs/OFFLINE_VERIFICATION.md, "The OCR readers
+against published ones", for the figures and the decision): `cpt` in the tool reads it from the models folder through
+the program's engine (`taslation/ocr/cpt.py`), `cpt-flex` the third reader before it (from
+`models/manga-ocr-base-CPT-flex`, where an earlier version left it), and `cpt-v2` the same weights as `cpt` through
+`transformers`' VisionEncoderDecoderModel from the candidates' folder. The tables of 2026-12-07 were made before the
+swap: their `cpt` and "today's rule" are CPT-flex. The engine reads manga-ocr-base-CPT as `transformers` does: on the
+CPU, 2026-12-07, the same text as `cpt-v2` on all 397 of every 4th annotated box of the sample set and on all 40 crops
+of four boxes joined side by side (23 of them over 64 characters, the longest 89), and CPT-flex the same text as the
+engine before the change on the 397 (a check made once, with the weights from the candidates' and the models folder; not
+a test, as the tests have neither model).
+
 ## OpenMantra, the sample everyone can use
 
 The evaluation dataset of "Towards Fully Automated Manga Translation" (Ryota Hinami, Shonosuke Ishiwatari, Kazuhiko
@@ -721,7 +732,7 @@ A page took 450-650 MiB less than the sum counted then, but the parts can come a
 LaMa's window at its cap, which no screen up to 1,440 px gave), so the sum stays the bound; only the rounding went:
 the translator's to the next 100 MiB (up to 99 more than any load took; with the engine, to the next 10 MiB) and the
 fifth added to the layout model's peak for inputs not measured (it has one input size), 100 MiB in all. On the 6 GB card
-every part counted - CPT and the graphs too - leaves 1,894 MiB at the peak (1,604 with a screen taller than 1,440 px;
+every part counted - CPT and the graphs too - leaves 1,874 MiB at the peak (1,584 with a screen taller than 1,440 px;
 the translator counted as the engine's launch was measured to add, `place.KNOWN_TRANSLATORS`): everything goes on the
 GPU at every start, whatever
 the desktop holds. A 4 GB card has room with the graphs off and CPT on the processor (566 MiB left at the peak) and
@@ -731,11 +742,14 @@ line is torch's
 `mem_get_info`, which on Windows counts this process alone (a fixed part of some 940 MiB and what this process holds:
 4,000-4,170 there while the card had 1.3-1.5 GB free), not the card's.
 
-CPT (manga-ocr-base-CPT-flex) is a part of its own (`place.CPT`), counted at `CPT_MIB`, 450 MiB, measured beside the
-other parts (below: torch's reserved memory at most 442 MiB more with CPT on the GPU; its weights' 423.2 MiB in fp32,
-110,935,974 parameters, among them; it was counted at 530, its weights and a quarter more, before). Where the start is
-short with everything, the readers' graphs are
-left off first, then CPT goes to the processor, both unasked (CPT read there in every session before it had a place on
+CPT, the third reader, is a part of its own (`place.CPT`), counted at `CPT_MIB`, 470 MiB. As manga-ocr-base-CPT-flex
+it was counted at 450 MiB, measured beside the other parts (below: torch's reserved memory at most 442 MiB more with CPT
+on the GPU; its weights' 423.2 MiB in fp32, 110,935,974 parameters, among them; it was counted at 530, its weights and a
+quarter more, before); manga-ocr-base-CPT, the third reader since 2026-12-07, is the same network (the same 110,935,974
+parameters as the reader takes them from its file) with 300 decoder slots instead of 66, and took 20 MiB more alone on
+the card in the comparison of that day (`tools/ocr_knockout.py`: 490 against 470), not measured beside the other parts
+since. Where the start is short with everything, the readers' graphs are left off first, then CPT goes to the
+processor, both unasked (CPT read there in every session before it had a place on
 the GPU, so a start never asks where it did not ask before), and the graphs come back where the rest has room for them
 then. The order is by the loss: the graphs' is 5-13 ms on every crop the readers read on the GPU, some 150-310 ms on a
 page; CPT's is the time of its few calls - 102 of the 1,601 lines of the sample set, about one call in two pages - on

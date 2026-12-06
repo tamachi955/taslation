@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import importlib.util
 import io
+import shutil
 import sys
 import urllib.error
 from pathlib import Path
@@ -28,6 +29,11 @@ def setup(monkeypatch):
     models = []
     for model in module.OCR_MODELS:
         ours = {name: f"{model.dirname} {name}".encode() for name in (*model.required, *model.notices)}
+        if model.sums:  # (a repository without SHA256SUMS: the files' own sums pinned, none served)
+            files[model.repo] = ours
+            models.append(dataclasses.replace(model, sums=tuple((name, hashlib.sha256(data).hexdigest())
+                                                                for name, data in ours.items())))
+            continue
         sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in ours.items()).encode()
         ours["SHA256SUMS"] = sums
         files[model.repo] = ours
@@ -119,8 +125,66 @@ def test_without_a_console_nobody_agreed(setup, tmp_path, monkeypatch):
 
 
 def test_the_real_table_is_pinned():
-    for model in load_module().OCR_MODELS:
-        assert len(model.sums_sha256) == 64 and len(model.revision) == 40 and "LICENSE_MODEL" in model.notices
+    module = load_module()
+    for model in (*module.OCR_MODELS, module.OCR_CPT_FLEX):
+        assert len(model.revision) == 40 and "LICENSE_MODEL" in model.notices
+        if model.sums:  # (no SHA256SUMS in the repository: each file's own)
+            assert not model.sums_sha256 and [name for name, _sha in model.sums] == [*model.required, *model.notices]
+            assert all(len(sha) == 64 and int(sha, 16) >= 0 for _name, sha in model.sums)
+        else:
+            assert len(model.sums_sha256) == 64
+    assert [m.dirname for m in module.OCR_MODELS] == ["manga-ocr-charspot-small", "manga-ocr-nar-small",
+                                                      "manga-ocr-base-CPT"]
+    assert (module.OCR_MODELS[2].repo, module.OCR_MODELS[2].revision, module.OCR_MODELS[2].mb) == (
+        "muscgab/manga-ocr-base-CPT", "783a691a35530dd6d09ca6331b5d58ba9e17bc39", 446)
+    assert module.OCR_MODELS[2].required == ("model.safetensors", "vocab.txt", "config.json")
+    assert module.OCR_CPT_FLEX not in module.OCR_MODELS  # (never fetched any more)
+    assert "about 700 MB" in module.OCR_TERMS  # (44 + 217 + 446 MB, as install.ps1 says it)
+
+
+def test_a_model_without_sums_in_its_repository_is_checked_against_its_pinned_sums(setup, tmp_path):
+    cpt = setup.OCR_MODELS[2]
+    assert cpt.sums and "SHA256SUMS" not in setup.files[cpt.repo]
+    assert setup.main(["--models-dir", str(tmp_path), "--agreed"]) == 0
+    assert not (tmp_path / cpt.dirname / "SHA256SUMS").exists() and not cpt.missing(tmp_path)
+    shutil.rmtree(tmp_path / cpt.dirname)
+    setup.files[cpt.repo]["vocab.txt"] = b"something else"
+    with pytest.raises(SystemExit, match="failed its checksum"):
+        setup.main(["--models-dir", str(tmp_path), "--agreed"])
+    assert not (tmp_path / cpt.dirname).exists()
+
+
+def install_earlier(setup, models: Path) -> None:
+    """charspot, nar and CPT-flex as 2.2.1 left them (their files only)."""
+    for model in (*setup.OCR_MODELS[:2], setup.OCR_CPT_FLEX):
+        (models / model.dirname).mkdir(parents=True)
+        for name in (*model.required, *model.notices):
+            (models / model.dirname / name).write_text(f"kept {name}")
+
+
+def test_an_update_from_the_earlier_third_reader_fetches_the_new_one_alone_and_leaves_the_old(setup, tmp_path):
+    install_earlier(setup, tmp_path)
+    assert setup.main(["--models-dir", str(tmp_path), "--agreed"]) == 0
+    assert {*setup.fetched} == {setup.OCR_MODELS[2].dirname} and not setup.OCR_MODELS[2].missing(tmp_path)
+    flex = tmp_path / setup.OCR_CPT_FLEX.dirname
+    assert (flex / "model.safetensors").read_text() == "kept model.safetensors"  # (update.cmd -Back reads with it)
+
+
+def test_check_says_what_reads_in_the_new_third_reader_s_place_and_what_may_go(setup, tmp_path, capsys):
+    install_earlier(setup, tmp_path)
+    assert setup.main(["--models-dir", str(tmp_path), "--check"]) == 1  # (this version's third reader is not there)
+    out = capsys.readouterr().out
+    assert ("manga-ocr-base-CPT-flex (the third reader before manga-ocr-base-CPT) is there: TASlation reads with it "
+            "until manga-ocr-base-CPT is installed") in out
+    assert setup.main(["--models-dir", str(tmp_path), "--agreed"]) == 0
+    capsys.readouterr()
+    assert setup.main(["--models-dir", str(tmp_path), "--check"]) == 0
+    out = capsys.readouterr().out
+    assert ("manga-ocr-base-CPT-flex is no longer read (manga-ocr-base-CPT reads in its place): it is kept for an "
+            "earlier version (update.cmd -Back); you may delete it (444 MB)") in out
+    shutil.rmtree(tmp_path / setup.OCR_CPT_FLEX.dirname)
+    assert setup.main(["--models-dir", str(tmp_path), "--check"]) == 0
+    assert "manga-ocr-base-CPT-flex" not in capsys.readouterr().out
 
 
 class Response(io.BytesIO):

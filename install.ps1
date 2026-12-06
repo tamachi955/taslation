@@ -1035,6 +1035,14 @@ function Test-PageModels([string]$ModelsDir) {
 
 function Test-OcrModel([string]$ModelsDir) {
     if (-not (Test-FirstOcrModel $ModelsDir)) { return $false }
+    if (-not (Test-Files (Join-Path $ModelsDir 'manga-ocr-nar-small') @('model.safetensors', 'nar_vocabulary_6817.json', 'config.json'))) { return $false }
+    return (Test-Files (Join-Path $ModelsDir 'manga-ocr-base-CPT') @('model.safetensors', 'vocab.txt', 'config.json'))
+}
+
+# The three an earlier version read with, its third reader manga-ocr-base-CPT-flex: TASlation reads with them until
+# manga-ocr-base-CPT is there (taslation/config.py third_reader), so a no to the licence leaves it reading with three.
+function Test-EarlierOcrModels([string]$ModelsDir) {
+    if (-not (Test-FirstOcrModel $ModelsDir)) { return $false }
     foreach ($name in @('manga-ocr-nar-small', 'manga-ocr-base-CPT-flex')) {
         if (-not (Test-Files (Join-Path $ModelsDir $name) @('model.safetensors', 'nar_vocabulary_6817.json', 'config.json'))) { return $false }
     }
@@ -1985,15 +1993,17 @@ if (@('off', 'daily') -contains $updateSet) {
 
 # The OCR models' licence comes before anything is installed: without them TASlation cannot read pages, so a no ends
 # the run here with nothing done (Stop-Declined). An install from before the three keeps reading with the one it has,
-# so there a no only leaves the other two out. -Yes does not agree: a licence takes a person (an automated check's
-# variable is that person's agreement: Get-LicenceConsent). Every other no after which TASlation could not work
-# (Python, the translation model and PLaMo's licence) stops the run the same way, before any download.
+# so there a no only leaves the other two out; one whose third reader is the earlier manga-ocr-base-CPT-flex (an update)
+# keeps reading with its three, so there a no only leaves the new third reader, manga-ocr-base-CPT, out. -Yes does not
+# agree: a licence takes a person (an automated check's variable is that person's agreement: Get-LicenceConsent). Every
+# other no after which TASlation could not work (Python, the translation model and PLaMo's licence) stops the run the
+# same way, before any download.
 $models = Get-ModelsDir
 $ocrReady = Test-OcrModel $models.Path
 if (-not $ocrReady) {
     Write-Host ''
     Write-Info (T 'TASlation reads pages with three OCR models (about 700 MB in all):')
-    Write-Info '  manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT-flex'
+    Write-Info '  manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT'
     Write-Info (T 'All three are free for NON-COMMERCIAL use only. Their licence is CC BY-NC-SA 4.0:')
     Write-Info "  $OcrLicenceUrl"
     Write-Info (T 'TASlation itself is MIT, but it cannot read pages without these models.')
@@ -2012,7 +2022,10 @@ if (-not $ocrReady) {
         $ocrAgreed = Confirm-Choice $licenceQuestion
     }
     if (-not $ocrAgreed) {
-        if (Test-FirstOcrModel $models.Path) {
+        if (Test-EarlierOcrModels $models.Path) {
+            Write-Info (T 'TASlation goes on reading with the models it has. To agree later, run install.cmd again.')
+            $ocrReady = $true
+        } elseif (Test-FirstOcrModel $models.Path) {
             Write-Info (T 'TASlation goes on reading with the one model it has. To agree later, run install.cmd again.')
             $ocrReady = $true
         } else {
