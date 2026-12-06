@@ -2041,7 +2041,9 @@ Show-EngineChoice $engineChoice
 
 # The layout and inpainting models are a person's choice too, and a no leaves TASlation as it was before them. Where
 # TASlation will run on this GPU it uses both by default (art_erase and detect_model "auto"), so Enter means yes there;
-# elsewhere it means no. Without a console it is no all the same, and -Yes does not answer it: nobody agreed.
+# elsewhere it means no: without a GPU the layout model is not used by default (it would slow every page's first line
+# on the processor) and LaMa only fills in after the page is shown. Without a console it is no all the same, and -Yes
+# does not answer it: nobody agreed.
 $pageReady = Test-PageModels $models.Path
 if (-not $pageReady) {
     $pageDefault = [bool]$torchPlan.UsesGpu

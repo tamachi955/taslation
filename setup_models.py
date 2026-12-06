@@ -11,7 +11,8 @@ script you run once, by hand. It fetches:
 * the layout model and the inpainting model (ogkalu/comic-text-and-bubble-detector, Apache-2.0;
   dreMaz/AnimeMangaInpainting, LaMa, MIT; about 360 MB), each into its folder under ``<models>``, at fixed revisions and
   checked file by file, after a person agreed too (Enter agrees where torch has a CUDA GPU, which both models then run
-  on by default, and does not elsewhere). LaMa's checkpoint is read once, as tensors only, and kept as
+  on by default, and does not elsewhere: there LaMa only fills in after the page is shown, and the layout model is not
+  used by default). LaMa's checkpoint is read once, as tensors only, and kept as
   safetensors (``taslation.render.lama.convert``); the checkpoint is then deleted. Without them TASlation reads and
   erases as it did before them;
 * optionally (``--font``) the OFL-licensed Comic Neue Bold and Bold Italic fonts from the
@@ -271,7 +272,8 @@ YES = ("y", "yes", "\uff59", "\uff59\uff45\uff53", "\u306f\u3044")  # (also what
 def gpu_here() -> bool:
     """Whether TASlation finds and erases lettering on the drawing with the two page models by default on this computer:
     torch has a CUDA GPU (`devices.cuda_available`, the answer art_erase "auto" asks for, and detect_model "auto" goes
-    with it; no torch, or a CPU build, is no).
+    with it; no torch, or a CPU build, is no). Elsewhere an installed LaMa only fills in after the page is shown
+    (`artwork.later_here`) and the layout model is not used by default, so Enter does not install them there.
     install.ps1 decides the same before torch is there, from the NVIDIA GPU and the GPU build it installs for it."""
     from taslation.devices import cuda_available
 

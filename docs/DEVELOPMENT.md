@@ -412,6 +412,82 @@ below. `plate_refused` (S2 prevented: the quick fill used where the page's budge
 drawing; S4 caused: a plate) puts the drawing back and sets a plate; on the sample set (CPU audit, LaMa on) no page's
 budget refused one.
 
+### The inpainting after the page on a computer without a GPU
+
+With art_erase "auto", no CUDA and LaMa installed (`artwork.later_here`), the page is erased and lettered with no wait
+for the model and the model fills in afterwards, one region a step, while the reader reads (`Pipeline.refine`,
+`ui.refine`; docs/ARCHITECTURE.md). Measured 2026-12-07 on the 8-thread test computer (i7-9700F), CUDA hidden:
+
+* **The pass ends where "lama" begins.** The sample set's erase on the processor (`_erase_one` in order, keys on the
+  page before any erase, LaMa's runs shared by their very input so that both ways get the same fill), with the pass run
+  to its end, against art_erase "lama" region for region: on the layout model's detections 470 of 471 page runs equal,
+  3 of 3,518 regions not - one region of series 4 page 26 at full size given up for its plate (its paper fill was
+  judged failed and its translation set on a plate; LaMa's fill would have been lettered on the page: the plate
+  stays, the text does not move) and the two regions whose reach meets it -; on the classical detectors' 466 of 466
+  equal (3,370 regions). 117 regions reach the pass on the first, 42 on the second (33 page runs).
+* **The window is the processor's own.** 384 x 384 in place of `LAMA_PART_CPU_PX` (512 x 640) changed 272 of 3,518
+  regions; side by side at three times (original | first fill | 512 | 384, the 36 that differ most) 384 drew worse on
+  most of them - hair broken into black blots, a face's shading smeared, the drawing's lines cut short - and better on
+  one (a shop sign whose lettering 512 drew back as ghost letters, 384 as a smear), so `LATER_PART_PX` is
+  `LAMA_PART_CPU_PX`.
+* **One thread, paused between layers.** LaMa on a thread of its own at below-normal priority, its OpenMP threads set
+  for that thread alone:
+
+  | window | 1 thread | 2 threads | 3 threads |
+  |---|---|---|---|
+  | 512 x 640 | 6.1 s | 3.9 s | 2.7 s |
+  | 384 x 512 | 3.8 s | 2.1 s | 1.5 s |
+
+  The window's thread kept its 8 threads (`omp_get_max_threads` after the run). More threads fill a region sooner, but
+  the OpenMP library starts the threads a run takes beyond its own at normal priority (of the threads new to the
+  process during a three-thread run, the pass's own was below normal, the four others normal), and those compete with
+  the next page whenever a run is under way at a turn; on one thread all the pass runs is below normal. A turn pauses
+  the run after the network's layer at work (`Lama.stepped`: the plain run's operations in the same order, the very
+  same picture; 36 layers at 512 x 640, at the most 332 ms, median 257 ms on one thread, 155 / 110 ms on three) until
+  a step asks for that window again.
+* **The next page beside the pass.** The window's page work without the window (`Pipeline.process` with the
+  window's events: the first lettered bubble, the finished page), seven screens of series 3 as the stand-in shows
+  them (two pages, 1300 x 815), PLaMo and the OCR on the processor, the translator at temperature 0 (the same lines in
+  every run), the reader turning 3 s after each page is finished; with the pass, its steps as the window runs them
+  (`HOLD_S` after the page, the turn stopping the step under way). Four of the screens owe five regions; on three
+  screens the turn came while the model ran. Sums over the seven screens, in ms:
+
+  | | runs | first bubble | finished |
+  |---|---|---|---|
+  | art_erase "off" | 2 | 10,349 / 10,473 | 78,713 / 79,433 |
+  | the later erase, no pass | 2 | 10,579 / 10,428 | 79,377 / 79,537 |
+  | the later erase and the pass | 3 | 10,492 / 10,503 / 10,509 | 80,558 / 80,537 / 79,898 |
+
+  On the three screens turned to while the model ran the first bubble came -14, +4 and +11 ms against the later erase
+  with no pass (means; two runs with "off" differ by up to 63 ms on one screen); the layer at work ended 89 and 105 ms
+  after the turn. Before the pause (temperature 0.2, against "off") the run going on had cost those screens +315, -19
+  and +10 ms on one thread and +535, +70 and +153 ms on three. The finished pages took 1.1 % more with the pass than
+  without it (+130, +250 and +89 ms on those three screens), which no measure here explains: no step asks the
+  translator anything (the server's requests counted), the model's leftover is under 0.11 s of one core below normal;
+  the same screen's finished time differs by up to 0.6 s between two identical runs. The first fill's own share is
+  0.5 % (52 ms a screen, `_erase_one` timed). A step: 166-456 ms before the wait for the model, the wait 5.0-5.4 s, then
+  85-150 ms; the two regions of series 3 screen 20 were filled 12.1 s after the page was finished. The processor
+  during steps: 14-15 % of the 8 threads; the process's working set at the most 1987 MB against 1513 MB with "off".
+  The backlog's work comes first (`ui.refine._backlog_first`): it reads and translates the pages turned past while
+  they were at work, which the next page's time does not hang on either way, and its server and the pass would
+  otherwise share the processor below normal.
+* **No layout model with it.** The layout model on the processor took 757 ms a page (median, the sample set at full
+  size, 8 threads), the detection 848 ms against 52 ms for the classical detectors alone: on "auto" it stays off with
+  this erase, and only the regions the classical detectors find on the drawing reach the pass. With detect_model "on"
+  there is no later erase: the layout model's regions are erased from the reading's character boxes, which the cache
+  does not keep, and a step, lettering the page again from the cache, found 0 of the 6 owed erases of series 1 page 1
+  (with the classical detectors 18 of 18 keys of series 3 screen 20 the same). Series 1 page 1 alone on the screen
+  (one page, 815 high) gives the classical detectors 3 regions, none of them on the drawing: nothing reaches the pass
+  there; at the sample set's size 3 do.
+* **The first fill.** The erase with the eraser's branches but LaMa's (`_first_fill` where LaMa would fill) against
+  art_erase "off", the classical detectors' 466 page runs, each page erased afresh, the two in turn: 116 ms a page
+  against 58 at first (median; p90 210 against 103 ms), 56.8 s against 29.3 s in all. Under the profiler the plate
+  check judged LaMa's whole window (`Pipeline._erase_failed`: 10.7 s more than "off"), and `artwork._ground` took the
+  hole's box with `np.nonzero` of a page-sized mask (5.4 s). Both now take only what they judge (the box and its ring;
+  the rows and columns holding the hole), the same to the byte on every region of both detectors' sweeps, "lama" and
+  the later erase, and faster on the GPU's path too: 77 ms a page against 54 (median; p90 138 against 97 ms), 39.4 s
+  against 27.6 s. The rest is the GPU's path's ground and line fills (`plain_ground`, `fill_ground`, `_keep_lines`).
+
 ### A spread's next unit, the readers and the watch
 
 A page's line keeps each page unit's reading (``read_units``: read beside the unit before or not; its reading's, its
