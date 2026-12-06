@@ -53,7 +53,9 @@ class TextRegion:
     order_hint: int = -1  # reading order set by the reader (-1 = as detected)
     core_box: Box | None = None  # text box before lettering against the outline was taken in (None = none was)
     edge_pieces: int = 0  # dark pieces taken in from against the outline (counted in *pieces*)
-    letter_box: Box | None = None  # text blocks: box of the lettering that is erased (None = the text box)
+    # text blocks: box of the lettering that is erased (None = the text box); with a line's long dashes past it
+    # (`Pipeline._take_dashes`), which may lie past the region's box
+    letter_box: Box | None = None
     glyph: float = 0.0  # typical size of a piece of the lettering, as the detector measured it (0 = not measured)
     # the scale of the page it lies on, which the erase's measures in pixels are taken at (`render.pagescale`: its
     # page unit's height against the sample set's, at most 1; 0 = not placed on a unit, taken as 1)
@@ -79,6 +81,9 @@ class TextRegion:
     #                      ground's shade and grain (`artwork.fill_fine`), memory only
     char_size: float = 0.0  # the size of its reading's largest character (0 = not measured)
     char_boxes: list[Box] = field(default_factory=list)  # a model region: where its reading found each character (page)
+    # the long dashes of its lines past its lettering box that the box took in (`Pipeline._take_dashes`; page, each as
+    # its stroke lies, not grown): its erase takes them with the lettering
+    dashes: list[Box] = field(default_factory=list)
     angle: float = 0.0  # degrees its lettering is turned counter-clockwise (`detect.tilt`; 0 = upright)
     tilt: Any = None  # the slant measured (`detect.tilt.Tilt`), or "set" when it came with the region; None = not yet
     char_quads: list[Any] = field(default_factory=list)  # a slanted model region: its characters' turned boxes (page)
@@ -277,6 +282,7 @@ def move_regions(regions: Any, dx: int, dy: int, seen: set[int] | None = None) -
             box, *rest = r.ceded
             r.ceded = (_moved(box, dx, dy), *rest)
         r.char_boxes = [_moved(b, dx, dy) for b in r.char_boxes]
+        r.dashes = [_moved(b, dx, dy) for b in r.dashes]
         r.char_quads = [[(x + dx, y + dy) for x, y in quad] for quad in r.char_quads]
         mix = r.size_mix
         if mix is not None and getattr(mix, "chars", None):

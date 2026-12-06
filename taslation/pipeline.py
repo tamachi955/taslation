@@ -99,6 +99,7 @@ from .detect import layout as layout_model
 from .detect import prose as prose_lines
 from .detect.beyond import ocr_view
 from .detect.bubbles import fill_holes, sides_of
+from .detect.dashes import glyph_in, line_dashes
 from .detect.layout import LayoutModel, Shaper, cover_of, covered, model_regions, take_shape
 from .detect.textblocks import block_mask
 from .detect.tilt import Tilt, Upright, ink_frame, lettering_tilt, region_ink
@@ -212,6 +213,8 @@ JOINED_STROKE = 0.4  # ... and no stroke of it is wider than this much of a glyp
 JOINED_CHAR = 0.5  # ... and where the reading gave its characters' boxes, this share of it lies in one of them (a
 #                    quarter glyph grown: a curved stretch of a thin outline, a tail's tip, lay outside them all)
 ROOM_JOIN = 0.35  # of a glyph: the closing that joins what `_left_out` took to a bubble's room (`_room_with`)
+LINE_DASHES = True  # a long dash opening or closing a line past its lettering box is taken into it (`_take_dashes`)
+DASH_GROW = 0.2  # of a glyph (3 px at the least) round such a dash: the box it adds (its white ring, off the edge)
 LOOSE_KINDS = ("text", "text-dark")  # lettering with nothing round it (a closed block is "text-on-page", "text-on-dark")
 ON_ART_KINDS = ("text", "text-dark", "text-on-page", "text-on-dark")  # lettering set on the page's ground
 DISPLAY_KIND = "shout"  # (one of `UNCAPPED_KINDS`) the kind display lettering on the art is capped as
@@ -5045,6 +5048,7 @@ class Pipeline:
             self._big_unsure(rgb, regions, usual, fill, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
             self._display_kept(rgb, regions, usual, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
             self._erase_only(regions, fill)
+            self._take_dashes(rgb, regions)
             return left
         total = len(regions)
         got = list(read)
@@ -5182,6 +5186,7 @@ class Pipeline:
         self._big_unsure(rgb, regions, usual, fill, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
         self._display_kept(rgb, regions, usual, unit_box or (0, 0, rgb.shape[1], rgb.shape[0]))
         self._erase_only(regions, fill)
+        self._take_dashes(rgb, regions)  # (the shapes taken: a model region's lettering box is its classical one's)
         return repeated
 
     def _read_beside(self, rgb: np.ndarray, plans: Sequence[tuple[fp.PageUnit, list[TextRegion], CachedPage | None]],
@@ -5233,6 +5238,52 @@ class Pipeline:
                 r.status, r.flags = ERASED, []
                 if fill is not None:
                     fill.read(r)
+
+    @staticmethod
+    @analysis.timed("line_dashes")
+    def _take_dashes(rgb: np.ndarray, regions: Sequence[TextRegion]) -> None:
+        """The long dashes that open or close a line of the lettering of *regions* past its box
+        (`detect.dashes.line_dashes`: ――だったら, a column whose box the layout model drew round its characters alone)
+        taken into the region's lettering box (`TextRegion.letter_box`, the box of the lettering that is erased; the
+        strokes as found kept in `TextRegion.dashes`) and, where its reading gave its characters' boxes, among them
+        (`char_boxes`), each `DASH_GROW` round: the erase takes such a dash with its white ring as it takes the glyphs
+        (`artwork.box_of`, `art_mask`; the plain box's paper erase, `_paper_erase`, past the region's box too; the
+        fills that paint the pieces of the hole holding the reading's characters, `artwork._lettering_pieces`).
+        Before, the line was erased and lettered over and the dash stood among the translation, a dark stroke in a
+        white ring (or a darker patch where the inpainting saw it). The inpainting's hole takes it only where
+        `artwork.ringed` finds its ring (a ring a pixel wide at a small scale is not found). For the regions whose
+        lettering is erased - read as text, translated (a page from the cache), "erase only" - but a
+        reader's own rectangle (its box is the reader's), a sound word (hand lettering: no set dash) and one kept as
+        drawn; each judged at its glyph (`_glyph_of`; a model region from the cache, whose reading is not kept, at the
+        size its box's ink gives, `detect.dashes.glyph_in`). A region whose box took its dashes finds none again.
+        `LINE_DASHES` off: none taken. Acted ``line_dash``, counted ``line_dash.found``."""
+        if not LINE_DASHES:
+            return
+        gray: np.ndarray | None = None
+        h, w = rgb.shape[:2]
+        for r in regions:
+            erased = r.status in ("translated", ERASED) or (r.status == "untranslated" and bool(r.source_text))
+            if not erased or r.kind.startswith("manual") or r.tag == "sfx" or r.kept:
+                continue
+            if gray is None:
+                gray = cv2.cvtColor(np.ascontiguousarray(rgb[..., :3]), cv2.COLOR_RGB2GRAY)
+            box = artwork.box_of(rgb, r)
+            dark = is_dark(r)
+            glyph = _glyph_of(r) or glyph_in(gray, box, dark)
+            found = line_dashes(gray, box, glyph, dark)
+            if not found:
+                continue
+            g = max(3, int(round(DASH_GROW * glyph)))
+            grown = [(max(0, x0 - g), max(0, y0 - g), min(w, x1 + g), min(h, y1 + g)) for x0, y0, x1, y1 in found]
+            lb = r.letter_box or r.text_box
+            for b in grown:
+                lb = (min(lb[0], b[0]), min(lb[1], b[1]), max(lb[2], b[2]), max(lb[3], b[3]))
+            r.letter_box = lb
+            r.dashes = [*r.dashes, *found]
+            if r.char_boxes and not r.char_quads:
+                r.char_boxes = [*r.char_boxes, *grown]
+            analysis.acted(r, "line_dash")
+            analysis.count("line_dash.found", len(found))
 
     def _order_read(self, rgb: np.ndarray, unit_box: Box, regions: list[TextRegion]) -> None:
         """*regions* of the page unit *unit_box* put in reading order again once they are read, in place: the regions
@@ -6810,6 +6861,7 @@ class Pipeline:
             r.status = "unmatched"
             regions.append(r)
         self._erase_only(regions)  # (its translation, if the cache has one, kept for when it is lettered again)
+        self._take_dashes(rgb, regions)  # (as a page read now takes them: from its pixels alone)
         # (a page in colour: its lettering on the art stays as drawn, as a page read now would keep it)
         self._colour_kept(rgb, regions, unit.box, status="translated")
         self._order_read(rgb, unit.box, regions)  # (the translations among themselves, as a fresh page's)
@@ -6903,8 +6955,9 @@ class Pipeline:
                      dark_threshold: int = 140, dark: bool = False) -> tuple[int, int, int]:
         """`erase_region`; for a model region with no shape of its own (tier 3: its plain box, which holds the drawing
         as much as the lettering) only the lettering is painted out: where its reading found characters (`char_boxes`,
-        a little grown, and the rest of a glyph a box cut off: `_whole_glyphs`), as lettering set on the page is, never
-        the box, and a bubble's on the drawing (`artwork.on_art`) keeps the straight lines through its lettering box
+        a little grown, and the rest of a glyph a box cut off: `_whole_glyphs`; a dash of its line its box took in,
+        `_take_dashes`, past the box too: `_with_dashes`), as lettering set on the page is, never the box, and a
+        bubble's on the drawing (`artwork.on_art`) keeps the straight lines through its lettering box
         (`artwork._keep_lines`); a model bubble's with paper under its lettering
         (`artwork.on_paper`) also loses the lettering its text box holds that the characters leave out (`_left_out`:
         ruby beside a column). A model bubble with a classical shape also loses
@@ -6930,6 +6983,9 @@ class Pipeline:
                 region.mask = _room_with(region.mask, extra, region.glyph or 20.0 * pagescale.of(region),
                                          _own_ground(linked, region.mask))
             return bg
+        whole = region  # (as judged: on the art, on paper, the lines through its box kept)
+        # (a dash of its line past its box, `_take_dashes`, is painted out with its characters: the box grown for it)
+        region = Pipeline._with_dashes(image, region)
         q = copy.copy(region)
         q.kind = "text-dark" if dark else "text"  # lettering on the page: its strokes and the ground right round them
         mask = np.zeros((region.height, region.width), np.uint8)
@@ -6953,7 +7009,7 @@ class Pipeline:
             if region.kind in ("bubble", "dark-bubble"):
                 mask = Pipeline._off_lines(image, region, mask, dark_threshold, dark)
         q.mask = mask if region.char_boxes else region.mask
-        if region.char_boxes and region.kind in ("bubble", "dark-bubble") and artwork.on_paper(image, region):
+        if region.char_boxes and region.kind in ("bubble", "dark-bubble") and artwork.on_paper(image, whole):
             # a bubble with paper under its lettering after all: the lettering its text box holds that the reading's
             # characters leave out (ruby beside a column, a mark the reading dropped) goes too, as a shaped bubble's
             # does (`_left_out`; on paper, so no drawing is taken for it)
@@ -6964,11 +7020,35 @@ class Pipeline:
                 q.mask = np.where(extra, np.uint8(255), mask)
         # a bubble on the drawing (no paper closed round it, or the drawing seen through it): the straight lines through
         # its lettering box stay, as lettering set on the page keeps those through its box (`artwork._keep_lines`)
-        kept = (artwork._keep_lines(image, region, dark, dark_threshold)
-                if region.kind in ("bubble", "dark-bubble") and artwork.on_art(image, region) else None)
+        kept = (artwork._keep_lines(image, whole, dark, dark_threshold)
+                if whole.kind in ("bubble", "dark-bubble") and artwork.on_art(image, whole) else None)
         bg = erase_region(image, q, mode, white_threshold, dark_threshold, dark)
-        artwork._put_back(image, kept, region)
+        artwork._put_back(image, kept, whole)
         return bg
+
+    @staticmethod
+    def _with_dashes(image: np.ndarray, region: TextRegion) -> TextRegion:
+        """*region* as its plain box's paper erase paints it (`_paper_erase`): where a dash of its line that its box
+        took in (`TextRegion.dashes`, `_take_dashes`) lies past its box, a copy whose box is grown to hold it (and
+        `DASH_GROW` round it, within the page), its mask kept where it was and none past it; else *region* itself."""
+        if not region.dashes:
+            return region
+        h, w = image.shape[:2]
+        g = max(3, int(round(DASH_GROW * (_glyph_of(region) or 20.0 * pagescale.of(region)))))
+        x0, y0, x1, y1 = region.bbox
+        for dx0, dy0, dx1, dy1 in region.dashes:
+            x0, y0 = min(x0, max(0, dx0 - g)), min(y0, max(0, dy0 - g))
+            x1, y1 = max(x1, min(w, dx1 + g)), max(y1, min(h, dy1 + g))
+        if (x0, y0, x1, y1) == region.bbox:
+            return region
+        grown = copy.copy(region)
+        mask = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        own = region.mask
+        if own.shape != (region.height, region.width):
+            own = cv2.resize(own, (region.width, region.height), interpolation=cv2.INTER_NEAREST)
+        mask[region.y0 - y0:region.y1 - y0, region.x0 - x0:region.x1 - x0] = own
+        grown.x0, grown.y0, grown.x1, grown.y1, grown.mask = x0, y0, x1, y1, mask
+        return grown
 
     @staticmethod
     @analysis.timed("whole_glyphs")
