@@ -3,6 +3,16 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.2.2 - 2026-12-06
+
+- Large lettering on a toned sky or on a tone that fades into white no longer leaves a white block, stripes or grey
+  shadows of the letters where it stood: the ground behind it is drawn on through the place, the edge of a cloud
+  included. With a GPU the inpainting model draws it; without one the place gets the tone's own shade and grain.
+- Bubbles filled with grey are erased to an even grey, without pale marks where the letters were.
+- A page read ahead of you is read at the size the viewer shows it, as a page read on arrival is; on a small window
+  it could be read and erased with measures meant for a larger page.
+- Where the viewer shows a bar above the page, the page's size is measured on the page itself.
+
 ## 2.2.1 - 2026-12-06
 
 - A translation no longer appears and vanishes again where a page holds lines written across (a note, a letter, a
