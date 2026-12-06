@@ -69,7 +69,7 @@ from ..notes import is_temporary_name, sheet_key
 from ..backlog import (drop_backlog, go_on_after_silence, holds_warming, in_step as in_backlog_step, pause_backlog,
                        reading_event, tick as backlog_tick, tracking_for)
 from ..pipeline import keeps_answered, turn_away
-from . import area, name_check, status_slot, updates
+from . import area, name_check, refine, status_slot, updates
 from .constants import EVENTS_BUSY_MS, EVENTS_IDLE_MS, QUEUE_RANK, READY, VIEWER_BLACK, VIEWER_LOADING
 from .dialogs import caches as boxes
 from .dialogs.rename_review import RenameReviewDialog
@@ -1166,7 +1166,8 @@ class JobsMixin:
             pass
         finally:
             for step in (self._flush_fill, self._flush_busy, self._watch_page, self._watch_trouble,
-                         self._watch_set_aside, lambda: backlog_tick(self), lambda: turns_pump(self)):
+                         self._watch_set_aside, lambda: backlog_tick(self), lambda: refine.tick(self),
+                         lambda: turns_pump(self)):
                 try:
                     step()
                 except Exception:  # noqa: BLE001 - never stop the event pump
@@ -1417,6 +1418,8 @@ class JobsMixin:
                 self.say("The translation program is running again.")
             else:
                 self.say(failed)
+        elif kind == "refined":  # a step of the inpainting after the page (no GPU): its page shown in place
+            refine.shown(self, data)
         elif kind in ("page_on_show", "backlog", "page_stage"):
             reading_event(self, kind, data)  # (normal reading's screens: `backlog`)
         elif kind == "start_role":  # the book in the Book box is counted: the role it opens in

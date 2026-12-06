@@ -322,9 +322,11 @@ class Settings:
     spellcheck: bool = False
     erase_mode: str = "fill"  # "fill" | "inpaint" | "classic" (the erase of before 2026-10-30, byte for byte)
     # with erase_mode "fill", lettering set on the drawing is inpainted by LaMa (bubbles keep their paper): "auto" (the
-    # default) only where torch has a CUDA GPU, and a computer without one erases as with "off"; "lama" always, on the
-    # CPU too (about 4 s a screen against 0.6 on a GPU); "off" never. Its weights must be installed for any of it; the
-    # rule is `render.artwork.runs_here` (torch is asked only then, never when the settings are read)
+    # default) as the page is erased where torch has a CUDA GPU, and on a computer without one after the page is shown,
+    # on the CPU, while the reader reads (`render.artwork.later_here`, `Pipeline.refine`: the page is shown first as
+    # with "off"); "lama" as the page is erased, on the CPU too (about 4 s a screen against 0.6 on a GPU); "off" never.
+    # Its weights must be installed for any of it; the rules are `render.artwork.runs_here` and `later_here` (torch is
+    # asked only then, never when the settings are read)
     art_erase: str = "auto"
 
     # --- translation cache (text + geometry only, never images) ---

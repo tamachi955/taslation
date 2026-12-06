@@ -116,12 +116,16 @@ def changed_pixels(before: np.ndarray, after: np.ndarray) -> tuple[tuple[int, in
 def _copied(regions: Sequence[Any], keep_inpainted: bool = True) -> list[Any]:
     """Deep copies of *regions*: a page handed out shares nothing with the one kept, so that what is done to its
     regions (an edit, an erase that cuts a mask back) never reaches the next showing. Without *keep_inpainted*,
-    without what the inpainting model filled in for them (its erase is kept by `ErasedRegions`)."""
+    without what the inpainting model filled in for them (its erase is kept by `ErasedRegions`): the mark that it
+    shows the model's fill stays (`artwork.FILLED`), as does a mark that its fill is owed or was given up
+    (`artwork.LATER`, `artwork.DROPPED`: no pixels)."""
     out = [copy.deepcopy(r) for r in regions]
     if not keep_inpainted:
+        from .artwork import FILLED
+
         for r in out:
-            if getattr(r, "inpainted", None) is not None:
-                r.inpainted = None
+            if isinstance(getattr(r, "inpainted", None), tuple):
+                r.inpainted = FILLED
     return out
 
 
@@ -253,6 +257,12 @@ class ErasedRegions:
             out[y0:y1, x0:x1][item.record.mask()] = item.pixels
         self.reused += 1
         return item.record
+
+    def peek(self, key: bytes) -> Any | None:
+        """The `ErasedRegion` kept under *key*, put on no page and not marked as used (None when none is)."""
+        with self._lock:
+            item = self._items.get(key)
+        return item.record if item is not None else None
 
     def clear(self) -> None:
         with self._lock:

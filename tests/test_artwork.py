@@ -919,10 +919,12 @@ def _art_page() -> tuple[np.ndarray, TextRegion]:
 
 
 @pytest.mark.page_models
-def test_the_default_on_a_computer_without_a_gpu_letters_byte_for_byte_as_off(tmp_path, torch_says, monkeypatch,
-                                                                             sample_page):
-    """Weights installed and every page model allowed to come, but no CUDA: the default settings make no eraser and no
-    layout model, never load LaMa, and letter the page exactly as art_erase "off" does."""
+def test_the_default_on_a_computer_without_a_gpu_letters_without_the_model_and_owes_it(tmp_path, torch_says,
+                                                                                      monkeypatch, sample_page):
+    """Weights installed and every page model allowed to come, but no CUDA: the default settings make the erase whose
+    model fill comes after the page is shown (`ArtEraser.later`) and no layout model, never load LaMa while a page is
+    lettered, and owe the model's fill of lettering on the drawing; "auto" for the layout model and the default before
+    0.2.0 letter the very same; art_erase "off" makes no eraser at all."""
     from helpers import EN_TEXTS, FakeOcr
 
     from taslation.config import PAGE_MODELS
@@ -939,11 +941,16 @@ def test_the_default_on_a_computer_without_a_gpu_letters_byte_for_byte_as_off(tm
                         ("the default before 0.2.0", {"detect_model": "off"})):
         s = Settings(state_dir=tmp_path / name, models_dir=tmp_path / "models", **extra)
         p = Pipeline(s, ocr=FakeOcr(), translator=DictTranslator(EN_TEXTS), cache=None)
-        assert p.art_eraser is None and p.layout is None, name
+        assert p.layout is None, name
+        if name == "off":
+            assert p.art_eraser is None
+            continue
+        assert p.art_eraser is not None and p.art_eraser.later, name
         page, r = _art_page()
         p.letter_region(page, r, "Hello")
+        assert p.art_eraser.counts["later"] == 1, name
         out[name] = (page.tobytes(), np.asarray(p.process(sample_page, use_cache=False).image).tobytes())
-    assert out["default"] == out["off"] == out["auto, auto"] == out["the default before 0.2.0"]
+    assert out["default"] == out["auto, auto"] == out["the default before 0.2.0"]
 
 
 @pytest.mark.page_models

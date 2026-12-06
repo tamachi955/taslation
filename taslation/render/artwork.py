@@ -58,8 +58,9 @@ import logging
 import math
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import cv2
 import numpy as np
@@ -67,8 +68,9 @@ import numpy as np
 from .. import analysis
 from ..config import LAMA_MODEL
 from ..detect.bubbles import fill_holes, sides_of
+from ..messages import Cancelled
 from ..regions import TextRegion
-from ..threads import at_least_normal
+from ..threads import at_least_normal, lower_priority
 from . import pagescale
 from .erase import MANUAL_KINDS, erase_region, line_pixels, paper_colour, paper_surface, within_paper
 
@@ -300,6 +302,21 @@ LAMA_PART_PX = 768 * 768
 LAMA_PART_CPU_PX = 512 * 640
 TELEA_RADIUS = 5  # px: OpenCV's inpainting of a hole LaMa is refused for (`budget.lama_refused`)
 SMALLEST = 256  # px: a page narrower than this is left to the paper fill (the network pads by reflection)
+# On a computer without a GPU, art_erase "auto" with the model installed (`later_here`): the page is shown with the fill
+# there is without the model, and the model's fill comes after it, on the processor, while the reader reads
+# (`ArtEraser.later`, `Pipeline.refine`). Its windows are scaled to LATER_PART_PX at the most, the processor's own
+# cap, so that the pass ends with the fills art_erase "lama" gives at once: a smaller window costs less (384 x 512
+# 3.8 s on one thread of the 8-thread test computer against 6.1 s at 512 x 640, 2026-12-07), but 384 x 384 drew worse
+# on most of the sample set's regions where the two differ (272 of 3518: hair broken into blots, a face's shading
+# smeared). The run is on LATER_THREADS threads of the processor at below-normal priority (`_forward_later`), so that
+# the next page's reading and translation lose next to nothing to it (docs/DEVELOPMENT.md).
+LATER_PART_PX = LAMA_PART_CPU_PX
+LATER_THREADS = 1
+LATER = "later"  # `TextRegion.inpainted` of a region whose fill the model still owes: the page shows its first fill
+DROPPED = "dropped"  # ... and of one the pass gave up on (the page's budget for the model spent, another lettering)
+# ... and of one that shows the model's fill whose pixels are not kept on it: a page kept in memory (`memo.ShownPages`
+# hands out its regions without them) and, after the pass filled it, an erase taken from the session's erases
+FILLED = "inpainted"
 
 Erase = Callable[..., tuple[int, int, int]]
 
@@ -1967,6 +1984,62 @@ def available(models_dir: Path, setting: str = "auto", cuda: bool | None = None)
     return setting != "off" and installed(models_dir) and runs_here(setting, cuda)
 
 
+def later_here(models_dir: Path, setting: str = "auto", cuda: bool | None = None) -> bool:
+    """Whether the model's fill comes after the page is shown (`ArtEraser.later`): art_erase "auto" (the default) on a
+    computer where it does not run at once - torch has no CUDA GPU (`runs_here`; *cuda* as there) - with LaMa's
+    weights installed. "lama" runs it at once on the processor too, "off" never; without the weights nothing changes:
+    the page is erased with no model, as before. Asked of the weights first, as `available` is."""
+    return setting == "auto" and installed(models_dir) and not runs_here(setting, cuda)
+
+
+def _omp_threads(count: int) -> bool:
+    """The OpenMP threads torch's work on the processor takes on this thread set to *count*, for this thread alone
+    (`omp_set_num_threads` of the OpenMP library torch is built with, which keeps a count per thread; torch's own
+    `torch.set_num_threads` sets the count every new thread starts with too - the reading's and the detection's).
+    Measured 2026-12-07: LaMa at 384 x 384 on a thread set to one ran on 1.0 cores, the window's thread kept its 8.
+    Whether it was set (False where the library is not found: torch's own count then, at the thread's priority)."""
+    try:
+        import ctypes
+        import sys
+
+        import torch
+
+        torch.get_num_threads()  # (torch's own start on this thread first: it sets the count once)
+        if sys.platform != "win32":
+            return False
+        path = Path(torch.__file__).parent / "lib" / "libiomp5md.dll"
+        if not path.exists():
+            return False
+        ctypes.CDLL(str(path)).omp_set_num_threads(int(count))
+        return True
+    except Exception:  # noqa: BLE001 - only a matter of how much of the processor it takes
+        return False
+
+
+class _Forward:
+    """One run of the model for the refinement pass (`ArtEraser._fill_later`): done once *filled* is set (None:
+    it could not run)."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.filled: np.ndarray | None = None
+        self.why = ""
+
+
+class Refining:
+    """A region's erase in the refinement pass (`ArtEraser.refining`): the model fills it now. *budget*: the page's
+    budget for the model in the pass (`budget.PageBudget`, kept for the page across the pass's steps; None: none);
+    *cancel*: what stops the wait for the model (a turn, a page job: `messages.Cancelled`; the run goes on on its own
+    thread and its fill is kept for the next try). After the erase, *outcome*: "lama" (filled by the model), the
+    budget's reason it was refused ("windows", "pixels", "hole"), "failed" (the model could not run), or "" (the
+    region needed no model after all). *charged*: the windows (by what the model sees) charged to *budget* so far."""
+
+    def __init__(self, budget: Any = None, cancel: Any = None, charged: set[bytes] | None = None) -> None:
+        self.budget, self.cancel = budget, cancel
+        self.charged: set[bytes] = charged if charged is not None else set()
+        self.outcome = ""
+
+
 Kept = tuple[tuple[int, int, int, int], np.ndarray, np.ndarray]
 
 
@@ -2120,15 +2193,25 @@ def tone_erase(image: np.ndarray, region: TextRegion, dark: bool = False) -> tup
 
 
 class ArtEraser:
-    """`erase` for regions on the art, with LaMa in *models_dir*, loaded on first use."""
+    """`erase` for regions on the art, with LaMa in *models_dir*, loaded on first use. With *later* (`later_here`: a
+    computer without a GPU, art_erase "auto"), the model fills nothing while a page is erased for showing: a region it
+    would fill gets the fill there is without it (`_first_fill`) and is owed (`owes`), and the model fills it in the
+    refinement pass after the page is shown (`refining`, `Pipeline.refine`)."""
 
-    def __init__(self, models_dir: Path, setting: str = "auto", fallback: Erase = erase_region):
+    def __init__(self, models_dir: Path, setting: str = "auto", fallback: Erase = erase_region, later: bool = False):
         self.models_dir = Path(models_dir)
         self.setting = setting
         self.fallback = fallback
+        self.later = bool(later)
         self.failed = False  # LaMa could not run: `erase_region` does it all from then on
-        # what the regions went to ("fine": the shade and grain fill, `fill_fine`, where surely as good as LaMa)
-        self.counts = {"art": 0, "plain": 0, "weak": 0, "ground": 0, "tone": 0, "fine": 0, "telea": 0}
+        self.later_failed = ""  # (*later*) why the model could not run in the pass: no pass from then on
+        # what the regions went to ("fine": the shade and grain fill, `fill_fine`, where surely as good as LaMa;
+        # "later": the first fill, the model's owed; "refined", "dropped": what the pass did with them)
+        self.counts = {"art": 0, "plain": 0, "weak": 0, "ground": 0, "tone": 0, "fine": 0, "telea": 0, "later": 0,
+                       "refined": 0, "dropped": 0}
+        self._tl = threading.local()  # .owes: the last erase on the thread left the model's fill owed; .refining
+        self._later_guard = threading.Lock()
+        self._later_jobs: dict[bytes, _Forward] = {}  # (the pass's runs of the model, by what they fill)
         self._model: Any = None
         self._checked = False
         self._release_asked = False  # a release that came while the model was at work: done once it is free
@@ -2252,11 +2335,21 @@ class ArtEraser:
         ground that repeats itself is painted from it (`fill_tone`) and, where that ground is a tone too fine to copy,
         with its shade and grain where they are surely as good as the model (`fill_fine` with the model's hole,
         `FINE_SURE`): no model run, ``counts`` "tone" and "fine", the region ``toned``. For a bubble the model's hole
-        leaves out the drawing's lines it took far from the glyphs (`_drawing_out`)."""
+        leaves out the drawing's lines it took far from the glyphs (`_drawing_out`).
+
+        With *later* (no GPU), where the model would fill a region in (and its memory of it does not hold that very
+        window) the region gets the fill there is without the model (`_first_fill`) and the model's fill is owed
+        (`owes`); everything before that point is done as with the model, so that the pass, which fills that region
+        from the page as it was (`refining`), comes to what the model gives at once. A model that cannot run, with
+        *later*: every region as with no model."""
         app = lambda: self.fallback(image, region, mode, white_threshold, dark_threshold, dark)  # noqa: E731
         region.toned = region.refused = False
+        self._tl.owes = False
         judged = as_judged(region)
         scale = pagescale.of(region)
+        if self.failed and self.later:  # (no model for the pass either: the page as with none)
+            self.counts["plain"] += 1
+            return self._first_fill(image, region, app, dark)
         if self.failed or not on_art(image, region):
             self.counts["plain"] += 1
             if not self.failed and FLAT_RINGS and region.kind in ART_KINDS:
@@ -2302,8 +2395,20 @@ class ArtEraser:
         part, hole = image[wy0:wy1, wx0:wx1], full[wy0:wy1, wx0:wx1]
         key = hashlib.sha1(np.ascontiguousarray(part).tobytes() + np.packbits(hole).tobytes()).digest()
         kept = region.inpainted
-        if kept is not None and kept[0] == key:
+        refining = getattr(self._tl, "refining", None)
+        if isinstance(kept, tuple) and kept[0] == key:
             pixels, where = kept[1], kept[2]
+        elif self.later and min(part.shape[:2]) >= SMALLEST:
+            if refining is None:  # (the page shown first: the model's fill comes after it, in the pass)
+                self.counts["later"] += 1
+                self._tl.owes = True
+                analysis.count("refine.owed")
+                return self._first_fill(image, region, app, dark)
+            filled = self._refine(part, hole, key, refining)
+            if filled is None:  # (refused by the page's budget, or the model could not run: the first fill stays)
+                return self._first_fill(image, region, app, dark)
+            where, pixels = paste(part, filled, hole)
+            region.inpainted = (key, pixels, where)
         else:
             refused = self._refused(part, hole) if min(part.shape[:2]) >= SMALLEST else ""
             if refused:  # (the page's budget for LaMa spent: OpenCV's fill, not kept on the region)
@@ -2336,6 +2441,122 @@ class ArtEraser:
         on_gpu = (model.device if model is not None else self._device()) != "cpu"
         cap = LAMA_PART_PX if on_gpu else LAMA_PART_CPU_PX
         return budget.lama_refused(min(cap, int(part.shape[0] * part.shape[1])), int(np.count_nonzero(hole)), on_gpu)
+
+    # ------------------------------------------------------------------ the fill after the page is shown (*later*)
+    def owes(self) -> bool:
+        """Whether the last `erase` on this thread left the model's fill owed (*later*: `_first_fill` in its place)
+        since this was last asked: asked, it is forgotten (asked before an erase, nothing an earlier one left
+        counts)."""
+        owed = bool(getattr(self._tl, "owes", False))
+        self._tl.owes = False
+        return owed
+
+    def refines(self) -> bool:
+        """Whether the refinement pass may run: *later*, the weights are LaMa's (`ready`), and the model has not
+        failed to run in the pass (`later_failed`)."""
+        return self.later and not self.later_failed and self.ready()
+
+    @contextmanager
+    def refining(self, refining: Refining) -> Iterator[Refining]:
+        """The erases on this thread meanwhile fill an owed region with the model (*later*; see `Refining`)."""
+        before = getattr(self._tl, "refining", None)
+        self._tl.refining = refining
+        try:
+            yield refining
+        finally:
+            self._tl.refining = before
+
+    def _first_fill(self, image: np.ndarray, region: TextRegion, app: Callable[[], tuple[int, int, int]],
+                    dark: bool) -> tuple[int, int, int]:
+        """(*later*) The fill *region* gets where the model's is owed, as `Pipeline._erase` erases with no model: a
+        tone round lettering on the art painted on (`tone_erase`), else the paper fill (*app*)."""
+        toned = tone_erase(image, region, dark)
+        if toned is not None:
+            region.toned = True
+            return toned
+        return app()
+
+    def _refine(self, part: np.ndarray, hole: np.ndarray, key: bytes, refining: Refining) -> np.ndarray | None:
+        """(the pass) *part* with *hole* filled by the model on the processor (`_fill_later`), or None: refused by the
+        page's budget for the pass (`budget.lama_refused` with the GPU's limits - its windows, their pixels at
+        `LATER_PART_PX` each, the holes' share of the page; no time limit: nobody waits for the pass), charged once for
+        a window however often a turn stopped the wait for it; or the model could not run. ``refining.outcome`` says
+        which."""
+        from .. import budget
+
+        page = refining.budget
+        if page is not None and key not in refining.charged:
+            with budget.adopt(page):
+                why = budget.lama_refused(min(LATER_PART_PX, int(part.shape[0] * part.shape[1])),
+                                          int(np.count_nonzero(hole)), True)
+            if why:
+                refining.outcome = why
+                self.counts["dropped"] += 1
+                analysis.count(f"refine.refused.{why}")
+                return None
+            refining.charged.add(key)
+        filled = self._fill_later(part, hole, key, refining.cancel)
+        if filled is None:
+            refining.outcome = "failed"
+            return None
+        refining.outcome = "lama"
+        self.counts["refined"] += 1
+        return filled
+
+    def _fill_later(self, part: np.ndarray, hole: np.ndarray, key: bytes, cancel: Any = None) -> np.ndarray | None:
+        """(the pass) *part* with *hole* filled by the model, run on a thread of its own (`_forward_later`) and waited
+        for here until it is done or *cancel* is set: then `messages.Cancelled` at once (within 50 ms), the run goes
+        on, and its fill is taken by the next wait for the same window (*key*: what the model sees). None: the model
+        could not run."""
+        with self._later_guard:
+            job = self._later_jobs.get(key)
+            if job is None:
+                job = _Forward()
+                self._later_jobs[key] = job
+                for old in [k for k, j in self._later_jobs.items() if j.done.is_set() and k != key][:-2]:
+                    del self._later_jobs[old]  # (fills a turn left behind, never asked again: the newest two kept)
+                threading.Thread(target=self._forward_later, args=(job, np.array(part), hole.copy()),
+                                 name="taslation-refine", daemon=True).start()
+        started = time.perf_counter()
+        while not job.done.wait(0.05):
+            if cancel is not None and cancel.is_set():
+                analysis.count("refine.stopped")
+                raise Cancelled
+        analysis.count("refine.wait_ms", int(1000 * (time.perf_counter() - started)))
+        with self._later_guard:
+            self._later_jobs.pop(key, None)
+        return job.filled
+
+    def _forward_later(self, job: _Forward, part: np.ndarray, hole: np.ndarray) -> None:
+        """(the pass's thread) The model run on the processor for *job*: below normal priority and on `LATER_THREADS`
+        of its threads (`_omp_threads`), the window scaled to `LATER_PART_PX` at the most and its fill scaled back
+        (`scaled_part`, as `_fill`). Under the model's lock, which no page waits for with *later* (the pages' erases
+        never run it). A model that cannot run ends the pass for the session (`later_failed`): the pages keep their
+        first fills."""
+        try:
+            lower_priority()
+            _omp_threads(LATER_THREADS)
+            with self._lock:
+                if self.failed or self.later_failed:
+                    return
+                small, small_hole = scaled_part(part, hole, LATER_PART_PX)
+                filled, why = self._try("cpu", small, small_hole)
+                if filled is None:
+                    LOG.warning("inpainting failed in the pass after the page (%s): first fills from now on", why)
+                    self.later_failed = why or "failed"
+                    self._drop("cpu")
+                    job.why = self.later_failed
+                    return
+                if small is not part:
+                    filled = cv2.resize(filled, (part.shape[1], part.shape[0]), interpolation=cv2.INTER_CUBIC)
+                job.filled = filled
+                if self._release_asked:
+                    self._release_asked = False
+                    self._drop("cpu")
+        except Exception as e:  # noqa: BLE001 - the region keeps its first fill
+            job.why = type(e).__name__
+        finally:
+            job.done.set()
 
     @staticmethod
     def _crop_mask(image: np.ndarray, region: TextRegion) -> tuple[np.ndarray, np.ndarray]:

@@ -69,7 +69,7 @@ import threading
 import time
 import unicodedata
 import weakref
-from collections import Counter, deque
+from collections import Counter, OrderedDict, deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
@@ -2354,14 +2354,25 @@ class Pipeline:
         # the readings a person corrected this session (`correct_reading`), newest last: taken wherever the same
         # misreading is read at the same place again (`_take_corrections`). Memory only: never stored, never logged
         self.corrected_readings: deque[CorrectedReading] = deque(maxlen=CORRECTIONS_HELD)
+        # (a computer without a GPU, the inpainting model's fill after the page is shown: `refine`) the erases whose
+        # model fill is owed (`artwork.LATER`), was given up (`artwork.DROPPED`) or done (`artwork.FILLED`), by erase
+        # key, and each page's budget for the model in the pass with the windows charged to it, by the page's key in
+        # `shown_pages`
+        self._owed: OrderedDict[bytes, str] = OrderedDict()
+        self._refine_budgets: OrderedDict[bytes, tuple[budget.PageBudget, set[bytes]]] = OrderedDict()
+        self._owed_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     def forget_shown(self) -> None:
         """Let go of this session's lettered pages, live erases and detections kept (`shown_pages`, `erased_regions`,
-        `detections`): another book, developer measuring begun or ended (its pages detected afresh)."""
+        `detections`): another book, developer measuring begun or ended (its pages detected afresh). The erases owed
+        the inpainting model (`refine`) go with them."""
         self.shown_pages.clear()
         self.erased_regions.clear()
         self.detections.clear()
+        with self._owed_lock:
+            self._owed.clear()
+            self._refine_budgets.clear()
 
     def foreign_cache(self) -> bool:
         """(developer measuring, `taslation.devmeasure`) Whether the pipeline holds a cache that is not the measuring
@@ -2397,8 +2408,8 @@ class Pipeline:
             return None
         layout, eraser = self.layout, self.art_eraser
         s = self.settings
-        if eraser is not None and (eraser.failed or not eraser.ready()):
-            eraser = None
+        if eraser is not None and (getattr(eraser, "later", False) or eraser.failed or not eraser.ready()):
+            eraser = None  # (one whose fill comes after the page, `refine`: loaded by the pass, on its own thread)
         if layout is not None and (getattr(layout, "failed", False)
                                    or (s.detect_model == "auto" and eraser is None)):
             layout = None  # ("auto" only runs it with the inpainting: `_detect`)
@@ -2650,7 +2661,11 @@ class Pipeline:
         nothing is loaded here. The erase follows `artwork.available` (its rule, `artwork.runs_here`: art_erase "auto"
         only where torch has a CUDA GPU, "lama" on the CPU too). The layout model finds more on the art than the
         classical detectors do, and the paper fill damages the art there, so on "auto" it only comes with the
-        inpainting: on a computer without a GPU, "auto" and "auto" use neither."""
+        inpainting. On a computer without a GPU, art_erase "auto" with the inpainting model installed
+        (`artwork.later_here`) makes an erase whose model fill comes after the page is shown (`ArtEraser.later`,
+        `refine`); the layout model does not come with that one on "auto": on the processor it adds some 0.8 s to
+        each page before its first line is read (docs/DEVELOPMENT.md), so the regions the pass fills there are those
+        the classical detectors find on the art."""
         s = self.settings
         key = (str(s.models_dir), s.erase_mode, s.art_erase, s.detect_model)
         if key == self._models_for:
@@ -2659,9 +2674,12 @@ class Pipeline:
         for old in (self.layout, self.art_eraser):  # models made for other settings: let go
             if old is not None:
                 old.release()
-        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase)
-                           if s.erase_mode == "fill" and artwork.available(s.models_dir, s.art_erase) else None)
-        wanted = s.detect_model == "on" or (s.detect_model == "auto" and self.art_eraser is not None)
+        later = s.erase_mode == "fill" and artwork.later_here(s.models_dir, s.art_erase)
+        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later)
+                           if s.erase_mode == "fill" and (later or artwork.available(s.models_dir, s.art_erase))
+                           else None)
+        wanted = s.detect_model == "on" or (s.detect_model == "auto" and self.art_eraser is not None
+                                            and not self.art_eraser.later)
         self.layout = (LayoutModel(s.models_dir)
                        if wanted and self._detector_given is None and layout_model.available(s.models_dir) else None)
 
@@ -3050,8 +3068,14 @@ class Pipeline:
         an ``on_slow`` argument). A short line translated before in the book or its series is given that translation
         (`linememo`, with the cache and ``reuse_lines``); *reuse* False ("Translate again") asks the model for every
         line, and keeps its answers for the lines to come. *timed* False: the page's stage times are not counted in
-        `stage_times` (a page lettered ahead of its next showing, `keep_shown`)."""
-        self.stop_warm()  # (a page: the warming while the reader read sends no more steps; never waited for)
+        `stage_times` (a page lettered ahead of its next showing, `keep_shown`).
+
+        In a step of the refinement pass (`refine`), the page is lettered afresh from the cache - never laid over from
+        `shown_pages`, and kept there anew - with one region's inpainting done now (`_erase_one`), and only when the
+        page is kept there (its key, `_shown_key`, is one): else nothing is done. Such a step stops nothing else."""
+        step: _RefineStep | None = getattr(_REFINE, "step", None)
+        if step is None:
+            self.stop_warm()  # (a page: the warming while the reader read sends no more steps; never waited for)
         if translate and timed and getattr(self.settings, "warm_cut", "off") == "on":
             self.warm_for_page()  # (a cut pending not warmed yet: its beginning computed while the page is read)
         s = self.settings
@@ -3089,7 +3113,13 @@ class Pipeline:
             return result
 
         shown_key = self._shown_key(rgb, units, translate, complete) if use_cache and self.cache is not None else None
-        if shown_key is not None:
+        if step is not None:  # (a step of the refinement pass: only a page kept whole, lettered afresh)
+            if shown_key is None:
+                result.timings = timer.timings
+                return result
+            step.whole = True
+            step.budget, step.charged = self._refine_budget(shown_key, int(rgb.shape[0]) * int(rgb.shape[1]))
+        elif shown_key is not None:
             got = self.shown_pages.get(shown_key)
             if got is not None:  # shown before this session, from the very pixels: its lettering laid over them
                 regions, shown = got
@@ -3334,6 +3364,15 @@ class Pipeline:
         result.timings = timer.timings
         if timed:
             self.stage_times.add(timer.timings)
+        eraser = self.art_eraser
+        if getattr(eraser, "later", False):  # (the page as lettered: its regions whose inpainting is owed, given up)
+            owed = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.LATER)
+            given_up = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.DROPPED)
+            for name, n in (("refine.pending", owed), ("refine.given_up", given_up)):
+                if n:
+                    analysis.count(name, n)
+            if step is not None:
+                step.pending = owed
         if shown_key is not None and not result.error:
             self.shown_pages.put(shown_key, rgb, out, all_regions, result.notes, self.last_seq)
         if fill is not None:
@@ -3416,6 +3455,38 @@ class Pipeline:
             self._reuse_render = False
             self._rendered = None
 
+    def refines(self) -> bool:
+        """Whether the inpainting model fills in after the page is shown here (`refine`): a computer without a GPU,
+        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`)."""
+        eraser = self.art_eraser
+        return bool(getattr(eraser, "later", False)) and eraser.refines()
+
+    def refine(self, image: Image.Image, cancel: Any = None) -> tuple[PageResult | None, _RefineStep]:
+        """(the window's worker, a page on show finished and nothing else to do) A step of the refinement pass on the
+        capture *image*: on a computer without a GPU (`refines`) a page is erased and lettered with no wait for the
+        inpainting model - every region the model would fill gets the fill there is without it (`artwork.ArtEraser`'s
+        *later*: the tone fill or the paper fill, all else erased as with the model), its inpainting owed
+        (`artwork.LATER`) -, and each step fills the first region in reading order still owed with the model, on the
+        processor, from the page as it was (`_refine_one`), and letters the page again from the cache (`process`, as
+        `keep_shown` letters it: the same lettering, the region's ground changed) and keeps it in `shown_pages` in
+        place of the page shown, so that the page shown next, and the window now, show it. The model runs on a thread
+        of its own at below-normal priority on few of the processor's threads (`ArtEraser._forward_later`); *cancel*
+        (a turn, a job for the worker) stops the step at once between regions and while the model runs
+        (`messages.Cancelled`; the run goes on, its fill taken at the next step). Nothing is written to disk: a page
+        left before it was filled keeps its owed regions in memory (`erased_regions`, `shown_pages`) and the pass goes
+        on when it is shown again, as long as these still hold it. The page's budget for the model applies across its
+        steps (`_refine_budget`). The page lettered by the step, None where nothing could be (no pass here, not kept
+        whole in the cache), and the step (what it filled, gave up, what is still owed)."""
+        step = _RefineStep(cancel)
+        if not self.refines() or self.cache is None or self.foreign_cache():
+            return None, step
+        _REFINE.step = step
+        try:
+            result = self.process(image, cancel=cancel, timed=False)
+        finally:
+            _REFINE.step = None
+        return (result if step.whole else None), step
+
     def _detect_kept(self, rgb: np.ndarray, units: Sequence[fp.PageUnit]) -> tuple[list[TextRegion], bool]:
         """`_detect` of the capture *rgb* (its page units *units*) for the window's work - a page job, the lettering
         ahead of its next showing (`keep_shown`), a read behind the reader (`scan`'s *behind*) -, and whether it was
@@ -3479,9 +3550,10 @@ class Pipeline:
 
     def _erases_on_art(self, page: np.ndarray, regions: Sequence[TextRegion]) -> bool:
         """Whether rendering *regions* on *page* (untouched) takes the inpainting model for one of them: a region
-        on the art that this session's erases do not hold."""
+        on the art that this session's erases do not hold. Never with an erase whose model fill comes after the page
+        (`ArtEraser.later`): nothing waits for the model there."""
         eraser = self.art_eraser
-        if eraser is None or eraser.failed:
+        if eraser is None or eraser.failed or getattr(eraser, "later", False):
             return False
         todo = [r for r in regions if erases(r)]
         if not todo:
@@ -7619,13 +7691,130 @@ class Pipeline:
                    ) -> tuple[int, int, int]:
         """(`_render`, `PageFill._finish_group`) *r* erased on *out* in place, its paper colour: from this session's
         erases when *takes* and they hold *key* (its `erase_key` on the page before any erase: the same erase), else
-        done here and kept (`_erase_kept`); *quick*: the paper fill, not kept."""
+        done here and kept (`_erase_kept`); *quick*: the paper fill, not kept. A region whose inpainting is owed, was
+        given up or was done by the pass (`refine`) is marked so (`TextRegion.inpainted`: `artwork.LATER`,
+        `artwork.DROPPED`, `artwork.FILLED`). In a step of the
+        refinement pass (`refine`), the first region in order whose inpainting is owed is filled by the model now
+        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again."""
+        step: _RefineStep | None = getattr(_REFINE, "step", None)
+        if step is not None and takes and not quick:
+            if step.done is None and self._owed_state(key) == artwork.LATER:
+                return self._refine_one(out, r, key, step)
+            if step.touched and any(_meets(self._erase_reach(out, r), box) for box in step.touched):
+                return self._erase_kept(out, r, key)  # (after the fill, as it would have been erased)
         kept = self.erased_regions.take(key, out) if takes else None
         if kept is not None:  # erased so before this session: the same erase
             kept.settle(r)
+            state = self._owed_state(key)
+            if state:
+                r.inpainted = state
             return kept.background
         if quick:
             return self._erase_or_plate(out, r, quick=True)
+        return self._erase_kept(out, r, key)
+
+    OWED_HELD = 4096  # erase keys whose inpainting is owed, given up or done in the pass, kept at the most (oldest go)
+
+    def _owed_state(self, key: bytes) -> str:
+        """What the refinement pass has of the erase under *key*: `artwork.LATER` (its inpainting owed),
+        `artwork.DROPPED` (given up), `artwork.FILLED` (filled by the model in the pass), or "" (never owed)."""
+        with self._owed_lock:
+            return self._owed.get(key, "")
+
+    def _owe(self, key: bytes) -> str:
+        """The erase under *key* gave its region its first fill, the inpainting owed (`artwork.ArtEraser.owes`): kept
+        as owed - one filled before whose erase the session's erases let go of too - but one given up stays given up.
+        Its state."""
+        with self._owed_lock:
+            state = artwork.DROPPED if self._owed.get(key) == artwork.DROPPED else artwork.LATER
+            self._owed[key] = state
+            self._owed.move_to_end(key)
+            while len(self._owed) > self.OWED_HELD:
+                self._owed.popitem(last=False)
+        return state
+
+    def _refine_budget(self, key: bytes, area: int) -> tuple[budget.PageBudget, set[bytes]]:
+        """The budget for the inpainting model in the refinement pass of the page kept under *key* in `shown_pages`
+        (*area*: its pixels), and the windows charged to it so far: one for the page, kept across the pass's steps and
+        the page's showings (`REFINE_PAGES_HELD` pages, the oldest go first), with no time limit."""
+        with self._owed_lock:
+            held = self._refine_budgets.get(key)
+            if held is None:
+                held = (budget.PageBudget(float("inf"), int(area)), set())
+                self._refine_budgets[key] = held
+                while len(self._refine_budgets) > self.REFINE_PAGES_HELD:
+                    self._refine_budgets.popitem(last=False)
+            else:
+                self._refine_budgets.move_to_end(key)
+        return held
+
+    REFINE_PAGES_HELD = 64
+
+    def _refine_one(self, out: np.ndarray, r: TextRegion, key: bytes, step: "_RefineStep") -> tuple[int, int, int]:
+        """(`_erase_one` in a step of the refinement pass) *r*, whose inpainting is owed, erased on *out* (the page
+        before its erase, every region before it erased as it is kept) with the model now: from the page as it was,
+        not from its first fill (`artwork.ArtEraser.refining`, on a copy of *out* and of *r*). The model's erase is
+        kept under *key* in place of the first fill and put on *out* - with the first fill's paper colour and the
+        region's mask as the first fill left it, which its lettering was set against and in, so that the lettering
+        stays as shown - unless the two differ in whether the translation goes on a plate beside the original (a
+        first fill judged failed, or the model's: `_erase_or_plate`); then, and where the page's budget for the model
+        in the pass is spent (`artwork.ArtEraser._refine`), the first fill stays and the region is given up
+        (`artwork.DROPPED`; counted ``refine.dropped.<why>``: "plate", the budget's reason). One region filled by the
+        model a step (``step.done``); a region refused by the budget costs nothing, and the next one owed is taken in
+        the same step. A region that needs the model no more once the regions before it were filled (its ground is
+        now one the tone or ground fill paints) takes that erase, as the model's would be taken (``refine.redone``).
+        The region's paper colour as its lettering is set against it."""
+        eraser = self.art_eraser
+        assert eraser is not None
+        first = self.erased_regions.peek(key)
+        work = out.copy()
+        trial = copy.copy(r)
+        trial.mask = r.mask.copy()
+        refining = artwork.Refining(step.budget, step.cancel, step.charged)
+        with eraser.refining(refining):
+            _bg, record, part = self._erased_record(work, trial, key)
+        outcome = refining.outcome
+        if outcome in ("lama", "") and first is None:  # (the first fill let go meanwhile: made again, to compare)
+            other = copy.copy(r)
+            other.mask = r.mask.copy()
+            _bg, first, _part = self._erased_record(out.copy(), other, key)
+        if outcome in ("lama", "") and first is not None and record.plate == first.plate:
+            # (lettered as it was shown: in its ink against the first fill's paper colour, in the room the first fill
+            # left it - a paper fill that took lettering the box left out grew the region's room, `_left_out`)
+            record = replace(record, background=first.background, new_mask=first.new_mask, mask_shape=first.mask_shape)
+            self.erased_regions.put(record, work, part)
+            with self._owed_lock:  # (its showings from the session's erases say so: `_erase_one`)
+                if outcome == "lama" and key in self._owed:
+                    self._owed[key] = artwork.FILLED
+                else:
+                    self._owed.pop(key, None)
+            if part is not None:
+                x0, y0, x1, y1 = record.box
+                out[y0:y1, x0:x1][part] = work[y0:y1, x0:x1][part]
+                step.touched.append(record.box)
+            record.settle(r)
+            r.inpainted, r.toned = trial.inpainted, trial.toned
+            step.refined += 1
+            if outcome == "lama":
+                step.done = key
+                analysis.count("refine.refined")
+            else:
+                analysis.count("refine.redone")
+            return first.background
+        why = "plate" if outcome in ("lama", "") else outcome
+        if outcome != "failed":  # (a model that cannot run ends the pass: `ArtEraser.later_failed`)
+            with self._owed_lock:
+                if key in self._owed:
+                    self._owed[key] = artwork.DROPPED
+            step.dropped.append(why)
+            analysis.count(f"refine.dropped.{why}")
+        if outcome in ("lama", "failed"):
+            step.done = key  # (the model ran for it: the step is over after this region)
+        kept = self.erased_regions.take(key, out)
+        if kept is not None:
+            kept.settle(r)
+            r.inpainted = self._owed_state(key) or r.inpainted
+            return kept.background
         return self._erase_kept(out, r, key)
 
     def finish_bounds(self, page: np.ndarray, r: TextRegion, large: float) -> tuple[Box, Box, Box]:
@@ -7674,7 +7863,13 @@ class Pipeline:
         x0, y0, x1, y1 = self._erase_reach(out, r)
         before = out[y0:y1, x0:x1].copy()
         mask = r.mask
+        eraser = self.art_eraser
+        later = bool(getattr(eraser, "later", False))
+        if later:
+            eraser.owes()  # (what an erase before it left forgotten: a region kept as drawn is not erased at all)
         background = self._erase_or_plate(out, r)
+        if later and eraser.owes():  # (its first fill: the model's owed, `refine`)
+            r.inpainted = self._owe(key)
         (cx0, cy0, cx1, cy1), part = changed_pixels(before, out[y0:y1, x0:x1])
         box = (x0 + cx0, y0 + cy0, x0 + cx1, y0 + cy1) if part is not None else (0, 0, 0, 0)
         changed = np.packbits(part.ravel()).tobytes() if part is not None else b""
@@ -7798,6 +7993,27 @@ _POOL: list[ThreadPoolExecutor] = []
 _SCALE_SEEN: list[Any] = [None]  # (a weak reference to the last capture, its margins, its scale): `page_scale`
 _DIGEST_SEEN: list[Any] = [None]  # (a weak reference to the last capture digested, its box, its digest)
 _ON_SHOW = threading.local()  # the capture `process` detects on this thread now, and its units
+# (`Pipeline.refine`, on this thread now) .step: the page's step of the refinement pass (`_RefineStep`), or none
+_REFINE = threading.local()
+
+
+@dataclass
+class _RefineStep:
+    """A step of the refinement pass (`Pipeline.refine`): what stops it (*cancel*), the page's budget for the model in
+    the pass and the windows charged to it (`Pipeline._refine_budget`), the region the model filled (its erase key,
+    *done*: one a step) and the parts of the page that fill changed (*touched*), the regions filled and given up (with
+    why), the regions whose inpainting is still owed on the page as lettered (*pending*), and whether the page could be
+    lettered from the cache whole (*whole*: else nothing was done)."""
+
+    cancel: Any = None
+    budget: budget.PageBudget | None = None
+    charged: set[bytes] = field(default_factory=set)
+    done: bytes | None = None
+    touched: list[Box] = field(default_factory=list)
+    refined: int = 0
+    dropped: list[str] = field(default_factory=list)
+    pending: int = 0
+    whole: bool = False
 _POOL_LOCK = threading.Lock()
 
 
