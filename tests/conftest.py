@@ -455,12 +455,13 @@ def analysis_log_off(monkeypatch):
 @pytest.fixture(autouse=True)
 def classical_unless_asked(request, monkeypatch):
     """A test's pipeline detects and erases the classical way, whatever the models folder holds and whatever GPU this
-    machine has (art_erase "auto", the default, runs LaMa where torch has CUDA: here torch's answer is no); one that is
-    about the layout and inpainting models is marked ``page_models``, and there torch is asked afresh (or the test
-    stands in for its answer)."""
+    machine has (art_erase "auto", the default, runs LaMa where torch has CUDA, and after the page is shown where it has
+    none: here neither); one that is about the layout and inpainting models is marked ``page_models``, and there torch
+    is asked afresh (or the test stands in for its answer)."""
     if request.node.get_closest_marker("page_models") is None:
         monkeypatch.setattr(layout, "available", lambda models_dir: False)
         monkeypatch.setattr(artwork, "available", lambda models_dir, setting="auto", cuda=None: False)
+        monkeypatch.setattr(artwork, "later_here", lambda models_dir, setting="auto", cuda=None: False)
         monkeypatch.setattr(health, "page_models_missing", lambda settings: False)
         monkeypatch.setattr(artwork, "_cuda", False)
     else:

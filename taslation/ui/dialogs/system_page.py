@@ -1,10 +1,11 @@
 """The System page, Tools > System... (`SystemPage`): what each stage of a page runs on (`devices.stage_devices`:
 detection, OCR, the translator, the erase; "GPU (its name)" or "CPU") and the models that run there, by their public
 names (`devices.StageDevice.models`, with a short note in grey where there is something to say: why the OCR readers
-are where they are, that the translation model is not loaded now). It looks when the page is first shown and on
-Look again, on a thread of its own (NVML and torch are asked, which may take a moment), so the dialog never waits. Under
-the list, a note: only an NVIDIA GPU with CUDA counts, and what the judgement at the start found short and sent to
-the processor (`devices.plan_text`).
+are where they are, that the translation model is not loaded now). LaMa filling in after the page is shown, on a
+computer without a GPU, is named in the erase's row on the CPU (`with_later_erase`). It looks when the page is first
+shown and on Look again, on a thread of its own (NVML and torch are asked, which may take a moment), so the dialog
+never waits. Under the list, a note: only an NVIDIA GPU with CUDA counts, and what the judgement at the start found
+short and sent to the processor (`devices.plan_text`).
 
 Under the note, the translation program's group ("Translation program": `devices.engine_facts`, `devices.engine_rows`,
 looked at with the list, on the same thread), read-only rows in the list's manner: the program installed or missing,
@@ -87,6 +88,22 @@ def column_widths(width: int) -> list[int]:
     return [max(40, int(width * share) - GAP) for share in SHARES]
 
 
+def with_later_erase(settings: Any, rows: list[devices.StageDevice]) -> list[devices.StageDevice]:
+    """*rows* (`devices.stage_devices`) with LaMa named in the erase's row on the CPU where it fills in after the page
+    is shown (`render.artwork.later_here`: art_erase "auto", no GPU, the model installed, the layout model not asked
+    for; `Pipeline.refine`), which `devices.stage_devices` counts as no inpainting at all (it decides the layout model
+    by the same rule)."""
+    from dataclasses import replace
+
+    from ...render import artwork
+
+    if (getattr(settings, "erase_mode", "fill") != "fill" or getattr(settings, "detect_model", "auto") == "on"
+            or not artwork.later_here(settings.models_dir, getattr(settings, "art_erase", "auto"))):
+        return rows
+    return [replace(r, device="cpu", models=(devices.LAMA_NAME, *r.models))
+            if r.stage == "erase" and devices.LAMA_NAME not in r.models else r for r in rows]
+
+
 class SystemPage(ttk.Frame):
     """Where the stages run for *settings*. *pipeline* gives the window's pipeline (None before it has one): its
     translator is the one asked where its model is, and its OCR readers say where they read (`devices.ocr_device`).
@@ -105,8 +122,8 @@ class SystemPage(ttk.Frame):
         if engine_look is None:
             engine_look = (lambda: None) if look is not None else (
                 lambda: devices.engine_facts(settings, getattr(self.pipeline(), "translator", None)))
-        self.look = look or (lambda: devices.stage_devices(settings, getattr(self.pipeline(), "translator", None),
-                                                           ocr=getattr(self.pipeline(), "ocr", None)))
+        self.look = look or (lambda: with_later_erase(settings, devices.stage_devices(
+            settings, getattr(self.pipeline(), "translator", None), ocr=getattr(self.pipeline(), "ocr", None))))
         self.engine_look = engine_look
         self.width = width
         self.bold = tkfont.nametofont("TkDefaultFont").copy()  # the headings' face, kept while the page lives

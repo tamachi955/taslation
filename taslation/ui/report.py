@@ -238,14 +238,38 @@ def _source(region: Any) -> str:
     return "layout model" if getattr(region, "from_model", False) else "detectors"
 
 
+def _after_page(app: Any, result: Any) -> str:
+    """(no GPU: the inpainting after the page is shown, `Pipeline.refine`) What the pass did on *result*'s regions:
+    filled by the model, still owed, given up; "" where the inpainting does not come after the page."""
+    from ..render.artwork import DROPPED, FILLED, LATER
+
+    eraser = getattr(getattr(app, "pipeline", None), "art_eraser", None)
+    if not getattr(eraser, "later", False):
+        return ""
+    marks = [getattr(r, "inpainted", None) for r in result.regions]
+    refined = sum(1 for m in marks if isinstance(m, tuple) or (isinstance(m, str) and m == FILLED))
+    pending = sum(1 for m in marks if isinstance(m, str) and m == LATER)
+    dropped = sum(1 for m in marks if isinstance(m, str) and m == DROPPED)
+    return f"; inpainting after the page: refined {refined}, pending {pending}, given up {dropped}"
+
+
 def _erase_way(page: _Page, region: Any) -> str:
     from ..pipeline import erases
 
     if not erases(region):
         return "none"
+    from ..render.artwork import DROPPED, FILLED, LATER
+
     mask = getattr(region, "mask", None)
     area = int(np.count_nonzero(mask)) if isinstance(mask, np.ndarray) else 0
-    if getattr(region, "inpainted", None) is not None:
+    inpainted = getattr(region, "inpainted", None)
+    if isinstance(inpainted, str) and inpainted == FILLED:  # (its pixels not kept on it: a page kept in memory)
+        way = "inpainting"
+    elif isinstance(inpainted, str):  # (no GPU: the inpainting after the page is shown, `Pipeline.refine`)
+        first = "tone fill" if getattr(region, "toned", False) else f"paper fill ({page.erase_mode})"
+        way = (f"{first}; inpainting after the page pending" if inpainted == LATER else
+               f"{first}; inpainting after the page given up" if inpainted == DROPPED else first)
+    elif inpainted is not None:
         way = "inpainting"
     elif getattr(region, "toned", False):
         way = "tone fill"
@@ -397,7 +421,8 @@ def page_lines(app: Any, result: Any, page: _Page | None, regions: Sequence[Any]
         lines.add("from_cache", f"{int(getattr(result, 'cache_hits', 0))} unit(s); read now "
                                 f"{int(getattr(result, 'cache_misses', 0))}")
         lines.add("regions", f"{len(result.regions)}: " + (", ".join(
-            f"{k} {n}" for k, n in sorted(Counter(r.status for r in result.regions).items())) or "none"))
+            f"{k} {n}" for k, n in sorted(Counter(r.status for r in result.regions).items())) or "none")
+                  + _after_page(app, result))
         lines.add("kinds", ", ".join(f"{k} {n}" for k, n in sorted(Counter(r.kind for r in result.regions).items()))
                   or "none")
         found = page.unshown
@@ -678,10 +703,14 @@ def _models(app: Any) -> dict[str, str]:
     out["layout_model"] = ("off" if layout is None else
                            f"on; {'failed' if getattr(layout, 'failed', False) else 'GPU' if _get(layout.uses_gpu, False) else 'processor'}")
     eraser = getattr(pipeline, "art_eraser", None)
+    later = bool(getattr(eraser, "later", False))
     out["inpainting"] = ("off" if eraser is None else
                          f"{getattr(eraser, 'setting', '?')}; "
                          f"{'failed' if getattr(eraser, 'failed', False) else 'GPU' if _get(eraser.uses_gpu, False) else 'processor'}; "
-                         f"regions {getattr(eraser, 'counts', {})}")
+                         + ("after the page is shown"
+                            + (f" (stopped: {eraser.later_failed})" if getattr(eraser, "later_failed", "") else "")
+                            + "; " if later else "")
+                         + f"regions {getattr(eraser, 'counts', {})}")
     out["stage_seconds"] = _get(lambda: stage_seconds(app), "not known")
     return out
 

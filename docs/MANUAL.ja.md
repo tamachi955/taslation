@@ -837,16 +837,17 @@ PLaMo が入っておらず Qwen があるときは、そのあいだ Qwen で�
 見つかった部分は大きく写植します（原文より大きな倍率にはせず、最大で2倍。ほかの部分は読める大きさ `readable_font_size` より小さくせず、訳文全体を一つの大きさで写植したときの5分の4より小さくもしません）。吹き出しにそのように両方の大きさが収まらないときは、まず部分の倍率を下げ、ほかの部分の1.15倍を下回るなら吹き出しを一つの大きさで写植します。見つからなければ、吹き出しはこれまでどおりに写植します。
 翻訳キャッシュはその部分を訳文の中の位置として保存します（日本語は保存しません）。そのため、キャッシュから表示したページでは何も尋ねません。設定をオフにすると、すべての訳文を一つの大きさで写植します。右のペインとコピーは、飾りのない文字のままです。
 2つのページ用モデルは設定のダイアログでは選びません。TASlation が GPU に合わせて決めます。
-インペイント（絵の上の文字を LaMa で消して絵を補う）は、モデルが入っていて、TASlation が使える GPU（CUDA が使える NVIDIA の GPU。PyTorch が CUDA で使えるもの）があるパソコンでだけ使います。
-そうでないパソコンではインペイントなしで消し、このモデルを読み込むこともありません（その場合、「システム」の消去の行には紙の色の塗りつぶしだけが出ます）。
+インペイント（絵の上の文字を LaMa で消して絵を補う）をページを消すときに使うのは、モデルが入っていて、TASlation が使える GPU（CUDA が使える NVIDIA の GPU。PyTorch が CUDA で使えるもの）があるパソコンだけです。
+そのような GPU がなくモデルが入っているパソコンでは、まずインペイントなしで消したページを表示し、ページが仕上がってほかにすることがなくなってから、LaMa が CPU で読む順に1か所ずつ、同じ訳文の下の絵を補います。これを待つものはなく、ページをめくると止まります（同じセッションでそのページをまた表示すると続けます）。モデルがなければインペイントなしで消し、このモデルを読み込むこともありません（その場合、「システム」の消去の行には紙の色の塗りつぶしだけが出ます）。
 インペイントなしでも、スクリーントーンや斜線など繰り返す模様の上の文字は、その模様で塗りつぶします（モデルは使いません）。
 レイアウトモデルが見つけ、従来の検出では輪郭を取れなかった吹き出しのうち、絵の上に透けて描かれたもの（絵の線が文字を横切っているもの）の文字も、絵の上の文字として扱います。インペイントを使わないときは、そこを通る絵のまっすぐな線を残します。
 `install.cmd` は、NVIDIA の GPU があるパソコンには PyTorch の GPU 版（CUDA 版）を入れるので、そのまま使います。
-GPU のないパソコン（AMD と Intel の GPU も GPU として数えません）、ドライバーが古いパソコン、GPU 版が動かなかったパソコンには CPU 版を入れ、そこでは使いません（docs/INSTALL.ja.md の「インストール」）。
+GPU のないパソコン（AMD と Intel の GPU も GPU として数えません）、ドライバーが古いパソコン、GPU 版が動かなかったパソコンには CPU 版を入れ、そこではインペイントは上のとおりページを表示したあとにだけ使います（docs/INSTALL.ja.md の「インストール」）。
 この版より前のインストールで CPU 版が入っているパソコンでは、`install.cmd` を実行し直すと GPU 版に置き換えます。`update.cmd` のあとのインストールは置き換えず、そう表示します。
-設定ファイルの `art_erase` も同じことを決めます。`"auto"`（既定）は上の決まりで、`"lama"` なら GPU がなくても使いますが、1画面に約4秒かかります（GPU では約0.6秒）。`"off"` では使いません。
-レイアウトモデル（ふつうの検出が見落とす絵の上の文字を見つける）は、インペイントを使うパソコンで使うので、GPU のないパソコンや2つのモデルが入っていないパソコンでは、検出はこれまでと同じです。
+設定ファイルの `art_erase` も同じことを決めます。`"auto"`（既定）は上の決まりで、`"lama"` なら GPU がなくてもページを消すときに使いますが、1画面に約4秒かかります（GPU では約0.6秒）。`"off"` では使いません。
+レイアウトモデル（ふつうの検出が見落とす絵の上の文字を見つける）は、ページを消すときにインペイントを使うパソコンで使うので、GPU のないパソコンや2つのモデルが入っていないパソコンでは、検出はこれまでと同じです（CPU では、ページごとに最初の吹き出しまでが1秒近く遅れるためです）。
 設定ファイルでは `detect_model` です。`"auto"`（既定）がこの決まりで、`"on"` ならいつも使い、`"off"` なら使いません。
+GPU のないパソコンで `"on"` にすると、ページを表示したあとの LaMa の埋め直しは行わず、これまでの版と同じくモデルなしで消します。
 0.2.0 より前の既定はオフでした。設定ファイルに `detect_model = "off"` と書いてあれば（古い `taslation.toml.example` を写したファイルにもあります）、使わないままです。以前の版の設定のダイアログでどちらかのモデルを選んで保存したファイルも、そのまま読み込み、これまでどおりに動きます。
 どちらのモデルも、学習に使った画像の出どころを明らかにしていません（`docs/THIRD_PARTY.md`）。
 2つのモデルは1つの質問でまとめて入れます（`install.cmd` が、その出どころのことを示してから尋ねます）。TASlation が GPU で LaMa を使うパソコン（GPU 版の PyTorch が入る、または入っているパソコン）では
@@ -871,7 +872,7 @@ TASlation のキーは、これらのダイアログにも設定ファイルに�
 「システム」（「ツール > システム...」）には、ページの処理の段階（文字の検出、文字の読み取り、翻訳、消去と写植）ごとに、どこで動くか（「GPU（GPU の名前）」か「CPU」。わからないときは「-」）と、そこで動くモデルを名前で一覧にします。
 検出は従来の検出が CPU で、レイアウトモデル（comic-text-and-bubble-detector）を使うときはそのモデルが GPU で動きます。OCR は CPU で動くか、GPU に余裕があれば3つの読み手（manga-ocr-charspot-small、manga-ocr-nar-small、manga-ocr-base-CPT）が GPU で動きます。余裕が足りないときは、1ページに数行しか読まない3つ目から CPU に戻します（`ocr_runs_on`、後述）。読み手はそれぞれどこで読むかを添えて名前を出し、CPU で読んでいるときはその理由を下に灰色で表示します。翻訳は翻訳モデルの名前と、翻訳プログラムがそれをどこで動かしているか（すべて GPU か、すべて CPU）を出します
 （翻訳プログラムが今動いていなければ「今は読み込まれていません」と表示します）。
-消去は紙の色の塗りつぶしが CPU で、インペイントを使うときは LaMa が絵の上を GPU で消します（`art_erase = "lama"` で GPU がなければ CPU）。一覧で GPU として数えるのは CUDA が使える NVIDIA の GPU だけで、
+消去は紙の色の塗りつぶしが CPU で、インペイントを使うときは LaMa が絵の上を GPU で消します（GPU がなければ CPU で、`art_erase = "lama"` ならページを消すときに、`"auto"` ならページを表示したあとに）。一覧で GPU として数えるのは CUDA が使える NVIDIA の GPU だけで、
 調べるためにモデルを読み込んだり翻訳プログラムを起動したりはしません。「もう一度調べる」で表示を更新します。起動時に GPU のメモリーが足りなかったときや、GPU でエラーが起きたものがあるときは、一覧の下にその旨と、CPU で動かしているものを表示します。
 
 一覧の下の「翻訳プログラム」のまとまりには、ファイルから読んだことだけを表示します（そのために何も起動しません）。
@@ -924,8 +925,8 @@ take_columns_beyond = false  # dark bubbles: also read a column that goes on pas
 page_turn_wait_ms = 3000     # after a turn, a blank frame is looked at closely so long; a viewer behind other windows still blank then is raised once for a look
 erase_mode = "fill"          # "fill": the bubble's own paper, flat or along its shading, within its outline;
                              # "inpaint": the same way, inpainted; "classic": the erase before 2026-10-30, byte for byte
-art_erase = "auto"           # with "fill", lettering on the drawing is inpainted by LaMa once installed: "auto" only where PyTorch has a CUDA GPU (else as "off"), "lama" also on the CPU, "off"
-detect_model = "auto"        # the layout model first, the classical detectors add what it missed: "auto" (where art_erase runs), "on", "off" (the default of earlier versions)
+art_erase = "auto"           # with "fill", lettering on the drawing is inpainted by LaMa once installed: "auto" at once where PyTorch has a CUDA GPU (else after the page is shown, on the CPU), "lama" at once also on the CPU, "off"
+detect_model = "auto"        # the layout model first, the classical detectors add what it missed: "auto" (where art_erase runs at once), "on", "off" (the default of earlier versions)
 translator_keep_alive = "5m" # how long the translation program runs after a request: "2h", "90s", seconds; "-1" never
                              # stops it, "0" stops it after every request
 translator_device = ""       # "" where the check at the start puts it, "cpu" the processor only, "gpu" the GPU whatever it says

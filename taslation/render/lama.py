@@ -17,6 +17,7 @@ the safetensors.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -150,6 +151,20 @@ class Lama(nn.Module):
         """*image* (b, 3, h, w) in 0..1 and *mask* (b, 1, h, w), 1 = the hole: the picture filled, 0..1."""
         return self.model(torch.cat([image * (1 - mask), mask], dim=1))
 
+    def stepped(self, image: torch.Tensor, mask: torch.Tensor, between: Callable[[], None]) -> torch.Tensor:
+        """`forward` a layer of the generator at a time, *between* called after each layer but the last, on this
+        thread: it may wait there, or raise to give the run up. The very operations of `forward` in the same order
+        (``nn.Sequential`` runs its layers so), so the very same picture. The refinement pass after the page
+        (`render.artwork.ArtEraser._forward_later`) pauses its run there when a turn stops the wait for it: on the
+        processor a layer takes at the most about a tenth of a run (docs/DEVELOPMENT.md)."""
+        x = torch.cat([image * (1 - mask), mask], dim=1)
+        last = len(self.model) - 1
+        for i, layer in enumerate(self.model):
+            x = layer(x)
+            if i < last:
+                between()
+        return x
+
 
 def convert(checkpoint: Path, target: Path) -> None:
     """The generator of the checkpoint (read as tensors only) into a safetensors file; the batch counters left out."""
@@ -196,7 +211,9 @@ class LamaInpainter:
         self.device = device
         self.net = load(path, device)
 
-    def run(self, image: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    def run(self, image: np.ndarray, mask: np.ndarray, between: Callable[[], None] | None = None) -> np.ndarray:
+        """*image* (h, w, 3, uint8) with *mask* (h, w, nonzero = the hole) filled. *between*: called between the
+        network's layers (`Lama.stepped`; the same picture)."""
         h, w = image.shape[:2]
         pad_h, pad_w = (MOD - h % MOD) % MOD, (MOD - w % MOD) % MOD
         x = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)[None].float().div(255)
@@ -204,7 +221,8 @@ class LamaInpainter:
         x = nn.functional.pad(x, (0, pad_w, 0, pad_h), mode="reflect")
         y = nn.functional.pad(y, (0, pad_w, 0, pad_h))
         with torch.inference_mode():
-            out = self.net(x.to(self.device), y.to(self.device))[0, :, :h, :w]
+            x, y = x.to(self.device), y.to(self.device)
+            out = (self.net(x, y) if between is None else self.net.stepped(x, y, between))[0, :, :h, :w]
         return out.mul(255).round().clamp(0, 255).byte().permute(1, 2, 0).cpu().numpy()
 
 
