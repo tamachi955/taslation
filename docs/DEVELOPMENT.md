@@ -300,9 +300,10 @@ is bounded by it:
   region whose lettering is erased, once a unit is read: 2.1 s on the sample set's 642 page runs (the three scales, some
   3.3 ms a page). It found two: a closing dash on hair past a layout model's text box (series 3 page 29 at full size,
   erased with the line since) and the opening dash of a line on series 1 page 1 at 0.78, which the inpainting's hole
-  still leaves (its white ring is a pixel wide there, and `artwork.ringed` finds a stroke's ring in the 2 px round it:
-  half of that is the ring's grey edge, under `RING_SHARE`). The finder's rules were set on what it found before them: speed lines,
-  a door frame below a bubble, a hatching's line beside a column and a brush stroke of a sound word.
+  takes by the reading's word since (`artwork._dashes_in`: its white ring is a pixel wide there, and `artwork.ringed`
+  finds a stroke's ring in the 2 px round it, half of which is the ring's grey edge there, under `RING_SHARE`). The
+  finder's rules were set on what it found before them: speed lines, a door frame below a bubble, a hatching's line
+  beside a column and a brush stroke of a sound word.
 * **Large unsure lettering on a colour picture** is left as drawn (`Pipeline._big_unsure`): a region not in a bubble,
   read with a confidence under 0.8, its characters 2.5 times the body lettering or more (the smallest of the page's
   usual size, the book's median and a thirtieth of the page's height), on a colour picture (a ring round it with 35 %

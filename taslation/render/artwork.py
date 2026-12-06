@@ -101,6 +101,11 @@ RING_SHARE = 0.55  # the share of a piece's edge that is white when it is ringed
 LIGHT_REACH, LIGHT = 6, 190  # px round a stroke in which the pixels at least this light are its white ring ...
 FRINGE = 215  # ... and the grey level under which the pixel right round it is its anti-aliasing
 GROW = 2  # px the hole is grown past all that: one that ends on the ring's anti-aliasing has LaMa draw it back
+# A long dash of a line that the reading took into its lettering box (`TextRegion.dashes`, `Pipeline._take_dashes`) is
+# lettering by the reading's word: it goes into the hole with its ring whatever `ringed` says of that ring
+# (`_dashes_in`). On a page shown small its white ring is a pixel wide and half of the 2 px round the stroke that
+# `ringed` looks at is the ring's grey edge: the stroke was turned down and stood on the page among the translation.
+DASH_HOLE = True
 # The hole LaMa fills for a bubble on the art leaves out the drawing's lines it took far from the glyphs the reading
 # found (`_drawing_out`): a strand of hair drawn through a see-through bubble, which LaMa wiped, and the bubble's own
 # outline its box took in, which LaMa drew again beside itself. Not for other kinds of lettering: there the lettering's
@@ -353,6 +358,24 @@ def with_ring(gray: np.ndarray, strokes: np.ndarray, scale: float = 1.0) -> np.n
     grown = cv2.dilate(s, pagescale.disc(2 * LIGHT_REACH + 1, scale)) > 0
     fringe = cv2.dilate(s, np.ones((3, 3), np.uint8)) > 0
     return strokes | (fringe & (gray < FRINGE)) | (grown & (gray >= LIGHT))
+
+
+def _dashes_in(gray: np.ndarray, region: TextRegion, x0: int, y0: int) -> np.ndarray | None:
+    """The strokes of the long dashes the reading took into *region*'s lettering box (`TextRegion.dashes`,
+    `Pipeline._take_dashes`: each the box of its stroke as found) in *gray*, a crop of the page's grey at (*x0*, *y0*):
+    the pixels of each dash's box as dark as a stroke (`DARK`; as light on the negative, for light lettering). None
+    where it took none there, or `DASH_HOLE` is off."""
+    dashes = getattr(region, "dashes", None) or ()
+    if not DASH_HOLE or not dashes:
+        return None
+    h, w = gray.shape[:2]
+    level = 255 - gray if region.dark else gray
+    out = np.zeros((h, w), bool)
+    for dx0, dy0, dx1, dy1 in dashes:
+        bx0, by0, bx1, by1 = max(0, dx0 - x0), max(0, dy0 - y0), min(w, dx1 - x0), min(h, dy1 - y0)
+        if bx1 > bx0 and by1 > by0:
+            out[by0:by1, bx0:bx1] |= level[by0:by1, bx0:bx1] < DARK
+    return out if out.any() else None
 
 
 def reach_of(box: tuple[int, int, int, int], scale: float = 1.0) -> int:
@@ -841,7 +864,9 @@ def art_mask(image: np.ndarray, region: TextRegion) -> np.ndarray | None:
     lie, past the box too: a box drawn round the strokes alone (a text block's) cuts the white ring of outlined
     lettering, and the ring left round the hole had LaMa draw the glyphs back as grey shapes. The hole is grown by
     `GROW` more, and a pixel for anti-aliasing. A model bubble's own box edge is its outline: a piece lying along it
-    (`ALONG` of it within `EDGE` px) is left out, with the ring round it; None too when that leaves too little."""
+    (`ALONG` of it within `EDGE` px) is left out, with the ring round it; None too when that leaves too little. A long
+    dash the reading took into the box (`TextRegion.dashes`) is a stroke whatever its ring (`_dashes_in`), and never
+    the outline."""
     x0, y0, x1, y1 = box_of(image, region)
     scale = pagescale.of(region)
     gray = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY)
@@ -850,6 +875,14 @@ def art_mask(image: np.ndarray, region: TextRegion) -> np.ndarray | None:
     if region.dark:  # light lettering ringed by dark: the same test on the negative
         dark_inner, negative = ringed(255 - gray, scale=scale)
         inner = inner | dark_inner
+    dashes = _dashes_in(gray, region, x0, y0)
+    if dashes is not None:  # (light lettering's: light, on the negative, as the reading found them)
+        if negative is not None:
+            negative = negative | dashes
+            inner = inner | with_ring(255 - gray, dashes, scale)
+        else:
+            strokes = strokes | dashes
+            inner = inner | with_ring(gray, dashes, scale)
     if inner.sum() < MIN_MASK * inner.size:
         return None
     ox0, oy0, ox1, oy1 = around(image, (x0, y0, x1, y1), scale)
@@ -882,6 +915,9 @@ def art_mask(image: np.ndarray, region: TextRegion) -> np.ndarray | None:
         every = np.bincount(labels.ravel(), minlength=n)
         along = on_border >= ALONG * np.maximum(1, every)  # a piece lying mostly in the band is the outline's
         along[0] = False
+        own = _dashes_in(near, region, ox0, oy0)  # (a dash past the box lies in that band, and is the lettering's)
+        if own is not None:
+            along[np.unique(labels[own])] = False
         if along.any():  # it stays, and so does the ring round it
             outline = along[labels]
             mask &= ~(cv2.dilate(outline.astype(np.uint8), pagescale.disc(13, scale)) > 0)

@@ -1846,3 +1846,42 @@ def test_the_model_is_given_the_hole_less_the_drawing_s_lines_and_the_fine_fill_
     eraser._model = model
     eraser.erase(page, r)
     assert model.runs == 1 and masks[0].sum() == asked["hole"][:, :200].sum() < asked["hole"].sum()
+
+
+# ------------------------------------------------------------------ a line's long dash, its ring a pixel wide
+DASH = (149, 140, 151, 186)  # (the stroke's box, as `Pipeline._take_dashes` keeps it in `TextRegion.dashes`)
+
+
+def dash_on_a_tone(kind="text", took=True):
+    """A column of white-ringed glyphs on a grey ground and, above it, the long dash that opens its line: a stroke 2 px
+    wide whose white ring is a pixel wide with the ring's grey edge round it (a page shown small), which the layout
+    model's text box cut off; the region as the reading left it, the dash in `dashes` and the lettering box grown to
+    hold it (*took*), or the box holding it with no dash reported (the reading found none past it)."""
+    page = flat(165)
+    page[::3] = 175
+    for y in (200, 250, 300):
+        cv2.rectangle(page, (137, y - 3), (163, y + 23), (255, 255, 255), -1)
+        cv2.rectangle(page, (140, y), (160, y + 20), (0, 0, 0), 3)
+    cv2.rectangle(page, (147, 138), (152, 187), (192, 192, 192), -1)  # the ring's grey edge ...
+    cv2.rectangle(page, (148, 139), (151, 186), (235, 235, 235), -1)  # ... its white, a pixel wide ...
+    page[140:186, 149:151] = 0  # ... and the stroke
+    r = region(kind, (130, 195, 170, 330), from_model=True, tier=3 if kind == "text" else 2,
+               letter_box=(140, 134, 160, 330), dashes=[DASH] if took else [])
+    return page, r
+
+
+def test_a_long_dash_the_reading_took_into_a_line_s_box_is_in_the_hole_whatever_its_ring(monkeypatch):
+    """The reading found the dash past the line's box and the box took it (`TextRegion.dashes`): it is lettering by
+    the reading's word, and goes into the hole with its ring though the 2 px round it are half the ring's grey edge
+    (`ringed` turned it down, and the dash stood on the page among the translation). A model bubble's dash past its
+    box lies in the band of its box's edge, and is no outline there."""
+    page, r = dash_on_a_tone()
+    mask = art_mask(page, r)
+    assert mask is not None and mask[140:186, 147:153].all()  # the stroke, its white ring and its edge
+    assert mask[160, 147 - artwork.GROW] and not mask[160, 100:140].any()  # a little more; the ground beyond stays
+    page, bare = dash_on_a_tone(took=False)
+    assert not art_mask(page, bare)[150:180, 149:151].any()  # (without the reading's word: turned down, as before)
+    page, bubble = dash_on_a_tone("bubble")
+    assert art_mask(page, bubble)[140:186, 149:151].all()
+    monkeypatch.setattr(artwork, "DASH_HOLE", False)
+    assert not art_mask(page, dash_on_a_tone()[1])[150:180, 149:151].any()
