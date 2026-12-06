@@ -34,7 +34,9 @@ What runs, all on this computer:
   *--see-edit* or *--editing* - the latter editing with nothing done on the page, for timing editing against Reader
   mode -), on a scratch
   state folder (TASLATION_STATE_DIR under *--out*: the legal notice dismissed as the tests do, the window in
-  English; the reader's capture area 0,85,0,0 as on the owner's browser reader, its top scaled with *--scale*),
+  English; the reader's capture area 0,85,0,0 as on the owner's browser reader, its top scaled with *--scale*;
+  with *--state-from DIR* it begins with the files of a scratch state folder, such as a series sheet a reader filled
+  in as ``taslation glossary set`` stores it - never ~/.taslation),
   with the real OCR models
   (TASLATION_MODELS_DIR) and the default translator served as in a person's session: by the translation engine
   TASlation starts itself (`llama_server.Engine`, `translate.models.engine_for` in this process, on the scratch state:
@@ -4806,6 +4808,26 @@ def log_facts(state: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------------- the run
+def state_seed(path: Any) -> Path | None:
+    """--state-from: the scratch state folder a run's state begins with (None: none asked). SystemExit for one that is
+    not a folder, or that lies in the repository or in ~/.taslation (the owner's own state is never read)."""
+    if not path:
+        return None
+    seed = Path(path).resolve()
+    if seed.is_relative_to(ROOT) or seed.is_relative_to(REAL_STATE.resolve()) or seed == Path.home().resolve():
+        raise SystemExit("--state-from is a scratch state folder: not in the repository, not in ~/.taslation")
+    if not seed.is_dir():
+        raise SystemExit(f"--state-from: no folder {seed}")
+    return seed
+
+
+def copy_state(seed: Path, state: Path) -> int:
+    """The files of the scratch state folder *seed* copied into the run's *state* as they are (a protected store's
+    file stays protected: for this Windows user, readable here); how many."""
+    shutil.copytree(seed, state, dirs_exist_ok=True)
+    return sum(1 for p in state.rglob("*") if p.is_file())
+
+
 def run(args: argparse.Namespace) -> int:
     out = args.out.resolve()
     if out.is_relative_to(ROOT) or out.is_relative_to(REAL_STATE):
@@ -4816,8 +4838,10 @@ def run(args: argparse.Namespace) -> int:
     for folder in (state, standin_dir):
         if folder.exists():
             raise SystemExit(f"{folder} is there from a run before: delete it, or give another --out")
+    seed = state_seed(getattr(args, "state_from", None))
     state.mkdir()
     standin_dir.mkdir()
+    seeded = copy_state(seed, state) if seed is not None else 0
     os.environ["TASLATION_STATE_DIR"] = str(state)  # (before TASlation is imported: nothing finds ~/.taslation)
     os.environ.pop("SELFTRANS_STATE_DIR", None)
     models = args.models or os.environ.get("TASLATION_MODELS_DIR") or ""
@@ -4839,6 +4863,8 @@ def run(args: argparse.Namespace) -> int:
                               "front_for_order": getattr(args, "front_for_order", "as-is"),
                               "order_partly": getattr(args, "order_partly", "as-built"),
                               "soft_first": "on" if soft_first else "off"}
+    if seed is not None:
+        report["state_from_files"] = seeded  # (how many files the state began with; no name, no path)
     if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: the windows as the run begins, before
         import runner_desktop  # the stand-in and TASlation start; `runner_desktop`, refused elsewhere)
 
@@ -6571,6 +6597,10 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--seed", type=int, default=1, help="the stand-in's draws (soft times, waits)")
     ap.add_argument("--series", type=int, default=1, help="the dataset's series, by its place in the sorted list")
     ap.add_argument("--first", type=int, default=1, help="its first page (from 1)")
+    ap.add_argument("--state-from", default=None, metavar="DIR",
+                    help="the run's state folder begins with this scratch state folder's files (a series sheet a "
+                         "reader filled in, as `taslation glossary set` stores it); never the repository or "
+                         "~/.taslation")
     ap.add_argument("--standin-at", type=int, default=0, metavar="N",
                     help="the stand-in opens on the screen holding page N of its list (from 0; default 0: the first), "
                          "as a viewer opens a book where it was left - the pages before it there to turn back to")

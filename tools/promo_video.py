@@ -4063,6 +4063,10 @@ ERASE_JOIN_ZOOM = 1.25  # regions on the drawing of one page are shown together 
 # than the screen (a close cut: the opening shows the page smaller than the screen)
 ERASE_DRAWN_DIFF, ERASE_DRAWN_JOIN = 40, 7  # the lettered picture's lettering: where it differs from the erased one by
 # more than this (0-255, its largest colour), its glyphs joined into words over this many pixels
+PANEL_DARK, PANEL_LINE, PANEL_THICK = 96, 0.95, 10  # a panel's frame round the lettering (`panel_round`): a line this
+# dark (0-255) along this share of the lettering's side, at most this many pixels thick, ...
+PANEL_LIGHT, PANEL_GUTTER, PANEL_SOFT = 200, 0.8, 3  # ... with the gutter outside it: this light along this share of
+# that side, within this many pixels (the line's soft edge in a picture of the screen)
 ERASE_COLOURS = (O_SHOT, O_GREEN, O_KEY)  # the states' (the screenshot's way, the ERASE layer's, the LETTER layer's)
 
 
@@ -4092,12 +4096,14 @@ class EraseClose:
     shape), the lettering on the drawing in it (*lettering*: its regions' boxes together), the page it is kept on
     (*within*: of a spread, the page that holds the lettering) and the translation the render lettered there (*drawn*:
     its box, which may be set wider than the lines it stands for, and over the page's edge; None where none is
-    seen)."""
+    seen) and the panel that holds it (*panel*: `panel_round`, its frame line in it; the page's side where it has
+    none)."""
 
     box: tuple[float, float, float, float]
     lettering: tuple[float, float, float, float]
     within: tuple[float, float, float, float]
     drawn: tuple[float, float, float, float] | None = None
+    panel: tuple[float, float, float, float] | None = None  # the panel round the lettering, its frame line and all
 
 
 def lettering_drawn(assets: OpeningAssets, box: Sequence[float]) -> tuple[float, float, float, float] | None:
@@ -4131,14 +4137,62 @@ def lettering_drawn(assets: OpeningAssets, box: Sequence[float]) -> tuple[float,
     return union(*words)
 
 
+def panel_round(picture: Image.Image, box: Sequence[float], within: Sequence[float]
+                ) -> tuple[float, float, float, float]:
+    """The panel of *picture* that holds *box* (its pixels), its frame line in it: on each side, the first line out
+    from *box* within *within* that is dark (PANEL_DARK) along PANEL_LINE of *box*'s side, at most PANEL_THICK thick,
+    with the gutter's light (PANEL_LIGHT) along PANEL_GUTTER of it within PANEL_SOFT pixels outside (or *within*'s
+    edge), the line's soft edge before the gutter in the panel; *within*'s side where there is none (a panel drawn to
+    the page's edge, a frame broken there)."""
+    g = np.asarray(picture.convert("L"), np.int16)
+    h, w = g.shape
+    lo_x, lo_y = max(0, int(math.floor(within[0]))), max(0, int(math.floor(within[1])))
+    hi_x, hi_y = min(w, int(math.ceil(within[2]))), min(h, int(math.ceil(within[3])))
+    x0, y0 = min(max(int(math.floor(box[0])), lo_x), hi_x), min(max(int(math.floor(box[1])), lo_y), hi_y)
+    x1, y1 = max(min(int(math.ceil(box[2])), hi_x), x0), max(min(int(math.ceil(box[3])), hi_y), y0)
+    whole = (float(lo_x), float(lo_y), float(hi_x), float(hi_y))
+    if x1 <= x0 or y1 <= y0:
+        return whole
+
+    def side(line: Callable[[int], Any], start: int, stop: int, step: int, lo: int, hi: int) -> int | None:
+        """The outer pixel of the frame line met going from *start* towards *stop* (*line*(i): the pixels along
+        *box*'s side at i; *lo*, *hi*: the bounds of i), None where none."""
+        steps = list(range(start, stop, step))
+        dark = [float(np.mean(line(i) < PANEL_DARK)) >= PANEL_LINE for i in steps]
+        k = 0
+        while k < len(steps):
+            if not dark[k]:
+                k += 1
+                continue
+            run = k
+            while run < len(steps) and dark[run]:
+                run += 1
+            outer = steps[run - 1]  # (the line's last dark pixel outward)
+            if run - k <= PANEL_THICK:
+                for soft in range(PANEL_SOFT + 1):
+                    after = outer + (soft + 1) * step
+                    if not lo <= after < hi or float(np.mean(line(after) > PANEL_LIGHT)) >= PANEL_GUTTER:
+                        return outer + soft * step  # (the gutter: the line and its soft edge are the panel's)
+            k = run
+        return None
+
+    left = side(lambda i: g[y0:y1, i], x0 - 1, lo_x - 1, -1, lo_x, hi_x)
+    right = side(lambda i: g[y0:y1, i], x1, hi_x, 1, lo_x, hi_x)
+    top = side(lambda i: g[i, x0:x1], y0 - 1, lo_y - 1, -1, lo_y, hi_y)
+    bottom = side(lambda i: g[i, x0:x1], y1, hi_y, 1, lo_y, hi_y)
+    return (whole[0] if left is None else float(left), whole[1] if top is None else float(top),
+            whole[2] if right is None else float(right + 1), whole[3] if bottom is None else float(bottom + 1))
+
+
 def erase_close(assets: OpeningAssets, slot: Sequence[float] = ERASE_SLOT) -> EraseClose | None:
     """Where the erase beat cuts the assets' pictures: round the largest region the render judged lettering on the
     drawing (`OpeningAssets.art`) with the translation lettered for it (`lettering_drawn`), joined by the other
     regions on the drawing of the same page, the nearest first, as long as all of them still fit the slot
     ERASE_JOIN_ZOOM times as large as the screen or larger; the cut of the *slot*'s shape (layout pixels), never larger
-    than MAX_ZOOM, kept on that page (of a spread: the half the lettering is on) but where the translation is lettered
-    over its edge - made smaller rather than show more of the next page. None where no region is on the drawing (or
-    the assets say nothing of it: recorded before 2.2.1)."""
+    than MAX_ZOOM, kept on that page (of a spread: the half the lettering is on) and in the panel round that region
+    (`panel_round`; only the regions in that panel are joined) but where the translation is lettered over its edge -
+    made smaller rather than show more of the next page or panel. None where no region is on the drawing (or the
+    assets say nothing of it: recorded before 2.2.1)."""
     on = [tuple(float(v) for v in b) for b, art in zip(assets.found, assets.art) if art]
     if not on:
         return None
@@ -4168,14 +4222,25 @@ def erase_close(assets: OpeningAssets, slot: Sequence[float] = ERASE_SLOT) -> Er
     group: tuple[float, float, float, float] = first  # type: ignore[assignment]
     drawn = drawn_of[first]
     shown = union(group, drawn)
-    for b in sorted((b for b in drawn_of if b != first), key=lambda b: gap(first, b)):
+    assert shown is not None
+    panel = panel_round(assets.screenshot, first, within)
+
+    def in_panel(b: Sequence[float]) -> bool:
+        return panel[0] <= (b[0] + b[2]) / 2 <= panel[2] and panel[1] <= (b[1] + b[3]) / 2 <= panel[3]
+
+    for b in sorted((b for b in drawn_of if b != first and in_panel(b)), key=lambda b: gap(first, b)):
         both = union(shown, b, drawn_of[b])
         assert both is not None
         if fits(both):
             group, drawn, shown = union(group, b), union(drawn, drawn_of[b]), both  # type: ignore[assignment]
     assert shown is not None
-    bounds = union(within, grown(drawn, ERASE_PAD[0] / 2) if drawn is not None else None)
-    assert bounds is not None
+    bounds = panel  # (and past it where the translation is lettered over its edge, with half a pad round it there)
+    if drawn is not None:
+        d, m = drawn, ERASE_PAD[0] / 2
+        bounds = (min(panel[0], d[0] - m) if d[0] < panel[0] else panel[0],
+                  min(panel[1], d[1] - m) if d[1] < panel[1] else panel[1],
+                  max(panel[2], d[2] + m) if d[2] > panel[2] else panel[2],
+                  max(panel[3], d[3] + m) if d[3] > panel[3] else panel[3])
     bounds = (max(bounds[0], 0.0), max(bounds[1], 0.0), min(bounds[2], float(w)), min(bounds[3], float(h)))
     x0, y0, x1, y1 = shaped(grown(shown, *ERASE_PAD), room)
     k = max(min(1.0, (bounds[2] - bounds[0]) / (x1 - x0), (bounds[3] - bounds[1]) / (y1 - y0)),  # (on its page,)
@@ -4183,7 +4248,7 @@ def erase_close(assets: OpeningAssets, slot: Sequence[float] = ERASE_SLOT) -> Er
             room[0] / MAX_ZOOM / (x1 - x0))  # (nor larger than MAX_ZOOM)
     cx, cy, hw, hh = (shown[0] + shown[2]) / 2, (shown[1] + shown[3]) / 2, k * (x1 - x0) / 2, k * (y1 - y0) / 2
     box = kept_in(kept_in((cx - hw, cy - hh, cx + hw, cy + hh), bounds), picture)
-    return EraseClose(box, group, within, drawn)
+    return EraseClose(box, group, within, drawn, panel)
 
 
 def filled(text: str) -> str:
@@ -6861,6 +6926,8 @@ def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) ->
             "--first", str(args.first)]
     if getattr(args, "back", False):
         argv += ["--standin-at", str(back_at(args.standin_size))]
+    if getattr(args, "state_from", None):
+        argv += ["--state-from", str(args.state_from)]
     if args.models:
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):
@@ -6984,6 +7051,10 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
                    help="the stand-in opens on the screen after --first's (a book opened where it was left) and the "
                         "turn goes back to --first's: a series' first page, which no page comes before (record and "
                         "opening-record, one turn)")
+    p.add_argument("--state-from", default=None, metavar="DIR",
+                   help="the run's state folder begins with this scratch state folder's files: a series sheet a "
+                        "reader filled in (`taslation glossary set` with TASLATION_STATE_DIR there), so that every "
+                        "recording of a video letters the same words")
     p.add_argument("--beside-a-running-one", action="store_true",
                    help="record while another TASlation runs on this computer: without it the recording does not "
                         "start then (exit code 3)")

@@ -561,6 +561,38 @@ def test_the_e2e_run_places_its_stand_in_where_the_tool_looked():
     back = e2e.parse(iv.e2e_argv(iv.parse(["record", "--out", "x.zip", "--first", "1", "--standin-at", "1"]),
                                  Path("work")))
     assert (back.first, back.standin_at) == (1, 1)
+    # a state begun with a reader's files (a series sheet): passed on as asked, nothing by default
+    assert parsed.state_from is None and "--state-from" not in iv.e2e_argv(iv.parse(["record", "--out", "x.zip"]),
+                                                                          Path("work"))
+    seeded = e2e.parse(iv.e2e_argv(iv.parse(["record", "--out", "x.zip", "--state-from", "seed"]), Path("work")))
+    assert seeded.state_from == "seed"
+
+
+def test_the_e2e_runs_state_may_begin_with_a_scratch_folders_files(tmp_path, monkeypatch):
+    """`standin_e2e --state-from`: a scratch state folder's files (a series sheet as `taslation glossary set` stores
+    it) copied into the run's state as they are; never the repository, never ~/.taslation, never a missing folder."""
+    import standin_e2e as e2e
+
+    assert e2e.state_seed(None) is None and e2e.state_seed("") is None
+    home = tmp_path / "home"
+    monkeypatch.setattr(e2e, "REAL_STATE", home / ".taslation")
+    monkeypatch.setattr(e2e.Path, "home", classmethod(lambda cls: home))
+    (home / ".taslation" / "glossary").mkdir(parents=True)
+    for bad in (home / ".taslation", home / ".taslation" / "glossary", home, e2e.ROOT, e2e.ROOT / "tools"):
+        with pytest.raises(SystemExit, match="scratch state folder"):
+            e2e.state_seed(bad)
+    with pytest.raises(SystemExit, match="no folder"):
+        e2e.state_seed(tmp_path / "nothing")
+    seed = tmp_path / "seed"
+    (seed / "glossary").mkdir(parents=True)
+    (seed / "glossary" / "Stand-in_sample.json").write_bytes(b"TASLATION-PROTECTED-1\nas stored\n\x00\x01")
+    (seed / "viewers.json").write_text("{}", encoding="utf-8")
+    assert e2e.state_seed(seed) == seed.resolve()
+    state = tmp_path / "run" / "state"
+    state.mkdir(parents=True)
+    assert e2e.copy_state(e2e.state_seed(seed), state) == 2
+    assert (state / "glossary" / "Stand-in_sample.json").read_bytes() == (
+        seed / "glossary" / "Stand-in_sample.json").read_bytes()  # (as stored: a protected file stays as it is)
 
 
 def test_its_scenario_holds_until_the_first_scene_turns_once_and_holds_to_the_end(monkeypatch):

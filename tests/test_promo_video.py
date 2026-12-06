@@ -1400,6 +1400,43 @@ def test_the_erase_cut_is_close_round_the_lettering_on_the_drawing():
         pv.FeatureRun(pv.features_of(erase=True), None)
 
 
+def test_the_erase_cut_stays_in_the_panel_and_holds_its_columns_whole():
+    """A made-up page of two framed panels: the top one a toned sky with two columns of lettering on it (one at each
+    side, near the frame), a drawn tower and a thick black bar between them; the bottom one with lettering of its own.
+    The cut holds both top columns and their translation whole, inside the top panel's frame (its soft edge and all),
+    and takes in nothing of the bottom panel; the bar and the tower are no frame."""
+    w, h = 600, 860
+    page = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(page)
+    d.rectangle((53, 53, 547, 417), fill=(160, 160, 160))  # (the toned sky)
+    d.rectangle((50, 50, 550, 420), outline=(0, 0, 0), width=3)  # (the top panel's frame, x 548-550 at the right)
+    d.line((551, 50, 551, 420), fill=(182, 182, 182))  # (its soft edge in a picture of the screen)
+    d.rectangle((298, 150, 302, 417), fill=(0, 0, 0))  # (a tower drawn from the ground up)
+    d.rectangle((400, 53, 420, 417), fill=(0, 0, 0))  # (a black bar from the top of the panel to its foot)
+    d.rectangle((50, 450, 550, 800), outline=(0, 0, 0), width=3)  # (the bottom panel)
+    erased = page.copy()
+    shot = page.copy()
+    found = [(60, 64, 170, 318), (470, 65, 545, 275), (60, 460, 120, 640)]
+    for b in found:  # (the glyphs, within their regions' boxes)
+        ImageDraw.Draw(shot).rectangle((b[0] + 3, b[1] + 3, b[2] - 3, b[3] - 3), fill=(10, 10, 10))
+    lettered = erased.copy()
+    for b in ((58, 87, 170, 247), (440, 100, 545, 236), (62, 500, 118, 560)):
+        ImageDraw.Draw(lettered).rectangle(b, fill=(250, 250, 250))
+    assets = pv.replace(pv.sample_opening_assets(), screenshot=shot, erased=erased, lettered=lettered, found=found,
+                        art=[True, True, True])
+    assert pv.panel_round(shot, found[0], (0, 0, w, h)) == (50.0, 50.0, 552.0, 421.0)
+    assert pv.panel_round(shot, found[2], (0, 0, w, h)) == (50.0, 450.0, 551.0, 801.0)
+    assert pv.panel_round(Image.new("RGB", (w, h), (160, 160, 160)), found[0], (0, 0, w, h)) == (0, 0, w, h)
+    close = pv.erase_close(assets)
+    assert close is not None and close.panel == (50.0, 50.0, 552.0, 421.0)
+    assert close.lettering == pv.union(*found[:2])  # (both columns; the bottom panel's lettering left out)
+    x0, y0, x1, y1 = close.box
+    assert 50 <= x0 and x1 <= 552 and 50 <= y0 and y1 <= 421  # (in the panel, its frame at the cut's edges)
+    assert x0 <= 58 and x1 >= 545 and y0 <= 64 and y1 >= 318  # (both columns and their translation whole)
+    sw, sh = pv.ERASE_SLOT[2] - pv.ERASE_SLOT[0], pv.ERASE_SLOT[3] - pv.ERASE_SLOT[1]
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(sw / sh) and sw / (x1 - x0) <= pv.MAX_ZOOM + 1e-9
+
+
 def test_the_features_command_puts_the_erase_beat_first_with_the_openings_assets(tmp_path, monkeypatch):
     def stills(name):
         args = pv.parse(["features", "--sample", "--out", str(tmp_path / "v.mp4"), "--with", "background",
@@ -1556,6 +1593,11 @@ def test_the_recorders_on_the_command_line(tmp_path):
         pv.turn_script(2, back=True)
     with pytest.raises(SystemExit, match="--back is the opening"):  # (refused before any window)
         pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "f.zip"), "--back"]))
+    # --state-from: every recorder's run begins with a scratch state folder's files (a series sheet a reader filled in)
+    assert pv.record_args(tmp_path / "r.zip", plain).state_from is None
+    for kind in ("record", "opening-record", "features-record"):
+        args = pv.parse([kind, "--out", str(tmp_path / "s.zip"), "--state-from", str(tmp_path / "seed")])
+        assert pv.record_args(tmp_path / "s.zip", args).state_from == str(tmp_path / "seed")
 
 
 def test_the_recorders_scripts_and_notes():

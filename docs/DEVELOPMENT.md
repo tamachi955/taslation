@@ -1479,25 +1479,35 @@ rows' languages.
   `opening-record --out ASSETS.zip` keeps the stand-in's own picture and the see-through layer before a turn and as
   the page turned to fills in, and that page's capture, regions (each with whether the render judges it lettering on
   the drawing, `artwork.on_art`: the erase close is cut round those and the translation lettered for them, nearest
-  first while the cut stays 1.25 times the screen, on their page but where that translation is set over its edge;
-  an assets file from before 2.2.1 says nothing of it and makes no erase close), lines, lettered and erased page in
-  an assets file (the recording made on the way deleted). With `--back` (record and opening-record) the stand-in
-  opens one screen on, as a viewer opens a book where it was left (`standin_e2e --standin-at`), and the one turn goes
-  back to --first's page: a series' first page, which no page comes before, turned to all the same, not read from the
-  cache. The 2.2.1 video's opening and speed are recorded with
-  `--series 5 --first 29 --standin-size 860x1000`: a window taller than wide shows single pages, and the turn goes
-  to page 30 alone - a panel whose large title line lies on the drawing, with no hand-drawn sound word in it (the
-  render mostly leaves hand-drawn sound words as drawing; the erase close must hold none). The erased whole page
-  keeps only a small sound word of the panel at the bottom left; on a spread, either page beside page 30 brings
-  large ones.
-  Looked at and left: series 1 page 1, turned back to with `--back` (its large lines on a toned sky: the one judged
-  on the drawing erased as a striped block with a white one under it, the other as grey ghosts of its glyphs - a
-  smear the close would show large; mended since: the tone fill measures the tone's repeats on its pattern, the
-  layout model's lettering whose box's ground is grey is judged on the drawing although the white rings of its glyphs
-  close on a cloud, `artwork._grey_ground`, and the page is measured at its own height under the stand-in's bar,
-  `Pipeline.page_scale`), page 2 (its large lines on white sky: no lettering on the drawing, so no erase
-  close) and page 3 (its lettering not found), series 2 page 20 (bubbles only), series 3 pages 14, 43 and 47 (sound
-  words in or beside the cut, or on the page beside it); `features-record --out FEATURES.zip`
+  first while the cut stays 1.25 times the screen, in the panel round the largest of them - its frame line found on
+  the screenshot, `panel_round`; only the regions in that panel are joined - and on their page, but where that
+  translation is set over the panel's or the page's edge; an assets file from before 2.2.1 says nothing of it and
+  makes no erase close), lines, lettered and erased page in an assets file (the recording made on the way deleted).
+  With `--back` (record and opening-record) the stand-in opens one screen on, as a viewer opens a book where it was
+  left (`standin_e2e --standin-at`), and the one turn goes back to --first's page: a series' first page, which no page
+  comes before, turned to all the same, not read from the cache. With `--state-from DIR` (every recorder) the run's
+  state begins with the files of a scratch state folder (`standin_e2e --state-from`; never the repository or
+  ~/.taslation): a series sheet filled in with `taslation glossary set` while TASLATION_STATE_DIR names that folder,
+  so that the opening and the speed letter the same words. The 2.2.2 video shows series 1 alone (the one title the
+  README credits): its opening and speed are recorded with `--series 1 --first 1 --back --standin-size 860x1000` (a
+  window taller than wide shows single pages: the stand-in opens on page 2 and the turn goes back to page 1, whose top
+  panel holds three large columns of lettering on a toned sky with the launch site, no hand-drawn sound word in it;
+  the erase close is that panel, its frame at the cut's left, top and right) and `--state-from` a scratch state whose
+  series sheet (series "Stand-in sample", standin_e2e's book) has two terms of that panel, each as its line writes it,
+  with the rendering that makes the two lines read as the one sentence they are - without them the translator wrote
+  the first as a title and gave the second another verb, on both runs before. The erased whole page keeps the large
+  sound word of its bottom middle panel (the render leaves hand-drawn sound words as drawing) and the dash that begins
+  the bottom left panel's first line; the opening shows it whole twice, half a second or less each time, small. Page
+  2, before the turn, has a large sound word in its top panel. The 2.2.1 video was recorded on series 5 page 30
+  (`--series 5 --first 29 --standin-size 860x1000`).
+  Looked at and left before page 1's erase was mended: series 1 page 1 (its large lines on a toned sky: the one
+  judged on the drawing erased as a striped block with a white one under it, the other as grey ghosts of its glyphs;
+  mended since: the tone fill measures the tone's repeats on its pattern, the layout model's lettering whose box's
+  ground is grey is judged on the drawing although the white rings of its glyphs close on a cloud,
+  `artwork._grey_ground`, and the page is measured at its own height under the stand-in's bar, `Pipeline.page_scale`),
+  page 2 (its large lines on white sky: no lettering on the drawing, so no erase close) and page 3 (its lettering not
+  found), series 2 page 20 (bubbles only), series 3 pages 14, 43 and 47 (sound words in or beside the cut, or on the
+  page beside it); `features-record --out FEATURES.zip`
   acts the feature scenes editing (a box
   dragged off its bubble and back onto it, one resized, one dropped and drawn again; one rewritten, one given bold,
   italic and a font; a name put in the series sheet; a word found and replaced; Reader mode checked; the original
@@ -1508,7 +1518,8 @@ rows' languages.
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
   (`--keep-recording` keeps them); for a video that must stay under about 10 MB, `--bitrate 1.55 --profile high`
-  (the 2.0.0 video: 50 s, 9.2 MB; the 2.2.1 video, 52.5 s with the erase close, at `--bitrate 1.4`: 9.4 MB; High
+  (the 2.0.0 video: 50 s, 9.2 MB; the 2.2.1 video, 52.5 s with the erase close, at `--bitrate 1.4`: 9.4 MB; the
+  2.2.2 video, 53.4 s, at `--bitrate 1.4`: 9.4 MB; High
   keeps the frames where the whole picture changes readable at that rate, where Baseline breaks them into blocks);
   `--sample` draws made-up pictures in place of all of them (no window, no model, no
   page), `--stills-only` with `--stills` writes a frame of each beat and of the end card, `--parts` a preview. Every

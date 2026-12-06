@@ -1701,6 +1701,8 @@ def e2e_argv(args: argparse.Namespace, work: Path, plan: RecordPlan | None = Non
             "--first", str(args.first)]
     if getattr(args, "standin_at", 0):  # (the stand-in opened further on, to turn back: `standin_e2e --standin-at`)
         argv += ["--standin-at", str(int(args.standin_at))]
+    if getattr(args, "state_from", None):  # (the state begun with a reader's files: `standin_e2e --state-from`)
+        argv += ["--state-from", str(args.state_from)]
     if args.models:
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):  # (looked at as the recording started: `main`)
@@ -2634,6 +2636,9 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     rec.add_argument("--first", type=int, default=FIRST_PAGE, help="its first page (from 1)")
     rec.add_argument("--standin-at", type=int, default=0, metavar="N",
                      help="the stand-in opens on the screen holding page N of its list (from 0; default 0: --first's)")
+    rec.add_argument("--state-from", default=None, metavar="DIR",
+                     help="the run's state folder begins with this scratch state folder's files (a series sheet a "
+                          "reader filled in): `standin_e2e --state-from`")
     rec.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
     rec.add_argument("--keep-run", action="store_true",
                      help="keep the run's report.json (numbers only) in its scratch folder")
