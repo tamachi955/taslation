@@ -286,7 +286,12 @@ is bounded by it:
 * **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than
   `TONE_MOST_PX` either, and its membranes take `MEMBRANE_ROUNDS` (24) rounds a level. On the sample set's 469 page runs
   erased with no model (the three scales and the recorded frames, 3,498 regions) it was asked 112 times, painted 21
-  regions and took 3.2 s in all (some 29 ms an ask); the whole erase took 44.3 s against 46.7 s before it.
+  regions and took 3.2 s in all (some 29 ms an ask); the whole erase took 44.3 s against 46.7 s before it. With LaMa
+  there (`FINE_SURE`) it is asked for each region the tone fill leaves to LaMa, before LaMa: on the same runs on that
+  path it was asked 112 times and painted 4 (a grey bubble's dot tone); a refusal took 4.3 ms (median, 13 ms at the
+  most, 38 ms on a page at the most), a region it paints 45 to 68 ms where LaMa took 138 ms on the GPU (GTX 1660 Ti,
+  medians of 7 runs; the region's whole erase 77 to 131 ms against 169 to 215), and the page of the two bubbles at its
+  full size was erased in 241 ms against 391 ms.
 * **Large unsure lettering on a colour picture** is left as drawn (`Pipeline._big_unsure`): a region not in a bubble,
   read with a confidence under 0.8, its characters 2.5 times the body lettering or more (the smallest of the page's
   usual size, the book's median and a thirtieth of the page's height), on a colour picture (a ring round it with 35 %

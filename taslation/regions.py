@@ -75,7 +75,8 @@ class TextRegion:
     # it is read, and for every other region
     spare: Any = None
     inpainted: Any = None  # what LaMa filled in for it: (the key of what it saw, the pixels, the hole), memory only
-    toned: bool = False  # its last erase painted it with its ground's own pattern (`artwork.fill_tone`), memory only
+    toned: bool = False  # its last erase painted it from its ground's own pattern (`artwork.fill_tone`) or with that
+    #                      ground's shade and grain (`artwork.fill_fine`), memory only
     char_size: float = 0.0  # the size of its reading's largest character (0 = not measured)
     char_boxes: list[Box] = field(default_factory=list)  # a model region: where its reading found each character (page)
     angle: float = 0.0  # degrees its lettering is turned counter-clockwise (`detect.tilt`; 0 = upright)

@@ -252,6 +252,23 @@ FINE_WOBBLE_SIGMA = 4.0  # ... blurred at this many px (at the page's scale): th
 FINE_GRAIN = 2.5  # of the tone's local contrast: its pattern's pixels further off are not given as grain (a dot of ink)
 FINE_CORR = 6  # px (at the page's scale, three at the least): the reach of the tone's autocorrelation the grain takes
 MEMBRANE_ROUNDS = 24  # rounds of the neighbours' mean at each size of the membrane's coarse-to-fine solve (`_membrane`)
+# With the inpainting model too (`ArtEraser.erase`), lettering on a tone the tone fill cannot copy is painted with the
+# tone's shade and grain where that is surely as good as the model (`_unsure` says nothing against it), and left to the
+# model everywhere else. The fill carries a shade, a grain and one edge between a tone and a plain ground; it draws no
+# line, hair, hatching or second edge back. On the sample set's 112 regions that reach LaMa (three scales and the
+# recorded frames) the fill would paint 27; looked at beside LaMa's, it was better on a grey bubble's dot tone (LaMa
+# left a smoother ghost of the glyphs' block and smudged the outline it took in), even on most of the rest, and worse
+# beside a panel's border (a notch), by a hair's lines (lost), on a figure's speckled shading and on a colour page.
+# The judgement takes 4 of the 27, all grey bubbles and all better (it misses two more at scales where the bubble's
+# outline is too faint to wall the white off, and one beside a line); "no_glyphs", "two_grounds", "lines_near" and
+# "coarse" each alone refuse at least one of the worse ones ("left" refuses none there), and "coarse" alone all 23.
+FINE_SURE = True
+FINE_SURE_CLEAR = 24  # px (at the page's scale): no line of the drawing this near the hole (past its fringe)
+FINE_SURE_FINE = 0.02  # of the tone's pattern (its shade at `TONE_DETREND` taken out) at the most left by a blur ...
+FINE_SURE_BLUR = 1.5  # ... of this sigma (px, at the page's scale, half at the least): a tone finer than the eye sees
+#                       on the page, which the grain matches; on the sample set the tone round a grey bubble's hole
+#                       0.0002 to 0.011, every other region the fill would paint 0.028 and more (a sky's tone, a
+#                       gradient's, a figure's shading, hair)
 WINDOW = 512  # px: the part of the page the model sees (at least)
 # The pixels the model is run on at the most, on the GPU and on the processor: a larger part is scaled down to them
 # for the run and its fill scaled back up into the hole alone (`ArtEraser._fill`). Measured 2026-11-28 (GTX 1660
@@ -1371,7 +1388,8 @@ def _shade_and_pattern(part: np.ndarray, ground: np.ndarray, taken: np.ndarray, 
 
 
 @analysis.timed("fine_fill")
-def fill_fine(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, glyphs: np.ndarray | None = None) -> bool:
+def fill_fine(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, glyphs: np.ndarray | None = None,
+              whole: np.ndarray | None = None) -> bool:
     """Paint *hole* (bool, the page) in place with the shade and the grain of the tone round it, where the tone fill
     cannot copy that tone (`fill_tone`: too fine, `_too_fine`, or seen too small to repeat): `tone_erase`, with no
     inpainting model. The tone's shade is its blur on the tone alone, carried into the hole as a membrane
@@ -1384,9 +1402,11 @@ def fill_fine(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, glyphs: n
     wider, with what it encloses). Whether it was painted (nothing is painted otherwise: too large a window,
     `TONE_MOST_PX`, or no tone to paint with or a drawing round the hole or run across it, `_fine_grounds`; *glyphs*,
     the page's glyph boxes of the reading, `_glyphs`, or None, tell the lettering's strokes from the drawing's
-    lines)."""
+    lines). *whole* (bool, the page, or None): the hole the inpainting model would fill instead, of which *hole* is the
+    lettering's pieces (`_lettering_pieces`) - given, the hole is painted only where the fill is surely as good as the
+    model (`_unsure`), and nothing is painted otherwise."""
     grown = cv2.dilate(hole.astype(np.uint8), np.ones((2 * TONE_GROW + 1,) * 2, np.uint8)) > 0
-    ys, xs = np.nonzero(grown)
+    ys, xs = np.nonzero(grown if whole is None else grown | whole)  # (the window holds what the model would fill)
     if not xs.size:
         return False
     h, w = grown.shape
@@ -1402,6 +1422,12 @@ def fill_fine(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, glyphs: n
     if found is None:
         return False
     tone, plain, band, rim = found
+    if whole is not None:
+        why = _unsure(part, taken, whole[y0:y1, x0:x1], None if glyphs is None else glyphs[y0:y1, x0:x1], tone, plain,
+                      scale)
+        if why:
+            analysis.count(f"fine_fill.unsure.{why}")
+            return False
     rgb = part[..., :3].astype(np.float32)
     sigma = max(1.5 * min(1.0, scale), 2.0 * TONE_SHADE_SIGMA)  # (the tone's repeat taken as two pixels: too fine)
     shade = _shade_over(rgb, tone, sigma)
@@ -1422,6 +1448,61 @@ def fill_fine(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, glyphs: n
         filled = share * filled + (1.0 - share) * _shade_over(rgb, plain, sigma)
     part[taken] = np.clip(np.round(filled[taken]), 0, 255).astype(np.uint8)
     return True
+
+
+def _unsure(part: np.ndarray, taken: np.ndarray, whole: np.ndarray, glyphs: np.ndarray | None, tone: np.ndarray,
+            plain: np.ndarray, scale: float) -> str:
+    """Why `fill_fine` is not surely as good as the inpainting model on the hole *taken* (bool) of the window *part*,
+    whose ground it found as *tone* and *plain* (`_fine_grounds`); "" where it is. The fill carries a shade, a grain and
+    one edge; whatever else the hole or its band may hold is the model's: lettering the reading found no glyph of
+    (*glyphs*, the window's glyph boxes, bool or None: what of the hole is lettering is not known - "no_glyphs"), a
+    plain ground beside the tone (an edge, which the fill draws but cannot be sure of: beside a panel's border it left
+    a notch - "two_grounds"), a line of the drawing within `FINE_SURE_CLEAR` px past the hole's fringe (a line the
+    model would carry on, a border, hair - "lines_near"), a piece of the model's hole *whole* (bool, the window's) that
+    holds no glyph and is no line running out of the hole (left as drawn: a glyph the reading missed, a ring's white -
+    "left"), or a tone coarser than the eye passes over on the page (`_coarse_share` over `FINE_SURE_FINE`: the grain
+    matches a tone's fineness, not a pattern one sees - "coarse"). A piece of *whole* that is a line running out of
+    the hole (a bubble's outline its lettering box took in) stays as drawn, where the model smudged it."""
+    if glyphs is None or not glyphs.any():
+        return "no_glyphs"
+    if plain.any():
+        return "two_grounds"
+    grey = cv2.cvtColor(np.ascontiguousarray(part[..., :3]), cv2.COLOR_RGB2GRAY)
+    walls = _walls(grey, scale)
+    fringe = cv2.dilate(taken.astype(np.uint8), pagescale.disc(2 * FINE_FRINGE + 1, scale)) > 0
+    near = cv2.distanceTransform((~taken).astype(np.uint8), cv2.DIST_L2, 3) <= pagescale.px(FINE_SURE_CLEAR, scale)
+    if (walls & near & ~fringe).any():
+        return "lines_near"
+    left = whole & ~taken
+    if left.any():
+        out = cv2.dilate(_closed(whole).astype(np.uint8), pagescale.disc(2 * FINE_FRINGE + 1, scale)) == 0
+        n, pieces = cv2.connectedComponents(walls.astype(np.uint8), connectivity=8)
+        running = np.bincount(pieces[out], minlength=n) > 0
+        running[0] = False
+        n, parts = cv2.connectedComponents(left.astype(np.uint8), connectivity=8)
+        if n > 1 and not (np.bincount(parts[running[pieces]], minlength=n)[1:] > 0).all():
+            return "left"
+    if _coarse_share(grey, tone & near, scale) > FINE_SURE_FINE:  # (the tone round the hole, as the fill takes it)
+        return "coarse"
+    return ""
+
+
+def _coarse_share(grey: np.ndarray, tone: np.ndarray, scale: float) -> float:
+    """The share of the pattern of the tone *tone* (bool) of *grey* (uint8) - its shade at `TONE_DETREND` px taken
+    out - that a blur of `FINE_SURE_BLUR` px leaves (where the blur's disc lies on the tone): near nought for a tone
+    finer than the eye passes over on the page, which the grain of `fill_fine` matches; more for a coarser pattern,
+    hatching, a texture of the drawing. 1.0 where too little of the tone is left to judge."""
+    m = tone.astype(np.float32)
+    g = grey.astype(np.float32)
+    s = TONE_DETREND * scale
+    shade = cv2.GaussianBlur(g * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3)
+    z = (g - shade) * m
+    b = FINE_SURE_BLUR * max(scale, 0.5)
+    inner = tone & (cv2.GaussianBlur(m, (0, 0), b) > 0.95)
+    if int(inner.sum()) < 64:
+        return 1.0
+    low = cv2.GaussianBlur(z, (0, 0), b)
+    return float((low[inner] ** 2).mean() / max(float((z[inner] ** 2).mean()), 1e-6))
 
 
 def _tone_share(tone: np.ndarray, plain: np.ndarray, taken: np.ndarray, sigma: float, scale: float = 1.0
@@ -1907,7 +1988,8 @@ class ArtEraser:
         self.setting = setting
         self.fallback = fallback
         self.failed = False  # LaMa could not run: `erase_region` does it all from then on
-        self.counts = {"art": 0, "plain": 0, "weak": 0, "ground": 0, "tone": 0, "telea": 0}  # what the regions went to
+        # what the regions went to ("fine": the shade and grain fill, `fill_fine`, where surely as good as LaMa)
+        self.counts = {"art": 0, "plain": 0, "weak": 0, "ground": 0, "tone": 0, "fine": 0, "telea": 0}
         self._model: Any = None
         self._checked = False
         self._release_asked = False  # a release that came while the model was at work: done once it is free
@@ -2027,7 +2109,10 @@ class ArtEraser:
               dark_threshold: int = 140, dark: bool = False) -> tuple[int, int, int]:
         """`erase_region`, but for lettering on the art: there the model fills the lettering in place, and the region's
         paper colour is what its lettering is drawn against. What the model filled is kept on the region (memory only)
-        and used again while the part of the page it saw is the same (a page lettered again, a preview)."""
+        and used again while the part of the page it saw is the same (a page lettered again, a preview). Lettering on a
+        ground that repeats itself is painted from it (`fill_tone`) and, where that ground is a tone too fine to copy,
+        with its shade and grain where they are surely as good as the model (`fill_fine` with the model's hole,
+        `FINE_SURE`): no model run, ``counts`` "tone" and "fine", the region ``toned``."""
         app = lambda: self.fallback(image, region, mode, white_threshold, dark_threshold, dark)  # noqa: E731
         region.toned = region.refused = False
         judged = as_judged(region)
@@ -2062,6 +2147,13 @@ class ArtEraser:
             self.counts["tone"] += 1
             region.toned = True
             analysis.acted(region, "tone_fill")
+            return paper_colour(*self._crop_mask(image, region), dark)
+        # a tone too fine to copy, where its shade and grain are surely as good as the model (`_unsure`): the pieces
+        # of the hole holding the lettering painted with them, the rest of it (the drawing it took in) left as drawn
+        if FINE_SURE and fill_fine(image, _lettering_pieces(full, region), scale, _glyphs(region, image.shape), full):
+            self.counts["fine"] += 1
+            region.toned = True
+            analysis.acted(region, "fine_fill")
             return paper_colour(*self._crop_mask(image, region), dark)
         x0, y0, x1, y1 = box_of(image, region)
         wx0, wy0, wx1, wy1 = window(image.shape, x0, y0, y1 - y0, x1 - x0)

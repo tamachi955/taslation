@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 import pytest
 
+from taslation import analysis
 from taslation.config import LAMA_MODEL, Settings
 from taslation.pipeline import Pipeline
 from taslation.regions import TextRegion
@@ -1662,3 +1663,112 @@ def test_a_layout_model_bubble_on_a_toned_sky_whose_glyph_rings_close_on_a_cloud
     cv2.ellipse(bubble, (230, 280), (87, 167), 0, 0, 360, (255, 255, 255), -1)
     white_ringed(bubble, box)
     assert not artwork._grey_ground(bubble, box) and not on_art(bubble, region("bubble", box, from_model=True, tier=2))
+
+
+# ------------------------------------------------------------------ the shade and grain fill with the model there too
+BOX = (150, 120, 230, 380)
+
+
+def read_chars(box=BOX):
+    """The reading's character boxes of `white_ringed`'s strokes in *box*."""
+    x0, y0, x1, y1 = box
+    return [(x0 + 10, y, x1 - 10, y + 30) for y in range(y0 + 10, y1 - 40, 50)]
+
+
+def grey_bubble(ground=None):
+    """A grey bubble's dot tone, as fine as the page's pixels, on a light shading (or *ground*), and the same with a
+    column of white-ringed lettering in `BOX`."""
+    tone = fine_tone(shading(185, 235), ink=150) if ground is None else ground
+    return tone, white_ringed(tone.copy(), BOX)
+
+
+def erased_by_the_art_eraser(tmp_path, page, r):
+    """*r* erased on *page* by the art eraser with a model there (`FakeModel`): the eraser, the paper fill's calls and
+    the page's counts."""
+    calls, app = fallback_calls()
+    eraser = ArtEraser(tmp_path, "auto", app)
+    eraser._model = FakeModel()
+    record = analysis.Page(0, 0.0)
+    with analysis.adopt(record):
+        eraser.erase(page, r)
+    return eraser, calls, record.counts
+
+
+def test_a_grey_bubble_s_fine_tone_is_painted_with_its_shade_and_grain_with_the_model_there_too(tmp_path, monkeypatch):
+    """Lettering on a grey bubble's dot tone too fine to copy, every glyph of it read, no line of the drawing near:
+    LaMa left a smoother ghost of the glyphs' block there and smudged the outline its hole took in; the shade and grain
+    (`artwork.fill_fine`) are surely as good, and the model is not run. What acted says so: the fine fill, not LaMa."""
+    tone, page = grey_bubble()
+    r = region("bubble", BOX, from_model=True, tier=2, char_boxes=read_chars())
+    eraser, calls, counts = erased_by_the_art_eraser(tmp_path, page, r)
+    assert eraser.counts["fine"] == 1 and eraser.counts["art"] == 0 and eraser._model.runs == 0 and not calls
+    assert r.toned and r.trace["acted"] == {"fine_fill"} and counts["effect.fine_fill"] == 1
+    assert not any(k.startswith("fine_fill.unsure") for k in counts)
+    inside = (slice(130, 370), slice(160, 220))
+    assert np.abs(smooth(page) - smooth(tone))[inside].max() < 4  # the tone's shade, not the model's grey
+    grain, own = local_range(page[inside][..., 0]), local_range(tone[inside][..., 0])
+    assert 0.7 * own < grain < 1.3 * own
+    monkeypatch.setattr(artwork, "FINE_SURE", False)  # (off: the model's, as before)
+    r = region("bubble", BOX, from_model=True, tier=2, char_boxes=read_chars())
+    eraser, calls, _ = erased_by_the_art_eraser(tmp_path, grey_bubble()[1], r)
+    assert eraser.counts["art"] == 1 and eraser._model.runs == 1 and not r.toned and r.trace["acted"] == {"lama"}
+
+
+def test_lettering_on_a_fine_tone_with_a_line_of_the_drawing_running_toward_it_goes_to_the_model(tmp_path):
+    """A line of the drawing that ends `FINE_SURE_CLEAR` px or nearer past the hole's fringe (a panel's border, hair, a
+    line the hole may have cut off): the model carries such a line on, the shade and grain do not (beside a border
+    they left a notch, by hair its lines went). The same line further off leaves the fill to it."""
+    for x0, model in ((240, True), (275, False)):  # (the lettering's ring ends at x 224)
+        _, page = grey_bubble()
+        cv2.line(page, (x0, 250), (x0 + 100, 250), (20, 20, 20), 2)
+        r = region("bubble", BOX, from_model=True, tier=2, char_boxes=read_chars())
+        eraser, _, counts = erased_by_the_art_eraser(tmp_path, page, r)
+        assert (eraser._model.runs, eraser.counts["art"], eraser.counts["fine"]) == ((1, 1, 0) if model else (0, 0, 1))
+        assert (counts["fine_fill.unsure.lines_near"] == 1) is model and r.toned is not model
+
+
+def _with_a_cloud(tone):
+    cv2.ellipse(tone, (190, 400), (90, 50), 0, 0, 360, (255, 255, 255), -1)
+    return tone
+
+
+@pytest.mark.parametrize("why, ground, chars", [
+    ("no_glyphs", None, False),  # what of the hole is lettering is not known
+    ("coarse", drawn(), True),  # a drawing's texture: a pattern the eye sees, not a tone's grain
+    ("two_grounds", _with_a_cloud(fine_tone(shading(185, 235), ink=150)), True),  # an edge the fill would draw
+])
+def test_lettering_on_a_ground_the_fill_is_not_sure_of_goes_to_the_model(tmp_path, why, ground, chars):
+    """Where anything is uncertain the answer is the model's: a miss costs what it did before, a wrong yes loses some
+    of the drawing."""
+    _, page = grey_bubble(None if ground is None else ground.copy())
+    r = region("bubble", BOX, from_model=True, tier=2, **({"char_boxes": read_chars()} if chars else {}))
+    eraser, calls, counts = erased_by_the_art_eraser(tmp_path, page, r)
+    assert eraser.counts["art"] == 1 and eraser._model.runs == 1 and eraser.counts["fine"] == 0 and not calls
+    assert counts[f"fine_fill.unsure.{why}"] == 1 and not r.toned and r.trace["acted"] == {"lama"}
+
+
+def test_a_piece_of_the_model_s_hole_that_is_no_line_running_out_of_it_leaves_the_fill_unsure():
+    """The model's hole beside the lettering's pieces: a stretch of a bubble's outline its lettering box took in (a line
+    running out of the hole) stays as drawn, where the model smudged it; a piece that holds something else (a glyph
+    the reading missed) would be left on the page, so the fill is not sure and the model takes it all."""
+    tone = fine_tone(shading(185, 235), ink=150)
+    hole = np.zeros(tone.shape[:2], bool)
+    hole[150:300, 200:260] = True
+    outcomes = {}
+    for kept in ("line", "glyph"):
+        page = tone.copy()
+        page[hole] = 255
+        page[hole & (np.indices(hole.shape).sum(axis=0) % 9 < 3)] = 0
+        whole = hole.copy()
+        if kept == "line":
+            cv2.line(page, (230, 360), (230, 480), (20, 20, 20), 2)  # the model's hole on its end
+            whole[355:385, 222:238] = True
+        else:
+            cv2.rectangle(page, (220, 362), (240, 382), (20, 20, 20), 3)
+            whole[355:390, 214:246] = True
+        before = page.copy()
+        record = analysis.Page(0, 0.0)
+        with analysis.adopt(record):
+            outcomes[kept] = artwork.fill_fine(page, hole, 1.0, hole, whole)
+        assert np.array_equal(page[350:], before[350:])  # (the piece itself stays as drawn either way)
+    assert outcomes == {"line": True, "glyph": False} and record.counts["fine_fill.unsure.left"] == 1
