@@ -304,6 +304,10 @@ is bounded by it:
   finds a stroke's ring in the 2 px round it, half of which is the ring's grey edge there, under `RING_SHARE`). The
   finder's rules were set on what it found before them: speed lines, a door frame below a bubble, a hatching's line
   beside a column and a brush stroke of a sound word.
+* **A long dash's ring a pixel wide** (`artwork.THIN_RING`, `artwork._within_ring`) costs `artwork.ringed` some 0.03 ms
+  a crop (median; 2 ms at the most) on the 116 crops LaMa fills on the sample set's page runs; the whole erase took
+  108.0 s against 109.3 s on the GPU path and 51.6 s against 52.3 s with no model, with the reading's dashes in the hole
+  (`DASH_HOLE`), back to back with fresh fills: within the runs' spread.
 * **Large unsure lettering on a colour picture** is left as drawn (`Pipeline._big_unsure`): a region not in a bubble,
   read with a confidence under 0.8, its characters 2.5 times the body lettering or more (the smallest of the page's
   usual size, the book's median and a thirtieth of the page's height), on a colour picture (a ring round it with 35 %

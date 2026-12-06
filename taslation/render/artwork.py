@@ -98,6 +98,10 @@ PIECE = 80  # px: a dark piece longer than this, or than 1.15 times the box's sh
 WIDE_GLYPH = 1.15  # ... (big lettering: a glyph as wide as its column)
 DARK, RINGED = 150, 200  # grey levels of a stroke, and of the white ring round it
 RING_SHARE = 0.55  # the share of a piece's edge that is white when it is ringed
+# A long dash in line with a glyph (`is_dash`) whose ring is not white in the 2 px round it is judged in the pixel right
+# round it too: on a page shown small the dash's white ring is a pixel wide and the pixel past it is the ring's grey
+# edge on the tone, half the 2 px (`ringed`); the dash was turned down and stood on the page among the translation.
+THIN_RING = True
 LIGHT_REACH, LIGHT = 6, 190  # px round a stroke in which the pixels at least this light are its white ring ...
 FRINGE = 215  # ... and the grey level under which the pixel right round it is its anti-aliasing
 GROW = 2  # px the hole is grown past all that: one that ends on the ring's anti-aliasing has LaMa draw it back
@@ -333,9 +337,12 @@ def ring_comp(gray: np.ndarray, short: int = 0, scale: float = 1.0) -> np.ndarra
 
 
 def ringed(gray: np.ndarray, short: int = 0, scale: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-    """`ring_comp`'s mask, and its strokes alone (the dark pieces it took, without their rings)."""
+    """`ring_comp`'s mask, and its strokes alone (the dark pieces it took, without their rings). A piece's ring is
+    judged in the 2 px round it; a long dash in line with a glyph (`is_dash`) whose ring is not white there is judged
+    in the pixel right round it as well (`THIN_RING`)."""
     n, labels, stats, _ = cv2.connectedComponentsWithStats((gray < DARK).astype(np.uint8), connectivity=8)
     keep = np.zeros(gray.shape, np.uint8)
+    thin_kept = np.zeros(gray.shape, np.uint8)
     limit = max(PIECE * scale, WIDE_GLYPH * (short or min(gray.shape)))
     edge = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     for i in range(1, n):
@@ -344,10 +351,39 @@ def ringed(gray: np.ndarray, short: int = 0, scale: float = 1.0) -> tuple[np.nda
             continue
         x0, y0 = max(0, x - 3), max(0, y - 3)
         piece = (labels[y0:y + h + 3, x0:x + w + 3] == i).astype(np.uint8)
+        part = gray[y0:y + h + 3, x0:x + w + 3]
         band = (cv2.dilate(piece, edge) > 0) & (piece == 0)
-        if band.sum() and (gray[y0:y + h + 3, x0:x + w + 3][band] >= RINGED).mean() >= RING_SHARE:
+        if band.sum() and (part[band] >= RINGED).mean() >= RING_SHARE:
             keep[y0:y + h + 3, x0:x + w + 3] |= piece
+        elif THIN_RING and is_dash(stats, i, gray.shape[1], gray.shape[0]):
+            thin = (cv2.dilate(piece, np.ones((3, 3), np.uint8)) > 0) & (piece == 0)
+            if (part[thin] >= RINGED).mean() >= RING_SHARE:
+                thin_kept[y0:y + h + 3, x0:x + w + 3] |= piece
+    if thin_kept.any():
+        keep |= _within_ring(gray, thin_kept > 0).astype(np.uint8)
     return with_ring(gray, keep > 0, scale), keep > 0
+
+
+def _within_ring(gray: np.ndarray, strokes: np.ndarray) -> np.ndarray:
+    """*strokes* (bool, of *gray*: long dashes, the reading's or ones whose white ring is a pixel wide) with the rest of
+    each stroke inside its ring: the pixels under `RINGED` 4-joined to it, where they lie within its width (a pixel
+    more) and three times its length. On a frame of the screen such a dash is a little lighter than `DARK` in places
+    and falls into pieces; the piece left stood in its ring, and LaMa drew the ring back as a white sliver. Where the
+    ring has a gap, what is joined runs off into the ground, and the stroke stays as it was."""
+    out = strokes.copy()
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(strokes.astype(np.uint8), connectivity=8)
+    _m, inside, spans, _c = cv2.connectedComponentsWithStats((gray < RINGED).astype(np.uint8), connectivity=4)
+    for i in range(1, n):
+        _x, _y, w, h, _a = stats[i]
+        ids = np.unique(inside[labels == i])
+        ids = ids[ids > 0]
+        if ids.size != 1:
+            continue
+        _gx, _gy, gw, gh, _ga = spans[ids[0]]
+        across, along = (gw, gh) if h >= w else (gh, gw)
+        if across <= min(w, h) + 1 and along <= 3 * max(w, h):
+            out |= inside == ids[0]
+    return out
 
 
 def with_ring(gray: np.ndarray, strokes: np.ndarray, scale: float = 1.0) -> np.ndarray:
@@ -865,8 +901,8 @@ def art_mask(image: np.ndarray, region: TextRegion) -> np.ndarray | None:
     lettering, and the ring left round the hole had LaMa draw the glyphs back as grey shapes. The hole is grown by
     `GROW` more, and a pixel for anti-aliasing. A model bubble's own box edge is its outline: a piece lying along it
     (`ALONG` of it within `EDGE` px) is left out, with the ring round it; None too when that leaves too little. A long
-    dash the reading took into the box (`TextRegion.dashes`) is a stroke whatever its ring (`_dashes_in`), and never
-    the outline."""
+    dash the reading took into the box (`TextRegion.dashes`) is a stroke whatever its ring (`_dashes_in`), followed
+    whole within its ring (`_within_ring`), and never the outline."""
     x0, y0, x1, y1 = box_of(image, region)
     scale = pagescale.of(region)
     gray = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY)
@@ -878,9 +914,11 @@ def art_mask(image: np.ndarray, region: TextRegion) -> np.ndarray | None:
     dashes = _dashes_in(gray, region, x0, y0)
     if dashes is not None:  # (light lettering's: light, on the negative, as the reading found them)
         if negative is not None:
+            dashes = _within_ring(255 - gray, dashes)
             negative = negative | dashes
             inner = inner | with_ring(255 - gray, dashes, scale)
         else:
+            dashes = _within_ring(gray, dashes)
             strokes = strokes | dashes
             inner = inner | with_ring(gray, dashes, scale)
     if inner.sum() < MIN_MASK * inner.size:

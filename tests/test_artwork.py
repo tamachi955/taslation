@@ -1875,6 +1875,7 @@ def test_a_long_dash_the_reading_took_into_a_line_s_box_is_in_the_hole_whatever_
     the reading's word, and goes into the hole with its ring though the 2 px round it are half the ring's grey edge
     (`ringed` turned it down, and the dash stood on the page among the translation). A model bubble's dash past its
     box lies in the band of its box's edge, and is no outline there."""
+    monkeypatch.setattr(artwork, "THIN_RING", False)  # (the reading's word alone)
     page, r = dash_on_a_tone()
     mask = art_mask(page, r)
     assert mask is not None and mask[140:186, 147:153].all()  # the stroke, its white ring and its edge
@@ -1885,3 +1886,36 @@ def test_a_long_dash_the_reading_took_into_a_line_s_box_is_in_the_hole_whatever_
     assert art_mask(page, bubble)[140:186, 149:151].all()
     monkeypatch.setattr(artwork, "DASH_HOLE", False)
     assert not art_mask(page, dash_on_a_tone()[1])[150:180, 149:151].any()
+
+
+def test_a_long_dash_in_line_with_a_glyph_whose_ring_is_a_pixel_wide_is_lettering(monkeypatch):
+    """The box holds the dash and the reading reported none: a stroke shaped as a long dash in line with a glyph
+    (`is_dash`) whose white ring is a pixel wide is judged in that pixel (`THIN_RING`) and taken with its ring. The
+    same stroke with no glyph in line with it is not."""
+    page, r = dash_on_a_tone(took=False)
+    mask = art_mask(page, r)
+    assert mask is not None and mask[140:186, 147:153].all() and not mask[160, 100:140].any()
+    monkeypatch.setattr(artwork, "THIN_RING", False)
+    assert not art_mask(page, r)[150:180, 149:151].any()
+    monkeypatch.setattr(artwork, "THIN_RING", True)
+    alone = page.copy()
+    alone[196:330, 135:166] = page[196:330, 100:131]  # (the glyphs gone: the ground in their place)
+    cv2.rectangle(alone, (180, 280), (206, 306), (255, 255, 255), -1)  # (a glyph off its line, for the box's ink)
+    cv2.rectangle(alone, (183, 283), (203, 303), (0, 0, 0), 3)
+    lone = region("text", (130, 195, 215, 330), from_model=True, tier=3, letter_box=(140, 134, 210, 330))
+    held = art_mask(alone, lone)
+    assert held is not None and held[290, 190] and not held[150:180, 149:151].any()
+
+
+def test_a_dash_a_little_lighter_than_a_stroke_in_places_is_taken_whole_within_its_ring():
+    """On a frame of the screen the dash is a little lighter than `DARK` in places and falls into pieces: the piece
+    taken goes on to the rest of the stroke inside its white ring (`_within_ring`), where LaMa drew the ring of the
+    piece left back as a white sliver. Where the ring has a gap, the pixels joined run off into the ground and the
+    piece stays as it was."""
+    page, r = dash_on_a_tone(took=False)
+    page[140:170, 149:151] = 152  # (the upper part of the stroke: no stroke as dark as `DARK`)
+    mask = art_mask(page, r)
+    assert mask is not None and mask[140:186, 147:153].all()
+    page[150:156, 147:149] = 165  # (a gap in the ring, to the ground)
+    mask = art_mask(page, r)
+    assert mask[172:186, 149:151].all() and not mask[140:150, 149:151].any()
