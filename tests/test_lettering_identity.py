@@ -10,7 +10,10 @@ stopped being a pixel too large (`detect.tilt.Upright`): the same lines, size an
 longer blended into the next pixel. The sample page's goldens were made again when lettering on a ground that repeats
 itself came to be painted over with that ground with no inpainting model too (`artwork.tone_erase`; the page is
 lettered with it off): the region on the page's tone of lines, erased to a white rectangle before, keeps the tone; the
-same sizes and flags, no pixel apart outside that region.
+same sizes and flags, no pixel apart outside that region. They were made again (both font sets) when the tone fill
+came to copy a tone's pattern apart from its shade (`artwork._shade_and_pattern`): the same region, where the white
+beside the tone of lines reaches into its hole, has the lines end at that white along its edge rather than run into
+it in broken bits; the same sizes and flags, 6,610 pixels apart, all within that region's hole.
 
 ``python tests/test_lettering_identity.py --write`` writes the goldens anew (only ever from code known to letter as
 before)."""

@@ -1305,3 +1305,140 @@ def test_a_hole_the_tone_cannot_reach_goes_to_the_model(tmp_path, monkeypatch):
     monkeypatch.setattr(artwork, "TONE_SHIFTS", 2)  # (too few repeats to paint all of the hole from)
     eraser.erase(page, region("text", (150, 120, 230, 380)))
     assert eraser.counts["tone"] == 0 and eraser.counts["art"] == 1
+
+
+# ------------------------------------------------------------------ a tone whose shade changes, a faint tone
+def dots_on(paper, pitch=6, dot=2, ink=40):
+    """`dot_tone`'s dots on a ground *paper* (a grey array): a screentone over a shading."""
+    page = np.dstack([np.asarray(paper).round().astype(np.uint8)] * 3)
+    for y in range(0, page.shape[0], pitch):
+        for x in range((y // pitch % 2) * pitch // 2, page.shape[1], pitch):
+            cv2.circle(page, (x, y), dot, (ink, ink, ink), -1)
+    return page
+
+
+def shading(top, foot, size=(500, 500)):
+    """A grey ground from *top* at the top to *foot* at the foot."""
+    return np.repeat(np.linspace(top, foot, size[0])[:, None], size[1], axis=1)
+
+
+def struck(page, box):
+    """The hole of lettering in *box*: white (its ring) with black strokes across it, painted on *page*."""
+    x0, y0, x1, y1 = box
+    hole = np.zeros(page.shape[:2], bool)
+    hole[y0:y1, x0:x1] = True
+    page[hole] = 255
+    page[hole & (np.indices(hole.shape).sum(axis=0) % 9 < 3)] = 0
+    return hole
+
+
+def smooth(page):
+    """The shade a page's pixels make together (a dot tone seen from afar)."""
+    return cv2.GaussianBlur(page[..., 0].astype(float), (0, 0), 6)
+
+
+def test_a_dot_tone_on_a_shading_is_painted_with_its_dots_on_the_shade_where_they_go(monkeypatch):
+    """A wide hole across a dot tone whose shade climbs from top to foot: its pixels copied as they were carried the
+    shade of where they came from (painted from the hole's top down and from its foot up, a step where the two met);
+    the pattern alone is copied now, onto the shade fitted in the hole, and the dots go on through it."""
+    truth = dots_on(shading(110, 250))
+    rows = {}
+    for shade in (False, True):
+        monkeypatch.setattr(artwork, "TONE_SHADE", shade)
+        page = truth.copy()
+        hole = struck(page, (100, 200, 400, 290))
+        assert artwork.fill_tone(page, hole)
+        rows[shade] = np.abs((smooth(page) - smooth(truth))[200:290, 120:380].mean(axis=1)).max()
+        if shade:
+            assert np.abs(page.astype(int) - truth)[hole].mean() < 4  # the dots where they were
+    assert rows[True] < 3.5 < 5 < rows[False]  # the shade row by row: the copies were 6 levels off
+
+
+def test_a_tone_that_ends_at_white_paper_goes_on_through_the_hole_to_its_edge_and_no_further():
+    """A column across the edge of a tone (a sky above a white cloud): above the edge the dots go on and no white of
+    the cloud is copied up as a block, below it the hole is the cloud's white with no dot in it."""
+    truth = dots_on(np.full((500, 500), 200.0))
+    truth[250:] = 255
+    page = truth.copy()
+    hole = struck(page, (200, 100, 260, 400))
+    assert artwork.fill_tone(page, hole)
+    assert (page[262:400, 200:260] >= 250).all()  # no tone in the white
+    assert np.abs(smooth(page) - smooth(truth))[100:238, 206:254].max() < 4  # no white block in the tone
+    assert all((page[y:y + 6, 200:260] < 100).any() for y in range(100, 238, 6))  # its dots, every row of them
+
+
+def test_a_tone_as_fine_as_the_pages_pixels_is_left_to_the_model():
+    """A dot tone repeating every 2.3 px (a sample page's sky at 1170 px): what repeats further off is the beat of its
+    moire, and copying each column of the hole down by it made stripes and blocks; such a tone is LaMa's. Hatching
+    and dot tones of 3 px and more still repeat, a hatching's lines however they run."""
+    column = np.zeros((500, 500), bool)
+    column[200:300, 200:260] = True
+    for pitch in (3, 4, 6):
+        assert artwork.tone_shifts(dot_tone(pitch=pitch, dot=1 if pitch < 5 else 2), column) is not None
+    for spacing, width in ((5, 1), (6, 2), (10, 3)):
+        hatched = flat(230)
+        for k in range(-500, 500, spacing):
+            cv2.line(hatched, (k, 0), (k + 500, 500), (60, 60, 60), width)
+        assert artwork.tone_shifts(hatched, column) is not None
+    yy, xx = np.mgrid[0:2000, 0:2000].astype(np.float32) / 4
+    row = np.round(yy / 2.3)
+    across = xx - (row % 2) * 1.15
+    fine = ((across - np.round(across / 2.3) * 2.3) ** 2 + (yy - row * 2.3) ** 2 <= 0.49).astype(np.float32)
+    cover = cv2.resize(fine, (500, 500), interpolation=cv2.INTER_AREA)
+    tone = np.dstack([np.round(shading(150, 235) * (1 - cover) + 60 * cover).astype(np.uint8)] * 3)
+    page = white_ringed(tone.copy())
+    hole = (page != tone).any(axis=2)
+    before = page.copy()
+    assert artwork.tone_shifts(page, hole) is None
+    assert not artwork.fill_tone(page, hole) and np.array_equal(page, before)  # (the art eraser's model takes it)
+
+
+@pytest.mark.parametrize("tone", [dot_tone(), dot_tone(pitch=8, dot=3)])
+def test_an_even_tone_is_copied_pixel_for_pixel_as_before(tone, monkeypatch):
+    """A tone whose shade and contrast are the same all round the hole is copied as it is, as before the shade was
+    taken apart from the pattern."""
+    pages = []
+    for shade in (False, True):
+        monkeypatch.setattr(artwork, "TONE_SHADE", shade)
+        page = white_ringed(tone.copy())
+        assert artwork.fill_tone(page, (page != tone).any(axis=2))
+        pages.append(page)
+    assert np.array_equal(*pages)
+
+
+def test_a_faint_tone_taken_for_a_plain_ground_keeps_its_grain(monkeypatch):
+    """A tone of a few grey levels passes for a plain ground and `fill_ground` paints its smooth surface: a patch of
+    the glyphs' shape with no grain. The ground's own grain is put back: the hole's local contrast is the ground's."""
+    faint = dots_on(np.full((500, 500), 215.0), pitch=4, dot=1, ink=210)
+    hole = np.zeros(faint.shape[:2], bool)
+    hole[120:380, 150:230] = True
+    assert artwork.plain_ground(faint, hole)
+
+    def local(a):  # the range of each pixel's 5 x 5 neighbourhood, on average
+        k = np.ones((5, 5), np.uint8)
+        return float((cv2.dilate(a, k).astype(int) - cv2.erode(a, k)).mean())
+
+    ground = local(faint[130:370, 160:220, 0])
+    for grain, least in ((False, 0.0), (True, 0.7 * ground)):
+        monkeypatch.setattr(artwork, "GROUND_GRAIN", grain)
+        page = faint.copy()
+        page[hole] = 0
+        assert artwork.fill_ground(page, hole)
+        inside = page[130:370, 160:220, 0]
+        assert least <= local(inside) <= 1.3 * ground
+        assert abs(float(inside.mean()) - faint[130:370, 160:220, 0].mean()) < 1
+    assert ground > 2
+
+
+@pytest.mark.parametrize("ground", [flat(120), flat(255), flat(0), np.dstack([shading(80, 220).astype(np.uint8)] * 3)])
+def test_a_flat_or_smoothly_shaded_ground_is_painted_pixel_for_pixel_as_before(ground, monkeypatch):
+    pages = []
+    for grain in (False, True):
+        monkeypatch.setattr(artwork, "GROUND_GRAIN", grain)
+        page = ground.copy()
+        hole = np.zeros(page.shape[:2], bool)
+        hole[120:380, 150:230] = True
+        page[hole] = 50
+        assert artwork.fill_ground(page, hole)
+        pages.append(page)
+    assert np.array_equal(*pages)

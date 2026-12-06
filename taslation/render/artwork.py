@@ -31,6 +31,12 @@ What the model filled is pasted as it came, the hole alone (`paste`): no tone ma
 and no feathered edge, since neither helped on `tools/erase_eval.py`'s grounds (docs/OFFLINE_VERIFICATION.md, "The
 erase on the art", 2026-11-15).
 
+Lettering on a ground that repeats itself (a screentone, a hatching) is painted from that pattern, not by the model
+(`fill_tone`, its repeats measured by `tone_shifts` on the pattern with the shade taken out). Where the shade or the
+contrast changes round the hole (a toned sky darker at the top, a tone fading into a white cloud) the pattern alone is
+copied, onto the shade fitted in the hole (`_shade_and_pattern`); a tone finer than the copy can follow (`_too_fine`)
+is the model's. A plain ground's fill puts the ground's own grain back (`_grain`: a faint tone taken for a plain one).
+
 LaMa runs in torch, on the GPU when torch has one (about 0.6 s a screen) and on the CPU otherwise (about 4 s). Where
 it runs at all is the setting `art_erase`, read by one rule (`runs_here`, and `available` for the weights too): "auto",
 the default, only where torch has a CUDA GPU, so that a computer without one erases exactly as with "off" and never
@@ -171,6 +177,42 @@ TONE_NEAR = 12  # the nearest repeats, painted with again and again from the hol
 TONE_GROW = 2  # px the hole is taken wider by (anti-aliasing)
 TONE_MOST_PX = 900_000  # px of the window its repeats are measured on at the most (four FFTs of four times it)
 TONE_ROUNDS = 400  # rounds of painting from the hole's edge inwards at the most (a hole left unpainted: LaMa's)
+# A tone's ground split in two (`_shade_and_pattern`): its shade, the ground blurred with the hole left out (a
+# normalised Gaussian) where the ground fills most of the disc and from there on into the hole the planes fitted to
+# that blur (a shade climbing across a wide hole carried on, not taken as the mean of its nearer edge: on a made-up
+# steep shade 3.7 grey levels off on average before, 0.55 now), and the pattern left over, with the pattern's local
+# contrast (its RMS, blurred the same way). The repeats are measured on the pattern (`tone_shifts`), the pixels far
+# off it left out - a line of the drawing in the band (the panel's border beside a column), the ring's anti-aliasing:
+# on a toned sky beside the border, a page's lettering at the measures of 1170 px took shifts straight along the border
+# alone, and the fill copied each column of the hole down from its top, stripes. `fill_tone` paints the pattern,
+# scaled to the contrast it had where it came from, onto the shade and the contrast fitted where it goes, wherever the
+# ground's shade or contrast changes across its band (`TONE_SHADED`): a tone with a gradient, a tone that fades into a
+# white cloud, which it painted before as copies of its pixels, the shade of where they came from (the white of the
+# cloud copied up into the tone as a block).
+TONE_SHADE = True
+TONE_FINE = 0.7  # normalised autocorrelation: a pattern back at this nearer than TONE_LEAST is too fine to copy
+TONE_DETREND = 10  # px (a Gaussian's sigma, at the page's scale): the shade taken out before the repeats are measured
+TONE_OUTLIER = 4.0  # MADs (as a standard deviation) of the pattern: a pixel further off is no part of it ...
+TONE_OUTLIER_GROW = 2  # px (at the page's scale) round it left out with it
+TONE_SHADE_SIGMA = 1.0  # of the nearest repeat's length: the sigma the shade is blurred at (at least 1.5 px) ...
+TONE_SHADE_REACH = 0.05  # ... at the least this share of a full disc of ground under it, else twice as wide
+TONE_SHADE_FULL = 0.6  # of a full disc of ground under a pixel: its blur kept as the shade, the rest fitted from those
+TONE_SHADE_RIDGE = 0.02  # of the ground's weight round a pixel: a slope with little ground along it drawn to none
+TONE_SHADED = 6.0  # grey levels between the band's lightest and darkest shade (5th to 95th percentile) ...
+TONE_SHADED_SHARE = 0.15  # ... and this share of the tone's median contrast (the blur of an even tone of black dots on
+#                           white ripples by 7 % of its contrast round the hole, where its disc holds part of a dot) ...
+TONE_SPREAD = 2.0  # ... or its contrast this many times larger in one part of the band than another (90th / 10th)
+TONE_TEXTURED = 0.5  # of the band's median contrast: a ground with less is not painted from first (a white cloud) ...
+TONE_PLAIN_SHARE = 0.1  # ... and where it is this share of the band, a ground of its own: each part of the hole takes
+#                         the shade and contrast of the ground nearest to it
+# A plain ground's grain (`fill_ground`): the smooth surface painted on a hole of a ground that is in truth a faint
+# tone (a fine dot tone seen small passes for a plain ground) showed as a smooth patch of the glyphs' shape; the
+# ground's own grain - what is left of its band past the surface - is put back on it: copied by the repeats where the
+# grain repeats (`tone_shifts` at `GRAIN_LEAST` of contrast), else each pixel's from a band pixel picked at random
+# (the same for the same hole). A ground with less grain than `GRAIN_LEAST` (a black panel, white paper) is painted
+# as before, pixel for pixel.
+GROUND_GRAIN = True
+GRAIN_LEAST = 2.0  # grey levels (RMS) of the band past the surface fitted to it
 WINDOW = 512  # px: the part of the page the model sees (at least)
 # The pixels the model is run on at the most, on the GPU and on the processor: a larger part is scaled down to them
 # for the run and its fill scaled back up into the hole alone (`ArtEraser._fill`). Measured 2026-11-28 (GTX 1660
@@ -802,13 +844,45 @@ def fill_ground(image: np.ndarray, hole: np.ndarray, box: tuple[int, int, int, i
     found = _ground(image, hole, box, scale=scale)
     if found is None:
         return False
-    crop, part, _band, surface = found
+    crop, part, band, surface = found
+    grain = _grain(image, hole, crop, part, band, surface, scale) if GROUND_GRAIN else None
+    if grain is not None:
+        surface = surface + grain
     crop[part] = np.clip(np.round(surface[part]), 0, 255).astype(np.uint8)
     return True
 
 
+def _grain(image: np.ndarray, hole: np.ndarray, crop: np.ndarray, part: np.ndarray, band: np.ndarray,
+           surface: np.ndarray, scale: float) -> np.ndarray | None:
+    """The grain `fill_ground` puts back on the surface it paints the hole *part* of *crop* with (float32 RGB, *crop*'s
+    size, the hole's pixels alone set): the ground's own residual past the *surface*, of its pixels that fit the
+    surface (`GROUND_FIT`: not the 10 % of the band a line of the drawing may take), copied by the repeats where it
+    repeats (`tone_shifts`, at `GRAIN_LEAST` of contrast) within the crop, else each pixel's from a pixel of the band
+    picked at random (seeded by the hole: the same hole, the same grain); None where the band has less grain than
+    `GRAIN_LEAST` (RMS, grey levels): a flat ground."""
+    residual = crop[..., :3].astype(np.float32) - surface
+    fits = np.sqrt((residual ** 2).sum(axis=2)) < GROUND_FIT
+    pool = band & fits
+    if int(pool.sum()) < 16 or float(np.sqrt((residual[pool].mean(axis=1) ** 2).mean())) < GRAIN_LEAST:
+        return None
+    out = np.zeros_like(residual)
+    found = tone_shifts(image, hole, scale, GRAIN_LEAST)
+    if found is not None:
+        taken = _closed(part)
+        source = fits & ~(cv2.dilate(taken.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+        painted = _paint_from(residual, source, taken, found[1])
+        if painted is not None:
+            out[part] = painted[part]
+            return out
+    ys, xs = np.nonzero(part)
+    pixels = residual[pool]
+    pick = np.random.default_rng(int(ys.size) * 7919 + int(ys[0]) * 31 + int(xs[0])).integers(0, len(pixels), ys.size)
+    out[ys, xs] = pixels[pick]
+    return out
+
+
 @analysis.timed("tone_look")
-def tone_shifts(image: np.ndarray, hole: np.ndarray, scale: float = 1.0
+def tone_shifts(image: np.ndarray, hole: np.ndarray, scale: float = 1.0, contrast: float = TONE_CONTRAST
                 ) -> tuple[tuple[int, int, int, int], list[tuple[int, int]]] | None:
     """The shifts at which the ground round *hole* (bool, the page) repeats itself, as (the window looked at, the
     shifts (dy, dx) nearest first), when that ground is a pattern that repeats - a screentone's dots, a hatching's
@@ -816,7 +890,11 @@ def tone_shifts(image: np.ndarray, hole: np.ndarray, scale: float = 1.0
     and a pixel round it left out: its normalised autocorrelation. A pattern repeats where it climbs back to
     `TONE_REPEAT` at a shift of at least `TONE_LEAST` px after falling under `TONE_DIP` on the way there (a dot's
     width; a drawing's smooth parts correlate at a short shift too, but never fall and climb back); the shifts taken
-    are those it repeats at, `TONE_SHIFTS` at the most. What the hole encloses (`_closed`) is no ground."""
+    are those it repeats at, `TONE_SHIFTS` at the most. What the hole encloses (`_closed`) is no ground. With
+    `TONE_SHADE` the ground's shade is taken out first (`TONE_DETREND`: a gradient correlates at every short shift
+    and hid the dips) and the pixels far off its pattern are left out (`TONE_OUTLIER`: a line of the drawing in the
+    band, whose shifts along itself were all the repeats found). *contrast*: the least RMS of the pattern
+    (`TONE_CONTRAST`; `fill_ground`'s grain asks with less)."""
     ys, xs = np.nonzero(hole)
     if not xs.size:
         return None
@@ -833,9 +911,16 @@ def tone_shifts(image: np.ndarray, hole: np.ndarray, scale: float = 1.0
     if int(ground.sum()) < TONE_GROUND:
         return None
     gray = cv2.cvtColor(np.ascontiguousarray(image[y0:y1, x0:x1, :3]), cv2.COLOR_RGB2GRAY).astype(np.float64)
-    m = ground.astype(np.float64)
-    z = (gray - float(gray[ground].mean())) * m
-    if float(np.sqrt((z[ground] ** 2).mean())) < TONE_CONTRAST:
+    if TONE_SHADE:  # the pattern alone: the shade taken out, and what is far off the pattern left out of the ground
+        z, ground = _pattern_of(gray, ground, scale, contrast)
+        if int(ground.sum()) < TONE_GROUND:
+            return None
+        m = ground.astype(np.float64)
+        z = (z - float(z[ground].mean())) * m
+    else:
+        m = ground.astype(np.float64)
+        z = (gray - float(gray[ground].mean())) * m
+    if float(np.sqrt((z[ground] ** 2).mean())) < contrast:
         return None  # an even ground: no pattern to repeat
     hh, ww = part.shape
     size = (2 * hh, 2 * ww)
@@ -852,6 +937,9 @@ def tone_shifts(image: np.ndarray, hole: np.ndarray, scale: float = 1.0
     least = max(2.0, TONE_LEAST * scale)
     dy, dx = np.mgrid[-hh:hh, -ww:ww]
     far = np.hypot(dy, dx)
+    if TONE_SHADE and _too_fine(ncc, far, hh, ww, least):
+        analysis.count("tone_look.too_fine")
+        return None
     peak = (ncc >= TONE_REPEAT) & (far >= least) & (far <= TONE_PITCH * max(scale, 0.5))
     if not peak.any():
         return None
@@ -874,6 +962,48 @@ def tone_shifts(image: np.ndarray, hole: np.ndarray, scale: float = 1.0
     return (x0, y0, x1, y1), shifts
 
 
+def _pattern_of(gray: np.ndarray, ground: np.ndarray, scale: float, contrast: float) -> tuple[np.ndarray, np.ndarray]:
+    """The pattern of the ground *ground* (bool) of the grey window *gray* (float64), as (the grey less its shade -
+    the ground blurred alone at `TONE_DETREND` px -, the ground less what lies far off that pattern). Far off: a piece
+    more than `TONE_OUTLIER` MADs (or *contrast*) off the shade and longer than `TONE_PITCH` px (at the page's
+    *scale*), grown by `TONE_OUTLIER_GROW`: a line of the drawing, a panel's border, the white beyond it. A dot of a
+    sparse tone is far off too but short, and stays."""
+    z = gray - _smooth_into(gray.astype(np.float32), ground, TONE_DETREND * scale, ground).astype(np.float64)
+    spread = 1.4826 * float(np.median(np.abs(z[ground]))) if ground.any() else 0.0
+    off = ground & (np.abs(z) > max(TONE_OUTLIER * spread, contrast))
+    _n, labels, stats, _ = cv2.connectedComponentsWithStats(off.astype(np.uint8), connectivity=8)
+    long = np.maximum(stats[:, 2], stats[:, 3]) > TONE_PITCH * max(scale, 0.5)
+    long[0] = False
+    off = long[labels]
+    if not off.any():
+        return z, ground
+    grow = 2 * pagescale.px(TONE_OUTLIER_GROW, scale) + 1
+    ground = ground & ~(cv2.dilate(off.astype(np.uint8), np.ones((grow, grow), np.uint8)) > 0)
+    if not ground.any():
+        return z, ground
+    return gray - _smooth_into(gray.astype(np.float32), ground, TONE_DETREND * scale, ground).astype(np.float64), ground
+
+
+def _too_fine(ncc: np.ndarray, far: np.ndarray, hh: int, ww: int, least: float) -> bool:
+    """Whether the pattern whose normalised autocorrelation *ncc* is (shift (0, 0) at (*hh*, *ww*), *far* each shift's
+    length) repeats nearer than *least* px: climbs back to `TONE_FINE` at a shift that short after falling under
+    `TONE_DIP` on the straight way there (a hatching's lines do not fall along themselves; a shift one pixel each way
+    has no way to judge and is passed over). A tone as fine as the page's pixels (on a sample page at 1170 px a dot
+    tone every other pixel, `TONE_LEAST` being 3 px), whose repeats further off are only the beats of its moire: with
+    the shade taken out they reached `TONE_REPEAT` along a column and the fill copied each column of the hole down from
+    its top, stripes and blocks where LaMa had left the sky clean."""
+    r = int(math.ceil(least))
+    for y in range(-r, r + 1):
+        for x in range(-r, r + 1):
+            steps = max(abs(y), abs(x))
+            if steps < 2 or not far[hh + y, ww + x] < least or ncc[hh + y, ww + x] < TONE_FINE:
+                continue
+            way = [ncc[hh + round(y * t / steps), ww + round(x * t / steps)] for t in range(1, steps)]
+            if min(way) <= TONE_DIP:
+                return True
+    return False
+
+
 def _closed(hole: np.ndarray) -> np.ndarray:
     """*hole* (bool) with what it encloses: the counters of its glyphs (the white inside a ringed glyph's loops)."""
     return fill_holes(hole.astype(np.uint8) * 255) > 0
@@ -887,7 +1017,16 @@ def fill_tone(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
     others), so a screentone's dots go on through where the lettering was. LaMa made rows of stripes of a dot tone
     round lettering with a white ring, a rectangle of it clearly seen at every size. The hole is taken `TONE_GROW` px
     wider (the ring's anti-aliasing, lighter than the tone, is no ground of it), with what it encloses (the counters of
-    ringed glyphs, white like their ring). Whether all of it was painted (nothing is painted otherwise)."""
+    ringed glyphs, white like their ring). Whether all of it was painted (nothing is painted otherwise).
+
+    Where the ground's shade or contrast changes across its band (`TONE_SHADED`, `TONE_SPREAD`: a toned sky darker at
+    the top, a tone fading into a white cloud), the pixels copied carried the shade of where they came from - the hole
+    painted from its top edge down and from its foot up met in a step, and the white of a cloud below was copied up
+    into the tone as a block -, so there the ground is split into its shade and its pattern (`_shade_and_pattern`) and
+    the pattern alone is copied, as it was where it came from, scaled to that place's contrast and put back to the
+    contrast fitted where it goes, onto the shade fitted there: the dots go on and the shade and contrast follow the
+    ground round the hole (no dots in the part of the hole beside the cloud). A part of the ground with less than
+    `TONE_TEXTURED` of the band's median contrast is copied from only where nothing else reaches."""
     grown = cv2.dilate(hole.astype(np.uint8), np.ones((2 * TONE_GROW + 1,) * 2, np.uint8)) > 0
     found = tone_shifts(image, grown, scale)
     if found is None:
@@ -896,33 +1035,230 @@ def fill_tone(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
     part = image[y0:y1, x0:x1]
     taken = _closed(grown[y0:y1, x0:x1])
     source = ~(cv2.dilate(taken.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
-    painted = part.copy()
-    ys, xs = np.nonzero(taken)
-    hh, ww = taken.shape
-
-    def paint(sy: int, sx: int) -> bool:
-        nonlocal ys, xs
-        py, px_ = ys + sy, xs + sx
-        ok = (py >= 0) & (py < hh) & (px_ >= 0) & (px_ < ww)
-        ok[ok] = source[py[ok], px_[ok]]
-        if not ok.any():
+    split = _shade_and_pattern(part, source, taken, shifts, scale) if TONE_SHADE else None
+    if split is None:  # an even tone: its pixels copied as they are
+        painted = _paint_from(part, source, taken, shifts)
+        if painted is None:
             return False
-        painted[ys[ok], xs[ok]] = painted[py[ok], px_[ok]]
-        source[ys[ok], xs[ok]] = True
-        ys, xs = ys[~ok], xs[~ok]
+        part[taken] = painted[taken]
         return True
-
-    rounds = 0
-    while ys.size and rounds < TONE_ROUNDS and any([paint(sy, sx) for sy, sx in shifts[:TONE_NEAR]]):
-        rounds += 1
-    for sy, sx in shifts[TONE_NEAR:]:
-        if not ys.size:
-            break
-        paint(sy, sx)
-    if ys.size:
+    shade, pattern, contrast, textured = split
+    unit = pattern / np.maximum(contrast, 1.0)[..., None]  # (the pattern at the contrast of one)
+    painted = _paint_from(unit, textured, taken, shifts, source)
+    if painted is None:
         return False
-    part[taken] = painted[taken]
+    filled = shade + painted * contrast[..., None]
+    part[taken] = np.clip(np.round(filled[taken]), 0, 255).astype(np.uint8)
     return True
+
+
+def _paint_from(values: np.ndarray, source: np.ndarray, taken: np.ndarray, shifts: list[tuple[int, int]],
+                then: np.ndarray | None = None) -> np.ndarray | None:
+    """*values* (a window's, any dtype, a channel axis or none) with *taken* (bool) painted from them: each pixel takes
+    the value at the nearest of *shifts* (dy, dx) whose pixel is *source* or already painted, from the edge of what is
+    taken inwards (the nearest `TONE_NEAR` shifts again and again, `TONE_ROUNDS` times at the most, then the others);
+    what that leaves, from *then* as well (bool: the pixels painted from only where nothing else reaches). None when
+    some of *taken* is left."""
+    painted = values.copy()
+    hh, ww = taken.shape
+    ys, xs = np.nonzero(taken)
+    for allowed in (source, then):
+        if allowed is None or not ys.size:
+            continue
+        allowed = allowed.copy()
+        if allowed is not source:
+            allowed |= source | (taken & ~_left(taken, ys, xs))
+
+        def paint(sy: int, sx: int) -> bool:
+            nonlocal ys, xs
+            py, px_ = ys + sy, xs + sx
+            ok = (py >= 0) & (py < hh) & (px_ >= 0) & (px_ < ww)
+            ok[ok] = allowed[py[ok], px_[ok]]
+            if not ok.any():
+                return False
+            painted[ys[ok], xs[ok]] = painted[py[ok], px_[ok]]
+            allowed[ys[ok], xs[ok]] = True
+            ys, xs = ys[~ok], xs[~ok]
+            return True
+
+        rounds = 0
+        while ys.size and rounds < TONE_ROUNDS and any([paint(sy, sx) for sy, sx in shifts[:TONE_NEAR]]):
+            rounds += 1
+        for sy, sx in shifts[TONE_NEAR:]:
+            if not ys.size:
+                break
+            paint(sy, sx)
+    return None if ys.size else painted
+
+
+def _left(taken: np.ndarray, ys: np.ndarray, xs: np.ndarray) -> np.ndarray:
+    """The pixels (*ys*, *xs*) of *taken*'s shape as a mask: what is left to paint."""
+    left = np.zeros(taken.shape, bool)
+    left[ys, xs] = True
+    return left
+
+
+def _smooth_into(values: np.ndarray, weight: np.ndarray, sigma: float, where: np.ndarray | None = None,
+                 slope: bool = False) -> np.ndarray:
+    """*values* (float32, a channel axis or none) blurred over the pixels of *weight* (bool) alone, a normalised
+    Gaussian of *sigma* px: each pixel the weighted mean of those round it. A pixel with less than `TONE_SHADE_REACH` of
+    a full disc of them under it is taken at twice the sigma, and so on, until every pixel (or every one of *where*)
+    has its value: the hole's middle from all round it. With *slope* each pixel gets the plane fitted round it in place
+    of the mean (`_plane`), kept within the range the ground's own blur has: a shade climbing across a hole is carried
+    on into it rather than taken as the mean of its nearer edge."""
+    w = weight.astype(np.float32)
+    data = values * (w[..., None] if values.ndim == 3 else w)
+    out = np.zeros_like(values)
+    todo = np.ones(weight.shape, bool) if where is None else where.copy()
+    s = max(0.5, float(sigma))
+
+    def mean(total: np.ndarray, mass: np.ndarray) -> np.ndarray:
+        return total / np.maximum(mass, 1e-9)[..., None] if total.ndim == 3 else total / np.maximum(mass, 1e-9)
+
+    if slope:
+        # the blur kept where the ground fills `TONE_SHADE_FULL` of the disc round a pixel (its mean lies on the pixel,
+        # the pattern averaged out); everything else from planes fitted to that blur (smooth, so no slope is the
+        # pattern's), from as wide round as reaches it
+        mass = _blur(w, s)
+        level = mean(_blur(data, s), mass).astype(np.float32)
+        support = (weight > 0) & (mass >= TONE_SHADE_FULL)
+        if support.any():
+            seen = level[support]
+            span = (seen.min(axis=0), seen.max(axis=0))  # the planes kept within the range the blur has
+            out[support] = level[support]
+            todo &= ~support
+            values, w = level, support.astype(np.float32)
+            data = values * (w[..., None] if values.ndim == 3 else w)
+        else:
+            slope = False
+    while todo.any():
+        mass = _blur(w, s)
+        reached = todo & (mass > TONE_SHADE_REACH)
+        last = s > 2 * max(weight.shape)
+        if last:
+            reached = todo & (mass > 1e-9)
+        if reached.any():
+            flat = np.clip(_plane(values, w, s), span[0], span[1]) if slope else mean(_blur(data, s), mass)
+            out[reached] = flat[reached]
+            todo &= ~reached
+        if last:
+            break
+        s *= 2.0
+    return out
+
+
+def _plane(values: np.ndarray, w: np.ndarray, sigma: float) -> np.ndarray:
+    """*values* (float32, a channel axis or none) over the weights *w* fitted at every pixel with a plane (a level and a
+    slope each way), the weights those of a Gaussian of *sigma* px round the pixel: first-order normalised convolution.
+    Where the ground lies on one side of a pixel alone (the edge of a hole), its blur gives that side's mean, which lies
+    a sigma or two off and is as far wrong as the shade climbs over that; the plane carries the climb on to the pixel. A
+    slope with little ground spread along it is drawn back to none (`TONE_SHADE_RIDGE`). A wide sigma is fitted on the
+    picture made smaller by half the sigma, as `_blur`."""
+    h, wd = w.shape
+    f = sigma / 2.0 if sigma > 4.0 else 1.0
+    chans = values if values.ndim == 3 else values[..., None]
+    if f > 1.0:
+        size = (max(1, int(round(wd / f))), max(1, int(round(h / f))))
+        ws = cv2.resize(w, size, interpolation=cv2.INTER_AREA).astype(np.float64)
+        vs = cv2.resize(np.ascontiguousarray(chans * w[..., None]), size, interpolation=cv2.INTER_AREA)
+        vs = (vs if vs.ndim == 3 else vs[..., None]).astype(np.float64)
+        sg = sigma / f
+    else:
+        ws, vs, sg = w.astype(np.float64), (chans * w[..., None]).astype(np.float64), float(sigma)
+    yy, xx = np.mgrid[0:ws.shape[0], 0:ws.shape[1]].astype(np.float64) / sg  # in sigmas, round each pixel below
+
+    def blur(a: np.ndarray) -> np.ndarray:
+        return cv2.GaussianBlur(a, (0, 0), sg)
+
+    m0, mx, my = blur(ws), blur(ws * xx), blur(ws * yy)
+    mxx = blur(ws * xx * xx) - 2 * xx * mx + xx * xx * m0
+    myy = blur(ws * yy * yy) - 2 * yy * my + yy * yy * m0
+    mxy = blur(ws * xx * yy) - xx * my - yy * mx + xx * yy * m0
+    mx, my = mx - xx * m0, my - yy * m0
+    ridge = TONE_SHADE_RIDGE * m0
+    a11, a22 = mxx + ridge, myy + ridge
+    # the level of the plane by Cramer's rule: the 3x3 system [m0 mx my; mx a11 mxy; my mxy a22] (level, slopes)
+    c0 = a11 * a22 - mxy * mxy
+    c1 = mxy * my - mx * a22
+    c2 = mx * mxy - a11 * my
+    det = m0 * c0 + mx * c1 + my * c2
+    good = np.abs(det) > 1e-12
+    fit = np.zeros(vs.shape, np.float64)
+    for c in range(vs.shape[2]):
+        b0 = blur(vs[..., c])
+        bx = blur(vs[..., c] * xx) - xx * b0
+        by = blur(vs[..., c] * yy) - yy * b0
+        level = b0 * c0 + bx * c1 + by * c2
+        fit[..., c] = np.where(good, level / np.where(good, det, 1.0), b0 / np.maximum(m0, 1e-12))
+    if f > 1.0:
+        fit = cv2.resize(fit, (wd, h), interpolation=cv2.INTER_LINEAR)
+        fit = fit if fit.ndim == 3 else fit[..., None]
+    fit = fit.astype(np.float32)
+    return fit if values.ndim == 3 else fit[..., 0]
+
+
+def _blur(values: np.ndarray, sigma: float) -> np.ndarray:
+    """A Gaussian blur of *sigma* px (float32, a channel axis or none); a wide one taken on the picture made smaller
+    by half the sigma and brought back (a smooth result either way, in a fraction of the time)."""
+    if sigma <= 4.0:
+        return cv2.GaussianBlur(values, (0, 0), sigma)
+    h, w = values.shape[:2]
+    f = sigma / 2.0
+    small = cv2.resize(values, (max(1, int(round(w / f))), max(1, int(round(h / f)))), interpolation=cv2.INTER_AREA)
+    out = cv2.resize(cv2.GaussianBlur(small, (0, 0), 2.0), (w, h), interpolation=cv2.INTER_LINEAR)
+    return out[..., None] if values.ndim == 3 and out.ndim == 2 else out
+
+
+def _shade_and_pattern(part: np.ndarray, ground: np.ndarray, taken: np.ndarray, shifts: list[tuple[int, int]],
+                       scale: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """The ground *ground* (bool) of the window *part* split for `fill_tone`, where its shade or contrast changes
+    across the band round the hole *taken*: (its shade over the whole window, the hole too - the ground blurred alone at
+    `TONE_SHADE_SIGMA` of the nearest repeat, and planes fitted to that blur where the ground does not fill the disc,
+    from wider round where the hole is deeper, `_smooth_into` with its slope -, the pattern left over (*part* less the
+    shade), the pattern's local contrast over the window (its RMS over the channels, blurred alone at twice the sigma),
+    and the ground painted from first - all but the parts whose own pixels, a repeat round each, span less than
+    `TONE_TEXTURED` of the band's median range). None for an even tone (less than `TONE_SHADED` grey levels, and less
+    than `TONE_SHADED_SHARE` of its median contrast, of shade between the band's 5th and 95th percentile, and its
+    contrast within `TONE_SPREAD` times), which is copied as it is. Where the band holds the other ground
+    (`TONE_PLAIN_SHARE` of it), each pixel takes the shade and contrast fitted on the ground nearest to it alone."""
+    near = float(np.hypot(*shifts[0])) if shifts else 4.0
+    sigma = max(1.5 * min(1.0, scale), TONE_SHADE_SIGMA * near)
+    rgb = part[..., :3].astype(np.float32)
+    shade = _smooth_into(rgb, ground, sigma, slope=True)
+    pattern = rgb - shade
+    contrast = np.sqrt(np.maximum(_smooth_into((pattern ** 2).mean(axis=2), ground, 2 * sigma), 0.0))
+    band = ground & (cv2.dilate(taken.astype(np.uint8), pagescale.disc(2 * pagescale.px(GROUND_BAND, scale) + 1, 1.0))
+                     > 0)
+    if int(band.sum()) < 16:
+        band = ground
+    grey = shade[band].mean(axis=1)
+    lo, hi = np.percentile(grey, [5, 95])
+    c10, c50, c90 = np.percentile(contrast[band], [10, 50, 90])
+    if hi - lo < max(TONE_SHADED, TONE_SHADED_SHARE * c50) and c90 < TONE_SPREAD * max(c10, 1.0):
+        return None
+    # textured: the ground whose own pixels, a repeat round each, span the pattern's range (a blurred contrast reached
+    # past the tone's edge into the white beside it)
+    grey_px = rgb.mean(axis=2)
+    k = np.ones((2 * int(round(near / 2)) + 1,) * 2, np.uint8)
+    span = (cv2.dilate(np.where(ground, grey_px, 0.0).astype(np.float32), k)
+            - cv2.erode(np.where(ground, grey_px, 255.0).astype(np.float32), k))
+    textured = ground & (span >= TONE_TEXTURED * float(np.median(span[band])))
+    plain = ground & ~textured
+    if int((band & plain).sum()) >= TONE_PLAIN_SHARE * int(band.sum()) and (band & textured).any():
+        # two grounds (a tone and a white cloud): each pixel of the window takes the shade and contrast of the ground
+        # nearest to it, each ground's own, so the boundary goes on through the hole and neither is blurred into the
+        # other (the cloud's white was a grey haze under the tone)
+        _d, labels = cv2.distanceTransformWithLabels((~ground).astype(np.uint8), cv2.DIST_L2, 5,
+                                                     labelType=cv2.DIST_LABEL_PIXEL)
+        side = textured.ravel()[np.flatnonzero(ground.ravel())][np.maximum(labels, 1) - 1]
+        for own, where in ((textured, side), (plain, ~side)):
+            s = _smooth_into(rgb, own, sigma, where, slope=True)
+            shade[where] = s[where]
+            pattern = rgb - shade
+            c = np.sqrt(np.maximum(_smooth_into((pattern ** 2).mean(axis=2), own, 2 * sigma, where), 0.0))
+            contrast[where] = c[where]
+        pattern = rgb - shade
+    return shade, pattern, contrast, textured
 
 
 def on_paper(image: np.ndarray, region: TextRegion) -> bool:
