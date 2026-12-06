@@ -1477,10 +1477,15 @@ rows' languages.
   the drawing, `artwork.on_art`: the erase close is cut round those and the translation lettered for them, nearest
   first while the cut stays 1.25 times the screen, on their page but where that translation is set over its edge;
   an assets file from before 2.2.1 says nothing of it and makes no erase close), lines, lettered and erased page in
-  an assets file (the recording made on the way deleted; `--series 3 --first 45` turns to page 47, a panel of large
-  lettering on the drawing, which the 2.2.1 video shows - the sample's title page, `--series 1 --first 1`, is no
-  case for it: the regions found there leave its lettering out); `features-record --out FEATURES.zip` acts the
-  feature scenes editing (a box
+  an assets file (the recording made on the way deleted). The 2.2.1 video's opening and speed are recorded with
+  `--series 5 --first 29 --standin-size 860x1000`: a window taller than wide shows single pages, and the turn goes
+  to page 30 alone - a panel whose large title line lies on the drawing, with no hand-drawn sound word in it (the
+  render mostly leaves hand-drawn sound words as drawing; the erase close must hold none). The erased whole page
+  keeps only a small sound word of the panel at the bottom left; on a spread, either page beside page 30 brings
+  large ones.
+  Looked at and left: series 1 page 3 (its lettering not found), series 2 page 20 (bubbles only), series 3 pages
+  14, 43 and 47 (sound words in or beside the cut, or on the page beside it); `features-record --out FEATURES.zip`
+  acts the feature scenes editing (a box
   dragged off its bubble and back onto it, one resized, one dropped and drawn again; one rewritten, one given bold,
   italic and a font; a name put in the series sheet; a word found and replaced; Reader mode checked; the original
   under the pointer) - a needed scene that fails ends it, an optional one (add, sheet, find and replace) is noted and
@@ -1490,7 +1495,7 @@ rows' languages.
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
   (`--keep-recording` keeps them); for a video that must stay under about 10 MB, `--bitrate 1.55 --profile high`
-  (the 2.0.0 video: 50 s, 9.2 MB; the 2.2.1 video, 53.5 s with the erase close, at `--bitrate 1.4`: 9.6 MB; High
+  (the 2.0.0 video: 50 s, 9.2 MB; the 2.2.1 video, 52.5 s with the erase close, at `--bitrate 1.4`: 9.4 MB; High
   keeps the frames where the whole picture changes readable at that rate, where Baseline breaks them into blocks);
   `--sample` draws made-up pictures in place of all of them (no window, no model, no
   page), `--stills-only` with `--stills` writes a frame of each beat and of the end card, `--parts` a preview. Every
