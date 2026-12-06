@@ -5356,3 +5356,120 @@ with its window, and a real translator's timing.
 `tests/test_stream_lines.py`: lines set across round an anchor wait for the final request while the columns before
 them leave, a line let go is not held again, a column in a bubble with Latin letters or digits leaves as early as any,
 and without the switch the lines leave as before.
+
+## The OCR readers against published ones (2026-12-07)
+
+Are charspot, nar and CPT-flex, and today's rule for them (`readers.agree`: charspot and nar, CPT asked where they
+differ, the medoid of the three), still the best choice among the Japanese manga OCR models published since? Nothing
+of the program changed; the readers stay as they are.
+
+**How it was measured.** `tools/ocr_knockout.py` (docs/DEVELOPMENT.md, "Setting OCR readers against each other") on
+the sample set's 1,586 annotated boxes with text, cut as the pipeline cuts them with the layout model on (935 in
+bubbles, 574 in closed blocks, 37 loose, 40 annotated boxes no region matched; 1,525 passed charspot's gate), on the
+development machine (GTX 1660 Ti 6 GB): every reader read every crop on the GPU (PaddleOCR-VL every 8th crop), the
+program's three on the CPU too (the same readings). Fourteen published models were taken, their weights fetched at
+a pinned revision by plain HTTPS into a folder outside the repository, each file checked before it was loaded
+(safetensors headers; one pickle, whose globals were only torch's tensor rebuilding and an ordered dict), and each
+model rebuilt in plain PyTorch from its published architecture or built with the installed `transformers`' own
+classes, local files only, no remote code and nothing of the models' own code run; the network guard saw no
+connection in any run. Times on the GPU are of runs
+where no other computing job ran (nvidia-smi on Windows lists the desktop's programs too), each reader alone, the
+program's readers through their engines; times on the CPU are of every 8th crop (199) with nothing else running.
+Exact match and CER are after `ocr_gold.norm`; "content" is the share whose characters alone are right
+(`ocr_knockout.content`: marks and the size of kana left out). The annotation writes dots, long marks, dashes and
+small kana by conventions of its own and so does each reader: on 98 crops where the leading readers differed, judged
+blind by a cloud model at development time (the readers behind letters, the crop at three times), the annotation was
+wrong on 13, 11 of them in its marks, and the readers differed from it only in marks or small kana on 5 (the reader
+whose conventions are the annotation's) to 49 crops each, so exact match ranks by convention as much as by reading.
+
+| Reader (weights' licence) | Exact % | Content % | CER % | GPU ms a crop | GPU MiB | Longest line |
+|---|---|---|---|---|---|---|
+| charspot (CC BY-NC-SA 4.0) | 88.1 | 95.0 | 2.96 | 9.3 | 212 | - |
+| nar (CC BY-NC-SA 4.0) | 89.2 | 95.7 | 2.89 | 17.8 (engine) | 390 | 64 |
+| CPT-flex (CC BY-NC-SA 4.0) | 89.5 | 95.9 | 2.86 | 47.0 (engine) | 470 | 64 |
+| manga-ocr-base-CPT (CC BY-NC-SA 4.0) | 90.2 | 96.4 | 2.59 | 57.1 | 490 | 298 |
+| manga-ocr-ar-experimental (CC BY-NC-SA 4.0, code too) | 90.2 | 96.5 | 2.56 | 62.0 | 600 | 128 |
+| hayai-ocr-v2.7-supernova (Apache 2.0) | 90.4 | 96.2 | 2.43 | 110.9 | 830 | - |
+| tiny-manga-ocr-base (Apache 2.0) | 91.0 | 95.0 | 2.60 | 78.5 | 120 | 63 |
+| tiny-manga-ocr-small (Apache 2.0) | 90.3 | 94.0 | 2.54 | 52.2 | 28 | 63 |
+| manga-ocr-charspot-nano (CC BY-NC-SA 4.0) | 89.4 | 95.0 | 2.64 | 10.4 | 10 | - |
+| manga-ocr-nar-preview (CC BY-NC-SA 4.0) | 89.2 | 94.5 | 3.06 | 53.2 | 858 | 128 |
+| manga-ocr-nar-small-distil (CC BY-NC-SA 4.0) | 88.7 | 95.1 | 2.97 | 28.6 | 168 | 64 |
+| mangaocr-nar-looped-e4-exp (CC BY-NC-SA 4.0) | 88.7 | 95.1 | 2.81 | 42.2 | 276 | 64 |
+| manga-ocr-base (Apache 2.0; a copy of it read the same) | 87.1 | 94.5 | 3.42 | 100.8 | 488 | 298 |
+| baberu-ocr (Apache 2.0) | 86.9 | 92.2 | 3.12 | 150.8 | 500 | 256 |
+| manga-ocr-base-2025 (Apache 2.0) | 85.1 | 92.9 | 4.20 | 91.2 | 150 | 298 |
+| PaddleOCR-VL-For-Manga (Apache 2.0), every 8th crop | 90.5 | 96.0 | 2.91 | 2,014 (fp16) | 1,822 | - |
+
+On the same 199 crops today's rule had 87.9 / 97.0 / 2.64 and hayai-ocr 88.4 / 97.5 / 2.62.
+
+| Combination | Content % | CER % | Third asked | Content gained / lost there | GPU ms a crop / a page |
+|---|---|---|---|---|---|
+| charspot and nar alone (`pair`) | 95.0 | 2.96 | 90 | - | 27.1 / 206 |
+| today's rule (`agree:charspot,nar,cpt`) | 96.1 | 2.77 | 90 | 22 / 5 | 30.0 / 228 |
+| CPT-flex a tie-break only (`pick`) | 96.2 | 2.73 | 90 | 25 / 6 | 30.0 / 228 |
+| CPT-flex asked where nar is unsure (`conf:nar,cpt@0.995`) | 96.1 | 2.86 | 115 | 9 / 3 | 30.6 / 232 |
+| manga-ocr-base-CPT for CPT-flex (`agree`) | 96.3 | 2.60 | 90 | 23 / 2 | 30.4 / 231 |
+| ... a tie-break only (`pick`) | 96.4 | 2.61 | 90 | 24 / 2 | 30.4 / 231 |
+| manga-ocr-base-CPT for nar | 96.3 | 2.57 | 60 | 22 / 1 | 68.3 / 518 |
+| ar-experimental for CPT-flex | 96.5 | 2.60 | 90 | 24 / 1 | 30.7 / 233 |
+| ar-experimental for nar | 96.5 | 2.56 | 63 | 23 / 0 | 73.2 / 555 |
+| hayai-ocr for CPT-flex | 96.2 | 2.55 | 90 | 23 / 4 | 33.7 / 256 |
+| hayai-ocr and ar-experimental for nar and CPT-flex | 96.5 | 2.51 | 82 | 25 / 2 | 123.5 / 937 |
+| nar-small-distil for nar | 96.3 | 2.66 | 91 | 23 / 3 | 40.9 / 310 |
+| manga-ocr-base-CPT alone, charspot the gate only | 96.4 | 2.59 | - | - | 66.4 / 504 |
+| ar-experimental alone, charspot the gate only | 96.5 | 2.56 | - | - | 71.2 / 541 |
+
+The third reader is asked on 90 crops (5.7 %). By CER today's rule makes 39 better and 23 worse there, but by
+content 22 better and 5 worse: the rest are marks. The best combinations are 3 to 6 crops of 1,586 (0.2 to 0.4
+points) above today's, small beside the annotation's own errors (13 of the 98 crops judged blind); there the misread,
+dropped or added characters were 29 for tiny-manga-ocr-base (its lead in exact match is the annotation's marks), 15
+for today's rule, 9 for hayai-ocr and 8 each for manga-ocr-base-CPT and ar-experimental.
+
+**Harder crops** (content %; made from the same crops, so no more than a sketch of a real book's hard lines): the crops
+reduced to 0.73, the stand-in's scale; 203 lines of over 30 characters, two crops of a page joined side by side; 357
+crops turned by +15 or -30 degrees (every 4th crop), where the pipeline would set most of them upright first; and 172
+sound words drawn on the art, boxed on the sample set's pages (below):
+
+| | Reduced to 0.73 | Over 30 characters | Turned | Sound words |
+|---|---|---|---|---|
+| charspot alone | 95.0 | 81.3 | 48.7 | 57.0 |
+| today's rule | 96.2 | 85.2 | 77.6 | 72.1 |
+| manga-ocr-base-CPT for CPT-flex | 96.4 | 88.7 | 84.3 | 71.5 |
+| manga-ocr-base-CPT alone | 96.5 | 83.7 | 91.0 | 77.9 |
+| ar-experimental alone | 96.5 | 59.1 | 94.1 | 75.0 |
+| hayai-ocr alone | 95.5 | 74.9 | 92.7 | 79.7 |
+
+The readers that write a line out token by token from a picture squeezed to a square (manga-ocr-base-CPT,
+ar-experimental, hayai-ocr) read turned lettering far better than nar and CPT-flex (72 % each alone); on long lines
+nar and CPT-flex alone fall to 56 and 50 % (charspot, with no length limit, carries today's rule there). The sound
+words are read best by hayai-ocr and manga-ocr-base-CPT alone; manga-ocr-base and both tiny models read 11 to 14 % of
+them (almost none of the hollow or huge ones).
+
+**CPU** (every 8th crop, 199, nothing else running; ms a crop, the program's readers through their engines, torch's
+default threads): charspot 42, nar 153, CPT-flex 170, manga-ocr-base-CPT 156, tiny-manga-ocr-small 78 and -base 146,
+charspot-nano 49, nar-small-distil 201, hayai-ocr 280, ar-experimental 344. Today's rule 203 ms a crop (CPT-flex
+asked on 8 of the 199); manga-ocr-base-CPT in its place 201; manga-ocr-base-CPT alone after charspot about 198, as
+fast as today's rule on the CPU, where on the GPU it is twice as slow (66 against 30 ms). Loading took at most 1 s
+(manga-ocr-base-CPT 6.2 s, `transformers` imported with it).
+
+**Decision: the readers stay.** No published model reads the sample set's crops clearly better than today's rule (at
+most 6 lines of 1,586 by content), and none is faster for the first bubble: a
+single reader with charspot as the gate costs 66 to 120 ms a crop on the GPU against 27 ms for charspot and nar, and
+loses the readers' disagreement that flags a region (`readers.split`) and settles a short line
+(`Readers.unanimous`). The one change that wins on every set but the sound words is manga-ocr-base-CPT in CPT-flex's
+place (the same mangaOCR network as CPT-flex, its input a 224 x 224 square, lines up to 298 tokens; the same licence,
+446 MB more to fetch): +0.2 points on the sample set, +3.5 on long lines, +6.7 on turned ones, 20 MiB more on the
+GPU and 10 ms more on the 6 % of crops where it is asked. It waits for a book's own transcription (`ocr_knockout.py
+gold`) before anything is adopted. tiny-manga-ocr (exact match only), PaddleOCR-VL (2 s a crop, 1.8 GB), baberu-ocr,
+the manga-ocr-base family and nar's own variants are dropped.
+
+**Sound words.** 172 sound words drawn on the art were boxed on 75 pages at development time by a cloud model looking
+at the pages (105 sure, 67 likely; 19 seen and left out; three series' last pages not looked at): 100 of one or two
+characters, 48 with a box's short side of 160 px or more, 133 slanted by 10 to 30 degrees, 91 outlined, 45 hollow, 40
+over the drawing. Today's detection (the layout model on) finds a region over half of the box and at most four times
+its size for 27 of them at full size, 23 at 0.82 and 18 at 0.73 (15.7, 13.4 and 10.5 %; another 30, 24 and 21 partly
+or inside a larger region), the layout model 4 of them; 8, 10 and 6 become sound effects (the kind "sfx"). By size at
+full size: 16 of the 60 under 80 px, 7 of the 64 up to 160 px, 4 of the 48 larger; 4 of the 40 over the drawing.
+Reading is not what stops them: read from their boxes, hayai-ocr gets 80 % right and today's rule 72 %. The boxes and
+the crops stay in a scratch folder (the sample set's licence), not in the repository.
