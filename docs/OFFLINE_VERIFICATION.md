@@ -5467,7 +5467,8 @@ own variants are dropped.
 
 **A book's own transcription.** A real book's lettering, transcribed and checked by hand (736 crops on 92 pages; not
 public, and nothing of it in the repository: `ocr_knockout.py gold` prints and writes numbers only), read by today's
-rule and by the same rule with manga-ocr-base-CPT in CPT-flex's place:
+rule and by the same rule with manga-ocr-base-CPT in CPT-flex's place ("right" is right by content: the characters
+alone, marks and the size of kana left out; the program's own readers after the change give the same figures):
 
 | | Today's rule | manga-ocr-base-CPT for CPT-flex |
 |---|---|---|
