@@ -45,9 +45,10 @@ itself.
   dialog, the region editor or a menu of TASlation's is): the window manager is asked as a pager asks, and the press
   goes on at once; one on the empty ground of the page does nothing else (Windows' "woke_only"). The see-through
   windows themselves are never in front, being override-redirect.
-* Not on X11 yet, each its own step of the port: the sizing of the viewer's window by its border (the window
-  manager's frame, whose presses no other program sees: the panes hide as at any change of the viewer's place or
-  size), the viewer's DPI (96 until the step with RandR and the desktop's settings).
+* The viewer's DPI, which sizes the panes and the marks as on Windows, is the desktop's for the whole screen
+  (`viewer_dpi`: ``Xft.dpi``, 96 where the desktop sets none): X11 has one for every monitor.
+* Not on X11 yet, its own step of the port: the sizing of the viewer's window by its border (the window manager's
+  frame, whose presses no other program sees: the panes hide as at any change of the viewer's place or size).
 * Without a compositing manager nothing is made: a window of depth 32 would show black where it is clear (`start`
   gives None, `start_failure` why)."""
 
@@ -173,10 +174,13 @@ def no_peek(hwnd: int) -> bool:
 
 
 def viewer_dpi(viewer: int) -> int:
-    """The DPI the viewer draws at: 96 (`seethrough.BASE_DPI`) until the port's step with RandR and the desktop's
-    settings."""
-    del viewer
-    return st.BASE_DPI
+    """The DPI the viewer's window *viewer* draws at, which is how much larger than at 100 % its frames show what it
+    draws (Windows': the DPI of the viewer's monitor): the desktop's own for the whole screen, every monitor alike
+    (`desktop.screen_dpi`, ``Xft.dpi``: what the browsers scale their pages by on X11); st.BASE_DPI where it sets
+    none, and for no window (as on Windows)."""
+    if not viewer:
+        return st.BASE_DPI
+    return desktop.screen_dpi() or st.BASE_DPI
 
 
 def _meets(a: st.Box, b: st.Box) -> bool:

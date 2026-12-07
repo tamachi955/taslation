@@ -2333,9 +2333,12 @@ which a cursor theme draws in its own pictures), said anew at every look and eve
 never focused: the viewer keeps the keys. A press on a pane or on the page while editing, with another program's
 window in front or none, first makes the viewer the window in front by Windows' own rule (`wakes_viewer`; the windows
 in front read with `desktop.front_facts`): the window manager is asked as a pager asks and the press goes on without
-waiting for its answer (`give_foreground(wait=False)`); one on the empty ground of the page does nothing else. Not on
-X11 yet, each its own step: sizing by the window manager's frame (the panes hide at any change of the viewer's place
-or size, as there) and the viewer's DPI (96). Without a compositing manager
+waiting for its answer (`give_foreground(wait=False)`); one on the empty ground of the page does nothing else. The
+viewer's DPI, which sizes the panes and the marks, is the desktop's for the whole screen: X11 has one for every monitor,
+the X resource `Xft.dpi` the desktop's settings put in the root window's RESOURCE_MANAGER (`desktop.screen_dpi`, read
+again once a second; 96 where none is set), by which the browsers draw their pages. Not on X11 yet: sizing by the
+window manager's frame (the panes hide at any change of the viewer's place or size, as there). Without a compositing
+manager
 nothing is made (`start_failure` says why, and the log has it as the program ends). tests/test_x11_layer.py shows a
 page's patch over the stand-in viewer where it shows that page, leaves it out under a window over the viewer and when
 the viewer shows another page, lays the panes beside it taking the pointer on their plates alone, keeps the windows
@@ -2355,7 +2358,10 @@ windows. The desktop service names a program's window by the window that carries
 manager put around it, which is what Tk's ``wm frame`` gives; Tk's windows are named so for the log of the
 foreground, the dialogs' kinds and a dialog's closing (`top_handle`). The layer gives what the Tk side asks of it
 (tests/test_capture_seam.py `LAYER_NAMES`): the window's facts (`window_facts`, Windows' keys), and nothing for
-the taskbar's button and peek. Not on X11 yet: the foreground's hook (the log has the window in front at each tick
+the taskbar's button and peek. The dialogs' text is scaled by the desktop's DPI (`ui.scaling.screen_dpi`, the
+`Xft.dpi` above; Tk's own measure where none is set), and Tk's own fonts, which are sized in pixels on X11, are given
+their size in points at the first scale (`fonts_in_points`), so that they follow it as Windows' do. Not on X11 yet:
+the foreground's hook (the log has the window in front at each tick
 alone), a dialog that comes by itself shown without the keys (the window manager decides), the hidden window in front
 handing the foreground back (a window manager gives the keys back to the window it took them from as a dialog closes).
 

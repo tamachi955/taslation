@@ -84,6 +84,7 @@ from .windows import (  # noqa: F401
     rects_overlap,
     restore_window,
     same_book_window,
+    screen_dpi,
     screen_shows_own,
     still_the_book,
     stay_on_top,

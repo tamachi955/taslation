@@ -13,7 +13,8 @@ from pathlib import Path
 from tkinter import ttk
 from typing import Any, Callable, Iterable, Sequence
 
-from ..capture import IS_WINDOWS, foreground_owner, foreground_window, give_foreground, monitor_rect, window_exists
+from ..capture import (IS_WINDOWS, foreground_owner, foreground_window, give_foreground, monitor_rect, screen_dpi,
+                       window_exists)
 from . import area
 
 DEFAULT_SIZE = (1180, 920)  # the window's first size, when the screen's work area has room for it
@@ -109,9 +110,10 @@ def frame_extents(at: tuple[int, int] | None = None) -> tuple[int, int]:
 
 def dpi_at(x: int | None = None, y: int | None = None) -> int | None:
     """The DPI of the monitor at the screen point (x, y) - the nearest one where none holds it -, or of the primary
-    monitor (96 at 100 %, 144 at 150 %); None outside Windows or where it cannot be told."""
+    monitor (96 at 100 %, 144 at 150 %); on X11 the desktop's one for every monitor (`capture.screen_dpi`); None
+    where it cannot be told (another system, an X desktop that sets none)."""
     if not IS_WINDOWS:
-        return None
+        return screen_dpi()
     try:
         import ctypes
         from ctypes import wintypes

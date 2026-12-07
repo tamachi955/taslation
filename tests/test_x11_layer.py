@@ -154,6 +154,14 @@ def test_the_windows_over_the_viewer_that_meet_its_page(monkeypatch):
     assert hwnds == [11, 13] and asked == [(5, frozenset({7, 8}))]
 
 
+def test_the_viewer_s_dpi_is_the_desktop_s_for_the_whole_screen(monkeypatch):
+    dpi = {"now": 144}
+    monkeypatch.setattr(desktop, "screen_dpi", lambda: dpi["now"])
+    assert layer.viewer_dpi(5) == 144 and layer.viewer_dpi(0) == st.BASE_DPI  # (no window: as on Windows)
+    dpi["now"] = None  # (the desktop sets none: what the programs draw at then)
+    assert layer.viewer_dpi(5) == st.BASE_DPI
+
+
 def test_windows_own_drawing_of_the_panes_and_the_lettering_is_as_it_was(monkeypatch):
     """(Windows' class: the system's part of the drawing moved to methods of their own, `SEAMS`, unchanged.)"""
     done = []

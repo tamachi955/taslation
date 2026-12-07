@@ -36,6 +36,9 @@ around it, a Tk widget's own (``winfo_id``) - answers for the top-level window i
   redirected (`xlib.Connection.redirect`); without Composite, the window's own XGetImage while nothing lies over it.
 * The monitors: RandR's (1.5), else the whole screen; a window's is the one that holds most of it, else the nearest.
   The work area is the monitor's part of `_NET_WORKAREA` of the current desktop.
+* The DPI: one for the whole screen, every monitor alike, as the desktop's settings set it for the programs' text
+  and drawing - the X resource ``Xft.dpi`` in the root window's RESOURCE_MANAGER (`screen_dpi`: 96 at 100 %, 192 at
+  200 %), which the browsers and the toolkits draw by; none where the desktop sets none (they draw at 96 then).
 * The foreground: `_NET_ACTIVE_WINDOW`; given to a window by asking the window manager for it as a pager does
   (`_NET_ACTIVE_WINDOW`, source 2: a request the person made), no key pressed.
 
@@ -63,8 +66,9 @@ PROVIDES = (
     "list_windows", "match_windows", "find_window", "window_exists", "window_title", "window_class", "window_pid",
     "program_name", "window_shown", "window_minimised", "window_maximised", "is_fullscreen", "window_rect",
     "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
-    "capture_screen_rect", "monitor_rect", "work_area", "foreground_window", "window_at_pointer", "foreground_owner",
-    "fronted", "give_foreground", "windows_over", "behind_others", "fully_covered", "covered_by_opaque",
+    "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
+    "foreground_owner", "fronted", "give_foreground", "windows_over", "behind_others", "fully_covered",
+    "covered_by_opaque",
 )
 
 # window types that are no program's window to read in (EWMH's _NET_WM_WINDOW_TYPE_...): Windows' tool windows and
@@ -78,6 +82,9 @@ REDIRECTED_KEPT = 4  # windows kept redirected for their pixels (`xlib.Connectio
 ACTIVATE_WAIT_S = 0.2  # how long `give_foreground` waits for the window manager to give the window the foreground
 ACTIVATE_STEP_S = 0.01
 SOURCE_PAGER = 2  # _NET_ACTIVE_WINDOW's source indication: a pager's, a request the person made
+XFT_DPI = "Xft.dpi"  # the X resource of the DPI the desktop's settings give the programs' text and drawing
+DPI_BOUNDS = (48, 480)  # an Xft.dpi outside these (half and five times 96) is taken for no setting at all
+DPI_KEPT_S = 1.0  # `screen_dpi` reads the root's resources again once its last answer is this old
 
 
 def __getattr__(name: str) -> Any:
@@ -137,6 +144,23 @@ def best_monitor(rect: Rect, monitors: Sequence[Rect]) -> Rect | None:
         return dx * dx + dy * dy
 
     return min(monitors, key=gap, default=None)
+
+
+def xft_dpi(resources: str | None) -> int | None:
+    """The DPI the X resources *resources* set (the root window's RESOURCE_MANAGER, one "name:<tab>value" a line, as
+    ``xrdb -query`` lists them): ``Xft.dpi``'s value to whole dots - GNOME at 200 % sets 192, KDE at 125 % 120 -;
+    None where it is not set, or is no number within `DPI_BOUNDS`. A resource's name is matched whole: "Xft.dpi"
+    alone, never a pattern of the X resources' own ("*dpi"), which no desktop sets for this."""
+    for line in (resources or "").splitlines():
+        name, colon, value = line.partition(":")
+        if not colon or name.strip() != XFT_DPI:
+            continue
+        try:
+            dpi = round(float(value.strip()))
+        except (OverflowError, ValueError):  # (also "nan": its round is a ValueError)
+            return None
+        return dpi if DPI_BOUNDS[0] <= dpi <= DPI_BOUNDS[1] else None
+    return None
 
 
 def listed(kinds: Sequence[str], states: Sequence[str], desktop: int | None, current: int | None) -> bool:
@@ -678,6 +702,30 @@ def work_area(hwnd: int) -> Rect | None:
             return monitor
         ax, ay, aw, ah = areas[4 * desktop:4 * desktop + 4]
         return intersection(monitor, (ax, ay, ax + aw, ay + ah)) or monitor
+
+
+_dpi_kept: tuple[float, int | None] = (float("-inf"), None)  # (when `screen_dpi` read it, what it found)
+
+
+def screen_dpi() -> int | None:
+    """The DPI the desktop's settings give the programs' text and drawing, the same on every monitor (`xft_dpi` of the
+    root window's RESOURCE_MANAGER: what the browsers and the toolkits scale their drawing by); None where no X server
+    is reached or the desktop sets none - a program draws at 96 then, Tk at what the screen's size in millimetres
+    says. Read again once its last answer is `DPI_KEPT_S` old: each look of the see-through window asks for it (the
+    viewer's DPI), and the desktop's setting changes seldom; a change shows within that time."""
+    global _dpi_kept
+    now = time.monotonic()
+    when, dpi = _dpi_kept
+    if now - when < DPI_KEPT_S:
+        return dpi
+    c = _reachable()
+    if c is None:
+        dpi = None
+    else:
+        with c.use():
+            dpi = xft_dpi(c.text(c.root, "RESOURCE_MANAGER"))
+    _dpi_kept = (now, dpi)
+    return dpi
 
 
 def is_fullscreen(hwnd: int) -> bool:

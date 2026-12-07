@@ -8,6 +8,7 @@ foreground's requests of the tests' own windows: no key, no click."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import select
@@ -52,6 +53,40 @@ def test_a_window_s_monitor_is_the_one_holding_most_of_it_else_the_nearest():
     assert desktop.best_monitor((0, 0, 10, 10), []) is None
     assert desktop.intersection((0, 0, 10, 10), (5, 5, 20, 20)) == (5, 5, 10, 10)
     assert desktop.intersection((0, 0, 10, 10), (10, 0, 20, 10)) is None
+
+
+def test_the_desktop_s_dpi_from_its_x_resources():
+    assert desktop.xft_dpi("Xft.antialias:\t1\nXft.dpi:\t192\nXft.hinting:\t1\n") == 192  # (GNOME at 200 %)
+    assert desktop.xft_dpi("Xft.dpi: 120.4") == 120 and desktop.xft_dpi("  Xft.dpi :\t144\n") == 144
+    for none in (None, "", "Xft.antialias:\t1", "*dpi:\t144", "Xft.dpi:", "Xft.dpi:\tlarge", "Xft.dpi:\tnan",
+                 "Xft.dpi:\tinf", "Xft.dpi:\t20", "Xft.dpi:\t960"):
+        assert desktop.xft_dpi(none) is None, none
+
+
+def test_the_desktop_s_dpi_is_read_again_once_its_answer_is_a_second_old(monkeypatch):
+    reads, now = [], [100.0]
+
+    class Connection:
+        root = 7
+
+        def use(self):
+            return contextlib.nullcontext(self)
+
+        def text(self, window, name):
+            reads.append((window, name))
+            return "Xft.dpi:\t144\n"
+
+    monkeypatch.setattr(desktop, "_reachable", Connection)
+    monkeypatch.setattr(desktop, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(desktop, "_dpi_kept", (float("-inf"), None))
+    assert desktop.screen_dpi() == 144 and reads == [(7, "RESOURCE_MANAGER")]
+    now[0] += desktop.DPI_KEPT_S / 2
+    assert desktop.screen_dpi() == 144 and len(reads) == 1  # (each look asks: the root's resources read once a second)
+    now[0] += desktop.DPI_KEPT_S
+    assert desktop.screen_dpi() == 144 and len(reads) == 2
+    monkeypatch.setattr(desktop, "_reachable", lambda: None)  # (the X server gone)
+    now[0] += desktop.DPI_KEPT_S
+    assert desktop.screen_dpi() is None
 
 
 def test_the_list_leaves_out_what_windows_leaves_out():
@@ -100,6 +135,8 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
     assert desktop.windows_over(1) == [] and not desktop.behind_others(1) and not desktop.fully_covered(1)
     assert not desktop.covered_by_opaque(1) and desktop.foreground_owner(5, 5) == "other"
     assert desktop.front_facts(5) == (0, ())
+    monkeypatch.setattr(desktop, "_dpi_kept", (float("-inf"), None))
+    assert desktop.screen_dpi() is None
     assert desktop.fronted(5).pid == 0 and desktop.match_windows("") == []
     frame = stream.Frame(np.zeros((2, 2, 4), np.uint8), 1)
     assert desktop.captured_frame(1) is None and desktop.frame_image(1, frame) is None
@@ -355,6 +392,30 @@ def test_the_foreground_given_and_told(hidden_root, standin):
     assert desktop.give_foreground(w.hwnd, wait=False)  # (asked, not waited for: a press goes on, the manager decides)
     assert _until(lambda: desktop.foreground_window() == w.hwnd)
     assert w.hwnd in desktop.front_facts(w.hwnd)[1] and desktop.front_facts(w.hwnd)[0] == standin.pid
+
+
+@needs_x
+def test_the_desktop_s_dpi_as_its_settings_put_it_on_the_root(monkeypatch):
+    """The desktop's setting as `xrdb` puts it (the root window's RESOURCE_MANAGER), set on the job's own X server
+    and put back as it was."""
+    c = xlib.shared()
+    with c.use():
+        before = c.prop(c.root, "RESOURCE_MANAGER")
+    try:
+        for resources, dpi in ((b"Xft.antialias:\t1\nXft.dpi:\t144\n", 144), (b"Xft.antialias:\t1\n", None)):
+            with c.use():
+                c.set_prop(c.root, "RESOURCE_MANAGER", xlib.XA_STRING, resources)
+            monkeypatch.setattr(desktop, "_dpi_kept", (float("-inf"), None))
+            assert desktop.screen_dpi() == dpi
+            from taslation import capture
+            from taslation.capture.x11 import layer
+
+            assert capture.screen_dpi is desktop.screen_dpi and layer.viewer_dpi(5) == (dpi or 96)
+    finally:
+        with c.use():
+            c.set_prop(c.root, "RESOURCE_MANAGER", xlib.XA_STRING, before[2] if before else b"")
+            c.x11.XFlush(c.dpy)
+        monkeypatch.setattr(desktop, "_dpi_kept", (float("-inf"), None))
 
 
 @needs_x

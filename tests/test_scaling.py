@@ -100,6 +100,51 @@ def test_the_check_waits_for_the_moves_to_stop(scaled_root, monkeypatch):
     child.destroy()
 
 
+def test_on_x11_tk_s_fonts_sized_in_pixels_get_points_once_and_follow_the_scaling(scaled_root):
+    """(X11's Tk sizes its own fonts in pixels - TkDefaultFont at -12 -, which keep their pixels at any scaling.) A
+    font of the test's own stands for them: given the points it has at the start's DPI, once, and only on X11."""
+    apply_scale(scaled_root, 1.0)  # (the start's scaling; on X11 Tk's own fonts are in points from here)
+    done = str(scaled_root.tk.call("info", "exists", scaling.POINTS_VAR)) == "1"
+    scaled_root.tk.call("unset", "-nocomplain", scaling.POINTS_VAR)
+    pixels = tkfont.Font(root=scaled_root, name="taslation_test_pixels", size=-12)
+    points = tkfont.Font(root=scaled_root, name="taslation_test_points", size=11)
+    names = [str(pixels), str(points)]
+    try:
+        assert scaling.fonts_in_points(scaled_root, "win32", names) == 0
+        assert scaling.fonts_in_points(scaled_root, "aqua", names) == 0
+        assert int(pixels.cget("size")) == -12
+        wide = pixels.measure("0" * 20)
+        assert scaling.fonts_in_points(scaled_root, "x11", names) == 1
+        base = scaling.base_dpi(scaled_root)
+        assert int(pixels.cget("size")) == round(12 * 72 / base) and int(points.cget("size")) == 11
+        assert pixels.measure("0" * 20) == pytest.approx(wide, rel=0.15)  # (it looks as it did ...)
+        assert scaling.fonts_in_points(scaled_root, "x11", names) == 0  # (once for the interpreter)
+        apply_scale(scaled_root, 2.0)
+        assert pixels.measure("0" * 20) == pytest.approx(2 * wide, rel=0.2)  # (... and follows the scaling)
+    finally:
+        scaled_root.tk.call("unset", "-nocomplain", scaling.POINTS_VAR)
+        if done:  # (as it was: the shared root's fonts are not given points twice)
+            scaled_root.tk.call("set", scaling.POINTS_VAR, 1)
+        for font in (pixels, points):
+            scaled_root.tk.call("font", "delete", str(font))
+
+
+def test_off_windows_the_dpi_is_the_desktop_s_for_the_whole_screen(monkeypatch):
+    from taslation import capture
+    from taslation.ui import layout
+
+    monkeypatch.setattr(capture, "screen_dpi", lambda: 192)
+    monkeypatch.setattr(layout, "screen_dpi", lambda: 192)
+    monkeypatch.setattr(scaling.sys, "platform", "linux")
+    assert scaling.screen_dpi() == 192 and scaling.window_dpi(None) == 192
+    monkeypatch.setattr(layout, "IS_WINDOWS", False)
+    assert layout.dpi_at() == 192 and layout.dpi_at(5, 5) == 192
+    monkeypatch.setattr(capture, "screen_dpi", lambda: None)
+    assert scaling.window_dpi(None) is None  # (the desktop sets none: Tk's own measure, `base_dpi`)
+    monkeypatch.setattr(scaling.sys, "platform", "win32")
+    assert scaling.screen_dpi() is None  # (Windows: each monitor its own)
+
+
 def test_the_setting_has_bounds():
     assert Settings().ui_scale == 1.0
     Settings(ui_scale=2.0).validate()

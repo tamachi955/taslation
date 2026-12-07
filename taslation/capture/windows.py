@@ -495,6 +495,13 @@ def enable_dpi_awareness() -> None:
         pass
 
 
+def screen_dpi() -> int | None:
+    """The one DPI of the whole screen, on a system that has one for all its monitors (X11's: the desktop's
+    ``Xft.dpi``, `capture.x11.desktop.screen_dpi`); None on Windows, where each monitor has its own - the window's
+    (`ui.scaling.window_dpi`), the viewer's (`seethrough.viewer_dpi`), a point's (`ui.layout.dpi_at`)."""
+    return None
+
+
 def _window_text(hwnd: int) -> str:
     n = user32.GetWindowTextLengthW(hwnd)
     if n <= 0:
