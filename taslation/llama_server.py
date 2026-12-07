@@ -60,7 +60,11 @@ among them) taken out, and ``GGML_BACKEND_PATH`` taken out as well - then set, f
 it are found so): measured on 2026-12-01, the backend in a subfolder is found that way, and without it the server
 prints "no usable GPU found" and runs on the processor without another word (`GPU_MISSING_TEXT`: `gpu_missing` and
 `Engine.setup` say so; a launch on the processor never gets the variable). A backend beside the program is found by
-llama.cpp itself and gets no variable (it would be loaded twice). The working folder is the program's own. Then the
+llama.cpp itself and gets no variable (it would be loaded twice). On Linux and the BSDs the program's folder comes
+first on ``LD_LIBRARY_PATH``, what was there after it (`library_path`): the build's shared libraries lie beside the
+program, and a build whose run path names its own folder ($ORIGIN) finds them there all the same - the variable
+names the very same folder -, while one whose run path does not finds them only so; Windows looks in the program's
+folder by itself, and on macOS the loader's variables are left alone. The working folder is the program's own. Then the
 one variable of llama.cpp's that is passed: ``LLAMA_API_KEY`` (`API_KEY_ENV`, the environment's spelling of
 ``--api-key`` in llama-server's documentation), a random key made anew at each start (`Engine.api_key`), so that the
 server answers no request without it - a page in the reader's browser, or another program on the computer, could
@@ -162,6 +166,7 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import re
 import secrets
 import socket
@@ -230,6 +235,7 @@ CACHE_RAM_OFF = 0  # MiB of RAM for earlier prompts without the full window (wit
 CACHE_RAM_WITH_WINDOW = 256  # took 1.5 to 2 GB, for no speed); with it a saved prompt is the cache alone, tens of MB
 SCRUBBED_PREFIXES = ("LLAMA_", "OLLAMA_", "HF_", "HUGGING")  # variables never passed on (`child_env`)
 BACKEND_VAR = "GGML_BACKEND_PATH"  # ggml's own variable for a backend outside the program's folder
+LIBRARY_PATH_VAR = "LD_LIBRARY_PATH"  # the dynamic loader's folders on Linux and the BSDs (`library_path`)
 
 
 def exe_name(system: str | None = None) -> str:
@@ -607,14 +613,18 @@ def _scrubbed(name: str) -> bool:
 
 
 def child_env(exe: Path | str, gpu: bool, base: Mapping[str, str] | None = None,
-              backend: Path | str | None = None) -> dict[str, str]:
+              backend: Path | str | None = None, platform: str | None = None) -> dict[str, str]:
     """The environment of a server of the program *exe* (the module's docstring): *base* (this process's when None)
     without the variables of llama.cpp, Ollama and Hugging Face (`SCRUBBED_PREFIXES`) and without
-    ``GGML_BACKEND_PATH``; on the GPU (*gpu*) with a CUDA backend (*backend*, else `find_backend`'s) in a subfolder,
-    ``GGML_BACKEND_PATH`` naming it and its folder first on ``PATH`` (the Vulkan build, its backend beside the program,
-    gets nothing: `engine_kind`). Always a whole environment of its own."""
+    ``GGML_BACKEND_PATH``; on Linux and the BSDs (*platform*, ``sys.platform`` when None) the program's folder first
+    on ``LD_LIBRARY_PATH`` (`library_path`); on the GPU (*gpu*) with a CUDA backend (*backend*, else
+    `find_backend`'s) in a subfolder, ``GGML_BACKEND_PATH`` naming it and its folder first on ``PATH`` (the Vulkan
+    build, its backend beside the program, gets nothing: `engine_kind`). Always a whole environment of its own."""
     source = dict(os.environ if base is None else base)
     env = {name: value for name, value in source.items() if not _scrubbed(name)}
+    folders = library_path(exe, env.get(LIBRARY_PATH_VAR), platform)
+    if folders is not None:
+        env[LIBRARY_PATH_VAR] = folders
     if not gpu:
         return env
     dll = Path(backend) if backend is not None else find_backend(exe)
@@ -625,6 +635,25 @@ def child_env(exe: Path | str, gpu: bool, base: Mapping[str, str] | None = None,
     rest = env.get(key, "")
     env[key] = str(dll.parent) + (os.pathsep + rest if rest else "")
     return env
+
+
+def library_path(exe: Path | str, before: str | None, platform: str | None = None) -> str | None:
+    """``LD_LIBRARY_PATH`` for a server of the program *exe* on Linux and the BSDs (*platform*, ``sys.platform`` when
+    None): its own folder first, then the folders the variable named before (*before*, kept as it was). The shared
+    libraries of llama.cpp's builds for them (libllama, libggml, libggml-base, libmtmd) lie beside the program; a
+    build that names its own folder in its run path ($ORIGIN) finds them there all the same - the variable names the
+    very same folder -, one that names none finds them only so. None elsewhere - Windows looks in the program's folder
+    first by itself, and on macOS the dynamic loader's variables are left alone (the builds name their folder with
+    @loader_path; DYLD_LIBRARY_PATH, which the system strips for its own programs, would be searched before the
+    system's libraries for every one of them) - and for a folder whose name holds a colon, which the variable cannot
+    name (the run path, if any, is then the way)."""
+    name = sys.platform if platform is None else platform
+    if osys.family(name) != osys.LINUX and "bsd" not in name:
+        return None
+    folder = posixpath.dirname(posixpath.abspath(os.fspath(exe)))  # (os.path there; a test names one elsewhere)
+    if not folder or ":" in folder:
+        return None
+    return folder + (":" + before if before else "")  # (an empty variable adds nothing: an empty entry is "here")
 
 
 def _same_folder(a: Path, b: Path) -> bool:

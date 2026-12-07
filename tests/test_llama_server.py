@@ -341,13 +341,33 @@ def test_the_child_s_environment_is_scrubbed_and_names_the_backend_in_a_subfolde
             "OLLAMA_HOST": "0.0.0.0", "OLLAMA_NO_CLOUD": "1", "HF_TOKEN": "t", "HF_HUB_OFFLINE": "1",
             "HUGGINGFACE_HUB_CACHE": "h", "HUGGING_FACE_HUB_TOKEN": "t", "ggml_backend_path": "C:/old/ggml-cuda.dll",
             "Path": r"C:\Windows", "SYSTEMROOT": r"C:\Windows", "CUDA_PATH": r"C:\CUDA"}
-    env = child_env(exe, True, base, backend=dll)
+    env = child_env(exe, True, base, backend=dll, platform="win32")
     assert env == {"Path": str(dll.parent) + os.pathsep + r"C:\Windows", "SYSTEMROOT": r"C:\Windows",
                    "CUDA_PATH": r"C:\CUDA", "GGML_BACKEND_PATH": str(dll)}
-    assert child_env(exe, False, base, backend=dll) == {"Path": r"C:\Windows", "SYSTEMROOT": r"C:\Windows",
-                                                       "CUDA_PATH": r"C:\CUDA"}  # (the processor: no backend)
-    beside = child_env(exe, True, base, backend=exe.parent / ls.BACKEND_DLL)
+    assert child_env(exe, False, base, backend=dll, platform="win32") == {
+        "Path": r"C:\Windows", "SYSTEMROOT": r"C:\Windows", "CUDA_PATH": r"C:\CUDA"}  # (the processor: no backend)
+    beside = child_env(exe, True, base, backend=exe.parent / ls.BACKEND_DLL, platform="win32")
     assert "GGML_BACKEND_PATH" not in beside and beside["Path"] == r"C:\Windows"  # (found by llama.cpp itself)
+
+
+def test_on_linux_and_the_bsds_the_server_s_folder_comes_first_for_its_libraries():
+    """The libraries of llama.cpp's builds for Linux lie beside the program: its folder first on LD_LIBRARY_PATH (the
+    run path, where a build has one, names the very same folder), what was there kept after it. Windows and macOS get
+    no such variable, and a folder the variable cannot name (a colon in it) is left to the run path."""
+    exe = "/home/reader/.local/share/taslation/engine/llama-server"
+    base = {"PATH": "/usr/bin", "LLAMA_ARG_CACHE_RAM": "1"}
+    for platform in ("linux", "freebsd14", "openbsd7"):
+        env = child_env(exe, False, base, platform=platform)
+        assert env == {"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/home/reader/.local/share/taslation/engine"}, platform
+    kept = child_env(exe, False, {"LD_LIBRARY_PATH": "/opt/cuda/lib64:/opt/x"}, platform="linux")
+    assert kept == {"LD_LIBRARY_PATH": "/home/reader/.local/share/taslation/engine:/opt/cuda/lib64:/opt/x"}
+    assert child_env(exe, False, {"LD_LIBRARY_PATH": ""}, platform="linux")["LD_LIBRARY_PATH"] == (
+        "/home/reader/.local/share/taslation/engine")  # (no empty entry added: that one would be the working folder)
+    for platform in ("win32", "darwin"):
+        assert child_env(exe, False, base, platform=platform) == {"PATH": "/usr/bin"}, platform
+    assert ls.library_path("/srv/a:b/llama-server", None, "linux") is None
+    assert ls.library_path("/srv/engine/llama-server", "/x", "linux") == "/srv/engine:/x"
+    assert ls.library_path("/srv/engine/llama-server", None, "darwin") is None
 
 
 def test_the_child_s_environment_is_this_process_s_without_the_variables(monkeypatch, tmp_path):

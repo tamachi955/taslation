@@ -76,8 +76,9 @@ def test_the_kind_of_a_program_is_read_from_its_files(tmp_path):
 def test_the_vulkan_build_s_environment_names_no_backend(tmp_path):
     exe = _program(tmp_path / "engine", "vulkan")
     base = {"Path": r"C:\Windows", "GGML_BACKEND_PATH": "C:/old/ggml-cuda.dll", "LLAMA_ARG_CACHE_RAM": "1"}
-    assert llama_server.child_env(exe, True, base) == {"Path": r"C:\Windows"}  # (the GPU: nothing set)
-    assert llama_server.child_env(exe, False, base) == {"Path": r"C:\Windows"}
+    windows = {"platform": "win32"}  # (the Windows build's: no loader's folders, `llama_server.library_path`)
+    assert llama_server.child_env(exe, True, base, **windows) == {"Path": r"C:\Windows"}  # (the GPU: nothing set)
+    assert llama_server.child_env(exe, False, base, **windows) == {"Path": r"C:\Windows"}
 
 
 def test_the_vulkan_build_s_kv_cache_is_q8_0_on_the_gpu_whatever_the_card(tmp_path, monkeypatch):
