@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import bisect
 import ctypes
+import hashlib
 import os
 import statistics
 import sys
@@ -92,6 +93,21 @@ WAKE_PART = 0.2  # (with *edit*) the tool's other program's window lies over the
 ADD_BOX, ADD_CLEAR = (90, 50), 14
 WM_RBUTTONDOWN, WM_RBUTTONUP, WM_HOTKEY, VK_INSERT = 0x0204, 0x0205, 0x0312, 0x2D
 WM_KEYDOWN, WM_KEYUP, WM_CHAR, VK_RETURN = 0x0100, 0x0101, 0x0102, 0x0D  # (posted to the place entry's own window)
+# The lettering as the see-through window drew it (`draws`, `lettering_gaps`): a place of a patch on show is still
+# lettered at a later picture of the same screen while that picture's patches cover so much of its box
+GAP_MEETS = 0.5
+GAP_SWAP_S = 5.0  # ... a place taken off at most so long after a swap of the inpainting after the page is the swap's
+GAP_HOVER_S = 0.3  # ... or so long about the see-through window's note of the patch under the pointer left out
+GAPS_LISTED = 20
+# (*swaps*: --see-swaps) the screen about each swap of the inpainting after the page (`ui.refine.shown`): copied every
+# SWAP_COPY_EVERY_S for SWAP_COPY_S after it, round the regions it filled and the patches there with SWAP_MARGIN px;
+# a copy shows the region lettered where the old or the new patches there are on it on SWAP_SHOWN of their pixels
+SWAP_COPY_S = 1.5
+SWAP_COPY_EVERY_S = 0.033
+SWAP_MARGIN = 24
+SWAP_SHOWN = 0.9
+SWAP_INK = 60  # a patch's pixel darker than this in every channel is of its letters' core (the same on any ground)
+SWAPS_PICTURED = 4  # the swaps whose copies before and after are written into the scratch folder (sample pages)
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -199,6 +215,273 @@ def visible_share(copy: np.ndarray, patch: Any, dx: int = 0, dy: int = 0, step: 
         if int(alpha.sum()) < 10:
             return None
     return float(same[alpha].mean())
+
+
+def _meet(a: Any, b: Any) -> int:
+    """The pixels boxes *a* and *b* (left, top, right, bottom) share."""
+    return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def covered_by(box: Any, boxes: Iterable[Any], least: float = GAP_MEETS) -> bool:
+    """Whether the patch boxes *boxes* cover *least* of *box* (their overlaps with it summed: a picture's patches do
+    not overlap)."""
+    area = max(1, (box[2] - box[0]) * (box[3] - box[1]))
+    return sum(_meet(box, b) for b in boxes) >= least * area
+
+
+def lettering_gaps(draws: list[dict[str, Any]], screen_of: Callable[[Any], Any], changes: list[dict[str, Any]],
+                   swaps: Iterable[dict[str, Any]] = (), hovers: Iterable[float] = (),
+                   switched_off: Iterable[tuple[float, float]] = (), end_t: float | None = None,
+                   meets: float = GAP_MEETS) -> list[dict[str, Any]]:
+    """Each time the see-through window took a region's lettering off a screen and put it back while the stand-in
+    still showed that screen (the Japanese of the page there meanwhile), from the window's own pictures *draws*
+    (`SeeWatch.draws`: each change of what it laid on the screen - its set's serial, key, whether it is a page
+    finished, the boxes of its patches on show -, or a hide): a patch place on show at one picture, not covered
+    (*meets*, `covered_by`) at the next of the same screen or at a hide, and covered again at a later picture of that
+    screen. *screen_of* gives a set's key the stand-in's screen it was read from; *changes* are the stand-in's changes
+    of screen (`report`: each from its first change on the screen, with the screen it went to): a place taken off at a
+    change (the stand-in showing another screen then) or put back after the stand-in had shown another one is no gap.
+    A place not put back before the stand-in left the screen (or *end_t*) is one too, "not back" (its ms up to then).
+    The window's close at the run's end (a hide "closed") ends its pictures: nothing it takes off is a gap.
+
+    Each gap: when (epoch ms), how long, the screen, the box, the pictures before and after (serial, key, finished) and
+    its cause - the lettering switched off (*switched_off*: the tool's own click, `_click_lettering`), the patch under
+    the pointer (*hovers*: the window's notes of one left out; the tool's pointer, `_hover_measure`), a hide (and its
+    why), a swap of the inpainting after the page (*swaps*: `ui.refine.shown` of the set's key that changed its
+    picture; the swap's set is the first other set of that key drawn after it, within GAP_SWAP_S), drafts over the
+    page finished (a page read again on the same frame), a region the drafts took off while
+    filling in (a line taken back), the page finished without a region the drafts had, another frame of the screen
+    read (its drafts, or its page finished), a finished page replaced by another."""
+    turns = sorted((float(c["t"]), tuple(c["to"]) if c.get("to") is not None else None) for c in changes)
+    closed = next((d["t"] for d in draws if d.get("why") == "closed"), None)
+    if closed is not None:  # (the window closed at the run's end: no picture of it after, nothing taken off by it)
+        draws = [d for d in draws if d["t"] < closed]
+        end_t = closed if end_t is None else min(end_t, closed)
+
+    def standin_at(t: float) -> Any:
+        got: Any = "unknown"
+        for when, to in turns:
+            if when > t:
+                break
+            got = to
+        return got
+
+    def left_between(screen: Any, a: float, b: float) -> bool:
+        return any(a < when <= b and to != screen for when, to in turns)
+
+    def next_turn(t: float) -> float | None:
+        return next((when for when, _to in turns if when > t), None)
+
+    # each swap's own set: the first set of its key drawn after it, another than the one on show as it came
+    swap_sets: set[Any] = set()
+    for s in swaps:
+        if not s.get("swapped"):
+            continue
+        mine = [d for d in draws if d.get("key") == s["key"]]
+        then = next((d["serial"] for d in reversed(mine) if d["t"] <= s["t"]), None)
+        after = next((d for d in mine if d["t"] > s["t"] and d["serial"] != then), None)
+        if after is not None and after["t"] - s["t"] <= GAP_SWAP_S * 1000:
+            swap_sets.add(after["serial"])
+    hovers, switched_off = list(hovers), list(switched_off)
+
+    def cause(gap: dict[str, Any]) -> str:
+        t, (sb, kb, fb), after = gap["t"], gap["before"], gap["after"]
+        if any(a <= t <= b for a, b in switched_off):
+            return "lettering switched off"
+        if any(abs(t - h) <= GAP_HOVER_S * 1000 for h in hovers):
+            return "patch under the pointer"
+        if after[0] is None:
+            return f"hide ({after[3]})"
+        sa, ka, fa = after[:3]
+        if ka == kb:
+            if sa in swap_sets:
+                return "swap of the inpainting"
+            if fb and not fa:
+                return "drafts over the page finished (read again)"
+            if not fb and not fa:
+                return "drafts: a region taken off while filling in"
+            if not fb and fa:
+                return "page finished without a region of the drafts"
+            return "a finished page replaced by another"
+        return "another frame read: its page finished" if fa else "another frame read: its drafts"
+
+    out: list[dict[str, Any]] = []
+    open_: list[dict[str, Any]] = []
+    prev: dict[str, Any] | None = None
+    for d in draws:
+        screen = screen_of(d["key"]) if d.get("key") is not None else None
+        screen = tuple(screen) if isinstance(screen, list) else screen
+        boxes = [tuple(b) for b in d.get("boxes") or ()]
+        for g in list(open_):
+            if screen == g["screen"] and covered_by(g["box"], boxes, meets):
+                open_.remove(g)
+                if not left_between(g["screen"], g["t"], d["t"]):
+                    g["ms"] = round(d["t"] - g["t"])
+                    out.append(g)
+        if prev is not None and prev["screen"] is not None and (screen is None or screen == prev["screen"]) \
+                and standin_at(d["t"]) in (prev["screen"], "unknown"):
+            for box in prev["boxes"]:
+                if covered_by(box, boxes, meets) or any(g["screen"] == prev["screen"] and g["box"] == box
+                                                        for g in open_):
+                    continue
+                open_.append({"t": d["t"], "screen": prev["screen"], "box": box,
+                              "before": (prev.get("serial"), prev.get("key"), bool(prev.get("final"))),
+                              "after": (d.get("serial"), d.get("key"), bool(d.get("final")), d.get("why"))})
+        prev = {**d, "screen": screen, "boxes": boxes}
+    for g in open_:  # (not put back while the stand-in showed the screen)
+        until = min((u for u in (next_turn(g["t"]), end_t) if u is not None), default=None)
+        g["ms"] = None if until is None else round(until - g["t"])
+        g["not_back"] = True
+        out.append(g)
+    for g in out:
+        g["cause"] = cause(g)
+    return sorted(out, key=lambda g: g["t"])
+
+
+def fill_state(region: Any) -> str | None:
+    """A region's inpainting after the page (`TextRegion.inpainted`): `artwork.LATER` (owed), `artwork.DROPPED`
+    (given up), "filled" - filled by the model in the pass: `artwork.FILLED` on a page lettered from the session's
+    erases, the fill's own record (a tuple) on the step's page that filled it -, None for none of these."""
+    from taslation.render.artwork import DROPPED, FILLED, LATER
+
+    state = getattr(region, "inpainted", None)
+    if isinstance(state, tuple) or (isinstance(state, str) and state == FILLED):
+        return "filled"
+    if isinstance(state, str) and state in (LATER, DROPPED):
+        return state
+    return None
+
+
+def lettering_differs(shown: Any, page: Any, names: Iterable[str]) -> dict[str, Any]:
+    """What makes the regions of a step's *page* lettered otherwise than those of the page *shown* (`ui.refine`'s
+    `same_lettering` false, compared by *names*, its LETTERING): the counts of regions on each, and for each name the
+    regions (index) whose value differs - numbers as they are (a box, a size), a status as it is, a text by its length
+    only, any other value as its type (never a text)."""
+    shown, page = list(shown), list(page)
+    out: dict[str, Any] = {"regions": [len(shown), len(page)], "names": {}}
+
+    def told(v: Any, name: str) -> Any:
+        if v is None or isinstance(v, (bool, int, float)):
+            return v
+        if isinstance(v, str):
+            return v if name == "status" else f"str[{len(v)}]"
+        if isinstance(v, (tuple, list)) and all(isinstance(x, (bool, int, float)) for x in v):
+            return [x for x in v]
+        return type(v).__name__
+
+    for k, (a, b) in enumerate(zip(shown, page)):
+        for name in names:
+            x, y = getattr(a, name, None), getattr(b, name, None)
+            try:
+                same = (x is None) == (y is None) and bool(x == y)
+            except Exception:  # noqa: BLE001 - (arrays and the like): compared as their repr, as `same_lettering` does
+                same = repr(x) == repr(y)
+            if not same:
+                out["names"].setdefault(name, []).append([k, told(x, name), told(y, name)])
+    return out
+
+
+def gaps_summary(gaps: list[dict[str, Any]], t0: float = 0.0) -> dict[str, Any]:
+    """`lettering_gaps` told by cause - how many, and for how long the region's Japanese showed (median, max ms), how
+    many were not put back while the screen was on show - and the first GAPS_LISTED of them, ms from *t0*."""
+    by: dict[str, dict[str, Any]] = {}
+    for g in gaps:
+        row = by.setdefault(g["cause"], {"n": 0, "ms": [], "not_back": 0})
+        row["n"] += 1
+        if g.get("not_back"):
+            row["not_back"] += 1
+        elif g.get("ms") is not None:
+            row["ms"].append(g["ms"])
+    for row in by.values():
+        ms = sorted(row.pop("ms"))
+        row["median_ms"] = round(statistics.median(ms)) if ms else None
+        row["max_ms"] = max(ms) if ms else None
+    return {"gaps": len(gaps), "by_cause": by,
+            "listed": [{"t": round(g["t"] - t0), "ms": g.get("ms"), "screen": g["screen"], "box": list(g["box"]),
+                        "cause": g["cause"], "not_back": bool(g.get("not_back")),
+                        "before": [g["before"][0], bool(g["before"][2])],
+                        "after": [g["after"][0], bool(g["after"][2]), g["after"][3]]} for g in gaps[:GAPS_LISTED]]}
+
+
+def layer_of(patches: Iterable[Any], box: Any) -> np.ndarray:
+    """The patches *patches* laid on a transparent picture of the box *box* (frame pixels), as the see-through window
+    lays them (`seethrough.compose`): premultiplied BGRA, (h, w, 4)."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    out = np.zeros((max(0, y1 - y0), max(0, x1 - x0), 4), np.uint8)
+    for p in patches:
+        left, top, right, bottom = p.box
+        a, b, c, d = max(left, x0), max(top, y0), min(right, x1), min(bottom, y1)
+        if a >= c or b >= d:
+            continue
+        src = p.bgra[b - top:d - top, a - left:c - left]
+        dst = out[b - y0:d - y0, a - x0:c - x0]
+        opaque = src[..., 3] > 0
+        dst[opaque] = src[opaque]
+    return out
+
+
+def shown_share(copy: np.ndarray, layer: np.ndarray, step: int = 1) -> float | None:
+    """The share of *layer*'s opaque pixels (`layer_of`, the copy's box) that the screen's copy *copy* (RGB, the same
+    box) shows as they are (VISIBLE_TOL); None for too few."""
+    alpha = layer[::step, ::step, 3] > 0
+    if copy.shape[:2] != layer.shape[:2] or int(alpha.sum()) < 20:
+        return None
+    same = np.all(np.abs(copy[::step, ::step].astype(np.int16) - layer[::step, ::step, 2::-1].astype(np.int16))
+                  <= VISIBLE_TOL, axis=2)
+    return float(same[alpha].mean())
+
+
+def series_on_screen(series: dict[str, Any], changes: list[dict[str, Any]]) -> dict[str, Any]:
+    """A swap's copies (`SeeWatch._series_end`'s facts) told up to the stand-in's next change of screen after the swap
+    (*changes*, the report's): ``turned_ms`` (None: none within the copies), and the copies before it, those with the
+    lettering whole and the most Japanese among them (``on_screen``) - a copy after the turn is of another page."""
+    t0 = series.get("t")
+    rows = series.get("rows") or []
+    if t0 is None:
+        return series
+    turn = min((float(c["t"]) for c in changes if float(c["t"]) > t0), default=None)
+    turned = None if turn is None or (rows and turn - t0 > rows[-1]["ms"]) else round(turn - t0)
+    mine = [r for r in rows if turned is None or r["ms"] < turned]
+    shown = [r["japanese"] for r in mine if r.get("japanese") is not None]
+    return {**series, "turned_ms": turned,
+            "on_screen": {"copies": len(mine), "lettered": sum(1 for r in mine if r.get("lettered")),
+                          "most_japanese": max(shown, default=None)}}
+
+
+def hidden_by_both(own: np.ndarray | None, old: np.ndarray, new: np.ndarray, least: int = 20) -> np.ndarray | None:
+    """The pixels of a swap's place that the patches before (*old*) and after it (*new*, `layer_of`) both lay over and
+    that both change from the viewer's own picture *own* (RGB, the same box; VISIBLE_TOL): where the Japanese - its
+    letters, and the drawing the first fill left out - would show were the lettering off there. None with too few
+    (*least*) or no picture."""
+    if own is None or own.shape[:2] != old.shape[:2] or old.shape != new.shape:
+        return None
+    mine = own.astype(np.int16)
+
+    def changes(layer: np.ndarray) -> np.ndarray:
+        return np.any(np.abs(layer[..., 2::-1].astype(np.int16) - mine) > VISIBLE_TOL, axis=2)
+
+    out = (old[..., 3] > 0) & (new[..., 3] > 0) & changes(old) & changes(new)
+    return out if int(out.sum()) >= least else None
+
+
+def swap_lettering(old: np.ndarray, new: np.ndarray) -> dict[str, Any]:
+    """The lettering of a region before and after a swap of the inpainting after the page, from the two layers of the
+    patches round it (`layer_of`, the same box): the core of its letters (the old layer's pixels darker than SWAP_INK in
+    every channel) and the share of it the new layer has as it was (VISIBLE_TOL: the same letters in the same place,
+    on another ground), the box of that core in each, and the pixels that changed."""
+    ink_old = (old[..., 3] > 0) & (old[..., :3].max(axis=2) < SWAP_INK)
+    ink_new = (new[..., 3] > 0) & (new[..., :3].max(axis=2) < SWAP_INK)
+    same = (new[..., 3] > 0) & np.all(np.abs(new[..., :3].astype(np.int16) - old[..., :3].astype(np.int16))
+                                      <= VISIBLE_TOL, axis=2)
+
+    def box(mask: np.ndarray) -> list[int] | None:
+        ys, xs = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
+        return [int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1] if len(xs) else None
+
+    changed = np.any(old != new, axis=2)
+    return {"ink_px": int(ink_old.sum()), "ink_same": round(float(same[ink_old].mean()), 4) if ink_old.any() else None,
+            "ink_box_before": box(ink_old), "ink_box_after": box(ink_new), "changed_px": int(changed.sum()),
+            "changed_box": box(changed)}
 
 
 WH_CBT, HCBT_ACTIVATE = 5, 5
@@ -501,8 +784,19 @@ class SeeWatch:
                  viewer_pids: Callable[[], set[int]] | None = None, edit: bool = False, standin: Any = None,
                  top: int = 0, state_of: Callable[[Any], str] | None = None, add: bool = False,
                  standin_said: Callable[[], list[tuple[float, dict[str, str]]]] | None = None,
-                 tidied: Iterable[int] = ()) -> None:
+                 tidied: Iterable[int] = (), swaps: bool = False, swap_shots: Path | None = None) -> None:
         self.app, self.hwnd, self.decode = app, int(hwnd), decode
+        # the see-through window's own pictures, each change of what it laid on the screen (`_hook_draws`: when, the
+        # set, its patches' boxes on show; a hide and its why), for `lettering_gaps`; each step of the inpainting after
+        # the page as the window took it (`_hook_refine`); with *swaps* (--see-swaps) the screen copied about each swap
+        # (`_series_begin`, `_series_copy`, `_series_end`: numbers, and the copies before and after of the first
+        # SWAPS_PICTURED into the scratch folder - they show the sample pages: delete them after)
+        self.draws: list[dict[str, Any]] = []
+        self._draws_hooked = False
+        self.swaps: list[dict[str, Any]] = []
+        self.swap_copies = bool(swaps)
+        self.swap_shots = swap_shots if swaps else None
+        self._series: dict[str, Any] | None = None
         # (GitHub's runners alone) the windows the runner image left that the run minimised before its start
         # (`runner_desktop.tidied_windows`): one of them in front while still minimised is "tidied", not "other"
         # (`_front_kind`) - told in the report, no evidence taken of it (`_note_tidied`)
@@ -666,6 +960,7 @@ class SeeWatch:
             return out
 
         ui.unshown_tick = reported
+        self._hook_refine()
         # the Tk thread's own steps, each call timed (`tk_steps`): what see-through mode and the window spend there
         from taslation import panes as pn
 
@@ -690,6 +985,260 @@ class SeeWatch:
                 calls.append((time.time() * 1000, (time.perf_counter() - t) * 1000))
 
         setattr(owner, name, timed)
+
+    def _hook_draws(self, over: Any) -> None:
+        """What the see-through window lays on the screen, kept at each change (`draws`): when (epoch ms), the set shown
+        (its serial, its key, whether it is a page finished) and the boxes of its patches on show; a hide with its why.
+        The window's own record of every picture it laid (`SeeThrough._draw` and `_hide`, wrapped on its own object;
+        its thread calls them), for `lettering_gaps`."""
+        draw, hide = over._draw, over._hide
+
+        def drawn(chosen: Any, shown: Any, *a: Any, **k: Any) -> Any:
+            out = draw(chosen, shown, *a, **k)
+            try:
+                rec = {"t": time.time() * 1000, "serial": getattr(chosen, "serial", -1),
+                       "key": getattr(chosen, "key", None), "final": bool(getattr(chosen, "final", False)),
+                       "boxes": tuple(tuple(int(v) for v in chosen.patches[i].box) for i in shown)
+                       if chosen is not None else ()}
+                last = self.draws[-1] if self.draws else None
+                if last is None or any(last.get(n) != rec[n] for n in ("serial", "key", "boxes")):
+                    self.draws.append(rec)
+            except Exception:  # noqa: BLE001 - a record's fault: what shows is as it was
+                pass
+            return out
+
+        def hidden(why: Any, *a: Any, **k: Any) -> Any:
+            was = getattr(over, "_shown", None) is not None
+            out = hide(why, *a, **k)
+            if was:
+                self.draws.append({"t": time.time() * 1000, "serial": None, "key": None, "final": False, "boxes": (),
+                                   "why": str(why)})
+            return out
+
+        over._draw, over._hide = drawn, hidden
+        self._draws_hooked = True
+
+    def _hook_refine(self) -> None:
+        """Each step of the inpainting after the page as the window takes it (`ui.refine.shown`, wrapped on its module:
+        the window calls it by its module) kept in `swaps`: when, the page's frame (its set's key), how long the step
+        took, what it filled, gave up and left owed, whether the page on show took its picture (a swap), was lettered
+        otherwise (``moved``) or was on show still; with *swaps* a step that filled a region has the screen copied
+        before the window takes it, and after (`_series_begin`)."""
+        from taslation.ui import refine
+
+        shown = refine.shown
+
+        def taken(window: Any, data: dict[str, Any]) -> Any:
+            of, step, page = data.get("of"), data.get("step"), data.get("page")
+            before = getattr(of, "image", None)
+            series = None
+            if self.swap_copies and self._series is None and step is not None and page is not None \
+                    and getattr(step, "refined", 0):
+                try:
+                    series = self._series_begin(of, page)
+                except Exception as e:  # noqa: BLE001 - said by its type; the step is taken as ever
+                    series = {"error": type(e).__name__}
+            moved = getattr(window, "_refine_moved", 0)
+            differs = None
+            try:  # (what makes the step's page lettered otherwise than the page on show: names and numbers only)
+                if page is not None and of is not None and not refine.same_lettering(of.regions, page.regions):
+                    differs = lettering_differs(of.regions, page.regions, refine.LETTERING)
+            except Exception as e:  # noqa: BLE001 - said by its type
+                differs = {"error": type(e).__name__}
+            out = shown(window, data)
+            dropped = getattr(step, "dropped", 0) if step is not None else 0
+            rec = {"t": time.time() * 1000, "key": id(getattr(of, "original", None)), "ms": data.get("ms"),
+                   "stopped": step is None, "nothing": step is not None and page is None,
+                   "refined": int(getattr(step, "refined", 0) or 0) if step is not None else 0,
+                   "dropped": len(dropped) if isinstance(dropped, (list, tuple)) else int(dropped or 0),
+                   "pending": int(getattr(step, "pending", 0) or 0) if step is not None else None,
+                   "swapped": getattr(of, "image", None) is not before,
+                   "moved": getattr(window, "_refine_moved", 0) != moved,
+                   "on_show": getattr(window, "last_result", None) is of}
+            if differs is not None:
+                rec["differs"] = differs
+            self.swaps.append(rec)
+            if series is not None and "error" in series:
+                rec["series_error"] = series["error"]
+            elif series is not None and rec["swapped"]:
+                series["swap"] = len(self.swaps) - 1
+                self._series = series
+            return out
+
+        refine.shown = taken
+
+    def _place_copy(self, place: Any, client: Any) -> np.ndarray:
+        x, y = client[0], client[1]
+        return screen_copy(x + place[0], y + place[1], place[2] - place[0], place[3] - place[1])
+
+    def _series_begin(self, of: Any, page: Any) -> dict[str, Any] | None:
+        """(the Tk thread: a step that filled a region, before the window takes its page) The screen copied round the
+        regions the step filled - the regions of the page on show whose inpainting was owed and is done in the step's
+        page - and the patches on show there, with SWAP_MARGIN px; the viewer's own picture there (its newest frame:
+        the Japanese); the set on show. The copies after it come from the watch's thread (`_series_copy`)."""
+        from taslation.capture import windows
+        from taslation.render.artwork import LATER
+
+        over = self.over()
+        if over is None:
+            return None
+        regions = [(int(b.x0), int(b.y0), int(b.x1), int(b.y1)) for a, b in zip(of.regions, page.regions)
+                   if fill_state(a) == LATER and fill_state(b) == "filled"]
+        if not regions:
+            return None
+        key = id(of.original)
+        with over._lock:
+            sets = [s for s in over._store.sets if s.key == key]
+        old = max(sets, key=lambda s: s.serial) if sets else None
+        near = [p for p in (old.patches if old is not None else ()) if any(_meet(p.box, b) for b in regions)]
+        client = windows._client_box(self.hwnd)
+        boxes = [*regions, *(p.box for p in near)]
+        place = (max(0, min(b[0] for b in boxes) - SWAP_MARGIN), max(0, min(b[1] for b in boxes) - SWAP_MARGIN),
+                 min(client[2], max(b[2] for b in boxes) + SWAP_MARGIN),
+                 min(client[3], max(b[3] for b in boxes) + SWAP_MARGIN))
+        if place[2] <= place[0] or place[3] <= place[1]:
+            return None
+        t = time.time() * 1000
+        copy = self._place_copy(place, client)
+        own = self._viewer_frame()
+        own = (own[place[1]:place[3], place[0]:place[2]].copy()
+               if own is not None and own.shape[0] >= place[3] and own.shape[1] >= place[2] else None)
+        return {"t": t, "key": key, "regions": regions, "place": place, "client": client, "old_set": old,
+                "old": near, "frames": [(t, copy, self._hovering(over))], "own": own,
+                "until": time.monotonic() + SWAP_COPY_S, "next": time.monotonic() + SWAP_COPY_EVERY_S}
+
+    @staticmethod
+    def _hovering(over: Any) -> bool:
+        """Whether the see-through window leaves a patch out for the pointer on it now (`SeeThrough._hover_box`: the
+        tool's own pointer, `_hover_measure`): a copy then shows the original there by design."""
+        return getattr(over, "_hover_box", None) is not None
+
+    def _series_copy(self, now: float) -> None:
+        """(the watch's thread) The screen copied round a swap's place every SWAP_COPY_EVERY_S until SWAP_COPY_S after
+        it, then the series judged (`_series_end`)."""
+        series = self._series
+        if series is None or now < series["next"]:
+            return
+        if now >= series["until"]:
+            self._series = None
+            try:
+                self._series_end(series)
+            except Exception as e:  # noqa: BLE001 - said by its type
+                self.swaps[series["swap"]]["series_error"] = type(e).__name__
+            return
+        series["next"] = now + SWAP_COPY_EVERY_S
+        try:
+            series["frames"].append((time.time() * 1000, self._place_copy(series["place"], series["client"]),
+                                     self._hovering(self.over())))
+        except Exception:  # noqa: BLE001 - a copy that failed is a copy less
+            pass
+
+    def _series_end(self, series: dict[str, Any]) -> None:
+        """A swap's copies judged, the facts into its row of `swaps` (``series``): for each copy, ms from the window's
+        taking the step, the share of the old patches there and of the new ones that it shows as they are
+        (`shown_share`), and of the viewer's own picture (the Japanese) where both lay over it and change it
+        (`hidden_by_both`: its letters and the drawing the first fill left out), whether the window left a patch out
+        for the tool's pointer then (`_hovering`: the copies it shows unlettered by design are told apart,
+        ``unlettered_not_hovered`` the others); when the window drew the new set; the lettering before and after
+        (`swap_lettering`) and whether the patches away from the place stayed as they were. The copies before and
+        after, the one that showed the least lettering and the first that showed the new, of the first SWAPS_PICTURED
+        swaps go into the scratch folder with the viewer's own picture there."""
+        over = self.over()
+        with over._lock:
+            sets = [s for s in over._store.sets if s.key == series["key"]]
+        old = series["old_set"]
+        newer = [s for s in sets if old is None or s.serial > old.serial]
+        new = max(newer, key=lambda s: s.serial) if newer else None
+        regions, place = series["regions"], series["place"]
+        near_new = [p for p in (new.patches if new is not None else ()) if any(_meet(p.box, b) for b in regions)]
+        old_layer, new_layer = layer_of(series["old"], place), layer_of(near_new, place)
+        own = series["own"]
+        hidden = hidden_by_both(own, old_layer, new_layer)
+        rows = []
+        for t, copy, hovered in series["frames"]:
+            a, b = shown_share(copy, old_layer), shown_share(copy, new_layer)
+            japanese = None
+            if hidden is not None and own.shape == copy.shape:
+                like = np.all(np.abs(copy.astype(np.int16) - own.astype(np.int16)) <= VISIBLE_TOL, axis=2)
+                japanese = round(float(like[hidden].mean()), 4)
+            rows.append({"ms": round(t - series["t"]), "old": None if a is None else round(a, 4),
+                         "new": None if b is None else round(b, 4), "japanese": japanese, "hover": hovered})
+        lettered = [max(v for v in (r["old"], r["new"], 0.0) if v is not None) >= SWAP_SHOWN for r in rows]
+        for r, ok in zip(rows, lettered):
+            r["lettered"] = ok
+
+        def far(s: Any) -> list[tuple[Any, str]]:
+            return sorted((tuple(p.box), hashlib.sha1(np.ascontiguousarray(p.bgra).tobytes()).hexdigest())
+                          for p in (s.patches if s is not None else ()) if not any(_meet(p.box, b) for b in regions))
+
+        drawn = next((d["t"] for d in list(self.draws) if new is not None and d.get("serial") == new.serial), None)
+        facts = {"t": series["t"], "regions": len(regions), "place": list(place), "copies": len(rows),
+                 "copies_lettered": sum(lettered), "copies_hovered": sum(1 for r in rows if r["hover"]),
+                 "unlettered_not_hovered": sum(1 for r, ok in zip(rows, lettered) if not ok and not r["hover"]),
+                 "first_new_ms": next((r["ms"] for r in rows if (r["new"] or 0) >= SWAP_SHOWN), None),
+                 "least_shown": min((max(v for v in (r["old"], r["new"], 0.0) if v is not None) for r in rows),
+                                    default=None),
+                 "most_japanese": max((r["japanese"] for r in rows if r["japanese"] is not None), default=None),
+                 "new_set_drawn_ms": None if drawn is None else round(drawn - series["t"]),
+                 "away_same": far(old) == far(new), "away_patches": len(far(new)),
+                 "lettering": swap_lettering(old_layer, new_layer), "rows": rows}
+        n = sum(1 for s in self.swaps if s.get("series")) + 1
+        if self.swap_shots is not None and n <= SWAPS_PICTURED:
+            self.swap_shots.mkdir(parents=True, exist_ok=True)
+            least = min(range(len(rows)), key=lambda i: max(v for v in (rows[i]["old"], rows[i]["new"], 0.0)
+                                                             if v is not None))
+            pictures = {"before": series["frames"][0][1], "after": series["frames"][-1][1],
+                        "least": series["frames"][least][1]}
+            during = next((i for i, r in enumerate(rows) if (r["new"] or 0) >= SWAP_SHOWN), None)
+            if during is not None:  # (the first copy that shows the new lettering: the swap as it came)
+                pictures["during"] = series["frames"][during][1]
+            if own is not None:
+                pictures["viewer"] = own
+            facts["pictures"] = {}
+            for name, picture in pictures.items():
+                path = self.swap_shots / f"swap{n}_{name}.png"
+                Image.fromarray(picture).save(path)
+                facts["pictures"][name] = str(path)
+            facts["least_ms"] = rows[least]["ms"]
+        self.swaps[series["swap"]]["series"] = facts
+
+    def lettering_report(self, notes: list[dict[str, Any]], changes: list[dict[str, Any]], end_ms: float,
+                         t0: float) -> dict[str, Any]:
+        """The regions' lettering taken off a screen and put back while the stand-in showed it (`lettering_gaps` of
+        the window's own pictures, `draws`), by cause, with how many pictures the window laid; and the steps of the
+        inpainting after the page (`swaps`): how many, stopped, with nothing to do, filling a region, taken by the
+        page on show (swaps) or not (lettered otherwise), and each swap's copies (`_series_end`)."""
+        hovers = [n["t"] * 1000 + self.delta_ms for n in notes if n["ev"] == "hover" and n.get("on")]
+        offs, off_at = [], None
+        for n in notes:
+            if n["ev"] != "on":
+                continue
+            t = n["t"] * 1000 + self.delta_ms
+            if not n.get("on") and off_at is None:
+                off_at = t
+            elif n.get("on") and off_at is not None:
+                offs.append((off_at, t))
+                off_at = None
+        if off_at is not None:
+            offs.append((off_at, end_ms))
+        draws = list(self.draws)
+        gaps = lettering_gaps(draws, lambda key: self.screens.get(key), changes, list(self.swaps), hovers, offs,
+                              end_ms)
+        swaps = list(self.swaps)
+        for s in swaps:
+            if s.get("series"):
+                s["series"] = series_on_screen(s["series"], changes)
+        return {"pictures_laid": len(draws), "hooked": self._draws_hooked, **gaps_summary(gaps, t0),
+                "steps": {"all": len(swaps), "stopped": sum(1 for s in swaps if s["stopped"]),
+                          "nothing": sum(1 for s in swaps if s["nothing"]),
+                          "filled": sum(s["refined"] for s in swaps), "dropped": sum(s["dropped"] for s in swaps),
+                          "swaps": sum(1 for s in swaps if s["swapped"]), "moved": sum(1 for s in swaps if s["moved"]),
+                          "not_on_show": sum(1 for s in swaps if not s["on_show"] and not s["stopped"]),
+                          "step_ms": spread([s["ms"] for s in swaps if s.get("ms") is not None and not s["stopped"]])},
+                "swaps": [{**{k: v for k, v in s.items() if k != "key"}, "t": round(s["t"] - t0)}
+                          for s in swaps if s["swapped"]][:GAPS_LISTED],
+                "otherwise": [{**{k: v for k, v in s.items() if k != "key"}, "t": round(s["t"] - t0)}
+                              for s in swaps if s.get("differs")][:GAPS_LISTED]}
 
     def _frame(self, hwnd: int, _seq: int) -> None:
         if hwnd == self.hwnd:
@@ -822,6 +1371,10 @@ class SeeWatch:
         last_front = None
         while not self.stop.wait(0.01):
             now = time.monotonic()
+            if not self._draws_hooked and self.over() is not None:  # (the window's pictures: from its first)
+                self._hook_draws(self.over())
+            if self._series is not None:  # (a swap of the inpainting after the page: the screen about it)
+                self._series_copy(now)
             front = int(_user32.GetForegroundWindow() or 0)
             looked = time.time() * 1000  # (one time for the look: a kind and its window's description go together)
             who = self._who(front)
@@ -2607,6 +3160,9 @@ class SeeWatch:
                 "add": self.add_result if self.add else None,  # (`_add_measure`: text areas added)
                 # (lettered regions of the page on show whose patch did not show)
                 "unshown": self.unshown_report(draws),
+                # (the regions' lettering taken off a screen and put back while it was on show, from every picture
+                # the window laid; the steps of the inpainting after the page and its swaps)
+                "lettering": self.lettering_report(notes, changes, end_ms, changes[0]["t"] if changes else 0.0),
                 # (a pick on trial, and the right pane's "no page found in this tab", looked at every 10 ms)
                 "pick": {"looks": dict(self.pick_looks),
                          "first_ms": {k: round(t - (changes[0]["t"] if changes else t))

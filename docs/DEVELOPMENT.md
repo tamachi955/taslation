@@ -521,6 +521,29 @@ for the model and the model fills in afterwards, one region a step, while the re
   the rows and columns holding the hole), the same to the byte on every region of both detectors' sweeps, "lama" and
   the later erase, and faster on the GPU's path too: 77 ms a page against 54 (median; p90 138 against 97 ms), 39.4 s
   against 27.6 s. The rest is the GPU's path's ground and line fills (`plain_ground`, `fill_ground`, `_keep_lines`).
+* **On the screen.** `tools/standin_e2e.py` on the stand-in viewer, 1900 x 1000 on the second monitor, CUDA hidden,
+  the OCR and PLaMo on the processor, `--wait-done 120 --wait-refined 120 --see-swaps` (each page left on show until
+  it owed nothing; the screen copied every 33 ms for 1.5 s about each swap): series 3 from page 37 and series 1 from
+  page 1 (scenario a, ten screens each), and scenario rt twice. At first the window took none of the steps on the one
+  screen of series 3 that owed fills (pages 39 and 40, two regions): two regions read as no line (an unsure reading,
+  no Japanese) come "unmatched" on the step's page, lettered from the cache, and `ui.refine.same_lettering` took that
+  for other lettering; and on a page come back to after another one, three regions whose own lettering was not
+  measured were capped at 22 in place of 23 (the book's usual size moved by the page read meanwhile), each set at the
+  same size. Both are the same lettering now (a region left as drawn by its box alone; the size a region was set at,
+  not its cap): every region owed on a screen held until it owed nothing was then swapped in while on show, 10 swaps
+  in 6 runs (and the first rt run's return, the cap's, before its change); a run's first screen is not held (series
+  1 page 1: its step stopped at the first turn, the run given up). The 6 copied with the final measures, 32 copies
+  each over 1.5 s: the lettering whole in every copy but the 11 of one swap where the tool's own pointer had the patch
+  out (the see-through window's patch under the pointer, by design), the Japanese seen in no other copy, the new set
+  drawn 49-69 ms after the step, the letters' cores the same pixels before and after, the patches elsewhere unchanged.
+  Nothing of the window took a region's lettering off a screen on show otherwise: in 8 runs (1,801 pictures the
+  window laid) the only takings were the tool's own - its click of the lettering switch at 8 s (4-5 regions a run,
+  434-469 ms) and its pointer on a patch from 14 s on (18-30 a run, median 262-311 ms, at most 1,064 ms). Scenario rt
+  turned on 2.0 s into the model's run on the second region: the next screen's first request came 676 and 745 ms
+  after its sharp picture, its first bubble 1,922 and 2,072 ms, finished 13.2 s (scenario a's same screen with no run
+  under way: 694-820 ms, 1,956-2,534 ms, 13.3-15.7 s); turned back, the page came from memory in 112-120 ms, the run
+  went on where it had paused (no run given up; the rest of it some 2.2 s, a whole run 5.4-5.9 s) and its fill was
+  swapped in 3.5 s after the page was finished again.
 
 ### A spread's next unit, the readers and the watch
 
@@ -1288,10 +1311,26 @@ rows' languages.
   show is finished, or the window rests with it unfinished, or CAP_S have passed (the stand-in waits at an `hN` step
   of its script until the tool's word), and x's soft frames stay on show until the window has asked on them (15 s and
   CAP_S at most); the report keeps the holds and their reasons (`waits`). Without it the script and the stand-in's
-  control file are the same as ever. A turn's rest ends at the next turn or where the tool changed the window for the
-  next scenario (the stand-in's size: the report's
-  `driver_acts`), whichever comes first, and the page at rest is what the window showed then; a job cancelled as the
-  window took its page at a new size of the stand-in is not one cancelled with its page on show (`resized_away`). The
+  control file are the same as ever. `--wait-refined CAP_S` (with `--wait-done`) holds a finished page's rest on, on
+  a computer that inpaints after the page (CUDA hidden, LaMa installed), until the page on show owes no inpainting
+  (every region refined or given up, or the window done with it), CAP_S at most from the page finished (`waits`:
+  `refine_why`, `refine_ms`, the regions owed at the finish and at the release); scenario rt (by its name only, with
+  `--wait-done`) turns on while the model runs on a region of the screen (2 s into the run), rests on the next screen
+  until it is finished and turns back, resting until the first owes nothing. Every run keeps what the see-through
+  window drew (`run.see_through.lettering`): each time a region's lettering was taken off a screen still on show and
+  put back, its cause and how long the Japanese showed (`standin_seethrough.lettering_gaps`: the lettering switched off
+  or the patch under the pointer, the watch's own doing, a hide, a swap of the inpainting, drafts over a page
+  finished, a region taken off while filling in, another frame of the screen read; `not_back` where it was not put
+  back before the turn), and the pass's steps on show. `--see-swaps` copies the screen every 33 ms for 1.5 s round the
+  regions of each swap (with the layered window, CAPTUREBLT) and judges each copy by the old and new patches it shows
+  and the viewer's own picture under them (`swaps[].series`: copies with the lettering whole, those taken while the
+  tool's pointer left a patch out told apart, the new lettering's first copy, the least shown, the most Japanese,
+  the lettering's core before and after); a hold of `--wait-refined` looks at the window's page only once its result
+  for the screen came (its finished picture comes first); the first four swaps keep their copies in shots/ (sample
+  pages: scratch only). A turn's rest ends at the next turn or where the tool changed the window for the next
+  scenario (the stand-in's size: the report's `driver_acts`), whichever comes first, and the page at rest is what the
+  window showed then; a job cancelled as the window took its page at a new size of the stand-in is not one cancelled
+  with its page on show (`resized_away`). The
   tool does not start while another TASlation runs on the computer - a person's own window (`pythonw.exe -m taslation
   gui`), or another run of it, of `intro_video.py` or `promo_video.py` recording, or of `screens_read.py`,
   `still_frames.py`, `cpt_gpu_bench.py`, `gpu_room_bench.py` or `behind_replay.py`: one line

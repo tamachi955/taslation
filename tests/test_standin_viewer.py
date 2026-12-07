@@ -303,6 +303,309 @@ def test_a_hold_is_over_once_its_page_is_finished_the_window_rests_without_it_or
     assert over((4, True), "sharp", None, 0.5, 60.0, 60) == "cap"
 
 
+def test_scenario_rt_holds_its_three_rests_by_its_policies_and_is_by_its_name_only():
+    assert "rt" not in standin_e2e.wanted("all") and standin_e2e.wanted("rt") == ["rt"]
+    segments, steps = standin_e2e.build_plan(["rt"], 40, wait_done=60.0)
+    assert segments[0].steps == ["n", "w2500", "h1", "n", "w2500", "h2", "p", "w2500", "h3"]
+    assert segments[0].screens == [(2, True), (4, True), (2, True)]  # (on, on while the model runs, back)
+    me = SimpleNamespace(wait_refined=None)
+    assert [standin_e2e.Director.hold_policy(me, "rt", k) for k in range(3)] == ["turning", "finished", "refined"]
+    assert standin_e2e.Director.hold_policy(me, "a", 0) == "finished"
+    me.wait_refined = 90.0
+    assert standin_e2e.Director.hold_policy(me, "a", 4) == "refined"
+    assert standin_e2e.Director.hold_policy(me, "rt", 1) == "finished"  # (rt's own: the page turned to mid-run)
+    for argv, why in ((["--scenario", "rt"], "with --wait-done"), (["--wait-refined", "30"], "with --wait-done")):
+        with pytest.raises(SystemExit, match=why):
+            standin_e2e.main(argv)
+
+
+def test_a_finished_page_s_hold_is_held_on_for_the_inpainting_as_its_policy_says():
+    over = standin_e2e.refine_hold_over
+    state = {"owed": 2, "filled": 0, "running": True, "refines": True, "done": False}
+    assert over("finished", state, 0.0, 0.0, 60) == "finished"
+    assert over("refined", {**state, "refines": False}, 0.0, 0.0, 60) == "no pass"  # (a GPU, the model at once)
+    assert over("refined", state, 9.0, 10.0, 60) is None
+    assert over("refined", {**state, "owed": 0, "filled": 2}, 0.0, 10.0, 60) == "refined"
+    assert over("refined", {**state, "done": True}, 0.0, 10.0, 60) == "pass done"  # (a step could do nothing)
+    assert over("refined", state, 0.0, 60.0, 60) == "cap"
+    turning = standin_e2e.TURN_IN_RUN_S
+    assert over("turning", state, turning, 5.0, 60) is None  # (two owed and none refined yet: the second's run)
+    assert over("turning", {**state, "filled": 1, "owed": 1}, turning - 0.1, 5.0, 60) is None
+    assert over("turning", {**state, "filled": 1, "owed": 1}, turning, 5.0, 60) == "in a run"
+    assert over("turning", {**state, "owed": 1}, turning, 5.0, 60) == "in a run"  # (its only one)
+    assert over("turning", {**state, "owed": 1, "running": False}, 9.0, 5.0, 60) is None
+    assert over("turning", {**state, "owed": 0}, 0.0, 0.0, 60) == "none owed"
+    # the window's page on show not yet the screen's (its finished picture comes before its result): held, to the cap
+    for policy in ("refined", "turning"):
+        assert over(policy, {**state, "owed": 0, "current": False}, 0.0, 10.0, 60) is None
+        assert over(policy, {**state, "owed": 0, "current": False}, 0.0, 60.0, 60) == "cap"
+
+
+def test_wait_refined_lets_a_finished_page_go_once_it_owes_no_inpainting(monkeypatch):
+    import threading
+
+    states = [{"owed": 2, "filled": 0, "running": True, "refines": True, "done": False}]
+    monkeypatch.setattr(standin_e2e, "refine_state", lambda app: states[-1])
+    released = []
+    notes = SimpleNamespace(lock=threading.Lock(), displays=[], requests=[], jobs=[])
+    me = SimpleNamespace(wait_done=60.0, wait_refined=30.0, holds=[], keeps=[], notes=notes, idle_since=None,
+                         screen_now=(4, True), screen_state="sharp", screen_since=0.0, app=None,
+                         release=lambda **k: released.append(k))
+    me.refine_wait = lambda hold, why, now: standin_e2e.Director.refine_wait(me, hold, why, now)
+    current = [(2, True)]  # (the screen the window's page on show was read from: the one before, its result to come)
+    me.result_screen = lambda: current[-1]
+    me.holds.append({"id": 1, "segment": "a", "page": 4, "spread": True, "at": 10.0, "why": None, "waited_ms": None,
+                     "policy": "refined"})
+    notes.displays.append({"t": 0, "page": 4, "spread": True, "state": "final", "kind": "final", "lettered": 3})
+    states.append({**states[-1], "owed": 0})  # (the page before's, refined: says nothing of this one)
+    standin_e2e.Director.waits(me, 12.0)  # (its finished picture, before its result: held, nothing noted owed)
+    assert released == [] and me.holds[0].get("owed_at_finish") is None
+    current.append((4, True))
+    states.append({**states[0]})
+    standin_e2e.Director.waits(me, 13.0)  # (its result come: held on, two owed)
+    assert released == [] and me.holds[0]["owed_at_finish"] == 2
+    states.append({**states[-1], "owed": 1, "filled": 1})
+    standin_e2e.Director.waits(me, 19.0)
+    assert released == []
+    states.append({**states[-1], "owed": 0, "filled": 2, "running": False})
+    standin_e2e.Director.waits(me, 25.5)
+    hold = me.holds[0]
+    assert released == [{"hold": 1}] and hold["why"] == "finished" and hold["refine_why"] == "refined"
+    assert hold["refine_ms"] == 13500 and hold["owed_at_release"] == 0 and hold["filled_at_release"] == 2
+    report = standin_e2e.Director.waits_report(me)["holds"][0]
+    assert report["policy"] == "refined" and report["refine_ms"] == 13500 and report["owed_at_finish"] == 2
+    # the cap, counted from the page finished
+    me.holds.append({"id": 2, "segment": "a", "page": 4, "spread": True, "at": 30.0, "why": None, "waited_ms": None,
+                     "policy": "refined"})
+    states.append({**states[0]})
+    standin_e2e.Director.waits(me, 31.0)
+    standin_e2e.Director.waits(me, 60.9)
+    assert released[-1] == {"hold": 1}
+    standin_e2e.Director.waits(me, 61.0)
+    assert released[-1] == {"hold": 2} and me.holds[1]["refine_why"] == "cap"
+    # the window at rest without the screen finished and no result of it: let go at once
+    idle = {"id": 3, "segment": "a", "page": 6, "spread": True, "at": 70.0, "why": None, "waited_ms": None,
+            "policy": "refined"}
+    assert standin_e2e.Director.refine_wait(me, idle, "idle", 71.0) == "idle" and idle["refine_why"] == "no page"
+    # --see-swaps: held on while the watch copies the screen about a swap, then let go
+    me.see = SimpleNamespace(_series={"swap": 0})
+    swapped = {"id": 4, "segment": "a", "page": 4, "spread": True, "at": 80.0, "why": None, "waited_ms": None,
+               "policy": "refined"}
+    states.append({**states[0], "owed": 0, "filled": 2, "running": False})
+    assert standin_e2e.Director.refine_wait(me, swapped, "finished", 81.0) is None
+    me.see._series = None
+    assert standin_e2e.Director.refine_wait(me, swapped, "finished", 82.5) == "finished"
+    assert swapped["refine_ms"] == 1500
+
+
+def test_the_inpainting_s_state_of_the_page_on_show_counts_a_fill_by_its_mark_or_by_its_record():
+    import threading
+
+    from taslation.render.artwork import DROPPED, FILLED, LATER
+
+    marks = [LATER, LATER, FILLED, ("key", None, None), DROPPED, None]
+    job = SimpleNamespace(done=threading.Event(), go=threading.Event())
+    job.go.set()
+    result = SimpleNamespace(regions=[SimpleNamespace(inpainted=m) for m in marks])
+    app = SimpleNamespace(last_result=result, _refine_done_for=None,
+                          pipeline=SimpleNamespace(refines=lambda: True,
+                                                   art_eraser=SimpleNamespace(_later_jobs={1: job})))
+    assert standin_e2e.refine_state(app) == {"owed": 2, "filled": 2, "running": True, "refines": True, "done": False}
+    job.done.set()
+    app._refine_done_for = result
+    assert standin_e2e.refine_state(app)["running"] is False and standin_e2e.refine_state(app)["done"] is True
+
+
+def test_the_screen_a_result_was_read_from_is_its_frame_s_code_kept_for_that_result():
+    looks = []
+
+    def shown(image):
+        looks.append(image)
+        return {"f4": sv.Shown(page=4, spread=True, known=True), "x": sv.Shown()}[image]
+
+    me = SimpleNamespace(app=SimpleNamespace(last_result=None), notes=SimpleNamespace(shown=shown), _result_screen=None)
+    assert standin_e2e.Director.result_screen(me) is None
+    me.app.last_result = SimpleNamespace(original="f4")
+    assert standin_e2e.Director.result_screen(me) == (4, True)
+    assert standin_e2e.Director.result_screen(me) == (4, True) and looks == ["f4"]  # (read once for its result)
+    me.app.last_result = SimpleNamespace(original="x")
+    assert standin_e2e.Director.result_screen(me) is None and looks == ["f4", "x"]
+
+
+def _draw(t, serial, key, boxes, final=True):
+    return {"t": t, "serial": serial, "key": key, "final": final, "boxes": tuple(boxes)}
+
+
+def test_lettering_taken_off_a_screen_on_show_and_put_back_is_found_in_the_window_s_own_pictures_with_its_cause():
+    import standin_seethrough as ss
+
+    a, b, c = (10, 10, 60, 40), (100, 10, 160, 50), (10, 100, 80, 160)
+    screens = {1: (4, True), 2: (4, True), 3: (6, True)}
+    changes = [{"t": 0.0, "to": (4, True)}, {"t": 9000.0, "to": (6, True)}]
+    draws = [_draw(100, 1, 1, [a, b, c]),
+             _draw(2000, 2, 1, [a, (99, 9, 158, 52), c]),  # a swap: b's patch a little other, lettered throughout
+             _draw(3000, 3, 1, [a, c], final=False),  # drafts over the finished page: b off ...
+             _draw(3400, 4, 1, [a, b, c]),  # ... and back 400 ms later
+             {"t": 5000, "serial": None, "key": None, "final": False, "boxes": (), "why": "no match"},  # a hide
+             _draw(5250, 5, 2, [a, b, c]),  # another frame of the same screen: all back
+             {"t": 9100, "serial": None, "key": None, "final": False, "boxes": (), "why": "no match"},  # the turn
+             _draw(9600, 6, 3, [c])]
+    swaps = [{"t": 1900.0, "key": 1, "swapped": True}]
+    gaps = ss.lettering_gaps(draws, screens.get, changes, swaps, end_t=12000.0)
+    assert [(g["box"], g["cause"], g["ms"]) for g in gaps] == [
+        ((99, 9, 158, 52), "drafts over the page finished (read again)", 400),  # (not the swap's: another set)
+        (a, "hide (no match)", 250), (b, "hide (no match)", 250), (c, "hide (no match)", 250)]
+    # the lettering switched off by the tool, the patch under the pointer: told apart
+    off = ss.lettering_gaps(draws[:2] + [_draw(2500, 7, 1, []), _draw(2900, 8, 1, [a, b, c])], screens.get, changes,
+                            switched_off=[(2490.0, 2890.0)])
+    assert {g["cause"] for g in off} == {"lettering switched off"} and len(off) == 3
+    hover = ss.lettering_gaps(draws[:2] + [_draw(2500, 7, 1, [a, c]), _draw(2900, 8, 1, [a, b, c])], screens.get,
+                              changes, hovers=[2450.0])
+    assert [(g["box"], g["cause"]) for g in hover] == [((99, 9, 158, 52), "patch under the pointer")]
+    # a swap whose new set lacks the region a while: the swap's
+    swap = ss.lettering_gaps([_draw(100, 1, 1, [a, b]), _draw(2000, 2, 1, [a]), _draw(2100, 3, 1, [a, b])],
+                             screens.get, changes, swaps)
+    assert [(g["cause"], g["ms"]) for g in swap] == [("swap of the inpainting", 100)]
+    # taken off and not back while the screen was on show: told so, up to the turn
+    gone = ss.lettering_gaps([_draw(100, 1, 1, [a, b]), _draw(1000, 2, 1, [a], final=False)], screens.get, changes)
+    assert len(gone) == 1 and gone[0]["not_back"] and gone[0]["ms"] == 8000
+    summary = ss.gaps_summary(gaps + gone, t0=0.0)
+    assert summary["gaps"] == 5 and summary["by_cause"]["hide (no match)"] == {"n": 3, "not_back": 0,
+                                                                              "median_ms": 250, "max_ms": 250}
+    assert summary["by_cause"]["drafts over the page finished (read again)"] == {"n": 2, "not_back": 1,
+                                                                                 "median_ms": 400, "max_ms": 400}
+    drafts = ss.lettering_gaps([_draw(100, 1, 1, [a, b], final=False), _draw(900, 2, 1, [a], final=False),
+                                _draw(1300, 3, 1, [a, b])], screens.get, changes)
+    assert [(g["cause"], g["ms"]) for g in drafts] == [("drafts: a region taken off while filling in", 400)]
+
+
+def test_a_page_left_and_come_back_to_is_no_gap_nor_is_a_turn():
+    import standin_seethrough as ss
+
+    a = (10, 10, 60, 40)
+    screens = {1: (4, True), 3: (6, True)}
+    changes = [{"t": 0.0, "to": (4, True)}, {"t": 1000.0, "to": (6, True)}, {"t": 3000.0, "to": (4, True)}]
+    draws = [_draw(100, 1, 1, [a]), {"t": 1050, "serial": None, "key": None, "final": False, "boxes": (), "why": "x"},
+             _draw(1500, 3, 3, [(0, 0, 5, 5)]), _draw(3200, 1, 1, [a])]
+    assert ss.lettering_gaps(draws, screens.get, changes) == []
+    # the window closed at the run's end: nothing it takes off is a gap, one taken off before is not back up to it
+    closing = [_draw(100, 1, 1, [a, (0, 0, 5, 5)]), _draw(200, 2, 1, [a]),
+               {"t": 900, "serial": None, "key": None, "final": False, "boxes": (), "why": "closed"}]
+    gaps = ss.lettering_gaps(closing, screens.get, changes, end_t=5000.0)
+    assert [(g["box"], g["not_back"], g["ms"]) for g in gaps] == [((0, 0, 5, 5), True, 700)]
+
+
+def test_a_swap_s_lettering_is_its_letters_core_before_and_after_on_another_ground():
+    import numpy as np
+
+    import standin_seethrough as ss
+
+    def patch(box, ground):
+        h, w = box[3] - box[1], box[2] - box[0]
+        bgra = np.zeros((h, w, 4), np.uint8)
+        bgra[...] = (*ground, 255)
+        bgra[5:8, 4:20] = (0, 0, 0, 255)  # (a letter's core: black on any ground)
+        return SimpleNamespace(box=box, bgra=bgra)
+
+    box = (20, 30, 60, 50)
+    old = ss.layer_of([patch(box, (255, 255, 255))], (10, 20, 70, 60))
+    new = ss.layer_of([patch(box, (90, 120, 150))], (10, 20, 70, 60))
+    facts = ss.swap_lettering(old, new)
+    assert facts["ink_same"] == 1.0 and facts["ink_box_before"] == facts["ink_box_after"] == [14, 15, 30, 18]
+    assert facts["changed_px"] == 40 * 20 - 3 * 16 and facts["changed_box"] == [10, 10, 50, 30]
+    copy = np.zeros((40, 60, 3), np.uint8)
+    copy[...] = 200
+    assert ss.shown_share(copy, old) == 0.0
+    copy[10:30, 10:50] = old[10:30, 10:50, 2::-1]
+    assert ss.shown_share(copy, old) == 1.0 and ss.shown_share(copy, new) == 48 / 800
+    moved = ss.swap_lettering(old, ss.layer_of([patch((22, 30, 62, 50), (90, 120, 150))], (10, 20, 70, 60)))
+    assert moved["ink_same"] < 0.9 and moved["ink_box_after"] == [16, 15, 32, 18]  # (letters moved: told)
+
+
+def test_what_letters_a_step_s_page_otherwise_is_told_by_names_and_numbers_never_a_text():
+    import numpy as np
+
+    import standin_seethrough as ss
+
+    names = ("bbox", "status", "translated_text", "font_size", "mask")
+    a = SimpleNamespace(bbox=(1, 2, 3, 4), status="translated", translated_text="Hello", font_size=20,
+                        mask=np.ones((2, 2), bool))
+    b = SimpleNamespace(**{**vars(a), "font_size": 18, "translated_text": "Hello!", "mask": np.zeros((2, 2), bool)})
+    out = ss.lettering_differs([a, a], [a, b], names)
+    assert out == {"regions": [2, 2], "names": {"font_size": [[1, 20, 18]],
+                                                 "translated_text": [[1, "str[5]", "str[6]"]],
+                                                 "mask": [[1, "ndarray", "ndarray"]]}}
+    c = SimpleNamespace(**{**vars(a), "status": "kept", "bbox": (1, 2, 3, 5)})
+    assert ss.lettering_differs([a], [c, a], names) == {
+        "regions": [1, 2], "names": {"bbox": [[0, [1, 2, 3, 4], [1, 2, 3, 5]]], "status": [[0, "translated", "kept"]]}}
+
+
+def test_a_swap_s_copies_are_judged_by_the_patches_they_show_and_the_pointer_s_copies_told_apart(tmp_path):
+    import threading
+
+    import numpy as np
+
+    import standin_seethrough as ss
+
+    def patch(box, ground):
+        bgra = np.zeros((box[3] - box[1], box[2] - box[0], 4), np.uint8)
+        bgra[...] = (*ground, 255)
+        bgra[5:8, 4:20] = (0, 0, 0, 255)
+        return SimpleNamespace(box=box, bgra=bgra)
+
+    box, far, place = (20, 30, 60, 50), (200, 30, 240, 50), (10, 20, 70, 60)
+    keep = patch(far, (255, 255, 255))
+    old_set = SimpleNamespace(key=7, serial=1, patches=[patch(box, (255, 255, 255)), keep])
+    new_set = SimpleNamespace(key=7, serial=2, patches=[patch(box, (90, 120, 150)), keep])
+    over = SimpleNamespace(_lock=threading.Lock(), _store=SimpleNamespace(sets=[old_set, new_set]))
+
+    def copy_of(layer):  # (the screen there: grey paper, the layer over it)
+        out = np.full((40, 60, 3), 128, np.uint8)
+        opaque = layer[..., 3] > 0
+        out[opaque] = layer[..., 2::-1][opaque]
+        return out
+
+    old, new = ss.layer_of(old_set.patches[:1], place), ss.layer_of(new_set.patches[:1], place)
+    japanese = np.full((40, 60, 3), 30, np.uint8)  # (the viewer's own picture there)
+    series = {"t": 1000.0, "key": 7, "regions": [box], "place": place, "old_set": old_set, "old": old_set.patches[:1],
+              "own": japanese, "swap": 0,
+              "frames": [(1000.0, copy_of(old), False), (1050.0, japanese.copy(), True), (1100.0, copy_of(new), False)]}
+    me = SimpleNamespace(over=lambda: over, draws=[{"t": 1080.0, "serial": 2}], swaps=[{"t": 1000.0}],
+                         swap_shots=tmp_path)
+    ss.SeeWatch._series_end(me, series)
+    facts = me.swaps[0]["series"]
+    assert facts["copies"] == 3 and facts["copies_lettered"] == 2 and facts["copies_hovered"] == 1
+    assert facts["unlettered_not_hovered"] == 0 and facts["first_new_ms"] == 100 and facts["new_set_drawn_ms"] == 80
+    assert facts["most_japanese"] == 1.0 and facts["away_same"] and facts["lettering"]["ink_same"] == 1.0
+    assert [r["hover"] for r in facts["rows"]] == [False, True, False]
+    assert sorted(facts["pictures"]) == ["after", "before", "during", "least", "viewer"] and facts["least_ms"] == 50
+    assert all(Path(p).is_file() for p in facts["pictures"].values())
+    series["frames"][1] = (1050.0, japanese.copy(), False)  # (the Japanese with no pointer on it: told)
+    me.swaps = [{"t": 1000.0}]
+    ss.SeeWatch._series_end(me, {**series})
+    assert me.swaps[0]["series"]["unlettered_not_hovered"] == 1
+    # the copies told up to the stand-in's next turn: those after it are of another page
+    told = ss.series_on_screen(me.swaps[0]["series"], [{"t": 900.0}, {"t": 1070.0}])
+    assert told["turned_ms"] == 70 and told["on_screen"] == {"copies": 2, "lettered": 1, "most_japanese": 1.0}
+    assert ss.series_on_screen(facts, [{"t": 5000.0}])["turned_ms"] is None  # (after the copies: none)
+
+
+def test_the_japanese_a_swap_could_show_is_where_both_lettering_layers_change_the_viewer_s_picture():
+    import numpy as np
+
+    import standin_seethrough as ss
+
+    own = np.full((10, 10, 3), 255, np.uint8)
+    own[2:4, 2:8] = 0  # (a Japanese stroke)
+    old = np.zeros((10, 10, 4), np.uint8)
+    old[1:9, 1:9] = (255, 255, 255, 255)  # (the first fill's paper over the stroke)
+    new = old.copy()
+    new[1:3, 1:9] = (40, 40, 40, 255)  # (the drawing back on its top rows, over the stroke's first row)
+    hidden = ss.hidden_by_both(own, old, new, least=1)
+    assert hidden is not None and int(hidden.sum()) == 12 and hidden[2:4, 2:8].all()
+    assert ss.hidden_by_both(own, old, new) is None and ss.hidden_by_both(None, old, new) is None  # (too few, none)
+
+
 def test_the_control_file_is_the_go_alone_without_wait_done(tmp_path):
     me = SimpleNamespace(wait_done=None, control={"go": 0, "hold": 0, "sharp": 0}, standin_dir=tmp_path)
     standin_e2e.Director.release(me, go=3)

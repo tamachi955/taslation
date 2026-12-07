@@ -6,7 +6,8 @@ part of a release.
                                 [--browser auto|chrome|edge] [--seed 1] [--series 1] [--first 1] [--synthetic]
                                 [--front viewer|as-is] [--cancel-soft-ms 700] [--ocr-runs-on auto|cpu|gpu]
                                 [--window-cache auto|off|on] [--translator-device ""|gpu|cpu]
-                                [--wait-done CAP_S] [--soft-first on|off] [--standin-slider 0|1|2]
+                                [--wait-done CAP_S] [--wait-refined CAP_S] [--see-swaps]
+                                [--soft-first on|off] [--standin-slider 0|1|2]
                                 [--standin-profile dark|light] [--standin-option NAME=VALUE ...]
                                 [--see-truth] [--see-indicators on|off] [--see-edit] [--editing]
                                 [--standin-size WxH] [--standin-monitor N] [--standin-maximised]
@@ -79,6 +80,10 @@ stand-in's own:
   f3 (by its name only) a's slow reading in the narrow window: the timing figures' screens of one page
   k  (by its name only: k5, k1, k2; k3 by its own name) pages flipped past at a pace, then read back
   h  (by its name only, with --start-behind) two turns once the stand-in, out of sight at the start, is back
+  rt (by its name only, with --wait-done) the inpainting after the page on a computer without a GPU (CUDA hidden): a
+     turn to the next screen, held until a region of it is refined and the model is at work on another (or on its
+     only one), a turn on while the model runs, held until that screen is finished, and back, held until the screen
+     turned back to owes no inpainting (``REFINE_HOLDS``; each hold's facts in ``run.waits``)
   bw (by its name only, alone) a book's first five screens, made up (tools/book_screens.py), on the dark profile with
      no bars nor arrows (unless --standin-profile is given), soft first unless --soft-first off, the stand-in's band
      3 px into the capture area: each read whole (``run.book_walk``)
@@ -105,7 +110,22 @@ the page on show is finished - the window shows it translated -, or the window h
 has gone by (``hN`` in the stand-in's script, let go through its control file); x's screens of little text are kept
 soft until the window asked on the soft frame (``kN``, KEEP_SOFT_S at most) instead of --cancel-soft-ms. Each hold and
 kept frame, why it ended and how long it held, is in the report (``run.waits``). Without it the script and the
-control file are what they always were.
+control file are what they always were. *--wait-refined CAP_S* (with --wait-done) holds each rest on once its page is
+finished until the page on show owes no inpainting after the page (`ui.refine`: a computer without a GPU, CUDA hidden,
+the model installed; every region refined or given up, or the window done with the page), CAP_S at most from the page
+finished: the reader rests until the drawing has come back under the lettering. The window's page is looked at once
+its result for the screen came (`Director.result_screen`: the finished picture comes before it).
+
+What the see-through window laid on the screen is kept at each change (`SeeWatch.draws`: the set, the boxes of its
+patches on show, a hide), and every time a region's lettering was taken off a screen and put back while the stand-in
+still showed it is told with its cause and how long the Japanese showed (``run.see_through.lettering``:
+`standin_seethrough.lettering_gaps` - the lettering switched off or the patch under the pointer, both the watch's own
+doing, a hide, a swap of the inpainting after the page, drafts over a page finished, a region taken off while filling
+in, another frame of the screen read), with the steps of the inpainting after the page as the window took them.
+*--see-swaps* copies the screen about each swap (every 33 ms for 1.5 s round the regions filled): each copy judged by
+the old and the new patches it shows and the viewer's own picture under them (a copy taken while the watch's pointer
+left a patch out told apart), the lettering's core before and after (``lettering.swaps[].series``), the copies before
+and after of the first swaps into shots/.
 
 *--soft-first off* is for the timing figures: the stand-in draws every turn sharp at once and nothing after it
 (``soft_first=0`` in its page's query), so that no wait of the viewer's is in what is timed. The window starts in a
@@ -319,6 +339,11 @@ SCENARIOS: dict[str, tuple[str, list[str]]] = {
     # band 3 px into the capture area set by hand (a strip along the area's top, as a browser's own bar under an area
     # set 3 px into it): each screen read whole (`book_walk`)
     "bw": ("a book's first five screens", ["w8000", "n", "w8000", "n", "w8000", "n", "w8000", "n", "w8000"]),
+    # (by its name only, with --wait-done; for the inpainting after the page, `ui.refine`: a computer without a GPU -
+    # CUDA hidden - with the model installed) a turn to the next screen, held there until a region of it is refined
+    # and the model is at work on another (or on its only one), a turn on while it runs, held until that screen is
+    # finished, and back, held until the screen turned back to owes no inpainting (`REFINE_HOLDS`)
+    "rt": ("a turn while the inpainting runs, and back", ["n", "w2500", "n", "w2500", "p", "w2500"]),
     # (by their names only, "m" asks for m0-m4) the stand-in's window over this computer's monitors
     # (`standin_monitors`): each place taken while the window is at rest, then every dialog and menu of the window's
     # opened there and measured (`standin_monitors.Tour`), then a turn
@@ -359,7 +384,7 @@ R_STEPS = ("r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8")  # what "resize" asks
 WINDOW_STEPS = (*M_STEPS, *R_STEPS)
 TAB_STEPS_ASKED = ("tab1", "tab2", "tab3", "tab4", "tab5", "tab6")  # what "tab" asks for (tab0 only by its name)
 TAB_SCENARIOS = ("tab0", *TAB_STEPS_ASKED)  # (tab6 moves the book into a window of its own: always the last)
-NAMED_ONLY = ("q", "f3", "s", "g", "h", "fg", "bw", *WINDOW_STEPS, *TAB_SCENARIOS)  # never in "all": by name
+NAMED_ONLY = ("q", "f3", "s", "g", "h", "fg", "bw", "rt", *WINDOW_STEPS, *TAB_SCENARIOS)  # never in "all": by name
 SLIDE = re.compile(r"([rl])\d*(-\d+)?")  # a slide of the page with the pointer (to the edge without its "-D")
 RELEASE = re.compile(r"o\d*")  # its release ("oN": the stand-in's answer drawn N ms after it)
 NARROW = ("f2", "f3")  # the scenarios in the narrow window (the stand-in made narrow by the first of them asked)
@@ -386,7 +411,13 @@ CANCEL_FACTOR = 2  # ... drawn soft this many times smaller (a soft frame the wi
 # --wait-done (a slower computer than the one the rests were written for): the rests of these scenarios held until
 # their page is finished (`held`, `hold_over`), and scenario x's soft frames kept until the window asked on them,
 # KEEP_SOFT_S at most. Not c (turns while the model loads) nor b (quick turns).
-HOLD_SCENARIOS = ("a", "d", "e", "x", "f2", "f3", "bw")
+HOLD_SCENARIOS = ("a", "d", "e", "x", "f2", "f3", "bw", "rt")
+# What a hold waits for once its page is finished (`Director.hold_policy`): "finished" nothing more (--wait-done),
+# "refined" the page on show owing no inpainting after the page (--wait-refined; `refine_hold_over`), "turning" the
+# model at work on the page - after one of its regions was refined where it owes more than one - for TURN_IN_RUN_S;
+# scenario rt's holds in order
+REFINE_HOLDS = {"rt": ("turning", "finished", "refined")}
+TURN_IN_RUN_S = 2.0
 WALK_STRIP_PX = 3  # scenario bw: the stand-in's band reaches so many px into the capture area set by hand
 WALK_OPTIONS = ("bars=none", "arrows=none")  # ... on the dark profile (its black ground, the cover alone)
 KEEP_SOFT_S = 15.0
@@ -2985,6 +3016,54 @@ def hold_over(screen: tuple[int, bool] | None, state: str, shown: dict[str, Any]
     return None
 
 
+def refine_state(app: Any) -> dict[str, Any]:
+    """The inpainting after the page (`ui.refine`) as the window has it now, numbers only: the page on show's regions
+    whose inpainting is owed (`artwork.LATER`) and done in the pass (`standin_seethrough.fill_state`: `artwork.FILLED`,
+    or the fill's own record a step's page gave the page on show), whether the model is at work for a step now (a run
+    of `ArtEraser._fill_later` not done whose step waits for it), whether the pass runs here at all
+    (`Pipeline.refines`) and whether the window is done with the page on show (`_refine_done_for`: it owes nothing more,
+    or a step could do nothing for it)."""
+    from standin_seethrough import fill_state
+    from taslation.render.artwork import LATER
+
+    pipeline, result = getattr(app, "pipeline", None), getattr(app, "last_result", None)
+    states = [fill_state(r) for r in getattr(result, "regions", None) or ()]
+    eraser = getattr(pipeline, "art_eraser", None)
+    jobs = list((getattr(eraser, "_later_jobs", None) or {}).values())
+    refines = getattr(pipeline, "refines", None)
+    return {"owed": sum(1 for s in states if s == LATER), "filled": sum(1 for s in states if s == "filled"),
+            "running": any(not j.done.is_set() and j.go.is_set() for j in jobs),
+            "refines": bool(callable(refines) and refines()),
+            "done": result is not None and getattr(app, "_refine_done_for", None) is result}
+
+
+def refine_hold_over(policy: str, state: dict[str, Any], run_s: float, since_s: float, cap_s: float) -> str | None:
+    """Why a hold whose page is finished is over under *policy* (`REFINE_HOLDS`), or None while it holds: "no pass"
+    (the inpainting does not fill in after the page here), "refined" (the page on show owes nothing: every region
+    refined or given up), "pass done" (the window is done with the page), "in a run" ("turning": the model at work on
+    the page for *run_s* >= TURN_IN_RUN_S, after one of its regions was refined where it owed more than one), "none
+    owed" ("turning" on a page that owes nothing), "cap" (*since_s*, from the page finished, reached *cap_s*). *state*:
+    `refine_state`'s, with "current" (`Director.refine_wait`: the window's page on show is the hold's screen's; its
+    finished picture comes before its result) - not current, it holds (to the cap)."""
+    if policy == "finished":
+        return "finished"
+    if not state["refines"]:
+        return "no pass"
+    if not state.get("current", True):
+        return "cap" if since_s >= cap_s else None
+    if policy == "turning":
+        if state["owed"] == 0:
+            return "none owed"
+        if state["running"] and run_s >= TURN_IN_RUN_S and (state["filled"] or state["owed"] == 1):
+            return "in a run"
+    else:
+        if state["owed"] == 0:
+            return "refined"
+        if state["done"]:
+            return "pass done"
+    return "cap" if since_s >= cap_s else None
+
+
 class Director:
     """The run on the Tk loop: the guard looked at every TICK_MS, what the stand-in said taken in, the OCR readers'
     place sampled, each scenario released once the window is at rest, the pictures taken; numbers only."""
@@ -3032,6 +3111,10 @@ class Director:
         # --wait-done (its cap, seconds; None: the script has no holds and keeps no soft frame): the control file's
         # values, the script's holds and kept soft frames as the stand-in said them, what it shows (`waits`)
         self.wait_done: float | None = getattr(args, "wait_done", None)
+        # --wait-refined (its cap, seconds; None: a hold is over once its page is finished, but scenario rt's): each
+        # hold held on until the page on show owes no inpainting after the page (`hold_policy`, `refine_wait`)
+        self.wait_refined: float | None = getattr(args, "wait_refined", None)
+        self._result_screen: tuple[Any, tuple[int, bool] | None] | None = None  # (`result_screen`'s, for its result)
         self.control = {"go": 0, "hold": 0, "sharp": 0, "turns": 0}
         self.holds: list[dict[str, Any]] = []
         self.keeps: list[dict[str, Any]] = []
@@ -3404,8 +3487,10 @@ class Director:
             elif ev in ("black", "spinner") and e.get("on") == "1":
                 self.screen_state, self.screen_since = ev, mono
             elif ev == "hold":
+                k = sum(1 for h in self.holds if h["segment"] == self.current)
                 self.holds.append({"id": int(e["id"]), "segment": self.current, "page": int(e["page"]),
-                                   "spread": e.get("spread") == "1", "at": mono, "why": None, "waited_ms": None})
+                                   "spread": e.get("spread") == "1", "at": mono, "why": None, "waited_ms": None,
+                                   "policy": self.hold_policy(self.current, k)})
             elif ev == "keep":
                 with self.notes.lock:
                     since = len(self.notes.requests)
@@ -3531,6 +3616,8 @@ class Director:
                               self.screen_since + LAG_MS / 1000)
             why = hold_over(self.screen_now, self.screen_state, shown, now - rested_from, now - hold["at"],
                             float(self.wait_done or 0))
+            if why in ("finished", "idle") and hold.get("policy", "finished") != "finished":
+                why = self.refine_wait(hold, why, now)
             if why:
                 hold["why"], hold["waited_ms"] = why, round((now - hold["at"]) * 1000)
                 self.release(hold=hold["id"])
@@ -3544,9 +3631,68 @@ class Director:
                 keep["asked_ms"] = round((now - keep["at"]) * 1000)
                 self.release(sharp=keep["n"])
 
+    def hold_policy(self, segment: str, k: int) -> str:
+        """What the *k*-th hold (from 0) of *segment* waits for once its page is finished (`REFINE_HOLDS`): scenario
+        rt's own, else "refined" with --wait-refined and "finished" without."""
+        policies = REFINE_HOLDS.get(segment)
+        if policies is not None and k < len(policies):
+            return policies[k]
+        return "refined" if self.wait_refined is not None else "finished"
+
+    def result_screen(self) -> tuple[int, bool] | None:
+        """The stand-in's screen (page, spread) the window's page on show (`last_result`) was read from - the code of
+        its frame -, kept for that result; None for none, or a frame whose code does not read."""
+        result = getattr(self.app, "last_result", None)
+        original = getattr(result, "original", None)
+        if original is None:
+            return None
+        held = self._result_screen
+        if held is not None and held[0] is result:
+            return held[1]
+        shown = self.notes.shown(original)
+        screen = (shown.page, bool(shown.spread)) if shown.known else None
+        self._result_screen = (result, screen)
+        return screen
+
+    def refine_wait(self, hold: dict[str, Any], why: str, now: float) -> str | None:
+        """(`waits`) A hold whose page is finished (*why*, `hold_over`'s), held on as its policy says
+        (`refine_hold_over` of the window's `refine_state`): *why* once it is over, None while it holds. The window's
+        page on show is its result for the hold's screen only once the result came (`result_screen`): the finished
+        picture comes before it (`Notes.display`'s "final", the page fill's), and until then the window's page is the
+        screen's before (`refine_state`'s "current"); a hold let go as the window rests without the screen finished
+        ("idle") with no result for it is let go at once ("no page"). With --see-swaps a hold over is held on while the
+        watch copies the screen about a swap (`SeeWatch._series`), so that its copies after it are of the page. Noted
+        in the hold: when its page was finished,
+        what it owed once its result came and at the release, what it had refined, why the hold ended and how long
+        after the page was finished; the model's run seen at work since when (for "turning")."""
+        state = refine_state(self.app)
+        state["current"] = self.result_screen() == (hold.get("page"), bool(hold.get("spread")))
+        if hold.get("finished_at") is None:
+            hold["finished_at"] = now
+        if hold.get("owed_at_finish") is None and state["current"]:
+            hold["owed_at_finish"] = state["owed"]
+        hold["run_since"] = (hold.get("run_since") or now) if state["running"] else None
+        run_s = now - hold["run_since"] if hold["run_since"] is not None else 0.0
+        cap = self.wait_refined if self.wait_refined is not None else float(self.wait_done or 0)
+        over = ("no page" if why == "idle" and not state["current"] else
+                refine_hold_over(hold["policy"], state, run_s, now - hold["finished_at"], cap))
+        if (over not in (None, "cap", "no page", "no pass")
+                and getattr(getattr(self, "see", None), "_series", None) is not None
+                and now - hold["finished_at"] < cap):
+            return None  # (--see-swaps: the screen copied about a swap to the copies' end, before the turn)
+        if over is None:
+            return None
+        hold.update({"refine_why": over, "refine_ms": round((now - hold["finished_at"]) * 1000),
+                     "owed_at_release": state["owed"], "filled_at_release": state["filled"],
+                     "run_ms_at_release": round(run_s * 1000) if state["running"] else None})
+        return why
+
     def waits_report(self) -> dict[str, Any]:
-        """--wait-done's holds and kept soft frames, numbers only."""
-        holds = [{k: h[k] for k in ("id", "segment", "page", "spread", "why", "waited_ms")} for h in self.holds]
+        """--wait-done's holds and kept soft frames, numbers only; a hold held on for the inpainting after the page
+        (`refine_wait`) with what it noted."""
+        holds = [{k: h.get(k) for k in ("id", "segment", "page", "spread", "why", "waited_ms", "policy", "refine_why",
+                                        "refine_ms", "owed_at_finish", "owed_at_release", "filled_at_release",
+                                        "run_ms_at_release") if k in h} for h in self.holds]
         keeps = [{k: h[k] for k in ("n", "segment", "page", "spread", "asked_ms", "why", "waited_ms")}
                  for h in self.keeps]
         return {"cap_s": self.wait_done, "keep_soft_s": min(float(self.wait_done or 0), KEEP_SOFT_S),
@@ -5354,7 +5500,8 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
                                       viewer_pids=lambda: {pid, *browser.tree}, edit=edit,
                                       add=bool(getattr(args, "see_add", False)), standin_said=browser.said,
                                       standin=browser if any(s.name == "s" for s in segments) else None, top=top,
-                                      state_of=lambda image: notes.shown(image).state(), tidied=tidied)
+                                      state_of=lambda image: notes.shown(image).state(), tidied=tidied,
+                                      swaps=bool(getattr(args, "see_swaps", False)), swap_shots=out / "shots")
     see.install()
     see.start()
     if getattr(args, "dev_measure", False):  # (developer measuring from the start, nothing asked: `ui.measure`)
@@ -6469,6 +6616,33 @@ def print_table(report: dict[str, Any], path: Path) -> None:
         print(f"--wait-done {waits['cap_s']} s: rests held {len(waits['holds'])} {waits['holds_by_why']}, held ms "
               f"{waits['held_ms']}; soft frames kept {len(waits['keeps'])} {waits['keeps_by_why']}, kept ms "
               f"{waits['kept_ms']}")
+        on = [h for h in waits["holds"] if h.get("policy") not in (None, "finished")]
+        if on:
+            kinds = dict(Counter(str(h.get("policy")) + ":" + str(h.get("refine_why")) for h in on))
+            print(f"  held on for the inpainting after the page: {len(on)} rests {kinds}, ms from the page finished "
+                  f"{dist([h.get('refine_ms') for h in on])}, owed at the finish "
+                  f"{sum(h.get('owed_at_finish') or 0 for h in on)}, at the release "
+                  f"{sum(h.get('owed_at_release') or 0 for h in on)}")
+    letters = (run_.get("see_through") or {}).get("lettering") or {}
+    if letters:
+        steps = letters.get("steps") or {}
+        print(f"lettering taken off a screen on show and put back: {letters.get('gaps')} time(s) "
+              f"{letters.get('by_cause')} ({letters.get('pictures_laid')} pictures laid)")
+        print(f"inpainting after the page: steps {steps.get('all')} (stopped {steps.get('stopped')}, nothing to do "
+              f"{steps.get('nothing')}), regions filled {steps.get('filled')}, given up {steps.get('dropped')}, swaps "
+              f"{steps.get('swaps')}, lettered otherwise {steps.get('moved')}, step ms {steps.get('step_ms')}")
+        for s in letters.get("swaps") or []:
+            series = s.get("series") or {}
+            if series:
+                print(f"  swap at {s['t']} ms: copies lettered {series['copies_lettered']}/{series['copies']} (the "
+                      f"pointer's {series.get('copies_hovered')}, others not {series.get('unlettered_not_hovered')}; "
+                      f"turned at {series.get('turned_ms')} ms: before it {series.get('on_screen')}), "
+                      f"least shown {series['least_shown']}, most Japanese {series['most_japanese']}, new set drawn "
+                      f"{series['new_set_drawn_ms']} ms, first copy with it {series['first_new_ms']} ms; lettering "
+                      f"{ {k: series['lettering'][k] for k in ('ink_same', 'ink_box_before', 'ink_box_after')} }; "
+                      f"the other patches as they were {series['away_same']} ({series['away_patches']})")
+        for s in letters.get("otherwise") or []:  # (a step's page lettered otherwise than the page on show)
+            print(f"  lettered otherwise at {s['t']} ms: {s.get('differs')}")
     print_monitors(run_.get("monitors"))
     print_tabs(run_.get("tabs"))
 
@@ -6626,6 +6800,17 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                          "the window at rest without it), CAP_S at most, and x's soft frames kept until the window "
                          f"asked on them ({KEEP_SOFT_S:g} s at most); the holds in the report (run.waits). Without it "
                          "the scenarios are as written")
+    ap.add_argument("--wait-refined", type=float, metavar="CAP_S",
+                    help="with --wait-done, where the inpainting model fills in after the page (`ui.refine`: no GPU - "
+                         "CUDA hidden -, art_erase auto, the model installed): each rest held on once its page is "
+                         "finished until the page on show owes no inpainting (every region the model fills refined "
+                         "or given up, or the window done with the page), CAP_S at most from the page finished; what "
+                         "each hold waited for in the report (run.waits)")
+    ap.add_argument("--see-swaps", action="store_true",
+                    help="the screen copied about each swap of the inpainting after the page (every 33 ms for 1.5 s, "
+                         "round the regions filled), each copy judged by the old and new patches it shows and the "
+                         "viewer's own picture under them (run.see_through.lettering.swaps); the copies before and "
+                         "after of the first swaps into shots/ (they show the sample pages: delete them after)")
     ap.add_argument("--k-turns", type=int, default=20, help="scenario k: the pages flipped past at each pace")
     ap.add_argument("--k-read", type=int, default=0, help="scenario k: the pages read back after (default: all)")
     ap.add_argument("--k-read-ms", type=int, default=K_READ_MS,
@@ -6786,6 +6971,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--scale is 1 to 3")
     if args.wait_done is not None and args.wait_done <= 0:
         raise SystemExit("--wait-done is a number of seconds above 0")
+    if args.wait_refined is not None and (args.wait_done is None or args.wait_refined <= 0):
+        raise SystemExit("--wait-refined is a number of seconds above 0, with --wait-done")
+    if "rt" in {p.strip().lower() for p in args.scenario.split(",")} and args.wait_done is None:
+        raise SystemExit("scenario rt holds its rests: with --wait-done")
     if args.set:  # (the pairs tried on settings of their own, paths given so that no folder is looked for)
         sys.path.insert(0, str(ROOT))  # (as `run` puts it, before its check of where the package comes from)
         from taslation.config import ConfigError, Settings
