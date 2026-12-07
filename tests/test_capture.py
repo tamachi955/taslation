@@ -4,7 +4,7 @@ import tkinter as tk
 
 import numpy as np
 import pytest
-from conftest import windows_only
+from conftest import CAPTURE_CALLS, windows_only, windows_part
 
 from taslation import capture
 
@@ -74,6 +74,7 @@ def test_a_copy_of_the_screen_never_reads_taslation_own_windows():
     assert not capture.screen_shows_own(viewer, [])
 
 
+@windows_part(CAPTURE_CALLS)
 def test_another_window_over_the_viewer_is_seen_but_no_overlay_or_hidden_one(monkeypatch):
     """`behind_others`: a window above the viewer in the order of the windows that covers part of it, never one that
     is hidden, minimised or lets the clicks through (the see-through window's own bars, a tooltip's shadow)."""

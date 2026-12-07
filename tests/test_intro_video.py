@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import WINDOWS_TOOL, windows_part
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -493,6 +494,7 @@ def test_record_refuses_before_anything_starts(tmp_path, monkeypatch):
     assert not started and not (tmp_path / "intro.zip").exists()
 
 
+@windows_part(WINDOWS_TOOL)
 def test_record_refuses_where_another_programs_window_lies_on_the_stand_ins_place(tmp_path, monkeypatch):
     started = []
     monkeypatch.setitem(sys.modules, "standin_e2e", None)  # (an import of the stand-in run would fail loudly)
@@ -721,6 +723,7 @@ def test_what_could_take_the_foreground_acts_only_while_one_of_ours_has_it():
     assert (windows.give_foreground, see_menu._front, tkinter.Misc.focus_force) == originals
 
 
+@windows_part(WINDOWS_TOOL)
 def test_the_choosers_frames_are_kept_on_the_window_checks_alone(tmp_path, monkeypatch):
     import standin_seethrough as ss
 
@@ -1221,6 +1224,7 @@ def scenes_world(monkeypatch, tmp_path, world):
     return director, run
 
 
+@windows_part(WINDOWS_TOOL)
 def test_the_scenes_after_the_chooser_on_a_made_up_taslation(tmp_path, monkeypatch):
     world = World()
     director, run = scenes_world(monkeypatch, tmp_path, world)
@@ -1241,6 +1245,7 @@ def test_the_scenes_after_the_chooser_on_a_made_up_taslation(tmp_path, monkeypat
         run.writer.abandon()
 
 
+@windows_part(WINDOWS_TOOL)
 def test_a_scene_fails_where_the_made_up_taslation_does_not_do_what_it_shows(tmp_path, monkeypatch):
     world = World()
     director, run = scenes_world(monkeypatch, tmp_path, world)

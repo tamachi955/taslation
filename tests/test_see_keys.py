@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 
 import taslation.capture as capture
 from taslation import llama_server as ls
@@ -354,6 +355,7 @@ class User32:
 def _layer(monkeypatch, front, gives=True):
     """A see-through window's state as editing has it (no thread, no window), the window in front *front*, the
     foreground given (or refused) by a fake."""
+    needs_windows(SEE_THROUGH_CALLS)
     from taslation.capture import windows
 
     over = cs.SeeThrough()
@@ -681,6 +683,7 @@ THEIRS = (39001, 7)  # another TASlation's process, running
 @pytest.fixture
 def processes(monkeypatch):
     """An engine that serves a server (1, 10) TASlation started, its class kept here, none changed for real."""
+    needs_windows("Windows' priority classes of the translation program's process (kernel32)")
     classes = {SERVED: ls.ABOVE_NORMAL_PRIORITY_CLASS}
     monkeypatch.setattr(ls.sys, "platform", "win32")
     monkeypatch.setattr(ls, "priority_class", lambda pid, started: classes.get((pid, started)))

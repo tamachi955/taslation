@@ -474,10 +474,13 @@ PIN, OLDER = "b2", "b1"  # made-up releases (never the pinned one's name: tests/
 PTX = "CUDA error: the provided PTX was compiled with an unsupported toolchain."
 ADVICE = ("Update the NVIDIA graphics driver, with the NVIDIA app or from NVIDIA's driver download page, then start "
           "TASlation again.")
+# CUDA 13's libraries beside the backend as the system names them (`llama_server._CUDA_DLL`: Windows' DLLs, the shared
+# objects elsewhere)
+CUDA_13 = ("cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll") if sys.platform == "win32" else (
+    "libcudart.so.13", "libcublas.so.13", "libcublasLt.so.13")
 
 
-def _app(tmp_path, monkeypatch, program=True, stamp=(PIN, "cuda"), pin=PIN, backend=True,
-         libraries=("cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll")):
+def _app(tmp_path, monkeypatch, program=True, stamp=(PIN, "cuda"), pin=PIN, backend=True, libraries=CUDA_13):
     """An app folder of the test's own as the installer leaves it (`config.REPO_DIR`): the pin file naming *pin*, the
     engine folder with the program, the installer's stamp (*stamp*: release, variant; None none), the CUDA backend and
     the CUDA libraries beside it - each there or not as the test says."""

@@ -17,6 +17,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 
 import pytest
+from conftest import windows_part
 from PIL import Image, ImageDraw
 from test_notice import shown_text
 
@@ -578,6 +579,7 @@ def test_the_found_boxes_join_and_a_new_size_starts_over(viewer, monkeypatch):
     assert tuple(viewer.settings.margins) == (100, 50, 100, 20)
 
 
+@windows_part("the mouse's button, read from Windows while a page is dragged (`capture.seethrough.button_down`)")
 def test_a_frame_taken_while_the_button_is_held_in_the_viewer_joins_nothing(viewer, monkeypatch):
     """A page some viewers drag along with the pointer: a frame of it, out of its place - half of it and half of the
     next one across the whole window -, is not the page; the area is found again from the frames at rest."""

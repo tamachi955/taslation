@@ -23,6 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import WINDOWS_FONTS, WINDOWS_TOOL, needs_windows, windows_part
 from PIL import Image
 from test_see_panes import FakeOver, fake_app
 from test_seethrough import Facts
@@ -180,6 +181,8 @@ def test_each_screen_is_read_translated_and_shown_whole_and_the_plate_is_left_as
     left out of what is read, a page found in each (its fingerprints), its lettering read and translated, a region
     read with low confidence - the OCR here is unsure of light lettering on a dark ground, as the plate's - left as
     drawn and the plate's pixels with it, and every patch of the page shown while it is on show."""
+    if lettering == "font":  # (set in Windows' Yu Gothic Bold: in another font the dark page's lettering is noise)
+        needs_windows(WINDOWS_FONTS)
     from helpers import EN_TEXTS, FakeOcr
     from test_seethrough import bgra
 
@@ -302,6 +305,7 @@ def test_the_stand_in_s_walk_is_reported_by_screen_and_judged_on_the_runners():
     assert "| 0 | 0.875 (" in table
 
 
+@windows_part(WINDOWS_TOOL)
 def test_a_look_that_found_a_patch_not_shown_is_told_by_what_the_stand_in_drew_then():
     import standin_seethrough
 
@@ -373,6 +377,7 @@ def pane_watch(app, monkeypatch):
     return watch
 
 
+@windows_part(WINDOWS_TOOL)
 def test_a_look_at_the_side_panes_on_their_way_to_a_wider_page_tells_nothing_of_where_they_are_placed(
         tmp_path, clock, monkeypatch):
     """The stand-in watch looks at the side panes once a second against the window's ground (`SeeWatch._pane_watch`).

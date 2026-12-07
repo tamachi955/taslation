@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import WINDOWS_TOOL, windows_part
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -154,6 +155,7 @@ def test_a_minimised_window_that_kept_the_foreground_gives_it_to_the_stand_in_or
     assert rd.tidied_windows() == {4, 5}  # (the terminal not minimised: not one of them)
 
 
+@windows_part(WINDOWS_TOOL)
 def test_the_watch_tells_a_tidied_window_in_front_while_minimised_apart_and_takes_no_evidence_of_it(monkeypatch):
     """(`standin_seethrough.SeeWatch._note_front`) a window the tidy minimised, in front and still minimised at the
     look: "tidied", described in ``tidied_fronts``, no evidence; the same window shown again, or any window the tidy

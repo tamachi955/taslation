@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from conftest import windows_lettering_font
 from PIL import Image
 
 from taslation.config import DEFAULT_FIT_TRIES, FIT_TRIES, ConfigError, Settings
@@ -194,6 +195,7 @@ def test_a_hyphen_at_the_limit_leaves_three_letters_or_more_and_a_word_takes_one
             points = _try_points(word, language)
             assert all(HYPHEN_LEAST <= p <= len(word) - HYPHEN_LEAST for p in points), (word, language, points)
     font = _font()
+    windows_lettering_font(font)  # (the bubbles below are made to its widths at 9 px)
     text = "Nevertheless, notwithstanding the circumstances, we'll keep going."
     for w, h in ((58, 200), (58, 270), (44, 270)):
         fit = typeset.layout_text(_ellipse(w, h), text, font, 9, 64, language="English")

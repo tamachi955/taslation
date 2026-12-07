@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 
 from taslation import seethrough as st
 from taslation.config import Settings
@@ -725,6 +726,7 @@ def test_the_lettered_regions_not_shown_are_told_with_why_numbers_and_kinds_only
 def stepping(monkeypatch, frame):
     """A see-through window over a viewer (window 5) whose frame is *frame* (RGB, W x H, at the screen's top left),
     its looks (`SeeThrough._step`) made in the test: what it drew or hid noted."""
+    needs_windows(SEE_THROUGH_CALLS)
     from taslation.capture import seethrough as window
     from taslation.capture import wgc
     from taslation.capture import windows as cw

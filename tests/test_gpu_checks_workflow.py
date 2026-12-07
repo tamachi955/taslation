@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import WINDOWS_TOOL, windows_part
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "gpu-checks.yml"
@@ -389,6 +390,7 @@ def test_the_stand_in_jobs_run_every_scenario_once_and_the_benchmark_every_title
     assert "--timeout $env:SCENARIO_TIMEOUT" in _step("standin", "The verdict")["run"]
 
 
+@windows_part(WINDOWS_TOOL)
 def test_the_editing_measure_acts_on_the_first_page_done_before_the_first_scenario_turns():
     import threading
     from types import SimpleNamespace

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 from PIL import Image
 
 from taslation import panes as pn
@@ -290,6 +291,7 @@ def test_the_patch_under_the_pointer_is_left_out_once_the_pointer_has_rested_the
 
 
 def test_the_right_pane_takes_a_click_only_while_the_pointer_is_on_one_of_its_plates(monkeypatch):
+    needs_windows(SEE_THROUGH_CALLS)
     from taslation.capture import seethrough as window
 
     styles = {9: window.EX_STYLE}

@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -312,6 +313,28 @@ def test_a_child_is_reniced_thread_by_thread_and_killed_by_its_start():
         if proc.poll() is None:
             proc.kill()
             proc.wait(5)
+
+
+@linux_only
+def test_a_thread_is_lowered_where_it_can_be_raised_again_or_for_good(monkeypatch):
+    """(each in a thread of its own, which ends with it: what it lowers goes with it) Where a nice value cannot be set
+    back (`procs.reversible` False, as on GitHub's runners), a worker stays at normal - it may have to wait at normal
+    for a page job (`threads.at_least_normal`) - and a thread lowered for good, which never does, goes below normal."""
+    from taslation import threads
+
+    monkeypatch.setattr(procs, "reversible", lambda nice: False)
+    seen = {}
+
+    def run(name, for_good):
+        threads.lower_priority(for_good=for_good)
+        seen[name] = threads.thread_priority()
+
+    for name, for_good in (("worker", False), ("for good", True)):
+        thread = threading.Thread(target=run, args=(name, for_good))
+        thread.start()
+        thread.join(10)
+    assert seen == {"worker": threads.NORMAL, "for good": threads.BELOW_NORMAL}
+    assert threads.thread_priority() == threads.NORMAL  # (the test's own thread untouched)
 
 
 @linux_only

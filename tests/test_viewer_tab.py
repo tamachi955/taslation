@@ -17,6 +17,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 from PIL import Image
 
 from taslation import viewerparts
@@ -537,6 +538,7 @@ def test_nothing_of_another_tab_is_captured_before_or_noted_after(monkeypatch):
 
 # ------------------------------------------------------------------ the see-through window and the right pane
 def test_the_lettering_hides_and_takes_no_mouse_while_another_tab_shows(monkeypatch):
+    needs_windows(SEE_THROUGH_CALLS)
     monkeypatch.setattr(window, "_user32", SimpleNamespace(IsWindow=lambda hwnd: 0, ShowWindow=lambda h, c: 1))
     over = window.SeeThrough()
     seen = []

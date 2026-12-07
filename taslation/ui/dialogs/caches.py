@@ -70,13 +70,16 @@ def box_chars(texts: Sequence[str], font: str = "TkDefaultFont") -> int:
 def shown_time(stamp: Any) -> str:
     """A time as the lists show it: local time, YYYY-MM-DD HH:MM. TASlation writes its times in local time without a
     zone (``2026-10-30T14:05:09``), so those are only cut short; one with a zone is turned into this computer's. What
-    is no time at all is shown as it is."""
+    is no time at all is shown as it is, and so is one with a zone before 1970, which Windows has no local time for
+    (the same on every system). The year has its four digits (glibc's ``%Y`` leaves a year before 1000 short)."""
     text = str(stamp)
     try:
         when = datetime.fromisoformat(text.strip())
         if when.tzinfo is not None:
+            if when.timestamp() < 0:
+                return text
             when = when.astimezone()
-        return when.strftime("%Y-%m-%d %H:%M")
+        return f"{when.year:04d}-{when:%m-%d %H:%M}"
     except (ValueError, OverflowError, OSError):
         return text
 

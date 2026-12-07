@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import WINDOWS_TOOL, windows_part
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +80,7 @@ def test_on_a_runner_with_the_switch_each_kind_is_pictured_once_and_two_at_most(
     assert ev.configure(folder, os.getpid()) is None and ev.note("other", "a window", wait=True)
 
 
+@windows_part(WINDOWS_TOOL)
 def test_the_listing_never_carries_a_foreign_program_s_window_s_title(monkeypatch):
     """(`listing`: the windows as `standin_seethrough.describe_front` describes them, the title asked only of a window
     of a process the run started; the command line only of console hosts, shells and the run's own processes)"""
@@ -119,6 +121,7 @@ def test_the_listing_never_carries_a_foreign_program_s_window_s_title(monkeypatc
     assert text.index("Class11") < text.index("Class12") < text.index("Class16")  # (in z-order, the top first)
 
 
+@windows_part(WINDOWS_TOOL)
 def test_a_command_line_is_read_without_starting_a_program():
     """(`command_line`: NtQueryInformationProcess on this test's own process; nothing else is asked)"""
     command, why = ev.command_line(os.getpid())

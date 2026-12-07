@@ -29,6 +29,7 @@ from types import SimpleNamespace
 from typing import Any, Iterator
 
 import pytest
+from conftest import needs_windows
 
 import taslation.capture as capture
 from taslation import panes as pn
@@ -436,6 +437,8 @@ def moves(steps: list[Step]) -> tuple[int, int]:
 
 @pytest.mark.parametrize("name, place", CASES)
 def test_the_side_panes_stay_inside_the_viewer_s_window(name: str, place: Place, screen: Screen) -> None:
+    if "mostly past" in place.label:  # (the panes hide there by the monitors Windows reports; elsewhere all is kept)
+        needs_windows("the monitors under a side pane, as Windows tells them (`ui.seethrough.pane_on_screen`)")
     client = place.client
     size = (client[2] - client[0], client[3] - client[1])
     dpi = screen.of_rect(place.rect).dpi

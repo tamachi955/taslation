@@ -64,6 +64,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends $pkgs
           echo "ICU here: $(ls /usr/lib/x86_64-linux-gnu/libicuuc.so.* 2> /dev/null | tr '\n' ' ')"
+          # The system's fonts the lettering and the tests look for where Windows has its own (render/fonts.py's _LINUX:
+          # Noto Sans CJK for Japanese, Chinese and Korean, Garuda for Thai); some hundred tests skip without them.
+          # Each on its own: one that is missing here is said and leaves the others.
+          for font in fonts-noto-cjk fonts-tlwg-garuda-ttf; do
+            sudo apt-get install -y -qq --no-install-recommends "$font" || echo "::warning::no package $font here"
+          done
+          ls /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc /usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf || true
 
       - name: Install the packages (the CPU build of PyTorch)
         id: install

@@ -133,7 +133,9 @@ def test_a_failing_page_job_logs_what_failed_and_no_dialogue_title_or_path(log_s
     errorlog.shutdown()  # (the file closed: written whole)
     text = _read(path)
     assert "ERROR taslation.ui.jobs: a job of the window failed" in text
-    assert "ValueError: the translator choked on '\u2026' ('\u2026') of '\u2026' in <home>\\\u2026" in text
+    # (the page lies in the test's folder: under the home folder on Windows, a path of its own elsewhere - /tmp)
+    where = "<home>\\\u2026" if tmp_path.is_relative_to(Path.home()) else "<path>"
+    assert f"ValueError: the translator choked on '\u2026' ('\u2026') of '\u2026' in {where}" in text
     assert "taslation/ui/jobs.py" in text.replace("\\", "/")
     for private in (DIALOGUE, ENGLISH, TITLE, "Secret", "Senpai", str(tmp_path), "Books", "p001"):
         assert private not in text, private

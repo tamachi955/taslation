@@ -7,8 +7,10 @@ On Linux a thread's priority is its own nice value (`taslation.osys.procs`): bel
 thread's value plus `NICE_BELOW`, normal is the main thread's. A thread is lowered only where it may be raised again
 (`osys.procs.reversible`: ``RLIMIT_NICE`` or ``CAP_SYS_NICE``; not on most systems) - lowered for good, it would hold
 the layout model's lock below normal while a page job waits for it, the very priority inversion `at_least_normal`
-exists for -; elsewhere every thread stays at normal, and `set_priority` says False. Keeping the computer awake is the
-window's (stage 2 of the port): nothing on Linux yet. Elsewhere (macOS, for now) none of it does anything."""
+exists for -; elsewhere it stays at normal, and `set_priority` says False. A thread of its own that ends with its one
+task and never needs normal again (the inpainting's pass after the page: `render.artwork.ArtEraser._forward_later`)
+is lowered *for_good* wherever lowering is allowed, as on Windows. Keeping the computer awake is the window's (stage 2
+of the port): nothing on Linux yet. Elsewhere (macOS, for now) none of it does anything."""
 
 from __future__ import annotations
 
@@ -37,11 +39,11 @@ def thread_priority() -> int | None:
     return None if value == 0x7FFFFFFF else value  # THREAD_PRIORITY_ERROR_RETURN
 
 
-def set_priority(priority: int) -> bool:
+def set_priority(priority: int, for_good: bool = False) -> bool:
     """Set the calling thread's Windows priority (THREAD_PRIORITY_*: -1 below normal, 0 normal); False elsewhere. On
-    Linux its nice value, where that may be undone (`_linux_set`)."""
+    Linux its nice value, where that may be undone or the thread is lowered *for_good* (`_linux_set`)."""
     if sys.platform != "win32":
-        return _linux_set(priority)
+        return _linux_set(priority, for_good)
     try:
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         kernel32.GetCurrentThread.restype = ctypes.c_void_p
@@ -77,13 +79,16 @@ def _linux_priority() -> int | None:
     return BELOW_NORMAL if nice > base else NORMAL
 
 
-def _linux_set(priority: int) -> bool:
+def _linux_set(priority: int, for_good: bool = False) -> bool:
     """(Linux) The calling thread at the main thread's nice value (`NORMAL`) or `NICE_BELOW` above it (below normal),
-    only where this process may set the main thread's value again (`osys.procs.reversible`); whether it was set."""
+    only where this process may set the main thread's value again (`osys.procs.reversible`) - or, lowered *for_good*,
+    wherever a thread may be made nicer (always, for an unprivileged process); whether it was set."""
     from .osys import procs
 
     base = _linux_base()
-    if base is None or priority not in (NORMAL, BELOW_NORMAL) or not procs.reversible(base):
+    if base is None or priority not in (NORMAL, BELOW_NORMAL):
+        return False
+    if not procs.reversible(base) and not (for_good and priority == BELOW_NORMAL):
         return False
     try:
         os.setpriority(os.PRIO_PROCESS, threading.get_native_id(),
@@ -93,10 +98,11 @@ def _linux_set(priority: int) -> bool:
     return True
 
 
-def lower_priority() -> int | None:
-    """The calling thread at BELOW_NORMAL priority (a worker beside the page on show); what it had before."""
+def lower_priority(for_good: bool = False) -> int | None:
+    """The calling thread at BELOW_NORMAL priority (a worker beside the page on show); what it had before. *for_good*:
+    a thread that never goes back to normal (on Linux it is lowered then even where it could not be raised again)."""
     before = thread_priority()
-    set_priority(BELOW_NORMAL)
+    set_priority(BELOW_NORMAL, for_good)
     return before
 
 

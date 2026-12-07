@@ -205,7 +205,6 @@ def test_a_latin_line_is_pillows_own_drawing_pixel_for_pixel():
 
 def test_without_uharfbuzz_the_scripts_are_drawn_as_before_and_the_window_can_say_so(monkeypatch, fresh_caches):
     monkeypatch.setattr(shaping, "_harfbuzz", lambda: None)
-    monkeypatch.setattr(shaping, "_raqm", lambda: False)
     assert not shaping.available()
     assert shaping.letter_by_letter("Hindi") and shaping.letter_by_letter("Bengali")
     assert not shaping.letter_by_letter("English") and not shaping.letter_by_letter("Arabic")
@@ -220,5 +219,18 @@ def test_without_uharfbuzz_the_scripts_are_drawn_as_before_and_the_window_can_sa
         sf.draw(a, 5, 5, text, (0, 0, 0))
         ImageDraw.Draw(b).text((5, 5), text, font=font, fill=(0, 0, 0), stroke_width=0, stroke_fill=(0, 0, 0))
         assert np.array_equal(np.asarray(a), np.asarray(b))  # and drawn as Pillow draws it
-    monkeypatch.setattr(shaping, "_raqm", lambda: True)  # a Pillow with libraqm shapes by itself
-    assert not shaping.letter_by_letter("Hindi")
+
+
+def test_the_lettering_is_laid_out_by_pillows_basic_layout_on_every_system():
+    """Pillow lays text out with libraqm wherever it finds FriBiDi (most Linux systems): the lettering's fonts never
+    are, so that a width is the same on every system and the scripts shaping shapes are not shaped twice."""
+    from PIL import ImageFont
+
+    from taslation.render.fonts import LAYOUT
+
+    assert LAYOUT == ImageFont.Layout.BASIC
+    spec = find_font("", None, "Hello")
+    if not spec.path:
+        pytest.skip("no font file on this computer")
+    load_font.cache_clear()
+    assert load_font(spec.path, 30, spec.bold_variation).layout_engine == ImageFont.Layout.BASIC

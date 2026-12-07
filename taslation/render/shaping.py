@@ -2,7 +2,9 @@
 
 Pillow without libraqm lays text out one character after another: no conjuncts, a vowel sign drawn after the
 consonant it stands before, a reph on the line instead of above it. (Pillow's Windows build has libraqm inside but
-looks for a FriBiDi DLL at run time, which is LGPL and which TASlation does not ship, so raqm is off there.) Here
+looks for a FriBiDi DLL at run time, which is LGPL and which TASlation does not ship, so raqm is off there; on other
+systems, where FriBiDi is often installed, the lettering's fonts are laid out without it all the same:
+`fonts.LAYOUT`.) Here
 HarfBuzz, through ``uharfbuzz`` (Apache-2.0; HarfBuzz itself is under its MIT-style "Old MIT" licence), shapes a run
 into the font's glyphs and the place of each, and Pillow's own FreeType renderer draws them: from a copy of the font,
 made in memory and never written anywhere, whose character map gives every glyph a Private Use code point of its
@@ -26,9 +28,9 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from PIL import ImageFont, features
+from PIL import ImageFont
 
-from .fonts import load_font, split_face, weight_axes
+from .fonts import LAYOUT, load_font, split_face, weight_axes
 
 PUA = 0xF0000  # glyph n of a font is code point PUA + n in its copy (plane 15, Supplementary Private Use Area-A)
 _LAST_PUA = 0xFFFFD
@@ -54,17 +56,10 @@ def available() -> bool:
 
 def letter_by_letter(language: str) -> bool:
     """Whether a translation into *language* (an English name of the "To:" list) would be drawn letter by letter on
-    this computer: it is written in a script that needs shaping, uharfbuzz is not there, and neither is a Pillow with
-    libraqm (which shapes by itself)."""
-    return language in SHAPED_LANGUAGES and not available() and not _raqm()
-
-
-@functools.lru_cache(maxsize=1)
-def _raqm() -> bool:
-    try:
-        return bool(features.check_feature("raqm"))
-    except Exception:  # noqa: BLE001
-        return False
+    this computer: it is written in a script that needs shaping and uharfbuzz is not there. (A Pillow with libraqm
+    shapes nothing here: the lettering's fonts are laid out by Pillow's basic layout on every system,
+    `fonts.LAYOUT`.)"""
+    return language in SHAPED_LANGUAGES and not available()
 
 
 def script_tag(text: str) -> str | None:
@@ -218,7 +213,7 @@ def _drawing_font(path: str, size: int, coords: tuple[float, ...] | None) -> Ima
     """The drawing copy at *size*. Pillow keeps its own copy of the font's bytes for each size, so only the sizes
     drawn at are made (measuring needs HarfBuzz alone), and only the last few are kept."""
     font = ImageFont.truetype(io.BytesIO(_source(path)[1]), size,  # type: ignore[index]
-                              layout_engine=ImageFont.Layout.BASIC)
+                              layout_engine=LAYOUT)
     if coords:
         font.set_variation_by_axes(list(coords))
     return font

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 from PIL import Image
 
 from taslation import seethrough as st
@@ -137,6 +138,7 @@ def lparam(x, y):
 
 @pytest.fixture
 def over(monkeypatch):
+    needs_windows(SEE_THROUGH_CALLS)
     styles = {9: window.EX_STYLE}
     calls = []
     monkeypatch.setattr(window, "IS_WINDOWS", True)

@@ -11,6 +11,7 @@ import tkinter as tk
 from types import SimpleNamespace
 
 import pytest
+from conftest import windows_part
 
 from taslation import devmeasure
 from taslation.config import Settings
@@ -411,6 +412,7 @@ def test_the_words_are_in_every_language_and_none_is_left_over():
     set_language("en")
 
 
+@windows_part("the panes' fonts (Segoe UI and the scripts' own: `panes.FONTS`), whose widths the room is reckoned in")
 @pytest.mark.parametrize("dpi", [96, 144])
 def test_the_left_pane_stays_narrow_enough_to_fit_beside_a_spread_in_every_language(monkeypatch, dpi):
     """The switches' names and the groups' rows: the left pane needs some 150 px at 100 % at the most (de), so that

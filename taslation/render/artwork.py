@@ -2593,7 +2593,7 @@ class ArtEraser:
         run it; `release` never waits for it). A model that cannot run ends the pass for the session
         (`later_failed`): the pages keep their first fills. A run given up leaves *job* done with no fill."""
         try:
-            lower_priority()
+            lower_priority(for_good=True)  # (a thread of the run's own, which ends with it)
             _omp_threads(LATER_THREADS)
             with self._lock:
                 if self.failed or self.later_failed:

@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 import pytest
+from conftest import windows_lettering_font
 from PIL import Image
 
 from taslation.regions import TextRegion
@@ -171,6 +172,7 @@ def test_the_base_floor_is_a_share_of_the_one_size_and_the_readable_size():
 def test_the_ratio_gives_way_before_the_base_drops_under_its_share(monkeypatch):
     """A narrow bubble: without the guard the base fell to the readable size (11) to keep a part 1.15 times or more;
     now it stays at four fifths of the size the text gets at one size, and the part is set less larger there."""
+    windows_lettering_font(_font())  # (the bubble's sizes are made to Windows' lettering font)
     text = "You... you're actually here?! Seriously?!"
     region = _region(95, 250, text)
     large = _span(text, "Seriously?!", 2.0)
@@ -187,6 +189,7 @@ def test_the_ratio_gives_way_before_the_base_drops_under_its_share(monkeypatch):
 
 
 def test_with_room_the_base_stays_above_its_floor_at_the_full_ratio(monkeypatch):
+    windows_lettering_font(_font())  # (the bubble's size is made to Windows' lettering font)
     text = "I told you it was REALLY dangerous out there."
     region = _region(230, 200, text)
     plain, _ = _letter(region, text, draw=False)
@@ -200,6 +203,7 @@ def test_with_room_the_base_stays_above_its_floor_at_the_full_ratio(monkeypatch)
 def test_no_room_above_the_floor_letters_the_text_at_one_size():
     """Lettering on the page: with the part, the base would have to fall under four fifths of its size without one,
     so the text is lettered at one size, pixel for pixel as without a part."""
+    windows_lettering_font(_font())  # (the box's size is made to Windows' lettering font)
     page = TextRegion(30, 30, 330, 180, np.full((150, 300), 255, np.uint8), (50, 50, 310, 160), kind="text",
                       translated_text="The END of the road", status="translated")
     page.letter_box = (50, 50, 310, 160)

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 
 from taslation import config
 from taslation import panes as pn
@@ -879,6 +880,7 @@ def test_a_panes_box_is_known_to_the_tools_only_while_it_shows():
 def test_a_press_on_the_viewer_s_sizing_border_hides_the_panes_until_the_release(monkeypatch):
     """A window that shrinks under a pane would leave it outside the window until the next look: the panes hide from
     the press on the sizing border on, and are placed again at the release."""
+    needs_windows(SEE_THROUGH_CALLS)
     from taslation.capture import seethrough as window
     from taslation.capture import windows as w
 
@@ -1313,6 +1315,7 @@ def overlaid(monkeypatch, titles):
     whose Windows calls are the test's: 77, a layered topmost window of another program over the viewer ("overlay.exe",
     alpha 0), 78 a window of the viewer's own process, 79 one drawn with UpdateLayeredWindow (its alpha not
     readable). Every window has a title, which a call for it would give (*titles* notes each call: none must come)."""
+    needs_windows(SEE_THROUGH_CALLS)
     from taslation.capture import seethrough as window
     from taslation.capture import wgc
     from taslation.capture import windows as cw

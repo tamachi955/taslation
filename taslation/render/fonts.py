@@ -234,15 +234,25 @@ def _by_script(fonts_dir: Path | None, text: str, language: str) -> FontSpec:
     return FontSpec(None)
 
 
+# Pillow's layout of a run of text, the same on every system: its basic one, glyph after glyph at their hinted advances
+# and the font's kerning. Pillow lays text out with libraqm wherever that finds FriBiDi at run time - not on Windows,
+# where Pillow's build looks for a FriBiDi DLL TASlation does not ship (`shaping`), but on most Linux systems, which
+# have FriBiDi installed: there every width came out at HarfBuzz's unhinted advances (the sample page lettered at
+# other sizes than on Windows with the same fonts), right-to-left runs were turned twice, and the scripts `shaping`
+# shapes itself were shaped by Pillow too.
+LAYOUT = ImageFont.Layout.BASIC
+
+
 @functools.lru_cache(maxsize=512)
 def load_font(path: str | None, size: int, bold_variation: bool = False, weight: int = 700) -> FontT:
-    """The font at *path* (a face of a collection as "path#index") at *size*; with *bold_variation*, a variable
-    font is set to *weight* (a static font is loaded as it is)."""
+    """The font at *path* (a face of a collection as "path#index") at *size*, laid out by Pillow's basic layout
+    (`LAYOUT`) on every system; with *bold_variation*, a variable font is set to *weight* (a static font is loaded as
+    it is)."""
     size = max(1, int(size))
     if path:
         file, index = split_face(path)
         try:
-            font = ImageFont.truetype(file, size, index=index)
+            font = ImageFont.truetype(file, size, index=index, layout_engine=LAYOUT)
             if bold_variation:
                 try:
                     font.set_variation_by_axes(weight_axes(font, weight))

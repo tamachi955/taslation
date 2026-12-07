@@ -8,6 +8,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 import pytest
+from conftest import windows_lettering_font
 from helpers import EN_TEXTS, FakeOcr
 from PIL import Image
 
@@ -122,6 +123,7 @@ def test_lettering_that_reads_well_is_never_hyphenated_nor_condensed():
 # ------------------------------------------------------------------ condensing
 def test_condensing_is_used_only_where_it_beats_the_next_smaller_size():
     fp = _font()
+    windows_lettering_font(fp)  # (the bubble is made to where this text condenses in Windows' lettering font)
     text = "Why on earth did you weld the hatch shut, Pyo?! That really hurt, you know!"
     mask, plain, _rescued = _bubble(text, fp, True, hyphenate=False)
     fit = layout_text(mask, text, fp, 9, 64, hyphenate=False)

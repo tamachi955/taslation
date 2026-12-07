@@ -16,6 +16,7 @@ import tkinter as tk
 from types import SimpleNamespace
 
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 
 from taslation.capture import seethrough as window
 from taslation.i18n import FEATURE_LANGUAGES, set_language
@@ -42,6 +43,7 @@ def table_keys_in_force():
 def keyed(monkeypatch):
     """A see-through window with a fake user32 that records the hot keys' registrations; *front* says whether the
     viewer is in front, *refused* the (modifiers, virtual key) another program holds."""
+    needs_windows(SEE_THROUGH_CALLS)
     calls = []
     state = SimpleNamespace(front=True, refused=set(), calls=calls)
 

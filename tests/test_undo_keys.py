@@ -17,6 +17,7 @@ import tkinter as tk
 from types import SimpleNamespace
 
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 
 from taslation.capture import seethrough as window
 from taslation.capture import windows
@@ -97,6 +98,7 @@ def keyed(monkeypatch):
     """A see-through window with fake user32s: its hot keys' registrations recorded, *front* the window in front
     (the viewer, a popup of its own, a dialog of TASlation's process, another program's), *iconic* the viewer
     minimised, *refused* the (modifiers, virtual key) another program holds; `viewer_in_front` the real one."""
+    needs_windows(SEE_THROUGH_CALLS)
     calls = []
     state = SimpleNamespace(front=VIEWER, iconic=False, refused=set(), calls=calls)
     pids = {VIEWER: VIEWER_PID, POPUP: VIEWER_PID, DIALOG: os.getpid(), OTHER: OTHER_PID}

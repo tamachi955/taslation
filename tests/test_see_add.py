@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 from PIL import Image
 
 from taslation import panes as pn
@@ -37,6 +38,7 @@ SIZE = (900, 800)
 def keyed(monkeypatch):
     """A see-through window with a fake user32 that records the hot key's registrations; *front* says whether the
     viewer is in front, *takes* whether a registration succeeds."""
+    needs_windows(SEE_THROUGH_CALLS)
     calls = []
     state = SimpleNamespace(front=True, takes=True, calls=calls)
 
@@ -213,6 +215,7 @@ def test_a_press_of_delete_is_handed_to_the_tk_thread_and_gives_a_box_held_up(ke
 
 
 def test_viewer_in_front_is_the_viewer_or_a_window_of_its_own_and_not_minimised(monkeypatch):
+    needs_windows(SEE_THROUGH_CALLS)
     from taslation.capture import windows
 
     monkeypatch.undo()  # (the suite's stand-in for it gone, `conftest.no_real_hot_key`: the real one, on fakes)

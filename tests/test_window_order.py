@@ -7,6 +7,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from conftest import CAPTURE_CALLS, windows_part
 
 from taslation.capture import windows
 from taslation.capture.windows import HWND_TOP, Placed, keep_viewer_under, windows_between
@@ -142,6 +143,7 @@ def test_the_viewer_put_up_has_its_location_change_announced_once_so_a_browser_l
     assert keep_viewer_under(VIEWER, OWN, above) == "above" and above.told == []
 
 
+@windows_part(CAPTURE_CALLS)
 def test_the_announcement_is_an_event_about_the_viewers_window_not_a_message_to_it(monkeypatch):
     calls: list[tuple] = []
     fake = SimpleNamespace(NotifyWinEvent=lambda *a: calls.append(a))
@@ -155,6 +157,7 @@ def test_outside_windows_nothing_is_asked(monkeypatch):
     assert keep_viewer_under(VIEWER, OWN) == "not windows"
 
 
+@windows_part(CAPTURE_CALLS)
 def test_a_browser_is_hidden_wholly_for_its_rule_only_by_windows_that_hide_what_lies_under_them(monkeypatch):
     """(`capture.fully_covered` with *opaque*: TASlation's see-through window over all of it hides nothing so)"""
     order_ = {1: 2, 2: 3, 3: 0}

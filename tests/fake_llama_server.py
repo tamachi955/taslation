@@ -52,6 +52,7 @@ from __future__ import annotations
 import json
 import select
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -71,7 +72,10 @@ class FakeLlamaServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int = 0) -> None:
-        self.allow_reuse_address = bool(port)  # (started again on a port it had: its old connections may linger)
+        # (started again on a port it had: its old connections may linger. On POSIX a port is taken again only where
+        # every socket left on it allowed that too - the connections the first server ended wait out TIME_WAIT -, so
+        # there each server allows it from its start; on Windows only the second, as before)
+        self.allow_reuse_address = bool(port) or sys.platform != "win32"
         super().__init__(("127.0.0.1", port), _Handler)
         self.port = self.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}"

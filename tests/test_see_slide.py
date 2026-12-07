@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import SEE_THROUGH_CALLS, needs_windows
 from PIL import Image
 from test_seethrough import Facts, page, see_app
 
@@ -92,6 +93,7 @@ def test_a_press_on_a_pane_let_go_elsewhere_is_forgotten_and_nothing_stays_stuck
 
 
 def test_the_right_pane_s_plates_stay_as_they_are_while_the_button_is_held(monkeypatch):
+    needs_windows(SEE_THROUGH_CALLS)
     styles = {9: window.EX_STYLE}
     monkeypatch.setattr(window, "_user32", SimpleNamespace(
         GetWindowLongW=lambda hwnd, index: styles[hwnd],

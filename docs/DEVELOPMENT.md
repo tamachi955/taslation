@@ -1991,11 +1991,35 @@ archives for Ubuntu and macOS.
 hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
 models, then one test against a real Secret Service (a GNOME Keyring of the run's own, under `dbus-run-session`), and
 a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
-`windows_part("why")` (tests/conftest.py); a whole file of them is listed in `WINDOWS_ONLY_FILES` there; a test that
-needs a display skips as on any computer without one ("no display"). Off Windows the tests seal the saved files with
-the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the process's
-memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the
-system stood in (the family, the stand-in store) and its Linux-only tests are skipped.
+`windows_part("why")` (tests/conftest.py), or from inside a fixture or one case of a parametrised test with
+`needs_windows("why")` - a fixture that stands in for user32's functions (`capture.seethrough._user32`,
+`capture.windows.user32`, which those modules have on Windows alone) skips its tests that way; the reasons the window's
+part gives are a few shared ones (`SEE_THROUGH_CALLS`, `CAPTURE_CALLS`, `WINDOWS_TOOL`, `WINDOWS_FONTS`), so that the
+table has a row each. A whole file of such tests is listed in `WINDOWS_ONLY_FILES` there (each test skipped with its
+reason), one whose module cannot even be imported elsewhere - it imports a tool that opens user32 as it loads - in
+`WINDOWS_ONLY_MODULES` (not imported, reported skipped as one). A test whose case was made to the widths of Windows'
+lettering font (Comic Sans MS Bold, what `find_font` picks there without a fonts folder) calls
+`windows_lettering_font(path)`: elsewhere another font breaks its lines at other places, which tells nothing of the
+code. A test that needs a display skips as on any computer without one ("no display": the shared Tk root's fixture,
+or `no_display_skip()` for a test that opens its own root). The window language is put back after every test (a test
+that failed halfway through its loop over the languages once left German set for some thirty later tests). The
+workflow installs the system fonts the lettering looks for on Linux (Noto Sans CJK, Garuda for Thai); it runs no X
+server: the about 800 tests that skip for want of a display are the window's dialogs, stage 2's (`xvfb-run -a` turns
+them on then). Off Windows the tests seal the saved files with the stand-in of the secret store
+(`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the process's memory alone; what one process
+saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
+stand-in store) and its Linux-only tests are skipped.
+
+**What the first Linux run found in the core.** Pillow lays text out with libraqm wherever it finds FriBiDi at run time,
+which is most Linux systems and not Windows (Pillow's Windows build looks for a FriBiDi DLL TASlation does not ship):
+the same fonts lettered the sample page at other sizes there, right-to-left lines (turned by TASlation itself) would
+have been turned again, and Hindi and Bengali shaped twice. The lettering's fonts are loaded with Pillow's basic
+layout on every system now (`render.fonts.LAYOUT`), which is what Windows always had; `render.shaping.letter_by_letter`
+no longer counts on libraqm. glibc's `%Y` writes a year before 1000 short and Linux has a local time for a time before
+1970 where Windows has none: the caches list's `shown_time` writes the year's four digits itself and shows a zoned time
+before 1970 as it is on every system. The inpainting's pass after the page, a thread of its own that ends with its
+run, is lowered below normal for good on Linux too (`threads.lower_priority(for_good=True)`), as on Windows; other
+workers still only where they can be raised again.
 
 **Decisions of the first stage.** The secret store is reached through the `secretstorage` package (with `jeepney`,
 both small, pure Python, the Linux back end of `keyring`; Linux only in pyproject.toml), not through `secret-tool`

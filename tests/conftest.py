@@ -62,18 +62,59 @@ windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only"
 def windows_part(why: str):
     """`windows_only` with what of Windows' the test needs (*why*), so that a run on another system lists its skips by
     reason (the Linux workflow's table): the one marker of the tests that need Windows, with `WINDOWS_ONLY_FILES` for
-    whole files."""
+    whole files and `needs_windows` inside a test or a fixture."""
     return pytest.mark.skipif(sys.platform != "win32", reason=f"Windows only: {why}")
+
+
+def needs_windows(why: str) -> None:
+    """`windows_part` from inside a test or a fixture: skipped off Windows with *why* - for a fixture a group of tests
+    takes (a stand-in of user32's functions, which the module has on Windows alone), a helper several tests call, or
+    one case of a parametrised test."""
+    if sys.platform != "win32":
+        pytest.skip(f"Windows only: {why}")
+
+
+# what of Windows' the window's part needs, as the skips say it (one row each in the Linux workflow's table)
+SEE_THROUGH_CALLS = "the see-through window's calls to user32 (its hot keys, the foreground, the mouse's capture)"
+CAPTURE_CALLS = "the capture's calls to user32 (the windows, their order, styles and places)"
+WINDOWS_TOOL = "a developer's tool that drives or records Windows' windows (tools/)"
+WINDOWS_FONTS = "Windows' fonts (the case is made to their widths: another font sets the lines elsewhere)"
+
+
+def windows_lettering_font(path: str | None) -> None:
+    """Skipped where the lettering font a case was made with is not the one in use: Comic Sans MS Bold
+    (``comicbd.ttf``), what `render.fonts.find_font` picks on Windows without a fonts folder. Elsewhere it picks another
+    (DejaVu Sans Bold on Linux), whose widths break such a case's lines at other places and so tell nothing of the
+    code. Where the font is Windows' the test runs as it always did."""
+    if not path or Path(path).name.lower() != "comicbd.ttf":
+        pytest.skip(f"Windows only: {WINDOWS_FONTS}")
+
+
+def no_display_skip() -> None:
+    """Skipped where Tk has no display to open a window on (a Linux machine without X: GitHub's runners), with the
+    reason the shared Tk root's fixture gives (`tk_root`), for a test that opens its own root."""
+    if sys.platform != "win32" and sys.platform != "darwin" and not (os.environ.get("DISPLAY")
+                                                                       or os.environ.get("WAYLAND_DISPLAY")):
+        pytest.skip("no display (no display name and no $DISPLAY environment variable)")
 
 
 # The test files that need Windows as a whole (the window's part of TASlation, Windows' installer scripts, ...), with
 # what of Windows' they need: skipped on another system (`pytest_collection_modifyitems`), each test with the reason,
 # so that the port's Linux run (.github/workflows/linux-core.yml) says what it leaves out. A file with a few such tests
-# marks them itself (`windows_part`).
+# marks them itself (`windows_part`, `needs_windows`).
 WINDOWS_ONLY_FILES: dict[str, str] = {
     "test_install_scripts.py": "the installer (install.ps1, install.cmd, uninstall.ps1), Windows PowerShell's",
     "test_update_script.py": "the updater (update.ps1, update.cmd), Windows PowerShell's",
     "test_engine_install.py": "the translation program's Windows builds (engine-pin.json's top level: .exe and .dll)",
+    "test_standin_viewer.py": "the stand-in viewer, " + WINDOWS_TOOL,
+    "test_redraw_after_focus.py": CAPTURE_CALLS,
+    "test_wgc.py": "the capture's routes (Windows Graphics Capture, PrintWindow) and " + CAPTURE_CALLS,
+}
+
+# ... and those of them whose module cannot even be imported elsewhere (it imports a tool that opens user32 as it is
+# loaded): not imported off Windows, the file reported skipped as a whole (`pytest_pycollect_makemodule`)
+WINDOWS_ONLY_MODULES: dict[str, str] = {
+    "test_standin_monitors.py": "the stand-in's monitors (tools/standin_monitors.py), " + WINDOWS_TOOL,
 }
 
 USUAL_PORT = 11434  # Ollama's usual port: on a person's computer their own server, which no test may reach
@@ -458,6 +499,19 @@ def real_saved_files_left_alone(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def window_language_as_it_was():
+    """The window language after each test as it was before it, whatever the test left: one that failed halfway
+    through its loop over the languages left the last one set, and every later test that reads the window's words read
+    them in that language (on Linux, where the panes are set in another font, the left pane's width check of
+    tests/test_menu_groups.py stopped at German, and some thirty tests of other files after it failed in German)."""
+    from taslation import i18n
+
+    before = i18n.current()
+    yield
+    i18n.set_language(before)
+
+
+@pytest.fixture(autouse=True)
 def analysis_log_off(monkeypatch):
     """No test writes the session's analysis log by the setting's "auto" (in this checkout it would be on: a window a
     test makes would start it, and the next tests would find it on): the log starts only where a test starts it
@@ -620,6 +674,20 @@ def hidden_root(tk_root):
     import gc
 
     gc.collect()
+
+
+class _NotHere(pytest.Module):
+    """(off Windows) A test file of `WINDOWS_ONLY_MODULES`: never imported, reported skipped with its reason."""
+
+    def collect(self):
+        why = WINDOWS_ONLY_MODULES[self.path.name]
+        pytest.skip(f"Windows only: {why}", allow_module_level=True)
+
+
+def pytest_pycollect_makemodule(module_path, parent):
+    if sys.platform != "win32" and module_path.name in WINDOWS_ONLY_MODULES:
+        return _NotHere.from_parent(parent, path=module_path)
+    return None
 
 
 def pytest_collection_modifyitems(config, items):

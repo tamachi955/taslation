@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import windows_lettering_font
 from PIL import Image
 
 from taslation.annotations import RegionStyle
@@ -220,6 +221,8 @@ def _fits_its_rooms(fit, mask) -> bool:
 ])
 def test_a_lone_short_first_word_is_avoided_where_the_block_may_move(monkeypatch, text, w, h):
     font, mask = _font(), _ellipse(w, h)
+    if text.startswith("I was able"):  # (the end-to-end case, met in Windows' lettering font)
+        windows_lettering_font(font)
     before, fit = _unmoved(monkeypatch, lambda: layout_text(mask, text, font, max_size=24))
     assert fit.method == "shape" and fit.size == before.size and not fit.overflow
     assert " ".join(_texts(fit)) == text

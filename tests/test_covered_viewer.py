@@ -11,6 +11,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from conftest import CAPTURE_CALLS, windows_part
 from test_follow import _count_frames, _page, setup  # noqa: F401 - setup is test_follow's fixture
 
 from taslation.capture import Raised, WindowInfo, windows
@@ -50,6 +51,7 @@ def _desk(monkeypatch, above_rects, viewer=(100, 100, 900, 700), screen=(0, 0, 1
     return fake
 
 
+@windows_part(CAPTURE_CALLS)
 def test_a_viewer_is_hidden_wholly_only_when_the_windows_above_take_in_all_of_it_on_the_screens(monkeypatch):
     _desk(monkeypatch, [(0, 0, 1920, 1080)])  # a window over all of the screen
     assert windows.fully_covered(1)
@@ -65,6 +67,7 @@ def test_a_viewer_is_hidden_wholly_only_when_the_windows_above_take_in_all_of_it
     assert not windows.fully_covered(1)
 
 
+@windows_part(CAPTURE_CALLS)
 def test_a_repaint_is_asked_of_the_top_level_window_with_no_key_no_focus_and_no_change_of_order(monkeypatch):
     asked = []
     fake = SimpleNamespace(IsWindow=lambda h: True, GetAncestor=lambda h, f: 40,

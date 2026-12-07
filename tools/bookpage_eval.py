@@ -50,12 +50,14 @@ import make_sample_page as msp  # noqa: E402
 from taslation import bookpage  # noqa: E402
 
 DATASET = Path.home() / ".taslation" / "datasets" / "openmantra" / "images"
-FONT_DIRS = (Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/dejavu"), Path("/System/Library/Fonts"))
+FONT_DIRS = (Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/opentype/noto"),
+             Path("/System/Library/Fonts"))
 LATIN = ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
 LATIN_BOLD = ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf")
 SERIF = ("georgia.ttf", "times.ttf", "DejaVuSerif.ttf")
-JAPANESE = ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc")
-JAPANESE_BOLD = ("YuGothB.ttc", "meiryob.ttc", "msgothic.ttc")
+# (Noto Sans CJK on Linux: Debian's and Ubuntu's fonts-noto-cjk)
+JAPANESE = ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc")
+JAPANESE_BOLD = ("YuGothB.ttc", "meiryob.ttc", "msgothic.ttc", "NotoSansCJK-Bold.ttc")
 W, H = 1900, 915  # the frame: a window 1900x1000 with its band (85 px) left out by the capture area
 SIZES = ((W, H), (1280, 640), (900, 915), (640, 915))
 HOLDOUT_SIZES = ((1600, 800), (1366, 600), (720, 1000), (1100, 915), (2560, 1300))

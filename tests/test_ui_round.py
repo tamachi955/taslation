@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+from conftest import no_display_skip
 from PIL import Image
 
 from taslation.messages import Message
@@ -27,6 +28,7 @@ def test_a_page_s_reading_stage_is_part_of_its_translation():
 
 
 def test_the_preview_window_has_the_applications_icon(monkeypatch):
+    no_display_skip()  # (the preview opens a Tk root of its own)
     from taslation.ui import preview
 
     given = []

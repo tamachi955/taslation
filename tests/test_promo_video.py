@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import WINDOWS_FONTS, windows_part
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -765,6 +766,7 @@ def test_the_speed_leaves_out_the_rows_above_the_stand_ins_page(tmp_path):
         rec.close()
 
 
+@windows_part(WINDOWS_FONTS)
 def test_every_frame_of_the_opening_carries_the_credit(opening):
     box = opening.credit_box()
     c = pv.Canvas(opening.size, opening.s, opening.off)
@@ -777,6 +779,7 @@ def test_every_frame_of_the_opening_carries_the_credit(opening):
         assert np.abs(np.asarray(opening.frame(i).crop(box)).astype(int) - alone).max() <= 4, i
 
 
+@windows_part(WINDOWS_FONTS)
 def test_the_fixed_texts_fit():
     assert pv.opening_problems() == []
     assert pv.speed_problems() == []
