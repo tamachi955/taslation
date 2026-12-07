@@ -17,7 +17,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "it": "Quanto il puntatore resta su un balloon prima che la sua traduzione lasci vedere l'originale sotto e il riquadro a destra mostri quel balloon. 0: subito.",
         "nl": "Hoe lang de aanwijzer op een ballon rust voordat de vertaling plaatsmaakt voor het origineel eronder en het paneel rechts die ballon toont. 0: meteen.",
         "pl": "Jak długo wskaźnik spoczywa na dymku, zanim tłumaczenie ustąpi oryginałowi pod nim, a panel po prawej pokaże ten dymek. 0: od razu.",
-        "ru": "Сколько указатель задерживается на пузыре, прежде чем перевод уступит место оригиналу под ним, а панель справа покажет этот пузырь. 0: сразу.",
+        "ru": "Сколько указатель задерживается на облачке, прежде чем перевод уступит место оригиналу под ним, а панель справа покажет это облачко. 0: сразу.",
         "tr": "İşaretçi bir balonun üzerinde ne kadar durunca çevirisinin yerini altındaki asıl metne bıraktığı ve sağdaki bölmenin o balonu gösterdiği. 0: hemen.",
         "id": "Berapa lama penunjuk diam di atas balon sebelum terjemahannya memberi tempat bagi aslinya di bawah dan panel di kanan menampilkan balon itu. 0: langsung.",
         "vi": "Thời gian con trỏ dừng trên một bong bóng trước khi bản dịch nhường chỗ cho bản gốc bên dưới và ô bên phải hiện bong bóng đó. 0: ngay lập tức.",

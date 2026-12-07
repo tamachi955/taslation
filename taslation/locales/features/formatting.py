@@ -139,7 +139,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "it": "Il testo non entra a questa dimensione: arriva fino al bordo della nuvoletta e lì viene tagliato.",
         "nl": "De tekst past niet op deze grootte: hij loopt door tot de rand van de tekstballon en wordt daar afgesneden.",
         "pl": "Tekst nie mieści się w tym rozmiarze: sięga krawędzi dymku i tam zostaje ucięty.",
-        "ru": "Текст не помещается при этом размере: он доходит до края пузыря и там обрезается.",
+        "ru": "Текст не помещается при этом размере: он доходит до края облачка и там обрезается.",
         "tr": "Metin bu boyutta sığmıyor: balonun kenarına kadar uzanır ve orada kesilir.",
         "id": "Teks tidak muat pada ukuran ini: teks sampai ke tepi balon dan terpotong di sana.",
         "vi": "Chữ không vừa ở cỡ này: chữ tràn tới mép bong bóng và bị cắt ở đó.",

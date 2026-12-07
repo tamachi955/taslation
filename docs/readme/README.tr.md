@@ -9,7 +9,7 @@ Bu, ana dili Türkçe olan biri tarafından gözden geçirilmemiş bir makine ç
 TASlation (Tool Assisting Self-translation of manga), görüntüleyicinizin gösterdiği manga sayfasını okur, bu bilgisayarda çevirir ve çeviriyi görüntüleyicideki sayfanın üzerine bindirerek gösterir. TASlation'ın kendine ait bir penceresi yoktur: görüntüleyicinin üzerindeki saydam bir katman ve sayfanın yanındaki iki bölmeden ibarettir.
 
 * **Sınır yok**: Sayfa sayısında da kullanım sayısında da sınır yoktur, hesap da gerekmez.
-* **Hiçbir şey dışarı çıkmaz**: Ne sayfalar ne replikler ne de neyi okuduğunuz bu bilgisayarın dışına çıkar.
+* **Hiçbir şey bilgisayarınızdan çıkmaz**: Ne sayfalar ne replikler ne de neyi okuduğunuz bu bilgisayarın dışına çıkar.
 * **Her zamanki gibi okuyun**: Her zamanki görüntüleyicinizde, sayfaları her zamanki tuşlarla çevirerek.
 
 Japonya'da telif hakkı yasası, özel kullanım için çoğaltmaya (madde 30) ve bu amaçla çeviriye (madde 47-6) izin verir. Diğer ülkeler için [docs/LEGAL.md](../LEGAL.md), 30 ülkedeki durumu özetler.

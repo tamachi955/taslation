@@ -3,6 +3,13 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.2 - 2026-12-07
+
+- Russian: a speech bubble is «облачко» everywhere in the window, the notice and the README (it was «пузырь» in
+  most places and «облачко» in a few).
+- The translated READMEs word their headings as the English one does ("Accurate translation", "Free", "System
+  requirements"), where some followed the Japanese wording.
+
 ## 2.5.1 - 2026-12-07
 
 - The README in every language of the window: beside the English and the Japanese text, the whole README is in
