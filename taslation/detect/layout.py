@@ -15,7 +15,8 @@ the white area around the lettering (tier 2), else the plain box (tier 3).
 
 The model is loaded from local files on first use, on the GPU when torch has one and on the CPU when it has none or the
 GPU is full; `LayoutModel.release` gives its memory back and the next page loads it again. Nothing is fetched: the
-weights are ``setup_models.py``'s to fetch, ``transformers`` reads the model's two files and no code comes with them.
+weights are ``setup_models.py``'s to fetch, ``transformers`` reads the model's two files and no code comes with them
+(none of the model's own, no hub kernels: `LOAD_OPTIONS`).
 """
 
 from __future__ import annotations
@@ -70,6 +71,18 @@ def available(models_dir: Path) -> bool:
 
 _CODE_LOCK = threading.Lock()  # (one import of the model's code at a time: the start's ahead, a page's load)
 
+# What the load asks of transformers (`_from_pretrained`): the model's two local files alone, as safetensors, no code of
+# the model's own, and no hub kernels. transformers 5.25 and later turn hub kernels on by default: they come with the
+# ``kernels`` package (not installed here; its kernels are fetched from the Hugging Face Hub), and without it the
+# load raised: the classical detectors went on alone for the session (`LayoutModel.boxes`; measured 2026-12-07 with
+# 5.26.0 on the sample set: detection F1 97.16 -> 94.76). Kernels give this model nothing (a pass of its takes 0.45 ms
+# at the most in the layers they would replace). transformers knows the keyword since 4.54, before the 5.0 the
+# project asks for; a version that does not is loaded without it (`_from_pretrained`). The offline guard's
+# environment says the same to every load in the process (``USE_HUB_KERNELS``, `netguard`).
+LOAD_OPTIONS: dict[str, Any] = {"local_files_only": True, "use_safetensors": True, "trust_remote_code": False,
+                                "use_kernels": False}
+_NOT_KNOWN = "use_kernels"  # (the keyword a transformers that does not know it names in its TypeError)
+
 
 def _model_class() -> Any:
     """The model's class, its code imported once (``transformers``' RT-DETR v2): 4.4 s of the 5.2 s a first load
@@ -79,6 +92,19 @@ def _model_class() -> Any:
         from transformers import RTDetrV2ForObjectDetection
 
         return RTDetrV2ForObjectDetection
+
+
+def _from_pretrained(model_class: Any, folder: Path) -> Any:
+    """The model in *folder*, loaded by *model_class* with `LOAD_OPTIONS`; a transformers that does not know
+    ``use_kernels`` (its TypeError names it: an unknown keyword goes on to the model's own ``__init__``) is asked again
+    without it - it has no hub kernels to turn off."""
+    try:
+        return model_class.from_pretrained(str(folder), **LOAD_OPTIONS)
+    except TypeError as e:
+        if _NOT_KNOWN not in str(e):
+            raise
+    LOG.info("transformers does not know %s: the layout model is loaded without it", _NOT_KNOWN)
+    return model_class.from_pretrained(str(folder), **{k: v for k, v in LOAD_OPTIONS.items() if k != _NOT_KNOWN})
 
 
 def prepare() -> bool:
@@ -138,8 +164,7 @@ class LayoutModel:
         device = device or self._planned()
         self._device = device  # (what a failed load has to free)
         with analysis.timing("layout_model.load"):
-            self._net = model_class.from_pretrained(str(self.folder), local_files_only=True, use_safetensors=True,
-                                                    trust_remote_code=False).eval().to(device)
+            self._net = _from_pretrained(model_class, self.folder).eval().to(device)
         self._device = device
 
     def _forward(self, rgb: np.ndarray) -> list[Detection]:

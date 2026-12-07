@@ -3,6 +3,7 @@ reading, what stands in when the model or the erase it needs cannot run; on stan
 weights are installed."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -704,10 +705,79 @@ def test_only_local_files_are_read_and_no_code_runs(monkeypatch, tmp_path):
     model = LayoutModel(tmp_path)
     assert model.detect(np.zeros((64, 64, 3), np.uint8)) == []
     assert asked == {"path": str(tmp_path / LAYOUT_MODEL.dirname), "local_files_only": True, "use_safetensors": True,
-                     "trust_remote_code": False}
+                     "trust_remote_code": False, "use_kernels": False}
     model.release()
     assert model._net is None
     model.release()
+
+
+class _Net:
+    """A stand-in for the loaded model: no box at all."""
+
+    def eval(self):
+        return self
+
+    def to(self, device):
+        return self
+
+    def __call__(self, pixel_values):
+        import torch
+
+        return SimpleNamespace(logits=torch.full((1, 4, 3), -9.0), pred_boxes=torch.zeros((1, 4, 4)))
+
+
+def _transformers(monkeypatch, from_pretrained):
+    import transformers
+
+    fake = SimpleNamespace(RTDetrV2ForObjectDetection=SimpleNamespace(from_pretrained=from_pretrained),
+                           utils=transformers.utils)
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+
+
+def test_a_transformers_that_turns_hub_kernels_on_by_default_still_loads_the_model(monkeypatch, tmp_path):
+    """transformers 5.25 and later turn hub kernels on unless the load says otherwise, and without the ``kernels``
+    package the load raised (``set_use_kernels``' ValueError): the classical detectors went on alone for the session.
+    The load says otherwise."""
+    loads = []
+
+    def from_pretrained(path, **options):
+        use_kernels = options.pop("use_kernels", None)
+        if use_kernels is None:  # (5.25 on: on by default, the environment allowing)
+            use_kernels = os.environ.get("USE_HUB_KERNELS", "YES").lower() in ("true", "1", "y", "yes", "on")
+        loads.append(use_kernels)
+        if use_kernels:
+            raise ValueError("Kernels are not available. Please install a compatible version")
+        return _Net()
+
+    _transformers(monkeypatch, from_pretrained)
+    monkeypatch.delenv("USE_HUB_KERNELS", raising=False)  # (the load alone, as where the offline guard is not in)
+    model = LayoutModel(tmp_path)
+    assert model.boxes(np.zeros((64, 64, 3), np.uint8), [(0, 0, 64, 64)]) == []
+    assert not model.failed and loads == [False]
+
+
+def test_a_transformers_that_does_not_know_the_keyword_loads_the_model_without_it(monkeypatch, tmp_path):
+    """An unknown keyword goes on to the model's own ``__init__``, which raises a TypeError naming it: asked again
+    without it. Any other TypeError is the load's failure, as before."""
+    asked = []
+
+    def from_pretrained(path, **options):
+        asked.append(sorted(options))
+        if "use_kernels" in options:
+            raise TypeError("RTDetrV2ForObjectDetection.__init__() got an unexpected keyword argument 'use_kernels'")
+        return _Net()
+
+    _transformers(monkeypatch, from_pretrained)
+    model = LayoutModel(tmp_path)
+    assert model.boxes(np.zeros((64, 64, 3), np.uint8), [(0, 0, 64, 64)]) == [] and not model.failed
+    assert asked == [sorted(layout.LOAD_OPTIONS), sorted(set(layout.LOAD_OPTIONS) - {"use_kernels"})]
+
+    def broken(path, **options):
+        raise TypeError("something else")
+
+    _transformers(monkeypatch, broken)
+    model = LayoutModel(tmp_path)
+    assert model.boxes(np.zeros((64, 64, 3), np.uint8), [(0, 0, 64, 64)]) is None and model.failed
 
 
 # ------------------------------------------------------------------ the real model

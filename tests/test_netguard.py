@@ -100,6 +100,7 @@ def test_offline_environment_is_set(guard):
     assert os.environ["HF_HUB_OFFLINE"] == "1"
     assert os.environ["TRANSFORMERS_OFFLINE"] == "1"
     assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1"
+    assert os.environ["USE_HUB_KERNELS"] == "0"  # (transformers 5.25 on: no kernels from the Hub at a model's load)
     assert "HTTP_PROXY" not in os.environ and "HTTPS_PROXY" not in os.environ
 
 
