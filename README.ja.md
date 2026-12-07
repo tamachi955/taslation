@@ -2,6 +2,8 @@
 
 English: [README.md](README.md)
 
+[English](README.md) · [日本語](README.ja.md) · [Español](docs/readme/README.es.md) · [Português (Brasil)](docs/readme/README.pt.md) · [Français](docs/readme/README.fr.md) · [Deutsch](docs/readme/README.de.md) · [Italiano](docs/readme/README.it.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Русский](docs/readme/README.ru.md) · [Türkçe](docs/readme/README.tr.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [Tiếng Việt](docs/readme/README.vi.md) · [简体中文](docs/readme/README.zh.md) · [繁體中文](docs/readme/README.zh-tw.md) · [한국어](docs/readme/README.ko.md) · [ไทย](docs/readme/README.th.md)
+
 **自分の漫画を、自分のパソコンで訳しながら読むためのツール**
 
 TASlation（Tool Assisting Self-translation of manga）は、お使いのビューアに表示されている漫画のページを読み取り、このパソコン上で翻訳して、訳文をビューアのページの上に重ねて表示します。TASlation 自身のウィンドウはなく、ビューアの上の透明な層と、ページの横の2つのペインがすべてです。
@@ -72,7 +74,7 @@ TASlation 1.x から 2.0.0 以降への更新は、元に戻せません。2.0.0
 
 TASlation が起動する翻訳プログラムは、このパソコンの中で TASlation にだけ応答し、TASlation を閉じると止まります。
 
-NVIDIA 以外のメーカーの GPU では、そのメーカーの最新のドライバーで、翻訳は Vulkan を通してその GPU で動きます。ページの読み取り（OCR と文字消し）は CPU で動きます。Intel Arc の GPU、または Radeon RX 7000 / RX 9000 か Ryzen AI の内蔵 GPU があるパソコンでは、`install.cmd` が、ページの読み取りもその GPU で行う試験的なビルドを尋ねます（[docs/INSTALL.ja.md](docs/INSTALL.ja.md)）。本プロジェクトでは、このようなハードウェアでの計測はいずれもしていません。「ツール」→「システム...」の「翻訳の実行場所」を「CPU」にすると、翻訳は CPU で動きます。
+NVIDIA 以外のメーカーの GPU では、そのメーカーの最新のドライバーで、翻訳は Vulkan を通してその GPU で動きます。ページの読み取り（OCR と文字消し）は CPU で動きます。Intel Arc の GPU、または Radeon RX 7000 / RX 9000 の一部か、Ryzen AI の内蔵 GPU の一部があるパソコンでは、`install.cmd` が、ページの読み取りもその GPU で行う試験的なビルドを尋ねます（対象の GPU の一覧は [docs/INSTALL.ja.md](docs/INSTALL.ja.md)）。本プロジェクトでは、このようなハードウェアでの計測はいずれもしていません。「ツール」→「システム...」の「翻訳の実行場所」を「CPU」にすると、翻訳は CPU で動きます。
 
 ペインを細くしても置けないとき（たとえば、表示スケール 200 % の 16:10 の画面で見開きを全画面表示したとき）は、「メニューを開く」のキーでメニューを開けます。キーは「ツール」→「ショートカットキー...」で確かめられます（変えていなければ Ctrl+F2）。
 

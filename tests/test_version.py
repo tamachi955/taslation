@@ -39,6 +39,7 @@ def test_what_a_person_installs_is_told_from_what_only_a_developer_meets():
     tool = _tool()
     assert tool.installed("taslation/pipeline.py") and tool.installed("install.ps1") and tool.installed("pyproject.toml")
     assert tool.installed("README.md") and tool.installed("docs/MANUAL.ja.md")
+    assert tool.installed("docs/readme/README.es.md")  # the README in the window's other languages ships with it
     for path in ("tests/test_version.py", "tools/version_check.py", "docs/DEVELOPMENT.md", "docs/ARCHITECTURE.md",
                  ".github/workflows/install-check.yml", "docs/media/demo.gif", ".gitattributes", "CHANGELOG.md"):
         assert not tool.installed(path)

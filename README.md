@@ -4,6 +4,8 @@
 
 This is a translation. The Japanese text, [README.ja.md](README.ja.md), is the original, and it prevails where the two differ.
 
+[English](README.md) · [日本語](README.ja.md) · [Español](docs/readme/README.es.md) · [Português (Brasil)](docs/readme/README.pt.md) · [Français](docs/readme/README.fr.md) · [Deutsch](docs/readme/README.de.md) · [Italiano](docs/readme/README.it.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Русский](docs/readme/README.ru.md) · [Türkçe](docs/readme/README.tr.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [Tiếng Việt](docs/readme/README.vi.md) · [简体中文](docs/readme/README.zh.md) · [繁體中文](docs/readme/README.zh-tw.md) · [한국어](docs/readme/README.ko.md) · [ไทย](docs/readme/README.th.md)
+
 **A tool for reading your own manga on your own computer, translating as you read**
 
 TASlation (Tool Assisting Self-translation of manga) reads the manga page your viewer is showing, translates it on this computer, and shows the translation laid over the page in the viewer. It has no window of its own: a see-through layer over the viewer and two panes beside the page are all there is.
@@ -15,7 +17,6 @@ TASlation (Tool Assisting Self-translation of manga) reads the manga page your v
 In Japan, the Copyright Act allows copying a work for your own private use (Article 30) and translating it for that use (Article 47-6); [docs/LEGAL.md](docs/LEGAL.md) sums up what 30 countries allow.
 
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
-
 
 The pages in the video above are from the [OpenMantra dataset](https://github.com/mantra-inc/open-mantra-dataset) (published by Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021): the title バルーンドリーム by Mitsuki Kuchitaka (朽鷹みつき). The dataset is provided under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (attribution, non-commercial); the pages in the video are changed.
 
@@ -75,7 +76,7 @@ Double-click `uninstall.cmd`, and delete the folder when it has finished.
 
 The translation program TASlation starts answers only to TASlation, on this computer, and is stopped when TASlation closes.
 
-With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver; reading the page (the OCR and the erasing) runs on the processor. On a computer with an Intel Arc GPU, or with a Radeon RX 7000 or RX 9000 or the built-in GPU of a Ryzen AI processor, `install.cmd` offers an experimental build that reads the page on that GPU too ([docs/INSTALL.md](docs/INSTALL.md)). The project has not measured any of this on such hardware. With "Translate on" in Tools → "System..." set to "The processor", translation stays on the processor.
+With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver; reading the page (the OCR and the erasing) runs on the processor. On a computer with an Intel Arc GPU, or with some Radeon RX 7000 or RX 9000 GPUs or some built-in GPUs of Ryzen AI processors, `install.cmd` offers an experimental build that reads the page on that GPU too (the GPUs it is offered for are listed in [docs/INSTALL.md](docs/INSTALL.md)). The project has not measured any of this on such hardware. With "Translate on" in Tools → "System..." set to "The processor", translation stays on the processor.
 
 Where even narrower panes leave no room (a two-page spread at full screen on a 16:10 screen at 200 % display scale, for example), "Open the menu" opens the menu: its key is shown in Tools → "Shortcut keys..." (Ctrl+F2 unless you changed it).
 
