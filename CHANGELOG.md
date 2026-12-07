@@ -3,6 +3,13 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.4.0 - 2026-12-07
+
+- The region editor has a choice **Subject** (I, we, you, he, she, they) for a line whose translation took the wrong
+  person - Japanese often leaves the subject out, and the translation then says "she" where "you" was meant. Choose
+  it and press Ask again: the line is translated once more with that subject. The page keeps showing the Japanese as
+  it was read, and nothing is chosen or changed by itself.
+
 ## 2.3.2 - 2026-12-07
 
 - `taslation translate` and `taslation read` say at their end that the translation program they started was
