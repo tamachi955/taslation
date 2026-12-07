@@ -1085,6 +1085,24 @@ def test_finish_all_stops_what_this_process_started_and_keeps_what_would_not_sto
     assert machine.asked[-1] == entry["pid"] and [e["pid"] for e in record(app)] == [machine.pids[1]]
 
 
+def test_the_end_says_what_came_of_a_server_let_go_of_before_it(app, machine):
+    """A command that lets its translator go before its end (`Pipeline.release_translator`, `taslation translate`):
+    the end has no server to let go of and says what came of that one (the install check reads the line); a server
+    served again and let go of at the end says its own, and one that ended by itself says nothing."""
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    assert engine.stop() == STOPPED and record(app) == []
+    assert finish_all() == [STOPPED] and machine.asked == machine.pids[:1]  # (nothing asked to stop twice)
+    again = engine_of(app)
+    again.serve(plamo(app))
+    assert again.stop() == STOPPED
+    again.serve(plamo(app))
+    machine.obeys = machine.killable = False
+    assert again.finish() == KEPT  # (the server served at the end, not the one before)
+    none = engine_of(app)
+    assert none.finish() is None  # (never served: nothing to say)
+
+
 def test_finish_all_gives_up_a_start_under_way(app, machine):
     machine.plan = ["loading"]
     engine = Engine(app["state"], app["exe"], idle_thread=False)

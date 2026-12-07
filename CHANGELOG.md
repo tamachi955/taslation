@@ -3,6 +3,11 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.3.2 - 2026-12-07
+
+- `taslation translate` and `taslation read` say at their end that the translation program they started was
+  stopped, as the other commands do. It was stopped before too; only the line was missing.
+
 ## 2.3.1 - 2026-12-07
 
 - The README shows the introduction video of this version, in both languages. Nothing in the program changed.

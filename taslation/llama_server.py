@@ -1397,6 +1397,10 @@ class Engine:
         self._lock = threading.RLock()  # one serve, stop, restart or idle stop at a time
         self._restart_lock = threading.Lock()
         self._closing = threading.Event()  # set by `finish`: nothing is served after it
+        # what came of the server last let go of while nothing is served since (`_let_go`; None once one is served
+        # no more by itself, `_clear`): `finish` says it when it finds none to let go of, so that a command that let
+        # its translator go before its end (`Pipeline.release_translator`) still says the server was stopped
+        self._let_go_said: str | None = None
         self._entry: dict[str, Any] | None = None  # the record's entry of the server served now
         self._proc: subprocess.Popen | None = None  # ... when this engine launched it
         self._launch: Launch | None = None  # ... what it serves (with its port)
@@ -1833,6 +1837,7 @@ class Engine:
             LOG.info("the translation engine TASlation started was stopped")
         if line is not None:
             self._status(STATUS_STOPPED)
+        self._let_go_said = line
         return line
 
     def _end_unrecorded(self, entry: dict[str, Any], proc: subprocess.Popen | None) -> str | None:
@@ -1874,6 +1879,7 @@ class Engine:
     def _clear(self) -> None:
         self._entry = self._proc = self._launch = self._url = None
         self._started_s = self._launched_at = None
+        self._let_go_said = None
 
     def stop(self) -> str | None:
         """The server served now let go of (stopped unless another TASlation uses it); what came of it (`STOPPED`,
@@ -1891,7 +1897,9 @@ class Engine:
                         "look")
             return None
         try:
-            return self._let_go()
+            said = self._let_go_said  # (of a server let go of before, nothing served since)
+            line = self._let_go()
+            return line if line is not None else said
         finally:
             self._lock.release()
             _live_tokens.discard(self._token)
