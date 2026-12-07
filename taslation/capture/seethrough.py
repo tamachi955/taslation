@@ -1409,7 +1409,7 @@ class SeeThrough:
             return True
         if not self._edit_takes:
             return False
-        shown, point = self._shown, cursor_pos()
+        shown, point = self._shown, self._cursor()
         if shown is None or point is None:
             return False
         (x, y), (w, h) = shown[2], shown[3]
@@ -1604,14 +1604,14 @@ class SeeThrough:
         try:
             counts = self.counts
             counts["arrived"] += 1
-            frame = wgc.peek(hwnd)
+            frame = self._peek(hwnd)
             if frame is not None and frame.same:
                 counts["arrived_same"] += 1
-            pointer = cursor_pos()
+            pointer = self._cursor()
             before, self._arrival = self._arrival, (now, pointer)
             if pointer is not None and pointer == before[1]:
                 counts["arrived_pointer_still"] += 1
-            if viewer_in_front(hwnd):
+            if self._in_front(hwnd):
                 counts["arrived_front"] += 1
             if now - before[0] < 0.020:
                 counts["arrived_within_20ms"] += 1
@@ -1702,9 +1702,87 @@ class SeeThrough:
             _user32.DestroyWindow(self.hwnd)
             self.hwnd = 0
 
-    def _step(self) -> None:
+    # ---------------------------------------- what the system answers and does for the window (the window's thread)
+    # Windows' here; X11's see-through window (`capture.x11.layer`) gives its own in their place, and the rest of the
+    # class - what a look decides, the panes' places, hovering, the records - is the same there.
+    def _viewer_state(self, viewer: int) -> str:
+        """How the viewer's window *viewer* is: "gone" (no window), "minimised" (minimised, hidden or cloaked) or ""
+        (on the screen)."""
         from . import windows
 
+        if not _user32.IsWindow(viewer):
+            return "gone"
+        if _user32.IsIconic(viewer) or not _user32.IsWindowVisible(viewer) or windows._is_cloaked(viewer):
+            return "minimised"
+        return ""
+
+    def _viewer_boxes(self, viewer: int) -> tuple[tuple[int, int, int, int], st.Box]:
+        """(the client area as a capture shows it: x, y, width, height on the screen; the frame bounds, which a frame
+        of the viewer's holds)."""
+        from . import windows
+
+        return windows._client_box(viewer), windows._frame_bounds(viewer)
+
+    def _peek(self, viewer: int) -> Any:
+        """The viewer's newest frame (`wgc.peek`), None for none: nothing is started or waited for."""
+        return wgc.peek(viewer)
+
+    def _cursor(self) -> tuple[int, int] | None:
+        return cursor_pos()
+
+    def _button(self) -> bool:
+        return button_down()
+
+    def _in_front(self, viewer: int) -> bool:
+        return viewer_in_front(viewer)
+
+    def _dpi_of(self, viewer: int) -> int:
+        return viewer_dpi(viewer)
+
+    def _covers_of(self, viewer: int, client: st.Box, hwnds: list[int]) -> list[st.Box]:
+        """`cover_rects` of the viewer's client area *client* on the screen, the see-through windows left out."""
+        return cover_rects(viewer, client, self.own_windows(), hwnds)
+
+    def _put(self, dc: int, pixels: np.ndarray, origin: tuple[int, int], size: tuple[int, int], first: bool,
+             moved: bool) -> bool:
+        """The lettering's window drawn from the picture *pixels* (in the memory DC *dc*, `_surface`) at *origin* -
+        shown, raised under the panes (*first*: it was hidden), or the picture drawn before only *moved* -; whether it
+        was."""
+        del pixels, moved  # (the DC holds the picture: drawn again wherever it goes)
+        ok = _layered(self.hwnd, dc, origin, size)
+        if first:
+            _user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
+            self._raise_under_panes()
+        return ok
+
+    def _unput(self) -> None:
+        """The lettering's window hidden."""
+        _user32.ShowWindow(self.hwnd, SW_HIDE)
+
+    def _pane_put(self, side: str, hwnd: int, bgra: np.ndarray, at: tuple[int, int], size: tuple[int, int],
+                  new: bool, first: bool) -> None:
+        """The side pane *side*'s window *hwnd* drawn from *bgra* at *at* (*new*: a new picture, drawn through a DIB
+        of its own let go at once; else the same picture moved), and shown and raised when it was hidden (*first*)."""
+        del side
+        if new:
+            dib = _make_dib(size)
+            try:
+                dib[3][:] = bgra
+                _layered(hwnd, dib[0], at, size)
+            finally:
+                _free_dib(dib)
+        else:
+            _raise(hwnd, at)
+        if first:
+            _user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+            _raise(hwnd)
+
+    def _pane_unput(self, side: str, hwnd: int) -> None:
+        """The side pane *side*'s window *hwnd* hidden."""
+        del side
+        _user32.ShowWindow(hwnd, SW_HIDE)
+
+    def _step(self) -> None:
         with self._lock:
             viewer, away, changed = self._viewer, self._away, self._changed
             on = self._on and not away  # (another tab on show: nothing lettered, the mouse not taken, `set_away`)
@@ -1722,26 +1800,26 @@ class SeeThrough:
         if not viewer:
             self._nothing("no viewer")
             return
-        if not _user32.IsWindow(viewer):
+        state = self._viewer_state(viewer)
+        if state == "gone":
             self._nothing("gone")
             return
         self._hook_moves(viewer)
-        if _user32.IsIconic(viewer) or not _user32.IsWindowVisible(viewer) or windows._is_cloaked(viewer):
-            self._nothing("minimised")
+        if state:
+            self._nothing(state)
             return
-        frame = wgc.peek(viewer)
+        frame = self._peek(viewer)
         if frame is None:
             self._nothing("no frame")
             return
-        client = windows._client_box(viewer)
-        bounds = windows._frame_bounds(viewer)
+        client, bounds = self._viewer_boxes(viewer)
         now = time.monotonic()
         resting = self._rect_tick((client, bounds), now)
         geometry = (client, bounds, frame.size)
         new_frame = frame.seq != self._seq
-        pointer = cursor_pos()
+        pointer = self._cursor()
         moved, self._pointer = pointer != self._pointer, pointer
-        held = button_down()
+        held = self._button()
         self._pane_presses(pointer, held, now)
         if self._sizing_tick(viewer, pointer, held, bounds):
             self._panes_hide("sizing")  # (before the window shrinks under them; back at the release)
@@ -1766,11 +1844,11 @@ class SeeThrough:
         if now - self._covers_at >= COVER_S or geometry != self._geometry:
             screen = (origin[0], origin[1], origin[0] + size[0], origin[1] + size[1])
             hwnds: list[int] = []
-            self._covers = cover_rects(viewer, screen, self.own_windows(), hwnds)
+            self._covers = self._covers_of(viewer, screen, hwnds)
             self._cover_hwnds = hwnds if len(hwnds) == len(self._covers) else []
             self._covers_at = now
         if geometry != self._geometry:
-            self._dpi = viewer_dpi(viewer)
+            self._dpi = self._dpi_of(viewer)
         self._seq, self._seen_changed, self._geometry = frame.seq, changed, geometry
         if not self._sizing and resting:
             self._place_panes(panes, origin, size, pane_why)
@@ -2646,20 +2724,9 @@ class SeeThrough:
         if before is not None and before[0] == serial and before[1] == at:
             self._watch_shown(side)
             return
-        if before is None or before[0] != serial:  # a new picture: drawn through a DIB of its own, let go at once
-            dib = _make_dib(size)
-            try:
-                dib[3][:] = bgra
-                _layered(hwnd, dib[0], at, size)
-            finally:
-                _free_dib(dib)
-            self.counts["pane_draws"] += 1
-        else:  # the same picture moved with the viewer
-            _raise(hwnd, at)
-            self.counts["pane_moves"] += 1
-        if before is None:
-            _user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
-            _raise(hwnd)
+        new = before is None or before[0] != serial  # (else the same picture moved with the viewer)
+        self._pane_put(side, hwnd, bgra, at, size, new, before is None)
+        self.counts["pane_draws" if new else "pane_moves"] += 1
         self._pane_shown[side] = (serial, at, size)
         self._note("pane", side=side, set=serial, x=at[0], y=at[1], w=size[0], h=size[1])
         self._watch_shown(side)
@@ -2682,7 +2749,7 @@ class SeeThrough:
             return
         hwnd = self.panes.get(side, 0)
         if hwnd:
-            _user32.ShowWindow(hwnd, SW_HIDE)
+            self._pane_unput(side, hwnd)
         if side == "right":
             self._right_take(False)
         self._pane_shown[side] = None
@@ -2713,10 +2780,7 @@ class SeeThrough:
                     marks = replace(marks, ghosts=ghosts)
                 st.edit_compose(pixels, marks, hover, moved, self._dpi, left_out, drawing, holes,
                                 edit[7] if len(edit) > 7 else frozenset())
-        ok = _layered(self.hwnd, dc, origin, size)
-        if before is None:
-            _user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
-            self._raise_under_panes()
+        ok = self._put(dc, pixels, origin, size, before is None, same_picture)
         self._shown = (serial, shown, origin, size) if edit is None else (serial, shown, origin, size, edit_key)
         draw_ms = (time.perf_counter() - started) * 1000
         self.counts["draws" if not same_picture else "moves"] += 1
@@ -2731,7 +2795,7 @@ class SeeThrough:
               ) -> None:
         if self._shown is None:
             return
-        _user32.ShowWindow(self.hwnd, SW_HIDE)
+        self._unput()
         self._shown = None
         self.counts["hides"] += 1
         self._note("hide", why=why, seq=seq, new=int(seq is not None and self._new_frame),

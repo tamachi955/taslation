@@ -797,22 +797,33 @@ def _opaque(c: xlib.Connection, window: int, attrs: xlib.XWindowAttributes) -> b
     return True
 
 
-def _over(c: xlib.Connection, hwnd: int, opaque: bool) -> list[Rect]:
+def _above(c: xlib.Connection, hwnd: int, opaque: bool, own: frozenset[int] = frozenset()
+           ) -> list[tuple[int, Rect]]:
+    """(window, rectangle on the screen) of each top-level window above the top-level window of *hwnd* that counts as
+    over it (see the module: the order), the nearest first; with *opaque* only those that hide what lies under them;
+    the windows *own* never."""
     top = _top(c, hwnd)
     found_tree = c.tree(c.root) if top else None
     if not found_tree or top not in found_tree[1]:
         return []
     stack = found_tree[1]
-    found: list[Rect] = []
+    found: list[tuple[int, Rect]] = []
     for window in reversed(stack[stack.index(top) + 1:]):  # (the nearest first)
+        if window in own:
+            continue
         attrs = c.attributes(window)
         if attrs is None or attrs.map_state != xlib.IS_VIEWABLE or _see_through(c, window):
             continue
         if opaque and not _opaque(c, window, attrs):
             continue
         border = attrs.border_width
-        found.append((attrs.x, attrs.y, attrs.x + attrs.width + 2 * border, attrs.y + attrs.height + 2 * border))
+        found.append((window, (attrs.x, attrs.y, attrs.x + attrs.width + 2 * border,
+                               attrs.y + attrs.height + 2 * border)))
     return found
+
+
+def _over(c: xlib.Connection, hwnd: int, opaque: bool) -> list[Rect]:
+    return [rect for _window, rect in _above(c, hwnd, opaque)]
 
 
 def _covered(c: xlib.Connection, hwnd: int, opaque: bool) -> bool:
@@ -872,3 +883,57 @@ def fully_covered(hwnd: int, opaque: bool = False) -> bool:
         if seen is None:
             return False
         return covers(_over(c, hwnd, opaque), seen)
+
+
+# ------------------------------------------------------------------ for the see-through layer (`capture.x11.layer`)
+def viewer_state(hwnd: int) -> str:
+    """How the viewer's window *hwnd* is: "gone" (no window, or no X), "minimised" (its program's window minimised,
+    or the window not shown: unmapped, on another desktop) or "" (on the screen)."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return "gone"
+    with c.use():
+        attrs = c.attributes(hwnd)
+        if attrs is None:
+            return "gone"
+        if attrs.map_state != xlib.IS_VIEWABLE:
+            return "minimised"
+        client = _client(c, hwnd)
+        return "minimised" if client and _minimised(c, client) else ""
+
+
+def viewer_boxes(hwnd: int) -> tuple[tuple[int, int, int, int], Rect] | None:
+    """(the window's own area as its frames show it: x, y, width, height on the screen; the rectangle on the screen
+    its frames hold, `stream.crop_box`'s bounds) of the window *hwnd*; None for no window, or no X."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return None
+    with c.use():
+        placed = _bounds(c, hwnd)
+    return (placed[1], placed[0]) if placed is not None else None
+
+
+def windows_above(hwnd: int, own: Sequence[int] | frozenset[int] = ()) -> list[tuple[int, Rect]]:
+    """(window, rectangle on the screen) of each window over the top-level window of *hwnd* (`windows_over`), the
+    nearest first, the windows *own* (the layer's) left out; [] for a window that is gone, or no X."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return []
+    with c.use():
+        return _above(c, hwnd, False, frozenset(int(w) for w in own))
+
+
+def any_under(windows: Sequence[int], hwnd: int) -> bool:
+    """Whether one of the top-level windows *windows* lies under the top-level window of *hwnd* in the order of the
+    windows (the root's children); False where that cannot be told."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return False
+    with c.use():
+        top = _top(c, hwnd)
+        found = c.tree(c.root) if top else None
+        if not found or top not in found[1]:
+            return False
+        stack = found[1]
+        at = stack.index(top)
+        return any(int(w) in stack and stack.index(int(w)) < at for w in windows)

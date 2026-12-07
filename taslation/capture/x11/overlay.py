@@ -19,8 +19,9 @@ through wherever it is not told to take it - what Windows' layered windows are t
 * Click-through by its input region (Shape 1.1): empty unless boxes are given (`take`), so that every press, wheel
   and pointer move goes to the window under it - the server's own hit test (`Connection.child_at`) passes it by, as
   ``WindowFromPoint`` passes Windows' WS_EX_TRANSPARENT window - and only the boxes given take them.
-* A connection of its own, used under the X lock (`xlib.X_LOCK`) by any thread; it asks for no event yet. Closing it
-  destroys the window with it.
+* A connection of its own, used under the X lock (`xlib.X_LOCK`) by any thread; it asks for no event but the presses
+  and releases of the pointer's buttons where it takes the pointer, when told to (`listen`, `presses`: a side pane's
+  clicks). Closing it destroys the window with it.
 """
 
 from __future__ import annotations
@@ -188,6 +189,32 @@ class Overlay:
                 return False
             self._input = wanted
             return True
+
+    def listen(self) -> bool:
+        """The presses and releases of the pointer's buttons on the window (where it takes the pointer: `take`) asked
+        for, to be read with `presses`. Whether they were."""
+        with self.c.lock:
+            if not self.window:
+                return False
+            self.c.x11.XSelectInput(self.c.dpy, self.window, xlib.BUTTON_PRESS_MASK | xlib.BUTTON_RELEASE_MASK)
+            return not self.c.errors()
+
+    def presses(self) -> list[tuple[int, int, int, int]]:
+        """The presses and releases on the window since the last call (`listen`), the oldest first: (BUTTON_PRESS or
+        BUTTON_RELEASE, x, y in the window, the button). A press is the window's until its release, wherever that is
+        (the server's automatic grab): a release beyond the window comes here too, its place outside it."""
+        out: list[tuple[int, int, int, int]] = []
+        with self.c.lock:
+            c = self.c
+            if not self.window or not c.dpy:
+                return out
+            event = xlib.XEvent()
+            while c.x11.XPending(c.dpy):
+                c.x11.XNextEvent(c.dpy, ctypes.byref(event))
+                button = event.xbutton
+                if event.type in (xlib.BUTTON_PRESS, xlib.BUTTON_RELEASE) and int(button.window) == self.window:
+                    out.append((int(event.type), int(button.x), int(button.y), int(button.button)))
+        return out
 
     def close(self) -> None:
         """The window destroyed and the connection closed; nothing of it is left on the server."""

@@ -1056,7 +1056,8 @@ def test_the_lettering_shown_again_goes_under_the_panes_on_show(monkeypatch):
     raised.clear()
     window.SeeThrough._raise_under_panes(shown)
     assert raised == [5, 6, 7]
-    assert "self._raise_under_panes()" in inspect.getsource(window.SeeThrough._draw)
+    assert "self._put(" in inspect.getsource(window.SeeThrough._draw)  # (Windows' drawing: shown, then raised)
+    assert "self._raise_under_panes()" in inspect.getsource(window.SeeThrough._put)
 
 
 def test_the_pane_settings_entry_is_known_to_the_settings_file():

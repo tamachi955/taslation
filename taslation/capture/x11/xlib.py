@@ -46,6 +46,9 @@ XRES_CLIENT_ID_PID_MASK = 1 << 1  # XRES_CLIENT_ID_PID
 SHAPE_INPUT = 2  # the Shape extension's input region (1.1): where a window takes the pointer
 ICONIC_STATE = 3  # ICCCM's WM_STATE: the window is minimised
 DESTROY_NOTIFY, UNMAP_NOTIFY, MAP_NOTIFY, CONFIGURE_NOTIFY, CLIENT_MESSAGE = 17, 18, 19, 22, 33  # event types
+BUTTON_PRESS, BUTTON_RELEASE = 4, 5
+BUTTON_PRESS_MASK, BUTTON_RELEASE_MASK = 1 << 2, 1 << 3  # event masks: the pointer's buttons on a window ...
+BUTTON1_MASK = 1 << 8  # (XQueryPointer's state: the first button - the primary one, as the pointer's mapping has it)
 STRUCTURE_NOTIFY = 1 << 17  # event masks: a window's own changes (mapped, resized, destroyed) ...
 SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # ... and its children's: what the window manager hears
 DAMAGE_REPORT_NON_EMPTY = 3  # XDamageReportNonEmpty: one event when a window's damage stops being empty
@@ -167,9 +170,16 @@ class XAnyEvent(ctypes.Structure):
                 ("display", ctypes.c_void_p), ("window", Window)]
 
 
+class XButtonEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("window", Window), ("root", Window), ("subwindow", Window),
+                ("time", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int), ("x_root", ctypes.c_int),
+                ("y_root", ctypes.c_int), ("state", ctypes.c_uint), ("button", ctypes.c_uint), ("same_screen", Bool)]
+
+
 class XEvent(ctypes.Union):
     _fields_ = [("type", ctypes.c_int), ("xany", XAnyEvent), ("xclient", XClientMessageEvent),
-                ("pad", ctypes.c_long * 24)]
+                ("xbutton", XButtonEvent), ("pad", ctypes.c_long * 24)]
 
 
 ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(XErrorEvent))
@@ -620,12 +630,22 @@ class Connection:
 
     def pointer(self) -> tuple[int, int, int] | None:
         """(x, y on the screen, the child of the root under it - 0 for none) of the mouse pointer."""
+        found = self._query_pointer()
+        return found[:3] if found is not None else None
+
+    def buttons(self) -> int:
+        """The pointer's buttons and the modifier keys held now (XQueryPointer's state: BUTTON1_MASK, ...); 0 where
+        it cannot be told."""
+        found = self._query_pointer()
+        return found[3] if found is not None else 0
+
+    def _query_pointer(self) -> tuple[int, int, int, int] | None:
         root, child = Window(), Window()
         rx, ry, wx, wy, mask = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint()
         if not self.x11.XQueryPointer(self.dpy, self.root, ctypes.byref(root), ctypes.byref(child), ctypes.byref(rx),
                                       ctypes.byref(ry), ctypes.byref(wx), ctypes.byref(wy), ctypes.byref(mask)):
             return None
-        return rx.value, ry.value, int(child.value or 0)
+        return rx.value, ry.value, int(child.value or 0), int(mask.value)
 
     def screen_size(self) -> tuple[int, int]:
         return (int(self.x11.XDisplayWidth(self.dpy, self.screen)),

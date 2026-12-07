@@ -2263,3 +2263,25 @@ black where it is clear, which the overlay tells (`composited`) and the layer wi
 lays it over the stand-in viewer and reads the screen: the clear band shows the viewer, the opaque one itself, the
 half-clear one blended; and it asks the server where a press would go (`XTranslateCoordinates` honours input
 regions), sending none.
+
+**The see-through window on X11** (`capture.x11.layer`). It is Windows' `SeeThrough`, not a second one: what the
+system answers and does for the window went into methods of their own in Windows' class (the viewer's state and
+boxes, its newest frame, the pointer, the button, the viewer in front, its DPI, the windows over it, the lettering's
+window drawn and hidden, a pane's drawn and hidden), and X11's class gives its own in their place, so that what a look
+decides from the frame, where the panes go and when they hide, hovering and the records are the very same code on
+both systems. Its thread makes three overlays: the lettering's, click-through all over; the left pane's, taking the
+pointer on its opaque pixels (what a layered window takes on Windows: `alpha_boxes`); the right pane's, on the plates
+the Tk thread names, set as its input region when it is drawn, where Windows switches the whole window to take the
+click while the pointer is on one. A click on a pane is a press of the first button on it and its release within the
+part that takes the pointer, read from the pane's own connection at each look; the server sends the pane every event
+of a press until its release, so a press let go elsewhere is no click and one begun on the viewer never comes. A
+window manager raises the window the person clicks over every other one, override-redirect ones too, so a look that
+finds one of the see-through windows under the viewer raises them again; a window over the viewer leaves out the
+patches and the panes it meets, as on Windows. Not on X11 yet, each its own step: editing on the page (the
+lettering's window stays click-through), the keys of the actions on the page, the viewer brought to the front at a
+press on a pane, sizing by the window manager's frame (the panes hide at any change of the viewer's place or size,
+as there), the viewer's DPI (96), and the `layer` service itself, which the seam switches with Tk's own side of the
+window. Without a compositing manager nothing is made (`start_failure` says why). tests/test_x11_layer.py shows a
+page's patch over the stand-in viewer where it shows that page, leaves it out under a window over the viewer and when
+the viewer shows another page, lays the panes beside it taking the pointer on their plates alone, and keeps the
+windows over the viewer after it was brought to the front.
