@@ -160,6 +160,26 @@ def test_the_log_starts_with_the_environment_and_the_changed_settings_by_name(tm
     assert "mine.ttf" not in text and str(tmp_path) not in text
 
 
+def test_the_loggers_levels_are_given_back_with_the_log(tmp_path, monkeypatch):
+    """A session's levels (the root at WARNING, ``taslation`` at INFO) end with it: left behind, a later test that
+    counts a logger's warnings found its INFO lines among them (tests/test_torchdev.py, after this file in one job)."""
+    monkeypatch.setattr(errorlog, "engine_line", lambda: ENGINE_LINE)
+    root, ours = logging.getLogger(), logging.getLogger("taslation")
+    before = root.level, ours.level
+    root.setLevel(logging.ERROR)  # (the test's own levels, the process's put back after it whatever happens)
+    ours.setLevel(logging.NOTSET)
+    try:
+        errorlog.setup(Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models"), force=True)
+        try:
+            assert (root.level, ours.level) == (logging.WARNING, logging.INFO)
+        finally:
+            errorlog.shutdown()
+        assert (root.level, ours.level) == (logging.ERROR, logging.NOTSET) and errorlog._levels == {}
+    finally:
+        root.setLevel(before[0])
+        ours.setLevel(before[1])
+
+
 def test_under_pytest_nothing_is_written_unless_asked(tmp_path):
     settings = Settings(state_dir=tmp_path / "state")
     assert errorlog.setup(settings) is None
