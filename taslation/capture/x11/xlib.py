@@ -1,0 +1,636 @@
+"""ctypes bindings to the X libraries the window part uses on X11, and one connection to the X server.
+
+The libraries are libX11 and its extensions' (libXcomposite, libXrandr, libXRes, libXext; libXfixes and libXtst for
+the layer and the keys later): MIT/X11 licensed and on every X11 desktop, reached through ctypes as Windows' user32
+is (python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does not cover, and decodes a window's pixels in Python where
+ctypes hands XGetImage's buffer to NumPy as it is). Each is loaded when first asked for (`library`), so that
+importing this module costs nothing and a computer without them - Windows, a Linux server with no X - imports it all
+the same; with no libX11 or no display, `shared` raises `XUnavailable` (an OSError), and an extension that is missing
+is None (`Connection.extension`).
+
+One connection serves the desktop's questions (`shared`): opened from $DISPLAY on first use and used under its lock
+by whichever thread asks (Xlib may be used from several threads one at a time without `XInitThreads`, which must not
+be called once Tk has opened its own display; the services that wait for the server's events - the layer, the keys -
+will have connections of their own). An X error is reported asynchronously and Xlib's default handler ends the
+process: the handler here (`_on_error`) notes an error of one of this module's connections instead, which
+`Connection.errors` takes after a round trip, and hands any other display's (Tk's) to the handler that was there
+before it - Tk's own, which keeps doing what it did."""
+
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import os
+import threading
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+import numpy as np
+
+Window = Atom = Pixmap = Drawable = XID = ctypes.c_ulong
+Bool = Status = ctypes.c_int
+
+SUCCESS = 0
+ANY_PROPERTY_TYPE = 0
+XA_ATOM, XA_CARDINAL, XA_STRING, XA_WINDOW = 4, 6, 31, 33  # the atoms every X server predefines
+INPUT_OUTPUT, INPUT_ONLY = 1, 2  # XWindowAttributes.class_
+IS_UNMAPPED, IS_UNVIEWABLE, IS_VIEWABLE = 0, 1, 2  # XWindowAttributes.map_state
+Z_PIXMAP = 2
+ALL_PLANES = ctypes.c_ulong(-1).value
+LSB_FIRST, MSB_FIRST = 0, 1
+TRUE_COLOUR_MASKS = (0xFF0000, 0x00FF00, 0x0000FF)  # red, green, blue of a TrueColor visual of depth 24 or 32
+COMPOSITE_REDIRECT_AUTOMATIC = 0  # the server keeps drawing the window on the screen as ever
+XRES_CLIENT_ID_PID_MASK = 1 << 1  # XRES_CLIENT_ID_PID
+SHAPE_INPUT = 2  # the Shape extension's input region (1.1): where a window takes the pointer
+ICONIC_STATE = 3  # ICCCM's WM_STATE: the window is minimised
+CLIENT_MESSAGE = 33  # the event type
+SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # event masks: what the window manager listens to
+MAX_PROPERTY_LONGS = 1 << 16  # a property read up to this many 32-bit units (a title of 256 KiB)
+
+# the libraries by the name ctypes.util.find_library knows them, with the file names tried first (find_library may
+# run ldconfig, a program)
+SONAMES = {"X11": ("libX11.so.6",), "Xcomposite": ("libXcomposite.so.1",), "Xrandr": ("libXrandr.so.2",),
+           "XRes": ("libXRes.so.1",), "Xext": ("libXext.so.6",)}
+# each extension's library by the call that asks the server whether it has the extension
+EXTENSION_QUERIES = {"Xcomposite": "XCompositeQueryExtension", "Xrandr": "XRRQueryExtension",
+                     "XRes": "XResQueryExtension", "Xext": "XShapeQueryExtension"}
+
+
+class XUnavailable(OSError):
+    """What the X server or a library cannot give here: no display, a library or an extension missing."""
+
+
+class XErrorEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("display", ctypes.c_void_p), ("resourceid", XID),
+                ("serial", ctypes.c_ulong), ("error_code", ctypes.c_ubyte), ("request_code", ctypes.c_ubyte),
+                ("minor_code", ctypes.c_ubyte)]
+
+
+class XWindowAttributes(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+                ("border_width", ctypes.c_int), ("depth", ctypes.c_int), ("visual", ctypes.c_void_p),
+                ("root", Window), ("class_", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+                ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+                ("backing_pixel", ctypes.c_ulong), ("save_under", Bool), ("colormap", ctypes.c_ulong),
+                ("map_installed", Bool), ("map_state", ctypes.c_int), ("all_event_masks", ctypes.c_long),
+                ("your_event_mask", ctypes.c_long), ("do_not_propagate_mask", ctypes.c_long),
+                ("override_redirect", Bool), ("screen", ctypes.c_void_p)]
+
+
+class _ImageFuncs(ctypes.Structure):
+    _fields_ = [("create_image", ctypes.c_void_p), ("destroy_image", ctypes.c_void_p),
+                ("get_pixel", ctypes.c_void_p), ("put_pixel", ctypes.c_void_p), ("sub_image", ctypes.c_void_p),
+                ("add_pixel", ctypes.c_void_p)]
+
+
+class XImage(ctypes.Structure):
+    _fields_ = [("width", ctypes.c_int), ("height", ctypes.c_int), ("xoffset", ctypes.c_int),
+                ("format", ctypes.c_int), ("data", ctypes.c_void_p), ("byte_order", ctypes.c_int),
+                ("bitmap_unit", ctypes.c_int), ("bitmap_bit_order", ctypes.c_int), ("bitmap_pad", ctypes.c_int),
+                ("depth", ctypes.c_int), ("bytes_per_line", ctypes.c_int), ("bits_per_pixel", ctypes.c_int),
+                ("red_mask", ctypes.c_ulong), ("green_mask", ctypes.c_ulong), ("blue_mask", ctypes.c_ulong),
+                ("obdata", ctypes.c_void_p), ("f", _ImageFuncs)]
+
+
+class XRRMonitorInfo(ctypes.Structure):
+    _fields_ = [("name", Atom), ("primary", Bool), ("automatic", Bool), ("noutput", ctypes.c_int),
+                ("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+                ("mwidth", ctypes.c_int), ("mheight", ctypes.c_int), ("outputs", ctypes.POINTER(ctypes.c_ulong))]
+
+
+class XResClientIdSpec(ctypes.Structure):
+    _fields_ = [("client", XID), ("mask", ctypes.c_uint)]
+
+
+class XResClientIdValue(ctypes.Structure):
+    _fields_ = [("spec", XResClientIdSpec), ("length", ctypes.c_long), ("value", ctypes.c_void_p)]
+
+
+class Visual(ctypes.Structure):
+    _fields_ = [("ext_data", ctypes.c_void_p), ("visualid", ctypes.c_ulong), ("class_", ctypes.c_int),
+                ("red_mask", ctypes.c_ulong), ("green_mask", ctypes.c_ulong), ("blue_mask", ctypes.c_ulong),
+                ("bits_per_rgb", ctypes.c_int), ("map_entries", ctypes.c_int)]
+
+
+class XTextProperty(ctypes.Structure):
+    _fields_ = [("value", ctypes.c_void_p), ("encoding", Atom), ("format", ctypes.c_int), ("nitems", ctypes.c_ulong)]
+
+
+class XRectangle(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short), ("width", ctypes.c_ushort),
+                ("height", ctypes.c_ushort)]
+
+
+class XClientMessageEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("window", Window), ("message_type", Atom), ("format", ctypes.c_int),
+                ("data", ctypes.c_long * 5)]
+
+
+class XEvent(ctypes.Union):
+    _fields_ = [("type", ctypes.c_int), ("xclient", XClientMessageEvent), ("pad", ctypes.c_long * 24)]
+
+
+ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(XErrorEvent))
+
+_P = ctypes.POINTER
+_c_int, _c_uint, _c_ulong, _c_long, _vp = ctypes.c_int, ctypes.c_uint, ctypes.c_ulong, ctypes.c_long, ctypes.c_void_p
+# name -> (argument types, result type), per library
+PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
+    "X11": {
+        "XOpenDisplay": ([ctypes.c_char_p], _vp),
+        "XCloseDisplay": ([_vp], _c_int),
+        "XDefaultRootWindow": ([_vp], Window),
+        "XDefaultScreen": ([_vp], _c_int),
+        "XDisplayWidth": ([_vp, _c_int], _c_int),
+        "XDisplayHeight": ([_vp, _c_int], _c_int),
+        "XInternAtom": ([_vp, ctypes.c_char_p, Bool], Atom),
+        "XGetAtomName": ([_vp, Atom], _vp),
+        "XGetWindowProperty": ([_vp, Window, Atom, _c_long, _c_long, Bool, Atom, _P(Atom), _P(_c_int), _P(_c_ulong),
+                                _P(_c_ulong), _P(_vp)], _c_int),
+        "XFree": ([_vp], _c_int),
+        "XGetWindowAttributes": ([_vp, Window, _P(XWindowAttributes)], Status),
+        "XGetGeometry": ([_vp, Drawable, _P(Window), _P(_c_int), _P(_c_int), _P(_c_uint), _P(_c_uint), _P(_c_uint),
+                          _P(_c_uint)], Status),
+        "XTranslateCoordinates": ([_vp, Window, Window, _c_int, _c_int, _P(_c_int), _P(_c_int), _P(Window)], Bool),
+        "XQueryTree": ([_vp, Window, _P(Window), _P(Window), _P(_P(Window)), _P(_c_uint)], Status),
+        "XQueryPointer": ([_vp, Window, _P(Window), _P(Window), _P(_c_int), _P(_c_int), _P(_c_int), _P(_c_int),
+                           _P(_c_uint)], Bool),
+        "XGetImage": ([_vp, Drawable, _c_int, _c_int, _c_uint, _c_uint, _c_ulong, _c_int], _P(XImage)),
+        "XDestroyImage": ([_P(XImage)], _c_int),
+        "XFreePixmap": ([_vp, Pixmap], _c_int),
+        "XSync": ([_vp, Bool], _c_int),
+        "XSetErrorHandler": ([ERROR_HANDLER], ERROR_HANDLER),
+        "Xutf8TextPropertyToTextList": ([_vp, _P(XTextProperty), _P(_P(ctypes.c_char_p)), _P(_c_int)], _c_int),
+        "XFreeStringList": ([_P(ctypes.c_char_p)], None),
+        "XSendEvent": ([_vp, Window, Bool, _c_long, _P(XEvent)], Status),
+        "XSetInputFocus": ([_vp, Window, _c_int, _c_ulong], _c_int),
+        "XRaiseWindow": ([_vp, Window], _c_int),
+    },
+    "Xcomposite": {
+        "XCompositeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XCompositeRedirectWindow": ([_vp, Window, _c_int], None),
+        "XCompositeUnredirectWindow": ([_vp, Window, _c_int], None),
+        "XCompositeNameWindowPixmap": ([_vp, Window], Pixmap),
+    },
+    "Xrandr": {
+        "XRRQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XRRGetMonitors": ([_vp, Window, Bool, _P(_c_int)], _P(XRRMonitorInfo)),
+        "XRRFreeMonitors": ([_P(XRRMonitorInfo)], None),
+    },
+    "XRes": {
+        "XResQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XResQueryVersion": ([_vp, _P(_c_int), _P(_c_int)], Status),
+        "XResQueryClientIds": ([_vp, _c_long, _P(XResClientIdSpec), _P(_c_long), _P(_P(XResClientIdValue))],
+                               Status),
+        "XResGetClientPid": ([_P(XResClientIdValue)], _c_int),
+        "XResClientIdsDestroy": ([_c_long, _P(XResClientIdValue)], None),
+    },
+    "Xext": {
+        "XShapeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XShapeGetRectangles": ([_vp, Window, _c_int, _P(_c_int), _P(_c_int)], _P(XRectangle)),
+    },
+}
+
+_loaded: dict[str, ctypes.CDLL | None] = {}
+_load_lock = threading.Lock()
+
+
+def library(name: str) -> ctypes.CDLL | None:
+    """The library *name* (a key of `SONAMES`) with its functions' prototypes set, loaded once; None where it is not
+    there."""
+    with _load_lock:
+        if name not in _loaded:
+            _loaded[name] = _load(name)
+        return _loaded[name]
+
+
+def _load(name: str) -> ctypes.CDLL | None:
+    for soname in SONAMES[name]:
+        try:
+            lib = ctypes.CDLL(soname)
+            break
+        except OSError:
+            continue
+    else:
+        found = ctypes.util.find_library(name)
+        if not found:
+            return None
+        try:
+            lib = ctypes.CDLL(found)
+        except OSError:
+            return None
+    for function, (argtypes, restype) in PROTOTYPES[name].items():
+        try:
+            f = getattr(lib, function)
+        except AttributeError:
+            if name == "X11":
+                return None  # (no libX11 that is one)
+            continue  # (an older library without that call: asked for, it is missing)
+        f.argtypes, f.restype = argtypes, restype
+    return lib
+
+
+# ------------------------------------------------------------------ errors
+_errors: dict[int, list[tuple[int, int, int, int]]] = {}  # an own display -> (error, request, minor, resource) noted
+_previous: Any = None  # the handler before this module's (Tk's, or Xlib's default)
+_handler: Any = None  # this module's, kept alive as long as the process
+
+
+def _on_error(display: int | None, event: Any) -> int:
+    """The X error handler (see the module): an own connection's error noted, another display's handed on."""
+    try:
+        noted = _errors.get(int(display or 0))
+        if noted is not None:
+            e = event.contents
+            noted.append((int(e.error_code), int(e.request_code), int(e.minor_code), int(e.resourceid)))
+            del noted[:-64]  # (a long run of errors no one took: the newest kept)
+            return 0
+        if _previous:
+            return int(_previous(display, event))
+    except Exception:  # noqa: BLE001 - a callback from Xlib must never raise
+        pass
+    return 0
+
+
+def _install_handler(x11: ctypes.CDLL) -> None:
+    global _previous, _handler
+    if _handler is None:
+        _handler = ERROR_HANDLER(_on_error)
+        _previous = x11.XSetErrorHandler(_handler)
+
+
+# ------------------------------------------------------------------ the connection
+class Connection:
+    """One connection to the X server ($DISPLAY): its root window, the atoms it interned, the extensions it found and
+    the windows it redirected (`redirect`). Used under its lock (`use`), by any thread."""
+
+    def __init__(self) -> None:
+        x11 = library("X11")
+        if x11 is None:
+            raise XUnavailable("libX11 is not installed")
+        name = os.environ.get("DISPLAY", "")
+        if not name:
+            raise XUnavailable("no X display ($DISPLAY is not set)")
+        with _load_lock:
+            _install_handler(x11)
+        dpy = x11.XOpenDisplay(None)
+        if not dpy:
+            raise XUnavailable(f"the X display {name} cannot be opened")
+        self.x11, self.dpy, self.name = x11, int(dpy), name
+        _errors[self.dpy] = []
+        self.lock = threading.RLock()
+        self.root = int(x11.XDefaultRootWindow(dpy))
+        self.screen = int(x11.XDefaultScreen(dpy))
+        self._atoms: dict[str, int] = {}
+        self._extensions: dict[str, ctypes.CDLL | None] = {}
+        self._redirected: list[int] = []
+
+    @contextmanager
+    def use(self) -> Iterator["Connection"]:
+        """The connection to oneself while the block runs (its lock held); the errors the block's requests brought
+        are dropped at its end (each call there tells by its own result whether it worked)."""
+        with self.lock:
+            try:
+                yield self
+            finally:
+                self.errors()
+
+    def errors(self) -> list[tuple[int, int, int, int]]:
+        """The errors the requests made so far brought (after a round trip that has them all in): (error code,
+        request code, minor code, resource), oldest first; taken."""
+        self.x11.XSync(self.dpy, 0)
+        noted = _errors.get(self.dpy, [])
+        taken = list(noted)
+        noted.clear()
+        return taken
+
+    def extension(self, name: str) -> ctypes.CDLL | None:
+        """The library of the extension *name* (a key of `EXTENSION_QUERIES`: "Xext" for Shape) when the server has
+        the extension too; None where either is missing."""
+        if name not in self._extensions:
+            lib = library(name)
+            query = EXTENSION_QUERIES[name]
+            found = None
+            if lib is not None and hasattr(lib, query):
+                event, error = ctypes.c_int(), ctypes.c_int()
+                if getattr(lib, query)(self.dpy, ctypes.byref(event), ctypes.byref(error)):
+                    found = lib
+            self._extensions[name] = found
+        return self._extensions[name]
+
+    def atom(self, name: str) -> int:
+        if name not in self._atoms:
+            self._atoms[name] = int(self.x11.XInternAtom(self.dpy, name.encode("ascii"), 0))
+        return self._atoms[name]
+
+    def atom_name(self, atom: int) -> str:
+        if not atom:
+            return ""
+        pointer = self.x11.XGetAtomName(self.dpy, atom)
+        if not pointer:
+            return ""
+        try:
+            return (ctypes.string_at(pointer) or b"").decode("latin-1")
+        finally:
+            self.x11.XFree(pointer)
+
+    def prop(self, window: int, name: str, kind: int = ANY_PROPERTY_TYPE) -> tuple[int, int, Any] | None:
+        """The property *name* of *window*: (its type, its format, its value - bytes for format 8, a list of ints for
+        16 and 32); None where it is not set or the window is gone."""
+        actual, fmt, count, after = Atom(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong()
+        data = ctypes.c_void_p()
+        status = self.x11.XGetWindowProperty(self.dpy, window, self.atom(name), 0, MAX_PROPERTY_LONGS, 0, kind,
+                                             ctypes.byref(actual), ctypes.byref(fmt), ctypes.byref(count),
+                                             ctypes.byref(after), ctypes.byref(data))
+        try:
+            if status != SUCCESS or not actual.value:
+                return None
+            n, address = int(count.value), data.value
+            if not address or n == 0:
+                value: Any = b"" if fmt.value == 8 else []
+            elif fmt.value == 8:
+                value = ctypes.string_at(address, n)
+            elif fmt.value == 16:
+                value = list((ctypes.c_ushort * n).from_address(address))
+            elif fmt.value == 32:  # (each a C long, whatever its size: Xlib's rule)
+                value = list((ctypes.c_ulong * n).from_address(address))
+            else:
+                return None
+            return int(actual.value), int(fmt.value), value
+        finally:
+            if data.value:
+                self.x11.XFree(data)
+
+    def cardinals(self, window: int, name: str) -> list[int] | None:
+        """A property of 32-bit numbers (CARDINAL, WINDOW, ATOM) as a list; None where it is not set."""
+        found = self.prop(window, name)
+        if found is None or found[1] != 32:
+            return None
+        return [int(v) & 0xFFFFFFFF for v in found[2]]
+
+    def text(self, window: int, name: str) -> str | None:
+        """A text property of *window* (WM_NAME, WM_CLASS, ...) as text, its NULs kept (WM_CLASS is two strings):
+        UTF8_STRING as UTF-8, STRING as Latin-1, any other encoding (COMPOUND_TEXT, an older program's title) through
+        Xlib's own conversion; None where it is not set."""
+        found = self.prop(window, name)
+        if found is None or found[1] != 8:
+            return None
+        kind, _fmt, raw = found
+        if kind == self.atom("UTF8_STRING"):
+            return raw.decode("utf-8", "replace")
+        if kind == XA_STRING:
+            return raw.decode("latin-1")
+        buffer = ctypes.create_string_buffer(raw, len(raw))
+        prop = XTextProperty(ctypes.addressof(buffer), kind, 8, len(raw))
+        strings, count = ctypes.POINTER(ctypes.c_char_p)(), ctypes.c_int()
+        status = self.x11.Xutf8TextPropertyToTextList(self.dpy, ctypes.byref(prop), ctypes.byref(strings),
+                                                      ctypes.byref(count))
+        if status < 0 or not strings:
+            return raw.decode("latin-1")  # (no converter for it in this locale: its ASCII part is right)
+        try:
+            return "\0".join((strings[i] or b"").decode("utf-8", "replace") for i in range(count.value))
+        finally:
+            self.x11.XFreeStringList(strings)
+
+    def masks(self, attrs: XWindowAttributes) -> tuple[int, int, int]:
+        """The red, green and blue masks of the visual of a window (*attrs*: its attributes): what an image of a
+        pixmap of it does not carry (Xlib gives a pixmap's image no visual)."""
+        if attrs.visual:
+            visual = Visual.from_address(attrs.visual)
+            masks = (int(visual.red_mask), int(visual.green_mask), int(visual.blue_mask))
+            if all(masks):
+                return masks
+        return TRUE_COLOUR_MASKS
+
+    def input_empty(self, window: int) -> bool:
+        """Whether *window* takes no pointer input anywhere: its input region (Shape 1.1) is empty - a see-through,
+        click-through window such as a compositing manager's overlay or TASlation's layer. False where it cannot be
+        told."""
+        shape = self.extension("Xext")
+        if shape is None or not hasattr(shape, "XShapeGetRectangles"):
+            return False
+        self.errors()  # (an earlier request's error is not this one's)
+        count, ordering = ctypes.c_int(), ctypes.c_int()
+        rects = shape.XShapeGetRectangles(self.dpy, window, SHAPE_INPUT, ctypes.byref(count), ctypes.byref(ordering))
+        if rects:
+            self.x11.XFree(rects)
+        return not self.errors() and count.value == 0
+
+    def send_to_root(self, window: int, message: str, data: tuple[int, ...]) -> bool:
+        """The client message *message* about *window* with up to five numbers *data*, sent to the root window as
+        the window manager listens for it (EWMH: a request to the window manager, such as _NET_ACTIVE_WINDOW).
+        Whether it was sent."""
+        self.errors()  # (an earlier request's error is not this one's)
+        event = XEvent()
+        event.xclient.type = CLIENT_MESSAGE
+        event.xclient.send_event = 1
+        event.xclient.display = self.dpy
+        event.xclient.window = window
+        event.xclient.message_type = self.atom(message)
+        event.xclient.format = 32
+        for i, value in enumerate(data[:5]):
+            event.xclient.data[i] = value
+        sent = self.x11.XSendEvent(self.dpy, self.root, 0, SUBSTRUCTURE_REDIRECT | SUBSTRUCTURE_NOTIFY,
+                                   ctypes.byref(event))
+        return bool(sent) and not self.errors()
+
+    def attributes(self, window: int) -> XWindowAttributes | None:
+        """XGetWindowAttributes of *window*; None for no window."""
+        if not window:
+            return None
+        attrs = XWindowAttributes()
+        if not self.x11.XGetWindowAttributes(self.dpy, window, ctypes.byref(attrs)):
+            return None
+        return attrs
+
+    def geometry(self, drawable: int) -> tuple[int, int, int, int, int, int] | None:
+        """(x, y in its parent, width, height, border width, depth) of *drawable*; None for none."""
+        root, x, y = Window(), ctypes.c_int(), ctypes.c_int()
+        w, h, border, depth = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+        if not drawable or not self.x11.XGetGeometry(self.dpy, drawable, ctypes.byref(root), ctypes.byref(x),
+                                                     ctypes.byref(y), ctypes.byref(w), ctypes.byref(h),
+                                                     ctypes.byref(border), ctypes.byref(depth)):
+            return None
+        return x.value, y.value, w.value, h.value, border.value, depth.value
+
+    def on_root(self, window: int, x: int = 0, y: int = 0) -> tuple[int, int] | None:
+        """The point (*x*, *y*) of *window* on the screen (the root's coordinates); None for no window."""
+        rx, ry, child = ctypes.c_int(), ctypes.c_int(), Window()
+        if not window or not self.x11.XTranslateCoordinates(self.dpy, window, self.root, x, y, ctypes.byref(rx),
+                                                            ctypes.byref(ry), ctypes.byref(child)):
+            return None
+        return rx.value, ry.value
+
+    def tree(self, window: int) -> tuple[int, list[int]] | None:
+        """(the parent, the children bottom to top) of *window*; None for no window."""
+        root, parent = Window(), Window()
+        children, count = ctypes.POINTER(Window)(), ctypes.c_uint()
+        if not window or not self.x11.XQueryTree(self.dpy, window, ctypes.byref(root), ctypes.byref(parent),
+                                                 ctypes.byref(children), ctypes.byref(count)):
+            return None
+        try:
+            return int(parent.value), [int(children[i]) for i in range(count.value)]
+        finally:
+            if children:
+                self.x11.XFree(children)
+
+    def pointer(self) -> tuple[int, int, int] | None:
+        """(x, y on the screen, the child of the root under it - 0 for none) of the mouse pointer."""
+        root, child = Window(), Window()
+        rx, ry, wx, wy, mask = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint()
+        if not self.x11.XQueryPointer(self.dpy, self.root, ctypes.byref(root), ctypes.byref(child), ctypes.byref(rx),
+                                      ctypes.byref(ry), ctypes.byref(wx), ctypes.byref(wy), ctypes.byref(mask)):
+            return None
+        return rx.value, ry.value, int(child.value or 0)
+
+    def screen_size(self) -> tuple[int, int]:
+        return (int(self.x11.XDisplayWidth(self.dpy, self.screen)),
+                int(self.x11.XDisplayHeight(self.dpy, self.screen)))
+
+    def monitors(self) -> list[tuple[int, int, int, int]]:
+        """The monitors as RandR (1.5) has them, (left, top, right, bottom) each; [] without RandR's monitors."""
+        randr = self.extension("Xrandr")
+        if randr is None or not hasattr(randr, "XRRGetMonitors"):
+            return []
+        count = ctypes.c_int()
+        found = randr.XRRGetMonitors(self.dpy, self.root, 1, ctypes.byref(count))
+        if not found:
+            return []
+        try:
+            return [(m.x, m.y, m.x + m.width, m.y + m.height) for m in (found[i] for i in range(count.value))
+                    if m.width > 0 and m.height > 0]
+        finally:
+            randr.XRRFreeMonitors(found)
+
+    def client_pid(self, window: int) -> int:
+        """The process of the X client that made *window*, as the server knows it (X-Resource 1.2: a client on this
+        computer); 0 where it cannot be told."""
+        xres = self.extension("XRes")
+        if xres is None or not hasattr(xres, "XResQueryClientIds"):
+            return 0
+        spec = XResClientIdSpec(window, XRES_CLIENT_ID_PID_MASK)
+        count, values = ctypes.c_long(), ctypes.POINTER(XResClientIdValue)()
+        if xres.XResQueryClientIds(self.dpy, 1, ctypes.byref(spec), ctypes.byref(count), ctypes.byref(values)):
+            return 0  # (a Status of an error: the extension is older than 1.2, or the window is gone)
+        try:
+            for i in range(count.value):
+                pid = int(xres.XResGetClientPid(ctypes.byref(values[i])))
+                if pid > 0:
+                    return pid
+            return 0
+        finally:
+            if values:
+                xres.XResClientIdsDestroy(count, values)
+
+    def redirect(self, window: int, keep: int = 4) -> bool:
+        """*window* redirected off the screen (Composite, automatic: the server keeps showing it as ever), so that
+        its own pixels can be named (`XCompositeNameWindowPixmap`) whatever lies over it; the windows redirected
+        before beyond the last *keep* are given back. Whether it is redirected."""
+        composite = self.extension("Xcomposite")
+        if composite is None:
+            return False
+        if window in self._redirected:
+            return True
+        self.errors()  # (an earlier request's error is not this one's)
+        composite.XCompositeRedirectWindow(self.dpy, window, COMPOSITE_REDIRECT_AUTOMATIC)
+        if self.errors():
+            return False
+        self._redirected.append(window)
+        while len(self._redirected) > keep:
+            composite.XCompositeUnredirectWindow(self.dpy, self._redirected.pop(0), COMPOSITE_REDIRECT_AUTOMATIC)
+        self.errors()  # (one gone meanwhile: nothing to give back)
+        return True
+
+    def forget(self, window: int) -> bool:
+        """*window* no longer counted as redirected (it is gone, and the server undid it: its number may be another
+        window's now). Whether it was counted."""
+        if window in self._redirected:
+            self._redirected.remove(window)
+            return True
+        return False
+
+    def window_pixels(self, window: int, box: tuple[int, int, int, int],
+                      masks: tuple[int, int, int]) -> np.ndarray | None:
+        """The pixels of *box* (x, y, width, height in the window, its border included) of the redirected *window*
+        (`redirect`), whose visual has the colour *masks* (`masks`), as an RGB array; None where they cannot be had
+        (the window gone or unmapped, or the box outside it)."""
+        composite = self.extension("Xcomposite")
+        if composite is None:
+            return None
+        self.errors()  # (an earlier request's error is not this one's)
+        pixmap = int(composite.XCompositeNameWindowPixmap(self.dpy, window) or 0)
+        if self.errors() or not pixmap:
+            if pixmap:
+                self.x11.XFreePixmap(self.dpy, pixmap)
+                self.errors()  # (the pixmap was never made)
+            return None
+        try:
+            return self.image(pixmap, box, masks)
+        finally:
+            self.x11.XFreePixmap(self.dpy, pixmap)
+            self.errors()
+
+    def image(self, drawable: int, box: tuple[int, int, int, int],
+              masks: tuple[int, int, int] = TRUE_COLOUR_MASKS) -> np.ndarray | None:
+        """XGetImage of *box* (x, y, width, height) of *drawable* as an RGB array (*masks*: the colour masks where the
+        image has none, a pixmap's); None where it cannot be had."""
+        x, y, width, height = box
+        if width <= 0 or height <= 0:
+            return None
+        found = self.x11.XGetImage(self.dpy, drawable, x, y, width, height, ALL_PLANES, Z_PIXMAP)
+        if not found:
+            self.errors()
+            return None
+        try:
+            return rgb_of(found.contents, masks)
+        finally:
+            self.x11.XDestroyImage(found)
+
+    def close(self) -> None:
+        with self.lock:
+            if self.dpy:
+                _errors.pop(self.dpy, None)
+                self.x11.XCloseDisplay(self.dpy)
+                self.dpy = 0
+
+
+def channel_bytes(masks: tuple[int, int, int], byte_order: int) -> tuple[int, int, int]:
+    """Where red, green and blue are in a 32-bit pixel's four bytes as they lie in memory, from the image's masks
+    (red_mask, green_mask, blue_mask: each a byte's worth of bits) and byte order (LSB_FIRST: the lowest byte
+    first)."""
+    found = []
+    for mask in masks:
+        shift = (mask & -mask).bit_length() - 1
+        if mask <= 0 or shift % 8 or mask >> shift != 0xFF or shift > 24:
+            raise ValueError(f"a channel mask {mask:#x} that is not one byte of four")
+        byte = shift // 8
+        found.append(byte if byte_order == LSB_FIRST else 3 - byte)
+    return found[0], found[1], found[2]
+
+
+def rgb_of(image: XImage, masks: tuple[int, int, int] = TRUE_COLOUR_MASKS) -> np.ndarray:
+    """An XImage of ZPixmap's 32 bits a pixel (depth 24 or 32: what an X server of today gives) as an RGB array, copied
+    out of its buffer; *masks* where the image carries none (a pixmap's)."""
+    if image.bits_per_pixel != 32 or not image.data:
+        raise ValueError(f"an image of {image.bits_per_pixel} bits a pixel (only 32 are read)")
+    height, width, stride = int(image.height), int(image.width), int(image.bytes_per_line)
+    own = (int(image.red_mask), int(image.green_mask), int(image.blue_mask))
+    r, g, b = channel_bytes(own if all(own) else masks, int(image.byte_order))
+    raw = (ctypes.c_ubyte * (stride * height)).from_address(image.data)
+    rows = np.frombuffer(raw, np.uint8).reshape(height, stride)[:, : width * 4].reshape(height, width, 4)
+    return np.ascontiguousarray(rows[:, :, [r, g, b]])  # (a copy: the buffer goes with the image)
+
+
+_shared: Connection | None = None
+_shared_lock = threading.Lock()
+
+
+def shared() -> Connection:
+    """The connection the desktop's questions share, opened on first use; `XUnavailable` where there is no X server
+    to reach (and again at every ask, so that one started later is reached)."""
+    global _shared
+    with _shared_lock:
+        if _shared is None or not _shared.dpy:
+            _shared = Connection()
+        return _shared

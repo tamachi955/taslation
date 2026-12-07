@@ -2180,12 +2180,16 @@ callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask 
   `Turn` (the last two the same on every system).
 
 On X11 these come from `capture.x11`, one service at a time and each only once it works on the runner's X server,
-through ctypes on the X libraries (libX11, libXext, libXcomposite, libXfixes, libXtst, libXrandr: MIT/X11
+through ctypes on the X libraries (libX11, libXext, libXcomposite, libXfixes, libXtst, libXrandr, libXRes: MIT/X11
 licensed, on every X11 desktop) rather than python-xlib: python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does
 not cover, and it decodes a window's pixels in Python, where ctypes hands XGetImage's buffer to NumPy as it is; the
-Windows side reaches user32 the same way, and no package is added. Each thread opens its own connection (no
-`XInitThreads` after Tk's), and an error handler of the module's own turns an X error into a `CaptureError` instead
-of Xlib's default, which ends the process. The techniques are those the port probe proved: the viewer found by
+Windows side reaches user32 the same way, and no package is added. The desktop's questions share one connection,
+used under its lock by whichever thread asks (no `XInitThreads` after Tk's: one connection per thread would be one
+more for every short-lived worker); the services that wait for the server's events (the layer, the keys) will have
+their own. An error handler of the module's own (`capture.x11.xlib`) notes an X error of its connections - each call
+tells by its own result whether it worked, and the desktop raises a `CaptureError` where Windows' does - instead of
+Xlib's default, which ends the process; another display's error (Tk's) goes on to the handler that was there before.
+The techniques are those the port probe proved: the viewer found by
 `_NET_CLIENT_LIST_STACKING` and `_NET_ACTIVE_WINDOW`; its pixels by `XCompositeNameWindowPixmap` (its own, under
 TASlation's layer) and `XGetImage`; the layer an ARGB (32-bit TrueColor) override-redirect window drawn from the
 rendered page and the panes, its input shape (`XFixesSetWindowShapeRegion`, ShapeInput) the panes' boxes alone, so
@@ -2209,3 +2213,19 @@ Windows' (a never-shown window's frame, 0 on X11 until it is first shown; a book
 package, which outside Windows seals the cache itself; high contrast); `-topmost` read back on X11 is the window
 manager's answer, so the chooser's test asks whether it was asked. A name broken in two lines of a wider font, and
 the stand-in of user32 in two dialogs' tests (taken only where there is one), were the tests'.
+
+**The desktop on X11** (`capture.x11.desktop`, the first service there). `taslation.capture` takes its names
+(`PROVIDES`) in place of Windows' on Linux and the BSDs; what X11 has nothing of yet - moving, raising and
+unminimising a window, keeping the viewer under TASlation's window, the window events, the last input - is still
+Windows' module's there, which does nothing off Windows. A window's number is an X window id, and the windows of the
+list are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the one with
+WM_STATE - for a Tk window its wrapper, which `wm frame` names only where no window manager put a frame around it. A
+function given the frame or a widget's window answers for the program's window where Windows answers for the
+top-level one. So the window's own comparisons of `foreground_window()` with `wm frame` (the see-through mode's)
+have to name Tk's windows by their client window on X11: the layer's step. The pixels are the window's own
+(Composite, automatic redirection of the window read, the last four kept redirected), under any window; the order of
+the windows is the root's children, where a window with no input region (a compositing manager's overlay, the layer)
+lies over nothing, as Windows' click-through windows. tests/test_x11_desktop.py reads a stand-in viewer, a Tk window
+in a process of its own, on the runner's Xvfb, and tests/test_capture.py's windows tests run there too. A Linux
+installer will need the X libraries the desktop loads (Debian's and Ubuntu's packages libx11-6, libxcomposite1,
+libxrandr2, libxres1, libxext6; libxfixes3 and libxtst6 for the layer and the keys): Tk brings libX11 alone.

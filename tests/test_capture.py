@@ -4,12 +4,12 @@ import tkinter as tk
 
 import numpy as np
 import pytest
-from conftest import CAPTURE_CALLS, windows_only, windows_part
+from conftest import CAPTURE_CALLS, windows_or_x11, windows_part
 
 from taslation import capture
 
 
-@windows_only
+@windows_or_x11
 def test_list_and_find_windows():
     wins = capture.list_windows(include_own=True)
     assert isinstance(wins, list)
@@ -23,7 +23,7 @@ def test_list_and_find_windows():
     assert capture.find_window("", wins) is None and capture.match_windows("", wins) == []
 
 
-@windows_only
+@windows_or_x11
 def test_capture_a_tk_window_by_handle(tk_root):
     import time
 
@@ -36,7 +36,11 @@ def test_capture_a_tk_window_by_handle(tk_root):
         arr = None
         for _ in range(40):  # the window may not be painted yet (white), or another app may be stealing the foreground
             root.update()
-            img = capture.capture_window(hwnd, allow_screen_fallback=False)
+            try:
+                img = capture.capture_window(hwnd, allow_screen_fallback=False)
+            except capture.CaptureError:  # (on X11: not shown yet - the window manager maps it in its own time)
+                time.sleep(0.1)
+                continue
             arr = np.asarray(img)
             if arr.shape[0] > 100 and arr[..., 0].mean() > 200 and arr[..., 1].mean() < 60:
                 break
@@ -101,7 +105,7 @@ def test_another_window_over_the_viewer_is_seen_but_no_overlay_or_hidden_one(mon
     assert windows.behind_others(1)
 
 
-@windows_only
+@windows_or_x11
 def test_the_rectangle_of_a_tk_window_takes_in_its_client_area(tk_root):
     top = tk.Toplevel(tk_root)
     try:

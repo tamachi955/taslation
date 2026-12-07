@@ -66,6 +66,25 @@ def windows_part(why: str):
     return pytest.mark.skipif(sys.platform != "win32", reason=f"Windows only: {why}")
 
 
+def x11_reachable() -> bool:
+    """Whether an X server is there for the window's part on X11 (`taslation.capture.x11`): on Linux and the BSDs
+    with a display (the Linux workflow's Xvfb), never on Windows or macOS."""
+    from taslation.capture.x11 import ON_X11, xlib
+
+    if not ON_X11 or not os.environ.get("DISPLAY"):
+        return False
+    try:
+        xlib.shared()
+    except OSError:
+        return False
+    return True
+
+
+# a test of the desktop's windows that runs where there are windows to read: on Windows, and on an X server
+windows_or_x11 = pytest.mark.skipif(sys.platform != "win32" and not x11_reachable(),
+                                    reason="no windows to read: neither Windows nor an X server")
+
+
 def needs_windows(why: str) -> None:
     """`windows_part` from inside a test or a fixture: skipped off Windows with *why* - for a fixture a group of tests
     takes (a stand-in of user32's functions, which the module has on Windows alone), a helper several tests call, or

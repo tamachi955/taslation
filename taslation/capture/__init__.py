@@ -11,14 +11,17 @@ and the panes, its hot keys) and `turnkeys` (the low-level keyboard and mouse ho
 is secured, then passed on). They are `desktop`, `stream`, `layer` and `keys` on Windows.
 
 On X11 (stage 2 of the port, docs/DEVELOPMENT.md "Other operating systems: where the port stands") the same four come
-from `capture.x11`, one service at a time as it works on the Linux runner's X server; until then a name here is
-Windows' own, which on another system imports but reaches nothing of the screen (its tests skip there, each with its
-reason). Code that is the same on every system - the viewers' ranking by title, a browser's tab title, a black or a
-blank frame, the counting of the frames that came, a turn key's kind - still lives in Windows' modules and is
-imported from there by the other systems' modules."""
+from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop` is
+`capture.x11.desktop` there, and the names it gives (its `PROVIDES`) are its own here. Until a service comes, a name
+of it here is Windows' own, which on another system imports but reaches nothing of the screen (its tests skip there,
+each with its reason). Code that is the same on every system - the viewers' ranking by title, a browser's tab title,
+a black or a blank frame, the counting of the frames that came, a turn key's kind - still lives in Windows' modules
+and is imported from there by the other systems' modules."""
 
 from importlib import import_module
 from types import ModuleType
+
+from . import x11 as _x11
 
 from .wgc import close as stop_capture  # noqa: F401
 from .wgc import arrived as frame_arrived  # noqa: F401
@@ -105,6 +108,12 @@ from .windows import (  # noqa: F401
 # the system's module of each service, by the name the seam gives it: imported when first asked for (`__getattr__`),
 # so that importing the package costs what it did (the layer's module is the largest of them)
 SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".seethrough", "keys": ".turnkeys"}
+
+if _x11.ON_X11:
+    from .x11 import desktop as _desktop
+
+    SERVICES["desktop"] = ".x11.desktop"
+    globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
 
 
 def __getattr__(name: str) -> ModuleType:

@@ -15,26 +15,31 @@ import taslation
 from taslation import capture
 
 PACKAGE = Path(taslation.__file__).resolve().parent
-SYSTEM_MODULES = ("windows", "wgc", "seethrough", "turnkeys")
+SYSTEM_MODULES = ("windows", "wgc", "seethrough", "turnkeys", "x11")  # (x11: the package of X11's, and its modules)
+
+
+def _system_module(parts: list[str]) -> bool:
+    """Whether the dotted name *parts* is a system's module of the capture package, or a module inside one."""
+    return "capture" in parts[:-1] and parts[parts.index("capture") + 1] in SYSTEM_MODULES
 
 
 def _imports_of_system_modules(path: Path) -> list[str]:
     """Each import in *path* of one of the system's modules of the capture package (`SYSTEM_MODULES`), as written:
-    ``from ..capture.windows import x``, ``from ..capture import seethrough``, ``import taslation.capture.wgc``."""
+    ``from ..capture.windows import x``, ``from ..capture import seethrough``, ``import taslation.capture.wgc``,
+    ``from ..capture.x11.desktop import x``."""
     tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             module = node.module or ""
             parts = module.split(".")
-            if parts[-2:-1] == ["capture"] and parts[-1] in SYSTEM_MODULES:
+            if _system_module(parts):
                 found.append(f"from {'.' * node.level}{module} import ...")
             elif parts[-1:] == ["capture"]:
                 found += [f"from {'.' * node.level}{module} import {a.name}" for a in node.names
                           if a.name in SYSTEM_MODULES]
         elif isinstance(node, ast.Import):
-            found += [f"import {a.name}" for a in node.names
-                      if a.name.split(".")[-2:-1] == ["capture"] and a.name.split(".")[-1] in SYSTEM_MODULES]
+            found += [f"import {a.name}" for a in node.names if _system_module(a.name.split("."))]
     return found
 
 
@@ -49,9 +54,13 @@ def test_the_check_finds_each_way_of_writing_such_an_import(tmp_path):
     sample = tmp_path / "sample.py"
     sample.write_text("from ..capture.windows import window_rect\nfrom ..capture import seethrough as window\n"
                       "import taslation.capture.wgc\nfrom ..capture import layer, window_rect\n"
-                      "from . import windows\n", encoding="utf-8")
+                      "from . import windows\nfrom ..capture.x11.desktop import list_windows\n"
+                      "from ..capture import x11\nimport taslation.capture.x11.xlib\nfrom .x11 import desktop\n",
+                      encoding="utf-8")
     assert _imports_of_system_modules(sample) == ["from ..capture.windows import ...",
-                                                  "from ..capture import seethrough", "import taslation.capture.wgc"]
+                                                  "from ..capture import seethrough", "import taslation.capture.wgc",
+                                                  "from ..capture.x11.desktop import ...", "from ..capture import x11",
+                                                  "import taslation.capture.x11.xlib"]
 
 
 def test_the_services_are_the_system_s_modules():
@@ -64,3 +73,23 @@ def test_the_services_are_the_system_s_modules():
     assert layer is sys.modules["taslation.capture.seethrough"] and keys is sys.modules["taslation.capture.turnkeys"]
     with pytest.raises(AttributeError):
         capture.no_such_service  # noqa: B018
+
+
+def test_the_desktop_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
+    """On Linux and the BSDs the `desktop` service and the names it gives are `capture.x11.desktop`'s (`PROVIDES`:
+    each its own, not one it hands on from Windows' module); elsewhere Windows' module's. The seam's names are the same
+    on every system: X11's take the place of Windows' ones, none is added."""
+    from taslation.capture import windows
+    from taslation.capture.x11 import ON_X11, desktop
+
+    assert ON_X11 == (sys.platform.startswith("linux") or "bsd" in sys.platform)
+    for name in desktop.PROVIDES:
+        assert name in vars(desktop) and callable(vars(desktop)[name]), name  # (its own)
+        assert callable(getattr(windows, name)), name  # (a name of Windows' service as well)
+    exported = [name for name in desktop.PROVIDES if name in vars(capture)]
+    assert set(desktop.PROVIDES) - set(exported) == {"window_maximised"}  # (the service's, not one of the seam's)
+    own = desktop if ON_X11 else windows
+    assert capture.desktop is own
+    for name in exported:
+        assert getattr(capture, name) is getattr(own, name), name
+    assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title  # (the rest: Windows')
