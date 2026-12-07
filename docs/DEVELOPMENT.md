@@ -549,6 +549,31 @@ for the model and the model fills in afterwards, one region a step, while the re
   went on where it had paused (no run given up; the rest of it some 2.2 s, a whole run 5.4-5.9 s) and its fill was
   swapped in 3.5 s after the page was finished again.
 
+### The layout model's pass
+
+`detect.layout` folds the model's 97 batch norms into the convolutions before them at the load (`fold_norms`), runs
+the pass in inference mode and uploads the page unit as bytes, turned into k / 255 on the device by a table (`UNIT`:
+the numpy division of before, so the model gets the same float32 values and layout bit for bit). Measured 2026-12-07
+on the GTX 1660 Ti, the code before (9381435c) and after each in a process of its own, taken in turn, the owner's
+program not running, transformers 5.24.0:
+
+| | runs | a call, median (p10-p90) |
+|---|---|---|
+| before | 3 | 62.6 (61.7-64.9), 64.2 (63.1-65.2), 64.4 (63.5-65.3) ms |
+| after | 2 | 55.3 (54.4-56.5), 55.5 (54.6-56.7) ms |
+
+40 of the sample set's pages three times a run. The three runs before found the very same boxes; after, every page
+kept the same boxes, within 0.0003 px and their scores within 1e-6. Through the page pipeline (`Pipeline.process`
+with no translator, the layout model and the readers on the GPU, 17 pages after 3 to warm up, twice each) the regions
+were the same on all 17 pages - boxes, text boxes, kinds, masks and readings, 155 regions, 112 of them the model's -,
+the layout model's share of a page 86 and 89 ms before against 73 and 75 ms after. `tools/openmantra_eval.py
+--no-translate` on all 214 pages gave the same detection F1 (0.9716) and the same row on every page.
+
+On the processor (8 threads, 20 pages twice, the plain model and the folded one in turn in one process) a call took
+732 ms against 761 (median; 3.3 % less in all), the boxes within 0.0003 px. An experimental GPU
+(`torchdev.on_experimental`) gets the model unfolded, as it was tried there; inference mode and the table are the
+same values on any device.
+
 ### A spread's next unit, the readers and the watch
 
 A page's line keeps each page unit's reading (``read_units``: read beside the unit before or not; its reading's, its
