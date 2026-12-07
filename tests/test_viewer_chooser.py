@@ -6,6 +6,7 @@ after the viewer was closed, saying so, the new window only preselected; none fo
 right pane's foot names the viewer followed ("Viewer: <title>", a long title shortened in the middle). Fake windows
 (invented titles) and a withdrawn Tk root only: nothing is shown, no window of the computer's is touched."""
 
+import sys
 import tkinter as tk
 from tkinter import ttk
 from types import SimpleNamespace
@@ -134,13 +135,17 @@ def test_the_chooser_comes_at_once_alone_and_stays_until_a_choice(hidden_root, k
     from taslation.ui.dialogs import help as help_dialogs
 
     app = FakeApp(hidden_root, [CHAT, NOTEPAD])
+    on_top, stay_on_top = [], layout.stay_on_top
+    monkeypatch.setattr(layout, "stay_on_top", lambda win: on_top.append(win) or stay_on_top(win))
     monkeypatch.setattr(help_dialogs, "modal_up", lambda window: True)  # a dialog holds the window
     sm.chooser_tick(app)
     assert app._see_chooser is None
     monkeypatch.setattr(help_dialogs, "modal_up", lambda window: False)
     sm.chooser_tick(app)
     dialog = app._see_chooser
-    assert dialog is not None and dialog.by_itself and dialog.attributes("-topmost")
+    assert dialog is not None and dialog.by_itself and dialog in on_top
+    if sys.platform == "win32":  # (Tk's own flag says so at once there; X11's window manager confirms it later)
+        assert dialog.attributes("-topmost")
     assert keys == []  # (at the start it takes the keys as it shows, as the legal notice does)
     assert constants.VIEWER_CLOSED not in _texts(dialog)
     sm.chooser_tick(app)

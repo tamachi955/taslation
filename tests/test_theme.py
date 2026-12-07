@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import windows_part
 from test_window_layout import Bars
 
 from taslation.cache import CacheStore
@@ -154,6 +155,10 @@ def test_every_text_and_ground_pair_meets_wcag_aa(name):
                 # (light is Windows' own look, left exactly as it is: Windows draws the scrollbars itself, and its
                 # default selection, white on #0078d7, is 4.48:1)
                 continue
+            if name == "light" and sys.platform != "win32" and "disabled" in (fore, ground):
+                # (outside Windows the light mode is Tk's own look: its grey for what is greyed out, #a3a3a3, is left
+                # as Tk draws it - WCAG asks no contrast of a control that is not active)
+                continue
             found = ratio(_value(palette, fore), _value(palette, ground))
             if found < least:
                 low.append((fore, ground, round(found, 2)))
@@ -162,8 +167,14 @@ def test_every_text_and_ground_pair_meets_wcag_aa(name):
 
 def test_the_colours_looked_for_on_a_change_are_told_apart_and_none_is_the_pages():
     for palette in (theme.LIGHT, theme.DARK):
-        found = [palette[role].lower() for role in theme.FOUND_ROLES]
-        assert len(found) == len(set(found))
+        reverse = theme._reverse(palette, light=palette is theme.LIGHT)
+        looked = [role for role in theme.FOUND_ROLES if role in reverse.values()]
+        assert [reverse[palette[role].lower()] for role in looked] == looked  # each found as itself
+        if sys.platform == "win32" or palette is theme.DARK:  # every role, by its colour
+            assert looked == list(theme.FOUND_ROLES)
+        else:  # Tk's X11 colours are found as defaults alone (`X11_DEFAULTS`), the window's own by their colours
+            assert set(theme.FOUND_ROLES) - set(looked) == set(theme.FOUND_ROLES) & theme.SYSTEM_ROLES
+    assert {*theme.X11_DEFAULTS.values(), *theme.X11_OPTIONS.values()} <= set(theme.FOUND_ROLES) & theme.SYSTEM_ROLES
     page = {"#202020", "#000000", *banner.PROBLEM_COLOURS, *banner.NOTICE_COLOURS,
             *banner.BAND_COLOURS, theme.DARK["problem_ground"], theme.DARK["notice_ground"], theme.DARK["banner_text"]}
     for palette in (theme.LIGHT, theme.DARK):
@@ -173,9 +184,29 @@ def test_the_colours_looked_for_on_a_change_are_told_apart_and_none_is_the_pages
     assert set(theme.LIGHT) == set(theme.DARK) == set(theme.CONTRAST)
 
 
+def test_outside_windows_the_light_mode_is_tks_own_colours_by_value():
+    """Tk knows Windows' colour names on Windows alone: elsewhere the light mode's are Tk's X11 colours, for every
+    role that is Windows' own colour, and the window's notes and warnings darker on that darker ground."""
+    assert set(theme.X11_LIGHT) == theme.SYSTEM_ROLES | {"note", "warning"}
+    assert all(theme.WINDOWS_LIGHT[role].startswith("System") for role in theme.SYSTEM_ROLES)
+    assert set(theme.CONTRAST.values()) - {""} == {v for v in theme.CONTRAST.values() if v.startswith("System")}
+    if sys.platform == "win32":
+        assert theme.LIGHT is theme.WINDOWS_LIGHT
+    else:
+        assert theme.LIGHT == {**theme.WINDOWS_LIGHT, **theme.X11_LIGHT}
+        assert not any(value.startswith("System") for value in theme.LIGHT.values())
+
+
+def test_every_colour_of_the_light_mode_is_one_this_tk_knows(hidden_root):
+    for value in set(theme.LIGHT.values()):
+        hidden_root.winfo_rgb(value)  # (an unknown name raises TclError)
+
+
 def test_the_light_colours_are_the_ones_the_window_always_had():
-    assert caches.ERROR_COLOUR == "#b3261e" and review.FLASH == "#fff4bf" and review.FIT_COLOUR == "#c03030"
-    assert system_page.NOTE_COLOUR == "#6b6b6b" and translator.HINT_COLOUR == "#4a4a4a"
+    # (outside Windows the notes' grey and the warnings' red are darker, on Tk's darker ground: `X11_LIGHT`)
+    note, warning = ("#6b6b6b", "#c03030") if sys.platform == "win32" else ("#5c5c5c", "#a82828")
+    assert caches.ERROR_COLOUR == "#b3261e" and review.FLASH == "#fff4bf" and review.FIT_COLOUR == warning
+    assert system_page.NOTE_COLOUR == note and translator.HINT_COLOUR == "#4a4a4a"
     assert book_settings.HINT_COLOUR == "#5a5a5a"
     assert banner.PROBLEM_COLOURS == ("#fff4ce", "#1f1f1f") and banner.NOTICE_COLOURS == ("#e5f1fb", "#1f1f1f")
     assert banner.BAND_COLOURS == ("#1f3b63", "#ffffff")
@@ -209,7 +240,7 @@ def test_the_light_mode_touches_no_style_option_or_title_bar(hidden_root, titles
         assert theme.apply(hidden_root, setting, contrast=False, dark_system=False) == theme.LIGHT_MODE
     assert _look(hidden_root) == before and titles == []
     assert str(label.cget("foreground")) == "#5a5a5a"
-    assert str(tk.Text(hidden_root).cget("background")) == "SystemWindow"
+    assert str(tk.Text(hidden_root).cget("background")) == theme.LIGHT["field"]  # ("SystemWindow" on Windows)
 
 
 # ------------------------------------------------------------------ dark: the main window and the dialogs
@@ -361,17 +392,21 @@ def test_switched_while_open_the_window_and_its_dialogs_follow_and_come_back(hid
     w.banner.show_rows(ROWS)
     w.band.set(w.band.texts())
     assert ttk.Style(hidden_root).theme_use() == native and _look(hidden_root) == before
-    assert str(hidden_root.cget("background")) == "SystemButtonFace"
-    assert str(editor.text.cget("background")) == "SystemWindow"
-    assert str(editor.text.cget("foreground")) == "SystemWindowText"
-    assert str(hidden_root.tk.call(popdown, "cget", "-background")) == "SystemWindow"
+    # (`LIGHT` has Windows' names on Windows - SystemButtonFace, SystemWindow, SystemWindowText, SystemMenu -, Tk's
+    # X11 colours elsewhere)
+    assert str(hidden_root.cget("background")) == theme.LIGHT["ground"]
+    assert str(editor.text.cget("background")) == theme.LIGHT["field"]
+    assert str(editor.text.cget("foreground")) == theme.LIGHT["text"]
+    assert str(hidden_root.tk.call(popdown, "cget", "-background")) == theme.LIGHT["field"]
     assert str(editor.note_label.cget("foreground")) == "#5a5a5a" and str(w.guard.cget("foreground")) == "#b3261e"
-    assert str(dialogs[4].areas_list.cget("background")) == "SystemWindow"
+    assert str(dialogs[4].areas_list.cget("background")) == theme.LIGHT["field"]
     assert str(dialogs[4].no_areas.cget("foreground")) == "#5a5a5a"
     assert str(w.banner.labels[0].cget("background")) == "#fff4ce"
-    assert str(tk.Text(hidden_root).cget("background")) == "SystemWindow"  # the option database as Tk has it
-    assert str(tk.Listbox(hidden_root).cget("foreground")) == "SystemButtonText"
-    assert str(tk.Menu(hidden_root).cget("background")) == "SystemMenu"
+    assert str(tk.Text(hidden_root).cget("background")) == theme.LIGHT["field"]  # the option database as Tk has it
+    # (a list's text: Windows' name for a button's text there, Tk's black on X11)
+    listed = "SystemButtonText" if sys.platform == "win32" else theme.LIGHT["text"]
+    assert str(tk.Listbox(hidden_root).cget("foreground")) == listed
+    assert str(tk.Menu(hidden_root).cget("background")) == theme.LIGHT["menu"]
 
 
 def test_the_window_named_styles_come_again_in_each_theme(hidden_root, titles):
@@ -399,6 +434,7 @@ def test_the_editor_box_lights_up_and_comes_back_to_the_colours_in_force(hidden_
 
 
 # ------------------------------------------------------------------ high contrast
+@windows_part("Windows' high contrast (its system colours, by the names Tk has for them on Windows alone)")
 def test_high_contrast_keeps_windows_look_and_takes_its_colours(hidden_root, titles):
     style = ttk.Style(hidden_root)
     before = _look(hidden_root)
@@ -562,4 +598,4 @@ def test_a_saved_choice_applies_at_once_and_the_strips_are_drawn_anew(hidden_roo
     monkeypatch.setattr(theme, "system_dark", lambda read=None: False)  # Windows' apps light meanwhile
     w._colours_again(SimpleNamespace(widget=w))
     assert theme.mode() == theme.LIGHT_MODE and len(w.drawn) == 4
-    assert str(w.cget("background")) == "SystemButtonFace"
+    assert str(w.cget("background")) == theme.LIGHT["ground"]  # ("SystemButtonFace" on Windows)

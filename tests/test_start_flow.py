@@ -1299,7 +1299,8 @@ def test_a_book_kept_under_an_older_spelling_is_read_under_it_and_offered_the_on
     assert flow.book_var.get() == "Star Road 第3巻"
     flow._handle_event("translate_done", {})  # a page done: the one spelling offered, once a session
     assert len(offers) == 1 and flow._start_dialog is offers[0]
-    assert "Star Road 第3巻" in str(offers[0].label.cget("text")) and "Star Road 3?" in str(offers[0].label.cget("text"))
+    said = str(offers[0].label.cget("text")).replace("\n", " ")  # (in lines of the font's widths)
+    assert "Star Road 第3巻" in said and "Star Road 3?" in said
     offers[0].buttons[1].invoke()  # Not now: the book stays under its old name, where everything is found
     assert flow._start_dialog is None and flow.book_var.get() == "Star Road 第3巻"
     assert flow.status_var.get() == "Star Road 第3巻 keeps its name for now; its translations are found under it as before."

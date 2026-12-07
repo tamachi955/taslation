@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import needs_windows
 
 import taslation
 from taslation import backup, cli, errorlog
@@ -382,6 +383,8 @@ def test_the_warnings_speak_the_windows_language(tmp_path, monkeypatch, hidden_r
 
 
 def test_without_cryptography_export_and_import_are_off_and_the_dialog_says_why(tmp_path, monkeypatch, hidden_root):
+    needs_windows("a book's cache saved and read without the cryptography package (Windows protects it with DPAPI; "
+                  "elsewhere the cache itself is sealed with that package's cipher, so none is there without it)")
     monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.ciphers.aead", None)  # the import fails
     with pytest.raises(backup.LibraryMissing):
         backup.require()

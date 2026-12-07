@@ -2193,3 +2193,19 @@ that every other click goes through; a turn key taken by a passive `XGrabKey` on
 with `XAllowEvents(ReplayKeyboard)` once the page is secured - the very key, nothing synthesised - and the wheel by
 `XGrabButton` the same way. A Wayland session (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY` without `DISPLAY`) is said
 to need an X11 session in the window's language, with no half-working mode; a viewer under XWayland is stage 4's.
+
+**What the first run with an X server found.** The window's colours named Windows' own (`SystemWindow`,
+`SystemButtonFace`, ...), which Tk knows on Windows alone: there a box that took the light mode's field colour
+raised an error (the region editor's box after its flash, the picture of a composition). Outside Windows the light
+mode is Tk's own look by value now (`theme.X11_LIGHT`: #d9d9d9 the ground, white boxes, #c3c3c3 a selection), with
+the notes' grey and the warnings' red darker on that darker ground for 4.5:1; and as those plain colours have no
+names, a change to dark finds them on the classic widgets as the options still at Tk's defaults (`X11_DEFAULTS`,
+plus the "white" Tk's option database gives a combobox's list), never as a colour the window set (the scan band's
+white text, an ink swatch's black, which is written "black" for that). The resize cursors were Windows' names
+("size_nw_se"; X11 has none of them and the handles showed none): `area.cursors` gives the X cursor font's corners
+and sides there. Whether the button is held in the viewer was asked of Windows alone; it is the layer's question now
+(False where it cannot tell). Three tests read what Windows gives at once and X11 later or not at all, and are
+Windows' (a never-shown window's frame, 0 on X11 until it is first shown; a book's cache without the cryptography
+package, which outside Windows seals the cache itself; high contrast); `-topmost` read back on X11 is the window
+manager's answer, so the chooser's test asks whether it was asked. A name broken in two lines of a wider font, and
+the stand-in of user32 in two dialogs' tests (taken only where there is one), were the tests'.

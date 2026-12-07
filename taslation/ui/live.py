@@ -1914,9 +1914,10 @@ class LiveViewMixin(BlackViewerMixin):
         taken, started or lets a running job go (`_step`, `_take`, `_early_allowed`, `_take_at_once`), and none is
         learnt from - the capture area found (`_find_page`) nor the side panes' ground (`seethrough.note_frame`). A
         press the see-through window takes while editing (on the page, whose mouse is its own there: `SeeThrough.pressing`)
-        is none of the viewer's: the frames go on meanwhile, the viewer's page does not move."""
+        is none of the viewer's: the frames go on meanwhile, the viewer's page does not move. (No test of the system
+        here: the layer service says whether the button is down, False where it cannot tell.)"""
         win = self.selected
-        if win is None or not IS_WINDOWS:
+        if win is None:
             return False
         try:
             if not overlay.button_down() or foreground_owner(foreground_window(), win.hwnd) != "viewer":

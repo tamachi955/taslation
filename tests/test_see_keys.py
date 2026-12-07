@@ -199,6 +199,8 @@ def test_the_viewer_losing_or_getting_the_foreground_is_logged_outside_a_job_and
 
 
 def test_a_window_of_taslations_not_seen_shown_yet_is_named_by_its_live_window(hidden_root):
+    needs_windows("the frame Windows gives a Tk window as it is made (Tk on X11 makes a window's own when it is first "
+                  "shown: wm frame says 0 before)")
     import tkinter as tk
 
     class SomeDialog(tk.Toplevel):

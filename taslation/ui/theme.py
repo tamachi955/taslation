@@ -19,6 +19,10 @@ already.
 * A change applies at once (`apply` again, from the Settings dialog): ttk's widgets follow their theme by themselves;
   the classic widgets already made, and the colours the window set on its labels, are found by their colours and
   given the new theme's (`_recolour`); the window's own named styles are set again in the new theme (`style`).
+* Outside Windows (X11) Tk knows none of Windows' colour names: the light mode is Tk's own look there, its colours
+  (`X11_LIGHT`) stand in for Windows' names, and as they have no names of their own a change to dark finds them on
+  the classic widgets as the options left at their defaults (`X11_DEFAULTS`). High contrast and the title bars are
+  Windows' alone.
 
 Every text and ground pair of `LIGHT` and `DARK` meets WCAG AA (`READ_PAIRS`, 4.5:1; `GLYPH_PAIRS`, the borders and
 marks of controls, 3:1); tests/test_theme.py works the ratios out."""
@@ -54,7 +58,7 @@ OPTION_PRIORITY = 60  # the option database entries of the dark mode ("userDefau
 #   problem_ground, notice_ground, banner_text   the setup banner over the page; band_*: the scan band
 #   flash           the region editor's translation box, a moment after the model's answer came into it
 #   tip_ground, tip_text, tip_border   the tooltips
-LIGHT: dict[str, str] = {
+WINDOWS_LIGHT: dict[str, str] = {
     # Windows' own colours (what Tk's classic widgets and the native ttk themes draw with) by Tk's names; their
     # usual values, for the contrast tests, are in `LIGHT_VALUES`
     "ground": "SystemButtonFace", "raised": "SystemButtonFace", "hover": "SystemButtonFace",
@@ -67,6 +71,32 @@ LIGHT: dict[str, str] = {
     "band_ground": "#1f3b63", "band_text": "#ffffff", "flash": "#fff4bf",
     "tip_ground": "SystemInfoBackground", "tip_text": "SystemInfoText", "tip_border": "SystemInfoText",
 }
+# the roles that are Windows' own colours in the light mode (the rest are the window's)
+SYSTEM_ROLES = frozenset(role for role, value in WINDOWS_LIGHT.items() if value.startswith("System"))
+# Tk's own colours on X11 for those roles: its classic widgets' defaults there (#d9d9d9 the ground, #ececec under the
+# pointer, #c3c3c3 a selection and a pressed control, #a3a3a3 what is greyed out; text boxes and lists white) and the
+# ttk default theme's (#4a6984 a progress bar); X11 has no tooltip colours (`tooltip.tip_colours` takes the ttk
+# theme's) - the light mode there is Tk's own look, left as it is. On that darker ground two of the window's own
+# colours are darker too, to keep 4.5:1 (the notes' grey, #6b6b6b on Windows; the warnings' red, #c03030)
+X11_LIGHT: dict[str, str] = {
+    "ground": "#d9d9d9", "raised": "#d9d9d9", "hover": "#ececec", "pressed": "#c3c3c3", "field": "#ffffff",
+    "text": "#000000", "disabled": "#a3a3a3", "accent": "#4a6984", "selection": "#c3c3c3",
+    "selection_text": "#000000", "border": "#000000", "focus": "#000000", "thumb": "#d9d9d9", "menu": "#d9d9d9",
+    "tip_ground": "#d9d9d9", "tip_text": "#000000", "tip_border": "#000000",
+    "note": "#5c5c5c", "warning": "#a82828",
+}
+# The roles of Tk's X11 defaults, which a change to the dark mode looks for only on an option still at its class's
+# default (`_recolour`, `_option_database`): the same plain colours set by the window mean something else (white text
+# on the scan band is no text box's ground). Roles shared there (the text, a selection's text and the focus ring are
+# all black; the menus have the windows' ground) take the first one's dark colour.
+X11_DEFAULTS: dict[str, str] = {"#d9d9d9": "ground", "#ececec": "selection", "#c3c3c3": "selection",
+                                "#ffffff": "field", "#000000": "text", "#a3a3a3": "disabled"}
+# ... and what Tk's own option database gives some of them there instead, by (class, option, colour): the lists of
+# ttk's comboboxes are "white" (ttk's combobox.tcl, on X11 alone)
+X11_OPTIONS: dict[tuple[str, str, str], str] = {("Listbox", "background", "white"): "field"}
+# what the light mode shows: Windows' own colours by their names on Windows, Tk's X11 colours elsewhere
+LIGHT: dict[str, str] = WINDOWS_LIGHT if IS_WINDOWS else {**WINDOWS_LIGHT, **X11_LIGHT}
+_BY_DEFAULT = not IS_WINDOWS  # Tk's light colours found as defaults (`X11_DEFAULTS`), not by their names
 # what Windows' colours of `LIGHT` are by default (Windows 10 and 11, light): for the contrast tests only
 LIGHT_VALUES: dict[str, str] = {
     "SystemButtonFace": "#f0f0f0", "SystemWindow": "#ffffff", "SystemWindowText": "#000000",
@@ -86,7 +116,7 @@ DARK: dict[str, str] = {
 # Windows' high contrast: Windows' look, and for what the window colours itself Windows' system colours; "" is the
 # control's own text colour (a ttk label's: the contrast theme's)
 CONTRAST: dict[str, str] = {
-    **{role: value for role, value in LIGHT.items() if value.startswith("System")},
+    **{role: WINDOWS_LIGHT[role] for role in SYSTEM_ROLES},
     "hint": "SystemGrayText", "note": "SystemGrayText", "tool_hint": "SystemGrayText", "error": "", "warning": "",
     "problem_ground": "SystemInfoBackground", "notice_ground": "SystemInfoBackground", "banner_text": "SystemInfoText",
     "band_ground": "SystemHighlight", "band_text": "SystemHighlightText", "flash": "SystemInfoBackground",
@@ -413,7 +443,7 @@ def _class_defaults(root: tk.Misc, command: str) -> list[tuple[str, str, str]]:
 def _option_database(root: tk.Misc, new: str) -> None:
     """The option database gives the classic widgets made from now on the colours of *new*: `DARK`'s, or (back to
     light) Tk's own defaults again."""
-    reverse = _reverse(LIGHT, light=True)
+    reverse = {**(X11_DEFAULTS if _BY_DEFAULT else {}), **_reverse(LIGHT, light=True)}
     for cls, command in {**CLASSIC, "ComboboxPopdown": "toplevel"}.items():
         for _option, name, default in _class_defaults(root, command):
             role = reverse.get(default.lower())
@@ -427,10 +457,12 @@ def _reverse(palette: dict[str, str], light: bool) -> dict[str, str]:
     """A colour of *palette* (lower case) -> its role, for `FOUND_ROLES` (and in the light mode Tk's other names)."""
     found: dict[str, str] = {}
     for role in FOUND_ROLES:
+        if _BY_DEFAULT and palette is LIGHT and role in SYSTEM_ROLES:
+            continue  # (Tk's X11 colours: found as a classic widget's defaults alone, `X11_DEFAULTS`)
         value = palette[role]
         if value:
             found.setdefault(value.lower(), role)
-    if light:
+    if light and not _BY_DEFAULT:  # (Windows' names)
         for name, role in LIGHT_ALIASES.items():
             found.setdefault(name, role)
     return found
@@ -454,6 +486,7 @@ def _recolour(root: tk.Misc, old: dict[str, str], new: dict[str, str], light: bo
     a label's colour the window set (a hint, an error), the colours of a tree's tags. A role of `DEFAULTED_ROLES`
     goes back to the widget's own default in the light modes. How many options changed."""
     reverse = _reverse(old, light=old is not DARK)
+    by_default = _BY_DEFAULT and old is LIGHT  # (from Tk's own light colours, outside Windows)
     call, changed = root.tk.call, 0
 
     def value_for(role: str, default: str, classic: bool) -> str:
@@ -475,6 +508,9 @@ def _recolour(root: tk.Misc, old: dict[str, str], new: dict[str, str], light: bo
                 continue
             current = str(spec[4])
             role = reverse.get(current.lower()) if current else None
+            if role is None and current and by_default:  # an option left as Tk made it
+                role = (X11_DEFAULTS.get(current.lower()) if current == str(spec[3]) else
+                        X11_OPTIONS.get((cls, option, current.lower())))
             if role is None or option not in SELECTION_OPTIONS.get(role, (option,)):
                 continue
             value = value_for(role, str(spec[3]), classic)

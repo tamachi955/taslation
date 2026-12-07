@@ -766,7 +766,8 @@ def _choice(page):
 def test_translate_on_is_under_the_group_with_automatic_and_the_processor_and_its_line(hidden_root, tmp_path):
     page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows)
     name, shown, offered, line = _choice(page)
-    assert (name, shown, offered) == ("Translate on", "Automatic", ["Automatic", "The processor"])
+    # (the name in lines of its column's width: one line in Windows' font, two in a wider one)
+    assert (name.replace("\n", " "), shown, offered) == ("Translate on", "Automatic", ["Automatic", "The processor"])
     assert line.replace("\n", " ") == system_page.DEVICE_TEXT == (
         "Automatic: on the GPU where TASlation can use it, else on the processor. The processor: for a graphics card "
         "that translates more slowly than the processor. From the next start of TASlation.")
@@ -835,7 +836,8 @@ def test_translate_on_in_japanese(hidden_root, tmp_path):
         gpu = SystemPage(hidden_root, _settings(tmp_path, translator_device="gpu"), 400, look=_rows).device_var.get()
     finally:
         set_language("en")
-    assert (name, shown, offered, value, gpu) == ("翻訳の実行場所", "CPU", ["自動", "CPU"], "cpu", "GPU（設定ファイルの指定）")
+    assert ("".join(name.split()), shown, offered, value, gpu) == ("翻訳の実行場所", "CPU", ["自動", "CPU"], "cpu",
+                                                                   "GPU（設定ファイルの指定）")
     assert "".join(line.split()) == "".join((
         "自動: TASlation が GPU を使える場合は GPU、使えない場合は CPU で翻訳します。CPU: CPU より翻訳が遅いグラフィック"
         "ボード向けです。TASlation の次の起動から適用されます。").split())

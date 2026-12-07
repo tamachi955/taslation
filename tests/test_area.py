@@ -26,6 +26,34 @@ def test_handles_sit_on_the_corners_and_the_middles_of_the_sides():
     assert points["n"] == (200, 50) and points["e"] == (300, 150) and points["s"] == (200, 250) and points["w"] == (100, 150)
 
 
+def test_every_handle_has_a_cursor_on_windows_and_on_x11():
+    """Windows' resize cursors on "win32" (and any system but X11), the X cursor font's corners and sides on "x11" -
+    Tk there knows no "size_..." name, and a handle without its cursor shows none."""
+    assert area.cursors("win32") is area.CURSORS and area.cursors("aqua") is area.CURSORS
+    assert area.cursors("x11") is area.X11_CURSORS
+    for table in (area.CURSORS, area.X11_CURSORS):
+        assert set(table) == {*area.HANDLES, "move", None}
+    x11 = area.X11_CURSORS
+    assert not any(name.startswith("size_") for name in x11.values())
+    assert (x11["nw"], x11["se"], x11["ne"], x11["sw"]) == ("top_left_corner", "bottom_right_corner",
+                                                             "top_right_corner", "bottom_left_corner")
+    assert (x11["n"], x11["s"], x11["e"], x11["w"]) == ("top_side", "bottom_side", "right_side", "left_side")
+    assert (x11["move"], x11[None]) == ("fleur", "crosshair")
+
+
+def test_this_tk_has_every_cursor_of_its_windowing_system(hidden_root):
+    import tkinter as tk
+
+    system = str(hidden_root.tk.call("tk", "windowingsystem"))
+    canvas = tk.Canvas(hidden_root)
+    try:
+        for name in set(area.cursors(system).values()):
+            canvas.configure(cursor=name)  # (a name this Tk does not have raises TclError)
+            assert str(canvas.cget("cursor")) == name
+    finally:
+        canvas.destroy()
+
+
 def test_a_press_takes_hold_of_a_handle_a_side_the_inside_or_nothing():
     box = (100, 100, 400, 300)
     assert area.grip_at(box, 102, 97) == "nw"

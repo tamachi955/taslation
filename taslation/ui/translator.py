@@ -908,16 +908,17 @@ class TranslatorMixin:
         cursor = ""
         wanted: tuple[str, ...] = ()
         if self._editing() and not self.busy:
+            shapes = area.cursors(str(self.canvas.tk.call("tk", "windowingsystem")))
             grip = self._grip_of(e.x, e.y) if self._ordering is None else None
             if grip == "rotate":
                 wanted = area.ROTATE_CURSORS
             elif grip is not None:
-                cursor = area.CURSORS[self._page_grip(grip)]
+                cursor = shapes[self._page_grip(grip)]
             elif self.canvas.inside(e.x, e.y):
                 if self._region_at(*self.canvas.to_image_coords(e.x, e.y)) is not None:
                     cursor = HAND
                 elif self._ordering is None:
-                    cursor = area.CURSORS[None]
+                    cursor = shapes[None]
         wanted = wanted or (cursor,)
         if str(self.canvas.cget("cursor")) in wanted:
             return

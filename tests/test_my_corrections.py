@@ -256,8 +256,10 @@ class Listing(FindWindow):
 def no_keys(monkeypatch):
     """Whatever would reach a window of another program: a key or a click."""
     sent: list[str] = []
-    for name in ("SendInput", "PostMessageW", "keybd_event", "mouse_event"):  # (TASlation has no sender of its own)
-        monkeypatch.setattr(capture_windows.user32, name, lambda *a, name=name, **k: sent.append(name), raising=False)
+    user32 = getattr(capture_windows, "user32", None)  # (Windows' alone: on another system no key goes out by it)
+    for name in ("SendInput", "PostMessageW", "keybd_event", "mouse_event") if user32 is not None else ():
+        # (TASlation has no sender of its own)
+        monkeypatch.setattr(user32, name, lambda *a, name=name, **k: sent.append(name), raising=False)
     return sent
 
 

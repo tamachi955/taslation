@@ -24,8 +24,14 @@ REACH = 7  # how near (canvas pixels) a press must come to a handle or a side to
 HANDLE = 8  # a handle's side in canvas pixels; a picture whose edges carry handles is drawn this far inside its canvas
 MIN_AREA = 24  # the capture area's shortest side, in image pixels
 MIN_REGION = 8  # a region's shortest side, in image pixels (a smaller rectangle is not added either)
+# The pointer over a handle, moving a box and drawing one, by Tk's windowing system (`cursors`): Windows' resize
+# cursors, a double arrow along the way the handle moves; X11 has none of those names (Tk takes the X cursor font's
+# there), and its resize shapes are the corners and sides a window manager's frame shows - each handle its own.
 CURSORS = {"nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw", "sw": "size_ne_sw", "n": "size_ns",
            "s": "size_ns", "e": "size_we", "w": "size_we", "move": "fleur", None: "crosshair"}  # Windows cursors
+X11_CURSORS = {"nw": "top_left_corner", "se": "bottom_right_corner", "ne": "top_right_corner",
+               "sw": "bottom_left_corner", "n": "top_side", "s": "bottom_side", "e": "right_side", "w": "left_side",
+               "move": "fleur", None: "crosshair"}  # the X cursor font's
 ROTATE_CURSORS = ("exchange", "circle")  # over the rotate handle: the first this Tk has (circling arrows, a ring)
 ROTATE_GAP = 20  # canvas pixels from the middle of a frame's top side to the middle of its rotate handle
 ROTATE_RADIUS = 5  # the rotate handle's radius, in canvas pixels
@@ -299,6 +305,13 @@ def snap_angle(angle: float, steps: bool = False) -> float:
     elif abs(angle) <= SNAP_ZERO:
         angle = 0.0
     return float(round(max(-MAX_TURN, min(MAX_TURN, angle)))) + 0.0  # (+ 0.0: never -0.0)
+
+
+def cursors(system: str) -> dict[str | None, str]:
+    """The cursors of the handles (`HANDLES`), of moving a box ("move") and of drawing one (None) for Tk's windowing
+    system *system* (``tk windowingsystem``: "win32", "x11", "aqua"): the X cursor font's on X11, Windows' on any
+    other."""
+    return X11_CURSORS if system == "x11" else CURSORS
 
 
 def big_enough(box: Box, min_size: int) -> bool:

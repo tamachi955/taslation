@@ -385,7 +385,8 @@ def test_translator_mode_selects_moves_resizes_edits_and_drops_regions_like_shap
     assert len(w.canvas.find_withtag("chosen")) == 2 + 8 + 3
     assert len(w.canvas.find_withtag("edge")) == 2
     w._on_motion(SimpleNamespace(x=150, y=120))
-    assert str(w.canvas.cget("cursor")) == "size_nw_se"
+    # (Windows' "size_nw_se"; the X cursor font's corner on X11: `area.cursors`)
+    assert str(w.canvas.cget("cursor")) == area.cursors(str(hidden_root.tk.call("tk", "windowingsystem")))["se"]
     w._on_motion(SimpleNamespace(x=100, y=80))
     assert str(w.canvas.cget("cursor")) == "fleur"
     w.click(150, 120, to=(170, 140))  # the bottom-right handle: resized

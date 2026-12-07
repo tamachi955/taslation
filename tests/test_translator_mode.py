@@ -556,8 +556,12 @@ def test_the_pointer_shows_what_a_press_would_do(hidden_root):
     assert w.cursor_at(100, 80) == translator.HAND and w.cursor_at(250, 200) == translator.HAND  # any region: a hand
     assert w.cursor_at(350, 30) == "crosshair"  # empty space on the page: a drag adds a region
     w._choose(a)
-    assert w.cursor_at(100, 80) == "fleur" and w.cursor_at(150, 120) == "size_nw_se"  # the selected one: move, resize
-    assert w.cursor_at(100, 50) == "size_ns" and w.cursor_at(50, 85) == "size_we" and w.cursor_at(250, 200) == translator.HAND
+    shapes = area.cursors(str(hidden_root.tk.call("tk", "windowingsystem")))  # (Windows' or the X cursor font's)
+    assert w.cursor_at(100, 80) == "fleur" and w.cursor_at(150, 120) == shapes["se"]  # the selected one: move, resize
+    assert w.cursor_at(100, 50) == shapes["n"] and w.cursor_at(50, 85) == shapes["w"]
+    assert w.cursor_at(250, 200) == translator.HAND
+    if shapes is area.CURSORS:  # (Windows' names, as they were written before X11's came)
+        assert (shapes["se"], shapes["n"], shapes["w"]) == ("size_nw_se", "size_ns", "size_we")
     assert w.cursor_at(100, 50 - area.ROTATE_GAP) == area.ROTATE_CURSORS[0]  # its rotate handle: circling arrows
     w._ordering = []  # setting the reading order: a hand on the regions to number, nothing else
     assert w.cursor_at(100, 80) == translator.HAND and w.cursor_at(350, 30) == ""
@@ -625,7 +629,9 @@ def test_a_turned_regions_handles_resize_the_side_they_point_to(hidden_root):
     w._choose(a)
     points = area.frame_handles(w._frame_of(a))
     assert w._grip_of(*points["n"]) == "n" and w._page_grip("n") == "w"  # its top side lies on the page's left
-    assert w.cursor_at(*points["n"]) == "size_we" and w.cursor_at(*points["e"]) == "size_ns"
+    shapes = area.cursors(str(hidden_root.tk.call("tk", "windowingsystem")))  # (Windows' or the X cursor font's)
+    assert w._page_grip("e") == "n"  # and its right side on the page's top
+    assert w.cursor_at(*points["n"]) == shapes["w"] and w.cursor_at(*points["e"]) == shapes["n"]
     assert w._grip_of(200, 120) == "move"
 
 

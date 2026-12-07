@@ -115,7 +115,7 @@ class AreaDialog(tk.Toplevel):
         self._draw()
 
     def _hover(self, e: tk.Event) -> None:
-        cursor = area.CURSORS[self._grip_at(e.x, e.y)]
+        cursor = area.cursors(str(self.canvas.tk.call("tk", "windowingsystem")))[self._grip_at(e.x, e.y)]
         if str(self.canvas.cget("cursor")) != cursor:
             try:
                 self.canvas.configure(cursor=cursor)

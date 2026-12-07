@@ -355,7 +355,9 @@ class InkChoice:
         self.var.set(ink_word(self.code))
         if self.code.startswith("#"):
             light = sum(int(self.code[i:i + 2], 16) * w for i, w in ((1, 0.299), (3, 0.587), (5, 0.114))) >= 128
-            self.swatch.configure(text=self.code, background=self.code, foreground="#000000" if light else "#ffffff")
+            # (by name: Tk's black on X11 is "#000000", a label's own text colour, which a change to the dark mode
+            # takes for one - `theme.X11_DEFAULTS`; the swatch's stays)
+            self.swatch.configure(text=self.code, background=self.code, foreground="black" if light else "white")
             if not self.swatch.winfo_manager():
                 self.swatch.pack(side="left", padx=(4, 0))
         elif self.swatch.winfo_manager():
