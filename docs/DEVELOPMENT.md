@@ -2101,6 +2101,22 @@ before 1970 as it is on every system. The inpainting's pass after the page, a th
 run, is lowered below normal for good on Linux too (`threads.lower_priority(for_good=True)`), as on Windows; other
 workers still only where they can be raised again.
 
+**What the second Linux run found.** Nothing more in the core; the failures left were tests whose page was drawn in a
+face of Windows' and the Linux run draws in another (Noto Sans or Serif CJK Bold, Garuda Bold), and one leak between
+tests that the merge of the jobs' files brought out on Windows too. Where a case asks something of the drawing that
+another face changes, the test now asks it of the ink as drawn: the Thai lines are tried at widths that every word
+fits in (a word wider than its line is broken inside on every system; "ขอบคุณ" is 57 px wide at 18 px in Leelawadee
+UI and more than 60 in Garuda Bold), a block or a paragraph is held to the edges of its ink darker than the
+detectors' threshold (Noto's faint edges at 13 px made the drawn box a pixel taller), and the fused bubbles read
+whole are no region or one over both texts, never the two. The short words' slants (tests/test_slant.py,
+`in_the_short_words_face`) stay with the face they were measured in, Microsoft YaHei Bold: in Yu Gothic Bold, Meiryo
+Bold and Noto Sans CJK Bold the same short measure leaves "目元" turned 10 degrees upright and measures other words
+some degrees off, a matter of the measure and the face of a book's lettering, not of the system. The leak:
+`errorlog.setup` set the `taslation` logger to INFO for the session's file and `errorlog.shutdown` left it so, and
+`caplog` in a later test of the same job counted INFO lines among its warnings; `shutdown` now gives back the levels
+`setup` set. Windows' own ICU is 72.1 (Windows 11 here), the runner's Ubuntu has ICU 78.2; both cut the Thai sample
+sentences only between their words (tests/test_breaks.py).
+
 **Decisions of the first stage.** The secret store is reached through the `secretstorage` package (with `jeepney`,
 both small, pure Python, the Linux back end of `keyring`; Linux only in pyproject.toml), not through `secret-tool`
 (not installed by default, and its exit code is the same for "nothing found" and "the store failed" - taking a

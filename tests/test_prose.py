@@ -208,6 +208,16 @@ def _holders(regions, box):
     return [r for r in regions if r.status == "untranslated" and _inter(r.text_box, box) > 0.2 * _area(box)]
 
 
+def _seen(drawn: Drawn, box) -> tuple[int, int, int, int]:
+    """The box of the ink inside *box* (lines drawn, `Drawn.lines`: every pixel a glyph touched, its faintest edge
+    too) that is darker than the program reads ink at (`prose.ink_of`'s threshold, 140): the lettering as the
+    detectors see it. In a face whose edges stay faint at 13 px (Noto Serif CJK Bold, Linux's) the box of what was
+    drawn is a pixel taller at the top and the bottom, which the paragraph's 37 px are 5 % of."""
+    gray = cv2.cvtColor(np.asarray(drawn.image), cv2.COLOR_RGB2GRAY)[box[1]:box[3], box[0]:box[2]]
+    ys, xs = np.nonzero(gray < 140)
+    return box[0] + int(xs.min()), box[1] + int(ys.min()), box[0] + int(xs.max()) + 1, box[1] + int(ys.max()) + 1
+
+
 # ------------------------------------------------------------------ the lines and paragraphs of the ink
 def _ink(drawn: Drawn, dark: bool = False) -> prose.Ink:
     gray = cv2.cvtColor(np.asarray(drawn.image), cv2.COLOR_RGB2GRAY)
@@ -301,7 +311,8 @@ def test_a_paragraph_set_across_is_one_region_read_in_line_order(settings):
         held = _holders(read, box)
         assert len(held) == 1  # lettered once: no piece of it is a region of its own
         assert held[0].source_text == "".join(lines)  # every line, in order
-        assert _inter(held[0].text_box, box) >= 0.95 * _area(box)
+        seen = _seen(drawn, box)
+        assert _inter(held[0].text_box, seen) >= 0.95 * _area(seen), (held[0].text_box, seen)
     # the heading is a region of its own, translated; its subtitle in Latin letters is not
     heading = _holders(read, drawn.lines[0])
     assert [r.source_text for r in heading] == [HEADING]

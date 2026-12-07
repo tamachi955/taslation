@@ -194,7 +194,10 @@ def test_bubbles_fused_with_offset_texts_become_two_regions():
     assert a.kind == b.kind == "bubble"
     assert a.text_box[2] < 300 and b.text_box[0] > 300  # each holds its own text only
     assert not (_page_mask(a, rgb.shape) & _page_mask(b, rgb.shape)).any()
-    assert BubbleDetector(DetectorConfig(split_lobes=False)).detect(rgb) == []  # read whole: the old miss
+    # read whole, the old fault: no region (the lettering in Yu Gothic Bold, Windows' face) or one over both texts (in
+    # Noto Sans CJK Bold, Linux's) - never the two bubbles
+    whole = BubbleDetector(DetectorConfig(split_lobes=False)).detect(rgb)
+    assert len(whole) <= 1 and all(r.text_box[0] < 300 < r.text_box[2] for r in whole), [r.bbox for r in whole]
 
 
 class _SizedOcr:
@@ -289,7 +292,11 @@ def test_columns_broken_at_a_long_mark_are_one_block():
     blocks = TextBlockDetector().detect(rgb)
     assert len(blocks) == 1, [b.text_box for b in blocks]
     tb = blocks[0].text_box
-    assert tb[0] <= 342 and tb[2] >= 414 and tb[1] <= 103 and tb[3] >= 100 + 14 * pitch
+    # the block reaches the ink's edges, within a pixel: where the ink is, as the face sets it (in Yu Gothic Bold,
+    # Windows' face, from x 341 to 415 and down from y 102; a face with a taller ascent starts it lower)
+    ys, xs = np.nonzero((rgb < 140).any(axis=2))
+    ink = (int(xs.min()), int(ys.min()), int(xs.max()) + 1)
+    assert tb[0] <= ink[0] + 1 and tb[2] >= ink[2] - 1 and tb[1] <= ink[1] + 1 and tb[3] >= 100 + 14 * pitch, (tb, ink)
 
 
 def test_a_row_broken_at_a_dash_is_one_block():

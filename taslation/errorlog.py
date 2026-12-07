@@ -84,6 +84,7 @@ _last_error: tuple[float, str] | None = None
 _problems: dict[tuple[str, str, str], tuple[int, float]] = {}  # (`problems`) kind -> (how many, the last one's time)
 _settings: Any = None  # the session's settings, for details_text
 _installed: list[logging.Handler] = []
+_levels: dict[str, int] = {}  # the loggers whose level `setup` set ("" the root), with the level each had before
 _hooks: dict[str, Any] = {}
 _state_told = False
 
@@ -611,8 +612,10 @@ def setup(settings: Any, force: bool = False) -> Path | None:
         root.addHandler(memory)
         _installed.append(memory)
     if root.level == logging.NOTSET or root.level > logging.WARNING:
+        _levels.setdefault("", root.level)
         root.setLevel(logging.WARNING)
     if LOG.level == logging.NOTSET or LOG.level > logging.INFO:
+        _levels.setdefault(LOG.name, LOG.level)
         LOG.setLevel(logging.INFO)
     install_hooks()
     path = log_path(settings.state_dir)
@@ -673,7 +676,9 @@ def install_hooks() -> None:
 
 
 def shutdown() -> None:
-    """The log's handlers and hooks taken away again (the tests; a second window in one process)."""
+    """The log's handlers and hooks taken away again, and the loggers' levels `setup` set given back (the tests; a
+    second window in one process): a session's INFO level of ``taslation`` left behind had every later test of the
+    process that counts a logger's warnings (`caplog`) find its INFO lines among them too."""
     global _last_error, _settings, _state_told
     thread = _hooks.pop("state", None)
     if thread is not None:
@@ -686,6 +691,9 @@ def shutdown() -> None:
         except Exception:  # noqa: BLE001
             pass
     _installed.clear()
+    for name, level in _levels.items():
+        logging.getLogger(name or None).setLevel(level)
+    _levels.clear()
     if "sys" in _hooks:
         sys.excepthook = _hooks.pop("sys")
     if "thread" in _hooks:
