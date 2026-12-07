@@ -1019,6 +1019,79 @@ def test_weights_of_another_network_are_refused(tmp_path):
         lama.load(tmp_path / "w.safetensors", "cpu")
 
 
+def _window():
+    """A small window of a drawing with lettering on it, and the lettering's hole."""
+    part = lettered()[80:200, 60:220].copy()
+    gray = cv2.cvtColor(part, cv2.COLOR_RGB2GRAY)
+    hole = cv2.dilate((gray < 60).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    return part, hole
+
+
+def _inpainters(monkeypatch, net, device="cpu"):
+    """(the plain layout's inpainter, the program's) on *device*, both of *net*'s weights."""
+    import copy
+
+    from taslation.render import lama
+
+    monkeypatch.setattr(lama, "load", lambda path, device: copy.deepcopy(net))
+    monkeypatch.setattr(lama, "CPU_CHANNELS_LAST", False)
+    plain = lama.LamaInpainter(Path("w.safetensors"), device)
+    monkeypatch.setattr(lama, "CPU_CHANNELS_LAST", True)
+    return plain, lama.LamaInpainter(Path("w.safetensors"), device)
+
+
+def test_on_the_processor_the_network_runs_channels_last_and_fills_as_the_plain_layout_does(monkeypatch):
+    """On the processor the weights and the input are channels last (faster there): the picture within one grey level
+    of the plain layout's, the run a layer at a time (the pass after the page) the same picture as the whole run."""
+    torch = pytest.importorskip("torch")
+    from taslation.render import lama
+
+    torch.manual_seed(4)
+    net = lama.Lama().eval()
+    with torch.no_grad():  # (norms with statistics of their own: a fresh network's are the identity's)
+        g = torch.Generator().manual_seed(5)
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                n = m.num_features
+                m.running_mean.copy_(torch.randn(n, generator=g) * 0.1)
+                m.running_var.copy_(torch.rand(n, generator=g) + 0.5)
+    plain, last = _inpainters(monkeypatch, net)
+    assert not plain.channels_last and last.channels_last
+    weight = last.net.model[1].ffc.convl2l.weight
+    assert weight.is_contiguous(memory_format=torch.channels_last) and not weight.is_contiguous()
+    part, hole = _window()
+    a, b = plain.run(part, hole), last.run(part, hole)
+    assert a.shape == b.shape == part.shape and a.dtype == b.dtype == np.uint8
+    assert int(np.abs(a.astype(np.int16) - b.astype(np.int16)).max()) <= 1
+    assert np.array_equal(last.run(part, hole, between=lambda: None), b)
+
+
+def test_on_a_gpu_the_network_keeps_its_plain_layout(monkeypatch):
+    """CUDA ran 38 % slower channels last; an experimental GPU keeps the layout it was tried with."""
+    torch = pytest.importorskip("torch")
+    from taslation.render import lama
+
+    net = lama.Lama().eval()
+    for device in ("cuda", "xpu"):
+        _plain, model = _inpainters(monkeypatch, net, device)
+        assert not model.channels_last and model.net.model[1].ffc.convl2l.weight.is_contiguous()
+
+
+@pytest.mark.skipif(bool(LAMA_MODEL.missing(Settings().models_dir)), reason="LaMa not set up")
+def test_the_real_model_channels_last_fills_within_one_grey_level(monkeypatch):
+    from taslation.render import lama
+
+    path = Settings().models_dir / LAMA_MODEL.dirname / LAMA_MODEL.installed[0]
+    monkeypatch.setattr(lama, "CPU_CHANNELS_LAST", False)
+    plain = lama.LamaInpainter(path, "cpu")
+    monkeypatch.setattr(lama, "CPU_CHANNELS_LAST", True)
+    last = lama.LamaInpainter(path, "cpu")
+    part, hole = _window()
+    a, b = plain.run(part, hole), last.run(part, hole)
+    d = np.abs(a.astype(np.int16) - b.astype(np.int16))
+    assert int(d.max()) <= 1 and float(d[hole].mean()) < 0.05 and (a[hole] != part[hole]).any()
+
+
 # ------------------------------------------------------------------ in the pipeline
 def test_an_early_look_skips_the_model_and_the_finished_page_does_not(settings):
     p = Pipeline(settings, translator=None, cache=None)
