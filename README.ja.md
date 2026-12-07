@@ -2,6 +2,8 @@
 
 English: [README.md](README.md)
 
+[English](README.md) · [日本語](README.ja.md) · [Español](docs/readme/README.es.md) · [Português (Brasil)](docs/readme/README.pt.md) · [Français](docs/readme/README.fr.md) · [Deutsch](docs/readme/README.de.md) · [Italiano](docs/readme/README.it.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Русский](docs/readme/README.ru.md) · [Türkçe](docs/readme/README.tr.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [Tiếng Việt](docs/readme/README.vi.md) · [简体中文](docs/readme/README.zh.md) · [繁體中文](docs/readme/README.zh-tw.md) · [한국어](docs/readme/README.ko.md) · [ไทย](docs/readme/README.th.md)
+
 **自分の漫画を、自分のパソコンで訳しながら読むためのツール**
 
 TASlation（Tool Assisting Self-translation of manga）は、お使いのビューアに表示されている漫画のページを読み取り、このパソコン上で翻訳して、訳文をビューアのページの上に重ねて表示します。TASlation 自身のウィンドウはなく、ビューアの上の透明な層と、ページの横の2つのペインがすべてです。

@@ -1727,6 +1727,28 @@ do, installing in three steps, the requirements as a table); the long explanatio
 question and step of the installer, updating, uninstalling, the measurements) and `docs/LEGAL` (the legal position,
 country by country, what is left out on purpose).
 
+The README alone is also there, whole, in the 15 other languages of the window (`taslation.i18n.UI_LANGUAGES`: "pt"
+is Portuguese (Brazil), "zh" Simplified and "zh-tw" Traditional Chinese), as `docs/readme/README.<code>.md`: translated
+from `README.ja.md`, with the English beside it for the terms, machine-translated with no native review. Each says so
+near its top, in its language and with the English sentence "Machine-translated; no native review.", together with
+that the Japanese text prevails and that the manual, installation and legal texts it links to are the English ones
+(its links go where `README.md`'s go, written from `docs/readme`; the video's address stays bare on its own line).
+Every README, the two at the top included, carries the same row of the 17 languages, each by its own name as the
+window's language list shows it and in that list's order, below the lines the pairs' test wants in its first lines. A
+change to `README.ja.md` goes into `README.md` and into all 15 translations in the same commit, with nothing added or
+dropped: the same headings in the same order, the same tables, numbers (in the language's own way of writing them),
+links and inline code. The menus, entries, buttons and settings a translation names are worded as that language's
+catalogs have them (`taslation/locales/`, `locales/features/`), and the keys as the keyboards print them, as the
+Shortcut keys dialog does (de Strg, Umschalt, Einfg, Entf; fr Maj, Inser, Suppr; es Mayús, Supr; it Maiusc, Ins,
+Canc); "TASlation", command names, paths and the credit "Built with PLaMo" stay as they are. `tests/test_docs_pairs.py`
+guards the structure, not the meaning: a README for every language of the window (a new language of the window without
+one fails, in every file's row), the same row in all 17, no byte-order mark, every link into the repository to a file
+that is there, and for each translation the notice with the machine-translation sentence in its first lines, the
+heading levels of `README.ja.md` in its order, the same table rows (cells per row), code blocks and inline code, the
+same link targets as `README.md`, the video's bare address and the PLaMo credit. The translations ship like the README:
+they are in GitHub's ZIP and `update.cmd` copies them, and `tools/version_check.py` counts them as installed files, so a
+change to them alone carries a new version.
+
 ## The install check
 
 `.github/workflows/install-check.yml` installs TASlation from scratch on a fresh Windows runner of GitHub

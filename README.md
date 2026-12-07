@@ -4,6 +4,8 @@
 
 This is a translation. The Japanese text, [README.ja.md](README.ja.md), is the original, and it prevails where the two differ.
 
+[English](README.md) · [日本語](README.ja.md) · [Español](docs/readme/README.es.md) · [Português (Brasil)](docs/readme/README.pt.md) · [Français](docs/readme/README.fr.md) · [Deutsch](docs/readme/README.de.md) · [Italiano](docs/readme/README.it.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Русский](docs/readme/README.ru.md) · [Türkçe](docs/readme/README.tr.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [Tiếng Việt](docs/readme/README.vi.md) · [简体中文](docs/readme/README.zh.md) · [繁體中文](docs/readme/README.zh-tw.md) · [한국어](docs/readme/README.ko.md) · [ไทย](docs/readme/README.th.md)
+
 **A tool for reading your own manga on your own computer, translating as you read**
 
 TASlation (Tool Assisting Self-translation of manga) reads the manga page your viewer is showing, translates it on this computer, and shows the translation laid over the page in the viewer. It has no window of its own: a see-through layer over the viewer and two panes beside the page are all there is.
