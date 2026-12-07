@@ -5,7 +5,7 @@
 # report of every technique with its result, its error and its time; docs/DEVELOPMENT.md ("The port probe on GitHub's
 # runners") says how to read it.
 #
-# Started by a push to a branch probe/<anything> (the developer pushes the commit to try there) or by hand (Actions >
+# Started by a push to a branch ci/probe-<anything> (the developer pushes the commit to try there) or by hand (Actions >
 # Port probe > Run workflow). Never on main, for a pull request or by a timer - it is a question asked now and then,
 # not a check. It uses no secret and reads the repository only. Each job's report is printed to its log and to its summary,
 # and kept as the artifact port-probe-<job> for 7 days with the probe's own processes' logs and pictures of what the
@@ -20,7 +20,7 @@ name: Port probe
 on:
   push:
     branches:
-      - 'probe/**'
+      - 'ci/probe-**'
   workflow_dispatch:
 
 permissions:

@@ -3,7 +3,7 @@
 imports, its report's shape and that it is written after every technique, the judges of a picture against the probe's
 own drawing (in every pixel order and at a Retina scale), the PNG and PPM it writes and reads, its refusal to run
 anywhere but on the runner it is for, that input is sent only where the private display was checked, the names of
-llama.cpp's archives, and that the workflow starts only on a push to probe/** or by hand, reads the repository only,
+llama.cpp's archives, and that the workflow starts only on a push to ci/probe-** or by hand, reads the repository only,
 pins what it installs and keeps nothing but the report. Nothing here opens a window, captures a screen or sends input;
 the probe's techniques themselves can only be seen on the runners.
 """
@@ -447,13 +447,13 @@ def test_the_workflow_starts_only_on_a_probe_branch_or_by_hand():
     text = WORKFLOW.read_text("utf-8")
     block = re.search(r"(?ms)^on:\n(.*?)^\S", text).group(1)
     assert [line.strip() for line in block.splitlines() if line.strip()] == [
-        "push:", "branches:", "- 'probe/**'", "workflow_dispatch:"]
+        "push:", "branches:", "- 'ci/probe-**'", "workflow_dispatch:"]
     for word in ("pull_request", "schedule:", "secrets.", "workflow_run", "repository_dispatch", "contents: write"):
         assert word not in text, word
     assert "\r" not in text
     wf = _workflow()
     on = wf.get("on", wf.get(True))  # (YAML 1.1 reads the key on as true)
-    assert set(on) == {"push", "workflow_dispatch"} and on["push"] == {"branches": ["probe/**"]}
+    assert set(on) == {"push", "workflow_dispatch"} and on["push"] == {"branches": ["ci/probe-**"]}
     assert wf["permissions"] == {"contents": "read"}
 
 

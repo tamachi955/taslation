@@ -1905,7 +1905,7 @@ Whether TASlation could run on Linux or macOS is asked of GitHub's runners, as t
 with Composite, openbox for EWMH, picom with its xrender backend or else xcompmgr for per-pixel alpha) and
 `linux-wayland` (sway with the headless backend and XWayland, weston headless for its list of protocols, a D-Bus
 session bus with xdg-desktop-portal and its wlroots backend) - and on `macos-latest` (Apple silicon, the runner's own
-GUI session). It runs for a push to a branch named `probe/...` and when started by hand (Actions > Port probe > Run
+GUI session). It runs for a push to a branch named `ci/probe-...` (the other checks of a `ci/` branch run there too) and when started by hand (Actions > Port probe > Run
 workflow), never on `main`, a pull request or a timer; it uses no secret and reads the repository only. Each job
 installs what it tries afresh (apt, and pip at the versions `PINS` names; nothing is cached) and ends within 15
 minutes.
