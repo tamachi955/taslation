@@ -230,9 +230,13 @@ def test_a_pane_narrower_than_its_rows_whole_is_as_wide_as_its_ground_down_to_it
     need = least_room(rows)  # (the rows whole; a list's words cut to LIST_LEAST, as ever)
     face = pn.font("en", pn.FONT_PX)
     square = pn.row_height(face, 96) + pn.ROW_GAP
-    least = max(2 * pn.PAD + square + pn.cut_least(face, "Translate"),
-                2 * pn.PAD + pn.TOGGLE_PX + 6 + pn.cut_least(face, "Auto-translate"),
-                2 * pn.PAD + pn.LIST_MARK_PX + pn.cut_least(face, "Portuguese (Brazil)"))
+    # (each row's words cut as far as they go, the first row's Stop too, which it may say, and the last list's: in
+    # Segoe UI "St..." is no wider than "Tr...", in Arial's widths - a Linux sans through fontconfig - it is)
+    cuts = {text: pn.cut_least(face, text) for text in ("Translate", "Stop", "Auto-translate", "Portuguese (Brazil)",
+                                                        "File")}
+    least = max(2 * pn.PAD + square + max(cuts["Translate"], cuts["Stop"]),
+                2 * pn.PAD + pn.TOGGLE_PX + 6 + cuts["Auto-translate"],
+                2 * pn.PAD + pn.LIST_MARK_PX + max(cuts["Portuguese (Brazil)"], cuts["File"]))
     assert least < need
     assert pn.width_for(rows, "en", 96, need, cut=True) == pn.width_for(rows, "en", 96, need) == need
     assert pn.width_for(rows, "en", 96, 10_000, cut=True) == pn.width_for(rows, "en", 96, 10_000)  # (as before)
@@ -962,7 +966,10 @@ def test_a_row_cut_in_the_middle_is_cut_there_again_in_a_narrower_pane_not_at_it
     head, words = "Viewer: ", "Stand-in reader t2dd26a4bc3"
     wide = pn.middle_cut(words, pn.fits_line("en", 96))
     row = pn.Row("", head + wide, "text", lines=1, whole=head + words, middle=(head, words, ""))
-    for width in (150, 120, 96):
+    # (the narrowest pane: 96 px, or as wide as the font in use needs for the words' first and last character beside
+    # the head - Segoe UI leaves that room at 96 px, DejaVu Sans at about 100)
+    narrowest = max(96, pn._text_w(face, head + "S…3") + 2 * pn.scaled(pn.PAD, 96))
+    for width in (150, 120, narrowest):
         (_row, _face, lines, _h, cut_off), = pn._measure([row], width, "en", 96)
         assert len(lines) == 1 and not cut_off and "..." not in lines[0] and lines[0].count("…") == 1, (width, lines)
         assert pn._text_w(face, lines[0]) <= width - 2 * pn.scaled(pn.PAD, 96), (width, lines)
