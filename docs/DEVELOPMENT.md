@@ -483,22 +483,6 @@ for the model and the model fills in afterwards, one region a step, while the re
   the run after the network's layer at work (`Lama.stepped`: the plain run's operations in the same order, the very
   same picture; 36 layers at 512 x 640, at the most 332 ms, median 257 ms on one thread, 155 / 110 ms on three) until
   a step asks for that window again.
-* **Channels last.** On the processor the network's weights and its input are kept channels last
-  (`lama.CPU_CHANNELS_LAST`). Five windows cut from the sample set's pages - three 512 x 512, one 512 high and 640
-  wide, one 640 high and 512 wide -, each run in turn in the plain layout, channels last, and channels last with the
-  batch norms folded, twice, in one process (2026-12-07):
-
-  | threads | runs | plain, median | channels last | the sum against plain | folded too |
-  |---|---|---|---|---|---|
-  | 1 | 3 | 5.19-5.38 s | 4.85-4.94 s | -3.0 to -4.1 % | -4.0 to -5.3 % |
-  | 8 | 1 | 1.82 s | 1.57 s | -8.3 % | -11.3 % |
-
-  On one thread the square and the tall windows took 5 to 9 % less and the wide one 6 to 9 % more, in every run; on 8
-  threads a window's ratio ran from 0.75 to 1.19. The picture is within one grey level of the plain layout's (the
-  mean difference under 0.0001 of a level). The three one-thread runs had other programs' work beside them (each
-  window's layouts taken in turn, so both alike). The fold's 0.6 to 1.3 % more on one thread, the pass's own count,
-  and 3 % on 8 are within the runs' spread: not done. Not on a GPU: on CUDA channels last was 38 % slower (GTX 1660
-  Ti).
 * **The next page beside the pass.** The window's page work without the window (`Pipeline.process` with the
   window's events: the first lettered bubble, the finished page), seven screens of series 3 as the stand-in shows
   them (two pages, 1300 x 815), PLaMo and the OCR on the processor, the translator at temperature 0 (the same lines in

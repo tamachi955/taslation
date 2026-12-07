@@ -204,31 +204,12 @@ def load(path: Path, device: str) -> Lama:
     return net.eval().to(device)
 
 
-# On the processor the network's weights and its input are kept channels last (torch.channels_last: a pixel's channels
-# side by side in memory), which the processor's convolutions take faster. Measured 2026-12-07 (i7-9700F, five
-# windows cut from the sample set's pages at the sizes the processor meets - three 512 x 512, one 512 high and 640
-# wide, one 640 high and 512 wide -, each window run in turn in both layouts, twice): on the one thread of the pass
-# after the page (`artwork.LATER_THREADS`) 3 to 4 % less time in all in three runs, 5 to 9 % less on the square and
-# the tall window and 6 to 9 % more on the wide one in every run; on 8 threads 8 % less in all; the picture within one
-# grey level of the plain layout's (the mean difference under 0.0001 of a level). Not on a GPU: on CUDA it was 38 %
-# slower (GTX 1660 Ti), and the experimental GPUs (`torchdev`) keep the layout they were tried with. The batch norms
-# folded into their convolutions on top of it took 0.6 to 1.3 % less again on one thread and 3 % on 8, within the
-# spread of the runs: not done (docs/DEVELOPMENT.md).
-CPU_CHANNELS_LAST = True
-
-
 class LamaInpainter:
-    """`run` fills a mask in an RGB picture of any size, on *device*; on the processor in the channels-last layout
-    (`CPU_CHANNELS_LAST`)."""
-
-    channels_last = False  # (the weights and the input in that layout: on the processor alone)
+    """`run` fills a mask in an RGB picture of any size, on *device*."""
 
     def __init__(self, path: Path, device: str):
         self.device = device
         self.net = load(path, device)
-        if CPU_CHANNELS_LAST and device == "cpu":
-            self.net = self.net.to(memory_format=torch.channels_last)
-            self.channels_last = True
 
     def run(self, image: np.ndarray, mask: np.ndarray, between: Callable[[], None] | None = None) -> np.ndarray:
         """*image* (h, w, 3, uint8) with *mask* (h, w, nonzero = the hole) filled. *between*: called between the
@@ -241,8 +222,6 @@ class LamaInpainter:
         y = nn.functional.pad(y, (0, pad_w, 0, pad_h))
         with torch.inference_mode():
             x, y = x.to(self.device), y.to(self.device)
-            if self.channels_last:
-                x, y = x.contiguous(memory_format=torch.channels_last), y.contiguous(memory_format=torch.channels_last)
             out = (self.net(x, y) if between is None else self.net.stepped(x, y, between))[0, :, :h, :w]
         return out.mul(255).round().clamp(0, 255).byte().permute(1, 2, 0).cpu().numpy()
 
