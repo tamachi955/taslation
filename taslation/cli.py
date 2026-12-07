@@ -649,7 +649,7 @@ def font_message(name: str, file: str | None) -> str:
 def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     import importlib
 
-    from .capture import capture_route
+    from . import osys
     from .health import page_models_missing
     from .config import OCR_CPT, reading_models
     from .ocr.charspot import check_model_dir
@@ -657,10 +657,27 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     from .render import find_font
 
     ok = True
+    windows = osys.is_windows()  # (elsewhere the window's part is not there yet, and `taslation.capture` not imported)
     print(f"taslation {__version__}  python {sys.version.split()[0]}  {sys.platform}")
     print(netguard.describe())
     print(f"Config file: {_config_line(getattr(args, 'config', None))}")
-    print(f"Capture: {capture_route()}")
+    if windows:
+        from .capture import capture_route
+
+        print(f"Capture: {capture_route()}")
+    else:
+        print("Capture: not on this system yet (the window's part of TASlation runs on Windows only; "
+              "`taslation translate IMAGE` works here)")
+        from . import protect
+
+        why = protect.missing()
+        if why:
+            ok = False
+            print(f"Saved files: CANNOT BE PROTECTED here ({why}); nothing with text of a book is saved")
+        else:
+            from .osys import keystore
+
+            print(f"Saved files: sealed with a key kept by {keystore.store_name()}")
     for mod in ("torch", "safetensors", "cv2", "numpy", "PIL"):
         try:
             m = importlib.import_module(mod)
@@ -702,12 +719,13 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     books = CacheStore(settings.cache_dir).list()
     print(f"Translation cache: {settings.cache_dir} ({len(books)} book(s); text only, no images)")
     print(f"Target language: {settings.target_language}")
-    try:
-        from .capture import IS_WINDOWS, list_windows
+    if windows:
+        try:
+            from .capture import IS_WINDOWS, list_windows
 
-        print(f"Capture: {len(list_windows())} window(s) visible" if IS_WINDOWS else "Capture: not available on this OS")
-    except Exception as e:  # pragma: no cover
-        print(f"Capture: error {e}")
+            print(f"Capture: {len(list_windows())} window(s) visible" if IS_WINDOWS else "Capture: not available on this OS")
+        except Exception as e:  # pragma: no cover
+            print(f"Capture: error {e}")
     try:
         from . import devices
 
@@ -755,6 +773,8 @@ def cmd_translate(args: argparse.Namespace, settings: Settings) -> int:
 
 def cmd_read(args: argparse.Namespace, settings: Settings) -> int:
     """One page of the viewer's window read as the window is (never enlarged, no key), translated and shown."""
+    if _no_window_part(settings):
+        return 1
     from .capture import capture_window, enable_dpi_awareness
 
     _notice_once(settings)
@@ -1009,9 +1029,9 @@ def _protect_files(settings: Settings) -> int:
     from . import protect
     from .names import NOT_HERE_ADVICE
 
-    if not protect.available():
-        raise SystemExit("error: this system cannot protect saved files (Windows data protection is missing); "
-                         "nothing was changed")
+    if not protect.available():  # (Windows: crypt32 missing; elsewhere: no secret store answered, `protect.missing`)
+        raise SystemExit(f"error: this system cannot protect saved files "
+                         f"({protect.missing() or 'Windows data protection is missing'}); nothing was changed")
     done = protect.migrate(settings.state_dir)
     found = protect.survey(settings.state_dir)
     # the survey counts the files protected now among the protected ones, and opened them again
@@ -1327,14 +1347,35 @@ def _audit_saved_files(settings: Settings) -> None:
     found = protect.survey(settings.state_dir)
     print("\n--- saved files (at rest) ---")
     if not protect.available():
-        print("this system cannot protect saved files (Windows data protection is missing)")
+        print(f"this system cannot protect saved files ({protect.missing() or 'Windows data protection is missing'})")
     for line in found.lines():
         print(line)
     if not found.plain and not found.unreadable:
         print("plain files with text of a book: none")
 
 
+WINDOW_PART_ELSEWHERE = "Window capture needs Windows; use `taslation translate IMAGE` on this OS."
+
+
+def _no_window_part(settings: Settings) -> bool:
+    """Whether the window's part of TASlation (the viewer's frames, the see-through layer, the keys: `taslation.capture`,
+    `taslation.ui`) is missing on this system - every system but Windows, until the port's later stages
+    (docs/DEVELOPMENT.md) -, said in one line in the window's language when it is (the status line's own text for it,
+    `ui.viewers`). Nothing of the window's part is imported before this is asked."""
+    from . import osys
+
+    if osys.is_windows():
+        return False
+    from .i18n import set_language, tr
+
+    set_language(_ui_language(settings))
+    _complain(tr(WINDOW_PART_ELSEWHERE))
+    return True
+
+
 def cmd_gui(args: argparse.Namespace, settings: Settings) -> int:
+    if _no_window_part(settings):
+        return 1
     from .capture import enable_dpi_awareness
 
     enable_dpi_awareness()

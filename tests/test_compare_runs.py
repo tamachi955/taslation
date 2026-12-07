@@ -236,15 +236,16 @@ def test_the_engine_release_is_read_from_the_installers_record(tmp_path):
     looked for up from the program's folder; the program's name alone without it, nothing without a program."""
     sys.path.insert(0, str(ROOT))
     import setup_models
+    from taslation import llama_server
     from taslation.config import Settings
 
     assert openmantra_eval.ENGINE_STAMP == setup_models.ENGINE_STAMP
     engine = tmp_path / "engine"
     (engine / "llama-b1-bin-win-cpu-x64").mkdir(parents=True)
-    (engine / "llama-b1-bin-win-cpu-x64" / "llama-server.exe").write_bytes(b"")
+    (engine / "llama-b1-bin-win-cpu-x64" / llama_server.EXE_NAME).write_bytes(b"")  # (llama-server.exe on Windows)
     s = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
     s.engine_path = str(engine)
-    assert openmantra_eval.engine_release(s) == "llama-server.exe (no installer's record)"
+    assert openmantra_eval.engine_release(s) == f"{llama_server.EXE_NAME} (no installer's record)"
     (engine / setup_models.ENGINE_STAMP).write_text(json.dumps({"tag": "b00001", "variant": "cpu"}), encoding="utf-8")
     assert openmantra_eval.engine_release(s) == "llama.cpp b00001 (cpu)"
     s.engine_path = str(tmp_path / "nowhere")

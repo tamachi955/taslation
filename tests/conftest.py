@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 from pathlib import Path
 
 import pytest
 from PIL import Image
+
+if sys.platform != "win32":
+    # Off Windows the saved files are sealed with a key the system's secret store keeps (taslation/osys/keystore.py),
+    # and GitHub's Linux runners have none: the tests seal with the stand-in that keeps the keys in this process alone.
+    # A run that names a store itself (the Linux workflow's step with a real Secret Service) keeps its own.
+    os.environ.setdefault("TASLATION_KEYSTORE", "memory")
 
 
 def _no_other_checkouts_modules() -> None:
@@ -50,6 +57,24 @@ def ocr_installed() -> bool:
 
 requires_ocr = pytest.mark.skipif(not ocr_installed(), reason="OCR model not downloaded (run setup_models.py)")
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+
+
+def windows_part(why: str):
+    """`windows_only` with what of Windows' the test needs (*why*), so that a run on another system lists its skips by
+    reason (the Linux workflow's table): the one marker of the tests that need Windows, with `WINDOWS_ONLY_FILES` for
+    whole files."""
+    return pytest.mark.skipif(sys.platform != "win32", reason=f"Windows only: {why}")
+
+
+# The test files that need Windows as a whole (the window's part of TASlation, Windows' installer scripts, ...), with
+# what of Windows' they need: skipped on another system (`pytest_collection_modifyitems`), each test with the reason,
+# so that the port's Linux run (.github/workflows/linux-core.yml) says what it leaves out. A file with a few such tests
+# marks them itself (`windows_part`).
+WINDOWS_ONLY_FILES: dict[str, str] = {
+    "test_install_scripts.py": "the installer (install.ps1, install.cmd, uninstall.ps1), Windows PowerShell's",
+    "test_update_script.py": "the updater (update.ps1, update.cmd), Windows PowerShell's",
+    "test_engine_install.py": "the translation program's Windows builds (engine-pin.json's top level: .exe and .dll)",
+}
 
 USUAL_PORT = 11434  # Ollama's usual port: on a person's computer their own server, which no test may reach
 _usual_port_tried: list[str] = []
@@ -600,9 +625,13 @@ def hidden_root(tk_root):
 def pytest_collection_modifyitems(config, items):
     """A parallel job runs only its part of a test file divided between jobs (`TASLATION_TEST_SPLIT`, as
     tools/test_shards.py gives it: FILE:I/N keeps the file's tests whose number in collection order leaves I when
-    divided by N). Without the variable every test runs."""
-    import os
-
+    divided by N). Without the variable every test runs. Off Windows the tests of `WINDOWS_ONLY_FILES` are skipped,
+    each with its file's reason."""
+    if sys.platform != "win32":
+        for item in items:
+            why = WINDOWS_ONLY_FILES.get(Path(str(item.fspath)).name)
+            if why:
+                item.add_marker(pytest.mark.skip(reason=f"Windows only: {why}"))
     spec = os.environ.get("TASLATION_TEST_SPLIT", "")
     if not spec:
         return

@@ -4,7 +4,8 @@ leans on the next one.
 Thai is written without spaces between its words (a space ends a phrase or a sentence), so a line may break only
 where a word ends (`thai_cuts`, `thai_words`). The line-break iterator Windows itself has finds those places with its
 Thai dictionary: ICU's, in ``icu.dll`` (Windows 10 version 1903 and later; ``icuuc.dll`` before), called through
-ctypes. Where it is missing (another system, an older Windows) rules of this module's own stand in: never inside a
+ctypes; on Linux the system's ``libicuuc.so`` (`taslation.osys.icu`). Where it is missing (macOS for now, a system
+without ICU, an older Windows) rules of this module's own stand in: never inside a
 cluster of letters (`cluster_cuts`), that is never before a vowel sign, a tone mark or a vowel written after its
 consonant, never after a vowel written before its consonant, never before the consonant that closes a syllable after
 mai han-akat or mai taikhu, nor before a letter made silent; and never where the syllable surely goes on
@@ -30,9 +31,7 @@ from __future__ import annotations
 
 import ctypes
 import functools
-import os
 import re
-import sys
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -268,40 +267,25 @@ def hyphen_points(word: str, language: str, head: int = 2, edge: int = 3) -> tup
 
 # --- Thai -----------------------------------------------------------------------------------------------------------
 
-USE_NATIVE = True  # Thai words found by Windows' own break iterator where it has one (False: `_syllable_cuts` always)
+USE_NATIVE = True  # Thai words found by the system's own break iterator where it has one (False: `_syllable_cuts`)
 _UBRK_LINE = 2
 _ICU: Any = None  # the break iterator's library once looked for (False: there is none)
 
 
 def _icu() -> Any:
-    """Windows' ICU library with the line-break iterator's functions declared, from the system folder only; None
-    where there is none (another system, a Windows before 10 version 1703)."""
+    """The system's ICU library with the line-break iterator's functions declared, from the system's own folders only
+    (`taslation.osys.icu`: Windows' System32, Linux's library folders); None where there is none (macOS for now, a
+    Linux without ICU, a Windows before 10 version 1703)."""
     global _ICU
     if _ICU is None:
-        _ICU = False
-        if sys.platform == "win32":
-            system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-            for name in ("icu.dll", "icuuc.dll"):
-                try:
-                    lib = ctypes.WinDLL(str(system / name))
-                    lib.ubrk_open.restype = ctypes.c_void_p
-                    lib.ubrk_open.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int32,
-                                              ctypes.POINTER(ctypes.c_int)]
-                    lib.ubrk_first.restype = ctypes.c_int32
-                    lib.ubrk_first.argtypes = [ctypes.c_void_p]
-                    lib.ubrk_next.restype = ctypes.c_int32
-                    lib.ubrk_next.argtypes = [ctypes.c_void_p]
-                    lib.ubrk_close.restype = None
-                    lib.ubrk_close.argtypes = [ctypes.c_void_p]
-                except (OSError, AttributeError):
-                    continue
-                _ICU = lib
-                break
+        from ..osys import icu
+
+        _ICU = icu.load() or False
     return _ICU or None
 
 
 def native_available() -> bool:
-    """Whether Windows' own break iterator is there to find Thai words (`thai_cuts`)."""
+    """Whether the system's own break iterator is there to find Thai words (`thai_cuts`)."""
     return _icu() is not None
 
 

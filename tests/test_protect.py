@@ -1,4 +1,4 @@
-"""The saved files with text of a book, protected at rest for this Windows user with Windows DPAPI
+"""The saved files with text of a book, protected at rest for this Windows user with Windows DPAPI (on Windows only)
 (`taslation.protect`): the format, nothing of the book readable on disk (UTF-8 nor UTF-16), an earlier version's plain file read and saved
 protected, the start's conversion (counts, a file that fails left as it was), a file this user cannot open here set
 aside and never written over, no plain temporary file, no plain file where there is no DPAPI, the encrypted export and
@@ -24,7 +24,9 @@ from taslation.cache import BookCache, CachedBubble, CachedPage, CacheStore, sto
 from taslation.cli import main
 from taslation.messages import Message
 
-pytestmark = pytest.mark.skipif(not protect.available(), reason="Windows data protection (DPAPI) only")
+# (the other systems' format, a key the secret store keeps: tests/test_protect_keyed.py)
+pytestmark = pytest.mark.skipif(sys.platform != "win32" or not protect.available(),
+                                reason="Windows only: Windows data protection (DPAPI), the saved files' Windows format")
 
 BOOK = "秘密の港 Pebble Harbor 1"
 SERIES = "秘密の港 Pebble Harbor"

@@ -133,7 +133,11 @@ GenerateConsoleCtrlEvent sends it to no group. Whatever llama-server does with t
 its source was known, takes Ctrl+C alone, so the Break should go to Windows' default one, which ends the process
 through ExitProcess with its libraries told, as at any normal end; not verified against a live engine -, the process
 is given `STOP_WAIT_S` (2 s), then terminated (TerminateProcess) with whatever it started (its console's host), each
-waited for within `KILL_WAIT_S`. Nothing here waits without a bound.
+waited for within `KILL_WAIT_S`. Nothing here waits without a bound. On Linux (`taslation.osys.procs`) the server runs
+in a session and a process group of its own (``start_new_session``); the graceful try is SIGINT to that group, which
+llama-server's own handler takes as a request to end, then SIGKILL to the group after the same `STOP_WAIT_S`, with the
+same bounds; the record's lock is ``flock`` on a file beside the record. The program there is ``llama-server`` and
+its libraries ``libggml-*.so`` (`exe_name`, `library_name`).
 
 Yielding (`Engine.asking_behind`, `Engine.before_request`, `Engine.after_answer`): as with Ollama, the work behind the
 reader - the backlog's requests for the pages turned past - is computed one priority class below the server's own
@@ -141,7 +145,10 @@ reader - the backlog's requests for the pages turned past - is computed one prio
 GitHub's runners), from the step's start until the first request of another's; then the server goes back to its own
 class. Applied to the one process, the server (llama-server starts no runner of its own: what Ollama's
 ``level_runners`` did for its runner is `Engine.level`, which only keeps the server from computing above normal, and
-at its lowered class while it yields). Only for a server this engine alone uses, and only on Windows.
+at its lowered class while it yields). Only for a server this engine alone uses. On Linux a class is a nice value
+(`taslation.osys.procs`), set on every thread of the server, and the server is lowered only where this process may
+raise it back afterwards (``RLIMIT_NICE`` or ``CAP_SYS_NICE``: not on most systems, where it keeps its priority);
+nowhere else.
 
 `Engine.setup` gives what the server got (`EngineSetup`: the KV type, the full window, the RAM cache, whether the GPU
 was asked for and whether the log said it found none), for the report (`errorlog.engine_line`) and the System page
@@ -167,6 +174,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, NamedTuple
 from urllib.parse import urlparse
+
+from . import osys
+from .osys import procs
 
 LOG = logging.getLogger(__name__)
 
@@ -220,11 +230,29 @@ CACHE_RAM_OFF = 0  # MiB of RAM for earlier prompts without the full window (wit
 CACHE_RAM_WITH_WINDOW = 256  # took 1.5 to 2 GB, for no speed); with it a saved prompt is the cache alone, tens of MB
 SCRUBBED_PREFIXES = ("LLAMA_", "OLLAMA_", "HF_", "HUGGING")  # variables never passed on (`child_env`)
 BACKEND_VAR = "GGML_BACKEND_PATH"  # ggml's own variable for a backend outside the program's folder
-BACKEND_DLL = "ggml-cuda.dll"
-VULKAN_DLL = "ggml-vulkan.dll"  # the Vulkan build's GPU part, beside the program (`engine_kind`)
+
+
+def exe_name(system: str | None = None) -> str:
+    """The program's file name on *system* (`taslation.osys.family`'s; the one that runs when None): llama.cpp's own
+    names, ``llama-server.exe`` on Windows, ``llama-server`` elsewhere."""
+    return "llama-server.exe" if (system or osys.family()) == osys.WINDOWS else "llama-server"
+
+
+def library_name(part: str, system: str | None = None) -> str:
+    """The file name of ggml's library *part* ("cuda", "vulkan") on *system*: ``ggml-cuda.dll`` on Windows,
+    ``libggml-cuda.so`` on Linux, ``libggml-cuda.dylib`` on macOS - as llama.cpp's build names them (the Windows ones
+    measured; the others from its build files, not verified against a release of the other systems)."""
+    system = system or osys.family()
+    if system == osys.WINDOWS:
+        return f"ggml-{part}.dll"
+    return f"libggml-{part}.dylib" if system == osys.MACOS else f"libggml-{part}.so"
+
+
+BACKEND_DLL = library_name("cuda")  # ggml-cuda.dll on Windows
+VULKAN_DLL = library_name("vulkan")  # the Vulkan build's GPU part, beside the program (`engine_kind`)
 KIND_CUDA, KIND_VULKAN = "cuda", "vulkan"  # the GPU kinds of a program (`engine_kind`; "" none)
 KV_CACHE_VULKAN = "q8_0"  # a launch of the Vulkan build on the GPU, whatever the card (`default_kv_cache`)
-EXE_NAME = "llama-server.exe"
+EXE_NAME = exe_name()  # llama-server.exe on Windows
 ENGINE_FOLDER = "engine"  # under the app's folder
 SEARCH_DEPTH = 3  # how deep `find_engine` and `find_backend` look in their folder
 GPU_MISSING_TEXT = "no usable GPU found"  # what the server prints when no GPU backend loaded (measured 2026-12-01)
@@ -264,8 +292,10 @@ VULKAN_LOG: dict[str, tuple[str, ...]] = {
 STAMP_FILE = "engine-installed.json"  # in the engine folder: the release and variant installed (setup_models.py)
 PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of TASlation installs (setup_models.py)
 # the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
-# ``cublas64_13.dll``; CUDA 11's ``cudart64_110.dll`` has three digits and is not taken: `backend_cuda`)
-_CUDA_DLL = re.compile(r"(?:cudart|cublas)64_(\d{2})\.dll", re.IGNORECASE)
+# ``cublas64_13.dll``; CUDA 11's ``cudart64_110.dll`` has three digits and is not taken: `backend_cuda`); on Linux
+# ``libcudart.so.13`` and ``libcublas.so.13`` (CUDA's own names; not verified with a release of llama.cpp's)
+_CUDA_DLL = re.compile(r"(?:cudart|cublas)64_(\d{2})\.dll", re.IGNORECASE) if osys.is_windows() else re.compile(
+    r"lib(?:cudart|cublas)\.so\.(\d{2})")
 API_KEY_ENV = "LLAMA_API_KEY"  # the environment's spelling of llama-server's --api-key (its documentation's "env:")
 LOG_FILE = "engine.log"  # in the state folder: the server's output, made anew at each start
 LOG_SCAN_BYTES = 256 * 1024  # how much of the log is read for `GPU_MISSING_TEXT` (it comes before the model loads)
@@ -644,10 +674,15 @@ def _free_port() -> int:
     raise OSError("no free port of 127.0.0.1")
 
 
-# ------------------------------------------------------------------ processes (Windows; nothing elsewhere)
+# ------------------------------------------------------------------ processes (Windows here; Linux: `osys.procs`)
+# Off Windows each helper below hands over to `taslation.osys.procs` (its docstring: /proc on Linux, signals to the
+# server's process group, nice values for the priority classes, flock for the record's lock); where that cannot name
+# processes (macOS, for now) they answer as they always did there - no process named, nothing stopped but the
+# engine's own child (`Engine._end_unrecorded`), no priority changed.
 class ProcessInfo(NamedTuple):
     """A running process as Windows knows it: its program's full path and when it started (a FILETIME: 100 ns since
-    1601, as GetProcessTimes gives it; the same number names the same process, a reused pid has another)."""
+    1601, as GetProcessTimes gives it; the same number names the same process, a reused pid has another). On Linux
+    the start is ``/proc``'s, in clock ticks since the system's start (`osys.procs.info`)."""
 
     exe: str
     started: int
@@ -736,6 +771,9 @@ def _info_of(handle: Any) -> ProcessInfo | None:
 
 def process_info(pid: int) -> ProcessInfo | None:
     """The running process *pid* (`ProcessInfo`); None when no process has that number now, or it cannot be asked."""
+    if sys.platform != "win32":
+        found = procs.info(pid)
+        return ProcessInfo(found.exe, found.started) if found is not None else None
     handle = _open(pid, _SYNCHRONIZE)
     if handle is None:
         return None
@@ -747,9 +785,10 @@ def process_info(pid: int) -> ProcessInfo | None:
 
 def descendants(pid: int, started: int) -> list[tuple[int, int]]:
     """The processes *pid* (which started at *started*) started, and theirs, as (pid, started): each one started after
-    its parent (a parent's number in a process list may be an ended process's, reused). Empty off Windows."""
+    its parent (a parent's number in a process list may be an ended process's, reused). Off Windows from /proc
+    (`osys.procs.parents`); empty where processes cannot be named."""
     if sys.platform != "win32":
-        return []
+        return _family(procs.parents(), pid, started)
     import ctypes
     from ctypes import wintypes
 
@@ -774,6 +813,11 @@ def descendants(pid: int, started: int) -> list[tuple[int, int]]:
             more = k.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         k.CloseHandle(snapshot)
+    return _family(parents, pid, started)
+
+
+def _family(parents: dict[int, list[int]], pid: int, started: int) -> list[tuple[int, int]]:
+    """`descendants` from *parents* (a process list's children by their parent's number)."""
     found: list[tuple[int, int]] = []
     todo = [(pid, started)]
     while todo:
@@ -800,6 +844,8 @@ def same_process(pid: Any, started: Any, exe: str | None = None) -> bool:
 
 def wait_exit(pid: int, started: int, seconds: float) -> bool:
     """Whether process *pid* (the one that started at *started*) is gone, waited for up to *seconds*."""
+    if sys.platform != "win32":
+        return procs.wait_gone(pid, started, seconds) if procs.supported() else True
     handle = _open(pid, _SYNCHRONIZE)
     if handle is None:
         return True
@@ -814,7 +860,9 @@ def wait_exit(pid: int, started: int, seconds: float) -> bool:
 
 def terminate(pid: int, started: int) -> bool:
     """Process *pid* ended at once (TerminateProcess), when it is still the one that started at *started*. Whether
-    it was told to."""
+    it was told to. Off Windows SIGKILL, to its group when it leads one (`osys.procs.kill`)."""
+    if sys.platform != "win32":
+        return procs.kill(pid, started)
     handle = _open(pid, _SYNCHRONIZE | _PROCESS_TERMINATE)
     if handle is None:
         return False
@@ -827,7 +875,11 @@ def terminate(pid: int, started: int) -> bool:
 
 def priority_class(pid: int, started: int) -> int | None:
     """Process *pid*'s priority class (`NORMAL_PRIORITY_CLASS`, ...), when it is still the one that started at
-    *started*; None otherwise, and when Windows does not say."""
+    *started*; None otherwise, and when Windows does not say. Off Windows the class its nice value stands for
+    (`osys.procs.class_of_nice`)."""
+    if sys.platform != "win32":
+        nice = procs.nice_of(pid) if procs.same(pid, started) else None
+        return None if nice is None else procs.class_of_nice(nice)
     handle = _open(pid, _SYNCHRONIZE)
     if handle is None:
         return None
@@ -842,7 +894,11 @@ def priority_class(pid: int, started: int) -> int | None:
 
 def set_priority_class(pid: int, started: int, value: int) -> bool:
     """Process *pid* given the priority class *value*, when it is still the one that started at *started*. Whether
-    it was."""
+    it was. Off Windows every thread of it given the nice value the class stands for (`osys.procs.set_nice`: a raise
+    the system does not allow fails)."""
+    if sys.platform != "win32":
+        nice = procs.NICE_OF_CLASS.get(value)
+        return nice is not None and procs.same(pid, started) and procs.set_nice(pid, nice)
     handle = _open(pid, _SYNCHRONIZE | _PROCESS_SET_INFORMATION)
     if handle is None:
         return False
@@ -857,7 +913,11 @@ def set_priority_class(pid: int, started: int, value: int) -> bool:
 def pinned(pid: int, started: int) -> Iterator[bool]:
     """Process *pid* held open for a block: while it is, Windows gives its number to no other process, even once it has
     ended, so that the processes a look finds with that number as their parent's are its own (`descendants`). Whether
-    the process held is the one that started at *started*."""
+    the process held is the one that started at *started*. Off Windows nothing holds a number: whether it is that
+    process now (`osys.procs`'s docstring, on the moment between a look and a signal)."""
+    if sys.platform != "win32":
+        yield procs.same(pid, started)
+        return
     handle = _open(pid, _SYNCHRONIZE)
     try:
         yield handle is not None and _start_time(handle) == started
@@ -886,9 +946,11 @@ sys.exit(0 if sent else 3)
 
 def ask_to_stop(pid: int) -> bool:
     """The server *pid* sent a Ctrl+Break through its console (its process group); whether it was delivered. What the
-    server does with it is its own (the module's docstring): `stop_server` waits `STOP_WAIT_S`, then terminates it."""
+    server does with it is its own (the module's docstring): `stop_server` waits `STOP_WAIT_S`, then terminates it.
+    Off Windows SIGINT to its process group (`osys.procs.ask_to_stop`: llama-server's own handler ends it), where
+    processes can be named; nothing elsewhere."""
     if sys.platform != "win32":
-        return False
+        return procs.supported() and procs.ask_to_stop(pid)
     python = getattr(sys, "_base_executable", "") or sys.executable
     try:
         done = subprocess.run([python, "-I", "-S", "-c", _ASK_TO_STOP, str(pid)], stdin=subprocess.DEVNULL,
@@ -970,7 +1032,9 @@ def record_path(state_dir: Path | str | None) -> Path | None:
 class _Lock:
     """The record's lock, shared by every TASlation process of this Windows session: a named mutex made from the
     record's path (Windows gives it up when a process that holds it ends). Waited for up to `LOCK_WAIT_S`; after that
-    the record is used without it (said in the log) rather than nothing being done. Off Windows, this process's."""
+    the record is used without it (said in the log) rather than nothing being done. Off Windows ``flock`` on
+    ``<record>.lock`` beside it (`osys.procs.FileLock`: every TASlation process of this user; the system gives it up as
+    the process ends)."""
 
     _local = threading.RLock()
 
@@ -978,10 +1042,15 @@ class _Lock:
         self.name = "Local\\TASlation-engine-" + hashlib.sha1(str(path).lower().encode("utf-8")).hexdigest()[:20]
         self.handle: Any = None
         self.held = False
+        self.path = Path(path)
+        self._file: procs.FileLock | None = None
 
     def __enter__(self) -> "_Lock":
         if sys.platform != "win32":
-            self.held = self._local.acquire(timeout=LOCK_WAIT_S)
+            self._file = procs.FileLock(self.path.with_name(self.path.name + ".lock"), LOCK_WAIT_S)
+            self.held = self._file.__enter__().held
+            if not self.held:
+                LOG.warning("the record of the translation engines TASlation started was used without its lock")
             return self
         k = _kernel32()
         self.handle = k.CreateMutexW(None, False, self.name)
@@ -993,8 +1062,9 @@ class _Lock:
 
     def __exit__(self, *_exc: Any) -> None:
         if sys.platform != "win32":
-            if self.held:
-                self._local.release()
+            if self._file is not None:
+                self._file.__exit__(*_exc)
+                self._file = None
             return
         k = _kernel32()
         if self.held:
@@ -1828,6 +1898,9 @@ class Engine:
                 else:
                     current["users"] = []
                     line = KEPT
+        if proc is not None and sys.platform != "win32":
+            with contextlib.suppress(OSError):
+                proc.poll()  # (a child that ended is reaped: no zombie is left of it)
         self._clear()
         if line == KEPT:
             LOG.warning("the translation engine TASlation started did not stop; kept for the next look")
@@ -2087,8 +2160,12 @@ class Engine:
 
     def _yield(self) -> bool:
         """The server one class lower (`lower_class`), its class kept for `_unyield`; whether it is lowered now.
-        Nothing for one another engine uses, one at idle already, and off Windows."""
-        if sys.platform != "win32":
+        Nothing for one another engine uses, one at idle already, and off Windows where processes cannot be named or
+        the way back to its class is not allowed (`osys.procs.reversible`: on most Linux systems an unprivileged
+        process may lower a priority but never raise it again - a server lowered for good would compute the reader's
+        own page lower too)."""
+        posix = sys.platform != "win32"
+        if posix and not procs.supported():
             return False
         with self._yield_lock:
             if self._yielded is not None:
@@ -2098,7 +2175,8 @@ class Engine:
                 return False
             was = priority_class(*server)
             low = None if was is None else lower_class(was)
-            if low is None or not set_priority_class(*server, low):
+            if low is None or (posix and not procs.reversible(procs.NICE_OF_CLASS.get(capped(was), 0))) \
+                    or not set_priority_class(*server, low):
                 return False
             self._yielded, self._yielded_server = was, server
             return True
@@ -2120,8 +2198,9 @@ class Engine:
 
     def after_answer(self) -> None:
         """(the client, as the answer to a request that has the server compute begins) `level` on a thread of its own,
-        at most once every `LEVEL_GAP_S`. Never raises."""
-        if sys.platform != "win32" or self._entry is None:
+        at most once every `LEVEL_GAP_S`. Never raises. Off Windows only where processes can be named
+        (`osys.procs.supported`)."""
+        if (sys.platform != "win32" and not procs.supported()) or self._entry is None:
             return
         now = time.monotonic()
         with self._level_lock:

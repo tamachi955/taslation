@@ -176,7 +176,8 @@ Qwen3.5 4B is Apache-2.0: no step of its own beyond the yes to the download.
 | jaconv | MIT | full-width marks in what the OCR reads |
 | arabic-reshaper | MIT | joins Arabic letters into their contextual forms for rendering |
 | [uharfbuzz](https://github.com/harfbuzz/uharfbuzz) | Apache-2.0; the [HarfBuzz](https://github.com/harfbuzz/harfbuzz) library built into its wheel is under HarfBuzz's MIT-style "Old MIT" licence | shapes Devanagari and Bengali (conjuncts, vowel signs before their consonant, the reph) for the lettering; the glyphs are drawn by Pillow's own FreeType (`taslation/render/shaping.py`). Pillow's built-in shaping (libraqm) is not used: on Windows it needs a FriBiDi DLL, which is LGPL and not shipped |
-| cryptography (optional: the `backup` extra, or `pip install cryptography`) | Apache-2.0 or BSD-3-Clause | AES-256-GCM for the encrypted export of the translation cache |
+| cryptography (optional on Windows: the `backup` extra, or `pip install cryptography`; required on the other systems) | Apache-2.0 or BSD-3-Clause | AES-256-GCM for the encrypted export of the translation cache; off Windows also the seal of the saved files (`taslation/protect.py`) |
+| [secretstorage](https://github.com/mitya57/secretstorage) and the [jeepney](https://gitlab.com/takluyver/jeepney) it brings (Linux only, for the port in progress: docs/DEVELOPMENT.md) | BSD-3-Clause; MIT | the key of the saved files' seal kept in the desktop's secret store over D-Bus's Secret Service (`taslation/osys/keystore.py`) |
 | Tkinter | Python Software Foundation License | GUI (ships with Python) |
 
 Optional assets fetched by `setup_models.py --font` / `--fonts`:

@@ -1,20 +1,32 @@
 """The window's threads with Windows: a worker thread's lower priority (`lower_priority`: the pipeline's models
 warmed, so that the viewer and the window keep up with the reader) - but never while it holds what a page job waits
 for (`at_least_normal`) -, and the PC and the display kept awake while the window is open (`keep_awake`,
-`release_awake`). Elsewhere than on Windows none of it does anything."""
+`release_awake`).
+
+On Linux a thread's priority is its own nice value (`taslation.osys.procs`): below normal is the process's main
+thread's value plus `NICE_BELOW`, normal is the main thread's. A thread is lowered only where it may be raised again
+(`osys.procs.reversible`: ``RLIMIT_NICE`` or ``CAP_SYS_NICE``; not on most systems) - lowered for good, it would hold
+the layout model's lock below normal while a page job waits for it, the very priority inversion `at_least_normal`
+exists for -; elsewhere every thread stays at normal, and `set_priority` says False. Keeping the computer awake is the
+window's (stage 2 of the port): nothing on Linux yet. Elsewhere (macOS, for now) none of it does anything."""
 
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
+import threading
 from contextlib import contextmanager
 from typing import Iterator
 
+NICE_BELOW = 5  # Linux: how much nicer than the process's main thread a thread below normal is
+
 
 def thread_priority() -> int | None:
-    """The calling thread's Windows priority (0 normal, -1 below normal; None elsewhere or when it cannot be read)."""
+    """The calling thread's Windows priority (0 normal, -1 below normal; None elsewhere or when it cannot be read). On
+    Linux the same two values, from its nice value against the main thread's (`_linux_priority`)."""
     if sys.platform != "win32":
-        return None
+        return _linux_priority()
     try:
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         kernel32.GetCurrentThread.restype = ctypes.c_void_p
@@ -26,9 +38,10 @@ def thread_priority() -> int | None:
 
 
 def set_priority(priority: int) -> bool:
-    """Set the calling thread's Windows priority (THREAD_PRIORITY_*: -1 below normal, 0 normal); False elsewhere."""
+    """Set the calling thread's Windows priority (THREAD_PRIORITY_*: -1 below normal, 0 normal); False elsewhere. On
+    Linux its nice value, where that may be undone (`_linux_set`)."""
     if sys.platform != "win32":
-        return False
+        return _linux_set(priority)
     try:
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         kernel32.GetCurrentThread.restype = ctypes.c_void_p
@@ -42,6 +55,44 @@ BELOW_NORMAL = -1  # THREAD_PRIORITY_BELOW_NORMAL
 NORMAL = 0  # THREAD_PRIORITY_NORMAL
 
 
+def _linux_base() -> int | None:
+    """(Linux) The nice value of the process's main thread, what a thread at normal has; None where it cannot be read
+    or this system is not one `osys.procs` names processes on."""
+    from .osys import procs
+
+    if not procs.supported():
+        return None
+    return procs.nice_of(os.getpid())
+
+
+def _linux_priority() -> int | None:
+    """(Linux) `BELOW_NORMAL` for a thread nicer than the main thread, else `NORMAL`; None where it cannot be read."""
+    base = _linux_base()
+    if base is None:
+        return None
+    try:
+        nice = os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+    except (OSError, AttributeError):
+        return None
+    return BELOW_NORMAL if nice > base else NORMAL
+
+
+def _linux_set(priority: int) -> bool:
+    """(Linux) The calling thread at the main thread's nice value (`NORMAL`) or `NICE_BELOW` above it (below normal),
+    only where this process may set the main thread's value again (`osys.procs.reversible`); whether it was set."""
+    from .osys import procs
+
+    base = _linux_base()
+    if base is None or priority not in (NORMAL, BELOW_NORMAL) or not procs.reversible(base):
+        return False
+    try:
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(),
+                       min(19, base + NICE_BELOW) if priority == BELOW_NORMAL else base)
+    except (OSError, AttributeError):
+        return False
+    return True
+
+
 def lower_priority() -> int | None:
     """The calling thread at BELOW_NORMAL priority (a worker beside the page on show); what it had before."""
     before = thread_priority()
@@ -52,7 +103,7 @@ def lower_priority() -> int | None:
 @contextmanager
 def at_least_normal() -> Iterator[bool]:
     """The calling thread at NORMAL priority at least while the block runs, its own priority back after it; whether it
-    was raised (False: at normal or above already, or elsewhere than on Windows). For what a page job may wait for -
+    was raised (False: at normal or above already, or where it cannot be set). For what a page job may wait for -
     the layout model's lock and LaMa's, taken within it (`detect.layout.LayoutModel.detect`,
     `render.artwork.ArtEraser._fill`): the start's warm-up runs below normal (`Pipeline._warm`) and loads the models
     under their locks, and a page job that came meanwhile waited for as long as a busy processor left that low thread

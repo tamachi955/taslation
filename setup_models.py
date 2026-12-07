@@ -747,41 +747,87 @@ ENGINE_UNPACKED_FACTOR = 3.0
 # the other GPU build is (`engine_serves`).
 ENGINE_VARIANTS = ("cpu", "cuda", "vulkan")
 # the backend a GPU build must hold (looked for at the top of the unpacked files, or below it as llama_server finds it)
-ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": "ggml-vulkan.dll"}
+ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULKAN_DLL}
+# The systems a pin file may hold builds for besides Windows' (`engine_system`): the top level's ``variants`` and
+# ``disk_bytes`` are Windows' (x64), as they always were - install.ps1 and update.ps1 read them there -, and another
+# system's are under ``systems`` -> its name -> ``variants`` / ``disk_bytes`` (`pin_for_system`). None is pinned yet:
+# the port's later stages add them with the sums of the release's own files.
+ENGINE_WINDOWS = "windows-x64"
+ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 
 
 def _say_first(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def read_engine_pin(path: Path) -> dict[str, Any]:
-    """The pin file (`ENGINE_PIN`): ``tag``, ``base_url`` (an https address that ends with ``/``) and ``variants``,
-    each a list of files with ``file``, ``bytes`` and ``sha256``, and optionally ``disk_bytes``, what a variant takes
-    on disk unpacked (variant -> a whole number above 0, for variants the pin has); ValueError when it is not so."""
-    data = json.loads(Path(path).read_text("utf-8"))
-    if not isinstance(data, dict) or not isinstance(data.get("tag"), str) or not data["tag"]:
-        raise ValueError(f"{Path(path).name}: no tag")
-    base = data.get("base_url")
-    if not isinstance(base, str) or not base.startswith("https://") or not base.endswith("/"):
-        raise ValueError(f"{Path(path).name}: base_url is no https address ending with /")
-    variants = data.get("variants")
+def _check_variants(name: str, variants: Any, disk: Any, where: str = "") -> None:
+    """*variants* and *disk* (a pin's, or one system's under ``systems``: *where*) as `read_engine_pin` describes
+    them; ValueError when they are not so."""
     if not isinstance(variants, dict) or not variants:
-        raise ValueError(f"{Path(path).name}: no variants")
+        raise ValueError(f"{name}: {where}no variants")
     for variant, files in variants.items():
         if not isinstance(files, list) or not files:
-            raise ValueError(f"{Path(path).name}: variant {variant} has no files")
+            raise ValueError(f"{name}: {where}variant {variant} has no files")
         for item in files:
             ok = (isinstance(item, dict) and isinstance(item.get("file"), str) and item["file"]
                   and "/" not in item["file"] and "\\" not in item["file"] and isinstance(item.get("bytes"), int)
                   and item["bytes"] > 0 and isinstance(item.get("sha256"), str) and len(item["sha256"]) == 64)
             if not ok:
-                raise ValueError(f"{Path(path).name}: variant {variant} has a file without its name, bytes or sha256")
-    disk = data.get("disk_bytes", {})
+                raise ValueError(f"{name}: {where}variant {variant} has a file without its name, bytes or sha256")
     if not isinstance(disk, dict) or any(
             variant not in variants or isinstance(size, bool) or not isinstance(size, int) or size <= 0
             for variant, size in disk.items()):
-        raise ValueError(f"{Path(path).name}: disk_bytes is no whole size above 0 for each of its variants")
+        raise ValueError(f"{name}: {where}disk_bytes is no whole size above 0 for each of its variants")
+
+
+def read_engine_pin(path: Path) -> dict[str, Any]:
+    """The pin file (`ENGINE_PIN`): ``tag``, ``base_url`` (an https address that ends with ``/``) and ``variants``,
+    each a list of files with ``file``, ``bytes`` and ``sha256``, and optionally ``disk_bytes``, what a variant takes
+    on disk unpacked (variant -> a whole number above 0, for variants the pin has) - Windows' builds -, and optionally
+    ``systems``: another system's (`ENGINE_SYSTEMS`) ``variants`` and ``disk_bytes`` alike, of the same release;
+    ValueError when it is not so."""
+    data = json.loads(Path(path).read_text("utf-8"))
+    name = Path(path).name
+    if not isinstance(data, dict) or not isinstance(data.get("tag"), str) or not data["tag"]:
+        raise ValueError(f"{name}: no tag")
+    base = data.get("base_url")
+    if not isinstance(base, str) or not base.startswith("https://") or not base.endswith("/"):
+        raise ValueError(f"{name}: base_url is no https address ending with /")
+    _check_variants(name, data.get("variants"), data.get("disk_bytes", {}))
+    systems = data.get("systems", {})
+    if not isinstance(systems, dict):
+        raise ValueError(f"{name}: systems is no table of systems")
+    for system, entry in systems.items():
+        if system not in ENGINE_SYSTEMS or system == ENGINE_WINDOWS or not isinstance(entry, dict):
+            raise ValueError(f"{name}: systems has {system!r}, which is no system it may hold")
+        _check_variants(name, entry.get("variants"), entry.get("disk_bytes", {}), f"{system}'s ")
     return data
+
+
+def engine_system(platform: str | None = None, machine: str | None = None) -> str:
+    """The name the pin file gives this system's builds (`ENGINE_SYSTEMS`): ``windows-x64`` on Windows (whatever its
+    processor: its builds are the top level's, as always), else ``linux-x64``, ``macos-arm64`` and so on, from
+    *platform* (`sys.platform`) and *machine* (`platform.machine`); "" for a system the pin cannot name."""
+    import platform as _platform
+
+    platform = sys.platform if platform is None else platform
+    if platform == "win32":
+        return ENGINE_WINDOWS
+    machine = (_platform.machine() if machine is None else machine).lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, "")
+    system = {"linux": "linux", "darwin": "macos"}.get("linux" if platform.startswith("linux") else platform, "")
+    return f"{system}-{arch}" if system and arch else ""
+
+
+def pin_for_system(pin: dict[str, Any], system: str | None = None) -> dict[str, Any]:
+    """*pin* as *system* (`engine_system`; this one when None) reads it: the pin itself for Windows; for another
+    system its ``variants`` and ``disk_bytes`` from ``systems`` in place of Windows' - none when the pin has no builds
+    for it (`install_engine` then installs nothing and says which build it lacks)."""
+    system = engine_system() if system is None else system
+    if system == ENGINE_WINDOWS:
+        return pin
+    entry = pin.get("systems", {}).get(system) or {}
+    return {**pin, "variants": entry.get("variants", {}), "disk_bytes": entry.get("disk_bytes", {})}
 
 
 def engine_disk_bytes(pin: dict[str, Any], variant: str) -> int:
@@ -833,8 +879,26 @@ def engine_backend(folder: Path, variant: str) -> Path | None:
 
 def _unpack(archive: Path, folder: Path) -> None:
     """*archive* into *folder*; an archive with a name that would land outside it (an absolute path, a drive, ``..``)
-    is refused before anything of it is unpacked."""
+    is refused before anything of it is unpacked. A ``.tar.gz`` (a build for another system than Windows, where the
+    release has one) goes through tarfile's "data" filter, which refuses a link pointing outside the folder and a
+    device file too, and keeps the files' modes; a ZIP keeps them too off Windows (`_zip_modes`)."""
     root = folder.resolve()
+    if archive.name.lower().endswith((".tar.gz", ".tgz", ".tar.xz")):
+        import tarfile
+
+        try:
+            with tarfile.open(archive) as tf:
+                members = tf.getmembers()
+                for member in members:
+                    try:
+                        tarfile.data_filter(member, str(root))
+                    except tarfile.FilterError as e:
+                        raise OSError(f"{archive.name} holds a file outside its folder or of a kind refused "
+                                      f"({member.name}: {e}); nothing was unpacked") from e
+                tf.extractall(folder, members=members, filter="data")
+        except tarfile.TarError as e:
+            raise OSError(f"{archive.name} cannot be unpacked ({e})") from e
+        return
     with zipfile.ZipFile(archive) as zf:
         for info in zf.infolist():
             name = info.filename.replace("\\", "/")
@@ -843,15 +907,49 @@ def _unpack(archive: Path, folder: Path) -> None:
             if outside:
                 raise OSError(f"{archive.name} holds a file outside its folder ({info.filename}); nothing was unpacked")
         zf.extractall(folder)
+        if os.name != "nt":
+            _zip_modes(zf, folder)
+
+
+def _zip_modes(zf: zipfile.ZipFile, folder: Path) -> None:
+    """(Off Windows) The permission bits a ZIP made on a POSIX system keeps for its files (the upper half of
+    ``external_attr``) given to them once unpacked - zipfile leaves them out, and llama-server could not be run
+    without its own. The set-user and set-group bits are never given."""
+    for info in zf.infolist():
+        mode = (info.external_attr >> 16) & 0o777
+        if mode and info.create_system == 3 and not info.is_dir():  # (3: made on Unix)
+            try:
+                os.chmod(folder / info.filename, mode)
+            except OSError:
+                pass
+
+
+_PROGRAM_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xfe\xed\xfa\xcf",
+                  b"\xfe\xed\xfa\xce")  # ELF (Linux), Mach-O 64/32 and universal (macOS)
+
+
+def _a_program(path: Path) -> bool:
+    """Whether *path* is a program to run on the system: on Windows an ``.exe``; elsewhere a file of a program's
+    format (`_PROGRAM_MAGIC`) that is no library (``.so``, ``.so.<n>``, ``.dylib``)."""
+    if os.name == "nt":
+        return path.suffix.lower() == ".exe"
+    if ".so" in path.suffixes or path.name.endswith((".so", ".dylib")):
+        return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) in _PROGRAM_MAGIC
+    except OSError:
+        return False
 
 
 def prune_engine(folder: Path) -> list[str]:
     """Every program in *folder* that TASlation never runs deleted: every ``.exe`` but llama-server.exe (the release
-    comes with about 25 other tools, a server for remote computation among them). The DLLs, the licence files and
-    everything else stay. The names deleted."""
+    comes with about 25 other tools, a server for remote computation among them); off Windows every program file but
+    llama-server (`_a_program`). The DLLs (shared libraries), the licence files and everything else stay. The names
+    deleted."""
     gone = []
     for path in sorted(Path(folder).rglob("*")):
-        if path.is_file() and path.suffix.lower() == ".exe" and path.name.lower() != llama_server.EXE_NAME.lower():
+        if path.is_file() and path.name.lower() != llama_server.EXE_NAME.lower() and _a_program(path):
             path.unlink()
             gone.append(path.name)
     return gone
@@ -907,8 +1005,11 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     except (OSError, ValueError) as e:
         print(_t("The translation program was not installed: its pin file cannot be read ({0}).", e))
         return 1
+    system = engine_system()
+    pin = pin_for_system(pin, system)  # (Windows: the pin as it is)
     if variant not in pin["variants"]:
-        print(_t("The translation program was not installed: {0} has no variant {1}.", pin_file.name, repr(variant)))
+        named = repr(variant) if system == ENGINE_WINDOWS else repr(f"{variant} for {system or sys.platform}")
+        print(_t("The translation program was not installed: {0} has no variant {1}.", pin_file.name, named))
         return 1
     files = pin["variants"][variant]
     engine_dir = app_dir / llama_server.ENGINE_FOLDER
@@ -955,6 +1056,8 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
         exe = new / llama_server.EXE_NAME
         if not exe.is_file():
             raise OSError(f"the release's files hold no {llama_server.EXE_NAME} at their top")
+        if os.name != "nt" and not os.access(exe, os.X_OK):  # (an archive that kept no modes: it is to run)
+            exe.chmod(exe.stat().st_mode | 0o111)
         if variant in ENGINE_BACKENDS and engine_backend(new, variant) is None:
             raise OSError(f"the release's files hold no {ENGINE_BACKENDS[variant]}")
         stamp = {"tag": pin["tag"], "variant": variant, "files": [item["file"] for item in files],

@@ -32,6 +32,11 @@ dependencies = [
   "uharfbuzz>=0.57",
   # the viewer's frames (Windows.Graphics.Capture); without it capture falls back on PrintWindow
   "windows-capture==2.0.1; sys_platform == 'win32'",
+  # (off Windows: the port, docs/DEVELOPMENT.md) the saved files' seal, AES-256-GCM under a key the system's secret
+  # store keeps (taslation/protect.py, taslation/osys/keystore.py); Windows seals with its own DPAPI and needs neither
+  "cryptography>=42; sys_platform != 'win32'",
+  # ... the Secret Service (GNOME Keyring, KDE Wallet, KeePassXC) over D-Bus, in Python (it brings jeepney)
+  "secretstorage>=3.3; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]

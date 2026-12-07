@@ -1,7 +1,11 @@
 """Files moved to the Windows Recycle Bin instead of deleted, so that a delete the reader regrets can be undone there
 (Explorer's Recycle Bin > Restore). The shell's own file operation (`SHFileOperationW` with FOF_ALLOWUNDO) through
 ctypes: no package, nothing over the network. Nothing is ever deleted for good from here: a drive without a Recycle
-Bin, or a file the bin will not take, leaves the files where they are and says so (OSError)."""
+Bin, or a file the bin will not take, leaves the files where they are and says so (OSError).
+
+On Linux the files go to the desktops' Trash instead (`taslation.osys.trash`, the freedesktop.org Trash
+specification), one by one, each restorable in the file manager; a file with no Trash on its own device stays where
+it is (nothing is copied across devices). macOS has none here yet (`available` is False there: nothing is moved)."""
 
 from __future__ import annotations
 
@@ -10,6 +14,8 @@ import os
 import sys
 from pathlib import Path
 from typing import Iterable
+
+from . import osys
 
 FO_DELETE = 0x0003
 FOF_SILENT = 0x0004  # no progress window
@@ -26,12 +32,17 @@ class NoRecycleBin(OSError):
 
 
 def available() -> bool:
-    """Whether this system has a Recycle Bin to move files to (Windows)."""
-    return sys.platform == "win32"
+    """Whether this system has a Recycle Bin to move files to (Windows), or a Trash (Linux)."""
+    return sys.platform == "win32" or osys.family() == osys.LINUX
 
 
 def _has_bin(path: Path) -> bool:
-    """Whether the drive of *path* has a Recycle Bin (`SHQueryRecycleBinW` answers for it; a network share does not)."""
+    """Whether the drive of *path* has a Recycle Bin (`SHQueryRecycleBinW` answers for it; a network share does not);
+    on Linux whether it has a Trash on its own device (`osys.trash.can_take`)."""
+    if sys.platform != "win32":
+        from .osys import trash
+
+        return trash.can_take(path)
 
     class SHQUERYRBINFO(ctypes.Structure):
         _fields_ = [("cbSize", ctypes.c_uint32), ("i64Size", ctypes.c_int64), ("i64NumItems", ctypes.c_int64)]
@@ -45,7 +56,8 @@ def _has_bin(path: Path) -> bool:
 def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
     """Move the files *paths* to the Recycle Bin in one operation (one entry to restore in Explorer); those that do not
     exist are passed by. Returns the files moved. NoRecycleBin when there is no Recycle Bin for them (nothing is moved)
-    or the shell did not move them all (those it did not move stay in their place; none is deleted for good)."""
+    or the shell did not move them all (those it did not move stay in their place; none is deleted for good). On Linux
+    to the Trash, a file at a time (`_to_trash`)."""
     files = [Path(os.path.abspath(p)) for p in paths if Path(p).exists()]
     if not files:
         return []
@@ -53,6 +65,8 @@ def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
         raise NoRecycleBin("there is no Recycle Bin on this system")
     if not all(_has_bin(p) for p in files):
         raise NoRecycleBin("the drive of these files has no Recycle Bin")
+    if sys.platform != "win32":
+        return _to_trash(files)
 
     class SHFILEOPSTRUCTW(ctypes.Structure):
         _pack_ = 1 if ctypes.sizeof(ctypes.c_void_p) == 4 else 8  # shellapi.h packs it on 32-bit Windows only
@@ -68,6 +82,19 @@ def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
     left = [p for p in files if p.exists()]
     if code != 0 or op.fAnyOperationsAborted or left:
         raise NoRecycleBin(f"the Recycle Bin did not take {len(left) or len(files)} file(s) (code {code:#x})")
+    return files
+
+
+def _to_trash(files: list[Path]) -> list[Path]:
+    """(Linux) *files* moved to the Trash one by one (`osys.trash.move`), all of them; NoRecycleBin at the first it
+    did not take - those moved before it are in the Trash, it and the rest stay where they are."""
+    from .osys import trash
+
+    for done, path in enumerate(files):
+        try:
+            trash.move(path)
+        except OSError as e:
+            raise NoRecycleBin(f"the Trash did not take {len(files) - done} file(s) ({e})") from e
     return files
 
 

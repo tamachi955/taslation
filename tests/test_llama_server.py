@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import windows_only
+from conftest import windows_only, windows_part
 
 from taslation import llama_server as ls
 from taslation.llama_server import (BELOW_NORMAL_PRIORITY_CLASS as BELOW, CODE_EXITED, CODE_NO_ANSWER,
@@ -222,7 +222,7 @@ def machine(monkeypatch):
 @pytest.fixture
 def app(tmp_path):
     """An app folder with the program in ``engine``, two model files and a state folder."""
-    exe = tmp_path / "app" / "engine" / "llama-server.exe"
+    exe = tmp_path / "app" / "engine" / ls.EXE_NAME
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"")
     models = tmp_path / "models"
@@ -335,8 +335,8 @@ def test_launches_are_equal_whatever_their_port_and_differ_by_model_context_and_
 
 # ------------------------------------------------------------------ the environment
 def test_the_child_s_environment_is_scrubbed_and_names_the_backend_in_a_subfolder(tmp_path):
-    exe = tmp_path / "engine" / "llama-server.exe"
-    dll = tmp_path / "engine" / "cuda_v13" / "ggml-cuda.dll"
+    exe = tmp_path / "engine" / ls.EXE_NAME
+    dll = tmp_path / "engine" / "cuda_v13" / ls.BACKEND_DLL
     base = {"LLAMA_ARG_CACHE_RAM": "8192", "LLAMA_ARG_SWA_FULL": "0", "LLAMA_API_KEY": "k", "LLAMA_CACHE": "c",
             "OLLAMA_HOST": "0.0.0.0", "OLLAMA_NO_CLOUD": "1", "HF_TOKEN": "t", "HF_HUB_OFFLINE": "1",
             "HUGGINGFACE_HUB_CACHE": "h", "HUGGING_FACE_HUB_TOKEN": "t", "ggml_backend_path": "C:/old/ggml-cuda.dll",
@@ -346,7 +346,7 @@ def test_the_child_s_environment_is_scrubbed_and_names_the_backend_in_a_subfolde
                    "CUDA_PATH": r"C:\CUDA", "GGML_BACKEND_PATH": str(dll)}
     assert child_env(exe, False, base, backend=dll) == {"Path": r"C:\Windows", "SYSTEMROOT": r"C:\Windows",
                                                        "CUDA_PATH": r"C:\CUDA"}  # (the processor: no backend)
-    beside = child_env(exe, True, base, backend=exe.parent / "ggml-cuda.dll")
+    beside = child_env(exe, True, base, backend=exe.parent / ls.BACKEND_DLL)
     assert "GGML_BACKEND_PATH" not in beside and beside["Path"] == r"C:\Windows"  # (found by llama.cpp itself)
 
 
@@ -354,7 +354,7 @@ def test_the_child_s_environment_is_this_process_s_without_the_variables(monkeyp
     monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", "8192")  # (what an older install.ps1 left for the user)
     monkeypatch.setenv("OLLAMA_KV_CACHE_TYPE", "q8_0")
     monkeypatch.setenv("TASLATION_TEST_KEPT", "1")
-    env = child_env(tmp_path / "llama-server.exe", True)  # (no backend: none found)
+    env = child_env(tmp_path / ls.EXE_NAME, True)  # (no backend: none found)
     assert "LLAMA_ARG_CACHE_RAM" not in env and "OLLAMA_KV_CACHE_TYPE" not in env and "GGML_BACKEND_PATH" not in env
     assert env["TASLATION_TEST_KEPT"] == "1"
 
@@ -371,35 +371,36 @@ def test_the_program_is_found_beside_or_in_a_subfolder_of_engine(tmp_path):
     assert find_engine(None) is None and find_engine(app) is None  # (no engine folder)
     (app / "engine").mkdir(parents=True)
     assert find_engine(app) is None
-    late = touch(app / "engine" / "llama-b9-bin-win-cuda-x64" / "llama-server.exe")
-    touch(app / "engine" / "z" / "deep" / "llama-server.exe")
+    late = touch(app / "engine" / "llama-b9-bin-win-cuda-x64" / ls.EXE_NAME)
+    touch(app / "engine" / "z" / "deep" / ls.EXE_NAME)
     assert find_engine(app) == late  # (the shallowest)
-    early = touch(app / "engine" / "llama-b1-bin-win-cpu-x64" / "llama-server.exe")
+    early = touch(app / "engine" / "llama-b1-bin-win-cpu-x64" / ls.EXE_NAME)
     assert find_engine(app) == early  # (then by name)
-    flat = touch(app / "engine" / "llama-server.exe")
+    flat = touch(app / "engine" / ls.EXE_NAME)
     assert find_engine(app) == flat
     too_deep = tmp_path / "other"
-    touch(too_deep / "engine" / "a" / "b" / "c" / "d" / "llama-server.exe")
+    touch(too_deep / "engine" / "a" / "b" / "c" / "d" / ls.EXE_NAME)
     assert find_engine(too_deep) is None  # (at most three folders down)
 
 
 def test_a_setting_names_the_program_or_its_folder(tmp_path):
-    exe = touch(tmp_path / "elsewhere" / "llama-server.exe")
+    exe = touch(tmp_path / "elsewhere" / ls.EXE_NAME)
     assert find_engine(tmp_path / "app", exe) == exe
     assert find_engine(tmp_path / "app", exe.parent) == exe
     assert find_engine(tmp_path / "app", tmp_path / "missing.exe") is None
 
 
 def test_the_cuda_backend_is_found_beside_the_program_or_in_the_newest_subfolder(tmp_path):
-    exe = touch(tmp_path / "engine" / "llama-server.exe")
+    exe = touch(tmp_path / "engine" / ls.EXE_NAME)
     assert find_backend(exe) is None
-    touch(tmp_path / "engine" / "cuda_v12" / "ggml-cuda.dll")
-    v13 = touch(tmp_path / "engine" / "cuda_v13" / "ggml-cuda.dll")
+    touch(tmp_path / "engine" / "cuda_v12" / ls.BACKEND_DLL)
+    v13 = touch(tmp_path / "engine" / "cuda_v13" / ls.BACKEND_DLL)
     assert find_backend(exe) == v13
-    beside = touch(tmp_path / "engine" / "ggml-cuda.dll")
+    beside = touch(tmp_path / "engine" / ls.BACKEND_DLL)
     assert find_backend(exe) == beside
 
 
+@windows_part("CUDA's library names of Windows (cudart64_13.dll)")
 def test_the_cuda_a_backend_was_built_for_is_read_from_its_libraries_names_alone(tmp_path):
     backend = touch(tmp_path / "engine" / "ggml-cuda.dll")
     assert ls.backend_cuda(None) == "" and ls.backend_cuda(backend) == ""  # (none beside it: not known)
@@ -415,13 +416,13 @@ def test_the_cuda_a_backend_was_built_for_is_read_from_its_libraries_names_alone
 
 def test_the_installed_release_is_the_installer_s_stamp_beside_the_program_or_at_the_engine_folder_s_top(tmp_path):
     app = tmp_path / "app"
-    flat = touch(app / "engine" / "llama-server.exe")
+    flat = touch(app / "engine" / ls.EXE_NAME)
     assert ls.installed_release(None) == ("", "") and ls.installed_release(flat, app) == ("", "")
     (app / "engine" / ls.STAMP_FILE).write_text('{"tag": "b2", "variant": "cuda", "files": []}', "utf-8")
     assert ls.installed_release(flat, app) == ("b2", "cuda") and ls.installed_release(flat) == ("b2", "cuda")
-    nested = touch(app / "engine" / "llama-b2-bin-win" / "llama-server.exe")  # (a ZIP unpacked into its own folder)
+    nested = touch(app / "engine" / "llama-b2-bin-win" / ls.EXE_NAME)  # (a ZIP unpacked into its own folder)
     assert ls.installed_release(nested, app) == ("b2", "cuda") and ls.installed_release(nested) == ("", "")
-    elsewhere = touch(tmp_path / "own" / "llama-server.exe")  # (a setting's program outside the engine folder)
+    elsewhere = touch(tmp_path / "own" / ls.EXE_NAME)  # (a setting's program outside the engine folder)
     assert ls.installed_release(elsewhere, app) == ("", "")
     (app / "engine" / ls.STAMP_FILE).write_text("{not json", "utf-8")
     assert ls.installed_release(flat, app) == ("", "")
@@ -506,7 +507,7 @@ def test_a_server_is_started_waited_for_and_recorded(app, machine, monkeypatch):
 
 
 def test_the_backend_in_a_subfolder_is_named_for_the_gpu_only(app, machine):
-    dll = touch(app["exe"].parent / "cuda_v13" / "ggml-cuda.dll")
+    dll = touch(app["exe"].parent / "cuda_v13" / ls.BACKEND_DLL)
     engine = engine_of(app)
     engine.serve(plamo(app))
     assert machine.started[-1][1]["env"]["GGML_BACKEND_PATH"] == str(dll)

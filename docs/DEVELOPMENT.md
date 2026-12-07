@@ -1955,3 +1955,55 @@ built. So every push to `main` that changes what a person installs is a release 
 tag and fails when a file a person installs differs while the version has not gone up, or when the changelog has no
 entry for it. `tests/test_version.py` keeps the two places and the changelog's top entry in step. `.gitattributes`
 keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.github` out of it.
+
+## Other operating systems: where the port stands
+
+TASlation runs on Windows. A port to Linux and macOS goes in four stages; the first is done, the others are not
+started:
+
+1. **The seam and the headless core** (done). What differs by system is behind `taslation/osys/` (docs/ARCHITECTURE.md,
+   "The systems: what runs where"), Windows' code unchanged behind it. On Linux the headless core runs: the commands
+   `doctor`, `translate`, `audit`, `cache`, `glossary`, `annotations`, `review` and `notice`, the pipeline, the OCR, the
+   lettering (ICU's Thai line breaks from the system's `libicuuc`) and the stores - sealed with AES-256-GCM under a
+   key the Secret Service keeps (`osys.keystore`: GNOME Keyring, KDE Wallet, KeePassXC; nothing is saved where none
+   answers) -, the Trash for deletes (`osys.trash`) and the translation program's process control (`osys.procs`:
+   signals to its process group, `flock` for the record, nice values only where they can be raised again). `taslation
+   gui` and `taslation read` say in one line that the window's part needs Windows. No Linux or macOS build of the
+   translation program is pinned yet (`engine-pin.json`'s `systems`, empty): `engine_path` in `taslation.toml` names a
+   `llama-server` of the person's own, and nothing of it has run with a real server.
+2. **Linux on X11: the window's part.** The capture of the viewer's window, the see-through click-through layer and the
+   page-turn keys taken first and passed on, behind the capture facade (`taslation/capture/__init__.py`) without
+   changing its 70 functions; `keep_awake`; the ui's Windows calls (`ui/order.py`, `ui/live.py`).
+3. **macOS.** The Keychain for the saved files' key, the Trash, ScreenCaptureKit for the frames, a click-through
+   window, an event tap for the keys, the processes (no `/proc`: `libproc`).
+4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
+   window is out of reach of a program's capture and keys without the portal's consent each time.
+
+What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
+with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top
+layer shows the window through it with per-pixel alpha and lets a click through, and a passive key grab with
+`XAllowEvents(ReplayKeyboard)` sees a key first, holds it and passes the very key on, as the low-level hook does on
+Windows. On macOS, with the runner's permissions granted, the capture, a click-through window and an event tap work;
+there is no MPS for PyTorch there. PyTorch's CPU build installs on both, and llama.cpp's pinned release publishes
+archives for Ubuntu and macOS.
+
+**Testing on Linux.** `.github/workflows/linux-core.yml` runs on a push to a branch named `ci/linux-...` (and by
+hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
+models, then one test against a real Secret Service (a GNOME Keyring of the run's own, under `dbus-run-session`), and
+a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
+`windows_part("why")` (tests/conftest.py); a whole file of them is listed in `WINDOWS_ONLY_FILES` there; a test that
+needs a display skips as on any computer without one ("no display"). Off Windows the tests seal the saved files with
+the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the process's
+memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the
+system stood in (the family, the stand-in store) and its Linux-only tests are skipped.
+
+**Decisions of the first stage.** The secret store is reached through the `secretstorage` package (with `jeepney`,
+both small, pure Python, the Linux back end of `keyring`; Linux only in pyproject.toml), not through `secret-tool`
+(not installed by default, and its exit code is the same for "nothing found" and "the store failed" - taking a
+failure for "no key yet" would make a second key and leave every file sealed with the first unopenable) nor `gdbus`
+(one call per connection, and the Secret Service closes its session with the connection). Keys are never replaced or
+deleted; a file names its key's id. A priority is lowered only where the process may raise it again
+(`RLIMIT_NICE` or `CAP_SYS_NICE`), since a server or a thread left low for good would compute the reader's own page
+slowly - on most desktops nothing is lowered; control groups, the one way an unprivileged process could give way and
+take it back, are not used. ICU is loaded by its versioned name from the system's library folders alone, with ICU's
+versioned function names (`ubrk_open_74`), the plain ones as a fallback.

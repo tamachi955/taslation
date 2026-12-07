@@ -1,0 +1,196 @@
+# The port to other systems, its first stage (docs/DEVELOPMENT.md, "Other operating systems: where the port
+# stands"): TASlation's headless core - the commands that need no window, the pipeline, the OCR, the lettering, the
+# stores and their protection - on GitHub's Linux machine, and the whole test suite there. The window's part
+# (capture, the see-through layer, the keys) is Windows' alone at this stage: its tests skip here, each with the
+# reason it gives (tests/conftest.py: `windows_part`, `WINDOWS_ONLY_FILES`), and the run ends with a table of what
+# passed, failed and was skipped, and why.
+#
+# It runs for a push to a branch named ci/linux-... and when started by hand. (A ci/ branch starts tests.yml and
+# gpu-checks.yml as well: the same push is checked on Windows.)
+#
+# It keeps nothing between runs: the models come from main's cache where one fits (a cache made on Windows does not
+# open here, so they are downloaded), pip's downloads are not kept. No secret is used. The saved files are sealed with
+# the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on disk); one
+# step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own.
+name: Linux core
+
+on:
+  push:
+    branches: ['ci/linux-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-core-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  core:
+    name: Headless core on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}/models
+      TASLATION_STATE_DIR: ${{ runner.temp }}/taslation-state
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The system's packages
+        run: |
+          # libgl1: opencv-python's libGL. fonts-dejavu-core: the lettering's fonts for signs (taslation/render/fonts.py
+          # names it). gnome-keyring: the Secret Service of the last step (dbus-run-session is the dbus package's).
+          pkgs="libgl1 fonts-dejavu-core gnome-keyring"
+          # ICU, for the Thai line breaks (taslation/osys/icu.py): the image's own, else the distribution's current one
+          # by way of its -dev package (whose name does not change with the version)
+          ls /usr/lib/x86_64-linux-gnu/libicuuc.so.* > /dev/null 2>&1 || pkgs="$pkgs libicu-dev"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $pkgs
+          echo "ICU here: $(ls /usr/lib/x86_64-linux-gnu/libicuuc.so.* 2> /dev/null | tr '\n' ' ')"
+
+      - name: Install the packages (the CPU build of PyTorch)
+        id: install
+        run: |
+          python -m venv .venv
+          echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+          .venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/python -m pip install -e ".[backup,dev]"
+          .venv/bin/python -c "import platform, torch, taslation; print('torch', torch.__version__, '| taslation', taslation.__version__, '|', platform.platform())"
+          .venv/bin/python -m pip freeze --exclude-editable > packages-linux.txt
+
+      # The OCR, layout and inpainting models and the fonts, about 1.1 GB, at the revisions setup_models.py fixes
+      - name: The models from main
+        id: models
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: models-${{ hashFiles('setup_models.py') }}
+
+      - name: Download the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: $PY setup_models.py --models-dir models --agreed --brief --font --fonts
+
+      # The commands of the headless core, once each, as a person would run them: doctor (no translation program is
+      # installed here: it says so, and its exit code says something is missing), translate and audit with the echo
+      # translator (the pipeline whole, on the processor, nothing written), the stores' listings, and gui, which
+      # says in one line that the window's part needs Windows.
+      - name: The commands without a window
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          set +e
+          bad=0
+          .venv/bin/taslation doctor
+          echo "::notice::taslation doctor ended with $? (1 expected: no translation program here)"
+          .venv/bin/taslation gui 2> gui.txt
+          code=$?
+          cat gui.txt
+          if [ "$code" != 1 ] || [ "$(wc -l < gui.txt)" != 1 ]; then echo "::error::taslation gui: exit $code"; bad=1; fi
+          for command in "translate tests/fixtures/sample_page.png --translator echo" \
+                         "audit tests/fixtures/sample_page.png --translator echo" "glossary list" "cache list"; do
+            echo "::group::taslation $command"
+            .venv/bin/taslation $command
+            code=$?
+            echo "::endgroup::"
+            if [ "$code" != 0 ]; then echo "::error::taslation $command: exit $code"; bad=1; fi
+          done
+          exit $bad
+
+      - name: The test suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          # (stopped as by Ctrl+C before the job's time is up, so that its report is still written and read below)
+          timeout -s INT 22m .venv/bin/python -m pytest -q -p no:cacheprovider -rfE --tb=long --durations=25 \
+            --junitxml=linux-core.xml tests 2>&1 | tee pytest-linux.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: The saved files' key in a real Secret Service (a GNOME Keyring of the run's own)
+        id: secret
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          dbus-run-session -- bash -c '
+            printf "linux-core\n" | gnome-keyring-daemon --unlock --components=secrets > /dev/null || exit 1
+            TASLATION_TEST_SECRET_SERVICE=1 "$PY" -m pytest -q -p no:cacheprovider -rA tests/test_osys.py -k real_secret_service || exit 1
+            TASLATION_KEYSTORE= .venv/bin/taslation doctor | grep "^Saved files:"'
+
+      - name: What passed, failed and was skipped
+        if: always()
+        env:
+          SECRET_OUTCOME: ${{ steps.secret.outcome }}
+        run: |
+          "${PY:-python3}" - linux-core.xml << 'EOF'
+          import collections, os, sys
+          import xml.etree.ElementTree as ET
+
+          lines = []
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except (OSError, ET.ParseError) as e:
+              lines.append(f"No report of the test suite ({type(e).__name__}): it did not run to its end; its log says where it stopped.")
+              root = None
+          if root is not None:
+              counts, skips, failed = collections.Counter(), collections.Counter(), []
+              for case in root.iter("testcase"):
+                  name = f"{case.get('classname', '')}::{case.get('name', '')}"
+                  kind = "passed"
+                  for child in case:
+                      if child.tag in ("failure", "error"):
+                          kind = "failed" if child.tag == "failure" else "error"
+                          failed.append((kind, name, child.get("message") or "", child.text or ""))
+                          break
+                      if child.tag == "skipped":
+                          kind = "skipped"
+                          skips[" ".join((child.get("message") or "(no reason given)").split())] += 1
+                          break
+                  counts[kind] += 1
+              lines += ["| passed | failed | errors | skipped | in all |", "|---:|---:|---:|---:|---:|",
+                        f"| {counts['passed']} | {counts['failed']} | {counts['error']} | {counts['skipped']} "
+                        f"| {sum(counts.values())} |", ""]
+              lines += ["Skipped, by reason:", "", "| tests | reason |", "|---:|---|"]
+              lines += [f"| {n} | {reason[:300].replace('|', '/')} |" for reason, n in skips.most_common()]
+              lines.append("")
+              if failed:
+                  lines.append(f"Failed ({len(failed)}):")
+                  lines += [f"* {kind}: `{name}`: {message[:200]}" for kind, name, message, _text in failed]
+                  lines.append("")
+                  for kind, name, message, text in failed[:5]:
+                      lines += [f"First failures in full - {kind}: `{name}`", "", "```", text.strip()[-12000:], "```", ""]
+          secret = os.environ.get("SECRET_OUTCOME") or "not run"
+          lines.append(f"A real Secret Service (GNOME Keyring): {secret}")
+          text = "\n".join(lines)
+          print(text)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write("### Linux core\n\n" + text + "\n")
+          EOF
+
+      - name: Keep the output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-core
+          path: |
+            pytest-linux.txt
+            linux-core.xml
+            packages-linux.txt
+          retention-days: 7
+          if-no-files-found: ignore

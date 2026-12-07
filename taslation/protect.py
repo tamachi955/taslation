@@ -52,9 +52,30 @@ window and of the command line, each in its own atomic step, passing over a file
 is tried again at the next start); `survey` counts what the folder holds without changing anything (`taslation audit`,
 `taslation cache protect`).
 
-Where crypt32 is missing (not Windows; the application is for Windows), nothing is protected and nothing is written
-in plain text instead: `seal` raises `Unavailable` (an OSError, which a save reports as a failed save and keeps in
-memory), and a protected file cannot be opened. Standard library only, like `names.py` and `atomic.py`, which use it.
+Where crypt32 is missing on Windows, nothing is protected and nothing is written in plain text instead: `seal` raises
+`Unavailable` (an OSError, which a save reports as a failed save and keeps in memory), and a protected file cannot be
+opened. Standard library only on Windows, like `names.py` and `atomic.py`, which use it.
+
+The other systems (Linux; macOS not yet), the format ``TASLATION-PROTECTED-KEY-1`` (`KEY_HEADER`, `KEY_NOTE`): no
+DPAPI there, so the file is sealed with AES-256-GCM (``cryptography``, a requirement off Windows: pyproject.toml) under
+a random key the system's secret store keeps for this user (`taslation.osys.keystore`: the Secret Service on Linux)::
+
+    TASLATION-PROTECTED-KEY-1
+    Protected by TASlation with a key this user's secret store keeps: ... Not JSON.
+    <the key's id, 8 bytes><nonce, 12 bytes><AES-GCM of the file's bytes compressed with zlib, its 16-byte tag last>
+
+The id (`keystore.key_id`) names the key the file was sealed with: it is opened with that key alone, looked up in the
+store by it (a file whose key the store does not keep is `CannotOpen` NOT_HERE, *elsewhere*: another user's, another
+computer's, or a key taken out of the store). The first line and the id are the cipher's associated data: a changed
+byte anywhere but in the note line, or a file cut short, cannot be opened. Where no store answers (a server without a
+desktop session, a runner), `seal` raises `Unavailable` and nothing is written, as on a Windows without crypt32; the
+developers' and the tests' stand-in (``TASLATION_KEYSTORE=memory``) seals as well, with a key that lives in the
+process alone. The two formats share the magic (`MAGIC`, `is_protected`): every rule of the stores works for both.
+Each opens on its own kind of system only: a file of the key format on Windows, or of the DPAPI format elsewhere, is
+`CannotOpen` NOT_HERE, *elsewhere* (set aside by the stores, never written over), and a file sealed on one system is
+moved to another by the encrypted export, as between two Windows computers. Which format `seal` writes is decided by
+the system that runs (`taslation.osys.family`); on Windows nothing of this part is ever reached but the reading of a
+key-format file, which is refused without asking any store.
 """
 
 from __future__ import annotations
@@ -70,6 +91,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import osys
 from .atomic import write_atomic
 
 LOG = logging.getLogger("taslation.protect")
@@ -93,9 +115,23 @@ MAX_PLAIN = 256 << 20  # the most a protected file opens to: far above any store
 # about the file: an OSError, and the file is left alone as one that cannot be opened now.
 NOT_HERE_ERRORS = frozenset({0x8009000B, 0x0000000D, 0x80090005, 0x00000057})
 NTE_BAD_KEY_STATE = 0x8009000B
-# why a protected file does not open, as the stores say it (`names.Unreadable`, the line of `names.set_aside`)
+# why a protected file does not open, as the stores say it (`names.Unreadable`, the line of `names.set_aside`); the
+# other systems' words for it name no Windows user, and their keys (the module's docstring)
 NOT_HERE = ("cannot be opened by this Windows user on this computer: saved by another Windows user or on another "
-            "computer, or damaged")
+            "computer, or damaged") if osys.is_windows() else (
+    "cannot be opened by this user on this computer: saved by another user, on another computer or another system, "
+    "with a key this user's secret store no longer keeps, or damaged")
+
+# the format of the systems other than Windows (the module's docstring): sealed with a key of the secret store's
+KEY_VERSION = 1
+KEY_MAGIC = MAGIC + b"KEY-"
+KEY_HEADER = KEY_MAGIC + str(KEY_VERSION).encode("ascii") + b"\n"
+KEY_NOTE = (b"Protected by TASlation with a key this user's secret store keeps: only this user can open it, on the "
+            b"computer it was saved on. Not JSON; TASlation reads it. To move it to another computer, use TASlation's "
+            b"encrypted export.\n")
+_KEY_FIRST_LINE = re.compile(rb"TASLATION-PROTECTED-KEY-([0-9]{1,9})")
+NONCE_BYTES = 12  # AES-GCM's nonce, random for each file
+TAG_BYTES = 16  # ... and its tag, after the ciphertext
 
 STORE_FOLDERS = ("cache", "annotations", "glossary", "series")  # the state folder's folders with text of a book
 LEFTOVER_AGE_S = 600.0  # a save's temporary file younger than this may be one being written now: left alone
@@ -167,8 +203,43 @@ def _crypt() -> _Api | None:
 
 
 def available() -> bool:
-    """Whether this system can protect and open files (Windows DPAPI)."""
-    return _crypt() is not None
+    """Whether this system can protect and open files: Windows DPAPI on Windows; elsewhere the cipher and a secret
+    store that answers (`taslation.osys.keystore`: one question to it, no key made)."""
+    if not _keyed():
+        return _crypt() is not None
+    return not missing()
+
+
+def missing() -> str:
+    """Why this system cannot protect saved files, in a few words for a line of the command line's ("Windows data
+    protection is missing", "no secret store answered: ..."); "" when it can."""
+    if not _keyed():
+        return "" if _crypt() is not None else "Windows data protection is missing"
+    if _cipher() is None:
+        return "the cryptography package is missing"
+    from .osys import keystore
+
+    answers, why = keystore.available()
+    return "" if answers else f"no secret store answered: {why}"
+
+
+def _keyed() -> bool:
+    """Whether files are sealed in the key format here (the module's docstring): on every system but Windows."""
+    return osys.family() != osys.WINDOWS
+
+
+def _cipher() -> Any:
+    """AES-GCM of the ``cryptography`` package (the key format's cipher), None where it is not installed."""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        return None
+    return AESGCM
+
+
+def _who() -> str:
+    """Whom the files are protected for, in the command line's words: this Windows user, or this user elsewhere."""
+    return "this user" if _keyed() else "this Windows user"
 
 
 def _buffer(data: bytes) -> tuple[_Blob, ctypes.Array]:
@@ -200,7 +271,10 @@ def is_protected(data: bytes) -> bool:
 
 def seal(data: bytes) -> bytes:
     """*data* protected for this Windows user on this computer: `HEADER`, `NOTE`, then the DPAPI blob of *data*
-    compressed. `Unavailable` (an OSError) where there is no DPAPI, or when Windows refuses."""
+    compressed. `Unavailable` (an OSError) where there is no DPAPI, or when Windows refuses. On the other systems the
+    key format (`_seal_keyed`)."""
+    if _keyed():
+        return _seal_keyed(data)
     api = _crypt()
     if api is None:
         raise Unavailable("this system cannot protect saved files (Windows data protection is missing); nothing was "
@@ -248,9 +322,13 @@ def open_(data: bytes) -> bytes:
     Windows refused for a reason that says nothing about the file (it may open later)."""
     if not is_protected(data):
         raise CannotOpen("not a protected file")
+    if bytes(data[: len(KEY_MAGIC)]) == KEY_MAGIC:
+        return _open_keyed(bytes(data))
     blob = _body(bytes(data))
     api = _crypt()
     if api is None:
+        if _keyed():  # (Windows' DPAPI on another system: it never opens here)
+            raise CannotOpen(NOT_HERE, elsewhere=True)
         raise CannotOpen("this system cannot open protected files (Windows data protection is missing)")
     try:
         packed = _dpapi(api, api.unprotect, blob)
@@ -258,6 +336,71 @@ def open_(data: bytes) -> bytes:
         if e.code in NOT_HERE_ERRORS:
             raise CannotOpen(NOT_HERE, e.code, elsewhere=e.code == NTE_BAD_KEY_STATE) from None
         raise
+    return _inflate(packed)
+
+
+# ------------------------------------------------------------------ the key format (the systems other than Windows)
+def _seal_keyed(data: bytes) -> bytes:
+    """*data* in the key format (the module's docstring): `KEY_HEADER`, `KEY_NOTE`, the sealing key's id, a random
+    nonce and the AES-GCM of *data* compressed. `Unavailable` (an OSError) without the cipher or a store that answers:
+    nothing is written then, plain or otherwise."""
+    from .osys import keystore
+
+    aead = _cipher()
+    if aead is None:
+        raise Unavailable("this system cannot protect saved files (the cryptography package is missing); nothing was "
+                          "written")
+    try:
+        kid, key = keystore.sealing_key()
+    except keystore.StoreUnavailable as e:
+        raise Unavailable(f"this system cannot protect saved files (no secret store answered: {e}); nothing was "
+                          "written") from None
+    raw_id = bytes.fromhex(kid)
+    nonce = os.urandom(NONCE_BYTES)
+    sealed = aead(key).encrypt(nonce, zlib.compress(bytes(data), LEVEL), KEY_HEADER + raw_id)
+    return KEY_HEADER + KEY_NOTE + raw_id + nonce + sealed
+
+
+def _open_keyed(data: bytes) -> bytes:
+    """The bytes the key-format file *data* holds (`_seal_keyed`'s). Newer for a later version, CannotOpen for a
+    damaged one, NOT_HERE (*elsewhere*) on Windows - the format of another system - and for a key the store does not
+    keep, NOT_HERE for a changed byte; `Unavailable` (an OSError: it may open later) when the store does not answer
+    or the cipher is missing."""
+    from .osys import keystore
+
+    end = data.find(b"\n", 0, len(KEY_MAGIC) + 12)
+    first = _KEY_FIRST_LINE.fullmatch(data[:end]) if end >= 0 else None
+    if first is None:
+        raise CannotOpen("damaged: no protected file's first line")
+    version = int(first.group(1))
+    if version > KEY_VERSION:
+        raise Newer("written by a newer TASlation")
+    if version != KEY_VERSION:
+        raise CannotOpen("damaged: an unknown version")
+    note_end = data.find(b"\n", end + 1, end + 1 + MAX_LINE)
+    if note_end < 0:
+        raise CannotOpen("damaged: no end to the second line")
+    if not _keyed():
+        raise CannotOpen(NOT_HERE, elsewhere=True)  # (sealed on another system: never opens on Windows)
+    body = data[note_end + 1:]
+    if len(body) < keystore.ID_BYTES + NONCE_BYTES + TAG_BYTES:
+        raise CannotOpen("damaged: what it holds is broken")
+    raw_id, nonce = body[:keystore.ID_BYTES], body[keystore.ID_BYTES:keystore.ID_BYTES + NONCE_BYTES]
+    aead = _cipher()
+    if aead is None:
+        raise Unavailable("this system cannot open protected files now (the cryptography package is missing)")
+    try:
+        key = keystore.key_for(raw_id.hex())
+    except keystore.StoreUnavailable as e:
+        raise Unavailable(f"the protected file cannot be opened now (no secret store answered: {e})") from None
+    if key is None:
+        raise CannotOpen(NOT_HERE, elsewhere=True)
+    from cryptography.exceptions import InvalidTag
+
+    try:
+        packed = aead(key).decrypt(nonce, body[keystore.ID_BYTES + NONCE_BYTES:], data[:end + 1] + raw_id)
+    except InvalidTag:
+        raise CannotOpen(NOT_HERE) from None
     return _inflate(packed)
 
 
@@ -312,9 +455,10 @@ class Tally:
         return self.protected + self.plain + self.sealed + self.unreadable
 
     def lines(self) -> list[str]:
-        """The tally in plain English, a line each, counts only: what the command line prints."""
-        out = [f"{self.files} saved file(s) with text of a book: {self.protected + self.sealed} protected for this "
-               f"Windows user on this computer, {self.plain} plain"
+        """The tally in plain English, a line each, counts only: what the command line prints (for this user,
+        without "Windows", on the other systems: `_who`)."""
+        out = [f"{self.files} saved file(s) with text of a book: {self.protected + self.sealed} protected for "
+               f"{_who()} on this computer, {self.plain} plain"
                + (f", {self.unreadable} could not be read now" if self.unreadable else "")]
         if self.protected:
             out.append(f"protected now: {self.protected} file(s), each replaced by its protected form")
@@ -324,7 +468,9 @@ class Tally:
                        + (f"; {self.busy} could not be opened now (try again)" if self.busy else ""))
         if self.not_here:
             out.append(f"cannot be opened here: {self.not_here} file(s), saved by another Windows user or on another "
-                       "computer, or damaged; TASlation never writes over them")
+                       "computer, or damaged; TASlation never writes over them" if not _keyed() else
+                       f"cannot be opened here: {self.not_here} file(s), saved by another user, on another computer or "
+                       "another system, or damaged; TASlation never writes over them")
         if self.plain or self.unreadable:
             out.append(f"not protected yet: {self.plain + self.unreadable} file(s); `taslation cache protect` protects "
                        "them (TASlation does at its start) once nothing else holds them (another TASlation, a backup "
@@ -418,7 +564,8 @@ def _protect_one(path: Path, now: float) -> bool | None:
     except CannotOpen:
         same = False
     if not same:
-        raise Unavailable("Windows data protection gave back other bytes; the file was left as it was")
+        raise Unavailable(("the protection" if _keyed() else "Windows data protection")
+                          + " gave back other bytes; the file was left as it was")
     if _stamp(path) != before:
         return None  # saved again meanwhile: the next start protects what is there then
     write_atomic(path, sealed)
@@ -463,6 +610,7 @@ def migrate(state_dir: Path | str) -> Tally:
     return tally
 
 
-__all__ = ["CannotOpen", "ENTROPY", "HEADER", "LEFTOVER_AGE_S", "MAGIC", "NOT_HERE", "NOTE", "Newer", "STORE_FOLDERS",
-           "Tally", "Unavailable", "VERSION", "available", "is_protected", "migrate", "open_", "protected", "read",
-           "readable", "seal", "store_files", "survey", "write"]
+__all__ = ["CannotOpen", "ENTROPY", "HEADER", "KEY_HEADER", "KEY_MAGIC", "KEY_NOTE", "KEY_VERSION", "LEFTOVER_AGE_S",
+           "MAGIC", "NOT_HERE", "NOTE", "Newer", "STORE_FOLDERS", "Tally", "Unavailable", "VERSION", "available",
+           "is_protected", "migrate", "missing", "open_", "protected", "read", "readable", "seal", "store_files",
+           "survey", "write"]

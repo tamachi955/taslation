@@ -5,7 +5,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from conftest import FIXTURES, requires_ocr
+from conftest import FIXTURES, requires_ocr, windows_part
 
 from taslation import cli, netguard
 from taslation.cli import main
@@ -232,6 +232,7 @@ def test_the_window_starts_with_auto_on_unless_told_otherwise(monkeypatch):
     assert (seen[0].auto, seen[1].auto) == (True, False)
 
 
+@windows_part("the window's part (taslation gui and read): elsewhere they say so in one line")
 def test_the_options_of_the_window_that_is_gone_are_accepted_hidden_and_ignored(monkeypatch, capsys, caplog):
     """--on-top, --full-screen and --reading (its earlier name) were for TASlation's own window: a shortcut made for
     an older version still starts, nothing of them reaches the window, and --help no longer names them."""
@@ -311,6 +312,7 @@ def viewer(monkeypatch, tmp_path):
     return state
 
 
+@windows_part("the window's part (taslation gui and read): elsewhere they say so in one line")
 def test_read_refuses_a_window_title_that_names_no_book_unless_given_one(viewer):
     with pytest.raises(SystemExit) as refused:  # a browser-based viewer's tab names the viewer, whatever book it shows
         main(["read", "--window", "Yomizuq"])
@@ -329,6 +331,7 @@ def test_read_refuses_a_window_title_that_names_no_book_unless_given_one(viewer)
     assert viewer.books == ["Star Road 1", "Star Road 2"]
 
 
+@windows_part("the window's part (taslation gui and read): elsewhere they say so in one line")
 def test_series_and_volume_name_the_book_as_the_windows_two_fields_do(viewer):
     with pytest.raises(Reached):
         main(["read", "--window", "Yomizuq", "--series", " Star  Road ", "--volume", "第3巻"])

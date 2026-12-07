@@ -274,7 +274,7 @@ def test_thai_words_keep_their_spaces(fallback):
     assert sum(w.startswith(" ") for w in words) == 1 and not words[0].startswith(" ")
 
 
-@pytest.mark.skipif(not breaks.native_available(), reason="no break iterator of Windows' own here")
+@pytest.mark.skipif(not breaks.native_available(), reason="no break iterator of the system's own here (ICU: Windows' own, Linux's libicuuc)")
 def test_windows_break_iterator_breaks_only_between_words():
     for marked in THAI:
         text, ok = _thai(marked)
@@ -297,7 +297,7 @@ def _bare(text: str, ok: set[int]) -> set[int]:
     return {p - text[:p].count(" ") for p in ok}
 
 
-@pytest.mark.skipif(not breaks.native_available(), reason="no break iterator of Windows' own here")
+@pytest.mark.skipif(not breaks.native_available(), reason="no break iterator of the system's own here (ICU: Windows' own, Linux's libicuuc)")
 def test_thai_lines_break_between_words_in_a_bubble_and_a_rectangle():
     spec, font = _thai_font(18)
     for marked in THAI:
