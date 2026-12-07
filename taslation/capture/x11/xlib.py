@@ -1,20 +1,22 @@
 """ctypes bindings to the X libraries the window part uses on X11, and one connection to the X server.
 
-The libraries are libX11 and its extensions' (libXcomposite, libXrandr, libXRes, libXext; libXfixes and libXtst for
-the layer and the keys later): MIT/X11 licensed and on every X11 desktop, reached through ctypes as Windows' user32
-is (python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does not cover, and decodes a window's pixels in Python where
-ctypes hands XGetImage's buffer to NumPy as it is). Each is loaded when first asked for (`library`), so that
-importing this module costs nothing and a computer without them - Windows, a Linux server with no X - imports it all
-the same; with no libX11 or no display, `shared` raises `XUnavailable` (an OSError), and an extension that is missing
-is None (`Connection.extension`).
+The libraries are libX11 and its extensions' (libXcomposite, libXdamage, libXrandr, libXRes, libXext; libXfixes and
+libXtst for the layer and the keys later): MIT/X11 licensed and on every X11 desktop, reached through ctypes as
+Windows' user32 is (python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does not cover, and decodes a window's pixels
+in Python where ctypes hands XGetImage's buffer to NumPy as it is). Each is loaded when first asked for (`library`),
+so that importing this module costs nothing and a computer without them - Windows, a Linux server with no X - imports
+it all the same; with no libX11 or no display, `shared` raises `XUnavailable` (an OSError), and an extension that is
+missing is None (`Connection.extension`), which tells the server the version spoken as it finds it (a server answers
+an extension's other requests only after that, Damage's at least).
 
-One connection serves the desktop's questions (`shared`): opened from $DISPLAY on first use and used under its lock
-by whichever thread asks (Xlib may be used from several threads one at a time without `XInitThreads`, which must not
-be called once Tk has opened its own display; the services that wait for the server's events - the layer, the keys -
-will have connections of their own). An X error is reported asynchronously and Xlib's default handler ends the
-process: the handler here (`_on_error`) notes an error of one of this module's connections instead, which
-`Connection.errors` takes after a round trip, and hands any other display's (Tk's) to the handler that was there
-before it - Tk's own, which keeps doing what it did."""
+One connection serves the desktop's questions (`shared`): opened from $DISPLAY on first use and used by whichever
+thread asks; the services that wait for the server's events - the stream, the layer, the keys - have connections of
+their own. Every connection of this module's is used under one lock (`X_LOCK`, each connection's `lock`): Xlib may be
+used from several threads one at a time without `XInitThreads`, which must not be called once Tk has opened its own
+display. An X error is reported asynchronously and Xlib's default handler ends the process: the handler here
+(`_on_error`) notes an error of one of this module's connections instead, which `Connection.errors` takes after a
+round trip, and hands any other display's (Tk's) to the handler that was there before it - Tk's own, which keeps doing
+what it did."""
 
 from __future__ import annotations
 
@@ -43,17 +45,28 @@ COMPOSITE_REDIRECT_AUTOMATIC = 0  # the server keeps drawing the window on the s
 XRES_CLIENT_ID_PID_MASK = 1 << 1  # XRES_CLIENT_ID_PID
 SHAPE_INPUT = 2  # the Shape extension's input region (1.1): where a window takes the pointer
 ICONIC_STATE = 3  # ICCCM's WM_STATE: the window is minimised
-CLIENT_MESSAGE = 33  # the event type
-SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # event masks: what the window manager listens to
+DESTROY_NOTIFY, UNMAP_NOTIFY, MAP_NOTIFY, CONFIGURE_NOTIFY, CLIENT_MESSAGE = 17, 18, 19, 22, 33  # event types
+STRUCTURE_NOTIFY = 1 << 17  # event masks: a window's own changes (mapped, resized, destroyed) ...
+SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # ... and its children's: what the window manager hears
+DAMAGE_REPORT_NON_EMPTY = 3  # XDamageReportNonEmpty: one event when a window's damage stops being empty
+DAMAGE_NOTIFY = 0  # the Damage extension's event, after its event base
 MAX_PROPERTY_LONGS = 1 << 16  # a property read up to this many 32-bit units (a title of 256 KiB)
 
 # the libraries by the name ctypes.util.find_library knows them, with the file names tried first (find_library may
 # run ldconfig, a program)
 SONAMES = {"X11": ("libX11.so.6",), "Xcomposite": ("libXcomposite.so.1",), "Xrandr": ("libXrandr.so.2",),
-           "XRes": ("libXRes.so.1",), "Xext": ("libXext.so.6",)}
-# each extension's library by the call that asks the server whether it has the extension
+           "XRes": ("libXRes.so.1",), "Xext": ("libXext.so.6",), "Xdamage": ("libXdamage.so.1",)}
+# each extension's library by the call that asks the server whether it has the extension ...
 EXTENSION_QUERIES = {"Xcomposite": "XCompositeQueryExtension", "Xrandr": "XRRQueryExtension",
-                     "XRes": "XResQueryExtension", "Xext": "XShapeQueryExtension"}
+                     "XRes": "XResQueryExtension", "Xext": "XShapeQueryExtension", "Xdamage": "XDamageQueryExtension"}
+# ... and the one that tells the server which version the client speaks, with that version (a server answers a
+# Damage request only after it; for the others the server's version is what is read: `Connection.version`)
+VERSION_QUERIES = {"Xcomposite": ("XCompositeQueryVersion", 0, 4), "Xrandr": ("XRRQueryVersion", 1, 5),
+                   "XRes": ("XResQueryVersion", 1, 2), "Xext": ("XShapeQueryVersion", 1, 1),
+                   "Xdamage": ("XDamageQueryVersion", 1, 1)}
+# Every call on a connection of this module's is made under this one lock, whatever the connection and the thread:
+# without `XInitThreads` Xlib keeps some state for all displays (the extensions' lists of displays) unguarded.
+X_LOCK = threading.RLock()
 
 
 class XUnavailable(OSError):
@@ -127,8 +140,14 @@ class XClientMessageEvent(ctypes.Structure):
                 ("data", ctypes.c_long * 5)]
 
 
+class XAnyEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("window", Window)]
+
+
 class XEvent(ctypes.Union):
-    _fields_ = [("type", ctypes.c_int), ("xclient", XClientMessageEvent), ("pad", ctypes.c_long * 24)]
+    _fields_ = [("type", ctypes.c_int), ("xany", XAnyEvent), ("xclient", XClientMessageEvent),
+                ("pad", ctypes.c_long * 24)]
 
 
 ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(XErrorEvent))
@@ -166,15 +185,22 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
         "XSendEvent": ([_vp, Window, Bool, _c_long, _P(XEvent)], Status),
         "XSetInputFocus": ([_vp, Window, _c_int, _c_ulong], _c_int),
         "XRaiseWindow": ([_vp, Window], _c_int),
+        "XConnectionNumber": ([_vp], _c_int),
+        "XPending": ([_vp], _c_int),
+        "XNextEvent": ([_vp, _P(XEvent)], _c_int),
+        "XSelectInput": ([_vp, Window, _c_long], _c_int),
+        "XFlush": ([_vp], _c_int),
     },
     "Xcomposite": {
         "XCompositeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XCompositeQueryVersion": ([_vp, _P(_c_int), _P(_c_int)], Status),
         "XCompositeRedirectWindow": ([_vp, Window, _c_int], None),
         "XCompositeUnredirectWindow": ([_vp, Window, _c_int], None),
         "XCompositeNameWindowPixmap": ([_vp, Window], Pixmap),
     },
     "Xrandr": {
         "XRRQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XRRQueryVersion": ([_vp, _P(_c_int), _P(_c_int)], Status),
         "XRRGetMonitors": ([_vp, Window, Bool, _P(_c_int)], _P(XRRMonitorInfo)),
         "XRRFreeMonitors": ([_P(XRRMonitorInfo)], None),
     },
@@ -188,7 +214,15 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
     },
     "Xext": {
         "XShapeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XShapeQueryVersion": ([_vp, _P(_c_int), _P(_c_int)], Status),
         "XShapeGetRectangles": ([_vp, Window, _c_int, _P(_c_int), _P(_c_int)], _P(XRectangle)),
+    },
+    "Xdamage": {
+        "XDamageQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XDamageQueryVersion": ([_vp, _P(_c_int), _P(_c_int)], Status),
+        "XDamageCreate": ([_vp, Drawable, _c_int], XID),
+        "XDamageSubtract": ([_vp, XID, XID, XID], None),
+        "XDamageDestroy": ([_vp, XID], None),
     },
 }
 
@@ -263,7 +297,8 @@ def _install_handler(x11: ctypes.CDLL) -> None:
 # ------------------------------------------------------------------ the connection
 class Connection:
     """One connection to the X server ($DISPLAY): its root window, the atoms it interned, the extensions it found and
-    the windows it redirected (`redirect`). Used under its lock (`use`), by any thread."""
+    the windows it redirected (`redirect`). Used under its lock (`use`; `X_LOCK`, every connection's), by any
+    thread."""
 
     def __init__(self) -> None:
         x11 = library("X11")
@@ -274,16 +309,19 @@ class Connection:
             raise XUnavailable("no X display ($DISPLAY is not set)")
         with _load_lock:
             _install_handler(x11)
-        dpy = x11.XOpenDisplay(None)
-        if not dpy:
-            raise XUnavailable(f"the X display {name} cannot be opened")
-        self.x11, self.dpy, self.name = x11, int(dpy), name
-        _errors[self.dpy] = []
-        self.lock = threading.RLock()
-        self.root = int(x11.XDefaultRootWindow(dpy))
-        self.screen = int(x11.XDefaultScreen(dpy))
+        self.lock = X_LOCK
+        with self.lock:
+            dpy = x11.XOpenDisplay(None)
+            if not dpy:
+                raise XUnavailable(f"the X display {name} cannot be opened")
+            self.x11, self.dpy, self.name = x11, int(dpy), name
+            _errors[self.dpy] = []
+            self.root = int(x11.XDefaultRootWindow(dpy))
+            self.screen = int(x11.XDefaultScreen(dpy))
         self._atoms: dict[str, int] = {}
         self._extensions: dict[str, ctypes.CDLL | None] = {}
+        self.event_bases: dict[str, int] = {}  # an extension found -> the number of its first event
+        self.versions: dict[str, tuple[int, int]] = {}  # ... -> its version the server speaks ((0, 0): not told)
         self._redirected: list[int] = []
 
     @contextmanager
@@ -307,7 +345,8 @@ class Connection:
 
     def extension(self, name: str) -> ctypes.CDLL | None:
         """The library of the extension *name* (a key of `EXTENSION_QUERIES`: "Xext" for Shape) when the server has
-        the extension too; None where either is missing."""
+        the extension too, the version this connection speaks told to the server (`VERSION_QUERIES`; the server's in
+        `versions`, its first event's number in `event_bases`); None where either is missing."""
         if name not in self._extensions:
             lib = library(name)
             query = EXTENSION_QUERIES[name]
@@ -316,8 +355,19 @@ class Connection:
                 event, error = ctypes.c_int(), ctypes.c_int()
                 if getattr(lib, query)(self.dpy, ctypes.byref(event), ctypes.byref(error)):
                     found = lib
+                    self.event_bases[name] = int(event.value)
+                    self.versions[name] = self._version(lib, name)
             self._extensions[name] = found
         return self._extensions[name]
+
+    def _version(self, lib: ctypes.CDLL, name: str) -> tuple[int, int]:
+        call, major, minor = VERSION_QUERIES[name]
+        if not hasattr(lib, call):
+            return 0, 0
+        server_major, server_minor = ctypes.c_int(major), ctypes.c_int(minor)  # (ours in, the server's out)
+        if not getattr(lib, call)(self.dpy, ctypes.byref(server_major), ctypes.byref(server_minor)):
+            return 0, 0
+        return int(server_major.value), int(server_minor.value)
 
     def atom(self, name: str) -> int:
         if name not in self._atoms:
@@ -550,11 +600,10 @@ class Connection:
             return True
         return False
 
-    def window_pixels(self, window: int, box: tuple[int, int, int, int],
-                      masks: tuple[int, int, int]) -> np.ndarray | None:
-        """The pixels of *box* (x, y, width, height in the window, its border included) of the redirected *window*
-        (`redirect`), whose visual has the colour *masks* (`masks`), as an RGB array; None where they cannot be had
-        (the window gone or unmapped, or the box outside it)."""
+    def window_grab(self, window: int, box: tuple[int, int, int, int]) -> Any | None:
+        """`grab` of *box* (x, y, width, height in the window, its border included) of the redirected *window*'s own
+        pixels (`redirect`: its pixmap holds its border); None where they cannot be had (the window gone, unmapped or
+        hidden with its parent, or the box outside it)."""
         composite = self.extension("Xcomposite")
         if composite is None:
             return None
@@ -566,15 +615,26 @@ class Connection:
                 self.errors()  # (the pixmap was never made)
             return None
         try:
-            return self.image(pixmap, box, masks)
+            return self.grab(pixmap, box)
         finally:
             self.x11.XFreePixmap(self.dpy, pixmap)
             self.errors()
 
-    def image(self, drawable: int, box: tuple[int, int, int, int],
-              masks: tuple[int, int, int] = TRUE_COLOUR_MASKS) -> np.ndarray | None:
-        """XGetImage of *box* (x, y, width, height) of *drawable* as an RGB array (*masks*: the colour masks where the
-        image has none, a pixmap's); None where it cannot be had."""
+    def window_pixels(self, window: int, box: tuple[int, int, int, int],
+                      masks: tuple[int, int, int]) -> np.ndarray | None:
+        """`window_grab` as an RGB array, the window's visual having the colour *masks* (`masks`); None as there."""
+        found = self.window_grab(window, box)
+        if found is None:
+            return None
+        try:
+            return rgb_of(found.contents, masks)
+        finally:
+            free_image(found)
+
+    def grab(self, drawable: int, box: tuple[int, int, int, int]) -> Any | None:
+        """XGetImage of *box* (x, y, width, height) of *drawable*: the image (a pointer to an XImage, which the caller
+        frees with `free_image` - on any thread, without the lock: the image lives in this process alone); None where
+        it cannot be had."""
         x, y, width, height = box
         if width <= 0 or height <= 0:
             return None
@@ -582,16 +642,28 @@ class Connection:
         if not found:
             self.errors()
             return None
+        return found
+
+    def image(self, drawable: int, box: tuple[int, int, int, int],
+              masks: tuple[int, int, int] = TRUE_COLOUR_MASKS) -> np.ndarray | None:
+        """`grab` as an RGB array (*masks*: the colour masks where the image has none, a pixmap's); None as there."""
+        found = self.grab(drawable, box)
+        if found is None:
+            return None
         try:
             return rgb_of(found.contents, masks)
         finally:
-            self.x11.XDestroyImage(found)
+            free_image(found)
 
     def close(self) -> None:
+        """The connection closed: what it redirected given back, what it made destroyed (the server's doing). Its
+        errors are noted until it is gone (an error of a display no longer noted would go to the handler before
+        this module's, Xlib's own perhaps, which ends the process)."""
         with self.lock:
             if self.dpy:
-                _errors.pop(self.dpy, None)
+                self.errors()
                 self.x11.XCloseDisplay(self.dpy)
+                _errors.pop(self.dpy, None)
                 self.dpy = 0
 
 
@@ -609,17 +681,44 @@ def channel_bytes(masks: tuple[int, int, int], byte_order: int) -> tuple[int, in
     return found[0], found[1], found[2]
 
 
-def rgb_of(image: XImage, masks: tuple[int, int, int] = TRUE_COLOUR_MASKS) -> np.ndarray:
-    """An XImage of ZPixmap's 32 bits a pixel (depth 24 or 32: what an X server of today gives) as an RGB array, copied
-    out of its buffer; *masks* where the image carries none (a pixmap's)."""
+def _pixels(image: XImage, masks: tuple[int, int, int]) -> tuple[np.ndarray, tuple[int, int, int]]:
+    """The pixels of an XImage of ZPixmap's 32 bits a pixel (depth 24 or 32: what an X server of today gives) as
+    they lie in its buffer, (height, width, 4) - a view, as long as the image lives - and where red, green and blue are
+    in a pixel's bytes (`channel_bytes`; *masks* where the image carries none, a pixmap's)."""
     if image.bits_per_pixel != 32 or not image.data:
         raise ValueError(f"an image of {image.bits_per_pixel} bits a pixel (only 32 are read)")
     height, width, stride = int(image.height), int(image.width), int(image.bytes_per_line)
     own = (int(image.red_mask), int(image.green_mask), int(image.blue_mask))
-    r, g, b = channel_bytes(own if all(own) else masks, int(image.byte_order))
+    channels = channel_bytes(own if all(own) else masks, int(image.byte_order))
     raw = (ctypes.c_ubyte * (stride * height)).from_address(image.data)
-    rows = np.frombuffer(raw, np.uint8).reshape(height, stride)[:, : width * 4].reshape(height, width, 4)
+    return np.frombuffer(raw, np.uint8).reshape(height, stride)[:, : width * 4].reshape(height, width, 4), channels
+
+
+def rgb_of(image: XImage, masks: tuple[int, int, int] = TRUE_COLOUR_MASKS) -> np.ndarray:
+    """An XImage (`_pixels`) as an RGB array, copied out of its buffer; *masks* where the image carries none."""
+    rows, (r, g, b) = _pixels(image, masks)
     return np.ascontiguousarray(rows[:, :, [r, g, b]])  # (a copy: the buffer goes with the image)
+
+
+def bgra_of(image: XImage, masks: tuple[int, int, int] = TRUE_COLOUR_MASKS, opaque: bool = True) -> np.ndarray:
+    """An XImage (`_pixels`) as a BGRA array, a frame's (`wgc.Frame`): the image's own buffer where its bytes lie in
+    that order already - what an X server on a little-endian computer gives -, valid as long as the image lives; else
+    a copy in that order. With *opaque* (a window of depth 24, whose fourth byte is padding the server may leave as it
+    is) the fourth byte is 255, as Windows' frames have it, so that a picture drawn again is of the very same bytes."""
+    rows, (r, g, b) = _pixels(image, masks)
+    pad = 6 - r - g - b  # (the byte that is none of the three: 0 + 1 + 2 + 3 = 6)
+    if (b, g, r, pad) != (0, 1, 2, 3):
+        rows = np.ascontiguousarray(rows[:, :, [b, g, r, pad]])
+    if opaque:
+        rows[:, :, 3] = 255  # (in the image's own buffer where it is not a copy: the image is the caller's)
+    return rows
+
+
+def free_image(image: Any) -> None:
+    """An image of `Connection.grab` freed."""
+    x11 = library("X11")
+    if x11 is not None and image:
+        x11.XDestroyImage(image)
 
 
 _shared: Connection | None = None

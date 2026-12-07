@@ -13,7 +13,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from taslation import capture, recovery
-from taslation.capture import is_black, wgc
+from taslation.capture import is_black
 from taslation.config import ConfigError, Settings
 from taslation.i18n import UI_LANGUAGES, _, set_language
 from taslation.recovery import GAVE_UP, LOADING, RECOVERED, BlackWatch
@@ -151,15 +151,16 @@ def test_without_a_session_one_capture_every_two_seconds(conf, monkeypatch):
 
 
 def test_the_session_counts_its_frames_in_memory(monkeypatch):
+    stream = capture.stream  # (the system's: Windows Graphics Capture's, X11's)
     session = SimpleNamespace(hwnd=5, ended=False, has_frame=True, seq=7)
-    monkeypatch.setattr(wgc, "_session", session)
-    assert wgc.count(5) == 7 and capture.frame_count(5) == 7
-    assert wgc.count(6) is None  # no session of that window, and none is started for the asking
-    assert wgc._session is session
+    monkeypatch.setattr(stream, "_session", session)
+    assert stream.count(5) == 7 and capture.frame_count(5) == 7
+    assert stream.count(6) is None  # no session of that window, and none is started for the asking
+    assert stream._session is session
     session.ended = True
-    assert wgc.count(5) is None
+    assert stream.count(5) is None
     session.ended, session.has_frame = False, False
-    assert wgc.count(5) is None
+    assert stream.count(5) is None
 
 
 # ------------------------------------------------------------------ settings

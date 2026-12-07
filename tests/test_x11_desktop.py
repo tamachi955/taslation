@@ -22,7 +22,7 @@ import pytest
 from conftest import x11_reachable
 
 from taslation.capture import CaptureError
-from taslation.capture.x11 import desktop, xlib
+from taslation.capture.x11 import desktop, stream, xlib
 
 needs_x = pytest.mark.skipif(not x11_reachable(),
                              reason="no X server (the desktop on X11 is tried on the Linux workflow's Xvfb)")
@@ -100,6 +100,9 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
     assert desktop.windows_over(1) == [] and not desktop.behind_others(1) and not desktop.fully_covered(1)
     assert not desktop.covered_by_opaque(1) and desktop.foreground_owner(5, 5) == "other"
     assert desktop.fronted(5).pid == 0 and desktop.match_windows("") == []
+    frame = stream.Frame(np.zeros((2, 2, 4), np.uint8), 1)
+    assert desktop.captured_frame(1) is None and desktop.frame_image(1, frame) is None
+    assert not desktop.fresh_frame(1, 0)
     for call in (desktop.list_windows, lambda: desktop.window_rect(1), lambda: desktop.client_rect_on_screen(1),
                  lambda: desktop.capture_window(1), lambda: desktop.capture_screen_rect(0, 0, 2, 2),
                  lambda: desktop.window_title(1), lambda: desktop.give_foreground(1)):
@@ -116,7 +119,7 @@ root = tk.Tk(className="standin")
 root.title(sys.argv[1])
 root.geometry("320x240+1180+680")  # (out of the way of the other tests' windows, which may be left on the screen)
 canvas = tk.Canvas(root, width=320, height=240, highlightthickness=0, borderwidth=0, background="#fa3232")
-canvas.create_rectangle(160, 0, 321, 241, fill="#3232fa", outline="#3232fa")
+right = canvas.create_rectangle(160, 0, 2000, 2000, fill="#3232fa", outline="#3232fa")
 canvas.pack(fill="both", expand=True)
 root.update()
 root.wait_visibility(canvas)
@@ -133,7 +136,10 @@ def command(*_args):
     if line in ("", "quit"):
         root.destroy()
         return
-    {"iconify": root.iconify, "deiconify": root.deiconify}.get(line, lambda: None)()
+    {"iconify": root.iconify, "deiconify": root.deiconify,
+     "recolour": lambda: canvas.configure(background="#32fa32"),  # (its left half green)
+     "redraw": lambda: canvas.itemconfigure(right, fill="#3232fa"),  # (the same picture drawn again)
+     "grow": lambda: root.geometry("400x300")}.get(line, lambda: None)()
     say()
 
 
@@ -181,6 +187,7 @@ def standin():
 
         yield SimpleNamespace(proc=proc, pid=proc.pid, facts=facts, window=found[0], send=send)
     finally:
+        stream.close(wait=True)  # (the frames of the stand-in a capture of it began: `capture.x11.stream`)
         try:
             proc.stdin.write("quit\n")
             proc.stdin.flush()

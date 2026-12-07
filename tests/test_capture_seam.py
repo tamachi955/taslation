@@ -93,3 +93,27 @@ def test_the_desktop_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     for name in exported:
         assert getattr(capture, name) is getattr(own, name), name
     assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title  # (the rest: Windows')
+
+
+# what the window's part asks of the `stream` service by name (ui.live, ui.turnfollow, ui.seethrough, ui.report)
+STREAM_NAMES = ("Frame", "Held", "crop_box", "ROUTE", "RETRY_S", "START_WAIT_S", "MIN_UPDATE_MS", "FAST_UPDATE_MS",
+                "latest", "restart", "fitted", "count", "same_count", "changed_at", "arrived", "live", "close", "peek",
+                "secure", "last_change", "add_listener", "remove_listener", "add_change_listener",
+                "remove_change_listener", "set_update_ms", "update_ms", "route")
+
+
+def test_the_stream_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
+    """On Linux and the BSDs the `stream` service and the seam's names of it are `capture.x11.stream`'s (`PROVIDES`:
+    the seam's name -> its own); elsewhere Windows Graphics Capture's (`capture.wgc`). Both have every name the
+    window's part asks of the service."""
+    from taslation.capture import wgc
+    from taslation.capture.x11 import ON_X11, stream
+
+    for name in STREAM_NAMES:
+        assert hasattr(stream, name) and hasattr(wgc, name), name
+    own = stream if ON_X11 else wgc
+    assert capture.stream is own
+    assert set(stream.PROVIDES) == {"stop_capture", "frame_arrived", "frame_count", "frames_come", "capture_route"}
+    for name, attr in stream.PROVIDES.items():
+        assert getattr(capture, name) is getattr(own, attr), name
+        assert attr in vars(stream) and callable(vars(stream)[attr]), attr  # (its own)

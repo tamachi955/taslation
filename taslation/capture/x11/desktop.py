@@ -29,10 +29,11 @@ around it, a Tk widget's own (``winfo_id``) - answers for the top-level window i
   counts as over another while it is mapped, takes input somewhere (a compositing manager's overlay and TASlation's
   layer take none: Windows' click-through) and is not an input-only window; it hides what lies under it
   (`opaque`) unless it is a 32-bit (ARGB) window or has `_NET_WM_WINDOW_OPACITY` below full.
-* The pixels: Composite's `XCompositeNameWindowPixmap` of the window redirected for it (automatic redirection: the
-  server shows the window as ever and keeps its own pixels, whatever lies over it - what Windows.Graphics.Capture
-  gives on Windows); the last few windows stay redirected (`xlib.Connection.redirect`). Without Composite, the
-  window's own XGetImage while nothing lies over it.
+* The pixels: the window's newest frame (`capture.x11.stream`: its own pixels as it last drew them, from Composite,
+  whatever lies over it - what Windows.Graphics.Capture gives on Windows), cut to its own area; for a window with its
+  frame, or where the stream gives none, Composite's `XCompositeNameWindowPixmap` of the window redirected for it
+  (automatic redirection: the server shows the window as ever and keeps its own pixels), the last few windows kept
+  redirected (`xlib.Connection.redirect`); without Composite, the window's own XGetImage while nothing lies over it.
 * The monitors: RandR's (1.5), else the whole screen; a window's is the one that holds most of it, else the nearest.
   The work area is the monitor's part of `_NET_WORKAREA` of the current desktop.
 * The foreground: `_NET_ACTIVE_WINDOW`; given to a window by asking the window manager for it as a pager does
@@ -55,15 +56,15 @@ from PIL import Image
 from ...messages import Message
 from .. import windows as _windows
 from ..windows import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo, covers, front_owner, rects_overlap
-from . import xlib
+from . import stream, xlib
 
 # the names of the `desktop` service this module gives on X11 (`taslation.capture` takes them in place of Windows')
 PROVIDES = (
     "list_windows", "match_windows", "find_window", "window_exists", "window_title", "window_class", "window_pid",
     "program_name", "window_shown", "window_minimised", "window_maximised", "is_fullscreen", "window_rect",
-    "visible_rect", "client_rect_on_screen", "capture_window", "capture_screen_rect", "monitor_rect", "work_area",
-    "foreground_window", "window_at_pointer", "foreground_owner", "fronted", "give_foreground", "windows_over",
-    "behind_others", "fully_covered", "covered_by_opaque",
+    "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
+    "capture_screen_rect", "monitor_rect", "work_area", "foreground_window", "window_at_pointer", "foreground_owner",
+    "fronted", "give_foreground", "windows_over", "behind_others", "fully_covered", "covered_by_opaque",
 )
 
 # window types that are no program's window to read in (EWMH's _NET_WM_WINDOW_TYPE_...): Windows' tool windows and
@@ -472,12 +473,98 @@ def client_rect_on_screen(hwnd: int) -> tuple[int, int, int, int]:
 
 
 # ------------------------------------------------------------------ the pixels
+def _bounds(c: xlib.Connection, hwnd: int) -> tuple[Rect, tuple[int, int, int, int]] | None:
+    """What a frame of the window *hwnd* shows (`stream`: all of its pixmap, its border included) as a rectangle on
+    the screen, and its own area there without a drawn shadow (`_own_box`: x, y, width, height); None for no
+    window."""
+    at = c.on_root(hwnd)
+    geometry = c.geometry(hwnd) if at is not None else None
+    if at is None or geometry is None:
+        return None
+    _x, _y, width, height, border, _depth = geometry
+    bounds = (at[0] - border, at[1] - border, at[0] + width + border, at[1] + height + border)
+    return bounds, without_extents((at[0], at[1], width, height), _extents(c, hwnd))
+
+
+def _size(bounds: Rect) -> tuple[int, int]:
+    return bounds[2] - bounds[0], bounds[3] - bounds[1]
+
+
+def _streamed(c: xlib.Connection, hwnd: int) -> Image.Image | None:
+    """The window's own area from its newest frame (`stream`), as Windows' `_compositor_frame` has it: a frame of
+    another size than the window's has one taken anew (`stream.restart`, once for every size, and once more for a
+    size it had before once a frame fitted another: `stream.fitted`). None: no frame to be had. Called without the
+    lock: the stream's thread takes it to make the frame waited for."""
+    frame = stream.latest(hwnd)
+    if frame is None:
+        return None
+    with c.use():
+        placed = _bounds(c, hwnd)
+    if placed is None:
+        return None
+    box = stream.crop_box(frame.size, *placed)
+    if box is None and stream.restart(hwnd, _size(placed[0])):
+        frame = stream.latest(hwnd)
+        with c.use():
+            placed = _bounds(c, hwnd)
+        if frame is None or placed is None:
+            return None
+        box = stream.crop_box(frame.size, *placed)
+    if box is None:
+        return None
+    stream.fitted(hwnd, _size(placed[0]))
+    global _last_frame
+    _last_frame = (int(hwnd), frame)
+    return frame.image(box)
+
+
+_last_frame: tuple[int, Any] | None = None  # (the window and the frame the last capture of it was cut from)
+
+
+def captured_frame(hwnd: int) -> Any:
+    """The frame (`stream.Frame`) the last capture of the window *hwnd* (`capture_window`) was cut from; None when that
+    capture was not the stream's or was of another window."""
+    last = _last_frame
+    return last[1] if last is not None and last[0] == int(hwnd) else None
+
+
+def frame_image(hwnd: int, frame: Any) -> Image.Image | None:
+    """The own area of the window *hwnd* in *frame*, a frame held by reference (`stream.secure`), as an RGB image -
+    what `capture_window` would have given while it was the newest -; None when it is not of the window's size now
+    (resized since), or the window is gone. Nothing is captured, started or waited for."""
+    c = _reachable()
+    if c is None or frame is None or not hwnd:
+        return None
+    with c.use():
+        placed = _bounds(c, hwnd)
+    box = stream.crop_box(frame.size, *placed) if placed is not None else None
+    return frame.image(box) if box is not None else None
+
+
+def fresh_frame(hwnd: int, seq: int) -> bool:
+    """Whether the stream holds a frame of the window *hwnd* newer than frame *seq* and of the window's present size:
+    the window drew it since. Nothing is waited for; a session is started when there is none (it has no frame yet, so
+    False)."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return False
+    frame = stream.latest(hwnd, 0.0)
+    if frame is None or frame.seq <= seq:
+        return False
+    with c.use():
+        placed = _bounds(c, hwnd)
+    return placed is not None and stream.crop_box(frame.size, placed[0]) is not None
+
+
 def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: bool = True) -> Image.Image:
-    """A window's content as an RGB image: its own area by default (*client_only*), else its top-level window's with
-    the window manager's frame - each without a drawn shadow - from its own pixels (Composite: whatever lies over it);
-    without Composite the window's XGetImage, while nothing lies over it. (*allow_screen_fallback*: Windows' copy of
-    the screen, which this is not: the window's own pixels are read either way.)"""
+    """A window's content as an RGB image: its own area by default (*client_only*: from its newest frame, `stream`,
+    however old - a frame comes only when the window draws -, which is what it shows now), else its top-level
+    window's with the window manager's frame - each without a drawn shadow - from its own pixels (Composite: whatever
+    lies over it); without Composite the window's XGetImage, while nothing lies over it. (*allow_screen_fallback*:
+    Windows' copy of the screen, which this is not: the window's own pixels are read either way.)"""
     del allow_screen_fallback
+    global _last_frame
+    _last_frame = None
     c = _conn()
     with c.use():
         attrs = c.attributes(hwnd) if hwnd else None
@@ -485,6 +572,14 @@ def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: b
             raise CaptureError(Message("viewer.gone"))
         if attrs.map_state != xlib.IS_VIEWABLE:
             raise CaptureError(Message("viewer.no_area"))
+    if client_only:
+        drawn = _streamed(c, hwnd)
+        if drawn is not None:
+            return drawn
+    with c.use():
+        attrs = c.attributes(hwnd)
+        if attrs is None:
+            raise CaptureError(Message("viewer.gone"))
         target = hwnd if client_only else _top(c, hwnd)
         geometry = c.geometry(target) if target else None
         if geometry is None:

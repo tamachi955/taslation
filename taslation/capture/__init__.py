@@ -11,12 +11,12 @@ and the panes, its hot keys) and `turnkeys` (the low-level keyboard and mouse ho
 is secured, then passed on). They are `desktop`, `stream`, `layer` and `keys` on Windows.
 
 On X11 (stage 2 of the port, docs/DEVELOPMENT.md "Other operating systems: where the port stands") the same four come
-from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop` is
-`capture.x11.desktop` there, and the names it gives (its `PROVIDES`) are its own here. Until a service comes, a name
-of it here is Windows' own, which on another system imports but reaches nothing of the screen (its tests skip there,
-each with its reason). Code that is the same on every system - the viewers' ranking by title, a browser's tab title,
-a black or a blank frame, the counting of the frames that came, a turn key's kind - still lives in Windows' modules
-and is imported from there by the other systems' modules."""
+from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop` and `stream` are
+`capture.x11.desktop` and `capture.x11.stream` there, and the names they give (their `PROVIDES`) are their own here.
+Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
+screen (its tests skip there, each with its reason). Code that is the same on every system - the viewers' ranking by
+title, a browser's tab title, a black or a blank frame, the counting of the frames that came, a turn key's kind -
+still lives in Windows' modules and is imported from there by the other systems' modules."""
 
 from importlib import import_module
 from types import ModuleType
@@ -111,9 +111,11 @@ SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".
 
 if _x11.ON_X11:
     from .x11 import desktop as _desktop
+    from .x11 import stream as _stream
 
-    SERVICES["desktop"] = ".x11.desktop"
+    SERVICES.update(desktop=".x11.desktop", stream=".x11.stream")
     globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
+    globals().update({name: getattr(_stream, own) for name, own in _stream.PROVIDES.items()})
 
 
 def __getattr__(name: str) -> ModuleType:

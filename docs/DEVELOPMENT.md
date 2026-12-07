@@ -2180,15 +2180,18 @@ callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask 
   `Turn` (the last two the same on every system).
 
 On X11 these come from `capture.x11`, one service at a time and each only once it works on the runner's X server,
-through ctypes on the X libraries (libX11, libXext, libXcomposite, libXfixes, libXtst, libXrandr, libXRes: MIT/X11
-licensed, on every X11 desktop) rather than python-xlib: python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does
-not cover, and it decodes a window's pixels in Python, where ctypes hands XGetImage's buffer to NumPy as it is; the
-Windows side reaches user32 the same way, and no package is added. The desktop's questions share one connection,
-used under its lock by whichever thread asks (no `XInitThreads` after Tk's: one connection per thread would be one
-more for every short-lived worker); the services that wait for the server's events (the layer, the keys) will have
-their own. An error handler of the module's own (`capture.x11.xlib`) notes an X error of its connections - each call
-tells by its own result whether it worked, and the desktop raises a `CaptureError` where Windows' does - instead of
-Xlib's default, which ends the process; another display's error (Tk's) goes on to the handler that was there before.
+through ctypes on the X libraries (libX11, libXext, libXcomposite, libXdamage, libXfixes, libXtst, libXrandr,
+libXRes: MIT/X11 licensed, on every X11 desktop) rather than python-xlib: python-xlib is LGPL-2.1, which
+THIRD_PARTY.md's rule does not cover, and it decodes a window's pixels in Python, where ctypes hands XGetImage's
+buffer to NumPy as it is; the Windows side reaches user32 the same way, and no package is added. The desktop's
+questions share one connection, used by whichever thread asks (one connection per thread would be one more for every
+short-lived worker); the services that wait for the server's events (the stream, the layer, the keys) have their own.
+Every call on these connections is made under one lock (`xlib.X_LOCK`): `XInitThreads` cannot be called after Tk has
+opened its display, and without it Xlib keeps some state for all displays unguarded. An error handler of the
+module's own (`capture.x11.xlib`) notes an X error of its connections - each call tells by its own result whether it
+worked, and the desktop raises a `CaptureError` where Windows' does - instead of Xlib's default, which ends the
+process; another display's error (Tk's) goes on to the handler that was there before, so a connection is closed only
+after its last errors are in.
 The techniques are those the port probe proved: the viewer found by
 `_NET_CLIENT_LIST_STACKING` and `_NET_ACTIVE_WINDOW`; its pixels by `XCompositeNameWindowPixmap` (its own, under
 TASlation's layer) and `XGetImage`; the layer an ARGB (32-bit TrueColor) override-redirect window drawn from the
@@ -2227,5 +2230,24 @@ have to name Tk's windows by their client window on X11: the layer's step. The p
 the windows is the root's children, where a window with no input region (a compositing manager's overlay, the layer)
 lies over nothing, as Windows' click-through windows. tests/test_x11_desktop.py reads a stand-in viewer, a Tk window
 in a process of its own, on the runner's Xvfb, and tests/test_capture.py's windows tests run there too. A Linux
-installer will need the X libraries the desktop loads (Debian's and Ubuntu's packages libx11-6, libxcomposite1,
-libxrandr2, libxres1, libxext6; libxfixes3 and libxtst6 for the layer and the keys): Tk brings libX11 alone.
+installer will need the X libraries the window's part loads (Debian's and Ubuntu's packages libx11-6,
+libxcomposite1, libxdamage1, libxrandr2, libxres1, libxext6; libxfixes3 and libxtst6 for the layer and the keys): Tk
+brings libX11 alone.
+
+**The stream on X11** (`capture.x11.stream`). The viewer's frames come as on Windows, through Windows' module's
+classes and its way of keeping them (`wgc.Frame`, `wgc.Held`, `crop_box`, the session's count, changes, arrivals and
+listeners): a session's thread has a connection of its own, keeps the viewer redirected and follows its Damage
+(ReportNonEmpty: one event until the damage is subtracted, which is done just before each frame is taken, so that no
+draw is missed), and takes its whole pixmap by XGetImage, at most one frame in `update_ms` - the last draw of a burst
+taken too -, under the X lock; the image is made the frame after the lock is let go (a copy, or the frame before's
+for the very same bytes, the fourth byte of a 24-bit window's pixels made 255 first so that a picture drawn again is
+the same bytes). A window draws each time a frame comes here, whether or not its picture changed, as Windows' frames
+come with each present, so `Frame.same` and the change listeners mean what they mean there. What differs: a new
+update interval is taken up by the running session (no new session), and a frame of another size than the window's
+has the running session take one at once (`restart`) rather than a session started over. The desktop's
+`capture_window` of a window's own area is the newest frame cut to it (`captured_frame`, `frame_image` and
+`fresh_frame` as Windows' have them); with its frame, or where there is no frame (no Composite or Damage on the
+server), it is the window's pixmap or XGetImage as before. XGetImage copies the pixels through the X connection, some
+8 MB for a window of 1920 x 1080; MIT-SHM would spare that copy and is left for the measuring on a real desktop.
+tests/test_x11_stream.py follows the stand-in viewer's frames as it draws, changes, draws the same picture again,
+grows and goes.

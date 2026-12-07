@@ -720,11 +720,11 @@ class FakeOver:
 
 
 def test_the_start_listens_for_dialogs_and_the_window_minimised_and_makes_no_icon(monkeypatch):
-    from taslation.capture import wgc
+    from taslation.capture import stream
 
     over, binds = FakeOver(), []
     monkeypatch.setattr(ui.window.SeeThrough, "start", classmethod(lambda cls: over))
-    monkeypatch.setattr(wgc, "set_update_ms", lambda ms: None)
+    monkeypatch.setattr(stream, "set_update_ms", lambda ms: None)
     app = SimpleNamespace(settings=Settings(), _see_hidden=True, after=lambda ms, f: "job",
                           bind_class=lambda *a, **k: binds.append(a[:2]))
     assert ui.start(app) is True
