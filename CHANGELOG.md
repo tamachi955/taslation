@@ -3,6 +3,17 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.3 - 2026-12-08
+
+- The page is read a little sooner on an NVIDIA GPU: finding the text areas takes about 55 ms a page instead of
+  about 63 (GTX 1660 Ti), with the same areas found. On the processor it takes about 3 % less time.
+- The layout model loads whether or not the `kernels` package that transformers 5.25 and newer list is installed.
+  Without that package the load failed with those versions, and only the simpler detectors ran for the session.
+- Thai text lettered with Windows' own fonts is in the bold Leelawadee UI, as intended; it was in the regular face
+  because the font list had a wrong file name.
+- `install.cmd` gives the sizes of the experimental AMD GPU build as measured: about 2.1 GB to download at the
+  most (it said 2.5 GB), and about 4.2 to 5.2 GB on disk depending on the GPU.
+
 ## 2.5.2 - 2026-12-07
 
 - Russian: a speech bubble is «облачко» everywhere in the window, the notice and the README (it was «пузырь» in
