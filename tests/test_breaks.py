@@ -300,10 +300,15 @@ def _bare(text: str, ok: set[int]) -> set[int]:
 @pytest.mark.skipif(not breaks.native_available(), reason="no break iterator of Windows' own here")
 def test_thai_lines_break_between_words_in_a_bubble_and_a_rectangle():
     spec, font = _thai_font(18)
+    # The narrowest line still takes the widest of the sentences' words whole (a word wider than its line is cut
+    # between its clusters, which is no break between words): 60 px with Leelawadee UI's regular face (its widest word
+    # 57 px), wider with its bold one (64 px), which the lettering takes where it is there.
+    words = {word.replace("·", "") for marked in THAI for word in re.split(r"[| ]", marked)}
+    narrowest = max(60, int(np.ceil(max(font.getlength(word) for word in words))) + 2)
     for marked in THAI:
         text, ok = _thai(marked)
         good = _bare(text, ok)
-        for width in (60, 90, 140):
+        for width in (narrowest, 90, 140):
             lines = wrap_lines(text, font, width, "thai")
             assert "".join(lines).replace(" ", "") == text.replace(" ", "")
             assert _line_cuts(lines) <= good, lines
