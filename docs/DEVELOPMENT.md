@@ -2180,8 +2180,8 @@ callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask 
   `Turn` (the last two the same on every system).
 
 On X11 these come from `capture.x11`, one service at a time and each only once it works on the runner's X server,
-through ctypes on the X libraries (libX11, libXext, libXcomposite, libXdamage, libXfixes, libXtst, libXrandr,
-libXRes: MIT/X11 licensed, on every X11 desktop) rather than python-xlib: python-xlib is LGPL-2.1, which
+through ctypes on the X libraries (libX11, libXext, libXcomposite, libXdamage, libXrandr, libXRes: MIT/X11
+licensed, on every X11 desktop) rather than python-xlib: python-xlib is LGPL-2.1, which
 THIRD_PARTY.md's rule does not cover, and it decodes a window's pixels in Python, where ctypes hands XGetImage's
 buffer to NumPy as it is; the Windows side reaches user32 the same way, and no package is added. The desktop's
 questions share one connection, used by whichever thread asks (one connection per thread would be one more for every
@@ -2195,8 +2195,8 @@ after its last errors are in.
 The techniques are those the port probe proved: the viewer found by
 `_NET_CLIENT_LIST_STACKING` and `_NET_ACTIVE_WINDOW`; its pixels by `XCompositeNameWindowPixmap` (its own, under
 TASlation's layer) and `XGetImage`; the layer an ARGB (32-bit TrueColor) override-redirect window drawn from the
-rendered page and the panes, its input shape (`XFixesSetWindowShapeRegion`, ShapeInput) the panes' boxes alone, so
-that every other click goes through; a turn key taken by a passive `XGrabKey` on the viewer's window and given on
+rendered page and the panes, its input region (Shape 1.1's `XShapeCombineRectangles`, ShapeInput) the panes' boxes
+alone, so that every other click goes through; a turn key taken by a passive `XGrabKey` on the viewer's window and given on
 with `XAllowEvents(ReplayKeyboard)` once the page is secured - the very key, nothing synthesised - and the wheel by
 `XGrabButton` the same way. A Wayland session (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY` without `DISPLAY`) is said
 to need an X11 session in the window's language, with no half-working mode; a viewer under XWayland is stage 4's.
@@ -2231,8 +2231,7 @@ the windows is the root's children, where a window with no input region (a compo
 lies over nothing, as Windows' click-through windows. tests/test_x11_desktop.py reads a stand-in viewer, a Tk window
 in a process of its own, on the runner's Xvfb, and tests/test_capture.py's windows tests run there too. A Linux
 installer will need the X libraries the window's part loads (Debian's and Ubuntu's packages libx11-6,
-libxcomposite1, libxdamage1, libxrandr2, libxres1, libxext6; libxfixes3 and libxtst6 for the layer and the keys): Tk
-brings libX11 alone.
+libxcomposite1, libxdamage1, libxrandr2, libxres1, libxext6): Tk brings libX11 alone.
 
 **The stream on X11** (`capture.x11.stream`). The viewer's frames come as on Windows, through Windows' module's
 classes and its way of keeping them (`wgc.Frame`, `wgc.Held`, `crop_box`, the session's count, changes, arrivals and
@@ -2251,3 +2250,16 @@ server), it is the window's pixmap or XGetImage as before. XGetImage copies the 
 8 MB for a window of 1920 x 1080; MIT-SHM would spare that copy and is left for the measuring on a real desktop.
 tests/test_x11_stream.py follows the stand-in viewer's frames as it draws, changes, draws the same picture again,
 grows and goes.
+
+**The layer's window on X11** (`capture.x11.overlay`, the first piece of the layer there). What Windows' layered
+windows are to `capture.seethrough`: an override-redirect window of depth 32 (the screen's ARGB visual, a colormap of
+its own) that the compositing manager blends by its premultiplied alpha, so the layer's BGRA pictures go to it as they
+are (a copy in A, R, G, B order for a big-endian server alone). A picture is put once into a pixmap that the server
+keeps as the window's background, so an exposure is painted again by the server with nothing kept in the process; the
+window is click-through by an empty input region (Shape 1.1, from libXext: XFixes is not needed for it), and only the
+boxes it is told to take (the panes' plates, editing) take the pointer. The window manager never frames, lists or
+focuses it; it lies over the windows it was raised over. Without a compositing manager a window of depth 32 shows
+black where it is clear, which the overlay tells (`composited`) and the layer will act on. tests/test_x11_overlay.py
+lays it over the stand-in viewer and reads the screen: the clear band shows the viewer, the opaque one itself, the
+half-clear one blended; and it asks the server where a press would go (`XTranslateCoordinates` honours input
+regions), sending none.

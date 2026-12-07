@@ -85,10 +85,10 @@ jobs:
           # Xvfb: an X server of the job's own that no person sees; xauth and the X tools for the log; openbox: an
           # EWMH window manager (_NET_ACTIVE_WINDOW, _NET_CLIENT_LIST_STACKING, the work area); picom: a compositing
           # manager (without one an ARGB window's clear pixels show black); the X libraries the window's part loads
-          # (taslation/capture/x11/xlib.py: Composite, Damage, RandR, X-Resource, Shape; XFixes and XTEST for the
-          # layer and the keys), which a desktop has and a runner may not
+          # (taslation/capture/x11/xlib.py: Composite, Damage, RandR, X-Resource, Shape - the layer's input region),
+          # which a desktop has and a runner may not
           sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils x11-xserver-utils openbox picom \
-            libx11-6 libxcomposite1 libxdamage1 libxrandr2 libxres1 libxext6 libxfixes3 libxtst6
+            libx11-6 libxcomposite1 libxdamage1 libxrandr2 libxres1 libxext6
 
       - name: Start the X server, the window manager and the compositing manager
         if: matrix.display == 'x11'

@@ -1,7 +1,7 @@
 """ctypes bindings to the X libraries the window part uses on X11, and one connection to the X server.
 
-The libraries are libX11 and its extensions' (libXcomposite, libXdamage, libXrandr, libXRes, libXext; libXfixes and
-libXtst for the layer and the keys later): MIT/X11 licensed and on every X11 desktop, reached through ctypes as
+The libraries are libX11 and its extensions' (libXcomposite, libXdamage, libXrandr, libXRes, libXext - Shape, whose
+input regions make the layer click-through): MIT/X11 licensed and on every X11 desktop, reached through ctypes as
 Windows' user32 is (python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does not cover, and decodes a window's pixels
 in Python where ctypes hands XGetImage's buffer to NumPy as it is). Each is loaded when first asked for (`library`),
 so that importing this module costs nothing and a computer without them - Windows, a Linux server with no X - imports
@@ -25,7 +25,7 @@ import ctypes.util
 import os
 import threading
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 import numpy as np
 
@@ -51,6 +51,12 @@ SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # ... and its chi
 DAMAGE_REPORT_NON_EMPTY = 3  # XDamageReportNonEmpty: one event when a window's damage stops being empty
 DAMAGE_NOTIFY = 0  # the Damage extension's event, after its event base
 MAX_PROPERTY_LONGS = 1 << 16  # a property read up to this many 32-bit units (a title of 256 KiB)
+TRUE_COLOR = 4  # a visual's class
+ALLOC_NONE = 0  # a colormap of a TrueColor visual: nothing to allocate
+# XSetWindowAttributes' fields a window is made with (CW...)
+CW_BACK_PIXEL, CW_BORDER_PIXEL, CW_OVERRIDE_REDIRECT, CW_COLORMAP = 1 << 1, 1 << 3, 1 << 9, 1 << 13
+SHAPE_SET, UNSORTED = 0, 0  # XShapeCombineRectangles: the region replaced by the rectangles, in no order
+PROP_MODE_REPLACE = 0
 
 # the libraries by the name ctypes.util.find_library knows them, with the file names tried first (find_library may
 # run ldconfig, a program)
@@ -60,7 +66,7 @@ SONAMES = {"X11": ("libX11.so.6",), "Xcomposite": ("libXcomposite.so.1",), "Xran
 EXTENSION_QUERIES = {"Xcomposite": "XCompositeQueryExtension", "Xrandr": "XRRQueryExtension",
                      "XRes": "XResQueryExtension", "Xext": "XShapeQueryExtension", "Xdamage": "XDamageQueryExtension"}
 # ... and the one that tells the server which version the client speaks, with that version (a server answers a
-# Damage request only after it; for the others the server's version is what is read: `Connection.version`)
+# Damage request only after it; for the others the server's version is what is read: `Connection.versions`)
 VERSION_QUERIES = {"Xcomposite": ("XCompositeQueryVersion", 0, 4), "Xrandr": ("XRRQueryVersion", 1, 5),
                    "XRes": ("XResQueryVersion", 1, 2), "Xext": ("XShapeQueryVersion", 1, 1),
                    "Xdamage": ("XDamageQueryVersion", 1, 1)}
@@ -140,6 +146,22 @@ class XClientMessageEvent(ctypes.Structure):
                 ("data", ctypes.c_long * 5)]
 
 
+class XVisualInfo(ctypes.Structure):
+    _fields_ = [("visual", ctypes.c_void_p), ("visualid", ctypes.c_ulong), ("screen", ctypes.c_int),
+                ("depth", ctypes.c_int), ("class_", ctypes.c_int), ("red_mask", ctypes.c_ulong),
+                ("green_mask", ctypes.c_ulong), ("blue_mask", ctypes.c_ulong), ("colormap_size", ctypes.c_int),
+                ("bits_per_rgb", ctypes.c_int)]
+
+
+class XSetWindowAttributes(ctypes.Structure):
+    _fields_ = [("background_pixmap", Pixmap), ("background_pixel", ctypes.c_ulong), ("border_pixmap", Pixmap),
+                ("border_pixel", ctypes.c_ulong), ("bit_gravity", ctypes.c_int), ("win_gravity", ctypes.c_int),
+                ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+                ("backing_pixel", ctypes.c_ulong), ("save_under", Bool), ("event_mask", ctypes.c_long),
+                ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", Bool), ("colormap", ctypes.c_ulong),
+                ("cursor", ctypes.c_ulong)]
+
+
 class XAnyEvent(ctypes.Structure):
     _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
                 ("display", ctypes.c_void_p), ("window", Window)]
@@ -190,6 +212,26 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
         "XNextEvent": ([_vp, _P(XEvent)], _c_int),
         "XSelectInput": ([_vp, Window, _c_long], _c_int),
         "XFlush": ([_vp], _c_int),
+        "XGetSelectionOwner": ([_vp, Atom], Window),
+        "XMatchVisualInfo": ([_vp, _c_int, _c_int, _c_int, _P(XVisualInfo)], Status),
+        "XCreateColormap": ([_vp, Window, _vp, _c_int], _c_ulong),
+        "XFreeColormap": ([_vp, _c_ulong], _c_int),
+        "XCreateWindow": ([_vp, Window, _c_int, _c_int, _c_uint, _c_uint, _c_uint, _c_int, _c_uint, _vp, _c_ulong,
+                           _P(XSetWindowAttributes)], Window),
+        "XDestroyWindow": ([_vp, Window], _c_int),
+        "XMapRaised": ([_vp, Window], _c_int),
+        "XUnmapWindow": ([_vp, Window], _c_int),
+        "XMoveResizeWindow": ([_vp, Window, _c_int, _c_int, _c_uint, _c_uint], _c_int),
+        "XMoveWindow": ([_vp, Window, _c_int, _c_int], _c_int),
+        "XCreatePixmap": ([_vp, Drawable, _c_uint, _c_uint, _c_uint], Pixmap),
+        "XCreateGC": ([_vp, Drawable, _c_ulong, _vp], _vp),
+        "XFreeGC": ([_vp, _vp], _c_int),
+        "XCreateImage": ([_vp, _vp, _c_uint, _c_int, _c_int, _vp, _c_uint, _c_uint, _c_int, _c_int], _P(XImage)),
+        "XPutImage": ([_vp, Drawable, _vp, _P(XImage), _c_int, _c_int, _c_int, _c_int, _c_uint, _c_uint], _c_int),
+        "XSetWindowBackgroundPixmap": ([_vp, Window, Pixmap], _c_int),
+        "XClearWindow": ([_vp, Window], _c_int),
+        "XChangeProperty": ([_vp, Window, Atom, Atom, _c_int, _c_int, _vp, _c_int], _c_int),
+        "XImageByteOrder": ([_vp], _c_int),
     },
     "Xcomposite": {
         "XCompositeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
@@ -216,6 +258,8 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
         "XShapeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
         "XShapeQueryVersion": ([_vp, _P(_c_int), _P(_c_int)], Status),
         "XShapeGetRectangles": ([_vp, Window, _c_int, _P(_c_int), _P(_c_int)], _P(XRectangle)),
+        "XShapeCombineRectangles": ([_vp, Window, _c_int, _c_int, _c_int, _P(XRectangle), _c_int, _c_int, _c_int],
+                                    None),
     },
     "Xdamage": {
         "XDamageQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
@@ -466,6 +510,55 @@ class Connection:
         if rects:
             self.x11.XFree(rects)
         return not self.errors() and count.value == 0
+
+    def set_input(self, window: int, boxes: Sequence[tuple[int, int, int, int]]) -> bool:
+        """*window*'s input region (Shape 1.1) made of *boxes* (left, top, right, bottom in the window; `rectangles`):
+        where it takes the pointer - with none, nowhere: every press, wheel and move goes to the window under it, and
+        the server's own hit test passes it by (`child_at`). Whether it was set (False without Shape 1.1)."""
+        shape = self.extension("Xext")
+        if (shape is None or not hasattr(shape, "XShapeCombineRectangles")
+                or self.versions.get("Xext", (0, 0)) < (1, 1)):
+            return False
+        rects = rectangles(boxes)
+        array = (XRectangle * max(1, len(rects)))(*(XRectangle(*r) for r in rects))
+        self.errors()  # (an earlier request's error is not this one's)
+        shape.XShapeCombineRectangles(self.dpy, window, SHAPE_INPUT, 0, 0, array, len(rects), SHAPE_SET, UNSORTED)
+        return not self.errors()
+
+    def child_at(self, x: int, y: int) -> int:
+        """The root's child that takes the pointer at (*x*, *y*) on the screen: the topmost mapped one whose input
+        region holds the point, as the server finds the window of a press (XTranslateCoordinates, which honours input
+        regions); 0 for none."""
+        rx, ry, child = ctypes.c_int(), ctypes.c_int(), Window()
+        if not self.x11.XTranslateCoordinates(self.dpy, self.root, self.root, x, y, ctypes.byref(rx), ctypes.byref(ry),
+                                              ctypes.byref(child)):
+            return 0
+        return int(child.value or 0)
+
+    def argb_visual(self) -> XVisualInfo | None:
+        """The screen's TrueColor visual of depth 32: a window of it has an alpha channel, which a compositing manager
+        blends it by (`compositing`); None where the server has none."""
+        info = XVisualInfo()
+        if not self.x11.XMatchVisualInfo(self.dpy, self.screen, 32, TRUE_COLOR, ctypes.byref(info)):
+            return None
+        return info
+
+    def compositing(self) -> bool:
+        """Whether a compositing manager runs on the screen (it owns the selection _NET_WM_CM_S<screen>, EWMH): only
+        then does a window of depth 32 show what lies under it where its alpha is below full - without one the server
+        shows its colour bytes as they are."""
+        return bool(self.x11.XGetSelectionOwner(self.dpy, self.atom(f"_NET_WM_CM_S{self.screen}")))
+
+    def set_prop(self, window: int, name: str, kind: int, value: bytes | Sequence[int]) -> None:
+        """The property *name* of *window* set to *value* of the type *kind* (an atom): bytes of format 8, or numbers
+        of format 32 (each a C long, Xlib's rule for that format)."""
+        if isinstance(value, bytes):
+            data: Any = ctypes.create_string_buffer(value, max(1, len(value)))
+            fmt, count = 8, len(value)
+        else:
+            data = (ctypes.c_ulong * max(1, len(value)))(*value)
+            fmt, count = 32, len(value)
+        self.x11.XChangeProperty(self.dpy, window, self.atom(name), kind, fmt, PROP_MODE_REPLACE, data, count)
 
     def send_to_root(self, window: int, message: str, data: tuple[int, ...]) -> bool:
         """The client message *message* about *window* with up to five numbers *data*, sent to the root window as
@@ -719,6 +812,33 @@ def free_image(image: Any) -> None:
     x11 = library("X11")
     if x11 is not None and image:
         x11.XDestroyImage(image)
+
+
+def in_server_order(bgra: np.ndarray, masks: tuple[int, int, int], byte_order: int) -> np.ndarray:
+    """A BGRA picture (height, width, 4) with its bytes laid out as a 32-bit pixel of the visual of *masks* lies in
+    memory for a server of *byte_order* (`channel_bytes`; the alpha in the byte that is none of the three): the picture
+    itself, contiguous, where it is in that order already - a server on a little-endian computer -, else a copy (A, R,
+    G, B on a big-endian one)."""
+    r, g, b = channel_bytes(masks, byte_order)
+    alpha = 6 - r - g - b
+    if (b, g, r, alpha) == (0, 1, 2, 3):
+        return np.ascontiguousarray(bgra)
+    out = np.empty_like(bgra)
+    for source, at in enumerate((b, g, r, alpha)):
+        out[:, :, at] = bgra[:, :, source]
+    return out
+
+
+def rectangles(boxes: Sequence[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
+    """Boxes (left, top, right, bottom) as the X protocol's rectangles (x, y, width, height), held to its 16-bit
+    numbers (a box beyond them cut at their end); an empty box dropped."""
+    found = []
+    for left, top, right, bottom in boxes:
+        left, top = max(-32768, min(32767, int(left))), max(-32768, min(32767, int(top)))
+        width, height = min(65535, int(right) - left), min(65535, int(bottom) - top)
+        if width > 0 and height > 0:
+            found.append((left, top, width, height))
+    return found
 
 
 _shared: Connection | None = None
