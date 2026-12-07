@@ -40,15 +40,13 @@ from .. import seethrough as _windows
 from ..seethrough import (  # noqa: F401 (the names of the `layer` service that are the same on X11)
     IS_WINDOWS,
     PANES,
+    REPORT_FPS_S,
     START_S,
     WATCHED,
     PaneWatch,
     describe_cover,
     double_click,
-    no_peek,
     own_menu,
-    shell_at,
-    window_facts,
 )
 from ..windows import CaptureError
 from . import desktop, stream, xlib
@@ -56,6 +54,12 @@ from .overlay import Overlay
 
 TITLE, PANE_TITLE = "TASlation see-through", "TASlation pane"  # (as Windows' windows are titled)
 FIRST_BUTTON = 1  # the pointer's primary button (the pointer's mapping makes it the left one, or the right one)
+# TASlation's own window, never on the screen (`ui.seethrough.hidden`), is an override-redirect window here: a window
+# manager keeps the windows it handles at least partly on a monitor, where one at alpha 0 would take the clicks it
+# lies under, and it frames, lists and focuses them; an override-redirect window it leaves alone, wherever it is put
+# (`ui.seethrough.quiet_start`). It has no taskbar button then: the left pane and the menu's key are the way to the
+# program (Windows' window: `capture.seethrough.UNMANAGED_ROOT`)
+UNMANAGED_ROOT = True
 
 _start_failure = ""
 
@@ -109,6 +113,25 @@ def viewer_in_front(viewer: int) -> bool:
         return False
     front = desktop.foreground_window()
     return bool(front) and desktop.foreground_owner(front, viewer) == "viewer"
+
+
+def window_facts(hwnd: int) -> dict[str, Any] | None:
+    """How the top-level window *hwnd* is on the screen, read only (`desktop.window_facts`: Windows' keys)."""
+    return desktop.window_facts(hwnd)
+
+
+def shell_at(point: tuple[int, int] | None) -> bool:
+    """Whether a press at *point* was one on TASlation's taskbar button: never here - its own window has none on X11
+    (UNMANAGED_ROOT)."""
+    del point
+    return False
+
+
+def no_peek(hwnd: int) -> bool:
+    """Windows leaves the window out of its taskbar's peek; X11 has no such peek (and the window no button). False:
+    nothing was set."""
+    del hwnd
+    return False
 
 
 def viewer_dpi(viewer: int) -> int:

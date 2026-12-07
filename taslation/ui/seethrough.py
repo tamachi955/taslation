@@ -4,7 +4,7 @@ every click and key itself in Reader mode (the left pane's switch); while editin
 the default) the page takes the mouse - every press, move and release over the viewer's client area is TASlation's,
 where no window lies over it - and the viewer the keys alone.
 
-* `start` makes the see-through window at the window's start (Windows; and asks the capture for frames up to every
+* `start` makes the see-through window at the window's start (Windows, X11; and asks the capture for frames up to every
   `wgc.FAST_UPDATE_MS`); where it cannot be made the program says so and ends (`could_not_start`); `close` ends it.
   `tick` (every TICK_MS) tells it which viewer to lie over and hands it the page's patches when they changed
   (`present`; `_redisplay` asks for that too). The mode's keys are the keys of the actions on the page
@@ -82,7 +82,12 @@ where no window lies over it - and the viewer the keys alone.
   given it, `HiddenWindowMixin.wm_title`, the program's icon; in Alt+Tab as an application is; left out of the
   taskbar's peek, `capture.seethrough.no_peek`) is the way to the program while the panes are hidden, and its Close
   (the button's menu, its thumbnail's X, Alt+F4) quits as the left pane's Quit does (``WM_DELETE_WINDOW``,
-  `App._on_close`). Never minimised, maximised or full screen. Its first showing is a quiet one (`quiet_start`'s decoy)
+  `App._on_close`). On X11 it is an override-redirect window instead (`_unmanaged`, `capture.x11.layer.
+  UNMANAGED_ROOT`: a window manager keeps its own windows partly on a monitor): off every monitor as it is put, at
+  alpha 0, never activated, with no frame and no taskbar button - the left pane and the key of Open the menu are the
+  way to the program there -, its dialogs handled by the window manager as ever; the desktop service names Tk's
+  windows by their program's window there, not the frame around it (`top_handle`). Never minimised, maximised or full
+  screen. Its first showing is a quiet one (`quiet_start`'s decoy)
   and takes no foreground. `keep_hidden` puts each of those back should anything have changed it (counted; a
   minimised one at once, `_unmapped`, without activating it). Whenever the window is in front (`front_tick`): a
   dialog of its own on show comes to the front instead; else, the reader having clicked the button (the pointer on
@@ -210,6 +215,8 @@ def quiet_start(app: Any) -> None:
     app._quiet_ended = False
     app._see_hidden = False
     if not window.IS_WINDOWS:
+        if window.UNMANAGED_ROOT:  # (X11: hidden as an override-redirect window - no window manager places, frames or
+            _unmanaged(app)  # activates it -, so no decoy: see `_unmanaged`)
         return
     app._see_hidden = True
     try:
@@ -219,6 +226,27 @@ def quiet_start(app: Any) -> None:
         app._quiet_decoy = (decoy, box)
     except tk.TclError:  # (no decoy: the window takes the foreground at its start as ever)
         pass
+    try:
+        app.wm_title(BUTTON_TITLE)
+    except (tk.TclError, AttributeError):
+        pass
+
+
+def _unmanaged(app: Any) -> None:
+    """(`quiet_start` where the layer keeps TASlation's own window out of the window manager's hands: X11,
+    `capture.x11.layer.UNMANAGED_ROOT`) The window made one that is never on the screen as there: override-redirect
+    before Tk first shows it - a window manager keeps the windows it handles at least partly on a monitor, and gives
+    them its frame and the keys; one it does not handle goes where it is put, off every monitor (`root_geometry`), and
+    is never activated, so it takes no foreground at its start and needs no decoy -, at alpha 0 (`App._apply_alpha`:
+    a compositing manager's opacity), titled BUTTON_TITLE. Its dialogs stay Tk transients of it, which the window
+    manager handles as ever. It has no taskbar button: the left pane, and the key of Open the menu, are the way to the
+    program. Where Tk refuses, the window is left as Tk has it, on the screen (a window manager's window at alpha 0
+    off its monitors could not be had)."""
+    try:
+        app.wm_overrideredirect(True)
+    except (tk.TclError, AttributeError):
+        return
+    app._see_hidden = True
     try:
         app.wm_title(BUTTON_TITLE)
     except (tk.TclError, AttributeError):
@@ -332,9 +360,9 @@ def keep_hidden(app: Any) -> None:
     """The hidden window as it is to be, every HIDE_EVERY ticks and at once when it was minimised (`_unmapped`): in
     its normal state (never minimised nor maximised: Tk keeps a transient of a minimised window hidden; Tk's ``wm
     state normal`` neither raises nor activates it), alpha 0, an application's window (no tool window: its taskbar
-    button), on no monitor - each put back where anything changed it, and counted (``_see_hidden_fixes``) -, and left
-    out of the taskbar's peek once its handle is known (`capture.seethrough.no_peek`). Its handle is kept for the
-    tools (``_see_root_hwnd``)."""
+    button; on Windows - X11's window has no button, `_unmanaged`), on no monitor - each put back where anything
+    changed it, and counted (``_see_hidden_fixes``) -, and left out of the taskbar's peek once its handle is known
+    (`capture.seethrough.no_peek`). Its handle is kept for the tools (``_see_root_hwnd``)."""
     if not hidden(app):
         return
     fixes = app.__dict__.setdefault("_see_hidden_fixes", {})
@@ -348,8 +376,8 @@ def keep_hidden(app: Any) -> None:
         if float(app.tk.call("wm", "attributes", app._w, "-alpha")) != 0.0:
             app.tk.call("wm", "attributes", app._w, "-alpha", 0.0)
             fixes["alpha"] = fixes.get("alpha", 0) + 1
-        if int(app.tk.call("wm", "attributes", app._w, "-toolwindow")):
-            app.tk.call("wm", "attributes", app._w, "-toolwindow", 0)
+        if not window.UNMANAGED_ROOT and int(app.tk.call("wm", "attributes", app._w, "-toolwindow")):
+            app.tk.call("wm", "attributes", app._w, "-toolwindow", 0)  # (Windows' alone: X11's window has no button)
             fixes["tool"] = fixes.get("tool", 0) + 1
     except (tk.TclError, ValueError):
         return
@@ -543,6 +571,19 @@ def did(app: Any, what: str) -> None:
     del acts[:-ACTS_KEPT]
 
 
+def top_handle(widget: Any) -> int:
+    """The handle the desktop service names the top-level window of the Tk top-level *widget* by - the window in front
+    (`capture.foreground_window`), a note of it (`capture.fronted`'s *root*) -: on Windows Tk's ``wm frame`` (the
+    wrapper, Windows' top-level window); elsewhere the program's window the desktop service finds for its window
+    (X11: the wrapper, which carries WM_STATE, where ``wm frame`` names the frame a window manager put around it).
+    Tk's errors as Tk raises them."""
+    if window.IS_WINDOWS:
+        return int(widget.wm_frame(), 16)
+    from ..capture import fronted
+
+    return int(fronted(int(widget.winfo_id())).root or 0)
+
+
 def _name_of(widget: Any) -> str:
     """A window of TASlation's as `did` names it: its own name for the log (``_see_name``: the place entry, which is
     a plain top-level) or its class's."""
@@ -665,7 +706,7 @@ def closing(app: Any, dialog: Any) -> bool:
     from ..capture import foreground_window, give_foreground, window_exists
 
     try:
-        frame = int(dialog.wm_frame(), 16)
+        frame = top_handle(dialog)
     except (tk.TclError, ValueError, AttributeError, TypeError):
         frame = 0
     if any(d is not dialog for d in _shown_dialogs(app)):
@@ -695,7 +736,7 @@ def _remember_kind(app: Any, widget: Any) -> None:
     log of the foreground (`front_kind`): it may be gone by the time the log names it. A plain top-level (no frame: a
     tip, a list's popup) is no dialog and is not kept, unless it has a name of its own (the place entry)."""
     try:
-        frame = int(widget.wm_frame(), 16)
+        frame = top_handle(widget)
         if widget.wm_overrideredirect() and not getattr(widget, "_see_name", ""):
             return
     except (tk.TclError, ValueError, AttributeError, TypeError):
@@ -721,7 +762,7 @@ def _live_kind(app: Any, frame: int) -> str:
             continue
         try:
             todo.extend(widget.winfo_children())
-            if int(widget.wm_frame(), 16) == frame:
+            if top_handle(widget) == frame:
                 _remember_kind(app, widget)
                 return str((getattr(app, "_see_kinds", {}) or {}).get(frame, ""))
         except (tk.TclError, ValueError):
@@ -885,9 +926,13 @@ COULD_NOT_START ="TASlation could not lay its lettering over the viewer's window
 
 
 def could_not_start(app: Any) -> None:
-    """The see-through window could not be made (no Windows, or Windows refused it): the reader is told, in a box of
+    """The see-through window could not be made (neither Windows nor X11, or the system refused it - on X11 no
+    compositing manager, say: the log says why, `capture.x11.layer.start_failure`): the reader is told, in a box of
     TASlation's own, and the program ends once it is answered (`App.quit_before_start`, `run_app`)."""
-    log.error("see-through mode: the see-through window could not be made; TASlation ends")
+    why = getattr(window, "start_failure", None)
+    why = why() if callable(why) else ""
+    log.error("see-through mode: the see-through window could not be made%s; TASlation ends",
+              f" ({why})" if why else "")
     app.quit_before_start = True
     try:
         from .dialogs import caches as boxes
@@ -940,25 +985,25 @@ class HiddenWindowMixin:
 
     def _apply_alpha(self) -> None:
         """The window unseen (alpha 0) while it is off the screen, before it is first shown (an alpha set later makes
-        a browser behind it flicker)."""
-        if window.IS_WINDOWS and hidden(self):
+        a browser behind it flicker). On X11 the compositing manager's opacity (`_NET_WM_WINDOW_OPACITY`)."""
+        if (window.IS_WINDOWS or window.UNMANAGED_ROOT) and hidden(self):
             try:
                 self.attributes("-alpha", 0.0)  # type: ignore[attr-defined]
             except tk.TclError:
                 pass
 
     def _own_hwnd(self) -> int | None:
-        """The window's own top-level handle (None off Windows)."""
+        """The window's own top-level handle (`top_handle`'s; None where the layer has none of its own windows)."""
         if not window.IS_WINDOWS:
-            return None
+            return (top_handle(self) or None) if window.UNMANAGED_ROOT else None
         import ctypes
 
         return int(ctypes.windll.user32.GetAncestor(self.winfo_id(), 2))  # type: ignore[attr-defined] - GA_ROOT
 
 
 def start(app: Any) -> bool:
-    """The see-through window made (Windows only); whether it runs - where it does not, the program ends
-    (`could_not_start`)."""
+    """The see-through window made (Windows; X11: the `layer` service's); whether it runs - where it does not, the
+    program ends (`could_not_start`)."""
     app._see_through = None
     app._see_memo = []
     app._see_bars_since = None

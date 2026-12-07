@@ -384,20 +384,25 @@ def no_real_window_reordered(monkeypatch):
 def no_real_button_read(monkeypatch):
     """No test reads the mouse's real button (`capture.seethrough.button_down`: a press of the person's own on this
     machine while the tests run would hold the follow and the side panes as a page dragged in the viewer does); the
-    tests that want a press held patch their own in."""
+    tests that want a press held patch their own in. (The `layer` service's too: X11's on Linux.)"""
+    from taslation.capture import layer
     from taslation.capture import seethrough as overlay
 
-    monkeypatch.setattr(overlay, "button_down", lambda: False)
+    for module in {overlay, layer}:
+        monkeypatch.setattr(module, "button_down", lambda: False)
 
 
 @pytest.fixture(autouse=True)
 def no_real_hot_key(monkeypatch):
     """No test takes the Insert key of this machine (`capture.seethrough.SeeThrough._key_tick` holds it only while
     the viewer is in front: `viewer_in_front`, here never - a window of the tests' that happened to be in front would
-    have Insert taken from the person's own programs while the tests run); the tests of the key patch their own."""
+    have Insert taken from the person's own programs while the tests run); the tests of the key patch their own. (The
+    `layer` service's too: X11's on Linux.)"""
+    from taslation.capture import layer
     from taslation.capture import seethrough as overlay
 
-    monkeypatch.setattr(overlay, "viewer_in_front", lambda viewer: False)
+    for module in {overlay, layer}:
+        monkeypatch.setattr(module, "viewer_in_front", lambda viewer: False)
 
 
 @pytest.fixture(autouse=True)

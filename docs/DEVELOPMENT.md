@@ -2280,8 +2280,24 @@ finds one of the see-through windows under the viewer raises them again; a windo
 patches and the panes it meets, as on Windows. Not on X11 yet, each its own step: editing on the page (the
 lettering's window stays click-through), the keys of the actions on the page, the viewer brought to the front at a
 press on a pane, sizing by the window manager's frame (the panes hide at any change of the viewer's place or size,
-as there), the viewer's DPI (96), and the `layer` service itself, which the seam switches with Tk's own side of the
-window. Without a compositing manager nothing is made (`start_failure` says why). tests/test_x11_layer.py shows a
-page's patch over the stand-in viewer where it shows that page, leaves it out under a window over the viewer and when
-the viewer shows another page, lays the panes beside it taking the pointer on their plates alone, and keeps the
-windows over the viewer after it was brought to the front.
+as there) and the viewer's DPI (96). Without a compositing manager nothing is made (`start_failure` says why, and
+the log has it as the program ends). tests/test_x11_layer.py shows a page's patch over the stand-in viewer where it
+shows that page, leaves it out under a window over the viewer and when the viewer shows another page, lays the panes
+beside it taking the pointer on their plates alone, and keeps the windows over the viewer after it was brought to the
+front.
+
+**Tk's side on X11** (`ui.seethrough`). The seam's `layer` is X11's on Linux and the BSDs, so the program's one mode
+starts there. TASlation's own window, which Windows keeps off every monitor as an application's window with its
+taskbar button, cannot be had so under a window manager: one keeps the windows it handles at least partly on a
+monitor (openbox a tenth of them, others the title bar), where a window at alpha 0 would still take the clicks it lies
+under. So it is an override-redirect window there (`UNMANAGED_ROOT`, made so before Tk first shows it: `_unmanaged`):
+it goes where it is put, off every monitor, at alpha 0, is never activated - no decoy is needed at the start - and has
+no frame and no taskbar button; the left pane and the key of Open the menu are the way to the program. Its dialogs stay
+Tk transients of it (Tk shows a transient as its master is: mapped), which the window manager handles as its own
+windows. The desktop service names a program's window by the window that carries WM_STATE, not by the frame a window
+manager put around it, which is what Tk's ``wm frame`` gives; Tk's windows are named so for the log of the
+foreground, the dialogs' kinds and a dialog's closing (`top_handle`). The layer gives what the Tk side asks of it
+(tests/test_capture_seam.py `LAYER_NAMES`): the window's facts (`window_facts`, Windows' keys), and nothing for
+the taskbar's button and peek. Not on X11 yet: the foreground's hook (the log has the window in front at each tick
+alone), a dialog that comes by itself shown without the keys (the window manager decides), the hidden window in front
+handing the foreground back (a window manager gives the keys back to the window it took them from as a dialog closes).

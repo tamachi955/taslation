@@ -913,6 +913,36 @@ def viewer_boxes(hwnd: int) -> tuple[tuple[int, int, int, int], Rect] | None:
     return (placed[1], placed[0]) if placed is not None else None
 
 
+def window_facts(hwnd: int) -> dict[str, Any] | None:
+    """How the top-level window *hwnd* is on the screen, read only, with the keys of Windows' (`capture.seethrough.
+    window_facts`): shown (mapped and viewable), minimised (`window_minimised`), whether any part of its rectangle lies
+    on a monitor (RandR's, else the screen), its opacity as an alpha 0-255 (`_NET_WM_WINDOW_OPACITY`; None: none set,
+    opaque), "tool" and "app" False (X11 has neither), owned (WM_TRANSIENT_FOR), whether it has a taskbar button (a
+    window the window manager handles, shown, not left out of the taskbar: override-redirect windows have none) and its
+    title. None for no window, or no X. (TASlation's own window in see-through mode on X11, `ui.seethrough`: never on a
+    monitor, alpha 0, override-redirect: no button.)"""
+    c = _reachable()
+    if c is None or not hwnd:
+        return None
+    with c.use():
+        attrs = c.attributes(hwnd)
+        rect = _frame_rect(c, hwnd) if attrs is not None else None
+        if attrs is None or rect is None:
+            return None
+        client = _client(c, hwnd) or hwnd
+        screen_w, screen_h = c.screen_size()
+        on_monitor = any(intersection(rect, m) is not None for m in c.monitors() or [(0, 0, screen_w, screen_h)])
+        opacity = c.cardinals(client, "_NET_WM_WINDOW_OPACITY") or c.cardinals(_top(c, hwnd) or hwnd,
+                                                                              "_NET_WM_WINDOW_OPACITY")
+        visible = attrs.map_state == xlib.IS_VIEWABLE
+        owned = bool((c.cardinals(client, "WM_TRANSIENT_FOR") or [0])[0])
+        managed = not attrs.override_redirect and _has_state(c, client)
+        return {"visible": visible, "iconic": _minimised(c, client), "on_monitor": on_monitor, "rect": rect,
+                "alpha": round(opacity[0] * 255 / FULL_OPACITY) if opacity else None, "tool": False, "app": False,
+                "owned": owned, "button": visible and managed and "SKIP_TASKBAR" not in _states(c, client),
+                "title": _title(c, client)}
+
+
 def windows_above(hwnd: int, own: Sequence[int] | frozenset[int] = ()) -> list[tuple[int, Rect]]:
     """(window, rectangle on the screen) of each window over the top-level window of *hwnd* (`windows_over`), the
     nearest first, the windows *own* (the layer's) left out; [] for a window that is gone, or no X."""

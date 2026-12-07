@@ -188,6 +188,10 @@ LOG_KEPT = 50000  # notes kept in memory for the tools (`notes`)
 PRESENTED_KEPT = 64  # pages whose newest set's serial is kept (`presented`)
 REPORT_FPS_S = 5.0  # (`report_facts`) the viewer's frames per second are counted over so many seconds
 START_S = 2.0  # how long `start` waits for the window to be made
+# TASlation's own window, never on the screen (`ui.seethrough.hidden`), is kept out of the window manager's hands -
+# no frame, no taskbar button, placed wherever it is put -: X11's layer's (`capture.x11.layer`); here it is an
+# application's window with its taskbar button, off every monitor
+UNMANAGED_ROOT = False
 
 if IS_WINDOWS:
     from ctypes import wintypes

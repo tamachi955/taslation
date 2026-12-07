@@ -69,8 +69,10 @@ def test_the_services_are_the_system_s_modules():
         assert module.__name__ == "taslation.capture" + capture.SERVICES[name]
         assert getattr(capture, name) is module  # (one module object, whoever asks)
     from taslation.capture import keys, layer
+    from taslation.capture.x11 import ON_X11
 
-    assert layer is sys.modules["taslation.capture.seethrough"] and keys is sys.modules["taslation.capture.turnkeys"]
+    own = "taslation.capture.x11.layer" if ON_X11 else "taslation.capture.seethrough"
+    assert layer is sys.modules[own] and keys is sys.modules["taslation.capture.turnkeys"]
     with pytest.raises(AttributeError):
         capture.no_such_service  # noqa: B018
 
@@ -117,3 +119,30 @@ def test_the_stream_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     for name, attr in stream.PROVIDES.items():
         assert getattr(capture, name) is getattr(own, attr), name
         assert attr in vars(stream) and callable(vars(stream)[attr]), attr  # (its own)
+
+
+# what the window's part asks of the `layer` service by name (ui.seethrough, ui.live, ui.report)
+LAYER_NAMES = ("SeeThrough", "IS_WINDOWS", "UNMANAGED_ROOT", "REPORT_FPS_S", "WATCHED", "describe_cover", "cursor_pos",
+               "button_down", "virtual_screen", "viewer_dpi", "viewer_in_front", "window_facts", "shell_at", "no_peek")
+# ... and what X11's gives as its own (the rest is Windows' module's, the same on every system)
+X11_LAYER_OWN = ("SeeThrough", "UNMANAGED_ROOT", "cursor_pos", "button_down", "virtual_screen", "viewer_dpi",
+                 "viewer_in_front", "window_facts", "shell_at", "no_peek")
+
+
+def test_the_layer_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
+    """On Linux and the BSDs the `layer` service is `capture.x11.layer` (Windows' see-through window with X11's
+    answers, its own where the system differs); elsewhere Windows' `capture.seethrough`. Both have every name the
+    window's part asks of it; the window's part names the service alone (`ui.seethrough`'s ``window``)."""
+    from taslation.capture import seethrough
+    from taslation.capture.x11 import ON_X11
+    from taslation.capture.x11 import layer as x11_layer
+    from taslation.ui import seethrough as ui
+
+    for name in LAYER_NAMES:
+        assert hasattr(x11_layer, name) and hasattr(seethrough, name), name
+    for name in X11_LAYER_OWN:
+        assert getattr(x11_layer, name) is not getattr(seethrough, name), name
+    assert x11_layer.UNMANAGED_ROOT is True and seethrough.UNMANAGED_ROOT is False
+    assert issubclass(x11_layer.SeeThrough, seethrough.SeeThrough)
+    own = x11_layer if ON_X11 else seethrough
+    assert capture.layer is own and ui.window is own

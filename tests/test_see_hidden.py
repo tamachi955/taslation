@@ -91,7 +91,8 @@ def test_without_the_hidden_flag_the_window_is_tks_own(monkeypatch):
     root.iconify()
     assert root.calls == [("geometry", "1180x920+300+40"), ("state", "zoomed"), ("iconify",)]
     assert root.dialog_centre() is None
-    monkeypatch.setattr(ui.window, "IS_WINDOWS", False)  # (off Windows: nothing hides it)
+    monkeypatch.setattr(ui.window, "IS_WINDOWS", False)  # (neither Windows nor X11: nothing hides it)
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", False)
     later, attributes = [], []
     app = SimpleNamespace(after=lambda ms, f: later.append(ms), wm_attributes=lambda *a: attributes.append(a))
     ui.quiet_start(app)
@@ -148,6 +149,7 @@ class Calls:
 
 
 def test_keep_hidden_puts_back_what_changed_and_counts_it(monkeypatch):
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", False)  # (Windows' window: an application's, with its button)
     facts = {"on_monitor": True}
     monkeypatch.setattr(ui.window, "window_facts", lambda hwnd: dict(facts) if hwnd == 77 else None)
     monkeypatch.setattr(ui.window, "virtual_screen", lambda: SCREEN)
@@ -163,6 +165,68 @@ def test_keep_hidden_puts_back_what_changed_and_counts_it(monkeypatch):
     ui.keep_hidden(app)
     assert app.tk.set == [] and placed == [] and sum(app._see_hidden_fixes.values()) == 4  # (as it is to be)
     assert peeks == [77]  # (left out of the taskbar's peek once for its handle)
+
+
+class X11Calls(Calls):
+    """Tk's ``wm`` calls of a fake window on X11, which has no tool windows (Tk refuses the attribute there)."""
+
+    def call(self, *args):
+        if "-toolwindow" in args:
+            raise tk.TclError('bad attribute "-toolwindow"')
+        return super().call(*args)
+
+
+def test_on_x11_the_hidden_window_is_override_redirect_unseen_and_kept_off_the_monitors(monkeypatch):
+    """X11 (`capture.x11.layer.UNMANAGED_ROOT`): the window made override-redirect before Tk first shows it - a window
+    manager would keep it partly on a monitor, framed, and activate it -, so no decoy; alpha 0 as on Windows; kept in
+    its normal state, at alpha 0 and off every monitor with no tool window asked of Tk; left as Tk has it, on the
+    screen, where Tk refuses."""
+    monkeypatch.setattr(ui.window, "IS_WINDOWS", False)
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", True)
+    done = []
+    app = SimpleNamespace(wm_overrideredirect=lambda on: done.append(("override", on)),
+                          wm_title=lambda title: done.append(("title", title)))
+    ui.quiet_start(app)
+    assert ui.hidden(app) and done == [("override", True), ("title", ui.BUTTON_TITLE)]
+    assert app._quiet_decoy is None and not ui.quiet(app)
+
+    def refuse(on):
+        raise tk.TclError("refused")
+
+    refused = SimpleNamespace(wm_overrideredirect=refuse, wm_title=lambda title: done.append(("title", title)))
+    ui.quiet_start(refused)
+    assert not ui.hidden(refused) and done[-1] == ("title", ui.BUTTON_TITLE)  # (nothing more done)
+    set_ = []
+    ui.HiddenWindowMixin._apply_alpha(SimpleNamespace(attributes=lambda *a: set_.append(a), _see_hidden=True))
+    assert set_ == [("-alpha", 0.0)]
+
+    facts = {"on_monitor": True}
+    monkeypatch.setattr(ui.window, "window_facts", lambda hwnd: dict(facts) if hwnd == 77 else None)
+    monkeypatch.setattr(ui.window, "virtual_screen", lambda: SCREEN)
+    monkeypatch.setattr(ui.window, "no_peek", lambda hwnd: False)  # (X11's: no peek to leave it out of)
+    calls, placed = X11Calls(state="normal", alpha="0.5"), []
+    kept = SimpleNamespace(_see_hidden=True, tk=calls, _w=".", _own_hwnd=lambda: 77, wm_geometry=placed.append)
+    ui.keep_hidden(kept)
+    assert calls.set == [("-alpha", 0.0)] and placed == [ui.root_geometry("+0+0", SCREEN)]
+    assert kept._see_hidden_fixes == {"alpha": 1, "place": 1}
+
+
+def test_a_tk_window_is_named_by_the_handle_the_desktop_names_it_by(monkeypatch):
+    """`top_handle`: Tk's ``wm frame`` on Windows; elsewhere the program's window the desktop service finds for the
+    Tk window's own (`capture.fronted`'s root: X11's wrapper, not the frame a window manager put around it). The
+    hidden window's own handle is that (`_own_hwnd`) where the layer keeps it out of the window manager's hands."""
+    import taslation.capture as capture
+
+    widget = SimpleNamespace(wm_frame=lambda: "0x2a", winfo_id=lambda: 7)
+    monkeypatch.setattr(ui.window, "IS_WINDOWS", True)
+    assert ui.top_handle(widget) == 0x2A
+    monkeypatch.setattr(ui.window, "IS_WINDOWS", False)
+    monkeypatch.setattr(capture, "fronted", lambda hwnd: SimpleNamespace(root=hwnd + 100 if hwnd else 0))
+    assert ui.top_handle(widget) == 107
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", True)
+    assert ui.HiddenWindowMixin._own_hwnd(widget) == 107
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", False)
+    assert ui.HiddenWindowMixin._own_hwnd(widget) is None
 
 
 def handing(monkeypatch, front):

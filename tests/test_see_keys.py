@@ -145,7 +145,7 @@ def test_a_dialog_shown_is_remembered_by_its_frame_for_the_log(hidden_root, monk
     dialog = SomeDialog(hidden_root)
     dialog.withdraw()
     ui._remember_kind(app, dialog)
-    assert app._see_kinds[int(dialog.wm_frame(), 16)] == "SomeDialog"
+    assert app._see_kinds[ui.top_handle(dialog)] == "SomeDialog"  # (Windows: its frame; X11: its program's window)
     for i in range(ui.KINDS_KEPT + 5):
         app._see_kinds[10_000 + i] = "x"
         ui._remember_kind(app, dialog)
@@ -611,6 +611,7 @@ def test_the_closing_dialog_gives_the_foreground_to_the_viewer_in_the_same_call(
     monkeypatch.setattr(capture, "foreground_window", lambda: front[0])
     monkeypatch.setattr(capture, "give_foreground", lambda hwnd: given.append(hwnd) or True)
     monkeypatch.setattr(capture, "window_exists", lambda hwnd: True)
+    monkeypatch.setattr(ui, "top_handle", lambda dialog: int(dialog.wm_frame(), 16))  # (the desktop's name of it)
     editor = Dialog(DIALOG)
     monkeypatch.setattr(ui, "own_dialogs", lambda app: [editor])
     app = _app()

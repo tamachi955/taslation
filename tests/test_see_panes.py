@@ -770,9 +770,14 @@ def test_see_through_mode_holds_no_hot_key_but_the_keys_of_the_actions_on_the_pa
     import inspect
     import re
 
+    from taslation.capture import seethrough as windows_layer
+
     assert importlib.util.find_spec("taslation.capture.overlay") is None  # (the hot keys' module is gone)
     assert "RegisterHotKey" not in inspect.getsource(ui)
-    source = inspect.getsource(ui.window)
+    source = inspect.getsource(windows_layer)  # (Windows' see-through window)
+    x11_source = inspect.getsource(importlib.import_module("taslation.capture.x11.layer"))
+    for gone in ("XSendEvent", "XTest", "XWarpPointer"):
+        assert gone not in x11_source  # (nothing is sent to the viewer)
     calls = re.findall(r"_user32\.RegisterHotKey\(([^)]*)\)", source)
     assert calls == ["self.hwnd, ident, MOD_NOREPEAT | mods, vk"]  # (one place, `_hold_key`, each key as the keymap)
     held = re.findall(r"_hold_key\((\"\w+\"|name), (\w+), ([\w.\[\]\"]+),", source)
@@ -780,8 +785,8 @@ def test_see_through_mode_holds_no_hot_key_but_the_keys_of_the_actions_on_the_pa
     # three actions' keys, F2 and its family at first, while the panes are hidden: `test_see_keys`)
     assert held == [('"key"', "HOTKEY_ID", "self._key_spec"), ('"delete"', "DELETE_ID", "self._del_spec"),
                     ("name", "ident", 'slot["spec"]')]
-    assert ui.window.ACTION_IDS == {"translate": 0x0A13, "show_translation": 0x0A14, "open_menu": 0x0A15}
-    assert ui.window.VK_INSERT == 0x2D and ui.window.VK_DELETE == 0x2E and "SetWindowsHookEx" not in source
+    assert windows_layer.ACTION_IDS == {"translate": 0x0A13, "show_translation": 0x0A14, "open_menu": 0x0A15}
+    assert windows_layer.VK_INSERT == 0x2D and windows_layer.VK_DELETE == 0x2E and "SetWindowsHookEx" not in source
     for gone in ("SendInput", "keybd_event", "mouse_event", "SetCursorPos", "SendMessage"):
         assert gone not in source  # (nothing is sent to the viewer)
     assert set(re.findall(r"_user32\.PostMessageW\((\w+(?:\.\w+)?),", source)) == {"self.hwnd"}  # (to its own)

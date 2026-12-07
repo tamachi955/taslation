@@ -530,7 +530,8 @@ def test_the_quiet_start_makes_a_decoy_first_window_on_windows_and_drops_it(monk
     titles = []
     app = SimpleNamespace(after=lambda ms, f: later.append((ms, f)),
                           wm_attributes=lambda *a: attributes.append((len(made), a)), wm_title=titles.append)
-    monkeypatch.setattr(ui.window, "IS_WINDOWS", False)  # (elsewhere than on Windows: no decoy, nothing hidden)
+    monkeypatch.setattr(ui.window, "IS_WINDOWS", False)  # (elsewhere than on Windows and X11: no decoy, nothing hidden)
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", False)
     ui.quiet_start(app)
     assert made == [] and not ui.quiet(app) and not ui.hidden(app) and attributes == [] and titles == []
     ui.quiet_started(app)
