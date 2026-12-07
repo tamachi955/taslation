@@ -2102,7 +2102,10 @@ started:
    key the Secret Service keeps (`osys.keystore`: GNOME Keyring, KDE Wallet, KeePassXC; nothing is saved where none
    answers) -, the Trash for deletes (`osys.trash`) and the translation program's process control (`osys.procs`:
    signals to its process group, `flock` for the record, nice values only where they can be raised again). `taslation
-   gui` and `taslation read` say in one line that the window's part needs Windows. No Linux or macOS build of the
+   gui` and `taslation read` say in one line that the window's part needs Windows - on Linux and the BSDs outside an
+   X11 session, a Wayland one or none (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else
+   `DISPLAY`), that it needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window). No Linux
+   or macOS build of the
    translation program is pinned yet (`engine-pin.json`'s `systems`, empty): `engine_path` in `taslation.toml` names a
    `llama-server` of the person's own, and nothing of it has run with a real server.
 2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's

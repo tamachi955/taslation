@@ -21,7 +21,10 @@ trash (`recycle`)      the Recycle Bin (shell)      the freedesktop.org Trash   
                                                     (`trash`)
 Thai line breaks       icu.dll / icuuc.dll from     libicuuc.so.NN from the system's  not yet: the module's own
 (`render.breaks`)      System32 (`icu`)             library folders (`icu`)           rules
-window part            capture, layer, keys         not yet (stage 2)                not yet (stage 3)
+window part            capture, layer, keys         X11 (stage 2, under way:         not yet (stage 3)
+                                                    `capture.x11`); a Wayland
+                                                    session or none: refused,
+                                                    with why (`display_session`)
 =====================  ===========================  ===============================  ==============================
 
 Nothing here reaches the network, and nothing here writes a page or a text of a book anywhere. The family is read
@@ -31,7 +34,9 @@ import, for the system that runs."""
 
 from __future__ import annotations
 
+import os
 import sys
+from collections.abc import Mapping
 
 WINDOWS, LINUX, MACOS, OTHER = "windows", "linux", "macos", "other"
 FAMILIES = (WINDOWS, LINUX, MACOS, OTHER)
@@ -60,4 +65,26 @@ def is_posix() -> bool:
     return family() != WINDOWS
 
 
-__all__ = ["FAMILIES", "LINUX", "MACOS", "OTHER", "WINDOWS", "family", "is_posix", "is_windows"]
+X11, WAYLAND = "x11", "wayland"
+
+
+def display_session(environ: Mapping[str, str] | None = None) -> str:
+    """The kind of desktop session this process runs in on Linux and the BSDs, from its environment *environ*
+    (``os.environ`` when None): what the session says it is (``XDG_SESSION_TYPE``: "x11" or "wayland"), else
+    `WAYLAND` where a Wayland compositor is named (``WAYLAND_DISPLAY``), else `X11` where an X display is
+    (``DISPLAY``), else "" (a console, a remote shell without a display). A Wayland session with XWayland has a
+    ``DISPLAY`` too: it is Wayland's all the same, the other programs' windows being Wayland's. "" on Windows and
+    macOS, whose desktops are their own."""
+    if family() in (WINDOWS, MACOS):
+        return ""
+    env = os.environ if environ is None else environ
+    said = env.get("XDG_SESSION_TYPE", "").strip().lower()
+    if said in (X11, WAYLAND):
+        return said
+    if env.get("WAYLAND_DISPLAY"):
+        return WAYLAND
+    return X11 if env.get("DISPLAY") else ""
+
+
+__all__ = ["FAMILIES", "LINUX", "MACOS", "OTHER", "WAYLAND", "WINDOWS", "X11", "display_session", "family",
+           "is_posix", "is_windows"]

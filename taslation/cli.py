@@ -1355,13 +1355,17 @@ def _audit_saved_files(settings: Settings) -> None:
 
 
 WINDOW_PART_ELSEWHERE = "Window capture needs Windows; use `taslation translate IMAGE` on this OS."
+WINDOW_PART_NEEDS_X11 = ("Window capture needs an X11 (Xorg) desktop session here: under Wayland one program cannot "
+                         "follow another's window. Log in with an X11 session, or use `taslation translate IMAGE`.")
 
 
 def _no_window_part(settings: Settings) -> bool:
     """Whether the window's part of TASlation (the viewer's frames, the see-through layer, the keys: `taslation.capture`,
     `taslation.ui`) is missing on this system - every system but Windows, until the port's later stages
     (docs/DEVELOPMENT.md) -, said in one line in the window's language when it is (the status line's own text for it,
-    `ui.viewers`). Nothing of the window's part is imported before this is asked."""
+    `ui.viewers`): on Linux and the BSDs outside an X11 session - a Wayland one, or none - that it needs one
+    (`WINDOW_PART_NEEDS_X11`, `osys.display_session`), elsewhere that it needs Windows. Nothing of the window's part is
+    imported before this is asked."""
     from . import osys
 
     if osys.is_windows():
@@ -1369,7 +1373,8 @@ def _no_window_part(settings: Settings) -> bool:
     from .i18n import set_language, tr
 
     set_language(_ui_language(settings))
-    _complain(tr(WINDOW_PART_ELSEWHERE))
+    needs_x11 = osys.family() != osys.MACOS and osys.display_session() != osys.X11
+    _complain(tr(WINDOW_PART_NEEDS_X11 if needs_x11 else WINDOW_PART_ELSEWHERE))
     return True
 
 

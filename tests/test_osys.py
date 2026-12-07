@@ -620,6 +620,7 @@ def test_the_window_s_part_is_refused_in_one_line_off_windows(monkeypatch, capsy
     from taslation.config import Settings
 
     monkeypatch.setattr(osys, "is_windows", lambda: False)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
     settings = Settings(state_dir=tmp_path / "state", ui_language="ja")
     args = SimpleNamespace(window=None, role=None, window_options=None, auto=True, book=None, series=None, volume=None)
     assert cli.cmd_gui(args, settings) == 1
@@ -630,6 +631,49 @@ def test_the_window_s_part_is_refused_in_one_line_off_windows(monkeypatch, capsy
     set_language("en")
     assert cli.cmd_read(SimpleNamespace(window="x"), Settings(state_dir=tmp_path / "state")) == 1
     assert capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
+
+
+def test_on_linux_outside_an_x11_session_the_window_s_part_says_it_needs_one(monkeypatch, capsys, tmp_path):
+    from taslation.config import Settings
+    from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
+
+    monkeypatch.setattr(osys, "is_windows", lambda: False)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
+    args = SimpleNamespace(window=None, role=None, window_options=None, auto=True, book=None, series=None, volume=None)
+    for session in ({"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, {}):
+        for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in session.items():
+            monkeypatch.setenv(name, value)
+        assert cli.cmd_gui(args, Settings(state_dir=tmp_path / "state", ui_language="ja")) == 1
+        assert capsys.readouterr().err.strip().splitlines() == [CATALOGS["ja"][cli.WINDOW_PART_NEEDS_X11]]
+    set_language("en")
+    assert cli.cmd_read(SimpleNamespace(window="x"), Settings(state_dir=tmp_path / "state")) == 1
+    assert capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_X11
+    # (every language of the window has it, its placeholder said as the line for another system says it)
+    for code in FEATURE_LANGUAGES:
+        said = CATALOGS[code][cli.WINDOW_PART_NEEDS_X11]
+        assert "X11" in said and "Wayland" in said and "`taslation translate " in said, code
+        other = CATALOGS[code][cli.WINDOW_PART_ELSEWHERE]
+        assert said.split("`taslation translate ")[1].split("`")[0] == other.split("`taslation translate ")[1].split(
+            "`")[0], code
+    # (an X11 session: not this line - the window's part as the stage of the port has it)
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert cli.cmd_read(SimpleNamespace(window="x"), Settings(state_dir=tmp_path / "state")) == 1
+    assert capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
+
+
+def test_the_desktop_session_from_the_environment(monkeypatch):
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
+    session = osys.display_session
+    assert session({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}) == osys.WAYLAND  # (XWayland beside it)
+    assert session({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-1"}) == osys.X11
+    assert session({"XDG_SESSION_TYPE": "tty", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}) == osys.WAYLAND
+    assert session({"DISPLAY": ":1"}) == osys.X11 and session({"XDG_SESSION_TYPE": "X11 "}) == osys.X11
+    assert session({}) == "" and session({"XDG_SESSION_TYPE": "tty"}) == ""
+    for other in (osys.WINDOWS, osys.MACOS):
+        monkeypatch.setattr(osys, "family", lambda platform=None, other=other: other)
+        assert session({"DISPLAY": ":0"}) == ""
 
 
 def test_the_headless_core_imports_nothing_of_the_window_s_part(tmp_path):
