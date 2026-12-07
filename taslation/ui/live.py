@@ -140,6 +140,8 @@ from ..pagekeys import viewer_key
 from ..pipeline import PageGate, turn_away
 from ..regions import PageResult
 from ..speakers import shown as shown_speaker
+from ..subjects import known as known_subject
+from ..subjects import shown as shown_subject
 from . import area, order, seethrough
 from .constants import (
     BLANK_SPREAD,
@@ -954,7 +956,8 @@ class LiveViewMixin(BlackViewerMixin):
 
     def _overlay_items(self) -> list[tuple[tuple[int, int, int, int], str, str]]:
         """Translator mode: outline every region (green = translated, orange = not, blue = reader-made), with the
-        speaker, a dagger where a note for the reader is, and the reading-order number while an order is being set;
+        speaker, the subject chosen for its line in brackets, a dagger where a note for the reader is, and the
+        reading-order number while an order is being set;
         not the pieces of the drawing the OCR read unsure (`_page_regions`)."""
         if self.role_var.get() != "translator" or self.last_result is None:
             return []
@@ -969,6 +972,8 @@ class LiveViewMixin(BlackViewerMixin):
                 colour, label = "#ff5e5e", "?"  # flagged for a look: see `taslation review`
             if r.speaker:  # (a woman, a man, a genderless being: the window's word for the key, `speakers.shown`)
                 label = (label + " " if label else "") + shown_speaker(r.speaker)
+            if known_subject(getattr(r, "subject", "")):  # (the subject chosen, in brackets: `subjects.shown`)
+                label = (label + " " if label else "") + f"[{shown_subject(r.subject)}]"
             if r.continues:
                 label += " ..."
             number = next((i for i, n in enumerate(noted, 1) if n is r), 0)  # (by identity: `==` reaches the masks)

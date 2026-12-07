@@ -7,7 +7,8 @@ the model, which still produces every translation on the reader's machine:
 * **Annotations** per book (``~/.taslation/annotations/<book>.json``). Per page
   (identified by its fingerprint): rectangles marked as text the detector
   misses ("add") or as places where it is wrong ("ignore"); per region a
-  speaker, a kind (speech, thought, shout, narration, sfx, handwritten),
+  speaker, the subject its line leaves out (`subjects.KEYS`: I, we, you, he,
+  she, they), a kind (speech, thought, shout, narration, sfx, handwritten),
   whether its sentence continues in the next bubble, a short remark (a pun,
   who is addressed), and how the reader formatted its lettering in the region
   editor (`RegionStyle`: alignment, font family, size, bold, italic, line and
@@ -66,6 +67,7 @@ from .config import TEXT_SCALE_RANGE
 from .fingerprint import FINGERPRINT_HEX_LEN, hamming
 from .names import StoreFiles, load_object, read_object
 from .regions import box_iou
+from .subjects import known as known_subject
 from .textclean import clean_text
 
 SCHEMA_VERSION = 1
@@ -349,15 +351,22 @@ class RegionNote:
     continues: bool = False  # the sentence goes on in the next bubble
     note: str = ""  # a remark for the translator: a pun, who is addressed; never a line of the book
     style: RegionStyle = field(default_factory=RegionStyle)  # the region editor's formatting
+    # the subject the line leaves out, written into the line the translator is sent (a key of `subjects.KEYS`; ""
+    # none); written only when set, as ``"subject": "you"``. Versions before it ignore the key (and ask the line as
+    # read)
+    subject: str = ""
 
     @property
     def is_empty(self) -> bool:
-        return not (self.speaker or self.kind or self.continues or self.note or not self.style.is_empty)
+        return not (self.speaker or self.subject or self.kind or self.continues or self.note
+                    or not self.style.is_empty)
 
     def to_json(self) -> dict[str, Any]:
         d: dict[str, Any] = {"box": [round(v, 4) for v in self.box]}
         if self.speaker:
             d["speaker"] = self.speaker
+        if self.subject:
+            d["subject"] = self.subject
         if self.kind:
             d["kind"] = self.kind
         if self.continues:
@@ -373,7 +382,7 @@ class RegionNote:
         kind = _text(d.get("kind"), 20)
         return cls(box=_nbox(d["box"]), speaker=_text(d.get("speaker"), 80), kind=kind if kind in REGION_KINDS else "",
                    continues=bool(d.get("continues", False)), note=_text(d.get("note"), 200),
-                   style=RegionStyle.from_json(d.get("style")))
+                   style=RegionStyle.from_json(d.get("style")), subject=known_subject(d.get("subject")))
 
 
 @dataclass
@@ -427,9 +436,11 @@ class PageAnnotations:
         return best if best is not None and box_iou(best.box, box) >= min_iou else None  # type: ignore[arg-type]
 
     def set_note(self, box: NBox, speaker: str = "", kind: str = "", continues: bool = False, note: str = "",
-                 min_iou: float = 0.4, style: RegionStyle | None = None) -> RegionNote | None:
-        """Record what the reader knows about the region at *box*, with *style* as its formatting (None: the
-        formatting the entry there has, if any); an all-empty note removes the entry."""
+                 min_iou: float = 0.4, style: RegionStyle | None = None,
+                 subject: str | None = None) -> RegionNote | None:
+        """Record what the reader knows about the region at *box*, with *style* as its formatting and *subject* as
+        the subject its line leaves out (None, each: what the entry there has, if any); an all-empty note removes the
+        entry."""
         fresh = RegionNote.from_json({"box": box, "speaker": speaker, "kind": kind, "continues": continues, "note": note})
         existing = self.note_at(box, min_iou)
         if existing is not None:
@@ -438,6 +449,10 @@ class PageAnnotations:
             fresh.style = style
         elif existing is not None:
             fresh.style = existing.style
+        if subject is not None:
+            fresh.subject = known_subject(subject)
+        elif existing is not None:
+            fresh.subject = existing.subject
         if not fresh.is_empty:
             self.notes.append(fresh)
             return fresh

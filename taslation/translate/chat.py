@@ -16,7 +16,10 @@ and the upcoming bubbles as context, so pronouns, running jokes and names stay
 coherent. The model answers in JSON - held to `RESPONSE_SCHEMA` by the server (``response_format`` with the schema;
 a server that answers 400 to it is asked for plain JSON from then on: `llama_http.Client.chat`), its thinking off
 (``chat_template_kwargs.enable_thinking`` false: measured on the engine with Qwen3.5 4B, 2026-12-02, no thinking text
-and every line placed) - and the reply is matched back to bubbles by id. It does nothing but translate: no notes of
+and every line placed) - and the reply is matched back to bubbles by id. A bubble's reader-made facts go with it
+(speaker, kind, continues, note, room); the subject the reader chose for a line Japanese leaves it out of
+(`taslation.subjects`) is written into that bubble's "ja" (私は, あなたは, ...), as the PLaMo translator writes it into
+its line, the earlier and later bubbles as read. It does nothing but translate: no notes of
 its own, no review, no shortening, no alternatives (removed 2026-11-06, so that it does what the PLaMo translator
 does, `taslation.translate.plamo`). Every request carries the model's sampling (`models.SAMPLING`: Ollama's defaults,
 which the requests had before).
@@ -101,6 +104,8 @@ from .. import llama_server
 from ..messages import Cancelled, Message
 from ..ocr import place as ocr_place
 from ..speakers import for_model, is_unnamed
+from ..subjects import of as subject_of
+from ..subjects import written
 from .base import HINT_FOLLOWS, TranslationError
 from .llama_http import Answer, Client, NoAnswer, status_is
 
@@ -772,6 +777,12 @@ class ChatTranslator:
                 item.update({k: v for k, v in meta[i].items() if k in ("speaker", "kind", "continues", "note", "room") and v})
             items.append(item)
         cut = request_terms(notes, items)  # (by the speakers as the regions keep them: a key names no one)
+        for i, item in enumerate(items):  # the subject the reader chose, written into the bubble's Japanese alone
+            # (`subjects.written`: the terms above were looked up in the line as read, and the earlier bubbles and
+            # those that come next are the lines as read)
+            subject = subject_of(meta[i]) if meta and i < len(meta) else ""
+            if subject:
+                item["ja"] = written(str(item["ja"]), subject)
         for item in items:  # the region editor's speakers for someone unnamed, as the model is told; a name as ever
             if is_unnamed(str(item.get("speaker", ""))):
                 said = for_model(str(item["speaker"]))  # ("a woman", "a man"; a genderless being: no speaker)

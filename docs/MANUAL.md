@@ -402,6 +402,11 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
 * **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex), the **kind** (Speech,
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
+  The **subject** (I, We, You, He, She or They; "(not set)" by default) is for a line whose Japanese leaves out who does what it says and whose translation got the person wrong
+  (a question put to someone translated as one about "she"): choose it and press "Ask again", and the model is asked for the line with that subject written before it in Japanese
+  (私は, 私たちは, あなたは, 彼は, 彼女は or 彼らは). On the sample pages this put right each such line tried, where telling the model who speaks to whom changed nothing
+  (docs/OFFLINE_VERIFICATION.md). "Save" keeps it with the region, and the line is asked with it whenever it is translated again; the Japanese shown, the earlier lines
+  the model is given and the other lines stay as read. Nothing is chosen for you, the page does not show it, and "Undo" takes it back.
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
   Where its erase left most of its strokes, and on a page in colour wherever it is drawn on the picture, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.
@@ -542,7 +547,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   The other volumes are saved at once and "Undo" does not reach them; a copy of each file as it was is kept beside it (`<file>.before-replace.<date>.json`).
   To take it back, change the rendering back and apply it to all volumes, or put that copy back. These lines are not marked as your corrections, in this book or in the others.
 
-The speaker, kind, continuation mark and note go with each bubble, and the series sheet is placed before the bubbles, when they are given to the model. They are saved in
+The speaker, subject, kind, continuation mark and note go with each bubble, and the series sheet is placed before the bubbles, when they are given to the model. They are saved in
 `~/.taslation/annotations/<book>.json` and
 `~/.taslation/glossary/<series>.json` (names that would give the same file name get `<name>-<hash>.json`),
 and hold only positions, facts and policies. Neither the text nor the translations go in. Both are saved protected, as the translation cache is (see "The translation cache and backups").
@@ -683,8 +688,9 @@ before" in "View > Appearance..."). The same cry, reply or name called out comes
 translation saves a request and keeps the line the same each time. It applies to lines of at most 10 characters, once
 differences that change no reading are evened out (full-width and half-width forms, spaces, "……" and "...", "〜" and
 "ー", "!?" and "！？！", a final "。"). A line whose sentence goes on in the next bubble or comes from the one before, and a
-line with a hint for the model, are always translated. The speaker and the kind you gave a line in the region editor are
-part of it: the same words said by someone else, or marked as a thought, are another line. Only translations made by
+line with a hint for the model, are always translated. The speaker, the subject and the kind you gave a line in the
+region editor are part of it: the same words said by someone else, with another subject, or marked as a thought, are
+another line. Only translations made by
 the same model into the same language are reused, and never those of another series. The series is the one the
 series sheet goes by: the Series field, so a volume still kept under a name typed before the two fields ("Some Title
 3巻") shares its lines with "Some Title 4".

@@ -33,7 +33,9 @@ class Translator(Protocol):
         reader's series sheet as text (names, terms, honorifics: `Pipeline.premises`,
         an `annotations.Premises` that carries the sheet itself as ``.sheet``);
         ``upcoming``: later bubbles, for context only (a translator may leave them out);
-        ``meta``: per bubble, reader-made facts (speaker, kind, continues, note, room).
+        ``meta``: per bubble, reader-made facts (speaker, kind, continues, note, room,
+        subject: the subject the line leaves out, which a translator writes into the line
+        it sends, `taslation.subjects.written`, and nowhere else).
 
         Translating is all a translator does (2026-11-06: the model's notes, the review
         pass, shortening and alternatives were removed, for both translators alike).

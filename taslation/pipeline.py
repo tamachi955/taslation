@@ -139,6 +139,7 @@ from .render.typeset import (FIT_KINDS, OVERRUN_PX, QUARTER_TURNS, TURN_TALL, UN
                               tried)
 from .render import plate as plates
 from .render.vertical import layout_stacked, stacked_room
+from .subjects import known as known_subject
 from .translate import TranslationError, Translator
 from .translate import base as _base
 from .translate.base import (GrowingContext, accepts, ask_again_romanised, ask_for_missing, context_fits, grows_context,
@@ -582,6 +583,7 @@ class ScannedRegion:
     tag: str = ""
     continues: bool = False
     remark: str = ""
+    subject: str = ""  # the subject the line leaves out (`TextRegion.subject`), written into the line for the model
     room: int = 0  # characters of translation the region has room for at the size of its lettering (0 = plenty)
     aliases: tuple[Box, ...] = ()  # the boxes of the regions it was read in place of (a classical repeat of its lettering)
     angle: float = 0.0  # degrees its lettering is turned counter-clockwise (`TextRegion.angle`)
@@ -3752,6 +3754,7 @@ class Pipeline:
                               source_text=r.source_text, status=r.status, order=r.order,
                               kind=r.kind, ocr_confidence=r.ocr_confidence, pieces=r.pieces,
                               speaker=r.speaker, tag=r.tag, continues=r.continues, remark=r.remark,
+                              subject=r.subject,
                               room=translation_room(room_mask(r), r.letter_box or r.text_box, r.source_text,
                                                     self.settings, r.kind, r.x0, r.y0, self.suggested_font,
                                                     direction_of(r))
@@ -4266,6 +4269,7 @@ class Pipeline:
                 note = page.note_at(nb, s.match_min_iou) if page.notes else None
                 if note is not None:
                     r.speaker, r.tag, r.continues, r.remark = note.speaker, note.kind, note.continues, note.note
+                    r.subject = note.subject
                     r.style = None if note.style.is_empty else note.style
                 if page.order:
                     best = max(range(len(page.order)), key=lambda i: box_iou(page.order[i], nb))  # type: ignore[arg-type]
@@ -4577,17 +4581,25 @@ class Pipeline:
                 pairs.append((r.source_text, r.translated_text))
         return pairs[-limit:]
 
-    def ask_again(self, result: PageResult, region: TextRegion, source: str | None = None) -> str:
+    def ask_again(self, result: PageResult, region: TextRegion, source: str | None = None,
+                  subject: str | None = None) -> str:
         """One more translation of *region* from the model, with the page's earlier lines, the premises and the
         reader-made facts as context, spelt as the series sheet spells (`terms.spelt_right`, as every fresh
         translation is: the editor shows it before anything is saved); "" when none came. *source*: the Japanese to
         translate as the person corrected it in the editor ("Read as:", `textclean.clean_reading`; nothing of it is
-        kept here); the region's own reading when None or empty."""
+        kept here); the region's own reading when None or empty. *subject*: the subject the line leaves out as the
+        editor shows it (a key of `subjects.KEYS`, "" none: the translator writes it into the line it is sent), in
+        place of the region's own (`TextRegion.subject`, which Save stores) when not None; nothing of it is kept
+        here."""
         source = clean_reading(source) if source else ""
         source = source or region.source_text
         if self.translator is None or not source or region.tag == ERASE_ONLY:
             return ""
         meta = region_meta(region)
+        if subject is not None:  # (the editor's, not saved yet: Ask again asks with what it shows)
+            meta.pop("subject", None)
+            if known_subject(subject):
+                meta["subject"] = known_subject(subject)
         outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
                                               meta=[meta] if meta else None)
         text = spelt_right(self.check_sheet(), source, ((outs[0] if outs else "") or "").strip(), region.speaker)
@@ -4730,11 +4742,14 @@ class Pipeline:
         return True
 
     def set_region_note(self, result: PageResult, region: TextRegion, speaker: str = "", kind: str = "",
-                        continues: bool = False, note: str = "") -> bool:
-        """Record who says the region's text, what kind of text it is, whether it continues, and a remark. A region
-        made "erase only" (`ERASE_ONLY`) is erased and nothing set (`_erase_only`); made something else again, it is
-        lettered with its translation, or waits for one. No kind ("(not set)") leaves a sound effect the program found
-        (the kind "sfx" no note of the reader's gave: `_sound_word`, `_apply_cached`) one, as it finds it again."""
+                        continues: bool = False, note: str = "", subject: str | None = None) -> bool:
+        """Record who says the region's text, what kind of text it is, whether it continues, and a remark, and the
+        subject its line leaves out (*subject*, a key of `subjects.KEYS`, "" none; None: the region's own as it is,
+        for a caller that does not set it). A region made "erase only" (`ERASE_ONLY`) is erased and nothing set
+        (`_erase_only`); made something else again, it is lettered with its translation, or waits for one. No kind
+        ("(not set)") leaves a sound effect the program found (the kind "sfx" no note of the reader's gave:
+        `_sound_word`, `_apply_cached`) one, as it finds it again. The translation stays as it is: a subject chosen
+        reaches the model when the line is asked (Ask again, the page translated again)."""
         if self.annotations is None or region.unit >= len(result.units):
             return False
         unit = result.units[region.unit]
@@ -4742,9 +4757,11 @@ class Pipeline:
         nbox = unit.normalize(region.bbox)
         before = page.note_at(nbox, self.settings.match_min_iou)
         found = region.tag == "sfx" and (before is None or before.kind != "sfx")
-        page.set_note(nbox, speaker, kind, continues, note, self.settings.match_min_iou)
+        subject = known_subject(region.subject if subject is None else subject)
+        page.set_note(nbox, speaker, kind, continues, note, self.settings.match_min_iou, subject=subject)
         self.save_annotations()
         region.speaker, region.continues, region.remark = speaker.strip(), continues, note.strip()
+        region.subject = subject
         region.tag = kind or ("sfx" if found else "")
         if kind == ERASE_ONLY:
             self._erase_only([region])
@@ -5000,7 +5017,8 @@ class Pipeline:
         note = old_page.note_at(old_nbox, s.match_min_iou)
         if note is not None:
             old_page.notes.remove(note)
-            new_page.set_note(nbox, note.speaker, note.kind, note.continues, note.note, s.match_min_iou, note.style)
+            new_page.set_note(nbox, note.speaker, note.kind, note.continues, note.note, s.match_min_iou, note.style,
+                              subject=note.subject)
         if old_page.order:
             best = max(range(len(old_page.order)), key=lambda i: box_iou(old_page.order[i], old_nbox))  # type: ignore[arg-type]
             if box_iou(old_page.order[best], old_nbox) >= s.match_min_iou:  # type: ignore[arg-type]
@@ -8143,7 +8161,7 @@ FINISH_GROW_PX = 64  # px round the regions of a unit not read yet (and its box)
 NOT_RENDERED = frozenset({
     "order", "source_text", "from_cache", "unit", "ocr_confidence", "ocr_split", "speaker", "continues", "remark",
     "order_hint", "core_box", "edge_pieces", "beyond_box", "before_beyond", "reader_note", "after", "repeats",
-    "reused_text", "ocr_reading", "size_mix", "joined", "sound", "trace", "tilt", "spare"})
+    "reused_text", "ocr_reading", "size_mix", "joined", "sound", "trace", "tilt", "spare", "subject"})
 # What the render writes on a region (the mask also read: as given, in the key): its size, its cap, what its lettering
 # could not do and the room it took, the parts of its room it gave up (`share_rooms` sets them anew, the old ones kept
 # only as the very objects of the same parts), whether its ground's pattern painted it, what LaMa filled in for it (the

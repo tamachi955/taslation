@@ -57,6 +57,15 @@ What the pipeline hands a translator maps to it like this:
   ``glossary``) and now and then a pronoun or a number, never the register or the people addressed; and hints that
   should change nothing changed the words of 5 of 30 answers (a synonym, a full stop added): a hint can change the
   wording of its own line where it need not;
+* the subject the reader chose for a line Japanese leaves it out of (the facts' ``subject``, `taslation.subjects`)
+  -> its Japanese (私は, 私たちは, あなたは, 彼は, 彼女は, 彼らは) written before the line in that line's request alone
+  (`subjects.written`, `_line`): before a joined run's first line, and a run whose later line has one is asked line
+  by line, as a run whose speakers differ. The pair it leaves for the lines after it holds the line as read, and so
+  do its glossary and the names learnt from it: in the measurement, the rewritten lines among the earlier pairs changed
+  the wording of 71 other lines of 1,586. Measured on 2026-12-07 on the sample set (docs/OFFLINE_VERIFICATION.md, "The
+  subject a line leaves out"): who speaks to whom in ``context``, in English or in Japanese, changed none of the lines
+  whose person the model got wrong; the subject written into the line mended 5 of 5. A line without one goes as
+  before, byte for byte;
 * a region's kind and its room -> nothing, but for a sound effect (the kind "sfx": `PROMPT_KINDS`) into English whose
   word the model gets wrong: its English rendering (`soundwords.rendering`) -> that line's ``glossary``, after the
   sheet's (`_sound`; the prompt shares its beginning with the lines before it as without it). Measured on 2026-11-28
@@ -99,6 +108,8 @@ from .. import analysis
 from ..messages import Cancelled, Message
 from ..ocr import place as ocr_place
 from ..speakers import for_model
+from ..subjects import of as subject_of
+from ..subjects import written
 from .base import CONTEXT_GROWS_TO, HINT_SOMETIMES, SentPair, TranslationError
 from .chat import KEEP_ALIVE, ChatTranslator, unloads_at_once
 from .continuation import MAX_JOINED, joined, runs, split_back
@@ -221,9 +232,11 @@ class PageSession:
             took: Callable[[int, str], None], cancel: threading.Event | None = None,
             on_slow: Callable[[float], None] | None = None) -> None:
         """One run of a page's lines (*lines*, `request_lines`' with their *facts*; one line, or the lines whose
-        sentence goes on in the next bubble): asked joined when they share their speaker, and each by itself when that
-        answer does not split back onto them or they do not. *follow*: the Japanese after the run's last line as
-        `PlamoTranslator._following` gives it on the page; the others' is the run's next line. *took*(index in the
+        sentence goes on in the next bubble): asked joined when they share their speaker and no line but the first has
+        a subject the reader chose (`subjects.of`), and each by itself when that answer does not split back onto them
+        or they do not; a line's subject is written into what is sent for it (`_line`), never into the pairs it leaves
+        for the lines after it. *follow*: the Japanese after the run's last line as `PlamoTranslator._following` gives
+        it on the page; the others' is the run's next line. *took*(index in the
         run, translation) for each line, "" for none, after the names it shows were learnt. `Cancelled` once *cancel*
         is set, before a request or during one."""
         t = self.translator
@@ -238,12 +251,15 @@ class PageSession:
             took(i, got)
 
         speaker = str(facts[0].get("speaker", "") or "")
-        if len(lines) > 1 and all(str(f.get("speaker", "") or "") == speaker for f in facts):
-            # (no hint: one bubble's hint would be the reference of the run's other bubbles too)
+        if (len(lines) > 1 and all(str(f.get("speaker", "") or "") == speaker for f in facts)
+                and not any(subject_of(f) for f in facts[1:])):
+            # (no hint: one bubble's hint would be the reference of the run's other bubbles too; the first bubble's
+            # subject written before the run, as before its line alone; a later bubble's parts the run, as a speaker
+            # does: its subject would stand in the middle of the sentence)
             source = joined(lines)
             self.requests += 1
-            parts = split_back(t._line(source, self.notes, self.history, speaker, cancel, on_slow, list(follow)),
-                               len(lines))
+            parts = split_back(t._line(source, self.notes, self.history, speaker, cancel, on_slow, list(follow),
+                                       subject=subject_of(facts[0])), len(lines))
             if parts is not None:
                 t._computed(self.history, source, self.computed)
                 for i, part in enumerate(parts):
@@ -255,7 +271,7 @@ class PageSession:
             following = list(follow) if i == last else t._following(lines, facts, lines, i)
             self.requests += 1
             got = t._line(lines[i], self.notes, self.history, str(facts[i].get("speaker", "") or ""), cancel, on_slow,
-                          following, t._hint(facts[i]), t._sound(facts[i], lines[i]))
+                          following, t._hint(facts[i]), t._sound(facts[i], lines[i]), subject=subject_of(facts[i]))
             if got:
                 t._computed(self.history, lines[i], self.computed)
             took_one(i, got)
@@ -622,27 +638,32 @@ class PlamoTranslator(ChatTranslator):
     def _line(self, source: str, notes: str, history: Sequence[tuple[str, str]], speaker: str = "",
               cancel: threading.Event | None = None,
               on_slow: Callable[[float], None] | None = None, following: Sequence[str] = (), hint: str = "",
-              sound: Sequence[tuple[str, str]] = ()) -> str:
+              sound: Sequence[tuple[str, str]] = (), subject: str = "") -> str:
         """One line translated (or a joined run of them, a line break between bubbles), after the earlier pairs
         *history*, with the premises *notes*, the reader's *hint* for this line and the Japanese *following* it as
         reference and the sheet's renderings it names as glossary, then a sound effect's rendering (*sound*:
         `_sound`) where the sheet gives the same Japanese none; another seed when it was asked for before (`_draw`).
-        A single line comes back on one line."""
+        A single line comes back on one line. *subject*: the subject the reader chose for the line (a key of
+        `subjects.KEYS`), its Japanese written before the line in the prompt alone (`subjects.written`: before a joined
+        run's first line); the glossary is looked up in *source* as read, and the caller keeps *source* as read for the
+        pair it leaves (`_computed`), so that no other line's prompt holds the line rewritten. Without one the prompt
+        is what it ever was, byte for byte."""
         target = self.target_code
-        max_tokens = max(128, 4 * len(source) + 64)
+        sent = written(source, subject) if subject else source  # (what the model is asked to translate)
+        max_tokens = max(128, 4 * len(sent) + 64)
         glossary = glossary_for(notes, source, speaker)
         glossary += [pair for pair in sound if all(pair[0] != ja for ja, _r in glossary)]
         context = self._context(notes, speaker, following, hint)
-        prompt = self._fit(source, target, context, list(history), glossary, max_tokens)
+        prompt = self._fit(sent, target, context, list(history), glossary, max_tokens)
         stepped: dict[str, Any] = {}  # (`stepped`: its beginning as the prompt has it, `_fit` and all; else nothing,
         # so that a tool's or a test's `_generate` of its own, without *beginning*, serves as ever)
         if getattr(self._stepping, "on", False):
             stepped["beginning"] = [end for end in pfml_ends(target, context, history) if prompt.startswith(end)]
         self._wrote.text = None
-        got = self._generate(prompt, max_tokens, self._draw(source), cancel, on_slow, **stepped)
+        got = self._generate(prompt, max_tokens, self._draw(sent), cancel, on_slow, **stepped)
         wrote = getattr(self._wrote, "text", None)
         self._wrote.text = wrote if isinstance(wrote, str) else got  # (a stand-in for the model keeps none: its answer)
-        analysis.request(lambda: {"translator": "plamo", "source": source, "target": target, "speaker": speaker,
+        analysis.request(lambda: {"translator": "plamo", "source": sent, "target": target, "speaker": speaker,
                                   "hint": hint, "following": list(following), "notes": notes,
                                   "history": [list(pair) for pair in history], "glossary": [list(g) for g in glossary],
                                   "prompt": prompt, "raw": self._wrote.text, "answer": got,
@@ -651,9 +672,10 @@ class PlamoTranslator(ChatTranslator):
 
     def _computed(self, history: list[tuple[str, str]], source: str, computed: list[tuple[str, str]] | None) -> None:
         """The request this thread just made for *source* as an earlier pair of the next one, added to *history* (and
-        to *computed*, a list when given): the Japanese as it was sent (a joined run as one pair, a line per bubble)
-        and the answer as the model wrote it (`_written`), so that the next prompt holds what the server computed and
-        extends this one. None for an answer with nothing in it."""
+        to *computed*, a list when given): the Japanese as it was sent (a joined run as one pair, a line per bubble;
+        a line the reader gave a subject as read, without it: `_line`, the next prompt then sharing the server's
+        computation up to that line only) and the answer as the model wrote it (`_written`), so that the next prompt
+        holds what the server computed and extends this one. None for an answer with nothing in it."""
         answer = self._written()
         if not answer:
             return

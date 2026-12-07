@@ -63,11 +63,11 @@ def test_ask_again_hands_the_model_the_reading_as_it_stands(hidden_root):
     asked = []
     d = _editor(hidden_root, _region(), on_ask=lambda mode, answer: (asked.append(dict(answer)), True)[1])
     d.ask_btns[0].invoke()
-    assert asked[-1] == {"source": JA}
+    assert asked[-1] == {"source": JA, "subject": ""}  # (and the editor's Subject: none, `test_subjects.py`)
     d.show_answers("again", [])
     d.source_field.set_text("  " + FIXED + "\n")
     d.ask_btns[0].invoke()
-    assert asked[-1] == {"source": FIXED}  # one line, its ends trimmed
+    assert asked[-1] == {"source": FIXED, "subject": ""}  # one line, its ends trimmed
     d.destroy()
 
 
@@ -135,7 +135,7 @@ def test_where_nothing_was_read_the_reading_can_be_typed_in(hidden_root):
     assert d.read_btn.winfo_manager() == "pack"  # (read once more, or type it in)
     _type(d.source_field, FIXED)
     d.ask_btns[0].invoke()
-    assert asked == [{"source": FIXED}] and len(handed) == 1  # asked at once: not read first
+    assert asked == [{"source": FIXED, "subject": ""}] and len(handed) == 1  # asked at once: not read first
     d.destroy()
     d = _editor(hidden_root, _region(source="", status="ocr-empty"), on_read=lambda done: True)
     assert d.source_label.winfo_manager() == "pack"  # read on this page, and nothing came: the field is there

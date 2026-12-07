@@ -308,8 +308,8 @@ def _same_box(a: Sequence[float], b: Sequence[float]) -> bool:
 
 def _same_note(a: RegionNote, b: RegionNote) -> bool:
     """Two notes alike: the same box, the same facts and the same formatting of the region's lettering."""
-    return _same_box(a.box, b.box) and ((a.speaker, a.kind, a.continues, a.note, a.style)
-                                        == (b.speaker, b.kind, b.continues, b.note, b.style))
+    return _same_box(a.box, b.box) and ((a.speaker, a.subject, a.kind, a.continues, a.note, a.style)
+                                        == (b.speaker, b.subject, b.kind, b.continues, b.note, b.style))
 
 
 def _same_bubble(a: CachedBubble, b: CachedBubble) -> bool:

@@ -24,6 +24,9 @@ from ...review import reason_label
 from ...speakers import choices as speaker_choices
 from ...speakers import shown as shown_speaker
 from ...speakers import stored as stored_speaker
+from ...subjects import choices as subject_choices
+from ...subjects import shown as shown_subject
+from ...subjects import stored as stored_subject
 from ...textclean import clean_reading
 from ...translate.base import accepts
 from .. import shortcuts, theme
@@ -45,6 +48,10 @@ SFX_TIP = ("Sound effect: lettered at the slant the drawing gives it, as large a
            "lettering for sound effects. The program finds the sound words lettered on the drawing itself: (not set) "
            "keeps what it found, and another kind turns it off.")
 ASKING = {"again": "Asking the model for a new translation..."}
+# the subject the line leaves out (`taslation.subjects`; `locales.features.subjects`): its field and the field's tip
+SUBJECT_LABEL = "Subject:"
+SUBJECT_TIP = ("Who does what the line says, where the Japanese leaves it out and the translation gets the person "
+               "wrong. Ask again then translates the line with it.")
 # under the hint for the model, when the translation model in use follows a hint only now and then
 # (`translate.base.hint_support` "sometimes": PLaMo, followed in about half of the answers of a test)
 HINT_SOMETIMES = ("This model follows a hint only sometimes (about half the time in a test), best for how a name or "
@@ -450,9 +457,12 @@ class EditBubbleDialog(tk.Toplevel):
     how it is lettered; the model can be asked for one more translation, or for others to pick from. Who says it is
     typed, or picked from the series sheet's names (*speakers*) and then a woman, a man, a genderless being - someone the
     line does not name -, which the region keeps as fixed keys and the field shows in the window's language
-    (`taslation.speakers`: `choices`, `shown`, `stored`). The header names
-    the bubble by its place on the page (*place*: its number and how many there are) and its state. While the model
-    is asked, a line says so and the buttons wait (Cancel closes all the same); the line says when the answer came.
+    (`taslation.speakers`: `choices`, `shown`, `stored`). The subject the line leaves out is picked from a list
+    ((not set), I, we, you, he, she, they: `taslation.subjects`), kept as a fixed key too; Ask again asks with the one
+    the list shows (in *on_ask*'s answer as "subject"), and the translator writes it into the line it is sent. The
+    header names the bubble by its place on the page (*place*: its number and how many there are) and its state.
+    While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the line says when
+    the answer came.
 
     The formatting bar above the translation (`style`, `set_style`), folded away behind one button unless the region
     has a formatting of its own: bold and italic, each forced on or off or as the
@@ -581,22 +591,32 @@ class EditBubbleDialog(tk.Toplevel):
         tip(_("What sort of text this is; the lettering follows it.") + " " + _(SFX_TIP) + " " + _(ERASE_ONLY_TIP),
             label, self.kind_box)
         self.kind_box.bind("<<ComboboxSelected>>", lambda _e: self._changed())  # (erase only: the page shows it)
+        # the subject the line leaves out (`taslation.subjects`): none, I, we, you, he, she, they in the window's words,
+        # the region keeping a fixed key (`_data`); Ask again asks with the one it shows, Save stores it
+        label = ttk.Label(grid, text=_(SUBJECT_LABEL))
+        label.grid(row=1, column=0, sticky="w", pady=(6, 0))
+        words = subject_choices()
+        self.subject_var = tk.StringVar(value=shown_subject(getattr(region, "subject", "")))
+        self.subject_box = ttk.Combobox(grid, textvariable=self.subject_var, values=words, state="readonly")
+        fit_combobox(self.subject_box, words, min_chars=8)
+        self.subject_box.grid(row=1, column=1, sticky="w", padx=(4, 12), pady=(6, 0))
+        tip(_(SUBJECT_TIP), label, self.subject_box)
         self.cont_var = tk.BooleanVar(value=bool(region.continues))
         ttk.Checkbutton(grid, text=_("Sentence continues in the next bubble"), variable=self.cont_var).grid(
-            row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.note_var = tk.StringVar(value=region.remark)
-        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=3, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=4, column=0, columnspan=4, sticky="we")
         self.hint_line: ttk.Label | None = None  # said when the translation model in use follows a hint sometimes
         if hint_support == "sometimes":
             self.hint_line = ttk.Label(grid, text=_(HINT_SOMETIMES), foreground=theme.colour("hint"), justify="left",
                                        wraplength=480)
-            self.hint_line.grid(row=4, column=0, columnspan=4, sticky="we")
+            self.hint_line.grid(row=5, column=0, columnspan=4, sticky="we")
             self.hint_line.bind("<Configure>", lambda e: wrap_label(self.hint_line, e.width))
         ttk.Label(grid, text=_("Note to the reader (a pun, a reference the translation cannot carry):")).grid(
-            row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=6, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.reader_var = tk.StringVar(value=getattr(region, "reader_note", ""))
-        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=6, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=7, column=0, columnspan=4, sticky="we")
         ttk.Label(frm, text=_("Translation (what is drawn in the region):")).pack(anchor="w", pady=(8, 0))
         style = getattr(region, "style", None) or RegionStyle()
         self._build_bar(frm, style, faces)
@@ -1334,7 +1354,9 @@ class EditBubbleDialog(tk.Toplevel):
                 self._ask_after = mode
                 self.read()
             return
-        self.answer = {"source": self._source()}  # the reading to translate, as the person may have corrected it
+        # the reading to translate, as the person may have corrected it, and the subject as the field shows it (asked
+        # with it before Save stores it, as the reading is)
+        self.answer = {"source": self._source(), "subject": self._subject()}
         self.set_asking(mode)
         if self.on_ask(mode, self.answer) is False:  # the model cannot be asked now
             self.show_answers(mode, [])
@@ -1423,13 +1445,18 @@ class EditBubbleDialog(tk.Toplevel):
             self._ratio = self._large[2]
         self._show_large()
 
+    def _subject(self) -> str:
+        """The subject the field shows, as the region keeps it: a key of `subjects.KEYS`, "" for none."""
+        return stored_subject(self.subject_var.get())
+
     def _data(self) -> dict[str, Any]:
-        """What Save keeps: the fields, the formatting, the reading ("source", as the person may have corrected it),
-        the part of the translation set larger ("large": `part`) and whether the translation is the model's answer
-        to Ask again as it came ("asked": not the person's own, `CachedBubble.edited`)."""
+        """What Save keeps: the fields (the subject as its key, "subject"), the formatting, the reading ("source", as
+        the person may have corrected it), the part of the translation set larger ("large": `part`) and whether the
+        translation is the model's answer to Ask again as it came ("asked": not the person's own,
+        `CachedBubble.edited`)."""
         text = self.text.get("1.0", "end").strip()
         speaker = stored_speaker(self.speaker_var.get(), str(getattr(self.region, "speaker", "") or ""), self._speakers)
-        return {"text": text, "speaker": speaker,
+        return {"text": text, "speaker": speaker, "subject": self._subject(),
                 "kind": kind_of(self.kind_var.get().strip()), "continues": bool(self.cont_var.get()),
                 "note": self.note_var.get().strip(), "reader_note": self.reader_var.get().strip(),
                 "style": self.style(), "source": self._source(), "large": self.part(),

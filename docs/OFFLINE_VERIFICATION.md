@@ -5505,3 +5505,62 @@ or inside a larger region), the layout model 4 of them; 8, 10 and 6 become sound
 full size: 16 of the 60 under 80 px, 7 of the 64 up to 160 px, 4 of the 48 larger; 4 of the 40 over the drawing.
 Reading is not what stops them: read from their boxes, hayai-ocr gets 80 % right and today's rule 72 %. The boxes and
 the crops stay in a scratch folder (the sample set's licence), not in the repository.
+
+## The subject a line leaves out (2026-12-07)
+
+Japanese leaves the subject of a line out where the scene tells it. PLaMo 3 Translate 2B then guesses the person, and
+into English it guessed wrong on about 8 % of such lines of the sample set: a question put to someone came back as
+one about "she" or "they", a narrator's line about a man came back in the first person. Measured at development time
+on the sample set (English, the app's prompt); the lines labelled by hand, the prompts and the answers were scratch
+files and are not in the repository (the sample set's licence):
+
+* **Who speaks to whom, told to the model, changes nothing.** 195 lines labelled with who says them to whom, asked
+  in four arms - without it, and with it in the request's ``context`` (the reference text the hint goes into, "A
+  translator's hint and PLaMo") in English and in Japanese wordings: 151 lines came back identical in all four, and
+  the lines whose person was wrong were wrong in all four.
+* **The subject written into the Japanese line mends them.** お前は, あなたたちは, 彼は or 僕は put before five lines
+  whose person was wrong, by hand: 5 of 5 came back with the right person. Written into the line, but also into the
+  earlier (Japanese, translation) pairs the lines after it get, the rewritten lines changed the wording of 71 other
+  lines of 1,586: so only the request of the line itself is to be rewritten.
+* **No judge finds the lines.** A small decision model, rules and a linear head each failed on exactly the lines
+  PLaMo gets wrong. PLaMo's own probability of the pronoun it wrote flags them at 21 % precision, and at a threshold
+  of 95 % misses 14 of the 21 wrong ones. On the wrong lines PLaMo's second choice of person is the right one 13
+  times in 21.
+
+**Decision: the reader chooses the subject** (`taslation/subjects.py`). The region editor has a Subject list -
+"(not set)", I, We, You, He, She, They - kept with the region's other facts as a key the same in every window
+language; Ask again asks the line with the subject the list shows, Save keeps it, and the line is asked with it
+whenever it is translated again. Nothing is chosen automatically and nothing marks a line as doubtful, since no judge
+tells the wrong lines apart, and the page shows nothing of it.
+The model gets the line with one plain form per person before it - 私は, 私たちは, あなたは, 彼は, 彼女は, 彼らは -, not
+written again where the line begins with exactly that word: in PLaMo's request (`PlamoTranslator._line`) and in the
+chat translator's bubble (`ChatTranslator.build_messages`, Brazilian Portuguese and Turkish) alone. The region's
+reading, the editor's "Read as:", the earlier pairs, the glossary, the Japanese around the line and the names learnt
+keep the line as read; a line without a subject goes byte for byte as before. The line memo keys the subject
+(`linememo.material`: a line without one keys as before), the lines sent as read compare it
+(`streaming.REQUEST_FACTS`), and a run of bubbles joined into one sentence takes its first line's subject before
+the run, while a run whose later line has one is asked line by line, as a run of differing speakers is (a subject in
+the middle of a sentence would make two). Considered and left out for now: the list beginning with PLaMo's
+second-choice person (right 13 times in 21 above, so wrong 8 times).
+
+**Through the app's own path** (`PlamoTranslator.translate_page` with the region facts' ``subject``; GeForce GTX 1660
+Ti 6 GB, the model all on the GPU, the engine from the install folder, seed 1, each line asked alone as a page; the
+name in the first answer left out here):
+
+| The line (subject chosen) | Without the subject | With it |
+|---|---|---|
+| a question put to a named person (You) | "Did they say ...?" | "Did you say ...?" |
+| a person who wants to be taken on, spoken to (You) | "I heard you want to hire me." | "You're saying you want to be hired by us, aren't you?" |
+| the person's two-person family, spoken to (You) | "We're just a family of two, after all." | "You're a family of only two, after all." |
+| a narration about a man (He) | "Ever Since My Family Was Devoured by Demons" | "Ever since his family was devoured by demons," |
+| a wish of the speaker's (I) | "I want to get a bigger size..." | "I want to grow bigger..." |
+
+Each answer with the subject has the right person (the last line had it already). The first two lines asked as one
+page, both with You, came back "Did you say ...?" and "I hear you want me to hire you."; the second line's prompt held
+the first line as read, without あなたは, as its earlier pair, and the pairs handed back (``computed``) were the two
+lines as read. The chat translator was not asked with a real model; its request is held to the rewritten "ja" by
+`tests/test_subjects.py`.
+
+**Not shown here.** Lines of real books; target languages other than English; whether a reader finds the lines worth
+a choice; a subject the line has already in another form (僕は, お前は, a name): the reader chose it, so it is written,
+and only exactly the same word is never written twice.

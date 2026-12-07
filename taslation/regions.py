@@ -46,6 +46,7 @@ class TextRegion:
     ocr_confidence: float = 1.0  # `taslation.ocr.charspot.confidence`, under `review.OCR_UNSURE` when the readers split (1.0 = not measured)
     ocr_split: bool = False  # the OCR's readers gave three different lines
     speaker: str = ""  # reader-made premises: who says it ...
+    subject: str = ""  # ... the subject the line leaves out (a key of `subjects.KEYS`; "" none) ...
     tag: str = ""  # ... what kind of text (speech, thought, shout, narration, sfx, handwritten) ...
     continues: bool = False  # ... whether the sentence goes on in the next bubble ...
     remark: str = ""  # ... and a short remark for the translator ...
@@ -199,6 +200,8 @@ def region_meta(region: Any) -> dict[str, Any]:
     meta: dict[str, Any] = {}
     if getattr(region, "speaker", ""):
         meta["speaker"] = region.speaker
+    if getattr(region, "subject", ""):  # (a key of `subjects.KEYS`: written into the line for the model)
+        meta["subject"] = region.subject
     if getattr(region, "tag", ""):
         meta["kind"] = region.tag
     if getattr(region, "continues", False):

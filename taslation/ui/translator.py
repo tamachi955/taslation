@@ -33,7 +33,7 @@ from ..render.slant import slanted_outline
 from .. import review as checks
 from ..review import rendering_changes, sheet_item_for
 from ..translate import TranslationError
-from ..translate.base import HINT_FOLLOWS, hint_support
+from ..translate.base import HINT_FOLLOWS, accepts, hint_support
 from . import area, seethrough, theme
 from .constants import FIRST_PAGE, THIS_PAGE
 from .dialogs import caches as boxes
@@ -1153,7 +1153,7 @@ class TranslatorMixin:
         premises, the page lettered again, one change of *kind* to take back (Ctrl+Z)."""
         data = {"text": region.translated_text, "speaker": region.speaker, "kind": region.tag,
                 "continues": bool(region.continues), "note": region.remark, "reader_note": region.reader_note,
-                "style": style}
+                "style": style, "subject": getattr(region, "subject", "")}
         self._edit_region(region, data, self.last_result, kind=kind)
 
     # ------------------------------------------------------------------ the editor and the review list
@@ -1462,7 +1462,9 @@ class TranslatorMixin:
     def _ask_model(self, region: Any, mode: str, answer: dict[str, str] | None = None, result: Any = None) -> bool:
         """From the editor: one more translation of the region ("again"), on the page *result* the editor was opened
         on, of the reading in *answer*'s "source" (the editor's "Read as:", which the person may have corrected; the
-        region's own reading when there is none). The answers go to the open editor
+        region's own reading when there is none), with the subject in its "subject" (the editor's Subject, which
+        Save stores: `Pipeline.ask_again` writes it into the line the translator is sent; none given, the region's
+        own). The answers go to the open editor
         (`EditBubbleDialog.show_answers`), whatever happens, with the model's error in *answer* when there was one,
         and where the region's Japanese lettering set a part larger, the part of each answer to set larger
         (`Pipeline.large_of`: "larges", given only when one was found). False when the model cannot be asked."""
@@ -1477,7 +1479,11 @@ class TranslatorMixin:
             larges: list[Any] = []
             try:
                 source = str(answer.get("source") or "")
-                texts = [pipeline.ask_again(result, region, source) if source else pipeline.ask_again(result, region)]
+                # (the editor's subject, where the pipeline takes one: a stand-in's of before asks as it did)
+                chosen = ({"subject": str(answer["subject"] or "")}
+                          if "subject" in answer and accepts(pipeline.ask_again, "subject") else {})
+                texts = [pipeline.ask_again(result, region, source, **chosen) if source
+                         else pipeline.ask_again(result, region, **chosen)]
                 texts = [t for t in texts if t]
                 find = getattr(pipeline, "large_of", None)
                 if find is not None and getattr(region, "size_mix", None) is not None:
@@ -1767,8 +1773,10 @@ class TranslatorMixin:
                 if reading and correct is not None and reading != getattr(region, "source_text", ""):
                     correct(result, region, reading)
                 step.begin(pipeline, [region])
+                # (the subject as the editor has it; data without one, an editor's of before: the region's as it is)
+                subject = {"subject": str(data["subject"] or "")} if "subject" in data else {}
                 pipeline.set_region_note(result, region, str(data.get("speaker", "")), str(data.get("kind", "")),
-                                         bool(data.get("continues")), str(data.get("note", "")))
+                                         bool(data.get("continues")), str(data.get("note", "")), **subject)
                 reader_note = str(data.get("reader_note", "")).strip()
                 if reader_note != getattr(region, "reader_note", ""):
                     pipeline.set_reader_note(result, region, reader_note)

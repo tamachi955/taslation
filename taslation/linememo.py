@@ -12,23 +12,25 @@ left out: only merges that change no reading; small kana, hiragana and katakana,
 a line whose sentence goes on in the next bubble or comes from the one before (the facts' ``continues``,
 `translate.continuation`: a piece of a sentence is no line of its own), nor one with the reader's hint for the
 model (a remark that holds for that bubble alone). The speaker and the kind the reader gave a line are part of its
-key: a line said by someone else, or marked a thought, is another line. The rule was chosen on OpenMantra
-(docs/OFFLINE_VERIFICATION.md, "Line reuse"): the repeats within a book are short lines; the professional translators
-rendered a repeated line alike only half the time, but our model's fresh translation of one came no closer to theirs
-than its first translation, a whole book at once or page by page, for any length or kind within `MAX_CHARS`. What reuse
-risks is a first translation that misses coming back with the line, until a person corrects it once.
+key: a line said by someone else, or marked a thought, is another line; so is the subject the reader chose for it
+(`taslation.subjects`: the model is sent the line with it written in), a part of the key only where there is one.
+The rule was chosen on OpenMantra (docs/OFFLINE_VERIFICATION.md, "Line reuse"): the repeats within a book are short
+lines; the professional translators rendered a repeated line alike only half the time, but our model's fresh
+translation of one came no closer to theirs than its first translation, a whole book at once or page by page, for any
+length or kind within `MAX_CHARS`. What reuse risks is a first translation that misses coming back with the line,
+until a person corrects it once.
 
 Where it is kept: in the book's cache file (`cache.BookCache.lines`, the ``lines`` field before its pages), sealed
 with it (`protect.py`), so that everything a cache goes through - ``taslation cache list`` and ``delete``, the Saved
 translations dialog, the encrypted export and import (`backup.py`), a rename of the book, uninstall - takes it too.
 A line is found by its keyed hash alone: HMAC-SHA-256 of the key material (`KEY_VERSION`, the normalised line, the
-speaker, the kind) with a random secret of the book's own (`SECRET_BYTES`, made with its first entry, kept in the same
-file), cut to `DIGEST_BYTES`; per translator, model and target language (`scope`: another model or language never
-reuses), the translation and whether a person wrote it. The Japanese is never written: the hash is all the file
-holds of it. What that reveals, to whoever can open the file (its Windows user, or anyone with an export and its
-passphrase): the translations (the cache holds them all already), how many short lines were kept, and - since the
-secret is in the file - whether a line they guess was among them; a short exclamation is easy to guess, so the file
-says which short lines the book has to someone who tries them. Without the secret (another book's file, another
+speaker, the kind, a subject chosen) with a random secret of the book's own (`SECRET_BYTES`, made with its first
+entry, kept in the same file), cut to `DIGEST_BYTES`; per translator, model and target language (`scope`: another
+model or language never reuses), the translation and whether a person wrote it. The Japanese is never written: the
+hash is all the file holds of it. What that reveals, to whoever can open the file (its Windows user, or anyone with
+an export and its passphrase): the translations (the cache holds them all already), how many short lines were kept,
+and - since the secret is in the file - whether a line they guess was among them; a short exclamation is easy to
+guess, so the file says which short lines the book has to someone who tries them. Without the secret (another book's file, another
 book's secret) two hashes of one line cannot be told to be the same line.
 
 The series: a book reuses its own lines first, then those of the other volumes of its series in the same language
@@ -103,8 +105,13 @@ def normalise(line: str) -> str:
 def material(line: str, facts: dict[str, Any] | None = None, after_open: bool = False) -> str | None:
     """What a line is keyed by, or None when it is not reused: *line* `normalise`d, at most `MAX_CHARS` characters
     with a letter, kana or kanji in it, with the speaker and the kind of its *facts* (`regions.region_meta`, as the
-    translator gets them); None for a line that ``continues`` in the next bubble, one that goes on from the bubble
-    before (*after_open*: that one's facts say it continues), and one with a hint for the model (``note``)."""
+    translator gets them), and the subject the reader chose for it (``subject``, `taslation.subjects`) after them
+    where there is one - a line without one is keyed byte for byte as before, so a line asked with a subject is never
+    answered from one asked without it, nor the other way round; None for a line that ``continues`` in the next
+    bubble, one that goes on from the bubble before (*after_open*: that one's facts say it continues), and one with a
+    hint for the model (``note``)."""
+    from .subjects import of as subject_of
+
     facts = facts or {}
     if after_open or facts.get("continues") or str(facts.get("note", "") or "").strip():
         return None
@@ -113,7 +120,8 @@ def material(line: str, facts: dict[str, Any] | None = None, after_open: bool = 
         return None
     speaker = " ".join(unicodedata.normalize("NFKC", str(facts.get("speaker", "") or "")).split())
     kind = str(facts.get("kind", "") or "").strip()
-    return "\x1f".join((str(KEY_VERSION), norm, speaker, kind))
+    subject = subject_of(facts)
+    return "\x1f".join((str(KEY_VERSION), norm, speaker, kind, *((subject,) if subject else ())))
 
 
 def materials(texts: Sequence[str], meta: Sequence[dict[str, Any] | None] | None) -> list[str | None]:

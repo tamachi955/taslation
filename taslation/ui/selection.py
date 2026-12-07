@@ -215,8 +215,9 @@ class SelectionMixin:
 
     def _set_kinds(self, regions: Sequence[Any], kind: str) -> None:
         """*regions* of the page on show given the kind of text *kind* (a premise the model is told, and the
-        lettering the series sheet gives that kind), their speaker, note and formatting as they are, as the editor's
-        Save stores a kind: one change ("kind")."""
+        lettering the series sheet gives that kind), their speaker, subject (`Pipeline.set_region_note` keeps the
+        region's when given none), note and formatting as they are, as the editor's Save stores a kind: one change
+        ("kind")."""
         result, pipeline = self.last_result, self.pipeline
         if pipeline is None or result is None:
             return
