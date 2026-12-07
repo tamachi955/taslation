@@ -23,7 +23,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "it": "Scrive le parole selezionate nella traduzione più grandi del resto, come l'originale scrive più grande una parte di questo fumetto. Il riquadro le mostra più grandi.",
         "nl": "Zet de in de vertaling geselecteerde woorden groter dan de rest, zoals het origineel een deel van deze ballon groter zet. Het tekstvak toont ze groter.",
         "pl": "Pisze słowa zaznaczone w tłumaczeniu większym pismem niż resztę, tak jak oryginał pisze większym część tego dymka. Pole tekstowe pokazuje je większe.",
-        "ru": "Набирает выделенные в переводе слова крупнее остальных, как в оригинале часть этого пузыря набрана крупнее. В поле ввода они тоже показаны крупнее.",
+        "ru": "Набирает выделенные в переводе слова крупнее остальных, как в оригинале часть этого облачка набрана крупнее. В поле ввода они тоже показаны крупнее.",
         "tr": "Çeviride seçilen sözcükleri, aslın bu balonun bir bölümünü büyük yazdığı gibi, diğerlerinden büyük yazar. Kutu onları büyük gösterir.",
         "id": "Menulis kata yang dipilih dalam terjemahan lebih besar daripada sisanya, seperti aslinya menulis sebagian balon ini lebih besar. Kotak teks menampilkannya lebih besar.",
         "vi": "Viết các từ được chọn trong bản dịch to hơn phần còn lại, như bản gốc viết to hơn một phần của bóng thoại này. Ô nhập cũng hiện chúng to hơn.",

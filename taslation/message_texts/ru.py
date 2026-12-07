@@ -1,7 +1,7 @@
 """Russian (Русский) templates for `taslation.messages` (see `taslation.message_texts`): вы, as the window; its
 buttons as the window names them (Стоп).
 
-Russian has several plural forms: a count is written as a label ("пузырей: 5", "страниц: 21") or with a word that
+Russian has several plural forms: a count is written as a label ("облачков: 5", "страниц: 21") or with a word that
 does not change ("{minutes} мин"), so that it reads right for every number.
 
 Machine-translated; no native review.
@@ -22,9 +22,9 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation не видит окно просмотрщика. Проверьте, что оно открыто и не свёрнуто.",
     "viewer.empty_rect": "TASlation не видит окно просмотрщика. Проверьте, что оно открыто и не свёрнуто.",
     "viewer.error": "{detail}",
-    "pipeline.stage_finding": "Поиск пузырей...",
+    "pipeline.stage_finding": "Поиск облачков...",
     "pipeline.stage_reading": "Чтение текста {done}/{total}...",
-    "pipeline.stage_translating": "Перевод с помощью {translator} (пузырей: {bubbles})...",
+    "pipeline.stage_translating": "Перевод с помощью {translator} (облачков: {bubbles})...",
     "pipeline.stage_rendering": "Отрисовка страницы...",
     "pipeline.no_translator": "переводчик не настроен",
     "pipeline.cancelled": "отменено",

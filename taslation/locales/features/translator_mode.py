@@ -160,7 +160,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "pt": "Balão {n} de {total} · {state}", "fr": "Bulle {n} sur {total} · {state}",
         "de": "Sprechblase {n} von {total} · {state}", "it": "Nuvoletta {n} di {total} · {state}",
         "nl": "Tekstballon {n} van {total} · {state}", "pl": "Dymek {n} z {total} · {state}",
-        "ru": "Пузырь {n} из {total} · {state}", "tr": "Balon {n}/{total} · {state}", "id": "Balon {n} dari {total} · {state}",
+        "ru": "Облачко {n} из {total} · {state}", "tr": "Balon {n}/{total} · {state}", "id": "Balon {n} dari {total} · {state}",
         "vi": "Bong bóng {n}/{total} · {state}", "zh": "第 {n} 个气泡（共 {total} 个）· {state}",
         "zh-tw": "第 {n} 個氣泡（共 {total} 個）· {state}", "ko": "말풍선 {total}개 중 {n}번째 · {state}",
         "th": "บอลลูน {n} จาก {total} · {state}",

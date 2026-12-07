@@ -9,7 +9,7 @@ Ini adalah terjemahan mesin yang belum diperiksa oleh penutur asli (Machine-tran
 TASlation (Tool Assisting Self-translation of manga) membaca halaman manga yang sedang ditampilkan penampil Anda, menerjemahkannya di komputer ini, dan menampilkan terjemahannya di atas halaman di penampil. TASlation tidak punya jendela sendiri: yang ada hanyalah lapisan transparan di atas penampil dan dua panel di samping halaman.
 
 * **Tanpa batas**: tidak ada batas jumlah halaman maupun jumlah kali, dan tidak perlu akun.
-* **Tidak ada yang keluar**: halaman, dialog, dan apa yang Anda baca tidak keluar dari komputer ini.
+* **Tidak ada yang keluar dari komputer**: halaman, dialog, dan apa yang Anda baca tidak keluar dari komputer ini.
 * **Baca seperti biasa**: di penampil yang biasa Anda pakai, membalik halaman dengan tombol yang biasa.
 
 Di Jepang, Undang-Undang Hak Cipta mengizinkan penggandaan untuk penggunaan pribadi (Pasal 30) dan penerjemahan untuk tujuan itu (Pasal 47-6). Untuk negara lain, [docs/LEGAL.md](../LEGAL.md) merangkum ketentuan di 30 negara.
