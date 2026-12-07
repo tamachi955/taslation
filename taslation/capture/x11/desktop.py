@@ -46,7 +46,7 @@ answer as Windows' do off Windows (no window, nothing in front), or raise the `C
 from __future__ import annotations
 
 import os
-import platform
+import socket
 import time
 from typing import Any, Sequence
 
@@ -255,9 +255,18 @@ def _pid(c: xlib.Connection, client: int) -> int:
     if pid:
         return pid
     machine = title_of(c.text(client, "WM_CLIENT_MACHINE"))
-    if machine and machine != platform.node():
+    if machine and machine != _host():
         return 0  # (a program on another computer, shown here: its process number is not one of this one's)
     return (c.cardinals(client, "_NET_WM_PID") or [0])[0]
+
+
+def _host() -> str:
+    """This computer's name as a program sets it in WM_CLIENT_MACHINE (gethostname, as Xlib and Tk take it), asked of
+    the system itself: `platform.node` may start a program to learn it (tests/test_no_console.py)."""
+    try:
+        return socket.gethostname()
+    except OSError:
+        return ""
 
 
 def _title(c: xlib.Connection, client: int) -> str:

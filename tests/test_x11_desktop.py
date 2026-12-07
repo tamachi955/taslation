@@ -113,8 +113,9 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
 
 # ------------------------------------------------------------------ on an X server: a stand-in viewer
 STANDIN = r"""
-import json, sys, tkinter as tk
+import faulthandler, json, sys, tkinter as tk
 
+faulthandler.dump_traceback_later(15)  # (where it stands, on its error output, should it say nothing for so long)
 root = tk.Tk(className="standin")
 root.title(sys.argv[1])
 root.geometry("320x240+1180+680")  # (out of the way of the other tests' windows, which may be left on the screen)
@@ -122,7 +123,13 @@ canvas = tk.Canvas(root, width=320, height=240, highlightthickness=0, borderwidt
 right = canvas.create_rectangle(160, 0, 2000, 2000, fill="#3232fa", outline="#3232fa")
 canvas.pack(fill="both", expand=True)
 root.update()
-root.wait_visibility(canvas)
+# Shown: the window manager maps it in its own time. (Not `wait_visibility`, which waits for a VisibilityNotify to
+# come after it is called: one that came during `update` is never seen again, and it waits for good.)
+for _ in range(1000):
+    if canvas.winfo_viewable():
+        break
+    root.after(10)
+    root.update()
 
 
 def say():
@@ -145,6 +152,7 @@ def command(*_args):
 
 root.tk.createfilehandler(sys.stdin, tk.READABLE, command)
 say()
+faulthandler.cancel_dump_traceback_later()
 root.mainloop()
 """
 
@@ -161,29 +169,40 @@ def _until(check, seconds: float = 8.0) -> bool:
         time.sleep(0.05)
 
 
-def _line(proc: subprocess.Popen, seconds: float = 20.0) -> dict:
+def _line(proc: subprocess.Popen, told, seconds: float = 30.0) -> dict:
+    """The stand-in's next answer (one line of JSON); *told*() says why there is none: its exit code (None: it runs)
+    and the end of its error output."""
     ready, _, _ = select.select([proc.stdout], [], [], seconds)
-    assert ready, "the stand-in said nothing"
+    assert ready, f"the stand-in said nothing in {seconds:.0f} s: {told()}"
     line = proc.stdout.readline()
-    assert line, f"the stand-in ended ({proc.poll()})"
+    assert line, f"the stand-in ended: {told()}"
     return json.loads(line)
 
 
 @pytest.fixture
-def standin():
+def standin(tmp_path):
     """The stand-in viewer in a process of its own (`STANDIN`), with what Tk says of its canvas (`facts`) and the
-    window of the list that is it (`window`); `send` gives it a command and takes its answer."""
+    window of the list that is it (`window`); `send` gives it a command and takes its answer. Its error output goes
+    to a file of the test's, which a failure tells (with its exit code and $DISPLAY)."""
+    errors = (tmp_path / "standin-errors.txt").open("w+", encoding="utf-8")
     proc = subprocess.Popen([sys.executable, "-c", STANDIN, TITLE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            text=True, encoding="utf-8")
+                            stderr=errors, text=True, encoding="utf-8")
+
+    def told() -> str:
+        errors.flush()
+        errors.seek(0)
+        return (f"exit code {proc.poll()}, DISPLAY={os.environ.get('DISPLAY')!r}, its error output: "
+                f"{errors.read()[-4000:]!r}")
+
     try:
-        facts = _line(proc)
+        facts = _line(proc, told)
         found: list = []
-        assert _until(lambda: found.extend(w for w in desktop.list_windows() if w.pid == proc.pid) or found)
+        assert _until(lambda: found.extend(w for w in desktop.list_windows() if w.pid == proc.pid) or found), told()
 
         def send(command: str) -> dict:
             proc.stdin.write(command + "\n")
             proc.stdin.flush()
-            return _line(proc)
+            return _line(proc, told)
 
         yield SimpleNamespace(proc=proc, pid=proc.pid, facts=facts, window=found[0], send=send)
     finally:
@@ -195,9 +214,9 @@ def standin():
         except (OSError, subprocess.TimeoutExpired):
             proc.kill()
             proc.wait(5)
-        for stream in (proc.stdin, proc.stdout):
+        for pipe in (proc.stdin, proc.stdout, errors):
             try:
-                stream.close()
+                pipe.close()
             except OSError:  # (the stand-in gone first: what was left to write goes nowhere)
                 pass
 
