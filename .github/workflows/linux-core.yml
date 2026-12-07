@@ -41,10 +41,12 @@ jobs:
         shell: bash
     env:
       TASLATION_MODELS_DIR: ${{ github.workspace }}/models
-      TASLATION_STATE_DIR: ${{ runner.temp }}/taslation-state
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
+
+      - name: The state folder (the runner's own temporary folder, which a job's env cannot name)
+        run: echo "TASLATION_STATE_DIR=$RUNNER_TEMP/taslation-state" >> "$GITHUB_ENV"
 
       - name: Python 3.13
         uses: actions/setup-python@v6
