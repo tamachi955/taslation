@@ -2051,9 +2051,10 @@ started:
    gui` and `taslation read` say in one line that the window's part needs Windows. No Linux or macOS build of the
    translation program is pinned yet (`engine-pin.json`'s `systems`, empty): `engine_path` in `taslation.toml` names a
    `llama-server` of the person's own, and nothing of it has run with a real server.
-2. **Linux on X11: the window's part.** The capture of the viewer's window, the see-through click-through layer and the
-   page-turn keys taken first and passed on, behind the capture facade (`taslation/capture/__init__.py`) without
-   changing its 70 functions; `keep_awake`; the ui's Windows calls (`ui/order.py`, `ui/live.py`).
+2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's
+   design" below). The capture of the viewer's window, the see-through click-through layer and the page-turn keys
+   taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the
+   panes found through fontconfig; the scale (`Xft.dpi`, RandR) and several monitors.
 3. **macOS.** The Keychain for the saved files' key, the Trash, ScreenCaptureKit for the frames, a click-through
    window, an event tap for the keys, the processes (no `/proc`: `libproc`).
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
@@ -2083,11 +2084,12 @@ lettering font (Comic Sans MS Bold, what `find_font` picks there without a fonts
 code. A test that needs a display skips as on any computer without one ("no display": the shared Tk root's fixture,
 or `no_display_skip()` for a test that opens its own root). The window language is put back after every test (a test
 that failed halfway through its loop over the languages once left German set for some thirty later tests). The
-workflow installs the system fonts the lettering looks for on Linux (Noto Sans CJK, Garuda for Thai); it runs no X
-server: the about 800 tests that skip for want of a display are the window's dialogs, stage 2's (`xvfb-run -a` turns
-them on then). Off Windows the tests seal the saved files with the stand-in of the secret store
-(`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the process's memory alone; what one process
-saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
+workflow installs the system fonts the lettering looks for on Linux (Noto Sans CJK, Garuda for Thai), and runs the
+suite twice: without a display (the about 800 tests of the window's dialogs skip "no display") and with an X server
+of the job's own (Xvfb with Composite and RandR, openbox, picom), where they run; a test still running after five
+minutes has every thread's stack written to the log (`faulthandler_timeout`). Off Windows the tests seal the saved
+files with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the
+process's memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
 stand-in store) and its Linux-only tests are skipped.
 
 **What the first Linux run found in the core.** Pillow lays text out with libraqm wherever it finds FriBiDi at run time,
@@ -2127,3 +2129,45 @@ deleted; a file names its key's id. A priority is lowered only where the process
 slowly - on most desktops nothing is lowered; control groups, the one way an unprivileged process could give way and
 take it back, are not used. ICU is loaded by its versioned name from the system's library folders alone, with ICU's
 versioned function names (`ubrk_open_74`), the plain ones as a fallback.
+
+**The second stage's design.** The window's part reaches the system through one package, `taslation.capture`, and
+nothing outside it imports one of its system modules (tests/test_capture_seam.py). It names four services, each a
+module of the system's: `desktop` (Windows: `capture.windows`), `stream` (`capture.wgc`), `layer`
+(`capture.seethrough`) and `keys` (`capture.turnkeys`), plus the functions it exports by name. What the neutral
+callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask of them:
+
+* `desktop` - the windows: `list_windows` (`WindowInfo`: handle, title, class, pid, rectangle), `window_exists`,
+  `window_title`, `window_class`, `window_pid`, `program_name`, `window_shown`, `window_minimised`,
+  `window_maximised`, `is_fullscreen`; their places: `window_rect`, `client_rect_on_screen`, `visible_rect`,
+  `caption_rows`, `move_window`, `restore_window`, `unminimise_window`, `raise_window`, `lower_window`,
+  `stay_on_top`; their order (from one primitive, the shown top-level windows top to bottom with their boxes and
+  opacity): `windows_over`, `windows_between`, `behind_others`, `fully_covered`, `covered_by_opaque`,
+  `keep_viewer_under`; the foreground: `foreground_window`, `foreground_owner`, `give_foreground`, `fronted` with
+  `ForegroundNotes`, `WindowEvents` (a window came in front, moved, went); the monitors: `monitor_rect`, `work_area`,
+  `enable_dpi_awareness`; the pointer and the reader: `window_at_pointer`, `last_input`; the pixels of a window
+  now: `capture_window`, `capture_screen_rect`, `fresh_frame`, `ask_repaint`, `captured_frame`, `frame_image`.
+* `stream` - a window's frames as they come: `route`, `live`, `arrived`, `count`, `close`, `latest`, `restart`,
+  `set_update_ms` with `FAST_UPDATE_MS` and `MIN_UPDATE_MS` (the counting and the listeners are the same on every
+  system).
+* `layer` - TASlation's own window over the viewer: `SeeThrough.start()` (its methods: the lettering's patches, the
+  side panes, the clicks the panes take, the keys it takes while the viewer is in front, `key_state`, `pressing`,
+  `report_facts`), `PaneWatch`, `cover_rects`, `cursor_pos`, `button_down`, `double_click`, `viewer_dpi`,
+  `viewer_in_front`, `virtual_screen`, `window_facts`, `shell_at`, `no_peek`, `own_menu`, `WATCHED`,
+  `describe_cover`.
+* `keys` - the turn inputs taken first: `Hooks` (installed while the viewer or TASlation is in front), `TurnKeys`,
+  `Turn` (the last two the same on every system).
+
+On X11 these come from `capture.x11`, one service at a time and each only once it works on the runner's X server,
+through ctypes on the X libraries (libX11, libXext, libXcomposite, libXfixes, libXtst, libXrandr: MIT/X11
+licensed, on every X11 desktop) rather than python-xlib: python-xlib is LGPL-2.1, which THIRD_PARTY.md's rule does
+not cover, and it decodes a window's pixels in Python, where ctypes hands XGetImage's buffer to NumPy as it is; the
+Windows side reaches user32 the same way, and no package is added. Each thread opens its own connection (no
+`XInitThreads` after Tk's), and an error handler of the module's own turns an X error into a `CaptureError` instead
+of Xlib's default, which ends the process. The techniques are those the port probe proved: the viewer found by
+`_NET_CLIENT_LIST_STACKING` and `_NET_ACTIVE_WINDOW`; its pixels by `XCompositeNameWindowPixmap` (its own, under
+TASlation's layer) and `XGetImage`; the layer an ARGB (32-bit TrueColor) override-redirect window drawn from the
+rendered page and the panes, its input shape (`XFixesSetWindowShapeRegion`, ShapeInput) the panes' boxes alone, so
+that every other click goes through; a turn key taken by a passive `XGrabKey` on the viewer's window and given on
+with `XAllowEvents(ReplayKeyboard)` once the page is secured - the very key, nothing synthesised - and the wheel by
+`XGrabButton` the same way. A Wayland session (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY` without `DISPLAY`) is said
+to need an X11 session in the window's language, with no half-working mode; a viewer under XWayland is stage 4's.

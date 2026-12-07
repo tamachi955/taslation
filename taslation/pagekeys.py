@@ -67,7 +67,7 @@ def class_key(viewer: Any) -> str:
     """The window class a viewer is known by - a window that is no browser's (`capture.is_browser_class`) and whose
     title names the file or the page it shows rather than the viewer (`names_a_file`: an image viewer's "000.jpg",
     then "001.jpg") - else "" (a title alone has no class)."""
-    from .capture.windows import is_browser_class
+    from .capture import is_browser_class
 
     title, class_name = _title_and_class(viewer)
     return class_name if class_name and not is_browser_class(class_name) and names_a_file(title) else ""

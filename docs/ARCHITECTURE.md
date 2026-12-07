@@ -245,15 +245,18 @@ Windows' code unchanged behind it:
 | The pinned builds (`engine-pin.json`, `setup_models.py`) | the top level's `variants` | `systems` → `linux-x64` ..., none pinned yet | `systems` → `macos-arm64` ..., none pinned yet |
 | The window's part | all of it | not yet: `gui` and `read` say so in one line | not yet |
 
-Still Windows' alone, and where: the window's part - `taslation/capture/` (the 70-function facade over
-`capture/windows.py`, `wgc.py`, `seethrough.py`, `turnkeys.py`: frames, the see-through layer, the keys and the
-hooks) and `taslation/ui/` (built on it) -; the GPU's facts by NVML (`devices.py`); the error log's clipboard and
-message boxes (`errorlog.copy_to_clipboard`, `cli._complain`, Windows' message box where there is no console); the
-update and its launch (`ui/updates.py`, `check_update.py`, update.ps1) and the installer (install.ps1, install.cmd);
-developer measuring (`devmeasure.py`). The headless core - the commands `doctor`, `translate`, `audit`, `cache`,
-`glossary`, `annotations`, `review`, `notice`, the pipeline, the OCR, the lettering and the stores - imports none of
-the window's part (tests/test_osys.py checks it in a process of its own) and runs on Linux; GitHub's Linux machine
-runs it and the whole test suite (.github/workflows/linux-core.yml), the window's tests skipped there with their reason
+Still Windows' alone, and where: the window's part - `taslation/capture/` (the seam: its exported functions and
+four services, `desktop`, `stream`, `layer` and `keys`, which are `capture/windows.py`, `wgc.py`, `seethrough.py`
+and `turnkeys.py` on Windows - the windows, the frames, the see-through layer, the keys and the hooks; nothing
+outside the package imports those modules itself, tests/test_capture_seam.py; their X11 counterparts are stage 2's,
+docs/DEVELOPMENT.md "The second stage's design") and `taslation/ui/` (built on it) -; the GPU's facts by NVML
+(`devices.py`); the error log's clipboard and message boxes (`errorlog.copy_to_clipboard`, `cli._complain`, Windows'
+message box where there is no console); the update and its launch (`ui/updates.py`, `check_update.py`, update.ps1)
+and the installer (install.ps1, install.cmd); developer measuring (`devmeasure.py`). The headless core - the commands
+`doctor`, `translate`, `audit`, `cache`, `glossary`, `annotations`, `review`, `notice`, the pipeline, the OCR, the
+lettering and the stores - imports none of the window's part (tests/test_osys.py checks it in a process of its own)
+and runs on Linux; GitHub's Linux machine runs it and the whole test suite (.github/workflows/linux-core.yml), once
+without a display and once with an X server of the job's own, the window's tests skipped there with their reason
 (tests/conftest.py: `windows_part`, `needs_windows`, `WINDOWS_ONLY_FILES`, `WINDOWS_ONLY_MODULES`).
 
 ## What is stored where

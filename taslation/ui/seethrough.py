@@ -136,8 +136,8 @@ from PIL import Image
 from .. import config
 from .. import panes as pn
 from .. import seethrough as st
-from ..capture import seethrough as window
-from ..capture import wgc
+from ..capture import layer as window
+from ..capture import stream as wgc
 from ..i18n import _
 from ..i18n import current as ui_language
 from ..messages import JOINER

@@ -99,10 +99,9 @@ import numpy as np
 from PIL import Image
 
 from .. import analysis
-from ..capture import CaptureError, window_exists, window_minimised
-from ..capture import wgc
-from ..capture.turnkeys import Hooks, Turn, TurnKeys
-from ..capture.windows import captured_frame, frame_image, window_pid
+from ..capture import CaptureError, captured_frame, frame_image, window_exists, window_minimised, window_pid
+from ..capture import keys as _keys
+from ..capture import stream as wgc
 from ..frames import ALIKE, PAGE_SHARP_SHARE, alike, frames_differ, sharper
 from ..pipeline import PageGate
 from . import seethrough
@@ -111,6 +110,7 @@ from .live import (KEEP_SETTLES, LEFT_PAGE_MS, RELEASE_ANSWER_MS, SAME_PICTURE, 
                    fact_costs)
 
 log = logging.getLogger(__name__)
+Hooks, Turn, TurnKeys = _keys.Hooks, _keys.Turn, _keys.TurnKeys  # (the system's: `capture.keys`)
 
 # A turn whose picture changed less than this before the input leaves no page to catch ("moving"): the viewer was still
 # drawing it. Three refreshes of a 60 Hz screen, as `backlog.HELD_AT_LEAST_MS`: a turn's animation draws a frame at

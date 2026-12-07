@@ -110,7 +110,7 @@ def segments(text: str) -> list[str]:
 def tab_of(title: str) -> str:
     """The part of a window's *title* the book and the viewer are in: without what a browser adds (its name, the
     profile, Edge's "and 2 more pages": `capture.windows.browser_tab`), its spaces as single spaces."""
-    from .capture.windows import browser_tab
+    from .capture import browser_tab
 
     return " ".join(browser_tab(str(title or "")).split())
 
@@ -121,9 +121,9 @@ def is_page_number(segment: str) -> bool:
 
 
 def _browser_or_profile(segment: str) -> bool:
-    from .capture.windows import PROFILE, _is_browser_name
+    from .capture import PROFILE, is_browser_name
 
-    return _is_browser_name(segment) or bool(PROFILE.fullmatch(plain(segment)))
+    return is_browser_name(segment) or bool(PROFILE.fullmatch(plain(segment)))
 
 
 def learnable(segment: str) -> bool:

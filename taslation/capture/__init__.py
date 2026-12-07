@@ -1,14 +1,36 @@
-"""Window capture (Windows only; the rest of the pipeline is cross-platform)."""
+"""The window part's services of the system: the viewer's window and the others on the screen (`desktop`), its
+pixels (`stream`), TASlation's see-through layer over it with the side panes (`layer`) and the reader's turn keys
+taken first (`keys`). This package is the seam: a module outside it imports what it needs from here - the names
+below, or the four modules by these names - and never one of the system's modules itself (tests/test_capture_seam.py
+checks it), so that each system brings its own behind the same names.
+
+Windows' modules are the code TASlation has always run, called unchanged: `windows` (the windows, their order and
+places, the monitors, the foreground, the capture of a window's pixels by PrintWindow and BitBlt), `wgc` (the
+frames as Windows Graphics Capture delivers them), `seethrough` (the layered, click-through window of the lettering
+and the panes, its hot keys) and `turnkeys` (the low-level keyboard and mouse hooks: a turn key held until the page
+is secured, then passed on). They are `desktop`, `stream`, `layer` and `keys` on Windows.
+
+On X11 (stage 2 of the port, docs/DEVELOPMENT.md "Other operating systems: where the port stands") the same four come
+from `capture.x11`, one service at a time as it works on the Linux runner's X server; until then a name here is
+Windows' own, which on another system imports but reaches nothing of the screen (its tests skip there, each with its
+reason). Code that is the same on every system - the viewers' ranking by title, a browser's tab title, a black or a
+blank frame, the counting of the frames that came, a turn key's kind - still lives in Windows' modules and is
+imported from there by the other systems' modules."""
+
+from importlib import import_module
+from types import ModuleType
 
 from .wgc import close as stop_capture  # noqa: F401
 from .wgc import arrived as frame_arrived  # noqa: F401
 from .wgc import count as frame_count  # noqa: F401
 from .wgc import live as frames_come  # noqa: F401
 from .wgc import route as capture_route  # noqa: F401
+from .windows import _is_browser_name as is_browser_name  # noqa: F401
 from .windows import (  # noqa: F401
     BROWSER_CLASSES,
     IS_WINDOWS,
     NOT_VIEWERS,
+    PROFILE,
     VIEWER_WORDS,
     CaptureError,
     OtherTab,
@@ -16,15 +38,18 @@ from .windows import (  # noqa: F401
     ViewerCovered,
     WindowEvents,
     WindowInfo,
+    browser_tab,
     capture_screen_rect,
     caption_rows,
     capture_window,
+    captured_frame,
     client_rect_on_screen,
     covered_by_opaque,
     covers,
     enable_dpi_awareness,
     find_window,
     ForegroundNotes,
+    frame_image,
     Fronted,
     fresh_frame,
     fronted,
@@ -76,3 +101,18 @@ from .windows import (  # noqa: F401
     windows_over,
     work_area,
 )
+
+# the system's module of each service, by the name the seam gives it: imported when first asked for (`__getattr__`),
+# so that importing the package costs what it did (the layer's module is the largest of them)
+SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".seethrough", "keys": ".turnkeys"}
+
+
+def __getattr__(name: str) -> ModuleType:
+    """`desktop`, `stream`, `layer` or `keys`: the system's module of that service (`SERVICES`), the same module
+    object at every ask (on Windows ``capture.layer is capture.seethrough``, so that a test's stand-in patched into
+    the one is in the other)."""
+    if name not in SERVICES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module = import_module(SERVICES[name], __name__)
+    globals()[name] = module
+    return module

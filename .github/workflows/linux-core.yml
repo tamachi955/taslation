@@ -1,9 +1,12 @@
-# The port to other systems, its first stage (docs/DEVELOPMENT.md, "Other operating systems: where the port
-# stands"): TASlation's headless core - the commands that need no window, the pipeline, the OCR, the lettering, the
-# stores and their protection - on GitHub's Linux machine, and the whole test suite there. The window's part
-# (capture, the see-through layer, the keys) is Windows' alone at this stage: its tests skip here, each with the
-# reason it gives (tests/conftest.py: `windows_part`, `WINDOWS_ONLY_FILES`), and the run ends with a table of what
-# passed, failed and was skipped, and why.
+# The port to other systems (docs/DEVELOPMENT.md, "Other operating systems: where the port stands"): TASlation's
+# headless core - the commands that need no window, the pipeline, the OCR, the lettering, the stores and their
+# protection - on GitHub's Linux machine, and the whole test suite there, twice: once without a display (stage 1: the
+# core alone) and once with an X server of the job's own (stage 2: Xvfb with the Composite and RandR extensions, the
+# openbox window manager and the picom compositing manager, as the port probe tried them), where Tk opens its
+# windows and the window's dialogs are tested too. What of the window's part is still Windows' alone (capture, the
+# see-through layer, the keys, until their X11 modules are there) skips, each test with the reason it gives
+# (tests/conftest.py: `windows_part`, `WINDOWS_ONLY_FILES`), and each run ends with a table of what passed, failed
+# and was skipped, and why. Nothing is sent to the X server but what the tests' own windows ask of it.
 #
 # It runs for a push to a branch named ci/linux-... and when started by hand. (A ci/ branch starts tests.yml and
 # gpu-checks.yml as well: the same push is checked on Windows.)
@@ -33,9 +36,13 @@ env:
 
 jobs:
   core:
-    name: Headless core on Linux
+    name: ${{ matrix.display == 'x11' && 'Linux with an X server' || 'Headless core on Linux' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false  # (each run's table is wanted whatever the other's)
+      matrix:
+        display: [none, x11]
     defaults:
       run:
         shell: bash
@@ -71,6 +78,35 @@ jobs:
             sudo apt-get install -y -qq --no-install-recommends "$font" || echo "::warning::no package $font here"
           done
           ls /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc /usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf || true
+
+      - name: The X server's packages (Xvfb, openbox, picom)
+        if: matrix.display == 'x11'
+        run: |
+          # Xvfb: an X server of the job's own that no person sees; xauth and the X tools for the log; openbox: an
+          # EWMH window manager (_NET_ACTIVE_WINDOW, _NET_CLIENT_LIST_STACKING, the work area); picom: a compositing
+          # manager (without one an ARGB window's clear pixels show black)
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils x11-xserver-utils openbox picom
+
+      - name: Start the X server, the window manager and the compositing manager
+        if: matrix.display == 'x11'
+        run: |
+          Xvfb :99 -screen 0 1600x1000x24 +extension Composite +extension RANDR -nolisten tcp -noreset \
+            > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          export DISPLAY=:99
+          for i in $(seq 1 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
+          xdpyinfo | sed -n '1,12p;/number of extensions/,/^default screen/p' \
+            || { cat "$RUNNER_TEMP/xvfb.log"; exit 1; }
+          openbox > "$RUNNER_TEMP/openbox.log" 2>&1 &
+          sleep 1.5
+          picom --backend xrender --config /dev/null > "$RUNNER_TEMP/picom.log" 2>&1 &
+          sleep 2
+          if kill -0 $! 2> /dev/null; then
+            echo "compositing manager: picom"
+          else
+            echo "::warning::picom did not stay up"; cat "$RUNNER_TEMP/picom.log"
+          fi
+          xprop -root _NET_SUPPORTING_WM_CHECK _NET_WORKAREA || echo "::warning::no EWMH window manager on the root"
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
       - name: Install the packages (the CPU build of PyTorch)
         id: install
@@ -125,14 +161,17 @@ jobs:
         env:
           TASLATION_KEYSTORE: memory
         run: |
-          # (stopped as by Ctrl+C before the job's time is up, so that its report is still written and read below)
-          timeout -s INT 22m .venv/bin/python -m pytest -q -p no:cacheprovider -rfE --tb=long --durations=25 \
-            --continue-on-collection-errors --junitxml=linux-core.xml tests 2>&1 | tee pytest-linux.txt
+          # (stopped as by Ctrl+C before the job's time is up, so that its report is still written and read below; a
+          # test that runs past five minutes has every thread's stack written to the log, so that one that waits for
+          # a window that never comes says where)
+          timeout -s INT 32m .venv/bin/python -m pytest -q -p no:cacheprovider -rfE --tb=long --durations=25 \
+            -o faulthandler_timeout=300 --continue-on-collection-errors --junitxml=linux-${{ matrix.display }}.xml \
+            tests 2>&1 | tee pytest-linux-${{ matrix.display }}.txt
           exit "${PIPESTATUS[0]}"
 
       - name: The saved files' key in a real Secret Service (a GNOME Keyring of the run's own)
         id: secret
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
         continue-on-error: true
         run: |
           dbus-run-session -- bash -c '
@@ -144,8 +183,10 @@ jobs:
         if: always()
         env:
           SECRET_OUTCOME: ${{ steps.secret.outcome }}
+          TITLE: >-
+            ${{ matrix.display == 'x11' && 'Linux with an X server (Xvfb, openbox, picom)' || 'Linux, no display' }}
         run: |
-          "${PY:-python3}" - linux-core.xml << 'EOF'
+          "${PY:-python3}" - linux-${{ matrix.display }}.xml << 'EOF'
           import collections, os, sys
           import xml.etree.ElementTree as ET
 
@@ -189,17 +230,17 @@ jobs:
           summary = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary:
               with open(summary, "a", encoding="utf-8") as f:
-                  f.write("### Linux core\n\n" + text + "\n")
+                  f.write(f"### {os.environ.get('TITLE') or 'Linux core'}\n\n" + text + "\n")
           EOF
 
       - name: Keep the output
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: linux-core
+          name: linux-${{ matrix.display }}
           path: |
-            pytest-linux.txt
-            linux-core.xml
+            pytest-linux-${{ matrix.display }}.txt
+            linux-${{ matrix.display }}.xml
             packages-linux.txt
           retention-days: 7
           if-no-files-found: ignore

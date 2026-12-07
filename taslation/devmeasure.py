@@ -496,9 +496,9 @@ class InputWatch:
         if self.hooks is not None:
             self.hooks.recorder = self
             return
-        from .capture.turnkeys import Hooks
+        from .capture import keys
 
-        self._own = Hooks(self.in_front)
+        self._own = keys.Hooks(self.in_front)
         self._own.recorder = self
         self._own.start()
 

@@ -94,10 +94,10 @@ from .. import fingerprint as fp
 from .. import recovery
 from ..frames import (CRISP_KEPT, SharpSeen, crispness, detail, frames_differ, looks_sharp, sharper, soft_below,
                       thumbnail)
-from ..capture.windows import BROWSER_CLASSES, covered_by_opaque, window_class
-from ..capture import seethrough as overlay
+from ..capture import layer as overlay
 from ..config import Settings
 from ..capture import (
+    BROWSER_CLASSES,
     IS_WINDOWS,
     CaptureError,
     OtherTab,
@@ -107,6 +107,7 @@ from ..capture import (
     capture_window,
     behind_others,
     client_rect_on_screen,
+    covered_by_opaque,
     foreground_owner,
     foreground_window,
     frame_arrived,
@@ -122,6 +123,7 @@ from ..capture import (
     raise_window,
     screen_shows_own,
     window_at_pointer,
+    window_class,
     window_exists,
     window_minimised,
     window_rect,

@@ -481,8 +481,9 @@ def _known(app: Any, browser: bool) -> str:
 
 
 def screen_lines(app: Any, result: Any) -> list[str]:
-    from ..capture import seethrough as window
-    from ..capture import wgc, windows
+    from ..capture import desktop as windows
+    from ..capture import layer as window
+    from ..capture import stream as wgc
     from . import layout
 
     lines = _Lines("screen", SCREEN_KEYS)
@@ -627,11 +628,12 @@ def _pane_hidden(facts: dict[str, Any], side: str) -> str:
 def _pane_covers(facts: dict[str, Any]) -> list[str]:
     """A line for each window over the viewer of the newest spell each side pane, and the lettering, was hidden by
     one (`PaneWatch`: class, box, styles, alpha, program - never a title): now, or how long ago it ended."""
-    from ..capture.seethrough import WATCHED, describe_cover
+    from ..capture import layer
 
     record = facts.get("pane_record") or {}
     out = []
-    for item in WATCHED:
+    describe_cover = layer.describe_cover
+    for item in layer.WATCHED:
         seen = record.get(item) or {}
         ago = seen.get("cover_ago_s")
         when = "now" if ago is None else f"{float(ago):.1f} s ago"
