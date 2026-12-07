@@ -3,6 +3,14 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.1 - 2026-12-07
+
+- The README in every language of the window: beside the English and the Japanese text, the whole README is in
+  `docs/readme/` in the 15 other languages (machine-translated, no native review; the Japanese text prevails), and
+  every README has a row of links to all of them.
+- The README says for which AMD GPUs `install.cmd` offers the experimental build: some Radeon RX 7000 and RX 9000
+  GPUs and some built-in GPUs of Ryzen AI processors, listed in docs/INSTALL.md. It named the whole series before.
+
 ## 2.5.0 - 2026-12-07
 
 - Experimental: reading the page (the OCR and the erasing) on an Intel or an AMD GPU. On a computer without an
