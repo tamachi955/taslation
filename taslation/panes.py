@@ -100,6 +100,10 @@ TEXT_LEAST = 4 * FONT_PX + 2 * PAD  # 68 px
 FONTS = {"ja": ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"), "zh": ("msyh.ttc", "simsun.ttc"),
          "zh-tw": ("msjh.ttc", "mingliu.ttc"), "ko": ("malgun.ttf", "gulim.ttc"), "th": ("leelawui.ttf", "tahoma.ttf")}
 LATIN_FONTS = ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
+# Linux: the window's language -> fontconfig's name for it (any other: its own code, English for ""), and a letter
+# the font fontconfig names must have to be taken (`_fontconfig_path`; "A" for the others)
+FONTCONFIG_LANGS = {"zh": "zh-cn", "zh-tw": "zh-tw"}
+FONTCONFIG_LETTERS = {"ja": "あ", "zh": "汉", "zh-tw": "漢", "ko": "한", "th": "ก"}
 
 
 @dataclass(frozen=True)
@@ -204,9 +208,24 @@ def _font_dirs() -> list[Path]:
     return _system_font_dirs()
 
 
+def _fontconfig_path(language: str) -> str | None:
+    """(Linux) The font fontconfig names for the window's *language* (`osys.fontconfig`: the desktop's sans for
+    it, `FONTCONFIG_LANGS`) where it has the language's letter (`FONTCONFIG_LETTERS`); None elsewhere."""
+    from .osys import fontconfig
+    from .render.fonts import covers
+
+    path = fontconfig.match(f"sans-serif:lang={FONTCONFIG_LANGS.get(language, language or 'en')}")
+    return path if path is not None and covers(path, FONTCONFIG_LETTERS.get(language, "A")) else None
+
+
 @lru_cache(maxsize=16)
 def font_path(language: str) -> str | None:
-    """The system font the panes' text in the window's *language* is set in; None: Pillow's own."""
+    """The system font the panes' text in the window's *language* is set in ("path#index" for a face of a
+    collection); None: Pillow's own. On Linux the one fontconfig names for the language (`_fontconfig_path`), else
+    (Windows) the first of its files there (`FONTS`, then `LATIN_FONTS`)."""
+    asked = _fontconfig_path(language)
+    if asked is not None:
+        return asked
     names = FONTS.get(language, ()) + LATIN_FONTS
     for name in names:
         for folder in _font_dirs():
@@ -220,8 +239,11 @@ def font_path(language: str) -> str | None:
 def font(language: str, px: int) -> Any:
     path = font_path(language)
     if path is not None:
+        from .render.fonts import split_face
+
+        file, index = split_face(path)
         try:
-            return ImageFont.truetype(path, px)
+            return ImageFont.truetype(file, px, index=index)
         except OSError:
             pass
     return ImageFont.load_default(px)

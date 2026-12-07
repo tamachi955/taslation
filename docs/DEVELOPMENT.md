@@ -2111,7 +2111,9 @@ started:
 2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's
    design" below). The capture of the viewer's window, the see-through click-through layer and the page-turn keys
    taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the
-   panes found through fontconfig; the scale (`Xft.dpi`, RandR) and several monitors.
+   panes found through fontconfig (done: `osys.fontconfig`, the system's `libfontconfig.so.1` - a script's font after
+   the files of Debian's and Ubuntu's packages, the panes' for the window's language before Windows' files, each
+   taken where it has the script's letters); the scale (done: `Xft.dpi`, one for every monitor) and several monitors.
 3. **macOS.** The Keychain for the saved files' key, the Trash, ScreenCaptureKit for the frames, a click-through
    window, an event tap for the keys, the processes (no `/proc`: `libproc`).
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland

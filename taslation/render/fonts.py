@@ -5,7 +5,9 @@ The script a translation is written in is detected from the text itself
 Devanagari, Bengali). For each script we prefer a font in ``<models>/fonts``
 (``setup_models.py --fonts`` downloads the OFL-licensed Noto Sans family and
 ``--font`` the Comic Neue lettering font), then a system font that covers the
-script, then Pillow's built-in font.
+script, then Pillow's built-in font. On Linux the system's fonts are the files of
+Debian's and Ubuntu's packages, then the one fontconfig names for the script
+where it has the script's letters (``osys.fontconfig``: any distribution's).
 
 A series sheet may suggest a lettering font by family name (``find_font``'s
 *suggested*). The name is looked up among the installed fonts on each reader's
@@ -113,6 +115,23 @@ _LINUX: dict[str, list[str]] = {
     "bengali": ["/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf", "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf"],
 }
 
+# Linux: what fontconfig is asked for a script's font where none of `_LINUX`'s files is there - another
+# distribution's folders, other fonts - (`osys.fontconfig.match`: the desktop's sans in bold, for the script's
+# language), and a letter of the script the font it names must have to be taken (fontconfig always names one, the
+# nearest it has, which may lack the script); no ask for the signs, whose font is the one that draws them all
+_FONTCONFIG: dict[str, tuple[str, str]] = {
+    "lgc": ("sans-serif:weight=bold", "A"),
+    "sc": ("sans-serif:lang=zh-cn:weight=bold", "汉"),
+    "tc": ("sans-serif:lang=zh-tw:weight=bold", "漢"),
+    "jp": ("sans-serif:lang=ja:weight=bold", "あ"),
+    "kr": ("sans-serif:lang=ko:weight=bold", "한"),
+    "thai": ("sans-serif:lang=th:weight=bold", "ก"),
+    "arabic": ("sans-serif:lang=ar:weight=bold", "ع"),
+    "hebrew": ("sans-serif:lang=he:weight=bold", "א"),
+    "devanagari": ("sans-serif:lang=hi:weight=bold", "क"),
+    "bengali": ("sans-serif:lang=bn:weight=bold", "ক"),
+}
+
 TRADITIONAL_HINTS = ("traditional", "繁體", "繁体", "taiwan", "hong kong", "zh-tw", "zh-hk", "zh-hant")
 
 
@@ -158,13 +177,38 @@ class FontSpec:
 
 
 def _system_candidates(script: str) -> list[Path]:
+    """The system's font files for *script*, the first there taken: Windows' and macOS's by their paths; on Linux the
+    paths of Debian's and Ubuntu's packages (`_LINUX`), then the font fontconfig names for the script where it has
+    the script's letter (`_fontconfig_font`) - a face of a collection as "path#index" (`_present`, `split_face`)."""
     if sys.platform == "win32":
         fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
         names = _WINDOWS.get(script, _WINDOWS["lgc"])
         return [fonts / n for n in names]
     if sys.platform == "darwin":
         return [Path(p) for p in _MAC.get(script, _MAC["lgc"])]
-    return [Path(p) for p in _LINUX.get(script, _LINUX["lgc"])]
+    found = [Path(p) for p in _LINUX.get(script, _LINUX["lgc"])]
+    asked = _fontconfig_font(script)
+    if asked is not None and Path(asked) not in found:
+        found.append(Path(asked))
+    return found
+
+
+@functools.lru_cache(maxsize=32)
+def _fontconfig_font(script: str) -> str | None:
+    """The font fontconfig names for *script* (`_FONTCONFIG`) when it has the script's letter; None where fontconfig
+    is not there (Windows, macOS, a system without it), names none, or names one without the script."""
+    asked = _FONTCONFIG.get(script)
+    if asked is None:
+        return None
+    from ..osys import fontconfig
+
+    path = fontconfig.match(asked[0])
+    return path if path is not None and _present(Path(path)) and covers(path, asked[1]) else None
+
+
+def _present(candidate: Path) -> bool:
+    """Whether the font file of *candidate* is there (a face of a collection named "path#index": its file)."""
+    return Path(split_face(str(candidate))[0]).is_file()
 
 
 def find_font(preferred: str = "", fonts_dir: Path | None = None, text: str = "", language: str = "",
@@ -190,7 +234,7 @@ def find_font(preferred: str = "", fonts_dir: Path | None = None, text: str = ""
     spec = _by_script(fonts_dir, text, language)
     if spec and text and not can_draw(spec.path, text) and _coverage(spec.path) is not None:
         for cand in _system_candidates(_SIGNS):
-            if cand.is_file() and can_draw(str(cand), text):
+            if _present(cand) and can_draw(str(cand), text):
                 return FontSpec(str(cand))
     return spec
 
@@ -225,11 +269,11 @@ def _by_script(fonts_dir: Path | None, text: str, language: str) -> FontSpec:
     if script == "lgc" and text:  # the system's: the first lettering font that can draw it, then the wide ones
         wide = _system_candidates("latin_wide") if sys.platform == "win32" else []
         for cand in [*_system_candidates("lgc"), *wide]:
-            if cand.is_file() and _draws_latin(str(cand), text):
+            if _present(cand) and _draws_latin(str(cand), text):
                 return FontSpec(str(cand))
     system_script = "latin_wide" if (script == "lgc" and _needs_wide_latin(text) and sys.platform == "win32") else script
     for cand in _system_candidates(system_script):
-        if cand.is_file():
+        if _present(cand):
             return FontSpec(str(cand))
     return FontSpec(None)
 
