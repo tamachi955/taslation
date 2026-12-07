@@ -1,0 +1,348 @@
+# The port probe: what Linux (X11 and Wayland) and macOS offer for what TASlation does on Windows - find the viewer's
+# window, capture its pixels, lay a see-through, click-through layer exactly over it, see the reader's page-turn keys
+# before the viewer does and pass them on, and run the engines - tried on GitHub's runners, before any port is written
+# (the developer has no Linux and no Mac computer). tools/port_probe.py does the trying and writes, per job, a JSON
+# report of every technique with its result, its error and its time; docs/DEVELOPMENT.md ("The port probe on GitHub's
+# runners") says how to read it.
+#
+# Started by a push to a branch probe/<anything> (the developer pushes the commit to try there) or by hand (Actions >
+# Port probe > Run workflow). Never on main, for a pull request or by a timer - it is a question asked now and then,
+# not a check. It uses no secret and reads the repository only. Each job's report is printed to its log and to its summary,
+# and kept as the artifact port-probe-<job> for 7 days with the probe's own processes' logs and pictures of what the
+# probe drew itself (coloured cells and ASCII text) - never a picture of a runner's desktop.
+#
+# Input: the probe sends clicks and keys only to a display the job started for itself (an Xvfb, a headless sway) and
+# that no person sees; on macOS it sends none. The steps whose failure is the finding go on (continue-on-error), so
+# that the report and the artifact always come.
+
+name: Port probe
+
+on:
+  push:
+    branches:
+      - 'probe/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PIP_NO_CACHE_DIR: '1'  # nothing is cached: every run installs what it tries afresh
+
+jobs:
+  linux-x11:
+    name: Linux, X11 (Xvfb with a compositing window manager)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JOB: linux-x11
+      OUT: ${{ github.workspace }}/port-probe-out
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # nothing here pushes, so no token stays in the checkout
+
+      - name: Install the X server, a window manager, compositing managers and Tk (apt)
+        run: |
+          cat /etc/os-release
+          sudo apt-get update -q
+          # Xvfb (the private screen), openbox (an EWMH window manager: _NET_CLIENT_LIST, _NET_ACTIVE_WINDOW), picom
+          # and xcompmgr (compositing managers: without one an ARGB window's clear pixels are black), Tk and venv for
+          # the system's Python, the X tools for the log, and libXfixes for the XFixes input region (ctypes)
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth x11-utils x11-xserver-utils openbox picom \
+            xcompmgr python3-tk python3-venv libx11-6 libxfixes3 fonts-dejavu-core
+
+      - name: Install the probe's packages (pip, pinned) beside the system's Tk
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/probe-venv"
+          "$RUNNER_TEMP/probe-venv/bin/python" -m pip install --quiet python-xlib==0.33 mss==10.2.0
+          "$RUNNER_TEMP/probe-venv/bin/python" -c "import sys, tkinter; print(sys.version, 'Tk', tkinter.TkVersion)"
+
+      - name: Start the private X server (Xvfb), the window manager and a compositing manager
+        run: |
+          # The probe sends XTEST clicks and keys to this display alone: it checks that DISPLAY is the one named here
+          # and that the process is an Xvfb (tools/port_probe.py, private_x_display).
+          Xvfb :99 -screen 0 1280x1024x24 +extension Composite +extension RANDR -nolisten tcp -noreset \
+            > "$OUT.xvfb.log" 2>&1 &
+          echo "PORT_PROBE_PRIVATE_X_PID=$!" >> "$GITHUB_ENV"
+          echo "PORT_PROBE_PRIVATE_DISPLAY=:99" >> "$GITHUB_ENV"
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          export DISPLAY=:99
+          # (the shell stops at a failed command or pipe: what may fail here is caught with || or if)
+          for i in $(seq 1 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
+          if xdpyinfo > "$OUT.xdpyinfo.log" 2>&1; then
+            sed -n '1,40p' "$OUT.xdpyinfo.log"
+          else
+            echo "Xvfb did not start:"; cat "$OUT.xvfb.log"
+          fi
+          openbox > "$OUT.openbox.log" 2>&1 &
+          sleep 1.5
+          picom --backend xrender --config /dev/null > "$OUT.picom.log" 2>&1 &
+          picom=$!
+          sleep 2
+          if kill -0 "$picom" 2> /dev/null; then
+            echo "compositing manager: picom (xrender backend)"
+          else
+            echo "picom did not stay up:"; cat "$OUT.picom.log"
+            xcompmgr > "$OUT.xcompmgr.log" 2>&1 &
+            sleep 1.5
+            echo "compositing manager: xcompmgr"
+          fi
+          xprop -root _NET_SUPPORTING_WM_CHECK || echo "no EWMH window manager on the root"
+
+      - name: Run the probe (find, capture, layer, keys)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          "$RUNNER_TEMP/probe-venv/bin/python" tools/port_probe.py run --job "$JOB" --out "$OUT" --deadline 400
+
+      - name: Engines - PyTorch's CPU build (installed for this step alone) and llama.cpp's archives
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          # The CPU build from PyTorch's own index, as install.ps1 installs it where there is no NVIDIA GPU (PyPI's
+          # Linux torch brings CUDA's libraries, some GB)
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/torch-venv"
+          start=$(date +%s)
+          "$RUNNER_TEMP/torch-venv/bin/python" -m pip install --quiet torch \
+            --index-url https://download.pytorch.org/whl/cpu && code=0 || code=$?
+          seconds=$(( $(date +%s) - start ))
+          echo "pip's exit code $code after $seconds s"
+          "$RUNNER_TEMP/torch-venv/bin/python" tools/port_probe.py engines --job "$JOB" --out "$OUT" \
+            --pip-exit "$code" --pip-seconds "$seconds" --pip-source "download.pytorch.org/whl/cpu"
+
+      - name: The report (log and job summary)
+        if: always()
+        run: |
+          mv "$OUT".*.log "$OUT/" 2> /dev/null || true
+          /usr/bin/python3 tools/port_probe.py summary --job "$JOB" --out "$OUT" | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo "----- port_probe_$JOB.json -----"
+          cat "$OUT/port_probe_$JOB.json" || echo "no report"
+          echo "----- the probe's own processes (stand-in, layers) and the servers: their output -----"
+          for f in "$OUT"/children/*.log "$OUT"/*.log; do [ -f "$f" ] && { echo "== $f"; tail -n 25 "$f"; }; done; true
+
+      - name: Keep the report and the probe's own pictures
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-probe-linux-x11
+          path: port-probe-out/
+          retention-days: 7
+          if-no-files-found: warn
+
+  linux-wayland:
+    name: Linux, Wayland (sway headless with XWayland, weston headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JOB: linux-wayland
+      OUT: ${{ github.workspace }}/port-probe-out
+      XDG_CURRENT_DESKTOP: sway
+      XDG_SESSION_TYPE: wayland
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install the compositors, XWayland, GTK, the portal and Tk (apt)
+        run: |
+          cat /etc/os-release
+          sudo apt-get update -q
+          # sway (wlroots: layer-shell, screencopy, virtual keyboard and pointer, an IPC with the windows' places),
+          # weston (the reference compositor, for its list of protocols), XWayland, grim (screencopy), wayland-info,
+          # GTK 3 for Python (with cairo), xdg-desktop-portal with its wlroots backend and a D-Bus session bus, Tk
+          sudo apt-get install -y -q --no-install-recommends sway xwayland grim wayland-utils weston python3-tk \
+            python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-venv xdg-desktop-portal xdg-desktop-portal-wlr \
+            libglib2.0-bin dbus-daemon dbus-bin dbus-session-bus-common fonts-dejavu-core
+          # one by one, so that one missing package is a finding and not the end: gtk-layer-shell for Python, wtype
+          # (virtual keyboard) and wlrctl (virtual pointer, foreign-toplevel)
+          for p in gir1.2-gtklayershell-0.1 wtype wlrctl; do
+            sudo apt-get install -y -q --no-install-recommends "$p" || echo "::warning::no apt package $p here"
+          done
+
+      - name: Install the probe's packages (pip, pinned) beside the system's Tk and GTK
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/probe-venv"
+          "$RUNNER_TEMP/probe-venv/bin/python" -m pip install --quiet python-xlib==0.33 mss==10.2.0
+          "$RUNNER_TEMP/probe-venv/bin/python" -c "import sys, tkinter; print(sys.version, 'Tk', tkinter.TkVersion)"
+
+      - name: Start the private Wayland session (sway, headless backend, XWayland) and a D-Bus session bus
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          bus="unix:path=$XDG_RUNTIME_DIR/bus"
+          dbus-daemon --session --nofork --address="$bus" > "$OUT.dbus.log" 2>&1 &
+          export DBUS_SESSION_BUS_ADDRESS="$bus"
+          echo "DBUS_SESSION_BUS_ADDRESS=$bus" >> "$GITHUB_ENV"
+          # sway runs this once it is up: what a client needs to reach it and its XWayland
+          cat > "$RUNNER_TEMP/sway-started.sh" << 'EOF'
+          #!/bin/sh
+          printf 'WAYLAND_DISPLAY=%s\nSWAYSOCK=%s\nDISPLAY=%s\n' "$WAYLAND_DISPLAY" "$SWAYSOCK" "$DISPLAY" \
+            > "$RUNNER_TEMP/sway-env.tmp" && mv "$RUNNER_TEMP/sway-env.tmp" "$RUNNER_TEMP/sway-env"
+          EOF
+          chmod +x "$RUNNER_TEMP/sway-started.sh"
+          # no borders (the window's content is its rectangle), the stand-in floating at a known place, XWayland
+          # started at once
+          cat > "$RUNNER_TEMP/sway.conf" << EOF
+          output HEADLESS-1 resolution 1280x1024 position 0 0 scale 1
+          default_border none
+          default_floating_border none
+          focus_follows_mouse no
+          xwayland force
+          for_window [title="^PortProbe-StandIn\$"] floating enable, move absolute position 100 120
+          exec $RUNNER_TEMP/sway-started.sh
+          EOF
+          # The probe types and clicks (wtype, wlrctl) in this sway alone: it checks that the process is sway and
+          # that it runs with the headless backend (tools/port_probe.py, private_sway).
+          export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
+          sway --config "$RUNNER_TEMP/sway.conf" > "$OUT.sway.log" 2>&1 &
+          echo "PORT_PROBE_PRIVATE_SWAY_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 100); do [ -f "$RUNNER_TEMP/sway-env" ] && break; sleep 0.2; done
+          if [ ! -f "$RUNNER_TEMP/sway-env" ]; then echo "sway did not start:"; cat "$OUT.sway.log"; exit 0; fi
+          cat "$RUNNER_TEMP/sway-env"
+          . "$RUNNER_TEMP/sway-env"
+          if [ -z "$DISPLAY" ]; then
+            # sway had not set DISPLAY yet when it ran the script: XWayland's own command line names it
+            for i in $(seq 1 50); do pgrep -x Xwayland > /dev/null && break; sleep 0.2; done
+            DISPLAY=$(tr '\0' '\n' < "/proc/$(pgrep -n -x Xwayland)/cmdline" | grep -m1 '^:[0-9]' || true)
+            echo "XWayland's display from its command line: ${DISPLAY:-none}"
+          fi
+          echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" >> "$GITHUB_ENV"
+          echo "SWAYSOCK=$SWAYSOCK" >> "$GITHUB_ENV"
+          if [ -n "$DISPLAY" ]; then echo "DISPLAY=$DISPLAY" >> "$GITHUB_ENV"; fi
+          export WAYLAND_DISPLAY SWAYSOCK DISPLAY
+          # the portal and its backend are started by D-Bus when first asked: they need to know the session
+          dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+            XDG_RUNTIME_DIR || echo "dbus-update-activation-environment failed"
+          swaymsg -t get_version || true
+          swaymsg -t get_outputs || true
+
+      - name: Run the probe (find, capture, layer, keys)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          "$RUNNER_TEMP/probe-venv/bin/python" tools/port_probe.py run --job "$JOB" --out "$OUT" --deadline 400
+
+      - name: Engines - PyTorch's CPU build (installed for this step alone) and llama.cpp's archives
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/torch-venv"
+          start=$(date +%s)
+          "$RUNNER_TEMP/torch-venv/bin/python" -m pip install --quiet torch \
+            --index-url https://download.pytorch.org/whl/cpu && code=0 || code=$?
+          seconds=$(( $(date +%s) - start ))
+          echo "pip's exit code $code after $seconds s"
+          "$RUNNER_TEMP/torch-venv/bin/python" tools/port_probe.py engines --job "$JOB" --out "$OUT" \
+            --pip-exit "$code" --pip-seconds "$seconds" --pip-source "download.pytorch.org/whl/cpu"
+
+      - name: The report (log and job summary)
+        if: always()
+        run: |
+          mv "$OUT".*.log "$OUT/" 2> /dev/null || true
+          /usr/bin/python3 tools/port_probe.py summary --job "$JOB" --out "$OUT" | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo "----- port_probe_$JOB.json -----"
+          cat "$OUT/port_probe_$JOB.json" || echo "no report"
+          echo "----- the probe's own processes (stand-in, layers, weston) and the servers: their output -----"
+          for f in "$OUT"/children/*.log "$OUT"/*.log; do [ -f "$f" ] && { echo "== $f"; tail -n 25 "$f"; }; done; true
+
+      - name: Keep the report and the probe's own pictures
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-probe-linux-wayland
+          path: port-probe-out/
+          retention-days: 7
+          if-no-files-found: warn
+
+  macos:
+    name: macOS (Apple silicon)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      JOB: macos
+      OUT: ${{ github.workspace }}/port-probe-out
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The runner (macOS version, GUI session, WindowServer)
+        run: |
+          sw_vers
+          uname -a
+          echo "launchctl manager: $(launchctl managername) (Aqua: a GUI login session)"
+          pgrep -lx WindowServer || echo "no WindowServer process"
+          id
+          who || true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install the probe's packages (pip, pinned)
+        run: |
+          python -m venv "$RUNNER_TEMP/probe-venv"
+          "$RUNNER_TEMP/probe-venv/bin/python" -m pip install --quiet pyobjc-core==13.1 pyobjc-framework-Cocoa==13.1 \
+            pyobjc-framework-Quartz==13.1 pyobjc-framework-ScreenCaptureKit==13.1 \
+            pyobjc-framework-ApplicationServices==13.1 mss==10.2.0
+          "$RUNNER_TEMP/probe-venv/bin/python" -c "import sys; print(sys.version)"
+          "$RUNNER_TEMP/probe-venv/bin/python" -c "import tkinter; print('Tk', tkinter.TkVersion)" \
+            || echo "no Tk in this Python (the probe tries Apple's /usr/bin/python3 for the stand-in then)"
+
+      - name: Run the probe (find, capture, layer, keys; no input is sent on macOS)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          "$RUNNER_TEMP/probe-venv/bin/python" tools/port_probe.py run --job "$JOB" --out "$OUT" --deadline 400
+
+      - name: Engines - PyTorch from PyPI (CPU and MPS, installed for this step alone) and llama.cpp's archives
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          python -m venv "$RUNNER_TEMP/torch-venv"
+          start=$(date +%s)
+          "$RUNNER_TEMP/torch-venv/bin/python" -m pip install --quiet torch && code=0 || code=$?
+          seconds=$(( $(date +%s) - start ))
+          echo "pip's exit code $code after $seconds s"
+          "$RUNNER_TEMP/torch-venv/bin/python" tools/port_probe.py engines --job "$JOB" --out "$OUT" \
+            --pip-exit "$code" --pip-seconds "$seconds" --pip-source "pypi.org"
+
+      - name: The report (log and job summary)
+        if: always()
+        run: |
+          python tools/port_probe.py summary --job "$JOB" --out "$OUT" | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo "----- port_probe_$JOB.json -----"
+          cat "$OUT/port_probe_$JOB.json" || echo "no report"
+          echo "----- the probe's own processes (stand-in, layers): their output -----"
+          for f in "$OUT"/children/*.log; do [ -f "$f" ] && { echo "== $f"; tail -n 25 "$f"; }; done; true
+
+      - name: Keep the report and the probe's own pictures
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-probe-macos
+          path: port-probe-out/
+          retention-days: 7
+          if-no-files-found: warn

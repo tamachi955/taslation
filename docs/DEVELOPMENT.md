@@ -1898,6 +1898,41 @@ still minimised is "tidied" to the keys' look (listed with its moment, not a fau
 process's window, one of those shown again included, is "other" as before.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
+## The port probe on GitHub's runners
+
+Whether TASlation could run on Linux or macOS is asked of GitHub's runners, as the developer has neither:
+`.github/workflows/port-probe.yml` runs `tools/port_probe.py` on `ubuntu-latest` twice - `linux-x11` (a private Xvfb
+with Composite, openbox for EWMH, picom with its xrender backend or else xcompmgr for per-pixel alpha) and
+`linux-wayland` (sway with the headless backend and XWayland, weston headless for its list of protocols, a D-Bus
+session bus with xdg-desktop-portal and its wlroots backend) - and on `macos-latest` (Apple silicon, the runner's own
+GUI session). It runs for a push to a branch named `probe/...` and when started by hand (Actions > Port probe > Run
+workflow), never on `main`, a pull request or a timer; it uses no secret and reads the repository only. Each job
+installs what it tries afresh (apt, and pip at the versions `PINS` names; nothing is cached) and ends within 15
+minutes.
+
+For each capability TASlation has on Windows - find another program's window and its rectangle, capture its pixels in
+memory, lay a see-through, click-through, topmost layer exactly over it, see the page-turn keys before the focused
+window, hold them and pass them on, and the engines (PyTorch's CPU build, on macOS MPS; llama.cpp's prebuilt archives
+for the release `engine-pin.json` pins and for the newest) - the probe tries the platform's techniques one after the
+other, each in `attempt`, which records its result (worked, failed, unavailable, inconclusive, recorded for a fact,
+skipped), the exception's text, the seconds and what it found. The window it works on is its own stand-in viewer, a Tk
+window in a process of its own with twelve cells of known colours; a capture is judged against those colours
+(`judge_standin`: its own pixels, black, one colour, partly, other - the desktop where macOS withholds the window), the
+layer, which has a white plate and a black band at half alpha, by a capture of the screen over it (`judge_layer`:
+see-through, opaque where per-pixel alpha is lost, one alpha for the whole window, not shown). The report,
+`port_probe_<job>.json`, is written again after every technique, and a deadline writes it and ends the run when
+something hangs; the job prints it to the log, its table to the job summary, and keeps it as the artifact
+`port-probe-<job>` (7 days) with the logs of the probe's own processes and of the servers.
+
+Clicks and keys are sent only on the job's private display, which no person sees: XTEST on the Xvfb the workflow names
+(`private_x_display`: on a runner only, `DISPLAY` that display, the process an Xvfb), wtype's virtual keyboard and
+wlrctl's virtual pointer in the sway it names (`private_sway`: the process a sway with the headless backend). On macOS
+none is sent: click-through is read from the window server's hit test, and an event tap is only created and removed.
+A picture is kept only of the stand-in's rectangle and only where the probe's own cells are found there, so the
+artifact holds coloured cells and ASCII text and never a runner's desktop. `run` refuses on another platform than its
+job's and anywhere but on GitHub's runners (`GITHUB_ACTIONS`), writing a report that says so.
+`tests/test_port_probe.py` checks the probe's report, judges and refusals and the workflow without running either.
+
 ## Releases
 
 What people download is GitHub's source ZIP of `main`, and `install.cmd` or `update.cmd` in it does the rest. Nothing is
