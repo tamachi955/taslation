@@ -46,9 +46,10 @@ XRES_CLIENT_ID_PID_MASK = 1 << 1  # XRES_CLIENT_ID_PID
 SHAPE_INPUT = 2  # the Shape extension's input region (1.1): where a window takes the pointer
 ICONIC_STATE = 3  # ICCCM's WM_STATE: the window is minimised
 DESTROY_NOTIFY, UNMAP_NOTIFY, MAP_NOTIFY, CONFIGURE_NOTIFY, CLIENT_MESSAGE = 17, 18, 19, 22, 33  # event types
-KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE = 2, 3, 4, 5
+KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE, MOTION_NOTIFY = 2, 3, 4, 5, 6
 MAPPING_NOTIFY = 34  # (sent to every client: the keyboard's mapping or the modifiers changed)
 BUTTON_PRESS_MASK, BUTTON_RELEASE_MASK = 1 << 2, 1 << 3  # event masks: the pointer's buttons on a window ...
+POINTER_MOTION_MASK = 1 << 6  # ... and its moves over it (while a button pressed there is held: wherever it goes)
 BUTTON1_MASK = 1 << 8  # (XQueryPointer's state: the first button - the primary one, as the pointer's mapping has it)
 # the modifiers of an event's state and of a grab: Shift, Caps Lock, Ctrl, Alt (Mod1) and the Windows key (Mod4, the
 # "Super" key); Num Lock is one of Mod1-Mod5 as the server's modifier mapping has it (`Connection.numlock_mask`)
@@ -192,13 +193,21 @@ class XKeyEvent(ctypes.Structure):
                 ("y_root", ctypes.c_int), ("state", ctypes.c_uint), ("keycode", ctypes.c_uint), ("same_screen", Bool)]
 
 
+class XMotionEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("window", Window), ("root", Window), ("subwindow", Window),
+                ("time", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int), ("x_root", ctypes.c_int),
+                ("y_root", ctypes.c_int), ("state", ctypes.c_uint), ("is_hint", ctypes.c_char), ("same_screen", Bool)]
+
+
 class XModifierKeymap(ctypes.Structure):
     _fields_ = [("max_keypermod", ctypes.c_int), ("modifiermap", ctypes.POINTER(ctypes.c_ubyte))]
 
 
 class XEvent(ctypes.Union):
     _fields_ = [("type", ctypes.c_int), ("xany", XAnyEvent), ("xclient", XClientMessageEvent),
-                ("xbutton", XButtonEvent), ("xkey", XKeyEvent), ("pad", ctypes.c_long * 24)]
+                ("xbutton", XButtonEvent), ("xmotion", XMotionEvent), ("xkey", XKeyEvent),
+                ("pad", ctypes.c_long * 24)]
 
 
 ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(XErrorEvent))
@@ -270,6 +279,9 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
         "XGrabButton": ([_vp, _c_uint, _c_uint, Window, Bool, _c_uint, _c_int, _c_int, Window, _c_ulong], _c_int),
         "XUngrabButton": ([_vp, _c_uint, _c_uint, Window], _c_int),
         "XAllowEvents": ([_vp, _c_int, _c_ulong], _c_int),
+        "XCreateFontCursor": ([_vp, _c_uint], _c_ulong),
+        "XDefineCursor": ([_vp, Window, _c_ulong], _c_int),
+        "XFreeCursor": ([_vp, _c_ulong], _c_int),
     },
     "Xcomposite": {
         "XCompositeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),

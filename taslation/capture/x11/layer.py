@@ -4,16 +4,16 @@ itself.
 
 * The class is Windows' `SeeThrough` with what the system answers and does in its place (`_viewer_state`,
   `_viewer_boxes`, `_peek`, `_cursor`, `_button`, `_in_front`, `_dpi_of`, `_covers_of`, `_put`, `_unput`, `_pane_put`,
-  `_pane_unput`, `_hot_keys_here`, `_take_key`, `_let_key`; its thread, `_run`): what a look decides from the
-  viewer's frame, where the panes go and when they hide, the patch under the pointer, the records and all that the Tk
-  thread hands it are the very same code.
+  `_pane_unput`, `_hot_keys_here`, `_take_key`, `_let_key`, `_mouse_take`, `_set_cursor`, `_edit_held`; its thread,
+  `_run`, `_wait`, `_poke`, `_pump`): what a look decides from the viewer's frame, where the panes go and when they
+  hide, the patch under the pointer, editing, the records and all that the Tk thread hands it are the very same code.
 * Three windows of `capture.x11.overlay`, each with a connection of its own, made and used by the window's thread: the
-  lettering's, click-through all over; the left pane's, taking the pointer on its opaque pixels (Windows' layered
-  window takes a click wherever its alpha is not 0: `alpha_boxes`); the right pane's, on the plates the Tk thread
-  names (`set_panes`; Windows makes the whole window take the click while the pointer is on one of them, an input
-  region says where at once).
-* A click on a pane is a press of the first button on it and its release within it, read at every look (`_pump`,
-  LOOK_S at the most): the server gives the pane every event of a press until its release (an automatic grab), so a
+  lettering's, click-through all over but while the page is edited; the left pane's, taking the pointer on its opaque
+  pixels (Windows' layered window takes a click wherever its alpha is not 0: `alpha_boxes`); the right pane's, on the
+  plates the Tk thread names (`set_panes`; Windows makes the whole window take the click while the pointer is on one
+  of them, an input region says where at once).
+* A click on a pane is a press of the first button on it and its release within it, read as they come (`_wait`,
+  `_pump`): the server gives the pane every event of a press until its release (an automatic grab), so a
   press let go elsewhere is seen and is no click, and a press that began on the viewer never comes to the pane. The
   wheel and the other buttons on a pane do nothing.
 * Over the viewer: the windows are raised over the viewer's window when a look finds one of them under it (a window
@@ -24,18 +24,32 @@ itself.
   window by the lettering's connection (`_take_key`, `Overlay.grab_key`): the key with exactly its modifiers, Caps
   Lock and Num Lock either way, is TASlation's wherever the keyboard's focus is while it is held - what RegisterHotKey
   does -, and a grab another program holds on it is refused as Windows refuses a hot key another program registered
-  (`key_state`: "refused"). Its presses are read at every look (`_key_pump`), a key held down one press
+  (`key_state`: "refused"). Its presses are read as they come (`_key_pump`), a key held down one press
   (`keys.Repeats`: Windows' MOD_NOREPEAT); a new mapping of the keyboard has them grabbed anew by their symbols.
-* Not on X11 yet, each its own step of the port: editing on the page (the lettering's window taking the mouse: it
-  stays click-through), the viewer made the window in front at a press on a pane while another program has the keys,
-  the sizing of the viewer's window by its border (the window manager's frame, whose presses no other program sees:
-  the panes hide as at any change of the viewer's place or size), the viewer's DPI (96 until the step with RandR and
-  the desktop's settings).
+* Editing on the page (`set_ground`, `set_edit`: Windows' own, its picture drawn at EDIT_ALPHA with the holes clear):
+  the lettering's window takes the pointer where its picture is not clear - all of the page but the windows over the
+  viewer and a bar's rows, `edit_input` -, as Windows' layered window takes it where its alpha is not 0; its input
+  region is set with each picture (`_draw`, `_put`) and emptied at once when editing ends (`_mouse_take`). Its
+  presses, releases and the pointer's moves over it are read on its connection (`_edit_event`: Windows'
+  `_edit_message`): the first button presses, drags and lets go (`_edit_press`, `_edit_move`, `_edit_release`: the
+  same code), the second gives a press up (and a region to add), the middle one, the wheel and the side buttons reach
+  nothing. A press is the window's until it is let go wherever the pointer goes (the server's automatic grab: what
+  SetCapture does there); a press held while the button is up after all is given up (`_edit_held`). The thread waits
+  on the windows' connections and a pipe of its own (`_wait`, `_poke`: Windows' MsgWaitForMultipleObjectsEx), so a
+  drag follows the pointer at once, and a pane's click and a key's press are taken as they come. The cursor over the
+  page says what a press there does (`_set_cursor`: the X server's cursor font, `CURSOR_SHAPES`). The window, being
+  override-redirect, is never focused: the viewer keeps the keys.
+* Not on X11 yet, each its own step of the port: the viewer made the window in front at a press on a pane or on the
+  page while another program has the keys, the sizing of the viewer's window by its border (the window manager's
+  frame, whose presses no other program sees: the panes hide as at any change of the viewer's place or size), the
+  viewer's DPI (96 until the step with RandR and the desktop's settings).
 * Without a compositing manager nothing is made: a window of depth 32 would show black where it is clear (`start`
   gives None, `start_failure` why)."""
 
 from __future__ import annotations
 
+import os
+import select
 import threading
 import time
 from typing import Any
@@ -47,6 +61,7 @@ from ...messages import Message
 from .. import seethrough as _windows
 from ..seethrough import (  # noqa: F401 (the names of the `layer` service that are the same on X11)
     IS_WINDOWS,
+    LOOK_S,
     PANES,
     REPORT_FPS_S,
     START_S,
@@ -63,6 +78,14 @@ from .overlay import NO_KEY, Overlay
 
 TITLE, PANE_TITLE = "TASlation see-through", "TASlation pane"  # (as Windows' windows are titled)
 FIRST_BUTTON = 1  # the pointer's primary button (the pointer's mapping makes it the left one, or the right one)
+SECOND_BUTTON = 3  # its secondary one: while editing, a press of it gives a drag up (Windows' WM_RBUTTONDOWN)
+# The cursor over the page while editing, by what a press there does (`_cursor_name`, Windows' CURSOR_IDS): shapes of
+# the X server's cursor font (X11/cursorfont.h), which a cursor theme shows in its own pictures - XC_hand2 on a box,
+# XC_fleur while one is dragged, the corners' own on a corner, XC_crosshair for a rectangle to draw, XC_xterm on a
+# number plate, XC_left_ptr on the empty ground
+XC_LEFT_PTR = 68
+CURSOR_SHAPES = {"move": 60, "drag": 52, "nw": 134, "ne": 136, "se": 14, "sw": 12, "add": 34, st.PLATE: 152,
+                 None: XC_LEFT_PTR}
 # TASlation's own window, never on the screen (`ui.seethrough.hidden`), is an override-redirect window here: a window
 # manager keeps the windows it handles at least partly on a monitor, where one at alpha 0 would take the clicks it
 # lies under, and it frames, lists and focuses them; an override-redirect window it leaves alone, wherever it is put
@@ -191,6 +214,37 @@ def alpha_boxes(bgra: np.ndarray) -> list[st.Box]:
     return boxes
 
 
+def edit_input(size: tuple[int, int], holes: tuple[st.Box, ...]) -> list[st.Box]:
+    """Boxes (left, top, right, bottom) that together hold exactly the pixels of a page of *size* (width, height) that
+    are not in one of the *holes* - the boxes where the lettering's window takes the pointer while editing:
+    `edit_compose` draws the page at EDIT_ALPHA but the holes (the windows over the viewer, a bar's rows), which it
+    leaves clear, and Windows' layered window takes the pointer wherever its alpha is not 0 (`alpha_boxes` would find
+    the same in the picture; this needs no look at its pixels). Each band of rows between the holes' edges gives the
+    runs it has outside them, a run of bands with the very same runs one box."""
+    width, height = int(size[0]), int(size[1])
+    cut = [(max(0, int(h[0])), max(0, int(h[1])), min(width, int(h[2])), min(height, int(h[3]))) for h in holes]
+    cut = [h for h in cut if h[2] > h[0] and h[3] > h[1]]
+    edges = sorted({0, height, *(h[1] for h in cut), *(h[3] for h in cut)})
+    boxes: list[st.Box] = []
+    open_runs: dict[tuple[int, int], int] = {}  # (left, right) -> the row it began at
+    for top, bottom in zip(edges, edges[1:]):
+        runs: list[tuple[int, int]] = []
+        x = 0
+        for left, right in sorted((h[0], h[2]) for h in cut if h[1] <= top and bottom <= h[3]):
+            if left > x:
+                runs.append((x, left))
+            x = max(x, right)
+        if x < width:
+            runs.append((x, width))
+        for run in [r for r in open_runs if r not in runs]:
+            boxes.append((run[0], open_runs.pop(run), run[1], top))
+        for run in runs:
+            open_runs.setdefault(run, top)
+    boxes.extend((run[0], began, run[1], height) for run, began in open_runs.items())
+    boxes.sort(key=lambda b: (b[1], b[0]))
+    return boxes
+
+
 class SeeThrough(_windows.SeeThrough):
     """Windows' see-through window and its thread (`capture.seethrough.SeeThrough`: made with `start`, told which
     viewer to lie over, handed the patches and the panes) on X11's windows (see the module)."""
@@ -206,6 +260,10 @@ class SeeThrough(_windows.SeeThrough):
         # sets grabbed), and which of their presses are the server's repeats (`_key_pump`)
         self._key_grabs: dict[int, tuple[int, int, tuple[int, ...]]] = {}
         self._repeats = Repeats()
+        self._edit_input: tuple[st.Box, ...] = ()  # where the lettering's window takes the pointer (editing: `_draw`)
+        # the pipe that ends the thread's wait at once (`_poke`, `_wait`), open while the thread runs
+        self._wake_r = self._wake_w = -1
+        self._pipe_lock = threading.Lock()
 
     @classmethod
     def start(cls) -> "SeeThrough | None":
@@ -229,9 +287,9 @@ class SeeThrough(_windows.SeeThrough):
                 made[name] = Overlay(title)
             if not made["lettering"].composited():
                 raise xlib.XUnavailable("no compositing manager runs (a window's clear pixels would show black)")
-            for side in PANES:
-                if not made[side].listen():
-                    raise xlib.XUnavailable("a side pane's presses cannot be read")
+            for name in ("lettering", *PANES):  # (the lettering's moves too: a drag while editing)
+                if not made[name].listen(moves=name == "lettering"):
+                    raise xlib.XUnavailable("the presses on the see-through windows cannot be read")
         except BaseException:
             for overlay in made.values():
                 overlay.close()
@@ -247,6 +305,9 @@ class SeeThrough(_windows.SeeThrough):
             return
         self.hwnd = self._overlays["lettering"].window
         self.panes = {side: self._overlays[side].window for side in PANES}
+        with self._pipe_lock:
+            self._wake_r, self._wake_w = os.pipe()
+            os.set_blocking(self._wake_w, False)
         self._ready.set()
         stream.add_listener(self._on_frame)
         try:
@@ -269,18 +330,67 @@ class SeeThrough(_windows.SeeThrough):
             self._overlays = {}
             self.panes = {}
             self.hwnd = 0
+            with self._pipe_lock:
+                os.close(self._wake_r)
+                os.close(self._wake_w)
+                self._wake_r = self._wake_w = -1
+
+    def _poke(self) -> None:
+        """(any thread) The window thread looks again at once: its event set, and a byte written to its pipe, which
+        ends its wait on the windows' connections (`_wait`)."""
+        super()._poke()
+        with self._pipe_lock:
+            if self._wake_w >= 0:
+                try:
+                    os.write(self._wake_w, b"!")
+                except OSError:  # (woken many times over already: the pipe is full)
+                    pass
+
+    def _wait(self) -> None:
+        """Until something is to be looked at, LOOK_S at the most (Windows' wait for the thread's messages, on X11's
+        connections): the event (`_poke`, its pipe), or an event on one of the windows' connections. A side pane's
+        press and a key's are taken as they come (`_pump`) and the wait goes on; while editing, an event of the
+        lettering's window (a press, the pointer's moves over the page) ends it, so that a drag follows the pointer at
+        once (`_step` after `_pump`)."""
+        end = time.monotonic() + LOOK_S
+        while not self._wake.is_set() and not self._stop.is_set():
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            if any(overlay.pending() for overlay in self._overlays.values()):
+                if self._edit_takes:
+                    break
+                self._pump()
+                continue
+            fds = [fd for fd in (overlay.fileno() for overlay in self._overlays.values()) if fd >= 0]
+            if self._wake_r >= 0:
+                fds.append(self._wake_r)
+            if not fds:
+                self._wake.wait(left)
+                continue
+            readable = select.select(fds, [], [], left)[0]
+            if self._wake_r >= 0 and self._wake_r in readable:
+                try:
+                    os.read(self._wake_r, 4096)
+                except OSError:
+                    pass
+        self._wake.clear()
 
     def _pump(self) -> None:
-        """The side panes' presses and releases since the last look, each taken (`_pane_event`), and the presses of
-        the keys of the actions on the page (`_key_pump`)."""
+        """The side panes' presses and releases since the last call, each taken (`_pane_event`), the lettering's
+        presses, releases and moves while editing (`_edit_event`), and the presses of the keys of the actions on the
+        page (`_key_pump`)."""
         for side in PANES:
             overlay = self._overlays.get(side)
-            for kind, x, y, button in overlay.presses() if overlay is not None else ():
+            for kind, x, y, button, _state in overlay.presses() if overlay is not None else ():
                 self._pane_event(side, kind, x, y, button)
+        lettering = self._overlays.get("lettering")
+        for kind, x, y, button, state in lettering.presses() if lettering is not None else ():
+            self._edit_event(kind, x, y, button, state)
         self._key_pump()
 
     def _key_pump(self) -> None:
-        """The presses of the keys held (`_take_key`) since the last look, each the hot key it is (`_hot_key`, Windows'
+        """The presses of the keys held (`_take_key`) since the last call, each the hot key it is (`_hot_key`, Windows'
         own: kept for the Tk thread) - a press with the very modifiers of a key held, Caps Lock and Num Lock aside, and
         not a repeat of the server's while the key is held (`keys.Repeats`: Windows' MOD_NOREPEAT). A new mapping of
         the keyboard has every key held let go of and taken anew by its symbol at this look's `_key_tick`."""
@@ -319,6 +429,32 @@ class SeeThrough(_windows.SeeThrough):
         pressed = self._pane_pressed.pop(side, None)
         if pressed is not None and any(b[0] <= x < b[2] and b[1] <= y < b[3] for b in self._pane_input.get(side, ())):
             self._clicked(side, x, y)
+
+    def _edit_event(self, kind: int, x: int, y: int, button: int, state: int) -> None:
+        """(the window's thread, `_pump`) A press, a release or a move of the pointer's (*kind*) at (*x*, *y*) in the
+        lettering's window, which takes the pointer while editing (Windows' `_edit_message`; nothing while it does
+        not): the first button's press takes hold of a box or of the empty ground (`_edit_press`; Shift held, *state*,
+        adds to the choice), the moves while it is held follow it (`_edit_move`), its release ends it
+        (`_edit_release`) - each Windows' own -; the second button's press gives a press up, and a region to add
+        too; the middle button, the wheel and the side buttons do nothing (the window takes them: no window gets
+        them). Then the cursor says what a press there does (`_set_cursor`)."""
+        if not self._edit_takes:
+            return
+        point = (int(x), int(y))
+        if kind == xlib.MOTION_NOTIFY:
+            self._edit_move(point)
+        elif kind == xlib.BUTTON_PRESS:
+            woke = self._wake_viewer("press")  # (another program in front: the viewer first)
+            if button == FIRST_BUTTON:
+                self._edit_press(point, bool(state & xlib.SHIFT_MASK), woke)
+            elif button == SECOND_BUTTON:
+                marks = self._marks_live
+                self._edit_cancel("right")
+                if marks is not None and marks.adding:
+                    self._add_given_up(marks)
+        elif kind == xlib.BUTTON_RELEASE and button == FIRST_BUTTON:
+            self._edit_release(point)
+        self._set_cursor()
 
     # ---------------------------------------- what X11 answers and does for the window (Windows': the base class's)
     def _viewer_state(self, viewer: int) -> str:
@@ -408,6 +544,7 @@ class SeeThrough(_windows.SeeThrough):
         lettering = self._overlays.get("lettering")
         if lettering is None:
             return False
+        lettering.take(self._edit_input)  # (editing: the page but its holes; else nowhere)
         ok = lettering.move(origin) if moved and lettering.shown else lettering.show(pixels, origin)
         if first:
             for side in PANES:  # (the panes on show over it)
@@ -452,11 +589,51 @@ class SeeThrough(_windows.SeeThrough):
     def _right_take(self, takes: bool) -> None:
         """(as `_right_plates`)"""
 
-    def _edit_take(self, wanted: bool, sets: list[st.PatchSet]) -> None:
-        """Which page's marks have no patch (Windows' own); the lettering's window stays click-through - editing on
-        the page is a later step of the port."""
-        del wanted
-        super()._edit_take(False, sets)
+    def _mouse_take(self, wanted: bool) -> None:
+        """(`_edit_take`) Editing: the lettering's window takes the pointer where its picture is not clear, set with
+        each picture (`_draw`, `_put`: the page of the look that follows at once); not editing: click-through again
+        at once - its input region empty."""
+        if wanted:
+            return
+        self._edit_input = ()
+        lettering = self._overlays.get("lettering")
+        if lettering is not None:
+            lettering.take(())
+
+    def _draw(self, chosen: st.PatchSet | None, shown: tuple[int, ...], origin: tuple[int, int],
+              size: tuple[int, int], seq: int, compare_ms: float, seen: st.Seen,
+              edit: tuple[Any, ...] | None = None, edit_key: Any = None) -> None:
+        """Windows' own drawing; while editing (*edit*: `edit_compose`'s, its holes the seventh) the lettering's window
+        takes the pointer all over the page but the holes (`edit_input`), set with the picture (`_put`)."""
+        self._edit_input = tuple(edit_input(size, edit[6])) if edit is not None and self._edit_takes else ()
+        super()._draw(chosen, shown, origin, size, seq, compare_ms, seen, edit, edit_key)
+
+    def _edit_held(self) -> None:
+        """(every look) A press the window holds while the button is up after all is given up (Windows' own check).
+        Here the server's automatic grab brings the release to the window wherever it is let go: only a grab ended
+        without it (the window hidden meanwhile) leaves a press so. The button is asked on the lettering's own
+        connection, so that what the server sent before its answer - the release itself, perhaps - is taken first."""
+        lettering = self._overlays.get("lettering")
+        if self._press is None or lettering is None:
+            return
+        held = lettering.buttons() & xlib.BUTTON1_MASK
+        for event in lettering.presses():
+            self._edit_event(*event)
+        if self._press is not None and not held:
+            self._edit_cancel("let go elsewhere")
+
+    def _set_cursor(self) -> None:
+        """The cursor over the page while editing (`_cursor_name`, Windows' own: CURSOR_SHAPES of the cursor font)."""
+        lettering = self._overlays.get("lettering")
+        if lettering is not None:
+            lettering.set_cursor(CURSOR_SHAPES.get(self._cursor_name(), XC_LEFT_PTR))
+
+    def _step(self) -> None:
+        """Windows' look; while editing, the cursor said anew at its end - the boxes under the pointer may be others
+        (Windows sets it at every move of the pointer's over the window, WM_SETCURSOR)."""
+        super()._step()
+        if self._edit_takes:
+            self._set_cursor()
 
     def _sizing_tick(self, viewer: int, point: tuple[int, int] | None, held: bool, bounds: st.Box) -> bool:
         """No sizing is told (see the module): the window manager sizes the viewer by its own frame."""

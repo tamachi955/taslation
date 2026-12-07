@@ -2270,12 +2270,14 @@ system answers and does for the window went into methods of their own in Windows
 boxes, its newest frame, the pointer, the button, the viewer in front, its DPI, the windows over it, the lettering's
 window drawn and hidden, a pane's drawn and hidden), and X11's class gives its own in their place, so that what a look
 decides from the frame, where the panes go and when they hide, hovering and the records are the very same code on
-both systems. Its thread makes three overlays: the lettering's, click-through all over; the left pane's, taking the
-pointer on its opaque pixels (what a layered window takes on Windows: `alpha_boxes`); the right pane's, on the plates
-the Tk thread names, set as its input region when it is drawn, where Windows switches the whole window to take the
-click while the pointer is on one. A click on a pane is a press of the first button on it and its release within the
-part that takes the pointer, read from the pane's own connection at each look; the server sends the pane every event
-of a press until its release, so a press let go elsewhere is no click and one begun on the viewer never comes. A
+both systems. Its thread makes three overlays: the lettering's, click-through all over but while the page is edited;
+the left pane's, taking the pointer on its opaque pixels (what a layered window takes on Windows: `alpha_boxes`); the
+right pane's, on the plates the Tk thread names, set as its input region when it is drawn, where Windows switches the
+whole window to take the click while the pointer is on one. The thread waits on the three connections and a pipe of
+its own (`_wait`, `_poke`: Windows' wait for the thread's messages), so a pane's click and a key's press are taken as
+they come. A click on a pane is a press of the first button on it and its release within the part that takes the
+pointer, read from the pane's own connection; the server sends the pane every event of a press until its release, so
+a press let go elsewhere is no click and one begun on the viewer never comes. A
 window manager raises the window the person clicks over every other one, override-redirect ones too, so a look that
 finds one of the see-through windows under the viewer raises them again; a window over the viewer leaves out the
 patches and the panes it meets, as on Windows. The keys of the actions on the page (Windows' hot keys: Insert,
@@ -2283,14 +2285,28 @@ Delete, the F2 family, Ctrl+Z and Ctrl+Y at first) are held by Windows' own rule
 viewer is in front) and taken through three methods of their own (`_hot_keys_here`, `_take_key`, `_let_key`): on X11
 a passive grab on the root window by the lettering's connection, the key with exactly its modifiers and Caps Lock and
 Num Lock either way - what RegisterHotKey does -, refused where another program holds it as Windows refuses a hot key
-(`key_state`: "refused"); their presses are read at each look, a key held down one press (`keys.Repeats`: Windows'
-MOD_NOREPEAT), and a new mapping of the keyboard has them grabbed anew by their symbols. Not on X11 yet, each its own
-step: editing on the page (the lettering's window stays click-through), the viewer brought to the front at a press on
-a pane, sizing by the window manager's frame (the panes hide at any change of the viewer's place or size, as there)
-and the viewer's DPI (96). Without a compositing manager nothing is made (`start_failure` says why, and the log has it
-as the program ends). tests/test_x11_layer.py shows a page's patch over the stand-in viewer where it shows that page,
-leaves it out under a window over the viewer and when the viewer shows another page, lays the panes beside it taking
-the pointer on their plates alone, and keeps the windows over the viewer after it was brought to the front.
+(`key_state`: "refused"); their presses are read as they come, a key held down one press (`keys.Repeats`: Windows'
+MOD_NOREPEAT), and a new mapping of the keyboard has them grabbed anew by their symbols. Editing on the page is
+Windows' own code too, with what the system does in its methods (`_mouse_take`, `_set_cursor`, `_edit_held`): the
+picture is drawn at EDIT_ALPHA but its holes (the windows over the viewer, a bar's rows), and where a layered window
+takes the pointer wherever its alpha is not 0, the lettering's input region is the page less the holes (`edit_input`,
+set with each picture), emptied at once when editing ends. Its presses, releases and the pointer's moves over it are
+read on its connection and handed to Windows' `_edit_press`, `_edit_move` and `_edit_release` (`_edit_event`, X11's
+`_edit_message`): the second button gives a press up (and a region to add), the middle one, the wheel and the side
+buttons reach nothing. The server's automatic grab keeps a press's events the window's until it is let go wherever the
+pointer goes (Windows' SetCapture); the button's state is asked on the lettering's own connection, so a release on the
+way is read before a press is taken for one let go elsewhere. While editing, any event of the lettering's ends the
+thread's wait, so a drag follows the pointer at once; the cursor is the X server's cursor font's (`CURSOR_SHAPES`,
+which a cursor theme draws in its own pictures), said anew at every look and event. The override-redirect window is
+never focused: the viewer keeps the keys. Not on X11 yet, each its own step: the viewer brought to the front at a
+press on a pane or on the page while another program has the keys, sizing by the window manager's frame (the panes
+hide at any change of the viewer's place or size, as there) and the viewer's DPI (96). Without a compositing manager
+nothing is made (`start_failure` says why, and the log has it as the program ends). tests/test_x11_layer.py shows a
+page's patch over the stand-in viewer where it shows that page, leaves it out under a window over the viewer and when
+the viewer shows another page, lays the panes beside it taking the pointer on their plates alone, keeps the windows
+over the viewer after it was brought to the front, and, while editing, has the whole page take the pointer but a
+window over it, its cursor the arrow; what a press, a drag and the other buttons do is checked on every system with a
+fake of the lettering's window (a press is never sent).
 
 **Tk's side on X11** (`ui.seethrough`). The seam's `layer` is X11's on Linux and the BSDs, so the program's one mode
 starts there. TASlation's own window, which Windows keeps off every monitor as an application's window with its

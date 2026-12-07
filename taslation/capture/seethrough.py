@@ -2131,11 +2131,16 @@ class SeeThrough:
             return
         if not wanted:
             self._edit_cancel("off")
+        self._mouse_take(wanted)
+        self._edit_takes = wanted
+        self._note("edit", on=int(wanted))
+
+    def _mouse_take(self, wanted: bool) -> None:
+        """(`_edit_take`) The lettering's window made to take the mouse (*wanted*: no WS_EX_TRANSPARENT; where its
+        picture is not clear, `edit_compose`) or click-through again."""
         style = int(_user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE))
         _user32.SetWindowLongW(self.hwnd, GWL_EXSTYLE, (style & ~WS_EX_TRANSPARENT) if wanted
                                else (style | WS_EX_TRANSPARENT))
-        self._edit_takes = wanted
-        self._note("edit", on=int(wanted))
 
     def _marks_for(self, chosen: st.PatchSet | None) -> st.Marks | None:
         """The marks a look lays on the page: the editing's, when they are of the page the look found (its set chosen; or,
@@ -2459,10 +2464,20 @@ class SeeThrough:
             self._show_look(*self._last_look)
 
     def _set_cursor(self) -> None:
-        """The cursor over the window while editing: a hand on a box (a click chooses it, a double click edits it, a
-        drag moves it), the text cursor on its number plate (a click types its place), the move cursor while one is
-        dragged, a corner's resize cursor, a cross while a region is to be added or a rectangle is drawn on the ground;
-        the arrow on the ground."""
+        """The cursor over the window while editing (`_cursor_name`: the system's cursor of CURSOR_IDS)."""
+        wanted = CURSOR_IDS.get(self._cursor_name(), IDC_ARROW)
+        handle = self._cursors.get(wanted)
+        if handle is None:
+            handle = self._cursors[wanted] = int(_user32.LoadCursorW(None, ctypes.c_void_p(wanted)) or 0)
+        if handle:
+            _user32.SetCursor(handle)
+
+    def _cursor_name(self) -> str | None:
+        """What the cursor over the window says while editing: a hand on a box ("move": a click chooses it, a double
+        click edits it, a drag moves it), the text cursor on its number plate (`seethrough.PLATE`: a click types its
+        place), the move cursor while one is dragged ("drag"), a corner's resize cursor ("nw", "ne", "se", "sw"), a
+        cross while a region is to be added or a rectangle is drawn on the ground ("add"); the arrow on the ground
+        (None)."""
         press, marks = self._press, self._marks_live
         name: str | None = None
         if press is not None:
@@ -2476,12 +2491,7 @@ class SeeThrough:
             point = self._edit_point(self._last_look[5])
             grip = st.edit_grip(marks, point, st.scaled(st.GRIP_PX, self._dpi), self._left_out) if point else None
             name = None if grip is None else ("move" if marks.locked else grip[1])
-        wanted = CURSOR_IDS.get(name, IDC_ARROW)
-        handle = self._cursors.get(wanted)
-        if handle is None:
-            handle = self._cursors[wanted] = int(_user32.LoadCursorW(None, ctypes.c_void_p(wanted)) or 0)
-        if handle:
-            _user32.SetCursor(handle)
+        return name
 
     def _under_pointer(self, chosen: st.PatchSet, shown: tuple[int, ...], origin: tuple[int, int]) -> int | None:
         """The one of the patches *shown* the pointer is over (`seethrough.hovered`, HOVER_IN_PX and HOVER_OUT_PX at

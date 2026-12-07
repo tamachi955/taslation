@@ -1,15 +1,18 @@
 """TASlation's see-through window on X11 (`taslation.capture.x11.layer`, stage 2 of the port): what needs no X server on
 every system (the left pane's opaque pixels as boxes, Windows' class with X11's answers in place of the system's, a
 click on a pane told from its press and release, the panes' input regions, the windows over the viewer, no window
-without an X server, and Windows' own drawing kept as it was), and - on the Linux workflow's Xvfb with openbox and
-picom - the window over the stand-in viewer of tests/test_x11_desktop.py: a page's patch shown where the viewer shows
-that page, left out under a window over the viewer, gone when the viewer shows another page; the side panes beside it
-taking the pointer on their plates alone; the windows kept over the viewer brought to the front, and gone at the close.
+without an X server, Windows' own drawing kept as it was, and editing on the page: where the page takes the pointer,
+the presses, drags, releases and other buttons of the lettering's window, a press left held, the thread's wait), and -
+on the Linux workflow's Xvfb with openbox and picom - the window over the stand-in viewer of tests/test_x11_desktop.py:
+a page's patch shown where the viewer shows that page, left out under a window over the viewer, gone when the viewer
+shows another page; the side panes beside it taking the pointer on their plates alone; the windows kept over the viewer
+brought to the front, and gone at the close; while editing, the whole page taking the pointer but a window over it.
 Nothing is sent to the X server but the tests' own windows' requests and a request for the foreground: no key, no
 click (where a press would go is asked of the server, not tried)."""
 
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from types import SimpleNamespace
 
@@ -32,7 +35,9 @@ from taslation.capture.x11 import desktop, layer, stream, xlib
 YELLOW = (250, 250, 50)
 # what the system answers and does for the window: Windows' in the base class, X11's in its own
 SEAMS = ("_viewer_state", "_viewer_boxes", "_peek", "_cursor", "_button", "_in_front", "_dpi_of", "_covers_of", "_put",
-         "_unput", "_pane_put", "_pane_unput", "_hot_keys_here", "_take_key", "_let_key")
+         "_unput", "_pane_put", "_pane_unput", "_hot_keys_here", "_take_key", "_let_key", "_mouse_take", "_set_cursor",
+         "_edit_held", "_wait", "_poke", "_pump")
+A, B = (100, 100, 200, 160), (300, 100, 380, 160)  # two regions' boxes on a page (as tests/test_see_edit.py's)
 
 
 # ------------------------------------------------------------------ on every system
@@ -131,7 +136,7 @@ def test_the_panes_take_the_pointer_where_windows_would_and_move_with_the_viewer
     assert over._overlays["right"].calls[-1] == ("hide",)
     picture = np.zeros((10, 10, 4), np.uint8)
     assert over._put(0, picture, (5, 6), (10, 10), True, False)
-    assert over._overlays["lettering"].calls == [("show", (10, 10, 4), (5, 6))]
+    assert over._overlays["lettering"].calls == [("take", ()), ("show", (10, 10, 4), (5, 6))]  # (click-through)
     assert over._overlays["left"].calls[-1] == ("raise",)  # (the pane on show over the lettering shown anew)
     assert over._put(0, picture, (7, 8), (10, 10), False, True)
     assert over._overlays["lettering"].calls[-1] == ("move", (7, 8))
@@ -172,6 +177,195 @@ def test_windows_own_drawing_of_the_panes_and_the_lettering_is_as_it_was(monkeyp
     over._unput()
     over._pane_unput("left", 6)
     assert done == [("show", 5), ("show", 6)]
+
+
+def _covered(boxes, size) -> np.ndarray:
+    covered = np.zeros((size[1], size[0]), bool)
+    for left, top, right, bottom in boxes:
+        assert not covered[top:bottom, left:right].any()  # (no two boxes share a pixel)
+        covered[top:bottom, left:right] = True
+    return covered
+
+
+def test_while_editing_the_page_takes_the_pointer_where_its_picture_is_not_clear():
+    """`edit_input`: exactly the pixels `edit_compose` leaves at an alpha above 0 - all of the page but the holes (the
+    windows over the viewer, a bar's rows), the holes overlapping, beyond the page, empty."""
+    size = (120, 90)
+    for holes in ((), ((20, 10, 50, 40),), ((20, 10, 50, 40), (40, 30, 80, 60), (0, 0, 120, 8)),
+                  ((-10, -10, 30, 200), (100, 50, 400, 70), (60, 60, 60, 80)), ((0, 0, 120, 90),)):
+        picture = np.zeros((size[1], size[0], 4), np.uint8)
+        st.edit_compose(picture, st.Marks(key=1, boxes=((10, 10, 40, 40),)), None, None, 96, holes=holes)
+        boxes = layer.edit_input(size, holes)
+        assert np.array_equal(_covered(boxes, size), picture[:, :, 3] > 0), holes
+    assert layer.edit_input(size, ()) == [(0, 0, 120, 90)]  # (one box for the page with no hole)
+    assert layer.edit_input(size, ((0, 0, 120, 30),)) == [(0, 30, 120, 90)]  # (a bar's rows)
+    assert layer.edit_input((0, 0), ()) == []
+
+
+def test_the_lettering_s_input_region_is_set_with_each_picture_while_editing_and_emptied_when_it_ends():
+    over = layer.SeeThrough()
+    over.hwnd = 9
+    lettering = _Window(9)
+    over._overlays = {"lettering": lettering}
+    over._covers = [(520, 310, 540, 330)]  # (a window over the viewer, on the screen)
+    over.set_ground(True)
+    over._edit_take(True, [])
+    assert over._edit_takes and lettering.calls == []  # (with the picture of the look that follows)
+    over._last_look = (None, (), st.Seen(), 1, 0.0, (500, 300), (90, 80), False)
+    over._show_look(*over._last_look)  # (Windows' drawing itself: the page with no marks, the window's hole in it)
+    takes = [call[1] for call in lettering.calls if call[0] == "take"]
+    assert takes == [tuple(layer.edit_input((90, 80), ((20, 10, 40, 30),)))] and lettering.shown
+    assert np.array_equal(_covered(takes[0], (90, 80)), over._picture[:, :, 3] > 0)
+    over.set_ground(False)
+    over._edit_take(False, [])
+    assert lettering.calls[-1] == ("take", ())  # (click-through at once)
+    over._show_look(*over._last_look)  # (Reader mode, nothing on the page to show: hidden)
+    assert lettering.calls[-1] == ("hide",)
+
+
+class _Lettering(_Window):
+    """The lettering's window as the layer uses it while editing: its pointer's events, the button's state, its
+    cursor."""
+
+    def __init__(self, window: int) -> None:
+        super().__init__(window)
+        self.events: list[tuple[int, int, int, int, int]] = []
+        self.held, self.shape = xlib.BUTTON1_MASK, None
+
+    def presses(self):
+        out, self.events = self.events, []
+        return out
+
+    def pending(self):
+        return bool(self.events)
+
+    def fileno(self):
+        return -1
+
+    def buttons(self):
+        return self.held
+
+    def set_cursor(self, shape):
+        self.shape = shape
+        return True
+
+    def key_events(self):
+        return []
+
+    remapped = False
+
+
+def _editing() -> tuple[layer.SeeThrough, _Lettering]:
+    """X11's window editing a page with the boxes A and B (its drawing kept, not made)."""
+    over = layer.SeeThrough()
+    over.hwnd = 9
+    lettering = _Lettering(9)
+    over._overlays = {"lettering": lettering}
+    over.drawn = []
+
+    def draw(chosen, shown, origin, size, *rest):
+        over.drawn.append((shown, rest[3] if len(rest) > 3 else None))
+        over._shown = (chosen.serial if chosen is not None else -1, shown, origin, size, rest[4] if len(rest) > 4
+                       else None)
+
+    over._draw = draw
+    chosen = SimpleNamespace(serial=7, key=5, patches=[SimpleNamespace(box=A), SimpleNamespace(box=B)])
+    over.set_edit(st.Marks(key=5, boxes=(A, B), serial=4))
+    over._edit_take(True, [chosen])
+    over._last_look = (chosen, (0, 1), st.Seen(), 1, 0.0, (500, 300), (900, 800), True)
+    over._show_look(*over._last_look)
+    return over, lettering
+
+
+PRESS, RELEASE, MOVE = xlib.BUTTON_PRESS, xlib.BUTTON_RELEASE, xlib.MOTION_NOTIFY
+
+
+def test_editing_on_x11_a_click_a_drag_and_a_corner_drag_go_to_the_tk_thread_as_on_windows():
+    over, lettering = _editing()
+    assert over._edit_takes
+    over._edit_event(PRESS, 150, 130, 1, 0)  # (on A: a click)
+    assert over.pressing() and lettering.shape == layer.CURSOR_SHAPES["move"]  # (the hand: a click chooses it)
+    over._edit_event(RELEASE, 151, 131, 1, xlib.BUTTON1_MASK)
+    over._edit_event(PRESS, 150, 130, 1, xlib.SHIFT_MASK)  # (with Shift: a drag all the same)
+    over._edit_event(MOVE, 170, 140, 0, xlib.BUTTON1_MASK | xlib.SHIFT_MASK)
+    assert lettering.shape == layer.CURSOR_SHAPES["drag"]
+    over._edit_event(RELEASE, 170, 140, 1, xlib.BUTTON1_MASK)
+    over._edit_event(PRESS, 200, 160, 1, 0)  # (A's corner)
+    over._edit_event(MOVE, 220, 180, 0, xlib.BUTTON1_MASK)
+    over._edit_event(RELEASE, 220, 180, 1, xlib.BUTTON1_MASK)
+    over._edit_event(PRESS, 150, 130, 1, xlib.SHIFT_MASK)
+    over._edit_event(RELEASE, 150, 130, 1, xlib.BUTTON1_MASK | xlib.SHIFT_MASK)
+    events = over.take_edits()
+    assert [e["kind"] for e in events] == ["click", "move", "resize", "click"]
+    assert events[0]["shift"] is False and events[3]["shift"] is True
+    assert events[1]["boxes"] == {0: (120, 110, 220, 170)} and events[2]["boxes"] == {0: (100, 100, 220, 180)}
+    assert all(e["marks"] == 4 and e["key"] == 5 for e in events)
+    over._edit_event(PRESS, 250, 130, 1, 0)  # (the empty ground between them: a rectangle drawn)
+    over._edit_event(MOVE, 290, 170, 0, xlib.BUTTON1_MASK)
+    assert lettering.shape == layer.CURSOR_SHAPES["add"]
+    over._edit_event(RELEASE, 290, 170, 1, xlib.BUTTON1_MASK)
+    (drawn,) = over.take_edits()
+    assert drawn["kind"] == "draw" and drawn["box"] == (250, 130, 290, 170)
+
+
+def test_editing_on_x11_the_second_button_gives_a_press_up_and_the_others_reach_nothing():
+    over, lettering = _editing()
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    over._edit_event(MOVE, 190, 150, 0, xlib.BUTTON1_MASK)
+    over._edit_event(PRESS, 190, 150, 3, xlib.BUTTON1_MASK)  # (the second button: the drag given up)
+    over._edit_event(RELEASE, 190, 150, 1, xlib.BUTTON1_MASK)  # (its release: nothing more)
+    assert over._press is None and over.take_edits() == []
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    for button in (2, 4, 5, 6, 7, 8, 9):  # (the middle one, the wheel, the side buttons: taken, nothing done)
+        over._edit_event(PRESS, 150, 130, button, xlib.BUTTON1_MASK)
+        over._edit_event(RELEASE, 150, 130, button, xlib.BUTTON1_MASK)
+    assert over._press is not None and over.take_edits() == []
+    over._edit_event(RELEASE, 150, 130, 1, xlib.BUTTON1_MASK)
+    assert [e["kind"] for e in over.take_edits()] == ["click"]
+    over.set_edit(st.Marks(key=5, boxes=(A, B), adding=True, serial=5))
+    over._show_look(*over._last_look)
+    over._edit_event(PRESS, 400, 300, 3, 0)  # (a region to add: the second button gives the adding up)
+    (given_up,) = over.take_edits()
+    assert given_up["kind"] == "add" and given_up["box"] is None
+    over._edit_take(False, [])  # (Reader mode: the window's events are no edits)
+    assert lettering.calls[-1] == ("take", ())  # (click-through at once)
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    assert over._press is None
+
+
+def test_editing_on_x11_a_press_held_with_the_button_up_is_given_up_but_not_before_its_release_is_read():
+    over, lettering = _editing()
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    over._edit_event(MOVE, 170, 140, 0, xlib.BUTTON1_MASK)
+    lettering.held = 0  # (the button up: its release sent before the answer, read on the way)
+    lettering.events = [(RELEASE, 170, 140, 1, xlib.BUTTON1_MASK)]
+    over._edit_held()
+    assert [e["kind"] for e in over.take_edits()] == ["move"] and over._press is None
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    over._edit_held()  # (no release came: the grab ended without it)
+    assert over._press is None and over.take_edits() == []
+    lettering.held = xlib.BUTTON1_MASK
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    over._edit_held()  # (held: kept)
+    assert over._press is not None
+
+
+def test_the_wait_ends_at_the_lettering_s_events_while_editing_and_takes_a_pane_s_press_as_it_comes():
+    over, lettering = _editing()
+    lettering.events = [(MOVE, 170, 140, 0, 0)]
+    over._wake.clear()
+    started = time.monotonic()
+    over._wait()
+    assert time.monotonic() - started < layer.LOOK_S and lettering.events  # (at once, for `_step` after `_pump`)
+    over._edit_take(False, [])
+    left = _Lettering(10)
+    over._overlays["left"] = left
+    over._pane_input = {"left": ((0, 0, 60, 20),)}
+    left.events = [(PRESS, 10, 10, 1, 0), (RELEASE, 12, 11, 1, xlib.BUTTON1_MASK)]
+    lettering.events = []
+    over._wake.clear()
+    over._wait()  # (not editing: the press taken, the wait goes on)
+    assert [(side, x, y) for side, x, y, _at in over.take_clicks()] == [("left", 12, 11)]
 
 
 # ------------------------------------------------------------------ on an X server: over the stand-in viewer
@@ -283,3 +477,35 @@ def test_the_windows_stay_over_the_viewer_brought_to_the_front_and_go_at_the_clo
 
     assert _until(gone)
     assert _until(lambda: _close(_on_screen(f, box), RED)), _on_screen(f, box)
+
+
+def _under(x: int, y: int) -> int:
+    """The top-level window a press at (*x*, *y*) on the screen would go to (the server's own hit test: asked, not
+    tried)."""
+    with xlib.shared().use() as c:
+        return c.child_at(x, y)
+
+
+@needs_x
+def test_while_editing_the_lettering_takes_the_pointer_over_the_page_but_a_window_over_it(hidden_root, see_through):
+    over, f = see_through.over, see_through.facts
+    x, y = f["x"], f["y"]
+    _present_patch(see_through)
+    assert _until(lambda: over.shown() is not None), over.why_not_shown()
+    assert _under(x + 30, y + 50) not in over.own_windows()  # (Reader mode: click-through)
+    over.set_ground(True)  # (editing)
+    assert _until(lambda: _under(x + 30, y + 50) == over.hwnd), over.why_not_shown()
+    assert _under(x + 150, y + 120) == over.hwnd  # (all of the page, the ground with no patch too)
+    assert _until(lambda: over._overlays["lettering"]._shape == layer.XC_LEFT_PTR)  # (its cursor: the arrow)
+    cover = tk.Toplevel(hidden_root, background="#000000")  # (a window over the viewer)
+    cover.geometry(f"60x60+{x + 100}+{y + 30}")
+    cover.attributes("-topmost", True)
+    cover.update()
+    try:
+        assert _until(lambda: _under(x + 130, y + 60) not in over.own_windows())  # (a press there is its own)
+        assert _under(x + 30, y + 50) == over.hwnd
+    finally:
+        cover.destroy()
+        hidden_root.update()
+    over.set_ground(False)  # (Reader mode: click-through again)
+    assert _until(lambda: _under(x + 30, y + 50) not in over.own_windows())

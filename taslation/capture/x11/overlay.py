@@ -20,9 +20,12 @@ through wherever it is not told to take it - what Windows' layered windows are t
   and pointer move goes to the window under it - the server's own hit test (`Connection.child_at`) passes it by, as
   ``WindowFromPoint`` passes Windows' WS_EX_TRANSPARENT window - and only the boxes given take them.
 * A connection of its own, used under the X lock (`xlib.X_LOCK`) by any thread; it asks for no event but the presses
-  and releases of the pointer's buttons where it takes the pointer, when told to (`listen`, `presses`: a side pane's
-  clicks), and the keys it is told to make its own (`grab_key`, `key_events`: the lettering's, the keys of the actions
-  on the page). Closing it destroys the window with it and lets its keys go.
+  and releases of the pointer's buttons where it takes the pointer, and its moves there if asked, when told to
+  (`listen`, `presses`: a side pane's clicks; the lettering's presses, drags and moves while the page is edited), and
+  the keys it is told to make its own (`grab_key`, `key_events`: the lettering's, the keys of the actions on the
+  page). Whether any is waiting is asked without waiting (`pending`), and the connection's descriptor (`fileno`) is
+  there for a wait on several. The pointer over it shows a cursor of the X server's cursor font (`set_cursor`).
+  Closing it destroys the window with it and lets its keys go.
 """
 
 from __future__ import annotations
@@ -54,8 +57,10 @@ class Overlay:
         self.placed: tuple[int, int, int, int] | None = None  # (x, y, width, height) on the screen of the picture shown
         self._colormap, self._gc, self._visual = 0, 0, 0
         self._input: tuple[tuple[int, int, int, int], ...] | None = None  # the boxes that take the pointer
-        self._buttons: list[tuple[int, int, int, int]] = []  # read, not taken yet (`presses`)
+        self._buttons: list[tuple[int, int, int, int, int]] = []  # read, not taken yet (`presses`)
         self._keys: list[tuple[int, int, int, int]] = []  # ... (`key_events`)
+        self._cursors: dict[int, int] = {}  # a shape of the cursor font -> the cursor made of it (`set_cursor`)
+        self._shape: int | None = None  # the shape the window's cursor is now (None: the parent's, as made)
         self.remapped = False  # the keyboard's mapping changed since the holder last looked (`key_events`)
         try:
             with self.c.lock:
@@ -195,23 +200,66 @@ class Overlay:
             self._input = wanted
             return True
 
-    def listen(self) -> bool:
+    def listen(self, moves: bool = False) -> bool:
         """The presses and releases of the pointer's buttons on the window (where it takes the pointer: `take`) asked
-        for, to be read with `presses`. Whether they were."""
+        for - and the pointer's moves over it, with *moves* -, to be read with `presses`. Whether they were."""
+        mask = xlib.BUTTON_PRESS_MASK | xlib.BUTTON_RELEASE_MASK | (xlib.POINTER_MOTION_MASK if moves else 0)
         with self.c.lock:
             if not self.window:
                 return False
-            self.c.x11.XSelectInput(self.c.dpy, self.window, xlib.BUTTON_PRESS_MASK | xlib.BUTTON_RELEASE_MASK)
+            self.c.x11.XSelectInput(self.c.dpy, self.window, mask)
             return not self.c.errors()
 
-    def presses(self) -> list[tuple[int, int, int, int]]:
-        """The presses and releases on the window since the last call (`listen`), the oldest first: (BUTTON_PRESS or
-        BUTTON_RELEASE, x, y in the window, the button). A press is the window's until its release, wherever that is
-        (the server's automatic grab): a release beyond the window comes here too, its place outside it."""
+    def presses(self) -> list[tuple[int, int, int, int, int]]:
+        """The presses, releases and moves on the window since the last call (`listen`), the oldest first:
+        (BUTTON_PRESS, BUTTON_RELEASE or MOTION_NOTIFY, x, y in the window, the button - 0 for a move -, the buttons
+        and modifier keys held as it came: the event's state, Shift's SHIFT_MASK among them). A press is the window's
+        until every button is released, wherever the pointer goes meanwhile (the server's automatic grab, Windows'
+        capture): the moves and the release beyond the window come here too, their places outside it."""
         with self.c.lock:
             self._read()
             out, self._buttons = self._buttons, []
         return out
+
+    def pending(self) -> bool:
+        """Whether a press, a release, a move or a key of `presses` and `key_events` is waiting to be taken: what the
+        connection has received is read, without waiting for more."""
+        with self.c.lock:
+            self._read()
+            return bool(self._buttons or self._keys)
+
+    def fileno(self) -> int:
+        """The connection's descriptor, for a wait on it with others (``select``) - readable when the server has
+        sent something; -1 once it is closed. Ask `pending` first: what Xlib has read already is no longer there."""
+        with self.c.lock:
+            return int(self.c.x11.XConnectionNumber(self.c.dpy)) if self.c.dpy else -1
+
+    def buttons(self) -> int:
+        """The pointer's buttons and the modifier keys held now (XQueryPointer's state, asked on this connection: the
+        events the server sent before its answer are read on the way, `presses` gives them); 0 where it cannot be
+        told."""
+        with self.c.lock:
+            return self.c.buttons() if self.c.dpy else 0
+
+    def set_cursor(self, shape: int) -> bool:
+        """The cursor the pointer shows over the window (where it takes the pointer) made the cursor font's *shape*
+        (X11/cursorfont.h: XC_left_ptr, XC_hand2, ...; a cursor theme shows its own picture of it), each shape made
+        once. Whether the window has it."""
+        with self.c.lock:
+            c = self.c
+            if not self.window or not c.dpy:
+                return False
+            if shape == self._shape:
+                return True
+            cursor = self._cursors.get(shape)
+            if cursor is None:
+                cursor = self._cursors[shape] = int(c.x11.XCreateFontCursor(c.dpy, shape) or 0)
+            if cursor:
+                c.x11.XDefineCursor(c.dpy, self.window, cursor)
+            if c.errors() or not cursor:
+                return False
+            self._shape = shape
+            return True
 
     def key_events(self) -> list[tuple[int, int, int, int]]:
         """The presses and releases of the keys this connection grabbed (`grab_key`) since the last call, the oldest
@@ -235,7 +283,10 @@ class Overlay:
             kind = int(event.type)
             if kind in (xlib.BUTTON_PRESS, xlib.BUTTON_RELEASE) and int(event.xbutton.window) == self.window:
                 button = event.xbutton
-                self._buttons.append((kind, int(button.x), int(button.y), int(button.button)))
+                self._buttons.append((kind, int(button.x), int(button.y), int(button.button), int(button.state)))
+            elif kind == xlib.MOTION_NOTIFY and int(event.xmotion.window) == self.window:
+                move = event.xmotion
+                self._buttons.append((kind, int(move.x), int(move.y), 0, int(move.state)))
             elif kind in (xlib.KEY_PRESS, xlib.KEY_RELEASE):
                 key = event.xkey
                 self._keys.append((kind, int(key.keycode), int(key.state), int(key.time)))
@@ -281,7 +332,11 @@ class Overlay:
                     c.x11.XFreeGC(c.dpy, self._gc)
                 if self._colormap:
                     c.x11.XFreeColormap(c.dpy, self._colormap)
+                for cursor in self._cursors.values():
+                    if cursor:
+                        c.x11.XFreeCursor(c.dpy, cursor)
             self.window, self._gc, self._colormap = 0, 0, 0
+            self._cursors, self._shape = {}, None
             self.shown, self.placed, self._input = False, None, None
             c.close()
 
