@@ -1933,10 +1933,17 @@ failed) and `the AMD GPU build of the program files did not download (exit code 
 times), each followed by the warning that the CPU build came instead. `amd_gpu = "off"` in `taslation.toml` puts
 everything back on the processor without a reinstall, for a comparison of the same pages.
 
+The sizes, measured on 2026-12-08 on the development computer (installing needs no AMD GPU): `install.ps1`'s own two
+pip runs in a fresh venv, for each of the four families, brought torch 2.11.0+rocm7.13.0, rocm 7.13.0, rocm-sdk-core
+and the family's rocm-sdk-libraries (rocm-sdk-devel is not pulled in). Site-packages in all: 5,185 MB for gfx120X-all,
+5,094 for gfx110X-all, 4,225 for gfx1151, 4,220 for gfx1150 - of it rocm-sdk-core 2,038 MB, the family's libraries
+1,028-2,336, torch 682-1,040, and about 110 the rest a CPU install has too: `$TorchRocmBuild`'s UnpackedGB 5.2, the
+largest. Its DownloadGB 2.1 is added up from the files the index listed on 2026-12-07 (torch's wheel 271-645 MB,
+rocm-sdk-core 723, the family's libraries 515-685: at the most about 2.1 GB); pip's byte counts were not logged per
+family.
+
 Not known, as nothing has run there: whether AMD's Windows build presents itself as torch's source says; whether the
-name table matches what Windows calls each GPU; the download and the size on disk (`$TorchRocmBuild`'s DownloadGB 2.5
-and UnpackedGB 5.0 are an ESTIMATE in that one place, used by the question's text and the disk step: measure them on
-such a computer and put the figures there); whether AMD's index serves every requirement of its torch that the CPU
+name table matches what Windows calls each GPU; whether AMD's index serves every requirement of its torch that the CPU
 build has not brought (a missing one fails the second run, and the CPU build comes back); whether every operation of
 the readers, the layout model (RT-DETR's deformable attention, `grid_sample`) and LaMa (its FFT) has a kernel there
 (one that has not raises, and that part goes to the processor); what `total_memory` says on a Ryzen AI processor,

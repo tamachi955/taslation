@@ -1510,7 +1510,7 @@ AMD_SAID = ["This computer has an AMD GPU (AMD Radeon RX 9070 XT). TASlation can
             "EXPERIMENTAL build of the program files, made by AMD.",
             "The project could not test it on an AMD GPU. It comes from AMD's own server (repo.amd.com) as a preview, "
             "and it needs a current AMD graphics driver.",
-            "It is about 2.5 GB to download instead of 0.13 GB. When it does not work, TASlation reads pages on the "
+            "It is about 2.1 GB to download instead of 0.13 GB. When it does not work, TASlation reads pages on the "
             "processor, as without it."]
 ROCM_TORCH = ("install --disable-pip-version-check --no-cache-dir torch "
               "--index-url https://repo.amd.com/rocm/whl/gfx120X-all/")
@@ -1698,7 +1698,7 @@ def test_a_yes_on_an_amd_gpu_installs_amd_s_build_over_the_cpu_build_and_enter_t
     # AMD's index alone (never PyPI beside it)
     assert _pip_calls(tmp_path) == [CPU_TORCH, ROCM_ALONE, ROCM_TORCH]
     assert not any("--extra-index-url" in call for call in _pip_calls(tmp_path))
-    assert "Downloading the experimental build of the program files for the AMD GPU (about 2.5 GB)." in out
+    assert "Downloading the experimental build of the program files for the AMD GPU (about 2.1 GB)." in out
     assert ROCM_READY in out and "TASlation is installed." in out
     assert "warning" not in out and FELL_BACK not in out
     assert ROCM_VERSION in (tmp_path / "fake_modules" / "torch.py").read_text()
