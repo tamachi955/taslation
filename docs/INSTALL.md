@@ -57,7 +57,7 @@ A GPU build already installed is left as it is. On a computer where a version be
 
 Experimental: reading pages on an Intel GPU. On a computer without an NVIDIA GPU whose display adapters include an Intel Arc GPU (an Arc graphics card, or the Arc graphics of a Core Ultra processor, listed by Windows with Intel's driver),
 the installer asks one more question among the first ones: whether to install PyTorch's build for Intel GPUs (its XPU build, from download.pytorch.org) instead of the CPU build, so that the OCR, the layout model and LaMa can run on that GPU.
-It is experimental: the project has no Intel GPU and has not tested it on one. It needs a current Intel graphics driver. Its download is about 0.8 GB instead of about 0.13 GB (PyTorch itself; the size of the Intel runtime packages it brings with it was not measured).
+It is experimental: the project has no Intel GPU and has not tested it on one. It needs a current Intel graphics driver. Its download is about 1.5 GB instead of about 0.13 GB (PyTorch 0.8 GB and the Intel runtime packages it requires, as its index listed them on 2026-12-07).
 Enter answers no, and so do a run without a console and `-Yes`; Intel's other integrated graphics (UHD Graphics, Iris Xe Graphics) are not offered it. After installing it, the installer computes once on the GPU;
 when that fails, or when it could not be downloaded, it says so, installs the CPU build instead and goes on with the installation. TASlation checks the GPU again as it starts: when it cannot use it, it reads pages on the processor, as without this build,
 and a model that fails on it goes on on the processor for the rest of the session; the log says why. `intel_gpu = "off"` in `taslation.toml` keeps the pages on the processor without reinstalling.

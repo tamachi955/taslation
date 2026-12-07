@@ -1266,7 +1266,7 @@ INTEL_QUESTION = "Try the experimental build for the Intel GPU?"
 INTEL_SAID = ["This computer has an Intel Arc GPU (Intel(R) Arc(TM) A770 Graphics). TASlation can try to read pages on "
               "it with an EXPERIMENTAL build of the program files.",
               "The project could not test it on an Intel GPU. It needs a current Intel graphics driver.",
-              "It is about 0.8 GB to download instead of 0.13 GB. When it does not work, TASlation reads pages on the "
+              "It is about 1.5 GB to download instead of 0.13 GB. When it does not work, TASlation reads pages on the "
               "processor, as without it."]
 XPU_TORCH = "install --disable-pip-version-check --no-cache-dir torch --index-url https://download.pytorch.org/whl/xpu"
 XPU_ALONE = XPU_TORCH.replace("--no-cache-dir", "--no-cache-dir --force-reinstall --no-deps")
@@ -1367,7 +1367,7 @@ def test_a_yes_on_an_intel_arc_gpu_installs_its_build_and_enter_takes_the_page_m
     assert "asked:   " + PAGE_MODELS_QUESTION + " [Y/n] = " in out  # TASlation's default there, as on a GPU
     assert "--skip-page-models" not in (co / "setup-args.txt").read_text().splitlines()[0]
     assert _pip_calls(tmp_path) == [XPU_TORCH]
-    assert "Downloading the experimental build of the program files for the Intel GPU (about 0.8 GB)." in out
+    assert "Downloading the experimental build of the program files for the Intel GPU (about 1.5 GB)." in out
     assert XPU_READY in out and "TASlation is installed." in out
     assert "warning" not in out and FELL_BACK not in out
     assert "xpu" in (tmp_path / "fake_modules" / "torch.py").read_text()

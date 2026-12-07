@@ -79,7 +79,7 @@ What it downloads, and from where:
     on a computer with an NVIDIA GPU its GPU build (about 2.6 GB; about 2.0 GB
     for the newest GPUs), tried on the GPU once installed, with the CPU build
     instead when it does not run there; else its CPU build (about 0.13 GB), or
-    after your yes its EXPERIMENTAL build for an Intel Arc GPU (about 0.8 GB,
+    after your yes its EXPERIMENTAL build for an Intel Arc GPU (about 1.5 GB,
     tried on that GPU the same way);
   * the translation program from llama.cpp's releases on GitHub
     (github.com/ggml-org/llama.cpp): the CUDA build with NVIDIA's CUDA runtime
@@ -278,7 +278,7 @@ $TorchCudaBuilds = @(
 # driver, and the project could not test it on an Intel GPU. The index's torch for Python 3.13 is 2.15.0+xpu, its
 # wheel 0.78 GB to download; the Intel runtime it brings beside it was not measured, nor its size unpacked (an
 # estimate kept generous for the disk step).
-$TorchXpuBuild = [pscustomobject]@{ Index = 'https://download.pytorch.org/whl/xpu'; DownloadGB = 0.8; UnpackedGB = 3.0 }
+$TorchXpuBuild = [pscustomobject]@{ Index = 'https://download.pytorch.org/whl/xpu'; DownloadGB = 1.5; UnpackedGB = 3.0 }
 $TorchCpuDownloadGB = 0.13
 $TorchCpuUnpackedGB = 0.48
 # Run by update.ps1: an update keeps the program files' PyTorch as it is, a CPU build on a computer with an NVIDIA GPU
