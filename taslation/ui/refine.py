@@ -126,17 +126,33 @@ def step_of(window: Any, pipeline: Any, result: Any, image: Any) -> None:
                      ms=int(1000 * (time.perf_counter() - began)))
 
 
-LETTERING = ("bbox", "status", "translated_text", "font_size", "size_cap", "fitted", "letter_flags", "plate", "kept",
-             "ceded", "style")
+# What a region's lettering is, as the render set it: its place, its text, the size, fit and flags it was set at, its
+# plate, its room given up, the reader's style. Not the largest size it might have been set at (`size_cap`): only the
+# fit reads it, and the size it was set at is the fit's outcome - a cap that differs by a point where the text fits
+# below both is the same lettering. (A region whose own lettering was not measured is capped by the book's usual size
+# so far, which a page read since may move: a page come back to after another one showed a cap of 22 in place of 23
+# on three such regions, each set at the same size, and the window took none of its steps.)
+LETTERING = ("bbox", "status", "translated_text", "font_size", "fitted", "letter_flags", "plate", "kept", "ceded",
+             "style")
 
 
 def same_lettering(shown: Any, page: Any) -> bool:
     """Whether the regions of *page* (a step's) are lettered as those of *shown* (the page on show): the same regions
-    in the same order, each with the same translation set the same way (`LETTERING`)."""
+    in the same order, each with the same translation set the same way (`LETTERING`). A region the render leaves as
+    drawn on both (`pipeline.erases` false) is the same at the same box whatever else it has: the step letters the
+    page from the cache, which keeps no judgement of a region read as no line - an unsure reading, no Japanese -, and
+    such a region comes "unmatched" there (on the stand-in viewer, ten screens of the sample pages: the one screen
+    whose fills were owed had two such regions, and the window took none of its steps, the drawing never came back
+    while it was on show)."""
+    from ..pipeline import erases
+
     if len(shown) != len(page):
         return False
     for a, b in zip(shown, page):
-        for name in LETTERING:
+        lettered = erases(a)
+        if lettered != erases(b):
+            return False
+        for name in LETTERING if lettered else ("bbox",):
             x, y = getattr(a, name, None), getattr(b, name, None)
             if (x is None) != (y is None):
                 return False

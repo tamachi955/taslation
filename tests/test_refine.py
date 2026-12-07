@@ -405,6 +405,30 @@ def test_the_steps_page_is_shown_only_on_the_same_page_lettered_the_same():
     ui_refine.shown(w, {"of": of, "image": image, "page": SimpleNamespace(image=object(), regions=moved),
                         "step": SimpleNamespace(refined=1, dropped=[], pending=1)})
     assert of.image is image and of.regions[0].inpainted == LATER and w._refine_moved == 1
+    # a cap another by a point (the book's usual size moved since: a region whose own lettering was not measured) where
+    # the size it was set at is the same: the same lettering
+    w = _window(regions())
+    of, image = w.last_result, w.last_result.image
+    capped = regions()
+    capped[0].size_cap, capped[0].inpainted = 22, ("key", None, None)
+    of.regions[0].size_cap = 23
+    ui_refine.shown(w, {"of": of, "image": image, "page": SimpleNamespace(image=object(), regions=capped),
+                        "step": SimpleNamespace(refined=1, dropped=[], pending=0)})
+    assert of.image is not image and getattr(w, "_refine_moved", 0) == 0 and of.regions[0].size_cap == 23
+    # a region left as drawn (an unsure reading, no Japanese) comes "unmatched" on the step's page, lettered from the
+    # cache, which keeps no judgement of it: the same lettering - but not where the one is lettered and the other not
+    for left, there, same in (("low-confidence", "unmatched", True), ("not-japanese", "unmatched", True),
+                              ("translated", "unmatched", False), ("unmatched", "erase", False)):
+        w = _window(regions() + regions())
+        of, image = w.last_result, w.last_result.image
+        of.regions[1].status, of.regions[1].font_size, of.regions[1].inpainted = left, 0, None
+        new = regions() + regions()
+        new[0].inpainted = ("key", None, None)
+        new[1].status, new[1].fitted, new[1].inpainted = there, "x", None
+        ui_refine.shown(w, {"of": of, "image": image, "page": SimpleNamespace(image=object(), regions=new),
+                            "step": SimpleNamespace(refined=1, dropped=[], pending=0)})
+        assert (of.image is not image) == same and getattr(w, "_refine_moved", 0) == (0 if same else 1)
+        assert of.regions[1].status == left  # (the regions on show keep theirs)
     w = _window(regions())
     of, image = w.last_result, w.last_result.image
     w.last_result = SimpleNamespace(regions=[])  # (another page on show by now)
