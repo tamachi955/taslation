@@ -847,7 +847,7 @@ PLaMo が入っておらず Qwen があるときは、そのあいだ Qwen で�
 インペイントなしでも、スクリーントーンや斜線など繰り返す模様の上の文字は、その模様で塗りつぶします（モデルは使いません）。
 レイアウトモデルが見つけ、従来の検出では輪郭を取れなかった吹き出しのうち、絵の上に透けて描かれたもの（絵の線が文字を横切っているもの）の文字も、絵の上の文字として扱います。インペイントを使わないときは、そこを通る絵のまっすぐな線を残します。
 `install.cmd` は、NVIDIA の GPU があるパソコンには PyTorch の GPU 版（CUDA 版）を入れるので、そのまま使います。
-GPU のないパソコン（AMD と Intel の GPU も GPU として数えません）、ドライバーが古いパソコン、GPU 版が動かなかったパソコンには CPU 版を入れ、そこではインペイントは上のとおりページを表示したあとにだけ使います（docs/INSTALL.ja.md の「インストール」）。
+GPU のないパソコン（AMD と Intel の GPU も、下の試験的な版のほかは GPU として数えません）、ドライバーが古いパソコン、GPU 版が動かなかったパソコンには CPU 版を入れ、そこではインペイントは上のとおりページを表示したあとにだけ使います（docs/INSTALL.ja.md の「インストール」）。
 この版より前のインストールで CPU 版が入っているパソコンでは、`install.cmd` を実行し直すと GPU 版に置き換えます。`update.cmd` のあとのインストールは置き換えず、そう表示します。
 設定ファイルの `art_erase` も同じことを決めます。`"auto"`（既定）は上の決まりで、`"lama"` なら GPU がなくてもページを消すときに使いますが、1画面に約4秒かかります（GPU では約0.6秒）。`"off"` では使いません。
 レイアウトモデル（ふつうの検出が見落とす絵の上の文字を見つける）は、ページを消すときにインペイントを使うパソコンで使うので、GPU のないパソコンや2つのモデルが入っていないパソコンでは、検出はこれまでと同じです（CPU では、ページごとに最初の吹き出しまでが1秒近く遅れるためです）。
@@ -946,6 +946,7 @@ ocr_threads = 0              # CPU threads for the OCR model (0 = torch's defaul
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
 gpu_short = "ask"            # the GPU's memory short at the start: "ask" (a box), or "processor" (what does not fit runs on the processor)
 intel_gpu = "auto"           # EXPERIMENTAL, with PyTorch's build for an Intel GPU only: "auto" reads pages on it; "off" on the processor
+amd_gpu = "auto"             # EXPERIMENTAL, with AMD's build of PyTorch for an AMD GPU only: "auto" reads pages on it; "off" on the processor
 font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
 see_through_indicators = true  # the right pane: the bubble under the pointer, how far the page is, the status line
@@ -1081,6 +1082,8 @@ NVIDIA の GPU がないパソコンでは、この画面は出ません。尋�
 試験的な機能: PyTorch の Intel GPU 向けの版（NVIDIA の GPU がなく Intel Arc の GPU があるパソコンで、インストーラーが尋ねます。docs/INSTALL.ja.md）では、OCR の読み手、LaMa、レイアウトモデルをその GPU で動かせます。本プロジェクトでは Intel の GPU で試していません。
 TASlation は起動時にその GPU で一度計算します。うまくいかないとき、または GPU がメモリーの大きさを答えないときは、この版がない場合と同じくすべてを CPU で読みます。上の確認は PyTorch が答える GPU のメモリー全体で数え、収まらない分は画面を出さずに CPU で動かします。翻訳モデルはそこで数えますが、移しはしません。
 その GPU で失敗した部分は、どんなエラーでもセッションの終わりまで CPU で続け、理由はログに残ります。「システム」では、その GPU で動く行に GPU の名前と「試験的」を表示します。`intel_gpu = "off"` にすると、ページを CPU で読みます。
+AMD が作る PyTorch の AMD GPU 向けの版（NVIDIA の GPU がなく、一覧にある AMD の GPU があるパソコンで、インストーラーが尋ねます。docs/INSTALL.ja.md）も、同じく試験的な機能です。AMD 自身のサーバーからプレビュー版として入り、本プロジェクトでは AMD の GPU で試していません。確かめ方、数え方、CPU に戻る仕組みは上と同じで、`amd_gpu = "off"` にすると、ページを CPU で読みます。
+どちらの GPU でも、OCR の読み手は CUDA グラフなしで動き、ページのあいだに GPU を温めておくこと（`wake_gpu`）はせず、1ページの時間の上限は CPU のものになります。
 `ocr_runs_on` の `"cpu"` と `"gpu"`、`translator_device` の指定は、空きにかかわらずその部分をその場所に置きます。そうして GPU に置いたものがあるときは確認しません。設定どおりに起動し、どれだけ足りないかを「システム」に表示します。
 
 ほかのプログラムが使うメモリーは、そのプログラムのものです。TASlation は起動時もそのあとも数えません。Windows ではグラフィックボードのメモリーを超えて使ってもエラーにはならず、遅くなります。ドライバーがメモリーを移し替え、読み取りと翻訳がそれを待つためです（6 GB のボードでは要求の始まりが 0.2〜0.5 秒遅れ、ほかのプログラムがボードを埋めて計算しているときは OCR が CPU より遅く読み、翻訳モデルへの要求に答えが返らないこともありました）。そのあいだも「システム」は GPU と表示します。ほかのプログラムを閉じてください。

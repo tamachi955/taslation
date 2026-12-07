@@ -1933,10 +1933,11 @@ _cuda: bool | None = None  # torch's answer to whether it has a GPU it computes 
 
 def has_cuda() -> bool:
     """Whether torch has a GPU it computes on here, as the System page counts one: CUDA (`devices.cuda_available`:
-    torch imported if it is not yet, nothing loaded and no CUDA context made), else the experimental Intel GPU of
+    torch imported if it is not yet, nothing loaded and no CUDA context made; with AMD's ROCm build installed, the
+    experimental AMD GPU, `torchdev.amd`, whose runtime is started to find out), else the experimental Intel GPU of
     torch's XPU build (`torchdev.xpu`: asked only where CUDA says no, and only with that build installed; its runtime
     is started to find out). Asked once, the first time an answer is needed (never when the config is read), and kept
-    for the session; which of the two it is, `torchdev`."""
+    for the session; which of them it is, `torchdev`."""
     global _cuda
     if _cuda is None:
         from .. import torchdev
@@ -1975,7 +1976,8 @@ def give_back_idle(limit_mib: int = IDLE_MIB) -> bool:
     872 MiB between windows, and the placing rule's figure for LaMa holds (`ocr.place.LAMA_MIB`). It takes about 2 ms,
     after nearly every window (one takes 140 ms on the 6 GB card), and the next window 2-3 ms more to take its memory
     again. Whether it gave any back; never raises. (On the experimental Intel GPU, its own allocator's:
-    `torchdev.give_back_idle`.)"""
+    `torchdev.give_back_idle`; on the experimental AMD GPU, torch's CUDA calls here, as its ROCm build answers through
+    them.)"""
     try:
         import torch
 
@@ -2273,14 +2275,13 @@ class ArtEraser:
     @staticmethod
     def _device() -> str:
         """Where the model loads: the GPU where torch has CUDA and the session's plan has it there
-        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session); else, the same
-        way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
-        import torch
-
+        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session) - torch's CUDA as
+        `torchdev.cuda` counts it, so that AMD's ROCm build answers "cuda" only where the experimental AMD GPU is in
+        use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
         from .. import torchdev
         from ..ocr import place
 
-        if torch.cuda.is_available() and place.on_gpu(place.LAMA):
+        if torchdev.cuda() and place.on_gpu(place.LAMA):
             return "cuda"
         return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAMA) else "cpu"
 
@@ -2306,7 +2307,7 @@ class ArtEraser:
         except Exception as e:  # noqa: BLE001 - out of memory, a broken file: not worth a page
             from .. import torchdev
 
-            if torchdev.is_xpu(device):  # (the experimental Intel GPU: its error's text in the log, once)
+            if torchdev.on_experimental(device):  # (an experimental GPU: its error's text in the log, once)
                 torchdev.failed("lama", e)
             return None, type(e).__name__
 

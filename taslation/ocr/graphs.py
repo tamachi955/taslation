@@ -57,8 +57,14 @@ class GraphsDiffer(RuntimeError):
 
 def wanted(device: str) -> bool:
     """Whether a reader's copy on *device* captures its graphs: a CUDA device, `ENABLED`, and the session's plan with
-    room for them (`place.graphs_on`)."""
+    room for them (`place.graphs_on`). Never on the experimental AMD GPU (`torchdev.amd`), whose ROCm build answers as
+    "cuda" too: the graphs were measured, and are checked bit for bit, on NVIDIA's CUDA alone (asked only for a "cuda"
+    device, where the session's answer is kept)."""
     if not ENABLED or not str(device).startswith("cuda"):
+        return False
+    from .. import torchdev
+
+    if torchdev.amd():
         return False
     from . import place
 

@@ -913,22 +913,36 @@ def test_a_driver_too_old_to_say_its_compute_capability_is_asked_without_it(tmp_
     assert "version 528.33 or newer, and this one is 472.12" in r.stdout
 
 
-def _decide(torch: str, gpu: str | None, from_update: bool = False, intel: bool | None = None) -> str:
-    """Get-TorchPlan as install.ps1 has it, for a torch of the kind *torch* there ('none', 'cpu', 'cuda', 'xpu') and
-    what nvidia-smi says (*gpu*; None: it does not answer), and a person's answer to the question on the build for an
-    Intel GPU (*intel*; None: no fourth argument, as the run passes none before that question): "<build> <action> <uses
-    the GPU> <note> <index>", the index that of the build planned (the CUDA build's, else '-', unless it is 'xpu')."""
-    text = (ROOT / "install.ps1").read_text(encoding="ascii")
-    start = text.index("$TorchCudaBuilds = @(")
-    constants = text[start:text.index("})", start) + 2] + "; "
-    xpu = text.index("$TorchXpuBuild = ")
-    constants += text[xpu:text.index("\n", xpu)].strip() + "; "
+def _constants(*names: str) -> str:
+    """install.ps1's assignments of the variables *names* ("$TorchCudaBuilds", ...), as it has them: an array to its
+    end, anything else to the end of its line."""
+    text = (ROOT / "install.ps1").read_text(encoding="ascii").replace("\r\n", "\n")
+    out = ""
+    for name in names:
+        start = text.index(f"\n{name} = ") + 1
+        end = text.index("})", start) + 2 if text[start:].startswith(f"{name} = @(") else text.index("\n", start)
+        out += text[start:end].strip() + "\n"
+    return out
+
+
+def _decide(torch: str, gpu: str | None, from_update: bool = False, intel: bool | None = None,
+            amd: str | None = None) -> str:
+    """Get-TorchPlan as install.ps1 has it, for a torch of the kind *torch* there ('none', 'cpu', 'cuda', 'xpu',
+    'rocm') and what nvidia-smi says (*gpu*; None: it does not answer), and a person's answer to the question on the
+    build for an Intel GPU (*intel*; None: no fourth argument, as the run passes none before that question) or a yes to
+    AMD's build for an AMD GPU of the family *amd* (its fifth): "<build> <action> <uses the GPU> <note> <index>", the
+    index that of the build planned (the CUDA build's, else '-', unless it is 'xpu'; the family for 'rocm', 'rocm' for
+    one kept)."""
+    constants = _constants("$TorchCudaBuilds", "$TorchXpuBuild", "$TorchRocmBuild")
     gpu_value = "$null" if gpu is None else "(ConvertTo-NvidiaGpu '" + gpu + "')"
-    intel_value = "" if intel is None else f" ${str(intel).lower()}"
+    intel_value = "" if intel is None and amd is None else f" ${str(bool(intel)).lower()}"
+    amd_value = "" if amd is None else (f" ([pscustomobject]@{{ Family = '{amd}'; "
+                                        f"Index = 'https://repo.amd.com/rocm/whl/{amd}/' }})")
     command = (_functions("Get-TorchPlan", "Get-CudaBuild", "ConvertTo-NvidiaGpu") + constants
                + f"$p = Get-TorchPlan ([pscustomobject]@{{ Kind = '{torch}'; Version = '' }}) {gpu_value} "
-               + f"${str(from_update).lower()}{intel_value}; "
+               + f"${str(from_update).lower()}{intel_value}{amd_value}; "
                + "$i = '-'; if ($p.Build -eq 'xpu') { $i = $p.Xpu.Index.Split('/')[-1] } "
+               + "elseif ($p.Build -eq 'rocm') { $i = $(if ($p.Rocm.Family) { $p.Rocm.Family } else { 'rocm' }) } "
                + "elseif ($p.Cuda) { $i = $p.Cuda.Index.Split('/')[-1] }; "
                + "\"$($p.Build) $($p.Action) $($p.UsesGpu) $(if ($p.Note) { $p.Note } else { '-' }) $i\"")
     r = _ps(RUN_SHELL, command)
@@ -980,6 +994,27 @@ def test_what_the_program_files_get(torch, gpu, from_update, decided):
 def test_the_build_for_an_intel_gpu_comes_only_after_a_yes_and_stays(torch, gpu, from_update, intel, decided):
     assert _decide(torch, gpu, from_update, intel) == decided
     if torch == "xpu":
+        assert _decide(torch, gpu, from_update) == decided  # (the plan before the question)
+
+
+@pytest.mark.parametrize("torch, gpu, from_update, amd, decided", [
+    ("none", None, False, None, "cpu install False - -"),  # a no (or no question) changes nothing
+    ("cpu", None, False, None, "cpu keep False - -"),
+    ("none", None, False, "gfx120X-all", "rocm install True - gfx120X-all"),  # a yes without an NVIDIA GPU
+    ("none", None, False, "gfx1151", "rocm install True - gfx1151"),
+    ("cpu", None, False, "gfx110X-all", "rocm replace True - gfx110X-all"),  # install.cmd again: the CPU build goes
+    ("cpu", None, True, "gfx110X-all", "cpu keep False - -"),  # an update never takes it
+    ("none", TURING, False, "gfx120X-all", "cuda install True - cu126"),  # beside an NVIDIA GPU a yes is nothing
+    ("cuda", None, False, "gfx120X-all", "cuda keep False - -"),
+    ("xpu", None, False, "gfx120X-all", "xpu keep True - xpu"),  # (never asked with a GPU build there)
+    ("rocm", None, False, None, "rocm keep True - rocm"),  # AMD's build there is kept,
+    ("rocm", None, True, None, "rocm keep True - rocm"),  # by an update too,
+    ("rocm", TURING, False, None, "rocm keep True - rocm"),  # and never replaced by the CUDA build unasked
+    ("rocm", TURING, True, None, "rocm keep True - rocm"),
+])
+def test_the_build_for_an_amd_gpu_comes_only_after_a_yes_and_stays(torch, gpu, from_update, amd, decided):
+    assert _decide(torch, gpu, from_update, amd=amd) == decided
+    if torch == "rocm":
         assert _decide(torch, gpu, from_update) == decided  # (the plan before the question)
 
 
@@ -1041,15 +1076,20 @@ class xpu:
     def is_available():
         return {usable!r}
 '''
+# ... and that of AMD's build for an AMD GPU (which answers through torch.cuda, with no CUDA version)
+_ROCM = '''
+version.hip = "7.13.0"
+'''
+ROCM_VERSION = "2.11.0+rocm7.13.0"  # (the stand-in's version for AMD's build)
 
 
 def _torch_install(co: Path, tmp: Path, *, torch: str = "none", gpu: str | None = GPU) -> dict:
-    """`_whole_install` on a computer whose nvidia-smi says *gpu*, with *torch* ('none', 'cpu', 'cuda' or 'xpu') in
-    the program files and a pip that installs a stand-in torch from the index it is given: the build named by the
-    index (cu126 a CUDA 12.6 one, xpu the build for an Intel GPU), which runs on the GPU unless ``cuda-unusable`` (for
-    xpu ``xpu-unusable``) is in fake_modules; ``cuda-pip-fails`` (``xpu-pip-fails``) there fails that GPU build's
-    install, and `_fail` with 'torch' any build's. Everything else pip is asked agrees; its calls go to
-    ``pip-calls.txt``."""
+    """`_whole_install` on a computer whose nvidia-smi says *gpu*, with *torch* ('none', 'cpu', 'cuda', 'xpu' or
+    'rocm') in the program files and a pip that installs a stand-in torch from the index it is given: the build named
+    by the index (cu126 a CUDA 12.6 one, xpu the build for an Intel GPU, any index on repo.amd.com AMD's build for an
+    AMD GPU), which runs on the GPU unless ``cuda-unusable`` (for xpu ``xpu-unusable``, for AMD's ``rocm-unusable``) is
+    in fake_modules; ``cuda-pip-fails`` (``xpu-pip-fails``, ``rocm-pip-fails``) there fails that GPU build's install,
+    and `_fail` with 'torch' any build's. Everything else pip is asked agrees; its calls go to ``pip-calls.txt``."""
     env = _whole_install(co, tmp)
     fake = tmp / "fake_modules"
     (fake / "pip.py").write_text(
@@ -1059,20 +1099,26 @@ def _torch_install(co: Path, tmp: Path, *, torch: str = "none", gpu: str | None 
         'if "torch" in args and "--index-url" in args:\n'
         '    failed = _failing("torch")\n'
         '    if failed:\n        sys.exit(failed)\n'
-        '    kind = args[args.index("--index-url") + 1].rstrip("/").rsplit("/", 1)[-1]\n'
-        '    gpu = "xpu" if kind == "xpu" else "cuda"\n'
+        '    index = args[args.index("--index-url") + 1]\n'
+        '    kind = "rocm" if "repo.amd.com" in index else index.rstrip("/").rsplit("/", 1)[-1]\n'
+        '    gpu = kind if kind in ("xpu", "rocm") else "cuda"\n'
         '    if kind != "cpu" and (here / (gpu + "-pip-fails")).exists():\n        sys.exit(1)\n'
-        '    cuda = None if kind in ("cpu", "xpu") else kind[2:4] + "." + kind[4:]\n'
-        '    usable = kind not in ("cpu", "xpu") and not (here / "cuda-unusable").exists()\n'
-        f'    text = {_TORCH!r}.format(kind=kind, cuda=cuda, usable=usable)\n'
+        '    cuda = None if kind in ("cpu", "xpu", "rocm") else kind[2:4] + "." + kind[4:]\n'
+        '    usable = kind not in ("cpu", "xpu") and not (here / (gpu + "-unusable")).exists()\n'
+        f'    text = {_TORCH!r}.format(kind="rocm7.13.0" if kind == "rocm" else kind, cuda=cuda, usable=usable)\n'
         '    if kind == "xpu":\n'
         f'        text += {_XPU!r}.format(usable=not (here / "xpu-unusable").exists())\n'
+        '    if kind == "rocm":\n'
+        f'        text = text.replace("2.14.1+", "2.11.0+") + {_ROCM!r}\n'
         '    (here / "torch.py").write_text(text)\n'
         "sys.exit(0)\n")
     if torch == "none":
         (fake / "torch.py").write_text("raise ImportError\n")
     elif torch == "xpu":
         (fake / "torch.py").write_text(_TORCH.format(kind="xpu", cuda=None, usable=False) + _XPU.format(usable=True))
+    elif torch == "rocm":
+        (fake / "torch.py").write_text(_TORCH.format(kind="rocm7.13.0", cuda=None, usable=True).replace(
+            "2.14.1+", "2.11.0+") + _ROCM)
     else:
         kind = "cpu" if torch == "cpu" else "cu126"
         (fake / "torch.py").write_text(_TORCH.format(kind=kind, cuda=None if torch == "cpu" else "12.6",
@@ -1454,6 +1500,308 @@ def test_an_update_never_asks_about_the_intel_build(tmp_path):
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _pip_calls(tmp_path) == [] and INTEL_QUESTION not in r.stdout and "ok: already there; kept" in r.stdout
+
+
+AMD_MAKER = "Advanced Micro Devices, Inc."
+RX9070 = _adapter("AMD Radeon RX 9070 XT", AMD_MAKER, "PCI\\VEN_1002&DEV_7550&SUBSYS_24171462&REV_C0\\6&1")
+RYZEN_AI = _adapter("AMD Radeon(TM) 890M Graphics", AMD_MAKER, "PCI\\VEN_1002&DEV_150E&SUBSYS_0&REV_C1\\3&1")
+AMD_QUESTION = "Try the experimental build for the AMD GPU?"
+AMD_SAID = ["This computer has an AMD GPU (AMD Radeon RX 9070 XT). TASlation can try to read pages on it with an "
+            "EXPERIMENTAL build of the program files, made by AMD.",
+            "The project could not test it on an AMD GPU. It comes from AMD's own server (repo.amd.com) as a preview, "
+            "and it needs a current AMD graphics driver.",
+            "It is about 2.5 GB to download instead of 0.13 GB. When it does not work, TASlation reads pages on the "
+            "processor, as without it."]
+ROCM_TORCH = ("install --disable-pip-version-check --no-cache-dir torch "
+              "--index-url https://repo.amd.com/rocm/whl/gfx120X-all/")
+ROCM_ALONE = ROCM_TORCH.replace("--no-cache-dir", "--no-cache-dir --force-reinstall --no-deps")
+ROCM_FAILED = "the AMD GPU build of the program files did not download (exit code 1)"
+ROCM_READY = "ok: program files ready, AMD GPU build (experimental)"
+
+
+def _amd_gpu(*adapters: dict) -> str:
+    """Get-AmdRocmGpu as install.ps1 has it, of these display adapters: "<name>|<family>|<discrete>|<index>", or
+    'none'."""
+    command = (_functions("Get-AmdRocmGpu") + _constants("$TorchRocmBuild", "$AmdRocmFamilies")
+               + f"$a = '{json.dumps(list(adapters))}' | ConvertFrom-Json; $g = Get-AmdRocmGpu @($a); "
+               + "if ($g) { \"$($g.Name)|$($g.Family)|$($g.Discrete)|$($g.Index)\" } else { 'none' }")
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+def _amd(name: str, **changed) -> dict:
+    """An AMD display adapter named *name*, with AMD's driver, working, on the PCI bus (*changed*: other fields)."""
+    return {**_adapter(name, AMD_MAKER, "PCI\\VEN_1002&DEV_7480&SUBSYS_0&REV_C0\\6&1"), **changed}
+
+
+@pytest.mark.parametrize("name, family", [
+    ("AMD Radeon RX 9070 XT", "gfx120X-all"),
+    ("AMD Radeon RX 9070", "gfx120X-all"),
+    ("AMD Radeon RX 9060 XT", "gfx120X-all"),
+    ("AMD Radeon RX 7900 XTX", "gfx110X-all"),
+    ("AMD Radeon RX 7900 XT", "gfx110X-all"),
+    ("AMD Radeon RX 7900 GRE", "gfx110X-all"),
+    ("AMD Radeon RX 7800 XT", "gfx110X-all"),
+    ("AMD Radeon RX 7700 XT", "gfx110X-all"),
+    ("AMD Radeon RX 7650 GRE", "gfx110X-all"),
+    ("AMD Radeon RX 7600 XT", "gfx110X-all"),
+    ("AMD Radeon RX 7600", "gfx110X-all"),
+    ("AMD Radeon(TM) 8060S Graphics", "gfx1151"),
+    ("AMD Radeon(TM) 8050S Graphics", "gfx1151"),
+    ("AMD Radeon(TM) 890M Graphics", "gfx1150"),
+    ("AMD Radeon 880M Graphics", "gfx1150"),
+    # not offered: older families, the 700M-class integrated GPUs, the laptop RX 7000, PRO cards, names not listed
+    ("AMD Radeon RX 6800 XT", None),
+    ("AMD Radeon RX 6600", None),
+    ("AMD Radeon RX 5700 XT", None),
+    ("AMD Radeon(TM) 780M Graphics", None),
+    ("AMD Radeon(TM) 760M Graphics", None),
+    ("AMD Radeon(TM) 860M Graphics", None),
+    ("AMD Radeon RX 7600M XT", None),
+    ("AMD Radeon RX 7700S", None),
+    ("AMD Radeon RX 9070 GRE", None),
+    ("AMD Radeon RX 9060", None),
+    ("AMD Radeon PRO W7900", None),
+    ("AMD Radeon AI PRO R9700", None),
+    ("AMD Radeon(TM) Graphics", None),
+    ("AMD Radeon RX 79000", None),
+])
+def test_the_build_for_an_amd_gpu_is_offered_by_the_name_s_family(name, family):
+    shown = _amd_gpu(_amd(name))
+    if family is None:
+        assert shown == "none"
+    else:
+        discrete = family.endswith("-all")
+        assert shown == f"{name}|{family}|{discrete}|https://repo.amd.com/rocm/whl/{family}/"
+
+
+@pytest.mark.parametrize("adapter", [
+    _amd("AMD Radeon RX 9070 XT", Maker="(Standard display types)"),  # Windows' basic driver
+    _amd("Microsoft Basic Display Adapter", Maker="(Standard display types)"),
+    _amd("AMD Radeon RX 9070 XT", Problem=43),  # a device that does not work
+    _amd("AMD Radeon RX 9070 XT", DeviceId="ROOT\\DISPLAY\\0000"),  # not on the PCI bus
+    _adapter("AMD Radeon RX 9070 XT", AMD_MAKER, "PCI\\VEN_8086&DEV_7480&SUBSYS_0&REV_C0\\6&1"),  # not AMD's vendor
+], ids=["no driver", "basic adapter", "not working", "not on the PCI bus", "another vendor"])
+def test_the_build_for_an_amd_gpu_needs_amd_s_driver_and_a_working_device(adapter):
+    assert _amd_gpu(adapter) == "none"
+
+
+def test_a_card_comes_before_the_processor_s_graphics_and_other_makers_are_not_looked_at():
+    assert _amd_gpu(RYZEN_AI, RX9070).split("|")[:2] == ["AMD Radeon RX 9070 XT", "gfx120X-all"]
+    assert _amd_gpu(INTEL, ARC, NVIDIA).split("|")[0] == "none"
+    assert _amd_gpu(_amd("AMD Radeon RX 9070 XT", Problem=None)).startswith("AMD Radeon RX 9070 XT|")  # (not said)
+
+
+@pytest.mark.parametrize("amd, arc, chosen", [
+    (RX9070, ARC, "rocm"),  # a Radeon card beside an Arc: the AMD GPU's
+    (RX9070, _adapter("Intel(R) Arc(TM) Graphics", "Intel Corporation", "PCI\\VEN_8086&DEV_7D55&SUBSYS_0&REV_08\\3&1"),
+     "rocm"),
+    (RYZEN_AI, ARC, "xpu"),  # an AMD processor's graphics beside an Arc: the Arc is the card
+    (RX9070, None, "rocm"),
+    (RYZEN_AI, None, "rocm"),
+    (None, ARC, "xpu"),
+    (None, None, ""),
+], ids=["Radeon card and Arc card", "Radeon card and Arc graphics", "Ryzen AI and Arc card", "Radeon card",
+        "Ryzen AI", "Arc", "neither"])
+def test_with_both_gpus_one_question_at_most_for_the_card(amd, arc, chosen):
+    adapters = json.dumps([a for a in (amd, arc) if a is not None])
+    command = (_functions("Select-ExperimentalBuild", "Get-AmdRocmGpu", "Get-IntelArcGpu")
+               + _constants("$TorchRocmBuild", "$AmdRocmFamilies")
+               + f"$a = '{adapters}' | ConvertFrom-Json; "
+               + "\"[$(Select-ExperimentalBuild (Get-AmdRocmGpu @($a)) (Get-IntelArcGpu @($a)))]\"")
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == f"[{chosen}]"
+
+
+def test_an_amd_gpu_without_an_nvidia_gpu_gets_one_question_whose_enter_is_no(tmp_path):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, RX9070)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=None))
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert AMD_QUESTION + " [y/N] (dry run: would ask; counted as n)" in out
+    assert [out.index(line) for line in AMD_SAID] == sorted(out.index(line) for line in AMD_SAID)
+    assert out.index(AMD_SAID[-1]) < out.index(AMD_QUESTION) < out.index(PAGE_MODELS_QUESTION) < out.index(
+        "No more questions.")
+    assert "would: python -m pip " + CPU_TORCH in out and "repo.amd.com/rocm" not in out  # the no: as before
+    assert PAGE_MODELS_QUESTION + " [y/N] (dry run" in out and INTEL_QUESTION not in out
+
+
+def test_only_a_person_answers_the_question_on_the_amd_build(tmp_path):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, RX9070)
+    r = _run(co / "install.ps1", "-DryRun", "-Yes", env=_tools(tmp_path, gpu=None))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert AMD_QUESTION + " [y/N] n (-Yes does not answer this: only a person does)" in r.stdout
+    assert "repo.amd.com/rocm" not in r.stdout
+
+
+@pytest.mark.parametrize("gpu, adapters", [(GPU, (RX9070, NVIDIA)), (None, (_amd("AMD Radeon RX 6800 XT"),)),
+                                           (None, (_amd("AMD Radeon(TM) 780M Graphics"),)), (None, ())],
+                         ids=["beside an NVIDIA GPU", "an RX 6000 card", "a 780M", "no adapter listed"])
+def test_no_question_on_the_amd_build_beside_an_nvidia_gpu_or_without_a_gpu_of_its_list(tmp_path, gpu, adapters):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, *adapters)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=gpu))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert AMD_QUESTION not in r.stdout and "repo.amd.com" not in r.stdout
+
+
+@pytest.mark.parametrize("adapters, asked, not_asked", [
+    ((ARC, RX9070), AMD_QUESTION, INTEL_QUESTION),
+    ((RYZEN_AI, ARC), INTEL_QUESTION, AMD_QUESTION),
+], ids=["a Radeon card and an Arc card", "Ryzen AI graphics and an Arc card"])
+def test_with_an_amd_gpu_and_an_intel_arc_gpu_only_one_question_comes(tmp_path, adapters, asked, not_asked):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, *adapters)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=None))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count(asked + " [y/N]") == 1 and not_asked not in r.stdout
+
+
+@pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
+def test_install_keeps_a_build_for_an_amd_gpu(tmp_path):
+    co = _fake_checkout(tmp_path)
+    calls = _fake_venv(co, tmp_path, (ROCM_VERSION, None))
+    _adapters(tmp_path, RX9070)
+    env = _tools(tmp_path, gpu=None)
+    env["PYTHONPATH"] = str(calls.parent)
+    r = _run(co / "install.ps1", "-DryRun", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"AMD GPU build (experimental) already installed (torch {ROCM_VERSION}); kept" in r.stdout
+    assert AMD_QUESTION not in r.stdout  # (it is there: nothing to ask)
+
+
+def _amd_install(co: Path, tmp: Path, *, torch: str = "none") -> dict:
+    """`_torch_install` on a computer without an NVIDIA GPU whose display adapter is a Radeon RX 9070 XT, with the
+    translation program's Vulkan build there."""
+    env = _torch_install(co, tmp, torch=torch, gpu=None)
+    _engine_there(co, "vulkan")
+    _adapters(tmp, RX9070)
+    return env
+
+
+@needs_venv
+def test_a_yes_on_an_amd_gpu_installs_amd_s_build_over_the_cpu_build_and_enter_takes_the_page_models(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path)
+    _answering(co / "install.ps1", {AMD_QUESTION: "y", PAGE_MODELS_QUESTION: ""})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert "asked:   " + AMD_QUESTION + " [y/N] = y" in out and all(line in out for line in AMD_SAID)
+    assert "asked:   " + PAGE_MODELS_QUESTION + " [Y/n] = " in out  # TASlation's default there, as on a GPU
+    assert "--skip-page-models" not in (co / "setup-args.txt").read_text().splitlines()[0]
+    # what torch needs comes with the CPU build from PyTorch's index, then AMD's torch alone and AMD's runtime from
+    # AMD's index alone (never PyPI beside it)
+    assert _pip_calls(tmp_path) == [CPU_TORCH, ROCM_ALONE, ROCM_TORCH]
+    assert not any("--extra-index-url" in call for call in _pip_calls(tmp_path))
+    assert "Downloading the experimental build of the program files for the AMD GPU (about 2.5 GB)." in out
+    assert ROCM_READY in out and "TASlation is installed." in out
+    assert "warning" not in out and FELL_BACK not in out
+    assert ROCM_VERSION in (tmp_path / "fake_modules" / "torch.py").read_text()
+
+
+@needs_venv
+def test_enter_on_the_amd_question_leaves_everything_as_before(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path)
+    _answering(co / "install.ps1", {AMD_QUESTION: "", PAGE_MODELS_QUESTION: ""})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert "asked:   " + AMD_QUESTION + " [y/N] = " in out
+    assert "asked:   " + PAGE_MODELS_QUESTION + " [y/N] = " in out
+    assert _pip_calls(tmp_path) == [CPU_TORCH] and "AMD GPU build" not in out and "TASlation is installed." in out
+
+
+@needs_venv
+def test_a_yes_on_an_amd_gpu_replaces_a_cpu_build_with_torch_alone_and_then_amd_s_runtime(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path, torch="cpu")
+    _answering(co / "install.ps1", {AMD_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _pip_calls(tmp_path) == [ROCM_ALONE, ROCM_TORCH]
+    assert ROCM_READY in r.stdout and FELL_BACK not in r.stdout
+
+
+@needs_venv
+@pytest.mark.parametrize("torch", ["none", "cpu"])
+def test_an_amd_build_that_does_not_run_gives_way_to_the_cpu_build(tmp_path, torch):
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path, torch=torch)
+    (tmp_path / "fake_modules" / "rocm-unusable").write_text("")
+    _answering(co / "install.ps1", {AMD_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    first = [CPU_TORCH] if torch == "none" else []
+    assert _pip_calls(tmp_path) == first + [ROCM_ALONE, ROCM_TORCH, CPU_AGAIN]  # torch alone again
+    assert out.count("warning: " + FELL_BACK) == 1 and ROCM_READY not in out
+    assert "ok: program files ready" in out and "TASlation is installed." in out
+    assert "cpu" in (tmp_path / "fake_modules" / "torch.py").read_text()
+
+
+@needs_venv
+@pytest.mark.parametrize("torch", ["none", "cpu"])
+def test_an_amd_build_that_does_not_download_gives_way_to_the_cpu_build_without_a_stop(tmp_path, torch):
+    """As the Intel GPU's: a person's yes to an experiment (whose index may have nothing for this Python, or be
+    unreachable) never leaves the installation unfinished; the CPU build there (put in first where none was) stays."""
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path, torch=torch)
+    (tmp_path / "fake_modules" / "rocm-pip-fails").write_text("")
+    _answering(co / "install.ps1", {AMD_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    first = [CPU_TORCH] if torch == "none" else []
+    assert _pip_calls(tmp_path) == first + [ROCM_ALONE] * 3  # the CPU build there is not fetched again
+    assert _attempts_said(out) == [f"Attempt {n} of 3: {ROCM_FAILED}. Trying again in 15 seconds." for n in (1, 2)]
+    assert _waits(tmp_path) == [15, 15] and ROCM_FAILED in _lines(out)
+    assert out.count("warning: " + FELL_BACK) == 1 and "TASlation is installed." in out
+    assert "cpu" in (tmp_path / "fake_modules" / "torch.py").read_text()
+
+
+@needs_venv
+@pytest.mark.parametrize("variable", [None, "TASLATION_UPDATING"], ids=["install.cmd", "update.ps1"])
+def test_a_build_for_an_amd_gpu_there_is_kept_and_nothing_is_asked_about_it(tmp_path, variable):
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path, torch="rocm")
+    if variable:
+        env[variable] = "1"
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert _pip_calls(tmp_path) == [] and "ok: already there; kept" in out
+    assert AMD_QUESTION not in out and "repo.amd.com" not in out
+    assert PAGE_MODELS_QUESTION + " [Y/n] n (no console to ask)" in out
+
+
+@needs_venv
+def test_an_update_never_asks_about_the_amd_build(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _amd_install(co, tmp_path, torch="cpu")
+    env["TASLATION_UPDATING"] = "1"
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _pip_calls(tmp_path) == [] and AMD_QUESTION not in r.stdout and "ok: already there; kept" in r.stdout
+
+
+def test_every_server_pip_is_given_is_named_in_the_help():
+    """The help's list of what is downloaded from where names the host of every index pip is given (PyTorch's,
+    AMD's), and so do docs/INSTALL.md and its Japanese master."""
+    text = (ROOT / "install.ps1").read_text(encoding="ascii")
+    help_text = text[:text.index("#>")]
+    constants = _constants("$TorchCpuIndex", "$TorchCudaBuilds", "$TorchXpuBuild", "$TorchRocmBuild")
+    hosts = set(re.findall(r"'https://([^/']+)/", constants))
+    assert hosts == {"download.pytorch.org", "repo.amd.com"}
+    for host in hosts:
+        assert host in help_text, host
+        for doc in ("docs/INSTALL.md", "docs/INSTALL.ja.md"):
+            assert host in (ROOT / doc).read_text(encoding="utf-8"), (doc, host)
 
 
 def test_install_dry_run_counts_the_shortcut_and_says_how_to_start(tmp_path):

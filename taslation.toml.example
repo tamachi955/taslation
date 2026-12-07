@@ -30,6 +30,7 @@ ocr_threads = 0               # threads for the OCR model (0 = one per core); wh
 ocr_runs_on = "auto"          # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu" (set here only; Tools > System... shows where they run)
 gpu_short = "ask"             # when the GPU's memory is short at the start: "ask" (a dialog), or "processor" (what does not fit runs on the processor, without asking; also Tools > System...)
 intel_gpu = "auto"            # EXPERIMENTAL, only where install.cmd put in PyTorch's build for an Intel GPU: "auto" reads pages on it; "off" on the processor (no reinstall)
+amd_gpu = "auto"              # EXPERIMENTAL, only where install.cmd put in AMD's build of PyTorch for an AMD GPU: "auto" reads pages on it; "off" on the processor (no reinstall)
 
 # --- detection ---
 white_threshold = 225

@@ -304,6 +304,11 @@ class Settings:
     # finds it, "off" keeps them on the processor without a reinstall. Nothing changes with an NVIDIA GPU or another
     # build
     intel_gpu: str = "auto"
+    # the same on an AMD GPU - EXPERIMENTAL, where the installer put AMD's ROCm build of PyTorch in on a person's yes
+    # (`taslation.torchdev`): "auto" (the default) uses it where that build finds the GPU and computes there, "off"
+    # keeps the page's models on the processor without a reinstall. Nothing changes with an NVIDIA GPU or another
+    # build
+    amd_gpu: str = "auto"
 
     # --- detection ---
     white_threshold: int = 225
@@ -502,6 +507,8 @@ class Settings:
             raise ConfigError("gpu_short must be 'ask' or 'processor'")
         if self.intel_gpu not in ("auto", "off"):
             raise ConfigError("intel_gpu must be 'auto' or 'off'")
+        if self.amd_gpu not in ("auto", "off"):
+            raise ConfigError("amd_gpu must be 'auto' or 'off'")
         if self.translator_window_cache not in ("auto", "off", "on"):
             raise ConfigError("translator_window_cache must be 'auto', 'off' or 'on'")
         if self.translator_device not in ("", "gpu", "cpu"):

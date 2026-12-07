@@ -1421,7 +1421,7 @@ def main(argv: list[str] | None = None) -> int:
 
     viewerparts.use(settings.state_dir)  # what was learned of the viewers on this computer (`_book_name`)
     bookname.use(settings.state_dir)  # the books whose two fields the reader split unlike the parser
-    torchdev.use(settings)  # intel_gpu: the experimental Intel GPU allowed, or not (nothing is asked of torch here)
+    torchdev.use(settings)  # intel_gpu, amd_gpu: the experimental GPUs allowed, or not (nothing is asked of torch here)
     # Nothing but the loopback port of the translation engine TASlation starts, from here on (none until it has one:
     # `netguard.follow_port`).
     netguard.install()

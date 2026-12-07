@@ -121,13 +121,12 @@ class LayoutModel:
     @staticmethod
     def _planned() -> str:
         """Where the model loads: the GPU where torch has CUDA and the session's plan has it there
-        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session); else, the same
-        way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
-        import torch
-
+        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session) - torch's CUDA as
+        `torchdev.cuda` counts it, so that AMD's ROCm build answers "cuda" only where the experimental AMD GPU is in
+        use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
         from ..ocr import place
 
-        if torch.cuda.is_available() and place.on_gpu(place.LAYOUT):
+        if torchdev.cuda() and place.on_gpu(place.LAYOUT):
             return "cuda"
         return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAYOUT) else "cpu"
 
@@ -162,8 +161,9 @@ class LayoutModel:
     @analysis.timed("layout_model")
     def detect(self, rgb: np.ndarray, cancel: Any = None) -> list[Detection]:
         """The boxes of one page unit, in its coordinates. With the GPU full (loading or running: `place.out_of_memory`)
-        it goes on on the CPU for the rest of the session (`place.failed`); on the experimental Intel GPU (`torchdev`)
-        any failure does (its text in the log once: `torchdev.failed`); the failed step's tensors are let go first
+        it goes on on the CPU for the rest of the session (`place.failed`); on an experimental GPU, the Intel GPU or
+        the AMD GPU (`torchdev.on_experimental`), any failure does (its text in the log once: `torchdev.failed`); the
+        failed step's tensors are let go first
         (the exception, whose traceback holds them, is left behind). *cancel* (the page's event, `boxes`) set while
         it waited for the model (another thread loading or running it) raises `Cancelled` before it runs. The lock is
         held at normal priority at least (`threads.at_least_normal`: the start's warm-up, below normal, loads it under
@@ -189,11 +189,11 @@ class LayoutModel:
             except Cancelled:
                 raise
             except Exception as e:  # noqa: BLE001 - only the memory running out on the GPU is handled here (and on
-                # the experimental Intel GPU any failure: `torchdev`)
-                intel = torchdev.is_xpu(device)
-                if device == "cpu" or not (out_of_memory(e) or intel):
+                # an experimental GPU any failure: `torchdev`)
+                experimental = torchdev.on_experimental(device)
+                if device == "cpu" or not (out_of_memory(e) or experimental):
                     raise
-                if intel:
+                if experimental:
                     torchdev.failed("layout", e)
                     why = "OutOfMemoryError" if out_of_memory(e) else type(e).__name__
                 full = True
