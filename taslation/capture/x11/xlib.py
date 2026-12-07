@@ -46,6 +46,7 @@ XRES_CLIENT_ID_PID_MASK = 1 << 1  # XRES_CLIENT_ID_PID
 SHAPE_INPUT = 2  # the Shape extension's input region (1.1): where a window takes the pointer
 ICONIC_STATE = 3  # ICCCM's WM_STATE: the window is minimised
 DESTROY_NOTIFY, UNMAP_NOTIFY, MAP_NOTIFY, CONFIGURE_NOTIFY, CLIENT_MESSAGE = 17, 18, 19, 22, 33  # event types
+REPARENT_NOTIFY, PROPERTY_NOTIFY = 21, 28
 KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE, MOTION_NOTIFY = 2, 3, 4, 5, 6
 MAPPING_NOTIFY = 34  # (sent to every client: the keyboard's mapping or the modifiers changed)
 BUTTON_PRESS_MASK, BUTTON_RELEASE_MASK = 1 << 2, 1 << 3  # event masks: the pointer's buttons on a window ...
@@ -60,6 +61,7 @@ BAD_ACCESS = 10  # the error of a grab another client holds on the same key or b
 XK_NUM_LOCK = 0xFF7F
 STRUCTURE_NOTIFY = 1 << 17  # event masks: a window's own changes (mapped, resized, destroyed) ...
 SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # ... and its children's: what the window manager hears
+PROPERTY_CHANGE = 1 << 22  # ... and its properties set or deleted (a title, the root's window in front)
 DAMAGE_REPORT_NON_EMPTY = 3  # XDamageReportNonEmpty: one event when a window's damage stops being empty
 DAMAGE_NOTIFY = 0  # the Damage extension's event, after its event base
 MAX_PROPERTY_LONGS = 1 << 16  # a property read up to this many 32-bit units (a title of 256 KiB)
@@ -204,10 +206,32 @@ class XModifierKeymap(ctypes.Structure):
     _fields_ = [("max_keypermod", ctypes.c_int), ("modifiermap", ctypes.POINTER(ctypes.c_ubyte))]
 
 
+class XPropertyEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("window", Window), ("atom", Atom), ("time", ctypes.c_ulong),
+                ("state", ctypes.c_int)]
+
+
+class XConfigureEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("event", Window), ("window", Window), ("x", ctypes.c_int),
+                ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+                ("border_width", ctypes.c_int), ("above", Window), ("override_redirect", Bool)]
+
+
+class XDestroyWindowEvent(ctypes.Structure):
+    """DestroyNotify's event - and the fields UnmapNotify's, MapNotify's and ReparentNotify's begin with, in the same
+    places: the window selected on (*event*) and the window it tells of (*window*)."""
+
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("event", Window), ("window", Window)]
+
+
 class XEvent(ctypes.Union):
     _fields_ = [("type", ctypes.c_int), ("xany", XAnyEvent), ("xclient", XClientMessageEvent),
                 ("xbutton", XButtonEvent), ("xmotion", XMotionEvent), ("xkey", XKeyEvent),
-                ("pad", ctypes.c_long * 24)]
+                ("xproperty", XPropertyEvent), ("xconfigure", XConfigureEvent),
+                ("xdestroywindow", XDestroyWindowEvent), ("pad", ctypes.c_long * 24)]
 
 
 ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(XErrorEvent))
@@ -627,6 +651,16 @@ class Connection:
         sent = self.x11.XSendEvent(self.dpy, self.root, 0, SUBSTRUCTURE_REDIRECT | SUBSTRUCTURE_NOTIFY,
                                    ctypes.byref(event))
         return bool(sent) and not self.errors()
+
+    def select(self, window: int, mask: int) -> bool:
+        """The events of *mask* (STRUCTURE_NOTIFY, PROPERTY_CHANGE, ...; 0: none any more) of *window* asked for on
+        this connection: its own selection on the window, which leaves the window and every other client's selection
+        on it as they are. Whether it was made (False: no such window)."""
+        if not window:
+            return False
+        self.errors()  # (an earlier request's error is not this one's)
+        self.x11.XSelectInput(self.dpy, window, mask)
+        return not self.errors()
 
     def attributes(self, window: int) -> XWindowAttributes | None:
         """XGetWindowAttributes of *window*; None for no window."""

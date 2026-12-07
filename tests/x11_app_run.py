@@ -5,12 +5,14 @@ made by the canned engine (tools/canned_engine.py: "Line N." for each line; no m
     python tests/x11_app_run.py QUERY BOOK
 
 It says where the window has come on its output, one line of JSON each time that changes (`facts`): its see-through
-layer up, the viewer chosen and where its frame lies on the screen, the models ready, the page read and its regions
-translated, the lettering on show (`SeeThrough.shown`, and the boxes of the patches drawn, in the frame's pixels),
-the side panes placed, the status line, the boxes that would have asked the person something (`Boxes`: told here
-instead, the answer always no, so that a box never holds the run). A line "quit" on its input closes the window as
-its own Close does; the last line then says "closed", whether the see-through windows went with it, and how often
-the canned engine was started and stopped. Where the layer cannot start, a line says "failed" and why.
+layer up, the viewer chosen and where its frame lies on the screen, how the viewer is followed (the X server's events
+or a poll, who is in front, the following of the turns by the keys and what it has seen), the models ready, the page
+read (which page: `page_mark`) and its regions translated, the lettering on show (`SeeThrough.shown`, and the boxes
+of the patches drawn, in the frame's pixels), the side panes placed, the status line, the boxes that would have asked
+the person something (`Boxes`: told here instead, the answer always no, so that a box never holds the run). A line
+"quit" on its input closes the window as its own Close does; the last line then says "closed", whether the
+see-through windows went with it, and how often the canned engine was started and stopped. Where the layer cannot
+start, a line says "failed" and why.
 
 It sends no key and no click and reads no window but the one the query names - not for a person's desktop: the
 state folder is the one TASLATION_STATE_DIR names, prepared here (the legal notice dismissed, English, the book in
@@ -18,6 +20,7 @@ the Reader role)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -83,6 +86,12 @@ class Boxes:
                         setattr(module, attr, replacement)
 
 
+def page_mark(result: Any) -> str:
+    """Which page a result is of, without its text: the first twelve hex digits of SHA-1 of its regions' read text."""
+    text = "\n".join(str(getattr(r, "source_text", "") or "") for r in result.regions)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
 def facts(app: Any, said: list[str]) -> dict[str, Any]:
     """What the window has come to (the module's docstring), read on its own (Tk's) thread."""
     over = getattr(app, "_see_through", None)
@@ -99,9 +108,18 @@ def facts(app: Any, said: list[str]) -> dict[str, Any]:
             out["origin"] = [int(v) for v in client_rect_on_screen(win.hwnd)]
         except CaptureError:
             out["origin"] = None
+    following = getattr(app, "_following", None)  # (`ui.live.Following`: made at the first heartbeat)
+    out["follow"] = str(getattr(following, "mode", "") or "")  # "events": the X server's events, "poll"
+    out["front"] = str(getattr(following, "owner", "") or "") if following is not None else ""
+    turns = getattr(app, "_turn_state", None)  # (`ui.turnfollow.TurnState`: the turns followed by the keys)
+    if turns is not None:
+        out["turns"] = {"on": bool(turns.on), "hooked": bool(getattr(turns.hooks, "hooked", False)),
+                        "seen": int(getattr(turns.keys, "turns", 0)), "inputs": int(turns.counts.get("inputs", 0)),
+                        "by_key": int(turns.counts.get("by_key", 0))}
     result = getattr(app, "last_result", None)
     if result is not None:
         out["regions"] = len(result.regions)
+        out["page"] = page_mark(result)
         out["translated"] = [r.translated_text for r in result.translated]
         out["error"] = str(getattr(result, "error", "") or "")
     if over is not None:

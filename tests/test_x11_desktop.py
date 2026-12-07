@@ -14,6 +14,7 @@ import os
 import select
 import subprocess
 import sys
+import threading
 import time
 import tkinter as tk
 from types import SimpleNamespace
@@ -138,6 +139,7 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
     monkeypatch.setattr(desktop, "_dpi_kept", (float("-inf"), None))
     assert desktop.screen_dpi() is None
     assert desktop.fronted(5).pid == 0 and desktop.match_windows("") == []
+    assert desktop.WindowEvents.start() is None and not desktop.sized_at(1, (0, 0), 4)  # (polled, no sizing told)
     frame = stream.Frame(np.zeros((2, 2, 4), np.uint8), 1)
     assert desktop.captured_frame(1) is None and desktop.frame_image(1, frame) is None
     assert not desktop.fresh_frame(1, 0)
@@ -147,6 +149,141 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
         with pytest.raises(CaptureError) as caught:
             call()
         assert caught.value.message.code == "viewer.api_failed"
+
+
+class _EventsServer:
+    """(on every system) The X server as `WindowEvents` asks it, on a connection of the test's: the viewer's window 10
+    in the window manager's frame 20, another program's window 30, the root 1; their properties, places and the
+    events asked for on them."""
+
+    root = 1
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.dpy = 1
+        self.parents = {10: 20, 20: 1, 30: 1}
+        self.props: dict[tuple[int, str], list[int]] = {(10, "WM_STATE"): [1], (30, "WM_STATE"): [1],
+                                                       (1, "_NET_ACTIVE_WINDOW"): [10]}
+        self.places = {10: (0, 22, 300, 200, 0), 20: (100, 80, 300, 222, 1), 30: (500, 0, 50, 50, 0)}
+        self.atoms = {"_NET_ACTIVE_WINDOW": 301, "WM_STATE": 302, "_NET_WM_NAME": 303, "WM_NAME": 39,
+                      "_NET_WM_USER_TIME": 304, "_NET_CLIENT_LIST_STACKING": 305}
+        self.selected: dict[int, int] = {}
+        self.closed = False
+
+    def atom(self, name: str) -> int:
+        return self.atoms[name]
+
+    def select(self, window: int, mask: int) -> bool:
+        if window not in self.parents and window != self.root:
+            return False  # (no such window)
+        self.selected[window] = mask
+        return True
+
+    def prop(self, window, name, kind=0):
+        found = self.props.get((window, name))
+        return None if found is None else (1, 32, found)
+
+    def cardinals(self, window, name):
+        return self.props.get((window, name))
+
+    def tree(self, window):
+        if window not in self.parents and window != self.root:
+            return None
+        return self.parents.get(window, 0), [w for w, parent in self.parents.items() if parent == window]
+
+    def geometry(self, window):
+        return (*self.places[window], 24) if window in self.places else None
+
+    def on_root(self, window, x=0, y=0):
+        if window not in self.places:
+            return None
+        at, w = (0, 0), window
+        while w in self.parents and w != self.root:
+            px, py, _w, _h, border = self.places[w]
+            at, w = (at[0] + px + border, at[1] + py + border), self.parents[w]
+        return at[0] + x, at[1] + y
+
+    def close(self):
+        self.closed, self.dpy = True, 0
+
+
+def test_the_x_server_s_events_become_windows_notes():
+    """The window in front, the viewer's window renamed, moved (its frame's ConfigureNotify or its own; one that only
+    restacks it is none), minimised and shown again, put in another frame and closed: the notes Windows' hooks give,
+    each move waking the lettering (`on_moved`)."""
+    c = _EventsServer()
+    events = desktop.WindowEvents(c)
+    woken: list[int] = []
+    events.on_moved = lambda: woken.append(1)
+    N, P, C = desktop.XNote, xlib.PROPERTY_NOTIFY, xlib.CONFIGURE_NOTIFY
+    assert events.watch(10) and events.viewer == 10 and (events._client, events._frame) == (10, 20)
+    assert c.selected == {10: xlib.STRUCTURE_NOTIFY | xlib.PROPERTY_CHANGE, 20: xlib.STRUCTURE_NOTIFY}
+
+    def handle(*notes):
+        for note in notes:
+            events._handle(c, note)
+
+    c.props[(1, "_NET_ACTIVE_WINDOW")] = [30]
+    handle(N(P, 1, c.atom("_NET_ACTIVE_WINDOW")), N(P, 1, c.atom("_NET_ACTIVE_WINDOW")))  # (said twice: one note)
+    handle(N(P, 1, c.atom("_NET_CLIENT_LIST_STACKING")))  # (another of the root's properties: nothing)
+    handle(N(P, 10, c.atom("_NET_WM_NAME")), N(P, 10, c.atom("_NET_WM_USER_TIME")), N(P, 30, c.atom("WM_NAME")))
+    handle(N(C, 20, 0, (100, 80, 300, 222, 1)))  # (the frame raised: its place as it was)
+    handle(N(C, 10, 0, (101 + 0, 81 + 22, 300, 200, 0), True))  # (the window manager's synthetic one: as it was)
+    assert events.take() == [("front", 30), ("renamed", 10)] and events.front == 30 and not woken
+    handle(N(C, 20, 0, (140, 80, 300, 222, 1)), N(C, 20, 0, (160, 90, 300, 222, 1)))  # (dragged)
+    handle(N(C, 10, 0, (161, 113, 300, 200, 0), True))  # (... and told so by the window manager)
+    handle(N(C, 30, 0, (0, 0, 9, 9, 0)), N(xlib.UNMAP_NOTIFY, 30))  # (another window: nothing)
+    assert events.take() == [("moved", 10)] and len(woken) == 3  # (one note for the run, a wake at each step)
+    handle(N(C, 10, 0, (0, 22, 400, 300, 0)))  # (resized: its own ConfigureNotify, in its frame)
+    handle(N(xlib.UNMAP_NOTIFY, 10), N(P, 10, c.atom("WM_STATE")), N(xlib.MAP_NOTIFY, 10))  # (minimised, shown)
+    assert events.take() == [("moved", 10)] and len(woken) == 7
+    c.parents.update({10: 40, 40: 1})
+    c.places[40] = (0, 0, 400, 330, 0)
+    handle(N(xlib.REPARENT_NOTIFY, 10))  # (put in another frame: that one watched)
+    assert events._frame == 40 and c.selected[20] == 0 and c.selected[40] == xlib.STRUCTURE_NOTIFY
+    assert events.take() == [("moved", 10)]
+    handle(N(xlib.DESTROY_NOTIFY, 40))  # (the frame gone, the window not)
+    assert events.take() == [] and events._frame == 0 and events._client == 10
+    handle(N(xlib.DESTROY_NOTIFY, 10), N(C, 10, 0, (1, 2, 3, 4, 0)))  # (closed; its number another's soon)
+    assert events.take() == [("closed", 10)] and events._client == 0 and c.selected[10] == 0
+    events.on_moved = lambda: 1 / 0
+    assert events.watch(30) and (events._client, events._frame) == (30, 0)  # (a window no window manager framed)
+    handle(N(C, 30, 0, (510, 0, 50, 50, 0)))  # (never raises)
+    assert events.take() == [("moved", 30)]
+    assert not events.watch(99) and events.viewer == 99 and events._client == 0  # (no such window: nothing watched)
+    assert events.watch(None) and events.viewer == 0 and c.selected[30] == 0
+    events.close()
+    assert c.closed and not events.active and not events.watch(10) and events.watch(None)
+
+
+def test_an_event_read_as_the_notes_take_it():
+    event = xlib.XEvent()
+    event.xconfigure.type, event.xconfigure.window, event.xconfigure.send_event = xlib.CONFIGURE_NOTIFY, 7, 1
+    event.xconfigure.x, event.xconfigure.y, event.xconfigure.width, event.xconfigure.height = 5, 6, 300, 200
+    assert desktop.x_note(event) == desktop.XNote(xlib.CONFIGURE_NOTIFY, 7, 0, (5, 6, 300, 200, 0), True)
+    event = xlib.XEvent()
+    event.xproperty.type, event.xproperty.window, event.xproperty.atom = xlib.PROPERTY_NOTIFY, 1, 39
+    assert desktop.x_note(event) == desktop.XNote(xlib.PROPERTY_NOTIFY, 1, 39)
+    for kind in (xlib.DESTROY_NOTIFY, xlib.UNMAP_NOTIFY, xlib.MAP_NOTIFY, xlib.REPARENT_NOTIFY):
+        event = xlib.XEvent()
+        event.xdestroywindow.type, event.xdestroywindow.event, event.xdestroywindow.window = kind, 20, 10
+        assert desktop.x_note(event) == desktop.XNote(kind, 10)
+    event = xlib.XEvent()
+    event.type = xlib.KEY_PRESS
+    assert desktop.x_note(event) is None
+
+
+def test_a_press_sizes_a_window_on_the_edge_of_its_frame_not_on_its_own_area():
+    framed = ((100, 80, 502, 304), (100, 80, 502, 304), (101, 103, 501, 303))  # (a window manager's frame)
+    assert desktop.frame_edge((300, 81), *framed, 4)  # (the frame's top edge)
+    assert desktop.frame_edge((300, 303), *framed, 4)  # (its border below)
+    assert desktop.frame_edge((100, 200), *framed, 4) and desktop.frame_edge((501, 303), *framed, 4)  # (side, corner)
+    assert not desktop.frame_edge((300, 95), *framed, 4)  # (the title bar: moved by it, not sized)
+    assert not desktop.frame_edge((103, 200), *framed, 4)  # (the window's own area, near its edge)
+    assert not desktop.frame_edge((600, 200), *framed, 4) and not desktop.frame_edge(None, *framed, 4)
+    drawn = ((90, 70, 512, 314), (100, 80, 502, 304), (100, 80, 502, 304))  # (a program's own frame and its shadow)
+    assert desktop.frame_edge((95, 200), *drawn, 4) and desktop.frame_edge((300, 310), *drawn, 4)  # (the shadow)
+    assert not desktop.frame_edge((101, 200), *drawn, 4)  # (on the program's own area: its own press)
 
 
 # ------------------------------------------------------------------ on an X server: a stand-in viewer
@@ -184,7 +321,8 @@ def command(*_args):
     {"iconify": root.iconify, "deiconify": root.deiconify,
      "recolour": lambda: canvas.configure(background="#32fa32"),  # (its left half green)
      "redraw": lambda: canvas.itemconfigure(right, fill="#3232fa"),  # (the same picture drawn again)
-     "grow": lambda: root.geometry("400x300")}.get(line, lambda: None)()
+     "grow": lambda: root.geometry("400x300"),
+     "rename": lambda: root.title(sys.argv[1] + " (2)")}.get(line, lambda: None)()
     say()
 
 
@@ -416,6 +554,71 @@ def test_the_desktop_s_dpi_as_its_settings_put_it_on_the_root(monkeypatch):
             c.set_prop(c.root, "RESOURCE_MANAGER", xlib.XA_STRING, before[2] if before else b"")
             c.x11.XFlush(c.dpy)
         monkeypatch.setattr(desktop, "_dpi_kept", (float("-inf"), None))
+
+
+@needs_x
+def test_the_window_events_of_the_stand_in(hidden_root, standin):
+    """The X server's events as Windows' notes, on the job's Xvfb: the window in front given to a window of the test's
+    and back to the stand-in, the stand-in renamed, resized, minimised and shown again, and closed - all by the windows'
+    own requests (the window manager's and Tk's), nothing sent to the stand-in."""
+    from taslation import capture
+
+    w = standin.window
+    events = desktop.WindowEvents.start()
+    assert events is not None and events.active and capture.WindowEvents is desktop.WindowEvents
+    seen: list[tuple[str, int]] = []
+    woken: list[int] = []
+
+    def noted(note: tuple[str, int]) -> bool:
+        return _until(lambda: seen.extend(events.take()) or note in seen)
+
+    own = tk.Toplevel(hidden_root)
+    try:
+        events.on_moved = lambda: woken.append(1)
+        assert events.watch(w.hwnd) and events.viewer == w.hwnd
+        own.title("Own events window")
+        own.geometry("200x120+900+600")
+        own.update()
+        found: list = []
+        assert _until(lambda: found.extend(x for x in desktop.list_windows(True) if x.title == "Own events window")
+                      or found)
+        desktop.give_foreground(found[0].hwnd)
+        assert noted(("front", found[0].hwnd))
+        desktop.give_foreground(w.hwnd)
+        assert noted(("front", w.hwnd)) and events.front == w.hwnd
+        standin.send("rename")
+        assert noted(("renamed", w.hwnd))
+        seen.clear()
+        standin.send("grow")
+        assert noted(("moved", w.hwnd)) and woken
+        seen.clear()
+        standin.send("iconify")
+        assert noted(("moved", w.hwnd))
+        standin.send("deiconify")
+        assert _until(lambda: desktop.window_shown(w.hwnd))
+        standin.proc.stdin.write("quit\n")
+        standin.proc.stdin.flush()
+        standin.proc.wait(10)
+        assert noted(("closed", w.hwnd))
+    finally:
+        events.close()
+        own.destroy()
+        hidden_root.update()
+    assert not events.active
+
+
+@needs_x
+def test_where_a_press_would_size_the_stand_in(standin):
+    """`sized_at` over the window manager's frame (openbox's) - read, nothing pressed: the frame's top edge sizes the
+    window, its own area does not, nor anything off it."""
+    w, f = standin.window, standin.facts
+    outer = desktop.window_rect(w.hwnd)
+    assert outer[1] < f["y"], (outer, f)  # (framed: a title bar above the window's own area)
+    assert desktop.sized_at(w.hwnd, ((outer[0] + outer[2]) // 2, outer[1]), 4)
+    assert desktop.sized_at(f["canvas"], ((outer[0] + outer[2]) // 2, outer[1]), 4)  # (a widget's: its program's)
+    assert not desktop.sized_at(w.hwnd, (f["x"] + f["width"] // 2, f["y"] + f["height"] // 2), 4)
+    assert not desktop.sized_at(w.hwnd, (outer[2] + 40, outer[3] + 40), 4)
+    assert not desktop.sized_at(0, (outer[0], outer[1]), 4) and not desktop.sized_at(w.hwnd, None, 4)
 
 
 @needs_x

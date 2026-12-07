@@ -1,9 +1,10 @@
 """The desktop on X11: the windows, their places, states and order, the monitors, the foreground, and a window's
 pixels now - the `desktop` service of `taslation.capture` (Windows': `capture.windows`), asked of the X server
-through `xlib`'s one shared connection. The names it gives are `PROVIDES`; any other name of the service (what is
-the same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a blank frame - and what X11
-does not have yet: moving, raising, unminimising a window, the window events) is Windows' module's (`__getattr__`),
-which off Windows does nothing and reaches nothing of the screen.
+through `xlib`'s one shared connection - and the window events, on a connection and a thread of their own
+(`WindowEvents`). The names it gives are `PROVIDES`; any other name of the service (what is the same on every system -
+`WindowInfo`, `CaptureError`, the viewers' ranking by title, a blank frame - and what X11 does not have yet: moving,
+raising, unminimising a window, the time of the last input, the log's notes of the foreground) is Windows' module's
+(`__getattr__`), which off Windows does nothing and reaches nothing of the screen.
 
 What a window is here. A window's number (``hwnd``, as on Windows) is an X window id. The windows of the list
 (`list_windows`) are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the
@@ -41,25 +42,39 @@ around it, a Tk widget's own (``winfo_id``) - answers for the top-level window i
   200 %), which the browsers and the toolkits draw by; none where the desktop sets none (they draw at 96 then).
 * The foreground: `_NET_ACTIVE_WINDOW`; given to a window by asking the window manager for it as a pager does
   (`_NET_ACTIVE_WINDOW`, source 2: a request the person made), no key pressed.
+* The window events (`WindowEvents`, Windows' notes): the root's `_NET_ACTIVE_WINDOW` changed, and the viewer's window
+  renamed, moved or resized (its own ConfigureNotify, or its frame's), minimised or shown again, closed - each an
+  event of the X server's that the events' own connection asked for on those windows (`xlib.Connection.select`: a
+  client's own selection, which changes nothing of the window).
+* Where a press sizes a window (`sized_at`): on the edge of its frame - the window manager's, or the shadow a program
+  that draws its own frame sizes it by -, not on the window's own area.
 
 Nothing here sends a key or a click, moves or resizes a window, or reads anything of a window but its properties,
-its place and - for `capture_window`, the viewer's - its pixels. Where there is no X server to reach the functions
-answer as Windows' do off Windows (no window, nothing in front), or raise the `CaptureError` they raise there."""
+its place, its events and - for `capture_window`, the viewer's - its pixels. Where there is no X server to reach the
+functions answer as Windows' do off Windows (no window, nothing in front), or raise the `CaptureError` they raise
+there."""
 
 from __future__ import annotations
 
+import ctypes
+import logging
 import os
+import select
 import socket
+import threading
 import time
-from typing import Any, Sequence
+from typing import Any, Callable, NamedTuple, Sequence
 
 import numpy as np
 from PIL import Image
 
 from ...messages import Message
 from .. import windows as _windows
-from ..windows import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo, covers, front_owner, rects_overlap
-from . import stream, xlib
+from ..windows import (FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Rect, WindowInfo, covers, front_owner,
+                       rects_overlap)
+from . import ON_X11, stream, xlib
+
+LOG = logging.getLogger(__name__)
 
 # the names of the `desktop` service this module gives on X11 (`taslation.capture` takes them in place of Windows')
 PROVIDES = (
@@ -68,7 +83,7 @@ PROVIDES = (
     "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
     "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
     "foreground_owner", "fronted", "give_foreground", "windows_over", "behind_others", "fully_covered",
-    "covered_by_opaque",
+    "covered_by_opaque", "WindowEvents",
 )
 
 # window types that are no program's window to read in (EWMH's _NET_WM_WINDOW_TYPE_...): Windows' tool windows and
@@ -85,6 +100,8 @@ SOURCE_PAGER = 2  # _NET_ACTIVE_WINDOW's source indication: a pager's, a request
 XFT_DPI = "Xft.dpi"  # the X resource of the DPI the desktop's settings give the programs' text and drawing
 DPI_BOUNDS = (48, 480)  # an Xft.dpi outside these (half and five times 96) is taken for no setting at all
 DPI_KEPT_S = 1.0  # `screen_dpi` reads the root's resources again once its last answer is this old
+EVENTS_JOIN_S = 2.0  # how long `WindowEvents.close` waits for its thread to end
+TITLE_PROPERTIES = ("_NET_WM_NAME", "WM_NAME")  # a window's title (`WindowEvents`: a change of either, "renamed")
 
 
 def __getattr__(name: str) -> Any:
@@ -847,6 +864,344 @@ def give_foreground(hwnd: int, wait: bool = True) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(ACTIVATE_STEP_S)
+
+
+# ------------------------------------------------------------------ the window events
+def _active(c: xlib.Connection) -> int:
+    """The window in front as the root's `_NET_ACTIVE_WINDOW` names it (0: none)."""
+    return (c.cardinals(c.root, "_NET_ACTIVE_WINDOW") or [0])[0]
+
+
+class XNote(NamedTuple):
+    """An event of the X server's as `WindowEvents` takes it (`x_note`): its type (xlib's PROPERTY_NOTIFY,
+    CONFIGURE_NOTIFY, DESTROY_NOTIFY, UNMAP_NOTIFY, MAP_NOTIFY, REPARENT_NOTIFY), the window it tells of, the atom of
+    the property a PropertyNotify tells of, and of a ConfigureNotify the place and size it gives (x, y, width, height,
+    border width) and whether the window manager sent it (*synthetic*: on the screen's coordinates, ICCCM 4.1.5 -
+    the server's own are in the window's parent)."""
+
+    kind: int
+    window: int
+    atom: int = 0
+    shape: tuple[int, int, int, int, int] | None = None
+    synthetic: bool = False
+
+
+def x_note(event: Any) -> XNote | None:
+    """An event read with XNextEvent (an `xlib.XEvent`) as `WindowEvents` takes it; None for one of another kind."""
+    kind = int(event.type)
+    if kind == xlib.PROPERTY_NOTIFY:
+        return XNote(kind, int(event.xproperty.window), int(event.xproperty.atom))
+    if kind == xlib.CONFIGURE_NOTIFY:
+        e = event.xconfigure
+        return XNote(kind, int(e.window), 0, (int(e.x), int(e.y), int(e.width), int(e.height), int(e.border_width)),
+                     bool(e.send_event))
+    if kind in (xlib.DESTROY_NOTIFY, xlib.UNMAP_NOTIFY, xlib.MAP_NOTIFY, xlib.REPARENT_NOTIFY):
+        return XNote(kind, int(event.xdestroywindow.window))
+    return None
+
+
+class WindowEvents:
+    """What the X server says about windows - Windows' `capture.windows.WindowEvents`, with its attributes, its calls
+    and its notes (`ui.live` takes them on its heartbeat: `_take_notes`) - from the server's own events, which a
+    connection of the class's own asks for and a thread of its own reads as they come:
+
+    * the window in front: the root's `_NET_ACTIVE_WINDOW` changed (a PropertyNotify; the window manager sets it) and
+      names another window - ("front", that window: a program's window, as `foreground_window` gives it);
+    * the window watched (`watch`: the viewer's) renamed - its `_NET_WM_NAME` or WM_NAME changed (a browser's title is
+      its tab's) -; moved or resized - a ConfigureNotify of its own window, or of the frame the window manager put
+      around it (the frame moves, the window inside it does not), with another place or size than that window had
+      (one that only restacks it, the window raised, is none) -, minimised or shown again (UnmapNotify, MapNotify, its
+      WM_STATE changed) or put in another frame (ReparentNotify: the new frame watched): ("moved", it), as Windows'
+      EVENT_OBJECT_LOCATIONCHANGE has all of them; closed - destroyed (DestroyNotify): ("closed", it).
+
+    Asking for a window's events is the connection's own selection on it (`xlib.Connection.select`): the window, its
+    program and every other client's selections are left as they are. The thread only takes notes (no call into Tk:
+    `take` hands them over on Tk's thread), and at each of the watched window's moves calls `on_moved` - the
+    see-through window's `poke`, which only wakes its own thread. `watch` and `close` are called on Tk's thread; every
+    call on the connection is made under its lock (`xlib.X_LOCK`), whichever thread makes it."""
+
+    def __init__(self, connection: xlib.Connection | None = None) -> None:
+        self.front = 0  # the window that came to the front last
+        self.viewer = 0  # the window watched
+        self.notes: list[tuple[str, int]] = []
+        self.on_moved: Callable[[], None] | None = None  # (as Windows': called at each move, on the events' thread)
+        self._c = connection
+        self._client = 0  # the program's window of the one watched (the one with WM_STATE): its title, its state
+        self._frame = 0  # the frame the window manager put around it (0: none - no window manager that frames it)
+        # the place and size each of the two had at its last ConfigureNotify (by window and synthetic or not)
+        self._shapes: dict[tuple[int, bool], tuple[int, int, int, int, int]] = {}
+        self._notes_lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._pipe_lock = threading.Lock()
+        self._wake_r = self._wake_w = -1  # (what makes the thread look at once: `watch`, `close`)
+
+    @classmethod
+    def start(cls) -> "WindowEvents | None":
+        """The events of the window in front asked for, on a connection of their own, and their thread started; None
+        off X11 and where the X server cannot be reached (then the viewer is polled: `ui.live._follower`)."""
+        if not ON_X11:
+            return None
+        try:
+            c = xlib.Connection()
+        except xlib.XUnavailable as e:
+            LOG.info("window events: no connection to the X server (%s): the viewer is polled", e)
+            return None
+        events = cls(c)
+        with c.lock:
+            if not c.select(c.root, xlib.PROPERTY_CHANGE):
+                c.close()
+                return None
+            for name in ("_NET_ACTIVE_WINDOW", "WM_STATE", *TITLE_PROPERTIES):
+                c.atom(name)  # (interned once, here: the thread compares the events' atoms with them)
+            events.front = _active(c)
+        events._wake_r, events._wake_w = os.pipe()
+        os.set_blocking(events._wake_w, False)
+        events._thread = threading.Thread(target=events._run, name="taslation-window-events", daemon=True)
+        events._thread.start()
+        return events
+
+    @property
+    def active(self) -> bool:
+        return self._thread is not None and self._thread.is_alive() and self._c is not None
+
+    def watch(self, hwnd: int | None) -> bool:
+        """Watch the window *hwnd* (renamed, moved or resized, minimised, closed: its program's window and the frame
+        around it) in place of the one watched before; None: no window. False when its events cannot be asked for
+        (no such window, or the events closed): then none are."""
+        c = self._c
+        if c is None:
+            self.viewer = int(hwnd or 0)
+            return not self.viewer
+        with c.lock:
+            self._unwatch(c)
+            self.viewer = int(hwnd or 0)
+            if not self.viewer:
+                return True
+            client = _client(c, self.viewer) or self.viewer
+            if not c.select(client, xlib.STRUCTURE_NOTIFY | xlib.PROPERTY_CHANGE):
+                return False
+            self._client = client
+            self._learn(c, client)
+            self._watch_frame(c, _top(c, client))
+        self._poke()  # (the round trips here may have read events the thread has not seen yet)
+        return True
+
+    def take(self) -> list[tuple[str, int]]:
+        """The notes taken since the last call, oldest first."""
+        with self._notes_lock:
+            notes, self.notes = self.notes, []
+        return notes
+
+    def close(self) -> None:
+        """No more notes: the thread ended, the connection closed (the server forgets its selections with it)."""
+        self._stop.set()
+        self._poke()
+        thread, self._thread = self._thread, None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(EVENTS_JOIN_S)
+        if thread is None:
+            self._close_pipe()  # (never started: the thread closes it otherwise)
+        c, self._c = self._c, None
+        if c is not None:
+            c.close()  # (under its lock: the thread reads nothing more of it, `_read`)
+        self.viewer = self._client = self._frame = 0
+
+    # ------------------------------------------------------------------ what the windows are (under the lock)
+    def _unwatch(self, c: xlib.Connection) -> None:
+        """The windows watched so far let be (their events no longer asked for; one gone has taken them with it)."""
+        for window in (self._client, self._frame):
+            if window:
+                c.select(window, 0)
+        self._client = self._frame = 0
+        self._shapes.clear()
+
+    def _learn(self, c: xlib.Connection, window: int) -> None:
+        """The place and size *window* has now as a ConfigureNotify of it gives them - the server's (in its parent) and
+        the window manager's (on the screen, its border's corner) -, so that an event that gives them again (the
+        window raised, a synthetic event sent with nothing changed) is no note."""
+        geometry = c.geometry(window)
+        at = c.on_root(window) if geometry is not None else None
+        if geometry is None or at is None:
+            return
+        x, y, width, height, border, _depth = geometry
+        self._shapes[(window, False)] = (x, y, width, height, border)
+        self._shapes[(window, True)] = (at[0] - border, at[1] - border, width, height, border)
+
+    def _watch_frame(self, c: xlib.Connection, frame: int) -> None:
+        """The frame around the watched window watched in place of the one before (none: the window is a child of the
+        root itself, `_top`)."""
+        if self._frame and self._frame != frame:
+            c.select(self._frame, 0)
+            for key in [key for key in self._shapes if key[0] == self._frame]:
+                del self._shapes[key]
+        self._frame = 0
+        if frame and frame != self._client and c.select(frame, xlib.STRUCTURE_NOTIFY):
+            self._frame = frame
+            self._learn(c, frame)
+
+    def _handle(self, c: xlib.Connection, e: XNote) -> None:
+        """(the thread, under the lock) The note an event makes, if any (see the class)."""
+        if e.kind == xlib.PROPERTY_NOTIFY:
+            if e.window == c.root:
+                if e.atom == c.atom("_NET_ACTIVE_WINDOW"):
+                    front = _active(c)
+                    if front != self.front:
+                        self.front = front
+                        self._add("front", front)
+            elif self.viewer and e.window == self._client:
+                if e.atom in [c.atom(name) for name in TITLE_PROPERTIES]:
+                    self._add("renamed", self.viewer)
+                elif e.atom == c.atom("WM_STATE"):
+                    self._moved()  # (minimised, shown again)
+            return
+        if not self.viewer or not e.window or e.window not in (self._client, self._frame):
+            return
+        if e.kind == xlib.CONFIGURE_NOTIFY:
+            key = (e.window, e.synthetic)
+            if self._shapes.get(key) == e.shape:
+                return  # (restacked alone: raised or lowered)
+            self._shapes[key] = e.shape  # type: ignore[assignment]
+            self._moved()
+        elif e.kind == xlib.DESTROY_NOTIFY:
+            if e.window == self._client:
+                self._unwatch(c)  # (its number may be another window's soon)
+                self._add("closed", self.viewer)
+            else:
+                self._frame = 0  # (the frame gone, the window still there: put in another, or none)
+        elif e.kind == xlib.REPARENT_NOTIFY:
+            if e.window == self._client:
+                self._watch_frame(c, _top(c, self._client))
+                self._moved()
+        else:  # (unmapped or mapped: minimised, shown again, on another desktop)
+            self._moved()
+
+    def _moved(self) -> None:
+        self._add("moved", self.viewer)
+        if self.on_moved is not None:
+            try:
+                self.on_moved()
+            except Exception:  # noqa: BLE001 - (as a callback of Windows': never in the way of the notes)
+                pass
+
+    def _add(self, kind: str, hwnd: int) -> None:
+        note = (kind, hwnd)
+        with self._notes_lock:
+            if self.notes and self.notes[-1] == note:  # a window dragged: one note for the run
+                return
+            if len(self.notes) >= MAX_NOTES:  # not taken for long: the oldest go
+                del self.notes[: len(self.notes) - MAX_NOTES + 1]
+            self.notes.append(note)
+
+    # ------------------------------------------------------------------ the thread
+    def _run(self) -> None:
+        c = self._c
+        try:
+            if c is not None:
+                self._loop(c)
+        except Exception:  # noqa: BLE001 - no more notes (the window's heartbeat goes on)
+            LOG.warning("window events: the thread ended", exc_info=True)
+        finally:
+            self._close_pipe()
+
+    def _loop(self, c: xlib.Connection) -> None:
+        """The events taken as they come (`_read`, `_handle`) until `close`: nothing is done between them (the thread
+        waits for its connection and its pipe, no timer)."""
+        with c.lock:
+            if not c.dpy:
+                return
+            fd = int(c.x11.XConnectionNumber(c.dpy))
+        while not self._stop.is_set():
+            events = self._read(c)
+            if events is None:
+                return  # (closed)
+            if events:
+                with c.lock:
+                    if not c.dpy:
+                        return
+                    for event in events:
+                        self._handle(c, event)
+                continue  # (a round trip of the handling may have read more: none waits unseen in Xlib's queue)
+            readable = select.select([fd, self._wake_r], [], [])[0]
+            if self._wake_r in readable:
+                try:
+                    os.read(self._wake_r, 4096)
+                except OSError:
+                    pass
+
+    def _read(self, c: xlib.Connection) -> list[XNote] | None:
+        """The events come so far (`x_note`), the oldest first; None once the connection is closed."""
+        out: list[XNote] = []
+        event = xlib.XEvent()
+        with c.lock:
+            if not c.dpy:
+                return None
+            while c.x11.XPending(c.dpy) > 0:
+                c.x11.XNextEvent(c.dpy, ctypes.byref(event))
+                note = x_note(event)
+                if note is not None:
+                    out.append(note)
+        return out
+
+    def _poke(self) -> None:
+        with self._pipe_lock:
+            if self._wake_w >= 0:
+                try:
+                    os.write(self._wake_w, b"!")
+                except OSError:  # (woken many times over already: the pipe is full)
+                    pass
+
+    def _close_pipe(self) -> None:
+        with self._pipe_lock:
+            for fd in (self._wake_r, self._wake_w):
+                if fd >= 0:
+                    os.close(fd)
+            self._wake_r = self._wake_w = -1
+
+
+# ------------------------------------------------------------------ where a press sizes a window
+def frame_edge(point: tuple[int, int] | None, outer: Rect, seen: Rect, own: Rect, inner: int) -> bool:
+    """(pure) Whether the screen point *point* lies where a press sizes a window on X11: inside *outer* (all of its
+    top-level window: the frame the window manager put around it, or the window itself with the shadow a program
+    that draws its own frame lays around it), not on its own area *own* (a press there is the program's), and either
+    outside its frame as seen, *seen* (in that shadow, which such a program sizes it by), or within *inner* px of an
+    edge of it (a window manager's border and its handles; on the title bar's top edge too, as Windows has it)."""
+    if point is None:
+        return False
+    x, y = point
+
+    def inside(r: Rect) -> bool:
+        return r[0] <= x < r[2] and r[1] <= y < r[3]
+
+    if not inside(outer) or inside(own):
+        return False
+    if not inside(seen):
+        return True
+    return x < seen[0] + inner or x >= seen[2] - inner or y < seen[1] + inner or y >= seen[3] - inner
+
+
+def sized_at(hwnd: int, point: tuple[int, int] | None, inner: int) -> bool:
+    """Whether a press at the screen point *point* sizes the program's window of *hwnd* (`frame_edge`: its frame's
+    edge; never a maximised or full-screen window, which no edge sizes); False for no window, or no X."""
+    c = _reachable()
+    if c is None or not hwnd or point is None:
+        return False
+    with c.use():
+        client = _client(c, hwnd)
+        if not client:
+            return False
+        states = _states(c, client)
+        if ("MAXIMIZED_VERT" in states and "MAXIMIZED_HORZ" in states) or "FULLSCREEN" in states:
+            return False
+        top = _top(c, client)
+        geometry = c.geometry(top) if top else None
+        seen = _frame_rect(c, client)
+        own = _own_box(c, client)
+    if geometry is None or seen is None or own is None:
+        return False
+    x, y, width, height, border, _depth = geometry
+    outer = (x, y, x + width + 2 * border, y + height + 2 * border)
+    return frame_edge(point, outer, seen, (own[0], own[1], own[0] + own[2], own[1] + own[3]), inner)
 
 
 # ------------------------------------------------------------------ the order of the windows

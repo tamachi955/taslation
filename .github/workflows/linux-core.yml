@@ -86,9 +86,10 @@ jobs:
           # EWMH window manager (_NET_ACTIVE_WINDOW, _NET_CLIENT_LIST_STACKING, the work area); picom: a compositing
           # manager (without one an ARGB window's clear pixels show black); the X libraries the window's part loads
           # (taslation/capture/x11/xlib.py: Composite, Damage, RandR, X-Resource, Shape - the layer's input region),
-          # which a desktop has and a runner may not
+          # which a desktop has and a runner may not; libXtst for the one test that presses a key, on this Xvfb alone
+          # (tests/test_x11_app.py, `sends_keys`: TASLATION_TEST_KEYS_DISPLAY in the suite's step below)
           sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils x11-xserver-utils openbox picom \
-            libx11-6 libxcomposite1 libxdamage1 libxrandr2 libxres1 libxext6
+            libx11-6 libxcomposite1 libxdamage1 libxrandr2 libxres1 libxext6 libxtst6
 
       - name: Start the X server, the window manager and the compositing manager
         if: matrix.display == 'x11'
@@ -164,6 +165,8 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           TASLATION_KEYSTORE: memory
+          # the display a test may press a key on: this job's own Xvfb (the X leg's), named nowhere else
+          TASLATION_TEST_KEYS_DISPLAY: ${{ matrix.display == 'x11' && ':99' || '' }}
         run: |
           # (stopped as by Ctrl+C before the job's time is up, so that its report is still written and read below; a
           # test that runs past five minutes has every thread's stack written to the log, so that one that waits for

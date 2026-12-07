@@ -1,17 +1,25 @@
 """TASlation's window on X11 from end to end (stage 2 of the port, docs/DEVELOPMENT.md): `ui.app.App` as ``taslation
 gui --window QUERY --book NAME`` opens it, in a process of its own (tests/x11_app_run.py), over a stand-in viewer - a
 Tk window in a process of its own showing the repository's sample page between dark margins, as a reader shows a
-page -, on the Linux workflow's X server (Xvfb, openbox, picom), its translations made by the canned engine
-(tools/canned_engine.py: "Line N.", no model). It chooses the window the query names, reads the page with the OCR on
-the processor and has its lines translated, letters them over the viewer through the see-through layer - what the
-screen shows there is not the viewer's own pixels -, lays its side panes beside the page, and once closed takes its
-windows with it and ends. Nothing is sent to the X server but what the programs' own windows ask: no key, no click.
+page, and its second sample page at the Right arrow -, on the Linux workflow's X server (Xvfb, openbox, picom), its
+translations made by the canned engine (tools/canned_engine.py: "Line N.", no model). It chooses the window the query
+names, follows it by the X server's events with the following of the turns by the keys begun, reads the page with the
+OCR on the processor and has its lines translated, letters them over the viewer through the see-through layer - what
+the screen shows there is not the viewer's own pixels -, lays its side panes beside the page, and once closed takes
+its windows with it and ends.
+
+One test sends a key: the Right arrow, by XTest, to the stand-in, which then shows its next page - seen first by the
+grab of the turn keys and read in its turn. It runs only where the X leg of the Linux workflow names its own Xvfb for
+it (`sends_keys`: KEYS_DISPLAY must name $DISPLAY): never on a person's desktop, never on Windows. Nothing else is sent
+to the X server but what the programs' own windows ask: no other key, no click.
 
 Skipped without an X server or without the OCR model. What the runner reports is read on every system
 (`test_the_runner_reports_what_the_window_has_come_to`)."""
 
 from __future__ import annotations
 
+import ctypes
+import hashlib
 import json
 import os
 import re
@@ -29,6 +37,20 @@ from PIL import Image
 
 needs_x = pytest.mark.skipif(not x11_reachable(),
                              reason="no X server (the window on X11 is tried on the Linux workflow's Xvfb)")
+# the display a test may send a key to: the X leg of the Linux workflow names its own Xvfb with it (and nothing else
+# does), so that no key ever goes to a person's desktop
+KEYS_DISPLAY = "TASLATION_TEST_KEYS_DISPLAY"
+
+
+def may_send_keys() -> bool:
+    """Whether a test may send a key here: on Linux, to the display KEYS_DISPLAY names, which is $DISPLAY."""
+    named = os.environ.get(KEYS_DISPLAY, "")
+    return sys.platform.startswith("linux") and bool(named) and named == os.environ.get("DISPLAY", "")
+
+
+sends_keys = pytest.mark.skipif(not may_send_keys(), reason=f"no key is sent but where {KEYS_DISPLAY} names "
+                                "$DISPLAY: the Linux workflow's own Xvfb")
+XK_RIGHT = 0xFF53
 
 RUNNER = Path(__file__).resolve().parent / "x11_app_run.py"
 TITLE = "Stand-in reader - Sample book"
@@ -39,24 +61,26 @@ MARGIN = 190  # the dark margins left and right of the page, where the side pane
 START_S = 60.0  # the window made and the viewer chosen
 READ_S = 300.0  # the models loaded on the processor, the page read and translated
 SHOW_S = 60.0  # the lettering on show once the page is translated
+TURN_S = 120.0  # the next page read and translated after a turn key (the models are loaded by then)
 # all the tests' waits for the window end this long after its start, whatever each allows (a window that hangs
 # costs the X leg's run that much, not each test's own allowance again)
-WHOLE_S = READ_S + 2 * SHOW_S
+WHOLE_S = READ_S + TURN_S + 2 * SHOW_S
 
-# the stand-in viewer: the page (argv[2]) between dark margins, in a window titled argv[1]; says what Tk says of its
-# canvas once it is shown, then waits for "quit" on its input
+# the stand-in viewer: its pages (argv[2], then argv[4:]) between dark margins (argv[3] px), in a window titled
+# argv[1]; says what Tk says of its canvas once it is shown, shows the next page at the Right arrow and the one before
+# at the Left arrow - saying which it shows -, and waits for "quit" on its input
 STANDIN = r"""
 import faulthandler, json, sys, tkinter as tk
 
 faulthandler.dump_traceback_later(15)
 root = tk.Tk(className="standin")
 root.title(sys.argv[1])
-page = tk.PhotoImage(file=sys.argv[2])
+pages = [tk.PhotoImage(file=path) for path in [sys.argv[2], *sys.argv[4:]]]
 margin = int(sys.argv[3])
-width, height = page.width() + 2 * margin, page.height()
+width, height = pages[0].width() + 2 * margin, pages[0].height()
 root.geometry(f"{width}x{height}+40+40")
 canvas = tk.Canvas(root, width=width, height=height, highlightthickness=0, borderwidth=0, background="#2b2b2b")
-canvas.create_image(margin, 0, image=page, anchor="nw")
+item = canvas.create_image(margin, 0, image=pages[0], anchor="nw")
 canvas.pack(fill="both", expand=True)
 root.update()
 for _ in range(1000):
@@ -64,6 +88,7 @@ for _ in range(1000):
         break
     root.after(10)
     root.update()
+at = [0]
 
 
 def say():
@@ -72,11 +97,22 @@ def say():
                       "width": canvas.winfo_width(), "height": canvas.winfo_height()}), flush=True)
 
 
+def turn(step):
+    to = min(max(at[0] + step, 0), len(pages) - 1)
+    if to != at[0]:
+        at[0] = to
+        canvas.itemconfigure(item, image=pages[to])
+        root.update_idletasks()
+        print(json.dumps({"page": to + 1}), flush=True)
+
+
 def command(*_args):
     if sys.stdin.readline().strip() in ("", "quit"):
         root.destroy()
 
 
+root.bind_all("<Right>", lambda _event: turn(1))
+root.bind_all("<Left>", lambda _event: turn(-1))
 root.tk.createfilehandler(sys.stdin, tk.READABLE, command)
 say()
 faulthandler.cancel_dump_traceback_later()
@@ -155,10 +191,12 @@ def run(tmp_path_factory):
     from taslation.capture.x11 import desktop, stream
 
     folder = tmp_path_factory.mktemp("x11-app")
-    page = folder / "page.png"
-    with Image.open(FIXTURES / "sample_page.png") as image:
-        image.convert("RGB").resize(PAGE_SIZE, Image.LANCZOS).save(page)
-    viewer = Child([sys.executable, "-c", STANDIN, TITLE, str(page), str(MARGIN)], folder / "standin-errors.txt")
+    page, second = folder / "page.png", folder / "page2.png"
+    for source, path in (("sample_page.png", page), ("sample_page2.png", second)):
+        with Image.open(FIXTURES / source) as image:
+            image.convert("RGB").resize(PAGE_SIZE, Image.LANCZOS).save(path)
+    viewer = Child([sys.executable, "-c", STANDIN, TITLE, str(page), str(MARGIN), str(second)],
+                   folder / "standin-errors.txt")
     app = None
     try:
         assert viewer.wait(lambda line: "canvas" in line, 30), viewer.told()
@@ -195,6 +233,18 @@ def test_the_window_starts_over_the_viewer_its_query_names(run):
     assert f.get("stage") != "failed" and f["layer"], run.app.told()
     assert f["chosen"] == run.window.hwnd and f["title"] == TITLE, run.app.told()
     assert f["origin"][:2] == [run.canvas["x"], run.canvas["y"]], run.app.told()  # (the frame is the canvas's)
+
+
+@needs_x
+@requires_ocr
+def test_the_viewer_is_followed_by_the_x_server_s_events_and_the_turn_keys(run):
+    """No poll on X11: the window follows the viewer by the X server's events (`capture.WindowEvents`), and the
+    following of the turns by the reader's keys has begun (`ui.turnfollow`), its grabs made on the viewer's window
+    (`capture.x11.keys`)."""
+    assert run.app.wait(lambda f: (f.get("turns") or {}).get("hooked") or f.get("stage") == "failed", START_S), \
+        run.app.told()
+    f = run.app.latest
+    assert f["follow"] == "events" and f["turns"]["on"] and f["front"] in ("viewer", "own"), run.app.told()
 
 
 @needs_x
@@ -242,6 +292,50 @@ def test_the_side_panes_stand_beside_the_page(run):
     assert left[2] <= page[0] + 2 and right[0] >= page[2] - 2, (left, right, page)  # (beside it, not over it)
 
 
+def press_key(keysym: int) -> None:
+    """The key *keysym* pressed and let go by XTest, on the X server of $DISPLAY - only ever called by a test marked
+    `sends_keys`: the workflow's own Xvfb."""
+    from taslation.capture.x11 import xlib
+
+    assert may_send_keys()
+    xtst = ctypes.CDLL("libXtst.so.6")
+    xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    c = xlib.Connection()
+    try:
+        with c.lock:
+            code = int(c.x11.XKeysymToKeycode(c.dpy, keysym))
+            assert code, keysym
+            for down in (1, 0):
+                xtst.XTestFakeKeyEvent(c.dpy, code, down, 0)
+            c.x11.XSync(c.dpy, 0)
+    finally:
+        c.close()
+
+
+@sends_keys
+@needs_x
+@requires_ocr
+def test_a_turn_key_in_the_viewer_is_seen_first_and_its_next_page_read(run):
+    """The Right arrow pressed while the stand-in has the keys (XTest, on the job's own Xvfb: `sends_keys`): the grab
+    sees it first - the following of the turns counts a turn by a key - and passes it on, so the stand-in shows its
+    next page, and that page is read and its lines translated in their turn."""
+    from taslation.capture.x11 import desktop
+
+    def ready(f: dict) -> bool:
+        return bool(f.get("page") and len(f.get("translated") or ()) >= 3 and (f.get("turns") or {}).get("hooked"))
+
+    assert run.app.wait(lambda f: ready(f) or f.get("stage") == "failed", READ_S), run.app.told()
+    before = run.app.latest
+    assert desktop.give_foreground(run.window.hwnd), run.app.told()  # (the keys go where the keyboard's focus is)
+    assert run.app.wait(lambda f: f.get("front") == "viewer", 10), run.app.told()
+    press_key(XK_RIGHT)
+    assert run.viewer.wait(lambda line: line.get("page") == 2, 10), run.viewer.told()  # (passed on to the viewer)
+    assert run.app.wait(lambda f: (f.get("turns") or {}).get("by_key", 0) >= 1, 10), run.app.told()
+    assert run.app.wait(lambda f: (f.get("page") not in (None, before["page"]) and len(f.get("translated") or ()) >= 3)
+                        or f.get("stage") == "failed", TURN_S), run.app.told()
+    assert all(re.fullmatch(r"Line \d+\.", text) for text in run.app.latest["translated"]), run.app.told()
+
+
 @needs_x
 @requires_ocr
 def test_closed_it_takes_its_windows_with_it_and_ends(run):
@@ -260,6 +354,19 @@ def test_closed_it_takes_its_windows_with_it_and_ends(run):
 
 
 # ------------------------------------------------------------------ on every system: what the runner says
+def test_a_key_is_sent_only_to_the_display_the_workflow_names_for_it(monkeypatch):
+    monkeypatch.setenv("DISPLAY", ":99")
+    monkeypatch.delenv(KEYS_DISPLAY, raising=False)
+    assert not may_send_keys()
+    for other in ("", ":0", ":99.0"):
+        monkeypatch.setenv(KEYS_DISPLAY, other)
+        assert not may_send_keys(), other
+    monkeypatch.setenv(KEYS_DISPLAY, ":99")
+    assert may_send_keys() == sys.platform.startswith("linux")  # (never on Windows)
+    monkeypatch.delenv("DISPLAY")
+    assert not may_send_keys()
+
+
 def test_the_runner_reports_what_the_window_has_come_to():
     sys.path.insert(0, str(RUNNER.parent))
     try:
@@ -282,15 +389,24 @@ def test_the_runner_reports_what_the_window_has_come_to():
         def own_windows(self):
             return frozenset({5, 6})
 
-    result = SimpleNamespace(regions=[1, 2], translated=[SimpleNamespace(translated_text="Line 1.")], error="")
+    result = SimpleNamespace(regions=[SimpleNamespace(source_text="一"), SimpleNamespace(source_text="二")],
+                             translated=[SimpleNamespace(translated_text="Line 1.")], error="")
     app = SimpleNamespace(_see_through=Over(), selected=None, ready=True, busy=False, last_result=result,
                           status_var=SimpleNamespace(get=lambda: "Ready."))
     said = runner.facts(app, ["a box's text"])
     line = json.loads(json.dumps(said, default=runner._plain))
+    mark = hashlib.sha1("一\n二".encode("utf-8")).hexdigest()[:12]
     assert line == {"layer": True, "chosen": 0, "title": "", "ready": True, "busy": False, "said": ["a box's text"],
-                    "status": "Ready.", "regions": 2, "translated": ["Line 1."], "error": "",
-                    "shown": [3, [0, 2], [40, 63], [1000, 877]], "boxes": [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]],
-                    "hidden": "", "panes": {"left": [1, 2, 3, 4], "right": None}, "own": [5, 6]}
+                    "status": "Ready.", "follow": "", "front": "", "regions": 2, "page": mark,
+                    "translated": ["Line 1."], "error": "", "shown": [3, [0, 2], [40, 63], [1000, 877]],
+                    "boxes": [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]], "hidden": "",
+                    "panes": {"left": [1, 2, 3, 4], "right": None}, "own": [5, 6]}
+    app._following = SimpleNamespace(mode="events", owner="viewer")
+    app._turn_state = SimpleNamespace(on=True, hooks=SimpleNamespace(hooked=True), keys=SimpleNamespace(turns=2),
+                                      counts={"inputs": 2, "by_key": 1, "by_wheel": 1})
+    line = runner.facts(app, [])
+    assert (line["follow"], line["front"]) == ("events", "viewer")
+    assert line["turns"] == {"on": True, "hooked": True, "seen": 2, "inputs": 2, "by_key": 1}
     boxes = runner.Boxes()
     assert boxes.ask(None, "Change it now?") is False and boxes.tell(None, "Told.") is None
     assert boxes.said == ["Change it now?", "Told."]

@@ -47,8 +47,10 @@ itself.
   windows themselves are never in front, being override-redirect.
 * The viewer's DPI, which sizes the panes and the marks as on Windows, is the desktop's for the whole screen
   (`viewer_dpi`: ``Xft.dpi``, 96 where the desktop sets none): X11 has one for every monitor.
-* Not on X11 yet, its own step of the port: the sizing of the viewer's window by its border (the window manager's
-  frame, whose presses no other program sees: the panes hide as at any change of the viewer's place or size).
+* The viewer's window sized by its border hides the side panes from the press on (Windows' `_sizing_tick`): the
+  window manager's frame takes that press, which no other program gets, so a look that finds the first button down
+  asks where the pointer is (`desktop.sized_at`: on the frame's edge, not on the window's own area; never while
+  maximised); they come back at the release.
 * Without a compositing manager nothing is made: a window of depth 32 would show black where it is clear (`start`
   gives None, `start_failure` why)."""
 
@@ -70,6 +72,7 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     LOOK_S,
     PANES,
     REPORT_FPS_S,
+    SIZING_IN_PX,
     START_S,
     WATCHED,
     PaneWatch,
@@ -674,7 +677,20 @@ class SeeThrough(_windows.SeeThrough):
             self._set_cursor()
 
     def _sizing_tick(self, viewer: int, point: tuple[int, int] | None, held: bool, bounds: st.Box) -> bool:
-        """No sizing is told (see the module): the window manager sizes the viewer by its own frame."""
-        del viewer, point, bounds
+        """Whether the viewer's window is being sized with the pointer, as Windows' tells it: the button pressed on
+        the edge of its frame (`desktop.sized_at`, as the first look that finds the button down finds the pointer -
+        the window manager's frame, whose presses no other program gets, or the shadow of a program that draws its
+        own; never while maximised) and held since. Meanwhile the side panes hide (`_step`); they come back with the
+        release, at once."""
+        del bounds  # (the frame is read as the press is found: the window manager's is not the frame's pixels)
+        if not held:
+            if self._sizing:
+                self._sizing = False
+                self._geometry = None  # (the next look places the panes again, whatever else changed)
+                self._note("sizing", on=0)
+        elif not self._was_held:
+            self._sizing = desktop.sized_at(viewer, point, st.scaled(SIZING_IN_PX, self._dpi))
+            if self._sizing:
+                self._note("sizing", on=1)
         self._was_held = held
-        return False
+        return self._sizing

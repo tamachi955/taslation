@@ -2110,10 +2110,14 @@ started:
    are pinned in `engine-pin.json`'s `systems`, with the sizes and sums GitHub lists for them, and `setup_models.py
    --engine cpu` installs them as it installs Windows' (`install_engine`): their archives hold every file in one
    folder, `llama-<tag>/` (llama.cpp's release workflow packs them so), which `_unpack` leaves out, refusing a name
-   that would land outside the engine folder. None of the real archives has been downloaded, unpacked or run yet (their
-   layout is read from the release workflow; how much room they take unpacked is not measured, so the check of the
-   room counts three times the download); `engine_path` in `taslation.toml` still names a `llama-server` of the
-   person's own, and nothing of it has run with a real server. Linux's GPU builds are not pinned.
+   that would land outside the engine folder. On Linux and the BSDs the server starts with its own folder first on
+   `LD_LIBRARY_PATH` (`llama_server.library_path`): its shared libraries lie beside it, and whether the build's run
+   path names that folder ($ORIGIN) or not, they are found there - the variable names the very same folder; macOS's
+   loader variables are left alone (the builds name their folder with @loader_path). None of the real archives has
+   been downloaded, unpacked or run yet (their layout is read from the release workflow; how much room they take
+   unpacked is not measured, so the check of the room counts three times the download); `engine_path` in
+   `taslation.toml` still names a `llama-server` of the person's own, and nothing of it has run with a real server.
+   Linux's GPU builds are not pinned.
 2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's
    design" below). The capture of the viewer's window, the see-through click-through layer and the page-turn keys
    taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the
@@ -2264,9 +2268,10 @@ manager's answer, so the chooser's test asks whether it was asked. A name broken
 the stand-in of user32 in two dialogs' tests (taken only where there is one), were the tests'.
 
 **The desktop on X11** (`capture.x11.desktop`, the first service there). `taslation.capture` takes its names
-(`PROVIDES`) in place of Windows' on Linux and the BSDs; what X11 has nothing of yet - moving, raising and
-unminimising a window, keeping the viewer under TASlation's window, the window events, the last input - is still
-Windows' module's there, which does nothing off Windows. A window's number is an X window id, and the windows of the
+(`PROVIDES`) in place of Windows' on Linux and the BSDs - the window events among them ("The window events on X11"
+below); what X11 has nothing of yet - moving, raising and unminimising a window, keeping the viewer under TASlation's
+window, the last input, the foreground's notes for the log - is still Windows' module's there, which does nothing off
+Windows. A window's number is an X window id, and the windows of the
 list are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the one with
 WM_STATE - for a Tk window its wrapper, which `wm frame` names only where no window manager put a frame around it. A
 function given the frame or a widget's window answers for the program's window where Windows answers for the
@@ -2349,10 +2354,13 @@ in front read with `desktop.front_facts`): the window manager is asked as a page
 waiting for its answer (`give_foreground(wait=False)`); one on the empty ground of the page does nothing else. The
 viewer's DPI, which sizes the panes and the marks, is the desktop's for the whole screen: X11 has one for every monitor,
 the X resource `Xft.dpi` the desktop's settings put in the root window's RESOURCE_MANAGER (`desktop.screen_dpi`, read
-again once a second; 96 where none is set), by which the browsers draw their pages. Not on X11 yet: sizing by the
-window manager's frame (the panes hide at any change of the viewer's place or size, as there). Without a compositing
-manager
-nothing is made (`start_failure` says why, and the log has it as the program ends). tests/test_x11_layer.py shows a
+again once a second; 96 where none is set), by which the browsers draw their pages. The viewer sized by its border
+hides the side panes from the press to the release, as on Windows (`_sizing_tick`): the window manager's frame takes
+that press, which no other program gets, so the first look that finds the first button down asks where the pointer is
+(`desktop.sized_at`: inside the top-level window - the frame, or a program's own frame with its shadow -, not on the
+window's own area, and either in that shadow or within 4 px at 96 DPI of the frame's edge; never while maximised or
+in full screen); a press on the title bar is no sizing (the panes hide while the window moves, as at any change of
+its place or size). Without a compositing manager nothing is made (`start_failure` says why, and the log has it as the program ends). tests/test_x11_layer.py shows a
 page's patch over the stand-in viewer where it shows that page, leaves it out under a window over the viewer and when
 the viewer shows another page, lays the panes beside it taking the pointer on their plates alone, keeps the windows
 over the viewer after it was brought to the front, and, while editing, has the whole page take the pointer but a
@@ -2393,20 +2401,41 @@ click-to-focus. A page a click turns is followed by its frames alone there. The 
 keyboard while the thread does not answer: it does nothing but the stamp between the event and its release, the X
 lock (`xlib.X_LOCK`) may hold it some milliseconds while another thread puts or takes a page's pixels, and a thread
 or process that ends closes the connection, which lets everything go. tests/test_x11_keys.py checks on the runner's
-Xvfb that the grabs are held (a second connection's grab of the same input is refused) and let go, sending no input.
+Xvfb that the grabs are held (a second connection's grab of the same input is refused) and let go, sending no input;
+tests/test_x11_app.py presses the Right arrow by XTest in the stand-in viewer on the X leg's own Xvfb (below) and sees
+the turn counted and the key passed on.
+
+**The window events on X11** (`capture.x11.desktop.WindowEvents`, the seam's `WindowEvents` there). Windows' notes
+from the X server's own events, which a connection of their own asks for - the root's PropertyNotify
+(`_NET_ACTIVE_WINDOW` names another window: "front"), and on the viewer's window, its program's window with WM_STATE,
+PropertyNotify of `_NET_WM_NAME` or WM_NAME ("renamed"), its own ConfigureNotify and its frame's (another place or
+size than that window had: "moved"; one that only restacks it is none, the window manager's synthetic one counted
+apart from the server's), UnmapNotify, MapNotify and WM_STATE (minimised, shown again: "moved", as Windows' location
+change has them), ReparentNotify (another frame, which is watched then) and DestroyNotify ("closed") - and a thread of
+their own reads as they come, taking notes alone (`take` hands them to Tk's thread at the heartbeat, `ui.live
+._take_notes`) and calling `on_moved` at each move (the see-through window's `poke`). Asking for a window's events is
+the connection's own selection on it: the window and its program are left as they are. With them the viewer is
+followed by events as on Windows (follow = "events": no poll while it is in front), and the following of the turns by
+the keys begins there (`ui.turnfollow`, with `capture.x11.keys`); where no X server answers, `start` gives None and
+the viewer is polled. Not on X11 yet: the time of the last input (`last_input`, by which a wheel over the viewer while
+TASlation's own window is in front asks for a look - the turn keys' wheel grab sees it there), and the foreground's
+notes for the log (`ForegroundNotes`).
 
 **The window from end to end on X11.** `taslation gui` and `taslation read` run in an X11 session on Linux and the
 BSDs (`cli._no_window_part`); what the window asks where X11 does what Windows does is `capture.WINDOW_PART` (the
 windows listed, the viewer named with --window chosen and watched for: `ui.viewers`), where `IS_WINDOWS` stays for
 what only Windows does yet (a minimised viewer shown again, a viewer that draws nothing while covered found out,
-TASlation's own windows' places for a copy of the screen). The window events are Windows' alone so far
-(`capture.WindowEvents`: the window in front, the viewer renamed, moved, closed), so on X11 the viewer is polled as
-with follow = "poll", and the following of the turns by the keys, which begins with those events, does not begin
-there yet: the turns are followed by the frames. tests/test_x11_app.py runs the window as `ui.app.run_app` does, in
-a process of its own (tests/x11_app_run.py, its translations the canned engine's, its boxes told on its output
-instead of asked, its state folder its own), over a stand-in viewer showing the sample page between dark margins on
-the runner's Xvfb: the viewer its query names chosen and its frame's place, the page read on the processor and its
-lines translated, the lettering on the screen where the patches are (not the viewer's own pixels there, which the
-capture still reads under the layer), the side panes beside the page, and at the close the see-through windows gone
-and the process ended - with no key and no click sent. The `taslation gui` of the workflow's commands runs with no
-display named, where it says in one line that it needs an X11 session.
+TASlation's own windows' places for a copy of the screen). The viewer is followed by the X server's events ("The
+window events on X11" above), and the following of the turns by the keys begins with them, as on Windows.
+tests/test_x11_app.py runs the window as `ui.app.run_app` does, in a process of its own (tests/x11_app_run.py, its
+translations the canned engine's, its boxes told on its output instead of asked, its state folder its own), over a
+stand-in viewer showing the sample page between dark margins on the runner's Xvfb, and the second sample page at the
+Right arrow: the viewer its query names chosen and its frame's place, the viewer followed by events with the turn
+keys' grabs made on its window, the page read on the processor and its lines translated, the lettering on the screen
+where the patches are (not the viewer's own pixels there, which the capture still reads under the layer), the side
+panes beside the page, then the Right arrow pressed in the viewer by XTest - seen first by the grab (a turn by a key
+counted), passed on (the stand-in shows its next page) and that page read and translated -, and at the close the
+see-through windows gone and the process ended. That one key is the only input any test sends, and only where the
+X leg names its own Xvfb for it (`TASLATION_TEST_KEYS_DISPLAY`, which must be $DISPLAY: never a person's desktop,
+never on Windows); no click is sent. The `taslation gui` of the workflow's commands runs with no display named, where
+it says in one line that it needs an X11 session.

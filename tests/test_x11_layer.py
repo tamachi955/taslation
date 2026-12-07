@@ -37,7 +37,7 @@ YELLOW = (250, 250, 50)
 # what the system answers and does for the window: Windows' in the base class, X11's in its own
 SEAMS = ("_viewer_state", "_viewer_boxes", "_peek", "_cursor", "_button", "_in_front", "_dpi_of", "_covers_of", "_put",
          "_unput", "_pane_put", "_pane_unput", "_hot_keys_here", "_take_key", "_let_key", "_mouse_take", "_set_cursor",
-         "_edit_held", "_wait", "_poke", "_pump", "_wake_viewer")
+         "_edit_held", "_wait", "_poke", "_pump", "_wake_viewer", "_sizing_tick")
 A, B = (100, 100, 200, 160), (300, 100, 380, 160)  # two regions' boxes on a page (as tests/test_see_edit.py's)
 
 
@@ -160,6 +160,29 @@ def test_the_viewer_s_dpi_is_the_desktop_s_for_the_whole_screen(monkeypatch):
     assert layer.viewer_dpi(5) == 144 and layer.viewer_dpi(0) == st.BASE_DPI  # (no window: as on Windows)
     dpi["now"] = None  # (the desktop sets none: what the programs draw at then)
     assert layer.viewer_dpi(5) == st.BASE_DPI
+
+
+def test_a_press_on_the_viewer_s_frame_edge_hides_the_panes_until_the_release(monkeypatch):
+    """Windows' rule on X11's frame (`desktop.sized_at`, asked as the first look finds the button down: the window
+    manager takes that press itself): the panes hide from the press on and are placed again at the release."""
+    asked = []
+    edge = {"on": True}
+    monkeypatch.setattr(desktop, "sized_at",
+                        lambda hwnd, point, inner: asked.append((hwnd, point, inner)) or edge["on"])
+    over = layer.SeeThrough()
+    over._dpi = 192
+    bounds = (0, 0, 10, 10)
+    assert not over._sizing_tick(5, (300, 81), False, bounds) and asked == []  # (no button: nothing asked)
+    assert over._sizing_tick(5, (300, 81), True, bounds)  # (pressed on the frame's edge)
+    assert asked == [(5, (300, 81), st.scaled(windows_layer.SIZING_IN_PX, 192))]
+    assert over._sizing_tick(5, (360, 200), True, bounds) and len(asked) == 1  # (held: the edge goes with the pointer)
+    assert over.report_facts()["sizing"]
+    over._geometry = ("as it was",)
+    assert not over._sizing_tick(5, (360, 200), False, bounds) and over._geometry is None  # (let go: placed again)
+    edge["on"] = False
+    assert not over._sizing_tick(5, (300, 300), True, bounds)  # (pressed on the page, or the title bar)
+    edge["on"] = True
+    assert not over._sizing_tick(5, (300, 81), True, bounds) and len(asked) == 2  # (held onto the edge: no sizing)
 
 
 def test_windows_own_drawing_of_the_panes_and_the_lettering_is_as_it_was(monkeypatch):

@@ -72,8 +72,9 @@ had) it is captured only when there is a reason to:
   (`Following.unseen`, `_follow_viewer`), and after a viewer's window took another size: the fresh frame goes on the
   page, the capture area is the new size's own, and Auto goes on from there (`_look_afresh`).
 
-Windows tells who is in front and what happens to the viewer's window (`capture.WindowEvents`, whose notes the
-heartbeat takes in: `_beat`), and `follow_decision` decides what each heartbeat does."""
+The system tells who is in front and what happens to the viewer's window (`capture.WindowEvents`: Windows' WinEvent
+hooks, or on X11 the X server's events; their notes the heartbeat takes in: `_beat`), and `follow_decision` decides
+what each heartbeat does."""
 
 from __future__ import annotations
 
@@ -1547,10 +1548,11 @@ class LiveViewMixin(BlackViewerMixin):
 
     # ------------------------------------------------------------------ following the viewer by events
     def _follower(self) -> Following:
-        """How the window follows the viewer, made at the first heartbeat. With follow = "events" Windows' window
+        """How the window follows the viewer, made at the first heartbeat. With follow = "events" the system's window
         events are hooked (`capture.WindowEvents`: the window in front; the viewer's window renamed, moved or
-        closed) and the window's own moves watched (`_watch_own_window`). Without the hooks (not Windows, a hook that
-        cannot be set) and with follow = "poll", the viewer is polled as before."""
+        closed - Windows' WinEvent hooks, the X server's events on X11) and the window's own moves watched
+        (`_watch_own_window`). Without the hooks (another system, a hook that cannot be set, no X server to reach)
+        and with follow = "poll", the viewer is polled as before."""
         f = getattr(self, "_following", None)
         if f is not None:
             return f
