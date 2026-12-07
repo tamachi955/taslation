@@ -727,16 +727,27 @@ def program_window(hwnd: int) -> int:
         return _client(c, int(hwnd))
 
 
-def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
-    """`front_owner` of the window *hwnd* (the one in front) for the viewer's window *viewer*: its
-    process, and itself, its program's window and the window that one is a dialog of."""
+def front_facts(hwnd: int) -> tuple[int, tuple[int, ...]]:
+    """(its process, its top-level windows: itself, its program's window and the window that one is a dialog of) of
+    the window *hwnd* - what Windows reads of the window in front with GetWindowThreadProcessId and GetAncestor;
+    (0, ()) for none, or no X."""
     c = _reachable()
     if c is None or not hwnd:
-        return "other"
+        return 0, ()
     with c.use():
         client = _client(c, hwnd)
         pid = _pid(c, client) if client else 0
-        tops = (int(hwnd), client, _owner_root(c, client) if client else 0)
+        return pid, (int(hwnd), client, _owner_root(c, client) if client else 0)
+
+
+def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
+    """`front_owner` of the window *hwnd* (the one in front) for the viewer's window *viewer*: its
+    process, and itself, its program's window and the window that one is a dialog of (`front_facts`)."""
+    if not hwnd:
+        return "other"
+    pid, tops = front_facts(hwnd)
+    if not tops:
+        return "other"
     return front_owner(pid, tops, os.getpid() if own_pid is None else own_pid, int(viewer or 0))
 
 
@@ -756,12 +767,13 @@ def fronted(hwnd: int, own_pid: int | None = None) -> Fronted:
     return Fronted(at, int(hwnd), pid, client, owner, own_class)
 
 
-def give_foreground(hwnd: int) -> bool:
+def give_foreground(hwnd: int, wait: bool = True) -> bool:
     """Give the foreground to the program's window of *hwnd*, a window on the screen - one of this program's, or the
     viewer's -: the window manager is asked for it as a pager asks (`_NET_ACTIVE_WINDOW`, source 2), no key pressed;
     without a window manager that takes the request the window is raised and given the keyboard's focus. Returns
-    whether it has the foreground now (the window manager is waited for up to ACTIVATE_WAIT_S); a minimised or hidden
-    window is left as it is."""
+    whether it has the foreground now (the window manager is waited for up to ACTIVATE_WAIT_S) - without *wait*,
+    whether it was asked for (or had it): the window manager decides meanwhile, and the caller goes on at once (a
+    press on the page or a pane, `capture.x11.layer`); a minimised or hidden window is left as it is."""
     c = _conn()
     with c.use():
         client = _client(c, hwnd) if hwnd else 0
@@ -777,7 +789,9 @@ def give_foreground(hwnd: int) -> bool:
             c.x11.XRaiseWindow(c.dpy, top)
             c.x11.XSetInputFocus(c.dpy, client, 2, 0)  # (RevertToParent, CurrentTime)
             return not c.errors()
-        c.send_to_root(client, "_NET_ACTIVE_WINDOW", (SOURCE_PAGER, 0, active, 0, 0))
+        sent = c.send_to_root(client, "_NET_ACTIVE_WINDOW", (SOURCE_PAGER, 0, active, 0, 0))
+        if not wait:
+            return sent
     deadline = time.monotonic() + ACTIVATE_WAIT_S
     while True:
         if foreground_window() == client:

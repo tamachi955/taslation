@@ -12,6 +12,7 @@ click (where a press would go is asked of the server, not tried)."""
 
 from __future__ import annotations
 
+import os
 import time
 import tkinter as tk
 from types import SimpleNamespace
@@ -36,7 +37,7 @@ YELLOW = (250, 250, 50)
 # what the system answers and does for the window: Windows' in the base class, X11's in its own
 SEAMS = ("_viewer_state", "_viewer_boxes", "_peek", "_cursor", "_button", "_in_front", "_dpi_of", "_covers_of", "_put",
          "_unput", "_pane_put", "_pane_unput", "_hot_keys_here", "_take_key", "_let_key", "_mouse_take", "_set_cursor",
-         "_edit_held", "_wait", "_poke", "_pump")
+         "_edit_held", "_wait", "_poke", "_pump", "_wake_viewer")
 A, B = (100, 100, 200, 160), (300, 100, 380, 160)  # two regions' boxes on a page (as tests/test_see_edit.py's)
 
 
@@ -348,6 +349,40 @@ def test_editing_on_x11_a_press_held_with_the_button_up_is_given_up_but_not_befo
     over._edit_event(PRESS, 150, 130, 1, 0)
     over._edit_held()  # (held: kept)
     assert over._press is not None
+
+
+def test_a_press_on_the_page_or_a_pane_makes_the_viewer_the_window_in_front_by_windows_rule(monkeypatch):
+    # the windows that may be in front: another program's (50), a dialog of TASlation's over its hidden window 3 (60),
+    # the viewer's (7)
+    facts = {50: (4242, (50, 50, 0)), 60: (os.getpid(), (60, 60, 3)), 7: (4343, (7, 7, 0))}
+    front, asked, ok = [50], [], [True]
+    monkeypatch.setattr(desktop, "foreground_window", lambda: front[0])
+    monkeypatch.setattr(desktop, "front_facts", lambda hwnd: facts.get(hwnd, (0, ())))
+    monkeypatch.setattr(desktop, "give_foreground", lambda hwnd, wait=True: asked.append((hwnd, wait)) or ok[0])
+    over, _lettering = _editing()
+    over._viewer, over._root = 7, 3
+    over._edit_event(PRESS, 250, 130, 1, 0)  # (the empty ground, another program in front: the way back to the book)
+    assert asked == [(7, False)] and over._press is None  # (asked, not waited for; the press does nothing else)
+    assert [n["ev"] for n in over.notes][-2:] == ["woke", "woke_only"] and over.counts["woke"] == 1
+    over._edit_event(PRESS, 150, 130, 1, 0)  # (on a box: it takes hold of it all the same)
+    assert len(asked) == 2 and over._press is not None
+    over._edit_event(RELEASE, 150, 130, 1, xlib.BUTTON1_MASK)
+    assert [e["kind"] for e in over.take_edits()] == ["click"]
+    for in_front in (7, 60):  # (the viewer in front; a dialog of TASlation's, where the person types)
+        front[0] = in_front
+        over._edit_event(PRESS, 250, 130, 1, 0)
+        over._edit_event(RELEASE, 250, 130, 1, xlib.BUTTON1_MASK)
+        assert len(asked) == 2
+    assert [e["kind"] for e in over.take_edits()] == ["ground", "ground"]
+    front[0] = 0  # (none in front)
+    over._pane_event("left", PRESS, 10, 10, 4)  # (the wheel on a pane: the viewer first too)
+    assert asked[-1] == (7, False) and len(asked) == 3
+    ok[0] = False  # (it could not be asked: minimised)
+    over._pane_event("right", PRESS, 10, 10, 1)
+    assert over.counts["woke_failed"] == 1 and over.notes[-1]["ok"] == 0
+    over._viewer = 0  # (no viewer followed: nothing)
+    over._pane_event("left", PRESS, 10, 10, 1)
+    assert len(asked) == 4
 
 
 def test_the_wait_ends_at_the_lettering_s_events_while_editing_and_takes_a_pane_s_press_as_it_comes():

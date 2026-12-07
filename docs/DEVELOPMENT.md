@@ -2298,9 +2298,12 @@ pointer goes (Windows' SetCapture); the button's state is asked on the lettering
 way is read before a press is taken for one let go elsewhere. While editing, any event of the lettering's ends the
 thread's wait, so a drag follows the pointer at once; the cursor is the X server's cursor font's (`CURSOR_SHAPES`,
 which a cursor theme draws in its own pictures), said anew at every look and event. The override-redirect window is
-never focused: the viewer keeps the keys. Not on X11 yet, each its own step: the viewer brought to the front at a
-press on a pane or on the page while another program has the keys, sizing by the window manager's frame (the panes
-hide at any change of the viewer's place or size, as there) and the viewer's DPI (96). Without a compositing manager
+never focused: the viewer keeps the keys. A press on a pane or on the page while editing, with another program's
+window in front or none, first makes the viewer the window in front by Windows' own rule (`wakes_viewer`; the windows
+in front read with `desktop.front_facts`): the window manager is asked as a pager asks and the press goes on without
+waiting for its answer (`give_foreground(wait=False)`); one on the empty ground of the page does nothing else. Not on
+X11 yet, each its own step: sizing by the window manager's frame (the panes hide at any change of the viewer's place
+or size, as there) and the viewer's DPI (96). Without a compositing manager
 nothing is made (`start_failure` says why, and the log has it as the program ends). tests/test_x11_layer.py shows a
 page's patch over the stand-in viewer where it shows that page, leaves it out under a window over the viewer and when
 the viewer shows another page, lays the panes beside it taking the pointer on their plates alone, keeps the windows

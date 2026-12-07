@@ -99,6 +99,7 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
     assert desktop.monitor_rect(1) is None and desktop.work_area(1) is None and not desktop.is_fullscreen(1)
     assert desktop.windows_over(1) == [] and not desktop.behind_others(1) and not desktop.fully_covered(1)
     assert not desktop.covered_by_opaque(1) and desktop.foreground_owner(5, 5) == "other"
+    assert desktop.front_facts(5) == (0, ())
     assert desktop.fronted(5).pid == 0 and desktop.match_windows("") == []
     frame = stream.Frame(np.zeros((2, 2, 4), np.uint8), 1)
     assert desktop.captured_frame(1) is None and desktop.frame_image(1, frame) is None
@@ -348,6 +349,12 @@ def test_the_foreground_given_and_told(hidden_root, standin):
     assert _until(lambda: desktop.foreground_window() == mine)
     assert desktop.foreground_owner(desktop.foreground_window(), w.hwnd) == "own"
     assert desktop.fronted(mine).own_class  # (a window of this process: its class is kept)
+    pid, tops = desktop.front_facts(mine)
+    assert pid == os.getpid() and mine in tops and w.hwnd not in tops and desktop.front_facts(0) == (0, ())
+
+    assert desktop.give_foreground(w.hwnd, wait=False)  # (asked, not waited for: a press goes on, the manager decides)
+    assert _until(lambda: desktop.foreground_window() == w.hwnd)
+    assert w.hwnd in desktop.front_facts(w.hwnd)[1] and desktop.front_facts(w.hwnd)[0] == standin.pid
 
 
 @needs_x

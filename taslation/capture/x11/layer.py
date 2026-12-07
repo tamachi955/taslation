@@ -4,7 +4,8 @@ itself.
 
 * The class is Windows' `SeeThrough` with what the system answers and does in its place (`_viewer_state`,
   `_viewer_boxes`, `_peek`, `_cursor`, `_button`, `_in_front`, `_dpi_of`, `_covers_of`, `_put`, `_unput`, `_pane_put`,
-  `_pane_unput`, `_hot_keys_here`, `_take_key`, `_let_key`, `_mouse_take`, `_set_cursor`, `_edit_held`; its thread,
+  `_pane_unput`, `_hot_keys_here`, `_take_key`, `_let_key`, `_mouse_take`, `_set_cursor`, `_edit_held`,
+  `_wake_viewer`; its thread,
   `_run`, `_wait`, `_poke`, `_pump`): what a look decides from the viewer's frame, where the panes go and when they
   hide, the patch under the pointer, editing, the records and all that the Tk thread hands it are the very same code.
 * Three windows of `capture.x11.overlay`, each with a connection of its own, made and used by the window's thread: the
@@ -39,10 +40,14 @@ itself.
   drag follows the pointer at once, and a pane's click and a key's press are taken as they come. The cursor over the
   page says what a press there does (`_set_cursor`: the X server's cursor font, `CURSOR_SHAPES`). The window, being
   override-redirect, is never focused: the viewer keeps the keys.
-* Not on X11 yet, each its own step of the port: the viewer made the window in front at a press on a pane or on the
-  page while another program has the keys, the sizing of the viewer's window by its border (the window manager's
-  frame, whose presses no other program sees: the panes hide as at any change of the viewer's place or size), the
-  viewer's DPI (96 until the step with RandR and the desktop's settings).
+* A press on a side pane or on the page while editing - a button, the wheel - while another program has the keys, or
+  none does, first makes the viewer the window in front (`_wake_viewer`: Windows' rule, `wakes_viewer`; not while a
+  dialog, the region editor or a menu of TASlation's is): the window manager is asked as a pager asks, and the press
+  goes on at once; one on the empty ground of the page does nothing else (Windows' "woke_only"). The see-through
+  windows themselves are never in front, being override-redirect.
+* Not on X11 yet, each its own step of the port: the sizing of the viewer's window by its border (the window
+  manager's frame, whose presses no other program sees: the panes hide as at any change of the viewer's place or
+  size), the viewer's DPI (96 until the step with RandR and the desktop's settings).
 * Without a compositing manager nothing is made: a window of depth 32 would show black where it is clear (`start`
   gives None, `start_failure` why)."""
 
@@ -70,6 +75,7 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     describe_cover,
     double_click,
     own_menu,
+    wakes_viewer,
 )
 from ..windows import CaptureError
 from . import desktop, stream, xlib
@@ -419,8 +425,12 @@ class SeeThrough(_windows.SeeThrough):
                 self._hot_key(ident)
 
     def _pane_event(self, side: str, kind: int, x: int, y: int, button: int) -> None:
-        """A press or a release of *button* at (*x*, *y*) on the side pane *side*: a release of the first button
-        pressed on the pane, within the part of it that takes the pointer, is a click (`take_clicks`)."""
+        """A press or a release of *button* at (*x*, *y*) on the side pane *side*: a press of any button (the wheel
+        too) first makes the viewer the window in front where Windows' rule says so (`_wake_viewer`); a release of
+        the first button pressed on the pane, within the part of it that takes the pointer, is a click
+        (`take_clicks`)."""
+        if kind == xlib.BUTTON_PRESS:
+            self._wake_viewer("pane")
         if button != FIRST_BUTTON:
             return
         if kind == xlib.BUTTON_PRESS:
@@ -429,6 +439,30 @@ class SeeThrough(_windows.SeeThrough):
         pressed = self._pane_pressed.pop(side, None)
         if pressed is not None and any(b[0] <= x < b[2] and b[1] <= y < b[3] for b in self._pane_input.get(side, ())):
             self._clicked(side, x, y)
+
+    def _wake_viewer(self, why: str) -> bool:
+        """(the window's thread: a press of the person's on the lettering's window while editing, `_edit_event`, or on
+        a side pane, `_pane_event`) The viewer's window made the window in front when Windows' own rule says so
+        (`wakes_viewer`: neither it nor a window of its is in front, nor a window of TASlation's the person types in -
+        a dialog, the region editor, a menu -; the windows in front read with `desktop.front_facts`), before the press
+        does what it does. The window manager is asked as a pager asks, the press not held for its answer
+        (`desktop.give_foreground` without its wait): it decides meanwhile. Counted ("woke"; "woke_failed" where it
+        could not be asked - the viewer minimised or hidden) and noted (Windows' "woke"). Whether it was asked for."""
+        viewer = self._viewer
+        if not viewer:
+            return False
+        try:
+            front = desktop.foreground_window()
+            pid, tops = desktop.front_facts(front) if front else (0, ())
+            own = self.own_windows() | ({self._root} if self._root else set())
+            if not wakes_viewer(front, pid, tops, viewer, os.getpid(), own):
+                return False
+            ok = desktop.give_foreground(viewer, wait=False)
+        except (OSError, CaptureError):
+            ok = False
+        self.counts["woke" if ok else "woke_failed"] += 1
+        self._note("woke", why=why, ok=int(bool(ok)))
+        return True
 
     def _edit_event(self, kind: int, x: int, y: int, button: int, state: int) -> None:
         """(the window's thread, `_pump`) A press, a release or a move of the pointer's (*kind*) at (*x*, *y*) in the
