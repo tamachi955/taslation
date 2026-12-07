@@ -32,7 +32,7 @@ from typing import Any, Sequence
 import cv2
 import numpy as np
 
-from .. import analysis
+from .. import analysis, torchdev
 from ..config import LAYOUT_MODEL
 from ..messages import Cancelled, check_cancel
 from ..regions import Box, TextRegion
@@ -115,18 +115,21 @@ class LayoutModel:
         if self.failed:
             return False
         if self._device:
-            return self._device == "cuda"
-        return self._planned() == "cuda"
+            return self._device in ("cuda", torchdev.XPU)
+        return self._planned() in ("cuda", torchdev.XPU)
 
     @staticmethod
     def _planned() -> str:
         """Where the model loads: the GPU where torch has CUDA and the session's plan has it there
-        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session)."""
+        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session); else, the same
+        way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
         import torch
 
         from ..ocr import place
 
-        return "cuda" if torch.cuda.is_available() and place.on_gpu(place.LAYOUT) else "cpu"
+        if torch.cuda.is_available() and place.on_gpu(place.LAYOUT):
+            return "cuda"
+        return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAYOUT) else "cpu"
 
     def _load(self, device: str = "") -> None:
         model_class = _model_class()  # (imported ahead at the window's start: `prepare`)
@@ -159,7 +162,8 @@ class LayoutModel:
     @analysis.timed("layout_model")
     def detect(self, rgb: np.ndarray, cancel: Any = None) -> list[Detection]:
         """The boxes of one page unit, in its coordinates. With the GPU full (loading or running: `place.out_of_memory`)
-        it goes on on the CPU for the rest of the session (`place.failed`); the failed step's tensors are let go first
+        it goes on on the CPU for the rest of the session (`place.failed`); on the experimental Intel GPU (`torchdev`)
+        any failure does (its text in the log once: `torchdev.failed`); the failed step's tensors are let go first
         (the exception, whose traceback holds them, is left behind). *cancel* (the page's event, `boxes`) set while
         it waited for the model (another thread loading or running it) raises `Cancelled` before it runs. The lock is
         held at normal priority at least (`threads.at_least_normal`: the start's warm-up, below normal, loads it under
@@ -176,6 +180,7 @@ class LayoutModel:
             self._holder = "warm_up" if self._warming == threading.get_ident() else "other"
             device = self._device or self._planned()
             full = False
+            why = "OutOfMemoryError"
             try:
                 check_cancel(cancel)  # (in the try: a release asked meanwhile is still done, below)
                 if self._net is None:
@@ -183,16 +188,21 @@ class LayoutModel:
                 return self._forward(rgb)
             except Cancelled:
                 raise
-            except Exception as e:  # noqa: BLE001 - only the memory running out on the GPU is handled here
-                if device == "cpu" or not out_of_memory(e):
+            except Exception as e:  # noqa: BLE001 - only the memory running out on the GPU is handled here (and on
+                # the experimental Intel GPU any failure: `torchdev`)
+                intel = torchdev.is_xpu(device)
+                if device == "cpu" or not (out_of_memory(e) or intel):
                     raise
+                if intel:
+                    torchdev.failed("layout", e)
+                    why = "OutOfMemoryError" if out_of_memory(e) else type(e).__name__
                 full = True
             finally:
                 if self._release_asked and not full:
                     self._release_asked = False
                     self._drop()
-            place.failed(place.LAYOUT, "OutOfMemoryError")
-            self._drop("cuda")
+            place.failed(place.LAYOUT, why)
+            self._drop(device)
             self._load("cpu")
             return self._forward(rgb)
 
@@ -246,6 +256,8 @@ class LayoutModel:
         gc.collect()
         if (device or self._device) == "cuda":
             torch.cuda.empty_cache()
+        elif torchdev.is_xpu(device or self._device):  # (the experimental Intel GPU's own cache)
+            torchdev.empty_cache()
         self._device = ""
 
     def release(self) -> None:

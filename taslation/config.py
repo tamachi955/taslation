@@ -299,6 +299,11 @@ class Settings:
     # default: the start's dialog, `ui.dialogs.gpu_short`) or "processor" (what does not fit runs on the processor, as
     # the dialog's Start on the processor; its "Do not ask again on this computer" sets it)
     gpu_short: str = "ask"
+    # the page's models (the OCR readers, the layout model, LaMa) on an Intel GPU - EXPERIMENTAL, where the installer
+    # put PyTorch's XPU build in on a person's yes (`taslation.torchdev`): "auto" (the default) uses it where torch
+    # finds it, "off" keeps them on the processor without a reinstall. Nothing changes with an NVIDIA GPU or another
+    # build
+    intel_gpu: str = "auto"
 
     # --- detection ---
     white_threshold: int = 225
@@ -495,6 +500,8 @@ class Settings:
             raise ConfigError("ocr_runs_on must be 'auto', 'cpu' or 'gpu'")
         if self.gpu_short not in ("ask", "processor"):
             raise ConfigError("gpu_short must be 'ask' or 'processor'")
+        if self.intel_gpu not in ("auto", "off"):
+            raise ConfigError("intel_gpu must be 'auto' or 'off'")
         if self.translator_window_cache not in ("auto", "off", "on"):
             raise ConfigError("translator_window_cache must be 'auto', 'off' or 'on'")
         if self.translator_device not in ("", "gpu", "cpu"):

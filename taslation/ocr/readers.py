@@ -40,6 +40,7 @@ from typing import Any
 
 from PIL import Image
 
+from .. import torchdev
 from ..config import OCR_CHARSPOT, OCR_CPT, OCR_NAR, OCR_SECOND_READERS, reading_models, third_reader
 from . import place
 from .charspot import CharspotEngine, CharspotReading, written
@@ -198,7 +199,7 @@ class Readers:
             self._placed_for = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
             if self.placement.why != place.FAILED:
                 decided = self._decided(place.readers_placement, settings)
-                device = "cuda" if decided.device == "gpu" else "cpu"
+                device = torchdev.gpu_device() if decided.device == "gpu" else "cpu"  # ("cuda", or the Intel GPU's)
                 if all(engine.to(device) for engine in self._movable()):  # (one that failed: `_gpu_failed` said why)
                     before, self.placement = self.placement, decided
                     if (before.device, before.why) != (decided.device, decided.why):
@@ -214,7 +215,7 @@ class Readers:
         if not isinstance(engine, place.DeviceModels) or self.cpt_placement.why == place.FAILED:
             return
         decided = self._decided(place.cpt_placement, settings)
-        if not engine.to("cuda" if decided.device == "gpu" else "cpu"):
+        if not engine.to(torchdev.gpu_device() if decided.device == "gpu" else "cpu"):
             return  # (`_cpt_failed` put it on the CPU, and why)
         before, self.cpt_placement = self.cpt_placement, decided
         if (before.device, before.why) != (decided.device, decided.why):

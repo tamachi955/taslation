@@ -75,7 +75,7 @@ _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 _FRAME = re.compile(r'^  File "(?P<file>[^"]*)", line ')
 _ALLOWED_BASE = frozenset(dir(builtins)) | {  # Python's own names, as its messages quote them
     "NoneType", "function", "method", "module", "builtin_function_or_method", "generator", "coroutine", "utf-8",
-    "utf8", "ascii", "cpu", "cuda", "gpu", "rb", "wb", "r", "w"}
+    "utf8", "ascii", "cpu", "cuda", "gpu", "xpu", "rb", "wb", "r", "w"}
 
 _lock = threading.RLock()
 _roots: list[tuple[re.Pattern[str], str, bool]] = []  # (folder, its label, a program file after it is kept)
@@ -307,10 +307,15 @@ def program_commit(repo: Path | str | None = None) -> str:
 
 def gpu_line() -> str:
     """The GPU torch computes on and its memory free and in all (MiB), when torch has started CUDA (nothing is loaded
-    or started for it); "" otherwise."""
+    or started for it); the experimental Intel GPU and its memory in all while the page's models may run there
+    (`torchdev.log_lines`); "" otherwise."""
+    from . import torchdev
+
     torch = sys.modules.get("torch")
     if torch is None:
         return ""
+    if torchdev.in_use():
+        return torchdev.log_lines(getattr(torch, "__version__", "?"))[0]
     try:
         cuda = torch.cuda
         if not cuda.is_initialized():
@@ -323,11 +328,16 @@ def gpu_line() -> str:
 
 def torch_line() -> str:
     """torch and its GPU, when torch is loaded (nothing is loaded or started for it: CUDA is asked for its device
-    only once torch has started it)."""
+    only once torch has started it; the experimental Intel GPU while the page's models may run there,
+    `torchdev.log_lines`)."""
+    from . import torchdev
+
     torch = sys.modules.get("torch")
     if torch is None:
         return "torch: not loaded"
     version = getattr(torch, "__version__", "?")
+    if torchdev.in_use():
+        return torchdev.log_lines(version)[1]
     try:
         cuda = torch.cuda
         if cuda.is_initialized():

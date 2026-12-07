@@ -237,6 +237,8 @@ INTEL = _adapter("Intel(R) UHD Graphics 770", "Intel Corporation",
 NVIDIA = _adapter("NVIDIA GeForce RTX 4060", "NVIDIA", "PCI\\VEN_10DE&DEV_2882&SUBSYS_51611458&REV_A1\\4&1")
 BASIC = _adapter("Microsoft Basic Display Adapter", "(Standard display types)",  # (an AMD GPU without its driver)
                  "PCI\\VEN_1002&DEV_7480&SUBSYS_0&REV_CF\\6&1")
+ARC = _adapter("Intel(R) Arc(TM) A770 Graphics", "Intel Corporation",  # (offered the build for an Intel GPU)
+               "PCI\\VEN_8086&DEV_56A0&SUBSYS_10208086&REV_08\\6&2")
 
 
 def _adapters(tmp: Path, *adapters: dict) -> None:
@@ -911,17 +913,23 @@ def test_a_driver_too_old_to_say_its_compute_capability_is_asked_without_it(tmp_
     assert "version 528.33 or newer, and this one is 472.12" in r.stdout
 
 
-def _decide(torch: str, gpu: str | None, from_update: bool = False) -> str:
-    """Get-TorchPlan as install.ps1 has it, for a torch of the kind *torch* there ('none', 'cpu', 'cuda') and what
-    nvidia-smi says (*gpu*; None: it does not answer): "<build> <action> <uses the GPU> <note> <index>"."""
+def _decide(torch: str, gpu: str | None, from_update: bool = False, intel: bool | None = None) -> str:
+    """Get-TorchPlan as install.ps1 has it, for a torch of the kind *torch* there ('none', 'cpu', 'cuda', 'xpu') and
+    what nvidia-smi says (*gpu*; None: it does not answer), and a person's answer to the question on the build for an
+    Intel GPU (*intel*; None: no fourth argument, as the run passes none before that question): "<build> <action> <uses
+    the GPU> <note> <index>", the index that of the build planned (the CUDA build's, else '-', unless it is 'xpu')."""
     text = (ROOT / "install.ps1").read_text(encoding="ascii")
     start = text.index("$TorchCudaBuilds = @(")
     constants = text[start:text.index("})", start) + 2] + "; "
+    xpu = text.index("$TorchXpuBuild = ")
+    constants += text[xpu:text.index("\n", xpu)].strip() + "; "
     gpu_value = "$null" if gpu is None else "(ConvertTo-NvidiaGpu '" + gpu + "')"
+    intel_value = "" if intel is None else f" ${str(intel).lower()}"
     command = (_functions("Get-TorchPlan", "Get-CudaBuild", "ConvertTo-NvidiaGpu") + constants
                + f"$p = Get-TorchPlan ([pscustomobject]@{{ Kind = '{torch}'; Version = '' }}) {gpu_value} "
-               + f"${str(from_update).lower()}; "
-               + "$i = '-'; if ($p.Cuda) { $i = $p.Cuda.Index.Split('/')[-1] }; "
+               + f"${str(from_update).lower()}{intel_value}; "
+               + "$i = '-'; if ($p.Build -eq 'xpu') { $i = $p.Xpu.Index.Split('/')[-1] } "
+               + "elseif ($p.Cuda) { $i = $p.Cuda.Index.Split('/')[-1] }; "
                + "\"$($p.Build) $($p.Action) $($p.UsesGpu) $(if ($p.Note) { $p.Note } else { '-' }) $i\"")
     r = _ps(RUN_SHELL, command)
     assert r.returncode == 0, r.stderr
@@ -954,6 +962,25 @@ TURING = "NVIDIA GeForce GTX 1660 Ti, 6144 MiB, 610.88, 7.5"
 ])
 def test_what_the_program_files_get(torch, gpu, from_update, decided):
     assert _decide(torch, gpu, from_update) == decided
+
+
+@pytest.mark.parametrize("torch, gpu, from_update, intel, decided", [
+    ("none", None, False, False, "cpu install False - -"),  # a no changes nothing
+    ("cpu", None, False, False, "cpu keep False - -"),
+    ("none", None, False, True, "xpu install True - xpu"),  # a yes on a computer without an NVIDIA GPU
+    ("cpu", None, False, True, "xpu replace True - xpu"),  # install.cmd again: the CPU build makes way after a yes
+    ("cpu", None, True, True, "cpu keep False - -"),  # an update never takes it
+    ("none", TURING, False, True, "cuda install True - cu126"),  # beside an NVIDIA GPU a yes counts for nothing
+    ("cuda", None, False, True, "cuda keep False - -"),
+    ("xpu", None, False, False, "xpu keep True - xpu"),  # the build for an Intel GPU there is kept,
+    ("xpu", None, True, False, "xpu keep True - xpu"),  # by an update too,
+    ("xpu", TURING, False, False, "xpu keep True - xpu"),  # and never replaced by the CUDA build unasked
+    ("xpu", TURING, True, False, "xpu keep True - xpu"),
+])
+def test_the_build_for_an_intel_gpu_comes_only_after_a_yes_and_stays(torch, gpu, from_update, intel, decided):
+    assert _decide(torch, gpu, from_update, intel) == decided
+    if torch == "xpu":
+        assert _decide(torch, gpu, from_update) == decided  # (the plan before the question)
 
 
 @pytest.mark.parametrize("line, parsed", [
@@ -1006,14 +1033,23 @@ class _Tensor:
 def ones(*args, **kwargs):
     return _Tensor()
 '''
+# what the stand-in torch of the build for an Intel GPU has besides
+_XPU = '''
+
+class xpu:
+    @staticmethod
+    def is_available():
+        return {usable!r}
+'''
 
 
 def _torch_install(co: Path, tmp: Path, *, torch: str = "none", gpu: str | None = GPU) -> dict:
-    """`_whole_install` on a computer whose nvidia-smi says *gpu*, with *torch* ('none', 'cpu' or 'cuda') in the
-    program files and a pip that installs a stand-in torch from the index it is given: the build named by the index
-    (cu126 a CUDA 12.6 one), which runs on the GPU unless ``cuda-unusable`` is in fake_modules; ``cuda-pip-fails``
-    there fails a GPU build's install, and `_fail` with 'torch' any build's. Everything else pip is asked agrees; its
-    calls go to ``pip-calls.txt``."""
+    """`_whole_install` on a computer whose nvidia-smi says *gpu*, with *torch* ('none', 'cpu', 'cuda' or 'xpu') in
+    the program files and a pip that installs a stand-in torch from the index it is given: the build named by the
+    index (cu126 a CUDA 12.6 one, xpu the build for an Intel GPU), which runs on the GPU unless ``cuda-unusable`` (for
+    xpu ``xpu-unusable``) is in fake_modules; ``cuda-pip-fails`` (``xpu-pip-fails``) there fails that GPU build's
+    install, and `_fail` with 'torch' any build's. Everything else pip is asked agrees; its calls go to
+    ``pip-calls.txt``."""
     env = _whole_install(co, tmp)
     fake = tmp / "fake_modules"
     (fake / "pip.py").write_text(
@@ -1024,13 +1060,19 @@ def _torch_install(co: Path, tmp: Path, *, torch: str = "none", gpu: str | None 
         '    failed = _failing("torch")\n'
         '    if failed:\n        sys.exit(failed)\n'
         '    kind = args[args.index("--index-url") + 1].rstrip("/").rsplit("/", 1)[-1]\n'
-        '    if kind != "cpu" and (here / "cuda-pip-fails").exists():\n        sys.exit(1)\n'
-        '    cuda = None if kind == "cpu" else kind[2:4] + "." + kind[4:]\n'
-        '    usable = kind != "cpu" and not (here / "cuda-unusable").exists()\n'
-        f'    (here / "torch.py").write_text({_TORCH!r}.format(kind=kind, cuda=cuda, usable=usable))\n'
+        '    gpu = "xpu" if kind == "xpu" else "cuda"\n'
+        '    if kind != "cpu" and (here / (gpu + "-pip-fails")).exists():\n        sys.exit(1)\n'
+        '    cuda = None if kind in ("cpu", "xpu") else kind[2:4] + "." + kind[4:]\n'
+        '    usable = kind not in ("cpu", "xpu") and not (here / "cuda-unusable").exists()\n'
+        f'    text = {_TORCH!r}.format(kind=kind, cuda=cuda, usable=usable)\n'
+        '    if kind == "xpu":\n'
+        f'        text += {_XPU!r}.format(usable=not (here / "xpu-unusable").exists())\n'
+        '    (here / "torch.py").write_text(text)\n'
         "sys.exit(0)\n")
     if torch == "none":
         (fake / "torch.py").write_text("raise ImportError\n")
+    elif torch == "xpu":
+        (fake / "torch.py").write_text(_TORCH.format(kind="xpu", cuda=None, usable=False) + _XPU.format(usable=True))
     else:
         kind = "cpu" if torch == "cpu" else "cu126"
         (fake / "torch.py").write_text(_TORCH.format(kind=kind, cuda=None if torch == "cpu" else "12.6",
@@ -1218,6 +1260,200 @@ def test_install_keeps_a_cuda_build(tmp_path, switches):
     r = _run(co / "install.ps1", "-DryRun", *switches, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "CUDA build already installed (torch 2.14.1+cu126); kept" in r.stdout
+
+
+INTEL_QUESTION = "Try the experimental build for the Intel GPU?"
+INTEL_SAID = ["This computer has an Intel Arc GPU (Intel(R) Arc(TM) A770 Graphics). TASlation can try to read pages on "
+              "it with an EXPERIMENTAL build of the program files.",
+              "The project could not test it on an Intel GPU. It needs a current Intel graphics driver.",
+              "It is about 0.8 GB to download instead of 0.13 GB. When it does not work, TASlation reads pages on the "
+              "processor, as without it."]
+XPU_TORCH = "install --disable-pip-version-check --no-cache-dir torch --index-url https://download.pytorch.org/whl/xpu"
+XPU_ALONE = XPU_TORCH.replace("--no-cache-dir", "--no-cache-dir --force-reinstall --no-deps")
+XPU_FAILED = "the Intel GPU build of the program files did not download (exit code 1)"
+XPU_READY = "ok: program files ready, Intel GPU build (experimental)"
+
+
+@pytest.mark.parametrize("adapters, offered", [
+    ([ARC], "Intel(R) Arc(TM) A770 Graphics"),
+    ([INTEL, ARC], "Intel(R) Arc(TM) A770 Graphics"),  # an Arc card beside the integrated GPU
+    ([_adapter("Intel(R) Arc(TM) Graphics", "Intel Corporation", "PCI\\VEN_8086&DEV_7D55&SUBSYS_0&REV_08\\3&1")],
+     "Intel(R) Arc(TM) Graphics"),  # a Core Ultra processor's Arc graphics
+    ([INTEL], None),  # UHD Graphics
+    ([_adapter("Intel(R) Iris(R) Xe Graphics", "Intel Corporation", "PCI\\VEN_8086&DEV_9A49&SUBSYS_0&REV_01\\3&1")],
+     None),
+    ([_adapter("Intel(R) Arc(TM) A770 Graphics", "(Standard display types)", ARC["DeviceId"])], None),  # no driver
+    ([_adapter("Microsoft Basic Display Adapter", "(Standard display types)", ARC["DeviceId"])], None),
+    ([_adapter(ARC["Name"], ARC["Maker"], ARC["DeviceId"], problem=43)], None),  # a device that does not work
+    ([_adapter(ARC["Name"], ARC["Maker"], "ROOT\\DISPLAY\\0000")], None),  # not on the PCI bus
+    ([_adapter("Intel(R) Search Graphics", "Intel Corporation", ARC["DeviceId"])], None),  # "arc" inside a word
+    ([AMD, NVIDIA], None),
+    ([], None),
+], ids=["Arc card", "Arc beside UHD", "Core Ultra", "UHD", "Iris Xe", "Arc without its driver", "basic adapter",
+        "not working", "not on the PCI bus", "a word with arc", "other makers", "none"])
+def test_the_build_for_an_intel_gpu_is_offered_only_for_an_intel_arc_gpu(adapters, offered):
+    listed = json.dumps(adapters)
+    command = (_functions("Get-IntelArcGpu") + f"$a = '{listed}' | ConvertFrom-Json; "
+               "$g = Get-IntelArcGpu @($a); if ($g) { $g.Name } else { 'none' }")
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == (offered or "none")
+
+
+def test_an_intel_arc_gpu_without_an_nvidia_gpu_gets_one_question_whose_enter_is_no(tmp_path):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, INTEL, ARC)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=None))
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert INTEL_QUESTION + " [y/N] (dry run: would ask; counted as n)" in out
+    assert [out.index(line) for line in INTEL_SAID] == sorted(out.index(line) for line in INTEL_SAID)
+    assert out.index(INTEL_SAID[-1]) < out.index(INTEL_QUESTION) < out.index(PAGE_MODELS_QUESTION) < out.index(
+        "No more questions.")
+    assert "would: python -m pip " + CPU_TORCH in out and "whl/xpu" not in out  # the no: as before
+    assert PAGE_MODELS_QUESTION + " [y/N] (dry run" in out
+
+
+def test_only_a_person_answers_the_question_on_the_intel_build(tmp_path):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, ARC)
+    r = _run(co / "install.ps1", "-DryRun", "-Yes", env=_tools(tmp_path, gpu=None))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert INTEL_QUESTION + " [y/N] n (-Yes does not answer this: only a person does)" in r.stdout
+    assert "whl/xpu" not in r.stdout
+
+
+@pytest.mark.parametrize("gpu, adapters", [(GPU, (ARC, NVIDIA)), (None, (INTEL,)), (None, ())],
+                         ids=["beside an NVIDIA GPU", "Intel's UHD Graphics", "no adapter listed"])
+def test_no_question_on_the_intel_build_beside_an_nvidia_gpu_or_without_an_arc_gpu(tmp_path, gpu, adapters):
+    co = _without_the_model(tmp_path)
+    _adapters(tmp_path, *adapters)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path, gpu=gpu))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert INTEL_QUESTION not in r.stdout and "Intel Arc" not in r.stdout and "whl/xpu" not in r.stdout
+
+
+@pytest.mark.skipif(sys.prefix == sys.base_prefix, reason="needs a virtual environment's launcher to copy")
+def test_install_keeps_a_build_for_an_intel_gpu(tmp_path):
+    co = _fake_checkout(tmp_path)
+    calls = _fake_venv(co, tmp_path, ("2.15.0+xpu", None))
+    _adapters(tmp_path, ARC)
+    env = _tools(tmp_path, gpu=None)
+    env["PYTHONPATH"] = str(calls.parent)
+    r = _run(co / "install.ps1", "-DryRun", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Intel GPU build (experimental) already installed (torch 2.15.0+xpu); kept" in r.stdout
+    assert INTEL_QUESTION not in r.stdout  # (it is there: nothing to ask)
+
+
+def _intel_install(co: Path, tmp: Path, *, torch: str = "none") -> dict:
+    """`_torch_install` on a computer without an NVIDIA GPU whose display adapters are Intel's UHD Graphics and an Arc
+    card, with the translation program's Vulkan build there."""
+    env = _torch_install(co, tmp, torch=torch, gpu=None)
+    _engine_there(co, "vulkan")
+    _adapters(tmp, INTEL, ARC)
+    return env
+
+
+@needs_venv
+def test_a_yes_on_an_intel_arc_gpu_installs_its_build_and_enter_takes_the_page_models(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path)
+    _answering(co / "install.ps1", {INTEL_QUESTION: "y", PAGE_MODELS_QUESTION: ""})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert "asked:   " + INTEL_QUESTION + " [y/N] = y" in out and all(line in out for line in INTEL_SAID)
+    assert "asked:   " + PAGE_MODELS_QUESTION + " [Y/n] = " in out  # TASlation's default there, as on a GPU
+    assert "--skip-page-models" not in (co / "setup-args.txt").read_text().splitlines()[0]
+    assert _pip_calls(tmp_path) == [XPU_TORCH]
+    assert "Downloading the experimental build of the program files for the Intel GPU (about 0.8 GB)." in out
+    assert XPU_READY in out and "TASlation is installed." in out
+    assert "warning" not in out and FELL_BACK not in out
+    assert "xpu" in (tmp_path / "fake_modules" / "torch.py").read_text()
+
+
+@needs_venv
+def test_enter_on_the_intel_question_leaves_everything_as_before(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path)
+    _answering(co / "install.ps1", {INTEL_QUESTION: "", PAGE_MODELS_QUESTION: ""})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert "asked:   " + INTEL_QUESTION + " [y/N] = " in out
+    assert "asked:   " + PAGE_MODELS_QUESTION + " [y/N] = " in out
+    assert _pip_calls(tmp_path) == [CPU_TORCH] and "Intel GPU build" not in out and "TASlation is installed." in out
+
+
+@needs_venv
+def test_a_yes_replaces_a_cpu_build_with_torch_alone_and_then_what_it_needs_besides(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path, torch="cpu")
+    _answering(co / "install.ps1", {INTEL_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _pip_calls(tmp_path) == [XPU_ALONE, XPU_TORCH]
+    assert XPU_READY in r.stdout and FELL_BACK not in r.stdout
+
+
+@needs_venv
+@pytest.mark.parametrize("torch", ["none", "cpu"])
+def test_an_intel_build_that_does_not_run_gives_way_to_the_cpu_build(tmp_path, torch):
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path, torch=torch)
+    (tmp_path / "fake_modules" / "xpu-unusable").write_text("")
+    _answering(co / "install.ps1", {INTEL_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    first = [XPU_TORCH] if torch == "none" else [XPU_ALONE, XPU_TORCH]
+    assert _pip_calls(tmp_path) == first + [CPU_AGAIN]  # torch alone again, as after the CUDA build
+    assert out.count("warning: " + FELL_BACK) == 1 and XPU_READY not in out
+    assert "ok: program files ready" in out and "TASlation is installed." in out
+    assert "cpu" in (tmp_path / "fake_modules" / "torch.py").read_text()
+
+
+@needs_venv
+def test_an_intel_build_that_does_not_download_gives_way_to_the_cpu_build_without_a_stop(tmp_path):
+    """Unlike the NVIDIA GPU's build, whose download failing stops the run: a person's yes to an experiment (for which
+    the index may have no build for this Python) never leaves the installation unfinished."""
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path)
+    (tmp_path / "fake_modules" / "xpu-pip-fails").write_text("")
+    _answering(co / "install.ps1", {INTEL_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert _pip_calls(tmp_path) == [XPU_TORCH] * 3 + [CPU_TORCH]  # nothing there: the CPU build as always
+    assert _attempts_said(out) == [f"Attempt {n} of 3: {XPU_FAILED}. Trying again in 15 seconds." for n in (1, 2)]
+    assert _waits(tmp_path) == [15, 15] and XPU_FAILED in _lines(out)
+    assert out.count("warning: " + FELL_BACK) == 1 and "TASlation is installed." in out
+
+
+@needs_venv
+@pytest.mark.parametrize("variable", [None, "TASLATION_UPDATING"], ids=["install.cmd", "update.ps1"])
+def test_a_build_for_an_intel_gpu_there_is_kept_and_nothing_is_asked_about_it(tmp_path, variable):
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path, torch="xpu")
+    if variable:
+        env[variable] = "1"
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    assert _pip_calls(tmp_path) == [] and "ok: already there; kept" in out
+    assert INTEL_QUESTION not in out and "Intel Arc" not in out
+    assert PAGE_MODELS_QUESTION + " [Y/n] n (no console to ask)" in out
+
+
+@needs_venv
+def test_an_update_never_asks_about_the_intel_build(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _intel_install(co, tmp_path, torch="cpu")
+    env["TASLATION_UPDATING"] = "1"
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _pip_calls(tmp_path) == [] and INTEL_QUESTION not in r.stdout and "ok: already there; kept" in r.stdout
 
 
 def test_install_dry_run_counts_the_shortcut_and_says_how_to_start(tmp_path):

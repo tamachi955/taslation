@@ -7,6 +7,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 # or, with an NVIDIA GPU, the build install.cmd takes there: whl/cu126 (driver 528.33+), whl/cu130 for Blackwell (580+)
+# or, EXPERIMENTAL, with an Intel Arc GPU and no NVIDIA GPU: whl/xpu (a current Intel graphics driver; see below)
 pip install -e .[dev,backup]
 python setup_models.py --font --fonts   # asks you to agree to the OCR model's licence (non-commercial, CC BY-NC-SA 4.0)
 python setup_models.py --engine cpu     # the translation program, llama.cpp's server (cuda: its NVIDIA GPU build)
@@ -1759,6 +1760,45 @@ never copies it. `tests/test_install_check_workflow.py` checks the workflow with
 install.ps1 counts as agreement only with `-Yes` and only as these exact sentences, and the comment beside them records
 that the repository owner has read both licences and agrees to them for this non-commercial check. Whoever runs the
 workflow in a copy of the repository agrees through those lines too, so reads the two licences first.
+
+## The experimental Intel GPU
+
+PyTorch's build for Intel GPUs (`whl/xpu`, torch's device "xpu") is an EXPERIMENTAL choice: install.cmd offers it
+only on a computer without an NVIDIA GPU whose display adapters include an Intel Arc GPU with Intel's driver
+(`Get-IntelArcGpu`; Arc cards and the Arc graphics of Core Ultra processors, not UHD or Iris Xe Graphics), default no,
+and only a person answers it (`Request-IntelBuild`). The project has no Intel GPU, and neither have GitHub's runners:
+nothing of it has run on one. What is known comes from reading torch's own `torch/xpu` in the venv (the CPU and CUDA
+builds have it too) and from tests with a stand-in `torch.xpu`; the installer's side is tested with a stand-in pip and
+torch (`tests/test_install_scripts.py`, the tests with "intel" in their names).
+
+`taslation/torchdev.py` is the one place that says which accelerator the page's torch models use (the OCR readers,
+the layout model, LaMa; the translation program chooses its own, its Vulkan build): CUDA as always, the Intel GPU
+(`torchdev.xpu`: the setting `intel_gpu` not "off", torch's version with "+xpu", `torch.xpu.is_available()`, no CUDA,
+a name and a memory from `get_device_properties(0)`, one sum computed there), or none. On a CUDA or CPU build it only
+reads torch's version from its package's files, and torch is not imported for it. The tests stand it down
+(`tests/conftest.py`, `no_intel_gpu_unless_asked`); `tests/test_torchdev.py` asks for it with a stand-in.
+
+On the Intel GPU the start's judgement (`ocr.place`) reads the GPU's memory in all from torch (`torchdev.total_mib`)
+in place of NVML, never asks (what does not fit goes to the processor, the translation model counted but fixed), and
+leaves the readers' CUDA graphs out; any exception of a model there - its copy, its load, a run - takes that part to
+the processor for the session through `ocr.place.failed`, and `torchdev.failed` writes the error once a part. Nothing
+is kept warm there (`gpuwake` needs the layout model on CUDA) and a page has the processor's time budget
+(`budget.gpu_up` asks CUDA).
+
+What a person with an Intel Arc GPU should look at first, in `log.txt` (the state folder) after one page:
+`the Intel GPU (experimental): <name>, <N> MiB in all, torch <version> (XPU <version>); the page's models may run
+there` and `the GPU at the judgement: ...` (where each part was put) say it is in use; `the Intel GPU (experimental)
+<name> could not be used (<error>): the processor this session` says it is not, and why;
+`the <part> failed on the Intel GPU (experimental) (<error>)` names a part that went to the processor
+(`OCR reader charspot`, `layout`, `lama`), with the error to report. Tools > "System..." shows each stage's place, the
+Intel GPU as "GPU (<name>, experimental)". `intel_gpu = "off"` in `taslation.toml` puts everything back on the
+processor without a reinstall, for a comparison of the same pages.
+
+Not known, as nothing has run there: whether every operation of the readers (manga-ocr's generation), the layout model
+(RT-DETR's deformable attention, `grid_sample`) and LaMa (its FFT) has a kernel on the Intel GPU (one that has not
+raises, and that part goes to the processor); how much the Intel runtime the build brings takes to download and on
+disk; what an integrated GPU's `total_memory` says (it shares the computer's RAM); the times. Measure before any
+figure is written down.
 
 ## The GPU computer's checks on GitHub's runners
 

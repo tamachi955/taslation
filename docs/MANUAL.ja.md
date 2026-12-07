@@ -945,6 +945,7 @@ ocr_threads = 0              # CPU threads for the OCR model (0 = torch's defaul
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
 gpu_short = "ask"            # the GPU's memory short at the start: "ask" (a box), or "processor" (what does not fit runs on the processor)
+intel_gpu = "auto"           # EXPERIMENTAL, with PyTorch's build for an Intel GPU only: "auto" reads pages on it; "off" on the processor
 font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
 see_through_indicators = true  # the right pane: the bubble under the pointer, how far the page is, the status line
@@ -1076,6 +1077,10 @@ NVIDIA の GPU があれば、TASlation は起動時に1回だけ、設定で GP
 6 GB のグラフィックボードで既定の設定（PLaMo、両方のページ用モデル、高さ 1440 ピクセルまでの画面）なら、すべてを GPU に置きます。TASlation の部分が最も多く使うときでも、ボードの約 1.9 GB が残ります（それより高い画面では約 1.6 GB）。ほかのプログラムが使えるのは、そこから 500 MB を除いた分です。ドライバーがメモリーを移し始めるのはそれを超えたときです。4 GB のボードではこの画面は出ません。3つ目の OCR の読み手は CPU で読み、初めの2つは GPU で少し遅く読み、ほかはすべて GPU に置きます。大きいほうの翻訳モデル（Qwen3.5 4B）も、ほかのものと一緒に 6 GB のボードに置けますが、ボードに残るのは約 730 MB、ほかのプログラムが使えるのは約 250 MB です。
 
 NVIDIA の GPU がないパソコンでは、この画面は出ません。尋ねることのできない `taslation` コマンドと開発用のツールでも出ず、「CPU モードで起動」と同じようにします。
+
+試験的な機能: PyTorch の Intel GPU 向けの版（NVIDIA の GPU がなく Intel Arc の GPU があるパソコンで、インストーラーが尋ねます。docs/INSTALL.ja.md）では、OCR の読み手、LaMa、レイアウトモデルをその GPU で動かせます。本プロジェクトでは Intel の GPU で試していません。
+TASlation は起動時にその GPU で一度計算します。うまくいかないとき、または GPU がメモリーの大きさを答えないときは、この版がない場合と同じくすべてを CPU で読みます。上の確認は PyTorch が答える GPU のメモリー全体で数え、収まらない分は画面を出さずに CPU で動かします。翻訳モデルはそこで数えますが、移しはしません。
+その GPU で失敗した部分は、どんなエラーでもセッションの終わりまで CPU で続け、理由はログに残ります。「システム」では、その GPU で動く行に GPU の名前と「試験的」を表示します。`intel_gpu = "off"` にすると、ページを CPU で読みます。
 `ocr_runs_on` の `"cpu"` と `"gpu"`、`translator_device` の指定は、空きにかかわらずその部分をその場所に置きます。そうして GPU に置いたものがあるときは確認しません。設定どおりに起動し、どれだけ足りないかを「システム」に表示します。
 
 ほかのプログラムが使うメモリーは、そのプログラムのものです。TASlation は起動時もそのあとも数えません。Windows ではグラフィックボードのメモリーを超えて使ってもエラーにはならず、遅くなります。ドライバーがメモリーを移し替え、読み取りと翻訳がそれを待つためです（6 GB のボードでは要求の始まりが 0.2〜0.5 秒遅れ、ほかのプログラムがボードを埋めて計算しているときは OCR が CPU より遅く読み、翻訳モデルへの要求に答えが返らないこともありました）。そのあいだも「システム」は GPU と表示します。ほかのプログラムを閉じてください。

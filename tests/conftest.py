@@ -483,6 +483,19 @@ def no_real_gpu_measured_for_the_ocr(monkeypatch):
     place.reset()
 
 
+@pytest.fixture(autouse=True)
+def no_intel_gpu_unless_asked(monkeypatch):
+    """No test uses an Intel GPU of this machine's torch (`torchdev`: the experimental XPU build): each starts with no
+    answer kept and the installed torch counted as another build (`torchdev.xpu_build`), so that CUDA's and the
+    processor's answers are what they always were; tests/test_torchdev.py stands in for an Intel GPU itself."""
+    from taslation import torchdev
+
+    torchdev.forget()
+    monkeypatch.setattr(torchdev, "xpu_build", lambda: False)
+    yield
+    torchdev.forget()
+
+
 @pytest.fixture
 def gpu_dialog_allowed():
     """A test that shows the start's dialog on the GPU's memory, or the one on the graphics driver, on purpose

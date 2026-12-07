@@ -645,7 +645,8 @@ def _reader(page: Page, name: str) -> dict[str, Any]:
 
 
 def reader(name: str, seconds: float, device: str = "cpu", translating: bool = False) -> None:
-    """One call of the OCR reader *name* (`READERS`) that took *seconds* on *device* ("cpu", or the GPU's "cuda..."),
+    """One call of the OCR reader *name* (`READERS`) that took *seconds* on *device* ("cpu", or the GPU's "cuda...";
+    the experimental Intel GPU's "xpu" counts as the GPU too),
     counted for the unit read on this thread (`unit_span`) of the page timed on it; *translating*: a request to the
     translator was under way as it began (`ocr.place.translating`) - on the processor while its copy on the GPU waited
     (``cpu_translating``), or on the GPU through it (``gpu_translating``)."""
@@ -653,7 +654,7 @@ def reader(name: str, seconds: float, device: str = "cpu", translating: bool = F
     if page is None:
         return
     ms = 1000 * seconds
-    gpu = str(device).startswith("cuda")
+    gpu = str(device).startswith(("cuda", "xpu"))
     with page.lock:
         got = _reader(page, name)
         got["calls"] += 1

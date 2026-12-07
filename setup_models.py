@@ -275,12 +275,15 @@ YES = ("y", "yes", "\uff59", "\uff59\uff45\uff53", "\u306f\u3044")  # (also what
 def gpu_here() -> bool:
     """Whether TASlation finds and erases lettering on the drawing with the two page models by default on this computer:
     torch has a CUDA GPU (`devices.cuda_available`, the answer art_erase "auto" asks for, and detect_model "auto" goes
-    with it; no torch, or a CPU build, is no). Elsewhere an installed LaMa only fills in after the page is shown
+    with it; no torch, or a CPU build, is no), or the experimental Intel GPU of torch's XPU build (`torchdev.xpu`, as
+    `artwork.has_cuda` counts it). Elsewhere an installed LaMa only fills in after the page is shown
     (`artwork.later_here`) and the layout model is not used by default, so Enter does not install them there.
-    install.ps1 decides the same before torch is there, from the NVIDIA GPU and the GPU build it installs for it."""
+    install.ps1 decides the same before torch is there, from the NVIDIA GPU and the GPU build it installs for it (and
+    from the person's yes to the Intel GPU's build)."""
+    from taslation import torchdev
     from taslation.devices import cuda_available
 
-    return cuda_available()
+    return cuda_available() or torchdev.xpu()
 
 
 def agreed_to_page_models(default_yes: bool | None = None) -> bool:

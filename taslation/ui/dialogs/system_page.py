@@ -44,7 +44,7 @@ import tkinter.font as tkfont
 from tkinter import ttk
 from typing import Any, Callable
 
-from ... import devices
+from ... import devices, torchdev
 from ...devices import STAGE_NAMES
 from ...i18n import _
 from .. import theme
@@ -273,14 +273,16 @@ class SystemPage(ttk.Frame):
             shown = (_(STAGE_NAMES[r.stage]), r.where(), "\n".join(r.models), note)
             self.shown_rows.append(shown)
             self._row(n, shown)
-        note = _("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out.")
+        # (on the experimental Intel GPU, `torchdev`, the first line would be wrong: its rows say "experimental")
+        notes = [] if torchdev.in_use() else [
+            _("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out.")]
         if facts is not None and facts.kind == "vulkan":  # (the translation program's Vulkan build: any graphics card)
-            note += "\n" + _(devices.VULKAN_NOTE)
+            notes.append(_(devices.VULKAN_NOTE))
         # (the judgement at the start: short, and what went to the processor; the translator's failure in the group)
         planned = devices.plan_text(translator=facts is None)
         if planned:
-            note += "\n" + planned
-        self.note_var.set(in_lines(note, self.width))
+            notes.append(planned)
+        self.note_var.set(in_lines("\n".join(notes), self.width))
 
     def _engine_group(self, facts: devices.EngineFacts | None) -> None:
         """The translation program's group drawn anew from *facts* (`devices.engine_rows`): its heading, then a row

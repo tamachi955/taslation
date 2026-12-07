@@ -1928,18 +1928,21 @@ def window(mask_shape: tuple[int, ...], x: int, y: int, h: int, w: int) -> tuple
 
 
 # ------------------------------------------------------------------ the model
-_cuda: bool | None = None  # torch's answer to whether it has a CUDA GPU, once asked (`has_cuda`)
+_cuda: bool | None = None  # torch's answer to whether it has a GPU it computes on, once asked (`has_cuda`)
 
 
 def has_cuda() -> bool:
-    """Whether torch has a CUDA GPU on this computer, as the System page counts one (`devices.cuda_available`: only
-    CUDA, torch imported if it is not yet, nothing loaded and no CUDA context made). Asked once, the first time an
-    answer is needed (never when the config is read), and kept for the session."""
+    """Whether torch has a GPU it computes on here, as the System page counts one: CUDA (`devices.cuda_available`:
+    torch imported if it is not yet, nothing loaded and no CUDA context made), else the experimental Intel GPU of
+    torch's XPU build (`torchdev.xpu`: asked only where CUDA says no, and only with that build installed; its runtime
+    is started to find out). Asked once, the first time an answer is needed (never when the config is read), and kept
+    for the session; which of the two it is, `torchdev`."""
     global _cuda
     if _cuda is None:
+        from .. import torchdev
         from ..devices import cuda_available
 
-        _cuda = cuda_available()
+        _cuda = cuda_available() or torchdev.xpu()
     return _cuda
 
 
@@ -1971,12 +1974,15 @@ def give_back_idle(limit_mib: int = IDLE_MIB) -> bool:
     computer's own memory rather than run out, so that no out of memory ever asks them back. With it, a session held
     872 MiB between windows, and the placing rule's figure for LaMa holds (`ocr.place.LAMA_MIB`). It takes about 2 ms,
     after nearly every window (one takes 140 ms on the 6 GB card), and the next window 2-3 ms more to take its memory
-    again. Whether it gave any back; never raises."""
+    again. Whether it gave any back; never raises. (On the experimental Intel GPU, its own allocator's:
+    `torchdev.give_back_idle`.)"""
     try:
         import torch
 
         if not torch.cuda.is_initialized():
-            return False
+            from .. import torchdev
+
+            return torchdev.in_use() and torchdev.give_back_idle(limit_mib)
         if torch.cuda.memory_reserved() - torch.cuda.memory_allocated() <= limit_mib * 1024 * 1024:
             return False
         torch.cuda.empty_cache()
@@ -2267,12 +2273,16 @@ class ArtEraser:
     @staticmethod
     def _device() -> str:
         """Where the model loads: the GPU where torch has CUDA and the session's plan has it there
-        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session)."""
+        (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session); else, the same
+        way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
         import torch
 
+        from .. import torchdev
         from ..ocr import place
 
-        return "cuda" if torch.cuda.is_available() and place.on_gpu(place.LAMA) else "cpu"
+        if torch.cuda.is_available() and place.on_gpu(place.LAMA):
+            return "cuda"
+        return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAMA) else "cpu"
 
     def _load(self, device: str) -> None:
         from .lama import LamaInpainter
@@ -2294,6 +2304,10 @@ class ArtEraser:
         except _GivenUp:
             raise
         except Exception as e:  # noqa: BLE001 - out of memory, a broken file: not worth a page
+            from .. import torchdev
+
+            if torchdev.is_xpu(device):  # (the experimental Intel GPU: its error's text in the log, once)
+                torchdev.failed("lama", e)
             return None, type(e).__name__
 
     @analysis.timed("lama")
@@ -2616,9 +2630,13 @@ class ArtEraser:
         return crop, mask > 0
 
     def _drop(self, device: str) -> None:
+        from .. import torchdev
+
         self._model = None
         gc.collect()
-        if device != "cpu":
+        if torchdev.is_xpu(device):  # (the experimental Intel GPU's own cache)
+            torchdev.empty_cache()
+        elif device != "cpu":
             import torch
 
             torch.cuda.empty_cache()

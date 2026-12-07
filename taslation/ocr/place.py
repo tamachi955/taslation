@@ -4,7 +4,10 @@ The parts that may run on the GPU, by the settings: the translation model (the e
 readers charspot and nar (``ocr_runs_on``: "auto", the default, "cpu" or "gpu") and CPT, the third reader, which reads
 a line only where the other two differ (the same setting: "cpu" puts all three on the processor, "gpu" all three on
 the GPU), the erase model on the art (LaMa; ``art_erase``) and the layout model (``detect_model``) - all but the
-translation model where torch has CUDA.
+translation model where torch has CUDA, or EXPERIMENTALLY the Intel GPU of torch's XPU build (`taslation.torchdev`:
+its memory in all as torch says it is the capacity, `card_total`; what does not fit goes to the processor unasked, the
+translation model counted there but never moved, `needs`; no CUDA graphs, `readers_graphs`; any failure there is the
+net's, `DeviceModels`).
 
 THE JUDGEMENT (`judge`), once, as the session starts (the window: `taslation.ui.jobs`, after the legal notice while
 the viewer chooser is on the screen, before any model is loaded or the engine started; a command: when
@@ -126,6 +129,8 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator, TypeVar
+
+from .. import torchdev
 
 LOG = logging.getLogger(__name__)
 MiB = 1024 * 1024
@@ -594,10 +599,11 @@ def readers_need(settings: Any) -> int:
 
 def readers_graphs(settings: Any = None) -> int:
     """Of `readers_need`, the MiB of the readers' CUDA graphs (`taslation.ocr.graphs`, `READERS_GRAPHS_MIB`: nar's
-    in charspot's pool take nothing more; 0 where none are captured, ``graphs.ENABLED`` off)."""
+    in charspot's pool take nothing more; 0 where none are captured, ``graphs.ENABLED`` off or the experimental Intel
+    GPU, which has no CUDA graphs: `torchdev.xpu`)."""
     from . import graphs
 
-    return READERS_GRAPHS_MIB if graphs.ENABLED else 0
+    return READERS_GRAPHS_MIB if graphs.ENABLED and not torchdev.xpu() else 0
 
 
 def translator_device(settings: Any) -> str:
@@ -612,13 +618,15 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     processor), and where torch has CUDA (*cuda*: `artwork.has_cuda` when None) charspot and nar unless
     ``ocr_runs_on`` is "cpu" (fixed with "gpu"; their CUDA graphs the need's *extra*) and CPT beside them where all
     three are installed (`CPT_MIB`; the same setting), LaMa and the layout model where the pipeline runs them
-    (`page_models_on_gpu`). Nothing is asked or started."""
+    (`page_models_on_gpu`). Nothing is asked or started. On the experimental Intel GPU (`torchdev.xpu`) the
+    translation model is counted as fixed: its Vulkan build computes on the same card, but where it runs stays the
+    translation program's own choice, as on a computer without an NVIDIA GPU - the room never moves it there."""
     out: list[Need] = []
     device = translator_device(settings)
     if device != "cpu":
         need = _translator_need(settings)
         if need:
-            out.append(Need(TRANSLATOR, int(need), fixed=device == "gpu"))
+            out.append(Need(TRANSLATOR, int(need), fixed=device == "gpu" or torchdev.xpu()))
     if cuda is None:
         from ..render.artwork import has_cuda
 
@@ -680,9 +688,13 @@ def tall_screen() -> bool:
 def card_total() -> int | None:
     """The first GPU's total memory in MiB, its capacity: NVML (`devices.nvml_memory_mib`); where there is none, torch's
     figure of the card once CUDA is in use (the card's own where the driver is not Windows'). None when neither
-    answers."""
+    answers. Where the page's models run on the experimental Intel GPU (`torchdev.xpu`: asked only with torch's XPU
+    build installed, which no NVIDIA computer gets from the installer), that GPU's memory in all as torch says it
+    (`torchdev.total_mib`) instead: it is the card they would share."""
     from ..devices import nvml_memory_mib
 
+    if torchdev.xpu():
+        return torchdev.total_mib() or None
     found = nvml_memory_mib()
     if found:
         return found
@@ -831,14 +843,24 @@ def out_of_memory(error: BaseException) -> bool:
 
 
 def give_back() -> None:
-    """The GPU memory torch keeps cached for this process given back (its CUDA context stays)."""
+    """The GPU memory torch keeps cached for this process given back (its CUDA context stays; on the experimental
+    Intel GPU, its own cache: `torchdev.empty_cache`)."""
     gc.collect()
     torch = sys.modules.get("torch")
     try:
         if torch is not None and torch.cuda.is_initialized():
             torch.cuda.empty_cache()
+        elif torchdev.in_use():
+            torchdev.empty_cache()
     except Exception:  # noqa: BLE001 - it stays cached, no more than that
         pass
+
+
+def _cancelled(error: BaseException) -> bool:
+    """Whether *error* is a page's cancel (`messages.Cancelled`), which goes on up from a read on any device."""
+    from ..messages import Cancelled
+
+    return isinstance(error, Cancelled)
 
 
 class DeviceModels:
@@ -890,7 +912,11 @@ class DeviceModels:
         try:
             copy = self._copy_to(device)
         except RuntimeError as e:
-            why = type(e).__name__
+            why = self._said(device, e)
+        except Exception as e:  # noqa: BLE001 - on the experimental Intel GPU any failure (`torchdev`); on CUDA none
+            if not torchdev.is_xpu(device):
+                raise
+            why = self._said(device, e)
         else:
             with self._lock:
                 self._gpu = (device, copy)
@@ -923,7 +949,11 @@ class DeviceModels:
         try:
             return read(*held)
         except RuntimeError as e:
-            why = type(e).__name__
+            why = self._said(device, e)
+        except Exception as e:  # noqa: BLE001 - on the experimental Intel GPU any failure (`torchdev`), but a cancel
+            if not torchdev.is_xpu(device) or _cancelled(e):
+                raise
+            why = self._said(device, e)
         finally:
             held = None
             analysis.reader(self.name, time.perf_counter() - began, device, beside)
@@ -940,6 +970,13 @@ class DeviceModels:
             return read("cpu", self._cpu_models)
         finally:
             analysis.reader(self.name, time.perf_counter() - began, "cpu")
+
+    def _said(self, device: str, error: BaseException) -> str:
+        """*error*'s type name, and on the experimental Intel GPU its text in the log too, once a reader
+        (`torchdev.failed`)."""
+        if torchdev.is_xpu(device):
+            torchdev.failed(f"OCR reader {self.name}", error)
+        return type(error).__name__
 
     def _failed(self, why: str) -> None:
         """The GPU failed (*why*, the type name): its copy dropped, the reads on the CPU for the rest of the session,

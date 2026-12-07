@@ -1417,10 +1417,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "gui":  # <state dir>/log.txt: what went wrong and on what, never what is read
         errorlog.setup(settings)
-    from . import bookname, viewerparts
+    from . import bookname, torchdev, viewerparts
 
     viewerparts.use(settings.state_dir)  # what was learned of the viewers on this computer (`_book_name`)
     bookname.use(settings.state_dir)  # the books whose two fields the reader split unlike the parser
+    torchdev.use(settings)  # intel_gpu: the experimental Intel GPU allowed, or not (nothing is asked of torch here)
     # Nothing but the loopback port of the translation engine TASlation starts, from here on (none until it has one:
     # `netguard.follow_port`).
     netguard.install()

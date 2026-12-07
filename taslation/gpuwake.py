@@ -23,7 +23,8 @@ power may be spent, the work may run all the time the viewer is read, whatever t
 KEEP WARM ("on"): while a viewer is chosen and in front (the window's `front_of`: the viewer or one of TASlation's own
 windows in front, the viewer not minimised; FRONT_GRACE_S more after it left the front), the layout model and the
 translation program both on the GPU (the model loaded there - `LayoutModel._device` "cuda" and the session's plan,
-`ocr.place.on_gpu` -, the translator's `gpu_share` 1.0), and NO work of TASlation's uses the card - no page job
+`ocr.place.on_gpu` -, the translator's `gpu_share` 1.0; never on the experimental Intel GPU, "xpu", `torchdev`: not
+measured there, so nothing is kept warm on it), and NO work of TASlation's uses the card - no page job
 (`job_began` .. `job_ended`, round `Pipeline.process`), no detection (`stop_for_detection` .. `detection_ended`), the
 model's lock free, no request to the translator under way (`ocr.place.requests_under_way`), no step of the work behind
 the reader (`Backlog.doing` as the window gives it, `step_of`: a read, the read ahead, a translation, a warming; with no

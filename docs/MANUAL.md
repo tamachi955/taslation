@@ -953,6 +953,7 @@ ocr_threads = 0              # CPU threads for the OCR model (0 = torch's defaul
                              # other programs keep the CPU busy, half the cores can be faster
 ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the start puts them (the GPU when they fit); "cpu"; "gpu"
 gpu_short = "ask"            # the GPU's memory short at the start: "ask" (a box), or "processor" (what does not fit runs on the processor)
+intel_gpu = "auto"           # EXPERIMENTAL, with PyTorch's build for an Intel GPU only: "auto" reads pages on it; "off" on the processor
 font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
 see_through_indicators = true  # the right pane: the bubble under the pointer, how far the page is, the status line
@@ -1084,6 +1085,10 @@ With "Do not ask again on this computer" ticked, the next starts do so without a
 On a 6 GB card with the default settings (PLaMo, both page models, a screen up to 1440 pixels high), everything goes on the GPU, and at their peak TASlation's parts leave about 1.9 GB of the card (about 1.6 GB with a taller screen): other programs can use that less the 500 MB before the driver begins to move memory. On a 4 GB card the box does not come: the third OCR reader reads on the CPU, the first two read on the GPU a little slower, and everything else goes on the GPU. The larger translation model (Qwen3.5 4B) goes on a 6 GB card with everything else too, but leaves only about 730 MB of it: about 250 MB for other programs.
 
 A computer without an NVIDIA GPU never sees the box. Neither do the `taslation` commands and the developer's tools, which cannot ask: they do as "Start on the processor" does.
+
+Experimental: with PyTorch's build for an Intel GPU, which the installer offers on a computer with an Intel Arc GPU and no NVIDIA GPU (docs/INSTALL.md), the OCR readers, LaMa and the layout model can run on that GPU. The project has not tested this on an Intel GPU.
+As it starts, TASlation computes once on it; when that fails, or the GPU does not say its memory, everything reads on the processor, as without it. The check above counts the GPU's whole memory as PyTorch says it, and what does not fit runs on the processor without the box; the translation model is counted there but never moved.
+A part that fails on that GPU, whatever the error, goes on on the processor for the rest of the session, and the log says why. "System" shows the GPU's name with "experimental" in the rows that run on it. `intel_gpu = "off"` keeps the pages on the processor.
 `ocr_runs_on`'s `"cpu"` and `"gpu"`, and `translator_device`'s, put those parts there whatever the room. With a part put on the GPU that way, the start never asks: it starts as the settings say and shows in "System" by how much it is short.
 
 The memory other programs take is theirs: TASlation does not count it, at the start or later. On Windows a card used past its memory gives no error; it gets slower, because the driver moves memory to and fro and the reading and the translation wait for it (on the 6 GB card a request began 0.2 to 0.5 s later, and with another program computing on a card it had filled, the OCR read more slowly than on the CPU and some requests to the translation model got no answer). "System" still says GPU meanwhile. Close the other program.
