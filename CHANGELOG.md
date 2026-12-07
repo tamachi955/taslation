@@ -3,6 +3,10 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.3.1 - 2026-12-07
+
+- The README shows the introduction video of this version, in both languages. Nothing in the program changed.
+
 ## 2.3.0 - 2026-12-07
 
 - On a computer without a GPU the inpainting model now draws the art behind erased lettering too, if it is installed:
