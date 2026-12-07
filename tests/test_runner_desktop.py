@@ -192,7 +192,7 @@ def test_the_run_passes_the_stand_in_to_the_tidy_and_its_windows_to_the_watch():
 
     source = inspect.getsource(standin_e2e.run_app)
     assert "{pid, *browser.tree}, standin=hwnd)" in source and "tidied = runner_desktop.tidied_windows()" in source
-    assert "tidied=tidied)" in source
+    assert "tidied=tidied" in source  # (handed to the watch; other arguments may follow it)
     assert source.index("runner_desktop.tidy(") < source.index("front_before = ") < source.index("SeeWatch(")
 
 
