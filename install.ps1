@@ -81,6 +81,9 @@ What it downloads, and from where:
     instead when it does not run there; else its CPU build (about 0.13 GB), or
     after your yes its EXPERIMENTAL build for an Intel Arc GPU (about 1.5 GB,
     tried on that GPU the same way);
+  * after your yes, AMD's EXPERIMENTAL build of PyTorch for an AMD GPU, a
+    preview, from AMD's own server (repo.amd.com; about 2.5 GB, an estimate,
+    tried on that GPU the same way), put in over the CPU build;
   * the translation program from llama.cpp's releases on GitHub
     (github.com/ggml-org/llama.cpp): the CUDA build with NVIDIA's CUDA runtime
     on a computer with an NVIDIA GPU, the Vulkan build on one with a GPU of
@@ -130,7 +133,15 @@ EXPERIMENTAL, not tested by the project on an Intel GPU, it needs a current
 Intel graphics driver; Enter is no, and -Yes does not answer it. When it does
 not run on the GPU after its install, the CPU build takes its place. Such a
 build already installed is kept, by update.cmd too, which never asks this
-question. When the final check finds that the
+question. The same goes for an AMD GPU on the installer's short list (Radeon
+RX 9070, 9070 XT and 9060 XT; RX 7600 to 7900; Radeon 880M, 890M, 8050S and
+8060S) with AMD's driver: one question offers AMD's build of PyTorch for it,
+a preview from AMD's own server (repo.amd.com), EXPERIMENTAL, not tested by
+the project on an AMD GPU, needing a current AMD graphics driver; Enter is
+no, -Yes does not answer it, update.cmd never asks it and keeps such a build.
+With an AMD GPU and an Intel Arc GPU both there, only one of the questions
+comes: the Intel one beside an AMD processor's graphics, else the AMD one.
+When the final check finds that the
 translation program could not use the GPU, the run says so: TASlation then
 translates on the processor, and a graphics driver too old for the build is
 the usual cause (NVIDIA's for the CUDA build, the GPU maker's for the Vulkan
@@ -279,6 +290,33 @@ $TorchCudaBuilds = @(
 # wheel 0.78 GB to download; the Intel runtime it brings beside it was not measured, nor its size unpacked (an
 # estimate kept generous for the disk step).
 $TorchXpuBuild = [pscustomobject]@{ Index = 'https://download.pytorch.org/whl/xpu'; DownloadGB = 1.5; UnpackedGB = 3.0 }
+# AMD's build of PyTorch for its GPUs (ROCm: it presents an AMD GPU through torch's CUDA, device "cuda"), from AMD's own
+# server: EXPERIMENTAL, offered only after a person's yes on a computer without an NVIDIA GPU and with an AMD GPU of
+# $AmdRocmFamilies (Get-AmdRocmGpu); it needs a current AMD graphics driver (AMD names 26.2.2 or newer for its Windows
+# release), and the project could not test it on an AMD GPU. Seen on AMD's server on 2026-12-07: one pip index a GPU
+# family, IndexBase + the family + '/' (AMD's "ROCm 7.12.0 preview" page), each with torch 2.11.0+rocm7.13.0 for Python
+# 3.10 to 3.13 (and an older 2.10.0) - AMD's PREVIEW stream: AMD's production release for Windows is torch 2.9.1 for
+# Python 3.12 alone, which the program files' Python 3.13 cannot use. No version is pinned: pip takes the newest the
+# index has for this Python. DownloadGB and UnpackedGB are an ESTIMATE, NOT MEASURED (nothing could be fetched to
+# measure them; AMD's runtime packages come beside torch): measure them on a computer with such a GPU and put the
+# figures here.
+$TorchRocmBuild = [pscustomobject]@{ IndexBase = 'https://repo.amd.com/rocm/whl/'; DownloadGB = 2.5; UnpackedGB = 5.0 }
+# The AMD GPUs AMD's build is offered for: AMD's GPU family (its index's name) by the name Windows gives the display
+# adapter (Win32_VideoController's Name: "AMD Radeon RX 9070 XT", "AMD Radeon(TM) 8060S Graphics"), the first family
+# that matches. Made on 2026-12-07 from AMD's lists of the GPUs each family's index is for, and DELIBERATELY NARROW:
+# only the names those lists give plainly. Not offered: the Radeon RX 6000 series and older, the integrated 700M-class
+# GPUs (780M and the like), the laptop RX 7000 (M and S), Radeon PRO and any other name. It could not be checked
+# against an AMD document that maps Windows' adapter names to the families. Discrete: a card, not the processor's
+# graphics (Select-ExperimentalBuild weighs it against an Intel Arc GPU).
+$AmdRocmFamilies = @(
+    [pscustomobject]@{ Family = 'gfx120X-all'; Discrete = $true  # RX 9000
+                       Pattern = '\bRadeon(\s*\(TM\))?\s+RX\s+(9070(\s+XT)?|9060\s+XT)$' },
+    [pscustomobject]@{ Family = 'gfx110X-all'; Discrete = $true  # RX 7000, desktop
+                       Pattern = '\bRadeon(\s*\(TM\))?\s+RX\s+(7600(\s+XT)?|7650\s+GRE|7700(\s+XT)?|7800\s+XT|7900\s+(GRE|XT|XTX))$' },
+    [pscustomobject]@{ Family = 'gfx1151'; Discrete = $false  # Ryzen AI Max
+                       Pattern = '\bRadeon(\s*\(TM\))?\s+(8050S|8060S)(\s+Graphics)?$' },
+    [pscustomobject]@{ Family = 'gfx1150'; Discrete = $false  # Ryzen AI 300
+                       Pattern = '\bRadeon(\s*\(TM\))?\s+(880M|890M)(\s+Graphics)?$' })
 $TorchCpuDownloadGB = 0.13
 $TorchCpuUnpackedGB = 0.48
 # Run by update.ps1: an update keeps the program files' PyTorch as it is, a CPU build on a computer with an NVIDIA GPU
@@ -1064,8 +1102,10 @@ function Test-EarlierOcrModels([string]$ModelsDir) {
     return $true
 }
 
-# 'none', 'cpu', 'cuda' or 'xpu' (with the version) for the torch in the virtual environment: 'xpu' for PyTorch's
-# build for Intel GPUs, whose version says "+xpu" (as TASlation itself tells it: taslation/torchdev.py xpu_build).
+# 'none', 'cpu', 'cuda', 'xpu' or 'rocm' (with the version) for the torch in the virtual environment: 'xpu' for
+# PyTorch's build for Intel GPUs, whose version says "+xpu", 'rocm' for AMD's build for its GPUs, whose version says
+# "+rocm" whatever its torch.version.cuda says (as TASlation itself tells them: taslation/torchdev.py xpu_build,
+# rocm_build).
 function Get-TorchBuild {
     if (-not (Test-Path -LiteralPath $VenvPy)) { return [pscustomobject]@{ Kind = 'none'; Version = '' } }
     $r = Invoke-Captured $VenvPy @('-c', "import torch; print(torch.__version__); print(torch.version.cuda or '')")
@@ -1074,7 +1114,8 @@ function Get-TorchBuild {
     if ($r.Out.Count -ge 2) { $cuda = $r.Out[1].Trim() }
     $version = $r.Out[0].Trim()
     $kind = 'cpu'
-    if ($cuda) { $kind = 'cuda' }
+    if ($version -like '*+rocm*') { $kind = 'rocm' }
+    elseif ($cuda) { $kind = 'cuda' }
     elseif ($version -like '*+xpu*') { $kind = 'xpu' }
     return [pscustomobject]@{ Kind = $kind; Version = $version }
 }
@@ -1188,6 +1229,41 @@ function Get-IntelArcGpu([object[]]$Adapters) {
     return $null
 }
 
+# The AMD GPU among *Adapters* (Get-DisplayAdapters) that AMD's build of PyTorch is offered for, an EXPERIMENTAL choice:
+# one on the PCI bus of AMD's vendor (1002) whose name is in $AmdRocmFamilies, with AMD's own driver and working, as
+# Get-VulkanGpu has them (nothing is fetched for it). Name, Vendor, Family, Discrete and Index (the address of the
+# family's index on AMD's server, for Get-TorchPlan) of the first by $AmdRocmFamilies' order (a card before the
+# processor's graphics); $null when there is none.
+function Get-AmdRocmGpu([object[]]$Adapters) {
+    $names = @(foreach ($a in @($Adapters)) {
+        if ($null -eq $a -or "$($a.DeviceId)" -notlike 'PCI\VEN_1002*') { continue }
+        $maker = "$($a.Maker)".Trim()
+        $name = "$($a.Name)".Trim()
+        if ($maker -eq '(Standard display types)' -or $maker -like 'Microsoft*' -or $name -like 'Microsoft Basic *') { continue }
+        if ($null -ne $a.Problem -and "$($a.Problem)" -ne '' -and [int]$a.Problem -ne 0) { continue }
+        $name
+    })
+    foreach ($f in $AmdRocmFamilies) {
+        foreach ($name in $names) {
+            if ($name -notmatch $f.Pattern) { continue }
+            return [pscustomobject]@{ Name = $name; Vendor = '1002'; Family = $f.Family; Discrete = $f.Discrete
+                                      Index = $TorchRocmBuild.IndexBase + $f.Family + '/' }
+        }
+    }
+    return $null
+}
+
+# Which EXPERIMENTAL build the one question offers, of an AMD GPU of $AmdRocmFamilies (*Amd*, Get-AmdRocmGpu) and an
+# Intel Arc GPU (*Arc*, Get-IntelArcGpu): 'rocm', 'xpu' or '' (neither). With both, one question at most, for the
+# card where that can be told: the Intel GPU beside an AMD processor's graphics (a computer has one maker's processor,
+# so that Arc is a card), else the AMD GPU (a Radeon card, or neither known for a card).
+function Select-ExperimentalBuild($Amd, $Arc) {
+    if ($Amd -and $Arc -and -not $Amd.Discrete) { return 'xpu' }
+    if ($Amd) { return 'rocm' }
+    if ($Arc) { return 'xpu' }
+    return ''
+}
+
 # The build of the translation program for this computer: Variant 'cuda' with an NVIDIA GPU (*NvidiaGpu*,
 # Get-NvidiaGpu; also beside a GPU of another maker), 'vulkan' with a GPU of another maker (*VulkanGpu*, Get-VulkanGpu),
 # else 'cpu'; Maker, whose graphics driver the final check names when the build could not use the GPU ('' for 'cpu'),
@@ -1227,25 +1303,34 @@ function Get-CudaBuild($Gpu) {
 }
 
 # What the program files' PyTorch is to be, from what is there (Get-TorchBuild's *Torch*) and the GPU (*Gpu*): Build
-# 'cuda', 'xpu' or 'cpu'; Action 'keep' (what is there stays), 'install' (nothing there) or 'replace' (the CPU build
-# there makes way for the GPU build); Cuda, the GPU build for this GPU (Get-CudaBuild; $null when none runs on it); Xpu,
-# the build for an Intel GPU ($TorchXpuBuild) where that is the one; UsesGpu, whether TASlation will run on this GPU,
-# which makes yes the default of the page models' question; Note, what the person is told besides: 'driver', 'gpu' (why
-# the CPU build) or 'update' (a CPU build an update keeps). A CUDA build there is kept, and so is a build for an Intel
-# GPU; a CPU build is replaced where a GPU build runs, unless *FromUpdate*. *Intel*: a person's yes to the build for an
-# Intel GPU (the question in step 1, asked only without an NVIDIA GPU and without either GPU build there), which
-# replaces the CPU build or comes in its place.
-function Get-TorchPlan($Torch, $Gpu, [bool]$FromUpdate, [bool]$Intel = $false) {
+# 'cuda', 'xpu', 'rocm' or 'cpu'; Action 'keep' (what is there stays), 'install' (nothing there) or 'replace' (the CPU
+# build there makes way for the GPU build); Cuda, the GPU build for this GPU (Get-CudaBuild; $null when none runs on
+# it); Xpu, the build for an Intel GPU ($TorchXpuBuild) where that is the one; Rocm, AMD's build for an AMD GPU where
+# that is the one (Family, Index, DownloadGB, UnpackedGB; $TorchRocmBuild for one kept); UsesGpu, whether TASlation
+# will run on this GPU, which makes yes the default of the page models' question; Note, what the person is told
+# besides: 'driver', 'gpu' (why the CPU build) or 'update' (a CPU build an update keeps). A CUDA build there is kept,
+# and so are the builds for an Intel GPU and for an AMD GPU; a CPU build is replaced where a GPU build runs, unless
+# *FromUpdate*. *Intel*: a person's yes to the build for an Intel GPU; *Amd*: the AMD GPU (Get-AmdRocmGpu) after a
+# person's yes to AMD's build for it (the one question in step 1, asked only without an NVIDIA GPU and without any GPU
+# build there), which replaces the CPU build or comes in its place.
+function Get-TorchPlan($Torch, $Gpu, [bool]$FromUpdate, [bool]$Intel = $false, $Amd = $null) {
     $cuda = Get-CudaBuild $Gpu
     $usable = $null -ne $cuda.Build
     $note = ''
     if ($cuda.Why -eq 'driver' -or $cuda.Why -eq 'gpu') { $note = $cuda.Why }
     $plan = [pscustomobject]@{ Build = 'cpu'; Action = 'install'; Cuda = $cuda.Build; Need = $cuda.Need; UsesGpu = $false; Note = $note
-                               Xpu = $null }
-    if ($Torch.Kind -eq 'xpu') {
+                               Xpu = $null; Rocm = $null }
+    if ($Torch.Kind -eq 'rocm') {
+        $plan.Build = 'rocm'; $plan.Action = 'keep'; $plan.Rocm = $TorchRocmBuild; $plan.UsesGpu = $true; $plan.Note = ''
+    } elseif ($Torch.Kind -eq 'xpu') {
         $plan.Build = 'xpu'; $plan.Action = 'keep'; $plan.Xpu = $TorchXpuBuild; $plan.UsesGpu = $true; $plan.Note = ''
     } elseif ($Torch.Kind -eq 'cuda') {
         $plan.Build = 'cuda'; $plan.Action = 'keep'; $plan.UsesGpu = $usable; $plan.Note = ''
+    } elseif ($Amd -and $null -eq $Gpu -and -not $FromUpdate) {
+        $plan.Build = 'rocm'; $plan.UsesGpu = $true
+        $plan.Rocm = [pscustomobject]@{ Family = $Amd.Family; Index = $Amd.Index; DownloadGB = $TorchRocmBuild.DownloadGB
+                                        UnpackedGB = $TorchRocmBuild.UnpackedGB }
+        if ($Torch.Kind -eq 'cpu') { $plan.Action = 'replace' }
     } elseif ($Intel -and $null -eq $Gpu -and -not $FromUpdate) {
         $plan.Build = 'xpu'; $plan.Xpu = $TorchXpuBuild; $plan.UsesGpu = $true
         if ($Torch.Kind -eq 'cpu') { $plan.Action = 'replace' }
@@ -1260,9 +1345,10 @@ function Get-TorchPlan($Torch, $Gpu, [bool]$FromUpdate, [bool]$Intel = $false) {
 }
 
 # What the person reads of *Plan* among the questions, before anything is downloaded: the GPU build and its download
-# (the NVIDIA GPU's; the build for an Intel GPU has its own lines with its question, Request-IntelBuild).
+# (the NVIDIA GPU's; the builds for an Intel GPU and an AMD GPU have their own lines with their question,
+# Request-IntelBuild, Request-AmdBuild).
 function Show-TorchPlan($Plan, $Gpu) {
-    if ($Plan.Build -eq 'xpu') { return }
+    if ($Plan.Build -eq 'xpu' -or $Plan.Build -eq 'rocm') { return }
     if ($Plan.Action -eq 'install' -and $Plan.Build -eq 'cuda') {
         Write-Info ((T 'This computer has an NVIDIA GPU, so the program files come in their GPU build: about {0:N1} GB more to download.') -f ($Plan.Cuda.DownloadGB - $TorchCpuDownloadGB))
     } elseif ($Plan.Action -eq 'replace') {
@@ -1294,6 +1380,23 @@ function Request-IntelBuild($Torch, $Gpu, [object[]]$Adapters, [bool]$FromUpdate
     return (Confirm-Choice (T 'Try the experimental build for the Intel GPU?') -PersonOnly)
 }
 
+# The one question on AMD's build of PyTorch for an AMD GPU, as Request-IntelBuild asks its own: only by install.cmd
+# (never in the run after update.cmd, *FromUpdate*), on a computer without an NVIDIA GPU (*Gpu*) with an AMD GPU of
+# $AmdRocmFamilies (Get-AmdRocmGpu of *Adapters*), when the program files have no GPU build (*Torch*: none there, or
+# the CPU build). EXPERIMENTAL, a preview of AMD's from AMD's own server, and said so; Enter is no, and only a person
+# answers it. The AMD GPU after a yes (Get-TorchPlan's *Amd*), else $null.
+function Request-AmdBuild($Torch, $Gpu, [object[]]$Adapters, [bool]$FromUpdate) {
+    if ($Gpu -or $FromUpdate -or ($Torch.Kind -ne 'none' -and $Torch.Kind -ne 'cpu')) { return $null }
+    $amd = Get-AmdRocmGpu $Adapters
+    if (-not $amd) { return $null }
+    Write-Host ''
+    Write-Info ((T 'This computer has an AMD GPU ({0}). TASlation can try to read pages on it with an EXPERIMENTAL build of the program files, made by AMD.') -f $amd.Name)
+    Write-Info (T 'The project could not test it on an AMD GPU. It comes from AMD''s own server (repo.amd.com) as a preview, and it needs a current AMD graphics driver.')
+    Write-Info ((T 'It is about {0:N1} GB to download instead of {1:N2} GB. When it does not work, TASlation reads pages on the processor, as without it.') -f $TorchRocmBuild.DownloadGB, $TorchCpuDownloadGB)
+    if (Confirm-Choice (T 'Try the experimental build for the AMD GPU?') -PersonOnly) { return $amd }
+    return $null
+}
+
 # Whether the torch in the virtual environment runs on the GPU: torch.cuda.is_available(), and one sum computed there
 # (a GPU the build has no kernels for passes is_available and fails on its first kernel).
 function Test-TorchCuda {
@@ -1310,14 +1413,24 @@ function Test-TorchXpu {
     return ($r.Code -eq 0 -and (@($r.Out | ForEach-Object { "$_".Trim() }) -contains 'xpu ok'))
 }
 
+# The same for AMD's build: its version says "+rocm" (a torch from elsewhere is not it), torch.cuda.is_available() -
+# AMD's build presents its GPU through torch's CUDA, the device "cuda" -, and one sum computed there (TASlation computes
+# one at its start too: taslation/torchdev.py).
+function Test-TorchRocm {
+    $code = "import torch; ok = '+rocm' in torch.__version__ and torch.cuda.is_available() and (torch.ones(2, device='cuda') + 1).sum().item() == 4; print('rocm ok' if ok else 'no rocm')"
+    $r = Invoke-Captured $VenvPy @('-c', $code)
+    return ($r.Code -eq 0 -and (@($r.Out | ForEach-Object { "$_".Trim() }) -contains 'rocm ok'))
+}
+
 # PyTorch into the virtual environment as *Plan* says (Get-TorchPlan; not for 'keep'), pip run quietly with its
 # progress as this script's line (Invoke-Quiet -Progress; else one line that it takes a while, Write-PipWait), each
 # download tried again when it fails (Invoke-Attempts, what pip printed under its line) and the run stopped when it
 # still fails: the network or the disk. The GPU build comes without pip's cache (it would keep a second copy of
 # 2.6 GB) and is then tried on the GPU (Test-TorchCuda); when it installed and does not run there, the CPU build takes
 # its place and one line says so: the GPU step never leaves the install broken. A GPU build that does not download
-# stops the run like any other download (a CPU build there stays as it was). Returns the build installed: 'cuda', 'xpu'
-# or 'cpu'. The EXPERIMENTAL build for an Intel GPU (Build 'xpu') goes its own way: Install-TorchXpu.
+# stops the run like any other download (a CPU build there stays as it was). Returns the build installed: 'cuda', 'xpu',
+# 'rocm' or 'cpu'. The EXPERIMENTAL builds for an Intel GPU (Build 'xpu') and an AMD GPU (Build 'rocm') go their own
+# way: Install-TorchXpu, Install-TorchRocm.
 function Install-Torch($Plan) {
     if ($Plan.Build -eq 'cpu') {
         Write-PipWait
@@ -1330,6 +1443,7 @@ function Install-Torch($Plan) {
         return 'cpu'
     }
     if ($Plan.Build -eq 'xpu') { return (Install-TorchXpu $Plan) }
+    if ($Plan.Build -eq 'rocm') { return (Install-TorchRocm $Plan) }
     Write-Info ((T 'Downloading the GPU build of the program files (about {0:N1} GB).') -f $Plan.Cuda.DownloadGB)
     Write-PipWait
     $cudaArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir')
@@ -1349,9 +1463,9 @@ function Install-Torch($Plan) {
     return (Restore-TorchCpu)
 }
 
-# The CPU build in place of a GPU build that did not work here (Install-Torch, Install-TorchXpu), said as a warning: a
-# CPU build still there stays; a torch pip still sees (the GPU build that does not run here, or one that does not
-# import) is replaced, torch alone; with none there, pip brings what torch needs as always. Returns 'cpu'.
+# The CPU build in place of a GPU build that did not work here (Install-Torch, Install-TorchXpu, Install-TorchRocm),
+# said as a warning: a CPU build still there stays; a torch pip still sees (the GPU build that does not run here, or one
+# that does not import) is replaced, torch alone; with none there, pip brings what torch needs as always. Returns 'cpu'.
 function Restore-TorchCpu {
     Write-Warn (T 'The GPU build did not work on this computer, so the program files come in their CPU build instead.')
     $there = (Get-TorchBuild).Kind
@@ -1360,7 +1474,7 @@ function Restore-TorchCpu {
     $cpuArgs = @('-m', 'pip', 'install', '--disable-pip-version-check')
     # A torch pip still sees (the GPU build that does not run here, or one that does not import) counts as torch
     # already there unless reinstalled: torch alone again. With none there, pip brings what torch needs as always.
-    if ($there -eq 'cuda' -or $there -eq 'xpu' -or $listed) { $cpuArgs += @('--force-reinstall', '--no-deps') }
+    if ($there -eq 'cuda' -or $there -eq 'xpu' -or $there -eq 'rocm' -or $listed) { $cpuArgs += @('--force-reinstall', '--no-deps') }
     Invoke-Attempts {
         $pipCode = Invoke-Quiet $VenvPy ($cpuArgs + @('torch', '--index-url', $TorchCpuIndex)) -Progress
         if ($pipCode -eq 0) { return $null }
@@ -1382,27 +1496,56 @@ function Install-TorchXpu($Plan) {
     $runs = @(, @())
     # (a CPU build of the same version or a newer one counts as torch already there unless reinstalled)
     if ($Plan.Action -eq 'replace') { $runs = @(@('--force-reinstall', '--no-deps'), @()) }
-    $script:TorchXpuFailed = 0
-    foreach ($extra in $runs) {
+    $failed = (T 'the Intel GPU build of the program files did not download (exit code {0})')
+    if ((Install-TorchRuns $build.Index $runs $failed) -and (Test-TorchXpu)) { return 'xpu' }
+    if (-not $script:TorchRunsFailed) { Write-Detail (T 'the Intel GPU build: no XPU after its install') }
+    return (Restore-TorchCpu)
+}
+
+# The EXPERIMENTAL build for an AMD GPU (*Plan*'s Rocm: its family's index on AMD's server) as Install-TorchXpu puts in
+# the Intel GPU's, and then tried on the GPU (Test-TorchRocm). pip is given AMD's index alone, never PyPI beside it
+# (with --extra-index-url a package of the same name on PyPI, torch too, could come in place of AMD's), so what torch
+# needs that is not AMD's comes with the CPU build first where no torch is there yet (from download.pytorch.org, as
+# always); then torch alone from AMD's index over it, and a second run that adds AMD's runtime packages torch requires
+# from the same index (torch is there then, and pip keeps it). Any failure, a download that still fails after its
+# attempts too, gives the CPU build back (Restore-TorchCpu): a person's yes to an experiment never stops the
+# installation. Returns 'rocm' or 'cpu'.
+function Install-TorchRocm($Plan) {
+    $build = $Plan.Rocm
+    if ($Plan.Action -eq 'install') { $null = Install-Torch ([pscustomobject]@{ Build = 'cpu' }) }
+    Write-Info ((T 'Downloading the experimental build of the program files for the AMD GPU (about {0:N1} GB).') -f $build.DownloadGB)
+    Write-PipWait
+    $runs = @(@('--force-reinstall', '--no-deps'), @())
+    $failed = (T 'the AMD GPU build of the program files did not download (exit code {0})')
+    if ((Install-TorchRuns $build.Index $runs $failed) -and (Test-TorchRocm)) { return 'rocm' }
+    if (-not $script:TorchRunsFailed) { Write-Detail (T 'the AMD GPU build: no GPU after its install') }
+    return (Restore-TorchCpu)
+}
+
+# The pip runs of an EXPERIMENTAL build (Install-TorchXpu, Install-TorchRocm): each of *Runs* (its words before
+# 'torch') puts torch in from *Index* alone, without pip's cache, a download that fails tried again (Invoke-Attempts);
+# one that still fails after its last attempt is said (*Failed*, with pip's exit code: $script:TorchRunsFailed) with
+# what pip printed, and ends the runs without stopping the installation. Whether every run worked.
+function Install-TorchRuns([string]$Index, [object[]]$Runs, [string]$Failed) {
+    $script:TorchRunsFailed = 0
+    foreach ($extra in $Runs) {
         Invoke-Attempts {
             param($attemptNo)
             if ($attemptNo -gt 1) { $null = Clear-HalfInstalledTorch }
-            $xpuArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir') + $extra
-            $pipCode = Invoke-Quiet $VenvPy ($xpuArgs + @('torch', '--index-url', $build.Index)) -Progress
+            $pipArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir') + $extra
+            $pipCode = Invoke-Quiet $VenvPy ($pipArgs + @('torch', '--index-url', $Index)) -Progress
             if ($pipCode -eq 0) { return $null }
-            $failure = New-Failure ((T 'the Intel GPU build of the program files did not download (exit code {0})') -f $pipCode) -Quiet $script:Quiet
+            $failure = New-Failure ($Failed -f $pipCode) -Quiet $script:Quiet
             if ($attemptNo -lt $Attempts) { return $failure }
             # the last attempt: the CPU build instead of a stop, with what pip printed
-            $script:TorchXpuFailed = $pipCode
+            $script:TorchRunsFailed = $pipCode
             Write-Info $failure.What
             Write-QuietOut $failure.Quiet
             return $null
         }
-        if ($script:TorchXpuFailed) { break }
+        if ($script:TorchRunsFailed) { return $false }
     }
-    if (-not $script:TorchXpuFailed -and (Test-TorchXpu)) { return 'xpu' }
-    if (-not $script:TorchXpuFailed) { Write-Detail (T 'the Intel GPU build: no XPU after its install') }
-    return (Restore-TorchCpu)
+    return $true
 }
 
 # Whether pip still sees a torch in the virtual environment after the GPU build failed, with what is left of a GPU
@@ -2167,10 +2310,15 @@ $adapters = @()
 if (-not $gpu) { $adapters = @(Get-DisplayAdapters); $vulkanGpu = Get-VulkanGpu $adapters }
 $engineChoice = Select-EngineVariant $gpu $vulkanGpu
 Show-EngineChoice $engineChoice
-# Without an NVIDIA GPU, an Intel Arc GPU among them: the one question on the EXPERIMENTAL build of PyTorch for it
-# (Request-IntelBuild; a no, or no question, leaves everything as it was)
-$intelBuild = Request-IntelBuild $torch $gpu $adapters $FromUpdate
-if ($intelBuild) { $torchPlan = Get-TorchPlan $torch $gpu $FromUpdate $intelBuild }
+# Without an NVIDIA GPU, an Intel Arc GPU or an AMD GPU of $AmdRocmFamilies among them: the one question on an
+# EXPERIMENTAL build of PyTorch for it (Request-IntelBuild, Request-AmdBuild; with both, one of them:
+# Select-ExperimentalBuild); a no, or no question, leaves everything as it was
+$intelBuild = $false
+$amdBuild = $null
+$experimentalBuild = Select-ExperimentalBuild (Get-AmdRocmGpu $adapters) (Get-IntelArcGpu $adapters)
+if ($experimentalBuild -eq 'rocm') { $amdBuild = Request-AmdBuild $torch $gpu $adapters $FromUpdate }
+elseif ($experimentalBuild -eq 'xpu') { $intelBuild = Request-IntelBuild $torch $gpu $adapters $FromUpdate }
+if ($intelBuild -or $amdBuild) { $torchPlan = Get-TorchPlan $torch $gpu $FromUpdate $intelBuild $amdBuild }
 
 # The layout and inpainting models are a person's choice too, and a no leaves TASlation as it was before them. Where
 # TASlation will run on this GPU it uses both by default (art_erase and detect_model "auto"), so Enter means yes there;
@@ -2382,13 +2530,16 @@ $venvWhat = (T 'Program files')
 if ($venvWhat -ceq 'Program files') { $venvWhat = 'program files' }
 $modelsWhat = (T 'Reading model and fonts')
 if ($modelsWhat -ceq 'Reading model and fonts') { $modelsWhat = 'reading model and fonts' }
-$gpuDownload = ($torchPlan.Build -eq 'cuda' -or $torchPlan.Build -eq 'xpu') -and ($torchPlan.Action -ne 'keep')
+$gpuDownload = ($torchPlan.Build -eq 'cuda' -or $torchPlan.Build -eq 'xpu' -or $torchPlan.Build -eq 'rocm') -and
+               ($torchPlan.Action -ne 'keep')
 $gpuBuild = $torchPlan.Cuda
 if ($torchPlan.Build -eq 'xpu') { $gpuBuild = $torchPlan.Xpu }
+elseif ($torchPlan.Build -eq 'rocm') { $gpuBuild = $torchPlan.Rocm }
 if ($gpuDownload) {
     $venvGB = [math]::Round($SizeVenvCpu - $TorchCpuUnpackedGB + $gpuBuild.UnpackedGB, 1)
     $venvWhat = (T 'program files, GPU build')
     if ($torchPlan.Build -eq 'xpu') { $venvWhat = (T 'program files, Intel GPU build (experimental)') }
+    elseif ($torchPlan.Build -eq 'rocm') { $venvWhat = (T 'program files, AMD GPU build (experimental)') }
 }
 # the translation program unpacked (engine-pin.json's disk_bytes for the build; its downloads come beside it below:
 # the room needed while it is installed is both, an engine there being moved aside, or into .previous\engine for
@@ -2503,12 +2654,14 @@ if ($venvInfo) {
 } else {
     New-Venv
 }
-$torchPlan = Get-TorchPlan $torch $gpu $FromUpdate $intelBuild  # (again: Repair-Pip may have made the folder anew)
+$torchPlan = Get-TorchPlan $torch $gpu $FromUpdate $intelBuild $amdBuild  # (again: Repair-Pip may have made the folder anew)
 if ($torchPlan.Action -eq 'keep') {
     if ($torch.Kind -eq 'cuda') {
         Write-Detail ((T 'CUDA build already installed (torch {0}); kept (it also runs on the CPU)') -f $torch.Version)
     } elseif ($torch.Kind -eq 'xpu') {
         Write-Detail ((T 'Intel GPU build (experimental) already installed (torch {0}); kept (it also runs on the CPU)') -f $torch.Version)
+    } elseif ($torch.Kind -eq 'rocm') {
+        Write-Detail ((T 'AMD GPU build (experimental) already installed (torch {0}); kept (it also runs on the CPU)') -f $torch.Version)
     } else {
         Write-Detail ((T 'CPU build already installed (torch {0}); kept') -f $torch.Version)
     }
@@ -2529,6 +2682,7 @@ if ($torchPlan.Action -eq 'keep') {
     $torch = Get-TorchBuild
     if ($built -eq 'cuda') { Write-Ok (T 'program files ready, GPU build') }
     elseif ($built -eq 'xpu') { Write-Ok (T 'program files ready, Intel GPU build (experimental)') }
+    elseif ($built -eq 'rocm') { Write-Ok (T 'program files ready, AMD GPU build (experimental)') }
     else { Write-Ok (T 'program files ready') }
 }
 

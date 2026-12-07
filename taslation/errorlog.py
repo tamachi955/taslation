@@ -307,8 +307,8 @@ def program_commit(repo: Path | str | None = None) -> str:
 
 def gpu_line() -> str:
     """The GPU torch computes on and its memory free and in all (MiB), when torch has started CUDA (nothing is loaded
-    or started for it); the experimental Intel GPU and its memory in all while the page's models may run there
-    (`torchdev.log_lines`); "" otherwise."""
+    or started for it); an experimental GPU, the Intel GPU or the AMD GPU, and its memory in all while the page's
+    models may run there (`torchdev.log_lines`); "" otherwise."""
     from . import torchdev
 
     torch = sys.modules.get("torch")
@@ -328,8 +328,8 @@ def gpu_line() -> str:
 
 def torch_line() -> str:
     """torch and its GPU, when torch is loaded (nothing is loaded or started for it: CUDA is asked for its device
-    only once torch has started it; the experimental Intel GPU while the page's models may run there,
-    `torchdev.log_lines`)."""
+    only once torch has started it; an experimental GPU, the Intel GPU or the AMD GPU with its ROCm version, while
+    the page's models may run there, `torchdev.log_lines`)."""
     from . import torchdev
 
     torch = sys.modules.get("torch")

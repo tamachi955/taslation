@@ -8,6 +8,9 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 # or, with an NVIDIA GPU, the build install.cmd takes there: whl/cu126 (driver 528.33+), whl/cu130 for Blackwell (580+)
 # or, EXPERIMENTAL, with an Intel Arc GPU and no NVIDIA GPU: whl/xpu (a current Intel graphics driver; see below)
+# or, EXPERIMENTAL, with an AMD GPU of install.ps1's $AmdRocmFamilies and no NVIDIA GPU: AMD's own index,
+# https://repo.amd.com/rocm/whl/<family>/, over the CPU build (torch alone with --force-reinstall --no-deps, then
+# again without them for AMD's runtime packages; see below)
 pip install -e .[dev,backup]
 python setup_models.py --font --fonts   # asks you to agree to the OCR model's licence (non-commercial, CC BY-NC-SA 4.0)
 python setup_models.py --engine cpu     # the translation program, llama.cpp's server (cuda: its NVIDIA GPU build)
@@ -1774,9 +1777,10 @@ torch (`tests/test_install_scripts.py`, the tests with "intel" in their names).
 `taslation/torchdev.py` is the one place that says which accelerator the page's torch models use (the OCR readers,
 the layout model, LaMa; the translation program chooses its own, its Vulkan build): CUDA as always, the Intel GPU
 (`torchdev.xpu`: the setting `intel_gpu` not "off", torch's version with "+xpu", `torch.xpu.is_available()`, no CUDA,
-a name and a memory from `get_device_properties(0)`, one sum computed there), or none. On a CUDA or CPU build it only
-reads torch's version from its package's files, and torch is not imported for it. The tests stand it down
-(`tests/conftest.py`, `no_intel_gpu_unless_asked`); `tests/test_torchdev.py` asks for it with a stand-in.
+a name and a memory from `get_device_properties(0)`, one sum computed there), the AMD GPU (below) or none. On a CUDA
+or CPU build it only reads torch's version from its package's files, and torch is not imported for it. The tests
+stand both experimental GPUs down (`tests/conftest.py`, `no_experimental_gpu_unless_asked`); `tests/test_torchdev.py`
+asks for them with stand-ins.
 
 On the Intel GPU the start's judgement (`ocr.place`) reads the GPU's memory in all from torch (`torchdev.total_mib`)
 in place of NVML, never asks (what does not fit goes to the processor, the translation model counted but fixed), and
@@ -1799,6 +1803,82 @@ Not known, as nothing has run there: whether every operation of the readers (man
 raises, and that part goes to the processor); how much the Intel runtime the build brings takes to download and on
 disk; what an integrated GPU's `total_memory` says (it shares the computer's RAM); the times. Measure before any
 figure is written down.
+
+## The experimental AMD GPU
+
+AMD's build of PyTorch for its GPUs (ROCm) is an EXPERIMENTAL choice made the same way as the Intel GPU's: install.cmd
+offers it only on a computer without an NVIDIA GPU whose display adapters include, with AMD's driver and working, an
+AMD GPU whose name is in install.ps1's `$AmdRocmFamilies` (`Get-AmdRocmGpu`), default no, only a person answers it
+(`Request-AmdBuild`), never in an update's run; with an Intel Arc GPU there too, one question at most
+(`Select-ExperimentalBuild`: the Intel one beside an AMD processor's graphics, else the AMD one). It comes from AMD's
+own server, one pip index a GPU family (`https://repo.amd.com/rocm/whl/<family>/`, AMD's "ROCm 7.12.0 preview"
+page), as AMD's preview stream: on 2026-12-07 the indexes had torch 2.11.0+rocm7.13.0 for Python 3.10 to 3.13 (and an
+older 2.10.0); AMD's production Windows release, torch 2.9.1 for Python 3.12 alone, cannot serve the program files'
+Python 3.13 (transformers needs torch 2.6 or newer anyway). No version is pinned. AMD names graphics driver 26.2.2 or
+newer for its Windows release. pip is given AMD's index alone, never PyPI beside it: with `--extra-index-url` a
+package of the same name on PyPI, torch too, could come in place of AMD's. So where no torch is there the CPU build
+comes first (it brings torch's generic requirements), then torch alone from AMD's index (`--force-reinstall
+--no-deps`), then a second run without them that adds AMD's runtime packages from the same index (`Install-TorchRocm`,
+`Install-TorchRuns`); "+rocm" in the version, `torch.cuda.is_available()` and one sum on "cuda" (`Test-TorchRocm`)
+must hold, or the CPU build comes back (`Restore-TorchCpu`) and the installation goes on. The project has no AMD GPU,
+and neither have GitHub's runners: nothing of it has run on one. The installer's side is tested with a stand-in pip
+and torch (the tests with "amd" in their names in `tests/test_install_scripts.py`), the program's with a stand-in ROCm
+build (`tests/test_torchdev.py`).
+
+`$AmdRocmFamilies`, made on 2026-12-07 from AMD's lists of the GPUs each family's index is for, and deliberately
+narrow (Windows' adapter name, matched as a whole, to the family):
+
+| Family (index) | Offered for | Kind |
+|---|---|---|
+| gfx120X-all | Radeon RX 9070, RX 9070 XT, RX 9060 XT | card |
+| gfx110X-all | Radeon RX 7600, 7600 XT, 7650 GRE, 7700, 7700 XT, 7800 XT, 7900 GRE, 7900 XT, 7900 XTX | card |
+| gfx1151 | Radeon 8050S, 8060S (Ryzen AI Max) | the processor's graphics |
+| gfx1150 | Radeon 880M, 890M (Ryzen AI 300) | the processor's graphics |
+
+Not offered: the RX 6000 series and older, the 700M-class integrated GPUs (780M and the like; AMD lists them under
+gfx110X-all), the 860M and 840M, the laptop RX 7000 (M and S), the RX 9070 GRE and RX 9060, Radeon PRO and Radeon AI
+PRO cards, and any name not in the table. The table could not be checked against an AMD document that maps the names
+Windows gives the adapters to the families: a name Windows spells otherwise is not offered (a no, as without it).
+
+In the program (`taslation/torchdev.py`, `torchdev.amd`): the setting `amd_gpu` not "off", torch's version with
+"+rocm" (`rocm_build`, read once a process from its package's files), `torch.cuda.is_available()`, a name, its
+`gcnArchName` and a memory from `torch.cuda.get_device_properties(0)`, one sum computed on "cuda". How AMD's build for
+Windows presents itself was read from torch's own source in the venv (`torch.version.hip` and `.rocm`, the ROCm
+branches of `torch/cuda`, `_rocm_init` in `torch/__init__.py` for ROCm's runtime wheels), not seen on such a build: a
+ROCm build answers through `torch.cuda` with the device "cuda" and `torch.version.cuda` None. The code does not lean
+on more than that: a build that presents itself otherwise finds no GPU there or fails the sum, and the processor
+reads, as without it. Because such a build's `torch.cuda.is_available()` would say yes whatever the setting or the sum
+said, every "may torch's CUDA be used" goes through `torchdev.cuda` (`devices.cuda_available`, `layout._planned`,
+`ArtEraser._device`), which with AMD's build is `amd()`'s answer. On the AMD GPU: the start's judgement reads
+`total_memory` as the capacity (NVML knows no AMD card) and never asks; any exception of a model on "cuda" takes that
+part to the processor (`torchdev.on_experimental`); no CUDA graphs (`ocr.graphs.wanted`), no keep-warm or wake
+(`gpuwake`: "processor"), the processor's page budget (`budget.gpu_up`); the models in fp32 as everywhere; the name of
+the translation program's GPU is NVML's alone (`devices.gpu_name`); the translation program keeps its Vulkan build.
+Nothing of it changes anything with an NVIDIA GPU and torch's CUDA build: there `rocm_build` is False and every
+answer is `torch.cuda.is_available()` as before.
+
+What a person with such an AMD GPU should look at first, in `log.txt` (the state folder) after one page:
+`the AMD GPU (experimental): <name> (<gfx...>), <N> MiB in all, torch <version> (ROCm <version>); the page's models
+may run there` and `the GPU at the judgement: ...` say it is in use; `the AMD GPU (experimental) <name> could not be
+used (<error>): the processor this session`, `the AMD GPU (experimental): AMD's ROCm build of torch finds none through
+torch.cuda; the processor` or `the AMD GPU (experimental) is not used: amd_gpu is "off"` say it is not, and why;
+`the <part> failed on the AMD GPU (experimental) (<error>)` names a part that went to the processor (`OCR reader
+charspot`, `layout`, `lama`). The error log's lines say `<name> (AMD GPU, experimental); <N> MiB in all` and
+`torch <version>, ROCm <version> (experimental): <name>`. Tools > "System..." shows the AMD GPU as "GPU (<name>,
+experimental)". The installer's log lines: `the AMD GPU build: no GPU after its install` (installed, the check
+failed) and `the AMD GPU build of the program files did not download (exit code N)` (a download that failed three
+times), each followed by the warning that the CPU build came instead. `amd_gpu = "off"` in `taslation.toml` puts
+everything back on the processor without a reinstall, for a comparison of the same pages.
+
+Not known, as nothing has run there: whether AMD's Windows build presents itself as torch's source says; whether the
+name table matches what Windows calls each GPU; the download and the size on disk (`$TorchRocmBuild`'s DownloadGB 2.5
+and UnpackedGB 5.0 are an ESTIMATE in that one place, used by the question's text and the disk step: measure them on
+such a computer and put the figures there); whether AMD's index serves every requirement of its torch that the CPU
+build has not brought (a missing one fails the second run, and the CPU build comes back); whether every operation of
+the readers, the layout model (RT-DETR's deformable attention, `grid_sample`) and LaMa (its FFT) has a kernel there
+(one that has not raises, and that part goes to the processor); what `total_memory` says on a Ryzen AI processor,
+whose GPU shares the computer's RAM; the times. After a fall back to the CPU build, AMD's runtime packages stay in
+the program folder (as the Intel runtime does). Measure before any figure is written down.
 
 ## The GPU computer's checks on GitHub's runners
 

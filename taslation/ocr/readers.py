@@ -199,7 +199,8 @@ class Readers:
             self._placed_for = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
             if self.placement.why != place.FAILED:
                 decided = self._decided(place.readers_placement, settings)
-                device = torchdev.gpu_device() if decided.device == "gpu" else "cpu"  # ("cuda", or the Intel GPU's)
+                device = torchdev.gpu_device() if decided.device == "gpu" else "cpu"  # ("cuda" - the AMD GPU's too)
+                # (or the Intel GPU's "xpu")
                 if all(engine.to(device) for engine in self._movable()):  # (one that failed: `_gpu_failed` said why)
                     before, self.placement = self.placement, decided
                     if (before.device, before.why) != (decided.device, decided.why):

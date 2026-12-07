@@ -563,14 +563,16 @@ def no_real_gpu_measured_for_the_ocr(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_intel_gpu_unless_asked(monkeypatch):
-    """No test uses an Intel GPU of this machine's torch (`torchdev`: the experimental XPU build): each starts with no
-    answer kept and the installed torch counted as another build (`torchdev.xpu_build`), so that CUDA's and the
-    processor's answers are what they always were; tests/test_torchdev.py stands in for an Intel GPU itself."""
+def no_experimental_gpu_unless_asked(monkeypatch):
+    """No test uses an experimental GPU of this machine's torch (`torchdev`: the Intel GPU of the XPU build, the AMD
+    GPU of AMD's ROCm build): each starts with no answer kept and the installed torch counted as neither build
+    (`torchdev.xpu_build`, `torchdev.rocm_build`), so that CUDA's and the processor's answers are what they always
+    were; tests/test_torchdev.py stands in for those GPUs itself."""
     from taslation import torchdev
 
     torchdev.forget()
     monkeypatch.setattr(torchdev, "xpu_build", lambda: False)
+    monkeypatch.setattr(torchdev, "rocm_build", lambda: False)
     yield
     torchdev.forget()
 

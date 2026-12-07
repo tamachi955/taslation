@@ -58,10 +58,14 @@ class PageBudget:
 
 
 def gpu_up() -> bool:
-    """Whether torch has CUDA up in this process (never started for it): the GPU's budget then."""
+    """Whether torch has CUDA up in this process (never started for it): the GPU's budget then. Not on an experimental
+    GPU (`torchdev.in_use`): the AMD GPU's ROCm build has torch's CUDA up too, but neither it nor the Intel GPU was
+    measured against these figures, so a page there has the processor's budget."""
     torch = sys.modules.get("torch")
     try:
-        return torch is not None and bool(torch.cuda.is_initialized())
+        from . import torchdev
+
+        return torch is not None and bool(torch.cuda.is_initialized()) and not torchdev.in_use()
     except Exception:  # noqa: BLE001 - no answer: the processor's budget
         return False
 

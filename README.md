@@ -75,7 +75,7 @@ Double-click `uninstall.cmd`, and delete the folder when it has finished.
 
 The translation program TASlation starts answers only to TASlation, on this computer, and is stopped when TASlation closes.
 
-With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver; reading the page (the OCR and the erasing) runs on the processor. The project has not measured this on such hardware. With "Translate on" in Tools → "System..." set to "The processor", translation stays on the processor.
+With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver; reading the page (the OCR and the erasing) runs on the processor. On a computer with an Intel Arc GPU, or with a Radeon RX 7000 or RX 9000 or the built-in GPU of a Ryzen AI processor, `install.cmd` offers an experimental build that reads the page on that GPU too ([docs/INSTALL.md](docs/INSTALL.md)). The project has not measured any of this on such hardware. With "Translate on" in Tools → "System..." set to "The processor", translation stays on the processor.
 
 Where even narrower panes leave no room (a two-page spread at full screen on a 16:10 screen at 200 % display scale, for example), "Open the menu" opens the menu: its key is shown in Tools → "Shortcut keys..." (Ctrl+F2 unless you changed it).
 

@@ -3,6 +3,17 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.0 - 2026-12-07
+
+- Experimental: reading the page (the OCR and the erasing) on an Intel or an AMD GPU. On a computer without an
+  NVIDIA GPU, `install.cmd` asks one more question where it finds an Intel Arc GPU (the Arc graphics of a Core Ultra
+  processor included), or a Radeon RX 7000 or RX 9000 or the built-in GPU of a Ryzen AI processor; Enter is no. After
+  a yes it fetches PyTorch's build for that GPU (about 1.5 GB for Intel from PyTorch's index; about 2.5 GB for AMD
+  from AMD's own index, its preview stream), tries it, and goes back to the processor's build when it does not work.
+  The project has no such GPU and has not run it on one: a part that fails there runs on the processor for the
+  session, and the log says which. `intel_gpu = "off"` or `amd_gpu = "off"` turns it off without reinstalling.
+  Nothing changes on a computer with an NVIDIA GPU or with none of these.
+
 ## 2.4.0 - 2026-12-07
 
 - The region editor has a choice **Subject** (I, we, you, he, she, they) for a line whose translation took the wrong

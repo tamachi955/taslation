@@ -5,13 +5,14 @@ and how many seconds a page took there on the last pages lettered (`StageTimes`:
 (`ui.dialogs.system_page`), `taslation doctor` prints all of it (`lines`), and Copy a report gives the seconds
 (``stage_seconds``, `ui.report`).
 
-Only CUDA counts as a GPU here, but for the experimental Intel GPU of torch's XPU build where the page's models may run
-there (`torchdev`: its stages say "GPU (<its name>, experimental)", `EXPERIMENTAL_GPU`, by the name torch gives it, and
-the translation's row stays as on a computer without an NVIDIA GPU). Nothing is started or loaded to find out: torch's
-CUDA is asked for the GPU's name only once it is in use (asking first would take video memory the translator needs),
-else NVIDIA's driver library (NVML, ``nvml.dll`` in System32, by its full path) is asked for it; the translation engine
-is not asked at all - what it serves, and where, is what it was started with (`llama_server.Engine.setup`). Where the
-stages run:
+Only CUDA counts as a GPU here, but for the experimental GPUs where the page's models may run there: the Intel GPU of
+torch's XPU build, and the AMD GPU of AMD's ROCm build, whose torch's CUDA counts only as `torchdev` lets it
+(`cuda_available`). Their stages say "GPU (<its name>, experimental)" (`EXPERIMENTAL_GPU`, by the name torch gives it),
+and the translation's row stays as on a computer without an NVIDIA GPU (`gpu_name`). Nothing is started or loaded to
+find out: torch's CUDA is asked for the GPU's name only once it is in use (asking first would take video memory the
+translator needs), else NVIDIA's driver library (NVML, ``nvml.dll`` in System32, by its full path) is asked for it; the
+translation engine is not asked at all - what it serves, and where, is what it was started with
+(`llama_server.Engine.setup`). Where the stages run:
 
 * detection: the classical detectors on the CPU; with the layout model in use (`detect_model`, installed) the model
   runs on the GPU where torch has CUDA and the judgement at the start put it there (`ocr.place.on_gpu`), else on the
@@ -59,8 +60,8 @@ STAGE_NAMES = {"detect": "Finding the text", "ocr": "Reading the text (OCR)", "t
                "erase": "Erasing and lettering"}
 KEEP_PAGES = 20  # the pages the seconds are the mean of
 TIMINGS_FILE = "timings.json"
-# where a stage runs on the experimental Intel GPU (`torchdev`, `StageDevice.where`); the 16 languages:
-# `locales/features/intel_gpu.py`
+# where a stage runs on an experimental GPU, the Intel GPU or the AMD GPU (`torchdev`, `StageDevice.where`); the 16
+# languages: `locales/features/intel_gpu.py`
 EXPERIMENTAL_GPU = "GPU ({name}, experimental)"
 LAMA_NAME = "LaMa"  # the inpainting model's public name (`config.LAMA_MODEL`: its weights' folder is "lama-manga")
 
@@ -70,8 +71,8 @@ class StageDevice:
     """Where one stage runs: *device* "gpu", "cpu", "both" (a model partly in video memory, *share* on the GPU) or
     "" (not known now: *note* says why); *gpu* the GPU's name when known; *models* what runs there, a line each (a
     model's public name, or the program's own work in the window's language); *note* a short line under them in the
-    window's language, "" where there is nothing to say; *experimental*: the GPU is the experimental Intel GPU
-    (`torchdev`), which `where` says."""
+    window's language, "" where there is nothing to say; *experimental*: the GPU is an experimental one, the Intel GPU
+    or the AMD GPU (`torchdev`), which `where` says."""
 
     stage: str
     device: str
@@ -82,8 +83,8 @@ class StageDevice:
     experimental: bool = False
 
     def where(self) -> str:
-        """Where it runs, in the window's language: "GPU (NVIDIA ...)", "GPU (Intel ..., experimental)", "CPU", "GPU
-        and CPU (60 % on the GPU)"; "-" where it is not known now."""
+        """Where it runs, in the window's language: "GPU (NVIDIA ...)", "GPU (Intel ..., experimental)", "GPU (AMD
+        ..., experimental)", "CPU", "GPU and CPU (60 % on the GPU)"; "-" where it is not known now."""
         if self.device == "gpu" and self.experimental:
             return _(EXPERIMENTAL_GPU).format(name=self.gpu or "Intel")
         if self.device == "gpu":
@@ -161,19 +162,25 @@ def save_times(pipeline: Any, state_dir: Path | str) -> None:
 
 # ------------------------------------------------------------------ the GPU
 def cuda_available() -> bool:
-    """Whether torch has CUDA (torch is imported when it is not yet: `taslation doctor`; the window has it)."""
+    """Whether torch has CUDA (torch is imported when it is not yet: `taslation doctor`; the window has it): with AMD's
+    ROCm build, which answers through torch's CUDA, only where the experimental AMD GPU may be used this session
+    (`torchdev.cuda`, `torchdev.amd`)."""
     try:
-        import torch
+        from . import torchdev
 
-        return bool(torch.cuda.is_available())
+        return torchdev.cuda()
     except Exception:  # noqa: BLE001 - no torch, or a broken CUDA: no GPU here
         return False
 
 
 def gpu_name() -> str:
-    """The first CUDA GPU's name: from torch where CUDA is in use already, else from NVML; "" when not known."""
+    """The first CUDA GPU's name: from torch where CUDA is in use already, else from NVML; "" when not known. With AMD's
+    ROCm build (`torchdev.rocm_build`) from NVML alone: torch's CUDA is the AMD GPU there, not the NVIDIA GPU this name
+    is for (the translation program's rows; the stages of the page's models name the AMD GPU by `torchdev.name`)."""
+    from . import torchdev
+
     torch = sys.modules.get("torch")
-    if torch is not None:
+    if torch is not None and not torchdev.rocm_build():
         try:
             if torch.cuda.is_initialized():
                 return str(torch.cuda.get_device_name(0))
@@ -294,9 +301,10 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     one is made for the settings when None or not the engine's) looked at for its model;
     *cuda* and *gpu* as `artwork.has_cuda` (`cuda_available`, asked once a session) and `gpu_name` say when None.
     The erase on the art is where the pipeline has it, by the same rule (`artwork.available` with this *cuda*); the OCR
-    where *ocr* (the window's readers) is (`ocr_device`). Where the page's models run on the experimental Intel GPU
-    (`torchdev.in_use`: *cuda* then says that GPU), the stages of torch's models name it as torch does and say
-    "experimental" (`StageDevice.experimental`); the translation's row is as on a computer without an NVIDIA GPU."""
+    where *ocr* (the window's readers) is (`ocr_device`). Where the page's models run on an experimental GPU, the
+    Intel GPU or the AMD GPU (`torchdev.in_use`: *cuda* then says that GPU), the stages of torch's models name it as
+    torch does and say "experimental" (`StageDevice.experimental`); the translation's row is as on a computer without
+    an NVIDIA GPU (the translation program's GPU is NVIDIA's alone)."""
     from . import torchdev
     from .detect import layout
     from .render import artwork
@@ -307,8 +315,8 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     if cuda:
         place.plan_for(settings)  # (the session's plan; a command's, ``taslation doctor``'s, made now as it would be)
     name = (gpu_name() if cuda else "") if gpu is None else gpu
-    intel = bool(cuda) and torchdev.in_use()  # (the experimental Intel GPU: `torchdev`)
-    pages = torchdev.name() if intel else name  # (the GPU of torch's models)
+    experimental = bool(cuda) and torchdev.in_use()  # (the experimental Intel or AMD GPU: `torchdev`)
+    pages = torchdev.name() if experimental else name  # (the GPU of torch's models)
     models_dir = settings.models_dir
     detect_model = getattr(settings, "detect_model", "auto")
     art_erase = getattr(settings, "art_erase", "auto")
@@ -318,11 +326,11 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     lama_gpu = bool(cuda and lama and place.on_gpu(place.LAMA))
     classical = _("The classical detectors")
     reading = ocr_device(settings, ocr, cuda, pages)
-    if intel and reading.device == "gpu":
+    if experimental and reading.device == "gpu":
         reading = replace(reading, experimental=True)
     out = [StageDevice("detect", "gpu" if layout_gpu else "cpu",
                        (LAYOUT_MODEL.dirname, classical) if model else (classical,), pages if layout_gpu else "",
-                       experimental=intel and layout_gpu),
+                       experimental=experimental and layout_gpu),
            reading]
     out.append(_translator_device(settings, translator, name))
     fill = _("The paper fill")
@@ -331,7 +339,7 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     later = (not cuda and not lama and detect_model != "on" and getattr(settings, "erase_mode", "fill") == "fill"
              and artwork.later_here(models_dir, art_erase, cuda=cuda))
     out.append(StageDevice("erase", "gpu" if lama_gpu else "cpu", (LAMA_NAME, fill) if lama or later else (fill,),
-                           pages if lama_gpu else "", experimental=intel and lama_gpu))
+                           pages if lama_gpu else "", experimental=experimental and lama_gpu))
     return out
 
 

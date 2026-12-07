@@ -273,7 +273,8 @@ class SystemPage(ttk.Frame):
             shown = (_(STAGE_NAMES[r.stage]), r.where(), "\n".join(r.models), note)
             self.shown_rows.append(shown)
             self._row(n, shown)
-        # (on the experimental Intel GPU, `torchdev`, the first line would be wrong: its rows say "experimental")
+        # (on an experimental GPU, Intel's or AMD's, `torchdev`, the first line would be wrong: its rows say
+        # "experimental")
         notes = [] if torchdev.in_use() else [
             _("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out.")]
         if facts is not None and facts.kind == "vulkan":  # (the translation program's Vulkan build: any graphics card)

@@ -23,17 +23,18 @@ power may be spent, the work may run all the time the viewer is read, whatever t
 KEEP WARM ("on"): while a viewer is chosen and in front (the window's `front_of`: the viewer or one of TASlation's own
 windows in front, the viewer not minimised; FRONT_GRACE_S more after it left the front), the layout model and the
 translation program both on the GPU (the model loaded there - `LayoutModel._device` "cuda" and the session's plan,
-`ocr.place.on_gpu` -, the translator's `gpu_share` 1.0; never on the experimental Intel GPU, "xpu", `torchdev`: not
-measured there, so nothing is kept warm on it), and NO work of TASlation's uses the card - no page job
-(`job_began` .. `job_ended`, round `Pipeline.process`), no detection (`stop_for_detection` .. `detection_ended`), the
-model's lock free, no request to the translator under way (`ocr.place.requests_under_way`), no step of the work behind
-the reader (`Backlog.doing` as the window gives it, `step_of`: a read, the read ahead, a translation, a warming; with no
-window, `Pipeline.behind_stop`) - and none of it ended within KEEP_WARM_AFTER_S, a thread of its own (`WAKE_THREAD`)
-runs the layout model's pass on a blank square of its input size (`detect.layout.SIZE`) every KEEP_WARM_S. The work
-looked at before each pass under this module's lock, and a page job counted under it as it begins: from the moment a
-job, a detection, a request or a step begins no pass of its own begins, and the one in flight (about 65 ms on a warm
-card) is the most anything waits for (a detection's wait counted on its page as ever: ``layout_model.waits.wake``, the
-lock's holder named "wake"). Developer measuring writing its lines is no reason to stop (it does not use the card).
+`ocr.place.on_gpu` -, the translator's `gpu_share` 1.0; never on an experimental GPU, `torchdev.in_use`: the Intel GPU's
+"xpu", or the AMD GPU, whose ROCm build answers as "cuda" - not measured there, so nothing is kept warm on it), and NO
+work of TASlation's uses the card - no page job (`job_began` .. `job_ended`, round `Pipeline.process`), no detection
+(`stop_for_detection` .. `detection_ended`), the model's lock free, no request to the translator under way
+(`ocr.place.requests_under_way`), no step of the work behind the reader (`Backlog.doing` as the window gives it,
+`step_of`: a read, the read ahead, a translation, a warming; with no window, `Pipeline.behind_stop`) - and none of it
+ended within KEEP_WARM_AFTER_S, a thread of its own (`WAKE_THREAD`) runs the layout model's pass on a blank square of
+its input size (`detect.layout.SIZE`) every KEEP_WARM_S. The work looked at before each pass under this module's lock,
+and a page job counted under it as it begins: from the moment a job, a detection, a request or a step begins no pass of
+its own begins, and the one in flight (about 65 ms on a warm card) is the most anything waits for (a detection's wait
+counted on its page as ever: ``layout_model.waits.wake``, the lock's holder named "wake"). Developer measuring writing
+its lines is no reason to stop (it does not use the card).
 
 AT A TURN ("turn", and "on" while the card is not being kept warm - in the pause after work, say): at the
 earliest moment TASlation knows the page is about to change - the turn input (a turn key with the viewer in front, a
@@ -392,8 +393,9 @@ class GpuWake:
             return "no_model"  # ("auto" runs the model only with the inpainting: `Pipeline._detect`)
         if getattr(layout, "_net", None) is None:
             return "not_loaded"
-        if getattr(layout, "_device", "") != "cuda" or not _planned_on_gpu():
-            return "processor"  # (loaded elsewhere, or the session's plan - a failure there - sends it away)
+        if getattr(layout, "_device", "") != "cuda" or not _planned_on_gpu() or _experimental():
+            return "processor"  # (loaded elsewhere, or the session's plan - a failure there - sends it away; the
+            # experimental AMD GPU's "cuda" is not NVIDIA's: no pass there)
         return ""
 
     def keep_refusal(self) -> str:
@@ -617,6 +619,17 @@ def _planned_on_gpu() -> bool:
 
         return place.on_gpu(place.LAYOUT)
     except Exception:  # noqa: BLE001 - not known: no pass
+        return False
+
+
+def _experimental() -> bool:
+    """Whether the page's models are on an experimental GPU this session (`torchdev.in_use`, without asking): its
+    "cuda" (the AMD GPU's ROCm build) gets no pass, as the keep-warm was measured on NVIDIA's CUDA alone."""
+    try:
+        from . import torchdev
+
+        return torchdev.in_use()
+    except Exception:  # noqa: BLE001 - not known: as without it (it reads a value held; it does not fail)
         return False
 
 

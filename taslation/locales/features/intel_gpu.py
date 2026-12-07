@@ -1,6 +1,8 @@
-"""The window's string for where a stage runs on the experimental Intel GPU (`devices.EXPERIMENTAL_GPU`, Tools >
-System... and ``taslation doctor``: `devices.StageDevice.where`), PyTorch's XPU build that install.cmd offers on a
-computer with an Intel Arc GPU and no NVIDIA GPU (`taslation.torchdev`). {name} is the GPU's name as torch says it.
+"""The window's string for where a stage runs on an experimental GPU (`devices.EXPERIMENTAL_GPU`, Tools > System...
+and ``taslation doctor``: `devices.StageDevice.where`): the Intel GPU of PyTorch's XPU build that install.cmd offers on
+a computer with an Intel Arc GPU and no NVIDIA GPU, or the AMD GPU of AMD's ROCm build that it offers on a computer with
+an AMD GPU of its table and no NVIDIA GPU (`taslation.torchdev`). {name} is the GPU's name as torch says it. (The file
+keeps its first name.)
 
 Machine-translated; no native review."""
 

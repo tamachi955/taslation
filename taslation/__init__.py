@@ -9,4 +9,4 @@ by page fingerprints and what docs/MANUAL.md lists beside them). See
 while it reads.
 """
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"
