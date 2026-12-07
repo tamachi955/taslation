@@ -74,7 +74,7 @@ Bấm đúp vào `uninstall.cmd`, và xóa thư mục khi đã xong.
 
 Chương trình dịch mà TASlation khởi động chỉ trả lời TASlation, bên trong máy tính này, và dừng khi đóng TASlation.
 
-Với GPU của hãng khác ngoài NVIDIA, việc dịch chạy trên GPU đó qua Vulkan, với trình điều khiển mới nhất của hãng đó. Việc đọc trang (OCR và xóa chữ) chạy trên bộ xử lý. Trên máy có GPU Intel Arc, hoặc có Radeon RX 7000 / RX 9000 hay GPU tích hợp của Ryzen AI, `install.cmd` sẽ hỏi có dùng bản dựng thử nghiệm, vốn thực hiện cả việc đọc trang trên GPU đó, hay không ([docs/INSTALL.md](../INSTALL.md)). Dự án chưa thực hiện bất kỳ phép đo nào trên phần cứng như vậy. Nếu đặt "Dịch trên" trong Công cụ → "Hệ thống..." thành "Bộ xử lý", việc dịch sẽ chạy trên bộ xử lý.
+Với GPU của hãng khác ngoài NVIDIA, việc dịch chạy trên GPU đó qua Vulkan, với trình điều khiển mới nhất của hãng đó. Việc đọc trang (OCR và xóa chữ) chạy trên bộ xử lý. Trên máy có GPU Intel Arc, hoặc có một số Radeon RX 7000 / RX 9000 hay một số GPU tích hợp của bộ xử lý Ryzen AI, `install.cmd` sẽ hỏi có dùng bản dựng thử nghiệm, vốn thực hiện cả việc đọc trang trên GPU đó, hay không (danh sách các GPU này có trong [docs/INSTALL.md](../INSTALL.md)). Dự án chưa thực hiện bất kỳ phép đo nào trên phần cứng như vậy. Nếu đặt "Dịch trên" trong Công cụ → "Hệ thống..." thành "Bộ xử lý", việc dịch sẽ chạy trên bộ xử lý.
 
 Khi ngay cả khung đã thu hẹp cũng không có chỗ (ví dụ, hiển thị hai trang toàn màn hình trên màn hình 16:10 với tỷ lệ hiển thị 200 %), phím của "Mở menu" sẽ mở menu. Có thể xem phím đó trong Công cụ → "Phím tắt..." (Ctrl+F2 nếu bạn chưa đổi).
 

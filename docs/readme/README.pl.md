@@ -74,7 +74,7 @@ Kliknij dwukrotnie `uninstall.cmd`, a po zakończeniu usuń folder.
 
 Program tłumaczący uruchamiany przez TASlation odpowiada tylko TASlation, na tym komputerze, i zatrzymuje się po zamknięciu TASlation.
 
-Z GPU innego producenta niż NVIDIA tłumaczenie działa na tym GPU przez Vulkan, z najnowszym sterownikiem tego producenta. Odczyt strony (OCR i usuwanie napisów) działa na procesorze. Na komputerze z GPU Intel Arc albo z kartą Radeon RX 7000 / RX 9000 lub zintegrowanym GPU procesora Ryzen AI `install.cmd` proponuje eksperymentalną wersję, która także odczyt strony wykonuje na tym GPU ([docs/INSTALL.md](../INSTALL.md)). Projekt nie wykonał żadnych pomiarów na takim sprzęcie. Gdy „Tłumaczenie na” w Narzędzia → „System...” jest ustawione na „Procesor”, tłumaczenie działa na procesorze.
+Z GPU innego producenta niż NVIDIA tłumaczenie działa na tym GPU przez Vulkan, z najnowszym sterownikiem tego producenta. Odczyt strony (OCR i usuwanie napisów) działa na procesorze. Na komputerze z GPU Intel Arc albo z niektórymi kartami Radeon RX 7000 / RX 9000 lub niektórymi zintegrowanymi GPU procesorów Ryzen AI `install.cmd` proponuje eksperymentalną wersję, która także odczyt strony wykonuje na tym GPU (lista tych GPU jest w [docs/INSTALL.md](../INSTALL.md)). Projekt nie wykonał żadnych pomiarów na takim sprzęcie. Gdy „Tłumaczenie na” w Narzędzia → „System...” jest ustawione na „Procesor”, tłumaczenie działa na procesorze.
 
 Gdy nawet węższe panele się nie mieszczą (na przykład przy rozkładówce na pełnym ekranie na ekranie 16:10 ze skalowaniem 200 %), menu otwiera klawisz „Otwórz menu”. Jaki to klawisz, widać w Narzędzia → „Skróty klawiszowe...” (Ctrl+F2, jeśli go nie zmieniono).
 

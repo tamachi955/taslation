@@ -74,7 +74,7 @@ TASlation 1.x'ten 2.0.0 veya sonrasına güncelleme geri alınamaz. 2.0.0 Ollama
 
 TASlation'ın başlattığı çeviri programı bu bilgisayarın içinde yalnızca TASlation'a yanıt verir ve TASlation kapatılınca durur.
 
-NVIDIA dışında bir üreticinin GPU'sunda çeviri, o üreticinin en güncel sürücüsüyle Vulkan üzerinden o GPU'da çalışır. Sayfanın okunması (OCR ve yazının silinmesi) işlemcide çalışır. Intel Arc GPU'su ya da Radeon RX 7000 / RX 9000 veya bir Ryzen AI'ın dahili GPU'su olan bir bilgisayarda `install.cmd`, sayfanın okunmasını da o GPU'da yapan deneysel bir derlemeyi önerir ([docs/INSTALL.md](../INSTALL.md)). Proje bu tür donanımlarda hiçbir ölçüm yapmamıştır. Araçlar → "Sistem..." içindeki "Çeviri yeri" "İşlemci" yapılırsa çeviri işlemcide çalışır.
+NVIDIA dışında bir üreticinin GPU'sunda çeviri, o üreticinin en güncel sürücüsüyle Vulkan üzerinden o GPU'da çalışır. Sayfanın okunması (OCR ve yazının silinmesi) işlemcide çalışır. Intel Arc GPU'su ya da bazı Radeon RX 7000 / RX 9000 GPU'larından biri veya Ryzen AI işlemcilerin bazı dahili GPU'larından biri olan bir bilgisayarda `install.cmd`, sayfanın okunmasını da o GPU'da yapan deneysel bir derlemeyi önerir (bu GPU'ların listesi [docs/INSTALL.md](../INSTALL.md) içindedir). Proje bu tür donanımlarda hiçbir ölçüm yapmamıştır. Araçlar → "Sistem..." içindeki "Çeviri yeri" "İşlemci" yapılırsa çeviri işlemcide çalışır.
 
 Bölmeler daraltılsa bile sığmadığında (örneğin %200 görüntü ölçeğindeki 16:10 bir ekranda iki sayfa tam ekran gösterildiğinde), "Menüyü aç" tuşu menüyü açar. Bu tuş Araçlar → "Klavye kısayolları..." içinde görülebilir (değiştirmediyseniz Ctrl+F2).
 

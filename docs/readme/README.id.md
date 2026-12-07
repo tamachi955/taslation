@@ -74,7 +74,7 @@ Klik dua kali `uninstall.cmd`, lalu hapus foldernya setelah selesai.
 
 Program penerjemah yang dijalankan TASlation hanya menjawab TASlation, di dalam komputer ini, dan berhenti saat TASlation ditutup.
 
-Dengan GPU dari produsen selain NVIDIA, terjemahan berjalan di GPU itu melalui Vulkan, dengan driver terbaru dari produsennya. Pembacaan halaman (OCR dan penghapusan tulisan) berjalan di prosesor. Pada komputer dengan GPU Intel Arc, atau dengan Radeon RX 7000 / RX 9000 atau GPU terintegrasi Ryzen AI, `install.cmd` menawarkan build eksperimental yang juga melakukan pembacaan halaman di GPU itu ([docs/INSTALL.md](../INSTALL.md)). Proyek ini belum melakukan pengukuran apa pun pada perangkat keras seperti itu. Jika "Terjemahkan di" pada Alat → "Sistem..." diatur ke "Prosesor", terjemahan berjalan di prosesor.
+Dengan GPU dari produsen selain NVIDIA, terjemahan berjalan di GPU itu melalui Vulkan, dengan driver terbaru dari produsennya. Pembacaan halaman (OCR dan penghapusan tulisan) berjalan di prosesor. Pada komputer dengan GPU Intel Arc, atau dengan sebagian Radeon RX 7000 / RX 9000 atau sebagian GPU terintegrasi prosesor Ryzen AI, `install.cmd` menawarkan build eksperimental yang juga melakukan pembacaan halaman di GPU itu (daftar GPU tersebut ada di [docs/INSTALL.md](../INSTALL.md)). Proyek ini belum melakukan pengukuran apa pun pada perangkat keras seperti itu. Jika "Terjemahkan di" pada Alat → "Sistem..." diatur ke "Prosesor", terjemahan berjalan di prosesor.
 
 Bila panel yang dirampingkan pun tetap tidak muat (misalnya, dua halaman layar penuh pada layar 16:10 dengan skala tampilan 200 %), tombol "Buka menu" membuka menu. Tombol itu bisa dilihat di Alat → "Tombol pintasan..." (Ctrl+F2 bila belum Anda ubah).
 

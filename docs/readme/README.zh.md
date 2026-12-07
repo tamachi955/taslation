@@ -74,7 +74,7 @@ TASlation 在尊重法律和权利人的前提下开发。因此，没有以下�
 
 TASlation 启动的翻译程序只在这台电脑内响应 TASlation，关闭 TASlation 后即停止。
 
-使用 NVIDIA 以外厂商的 GPU 时，翻译在该厂商的最新驱动下通过 Vulkan 在该 GPU 上运行。页面读取（OCR 和文字擦除）在处理器上运行。在装有 Intel Arc GPU，或者 Radeon RX 7000 / RX 9000 或 Ryzen AI 内置 GPU 的电脑上，`install.cmd` 会询问是否使用把页面读取也放到该 GPU 上进行的试验性版本（[docs/INSTALL.md](../INSTALL.md)）。本项目没有在这类硬件上做过任何测量。在“工具”→“系统...”中把“翻译运行于”设为“处理器”后，翻译会在处理器上运行。
+使用 NVIDIA 以外厂商的 GPU 时，翻译在该厂商的最新驱动下通过 Vulkan 在该 GPU 上运行。页面读取（OCR 和文字擦除）在处理器上运行。在装有 Intel Arc GPU，或者部分 Radeon RX 7000 / RX 9000 或部分 Ryzen AI 内置 GPU 的电脑上，`install.cmd` 会询问是否使用把页面读取也放到该 GPU 上进行的试验性版本（适用的 GPU 列表见 [docs/INSTALL.md](../INSTALL.md)）。本项目没有在这类硬件上做过任何测量。在“工具”→“系统...”中把“翻译运行于”设为“处理器”后，翻译会在处理器上运行。
 
 窗格变窄后仍然放不下时（例如在显示缩放 200 % 的 16:10 屏幕上全屏显示双页时），可以用“打开菜单”的按键打开菜单。按键可在“工具”→“快捷键...”中查看（未更改时为 Ctrl+F2）。
 
