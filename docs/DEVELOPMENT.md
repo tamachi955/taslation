@@ -549,6 +549,31 @@ for the model and the model fills in afterwards, one region a step, while the re
   went on where it had paused (no run given up; the rest of it some 2.2 s, a whole run 5.4-5.9 s) and its fill was
   swapped in 3.5 s after the page was finished again.
 
+### The layout model's pass
+
+`detect.layout` folds the model's 97 batch norms into the convolutions before them at the load (`fold_norms`), runs
+the pass in inference mode and uploads the page unit as bytes, turned into k / 255 on the device by a table (`UNIT`:
+the numpy division of before, so the model gets the same float32 values and layout bit for bit). Measured 2026-12-07
+on the GTX 1660 Ti, the code before (9381435c) and after each in a process of its own, taken in turn, the owner's
+program not running, transformers 5.24.0:
+
+| | runs | a call, median (p10-p90) |
+|---|---|---|
+| before | 3 | 62.6 (61.7-64.9), 64.2 (63.1-65.2), 64.4 (63.5-65.3) ms |
+| after | 2 | 55.3 (54.4-56.5), 55.5 (54.6-56.7) ms |
+
+40 of the sample set's pages three times a run. The three runs before found the very same boxes; after, every page
+kept the same boxes, within 0.0003 px and their scores within 1e-6. Through the page pipeline (`Pipeline.process`
+with no translator, the layout model and the readers on the GPU, 17 pages after 3 to warm up, twice each) the regions
+were the same on all 17 pages - boxes, text boxes, kinds, masks and readings, 155 regions, 112 of them the model's -,
+the layout model's share of a page 86 and 89 ms before against 73 and 75 ms after. `tools/openmantra_eval.py
+--no-translate` on all 214 pages gave the same detection F1 (0.9716) and the same row on every page.
+
+On the processor (8 threads, 20 pages twice, the plain model and the folded one in turn in one process) a call took
+732 ms against 761 (median; 3.3 % less in all), the boxes within 0.0003 px. An experimental GPU
+(`torchdev.on_experimental`) gets the model unfolded, as it was tried there; inference mode and the table are the
+same values on any device.
+
 ### A spread's next unit, the readers and the watch
 
 A page's line keeps each page unit's reading (``read_units``: read beside the unit before or not; its reading's, its
@@ -1892,10 +1917,17 @@ failed) and `the AMD GPU build of the program files did not download (exit code 
 times), each followed by the warning that the CPU build came instead. `amd_gpu = "off"` in `taslation.toml` puts
 everything back on the processor without a reinstall, for a comparison of the same pages.
 
+The sizes, measured on 2026-12-08 on the development computer (installing needs no AMD GPU): `install.ps1`'s own two
+pip runs in a fresh venv, for each of the four families, brought torch 2.11.0+rocm7.13.0, rocm 7.13.0, rocm-sdk-core
+and the family's rocm-sdk-libraries (rocm-sdk-devel is not pulled in). Site-packages in all: 5,185 MB for gfx120X-all,
+5,094 for gfx110X-all, 4,225 for gfx1151, 4,220 for gfx1150 - of it rocm-sdk-core 2,038 MB, the family's libraries
+1,028-2,336, torch 682-1,040, and about 110 the rest a CPU install has too: `$TorchRocmBuild`'s UnpackedGB 5.2, the
+largest. Its DownloadGB 2.1 is added up from the files the index listed on 2026-12-07 (torch's wheel 271-645 MB,
+rocm-sdk-core 723, the family's libraries 515-685: at the most about 2.1 GB); pip's byte counts were not logged per
+family.
+
 Not known, as nothing has run there: whether AMD's Windows build presents itself as torch's source says; whether the
-name table matches what Windows calls each GPU; the download and the size on disk (`$TorchRocmBuild`'s DownloadGB 2.5
-and UnpackedGB 5.0 are an ESTIMATE in that one place, used by the question's text and the disk step: measure them on
-such a computer and put the figures there); whether AMD's index serves every requirement of its torch that the CPU
+name table matches what Windows calls each GPU; whether AMD's index serves every requirement of its torch that the CPU
 build has not brought (a missing one fails the second run, and the CPU build comes back); whether every operation of
 the readers, the layout model (RT-DETR's deformable attention, `grid_sample`) and LaMa (its FFT) has a kernel there
 (one that has not raises, and that part goes to the processor); what `total_memory` says on a Ryzen AI processor,

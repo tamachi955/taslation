@@ -344,21 +344,21 @@
    }
   },
   "thai": {
-   "digest": "8a09997bfb4f4ca8c8b8b96d19fe728cd9c6fb365404014c4f458ca70961a191",
-   "size": 32,
+   "digest": "9bb2e89f7d3503e4f6de3f44a23ffd2eefc6198bf80a167e6e44614ccda1bb79",
+   "size": 30,
    "flags": [],
    "won": "shape",
    "fonts": {
-    "leelawui.ttf": "ca9a670f12d0e47c20441012a22f78ab17c1b126818e0e887ef7db6ecf5e76b4"
+    "LeelaUIb.ttf": "15f58cff987dce2ca1e7740ca6001b8e4e2589ea80898fdedca26d2726979f7e"
    }
   },
   "thai:measured": {
    "digest": "",
-   "size": 32,
+   "size": 30,
    "flags": [],
    "won": "shape",
    "fonts": {
-    "leelawui.ttf": "ca9a670f12d0e47c20441012a22f78ab17c1b126818e0e887ef7db6ecf5e76b4"
+    "LeelaUIb.ttf": "15f58cff987dce2ca1e7740ca6001b8e4e2589ea80898fdedca26d2726979f7e"
    }
   },
   "hindi": {

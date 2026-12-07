@@ -298,23 +298,30 @@ def _bare(text: str, ok: set[int]) -> set[int]:
 
 
 def _narrowest(text: str, font) -> int:
-    """The narrowest line the Thai *text*'s lines are tried at: 60 px, or one more than its widest word (between the
-    break iterator's cuts) where that is wider. A word wider than its line is broken inside, between its clusters,
-    on every system (`typeset._wrap_chars`); at 18 px "ขอบคุณ" is 57 px wide in Leelawadee UI, Windows' Thai face, and
-    wider than 60 in Garuda Bold, Linux's."""
+    """The narrowest line the Thai *text*'s lines are tried at: 60 px, or one more than its widest word between the
+    system's break iterator's cuts where that is wider. A word wider than its line is broken inside, between its
+    clusters, on every system (`typeset._wrap_chars`); at 18 px "ขอบคุณ" is 57 px wide in Leelawadee UI's regular face,
+    64 in its bold one, and wider than 60 in Garuda Bold, Linux's."""
     cuts = sorted({0, len(text), *breaks.thai_cuts(text)})
     widest = max(typeset.text_width(font, text[a:b].strip()) for a, b in zip(cuts, cuts[1:]))
     return max(60, int(widest) + 1)
 
 
-@pytest.mark.skipif(not breaks.native_available(), reason="no break iterator of the system's own here (ICU: Windows' own, Linux's libicuuc)")
+@pytest.mark.skipif(not breaks.native_available(),
+                    reason="no break iterator of the system's own here (ICU: Windows' own, Linux's libicuuc)")
 def test_thai_lines_break_between_words_in_a_bubble_and_a_rectangle():
     spec, font = _thai_font(18)
+    # The narrowest line still takes the widest of the sentences' words whole (a word wider than its line is cut
+    # between its clusters, which is no break between words): 60 px with Leelawadee UI's regular face (its widest word
+    # 57 px), wider with its bold one (64 px), which the lettering takes where it is there - and wider than the widest
+    # word between the break iterator's own cuts (`_narrowest`: another system's iterator and face).
+    words = {word.replace("·", "") for marked in THAI for word in re.split(r"[| ]", marked)}
+    narrowest = max(60, int(np.ceil(max(font.getlength(word) for word in words))) + 2)
     for marked in THAI:
         text, ok = _thai(marked)
         good = _bare(text, ok)
-        narrow = _narrowest(text, font)
-        for width in (narrow, narrow + 30, narrow + 80):  # (60, 90 and 140 px where every word fits in 60)
+        narrow = max(narrowest, _narrowest(text, font))
+        for width in (narrow, max(90, narrow), max(140, narrow + 50)):
             lines = wrap_lines(text, font, width, "thai")
             assert "".join(lines).replace(" ", "") == text.replace(" ", "")
             assert _line_cuts(lines) <= good, lines

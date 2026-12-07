@@ -48,13 +48,16 @@ without the guard.
    its start on; none before it). Everything else, including a DNS lookup,
    raises `NetworkBlocked`.
 2. **Offline environment**: `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`,
-   `HF_DATASETS_OFFLINE`, `HF_HUB_DISABLE_TELEMETRY`, `DO_NOT_TRACK` are set;
+   `HF_DATASETS_OFFLINE`, `HF_HUB_DISABLE_TELEMETRY`, `DO_NOT_TRACK` are set,
+   and `USE_HUB_KERNELS=0` (transformers 5.25 and later otherwise turn on
+   kernels fetched from the Hub at every model load);
    `HTTP(S)_PROXY` variables are removed; `NO_PROXY=*`.
 3. **Models by local path**: the OCR models are read from their folders under
    `models/` with `safetensors`. `transformers` (and with it `huggingface_hub`)
    is installed, for the layout model, which it reads from its local folder
    only (`local_files_only=True`, `trust_remote_code=False`,
-   `taslation/detect/layout.py`); LaMa is read with torch from its local file.
+   `use_kernels=False`, `taslation/detect/layout.py`); LaMa is read with
+   torch from its local file.
    Sections below that name manga-ocr, `ocr_device` or `transformers` for the
    OCR are the record of the OCR before 2026-11-01; see "The OCR model
    (2026-11-01)".

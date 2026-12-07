@@ -62,7 +62,7 @@ RESULTS = ("newer", "up to date", "could not ask")
 # double-click
 GUARD_VARIABLES = (
     "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY",
-    "HF_HUB_DISABLE_IMPLICIT_TOKEN", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "NO_PROXY", "no_proxy",
+    "HF_HUB_DISABLE_IMPLICIT_TOKEN", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "USE_HUB_KERNELS", "NO_PROXY", "no_proxy",
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "http_proxy", "https_proxy", "all_proxy", "ftp_proxy",
 )
 

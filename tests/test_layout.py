@@ -3,6 +3,7 @@ reading, what stands in when the model or the erase it needs cannot run; on stan
 weights are installed."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -704,10 +705,252 @@ def test_only_local_files_are_read_and_no_code_runs(monkeypatch, tmp_path):
     model = LayoutModel(tmp_path)
     assert model.detect(np.zeros((64, 64, 3), np.uint8)) == []
     assert asked == {"path": str(tmp_path / LAYOUT_MODEL.dirname), "local_files_only": True, "use_safetensors": True,
-                     "trust_remote_code": False}
+                     "trust_remote_code": False, "use_kernels": False}
     model.release()
     assert model._net is None
     model.release()
+
+
+class _Net:
+    """A stand-in for the loaded model: no box at all."""
+
+    def eval(self):
+        return self
+
+    def to(self, device):
+        return self
+
+    def __call__(self, pixel_values):
+        import torch
+
+        return SimpleNamespace(logits=torch.full((1, 4, 3), -9.0), pred_boxes=torch.zeros((1, 4, 4)))
+
+
+def _transformers(monkeypatch, from_pretrained):
+    import transformers
+
+    fake = SimpleNamespace(RTDetrV2ForObjectDetection=SimpleNamespace(from_pretrained=from_pretrained),
+                           utils=transformers.utils)
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+
+
+def test_a_transformers_that_turns_hub_kernels_on_by_default_still_loads_the_model(monkeypatch, tmp_path):
+    """transformers 5.25 and later turn hub kernels on unless the load says otherwise, and without the ``kernels``
+    package the load raised (``set_use_kernels``' ValueError): the classical detectors went on alone for the session.
+    The load says otherwise."""
+    loads = []
+
+    def from_pretrained(path, **options):
+        use_kernels = options.pop("use_kernels", None)
+        if use_kernels is None:  # (5.25 on: on by default, the environment allowing)
+            use_kernels = os.environ.get("USE_HUB_KERNELS", "YES").lower() in ("true", "1", "y", "yes", "on")
+        loads.append(use_kernels)
+        if use_kernels:
+            raise ValueError("Kernels are not available. Please install a compatible version")
+        return _Net()
+
+    _transformers(monkeypatch, from_pretrained)
+    monkeypatch.delenv("USE_HUB_KERNELS", raising=False)  # (the load alone, as where the offline guard is not in)
+    model = LayoutModel(tmp_path)
+    assert model.boxes(np.zeros((64, 64, 3), np.uint8), [(0, 0, 64, 64)]) == []
+    assert not model.failed and loads == [False]
+
+
+def test_a_transformers_that_does_not_know_the_keyword_loads_the_model_without_it(monkeypatch, tmp_path):
+    """An unknown keyword goes on to the model's own ``__init__``, which raises a TypeError naming it: asked again
+    without it. Any other TypeError is the load's failure, as before."""
+    asked = []
+
+    def from_pretrained(path, **options):
+        asked.append(sorted(options))
+        if "use_kernels" in options:
+            raise TypeError("RTDetrV2ForObjectDetection.__init__() got an unexpected keyword argument 'use_kernels'")
+        return _Net()
+
+    _transformers(monkeypatch, from_pretrained)
+    model = LayoutModel(tmp_path)
+    assert model.boxes(np.zeros((64, 64, 3), np.uint8), [(0, 0, 64, 64)]) == [] and not model.failed
+    assert asked == [sorted(layout.LOAD_OPTIONS), sorted(set(layout.LOAD_OPTIONS) - {"use_kernels"})]
+
+    def broken(path, **options):
+        raise TypeError("something else")
+
+    _transformers(monkeypatch, broken)
+    model = LayoutModel(tmp_path)
+    assert model.boxes(np.zeros((64, 64, 3), np.uint8), [(0, 0, 64, 64)]) is None and model.failed
+
+
+# ------------------------------------------------------------------ the pass made shorter
+def _norms(net):
+    return [m for m in net.modules() if type(m).__name__.endswith("BatchNorm2d")]
+
+
+def _own_statistics(net, seed=1):
+    """The batch norms of *net* given statistics and scales of their own (a fresh model's are the identity's)."""
+    import torch
+
+    g = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for m in _norms(net):
+            n = m.running_mean.numel()
+            m.running_mean.copy_(torch.randn(n, generator=g) * 0.5)
+            m.running_var.copy_(torch.rand(n, generator=g) * 2 + 0.05)
+            m.weight.copy_(torch.randn(n, generator=g) * 0.5 + 1)
+            m.bias.copy_(torch.randn(n, generator=g) * 0.2)
+
+
+def test_every_batch_norm_of_the_models_kind_folds_into_its_convolution_and_the_model_computes_as_before():
+    """transformers' own RT-DETR v2 (the layout model's classes, small and with random weights): every batch norm, the
+    backbone's frozen ones and the encoder's and input projections' in eval, follows its convolution and is folded into
+    it; what the model computes of a page before it picks its queries (the encoder's last feature map, every anchor's
+    class scores) is the same within a hair. (Past that a random model's near ties may pick other queries.)"""
+    import copy
+
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    backbone = transformers.RTDetrResNetConfig(embedding_size=16, hidden_sizes=[16, 32, 64, 128], depths=[1, 1, 1, 1],
+                                               layer_type="basic", out_features=["stage2", "stage3", "stage4"])
+    config = transformers.RTDetrV2Config(backbone_config=backbone, encoder_in_channels=[32, 64, 128],
+                                         encoder_hidden_dim=32, d_model=32, decoder_in_channels=[32, 32, 32],
+                                         encoder_ffn_dim=64, decoder_ffn_dim=64, encoder_attention_heads=2,
+                                         decoder_attention_heads=2, decoder_layers=2, num_queries=16, num_denoising=0,
+                                         num_labels=3)
+    torch.manual_seed(0)
+    net = transformers.RTDetrV2ForObjectDetection(config).eval()
+    _own_statistics(net)
+    before = copy.deepcopy(net)
+    norms = len(_norms(net))
+    assert {type(m).__name__ for m in _norms(net)} == {"BatchNorm2d", "RTDetrV2FrozenBatchNorm2d"}
+    assert layout.fold_norms(net) == norms > 0 and not _norms(net)
+    assert layout.fold_norms(net) == 0  # (folded once)
+    x = torch.rand(2, 3, 128, 128, generator=torch.Generator().manual_seed(2))
+    with torch.inference_mode():
+        a, b = before.model(pixel_values=x), net.model(pixel_values=x)
+    for name in ("encoder_last_hidden_state", "enc_outputs_class"):
+        u, v = getattr(a, name), getattr(b, name)
+        if isinstance(u, (list, tuple)):  # (the encoder's maps, the last the smallest)
+            u, v = u[-1], v[-1]
+        assert u is not None and u.shape == v.shape, name
+        assert float((u - v).abs().max()) <= 1e-5 * (1 + float(u.abs().max())), name
+
+
+def test_what_the_fold_does_not_know_is_left_as_it_is():
+    """A pair `fold_norms` knows folds (a frozen norm with its own epsilon too); a norm before its convolution, one
+    after something else, one after a convolution of another type, one in training, a norm that is no per-channel
+    scale and shift - each stays, and the model computes as before."""
+    import copy
+
+    torch = pytest.importorskip("torch")
+    from torch import nn
+
+    class RTDetrV2ConvNormLayer(nn.Module):  # (the name transformers gives its conv-norm layer)
+        def __init__(self, cin, cout):
+            super().__init__()
+            self.conv = nn.Conv2d(cin, cout, 3, padding=1, bias=False)
+            self.norm, self.activation = nn.BatchNorm2d(cout), nn.ReLU()
+
+        def forward(self, x):
+            return self.activation(self.norm(self.conv(x)))
+
+    class OwnFrozenBatchNorm2d(nn.Module):  # a frozen norm that keeps an epsilon of its own
+        eps = 1e-3
+
+        def __init__(self, n):
+            super().__init__()
+            for name, value in (("weight", 1.0), ("bias", 0.0), ("running_mean", 0.0), ("running_var", 1.0)):
+                self.register_buffer(name, torch.full((n,), value))
+
+        def forward(self, x):
+            scale = (self.weight * (self.running_var + self.eps).rsqrt()).reshape(1, -1, 1, 1)
+            return x * scale + (self.bias - self.running_mean * scale.flatten()).reshape(1, -1, 1, 1)
+
+    class OddFrozenBatchNorm2d(OwnFrozenBatchNorm2d):  # its buffers, but no scale and shift
+        def forward(self, x):
+            return super().forward(x) ** 2
+
+    class NormFirst(nn.Module):  # the names of a pair, the other way round
+        def __init__(self, n):
+            super().__init__()
+            self.conv, self.norm = nn.Conv2d(n, n, 1), nn.BatchNorm2d(n)
+
+        def forward(self, x):
+            return self.conv(self.norm(x))
+
+    class OtherConv(nn.Conv2d):
+        pass
+
+    training = nn.BatchNorm2d(8)
+    net = nn.Sequential(RTDetrV2ConvNormLayer(3, 8),
+                        nn.Sequential(nn.Conv2d(8, 8, 3, padding=1), OwnFrozenBatchNorm2d(8)),
+                        nn.Sequential(nn.Conv2d(8, 8, 1), OddFrozenBatchNorm2d(8)),
+                        NormFirst(8),
+                        nn.Sequential(nn.ReLU(), nn.BatchNorm2d(8)),
+                        nn.Sequential(OtherConv(8, 8, 1), nn.BatchNorm2d(8)),
+                        nn.Sequential(nn.Conv2d(8, 8, 1), training)).eval()
+    training.train()
+    _own_statistics(net)
+    before = copy.deepcopy(net)
+    assert layout.fold_norms(net) == 2
+    assert [type(m).__name__ for m in _norms(net)] == ["OddFrozenBatchNorm2d", "BatchNorm2d", "BatchNorm2d",
+                                                       "BatchNorm2d", "BatchNorm2d"]
+    assert isinstance(net[0].norm, nn.Identity) and isinstance(net[1][1], nn.Identity) and net[6][1] is training
+    x = torch.rand(2, 3, 24, 20, generator=torch.Generator().manual_seed(3))
+    with torch.no_grad():
+        u, v = before(x), net(x)
+    assert float((u - v).abs().max()) <= 1e-5 * (1 + float(u.abs().max()))
+
+
+def test_the_page_reaches_the_model_as_the_division_on_the_processor_gave_it_bit_for_bit(tmp_path):
+    """The page unit is uploaded as bytes and turned into k / 255 on the model's device by a table: the very values
+    and the very layout of before (numpy's float32 division, then (h, w, 3) seen as (1, 3, h, w)), all 256 bytes."""
+    torch = pytest.importorskip("torch")
+    assert np.array_equal(layout.UNIT, np.arange(256, dtype=np.uint8).astype(np.float32) / 255.0)
+    rgb = np.random.default_rng(5).integers(0, 256, (300, 410, 3), dtype=np.uint8)
+    rgb[0, :256, 0] = np.arange(256)
+    model = LayoutModel(tmp_path)
+    model._device = "cpu"
+    for unit in (rgb, rgb[10:290, 7:400]):  # (a page unit is a view of the page)
+        got = model._pixels(unit)
+        x = cv2.resize(unit, (layout.SIZE, layout.SIZE), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+        before = torch.from_numpy(x.transpose(2, 0, 1))[None]
+        assert got.dtype == before.dtype and got.shape == before.shape == (1, 3, layout.SIZE, layout.SIZE)
+        assert got.stride() == before.stride() and torch.equal(got, before)
+    model._drop()
+    assert model._units is None
+
+
+def test_the_pass_runs_in_inference_mode_and_the_load_folds_but_on_an_experimental_gpu(monkeypatch, tmp_path):
+    torch = pytest.importorskip("torch")
+    from torch import nn
+
+    from taslation import torchdev
+
+    seen = []
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.proj = nn.Sequential(nn.Conv2d(3, 4, 1), nn.BatchNorm2d(4))
+
+        def to(self, *a, **k):  # (no GPU here: stays where it is)
+            return self
+
+        def forward(self, pixel_values):
+            seen.append(torch.is_inference_mode_enabled())
+            return SimpleNamespace(logits=torch.full((1, 4, 3), -9.0), pred_boxes=torch.zeros((1, 4, 4)))
+
+    _transformers(monkeypatch, lambda path, **options: Net())
+    model = LayoutModel(tmp_path)
+    assert model.detect(np.zeros((64, 64, 3), np.uint8)) == [] and seen == [True]
+    assert model._device == "cpu" and model.folded == 1 and isinstance(model._net.proj[1], nn.Identity)
+    monkeypatch.setattr(torchdev, "on_experimental", lambda device: device == "xpu")
+    model._load("cuda")
+    assert model.folded == 1
+    model._load("xpu")
+    assert model.folded == 0 and isinstance(model._net.proj[1], nn.BatchNorm2d)
+    monkeypatch.setattr(layout, "FOLD_NORMS", False)
+    model._load("cpu")
+    assert model.folded == 0
 
 
 # ------------------------------------------------------------------ the real model
@@ -758,3 +1001,24 @@ def test_the_whole_way_on_the_sample_page(sample_page):
     assert all(r.after is None for r in rs if r.status == "untranslated")
     boxes = [r.text_box for r in rs if r.status == "untranslated"]
     assert not any(covered(region(*a), [region(*b)]) for i, a in enumerate(boxes) for b in boxes[:i])
+
+
+@needs_weights
+def test_the_real_model_folded_finds_the_boxes_it_found_before(monkeypatch, sample_page):
+    """The real model on the processor, loaded with its batch norms as they are and folded (all of them): the sample
+    page's boxes the same, their corners within a thousandth of a pixel and their scores within 1e-5."""
+    rgb = np.asarray(sample_page)
+    found = {}
+    for fold in (False, True):
+        monkeypatch.setattr(layout, "FOLD_NORMS", fold)
+        model = LayoutModel(REAL.models_dir)
+        with model._lock:
+            model._load("cpu")
+        norms = len(_norms(model._net))
+        found[fold] = model.detect(rgb)
+        assert (model.folded, norms) == ((97, 0) if fold else (0, 97))
+        model.release()
+    plain, folded = found[False], found[True]
+    assert len(plain) == len(folded) > 0
+    for a, b in zip(sorted(plain, key=lambda d: -d[4]), sorted(folded, key=lambda d: -d[4])):
+        assert a[5] == b[5] and abs(a[4] - b[4]) <= 1e-5 and max(abs(a[k] - b[k]) for k in range(4)) <= 1e-3, (a, b)

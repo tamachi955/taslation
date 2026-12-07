@@ -15,7 +15,8 @@ the white area around the lettering (tier 2), else the plain box (tier 3).
 
 The model is loaded from local files on first use, on the GPU when torch has one and on the CPU when it has none or the
 GPU is full; `LayoutModel.release` gives its memory back and the next page loads it again. Nothing is fetched: the
-weights are ``setup_models.py``'s to fetch, ``transformers`` reads the model's two files and no code comes with them.
+weights are ``setup_models.py``'s to fetch, ``transformers`` reads the model's two files and no code comes with them
+(none of the model's own, no hub kernels: `LOAD_OPTIONS`).
 """
 
 from __future__ import annotations
@@ -70,6 +71,18 @@ def available(models_dir: Path) -> bool:
 
 _CODE_LOCK = threading.Lock()  # (one import of the model's code at a time: the start's ahead, a page's load)
 
+# What the load asks of transformers (`_from_pretrained`): the model's two local files alone, as safetensors, no code of
+# the model's own, and no hub kernels. transformers 5.25 and later turn hub kernels on by default: they come with the
+# ``kernels`` package (not installed here; its kernels are fetched from the Hugging Face Hub), and without it the
+# load raised: the classical detectors went on alone for the session (`LayoutModel.boxes`; measured 2026-12-07 with
+# 5.26.0 on the sample set: detection F1 97.16 -> 94.76). Kernels give this model nothing (a pass of its takes 0.45 ms
+# at the most in the layers they would replace). transformers knows the keyword since 4.54, before the 5.0 the
+# project asks for; a version that does not is loaded without it (`_from_pretrained`). The offline guard's
+# environment says the same to every load in the process (``USE_HUB_KERNELS``, `netguard`).
+LOAD_OPTIONS: dict[str, Any] = {"local_files_only": True, "use_safetensors": True, "trust_remote_code": False,
+                                "use_kernels": False}
+_NOT_KNOWN = "use_kernels"  # (the keyword a transformers that does not know it names in its TypeError)
+
 
 def _model_class() -> Any:
     """The model's class, its code imported once (``transformers``' RT-DETR v2): 4.4 s of the 5.2 s a first load
@@ -79,6 +92,141 @@ def _model_class() -> Any:
         from transformers import RTDetrV2ForObjectDetection
 
         return RTDetrV2ForObjectDetection
+
+
+def _from_pretrained(model_class: Any, folder: Path) -> Any:
+    """The model in *folder*, loaded by *model_class* with `LOAD_OPTIONS`; a transformers that does not know
+    ``use_kernels`` (its TypeError names it: an unknown keyword goes on to the model's own ``__init__``) is asked again
+    without it - it has no hub kernels to turn off."""
+    try:
+        return model_class.from_pretrained(str(folder), **LOAD_OPTIONS)
+    except TypeError as e:
+        if _NOT_KNOWN not in str(e):
+            raise
+    LOG.info("transformers does not know %s: the layout model is loaded without it", _NOT_KNOWN)
+    return model_class.from_pretrained(str(folder), **{k: v for k, v in LOAD_OPTIONS.items() if k != _NOT_KNOWN})
+
+
+# ------------------------------------------------------------------ the model's arithmetic made shorter
+# A byte k of the page as the model takes it, k / 255 as float32: the very numpy division the page went through on
+# the processor before the bytes were uploaded as they are (`LayoutModel._pixels`).
+UNIT = np.arange(256, dtype=np.uint8).astype(np.float32) / 255.0
+# The batch norms of the model compute nothing of a page: frozen (the backbone's, transformers' FrozenBatchNorm2d) or in
+# eval (the encoder's and the input projections'), each is a fixed scale and shift per channel of the convolution right
+# before it. Folded into that convolution once at the load (`fold_norms`: its weights scaled, the shift its bias, the
+# norm an identity), the pass skips all 97 of them. Measured 2026-12-07 on the GTX 1660 Ti, 40 of the sample set's
+# pages three times, with the two changes of the pass (`_forward`: inference mode, the page uploaded as bytes): a call
+# 55.3 and 55.5 ms (medians of two runs; p10-p90 54.4-56.7) against 62.6, 64.2 and 64.4 ms before (61.7-65.3) in runs
+# taken in turn, -13 %; the boxes within 0.0003 px of before and the scores within 1e-6, the same boxes kept; through
+# the page pipeline (the readers on the GPU) the same regions, masks and readings on all 17 pages measured, and the
+# sample set's detection F1 the same to every page's row (0.9716). An experimental GPU (`torchdev.on_experimental`)
+# gets the model as it was tried there, unfolded; the processor gets it folded: 732 ms a call against 761 (median, 8
+# threads, 20 pages twice in turn, -3.3 % in all), the boxes within 0.0003 px.
+FOLD_NORMS = True
+# The modules whose forward is a convolution and then, on its output alone, its batch norm (then an activation, or
+# nothing), by class name and the names of the two: transformers' RT-DETR ResNet (its conv layers and shortcuts) and
+# RT-DETR v2's encoder (its conv-norm layers), read in transformers 5.24 and 5.26 - the same forwards. In an
+# ``nn.Sequential`` a convolution followed by a batch norm is that pair by itself (the input projections). A module of
+# another name, a convolution or a norm of another type is left as it is.
+CONV_NORM = {"RTDetrResNetConvLayer": ("convolution", "normalization"),
+             "RTDetrResNetShortCut": ("convolution", "normalization"),
+             "RTDetrV2ConvNormLayer": ("conv", "norm")}
+FROZEN_EPS = 1e-5  # a frozen batch norm's epsilon where it keeps none (transformers': a constant of its forward)
+FOLD_CHECK = 1e-5  # a norm folds only where its scale and shift give its own output on a probe, to this share
+
+
+def fold_norms(net: Any) -> int:
+    """The batch norms of *net* that follow a convolution directly (`CONV_NORM`, an ``nn.Sequential``'s neighbours)
+    folded into it, in place; how many. A norm folds only where it is a ``torch.nn.BatchNorm2d`` in eval with its
+    running statistics or a frozen batch norm (a ``...FrozenBatchNorm2d`` with its four buffers), its convolution a
+    plain ``torch.nn.Conv2d`` with as many output channels, and the scale and shift found - with the norm's own epsilon:
+    its ``eps``, else `FROZEN_EPS` - give the norm's own output on a probe (`FOLD_CHECK`); anything else (and a *net*
+    that is no torch module) is left as it is. The scale and shift are computed in float64 and the folded weights
+    rounded once to the model's type."""
+    from torch import nn
+
+    if not isinstance(net, nn.Module):
+        return 0
+    taken: set[int] = set()
+    count = 0
+    for module in list(net.modules()):
+        pairs: list[tuple[str, str]] = []
+        names = CONV_NORM.get(type(module).__name__)
+        if names is not None:
+            pairs.append(names)
+        if isinstance(module, nn.Sequential):
+            keys = list(module._modules)
+            pairs += list(zip(keys, keys[1:]))
+        for conv_name, norm_name in pairs:
+            conv, norm = getattr(module, conv_name, None), getattr(module, norm_name, None)
+            if conv is None or norm is None or id(conv) in taken or id(norm) in taken or not _fold(conv, norm):
+                continue
+            taken.update((id(conv), id(norm)))
+            setattr(module, norm_name, nn.Identity())
+            count += 1
+    return count
+
+
+def _affine(norm: Any) -> tuple[Any, Any] | None:
+    """(scale, shift) per channel of *norm*, float64, or None where it is no batch norm `fold_norms` knows."""
+    import torch
+    from torch import nn
+
+    if type(norm) is nn.BatchNorm2d:
+        if norm.training or not norm.track_running_stats:
+            return None
+        eps = float(norm.eps)
+    elif type(norm).__name__.endswith("FrozenBatchNorm2d"):
+        eps = float(getattr(norm, "eps", FROZEN_EPS))
+    else:
+        return None
+    mean, var = getattr(norm, "running_mean", None), getattr(norm, "running_var", None)
+    weight, bias = getattr(norm, "weight", None), getattr(norm, "bias", None)
+    if not (torch.is_tensor(mean) and torch.is_tensor(var) and mean.dim() == 1 and var.shape == mean.shape):
+        return None
+    if any(t is not None and (not torch.is_tensor(t) or t.shape != mean.shape) for t in (weight, bias)):
+        return None
+    scale = torch.rsqrt(var.detach().double() + eps)
+    if weight is not None:
+        scale = scale * weight.detach().double()
+    shift = -mean.detach().double() * scale
+    if bias is not None:
+        shift = shift + bias.detach().double()
+    return scale, shift
+
+
+def _fold(conv: Any, norm: Any) -> bool:
+    """*norm* folded into *conv* (the caller puts an identity in its place); whether it was (`fold_norms`)."""
+    import torch
+    from torch import nn
+
+    if type(conv) is not nn.Conv2d:
+        return False
+    found = _affine(norm)
+    if found is None:
+        return False
+    weight = conv.weight
+    scale, shift = (t.to(weight.device) for t in found)
+    channels = scale.numel()
+    if weight.dim() != 4 or weight.shape[0] != channels or not weight.is_floating_point():
+        return False
+    with torch.no_grad():
+        probe = torch.linspace(-4.0, 4.0, channels * 6, dtype=weight.dtype, device=weight.device)
+        probe = probe.reshape(1, channels, 2, 3)
+        own = norm(probe)
+        mine = probe.double() * scale.view(1, -1, 1, 1) + shift.view(1, -1, 1, 1)
+        if not torch.is_tensor(own) or own.shape != mine.shape:
+            return False
+        if float((own.double() - mine).abs().max()) > FOLD_CHECK * (1.0 + float(mine.abs().max())):
+            return False
+        bias = conv.bias.detach().double() if conv.bias is not None else torch.zeros_like(shift)
+        weight.copy_((weight.detach().double() * scale.view(-1, 1, 1, 1)).to(weight.dtype))
+        folded = (bias * scale + shift).to(weight.dtype)
+        if conv.bias is None:
+            conv.bias = nn.Parameter(folded, requires_grad=weight.requires_grad)
+        else:
+            conv.bias.copy_(folded)
+    return True
 
 
 def prepare() -> bool:
@@ -108,6 +256,8 @@ class LayoutModel:
         self._lock = threading.Lock()
         self._warming: int | None = None  # the thread that warms it (`warm`), while it does
         self._holder = ""  # what holds the lock now, for a wait's line: "warm_up" (`warm`), else "other"
+        self._units: Any = None  # `UNIT` on the model's device (`_pixels`), once a pass needed it
+        self.folded = 0  # the batch norms folded into their convolutions at the last load (`fold_norms`)
 
     def uses_gpu(self) -> bool:
         """Whether the model runs on the GPU: where it is loaded, else where it would load (torch is imported only
@@ -131,28 +281,50 @@ class LayoutModel:
         return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAYOUT) else "cpu"
 
     def _load(self, device: str = "") -> None:
+        """The model loaded on *device* (where it is planned when none is given), its batch norms folded into their
+        convolutions first (`fold_norms`, `FOLD_NORMS`) unless *device* is an experimental GPU's
+        (`torchdev.on_experimental`); ``folded`` says how many."""
         model_class = _model_class()  # (imported ahead at the window's start: `prepare`)
         from transformers.utils import logging as hf_logging
 
         hf_logging.disable_progress_bar()  # (a window has no console for it)
         device = device or self._planned()
         self._device = device  # (what a failed load has to free)
+        self._units = None
         with analysis.timing("layout_model.load"):
-            self._net = model_class.from_pretrained(str(self.folder), local_files_only=True, use_safetensors=True,
-                                                    trust_remote_code=False).eval().to(device)
+            net = _from_pretrained(model_class, self.folder).eval()
+            self.folded = fold_norms(net) if FOLD_NORMS and not torchdev.on_experimental(device) else 0
+            self._net = net.to(device)
+        LOG.info("the layout model on %s, %d batch norms folded into their convolutions", device, self.folded)
         self._device = device
 
+    def _pixels(self, rgb: np.ndarray) -> Any:
+        """*rgb* (a page unit, uint8) as the model takes it, on the model's device: resized to `SIZE` x `SIZE` on the
+        processor, uploaded as its bytes and each byte k turned into k / 255 there - by the table `UNIT`, made of the
+        very numpy division that ran on the processor before, so the values are those bit for bit on any device
+        (CUDA divides by a number as a product with its reciprocal, a last bit apart now and then). The channels lie
+        as before too (the bytes' (h, w, 3) seen as (1, 3, h, w)), and with them the convolutions' choices. A quarter
+        of the bytes cross to a GPU."""
+        import torch
+
+        small = cv2.resize(rgb, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
+        if self._units is None:
+            self._units = torch.from_numpy(UNIT).to(self._device)
+        codes = torch.from_numpy(np.ascontiguousarray(small)).to(self._device)
+        return self._units[codes.long()].permute(2, 0, 1)[None]
+
     def _forward(self, rgb: np.ndarray) -> list[Detection]:
+        """The boxes of one page unit *rgb* (`detect`): the model's pass in inference mode (no autograd's bookkeeping;
+        the same arithmetic as under ``torch.no_grad``) on `_pixels`, its scores and boxes taken there too."""
         import torch
 
         h, w = rgb.shape[:2]
-        x = cv2.resize(rgb, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
-        pixels = torch.from_numpy(x.transpose(2, 0, 1))[None].to(self._device)
-        with torch.no_grad():
-            out = self._net(pixel_values=pixels)
-        scores, ids = out.logits.sigmoid()[0].max(-1)
-        keep = scores >= LOW_SCORE
-        scores, ids, boxes = scores[keep].cpu().numpy(), ids[keep].cpu().numpy(), out.pred_boxes[0][keep].cpu().numpy()
+        with torch.inference_mode():
+            out = self._net(pixel_values=self._pixels(rgb))
+            scores, ids = out.logits.sigmoid()[0].max(-1)
+            keep = scores >= LOW_SCORE
+            scores, ids = scores[keep].cpu().numpy(), ids[keep].cpu().numpy()
+            boxes = out.pred_boxes[0][keep].cpu().numpy()
         cx, cy, bw, bh = boxes.T
         return [(float(a), float(b), float(c), float(d), float(s), CLASSES[int(i)])
                 for a, b, c, d, s, i in zip((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h,
@@ -253,6 +425,7 @@ class LayoutModel:
         import torch
 
         self._net = None
+        self._units = None
         gc.collect()
         if (device or self._device) == "cuda":
             torch.cuda.empty_cache()
@@ -533,4 +706,4 @@ def take_shape(r: TextRegion) -> None:
 
 
 __all__ = ["BUBBLE_SCORE", "LayoutModel", "PAGE_GROUND", "SIZE", "Shaper", "TEXT_SCORE", "available", "cover_of",
-           "covered", "model_regions", "page_ground", "take_shape"]
+           "covered", "fold_norms", "model_regions", "page_ground", "take_shape"]

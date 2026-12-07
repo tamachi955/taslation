@@ -15,8 +15,9 @@ fail loudly instead of leaking silently:
 * A CPython audit hook (``sys.addaudithook``) repeats the same checks at the C
   level, so code that bypasses the Python ``socket`` wrapper is caught too.
 * Offline environment variables are set for Hugging Face / transformers so
-  model loading never consults the Hub, and proxy variables are cleared so a
-  system proxy can never see the local translation traffic.
+  model loading never consults the Hub nor asks for its kernels, and proxy
+  variables are cleared so a system proxy can never see the local translation
+  traffic.
 
 Files, pipes and the GUI are untouched. Every runtime entry point (GUI and
 CLI) installs the guard before importing anything heavy. ``setup_models.py``
@@ -49,6 +50,10 @@ OFFLINE_ENV = {
     "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",
     "DISABLE_TELEMETRY": "1",
     "DO_NOT_TRACK": "1",
+    # No hub kernels: transformers 5.25 and later turn them on by default at every model load, and they are code
+    # fetched from the Hugging Face Hub (the ``kernels`` package); without that package the load raised. The layout
+    # model's load says so itself too (`detect.layout.LOAD_OPTIONS`); this reaches every load in the process.
+    "USE_HUB_KERNELS": "0",
     # Never route anything through a proxy. The guard would refuse the proxy
     # connection anyway, but this keeps the translation request path simple.
     "NO_PROXY": "*",

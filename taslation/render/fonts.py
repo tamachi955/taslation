@@ -80,7 +80,7 @@ _WINDOWS: dict[str, list[str]] = {
     "tc": ["msjhbd.ttc", "msjh.ttc", "mingliu.ttc"],
     "jp": ["YuGothB.ttc", "meiryob.ttc", "msgothic.ttc"],
     "kr": ["malgunbd.ttf", "malgun.ttf", "gulim.ttc"],
-    "thai": ["LeelUIb.ttf", "leelawui.ttf", "tahomabd.ttf"],
+    "thai": ["LeelaUIb.ttf", "leelawui.ttf", "tahomabd.ttf"],  # Leelawadee UI Bold (LeelUIsl.ttf is its Semilight)
     "arabic": ["segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"],
     "hebrew": ["segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"],
     "devanagari": ["NirmalaB.ttf", "Nirmala.ttf", "Nirmala.ttc", "mangal.ttf"],

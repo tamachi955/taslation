@@ -82,7 +82,7 @@ What it downloads, and from where:
     after your yes its EXPERIMENTAL build for an Intel Arc GPU (about 1.5 GB,
     tried on that GPU the same way);
   * after your yes, AMD's EXPERIMENTAL build of PyTorch for an AMD GPU, a
-    preview, from AMD's own server (repo.amd.com; about 2.5 GB, an estimate,
+    preview, from AMD's own server (repo.amd.com; about 2.1 GB at the most,
     tried on that GPU the same way), put in over the CPU build;
   * the translation program from llama.cpp's releases on GitHub
     (github.com/ggml-org/llama.cpp): the CUDA build with NVIDIA's CUDA runtime
@@ -297,10 +297,14 @@ $TorchXpuBuild = [pscustomobject]@{ Index = 'https://download.pytorch.org/whl/xp
 # family, IndexBase + the family + '/' (AMD's "ROCm 7.12.0 preview" page), each with torch 2.11.0+rocm7.13.0 for Python
 # 3.10 to 3.13 (and an older 2.10.0) - AMD's PREVIEW stream: AMD's production release for Windows is torch 2.9.1 for
 # Python 3.12 alone, which the program files' Python 3.13 cannot use. No version is pinned: pip takes the newest the
-# index has for this Python. DownloadGB and UnpackedGB are an ESTIMATE, NOT MEASURED (nothing could be fetched to
-# measure them; AMD's runtime packages come beside torch): measure them on a computer with such a GPU and put the
-# figures here.
-$TorchRocmBuild = [pscustomobject]@{ IndexBase = 'https://repo.amd.com/rocm/whl/'; DownloadGB = 2.5; UnpackedGB = 5.0 }
+# index has for this Python. UnpackedGB is MEASURED on 2026-12-08 (this installer's own two pip runs in a fresh venv,
+# for all four families: torch 2.11.0+rocm7.13.0, rocm 7.13.0, rocm-sdk-core and the family's rocm-sdk-libraries;
+# rocm-sdk-devel is not pulled in): site-packages in all 5.19 GB for gfx120X-all, 5.09 gfx110X-all, 4.23 gfx1151,
+# 4.22 gfx1150 (of it rocm-sdk-core 2.04 GB, the family's libraries 1.03-2.34, torch 0.68-1.04, about 0.11 the rest a
+# CPU install has too); the largest is taken. DownloadGB is ADDED UP FROM THE INDEX'S FILES as it listed them on
+# 2026-12-07 (pip's byte counts were not logged per family): torch's wheel 0.27-0.65 GB, rocm-sdk-core 0.72 GB, the
+# family's libraries 0.52-0.69 GB, at the most about 2.1 GB.
+$TorchRocmBuild = [pscustomobject]@{ IndexBase = 'https://repo.amd.com/rocm/whl/'; DownloadGB = 2.1; UnpackedGB = 5.2 }
 # The AMD GPUs AMD's build is offered for: AMD's GPU family (its index's name) by the name Windows gives the display
 # adapter (Win32_VideoController's Name: "AMD Radeon RX 9070 XT", "AMD Radeon(TM) 8060S Graphics"), the first family
 # that matches. Made on 2026-12-07 from AMD's lists of the GPUs each family's index is for, and DELIBERATELY NARROW:
