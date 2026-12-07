@@ -2104,10 +2104,15 @@ started:
    signals to its process group, `flock` for the record, nice values only where they can be raised again). `taslation
    gui` and `taslation read` say in one line that the window's part needs Windows - on Linux and the BSDs outside an
    X11 session, a Wayland one or none (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else
-   `DISPLAY`), that it needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window). No Linux
-   or macOS build of the
-   translation program is pinned yet (`engine-pin.json`'s `systems`, empty): `engine_path` in `taslation.toml` names a
-   `llama-server` of the person's own, and nothing of it has run with a real server.
+   `DISPLAY`), that it needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window). The
+   translation program's CPU builds for Linux (x64, arm64: the release's "ubuntu" archives) and macOS (arm64, x64)
+   are pinned in `engine-pin.json`'s `systems`, with the sizes and sums GitHub lists for them, and `setup_models.py
+   --engine cpu` installs them as it installs Windows' (`install_engine`): their archives hold every file in one
+   folder, `llama-<tag>/` (llama.cpp's release workflow packs them so), which `_unpack` leaves out, refusing a name
+   that would land outside the engine folder. None of the real archives has been downloaded, unpacked or run yet (their
+   layout is read from the release workflow; how much room they take unpacked is not measured, so the check of the
+   room counts three times the download); `engine_path` in `taslation.toml` still names a `llama-server` of the
+   person's own, and nothing of it has run with a real server. Linux's GPU builds are not pinned.
 2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's
    design" below). The capture of the viewer's window, the see-through click-through layer and the page-turn keys
    taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the

@@ -3,8 +3,9 @@ saved files' second format, sealed under a key the secret store keeps (`protect`
 round trip, a changed byte, another key, a newer version, a file of another system, nothing saved without a store or
 the cipher); the processes of the POSIX systems (`osys.procs`: who a process is, the signals that stop it, priorities
 lowered only where they can be raised again, the record's lock); the Trash of the Linux desktops (`osys.trash`,
-`recycle`); ICU's library found by name (`osys.icu`); the translation program's names per system (`llama_server`) and
-a pin file with builds for other systems (`setup_models`); the window's part refused in one line off Windows (`cli`).
+`recycle`); ICU's library found by name (`osys.icu`); the translation program's names per system (`llama_server`), a
+pin file with builds for other systems and their archives' one folder left out (`setup_models`); the window's part
+refused in one line off Windows (`cli`).
 
 Each part runs where it can: on Windows with the system stood in (the family, the memory stand-in of the secret
 store), on Linux for real (the tests marked so). No process is started but this test's own short Python children,
@@ -18,6 +19,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -485,8 +487,8 @@ def _item(name: str, data: bytes) -> dict:
 
 def test_the_checkouts_pin_reads_as_ever_and_a_pin_may_hold_other_systems(tmp_path):
     real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
-    assert setup_models.pin_for_system(real, "windows-x64") is real and "systems" not in real  # (none pinned yet)
-    assert setup_models.pin_for_system(real, "linux-x64")["variants"] == {}
+    assert setup_models.pin_for_system(real, "windows-x64") is real
+    assert setup_models.pin_for_system({**real, "systems": {}}, "linux-x64")["variants"] == {}
     pin = {**real, "systems": {"linux-x64": {"variants": {"cpu": [_item("llama-b1-bin-ubuntu-x64.tar.gz", b"x")]},
                                              "disk_bytes": {"cpu": 5}}}}
     path = tmp_path / "engine-pin.json"
@@ -504,25 +506,53 @@ def test_the_checkouts_pin_reads_as_ever_and_a_pin_may_hold_other_systems(tmp_pa
             setup_models.read_engine_pin(path)
 
 
+def test_the_checkouts_pin_names_the_cpu_builds_of_linux_and_macos_of_its_release():
+    """The release's own archives for the other systems (the sizes and sums are GitHub's list of the release's
+    assets; that they unpack and run is not established until one is downloaded): one archive each, the CPU build,
+    of the same release as Windows' builds, its name the release's."""
+    real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    names = {"linux-x64": "ubuntu-x64", "linux-arm64": "ubuntu-arm64", "macos-arm64": "macos-arm64",
+             "macos-x64": "macos-x64"}
+    assert sorted(real["systems"]) == sorted(names)
+    assert set(names) | {"windows-x64"} == set(setup_models.ENGINE_SYSTEMS)
+    for system, name in names.items():
+        pinned = setup_models.pin_for_system(real, system)
+        assert list(pinned["variants"]) == ["cpu"] and pinned["tag"] == real["tag"]
+        [item] = pinned["variants"]["cpu"]
+        assert item["file"] == f"llama-{real['tag']}-bin-{name}.tar.gz" and item["bytes"] > 1_000_000
+        assert re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
+        # (not measured unpacked yet: the room is counted as three times the download)
+        unpacked = round(item["bytes"] * setup_models.ENGINE_UNPACKED_FACTOR)
+        assert setup_models.engine_disk_bytes(pinned, "cpu") == unpacked
+
+
 def test_a_system_the_pin_has_no_build_for_installs_nothing_and_says_which(tmp_path, monkeypatch, capsys):
     app = tmp_path / "app"
     app.mkdir()
     (app / setup_models.ENGINE_PIN).write_bytes((ROOT / "engine-pin.json").read_bytes())
-    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "linux-x64")
     monkeypatch.setattr(setup_models.urllib.request, "urlopen", lambda *a, **k: pytest.fail("something was fetched"))
+    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "linux-x64")
+    assert setup_models.install_engine("cuda", app) == 1  # (Linux's GPU builds are not pinned)
+    assert "has no variant 'cuda for linux-x64'" in capsys.readouterr().out
+    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "")  # (a system the pin cannot name)
     assert setup_models.install_engine("cpu", app) == 1
-    assert "has no variant 'cpu for linux-x64'" in capsys.readouterr().out
+    assert f"has no variant 'cpu for {sys.platform}'" in capsys.readouterr().out
     assert sorted(p.name for p in app.iterdir()) == [setup_models.ENGINE_PIN]
 
 
 def _tar(path: Path, members: list[tuple[str, bytes | None, int, str]]) -> bytes:
-    """A .tar.gz of *members*: (name, data or None for a link, mode, the link's target)."""
+    """A .tar.gz of *members*: (name, data or None for a link, mode, the link's target); a name that ends with "/" is
+    a folder's, and a target that begins with "hard:" a hard link's (the name of the archive's file it links to)."""
     with tarfile.open(path, "w:gz") as tf:
         for name, data, mode, target in members:
-            info = tarfile.TarInfo(name)
+            info = tarfile.TarInfo(name.rstrip("/"))
             info.mode = mode
-            if data is None:
-                info.type, info.linkname = tarfile.SYMTYPE, target
+            if name.endswith("/"):
+                info.type = tarfile.DIRTYPE
+                tf.addfile(info)
+            elif data is None:
+                info.type = tarfile.LNKTYPE if target.startswith("hard:") else tarfile.SYMTYPE
+                info.linkname = target.removeprefix("hard:")
                 tf.addfile(info)
             else:
                 info.size = len(data)
@@ -556,6 +586,52 @@ def test_a_tar_gz_is_unpacked_with_its_modes_and_one_that_leaves_its_folder_is_n
     (tmp_path / "broken.tar.gz").write_bytes(b"not a tar")
     with pytest.raises(OSError, match="cannot be unpacked"):
         setup_models._unpack(tmp_path / "broken.tar.gz", tmp_path / "bad-out")
+
+
+def test_the_one_folder_an_archive_lies_in_is_found_from_its_names():
+    one = setup_models.one_folder
+    assert one([("llama-b1", True), ("llama-b1/llama-server", False), ("llama-b1/lib/x.so", False)]) == "llama-b1"
+    assert one([("llama-b1/llama-server", False), ("llama-b1/LICENSE", False)]) == "llama-b1"  # (no folder entry)
+    assert one([("llama-server", False), ("LICENSE", False)]) == ""  # (flat, as Windows' ZIPs)
+    assert one([("llama-b1/llama-server", False), ("LICENSE", False)]) == ""  # (a file at the top)
+    assert one([("a/llama-server", False), ("b/LICENSE", False)]) == "" and one([("llama-b1", False)]) == ""
+    for name in ("./llama-server", "/llama-b1/llama-server", "../llama-b1/llama-server"):
+        assert one([(name, False)]) == ""
+    assert one([]) == ""
+
+
+def test_an_archive_in_one_folder_is_unpacked_without_it_and_a_name_that_leaves_the_folder_is_refused(tmp_path):
+    """llama.cpp's archives for Linux and macOS (its release workflow: ``tar --transform "s,^\\.,llama-<tag>,"
+    -C ./build/bin .``) hold every file under ``llama-<tag>/``: unpacked, the files are at the top of the folder, as a
+    Windows ZIP's are, a library's link and a hard link with them. A name that leaves the folder once that folder is
+    left out is refused before anything is unpacked."""
+    archive = tmp_path / "one.tar.gz"
+    _tar(archive, [("llama-b1/", None, 0o755, ""), ("llama-b1/llama-server", b"\x7fELF server", 0o755, ""),
+                   ("llama-b1/libllama.so.0", b"\x7fELF lib", 0o644, ""),
+                   ("llama-b1/libllama.so", None, 0o777, "libllama.so.0"), ("llama-b1/LICENSE", b"lic", 0o644, ""),
+                   ("llama-b1/LICENSE-copy", None, 0o644, "hard:llama-b1/LICENSE"), ("llama-b1/sub/", None, 0o755, ""),
+                   ("llama-b1/sub/x", b"x", 0o644, "")])
+    out = tmp_path / "out"
+    out.mkdir()
+    setup_models._unpack(archive, out)
+    assert sorted(p.name for p in out.iterdir()) == ["LICENSE", "LICENSE-copy", "libllama.so", "libllama.so.0",
+                                                     "llama-server", "sub"]
+    assert (out / "llama-server").read_bytes() == b"\x7fELF server" and (out / "sub" / "x").read_bytes() == b"x"
+    assert (out / "libllama.so").read_bytes() == b"\x7fELF lib" and (out / "LICENSE-copy").read_bytes() == b"lic"
+    if os.name == "posix":
+        assert os.access(out / "llama-server", os.X_OK) and os.readlink(out / "libllama.so") == "libllama.so.0"
+    for bad in ([("llama-b1/", None, 0o755, ""), ("llama-b1/ok", b"x", 0o644, ""),
+                 ("llama-b1/../evil", b"x", 0o644, "")],
+                [("llama-b1/ok", b"x", 0o644, ""), ("llama-b1/link", None, 0o777, "../../outside")],
+                [("llama-b1/ok", b"x", 0o644, ""), ("llama-b1/hard", None, 0o644, "hard:llama-b1/../../outside")],
+                [("llama-b1/ok", b"x", 0o644, ""), ("llama-b1/link", None, 0o777, "/etc/passwd")]):
+        archive = tmp_path / "bad.tar.gz"
+        _tar(archive, bad)
+        target = tmp_path / "bad-out"
+        target.mkdir(exist_ok=True)
+        with pytest.raises(OSError, match="nothing was unpacked"):
+            setup_models._unpack(archive, target)
+        assert not any(target.iterdir())
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX only: programs known by their format")
@@ -601,18 +677,25 @@ def test_a_linux_build_is_installed_from_its_systems_entry(tmp_path, monkeypatch
     from taslation import translator_install as ti
 
     monkeypatch.setattr(ti, "free_gb", lambda path: 999.0)
-    # (a release whose server is not at the top of its files is not put in place, as on Windows, whose archives are
-    # flat: how the other systems' archives are laid out is to be looked at when they are pinned)
+    # (a release whose server lies deeper than in one folder is not put in place: with the one folder left out, its
+    # server is still not at the top)
     assert setup_models.install_engine("cpu", app) == 1 and "hold no llama-server" in capsys.readouterr().out
-    data = _tar(store / name, [("llama-server", b"\x7fELF server", 0o755, ""), ("llama-cli", b"\x7fELF cli", 0o755, ""),
-                               ("libggml.so", b"\x7fELF lib", 0o644, "")])
+    # the release's layout (llama.cpp's release workflow): every file in one folder, llama-<tag>/
+    data = _tar(store / name, [("llama-b1/", None, 0o755, ""), ("llama-b1/llama-server", b"\x7fELF server", 0o755, ""),
+                               ("llama-b1/llama-cli", b"\x7fELF cli", 0o755, ""),
+                               ("llama-b1/libggml.so.0", b"\x7fELF lib", 0o644, ""),
+                               ("llama-b1/libggml.so", None, 0o777, "libggml.so.0"),
+                               ("llama-b1/LICENSE", b"lic", 0o644, "")])
     pin["systems"]["linux-x64"]["variants"]["cpu"] = [_item(name, data)]
     (app / setup_models.ENGINE_PIN).write_text(json.dumps(pin), "utf-8")
     Answer.headers = {"Content-Length": str(len(data))}
     assert setup_models.install_engine("cpu", app) == 0
     engine = app / llama_server.ENGINE_FOLDER
-    assert sorted(p.name for p in engine.iterdir()) == ["engine-installed.json", "libggml.so", "llama-server"]
+    assert sorted(p.name for p in engine.iterdir()) == ["LICENSE", "engine-installed.json", "libggml.so",
+                                                        "libggml.so.0", "llama-server"]
     assert os.access(engine / "llama-server", os.X_OK) and llama_server.find_engine(app) == engine / "llama-server"
+    assert os.readlink(engine / "libggml.so") == "libggml.so.0"
+    assert json.loads((engine / "engine-installed.json").read_text("utf-8"))["files"] == [name]
 
 
 # ------------------------------------------------------------------ the window's part off Windows

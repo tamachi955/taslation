@@ -31,7 +31,7 @@ script you run once, by hand. It fetches:
   names (llama.cpp's own GitHub releases) in that build (CUDA's for an NVIDIA GPU, Vulkan's for another maker's, else
   the CPU build: install.ps1 chooses), the variant's files checked against their size and SHA-256, unpacked into a
   folder of its own and put in place as ``<app folder>\\engine`` only when complete, without the programs TASlation
-  never runs (`install_engine`).
+  never runs (`install_engine`); on Linux and macOS the CPU build the pin names for that system (its ``systems``).
 
 The TASlation application itself never imports this file and never touches the
 network; it loads the model from the local directory this script fills.
@@ -751,8 +751,12 @@ ENGINE_VARIANTS = ("cpu", "cuda", "vulkan")
 ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULKAN_DLL}
 # The systems a pin file may hold builds for besides Windows' (`engine_system`): the top level's ``variants`` and
 # ``disk_bytes`` are Windows' (x64), as they always were - install.ps1 and update.ps1 read them there -, and another
-# system's are under ``systems`` -> its name -> ``variants`` / ``disk_bytes`` (`pin_for_system`). None is pinned yet:
-# the port's later stages add them with the sums of the release's own files.
+# system's are under ``systems`` -> its name -> ``variants`` / ``disk_bytes`` (`pin_for_system`). The pin names the
+# release's CPU builds of Linux (its "ubuntu" archives) and macOS there, with the sizes and sums GitHub lists for them;
+# their archives hold every file in one folder, ``llama-<tag>/``, left out when they are unpacked (`_unpack`). The
+# macOS archive (the release's one build for each of its processors) is under "cpu" too: the choice of a GPU build is
+# install.ps1's, on Windows alone. Linux's GPU builds (Vulkan, CUDA and others) are not pinned: how their archives are
+# laid out was not established.
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 
@@ -878,11 +882,30 @@ def engine_backend(folder: Path, variant: str) -> Path | None:
     return min(found, key=lambda p: (len(p.parts), str(p).lower())) if found else None
 
 
+def one_folder(names: list[tuple[str, bool]]) -> str:
+    """The one folder every entry of an archive lies in, from its entries' names and whether each is a folder
+    (*names*): llama.cpp packs its builds for Linux and macOS under one, ``llama-<tag>/`` (its release workflow's
+    ``tar --transform "s,^\\.,llama-<tag>,"``), where its ZIPs for Windows are flat. "" where they do not all lie in
+    one folder, a file lies at the top, or a name begins with "/", "." or ".." (the names are then checked as they
+    are, `_unpack`)."""
+    top = ""
+    for name, is_dir in names:
+        parts = name.rstrip("/").split("/")
+        if parts[0] in ("", ".", "..") or (len(parts) == 1 and not is_dir):
+            return ""
+        if top and parts[0] != top:
+            return ""
+        top = parts[0]
+    return top
+
+
 def _unpack(archive: Path, folder: Path) -> None:
     """*archive* into *folder*; an archive with a name that would land outside it (an absolute path, a drive, ``..``)
     is refused before anything of it is unpacked. A ``.tar.gz`` (a build for another system than Windows, where the
     release has one) goes through tarfile's "data" filter, which refuses a link pointing outside the folder and a
-    device file too, and keeps the files' modes; a ZIP keeps them too off Windows (`_zip_modes`)."""
+    device file too, and keeps the files' modes; its one folder, where all of it lies in one (`one_folder`: llama.cpp's
+    ``llama-<tag>/``), is left out - its files go to the top of *folder*, as a Windows ZIP's do -, the names checked as
+    they are then. A ZIP keeps the modes too off Windows (`_zip_modes`)."""
     root = folder.resolve()
     if archive.name.lower().endswith((".tar.gz", ".tgz", ".tar.xz")):
         import tarfile
@@ -890,6 +913,18 @@ def _unpack(archive: Path, folder: Path) -> None:
         try:
             with tarfile.open(archive) as tf:
                 members = tf.getmembers()
+                top = one_folder([(member.name, member.isdir()) for member in members])
+                if top:
+                    kept = []
+                    for member in members:
+                        name = member.name.rstrip("/")
+                        if name == top:  # (the folder itself)
+                            continue
+                        member.name = name[len(top) + 1:]
+                        if member.islnk() and member.linkname.startswith(top + "/"):  # (a hard link: by its name)
+                            member.linkname = member.linkname[len(top) + 1:]
+                        kept.append(member)
+                    members = kept
                 for member in members:
                     try:
                         tarfile.data_filter(member, str(root))
@@ -989,10 +1024,12 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
                    keep_previous: Path | None = None, keep_partial: bool = False,
                    cancel: threading.Event | None = None) -> int:
     """The translation program in *variant* (`ENGINE_VARIANTS`: "cpu", "cuda", "vulkan") of the release the pin file
-    names (`read_engine_pin`), installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks):
-    each of the variant's files downloaded into `ENGINE_DOWNLOADS` (taken up from where it stopped) and checked against
-    its pinned size and SHA-256 before anything is unpacked, all of them unpacked together into `ENGINE_NEW`, the
-    programs TASlation never runs deleted (`prune_engine`), llama-server.exe (and a GPU build's backend,
+    names (`read_engine_pin`; on another system than Windows the build its ``systems`` entry names, `pin_for_system`),
+    installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks): each of the variant's files
+    downloaded into `ENGINE_DOWNLOADS` (taken up from where it stopped) and checked against its pinned size and
+    SHA-256 before anything is unpacked, all of them unpacked together into `ENGINE_NEW` (`_unpack`: an archive's one
+    folder left out), the programs TASlation never runs deleted (`prune_engine`), llama-server.exe (and a GPU build's
+    backend,
     `ENGINE_BACKENDS`: ggml-cuda.dll, ggml-vulkan.dll) looked for, the release and variant written into it
     (`ENGINE_STAMP`), and only then put in place (`_swap_engine`; the engine there goes to *keep_previous* when given,
     update.ps1's way back). An engine of the pinned release that serves *variant* already (`engine_current`: the same

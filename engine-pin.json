@@ -1,5 +1,5 @@
 {
- "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, vulkan with a GPU of another maker, else cpu; a GPU build runs on the processor too, so it is kept where cpu is wanted, never where the other GPU build is); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets), and disk_bytes: what each variant takes on disk once unpacked, measured on 2026-12-02 with this release and rounded up (CUDA's after the programs TASlation never runs were deleted, the Vulkan and CPU builds' before), measured again and updated with each release: install.ps1 counts it in what TASlation takes, and both check the room for it beside the downloads (3 times a variant's downloads where it has none).",
+ "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, vulkan with a GPU of another maker, else cpu; a GPU build runs on the processor too, so it is kept where cpu is wanted, never where the other GPU build is); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets), and disk_bytes: what each variant takes on disk once unpacked, measured on 2026-12-02 with this release and rounded up (CUDA's after the programs TASlation never runs were deleted, the Vulkan and CPU builds' before), measured again and updated with each release: install.ps1 counts it in what TASlation takes, and both check the room for it beside the downloads (3 times a variant's downloads where it has none). The top level's variants and disk_bytes are Windows' (x64); systems holds the same release's builds for the other systems setup_models.py installs on (linux-x64 and linux-arm64: the release's ubuntu archives; macos-arm64 and macos-x64), each with its variants and, once measured, its disk_bytes: only their CPU builds so far, their files as GitHub lists them, not yet measured unpacked. Their archives hold every file in one folder, llama-<tag>/, which is left out when they are unpacked.",
  "tag": "b12894",
  "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12894/",
  "variants": {
@@ -18,5 +18,23 @@
     "sha256": "75aaf4026c986f011687850d93659129a26c8febdd7a3d3d4f47ca4ff4db648b"}
   ]
  },
- "disk_bytes": {"cpu": 67000000, "cuda": 835000000, "vulkan": 115000000}
+ "disk_bytes": {"cpu": 67000000, "cuda": 835000000, "vulkan": 115000000},
+ "systems": {
+  "linux-x64": {"variants": {"cpu": [
+   {"file": "llama-b12894-bin-ubuntu-x64.tar.gz", "bytes": 23610858,
+    "sha256": "6c2ac2df701df27020074f18fd2042078297250a5e40ba4e569092cef42c6a7e"}
+  ]}},
+  "linux-arm64": {"variants": {"cpu": [
+   {"file": "llama-b12894-bin-ubuntu-arm64.tar.gz", "bytes": 19149274,
+    "sha256": "68f48ef23cd00c2a0b6562e89b37c6bf198074912d6e37fd43eaf564b13bb82d"}
+  ]}},
+  "macos-arm64": {"variants": {"cpu": [
+   {"file": "llama-b12894-bin-macos-arm64.tar.gz", "bytes": 16978875,
+    "sha256": "98c11a603b1f2ccc68ef127741335a43731c10f734a6a5dd2006d90440ba91b8"}
+  ]}},
+  "macos-x64": {"variants": {"cpu": [
+   {"file": "llama-b12894-bin-macos-x64.tar.gz", "bytes": 12708962,
+    "sha256": "cc8b0a76c8458fbaf32b5dc201526d44d71ac755ec2636289985a7847e910189"}
+  ]}}
+ }
 }
