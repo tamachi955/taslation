@@ -14,7 +14,7 @@ TASlation (Tool Assisting Self-translation of manga) reads the manga page your v
 
 In Japan, the Copyright Act allows copying a work for your own private use (Article 30) and translating it for that use (Article 47-6); [docs/LEGAL.md](docs/LEGAL.md) sums up what 30 countries allow.
 
-https://github.com/user-attachments/assets/e1318069-003c-423c-a461-87cc9b2c30e1
+[https://github.com/user-attachments/assets/e1318069-003c-423c-a461-87cc9b2c30e1](https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990)
 
 
 The pages in the video above are from the [OpenMantra dataset](https://github.com/mantra-inc/open-mantra-dataset) (published by Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021): the title バルーンドリーム by Mitsuki Kuchitaka (朽鷹みつき). The dataset is provided under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (attribution, non-commercial); the pages in the video are changed.
