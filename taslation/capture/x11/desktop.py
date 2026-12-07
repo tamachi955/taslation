@@ -717,6 +717,16 @@ def window_at_pointer() -> int:
         return _client(c, found[2]) if found and found[2] else 0
 
 
+def program_window(hwnd: int) -> int:
+    """The program's top-level window the window *hwnd* belongs to - the one the list names it by (its WM_STATE
+    window: itself, an ancestor, or the one inside a frame of the window manager's) -; 0 for none, or no X."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return 0
+    with c.use():
+        return _client(c, int(hwnd))
+
+
 def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
     """`front_owner` of the window *hwnd* (the one in front) for the viewer's window *viewer*: its
     process, and itself, its program's window and the window that one is a dialog of."""

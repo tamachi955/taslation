@@ -21,7 +21,8 @@ through wherever it is not told to take it - what Windows' layered windows are t
   ``WindowFromPoint`` passes Windows' WS_EX_TRANSPARENT window - and only the boxes given take them.
 * A connection of its own, used under the X lock (`xlib.X_LOCK`) by any thread; it asks for no event but the presses
   and releases of the pointer's buttons where it takes the pointer, when told to (`listen`, `presses`: a side pane's
-  clicks). Closing it destroys the window with it.
+  clicks), and the keys it is told to make its own (`grab_key`, `key_events`: the lettering's, the keys of the actions
+  on the page). Closing it destroys the window with it and lets its keys go.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ TITLE = "TASlation"
 CLASS = b"taslation\0TASlation\0"  # WM_CLASS: the instance and the class, each ended by a NUL
 BYPASS_NEVER = 2  # _NET_WM_BYPASS_COMPOSITOR: the window is always composited
 MAX_SIDE = 32767  # the X protocol's coordinates are 16-bit: no picture is wider or taller
+NO_KEY = -1  # `Overlay.grab_key`'s error where no key of the keyboard has the symbol
 
 
 class Overlay:
@@ -52,6 +54,9 @@ class Overlay:
         self.placed: tuple[int, int, int, int] | None = None  # (x, y, width, height) on the screen of the picture shown
         self._colormap, self._gc, self._visual = 0, 0, 0
         self._input: tuple[tuple[int, int, int, int], ...] | None = None  # the boxes that take the pointer
+        self._buttons: list[tuple[int, int, int, int]] = []  # read, not taken yet (`presses`)
+        self._keys: list[tuple[int, int, int, int]] = []  # ... (`key_events`)
+        self.remapped = False  # the keyboard's mapping changed since the holder last looked (`key_events`)
         try:
             with self.c.lock:
                 self._make(title)
@@ -203,18 +208,68 @@ class Overlay:
         """The presses and releases on the window since the last call (`listen`), the oldest first: (BUTTON_PRESS or
         BUTTON_RELEASE, x, y in the window, the button). A press is the window's until its release, wherever that is
         (the server's automatic grab): a release beyond the window comes here too, its place outside it."""
-        out: list[tuple[int, int, int, int]] = []
+        with self.c.lock:
+            self._read()
+            out, self._buttons = self._buttons, []
+        return out
+
+    def key_events(self) -> list[tuple[int, int, int, int]]:
+        """The presses and releases of the keys this connection grabbed (`grab_key`) since the last call, the oldest
+        first: (KEY_PRESS or KEY_RELEASE, the keycode, the modifiers held - the event's state -, the server's time). A
+        grabbed key's press makes the keyboard this connection's until the key is let go, so its release comes here
+        too. A change of the keyboard's mapping met on the way sets ``remapped``: the keys are to be grabbed anew by
+        their symbols."""
+        with self.c.lock:
+            self._read()
+            out, self._keys = self._keys, []
+        return out
+
+    def _read(self) -> None:
+        """(under the lock) The connection's events read and kept by kind (`presses`, `key_events`)."""
+        c = self.c
+        if not self.window or not c.dpy:
+            return
+        event = xlib.XEvent()
+        while c.x11.XPending(c.dpy):
+            c.x11.XNextEvent(c.dpy, ctypes.byref(event))
+            kind = int(event.type)
+            if kind in (xlib.BUTTON_PRESS, xlib.BUTTON_RELEASE) and int(event.xbutton.window) == self.window:
+                button = event.xbutton
+                self._buttons.append((kind, int(button.x), int(button.y), int(button.button)))
+            elif kind in (xlib.KEY_PRESS, xlib.KEY_RELEASE):
+                key = event.xkey
+                self._keys.append((kind, int(key.keycode), int(key.state), int(key.time)))
+            elif kind == xlib.MAPPING_NOTIFY:
+                c.x11.XRefreshKeyboardMapping(ctypes.byref(event))
+                self.remapped = True
+        del self._buttons[:-256], self._keys[:-256]  # (no one taking them: the newest kept)
+
+    def grab_key(self, keysym: int, modifiers: int) -> tuple[int, int, tuple[int, ...]]:
+        """The key of the symbol *keysym* pressed with exactly *modifiers* (X's masks) made this connection's
+        wherever the keyboard's focus is (a passive grab on the root window, Caps Lock and Num Lock either way: what
+        Windows' RegisterHotKey is), its presses read with `key_events`. (its keycode, 0, the modifier sets grabbed)
+        where it was; (0 or its keycode, the error, ()) where not: NO_KEY - no key of the keyboard has the symbol -, or
+        the server's (BAD_ACCESS: another program holds the key)."""
         with self.c.lock:
             c = self.c
             if not self.window or not c.dpy:
-                return out
-            event = xlib.XEvent()
-            while c.x11.XPending(c.dpy):
-                c.x11.XNextEvent(c.dpy, ctypes.byref(event))
-                button = event.xbutton
-                if event.type in (xlib.BUTTON_PRESS, xlib.BUTTON_RELEASE) and int(button.window) == self.window:
-                    out.append((int(event.type), int(button.x), int(button.y), int(button.button)))
-        return out
+                return 0, NO_KEY, ()
+            keycode = int(c.x11.XKeysymToKeycode(c.dpy, keysym) or 0)
+            if not keycode:
+                return 0, NO_KEY, ()
+            error, sets = c.grab_key(keycode, modifiers, c.root, False)
+            return keycode, error, sets
+
+    def ungrab_key(self, keycode: int, sets: Sequence[int]) -> None:
+        """A key of `grab_key` let go (*sets*: the modifier sets it gave)."""
+        with self.c.lock:
+            if self.c.dpy and keycode:
+                self.c.ungrab_key(keycode, sets, self.c.root)
+
+    def numlock(self) -> int:
+        """The modifier Num Lock is now (`xlib.Connection.numlock_mask`; 0: none)."""
+        with self.c.lock:
+            return self.c.numlock_mask() if self.c.dpy else 0
 
     def close(self) -> None:
         """The window destroyed and the connection closed; nothing of it is left on the server."""

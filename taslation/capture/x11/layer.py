@@ -4,8 +4,9 @@ itself.
 
 * The class is Windows' `SeeThrough` with what the system answers and does in its place (`_viewer_state`,
   `_viewer_boxes`, `_peek`, `_cursor`, `_button`, `_in_front`, `_dpi_of`, `_covers_of`, `_put`, `_unput`, `_pane_put`,
-  `_pane_unput`; its thread, `_run`): what a look decides from the viewer's frame, where the panes go and when they
-  hide, the patch under the pointer, the records and all that the Tk thread hands it are the very same code.
+  `_pane_unput`, `_hot_keys_here`, `_take_key`, `_let_key`; its thread, `_run`): what a look decides from the
+  viewer's frame, where the panes go and when they hide, the patch under the pointer, the records and all that the Tk
+  thread hands it are the very same code.
 * Three windows of `capture.x11.overlay`, each with a connection of its own, made and used by the window's thread: the
   lettering's, click-through all over; the left pane's, taking the pointer on its opaque pixels (Windows' layered
   window takes a click wherever its alpha is not 0: `alpha_boxes`); the right pane's, on the plates the Tk thread
@@ -18,11 +19,18 @@ itself.
 * Over the viewer: the windows are raised over the viewer's window when a look finds one of them under it (a window
   manager raises the window the person clicks over every other window, override-redirect ones too) - not over every
   window: a window over the viewer leaves out the patches and the panes it meets (`cover_rects`), as on Windows.
+* The keys of the actions on the page (Windows' hot keys: Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y at first,
+  each held while it is wanted and the viewer is in front, `_key_tick`, Windows' own) are passive grabs on the root
+  window by the lettering's connection (`_take_key`, `Overlay.grab_key`): the key with exactly its modifiers, Caps
+  Lock and Num Lock either way, is TASlation's wherever the keyboard's focus is while it is held - what RegisterHotKey
+  does -, and a grab another program holds on it is refused as Windows refuses a hot key another program registered
+  (`key_state`: "refused"). Its presses are read at every look (`_key_pump`), a key held down one press
+  (`keys.Repeats`: Windows' MOD_NOREPEAT); a new mapping of the keyboard has them grabbed anew by their symbols.
 * Not on X11 yet, each its own step of the port: editing on the page (the lettering's window taking the mouse: it
-  stays click-through), the keys of the actions on the page, the viewer made the window in front at a press on a pane
-  while another program has the keys, the sizing of the viewer's window by its border (the window manager's frame,
-  whose presses no other program sees: the panes hide as at any change of the viewer's place or size), the viewer's
-  DPI (96 until the step with RandR and the desktop's settings).
+  stays click-through), the viewer made the window in front at a press on a pane while another program has the keys,
+  the sizing of the viewer's window by its border (the window manager's frame, whose presses no other program sees:
+  the panes hide as at any change of the viewer's place or size), the viewer's DPI (96 until the step with RandR and
+  the desktop's settings).
 * Without a compositing manager nothing is made: a window of depth 32 would show black where it is clear (`start`
   gives None, `start_failure` why)."""
 
@@ -50,7 +58,8 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
 )
 from ..windows import CaptureError
 from . import desktop, stream, xlib
-from .overlay import Overlay
+from .keys import Repeats, keysym_of, x_modifiers
+from .overlay import NO_KEY, Overlay
 
 TITLE, PANE_TITLE = "TASlation see-through", "TASlation pane"  # (as Windows' windows are titled)
 FIRST_BUTTON = 1  # the pointer's primary button (the pointer's mapping makes it the left one, or the right one)
@@ -193,6 +202,10 @@ class SeeThrough(_windows.SeeThrough):
         self._picture: np.ndarray | None = None  # the lettering's picture, composed in place (`_surface`)
         self._pane_input: dict[str, tuple[st.Box, ...]] = {}  # side -> where its window takes the pointer
         self._pane_pressed: dict[str, float] = {}  # side -> when the first button was pressed on it, until released
+        # the keys of the actions on the page held now: the hot key's id -> (its keycode, X's modifiers, the modifier
+        # sets grabbed), and which of their presses are the server's repeats (`_key_pump`)
+        self._key_grabs: dict[int, tuple[int, int, tuple[int, ...]]] = {}
+        self._repeats = Repeats()
 
     @classmethod
     def start(cls) -> "SeeThrough | None":
@@ -247,6 +260,7 @@ class SeeThrough(_windows.SeeThrough):
                     self._note("error", why=type(e).__name__)
         finally:
             stream.remove_listener(self._on_frame)
+            self._key_tick(0)  # (the keys let go of)
             self._edit_cancel("closed")
             self._hide("closed")
             self._panes_hide("closed")
@@ -257,11 +271,42 @@ class SeeThrough(_windows.SeeThrough):
             self.hwnd = 0
 
     def _pump(self) -> None:
-        """The side panes' presses and releases since the last look, each taken (`_pane_event`)."""
+        """The side panes' presses and releases since the last look, each taken (`_pane_event`), and the presses of
+        the keys of the actions on the page (`_key_pump`)."""
         for side in PANES:
             overlay = self._overlays.get(side)
             for kind, x, y, button in overlay.presses() if overlay is not None else ():
                 self._pane_event(side, kind, x, y, button)
+        self._key_pump()
+
+    def _key_pump(self) -> None:
+        """The presses of the keys held (`_take_key`) since the last look, each the hot key it is (`_hot_key`, Windows'
+        own: kept for the Tk thread) - a press with the very modifiers of a key held, Caps Lock and Num Lock aside, and
+        not a repeat of the server's while the key is held (`keys.Repeats`: Windows' MOD_NOREPEAT). A new mapping of
+        the keyboard has every key held let go of and taken anew by its symbol at this look's `_key_tick`."""
+        lettering = self._overlays.get("lettering")
+        if lettering is None:
+            return
+        events = lettering.key_events()
+        if lettering.remapped:
+            lettering.remapped = False
+            for ident in list(self._key_grabs):
+                self._registered.pop(ident, None)  # (held on a keycode that may be another key's now)
+            self._tried.clear()  # (a key no key of the keyboard had may have one now)
+        if not events:
+            return
+        numlock = lettering.numlock()
+        for kind, keycode, state, at in events:
+            if kind == xlib.KEY_RELEASE:
+                self._repeats.release(keycode, at)
+                continue
+            if not self._repeats.press(keycode, at):
+                continue
+            mods = xlib.without_locks(state, numlock)
+            ident = next((i for i, (code, held, _sets) in self._key_grabs.items() if code == keycode and held == mods),
+                         None)
+            if ident is not None:
+                self._hot_key(ident)
 
     def _pane_event(self, side: str, kind: int, x: int, y: int, button: int) -> None:
         """A press or a release of *button* at (*x*, *y*) on the side pane *side*: a release of the first button
@@ -299,6 +344,38 @@ class SeeThrough(_windows.SeeThrough):
 
     def _dpi_of(self, viewer: int) -> int:
         return viewer_dpi(viewer)
+
+    KEY_ERRORS = "X error"  # (`_hold_key`'s log: "X error 10" - BadAccess -, or -1: no key has the symbol)
+
+    def _hot_keys_here(self) -> bool:
+        return True
+
+    def _take_key(self, ident: int, mods: int, vk: int) -> int | None:
+        """The key of the action *ident* (*vk* with exactly *mods*: RegisterHotKey's, `ui.shortcuts.hot_key_spec`)
+        made TASlation's: a passive grab on the root window by the lettering's connection (`Overlay.grab_key`: Caps
+        Lock and Num Lock either way) - Windows' hot key; held, as there, only while the viewer is in front
+        (`_key_tick`). None where it was; else the error (BAD_ACCESS: another program holds the key; NO_KEY: no key of
+        the keyboard has it)."""
+        lettering = self._overlays.get("lettering")
+        keysym = keysym_of(vk)
+        if lettering is None or keysym is None:
+            return NO_KEY
+        held = x_modifiers(mods)
+        keycode, error, sets = lettering.grab_key(keysym, held)
+        if error:
+            return error
+        self._key_grabs[ident] = (keycode, held, sets)
+        return None
+
+    def _let_key(self, ident: int) -> None:
+        """The key of the action *ident* let go of: the viewer's again."""
+        found = self._key_grabs.pop(ident, None)
+        lettering = self._overlays.get("lettering")
+        if found is None:
+            return
+        self._repeats.forget(found[0])
+        if lettering is not None:
+            lettering.ungrab_key(found[0], found[2])
 
     def _covers_of(self, viewer: int, client: st.Box, hwnds: list[int]) -> list[st.Box]:
         """`cover_rects`; the windows shown raised over the viewer's again when one of them lies under it."""

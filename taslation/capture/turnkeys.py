@@ -239,6 +239,42 @@ class TurnKeys:
                 "turn_ms_mean": round(self.turn_ms_total / turns, 4) if turns else 0.0}
 
 
+_USER32: Any = None
+
+
+def _user32() -> Any:
+    """user32 of this module's own for the two functions below (their signatures set here, not on ``ctypes.windll``'s
+    shared ones; the hooks' thread sets its own)."""
+    global _USER32
+    if _USER32 is None:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        user32.GetAncestor.restype = ctypes.c_void_p
+        _USER32 = user32
+    return _USER32
+
+
+def foreground_root() -> int:
+    """The top-level window of the window in front (0: none, or not Windows): what the following of the turns
+    compares with the viewer's (`root_of`) to tell whether the hooks are wanted."""
+    if sys.platform != "win32":
+        return 0
+    user32 = _user32()
+    fg = user32.GetForegroundWindow() or 0
+    return int(user32.GetAncestor(fg, GA_ROOT) or fg) if fg else 0
+
+
+def root_of(hwnd: int) -> int:
+    """The top-level window of the window *hwnd* (itself off Windows; 0 for none): the viewer's, which a turn key is
+    pressed in and the wheel turned over (`TurnKeys.viewer_root`)."""
+    if not hwnd or sys.platform != "win32":
+        return int(hwnd or 0)
+    return int(_user32().GetAncestor(hwnd, GA_ROOT) or hwnd)
+
+
 def _modifiers_held(user32: Any, flags: int = 0) -> bool:  # pragma: no cover - Windows' key state
     """Whether Ctrl, Alt (the key's own flag) or a Windows key is held."""
     if flags & LLKHF_ALTDOWN:

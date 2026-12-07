@@ -21,7 +21,6 @@ from test_early_start import KEEP_S, READ_S, Worker, _viewer_in_front
 from test_follow import VIEWER, Clock, Window, _page, _toned
 
 from taslation import backlog as backlog_mod
-from taslation import devmeasure
 from taslation.capture.turnkeys import TurnKeys
 from taslation.pagekeys import Profiles
 from taslation.pipeline import PageGate
@@ -138,7 +137,7 @@ def keys(hidden_root, monkeypatch, tmp_path):
     monkeypatch.setattr(turnfollow, "captured_frame", lambda hwnd: SimpleNamespace(change=current()[0]))
     monkeypatch.setattr(turnfollow, "frame_image", lambda hwnd, frame: frame)
     monkeypatch.setattr(turnfollow, "window_exists", lambda hwnd: True)
-    monkeypatch.setattr(devmeasure, "root_of", lambda hwnd: hwnd)
+    monkeypatch.setattr(turnfollow._keys, "root_of", lambda hwnd: hwnd)  # (the `keys` service's)
     monkeypatch.setattr(backlog_mod, "catch_frame",
                         lambda window, image, hwnd, facts=None, shown_ms=None:
                         caught.append((names.get(id(image), "?"), dict(facts or {}))) or "caught")

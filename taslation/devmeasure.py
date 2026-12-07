@@ -216,19 +216,17 @@ def _user32() -> Any:
 
 
 def foreground_root() -> int:
-    """The top-level window in front (0: none, or not Windows)."""
-    if sys.platform != "win32":
-        return 0
-    user32 = _user32()
-    fg = user32.GetForegroundWindow() or 0
-    return int(user32.GetAncestor(fg, 2) or fg) if fg else 0  # GA_ROOT
+    """The top-level window in front (0: none): the `keys` service's (`capture.turnkeys.foreground_root` on Windows)."""
+    from .capture import keys
+
+    return keys.foreground_root()
 
 
 def root_of(hwnd: int) -> int:
-    """*hwnd*'s top-level window (0 for none)."""
-    if not hwnd or sys.platform != "win32":
-        return int(hwnd or 0)
-    return int(_user32().GetAncestor(hwnd, 2) or hwnd)
+    """*hwnd*'s top-level window (0 for none): the `keys` service's (`capture.turnkeys.root_of` on Windows)."""
+    from .capture import keys
+
+    return keys.root_of(hwnd)
 
 
 def window_pid(hwnd: int) -> int:

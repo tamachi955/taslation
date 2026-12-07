@@ -410,10 +410,12 @@ def no_real_input_hooks(monkeypatch):
     """No test installs Windows' low-level keyboard and mouse hooks (`capture.turnkeys.Hooks`: the following of the
     turns' and developer measuring's - every key and click of the person's own on this machine would pass through the
     tests' process while they run): their thread never starts. The tests of what the hooks' callback does call
-    `TurnKeys.on_input` themselves."""
+    `TurnKeys.on_input` themselves. (X11's grabs of the turn inputs the same: `capture.x11.keys.Hooks`.)"""
     from taslation.capture import turnkeys
+    from taslation.capture.x11 import keys as x11_keys
 
-    monkeypatch.setattr(turnkeys.Hooks, "start", lambda self: False)
+    for hooks in (turnkeys.Hooks, x11_keys.Hooks):
+        monkeypatch.setattr(hooks, "start", lambda self: False)
 
 
 def _real_state_folder(state_dir) -> bool:

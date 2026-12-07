@@ -46,9 +46,17 @@ XRES_CLIENT_ID_PID_MASK = 1 << 1  # XRES_CLIENT_ID_PID
 SHAPE_INPUT = 2  # the Shape extension's input region (1.1): where a window takes the pointer
 ICONIC_STATE = 3  # ICCCM's WM_STATE: the window is minimised
 DESTROY_NOTIFY, UNMAP_NOTIFY, MAP_NOTIFY, CONFIGURE_NOTIFY, CLIENT_MESSAGE = 17, 18, 19, 22, 33  # event types
-BUTTON_PRESS, BUTTON_RELEASE = 4, 5
+KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE = 2, 3, 4, 5
+MAPPING_NOTIFY = 34  # (sent to every client: the keyboard's mapping or the modifiers changed)
 BUTTON_PRESS_MASK, BUTTON_RELEASE_MASK = 1 << 2, 1 << 3  # event masks: the pointer's buttons on a window ...
 BUTTON1_MASK = 1 << 8  # (XQueryPointer's state: the first button - the primary one, as the pointer's mapping has it)
+# the modifiers of an event's state and of a grab: Shift, Caps Lock, Ctrl, Alt (Mod1) and the Windows key (Mod4, the
+# "Super" key); Num Lock is one of Mod1-Mod5 as the server's modifier mapping has it (`Connection.numlock_mask`)
+SHIFT_MASK, LOCK_MASK, CONTROL_MASK, MOD1_MASK, MOD4_MASK = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 6
+GRAB_MODE_SYNC, GRAB_MODE_ASYNC = 0, 1  # a grab's mode: the device frozen until XAllowEvents, or not
+REPLAY_POINTER, REPLAY_KEYBOARD = 2, 5  # XAllowEvents: the event the grab froze on given on as if there were no grab
+BAD_ACCESS = 10  # the error of a grab another client holds on the same key or button, modifiers and window
+XK_NUM_LOCK = 0xFF7F
 STRUCTURE_NOTIFY = 1 << 17  # event masks: a window's own changes (mapped, resized, destroyed) ...
 SUBSTRUCTURE_NOTIFY, SUBSTRUCTURE_REDIRECT = 1 << 19, 1 << 20  # ... and its children's: what the window manager hears
 DAMAGE_REPORT_NON_EMPTY = 3  # XDamageReportNonEmpty: one event when a window's damage stops being empty
@@ -177,9 +185,20 @@ class XButtonEvent(ctypes.Structure):
                 ("y_root", ctypes.c_int), ("state", ctypes.c_uint), ("button", ctypes.c_uint), ("same_screen", Bool)]
 
 
+class XKeyEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool),
+                ("display", ctypes.c_void_p), ("window", Window), ("root", Window), ("subwindow", Window),
+                ("time", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int), ("x_root", ctypes.c_int),
+                ("y_root", ctypes.c_int), ("state", ctypes.c_uint), ("keycode", ctypes.c_uint), ("same_screen", Bool)]
+
+
+class XModifierKeymap(ctypes.Structure):
+    _fields_ = [("max_keypermod", ctypes.c_int), ("modifiermap", ctypes.POINTER(ctypes.c_ubyte))]
+
+
 class XEvent(ctypes.Union):
     _fields_ = [("type", ctypes.c_int), ("xany", XAnyEvent), ("xclient", XClientMessageEvent),
-                ("xbutton", XButtonEvent), ("pad", ctypes.c_long * 24)]
+                ("xbutton", XButtonEvent), ("xkey", XKeyEvent), ("pad", ctypes.c_long * 24)]
 
 
 ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(XErrorEvent))
@@ -242,6 +261,15 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
         "XClearWindow": ([_vp, Window], _c_int),
         "XChangeProperty": ([_vp, Window, Atom, Atom, _c_int, _c_int, _vp, _c_int], _c_int),
         "XImageByteOrder": ([_vp], _c_int),
+        "XKeysymToKeycode": ([_vp, _c_ulong], ctypes.c_ubyte),
+        "XGetModifierMapping": ([_vp], _P(XModifierKeymap)),
+        "XFreeModifiermap": ([_P(XModifierKeymap)], _c_int),
+        "XRefreshKeyboardMapping": ([_P(XEvent)], _c_int),
+        "XGrabKey": ([_vp, _c_int, _c_uint, Window, Bool, _c_int, _c_int], _c_int),
+        "XUngrabKey": ([_vp, _c_int, _c_uint, Window], _c_int),
+        "XGrabButton": ([_vp, _c_uint, _c_uint, Window, Bool, _c_uint, _c_int, _c_int, Window, _c_ulong], _c_int),
+        "XUngrabButton": ([_vp, _c_uint, _c_uint, Window], _c_int),
+        "XAllowEvents": ([_vp, _c_int, _c_ulong], _c_int),
     },
     "Xcomposite": {
         "XCompositeQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
@@ -630,16 +658,79 @@ class Connection:
 
     def pointer(self) -> tuple[int, int, int] | None:
         """(x, y on the screen, the child of the root under it - 0 for none) of the mouse pointer."""
-        found = self._query_pointer()
+        found = self.query_pointer()
         return found[:3] if found is not None else None
 
     def buttons(self) -> int:
         """The pointer's buttons and the modifier keys held now (XQueryPointer's state: BUTTON1_MASK, ...); 0 where
         it cannot be told."""
-        found = self._query_pointer()
+        found = self.query_pointer()
         return found[3] if found is not None else 0
 
-    def _query_pointer(self) -> tuple[int, int, int, int] | None:
+    def numlock_mask(self) -> int:
+        """The modifier Num Lock is on this server (one of Mod1-Mod5, as its modifier mapping has it: `modifier_mask`);
+        0 where no key is Num Lock."""
+        code = int(self.x11.XKeysymToKeycode(self.dpy, XK_NUM_LOCK) or 0)
+        found = self.x11.XGetModifierMapping(self.dpy) if code else None
+        if not found:
+            return 0
+        try:
+            keymap = found.contents
+            per = int(keymap.max_keypermod)
+            rows = [[int(keymap.modifiermap[row * per + k]) for k in range(per)] for row in range(8)]
+        finally:
+            self.x11.XFreeModifiermap(found)
+        return modifier_mask(rows, code)
+
+    def grab_key(self, keycode: int, modifiers: int, window: int, sync: bool) -> tuple[int, tuple[int, ...]]:
+        """A passive grab of the key *keycode* pressed with exactly *modifiers* on *window*, once for each way Caps Lock
+        and Num Lock may be (`lock_variants`: a grab is of exactly its modifiers). *sync*: at a press the keyboard is
+        frozen until this connection lets the press go on (XAllowEvents with REPLAY_KEYBOARD: the keys service, which
+        sees a turn key before the viewer gets it); else the press is this connection's alone (a key of TASlation's).
+        (0, the modifier sets grabbed - for `ungrab_key`) where each grab was made; else (the server's error -
+        BAD_ACCESS: another client holds the key -, ()), the grabs that were made let go again."""
+        self.errors()  # (an earlier request's error is not these')
+        sets = tuple(modifiers | extra for extra in lock_variants(self.numlock_mask()))
+        mode = GRAB_MODE_SYNC if sync else GRAB_MODE_ASYNC
+        for mods in sets:
+            self.x11.XGrabKey(self.dpy, keycode, mods, window, 0, GRAB_MODE_ASYNC, mode)
+        errors = self.errors()
+        if errors:
+            self.ungrab_key(keycode, sets, window)
+            return errors[0][0] or BAD_ACCESS, ()
+        return 0, sets
+
+    def ungrab_key(self, keycode: int, sets: Sequence[int], window: int) -> None:
+        """The grabs of `grab_key` let go (*sets*: the modifier sets it gave); a window gone takes its grabs with it."""
+        for mods in sets:
+            self.x11.XUngrabKey(self.dpy, keycode, mods, window)
+        self.errors()
+
+    def grab_button(self, button: int, modifiers: int, window: int) -> tuple[int, tuple[int, ...]]:
+        """A passive grab of the pointer's *button* pressed with exactly *modifiers* over *window* (as `grab_key`:
+        once for each way Caps Lock and Num Lock may be), the pointer frozen at the press until this connection lets
+        it go on (XAllowEvents with REPLAY_POINTER: the press then goes where it would have gone). (0, the modifier
+        sets grabbed) where each grab was made; else (the server's error, ()), the ones made let go again."""
+        self.errors()
+        sets = tuple(modifiers | extra for extra in lock_variants(self.numlock_mask()))
+        for mods in sets:
+            self.x11.XGrabButton(self.dpy, button, mods, window, 0, BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK,
+                                 GRAB_MODE_SYNC, GRAB_MODE_ASYNC, 0, 0)
+        errors = self.errors()
+        if errors:
+            self.ungrab_button(button, sets, window)
+            return errors[0][0] or BAD_ACCESS, ()
+        return 0, sets
+
+    def ungrab_button(self, button: int, sets: Sequence[int], window: int) -> None:
+        """The grabs of `grab_button` let go."""
+        for mods in sets:
+            self.x11.XUngrabButton(self.dpy, button, mods, window)
+        self.errors()
+
+    def query_pointer(self) -> tuple[int, int, int, int] | None:
+        """(x, y on the screen, the child of the root under it - 0 for none -, the buttons and modifiers held: the
+        state's mask) of the mouse pointer, in one round trip; None where it cannot be told."""
         root, child = Window(), Window()
         rx, ry, wx, wy, mask = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint()
         if not self.x11.XQueryPointer(self.dpy, self.root, ctypes.byref(root), ctypes.byref(child), ctypes.byref(rx),
@@ -847,6 +938,29 @@ def in_server_order(bgra: np.ndarray, masks: tuple[int, int, int], byte_order: i
     for source, at in enumerate((b, g, r, alpha)):
         out[:, :, at] = bgra[:, :, source]
     return out
+
+
+def modifier_mask(rows: Sequence[Sequence[int]], keycode: int) -> int:
+    """The mask of the modifier whose row of the server's modifier mapping holds *keycode* (*rows*: Shift, Lock,
+    Control, Mod1-Mod5, each the keycodes of its keys, 0 for none); 0 where none does."""
+    for index, row in enumerate(rows[:8]):
+        if keycode and keycode in row:
+            return 1 << index
+    return 0
+
+
+def lock_variants(numlock: int) -> tuple[int, ...]:
+    """The modifiers a grab is made with besides its own, so that it holds whether Caps Lock and Num Lock (the
+    modifier *numlock*; 0: none) are on or off: none, Caps Lock, Num Lock, both."""
+    if not numlock or numlock == LOCK_MASK:
+        return 0, LOCK_MASK
+    return 0, LOCK_MASK, numlock, numlock | LOCK_MASK
+
+
+def without_locks(state: int, numlock: int) -> int:
+    """The modifiers of an event's *state* (Shift, Ctrl, Alt, ...: its low eight bits, not the buttons held) without
+    Caps Lock and Num Lock (*numlock*), which no grab of TASlation's tells apart (`lock_variants`)."""
+    return int(state) & 0xFF & ~(LOCK_MASK | int(numlock or 0))
 
 
 def rectangles(boxes: Sequence[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:

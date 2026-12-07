@@ -11,9 +11,9 @@ and the panes, its hot keys) and `turnkeys` (the low-level keyboard and mouse ho
 is secured, then passed on). They are `desktop`, `stream`, `layer` and `keys` on Windows.
 
 On X11 (stage 2 of the port, docs/DEVELOPMENT.md "Other operating systems: where the port stands") the same four come
-from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop`, `stream` and `layer`
-are `capture.x11.desktop`, `capture.x11.stream` and `capture.x11.layer` there, and the names the first two give
-(their `PROVIDES`) are their own here.
+from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop`, `stream`, `layer` and
+`keys` are `capture.x11.desktop`, `capture.x11.stream`, `capture.x11.layer` and `capture.x11.keys` there, and the
+names the first two give (their `PROVIDES`) are their own here.
 Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
 screen (its tests skip there, each with its reason). Code that is the same on every system - the viewers' ranking by
 title, a browser's tab title, a black or a blank frame, the counting of the frames that came, a turn key's kind -
@@ -114,7 +114,7 @@ if _x11.ON_X11:
     from .x11 import desktop as _desktop
     from .x11 import stream as _stream
 
-    SERVICES.update(desktop=".x11.desktop", stream=".x11.stream", layer=".x11.layer")
+    SERVICES.update(desktop=".x11.desktop", stream=".x11.stream", layer=".x11.layer", keys=".x11.keys")
     globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
     globals().update({name: getattr(_stream, own) for name, own in _stream.PROVIDES.items()})
 

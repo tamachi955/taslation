@@ -72,7 +72,8 @@ def test_the_services_are_the_system_s_modules():
     from taslation.capture.x11 import ON_X11
 
     own = "taslation.capture.x11.layer" if ON_X11 else "taslation.capture.seethrough"
-    assert layer is sys.modules[own] and keys is sys.modules["taslation.capture.turnkeys"]
+    own_keys = "taslation.capture.x11.keys" if ON_X11 else "taslation.capture.turnkeys"
+    assert layer is sys.modules[own] and keys is sys.modules[own_keys]
     with pytest.raises(AttributeError):
         capture.no_such_service  # noqa: B018
 
@@ -146,3 +147,32 @@ def test_the_layer_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     assert issubclass(x11_layer.SeeThrough, seethrough.SeeThrough)
     own = x11_layer if ON_X11 else seethrough
     assert capture.layer is own and ui.window is own
+
+
+# what the window's part asks of the `keys` service by name (ui.turnfollow, devmeasure) ...
+KEYS_NAMES = ("Hooks", "Turn", "TurnKeys", "foreground_root", "root_of")
+# ... and what X11's gives as its own (a turn and its queue are Windows' `Turn` and `TurnKeys`, the same everywhere)
+X11_KEYS_OWN = ("Hooks", "foreground_root", "root_of")
+
+
+def test_the_keys_are_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
+    """On Linux and the BSDs the `keys` service is `capture.x11.keys` (the turn inputs by synchronous grabs on the
+    viewer's window); elsewhere Windows' low-level hooks (`capture.turnkeys`). Both have every name the following of the
+    turns asks of it, and its hooks are named and used alike."""
+    import inspect
+
+    from taslation.capture import turnkeys
+    from taslation.capture.x11 import ON_X11
+    from taslation.capture.x11 import keys as x11_keys
+    from taslation.ui import turnfollow
+
+    for name in KEYS_NAMES:
+        assert hasattr(x11_keys, name) and hasattr(turnkeys, name), name
+    for name in X11_KEYS_OWN:
+        assert getattr(x11_keys, name) is not getattr(turnkeys, name), name
+    assert x11_keys.Turn is turnkeys.Turn and x11_keys.TurnKeys is turnkeys.TurnKeys
+    for method in ("start", "refresh", "stop"):
+        assert inspect.signature(getattr(x11_keys.Hooks, method)) == inspect.signature(getattr(turnkeys.Hooks, method))
+    assert inspect.signature(x11_keys.Hooks.__init__) == inspect.signature(turnkeys.Hooks.__init__)
+    own = x11_keys if ON_X11 else turnkeys
+    assert capture.keys is own and turnfollow._keys is own and turnfollow.Hooks is own.Hooks

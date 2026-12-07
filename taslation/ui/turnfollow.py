@@ -299,8 +299,9 @@ class TurnFollowMixin:
 
     def _turns_begin(self) -> bool:
         """The following of the turns started (`ui.live`'s follower, with follow = "events"): the change listener,
-        the waker, the hooks (Windows' low-level hooks need the compositor's capture: without it - PrintWindow - the
-        following stays `ui.live`'s by frames). Whether it is on."""
+        the waker, the hooks (the `keys` service's: Windows' low-level hooks, X11's grabs; they need the compositor's
+        capture - without it, PrintWindow or XGetImage, the following stays `ui.live`'s by frames). Whether it is
+        on."""
         if getattr(self, "_turn_state", None) is not None:
             return self._turn_state.on
         if not self._turns_wanted() or not wgc.route() == wgc.ROUTE:
@@ -377,9 +378,7 @@ class TurnFollowMixin:
         t = getattr(self, "_turn_state", None)
         if t is None or not t.on:
             return False
-        from ..devmeasure import foreground_root
-
-        front = foreground_root()
+        front = _keys.foreground_root()
         return bool(front) and (front == t.keys.viewer_root or (bool(me) and window_pid(front) == me))
 
     def _turns_end(self) -> None:
@@ -407,12 +406,10 @@ class TurnFollowMixin:
         """The viewer *hwnd* (0: none) followed from now on: what was held of the one before let go, its top-level
         window given to the hooks, which look again at whether they are wanted."""
         t = self._turn_state
-        from ..devmeasure import root_of
-
         if int(hwnd or 0) != t.hwnd:
             t.soft_first, t.plain_turns = None, 0  # (another viewer: its fact learnt anew)
         t.hwnd = int(hwnd or 0)
-        t.keys.viewer_root = root_of(t.hwnd) if t.hwnd else 0
+        t.keys.viewer_root = _keys.root_of(t.hwnd) if t.hwnd else 0
         self._turns_disarm(t)
         self._turns_cancel(t, "leave_job")
         t.shown = t.job_shown = t.leave = None

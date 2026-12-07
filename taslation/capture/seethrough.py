@@ -2001,10 +2001,10 @@ class SeeThrough:
         of TASlation's in front, the viewer minimised or gone, the key not wanted; *viewer* 0: none). A registration
         that fails is noted ("key_failed", "delete_failed", "<action>_failed"), logged the first time, and not tried
         again until the key has been let go of or changed."""
-        if not IS_WINDOWS or not self.hwnd:
+        if not self._hot_keys_here() or not self.hwnd:
             return
         wanted = self._key_wanted or self._del_wanted or self._acts_wanted or self._edit_keys_wanted
-        front = bool(wanted and viewer and viewer_in_front(viewer))
+        front = bool(wanted and viewer and self._in_front(viewer))
         self._key_held, self._key_failed = self._hold_key("key", HOTKEY_ID, self._key_spec, self._key_wanted and front,
                                                           self._key_held, self._key_failed)
         self._del_held, self._del_failed = self._hold_key("delete", DELETE_ID, self._del_spec,
@@ -2023,7 +2023,7 @@ class SeeThrough:
         and whether it failed, after. Counted and noted under *name* ("key": Insert, "delete": Delete, an action's
         name)."""
         if held and (not wanted or spec != self._registered.get(ident)):
-            _user32.UnregisterHotKey(self.hwnd, ident)
+            self._let_key(ident)
             self._registered.pop(ident, None)
             self.counts[name + "_released"] += 1
             self._note(name + "_held", on=0)
@@ -2037,33 +2037,53 @@ class SeeThrough:
         mods, vk = spec
         self._tried[ident] = spec
         taken = name if name in HELD_IDS else ("add_area" if name == "key" else "drop_chosen")
-        if _user32.RegisterHotKey(self.hwnd, ident, MOD_NOREPEAT | mods, vk):
+        error = self._take_key(ident, mods, vk)
+        if error is None:
             self._registered[ident] = spec
             self._refused.pop(taken, None)
             self.counts[name + "_registered"] += 1
             self._note(name + "_held", on=1)
             return True, False
-        error = ctypes.get_last_error()
         self._refused[taken] = spec
         self.counts[name + "_failed"] += 1
         self._note(name + "_failed", error=int(error))
+        system = self.KEY_ERRORS
         if name == "key" and not self._key_logged:
             self._key_logged = True
-            log.info("the key of Add a place to translate could not be taken (Windows error %s; another program may "
-                     "hold it): Edit > Add a place to translate still works", error)
+            log.info("the key of Add a place to translate could not be taken (%s %s; another program may hold it): "
+                     "Edit > Add a place to translate still works", system, error)
         elif name == "delete" and not self._del_logged:
             self._del_logged = True
-            log.info("the key of Drop the chosen regions could not be taken (Windows error %s; another program may "
-                     "hold it): Edit > Drop the chosen regions still works", error)
+            log.info("the key of Drop the chosen regions could not be taken (%s %s; another program may hold it): "
+                     "Edit > Drop the chosen regions still works", system, error)
         elif name in EDIT_KEY_IDS and name not in self._acts_logged:
             self._acts_logged.add(name)
-            log.info("the key of %s could not be taken (Windows error %s; another program may hold it): Edit > %s "
-                     "still does it", name, error, "Undo" if name == "page_undo" else "Redo")
+            log.info("the key of %s could not be taken (%s %s; another program may hold it): Edit > %s still does it",
+                     name, system, error, "Undo" if name == "page_undo" else "Redo")
         elif name in ACTION_IDS and name not in self._acts_logged:
             self._acts_logged.add(name)
-            log.info("the key of %s could not be taken (Windows error %s; another program may hold it): the left "
-                     "pane and the menus still do it", name, error)
+            log.info("the key of %s could not be taken (%s %s; another program may hold it): the left pane and the "
+                     "menus still do it", name, system, error)
         return False, True
+
+    # the words the log names a key's refusal by (`_hold_key`: "Windows error 1409")
+    KEY_ERRORS = "Windows error"
+
+    def _hot_keys_here(self) -> bool:
+        """Whether the system's hot keys are to be had (`_key_tick`): Windows'."""
+        return IS_WINDOWS
+
+    def _take_key(self, ident: int, mods: int, vk: int) -> int | None:
+        """The hot key *ident* of the lettering's window registered on *vk* with exactly *mods* (RegisterHotKey's
+        modifiers; MOD_NOREPEAT: a key held down is one press). None where it was; else Windows' error
+        (ERROR_HOTKEY_ALREADY_REGISTERED: another program holds it)."""
+        if _user32.RegisterHotKey(self.hwnd, ident, MOD_NOREPEAT | mods, vk):
+            return None
+        return int(ctypes.get_last_error())
+
+    def _let_key(self, ident: int) -> None:
+        """The hot key *ident* of the lettering's window let go of."""
+        _user32.UnregisterHotKey(self.hwnd, ident)
 
     def _hot_key(self, ident: int) -> None:
         """(the window thread: ``WM_HOTKEY`` to the lettering's window) Insert pressed while the viewer was in front:

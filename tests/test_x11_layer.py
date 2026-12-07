@@ -32,7 +32,7 @@ from taslation.capture.x11 import desktop, layer, stream, xlib
 YELLOW = (250, 250, 50)
 # what the system answers and does for the window: Windows' in the base class, X11's in its own
 SEAMS = ("_viewer_state", "_viewer_boxes", "_peek", "_cursor", "_button", "_in_front", "_dpi_of", "_covers_of", "_put",
-         "_unput", "_pane_put", "_pane_unput")
+         "_unput", "_pane_put", "_pane_unput", "_hot_keys_here", "_take_key", "_let_key")
 
 
 # ------------------------------------------------------------------ on every system

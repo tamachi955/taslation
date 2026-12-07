@@ -2177,7 +2177,8 @@ callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask 
   `viewer_in_front`, `virtual_screen`, `window_facts`, `shell_at`, `no_peek`, `own_menu`, `WATCHED`,
   `describe_cover`.
 * `keys` - the turn inputs taken first: `Hooks` (installed while the viewer or TASlation is in front), `TurnKeys`,
-  `Turn` (the last two the same on every system).
+  `Turn` (the last two the same on every system), `foreground_root` and `root_of` (the window in front and a window's
+  top-level one, which the following of the turns compares).
 
 On X11 these come from `capture.x11`, one service at a time and each only once it works on the runner's X server,
 through ctypes on the X libraries (libX11, libXext, libXcomposite, libXdamage, libXrandr, libXRes: MIT/X11
@@ -2277,14 +2278,19 @@ part that takes the pointer, read from the pane's own connection at each look; t
 of a press until its release, so a press let go elsewhere is no click and one begun on the viewer never comes. A
 window manager raises the window the person clicks over every other one, override-redirect ones too, so a look that
 finds one of the see-through windows under the viewer raises them again; a window over the viewer leaves out the
-patches and the panes it meets, as on Windows. Not on X11 yet, each its own step: editing on the page (the
-lettering's window stays click-through), the keys of the actions on the page, the viewer brought to the front at a
-press on a pane, sizing by the window manager's frame (the panes hide at any change of the viewer's place or size,
-as there) and the viewer's DPI (96). Without a compositing manager nothing is made (`start_failure` says why, and
-the log has it as the program ends). tests/test_x11_layer.py shows a page's patch over the stand-in viewer where it
-shows that page, leaves it out under a window over the viewer and when the viewer shows another page, lays the panes
-beside it taking the pointer on their plates alone, and keeps the windows over the viewer after it was brought to the
-front.
+patches and the panes it meets, as on Windows. The keys of the actions on the page (Windows' hot keys: Insert,
+Delete, the F2 family, Ctrl+Z and Ctrl+Y at first) are held by Windows' own rule (`_key_tick`: while wanted and the
+viewer is in front) and taken through three methods of their own (`_hot_keys_here`, `_take_key`, `_let_key`): on X11
+a passive grab on the root window by the lettering's connection, the key with exactly its modifiers and Caps Lock and
+Num Lock either way - what RegisterHotKey does -, refused where another program holds it as Windows refuses a hot key
+(`key_state`: "refused"); their presses are read at each look, a key held down one press (`keys.Repeats`: Windows'
+MOD_NOREPEAT), and a new mapping of the keyboard has them grabbed anew by their symbols. Not on X11 yet, each its own
+step: editing on the page (the lettering's window stays click-through), the viewer brought to the front at a press on
+a pane, sizing by the window manager's frame (the panes hide at any change of the viewer's place or size, as there)
+and the viewer's DPI (96). Without a compositing manager nothing is made (`start_failure` says why, and the log has it
+as the program ends). tests/test_x11_layer.py shows a page's patch over the stand-in viewer where it shows that page,
+leaves it out under a window over the viewer and when the viewer shows another page, lays the panes beside it taking
+the pointer on their plates alone, and keeps the windows over the viewer after it was brought to the front.
 
 **Tk's side on X11** (`ui.seethrough`). The seam's `layer` is X11's on Linux and the BSDs, so the program's one mode
 starts there. TASlation's own window, which Windows keeps off every monitor as an application's window with its
@@ -2301,3 +2307,20 @@ foreground, the dialogs' kinds and a dialog's closing (`top_handle`). The layer 
 the taskbar's button and peek. Not on X11 yet: the foreground's hook (the log has the window in front at each tick
 alone), a dialog that comes by itself shown without the keys (the window manager decides), the hidden window in front
 handing the foreground back (a window manager gives the keys back to the window it took them from as a dialog closes).
+
+**The turn inputs on X11** (`capture.x11.keys`, the `keys` service there). X11 has no hook that sees every key
+before the programs do, so the turn keys (the arrows, Space, Page Up and Page Down, Home and End, alone or with Shift)
+and the wheel's four buttons are passive grabs on the viewer's own window, each synchronous: at a press the server
+freezes the keyboard (the pointer, for the wheel) and hands the event to the keys' thread alone, which stamps the turn
+with Windows' own code (`TurnKeys.on_input`: the newest frame by reference) and gives the very event on at once with
+`XAllowEvents` (ReplayKeyboard, ReplayPointer), in a ``finally``; nothing is synthesised. A grab of the viewer's
+window holds only where it has the keyboard's focus or the pointer, so nothing watches which window is in front
+(Windows' *wanted* is not asked). Ctrl, Alt and the Windows key are not grabbed (another command, a zoom). A click is
+no turn input on X11: the first button would be grabbed on the viewer's window, where window managers grab it for
+click-to-focus (openbox for every client; others while a window is unfocused), so one of the two grabs would be
+refused - and if TASlation's were made first, the window manager's would fail and the viewer would lose its
+click-to-focus. A page a click turns is followed by its frames alone there. The risk of a synchronous grab is a frozen
+keyboard while the thread does not answer: it does nothing but the stamp between the event and its release, the X
+lock (`xlib.X_LOCK`) may hold it some milliseconds while another thread puts or takes a page's pixels, and a thread
+or process that ends closes the connection, which lets everything go. tests/test_x11_keys.py checks on the runner's
+Xvfb that the grabs are held (a second connection's grab of the same input is refused) and let go, sending no input.
