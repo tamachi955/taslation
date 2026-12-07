@@ -71,7 +71,7 @@ class Window:
 @pytest.fixture
 def screen(monkeypatch):
     shown: list = []
-    monkeypatch.setattr(viewers, "IS_WINDOWS", True)
+    monkeypatch.setattr(viewers, "WINDOW_PART", True)
     monkeypatch.setattr(viewers, "list_windows", lambda: list(shown))
     return shown
 
@@ -141,11 +141,25 @@ def test_the_watch_waits_while_the_list_is_open_and_outlives_errors(screen, monk
 
 
 def test_no_watch_without_window_capture(monkeypatch):
-    monkeypatch.setattr(viewers, "IS_WINDOWS", False)
+    monkeypatch.setattr(viewers, "WINDOW_PART", False)
     w = Window(query="my reader")
     w._watch_windows()
     w._rescan_windows()
+    w.refresh_windows(select="my reader")
     assert w.scheduled == 0 and not w.chosen
+    assert w.said == ["Window capture needs Windows; use `taslation translate IMAGE` on this OS."]
+
+
+def test_the_window_s_part_is_windows_and_x11_s():
+    """The viewer is listed and chosen where the system has the window's part (`capture.WINDOW_PART`): on Windows,
+    and on X11 (Linux and the BSDs, stage 2 of the port); elsewhere (macOS) the status line says it needs Windows."""
+    import sys
+
+    from taslation import capture
+    from taslation.capture.x11 import ON_X11
+
+    assert viewers.WINDOW_PART is capture.WINDOW_PART
+    assert capture.WINDOW_PART == (sys.platform == "win32" or ON_X11)
 
 
 def test_a_viewer_closed_and_opened_again_is_chosen_again_only_when_it_was_named(screen, monkeypatch):

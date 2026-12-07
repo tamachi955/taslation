@@ -2102,9 +2102,10 @@ started:
    key the Secret Service keeps (`osys.keystore`: GNOME Keyring, KDE Wallet, KeePassXC; nothing is saved where none
    answers) -, the Trash for deletes (`osys.trash`) and the translation program's process control (`osys.procs`:
    signals to its process group, `flock` for the record, nice values only where they can be raised again). `taslation
-   gui` and `taslation read` say in one line that the window's part needs Windows - on Linux and the BSDs outside an
-   X11 session, a Wayland one or none (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else
-   `DISPLAY`), that it needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window). The
+   gui` and `taslation read` run in an X11 session (stage 2); on Linux and the BSDs outside one, a Wayland one or none
+   (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else `DISPLAY`), they say in one line that
+   the window's part needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window), and on
+   macOS that it needs Windows. The
    translation program's CPU builds for Linux (x64, arm64: the release's "ubuntu" archives) and macOS (arm64, x64)
    are pinned in `engine-pin.json`'s `systems`, with the sizes and sums GitHub lists for them, and `setup_models.py
    --engine cpu` installs them as it installs Windows' (`install_engine`): their archives hold every file in one
@@ -2118,7 +2119,9 @@ started:
    taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the
    panes found through fontconfig (done: `osys.fontconfig`, the system's `libfontconfig.so.1` - a script's font after
    the files of Debian's and Ubuntu's packages, the panes' for the window's language before Windows' files, each
-   taken where it has the script's letters); the scale (done: `Xft.dpi`, one for every monitor) and several monitors.
+   taken where it has the script's letters); the scale (done: `Xft.dpi`, one for every monitor) and several monitors;
+   the window itself in an X11 session, tried from end to end over a stand-in viewer (started: "The window from end to
+   end on X11" below).
 3. **macOS.** The Keychain for the saved files' key, the Trash, ScreenCaptureKit for the frames, a click-through
    window, an event tap for the keys, the processes (no `/proc`: `libproc`).
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
@@ -2391,3 +2394,19 @@ keyboard while the thread does not answer: it does nothing but the stamp between
 lock (`xlib.X_LOCK`) may hold it some milliseconds while another thread puts or takes a page's pixels, and a thread
 or process that ends closes the connection, which lets everything go. tests/test_x11_keys.py checks on the runner's
 Xvfb that the grabs are held (a second connection's grab of the same input is refused) and let go, sending no input.
+
+**The window from end to end on X11.** `taslation gui` and `taslation read` run in an X11 session on Linux and the
+BSDs (`cli._no_window_part`); what the window asks where X11 does what Windows does is `capture.WINDOW_PART` (the
+windows listed, the viewer named with --window chosen and watched for: `ui.viewers`), where `IS_WINDOWS` stays for
+what only Windows does yet (a minimised viewer shown again, a viewer that draws nothing while covered found out,
+TASlation's own windows' places for a copy of the screen). The window events are Windows' alone so far
+(`capture.WindowEvents`: the window in front, the viewer renamed, moved, closed), so on X11 the viewer is polled as
+with follow = "poll", and the following of the turns by the keys, which begins with those events, does not begin
+there yet: the turns are followed by the frames. tests/test_x11_app.py runs the window as `ui.app.run_app` does, in
+a process of its own (tests/x11_app_run.py, its translations the canned engine's, its boxes told on its output
+instead of asked, its state folder its own), over a stand-in viewer showing the sample page between dark margins on
+the runner's Xvfb: the viewer its query names chosen and its frame's place, the page read on the processor and its
+lines translated, the lettering on the screen where the patches are (not the viewer's own pixels there, which the
+capture still reads under the layer), the side panes beside the page, and at the close the see-through windows gone
+and the process ended - with no key and no click sent. The `taslation gui` of the workflow's commands runs with no
+display named, where it says in one line that it needs an X11 session.

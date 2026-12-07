@@ -135,8 +135,9 @@ jobs:
 
       # The commands of the headless core, once each, as a person would run them: doctor (no translation program is
       # installed here: it says so, and its exit code says something is missing), translate and audit with the echo
-      # translator (the pipeline whole, on the processor, nothing written), the stores' listings, and gui, which
-      # says in one line that the window's part needs Windows.
+      # translator (the pipeline whole, on the processor, nothing written), the stores' listings, and gui outside a
+      # desktop session (no display named: in the X server's job the window would start), which says in one line
+      # that the window's part needs an X11 session. (The window on the X server: tests/test_x11_app.py.)
       - name: The commands without a window
         env:
           TASLATION_KEYSTORE: memory
@@ -145,7 +146,7 @@ jobs:
           bad=0
           .venv/bin/taslation doctor
           echo "::notice::taslation doctor ended with $? (1 expected: no translation program here)"
-          .venv/bin/taslation gui 2> gui.txt
+          env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE .venv/bin/taslation gui 2> gui.txt
           code=$?
           cat gui.txt
           if [ "$code" != 1 ] || [ "$(wc -l < gui.txt)" != 1 ]; then echo "::error::taslation gui: exit $code"; bad=1; fi

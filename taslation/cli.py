@@ -1361,20 +1361,24 @@ WINDOW_PART_NEEDS_X11 = ("Window capture needs an X11 (Xorg) desktop session her
 
 def _no_window_part(settings: Settings) -> bool:
     """Whether the window's part of TASlation (the viewer's frames, the see-through layer, the keys: `taslation.capture`,
-    `taslation.ui`) is missing on this system - every system but Windows, until the port's later stages
-    (docs/DEVELOPMENT.md) -, said in one line in the window's language when it is (the status line's own text for it,
-    `ui.viewers`): on Linux and the BSDs outside an X11 session - a Wayland one, or none - that it needs one
-    (`WINDOW_PART_NEEDS_X11`, `osys.display_session`), elsewhere that it needs Windows. Nothing of the window's part is
-    imported before this is asked."""
+    `taslation.ui`) is missing on this system, said in one line in the window's language when it is (the status line's
+    own text for it, `ui.viewers`). It is there on Windows, and on Linux and the BSDs in an X11 session
+    (`osys.display_session`; stage 2 of the port, docs/DEVELOPMENT.md: an X server that does not answer, or one without
+    a compositing manager, is the see-through layer's to tell as the window starts). Missing on Linux and the BSDs
+    outside one - a Wayland session, or none -, which is said to need one (`WINDOW_PART_NEEDS_X11`), and on macOS
+    and the other systems, said to need Windows (`WINDOW_PART_ELSEWHERE`; macOS until the port's third stage). Nothing
+    of the window's part is imported before this is asked."""
     from . import osys
 
     if osys.is_windows():
         return False
+    x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform  # (`capture.x11.ON_X11`'s systems)
+    if x11_system and osys.display_session() == osys.X11:
+        return False
     from .i18n import set_language, tr
 
     set_language(_ui_language(settings))
-    needs_x11 = osys.family() != osys.MACOS and osys.display_session() != osys.X11
-    _complain(tr(WINDOW_PART_NEEDS_X11 if needs_x11 else WINDOW_PART_ELSEWHERE))
+    _complain(tr(WINDOW_PART_NEEDS_X11 if x11_system else WINDOW_PART_ELSEWHERE))
     return True
 
 

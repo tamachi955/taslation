@@ -17,6 +17,7 @@ from .. import bookpage, netguard, viewerparts
 from ..cache import book_key_from_title
 from ..capture import (
     IS_WINDOWS,
+    WINDOW_PART,
     CaptureError,
     WindowInfo,
     is_browser_class,
@@ -54,7 +55,8 @@ def show_minimised(app: Any, win: WindowInfo) -> bool:
     """The chosen viewer's window, when it is minimised, shown again as it was before (its last size, or maximised)
     and put directly behind the window of *app* (`capture.unminimise_window`: not activated, no key pressed, the
     foreground stays TASlation's). Only as a viewer is chosen: a window minimised later is waited for
-    (`live.LiveViewMixin._say_waiting`), not restored again. Returns whether it was restored."""
+    (`live.LiveViewMixin._say_waiting`), not restored again. Returns whether it was restored. (Windows alone: X11's
+    desktop shows no window again yet, and a viewer chosen minimised there is waited for.)"""
     if not IS_WINDOWS:
         return False
     own = getattr(app, "_own_hwnd", None)
@@ -158,8 +160,9 @@ class ViewerMixin:
     def refresh_windows(self, select: str | None = None) -> None:
         """The list of windows as they are now, the viewer followed kept; the window *select* names (--window, or
         the one the window was started with while it follows none: `named_window`) chosen. Nothing else is chosen:
-        without a name the person chooses in the viewer chooser (`see_menu.ViewerDialog`)."""
-        if not IS_WINDOWS:
+        without a name the person chooses in the viewer chooser (`see_menu.ViewerDialog`). (On a system without the
+        window's part, `capture.WINDOW_PART`, the status line says so.)"""
+        if not WINDOW_PART:
             self.say("Window capture needs Windows; use `taslation translate IMAGE` on this OS.")
             return
         self.windows = list_windows()
@@ -180,7 +183,7 @@ class ViewerMixin:
         """The viewer list as it opens: the windows as they are now, the chosen one kept. When the chosen window was
         closed, a window showing its book again (reopened) is chosen in its place - only for a viewer named with
         --window: else the person chooses again in the viewer chooser, the new window preselected there."""
-        if not IS_WINDOWS:
+        if not WINDOW_PART:
             return
         try:
             new = list_windows()
@@ -207,7 +210,7 @@ class ViewerMixin:
         (`named_window`), so that one opened after TASlation, or again after it was closed, is chosen. Without a name
         nothing is watched for: the viewer chooser is on the screen (`see_menu.chooser_tick`). The list is left alone
         while it is open or a dialog holds the window."""
-        if not IS_WINDOWS or self.selected is not None or not getattr(self, "window_query", ""):
+        if not WINDOW_PART or self.selected is not None or not getattr(self, "window_query", ""):
             return
         try:
             if not self.tk.call("grab", "current") and named_window(list_windows(), self.window_query) is not None:

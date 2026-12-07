@@ -244,7 +244,7 @@ Windows' code unchanged behind it:
 | Pillow's layout of the lettering (`render.fonts.LAYOUT`) | basic (Pillow finds no FriBiDi DLL) | basic, though Pillow would use libraqm with the system's FriBiDi | basic |
 | The program's file names (`llama_server`) | `llama-server.exe`, `ggml-*.dll` | `llama-server`, `libggml-*.so` | `llama-server`, `libggml-*.dylib` |
 | The pinned builds (`engine-pin.json`, `setup_models.py`) | the top level's `variants` | `systems` → `linux-x64`, `linux-arm64`: the CPU build, its one folder left out when unpacked; not yet downloaded or run | `systems` → `macos-arm64`, `macos-x64`: the same |
-| The window's part | all of it | not yet: `gui` and `read` say so in one line | not yet |
+| The window's part | all of it | in an X11 session (stage 2, under way: `capture.x11`, `capture.WINDOW_PART`); outside one `gui` and `read` say in one line that it needs one | not yet: they say so in one line |
 
 Still Windows' alone, and where: the window's part - `taslation/capture/` (the seam: its exported functions and
 four services, `desktop`, `stream`, `layer` and `keys`, which are `capture/windows.py`, `wgc.py`, `seethrough.py`

@@ -111,6 +111,12 @@ from .windows import (  # noqa: F401
 # so that importing the package costs what it did (the layer's module is the largest of them)
 SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".seethrough", "keys": ".turnkeys"}
 
+# Whether this system has the window's part: Windows, and X11 on Linux and the BSDs (stage 2 of the port), whose
+# services reach its screen - an X server that answers is still asked of at the start (the layer's, `ui.seethrough`:
+# where none does, the window says why and ends). What the window's part asks where X11 does what Windows does (the
+# windows listed, a viewer chosen and watched for: `ui.viewers`); `IS_WINDOWS` stays where only Windows does it.
+WINDOW_PART = IS_WINDOWS or _x11.ON_X11
+
 if _x11.ON_X11:
     from .x11 import desktop as _desktop
     from .x11 import stream as _stream

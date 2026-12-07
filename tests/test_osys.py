@@ -740,10 +740,35 @@ def test_on_linux_outside_an_x11_session_the_window_s_part_says_it_needs_one(mon
         other = CATALOGS[code][cli.WINDOW_PART_ELSEWHERE]
         assert said.split("`taslation translate ")[1].split("`")[0] == other.split("`taslation translate ")[1].split(
             "`")[0], code
-    # (an X11 session: not this line - the window's part as the stage of the port has it)
+    # (an X11 session: the window's part runs there - stage 2 of the port -, nothing said)
     monkeypatch.setenv("DISPLAY", ":0")
-    assert cli.cmd_read(SimpleNamespace(window="x"), Settings(state_dir=tmp_path / "state")) == 1
-    assert capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
+    assert not cli._no_window_part(Settings(state_dir=tmp_path / "state"))
+    assert capsys.readouterr().err == ""
+
+
+def test_on_a_bsd_the_window_s_part_is_x11_s_as_on_linux_and_another_system_s_needs_windows(monkeypatch, capsys,
+                                                                                            tmp_path):
+    from taslation.config import Settings
+
+    monkeypatch.setattr(osys, "is_windows", lambda: False)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.OTHER)
+    for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(state_dir=tmp_path / "state", ui_language="en")
+
+    def missing(platform: str) -> bool:
+        real = sys.platform
+        sys.platform = platform  # (for this one call alone: `cli._no_window_part` tells a BSD by it)
+        try:
+            return cli._no_window_part(settings)
+        finally:
+            sys.platform = real
+
+    assert missing("freebsd14") and capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_X11
+    assert missing("sunos5") and capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert not missing("openbsd7") and capsys.readouterr().err == ""
+    assert missing("sunos5") and capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
 
 
 def test_the_desktop_session_from_the_environment(monkeypatch):
