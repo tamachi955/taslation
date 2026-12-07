@@ -209,8 +209,9 @@ def test_a_page_that_needs_the_model_meanwhile_waits_for_that_load_and_says_so(w
 
 
 class _SlowLayoutCode(types.ModuleType):
-    """``transformers`` as the layout model sees it, its code slow to import (CODE_S): which thread imported it, when,
-    and the loads of its weights (no file is read, nothing goes to a GPU)."""
+    """``transformers`` as the layout model sees it, its code slow to import (CODE_S): which thread imported it, when
+    (`code_done`: the import's end on the monotonic clock), and the loads of its weights (no file is read, nothing goes
+    to a GPU)."""
 
     CODE_S = 0.4
 
@@ -218,6 +219,7 @@ class _SlowLayoutCode(types.ModuleType):
         super().__init__("transformers")
         self.__spec__ = importlib.machinery.ModuleSpec("transformers", None)
         self.log, self.imported_by = log, []
+        self.code_done: float | None = None
         self.utils = types.ModuleType("transformers.utils")
         self.utils.logging = SimpleNamespace(disable_progress_bar=lambda: None)
 
@@ -225,6 +227,7 @@ class _SlowLayoutCode(types.ModuleType):
         if name != "RTDetrV2ForObjectDetection":
             raise AttributeError(name)
         time.sleep(self.CODE_S)
+        self.code_done = time.monotonic()
         self.imported_by.append(threading.current_thread().name)
         self.log.append("layout code")
         log = self.log
@@ -278,7 +281,11 @@ def test_the_layout_models_code_is_imported_while_the_ocr_model_loads_not_in_the
     assert layout_code.imported_by == ["taslation-layout-code"]  # imported once, by the start's own thread ...
     log = layout_code.log
     assert log.index("layout code") < log.index("layout weights")  # ... before the page's load read the weights
-    assert waited < _SlowLayoutCode.CODE_S  # the page did not wait for the import (at most for what was left of it)
+    # The page did not wait for the import: at most for what was left of it as the page asked, then for its own load
+    # alone, which takes less than half an import here however slow the computer. (Not `waited < CODE_S`: what was
+    # left may be nearly all of it, and on a slow runner the page's own load took the wait 4 ms beyond that bound.)
+    left = max(0.0, layout_code.code_done - began)
+    assert waited - left < _SlowLayoutCode.CODE_S / 2, (waited, left)
 
 
 @pytest.mark.page_models
