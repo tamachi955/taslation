@@ -120,7 +120,7 @@ jobs:
         run: |
           # (stopped as by Ctrl+C before the job's time is up, so that its report is still written and read below)
           timeout -s INT 22m .venv/bin/python -m pytest -q -p no:cacheprovider -rfE --tb=long --durations=25 \
-            --junitxml=linux-core.xml tests 2>&1 | tee pytest-linux.txt
+            --continue-on-collection-errors --junitxml=linux-core.xml tests 2>&1 | tee pytest-linux.txt
           exit "${PIPESTATUS[0]}"
 
       - name: The saved files' key in a real Secret Service (a GNOME Keyring of the run's own)
