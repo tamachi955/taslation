@@ -3,6 +3,12 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.5 - 2026-12-08
+
+- A page being translated ahead at the very moment the reader turned could be marked as failed and dropped from
+  the pages translated ahead, so that it was translated only once it was shown. Such a page now stays among
+  them, with what was already answered kept.
+
 ## 2.5.4 - 2026-12-08
 
 - With a GPU kept ready between pages, the next warm-up could begin up to a few hundredths of a second before
