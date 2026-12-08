@@ -585,8 +585,9 @@ def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
         assert sorted(pinned["variants"]) == builds[system] and pinned["tag"] == tag
         for variant, files in pinned["variants"].items():
             assert all(item["bytes"] > 1_000_000 and re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) for item in files)
-            if system == "linux-x64" and variant == "cpu":  # (measured on the Linux workflow's runner, pruned)
-                assert setup_models.engine_disk_bytes(pinned, "cpu") == 49_000_000
+            if system == "linux-x64" and variant in ("cpu", "vulkan"):  # (measured on the Linux workflow's runner)
+                assert setup_models.engine_disk_bytes(pinned, variant) == {"cpu": 49_000_000,
+                                                                           "vulkan": 95_000_000}[variant]
             else:  # (not measured unpacked yet: the room is counted as three times the downloads)
                 unpacked = round(sum(item["bytes"] for item in files) * setup_models.ENGINE_UNPACKED_FACTOR)
                 assert setup_models.engine_disk_bytes(pinned, variant) == unpacked

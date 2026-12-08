@@ -2154,8 +2154,9 @@ started:
    on a clean copy of the repository (`setup_models.py --engine cpu`: the real download, checked against the pin)
    and starts `llama-server --version` in the environment TASlation gives it, with every library found (`ldd`) and
    the links kept (`tests/test_osys.py`, `TASLATION_TEST_ENGINE_DIR`); it prints what the build takes on disk,
-   which is the pin's `disk_bytes` for linux-x64 (48,170,120 bytes on 2026-12-08, pinned rounded up; the other
-   builds are counted as three times their download until measured). No model is served there; the macOS archives
+   which is the pin's `disk_bytes` for linux-x64 (48,170,120 bytes on 2026-12-08, pinned rounded up; the Vulkan
+   build's 94,976,650 bytes the same day; the other builds are counted as three times their download until
+   measured). No model is served there; the macOS archives
    and the arm64 ones have not been downloaded. `engine_path` in `taslation.toml` still names a `llama-server` of
    the person's own.
    **Linux's GPU builds** are pinned as Windows' are (`cpu`, `cuda`, `vulkan`): the Vulkan builds for x64 and arm64
@@ -2174,7 +2175,8 @@ started:
    (`devices._nvml_first`; nvidia-smi uses the same library); a Vulkan build counts as on the GPU as on Windows
    (`translate.models.on_gpu`). The headless leg installs the Vulkan build at each run (about 38 MB) and starts
    `--version` with the system's Vulkan loader, and prints once what `--list-devices` finds there with Mesa's
-   lavapipe (a Vulkan device on the processor; said, not checked). The CUDA pair (about 680 MB) is never downloaded
+   lavapipe (a Vulkan device on the processor; said, not checked - on 2026-12-08 it found none: the runner's Mesa
+   offered no lavapipe device, and the program still started). The CUDA pair (about 680 MB) is never downloaded
    on a runner (GitHub's bandwidth): its layout - two archives with differently named folders unpacked into one flat
    folder, the runtime's files and the backends kept by the pruning, the kind, the CUDA major, the environment - is
    tested with archives made in the real layouts (`tests/test_osys.py`). That it runs on a real NVIDIA GPU under
@@ -2204,8 +2206,9 @@ archives for Ubuntu and macOS.
 hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
 models, then - without a display - install.sh run on a clean copy of the commit with `--no-models` (it must end with 0
 and leave the program files and the translation program, whose CPU build is then started) and the Vulkan build
-installed and started (stage 1 above), one test against a real Secret Service (a GNOME Keyring of the run's own,
-under `dbus-run-session`), and a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
+installed and started (stage 1 above), the tests against a real Secret Service (a GNOME Keyring of the run's own,
+under `dbus-run-session`), an export made on Linux for the import on Windows ("An export between systems" below), and
+a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
 `windows_part("why")` (tests/conftest.py), or from inside a fixture or one case of a parametrised test with
 `needs_windows("why")` - a fixture that stands in for user32's functions (`capture.seethrough._user32`,
 `capture.windows.user32`, which those modules have on Windows alone) skips its tests that way; the reasons the window's
@@ -2276,6 +2279,34 @@ going without the saves costs the reader a re-translation, never a secret. (Shou
 after all, a key file of mode 0600 outside the state folder, named in doctor's line, would be the owner's choice to
 make; it is not made.) tests/test_keeping_work.py tries it with the real store's code over a session bus that is
 not there.
+
+**An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
+on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does
+(`backup.py`), and tests/test_cross_system_export.py shows it with real files each system's own code wrote:
+`tests/fixtures/export-from-windows.taslation-cache`, made on Windows and read on Linux, and
+`export-from-linux.taslation-cache`, made on Linux and read on Windows (each read on its own system too; marked
+binary in .gitattributes, so no checkout changes a byte). Both hold one invented book (tests/cross_system_export.py,
+their maker: three pages drawn with NumPy in whole numbers - no font, no smoothing, the same pixels everywhere -,
+invented lines, page information, a series sheet and series defaults: every part of the payload's schema 2), under the
+test's passphrase written as a Japanese input method types it (full-width spaces, the accent apart), with the real
+scrypt parameters; beside each, a `.json` of what it was made with (the system, Python's, NumPy's and OpenCV's
+versions, each page's pixels' SHA-256 and fingerprint). The test checks each file's format against what this version
+writes (a silent change of the first line, the header's fields, scrypt's parameters or the payload's version fails
+there), that the pages drawn here are the maker's pixels and that OpenCV's fingerprints of them here are bit for bit
+the maker's (a difference is a finding: the distance is said), that the passphrase typed otherwise opens it, that the
+import is sealed in this system's way and holds what the same book made here holds, that the pipeline finds each
+page drawn here in the imported cache and letters the invented lines without reading or asking anything, and that
+with no secret store the import refuses as every save does and writes nothing (the command's one line: "this system
+cannot protect saved files (no secret store answered: ...); nothing was written"). The Linux workflow imports the
+Windows file once more under its real Secret Service (another process opens the files), and on its X leg measures a
+page shown at half its size by a Tk stand-in viewer and captured through the X server against its fingerprint
+computed directly and the one the Windows file holds (a notice in the log; asserted only within the cache's lookup
+width, `fingerprint_max_distance`). The Windows file is made with `python tests/cross_system_export.py --out
+tests/fixtures/export-from-windows.taslation-cache` (a `TASLATION_STATE_DIR` of its own; its stores lie in a
+temporary folder); the Linux one by the workflow's headless leg at each run ("An export written on Linux", kept in the
+run's output as `made/`), committed once: `gh run download <run id> -n linux-none -D <a folder of its own>`, then its
+`made/export-from-linux.taslation-cache` and `made/export-from-linux.json` copied into tests/fixtures. Until then the
+tests of the Linux file skip, saying so. A file is made again only when the format or the book changes on purpose.
 
 **The second stage's design.** The window's part reaches the system through one package, `taslation.capture`, and
 nothing outside it imports one of its system modules (tests/test_capture_seam.py). It names four services, each a

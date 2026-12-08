@@ -16,7 +16,9 @@
 # pin's CPU and Vulkan builds, about 24 and 38 MB) are downloaded by the headless leg at each run, the CPU build by
 # Linux's installer, install.sh, run there on a clean copy without the models. No secret is used. The saved files are
 # sealed with the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on
-# disk); one step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own.
+# disk); one step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own. The headless
+# leg also writes an encrypted export of an invented book, kept with its output (made/), for the test that imports an
+# export made on Linux on Windows (tests/test_cross_system_export.py).
 name: Linux core
 
 on:
@@ -249,6 +251,8 @@ jobs:
           print(f"::notice::Vulkan devices the build found here: {'; '.join(devices) or 'none'}")
           EOF
 
+      # The key in a real Secret Service: sealed and opened by two processes, and an export made on Windows
+      # (tests/fixtures/export-from-windows.taslation-cache) imported, its files opened by another process
       - name: The saved files' key in a real Secret Service (a GNOME Keyring of the run's own)
         id: secret
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
@@ -256,8 +260,25 @@ jobs:
         run: |
           dbus-run-session -- bash -c '
             printf "linux-core\n" | gnome-keyring-daemon --unlock --components=secrets > /dev/null || exit 1
-            TASLATION_TEST_SECRET_SERVICE=1 "$PY" -m pytest -q -p no:cacheprovider -rA tests/test_osys.py -k real_secret_service || exit 1
+            TASLATION_TEST_SECRET_SERVICE=1 "$PY" -m pytest -q -p no:cacheprovider -rA \
+              tests/test_osys.py tests/test_cross_system_export.py -k real_secret_service || exit 1
             TASLATION_KEYSTORE= .venv/bin/taslation doctor | grep "^Saved files:"'
+
+      # An export written here, on Linux, by the committed maker (tests/cross_system_export.py: the invented book,
+      # drawn in whole numbers, exported under the test's passphrase with the real scrypt parameters), for the test
+      # that imports it on Windows (tests/test_cross_system_export.py): made at each run and kept with the run's output
+      # (made/), committed once as tests/fixtures/export-from-linux.* (docs/DEVELOPMENT.md, "An export between
+      # systems"). Its stores lie in a folder of the maker's own; the stand-in of the secret store seals them.
+      - name: An export written on Linux, for the import on Windows
+        id: export
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          mkdir -p made "$RUNNER_TEMP/export-state"
+          TASLATION_STATE_DIR="$RUNNER_TEMP/export-state" $PY tests/cross_system_export.py \
+            --out made/export-from-linux.taslation-cache
+          sha256sum made/export-from-linux.*
 
       - name: What passed, failed and was skipped
         if: always()
@@ -265,6 +286,7 @@ jobs:
           SECRET_OUTCOME: ${{ steps.secret.outcome }}
           ENGINE_OUTCOME: ${{ steps.engine.outcome }}
           VULKAN_OUTCOME: ${{ steps.vulkan.outcome }}
+          EXPORT_OUTCOME: ${{ steps.export.outcome }}
           TITLE: >-
             ${{ matrix.display == 'x11' && 'Linux with an X server (Xvfb, openbox, picom)' || 'Linux, no display' }}
         run: |
@@ -312,6 +334,8 @@ jobs:
                        f"started (--version): {engine}")
           vulkan = os.environ.get("VULKAN_OUTCOME") or "not run"
           lines.append(f"... its Vulkan build installed and started (--version): {vulkan}")
+          made = os.environ.get("EXPORT_OUTCOME") or "not run"
+          lines.append(f"An export written on Linux for the import on Windows (made/ in the run's output): {made}")
           text = "\n".join(lines)
           print(text)
           summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -330,5 +354,6 @@ jobs:
             linux-${{ matrix.display }}.xml
             packages-linux.txt
             install-sh.txt
+            made/
           retention-days: 7
           if-no-files-found: ignore

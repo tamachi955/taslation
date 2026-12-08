@@ -564,6 +564,47 @@ def test_show_by_itself_shows_quietly_or_as_ever(monkeypatch):
     assert layout.show_by_itself(win, parent, quiet=True) is True  # (the caller decided)
 
 
+class ShownOnX(Shown):
+    """`Shown` with a window of the X server's (*own*, 0: none yet), its program's root (the viewer chosen) and its
+    timers noted."""
+
+    def __init__(self, own: int = 0x2A00007):
+        super().__init__()
+        self.own, self.timers = own, []
+
+    def winfo_id(self):
+        return self.own
+
+    def _root(self):
+        return SimpleNamespace(selected=SimpleNamespace(hwnd=VIEWER))
+
+    def after(self, ms, _func):
+        self.timers.append(ms)
+
+
+def test_on_x11_a_quiet_dialog_asks_the_window_manager_first_unless_it_has_no_window(monkeypatch):
+    """(X11's part of `show_quietly`, on every system with the window manager's side stood in) A dialog with a window
+    of the X server's asks, before it is shown, not to be given the keys and to be kept over the viewer chosen
+    (`_before_quiet_show`), and the keys are looked at after it is shown (`_keys_kept`); one with no such window - the
+    tests' stand-in above, or a window not made yet - asks nothing and is shown quietly all the same."""
+    asked = []
+    monkeypatch.setattr(layout, "IS_WINDOWS", False)
+    monkeypatch.setattr(capture, "map_without_focus", lambda w: asked.append(("map", w)) or True)
+    monkeypatch.setattr(capture, "dialog_over", lambda w, viewer: asked.append(("over", w, viewer)) or True)
+    monkeypatch.setattr(layout, "foreground_window", lambda: ROOT_HWND)
+    win = ShownOnX()
+    layout.show_quietly(win)
+    assert asked == [("map", win.own), ("over", win.own, VIEWER)]
+    assert win.timers == list(layout.QUIET_LOOKS_MS) and "<ButtonPress>" in win.bound
+    assert ("state", "normal") in win.calls and ("deiconify",) not in win.calls and win._see_quiet
+    asked.clear()
+    for plain in (Shown(), ShownOnX(own=0)):
+        layout.show_quietly(plain)
+        assert ("state", "normal") in plain.calls and ("deiconify",) not in plain.calls and plain._see_quiet
+        assert getattr(plain, "timers", []) == [] and "<ButtonPress>" not in plain.bound
+    assert asked == []
+
+
 def test_front_tick_brings_no_quiet_dialog_to_the_front_and_hands_the_foreground_to_the_viewer(monkeypatch):
     given = []
     monkeypatch.setattr(capture, "foreground_window", lambda: ROOT_HWND)

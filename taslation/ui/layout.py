@@ -566,21 +566,26 @@ def _before_quiet_show(win: tk.Toplevel) -> int:
     """(X11; Windows' SW_SHOWNOACTIVATE needs nothing asked: 0) Before the dialog *win* is shown quietly, its window
     still unshown: the window manager asked not to give it the keys as it shows it (`capture.map_without_focus`)
     and to keep it over the viewer chosen, a full-screen one with the keys too (`capture.dialog_over`: a dialog of
-    the viewer's for the window manager). The window in front now, for `_keys_kept` (0: none, or not known)."""
+    the viewer's for the window manager). The window in front now, for `_keys_kept` (0: none, or not known). A
+    window with no X window (yet, or none at all: a stand-in of the tests') is asked nothing and gets 0, as
+    `stay_on_top` leaves such a one to Tk's own flag: nothing of the window manager's is asked for a window it does not
+    have."""
     if IS_WINDOWS:
         return 0
     from ..capture import dialog_over, map_without_focus
 
     try:
         win.update_idletasks()  # (Tk's first pass over a withdrawn top-level makes the window the manager handles)
-        own = int(win.winfo_id())
+        own = int(win.winfo_id() or 0)
+        if not own:
+            return 0
         front = foreground_window()
         map_without_focus(own)
         viewer = int(getattr(getattr(win._root(), "selected", None), "hwnd", 0) or 0)
         if viewer:
             dialog_over(own, viewer)
         return int(front or 0)
-    except (tk.TclError, OSError, RuntimeError, ValueError, TypeError):
+    except (tk.TclError, OSError, RuntimeError, ValueError, TypeError, AttributeError):
         return 0
 
 
