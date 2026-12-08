@@ -1,0 +1,52 @@
+{
+  "made_on": "macos",
+  "platform": "Darwin 25.6.0",
+  "machine": "arm64",
+  "python": "3.13.17",
+  "numpy": "2.5.5",
+  "opencv": "5.1.0",
+  "taslation": "2.5.3",
+  "kdf": {
+    "name": "scrypt",
+    "n": 131072,
+    "r": 8,
+    "p": 1
+  },
+  "passphrase": "TEST_PASSPHRASE of tests/cross_system_export.py, typed as TYPED_WHEN_MADE",
+  "book": "Saltmarsh Lamplighters 2",
+  "pages": [
+    {
+      "pixels_sha256": "1beaa28003bfc3c18608e89e1a873388add2c1439740c187589b2ab4c17de527",
+      "fingerprint": "98003a30e030f2009c3091401c728c408c72acc3ad429900bb30933080008000127e121f5f1f23ff",
+      "aspect": 0.6931,
+      "box": [
+        220,
+        46,
+        780,
+        854
+      ]
+    },
+    {
+      "pixels_sha256": "6ad492c23bd738e85821e00c6fd482202a4bfd007f8cd70a9d4302f5b21a9fb9",
+      "fingerprint": "0c008e00b100a16c930080001a4623468449874d8e711870e216c000e2009c001fffff00d0166800",
+      "aspect": 0.6931,
+      "box": [
+        220,
+        46,
+        780,
+        854
+      ]
+    },
+    {
+      "pixels_sha256": "67cfc8bb646975b262e2320090e818ad0d551379f464ef84d593cfbdecb6ce4e",
+      "fingerprint": "b006b0728040806280668080780e784631484149e148ba8018008002818281803cfff130f0701c00",
+      "aspect": 0.6931,
+      "box": [
+        220,
+        46,
+        780,
+        854
+      ]
+    }
+  ]
+}
