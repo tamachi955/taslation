@@ -77,7 +77,7 @@ def test_doctor_names_the_file_it_read(places, tmp_path, capsys, monkeypatch):
         cli.netguard.uninstall()
     out = capsys.readouterr().out
     assert f"Config file: {path}" in out and "(loopback:none yet only;" in out  # (no engine started: no port)
-    assert cli.ENGINE_MISSING.format(folder=root / llama_server.ENGINE_FOLDER) in out.splitlines()
+    assert cli.engine_missing(root / llama_server.ENGINE_FOLDER) in out.splitlines()
 
 
 @pytest.mark.parametrize("style", ["chat", "mt", "index"])

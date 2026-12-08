@@ -392,12 +392,36 @@ def attach_notes(translator: Any) -> None:
     translator.on_status = _note
 
 
+def installer(system: str | None = None) -> str:
+    """The installer a person runs again where something of the installation lacks, on *system* (`osys.family`'s; the
+    one that runs when None): install.cmd on Windows, install.sh in TASlation's folder on Linux and macOS (from a
+    terminal; EXPERIMENTAL there) - doctor's lines name it (`engine_missing`, `model_missing_how`, `cmd_doctor`), the
+    same words on Windows as before the port."""
+    from . import osys
+
+    return "install.cmd" if (system or osys.family()) == osys.WINDOWS else "install.sh"
+
+
 # doctor's lines on the translation engine (`doctor_engine`); install.ps1's final check and the installation's check on
-# GitHub's runners read the first
+# GitHub's runners read the first. The missing program and model are said with the system's program name and
+# installer (`engine_missing`, `model_missing_how`): on Windows "llama-server.exe" and "install.cmd", install.ps1's
+# final check looking for MISSING and NOT INSTALLED in them.
 DOCTOR_STARTED = "  (it was not running: it was started for this check, and is stopped again when the check ends)"
-ENGINE_MISSING = "Translation program: MISSING (llama-server.exe under {folder}) -> run install.cmd again"
+ENGINE_MISSING = "Translation program: MISSING ({exe} under {folder}) -> run {installer} again"
 MODEL_LINE = "  translation model {model!r} {which}: {state}"
-MODEL_MISSING_HOW = "NOT INSTALLED -> run install.cmd again"
+MODEL_MISSING_HOW = "NOT INSTALLED -> run {installer} again"
+
+
+def engine_missing(folder: Any, system: str | None = None) -> str:
+    """Doctor's line for a translation program not found in *folder*, on *system* (`installer`'s)."""
+    from . import llama_server
+
+    return ENGINE_MISSING.format(exe=llama_server.exe_name(system), folder=folder, installer=installer(system))
+
+
+def model_missing_how(system: str | None = None) -> str:
+    """What doctor's line on the translation model says where it is not installed, on *system* (`installer`'s)."""
+    return MODEL_MISSING_HOW.format(installer=installer(system))
 # after "the GPU could not be used: <reason>" where the reason is the graphics driver's matter
 # (`llama_server.driver_fault_kind`): the advice the window's dialog gives (`ui.dialogs.gpu_driver`) - the CUDA
 # build's (an NVIDIA card), the Vulkan build's (a card of any maker)
@@ -425,7 +449,7 @@ def doctor_engine(settings: Settings) -> bool:
     explicit = getattr(settings, "engine_path", "") or None
     exe = llama_server.find_engine(REPO_DIR, explicit)
     if exe is None:  # (where it was looked for: the setting's path, else the program folder's engine folder)
-        print(ENGINE_MISSING.format(folder=explicit or Path(REPO_DIR) / llama_server.ENGINE_FOLDER))
+        print(engine_missing(explicit or Path(REPO_DIR) / llama_server.ENGINE_FOLDER))
     else:
         print(f"Translation program: {exe}")
     installed = installed_ids(settings.models_dir)
@@ -433,7 +457,7 @@ def doctor_engine(settings: Settings) -> bool:
     which = (f"for {settings.target_language} (translator_model \"auto\")" if is_auto(settings.translator_model)
              else "configured")
     have = wanted in installed
-    print(MODEL_LINE.format(model=wanted, which=which, state="installed" if have else MODEL_MISSING_HOW))
+    print(MODEL_LINE.format(model=wanted, which=which, state="installed" if have else model_missing_how()))
     chosen = choose(settings.translator_model, settings.target_language, installed)
     if not have and chosen.name != wanted and chosen.name in installed:
         print(f"  translating with {chosen.name!r} for now")
@@ -729,30 +753,32 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
 
             for line in mpscheck.describe():
                 print(f"  {line}")
+    again = installer()  # (install.cmd on Windows, install.sh on Linux and macOS)
     missing = check_model_dir(settings.ocr_model_dir)
     if missing:
         ok = False
         print(f"OCR model: NOT INSTALLED in {settings.ocr_model_dir} (missing {', '.join(missing)})")
-        print("  -> run install.cmd again to install it")
+        print(f"  -> run {again} again to install it")
     else:
         print(f"OCR model: ready in {settings.ocr_model_dir} (non-commercial use only: CC BY-NC-SA 4.0)")
         fewer = missing_readers(settings.models_dir)
         if fewer:
-            print(f"  reading with this model alone: {', '.join(fewer)} not installed -> run install.cmd again to read better")
+            print(f"  reading with this model alone: {', '.join(fewer)} not installed -> run {again} again to read "
+                  "better")
         else:
             second = reading_models(settings.models_dir)
             print(f"  and {', '.join(m.dirname for m in second)} (the same licence)")
             if second[1] is not OCR_CPT:  # (an earlier version's third reader, until the new one is there)
                 print(f"  {OCR_CPT.dirname}, the third reader of this version, is not installed: {second[1].dirname}, "
-                      "the one before it, reads in its place -> run install.cmd again to read better")
+                      f"the one before it, reads in its place -> run {again} again to read better")
     if page_models_missing(settings):
-        print(f"Layout and inpainting models: not all in {settings.models_dir} -> run install.cmd again; "
+        print(f"Layout and inpainting models: not all in {settings.models_dir} -> run {again} again; "
               "until then pages are read and erased the classical way")
     else:
         print(f"Layout and inpainting models: ready in {settings.models_dir} (or not used here: switched off in the "
               "settings, or art_erase \"auto\" on a computer without a CUDA GPU)")
     font = find_font(settings.font_path, settings.fonts_dir)
-    print(f"Font: {font if font else 'Pillow default (run install.cmd again, or set font_path)'}")
+    print(f"Font: {font if font else f'Pillow default (run {again} again, or set font_path)'}")
     try:
         ok = doctor_engine(settings) and ok
     except Exception as e:
@@ -1510,7 +1536,7 @@ def _gui(args: argparse.Namespace, settings: Settings) -> int:
         LOG.exception("the window could not start")
         if sys.stderr is not None:
             raise
-        _complain(f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun install.cmd again.", details=True)
+        _complain(f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun {installer()} again.", details=True)
         return 1
 
 

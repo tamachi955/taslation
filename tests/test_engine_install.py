@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import subprocess
 import threading
@@ -461,6 +462,33 @@ def test_an_engine_in_use_is_said_and_left_in_place(release, monkeypatch, capsys
     assert "is in use" in out and "close TASlation" in out
     assert setup_models.engine_stamp(release.engine)["variant"] == "cpu"
     assert not (release.app / setup_models.ENGINE_DOWNLOADS).exists()  # (no next try would help: not kept)
+
+
+def test_on_macos_the_release_s_files_lose_the_quarantine_mark_before_they_are_put_in_place(release, monkeypatch,
+                                                                                            capsys):
+    """(macOS, `setup_models.unquarantine`) The files unpacked from the checked archives - those left after the
+    pruning, in the folder they are unpacked into - lose macOS's quarantine mark where they carry it, before the engine
+    is put in place, and the run names them; libSystem's functions stand in (tests/test_osys.py asks the real ones on
+    macOS)."""
+    taken = []
+
+    class Lib:
+        def getxattr(self, path, name, value, size, position, options):
+            unpacked = os.path.basename(os.path.dirname(path)) == setup_models.ENGINE_NEW.encode()
+            return 57 if unpacked and name == b"com.apple.quarantine" and path not in taken else -1
+
+        def removexattr(self, path, name, options):
+            taken.append(path)
+            return 0
+
+    monkeypatch.setattr(setup_models, "ON_MACOS", True)
+    monkeypatch.setattr(setup_models, "_xattr_lib", Lib)
+    assert setup_models.install_engine("cpu", release.app) == 0
+    assert sorted(os.path.basename(p).decode() for p in taken) == sorted(
+        ["llama-server.exe", "llama.dll", "ggml.dll", "ggml-cpu-haswell.dll", "LICENSE-LLVM-OpenMP"])
+    assert "The quarantine mark taken off 5 of the release's files: " in capsys.readouterr().out
+    assert _names(release.engine) == sorted(["llama-server.exe", "llama.dll", "ggml.dll", "ggml-cpu-haswell.dll",
+                                             "LICENSE-LLVM-OpenMP", setup_models.ENGINE_STAMP])
 
 
 def test_prune_keeps_the_server_the_libraries_and_the_licences(tmp_path):

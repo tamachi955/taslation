@@ -426,7 +426,7 @@ def test_a_window_that_cannot_open_says_so_in_a_box(monkeypatch):
     monkeypatch.setattr(cli, "cmd_gui", fail)
     assert cli.main(["gui"]) == 1
     assert len(boxes) == 1 and "TASlation could not start." in boxes[0] and "no display" in boxes[0]
-    assert "install.cmd" in boxes[0]
+    assert f"Run {cli.installer()} again." in boxes[0]  # (install.cmd on Windows, install.sh on Linux and macOS)
 
 
 def test_a_settings_mistake_says_so_in_a_box(monkeypatch):

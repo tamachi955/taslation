@@ -22,7 +22,10 @@
 #
 # It keeps nothing between runs: the models are downloaded (a cache made on Windows does not open here), pip's
 # downloads are not kept, and the translation program's macOS build (the pin's macos-arm64 archive, about 17 MB) is
-# downloaded at each run and started (--version, its libraries, the devices it finds). No secret is used. The saved
+# downloaded at each run and started (--version, its libraries, the devices it finds) - and installed once more by
+# install.sh, macOS's install path, run on a clean copy of the repository with macOS's own bash, twice (the second run
+# must change nothing), and once more by the program's own download code for a look at what Gatekeeper sees of it
+# (the quarantine mark, the signature, spctl's answer: said, not checked). No secret is used. The saved
 # files are sealed with the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory,
 # never on disk); one step seals and opens with the real Keychain - a keychain of the run's own, made the default and
 # only one searched, so that no dialog of the runner's login keychain can come. The run also writes an encrypted export
@@ -51,7 +54,7 @@ jobs:
   core:
     name: Headless core on macOS
     runs-on: macos-latest
-    timeout-minutes: 100  # (the suite's 55 minutes at most, the models' download, the build and the keychain)
+    timeout-minutes: 120  # (the suite's 55 minutes at most, the models' download, the build, install.sh, the keychain)
     defaults:
       run:
         shell: bash
@@ -227,6 +230,120 @@ jobs:
           print(f"::notice::devices the macOS build found here: {'; '.join(devices) or 'none'}")
           EOF
 
+      # macOS's install path (EXPERIMENTAL), as a person with a Mac would take it: install.sh from a clean copy of the
+      # repository - the commit's files alone, as `git archive` gives them, in a folder of their own with no .venv, no
+      # models and no engine - run by macOS's own bash (3.2, /bin/bash: what a Mac without Homebrew's bash has) with no
+      # console to answer from and --no-models (no model, font or translation model is downloaded: the licences are not
+      # agreed for anyone here): its look at the Mac, its .venv with PyTorch from PyPI and the pyobjc packages
+      # pyproject.toml pins (pip's downloads of the steps above are reused), TASlation, the translation program (the
+      # pin's macos-arm64 build, downloaded and checked by setup_models.py as on a person's Mac; the CUDA pair is never
+      # downloaded here), `taslation doctor` (whose exit code says the models are missing: the script still ends with
+      # 0), and its last words - the two permissions and where they are given, the start, the removal. It must end with
+      # 0 and leave .venv/bin/taslation and engine/llama-server; doctor and `llama-server --version` are run from the
+      # installed place; a second run must change nothing and say so. The saved files' key is the stand-in's
+      # (TASLATION_KEYSTORE=memory): the runner's login keychain is never asked.
+      - name: install.sh on a clean copy (macOS's install path)
+        id: installsh
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          clean="$RUNNER_TEMP/taslation-clean"
+          mkdir -p "$clean" "$RUNNER_TEMP/clean-state"
+          git archive --format=tar HEAD | tar -x -C "$clean"
+          set +e
+          run_install() {
+            env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$RUNNER_TEMP/clean-state" \
+              /bin/bash "$clean/install.sh" --no-models < /dev/null 2>&1 | tee "$1"
+            return "${PIPESTATUS[0]}"
+          }
+          run_install install-sh-macos.txt
+          code=$?
+          bad=0
+          [ "$code" = 0 ] || { echo "::error::install.sh ended with $code"; bad=1; }
+          [ -x "$clean/.venv/bin/taslation" ] || { echo "::error::install.sh left no .venv/bin/taslation"; bad=1; }
+          grep -q '^== Final check' install-sh-macos.txt \
+            || { echo "::error::install.sh ended before its last step"; bad=1; }
+          [ -x "$clean/engine/llama-server" ] || { echo "::error::install.sh left no translation program"; exit 1; }
+          for words in "Privacy & Security > Screen" "Privacy & Security > Accessibility" "taslation doctor" \
+                       "/.venv/bin/taslation\" gui" "security delete-generic-password" "$RUNNER_TEMP/clean-state"; do
+            grep -qF "$words" install-sh-macos.txt || { echo "::error::install.sh's last words lack: $words"; bad=1; }
+          done
+          echo "::group::taslation doctor, from the installed place"
+          env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$RUNNER_TEMP/clean-state" "$clean/.venv/bin/taslation" doctor
+          code=$?
+          echo "::endgroup::"
+          echo "::notice::taslation doctor from install.sh's place ended with $code (1 expected: no models)"
+          "$clean/engine/llama-server" --version || { echo "::error::llama-server --version did not run"; bad=1; }
+          run_install install-sh-macos-again.txt
+          code=$?
+          [ "$code" = 0 ] || { echo "::error::install.sh's second run ended with $code"; bad=1; }
+          grep -qx 'Nothing was changed: everything was already installed here.' install-sh-macos-again.txt || {
+            echo "::error::install.sh's second run changed something, or did not say that it changed nothing"
+            bad=1
+          }
+          exit $bad
+
+      # What macOS's Gatekeeper sees of the translation program, said in a notice and checked nowhere - looks that
+      # change nothing of the system's: the quarantine mark (com.apple.quarantine) of the pin's archive as the
+      # program's own download code fetches it (setup_models._download_checked, into a folder of this step's own) and
+      # of the files its own unpacking writes from it (setup_models._unpack); the extended attributes of the files
+      # install.sh installed; llama-server's signature (codesign -dv) and Gatekeeper's answer for it (spctl --assess:
+      # what it would decide where it assessed the program, as at the first start of one that carries the mark); and
+      # whether Gatekeeper's assessments are on (spctl --status).
+      - name: What Gatekeeper sees of the translation program (said, not checked)
+        if: ${{ !cancelled() && steps.installsh.outcome != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          engine="$RUNNER_TEMP/taslation-clean/engine"
+          $PY - "$RUNNER_TEMP/quarantine-look" "$engine" << 'EOF' 2>&1 | tee gatekeeper-macos.txt
+          import importlib.util, subprocess, sys, threading
+          from pathlib import Path
+
+          look, installed = Path(sys.argv[1]), Path(sys.argv[2])
+          spec = importlib.util.spec_from_file_location("setup_models", "setup_models.py")
+          sm = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(sm)
+
+
+          def run(*args):
+              done = subprocess.run(list(args), capture_output=True, text=True, timeout=120)
+              return done.returncode, " ".join((done.stdout + done.stderr).split())
+
+
+          def marked(folder):
+              files = [p for p in sorted(folder.rglob("*")) if p.is_file() and not p.is_symlink()]
+              return [p.name for p in files if run("xattr", "-p", sm.QUARANTINE, str(p))[0] == 0], len(files)
+
+
+          pin = sm.pin_for_system(sm.read_engine_pin(Path(sm.ENGINE_PIN)))
+          item = pin["variants"]["cpu"][0]
+          look.mkdir(parents=True, exist_ok=True)
+          archive = look / item["file"]
+          url = pin["base_url"] + item["file"]
+          sm._download_checked(url, archive, item["bytes"], item["sha256"], threading.Event(), 10)
+          unpacked = look / "unpacked"
+          unpacked.mkdir(exist_ok=True)
+          sm._unpack(archive, unpacked)
+          facts = {"the archive as the program fetched it": run("xattr", "-l", str(archive))[1] or "no attribute"}
+          names, count = marked(unpacked)
+          facts["the files its unpacking wrote"] = f"{len(names)} of {count} carry the mark {names or ''}".strip()
+          names, count = marked(installed)
+          facts["the files install.sh installed"] = f"{len(names)} of {count} carry the mark {names or ''}".strip()
+          facts["their attributes"] = run("xattr", "-lr", str(installed))[1] or "none"
+          exe = str(installed / "llama-server")
+          facts["codesign -dv llama-server"] = run("codesign", "-dv", "--verbose=2", exe)[1]
+          code, said = run("spctl", "--assess", "--type", "execute", "-vv", exe)
+          facts["spctl --assess llama-server"] = f"exit {code}: {said}"
+          facts["spctl --status"] = run("spctl", "--status")[1]
+          for key, value in facts.items():
+              print(f"{key}: {value}")
+          print("::notice title=Gatekeeper and the quarantine mark on the runner::"
+                + " | ".join(f"{key}: {value[:300]}" for key, value in facts.items()))
+          EOF
+
       # The key in a real Keychain: a keychain of the run's own (made, unlocked, the default and the only one the user's
       # search list names - the runner's login keychain is not searched, so no dialog of its can come), sealed and
       # opened by two processes, an export made on Windows and one made on Linux imported, their files opened by
@@ -274,6 +391,7 @@ jobs:
         env:
           KEYCHAIN_OUTCOME: ${{ steps.keychain.outcome }}
           ENGINE_OUTCOME: ${{ steps.engine.outcome }}
+          INSTALLSH_OUTCOME: ${{ steps.installsh.outcome }}
           EXPORT_OUTCOME: ${{ steps.export.outcome }}
         run: |
           "${PY:-python3}" - macos.xml << 'EOF'
@@ -319,6 +437,9 @@ jobs:
           lines.append(f"A real Keychain (a keychain of the run's own): {keychain}")
           engine = os.environ.get("ENGINE_OUTCOME") or "not run"
           lines.append(f"The pinned translation program's macOS build installed and started (--version): {engine}")
+          installsh = os.environ.get("INSTALLSH_OUTCOME") or "not run"
+          lines.append(f"install.sh on a clean copy, twice (the second run changing nothing), with macOS's bash: "
+                       f"{installsh}")
           made = os.environ.get("EXPORT_OUTCOME") or "not run"
           lines.append(f"An export written on macOS for the import on the other systems (made/ in the run's output): "
                        f"{made}")
@@ -340,6 +461,9 @@ jobs:
             macos.xml
             packages-macos.txt
             engine-macos.txt
+            install-sh-macos.txt
+            install-sh-macos-again.txt
+            gatekeeper-macos.txt
             doctor-keychain.txt
             made/
           retention-days: 7

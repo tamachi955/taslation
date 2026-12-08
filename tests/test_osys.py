@@ -1017,6 +1017,130 @@ def test_a_linux_build_is_installed_from_its_systems_entry(tmp_path, monkeypatch
     assert json.loads((engine / "engine-installed.json").read_text("utf-8"))["files"] == [name]
 
 
+class _Xattrs:
+    """libSystem's ``getxattr`` and ``removexattr`` stood in (`setup_models.unquarantine`): the paths that carry
+    macOS's quarantine mark a set, each call written down."""
+
+    def __init__(self, marked=()):
+        self.marked = {os.fsencode(p) for p in marked}
+        self.calls: list[tuple[str, bytes, bytes, int]] = []
+
+    def getxattr(self, path, name, value, size, position, options):
+        self.calls.append(("get", path, name, options))
+        return 57 if name == setup_models.QUARANTINE.encode() and path in self.marked else -1
+
+    def removexattr(self, path, name, options):
+        self.calls.append(("remove", path, name, options))
+        self.marked.discard(path)
+        return 0
+
+
+def test_the_quarantine_mark_is_taken_off_the_marked_files_alone_and_never_through_a_link(tmp_path):
+    """`setup_models.unquarantine` asks each file, link and folder in the folder - never the folder itself, nothing
+    outside it - for macOS's quarantine mark alone (``com.apple.quarantine``), with XATTR_NOFOLLOW (a link's own, never
+    what it points to), takes it off where it is there, and names those; a second run finds none."""
+    for name in ("llama-server", "libllama.dylib", "LICENSE", "sub/x"):
+        (tmp_path / "new" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "new" / name).write_bytes(b"x")
+    folder = tmp_path / "new"
+    lib = _Xattrs([folder / "llama-server", folder / "libllama.dylib", tmp_path / "outside"])
+    assert setup_models.unquarantine(folder, lib) == ["libllama.dylib", "llama-server"]
+    assert lib.marked == {os.fsencode(tmp_path / "outside")}
+    asked = sorted(path for kind, path, _name, _options in lib.calls if kind == "get")
+    assert asked == sorted(os.fsencode(p) for p in folder.rglob("*"))  # (the folder's own entries, each once)
+    assert {(name, options) for _kind, _path, name, options in lib.calls} == {(b"com.apple.quarantine", 1)}
+    lib.calls.clear()
+    assert setup_models.unquarantine(folder, lib) == [] and not [c for c in lib.calls if c[0] == "remove"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX only: the macOS build's programs known by their format")
+def test_the_macos_build_is_installed_and_its_files_lose_the_quarantine_mark_they_carry(tmp_path, monkeypatch,
+                                                                                         capsys):
+    """(install.sh on a Mac) The pin's macos-arm64 archive in the release's layout (one folder, the server, the other
+    programs, the Metal build's libraries) installed from its ``systems`` entry: where its unpacked files carry macOS's
+    quarantine mark - as where the Python that downloads and unpacks them runs inside a program that asks for the mark
+    -, it is taken off them after the archive was checked against the pin, and the run says so; the pin file beside the
+    engine folder is never asked. Off macOS no file is asked at all. libSystem's functions stand in (`_Xattrs`); the
+    real ones are asked on macOS by `test_a_real_quarantine_mark_is_taken_off_on_macos`."""
+    store = tmp_path / "release"
+    store.mkdir()
+    real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    name = setup_models.pin_for_system(real, "macos-arm64")["variants"]["cpu"][0]["file"].replace(real["tag"], "b1")
+    macho = b"\xcf\xfa\xed\xfe"
+    data = _tar(store / name, [("llama-b1/", None, 0o755, ""), ("llama-b1/llama-server", macho + b" server", 0o755, ""),
+                               ("llama-b1/llama-cli", macho + b" cli", 0o755, ""),
+                               ("llama-b1/libllama.dylib", macho + b" lib", 0o644, ""),
+                               ("llama-b1/libggml-metal.dylib", macho + b" metal", 0o644, ""),
+                               ("llama-b1/LICENSE", b"lic", 0o644, "")])
+    base = "https://example.invalid/releases/download/b1/"
+    pin = {**real, "tag": "b1", "base_url": base,
+           "systems": {"macos-arm64": {"variants": {"cpu": [_item(name, data)]}}}}
+
+    class Answer(io.BytesIO):
+        status = 200
+        headers = {"Content-Length": str(len(data))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+
+    def urlopen(request, timeout=None):
+        assert getattr(request, "full_url", request) == base + name, "another address was asked"
+        return Answer(data)
+
+    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "macos-arm64")
+    monkeypatch.setattr(setup_models.urllib.request, "urlopen", urlopen)
+    from taslation import translator_install as ti
+
+    monkeypatch.setattr(ti, "free_gb", lambda path: 999.0)
+
+    class Marked(_Xattrs):  # (every file of the release carries the mark as it is unpacked; nothing else)
+        def getxattr(self, path, name, value, size, position, options):
+            self.calls.append(("get", path, name, options))
+            gone = {p for kind, p, *_ in self.calls if kind == "remove"}
+            return 57 if os.path.basename(os.path.dirname(path)) == setup_models.ENGINE_NEW.encode() \
+                and path not in gone else -1
+
+    for on_macos, said in ((False, False), (True, True)):
+        app = tmp_path / f"app-{on_macos}"
+        app.mkdir()
+        (app / setup_models.ENGINE_PIN).write_text(json.dumps(pin), "utf-8")
+        lib = Marked()
+        monkeypatch.setattr(setup_models, "ON_MACOS", on_macos)
+        monkeypatch.setattr(setup_models, "_xattr_lib", lambda: lib)
+        assert setup_models.install_engine("cpu", app) == 0
+        engine = app / llama_server.ENGINE_FOLDER
+        assert sorted(p.name for p in engine.iterdir()) == ["LICENSE", "engine-installed.json",
+                                                            "libggml-metal.dylib", "libllama.dylib", "llama-server"]
+        out = capsys.readouterr().out
+        removed = sorted(os.path.basename(p).decode() for kind, p, *_ in lib.calls if kind == "remove")
+        if said:
+            assert removed == ["LICENSE", "libggml-metal.dylib", "libllama.dylib", "llama-server"]
+            assert ("The quarantine mark taken off 4 of the release's files: LICENSE, libggml-metal.dylib, "
+                    "libllama.dylib, llama-server") in out
+            assert not [p for _kind, p, *_ in lib.calls if setup_models.ENGINE_PIN.encode() in p]
+        else:
+            assert lib.calls == [] and "quarantine" not in out
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("xattr"), reason="macOS's extended attributes")
+def test_a_real_quarantine_mark_is_taken_off_on_macos(tmp_path):
+    """On macOS, libSystem's own functions (`setup_models._xattr_lib`): a quarantine mark written with ``xattr -w`` is
+    taken off by `setup_models.unquarantine`, and another attribute of the same file is left as it was."""
+    exe = tmp_path / "engine" / "llama-server"
+    exe.parent.mkdir()
+    exe.write_bytes(b"\xcf\xfa\xed\xfe")
+    (tmp_path / "engine" / "LICENSE").write_bytes(b"lic")
+    for attribute, value in ((setup_models.QUARANTINE, "0081;676f2a00;TASlation test;"), ("org.example.kept", "1")):
+        subprocess.run(["xattr", "-w", attribute, value, str(exe)], check=True, timeout=60)
+    assert setup_models.unquarantine(exe.parent) == ["llama-server"]
+    listed = subprocess.run(["xattr", str(exe)], capture_output=True, text=True, timeout=60).stdout.split()
+    assert setup_models.QUARANTINE not in listed and "org.example.kept" in listed  # (macOS may add its own others)
+    assert setup_models.unquarantine(exe.parent) == []
+
+
 @linux_only
 def test_linux_s_cuda_build_with_its_runtime_and_its_vulkan_build_are_installed_and_known(tmp_path, monkeypatch,
                                                                                           capsys):
@@ -1225,8 +1349,9 @@ def test_the_engine_installed_from_the_pin_lists_metal_s_device_as_taslation_cou
     assert name == metal[0] and abs(total - metal[1] // (1024 * 1024)) <= 1, (listed, metal)
 
 
-# ------------------------------------------------------------------ Linux's installer, install.sh (EXPERIMENTAL)
-# (run whole on a clean copy, without the models, by the Linux workflow's headless leg; here: what it is made of)
+# ------------------------------------------------------------------ the installer of Linux and macOS, install.sh
+# (EXPERIMENTAL; run whole on a clean copy, without the models, by the Linux workflow's headless leg and by the macOS
+# workflow; here: what it is made of, and on a POSIX system its refusals on a Mac, with stand-ins for the Mac)
 INSTALL_SH = ROOT / "install.sh"
 
 
@@ -1297,6 +1422,166 @@ def test_install_sh_parses_and_answers_help_without_looking_at_the_system(tmp_pa
     done = subprocess.run(["bash", str(INSTALL_SH), "--no-such-option"], capture_output=True, text=True, timeout=60,
                           cwd=tmp_path, stdin=subprocess.DEVNULL)
     assert done.returncode == 2 and done.stderr.startswith("Usage:")
+
+
+# what install.sh may print for a person and never run itself: the system's settings opened (``open
+# x-apple.systempreferences:...``), a permission reset or asked for (tccutil, osascript), Gatekeeper's policy changed
+# (spctl), a Homebrew command, sudo, a quarantine mark taken off by hand (xattr: the program's own install does that,
+# to the release's files alone - `setup_models.unquarantine`)
+NEVER_RUN_ON_A_MAC = ("open", "tccutil", "osascript", "spctl", "brew", "sudo", "xattr")
+
+
+def test_install_sh_on_a_mac_runs_nothing_of_the_system_s_and_says_where_the_permissions_are_given():
+    """On macOS install.sh asks the Mac only what it is (``sysctl``, ``uname``, ``sw_vers``) and its Python, and runs
+    none of `NEVER_RUN_ON_A_MAC` at a command's place; its last words (`macos_after`) name both permissions as System
+    Settings names them on macOS 14 and 15, the place in Privacy & Security, that a permission counts from the
+    terminal's next start, that ``taslation doctor`` names what lacks, how the window is started, and how everything is
+    removed again (the folder, the state folder, the Keychain's item of `keystore.KEYCHAIN_SERVICE`, the permissions'
+    entries); its floor is `MACOS_FLOOR`, 14, and its Python is never macOS's own /usr/bin/python3."""
+    code = _install_sh_code()
+    at_command = re.compile(r"(?:^|[;&|(`]|\bthen|\bdo|\belse)\s*(?:exec\s+|command\s+|env\s+)?(%s)\b(?!\()"
+                            % "|".join(NEVER_RUN_ON_A_MAC))  # (a Python's open(...) in its code is no command)
+    assert not [line for line in code if at_command.search(line.strip())]
+    text = INSTALL_SH.read_text("utf-8")
+    assert re.search(r"^MACOS_FLOOR=14$", text, re.M)
+    after = re.search(r"^macos_after\(\) \{\n(.*?)\n\}$", text, re.S | re.M).group(1)
+    for words in ('"Screen & System Audio Recording"', 'pane="Screen Recording"', "Privacy & Security > $pane",
+                  "Privacy & Security > Accessibility", "quit $app and open it again", "`taslation doctor` names",
+                  '\\"$VENV/bin/taslation\\" gui', "$ROOT", "${TASLATION_STATE_DIR:-$HOME/.taslation}",
+                  f'security delete-generic-password -s \\"{keystore.KEYCHAIN_SERVICE}\\"', "click -",
+                  "Apple_Terminal) app=Terminal"):
+        assert words in after, words
+    assert "[ \"$path\" != /usr/bin/python3 ]" in text and "/usr/bin/python3 is not used" in text
+
+
+def _mac_stand_ins(tmp_path: Path, *, arm64: bool = True, machine: str = "arm64", version: str = "14.6.1",
+                   pythons: dict[str, tuple[tuple[int, int], str]] | None = None) -> dict[str, str]:
+    """A copy of install.sh in a folder of its own (with stand-ins of the files it looks for beside it: it never gets
+    as far as to use them) and an environment whose PATH holds stand-ins of what it asks a Mac - ``uname``,
+    ``sysctl`` (Apple silicon or not), ``sw_vers`` (*version*), ``id`` (not root), ``dirname`` - and of *pythons* (a
+    name: the version and processor it says it has; the test's own Python stands behind it), and of every command of
+    `NEVER_RUN_ON_A_MAC`, which write down that they were run. Nothing of the system's is on that PATH: no Python of
+    the machine's is found by name."""
+    folder = tmp_path / "taslation"
+    folder.mkdir()
+    shutil.copy(INSTALL_SH, folder / "install.sh")
+    for name in ("setup_models.py", "pyproject.toml"):
+        (folder / name).write_text("# (a stand-in: install.sh stops before it is used)\n", "utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    ran = tmp_path / "ran.txt"
+
+    def stand_in(name: str, body: str, shell: str = "/bin/sh") -> None:
+        (bin_dir / name).write_text(f"#!{shell}\n{body}\n", "utf-8")
+        (bin_dir / name).chmod(0o755)
+
+    stand_in("uname", f'case "$1" in -m) echo {machine} ;; *) echo Darwin ;; esac')
+    stand_in("sysctl", 'case "$2" in hw.optional.arm64) %s ;; *) echo "Apple M-stand-in" ;; esac'
+             % ("echo 1" if arm64 else "exit 1"))
+    stand_in("sw_vers", f"echo {version}")
+    stand_in("id", "echo 501")
+    for name in NEVER_RUN_ON_A_MAC:
+        stand_in(name, f'echo "{name} $*" >> "{ran}"; exit 1')
+    stand_in("dirname", 'case "$1" in */*) echo "${1%/*}" ;; *) echo . ;; esac')
+    for name, ((major, minor), processor) in (pythons or {}).items():
+        stand_in(name, "\n".join((
+            "import platform, sys",
+            f"sys.version_info = ({major}, {minor}, 0, 'final', 0)",
+            "sys.platform = 'darwin'",
+            f"platform.machine = lambda: {processor!r}",
+            "code = sys.argv[2]",
+            "sys.argv = ['-c', *sys.argv[3:]]",
+            "exec(compile(code, '<string>', 'exec'), {'__name__': '__main__'})")), shell=sys.executable)
+    env = {"PATH": str(bin_dir), "HOME": str(tmp_path / "home"), "LANG": "C", "TERM_PROGRAM": "Apple_Terminal"}
+    return env
+
+
+def _run_install_sh(tmp_path: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
+    """The copy of install.sh `_mac_stand_ins` made, run by macOS's own bash where there is one (3.2), with no console
+    to answer from (and from a folder that is not TASlation's: were its own folder not found, it would stop at once);
+    nothing was made in its folder, and nothing of `NEVER_RUN_ON_A_MAC` was run."""
+    bash = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
+    done = subprocess.run([bash, str(tmp_path / "taslation" / "install.sh"), "--no-models"], env=env, cwd=tmp_path,
+                          capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    assert sorted(p.name for p in (tmp_path / "taslation").iterdir()) == ["install.sh", "pyproject.toml",
+                                                                         "setup_models.py"]
+    assert not (tmp_path / "ran.txt").exists(), (tmp_path / "ran.txt").read_text("utf-8")
+    return done
+
+
+MAC_PLACES = ("/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.11",
+              "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+              "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12",
+              "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11")
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+@pytest.mark.parametrize("case, said", [
+    ("intel", "TASlation needs a Mac with Apple silicon (M1 or newer): PyTorch publishes no build for Macs with an "
+              "Intel processor since its version 2.3."),
+    ("rosetta", "This terminal runs as a program for Intel processors (under Rosetta 2)"),
+    ("old", "TASlation needs macOS 14 (Sonoma) or newer: this Mac has macOS 13.6.7"),
+    ("python 3.10", "PYTHON names {python}, which TASlation cannot use: it is Python 3.10, older than 3.11."),
+    ("intel python", "PYTHON names {python}, which TASlation cannot use: it runs as a program for Intel processors."),
+    ("no certificates", "This Python has no certificates for HTTPS, so nothing could be downloaded"),
+    ("no python", "TASlation needs Python 3.11 or newer for Apple silicon (3.13 is the one it is tested with), and "
+                  "none was found here"),
+])
+def test_install_sh_refuses_on_a_mac_in_one_line_before_it_installs_anything(tmp_path, case, said):
+    """install.sh on a Mac it cannot install on stops with one line that says why and what to do, before anything is
+    made in its folder and without running any command of `NEVER_RUN_ON_A_MAC` (a Homebrew command is named, never
+    run): an Intel Mac, a terminal under Rosetta 2, macOS 13, a Python older than 3.11 or one that runs as an Intel
+    program (``PYTHON``), a Python without certificates for HTTPS, no Python at all - macOS's /usr/bin/python3 never
+    tried. The Mac and its Pythons are stand-ins (`_mac_stand_ins`)."""
+    python = str(tmp_path / "bin" / "python3.13")
+    kinds = {"intel": dict(arm64=False), "rosetta": dict(machine="x86_64"), "old": dict(version="13.6.7"),
+             "python 3.10": dict(pythons={"python3.13": ((3, 10), "arm64")}),
+             "intel python": dict(pythons={"python3.13": ((3, 13), "x86_64")}),
+             "no certificates": dict(pythons={"python3.13": ((3, 13), "arm64")}), "no python": {}}
+    env = _mac_stand_ins(tmp_path, **kinds[case])
+    if case in ("python 3.10", "intel python"):
+        env["PYTHON"] = python
+    if case == "no certificates":
+        env.update(SSL_CERT_FILE=str(tmp_path / "none.pem"), SSL_CERT_DIR=str(tmp_path / "none"))
+    if case == "no python" and any(Path(p).exists() for p in MAC_PLACES):
+        pytest.skip("a Python of python.org's or Homebrew's is installed here, where install.sh looks for one")
+    done = _run_install_sh(tmp_path, env)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert done.stdout.startswith("TASlation for macOS - installer (EXPERIMENTAL") and "== This computer" in done.stdout
+    lines = [line for line in done.stderr.splitlines() if line]
+    assert len(lines) == 1 and lines[0].startswith(said.format(python=python)), done.stderr
+    if case == "no python":
+        assert "brew install python@3.13 python-tk@3.13" in lines[0] and "https://www.python.org/" in lines[0]
+    if case == "no certificates":
+        assert "== The program files" not in done.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+@pytest.mark.parametrize("major, terminal, pane, app", [
+    (15, "Apple_Terminal", "Screen & System Audio Recording", "Terminal"),
+    (14, "iTerm.app", "Screen Recording", "iTerm"),
+    (26, "", "Screen & System Audio Recording", "the terminal you start TASlation from"),
+])
+def test_install_sh_s_last_words_on_a_mac(tmp_path, major, terminal, pane, app):
+    """`macos_after` as install.sh says it at its end on a Mac, run on its own by macOS's bash where there is one: the
+    two permissions in System Settings' own names for this macOS, for the terminal TERM_PROGRAM names, the start, and
+    the removal with this folder's and the state folder's paths and the Keychain's item."""
+    text = INSTALL_SH.read_text("utf-8")
+    functions = "\n".join(re.search(rf"^{name}\(\) \{{(?:[^\n]*\}}$|\n.*?\n\}}$)", text, re.S | re.M).group(0)
+                          for name in ("say", "step", "macos_after"))  # (a function of one line, or of several)
+    bash = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
+    script = (f"set -u\n{functions}\nROOT=/Users/x/taslation VENV=/Users/x/taslation/.venv MACOS_MAJOR={major}\n"
+              "macos_after")
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": "/Users/x", "TERM_PROGRAM": terminal}
+    done = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and done.stderr == "", done.stderr
+    out = done.stdout
+    assert f"    1. System Settings > Privacy & Security > {pane}: turn on {app}\n" in out
+    assert f"    2. System Settings > Privacy & Security > Accessibility: turn on {app}\n" in out
+    assert f"Then quit {app} and open it again" in out and "`taslation doctor` names what still lacks" in out
+    assert '    "/Users/x/taslation/.venv/bin/taslation" gui\n' in out
+    assert "       /Users/x/taslation\n" in out and "       /Users/x/.taslation\n" in out
+    assert 'security delete-generic-password -s "TASlation saved-files key"' in out
 
 
 # ------------------------------------------------------------------ the window's part off Windows

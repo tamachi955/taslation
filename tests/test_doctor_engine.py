@@ -56,17 +56,34 @@ def test_the_program_missing_is_said_and_nothing_is_started(tmp_path, monkeypatc
     engine = _engine(monkeypatch)
     ok, lines, _err = _doctor(s, capsys)
     assert not ok and lines == [
-        cli.ENGINE_MISSING.format(folder=s.engine_path),  # (where it was looked for: the setting's folder)
+        cli.engine_missing(s.engine_path),  # (where it was looked for: the setting's folder)
         _model_line(PLAMO.id, "installed"),
         f"  installed: {PLAMO.id}"]
-    assert lines[0] == (f"Translation program: MISSING (llama-server.exe under {tmp_path / 'engine'}) -> run "
-                        "install.cmd again")
+    assert lines[0] == (f"Translation program: MISSING ({llama_server.EXE_NAME} under {tmp_path / 'engine'}) -> run "
+                        f"{cli.installer()} again")
     app = tmp_path / "app"  # (no setting: the program folder's engine folder, here one without the program)
     monkeypatch.setattr("taslation.config.REPO_DIR", app)
     s.engine_path = ""
     ok, lines, _err = _doctor(s, capsys)
-    assert not ok and lines[0] == cli.ENGINE_MISSING.format(folder=app / llama_server.ENGINE_FOLDER)
+    assert not ok and lines[0] == cli.engine_missing(app / llama_server.ENGINE_FOLDER)
     assert engine.asked == [] and engine.starts == 0
+
+
+def test_the_missing_parts_are_said_with_the_system_s_program_and_installer():
+    """Doctor's lines on what is missing name the system's program and installer: on Windows as before the port
+    (install.ps1's final check reads MISSING and NOT INSTALLED in them), on Linux and macOS ``llama-server`` and
+    install.sh - a person on a Mac is never sent to install.cmd."""
+    from taslation import osys
+
+    assert cli.engine_missing("C:/T/engine", osys.WINDOWS) == ("Translation program: MISSING (llama-server.exe under "
+                                                               "C:/T/engine) -> run install.cmd again")
+    assert cli.model_missing_how(osys.WINDOWS) == "NOT INSTALLED -> run install.cmd again"
+    for system in (osys.MACOS, osys.LINUX):
+        assert cli.engine_missing("/t/engine", system) == ("Translation program: MISSING (llama-server under "
+                                                           "/t/engine) -> run install.sh again")
+        assert cli.model_missing_how(system) == "NOT INSTALLED -> run install.sh again"
+        assert cli.installer(system) == "install.sh"
+    assert cli.installer() == ("install.cmd" if osys.family() == osys.WINDOWS else "install.sh")
 
 
 def test_the_model_missing_is_said_and_nothing_is_started(tmp_path, monkeypatch, capsys):
@@ -74,14 +91,14 @@ def test_the_model_missing_is_said_and_nothing_is_started(tmp_path, monkeypatch,
     engine = _engine(monkeypatch)
     ok, lines, _err = _doctor(s, capsys)
     exe = Path(s.engine_path) / llama_server.EXE_NAME
-    assert not ok and lines == [f"Translation program: {exe}", _model_line(PLAMO.id, cli.MODEL_MISSING_HOW)]
+    assert not ok and lines == [f"Translation program: {exe}", _model_line(PLAMO.id, cli.model_missing_how())]
     assert lines[1] == ("  translation model 'taslation-plamo3-translate-2b' for English (translator_model \"auto\"): "
-                        "NOT INSTALLED -> run install.cmd again")
+                        f"NOT INSTALLED -> run {cli.installer()} again")
     assert engine.asked == []
     configured = _settings(tmp_path / "b", model=QWEN.id)
     install_model(monkeypatch, configured.models_dir, PLAMO)  # (PLaMo cannot stand in for the model the setting names)
     ok, lines, _err = _doctor(configured, capsys)
-    assert not ok and lines[1:] == [_model_line(QWEN.id, cli.MODEL_MISSING_HOW, "configured"),
+    assert not ok and lines[1:] == [_model_line(QWEN.id, cli.model_missing_how(), "configured"),
                                     f"  installed: {PLAMO.id}"]
     assert engine.asked == []
 
@@ -134,7 +151,7 @@ def test_a_model_standing_in_is_started_and_the_check_says_the_one_missing(tmp_p
     install_model(monkeypatch, s.models_dir, QWEN)  # (Qwen stands in for a language PLaMo writes)
     engine = _engine(monkeypatch)
     ok, lines, _err = _doctor(s, capsys)
-    assert not ok and lines[1:4] == [_model_line(PLAMO.id, cli.MODEL_MISSING_HOW), f"  translating with {QWEN.id!r} "
+    assert not ok and lines[1:4] == [_model_line(PLAMO.id, cli.model_missing_how()), f"  translating with {QWEN.id!r} "
                                      "for now", f"  installed: {QWEN.id}"]
     assert lines[4].startswith(f"  answers: {QWEN.id!r} on the processor, started in ")
     assert engine.launches[0].model_id == QWEN.id and engine.launches[0].chat
@@ -188,7 +205,7 @@ def test_doctor_without_the_program_is_something_missing_and_stops_nothing(tmp_p
     _finish_the_stand_in(monkeypatch, engine)
     assert cli.cmd_doctor(SimpleNamespace(config=None), s) == 1
     lines = capsys.readouterr().out.splitlines()
-    assert cli.ENGINE_MISSING.format(folder=s.engine_path) in lines
+    assert cli.engine_missing(s.engine_path) in lines
     assert lines[-1] == "Result: something is missing (see above)" and llama_server.STOPPED not in lines
     assert engine.asked == [] and engine.stops == 0
 
@@ -227,7 +244,7 @@ def test_doctor_names_the_third_reader_that_reads_and_says_when_it_is_the_one_be
     assert lines[ready + 1:ready + 3] == [
         "  and manga-ocr-nar-small, manga-ocr-base-CPT-flex (the same licence)",
         "  manga-ocr-base-CPT, the third reader of this version, is not installed: manga-ocr-base-CPT-flex, the one "
-        "before it, reads in its place -> run install.cmd again to read better"]
+        f"before it, reads in its place -> run {cli.installer()} again to read better"]
     install(OCR_CPT)
     cli.cmd_doctor(SimpleNamespace(config=None), s)
     lines = capsys.readouterr().out.splitlines()

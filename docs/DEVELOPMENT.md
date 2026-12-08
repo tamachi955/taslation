@@ -46,7 +46,13 @@ What the system must have (Debian's and Ubuntu's names; install.sh names Fedora'
 window loads (`libx11-6`, `libxext6`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libxres1`) and, for the Vulkan
 build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session with a compositing manager.
 
-**On macOS** (EXPERIMENTAL, the headless core alone: stage 3a of the port below; no installer yet), by hand:
+**On macOS** (EXPERIMENTAL: the port is not released; a Mac with Apple silicon and macOS 14 or newer) the same
+`./install.sh` does it, run in Terminal from the repository's folder: it checks the Mac, finds a Python 3.11 or newer
+of python.org's or Homebrew's (it installs none and runs no Homebrew command: what lacks is named with where to get
+it), takes PyTorch from PyPI and the translation program's one build for Apple silicon, lets setup_models.py ask for
+each licence, ends with `taslation doctor` and then says which two permissions to give to which program in System
+Settings, how to start the window and how to remove everything again ("macOS's install path" below says all of it,
+and what only a real Mac can confirm). By hand:
 
 ```bash
 python3 -m venv .venv                   # Python 3.11 or newer (python.org's or Homebrew's)
@@ -2494,7 +2500,10 @@ Python (a function declared with a wrong type ends the child, not the run); on W
 them runs with them stood in (tests/test_osys.py, tests/test_macos_desktop.py and tests/test_macos_stream.py: the
 window server, ScreenCaptureKit and pyobjc stood in). There is no Intel leg: PyTorch has published no build for Intel
 Macs since 2.3. A step lists the lettering's font for each script as CoreText gives it and as the lettering takes it,
-and the install step what pyobjc's packages take on disk.
+and the install step what pyobjc's packages take on disk. install.sh is run on a clean copy of the commit by macOS's
+own bash with `--no-models`, twice (the second run must change nothing and say so), `taslation doctor` and
+`llama-server --version` from the place it installed them, and a step says what Gatekeeper sees of the translation
+program ("macOS's install path" below).
 
 **What the first macOS run found.** CoreText draws Chinese on macOS 26 in PingFang UI, a collection in a private
 folder that FreeType calls "unknown file format": the lettering would have set Chinese in Pillow's own font, which has
@@ -2802,6 +2811,92 @@ tests/test_macos_keys.py shows the hold itself: a turn key posted to the stand-i
 after the page was secured. A Retina display (Tk's places in
 points against the layer's pixels), a full-screen viewer and a real viewer are for a real Mac; the hints that name
 Windows' keys (the action keys) are not changed for macOS yet.
+
+**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; nothing of it in README, INSTALL or CHANGELOG yet). One
+script for Linux and macOS, not a second one: the most of install.sh is the same on both - the options, the venv, the
+pip installs, the three runs of setup_models.py with their exit codes, the final check and its words -, and what
+differs is the look at the system (`linux_system`, `macos_system`) and macOS's last words (`macos_after`). It runs in
+the bash every Mac has, 3.2 (/bin/bash, which the macOS workflow runs it with): nothing of bash 4 in what runs there
+(no empty arrays under `set -u`, no `sort -V`, no here-document inside `$( )`). In Terminal, from the repository's
+folder, `./install.sh`:
+
+1. *This computer.* Refused in one line, before anything is made: an Intel Mac (`sysctl hw.optional.arm64` is not 1:
+   PyTorch has published no build for Intel Macs since 2.3), a terminal that runs under Rosetta 2 (`uname -m` says
+   x86_64 on Apple silicon: its Python would too), macOS older than `MACOS_FLOOR`, 14 - the builds of PyTorch on PyPI
+   TASlation is tested with are made for 14 and newer (their wheels' tag, macosx_14_0_arm64: torch 2.15 on the runner,
+   2026-12), NumPy's newest too, and pip would take older ones below it, which nothing is tested with; pyobjc's 13.1
+   wheels go back to 10.13 and the ScreenCaptureKit calls TASlation makes are 12.3's, so neither sets the floor -, root.
+   Python: $PYTHON, else python3.13, 3.12, 3.11, python3, python on the PATH, then Homebrew's (/opt/homebrew/bin) and
+   python.org's (/Library/Frameworks/Python.framework) places - for a shell whose profile has not been given them -,
+   each taken only where it is 3.11 or newer and a program for Apple silicon (`py_fault`); never /usr/bin/python3,
+   macOS's stand-in for the command line tools' Python 3.9, which, where the tools are not installed, brings up the
+   system's offer to install them. None found: the line names python.org's installer (which brings tkinter) and
+   `brew install python@3.13 python-tk@3.13`, and nothing is run - no Homebrew command, no installer. A Python without
+   certificates for HTTPS (python.org's, until its "Install Certificates.command" has run once: Python's own HTTPS
+   trusts its OpenSSL's certificates, never the keychain - pip carries its own and would not show it, setup_models.py's
+   downloads would fail) is refused with that command named; a Python without tkinter is said (the window needs it; the
+   commands without a window do not) with `brew install python-tk@X.Y` for Homebrew's, and the run goes on. A login
+   over ssh is said: the window needs the desktop of a person at the Mac.
+2. *The program files.* .venv in the folder, PyTorch from PyPI (its one build for Apple silicon, MPS in it), then
+   `pip install -e .[backup]`, which brings the pyobjc packages pyproject.toml pins for macOS. The packages are left as
+   they are where `INSTALL_STAMP` (.venv/taslation-install.stamp: the extras, pyproject.toml's SHA-256, the Python's
+   version) says they were made from this pyproject.toml with this Python - TASlation's own code is installed as
+   editable and needs no new install.
+3. *The models and fonts* (left out with `--no-models`), with the same licence questions and pinned hashes as on the
+   other systems: setup_models.py asks them.
+4. *The translation program*: `setup_models.py --engine cpu`, the program's own install code (`install_engine`): the
+   pin's macos-arm64 archive (Metal in it), checked against its size and SHA-256 before it is unpacked. macOS's
+   quarantine mark (com.apple.quarantine) is what makes Gatekeeper assess a program at its first start and refuse one
+   that is not notarised - llama.cpp's builds for macOS are not; the linker signs them ad hoc. A file gets the mark only
+   where the program that writes it asks for it (an application that declares LSFileQuarantineEnabled - a browser, a
+   mail program - and, by what is reported, programs started inside some of them); Python's urllib and tarfile ask for
+   none, so the files carry none where Python runs in a plain terminal. Where they carry it all the same, it is taken
+   off the release's unpacked files alone, after the check against the pin (`setup_models.unquarantine`, the one
+   attribute, a link's own and never what it points to), and the run names them. Nothing of the system's policy is
+   changed: no `spctl --master-disable`, no `xattr` by hand, no sudo. What the runner showed is in the macOS workflow's
+   notice "Gatekeeper and the quarantine mark on the runner" (the archive the program's own download fetched, the
+   files its unpacking wrote, the installed files, `codesign -dv`, `spctl --assess`, `spctl --status`).
+5. *The final check*, `taslation doctor` (its lines name install.sh where something is missing: `cli.installer`,
+   `cli.engine_missing`, `cli.model_missing_how`; on Windows install.cmd and llama-server.exe, as before). A run that
+   changed nothing - every file of the folder (but .git and Python's caches) and of TASLATION_MODELS_DIR the same in
+   path, size and time before step 2 and after step 4 (`fingerprint`) - says "Nothing was changed: everything was
+   already installed here." before it.
+6. *The two permissions* (`macos_after`), said and never asked for: no settings pane is opened, no dialog of the
+   system's brought up (doctor's preflights only look). macOS gives a permission to the program responsible for the one
+   that asks - started from a terminal, the terminal (Terminal, iTerm, Visual Studio Code's terminal: named from
+   TERM_PROGRAM) - and every program run in it then has it: System Settings > Privacy & Security > Screen & System Audio
+   Recording (macOS 15's name; Screen Recording on 14) and > Accessibility, the terminal turned on (added with + where
+   it is not listed), the terminal quit and opened again; `taslation doctor` names what still lacks.
+7. *The start*: `"<folder>/.venv/bin/taslation" gui` in that terminal. *The removal*: the folder (the program files,
+   the translation program, the models; the models' folder TASLATION_MODELS_DIR names, where set), the state folder
+   (~/.taslation or TASLATION_STATE_DIR: settings, translations, series sheets, logs), the saved files' key in the
+   login keychain (Keychain Access, or `security delete-generic-password -s "TASlation saved-files key"` until no such
+   item is found: one item per key), the terminal's entries in the two lists (select, "-"), and pip's downloads
+   (~/Library/Caches/pip) if the space is wanted back.
+
+A start by double-click is not made. A `.command` file (a shell script Finder opens in Terminal) would start the
+window with Terminal's permissions, as above; it must keep its executable bit, and one that came in a ZIP from a
+browser carries the quarantine mark, so that Gatekeeper asks before its first start (from a clone it does not). An
+application bundle (`TASlation.app`: an Info.plist with a bundle id, a launcher in Contents/MacOS that starts the
+venv's Python, an icon) would get permissions of its own instead of the terminal's - macOS ties them to the bundle's
+code signature, so an ad-hoc signature, which changes with every build, would lose them at each update, and a lasting
+identity needs a Developer ID signature; without notarisation Gatekeeper refuses a downloaded bundle at its first
+start; and the Python it starts would have to be the bundle's own or named by it. Neither is built in this round.
+
+The Keychain: doctor reads the saved files' key (none on a first install: nothing is asked). Where the Python a venv
+was made from is replaced (a Homebrew upgrade of python@3.13), the keychain's access list no longer names the program
+that reads the item, and macOS may ask once whether to allow it - a dialog of the system's, at the window's start or
+doctor's, not install.sh's.
+
+On GitHub's runner (`.github/workflows/macos-core.yml`, "install.sh on a clean copy"): the script from a clean copy
+with `--no-models` and macOS's bash, its look at the runner's Mac (setup-python's 3.13 found by name), PyTorch from
+PyPI, the pin's build downloaded, checked and installed, doctor and `llama-server --version` from the installed place,
+the last words checked, and a second run that changes nothing; then the Gatekeeper notice. Its refusals and its last
+words are tried with stand-ins of the Mac on every POSIX system (tests/test_osys.py: `_mac_stand_ins`, macOS's own
+bash where there is one). Only a real Mac can confirm: a person's Terminal with python.org's or Homebrew's Python (the
+runner's is setup-python's), the quarantine mark where the person's terminal sets it and Gatekeeper's answer at a real
+first start, the two permissions given in System Settings and counted after Terminal's restart, the window started
+from that Terminal, and the removal's steps.
 
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
 on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does

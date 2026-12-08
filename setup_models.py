@@ -29,7 +29,7 @@ script you run once, by hand. It fetches:
   (`taslation.translate.models`), where TASlation's translation program reads it;
 * with ``--engine cpu|cuda|vulkan``, the translation program: llama.cpp's server from the release ``engine-pin.json``
   names (llama.cpp's own GitHub releases) in that build (CUDA's for an NVIDIA GPU, Vulkan's for another maker's, else
-  the CPU build: install.ps1 chooses, install.sh on Linux), the variant's files checked against their size and
+  the CPU build: install.ps1 chooses, install.sh on Linux and macOS), the variant's files checked against their size and
   SHA-256, unpacked into a folder of its own and put in place as ``<app folder>\\engine`` only when complete, without
   the programs TASlation never runs (`install_engine`); on Linux and macOS the build the pin names for that system
   (its ``systems``: the CPU build everywhere, the Vulkan build on Linux, the CUDA build on Linux x64).
@@ -765,9 +765,10 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 # and Vulkan builds of linux-x64 are installed and started by the Linux workflow, the CUDA pair is never downloaded
 # there: tests/test_osys.py lays it out with stand-ins.) The macOS archive (the release's one build for each of its
 # processors; arm64's with Metal) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on
-# Windows and Linux. The arm64 one is installed and started by the macOS workflow (.github/workflows/macos-core.yml:
-# its libraries by @rpath, the run path @loader_path), and measured there unpacked: 34,001,965 bytes on 2026-12-08,
-# its disk_bytes rounded up (the x64 one's are not measured: the 3 times its download stands in).
+# Windows and Linux (install.sh takes that one build on a Mac with Apple silicon). The arm64 one is installed and
+# started by the macOS workflow (.github/workflows/macos-core.yml: its libraries by @rpath, the run path @loader_path),
+# and measured there unpacked: 34,001,965 bytes on 2026-12-08, its disk_bytes rounded up (the x64 one's are not
+# measured: the 3 times its download stands in).
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 
@@ -1003,6 +1004,49 @@ def prune_engine(folder: Path) -> list[str]:
     return gone
 
 
+# macOS's quarantine mark: the extended attribute a file gets where the program that writes it asks for it - an
+# application that declares LSFileQuarantineEnabled (a browser, a mail program) and, by what is reported, programs
+# started inside some of them (a terminal within an editor) -; at the first start of a marked program Gatekeeper
+# assesses it, and refuses one that is not notarised, as llama.cpp's builds for macOS are not (ad-hoc signed, as the
+# linker signs every program for Apple silicon). Python's urllib and tarfile ask for no mark, so the files
+# `install_engine` downloads and unpacks carry none where Python runs in a plain terminal - the macOS workflow's runner
+# shows what it gives (.github/workflows/macos-core.yml, "What Gatekeeper sees of the translation program"). Where
+# they carry it all the same, it is taken off the unpacked files of the release alone, after their archives were
+# checked against the pin's sizes and SHA-256 (`unquarantine`): the mark asks whether these files are the ones meant,
+# which the pin answers; nothing of the system's policy is changed, and no other file is touched.
+QUARANTINE = "com.apple.quarantine"
+ON_MACOS = sys.platform == "darwin"
+_XATTR_NOFOLLOW = 0x0001  # (the mark of a link itself, never of what it points to)
+
+
+def _xattr_lib() -> Any:
+    """(macOS) libSystem's ``getxattr`` and ``removexattr``, declared."""
+    import ctypes
+
+    lib = ctypes.CDLL(None, use_errno=True)  # (the program's own namespace: libSystem is in it)
+    lib.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32,
+                             ctypes.c_int]
+    lib.getxattr.restype = ctypes.c_ssize_t
+    lib.removexattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+    lib.removexattr.restype = ctypes.c_int
+    return lib
+
+
+def unquarantine(folder: Path, lib: Any = None) -> list[str]:
+    """(macOS) `QUARANTINE` taken off every file, link and folder in *folder* that carries it (*lib*: libSystem's
+    functions, `_xattr_lib`); the names it was taken off, in the order of their paths. Only that one attribute, only
+    there: a link's own, never what it points to."""
+    lib = lib if lib is not None else _xattr_lib()
+    name = QUARANTINE.encode("ascii")
+    gone = []
+    for path in sorted(Path(folder).rglob("*")):
+        where = os.fsencode(path)
+        if lib.getxattr(where, name, None, 0, 0, _XATTR_NOFOLLOW) >= 0 and \
+                lib.removexattr(where, name, _XATTR_NOFOLLOW) == 0:
+            gone.append(path.name)
+    return gone
+
+
 class EngineInUse(OSError):
     """The engine folder could not be moved: a program in it runs (TASlation, or a server it left running)."""
 
@@ -1040,8 +1084,8 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks): each of the variant's files
     downloaded into `ENGINE_DOWNLOADS` (taken up from where it stopped) and checked against its pinned size and
     SHA-256 before anything is unpacked, all of them unpacked together into `ENGINE_NEW` (`_unpack`: an archive's one
-    folder left out), the programs TASlation never runs deleted (`prune_engine`), llama-server.exe (and a GPU build's
-    backend,
+    folder left out), the programs TASlation never runs deleted (`prune_engine`), on macOS the quarantine mark taken
+    off the files where they carry it (`unquarantine`), llama-server.exe (and a GPU build's backend,
     `ENGINE_BACKENDS`: ggml-cuda.dll, ggml-vulkan.dll) looked for, the release and variant written into it
     (`ENGINE_STAMP`), and only then put in place (`_swap_engine`; the engine there goes to *keep_previous* when given,
     update.ps1's way back). An engine of the pinned release that serves *variant* already (`engine_current`: the same
@@ -1103,6 +1147,10 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
             _unpack(archive, new)
         pruned = prune_engine(new)
         _say(f"Left out {len(pruned)} programs TASlation never runs: {', '.join(pruned) or 'none'}")
+        if ON_MACOS:  # (the release's files alone, checked against the pin: `QUARANTINE`)
+            marked = unquarantine(new)
+            if marked:
+                _say(f"The quarantine mark taken off {len(marked)} of the release's files: {', '.join(marked)}")
         exe = new / llama_server.EXE_NAME
         if not exe.is_file():
             raise OSError(f"the release's files hold no {llama_server.EXE_NAME} at their top")
