@@ -149,6 +149,26 @@ def test_the_module_s_answers_on_a_window_server_stood_in(server, monkeypatch):
     assert layer.viewer_in_front(11) and not layer.viewer_in_front(18) and not layer.viewer_in_front(0)
 
 
+def test_a_window_over_the_viewer_is_told_by_its_program_never_its_title(server):
+    """The log's line of a window a patch or a pane meets (`cover_facts`, `describe_cover`): on macOS its program as
+    the window server and libproc name it, above the ordinary windows or not, its opacity - never its title; the
+    viewer's own process is not named, this process's is TASlation."""
+    box = (1700, 1200, 2100, 1500)
+    facts = layer.cover_facts(19, box, viewer_pid=501)  # (Notes' floating panel, at 0.9)
+    assert (facts["class"], facts["program"], facts["topmost"], facts["alpha"], facts["box"]) == \
+        ("Notes", "program503", True, 230, box)
+    line = layer.describe_cover(facts)
+    assert "Floating" not in line and "class Notes" in line and "topmost yes" in line and "layered ?" in line
+    assert layer.cover_facts(11, box, viewer_pid=501)["class"] == windows_layer.NOT_NAMED  # (the viewer's program)
+    assert layer.cover_facts(13, box)["program"] == windows_layer.OWN_PROGRAM  # (a window of this process's)
+    assert layer.cover_facts(12, box)["topmost"] is False  # (an ordinary window of the Finder's)
+    assert layer.cover_facts(99, box) == windows_layer.cover_facts(0, box)  # (gone: nothing known)
+    over = layer.SeeThrough()
+    over._viewer = 11
+    assert [f["class"] for f in over._cover_facts(((19, box), (13, box), (12, box), (20, box)))] == \
+        ["Notes", windows_layer.OWN_PROGRAM, "Finder"]  # (the first COVERS_TOLD; the viewer's process its own)
+
+
 def test_the_window_s_looks_take_the_viewer_s_place_in_the_layer_s_space(server):
     over = layer.SeeThrough()
     assert over._viewer_state(11) == "" and over._viewer_state(18) == "minimised" and over._viewer_state(99) == "gone"

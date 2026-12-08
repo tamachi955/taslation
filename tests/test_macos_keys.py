@@ -181,15 +181,19 @@ def test_the_wheel_and_a_click_over_the_viewer_are_turns_and_the_layer_s_window_
     assert turns.take() == []
 
 
-def test_a_tap_macos_disabled_is_enabled_again_while_wanted():
+def test_a_tap_macos_disabled_is_enabled_again_while_wanted(caplog):
     hooks, _turns, _held = _hooks()
     hooks._tap, hooks.hooked = 501, True
-    assert hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None) is None
-    assert hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None) == 0
-    assert hooks._cg.enabled == [(501, True), (501, True)]
-    hooks.hooked = False  # (not wanted now: left disabled)
-    hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None)
-    assert len(hooks._cg.enabled) == 2
+    with caplog.at_level(logging.WARNING, logger=keys.__name__):
+        assert hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None) is None
+        assert hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None) == 0
+        assert hooks._cg.enabled == [(501, True), (501, True)]
+        assert hooks.disabled == {"timeout": 1, "input": 1}  # (counted: the tests' notice says them)
+        hooks.hooked = False  # (not wanted now: left disabled)
+        hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None)
+    assert len(hooks._cg.enabled) == 2 and hooks.disabled["timeout"] == 2
+    said = [r.getMessage() for r in caplog.records if "disabled the event tap" in r.getMessage()]
+    assert len(said) == 1  # (a hold past macOS's limit said once)
 
 
 class FakeLoop:
@@ -353,9 +357,21 @@ def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_o
         pytest.skip(f"the stand-in did not come in front (in front: {desktop.foreground_window()}, process "
                     f"{quartz.front_pid()}): a key posted would go to another program")
     # (the page "secured" is what the stand-in had been given when the tap's function secured it: asked of the stand-in
-    # from inside the function - the window server holds the key meanwhile, so the stand-in has not had it yet)
+    # from inside the function - the window server holds the key meanwhile, so the stand-in has not had it yet. Asked
+    # by "given", which the stand-in answers without a turn of Tk's event loop: its "facts" turn the loop, and Tk asks
+    # the window server for events then, which holds the session's input for the tap meanwhile - one call of the tap's
+    # function took 560 ms on the runner with "facts" (ci/linux-27); `secure_ms` says the securing's own share now. The
+    # App's own securing is a reference to the newest frame, `stream.secure`: a lock taken for an assignment.)
     typed_then: list[list[str]] = []
-    turns = TurnKeys(secure=lambda: typed_then.append(list(mac_standin.send("facts")["typed"])) or "frame")
+    secure_ms: list[float] = []
+
+    def secure() -> str:
+        t0 = time.perf_counter()
+        typed_then.append(list(mac_standin.send("given")["typed"]))
+        secure_ms.append(round(1000.0 * (time.perf_counter() - t0), 1))
+        return "frame"
+
+    turns = TurnKeys(secure=secure)
     hooks = keys.Hooks(lambda: desktop.foreground_window() == hwnd, lambda: hwnd, turns)
     before = list(mac_standin.send("facts")["typed"])
     assert REAL_START(hooks)
@@ -381,10 +397,12 @@ def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_o
         scroll = hooks.last_scroll
         with capsys.disabled():  # (what the window server named for the tick: whether it named the viewer's window)
             print(f"\n::notice title=The turn keys' tap::two keys held while secured, then given on once each, in "
-                  f"order; a wheel's tick: a turn {came}, given on {given}, as read {scroll}; "
+                  f"order; a wheel's tick: a turn {came}, given on {given}, as read {scroll}; the securing (asking "
+                  f"the stand-in) took {secure_ms} ms; the tap disabled by macOS {hooks.disabled}; "
                   f"{turns.counters()}", flush=True)
         assert came and [(t.by, t.key, t.held) for t in turns.take()] == [("wheel", "down", "frame")], scroll
         assert given and mac_standin.send("facts")["wheeled"][len(wheeled):] == [-1], scroll  # (given on, once)
+        assert hooks.disabled["timeout"] == 0, (secure_ms, turns.counters())  # (no hold past macOS's limit)
     finally:
         hooks.stop()
     assert not hooks.hooked

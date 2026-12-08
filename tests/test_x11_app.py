@@ -389,11 +389,14 @@ def test_the_runner_reports_what_the_window_has_come_to():
                     "boxes": [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]], "hidden": "",
                     "panes": {"left": [1, 2, 3, 4], "right": None}, "own": [5, 6]}
     app._following = SimpleNamespace(mode="events", owner="viewer")
-    app._turn_state = SimpleNamespace(on=True, hooks=SimpleNamespace(hooked=True), keys=SimpleNamespace(turns=2),
-                                      counts={"inputs": 2, "by_key": 1, "by_wheel": 1})
+    app._turn_state = SimpleNamespace(on=True, hooks=SimpleNamespace(hooked=True, installs=1),
+                                      keys=SimpleNamespace(turns=2), counts={"inputs": 2, "by_key": 1, "by_wheel": 1})
     line = runner.facts(app, [])
     assert (line["follow"], line["front"]) == ("events", "viewer")
-    assert line["turns"] == {"on": True, "hooked": True, "seen": 2, "inputs": 2, "by_key": 1}
+    assert line["turns"] == {"on": True, "hooked": True, "seen": 2, "inputs": 2, "by_key": 1, "made": True,
+                             "installs": 1, "refused": 0, "notices": 0}  # (what the hooks have, 0 for what not)
+    app._turn_state.hooks = None  # (none made: the following of the turns by the frames alone)
+    assert runner.facts(app, [])["turns"]["made"] is False
     boxes = runner.Boxes()
     assert boxes.ask(None, "Change it now?") is False and boxes.tell(None, "Told.") is None
     assert boxes.said == ["Change it now?", "Told."]

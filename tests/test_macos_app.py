@@ -10,7 +10,9 @@ panels (`capture.macos.layer`) - what the screen shows there is not the viewer's
 beside the page, and once closed takes its windows with it and ends.
 
 One test sends a key: the Right arrow, posted (CGEventPost) to the stand-in in front, which then shows its next page -
-held by the tap of the turn keys while the page is secured, given on to the stand-in and read in its turn. It runs
+held by the tap of the turn keys while the page is secured, given on to the stand-in and read in its turn. The tap is
+on only while the viewer's window is in front (Windows' rule), so the stand-in is given the front first (another
+program is in front on the runner); a tap not on then fails at once with what the hooks counted. It runs
 only where the macOS workflow allows input (`mac_sends_keys`: conftest.py `MAC_KEYS`), never on a person's Mac, and
 where the tests' process has the Accessibility permission (skipped with a notice otherwise). Nothing else is sent to
 the window server but what the programs' own windows ask: no other key, no click.
@@ -31,6 +33,7 @@ import numpy as np
 import pytest
 from conftest import FIXTURES, mac_sends_keys, requires_ocr
 from PIL import Image
+from test_macos_desktop import _named, _others_over
 from test_macos_keys import _post_key
 from test_x11_app import (BOOK, MARGIN, PAGE_SIZE, QUERY, READ_S, RUNNER, SHOW_S, STANDIN, START_S, TITLE, TURN_S,
                           WHOLE_S, Child)
@@ -129,15 +132,23 @@ def test_the_page_is_read_and_its_lines_translated(mac_run):
 
 
 @requires_ocr
-def test_the_lettering_shows_over_the_viewer(mac_run):
+def test_the_lettering_shows_over_the_viewer(mac_run, capsys):
     """The patches on show over the page: where they are, the screen shows the lettering, not the viewer's own
-    pixels (which the capture still reads under the layer's panels)."""
+    pixels (which the capture still reads under the layer's panels). A patch under a window over the viewer is left
+    out, as it should be: the runner shows a window of its own in the middle of its display (2.5.4: an alert of
+    260 x 250 points at (382, 118)), which the page - at a size the OCR reads - lies under wherever the stand-in
+    stands on a display of 1024 x 768 points; the notice says which patches were left out and under which windows."""
     from taslation.capture.macos import desktop
 
     run = mac_run
     assert run.app.wait(lambda f: f.get("shown") or f.get("stage") == "failed", WHOLE_S), run.app.told()
     f = run.app.latest
     _serial, drawn, origin, size = f["shown"]
+    left_out = {i: box for i, box in enumerate(f["boxes"]) if i not in drawn}
+    with capsys.disabled():
+        print(f"\n::notice title=TASlation's window on macOS::patches drawn {drawn} of {len(f['boxes'])}; left out "
+              f"(the viewer's pixels) {left_out or 'none'}; windows over the viewer: "
+              f"{_named([o for o in _others_over(run.window.hwnd) if o.pid != run.app.proc.pid])}", flush=True)
     assert drawn and origin == f["origin"][:2] and size == f["origin"][2:], run.app.told()  # (1 pixel a point)
     own = np.asarray(desktop.capture_window(run.window.hwnd).convert("RGB"), dtype=np.int16)
     assert own.shape[1::-1] == tuple(size), (own.shape, size)
@@ -180,14 +191,20 @@ def test_a_turn_key_in_the_viewer_is_held_first_and_its_next_page_read(mac_run, 
         pytest.skip(f"no {missing} permission on this runner")
 
     def ready(f: dict) -> bool:
-        return bool(f.get("page") and len(f.get("translated") or ()) >= 3 and (f.get("turns") or {}).get("hooked"))
+        return bool(f.get("page") and len(f.get("translated") or ()) >= 3 and (f.get("turns") or {}).get("on"))
 
     assert run.app.wait(lambda f: ready(f) or f.get("stage") == "failed", READ_S), run.app.told()
     before = run.app.latest
-    desktop.give_foreground(run.window.hwnd)  # (a key goes to the program in front)
+    # the tap is enabled only while the viewer's window (or one of TASlation's) is in front - Windows' rule -, and on
+    # the runner another program is in front at the start ("front": "other"): the stand-in is given the front first
+    # (a key goes to the program in front, too), and then the tap must be on within the tap thread's looks
+    desktop.give_foreground(run.window.hwnd)
     if not run.app.wait(lambda f: f.get("front") == "viewer", 10):
         pytest.skip(f"the stand-in did not come in front (in front: {desktop.foreground_window()}): a key posted "
                     f"would go to another program")
+    hooked = run.app.wait(lambda f: (f.get("turns") or {}).get("hooked") or f.get("stage") == "failed", 10)
+    assert hooked and run.app.latest.get("stage") != "failed", \
+        f"the turn keys' tap not on with the viewer in front: {run.app.latest.get('turns')} - {run.app.told()}"
     _post_key(KVK_RIGHT_ARROW)
     assert run.viewer.wait(lambda line: line.get("page") == 2, 10), run.viewer.told()  # (given on to the viewer)
     assert run.app.wait(lambda f: (f.get("turns") or {}).get("by_key", 0) >= 1, 10), run.app.told()

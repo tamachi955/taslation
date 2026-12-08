@@ -266,6 +266,30 @@ def window_facts(hwnd: int) -> dict[str, Any] | None:
             "owned": False, "button": False, "title": (w.name or "")[:63]}
 
 
+def cover_facts(hwnd: int, box: Any, viewer_pid: int = 0) -> dict[str, Any]:
+    """Windows' `capture.seethrough.cover_facts` on macOS: what the window *hwnd* over the viewer is, that a patch or a
+    side pane's place meets (the log's and the report's line of it, `describe_cover`) - "class" the program's name as
+    the window server gives it (the desktop's class of a window), "program" the file name of its executable
+    (`_windows.OWN_PROGRAM` for one of this process's; `_windows.NOT_NAMED` for one of the viewer's process
+    *viewer_pid*, its class too, which would name it), "topmost" whether it lies above the ordinary windows (its level),
+    "alpha" (0-255; None: opaque), "box" as given. Never its title. "layered", "noactivate" and "tool" are Windows'
+    and stay unknown ("?")."""
+    facts = _windows.cover_facts(0, box)  # (Windows' keys, each unknown)
+    w = quartz.window(int(hwnd)) if hwnd and int(hwnd) > 0 else None
+    if w is None:
+        return facts
+    pid = int(w.pid)
+    if pid == os.getpid():
+        name = program = _windows.OWN_PROGRAM
+    elif viewer_pid and pid == viewer_pid:
+        name = program = _windows.NOT_NAMED
+    else:
+        name, program = (w.owner or "?"), (desktop.program_name(pid) or "?")
+    facts.update({"class": name, "program": program, "topmost": w.layer > 0,
+                  "alpha": None if w.alpha >= 1.0 else int(round(w.alpha * 255))})
+    return facts
+
+
 def shell_at(point: tuple[int, int] | None) -> bool:
     """Whether a press at *point* was one on TASlation's taskbar button: never here - the Dock shows the application,
     and a click on it comes to Tk as the application's reopening."""
@@ -855,6 +879,12 @@ class SeeThrough(_windows.SeeThrough):
 
     def _covers_of(self, viewer: int, client: st.Box, hwnds: list[int]) -> list[st.Box]:
         return cover_rects(viewer, client, self.own_windows(), hwnds, self._scale)
+
+    def _cover_facts(self, covering: tuple[tuple[int, st.Box], ...]) -> list[dict[str, Any]]:
+        """Windows' `_cover_facts` with macOS's facts of each window (`cover_facts`; the viewer's process from the
+        window server's list)."""
+        viewer_pid = desktop.window_pid(self._viewer) if self._viewer else 0
+        return [cover_facts(h, box, viewer_pid) for h, box in covering[:_windows.COVERS_TOLD]]
 
     def _surface(self, size: tuple[int, int]) -> tuple[int, np.ndarray]:
         width, height = size

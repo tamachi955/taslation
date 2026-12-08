@@ -115,9 +115,13 @@ def facts(app: Any, said: list[str]) -> dict[str, Any]:
     out["front"] = str(getattr(following, "owner", "") or "") if following is not None else ""
     turns = getattr(app, "_turn_state", None)  # (`ui.turnfollow.TurnState`: the turns followed by the keys)
     if turns is not None:
-        out["turns"] = {"on": bool(turns.on), "hooked": bool(getattr(turns.hooks, "hooked", False)),
+        hooks = turns.hooks  # (the `keys` service's: why its tap or grabs are not on, where they are not)
+        out["turns"] = {"on": bool(turns.on), "hooked": bool(getattr(hooks, "hooked", False)),
                         "seen": int(getattr(turns.keys, "turns", 0)), "inputs": int(turns.counts.get("inputs", 0)),
-                        "by_key": int(turns.counts.get("by_key", 0))}
+                        "by_key": int(turns.counts.get("by_key", 0)), "made": hooks is not None,
+                        "installs": int(getattr(hooks, "installs", 0) or 0),
+                        "refused": int(getattr(hooks, "refused", 0) or 0),
+                        "notices": int(getattr(hooks, "notices", 0) or 0)}
     result = getattr(app, "last_result", None)
     if result is not None:
         out["regions"] = len(result.regions)

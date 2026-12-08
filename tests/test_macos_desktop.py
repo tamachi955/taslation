@@ -509,6 +509,12 @@ def say():
           flush=True)
 
 
+def given():
+    # (the keys and ticks it was given so far, without a turn of Tk's event loop - asked from inside the turn keys'
+    # tap, while the window server holds the session's input: Tk's `update` asks the window server for events then)
+    print(json.dumps({"typed": typed, "wheeled": wheeled}), flush=True)
+
+
 def front():
     root.lift()
     root.focus_force()
@@ -535,6 +541,9 @@ def look():
         if command == "quit":
             root.destroy()
             return
+        if command == "given":
+            given()
+            continue
         commands.get(command, lambda: None)()
         say()
     root.after(20, look)

@@ -222,6 +222,8 @@ class Hooks:
         self.installs = 0  # how many times it was enabled
         self.notices = 0  # the looks at what is wanted after a change (`refresh`, the window in front, the viewer)
         self.refused = 0  # taps not had: no Accessibility permission, or macOS gave none
+        self.disabled = {"timeout": 0, "input": 0}  # the times macOS disabled the tap: its function kept an event too
+        # long, or the person's secure input (a password field) - each enabled again at the notice while wanted
         self.on = 0  # the viewer's window the wheel and the clicks are looked for over (0: none)
         self._viewer_pid = 0  # its process: the one a turn key goes to
         self._viewer_box: tuple[float, float, float, float] | None = None  # its bounds (points) at the last look
@@ -383,6 +385,11 @@ class Hooks:
         del proxy, refcon
         try:
             if kind in (DISABLED_BY_TIMEOUT, DISABLED_BY_INPUT):
+                why = "timeout" if kind == DISABLED_BY_TIMEOUT else "input"
+                self.disabled[why] += 1
+                if why == "timeout" and self.disabled[why] == 1:  # (said once: a hold that went past macOS's limit)
+                    LOG.warning("turn keys: macOS disabled the event tap, its function having kept an event too long "
+                                "(the events went on without it); enabled again while wanted")
                 if self.hooked and self._tap:
                     self._cg.CGEventTapEnable(self._tap, True)
             elif event:
