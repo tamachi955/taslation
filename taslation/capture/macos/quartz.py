@@ -542,7 +542,9 @@ def window_number_at(x: float, y: float) -> int | None:
     """The number of the window a click at (*x*, *y*) would reach - the frontmost there that takes clicks: a window
     that lets every click through (TASlation's layer) is passed over (AppKit's ``NSWindow
     windowNumberAtPoint:belowWindowWithWindowNumber:``, which wants the point in AppKit's space); 0 for none, None
-    where AppKit cannot be asked."""
+    where AppKit cannot be asked. Asked in TASlation's window's process, which has an application of AppKit's (Tk's).
+    (In the tests' process, which has none - Tk is refused there -, it answered 0 on GitHub's macOS runner where the
+    stand-in viewer lay under the point, ci/linux-26: tests/test_macos_layer.py asks it in the layer's child.)"""
     lib = _cg()
     if lib is None or mac.framework("AppKit") is None or mac.objc_runtime() is None:
         return None

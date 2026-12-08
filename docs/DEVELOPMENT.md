@@ -2695,7 +2695,12 @@ The turn inputs are an event tap of CoreGraphics' where the window server has na
 (`kCGAnnotatedSessionEventTap`), on a thread of its own with its run loop: a turn key while the key goes to the
 viewer's program and the viewer's window is in front, a tick of the wheel over the viewer's window (a mouse's each
 tick, a trackpad's gesture once at its first movement, its momentum none; not with Control or Command, the zoom) and a
-primary click on it are handed to Windows' `TurnKeys` - the code Windows' hooks call. The tap is an active one: the
+primary click on it are handed to Windows' `TurnKeys` - the code Windows' hooks call. "Over the viewer's window" is
+the window the window server names as taking the mouse's event (or under the pointer); where it names none - the two
+fields are a mouse event's, and on the runner (ci/linux-26) a tick posted over the stand-in reached the tap with its
+movement yet was not taken for one over the viewer -, an event that goes to the viewer's program at a place within the
+viewer's window (its bounds as the tap's thread last looked) is (`Hooks._over`); what the tap read of the last tick is
+kept for the tests' notice (`Hooks.last_scroll`). The tap is an active one: the
 window server gives the session's input on only when its function returns, so a turn input is HELD while the page on
 show is secured (the newest frame by reference) and the very event goes on to the viewer after it - its target,
 modifiers, auto-repeats and key up as they came -, as Windows' hook (`CallNextHookEx` after the secure) and X11's
@@ -2717,8 +2722,11 @@ letting a click through, left out under a cover, following a recolour; the panes
 windows gone at its close), and the tap in the suite's process on the stand-in. A test that moves the pointer or posts
 a key does so only where the macOS workflow sets `TASLATION_TEST_MAC_KEYS=1` (tests/conftest.py `MAC_KEYS`,
 `mac_sends_keys`: the twin of the X leg's `TASLATION_TEST_KEYS_DISPLAY`) - the pointer moved onto the runner's own
-stand-in, a right arrow posted to the stand-in in front, never anything on a person's Mac -, and the tap's test is
-skipped with a notice where the tests' process has no Accessibility permission. A Retina display, a full-screen
+stand-in, a right arrow and a tick of the wheel posted to the stand-in in front, never anything on a person's Mac -,
+and the tap's test is skipped with a notice where the tests' process has no Accessibility permission. AppKit's hit
+test (`quartz.window_number_at`: the window a press would reach) is asked in the layer's child, a process with an
+application of AppKit's as TASlation's own is; in the tests' process, which has none, it answered 0 over the stand-in
+(ci/linux-26), and the notices say both answers. A Retina display, a full-screen
 viewer, several displays, a trackpad's gestures, the cursor over a program not in front and a real viewer are for a
 real Mac.
 

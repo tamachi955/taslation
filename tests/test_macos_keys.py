@@ -5,8 +5,8 @@ the tap made where it is wanted, enabled and disabled as it is, never asked for 
 and the permission named once, the thread's whole life), and - on GitHub's macOS runner, where the macOS workflow
 allows input (conftest.py `MAC_KEYS`) - the tap itself on the stand-in viewer of tests/test_macos_desktop.py: turn
 keys posted to the stand-in in front held while the page is secured (the stand-in has not had them then) and given on
-to it, once each and in order. Nothing is sent elsewhere: no key and no click but those posted to the runner's own
-stand-in."""
+to it, once each and in order, and a tick of the wheel over it a turn, given on to it once. Nothing is sent elsewhere:
+no key, no tick and no click but those posted to the runner's own stand-in."""
 
 from __future__ import annotations
 
@@ -92,6 +92,7 @@ def _hooks(events=None) -> tuple[keys.Hooks, TurnKeys, list]:
     hooks = keys.Hooks(lambda: True, lambda: VIEWER, turns)
     hooks._cg = FakeCG(events)
     hooks.on, hooks._viewer_pid, hooks._front = VIEWER, PID, VIEWER
+    hooks._viewer_box = (100.0, 50.0, 800.0, 600.0)  # (its bounds at the last look: points)
     return hooks, turns, held
 
 
@@ -154,6 +155,24 @@ def test_the_wheel_and_a_click_over_the_viewer_are_turns_and_the_layer_s_window_
     for event in (tick, zoom, editing, under_only):
         assert hooks._on_event(None, keys.SCROLL, event, None) == event
     assert [(t.by, t.key) for t in turns.take()] == [("wheel", "down"), ("wheel", "up")]
+    # a tick the window server names no window for: the viewer's when it goes to the viewer's program at a place
+    # within the viewer's window (100, 50, 800 x 600 points), else none
+    named_none = {8: {keys.LINES_Y: -1, keys.TARGET_PID: PID, "at": (150.0, 100.0)},
+                  9: {keys.LINES_Y: -1, keys.TARGET_PID: PID, "at": (950.0, 100.0)},  # (beside the viewer)
+                  10: {keys.LINES_Y: 1, keys.TARGET_PID: 99, "at": (150.0, 100.0)},  # (another program's window)
+                  11: {keys.LINES_Y: 0, keys.TARGET_PID: PID, "at": (150.0, 100.0)}}  # (no movement)
+    hooks._cg.events.update(named_none)
+    for event in named_none:
+        assert hooks._on_event(None, keys.SCROLL, event, None) == event
+    assert [(t.by, t.key) for t in turns.take()] == [("wheel", "down")]
+    assert hooks.last_scroll == {"lines": (0, 0), "points": (0, 0), "continuous": False, "phase": 0, "momentum": 0,
+                                 "delta": 0, "under": 0, "taking": 0, "target": PID, "at": (150.0, 100.0),
+                                 "over": None, "viewer": VIEWER, "viewer_pid": PID,
+                                 "viewer_box": (100.0, 50.0, 800.0, 600.0)}  # (as read: the tests' to say)
+    hooks._viewer_box = None  # (its place not known: none)
+    hooks._on_event(None, keys.SCROLL, 8, None)
+    assert turns.take() == [] and hooks.last_scroll["over"] is False
+    hooks._viewer_box = (100.0, 50.0, 800.0, 600.0)
     for event in (down, up, down, far):
         assert hooks._on_event(None, keys.LEFT_DOWN if event == down else keys.LEFT_UP, event, None) == event
     assert [(t.by, t.key, t.held) for t in turns.take()] == [("click", "left", "frame")] and turns.drags == 1
@@ -351,17 +370,21 @@ def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_o
         assert _until(lambda: len(mac_standin.send("facts")["typed"]) >= len(before) + 2, 5.0)
         time.sleep(0.3)  # (nothing more comes: each key given on once)
         assert mac_standin.send("facts")["typed"] == before + ["Right", "Left"]  # (once each, in order)
+        # a tick of the wheel over the stand-in's canvas: a turn (held while secured as the keys), then given on to it
         f = mac_standin.facts
-        wheel = "not tried"
-        if _warp((f["x"] + 80, f["y"] + 120)):  # (the pointer onto the stand-in's canvas)
-            _post_wheel(-1)
-            came = _until(lambda: turns.due(), 3.0)
-            wheel = f"{[(t.by, t.key) for t in turns.take()]} (a turn came: {came}), the stand-in's " \
-                    f"{mac_standin.send('facts')['wheeled']}"
-        with capsys.disabled():  # (said, not checked: whether the posted tick goes where a mouse's would)
+        wheeled = list(mac_standin.send("facts")["wheeled"])
+        assert _warp((f["x"] + 80, f["y"] + 120)), quartz.pointer()  # (the pointer onto the stand-in's canvas)
+        assert _until(lambda: hooks._viewer_box is not None, 5.0)  # (the stand-in's place, as the tap last looked)
+        _post_wheel(-1)
+        came = _until(lambda: turns.due(), 3.0)
+        given = _until(lambda: len(mac_standin.send("facts")["wheeled"]) > len(wheeled), 3.0)
+        scroll = hooks.last_scroll
+        with capsys.disabled():  # (what the window server named for the tick: whether it named the viewer's window)
             print(f"\n::notice title=The turn keys' tap::two keys held while secured, then given on once each, in "
-                  f"order; a wheel's tick: {wheel}; "
+                  f"order; a wheel's tick: a turn {came}, given on {given}, as read {scroll}; "
                   f"{turns.counters()}", flush=True)
+        assert came and [(t.by, t.key, t.held) for t in turns.take()] == [("wheel", "down", "frame")], scroll
+        assert given and mac_standin.send("facts")["wheeled"][len(wheeled):] == [-1], scroll  # (given on, once)
     finally:
         hooks.stop()
     assert not hooks.hooked

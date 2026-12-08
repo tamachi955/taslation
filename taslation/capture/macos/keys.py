@@ -20,9 +20,10 @@ Nothing is sent to the viewer: the window server delivers the very event it held
   viewer takes it.
 * A tick of the wheel over the viewer's window (the window the window server names as the one that takes the event
   there: in Reader mode the see-through layer lets every press through and the viewer is found under it; while
-  editing the lettering's window takes the mouse and the wheel is no turn, as on Windows) with neither Control nor
-  Command held (zoom) is a turn - a mouse's wheel each tick; a trackpad's or a smooth wheel's gesture once, at its first
-  movement (`Wheel`), its momentum none.
+  editing the lettering's window takes the mouse and the wheel is no turn, as on Windows; where the window server
+  names no window for the event, one that goes to the viewer's program at a place within the viewer's window:
+  `Hooks._over`) with neither Control nor Command held (zoom) is a turn - a mouse's wheel each tick; a trackpad's or a
+  smooth wheel's gesture once, at its first movement (`Wheel`), its momentum none.
 * A CLICK of the primary button on the viewer's window (pressed and let go over it within DRAG_PX, neither Control -
   macOS's secondary click - nor Command held) is a turn input as on Windows (`TurnKeys.on_press`, `on_release`).
 * The tap is made once and ENABLED only while it is wanted (*wanted*: the viewer's window or one of TASlation's in
@@ -149,6 +150,18 @@ def root_of(hwnd: int) -> int:
     return int(hwnd or 0)
 
 
+def _bounds(hwnd: int) -> tuple[float, float, float, float] | None:
+    """The window *hwnd*'s bounds (x, y, width, height: points) as the window server lists it; None for none, a window
+    that is gone, or no answer."""
+    if not hwnd:
+        return None
+    try:
+        w = quartz.window(int(hwnd))
+    except Exception:  # noqa: BLE001 - not known this look
+        return None
+    return None if w is None else tuple(float(v) for v in w.bounds)
+
+
 def missing_permission() -> str:
     """The permission the tap needs that this program does not have ("" where it has it, or where it cannot be told):
     ACCESSIBILITY."""
@@ -211,7 +224,11 @@ class Hooks:
         self.refused = 0  # taps not had: no Accessibility permission, or macOS gave none
         self.on = 0  # the viewer's window the wheel and the clicks are looked for over (0: none)
         self._viewer_pid = 0  # its process: the one a turn key goes to
+        self._viewer_box: tuple[float, float, float, float] | None = None  # its bounds (points) at the last look
         self._front = 0  # the window in front at the last look
+        # the last scroll event the tap saw, as read (its movement, phase, the windows and the process the window
+        # server named for it, its place, whether it was over the viewer): the tests' and a developer's to look at
+        self.last_scroll: dict[str, Any] | None = None
         self._seen: tuple[Any, ...] | None = None  # (wanted, the viewer, the window in front) at the last look
         self._wheel = Wheel()
         self._cg: Any = None  # CoreGraphics' functions of the tap (the thread's)
@@ -292,6 +309,7 @@ class Hooks:
         if viewer != self.on or again:
             self._viewer_pid = desktop.window_pid(viewer) if viewer else 0
             self.on = viewer
+        self._viewer_box = _bounds(viewer)  # (where it lies now: for a tick the window server names no window for)
         try:
             want = bool(viewer) and bool(self.wanted())
         except Exception:  # noqa: BLE001 - not known: not wanted
@@ -375,9 +393,28 @@ class Hooks:
 
     def _under(self, event: Any) -> int:
         """The window the mouse's event goes to: the one the window server names as taking it there (the see-through
-        layer's windows letting it through are passed over), else the one under the pointer."""
+        layer's windows letting it through are passed over), else the one under the pointer; 0 where it names none."""
         cg = self._cg
         return int(cg.CGEventGetIntegerValueField(event, UNDER_TAKING) or cg.CGEventGetIntegerValueField(event, UNDER))
+
+    def _over(self, event: Any) -> bool:
+        """Whether the mouse's event (a wheel's tick, a button's press or release) goes to the viewer's window: the
+        window the window server names for it (`_under`) is the viewer's. Where it names none - its two fields are a
+        mouse event's, and a scroll event need not carry them (GitHub's macOS runner: a tick posted at the HID level
+        reached the stand-in, the tap took it for one beside the viewer) -, the event goes to the viewer's program (the
+        process the window server annotated it for, as a key's) at a place within the viewer's window (its bounds at
+        the last look, `_look`): a window of another program's over the viewer there, or the see-through layer's while
+        it takes the mouse, has the event go to that program instead."""
+        if not self.on:
+            return False
+        under = self._under(event)
+        if under:
+            return under == self.on
+        cg, box = self._cg, self._viewer_box
+        if not self._viewer_pid or int(cg.CGEventGetIntegerValueField(event, TARGET_PID)) != self._viewer_pid:
+            return False
+        at = cg.CGEventGetLocation(event)
+        return box is not None and box[0] <= at.x < box[0] + box[2] and box[1] <= at.y < box[1] + box[3]
 
     def _turn(self, kind: int, event: Any) -> None:
         """The turn input the event is, if any (see the module), handed to `TurnKeys` and timed."""
@@ -395,16 +432,24 @@ class Hooks:
             turn = turns.on_input("key", vk, at_viewer, modifiers=bool(cg.CGEventGetFlags(event) & COMMANDS))
         elif kind == SCROLL:
             field = cg.CGEventGetIntegerValueField
-            delta = self._wheel.delta((field(event, LINES_Y), field(event, LINES_X)),
-                                      (field(event, POINTS_Y), field(event, POINTS_X)), bool(field(event, CONTINUOUS)),
-                                      int(field(event, PHASE)), int(field(event, MOMENTUM)))
+            lines = (field(event, LINES_Y), field(event, LINES_X))
+            points = (field(event, POINTS_Y), field(event, POINTS_X))
+            continuous, phase = bool(field(event, CONTINUOUS)), int(field(event, PHASE))
+            momentum = int(field(event, MOMENTUM))
+            delta = self._wheel.delta(lines, points, continuous, phase, momentum)
+            over = self._over(event) if delta else None
+            at = cg.CGEventGetLocation(event)
+            self.last_scroll = {"lines": lines, "points": points, "continuous": continuous, "phase": phase,
+                                "momentum": momentum, "delta": delta, "under": int(field(event, UNDER)),
+                                "taking": int(field(event, UNDER_TAKING)), "target": int(field(event, TARGET_PID)),
+                                "at": (float(at.x), float(at.y)), "over": over, "viewer": self.on,
+                                "viewer_pid": self._viewer_pid, "viewer_box": self._viewer_box}
             if not delta:
                 return
-            turn = turns.on_input("wheel", delta, bool(self.on) and self._under(event) == self.on,
-                                  modifiers=bool(cg.CGEventGetFlags(event) & ZOOM))
+            turn = turns.on_input("wheel", delta, bool(over), modifiers=bool(cg.CGEventGetFlags(event) & ZOOM))
         elif kind in (LEFT_DOWN, LEFT_UP):
             at = cg.CGEventGetLocation(event)
-            over = bool(self.on) and self._under(event) == self.on
+            over = self._over(event)
             if kind == LEFT_DOWN:
                 turns.on_press(int(at.x), int(at.y), over)
             else:

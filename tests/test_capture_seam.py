@@ -72,10 +72,12 @@ def test_the_services_are_the_system_s_modules():
         assert module.__name__ == "taslation.capture" + capture.SERVICES[name]
         assert getattr(capture, name) is module  # (one module object, whoever asks)
     from taslation.capture import keys, layer
+    from taslation.capture.macos import ON_MACOS
     from taslation.capture.x11 import ON_X11
 
-    own = "taslation.capture.x11.layer" if ON_X11 else "taslation.capture.seethrough"
-    own_keys = "taslation.capture.x11.keys" if ON_X11 else "taslation.capture.turnkeys"
+    system = "taslation.capture.x11." if ON_X11 else "taslation.capture.macos." if ON_MACOS else ""
+    own = system + "layer" if system else "taslation.capture.seethrough"
+    own_keys = system + "keys" if system else "taslation.capture.turnkeys"
     assert layer is sys.modules[own] and keys is sys.modules[own_keys]
     with pytest.raises(AttributeError):
         capture.no_such_service  # noqa: B018

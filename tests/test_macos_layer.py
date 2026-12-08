@@ -45,6 +45,14 @@ SEAMS = ("_viewer_state", "_viewer_boxes", "_peek", "_cursor", "_button", "_in_f
          "_draw", "_step", "_run")
 A, B = (100, 100, 200, 160), (300, 100, 380, 160)  # two regions' boxes on a page (as tests/test_see_edit.py's)
 PRESS, RELEASE, MOVE = layer.PRESS, layer.RELEASE, layer.MOVE
+# the module's own answer of the viewer in front, taken before any test runs: on macOS the seam's `layer` is this
+# module, and the tests' fixture `no_real_hot_key` (conftest.py) puts "never" in its place for every test - the tests
+# of the function itself put it back (`_real_front`; macOS holds no hot key: `_hot_keys_here`)
+REAL_VIEWER_IN_FRONT = layer.viewer_in_front
+
+
+def _real_front(monkeypatch) -> None:
+    monkeypatch.setattr(layer, "viewer_in_front", REAL_VIEWER_IN_FRONT)
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +113,7 @@ def test_off_macos_off_the_main_thread_or_without_appkit_s_bridge_no_window_is_m
 def test_without_a_window_server_the_module_answers_as_for_no_window(monkeypatch):
     monkeypatch.setattr(quartz, "_cg", lambda: None)
     monkeypatch.setattr(quartz, "_ax", lambda: None)
+    _real_front(monkeypatch)
     assert layer.cursor_pos() is None and not layer.button_down() and not layer.viewer_in_front(5)
     assert layer.virtual_screen() == (0, 0, 0, 0) and layer.viewer_dpi(5) == st.BASE_DPI
     assert layer.viewer_dpi(0) == st.BASE_DPI and layer.window_facts(5) is None and layer.window_facts(0) is None
@@ -118,6 +127,7 @@ def test_the_module_s_answers_on_a_window_server_stood_in(server, monkeypatch):
     own window over the viewer as well (40), which counts as no window over it."""
     server.windows.insert(0, _window(40, (100, 50, 800, 600), layer=3, pid=os.getpid(), owner="Python",
                                      name=layer.TITLE))
+    _real_front(monkeypatch)
     assert layer.virtual_screen() == (0, 0, 3360, 1080)  # (points: Tk's units on macOS)
     assert layer.viewer_dpi(11) == 192 and layer.viewer_dpi(20) == 96  # (the Retina display, the one beside it)
     layer._space[0] = 2.0
@@ -618,7 +628,8 @@ def test_a_press_on_the_viewer_s_frame_edge_hides_the_panes_until_the_release(mo
 # one line of JSON (`facts` after it): "patch L T R B" (a yellow patch of the page the viewer shows now, its box in the
 # viewer's pixels), "panes L T R B L T R B" (the side panes at those boxes: the left one dark grey in two plates, the
 # right one white, its plate its top left 20 x 20), "nopanes", "ground 1" / "ground 0" (editing on the page, or not),
-# "facts", "close" (the layer closed), "quit".
+# "hit X Y" (the window a press at that point of the screen, in points, would go to - AppKit's hit test, asked in this
+# process at each facts after it: `hit`), "facts", "close" (the layer closed), "quit".
 LAYER_CHILD = r"""
 import faulthandler, json, os, select, sys, tkinter as tk
 
@@ -635,6 +646,7 @@ root.update()
 came = stream.latest(viewer, 10.0) is not None
 over = layer.SeeThrough.start()
 pending = [b""]
+hit_at = [None]
 
 
 def jsonable(value):
@@ -651,7 +663,8 @@ def facts():
     out = {"started": True, "frames": came, "pid": os.getpid(), "hwnd": over.hwnd, "panes": over.panes,
            "own": sorted(over.own_windows()), "scale": layer.space_scale(), "shown": over.shown(),
            "why": over.why_not_shown(), "pointer": point, "front_pid": quartz.front_pid(), "windows": {},
-           "pane_shown": {side: over.pane_shown(side) for side in layer.PANES}, "errors": over.counts["errors"]}
+           "pane_shown": {side: over.pane_shown(side) for side in layer.PANES}, "errors": over.counts["errors"],
+           "hit": None if hit_at[0] is None else quartz.window_number_at(*hit_at[0])}
     with over._ui_lock:
         wants = {name: dict(want) for name, want in over._wants.items()}
     for name in layer.WINDOWS:
@@ -695,6 +708,8 @@ def command(line):
         over.set_panes(None, None)
     elif words[0] == "ground":
         over.set_ground(words[1] == "1")
+    elif words[0] == "hit":
+        hit_at[0] = (float(words[1]), float(words[2]))
     elif words[0] == "close":
         over.close()
 
@@ -804,7 +819,16 @@ def _at(see, x: float, y: float) -> tuple[float, float]:
 
 
 def _hit(see, x: float, y: float) -> int | None:
-    """The window a press at the viewer's pixel (*x*, *y*) would go to (AppKit's hit test: asked, not tried)."""
+    """The window a press at the viewer's pixel (*x*, *y*) would go to (AppKit's hit test: asked, not tried), asked in
+    the layer's child - a process with an application of AppKit's (Tk's), as TASlation's own is wherever its window
+    runs. (Asked in the tests' process, which has none - Tk is refused there -, it answered 0 on the runner where the
+    stand-in and the layer's pane lay under the point: ci/linux-26. `_hit_here` asks there, for the notices.)"""
+    px, py = _at(see, x, y)
+    return see.child.send(f"hit {px!r} {py!r}").get("hit")
+
+
+def _hit_here(see, x: float, y: float) -> int | None:
+    """`_hit` asked in the tests' own process (no application of AppKit's): said, not checked."""
     return quartz.window_number_at(*_at(see, x, y))
 
 
@@ -890,15 +914,22 @@ def test_the_panes_lie_beside_the_page_taking_the_pointer_on_their_plates_alone(
     assert _until(lambda: found.update(see.child.send("facts")) or _consistent(found)), found
     if may_send_mac_keys():  # (the pointer onto the left pane's plate, then between its plates)
         was = quartz.pointer()
+        hits = []
         try:
             for (x, y), pane in (((left[0] + 30, left[1] + 10), True), ((left[0] + 30, left[1] + 30), False)):
                 assert _warp(_at(see, x, y)), quartz.pointer()
                 assert _until(lambda: found.update(see.child.send("facts")) or
                               found["windows"]["left"]["ignore"] is (not pane)), found
-                assert (_hit(see, x, y) == found["panes"]["left"]) is pane, (x, y, _hit(see, x, y), found)
+                window = found["panes"]["left"]
+                took = _until(lambda: (_hit(see, x, y) == window) is pane, 3.0)  # (the window server's own time)
+                hits.append((pane, _hit(see, x, y), _hit_here(see, x, y)))
+                assert took, (x, y, hits, found)
         finally:
             if was is not None:
                 _warp(was)
+            with capsys.disabled():
+                print(f"\n::notice title=The panes' hit test::the left pane {found['panes']['left']}, the stand-in "
+                      f"{see.hwnd}: (on its plate, asked in the layer's process, in the tests') {hits}", flush=True)
     else:
         with capsys.disabled():
             print("\n::notice title=The panes' hit test::not tried: the pointer is moved only where the workflow "
@@ -925,7 +956,12 @@ def test_while_editing_the_lettering_takes_the_pointer_over_the_page(mac_layer, 
             assert _warp(_at(see, x, y)), quartz.pointer()
             assert _until(lambda: found.update(see.child.send("facts")) or
                           found["windows"]["lettering"]["ignore"] is False), found
-            assert _hit(see, x, y) == found["hwnd"]
+            took = _until(lambda: _hit(see, x, y) == found["hwnd"], 3.0)  # (the window server's own time)
+            with capsys.disabled():
+                print(f"\n::notice title=Editing's hit test::the lettering's window {found['hwnd']}, the stand-in "
+                      f"{see.hwnd}: asked in the layer's process {_hit(see, x, y)}, in the tests' "
+                      f"{_hit_here(see, x, y)}", flush=True)
+            assert took, (_hit(see, x, y), _hit_here(see, x, y), found)
             see.child.send("ground 0")  # (Reader mode: every press through again)
             assert _until(lambda: found.update(see.child.send("facts")) or
                           found["windows"]["lettering"]["ignore"] is True), found

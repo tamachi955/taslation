@@ -558,7 +558,8 @@ def no_real_hot_key(monkeypatch):
     """No test takes the Insert key of this machine (`capture.seethrough.SeeThrough._key_tick` holds it only while
     the viewer is in front: `viewer_in_front`, here never - a window of the tests' that happened to be in front would
     have Insert taken from the person's own programs while the tests run); the tests of the key patch their own. (The
-    `layer` service's too: X11's on Linux.)"""
+    `layer` service's too: X11's on Linux, macOS's on macOS - whose tests of the function itself put it back,
+    tests/test_macos_layer.py `_real_front`.)"""
     from taslation.capture import layer
     from taslation.capture import seethrough as overlay
 
