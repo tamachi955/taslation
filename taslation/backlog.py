@@ -738,6 +738,18 @@ class _Recording(deque):  # type: ignore[type-arg]
         super().append(pair)
 
 
+def _stopped_without_a_request() -> None:
+    """(a translation of the backlog's, `Backlog._translate_page` and `_translate_apart`, its units not all complete
+    and its step's stop set) The step stopped, as one stopped in a request is: `Cancelled`, the page left in the
+    backlog, what was answered by then stored, its translation taken up at a later step. `translate_units` returns
+    without a request's `Cancelled` where the stop is set before its run's first request - a turn, or a job waiting
+    for the worker, as the translation begins - or between storing the run's answers and asking again for the lines
+    still missing. Before, such a page was finished as "failed": out of the backlog, never translated behind the
+    reader, read again only when shown (ci/linux-24: on GitHub's macOS runner a turn met a translation as it began,
+    and tools/behind_replay.py's pass finished 2 of its 3 pages)."""
+    raise Cancelled()
+
+
 class _Host:
     """The host of `translate.sequence.translate_units` for a page of the backlog: its requests stopped by *stop*
     (`Preempt`), what was answered by then kept (``keeps_answered``), each unit stored as it completes
@@ -2653,7 +2665,8 @@ class Backlog:
     def _translate_page(self, pipeline: Any, entry: Entry, stop: Preempt, settings: Any) -> str:
         """What is still to translate of *entry*'s units (held to the cache first: `Pipeline.resync`) asked for as a
         run of units (`translate.sequence.translate_units`), stopped between line requests,
-        what was answered by then stored. Its requests get the pairs in the order of work, as the page on show's do: a
+        what was answered by then stored - stopped before its first request too (`_stopped_without_a_request`: the
+        page stays). Its requests get the pairs in the order of work, as the page on show's do: a
         translator that grows them (`GrowingContext`) has them grown as it answers; for one that does not, the pairs
         answered (`_Recording`) join the pages' pairs (`Pipeline._context`) as the step ends, stopped or not."""
         from .translate.base import GrowingContext, grows_context
@@ -2707,6 +2720,8 @@ class Backlog:
         if all(id(u) in host.complete for u in todo):
             entry.screen.behind_did = "translated"
             self._finish(entry, "translate", "done")
+        elif stop.is_set():
+            _stopped_without_a_request()
         else:  # (a failed request, a line the model would not give: the page asks for it when shown again)
             self._finish(entry, "translate", "failed")
         return "translate"
@@ -2777,6 +2792,8 @@ class Backlog:
         if all(id(u) in host.complete for u in views):
             entry.screen.behind_did = "translated"
             self._finish(entry, "translate", "done")
+        elif stop.is_set():
+            _stopped_without_a_request()
         else:
             self._finish(entry, "translate", "failed")
         return "translate"

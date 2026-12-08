@@ -6,10 +6,10 @@ frames, the application in front, the pointer, the last input, the permission), 
 window server at all; and - on macOS with its window server, GitHub's macOS runner (the `mac_desktop` fixture of
 tests/conftest.py, which tries the desktop's calls in a child Python first) - a stand-in viewer, a plain Tk window in a
 process of its own, read as the viewer is: listed with its title, program and process, its places in points, its own
-pixels at its display's backing scale under another window, minimised and shown again, the window in front, the
-displays. The suite's own process opens no window on macOS (Cocoa wants each process's windows on its main thread: the
-stand-ins have theirs). Nothing is sent to the window server but the stand-ins' own requests: no key, no click, no
-window of another program moved."""
+pixels at its display's backing scale under another window (the screen's picture judged where no window of the
+runner's own lies: `SHADOW_PT`), minimised and shown again, the window in front, the displays. The suite's own process
+opens no window on macOS (Cocoa wants each process's windows on its main thread: the stand-ins have theirs). Nothing is
+sent to the window server but the stand-ins' own requests: no key, no click, no window of another program moved."""
 
 from __future__ import annotations
 
@@ -619,39 +619,128 @@ def test_the_places_of_the_stand_in_in_points(mac_standin):
     assert desktop.screen_dpi() is None and desktop.window_at_pointer() >= 0 and desktop.last_input() >= 0
 
 
-def test_the_stand_in_s_own_pixels_even_under_another_window(mac_standin, tmp_path):
+# GitHub's macOS runner may show a window of its own over the stand-in: 2.5.4's run (ci/linux-24, macOS 26) found one
+# of 260 x 250 points in the middle of the display - a system alert's size and place; the application in front had no
+# ordinary window - over the right half of the stand-in's canvas, and one of 66 x 20 over its title bar. The screen's
+# picture is judged only where none of them lies, nor within SHADOW_PT points of one (its shadow, drawn past its
+# bounds); the window's own pixels - what the program promises - are judged whole, whatever lies over the window.
+SHADOW_PT = 48
+SHARE = 0.9  # of the pixels judged in a half of the canvas on the screen, the share that must be of the half's colour
+FEWEST = 400  # a half with fewer pixels to judge is not judged (the runner's windows over nearly all of it)
+
+
+def _others_over(number: int) -> list[quartz.Window]:
+    """The windows over the window *number* as the desktop counts them (`desktop.counts_over`): the windows of
+    `desktop.windows_over`, with their programs and titles."""
+    above = quartz.window_list(quartz.ABOVE | quartz.NO_DESKTOP, number) or []
+    return [o for o in above if o.number != number and desktop.counts_over(o, False)]
+
+
+def _named(windows: list[quartz.Window]) -> str:
+    """*windows* as a run's log says them: program, title, number, level, opacity and bounds."""
+    return "; ".join(f"{o.owner!r} {o.name!r} (window {o.number}, level {o.layer}, alpha {o.alpha:g}, bounds "
+                     f"{tuple(round(v) for v in o.bounds)})" for o in windows) or "none"
+
+
+def _free_of(image, at: tuple[int, int, int, int], others: list[quartz.Window]) -> np.ndarray:
+    """Which pixels of *image* - the screen's picture of the rectangle *at* (left, top, width, height: points) - no
+    window of *others* lies on, nor within `SHADOW_PT` points of one."""
+    x, y, width, _height = at
+    scale = image.width / width
+    free = np.ones((image.height, image.width), bool)
+    for o in others:
+        left, top, right, bottom = quartz.rect_of(o.bounds)
+        x0, x1 = (max(0, round((v - x) * scale)) for v in (left - SHADOW_PT, right + SHADOW_PT))
+        y0, y1 = (max(0, round((v - y) * scale)) for v in (top - SHADOW_PT, bottom + SHADOW_PT))
+        free[y0:y1, x0:x1] = False
+    return free
+
+
+def _shares(image, free: np.ndarray, colours) -> list[float | None]:
+    """For each half of *image* (as `_halves` takes them: 6 pixels each side of the middle left out), the share of its
+    free pixels (*free*, `_free_of`) within 12 of that half's colour of *colours*; None for a half of fewer than
+    `FEWEST` free pixels."""
+    a = np.asarray(image)[..., :3].astype(int)
+    middle = a.shape[1] // 2
+    shares: list[float | None] = []
+    for cut, want in zip((np.s_[:, : middle - 6], np.s_[:, middle + 6:]), colours):
+        pixels = a[cut][free[cut]]
+        near = np.all(np.abs(pixels - np.array(want)) <= 12, axis=1)
+        shares.append(float(near.mean()) if len(pixels) >= FEWEST else None)
+    return shares
+
+
+def test_the_screen_is_judged_where_no_other_window_lies():
+    """`_free_of` and `_shares` on pictures made here (on every system), at 1 and 2 pixels a point: 2.5.4's look on the
+    runner - the stand-in's canvas of 320 x 240 points at (160, 228), red, its right half blue, a grey alert of 260 x
+    250 at (382, 118) over part of the right half - judged where the alert does not lie; a window over all of it leaves
+    nothing to judge."""
+    from PIL import Image
+
+    at = (160, 228, 320, 240)
+    alert = quartz.Window(70, 8, (382.0, 118.0, 260.0, 250.0), 1.0, 900, "an alert's program", None, True)
+    everything = quartz.Window(71, 8, (0.0, 0.0, 1024.0, 768.0), 1.0, 900, "an alert's program", None, True)
+    for scale in (1, 2):
+        a = np.zeros((240 * scale, 320 * scale, 3), np.uint8)
+        a[:, : 160 * scale] = RED
+        a[:, 160 * scale:] = BLUE
+        a[: (368 - 228) * scale, (382 - 160) * scale:] = (209, 209, 212)
+        image = Image.fromarray(a)
+        assert _close(_halves(image)[0], RED) and not _close(_halves(image)[1], BLUE)  # (2.5.4's failure)
+        assert _shares(image, _free_of(image, at, [alert]), (RED, BLUE)) == [1.0, 1.0]
+        whole = _shares(image, np.ones(a.shape[:2], bool), (RED, BLUE))
+        assert whole[0] == 1.0 and whole[1] < SHARE
+        assert _shares(image, _free_of(image, at, [everything]), (RED, BLUE)) == [None, None]
+
+
+def test_the_stand_in_s_own_pixels_even_under_another_window(mac_standin, tmp_path, capsys):
     f, hwnd = mac_standin.facts, mac_standin.hwnd
     left, top, right, bottom = desktop.window_rect(hwnd)
     image = desktop.capture_window(hwnd)
     assert image.size == quartz.pixels_of((right - left, bottom - top), desktop.backing_scale(hwnd))
     shown_left, shown_right = _halves(canvas_in(image, hwnd, f))
     assert _close(shown_left, RED) and _close(shown_right, BLUE), (shown_left, shown_right)
+    at = (f["x"], f["y"], f["width"], f["height"])
+    found: dict = {}
 
-    def screen_now() -> tuple[tuple[int, ...], tuple[int, ...]]:
-        return _halves(desktop.capture_screen_rect(f["x"], f["y"], f["width"], f["height"]))
+    def on_the_screen(colours, number: int) -> bool:
+        # (the screen's picture is CGWindowListCreateImage's, drawn again in sRGB as the frames are:
+        # `quartz.srgb_pixels`; judged where no window over the window *number* lies, `_free_of`)
+        others = _others_over(number)
+        shot = desktop.capture_screen_rect(*at)
+        found.update(others=others, shares=_shares(shot, _free_of(shot, at, others), colours), halves=_halves(shot))
+        return all(share is None or share >= SHARE for share in found["shares"])
 
-    def on_the_screen(*colours: tuple[int, int, int]) -> bool:
-        return all(_close(c, want) for c, want in zip(screen_now(), colours))
-
-    def seen() -> str:  # (what a failure says: the screen's halves, the window's own, the windows over it)
+    def seen() -> str:  # (what a failure says: the screen's last look, the window's own pixels, the windows over it)
         own = _halves(canvas_in(desktop.capture_window(hwnd), hwnd, f))
-        return (f"the screen's halves {screen_now()}, the window's own {own}, the windows over it "
-                f"{desktop.windows_over(hwnd)}, in front {desktop.foreground_window()} (the stand-in {hwnd})")
+        return (f"the screen's halves {found.get('halves')}, the shares of the halves' colours where no other window "
+                f"lies {found.get('shares')}, the window's own {own}, the windows over it "
+                f"{desktop.windows_over(hwnd)}: {_named(_others_over(hwnd))}; in front {desktop.foreground_window()} "
+                f"(the stand-in {hwnd})")
 
-    # (the screen's picture is CGWindowListCreateImage's, drawn again in sRGB as the frames are: `quartz.srgb_pixels`)
-    assert _until(lambda: on_the_screen(RED, BLUE)), seen()  # (the screen as it is shown: the stand-in)
-    assert _until(lambda: not desktop.behind_others(hwnd)), seen()
+    assert _until(lambda: on_the_screen((RED, BLUE), hwnd)), seen()  # (the screen as it is shown: the stand-in)
+    alone = _until(lambda: not desktop.behind_others(hwnd), 3.0)
+    runners = [] if alone else _others_over(hwnd)  # (nothing over the stand-in, or the runner's own: no cover yet)
+    assert alone or runners, seen()
+    if runners:
+        with capsys.disabled():  # (on the run's own output, at a line's start: the runner takes it for a notice)
+            print(f"\n::notice title=The runner's own windows over the stand-in::{_named(runners)}; the screen judged "
+                  f"where none of them lies, nor within {SHADOW_PT} points (shares {found['shares']})", flush=True)
     width, height = right - left + 120, bottom - top + 120
     cover = start_standin(tmp_path, "cover", "Cover", f"{width}x{height}+{left - 60}+{top - 60}", "cover")
     try:
         assert _until(lambda: desktop.fully_covered(hwnd)), (cover.window, desktop.windows_over(hwnd))
-        assert desktop.behind_others(hwnd) and desktop.covered_by_opaque(hwnd) and desktop.windows_over(hwnd)
-        assert _until(lambda: on_the_screen(GREEN, GREEN)), seen()  # (the screen shows the cover)
+        covering = quartz.rect_of(quartz.window(cover.hwnd).bounds)  # (where the cover lies now it covers)
+        assert desktop.behind_others(hwnd) and desktop.covered_by_opaque(hwnd)
+        assert covering in desktop.windows_over(hwnd) and covering in desktop.windows_over(hwnd, opaque=True)
+        # (the screen shows the cover, where no window over the cover lies - the runner's alert may lie higher)
+        assert _until(lambda: on_the_screen((GREEN, GREEN), cover.hwnd)), seen()
         under = _halves(canvas_in(desktop.capture_window(hwnd), hwnd, f))  # (the stand-in's own pixels)
         assert _close(under[0], RED) and _close(under[1], BLUE), under
     finally:
         cover.stop()
-    assert _until(lambda: not desktop.behind_others(hwnd))
+    assert _until(lambda: covering not in desktop.windows_over(hwnd) and not desktop.fully_covered(hwnd)), seen()
+    assert _until(lambda: on_the_screen((RED, BLUE), hwnd)), seen()  # (the stand-in on the screen again)
 
 
 def test_the_stand_in_minimised_and_shown_again(mac_standin):

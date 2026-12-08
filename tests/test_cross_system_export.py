@@ -540,8 +540,9 @@ def test_on_macos_a_page_captured_from_a_stand_in_viewer_is_found_within_the_loo
             Image.fromarray(drawing).save(png)
             shot, route, scale = _captured_on_macos(png, drawing.shape[1::-1], tmp_path / f"standin-{i}-errors.txt")
             differ = np.abs(shot.astype(np.int16) - drawing.astype(np.int16)).max(axis=2)
-            # (where they lie: 2.5.4's run found the same count on every page, so the window's shape rather than the
-            # drawing - presumably its rounded corners, which the canvas reaches at the bottom of the window)
+            # (where they lie: ci/linux-24 found the same 178 on every page, none near a top corner and all near a
+            # bottom one - the window's rounded bottom corners, which the canvas reaches at the window's foot; a
+            # viewer's page does not reach them, so nothing is done about them: docs/DEVELOPMENT.md)
             ys, xs = np.nonzero(differ)
             high, wide = differ.shape
             near = (np.minimum(ys, high - 1 - ys) < CORNER_PX) & (np.minimum(xs, wide - 1 - xs) < CORNER_PX)

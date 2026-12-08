@@ -2641,8 +2641,24 @@ pixels under a green cover while the screen shows the cover, minimised and shown
 same picture drawn again told as no change, the capture cut from the newest frame, a resize, and the session's end
 with the window; tests/test_cross_system_export.py measures there, as on the X leg, a page shown by a stand-in and
 captured, against its fingerprint drawn directly and the one the Windows export holds (its route and the backing scale
-said with it). The runner's display is of 1 pixel a point: a Retina display's 2 (pictures twice the size, Tk's
-drawing of a picture doubled), several displays, a full-screen Space and a real viewer are for a real Mac.
+said with it). On the runner (2.5.4, ci/linux-24) every page's capture differed from its drawing in the same 178
+pixels, none within 24 pixels of a top corner and all 178 within 24 of a bottom one: the window's rounded bottom
+corners, which macOS cuts from a window's own picture and which the stand-in's canvas reaches, as it fills the window
+to its foot. Nothing is done about it: a viewer's page does not reach the window's corners (a frame, a toolbar or a
+margin lies between), the fingerprint was within the lookup width all the same, and counting those pixels as the
+page's would only put back what the window server does not draw. The runner's display is of 1 pixel a point: a
+Retina display's 2 (pictures twice the size, Tk's drawing of a picture doubled), several displays, a full-screen
+Space and a real viewer are for a real Mac. The runner may show a window of its own over the stand-in (2.5.4: one of
+260 x 250 points in the middle of the display, over the stand-in's right half): tests/test_macos_desktop.py judges
+the screen's picture only where no other window lies (nor within `SHADOW_PT` of one, for its shadow) and says in the
+run's log which windows they were. The same run's macOS leg met, in tests/test_behind_replay.py, a defect of every
+system's, not of the port: a turn that came as a translation of the work behind the reader began, before its first
+request, made `translate_units` return with nothing asked and the page was finished as failed - never translated
+behind the reader (2 of the pass's 3 pages done). The moment is narrow - 128 passes on Windows with the turn, the
+reads and the requests moved about never met it -, so it is made to come in tests/test_backlog.py and
+tests/test_catch_on_sight.py
+(`stop_as_the_run_begins`); such a step now stops as one stopped in a request does, the page left for a later step
+(`backlog._stopped_without_a_request`).
 
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
 on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does

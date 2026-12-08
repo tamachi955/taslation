@@ -443,11 +443,12 @@ def test_the_translation_program_s_rows_on_a_mac_name_the_gpu_and_no_driver(monk
     monkeypatch.setattr(llama_server, "find_engine", lambda *a, **k: None)
     facts = devices.engine_facts(_settings(tmp_path))
     assert facts.apple and facts.gpu == M2 and facts.gpu_mib == 0 and facts.driver == ""
-    mac = devices.EngineFacts(program="llama-server", installed="b12894", variant="cpu", expected="b12894", gpu=M2,
+    # (a made-up release: engine-pin.json alone names the real one, tests/test_engine_install.py)
+    mac = devices.EngineFacts(program="llama-server", installed="b1", variant="cpu", expected="b1", gpu=M2,
                               backend=True, state="gpu", kind=llama_server.KIND_METAL, apple=True)
     rows = devices.engine_rows(mac)
     said = {label: (text, note) for label, text, note in rows}
-    assert said["Release"][0] == "installed b12894 (Metal), expected b12894"
+    assert said["Release"][0] == "installed b1 (Metal), expected b1"
     assert said["Graphics card"] == (M2, "") and "Graphics driver" not in said
     assert said["GPU support"][0] == "Present" and said["This session"][0] == "On the GPU"
     nvidia = devices.engine_rows(devices.EngineFacts(gpu="NVIDIA GeForce GTX 1660 Ti", gpu_mib=6144, driver="621.47"))
