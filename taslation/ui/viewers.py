@@ -16,7 +16,6 @@ import numpy as np
 from .. import bookpage, netguard, viewerparts
 from ..cache import book_key_from_title
 from ..capture import (
-    IS_WINDOWS,
     WINDOW_PART,
     CaptureError,
     WindowInfo,
@@ -54,10 +53,10 @@ from .dialogs.area import AreaDialog
 def show_minimised(app: Any, win: WindowInfo) -> bool:
     """The chosen viewer's window, when it is minimised, shown again as it was before (its last size, or maximised)
     and put directly behind the window of *app* (`capture.unminimise_window`: not activated, no key pressed, the
-    foreground stays TASlation's). Only as a viewer is chosen: a window minimised later is waited for
-    (`live.LiveViewMixin._say_waiting`), not restored again. Returns whether it was restored. (Windows alone: X11's
-    desktop shows no window again yet, and a viewer chosen minimised there is waited for.)"""
-    if not IS_WINDOWS:
+    foreground stays TASlation's; on X11 a window manager that gives it the foreground as it shows it gives it back).
+    Only as a viewer is chosen: a window minimised later is waited for (`live.LiveViewMixin._say_waiting`), not
+    restored again. Returns whether it was restored (never where the system has no window part)."""
+    if not WINDOW_PART:
         return False
     own = getattr(app, "_own_hwnd", None)
     try:

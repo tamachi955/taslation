@@ -1074,8 +1074,8 @@ def start(app: Any) -> bool:
 
 def start_foreground_log(app: Any) -> None:
     """The notes of the window in front set up on this (Tk's) thread (`foreground_tick`), what is in front now the
-    first; where the hook cannot be set, the window in front at each tick is all the log has (none outside
-    Windows)."""
+    first; where the hook cannot be set, the window in front at each tick is all the log has (none outside Windows
+    and an X11 session; on X11 the notes are the window events' changes of the active window)."""
     from ..capture import ForegroundNotes
 
     try:

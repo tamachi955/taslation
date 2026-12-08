@@ -84,6 +84,21 @@ def x11_reachable() -> bool:
 windows_or_x11 = pytest.mark.skipif(sys.platform != "win32" and not x11_reachable(),
                                     reason="no windows to read: neither Windows nor an X server")
 
+# the display a test may send input to (a key, a move of the pointer): the X leg of the Linux workflow names its own
+# Xvfb with it (and nothing else does), so that no input ever goes to a person's desktop
+KEYS_DISPLAY = "TASLATION_TEST_KEYS_DISPLAY"
+
+
+def may_send_keys() -> bool:
+    """Whether a test may send input here: on Linux, to the display KEYS_DISPLAY names, which is $DISPLAY."""
+    named = os.environ.get(KEYS_DISPLAY, "")
+    return sys.platform.startswith("linux") and bool(named) and named == os.environ.get("DISPLAY", "")
+
+
+# a test that sends input (tests/test_x11_app.py's key, tests/test_x11_desktop.py's move of the pointer)
+sends_keys = pytest.mark.skipif(not may_send_keys(), reason=f"no input is sent but where {KEYS_DISPLAY} names "
+                                "$DISPLAY: the Linux workflow's own Xvfb")
+
 
 def needs_windows(why: str) -> None:
     """`windows_part` from inside a test or a fixture: skipped off Windows with *why* - for a fixture a group of tests

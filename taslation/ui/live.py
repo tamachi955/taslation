@@ -556,7 +556,8 @@ class Following:
     size: tuple[int, int] | None = None  # the size of the viewer's window at the last note that it moved (or watched)
     last_poll: float = 0.0
     polled: int | None = None  # the viewer's frame count at the last poll (`capture.frame_count`)
-    last_input: int = 0  # when the session's last input came (Windows' ticks), as seen at the last heartbeat
+    last_input: int = 0  # when the session's last input came (Windows' ticks; X11: ms by the X server's idle time),
+    # as seen at the last heartbeat
     seen: np.ndarray | None = None  # the thumbnail of the last frame captured
     op: Operation | None = None  # the operation being followed
     taken: Taken | None = None  # the page taken last, while a sharper frame of it may come

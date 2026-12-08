@@ -2395,10 +2395,11 @@ foreground, the dialogs' kinds and a dialog's closing (`top_handle`). The layer 
 (tests/test_capture_seam.py `LAYER_NAMES`): the window's facts (`window_facts`, Windows' keys), and nothing for
 the taskbar's button and peek. The dialogs' text is scaled by the desktop's DPI (`ui.scaling.screen_dpi`, the
 `Xft.dpi` above; Tk's own measure where none is set), and Tk's own fonts, which are sized in pixels on X11, are given
-their size in points at the first scale (`fonts_in_points`), so that they follow it as Windows' do. Not on X11 yet:
-the foreground's hook (the log has the window in front at each tick
-alone), a dialog that comes by itself shown without the keys (the window manager decides), the hidden window in front
-handing the foreground back (a window manager gives the keys back to the window it took them from as a dialog closes).
+their size in points at the first scale (`fonts_in_points`), so that they follow it as Windows' do. The log of the
+foreground has its notes from the X server's events (`ForegroundNotes`, "The window events on X11" below) and the
+window in front at each tick. Not on X11 yet: a dialog that comes by itself shown without the keys (the window manager
+decides), the hidden window in front handing the foreground back (a window manager gives the keys back to the window
+it took them from as a dialog closes).
 
 **The turn inputs on X11** (`capture.x11.keys`, the `keys` service there). X11 has no hook that sees every key
 before the programs do, so the turn keys (the arrows, Space, Page Up and Page Down, Home and End, alone or with Shift)
@@ -2431,15 +2432,38 @@ their own reads as they come, taking notes alone (`take` hands them to Tk's thre
 the connection's own selection on it: the window and its program are left as they are. With them the viewer is
 followed by events as on Windows (follow = "events": no poll while it is in front), and the following of the turns by
 the keys begins there (`ui.turnfollow`, with `capture.x11.keys`); where no X server answers, `start` gives None and
-the viewer is polled. Not on X11 yet: the time of the last input (`last_input`, by which a wheel over the viewer while
-TASlation's own window is in front asks for a look - the turn keys' wheel grab sees it there), and the foreground's
-notes for the log (`ForegroundNotes`).
+the viewer is polled. The foreground's notes for the see-through mode's log (`desktop.ForegroundNotes`, the seam's
+`ForegroundNotes` there) are a `WindowEvents` of their own, no window watched, whose `on_front` notes each window that
+came to the front as `fronted` gives it (its process and windows; the class of TASlation's own alone) on the events'
+thread, at most MAX_NOTES until taken; no window in front is no note. The time of the last input (`last_input`, by
+which a wheel over the viewer while TASlation's own window is in front asks for a look) is the X server's idle time,
+SYNC's IDLETIME system counter (libXext, which the X server has had since 1.6, Xvfb too): the time of this process's
+clock it gives, the same while no input comes (`INPUT_SLACK_MS` absorbs the readings' round trips); 0 without SYNC.
+
+**The viewer's window raised, shown again and moved on X11** (`desktop.raise_window`, `lower_window`,
+`unminimise_window`, `move_window`). Each is asked of the window manager as a pager asks (source 2, a request the
+person made), no key pressed: raised for a look (`ui.live._raise_viewer`, `ui.trouble.front`) by
+`_NET_RESTACK_WINDOW` Above the topmost window shown - that window as the sibling, so that the request names where
+exactly it goes -, not made to stay on top as Windows' topmost; put back by `_NET_RESTACK_WINDOW` Below
+the window that was above it (a window manager may put it lower still, to the bottom; it is under that window all the
+same). A viewer chosen minimised (`ui.viewers.show_minimised`) is mapped, ICCCM's way out of the Iconic state, and put
+under TASlation's window; a window manager may give it the foreground as it shows it (openbox does), so the window of
+TASlation's that was in front is asked for again then, whether or not the window manager has said yet that the shown
+window is in front. Moved (`move_window`, Windows' put-back of a window an old version enlarged, which X11 never had):
+`_NET_MOVERESIZE_WINDOW` by the frame's corner (north-west gravity), the program's window's size without
+`_NET_FRAME_EXTENTS` and with the drawn shadow's `_GTK_FRAME_EXTENTS`. Without EWMH's requests the X server's own are
+made (XRaiseWindow, XRestackWindows, XMoveResizeWindow). Still Windows' alone: the viewer kept directly under
+TASlation's window (`keep_viewer_under`), a dialog kept on top (`stay_on_top`), and the covered viewer's probe
+(`ui.live._learn_covered`: on X11 a covered window keeps its own pixels through Composite). tests/test_x11_desktop.py
+checks the requests on every system against a fake window manager and, on the X leg's Xvfb with openbox, the
+stand-in raised over a window of the test's and put back under it with the foreground left alone, shown again from
+minimised under it with the foreground kept, and moved and resized and back.
 
 **The window from end to end on X11.** `taslation gui` and `taslation read` run in an X11 session on Linux and the
 BSDs (`cli._no_window_part`); what the window asks where X11 does what Windows does is `capture.WINDOW_PART` (the
-windows listed, the viewer named with --window chosen and watched for: `ui.viewers`), where `IS_WINDOWS` stays for
-what only Windows does yet (a minimised viewer shown again, a viewer that draws nothing while covered found out,
-TASlation's own windows' places for a copy of the screen). The viewer is followed by the X server's events ("The
+windows listed, the viewer named with --window chosen and watched for, a viewer chosen minimised shown again:
+`ui.viewers`), where `IS_WINDOWS` stays for what only Windows does yet (a viewer that draws nothing while covered
+found out, TASlation's own windows' places for a copy of the screen). The viewer is followed by the X server's events ("The
 window events on X11" above), and the following of the turns by the keys begins with them, as on Windows.
 tests/test_x11_app.py runs the window as `ui.app.run_app` does, in a process of its own (tests/x11_app_run.py, its
 translations the canned engine's, its boxes told on its output instead of asked, its state folder its own), over a
@@ -2449,7 +2473,8 @@ keys' grabs made on its window, the page read on the processor and its lines tra
 where the patches are (not the viewer's own pixels there, which the capture still reads under the layer), the side
 panes beside the page, then the Right arrow pressed in the viewer by XTest - seen first by the grab (a turn by a key
 counted), passed on (the stand-in shows its next page) and that page read and translated -, and at the close the
-see-through windows gone and the process ended. That one key is the only input any test sends, and only where the
-X leg names its own Xvfb for it (`TASLATION_TEST_KEYS_DISPLAY`, which must be $DISPLAY: never a person's desktop,
-never on Windows); no click is sent. The `taslation gui` of the workflow's commands runs with no display named, where
+see-through windows gone and the process ended. That one key and a move of the pointer by one pixel and back
+(tests/test_x11_desktop.py: a later time of the last input) are the only input any test sends, and only where the X
+leg names its own Xvfb for it (`TASLATION_TEST_KEYS_DISPLAY`, which must be $DISPLAY: never a person's desktop, never
+on Windows; conftest's `sends_keys`); no click is sent. The `taslation gui` of the workflow's commands runs with no display named, where
 it says in one line that it needs an X11 session.

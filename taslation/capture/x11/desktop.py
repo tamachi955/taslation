@@ -1,10 +1,11 @@
 """The desktop on X11: the windows, their places, states and order, the monitors, the foreground, and a window's
 pixels now - the `desktop` service of `taslation.capture` (Windows': `capture.windows`), asked of the X server
 through `xlib`'s one shared connection - and the window events, on a connection and a thread of their own
-(`WindowEvents`). The names it gives are `PROVIDES`; any other name of the service (what is the same on every system -
-`WindowInfo`, `CaptureError`, the viewers' ranking by title, a blank frame - and what X11 does not have yet: moving,
-raising, unminimising a window, the time of the last input, the log's notes of the foreground) is Windows' module's
-(`__getattr__`), which off Windows does nothing and reaches nothing of the screen.
+(`WindowEvents`, `ForegroundNotes`). The names it gives are `PROVIDES`; any other name of the service (what is the
+same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a blank frame - and what X11 does
+not have yet: the viewer kept under TASlation's windows, `keep_viewer_under`; a dialog kept on top, `stay_on_top`; a
+viewer a Windows version up to 1.0.1 enlarged put back, `restore_window`) is Windows' module's (`__getattr__`), which
+off Windows does nothing and reaches nothing of the screen.
 
 What a window is here. A window's number (``hwnd``, as on Windows) is an X window id. The windows of the list
 (`list_windows`) are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the
@@ -48,11 +49,16 @@ around it, a Tk widget's own (``winfo_id``) - answers for the top-level window i
   client's own selection, which changes nothing of the window).
 * Where a press sizes a window (`sized_at`): on the edge of its frame - the window manager's, or the shadow a program
   that draws its own frame sizes it by -, not on the window's own area.
+* The log's notes of the foreground (`ForegroundNotes`): the window events' changes of `_NET_ACTIVE_WINDOW`, each
+  window noted as it came. The time of the last input (`last_input`): the X server's idle time (SYNC's IDLETIME).
+* The viewer's window raised for a look and put back (`raise_window`, `lower_window`), shown again from minimised
+  under TASlation's window (`unminimise_window`) and moved (`move_window`): each asked of the window manager as a
+  pager asks it (`_NET_RESTACK_WINDOW`, ICCCM's map of an iconic window, `_NET_MOVERESIZE_WINDOW`), no key pressed.
 
-Nothing here sends a key or a click, moves or resizes a window, or reads anything of a window but its properties,
-its place, its events and - for `capture_window`, the viewer's - its pixels. Where there is no X server to reach the
-functions answer as Windows' do off Windows (no window, nothing in front), or raise the `CaptureError` they raise
-there."""
+Nothing here sends a key or a click, or reads anything of a window but its properties, its place, its events and -
+for `capture_window`, the viewer's - its pixels; a window is raised, shown again or moved only by the calls above,
+at TASlation's asking as Windows' do. Where there is no X server to reach the functions answer as Windows' do off
+Windows (no window, nothing in front), or raise the `CaptureError` they raise there."""
 
 from __future__ import annotations
 
@@ -70,8 +76,8 @@ from PIL import Image
 
 from ...messages import Message
 from .. import windows as _windows
-from ..windows import (FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Rect, WindowInfo, covers, front_owner,
-                       rects_overlap)
+from ..windows import (FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Raised, Rect, WindowInfo, covers,
+                       front_owner, rects_overlap)
 from . import ON_X11, stream, xlib
 
 LOG = logging.getLogger(__name__)
@@ -83,7 +89,8 @@ PROVIDES = (
     "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
     "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
     "foreground_owner", "fronted", "give_foreground", "windows_over", "behind_others", "fully_covered",
-    "covered_by_opaque", "WindowEvents",
+    "covered_by_opaque", "WindowEvents", "ForegroundNotes", "last_input", "raise_window", "lower_window",
+    "unminimise_window", "move_window",
 )
 
 # window types that are no program's window to read in (EWMH's _NET_WM_WINDOW_TYPE_...): Windows' tool windows and
@@ -102,6 +109,12 @@ DPI_BOUNDS = (48, 480)  # an Xft.dpi outside these (half and five times 96) is t
 DPI_KEPT_S = 1.0  # `screen_dpi` reads the root's resources again once its last answer is this old
 EVENTS_JOIN_S = 2.0  # how long `WindowEvents.close` waits for its thread to end
 TITLE_PROPERTIES = ("_NET_WM_NAME", "WM_NAME")  # a window's title (`WindowEvents`: a change of either, "renamed")
+# two readings of the server's idle time that place the last input this close (ms) are of the same input: they differ
+# by the round trip alone (`last_input`)
+INPUT_SLACK_MS = 25
+STACK_ABOVE, STACK_BELOW = 0, 1  # _NET_RESTACK_WINDOW's detail (a ConfigureWindow's stack mode: Above, Below)
+NORTH_WEST_GRAVITY = 1  # _NET_MOVERESIZE_WINDOW: x and y are the frame's outer top left corner (ICCCM 4.1.2.3)
+MOVE_RESIZE_ALL = 0xF << 8  # ... x, y, width and height given
 
 
 def __getattr__(name: str) -> Any:
@@ -866,6 +879,183 @@ def give_foreground(hwnd: int, wait: bool = True) -> bool:
         time.sleep(ACTIVATE_STEP_S)
 
 
+_last_input = [0]  # `last_input`'s last answer
+
+
+def last_input() -> int:
+    """When the last input came (a key, a button, the wheel, the pointer moved: any device's), in ms of this process's
+    monotonic clock - from the X server's idle time (`xlib.Connection.idle_ms`, SYNC's IDLETIME) -, only to tell that
+    some came, as Windows' ticks; 0 where it cannot be read. A reading within INPUT_SLACK_MS of the last answer gives
+    that answer again: two readings of the same input differ by their round trips."""
+    c = _reachable()
+    if c is None:
+        return 0
+    with c.use():
+        idle = c.idle_ms()
+    if idle is None:
+        return 0
+    at = max(1, int(time.monotonic() * 1000) - idle)
+    if abs(at - _last_input[0]) <= INPUT_SLACK_MS:
+        return _last_input[0]
+    _last_input[0] = at
+    return at
+
+
+# ------------------------------------------------------------------ the viewer's window raised, shown again, moved
+# (asked of the window manager as a pager asks - EWMH's requests with the source 2, a request the person made -, no key
+# pressed and no foreground taken; without a window manager that takes them, the X server's own requests)
+_raised: dict[int, Raised] = {}  # what is raised now (`raise_window`), by its program's window
+
+
+def _supports(c: xlib.Connection, request: str) -> bool:
+    return c.atom(request) in (c.cardinals(c.root, "_NET_SUPPORTED") or [])
+
+
+def _restack(c: xlib.Connection, client: int, under: int = 0) -> bool:
+    """The program's window *client* put directly under the program's window *under*, or - *under* 0 - on top of the
+    ordinary windows: over the topmost one shown (`_topmost`; nothing is asked when *client* is that one already).
+    Asked of the window manager as `_NET_RESTACK_WINDOW` (EWMH, source 2) with that window as the sibling, so that the
+    request names where exactly it goes. A window manager may put a window asked to go under another lower still, to
+    the bottom - it is under that window all the same. Without `_NET_RESTACK_WINDOW`: the X server's own requests,
+    XRestackWindows of the two top-level windows or XRaiseWindow (a window manager that frames the window gets either
+    as a request). Whether it was asked for: the window manager does it as it takes the request."""
+    clients = _clients(c)
+    sibling, detail = (under, STACK_BELOW) if under else (_topmost(c, client, clients), STACK_ABOVE)
+    if not under and not sibling and client in clients:
+        return True  # (on top already)
+    if sibling and _supports(c, "_NET_RESTACK_WINDOW"):
+        return c.send_to_root(client, "_NET_RESTACK_WINDOW", (SOURCE_PAGER, sibling, detail, 0, 0))
+    if under:
+        return c.restack([_top(c, under) or under, _top(c, client) or client])
+    c.errors()  # (an earlier request's error is not this one's)
+    c.x11.XRaiseWindow(c.dpy, client)
+    return not c.errors()
+
+
+def _topmost(c: xlib.Connection, client: int, clients: list[int]) -> int:
+    """The topmost program's window shown of *clients* (the window manager's order, bottom to top) when it lies above
+    *client*; 0 when none does, or *client* is not among them."""
+    if client not in clients:
+        return 0
+    for other in reversed(clients[clients.index(client) + 1:]):
+        if _viewable(c, other) and not _minimised(c, other):
+            return other
+    return 0
+
+
+def _window_above(c: xlib.Connection, client: int) -> int:
+    """The program's window to put *client* back under (`lower_window`): the nearest one above it in the window
+    manager's order that is shown and not one of its own dialogs; 0 when it lay on top."""
+    clients = _clients(c)
+    if client not in clients:
+        return 0
+    for above in clients[clients.index(client) + 1:]:
+        if _viewable(c, above) and not _minimised(c, above) and _owner_root(c, above) != client:
+            return above
+    return 0
+
+
+def raise_window(hwnd: int) -> Raised | None:
+    """Windows' `raise_window` on X11: the program's window of *hwnd* brought to the top of the ordinary windows, so
+    that it is shown whole (`_restack`), with no key and no change of the foreground; `lower_window` puts it back
+    under the window that was above it. It is no window that stays on top (Windows makes it topmost): the next window
+    activated comes over it. None, and nothing asked, for a window that is gone, minimised or raised already."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return None
+    with c.use():
+        client = _client(c, int(hwnd))
+        if not client or client in _raised or not _viewable(c, client) or _minimised(c, client):
+            return None
+        above = _window_above(c, client)
+        if not _restack(c, client):
+            return None
+    _raised[client] = raised = Raised(client, above)
+    return raised
+
+
+def lower_window(raised: Raised) -> None:
+    """The window raised with `raise_window` back directly under the window that was above it (none: it stays where
+    it is, as Windows' leaves it on top of the ordinary windows)."""
+    if _raised.pop(raised.hwnd, None) is None or not raised.above:
+        return
+    c = _reachable()
+    if c is None:
+        return
+    with c.use():
+        if _viewable(c, raised.hwnd) and _viewable(c, raised.above):
+            _restack(c, raised.hwnd, raised.above)
+
+
+def unminimise_window(hwnd: int, below: int | None = None) -> bool:
+    """Windows' `unminimise_window` on X11: the minimised program's window of *hwnd* shown again as it was before
+    (ICCCM 4.1.4: mapped from the Iconic state - a window manager takes it as a request and shows it in its last size,
+    or maximised as it was), no key pressed, and put directly under the program's window of *below* (TASlation's
+    own, `_restack`). A window manager may give it the foreground as it shows it (openbox does: X11 has no request to
+    show a window without it), so the window of this program's that was in front is asked for again then, as a pager
+    asks it (`_NET_ACTIVE_WINDOW`, source 2) - whether or not the window manager has said yet that the shown window is
+    in front (it says so only once the keyboard's focus came to it; the request comes after its own, and a request
+    for the window in front already changes nothing): Windows' version leaves the foreground TASlation's. Returns
+    whether it is shown again (the window manager waited for up to ACTIVATE_WAIT_S); nothing is done for a window
+    that is gone or not minimised."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return False
+    with c.use():
+        client = _client(c, int(hwnd))
+        if not client or not _minimised(c, client):
+            return False
+        before = _active(c)
+        before = (_client(c, before) or before) if before else 0
+        ours = bool(before) and before != client and _pid(c, before) == os.getpid()
+        c.errors()  # (an earlier request's error is not this one's)
+        c.x11.XMapWindow(c.dpy, client)
+        if c.errors():
+            return False
+    deadline = time.monotonic() + ACTIVATE_WAIT_S
+    while window_minimised(client) and time.monotonic() < deadline:
+        time.sleep(ACTIVATE_STEP_S)
+    with c.use():
+        if _minimised(c, client):
+            return False
+        under = _client(c, int(below)) if below else 0
+        if under and under != client:
+            _restack(c, client, under)
+        if ours and _supports(c, "_NET_ACTIVE_WINDOW"):
+            c.send_to_root(before, "_NET_ACTIVE_WINDOW", (SOURCE_PAGER, 0, client, 0, 0))
+    return True
+
+
+def move_window(hwnd: int, rect: Rect) -> bool:
+    """Windows' `move_window` on X11: the program's window of *hwnd* put exactly on *rect* (screen pixels, its frame
+    included, as `window_rect` gives it), neither raised nor activated - `_NET_MOVERESIZE_WINDOW` (EWMH, source 2,
+    the frame's corner: `_NET_FRAME_EXTENTS` and the drawn shadow, `_GTK_FRAME_EXTENTS`, taken off the size the
+    program's window gets), else XMoveResizeWindow. Whether it was asked for: the window manager does it as it takes
+    the request (and as the window's size hints let it)."""
+    if not hwnd or rect[2] <= rect[0] or rect[3] <= rect[1]:
+        return False
+    c = _reachable()
+    if c is None:
+        return False
+    with c.use():
+        client = _client(c, int(hwnd))
+        if not client:
+            return False
+        left, right, top, bottom = ((c.cardinals(client, "_NET_FRAME_EXTENTS") or []) + [0, 0, 0, 0])[:4]
+        shadow = ((_extents(c, client) or []) + [0, 0, 0, 0])[:4]
+        x, y = rect[0] - shadow[0], rect[1] - shadow[2]
+        width = rect[2] - rect[0] + shadow[0] + shadow[1] - left - right
+        height = rect[3] - rect[1] + shadow[2] + shadow[3] - top - bottom
+        if width <= 0 or height <= 0:
+            return False
+        if _supports(c, "_NET_MOVERESIZE_WINDOW"):
+            flags = NORTH_WEST_GRAVITY | MOVE_RESIZE_ALL | (SOURCE_PAGER << 12)
+            return c.send_to_root(client, "_NET_MOVERESIZE_WINDOW", (flags, x, y, width, height))
+        c.errors()  # (an earlier request's error is not this one's)
+        c.x11.XMoveResizeWindow(c.dpy, client, x + left, y + top, width, height)
+        return not c.errors()
+
+
 # ------------------------------------------------------------------ the window events
 def _active(c: xlib.Connection) -> int:
     """The window in front as the root's `_NET_ACTIVE_WINDOW` names it (0: none)."""
@@ -925,6 +1115,8 @@ class WindowEvents:
         self.viewer = 0  # the window watched
         self.notes: list[tuple[str, int]] = []
         self.on_moved: Callable[[], None] | None = None  # (as Windows': called at each move, on the events' thread)
+        # called with the window that came to the front, on the events' thread (`ForegroundNotes`)
+        self.on_front: Callable[[int], None] | None = None
         self._c = connection
         self._client = 0  # the program's window of the one watched (the one with WM_STATE): its title, its state
         self._frame = 0  # the frame the window manager put around it (0: none - no window manager that frames it)
@@ -1049,6 +1241,11 @@ class WindowEvents:
                     if front != self.front:
                         self.front = front
                         self._add("front", front)
+                        if self.on_front is not None:
+                            try:
+                                self.on_front(front)
+                            except Exception:  # noqa: BLE001 - (never in the way of the notes)
+                                pass
             elif self.viewer and e.window == self._client:
                 if e.atom in [c.atom(name) for name in TITLE_PROPERTIES]:
                     self._add("renamed", self.viewer)
@@ -1157,6 +1354,68 @@ class WindowEvents:
                 if fd >= 0:
                     os.close(fd)
             self._wake_r = self._wake_w = -1
+
+
+class ForegroundNotes:
+    """Windows' `capture.windows.ForegroundNotes` on X11, for the see-through mode's log of the foreground
+    (`ui.seethrough.foreground_tick`): every change of the window in front, as the X server tells it - a
+    `WindowEvents` of the notes' own (its connection and its thread; no window watched), each window that came to the
+    front noted as it comes (`fronted`: its process, its program's window, the one it is a dialog of, and - for a
+    window of this process only - its class), at most MAX_NOTES kept until `take`n. No title, no text of a window is
+    read. Where the X server's events cannot be had the notes are there all the same, with none coming (`hooked`
+    False): `now` is all they give, as on Windows without its hook."""
+
+    def __init__(self, events: WindowEvents | None = None) -> None:
+        self.notes: list[Fronted] = []
+        self._me = os.getpid()
+        self._lock = threading.Lock()
+        self._events = events
+
+    @classmethod
+    def start(cls) -> "ForegroundNotes | None":
+        """The notes, their events started; None off X11."""
+        if not ON_X11:
+            return None
+        notes = cls()
+        events = WindowEvents.start()
+        if events is not None:
+            events.on_front = notes._note
+            notes._events = events
+        return notes
+
+    @property
+    def hooked(self) -> bool:
+        return self._events is not None and self._events.active
+
+    def take(self) -> list[Fronted]:
+        """The windows that came to the front since the last call, oldest first."""
+        if self._events is not None:
+            self._events.take()  # (its own notes of the same changes: not wanted here)
+        with self._lock:
+            notes, self.notes = self.notes, []
+        return notes
+
+    def now(self) -> Fronted:
+        """The window in front now, as a note (the log looks at it on each of its ticks as well)."""
+        return fronted(foreground_window(), self._me)
+
+    def close(self) -> None:
+        """No note comes in after this: the events' thread ended, their connection closed."""
+        events, self._events = self._events, None
+        if events is not None:
+            events.close()
+
+    def _note(self, hwnd: int) -> None:
+        """(the events' thread) The window that came to the front, noted - none for no window in front (the window
+        manager says so for a moment as the focus goes from one window to the next; Windows' hook tells of a window
+        only)."""
+        if not hwnd:
+            return
+        note = fronted(hwnd, self._me)
+        with self._lock:
+            self.notes.append(note)
+            if len(self.notes) > MAX_NOTES:  # (not taken for long: the oldest go)
+                del self.notes[: len(self.notes) - MAX_NOTES]
 
 
 # ------------------------------------------------------------------ where a press sizes a window

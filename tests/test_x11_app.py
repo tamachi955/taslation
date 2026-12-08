@@ -32,24 +32,11 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from conftest import FIXTURES, requires_ocr, x11_reachable
+from conftest import FIXTURES, KEYS_DISPLAY, may_send_keys, requires_ocr, sends_keys, x11_reachable
 from PIL import Image
 
 needs_x = pytest.mark.skipif(not x11_reachable(),
                              reason="no X server (the window on X11 is tried on the Linux workflow's Xvfb)")
-# the display a test may send a key to: the X leg of the Linux workflow names its own Xvfb with it (and nothing else
-# does), so that no key ever goes to a person's desktop
-KEYS_DISPLAY = "TASLATION_TEST_KEYS_DISPLAY"
-
-
-def may_send_keys() -> bool:
-    """Whether a test may send a key here: on Linux, to the display KEYS_DISPLAY names, which is $DISPLAY."""
-    named = os.environ.get(KEYS_DISPLAY, "")
-    return sys.platform.startswith("linux") and bool(named) and named == os.environ.get("DISPLAY", "")
-
-
-sends_keys = pytest.mark.skipif(not may_send_keys(), reason=f"no key is sent but where {KEYS_DISPLAY} names "
-                                "$DISPLAY: the Linux workflow's own Xvfb")
 XK_RIGHT = 0xFF53
 
 RUNNER = Path(__file__).resolve().parent / "x11_app_run.py"

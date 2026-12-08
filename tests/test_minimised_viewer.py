@@ -93,11 +93,11 @@ def test_nothing_outside_windows(fake, monkeypatch):
 
 def test_show_minimised_passes_taslations_own_window(monkeypatch):
     calls = []
-    monkeypatch.setattr(viewers, "IS_WINDOWS", True)
+    monkeypatch.setattr(viewers, "WINDOW_PART", True)  # Windows, or an X11 session (the desktop's own call)
     monkeypatch.setattr(viewers, "unminimise_window", lambda hwnd, below=None: calls.append((hwnd, below)) or True)
     app = SimpleNamespace(_own_hwnd=lambda: OWN)
     assert viewers.show_minimised(app, SimpleNamespace(hwnd=VIEWER)) and calls == [(VIEWER, OWN)]
-    monkeypatch.setattr(viewers, "IS_WINDOWS", False)
+    monkeypatch.setattr(viewers, "WINDOW_PART", False)  # no window part: nothing to show again
     assert not viewers.show_minimised(app, SimpleNamespace(hwnd=VIEWER)) and calls == [(VIEWER, OWN)]
 
 

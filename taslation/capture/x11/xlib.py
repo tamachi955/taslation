@@ -73,17 +73,21 @@ SHAPE_SET, UNSORTED = 0, 0  # XShapeCombineRectangles: the region replaced by th
 PROP_MODE_REPLACE = 0
 
 # the libraries by the name ctypes.util.find_library knows them, with the file names tried first (find_library may
-# run ldconfig, a program)
+# run ldconfig, a program); "Xsync" is libXext's other extension, SYNC - its idle time (`Connection.idle_ms`) -, by
+# a name of its own so that it is asked of the server on its own
 SONAMES = {"X11": ("libX11.so.6",), "Xcomposite": ("libXcomposite.so.1",), "Xrandr": ("libXrandr.so.2",),
-           "XRes": ("libXRes.so.1",), "Xext": ("libXext.so.6",), "Xdamage": ("libXdamage.so.1",)}
+           "XRes": ("libXRes.so.1",), "Xext": ("libXext.so.6",), "Xdamage": ("libXdamage.so.1",),
+           "Xsync": ("libXext.so.6",)}
 # each extension's library by the call that asks the server whether it has the extension ...
 EXTENSION_QUERIES = {"Xcomposite": "XCompositeQueryExtension", "Xrandr": "XRRQueryExtension",
-                     "XRes": "XResQueryExtension", "Xext": "XShapeQueryExtension", "Xdamage": "XDamageQueryExtension"}
+                     "XRes": "XResQueryExtension", "Xext": "XShapeQueryExtension", "Xdamage": "XDamageQueryExtension",
+                     "Xsync": "XSyncQueryExtension"}
 # ... and the one that tells the server which version the client speaks, with that version (a server answers a
 # Damage request only after it; for the others the server's version is what is read: `Connection.versions`)
 VERSION_QUERIES = {"Xcomposite": ("XCompositeQueryVersion", 0, 4), "Xrandr": ("XRRQueryVersion", 1, 5),
                    "XRes": ("XResQueryVersion", 1, 2), "Xext": ("XShapeQueryVersion", 1, 1),
-                   "Xdamage": ("XDamageQueryVersion", 1, 1)}
+                   "Xdamage": ("XDamageQueryVersion", 1, 1), "Xsync": ("XSyncInitialize", 3, 1)}
+IDLE_COUNTER = b"IDLETIME"  # SYNC's system counter of the time since the last input of any device, in ms
 # Every call on a connection of this module's is made under this one lock, whatever the connection and the thread:
 # without `XInitThreads` Xlib keeps some state for all displays (the extensions' lists of displays) unguarded.
 X_LOCK = threading.RLock()
@@ -152,6 +156,16 @@ class XTextProperty(ctypes.Structure):
 class XRectangle(ctypes.Structure):
     _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short), ("width", ctypes.c_ushort),
                 ("height", ctypes.c_ushort)]
+
+
+class XSyncValue(ctypes.Structure):
+    """SYNC's 64-bit value: its high half signed, its low half unsigned (sync.h)."""
+
+    _fields_ = [("hi", ctypes.c_int), ("lo", ctypes.c_uint)]
+
+
+class XSyncSystemCounter(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char_p), ("counter", XID), ("resolution", XSyncValue)]
 
 
 class XClientMessageEvent(ctypes.Structure):
@@ -282,6 +296,8 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
                            _P(XSetWindowAttributes)], Window),
         "XDestroyWindow": ([_vp, Window], _c_int),
         "XMapRaised": ([_vp, Window], _c_int),
+        "XMapWindow": ([_vp, Window], _c_int),
+        "XRestackWindows": ([_vp, _P(Window), _c_int], _c_int),
         "XUnmapWindow": ([_vp, Window], _c_int),
         "XMoveResizeWindow": ([_vp, Window, _c_int, _c_int, _c_uint, _c_uint], _c_int),
         "XMoveWindow": ([_vp, Window, _c_int, _c_int], _c_int),
@@ -341,6 +357,13 @@ PROTOTYPES: dict[str, dict[str, tuple[list[Any], Any]]] = {
         "XDamageCreate": ([_vp, Drawable, _c_int], XID),
         "XDamageSubtract": ([_vp, XID, XID, XID], None),
         "XDamageDestroy": ([_vp, XID], None),
+    },
+    "Xsync": {
+        "XSyncQueryExtension": ([_vp, _P(_c_int), _P(_c_int)], Bool),
+        "XSyncInitialize": ([_vp, _P(_c_int), _P(_c_int)], Status),
+        "XSyncListSystemCounters": ([_vp, _P(_c_int)], _P(XSyncSystemCounter)),
+        "XSyncFreeSystemCounterList": ([_P(XSyncSystemCounter)], None),
+        "XSyncQueryCounter": ([_vp, XID, _P(XSyncValue)], Status),
     },
 }
 
@@ -441,6 +464,7 @@ class Connection:
         self.event_bases: dict[str, int] = {}  # an extension found -> the number of its first event
         self.versions: dict[str, tuple[int, int]] = {}  # ... -> its version the server speaks ((0, 0): not told)
         self._redirected: list[int] = []
+        self._idle_counter: int | None = None  # SYNC's IDLETIME counter (0: none; None: not looked for yet)
 
     @contextmanager
     def use(self) -> Iterator["Connection"]:
@@ -651,6 +675,41 @@ class Connection:
         sent = self.x11.XSendEvent(self.dpy, self.root, 0, SUBSTRUCTURE_REDIRECT | SUBSTRUCTURE_NOTIFY,
                                    ctypes.byref(event))
         return bool(sent) and not self.errors()
+
+    def idle_ms(self) -> int | None:
+        """How long ago the last input of any device came (a key, a button, the wheel, the pointer moved), in ms:
+        SYNC's IDLETIME system counter (X servers since 1.6 have it, Xvfb too); None without SYNC or the counter."""
+        sync = self.extension("Xsync")
+        if sync is None or not hasattr(sync, "XSyncQueryCounter"):
+            return None
+        if self._idle_counter is None:
+            self._idle_counter = 0
+            n = ctypes.c_int()
+            counters = sync.XSyncListSystemCounters(self.dpy, ctypes.byref(n))
+            if counters:
+                try:
+                    for i in range(n.value):
+                        if counters[i].name == IDLE_COUNTER:
+                            self._idle_counter = int(counters[i].counter)
+                finally:
+                    sync.XSyncFreeSystemCounterList(counters)
+        if not self._idle_counter:
+            return None
+        value = XSyncValue()
+        if not sync.XSyncQueryCounter(self.dpy, self._idle_counter, ctypes.byref(value)):
+            return None
+        return (int(value.hi) << 32) | int(value.lo)
+
+    def restack(self, windows: Sequence[int]) -> bool:
+        """*windows* (top-level windows: frames, or windows of no frame) stacked one directly under the other, the
+        first kept where it is (XRestackWindows: a window manager that frames them is asked, as for any other
+        configure of a top-level window). Whether it was done."""
+        if len(windows) < 2 or not all(windows):
+            return False
+        self.errors()  # (an earlier request's error is not this one's)
+        array = (Window * len(windows))(*windows)
+        self.x11.XRestackWindows(self.dpy, array, len(windows))
+        return not self.errors()
 
     def select(self, window: int, mask: int) -> bool:
         """The events of *mask* (STRUCTURE_NOTIFY, PROPERTY_CHANGE, ...; 0: none any more) of *window* asked for on

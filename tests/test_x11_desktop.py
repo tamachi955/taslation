@@ -1,14 +1,20 @@
 """The desktop on X11 (`taslation.capture.x11.desktop`, stage 2 of the port): what needs no X server on every system
 (the properties read as text, the places without a drawn shadow, the monitors, the list's rule, the pixels of an
-image as XGetImage gives them, the answers where there is no X server), and - where there is one, the Linux
-workflow's Xvfb with openbox and picom - a stand-in viewer, a plain Tk window in a process of its own, read as the
-viewer is: listed with its title, class, process and program, its places, its own pixels under another window, its
-states, the foreground given and told, and gone. Nothing is sent to the X server but the windows' and the
-foreground's requests of the tests' own windows: no key, no click."""
+image as XGetImage gives them, the answers where there is no X server, the window events and the foreground's notes
+on a fake server, the time of the last input, and the requests that raise, show again and move a window as a fake
+window manager is asked them), and - where there is one, the Linux workflow's Xvfb with openbox and picom - a stand-in
+viewer, a plain Tk window in a process of its own, read as the viewer is: listed with its title, class, process and
+program, its places, its own pixels under another window, its states, the foreground given, told and noted, raised
+for a look and put back, shown again from minimised, moved, and gone. Nothing is sent to the X server but the
+windows' and the foreground's requests of the tests' own windows and of the stand-in's (as TASlation asks them of the
+viewer's), and in one test - only where the workflow names its own Xvfb for it (`sends_keys`) - a move of the pointer
+by one pixel and back: no key, no click."""
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import dataclasses
 import json
 import os
 import select
@@ -21,7 +27,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from conftest import x11_reachable
+from conftest import may_send_keys, sends_keys, x11_reachable
 
 from taslation.capture import CaptureError
 from taslation.capture.x11 import desktop, stream, xlib
@@ -140,6 +146,11 @@ def test_without_an_x_server_the_desktop_answers_as_windows_does_off_windows(mon
     assert desktop.screen_dpi() is None
     assert desktop.fronted(5).pid == 0 and desktop.match_windows("") == []
     assert desktop.WindowEvents.start() is None and not desktop.sized_at(1, (0, 0), 4)  # (polled, no sizing told)
+    notes = desktop.ForegroundNotes.start()  # (None off X11; on X11 without a server: no notes come, `now` alone)
+    assert notes is None or (not notes.hooked and notes.take() == [] and notes.now().hwnd == 0)
+    assert desktop.last_input() == 0 and desktop.raise_window(1) is None and not desktop.unminimise_window(1, 2)
+    assert not desktop.move_window(1, (0, 0, 9, 9))
+    desktop.lower_window(desktop.Raised(1, 2))  # (none raised: nothing)
     frame = stream.Frame(np.zeros((2, 2, 4), np.uint8), 1)
     assert desktop.captured_frame(1) is None and desktop.frame_image(1, frame) is None
     assert not desktop.fresh_frame(1, 0)
@@ -214,7 +225,9 @@ def test_the_x_server_s_events_become_windows_notes():
     c = _EventsServer()
     events = desktop.WindowEvents(c)
     woken: list[int] = []
+    fronts: list[int] = []
     events.on_moved = lambda: woken.append(1)
+    events.on_front = fronts.append  # (`ForegroundNotes`' own: the window that came to the front)
     N, P, C = desktop.XNote, xlib.PROPERTY_NOTIFY, xlib.CONFIGURE_NOTIFY
     assert events.watch(10) and events.viewer == 10 and (events._client, events._frame) == (10, 20)
     assert c.selected == {10: xlib.STRUCTURE_NOTIFY | xlib.PROPERTY_CHANGE, 20: xlib.STRUCTURE_NOTIFY}
@@ -230,6 +243,12 @@ def test_the_x_server_s_events_become_windows_notes():
     handle(N(C, 20, 0, (100, 80, 300, 222, 1)))  # (the frame raised: its place as it was)
     handle(N(C, 10, 0, (101 + 0, 81 + 22, 300, 200, 0), True))  # (the window manager's synthetic one: as it was)
     assert events.take() == [("front", 30), ("renamed", 10)] and events.front == 30 and not woken
+    assert fronts == [30]
+    events.on_front = lambda hwnd: 1 / 0  # (never in the way of the notes)
+    c.props[(1, "_NET_ACTIVE_WINDOW")] = [10]
+    handle(N(P, 1, c.atom("_NET_ACTIVE_WINDOW")))
+    assert events.take() == [("front", 10)] and events.front == 10
+    events.on_front = None
     handle(N(C, 20, 0, (140, 80, 300, 222, 1)), N(C, 20, 0, (160, 90, 300, 222, 1)))  # (dragged)
     handle(N(C, 10, 0, (161, 113, 300, 200, 0), True))  # (... and told so by the window manager)
     handle(N(C, 30, 0, (0, 0, 9, 9, 0)), N(xlib.UNMAP_NOTIFY, 30))  # (another window: nothing)
@@ -284,6 +303,193 @@ def test_a_press_sizes_a_window_on_the_edge_of_its_frame_not_on_its_own_area():
     drawn = ((90, 70, 512, 314), (100, 80, 502, 304), (100, 80, 502, 304))  # (a program's own frame and its shadow)
     assert desktop.frame_edge((95, 200), *drawn, 4) and desktop.frame_edge((300, 310), *drawn, 4)  # (the shadow)
     assert not desktop.frame_edge((101, 200), *drawn, 4)  # (on the program's own area: its own press)
+
+
+def test_the_time_of_the_last_input_from_the_server_s_idle_time(monkeypatch):
+    """`last_input` as the X server's idle time gives it: a time of this process's clock that stays the same while no
+    input comes (the readings differ by their round trips alone), a later one after an input; 0 where none is told."""
+    clock = [100.0]
+    idle: list = [4000]
+    server = SimpleNamespace(use=contextlib.nullcontext, idle_ms=lambda: idle[0])
+    monkeypatch.setattr(desktop, "_reachable", lambda: server)
+    monkeypatch.setattr(desktop, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(desktop, "_last_input", [0])
+    assert desktop.last_input() == 96000
+    clock[0], idle[0] = 100.5, 4510  # (no input: the reading 10 ms off by its round trip)
+    assert desktop.last_input() == 96000
+    clock[0], idle[0] = 101.0, 4990
+    assert desktop.last_input() == 96000
+    clock[0], idle[0] = 102.0, 30  # (an input 30 ms ago)
+    assert desktop.last_input() == 101970
+    idle[0] = None  # (no SYNC on the server, or no IDLETIME)
+    assert desktop.last_input() == 0
+    monkeypatch.setattr(desktop, "_reachable", lambda: None)
+    assert desktop.last_input() == 0
+
+
+def test_the_foreground_s_notes_as_the_window_events_bring_them(monkeypatch):
+    """`ForegroundNotes` on X11: each window the window events say came to the front noted as `fronted` gives it
+    (no window in front noted not), at most MAX_NOTES of them, handed over once; closed, its events close."""
+    taken: list = []
+    closed: list = []
+    events = SimpleNamespace(active=True, take=lambda: taken.append(1) or [], close=lambda: closed.append(1))
+    monkeypatch.setattr(desktop, "fronted", lambda hwnd, me=None: desktop.Fronted(1.0, hwnd, 7, hwnd, hwnd, ""))
+    notes = desktop.ForegroundNotes(events)
+    assert notes.hooked
+    for hwnd in (5, 0, 6):
+        notes._note(hwnd)
+    assert [n.hwnd for n in notes.take()] == [5, 6] and taken == [1] and notes.take() == []
+    for hwnd in range(1, desktop.MAX_NOTES + 6):
+        notes._note(hwnd)
+    kept = notes.take()
+    assert len(kept) == desktop.MAX_NOTES and kept[-1].hwnd == desktop.MAX_NOTES + 5
+    notes.close()
+    assert closed == [1] and not notes.hooked and notes.take() == []
+    notes.close()
+    assert closed == [1]
+    assert not desktop.ForegroundNotes().hooked  # (no events: `now` is all it gives)
+
+
+class _Manager:
+    """(on every system) The X server and its window manager as the viewer's window raised, put back, shown again and
+    moved asks them: the program's windows 10 (the viewer, in the frame 11, its frame extents 1, 1, 22, 1), 30
+    (another program's, over it, drawing its own frame and its shadow) and 50 (TASlation's, on top and in front) in
+    that order, bottom to top; with *ewmh* the window manager takes EWMH's requests, without it the X server's own
+    are made. What is asked is kept (`asked`); a window mapped is shown, and - with *activates* - put in front."""
+
+    root = 1
+
+    def __init__(self, ewmh: bool = True, activates: bool = False) -> None:
+        self.dpy = 1
+        self.atoms: dict[str, int] = {}
+        self.props = {(1, "_NET_CLIENT_LIST_STACKING"): [10, 30, 50], (1, "_NET_ACTIVE_WINDOW"): [50],
+                      (10, "_NET_FRAME_EXTENTS"): [1, 1, 22, 1], (30, "_GTK_FRAME_EXTENTS"): [10, 10, 8, 12]}
+        if ewmh:
+            self.props[(1, "_NET_SUPPORTED")] = [self.atom(name) for name in (
+                "_NET_ACTIVE_WINDOW", "_NET_RESTACK_WINDOW", "_NET_MOVERESIZE_WINDOW")]
+        self.activates = activates
+        self.minimised: set[int] = set()
+        self.pids = {10: 7, 30: 8, 50: os.getpid()}
+        self.asked: list[tuple] = []
+        self.x11 = SimpleNamespace(
+            XRaiseWindow=lambda dpy, w: self.asked.append(("XRaiseWindow", w)),
+            XMapWindow=self._map,
+            XMoveResizeWindow=lambda dpy, w, x, y, width, height: self.asked.append(
+                ("XMoveResizeWindow", w, x, y, width, height)))
+
+    def use(self):
+        return contextlib.nullcontext(self)
+
+    def atom(self, name: str) -> int:
+        return self.atoms.setdefault(name, 400 + len(self.atoms))
+
+    def cardinals(self, window, name):
+        return self.props.get((window, name))
+
+    def errors(self) -> list:
+        return []
+
+    def send_to_root(self, window, message, data) -> bool:
+        self.asked.append((message, window, tuple(data)))
+        return True
+
+    def restack(self, windows) -> bool:
+        self.asked.append(("XRestackWindows", *windows))
+        return True
+
+    def _map(self, dpy, window) -> None:
+        self.asked.append(("XMapWindow", window))
+        self.minimised.discard(window)
+        if self.activates:
+            self.props[(1, "_NET_ACTIVE_WINDOW")] = [window]
+
+
+@pytest.fixture
+def manager(monkeypatch):
+    """`_Manager`s as the desktop's server (the windows' tree, states and processes as it has them)."""
+    made: list[_Manager] = []
+
+    def make(**kw) -> _Manager:
+        server = _Manager(**kw)
+        made.append(server)
+        return server
+
+    monkeypatch.setattr(desktop, "_reachable", lambda: made[-1])
+    monkeypatch.setattr(desktop, "_client", lambda c, w: {11: 10}.get(w, w) if w in (10, 11, 30, 50) else 0)
+    monkeypatch.setattr(desktop, "_top", lambda c, w: {10: 11}.get(w, w))
+    monkeypatch.setattr(desktop, "_viewable", lambda c, w: w not in c.minimised)
+    monkeypatch.setattr(desktop, "_minimised", lambda c, w: w in c.minimised)
+    monkeypatch.setattr(desktop, "_pid", lambda c, w: c.pids.get(w, 0))
+    monkeypatch.setattr(desktop, "_owner_root", lambda c, w: w)
+    monkeypatch.setattr(desktop, "_raised", {})
+    return make
+
+
+def test_the_viewer_raised_and_put_back_as_the_window_manager_is_asked(manager):
+    """`raise_window` asks for the window on top of the topmost one shown (EWMH's restack request, a pager's, with
+    that window as its sibling), noting the window that was above it; `lower_window` asks for it under that one again.
+    One already raised, minimised or gone is not raised; one on top already is raised with nothing asked."""
+    c = manager()
+    raised = desktop.raise_window(11)  # (the frame given: its program's window raised)
+    assert raised == desktop.Raised(10, 30)
+    assert c.asked == [("_NET_RESTACK_WINDOW", 10, (desktop.SOURCE_PAGER, 50, desktop.STACK_ABOVE, 0, 0))]
+    assert desktop.raise_window(10) is None and len(c.asked) == 1  # (raised already)
+    desktop.lower_window(raised)
+    assert c.asked[1:] == [("_NET_RESTACK_WINDOW", 10, (desktop.SOURCE_PAGER, 30, desktop.STACK_BELOW, 0, 0))]
+    desktop.lower_window(raised)  # (put back already: nothing)
+    assert len(c.asked) == 2
+    on_top = desktop.raise_window(50)
+    assert on_top == desktop.Raised(50, 0) and len(c.asked) == 2  # (on top already: nothing asked)
+    desktop.lower_window(on_top)  # (nothing was above it: it stays, as Windows' leaves it)
+    assert len(c.asked) == 2
+    raised = desktop.raise_window(10)  # (`ui.trouble.front`: raised, and left on top)
+    desktop.lower_window(dataclasses.replace(raised, above=0))
+    assert len(c.asked) == 3 and desktop.raise_window(10) is not None
+    c.minimised.add(30)
+    assert desktop.raise_window(30) is None and desktop.raise_window(99) is None and desktop.raise_window(0) is None
+
+    desktop._raised.clear()  # (another server's windows)
+    c = manager(ewmh=False)  # (no window manager that takes EWMH's requests: the X server's own)
+    raised = desktop.raise_window(10)
+    desktop.lower_window(raised)
+    assert c.asked == [("XRaiseWindow", 10), ("XRestackWindows", 30, 11)]
+
+
+def test_the_minimised_viewer_shown_again_under_taslation_and_the_foreground_kept(manager):
+    """`unminimise_window`: the window mapped (ICCCM's way out of the Iconic state), put directly under TASlation's
+    window, and - TASlation's window being in front - that window asked for again (a window manager may have given
+    the foreground to the one it showed). Nothing for a window not minimised or gone."""
+    c = manager(activates=True)
+    c.minimised.add(10)
+    assert desktop.unminimise_window(11, 50)
+    assert c.asked == [("XMapWindow", 10),
+                       ("_NET_RESTACK_WINDOW", 10, (desktop.SOURCE_PAGER, 50, desktop.STACK_BELOW, 0, 0)),
+                       ("_NET_ACTIVE_WINDOW", 50, (desktop.SOURCE_PAGER, 0, 10, 0, 0))]
+    assert not desktop.unminimise_window(10, 50) and len(c.asked) == 3  # (not minimised now)
+    assert not desktop.unminimise_window(99, 50) and not desktop.unminimise_window(0, 50)
+
+    c = manager()  # (another program's window in front: the foreground is not TASlation's to keep)
+    c.props[(1, "_NET_ACTIVE_WINDOW")] = [30]
+    c.minimised.add(10)
+    assert desktop.unminimise_window(10, None)
+    assert c.asked == [("XMapWindow", 10)]  # (and nothing to go under)
+
+
+def test_the_viewer_moved_as_the_window_manager_is_asked(manager):
+    """`move_window` puts the window's frame on the rectangle `window_rect` gives: the frame's corner and the
+    program's window's size without the frame (EWMH's move and resize, a pager's, by the frame's corner), or the
+    window's own place inside the frame where the X server's own request is made; a drawn shadow is laid around."""
+    c = manager()
+    flags = desktop.NORTH_WEST_GRAVITY | desktop.MOVE_RESIZE_ALL | desktop.SOURCE_PAGER << 12
+    assert desktop.move_window(10, (100, 50, 500, 350))
+    assert desktop.move_window(30, (100, 50, 500, 350))  # (its own frame: the shadow laid around it)
+    assert c.asked == [("_NET_MOVERESIZE_WINDOW", 10, (flags, 100, 50, 398, 277)),
+                       ("_NET_MOVERESIZE_WINDOW", 30, (flags, 90, 42, 420, 320))]
+    assert not desktop.move_window(10, (100, 50, 100, 350)) and not desktop.move_window(99, (0, 0, 9, 9))
+    assert not desktop.move_window(10, (100, 50, 101, 70))  # (no room for the window inside its frame)
+    c = manager(ewmh=False)
+    assert desktop.move_window(10, (100, 50, 500, 350))
+    assert c.asked == [("XMoveResizeWindow", 10, 101, 72, 398, 277)]
 
 
 # ------------------------------------------------------------------ on an X server: a stand-in viewer
@@ -619,6 +825,155 @@ def test_where_a_press_would_size_the_stand_in(standin):
     assert not desktop.sized_at(w.hwnd, (f["x"] + f["width"] // 2, f["y"] + f["height"] // 2), 4)
     assert not desktop.sized_at(w.hwnd, (outer[2] + 40, outer[3] + 40), 4)
     assert not desktop.sized_at(0, (outer[0], outer[1]), 4) and not desktop.sized_at(w.hwnd, None, 4)
+
+
+def _own_window(root: tk.Tk, title: str, geometry: str) -> tuple[tk.Toplevel, int]:
+    """A window of the test's own (a Tk Toplevel of *root*, which takes it with it at the test's end) shown with
+    *title* at *geometry*, and its program's window as the list names it."""
+    own = tk.Toplevel(root)
+    own.title(title)
+    own.geometry(geometry)
+    own.update()
+    found: list = []
+    assert _until(lambda: found.extend(x for x in desktop.list_windows(True) if x.title == title) or found)
+    return own, found[0].hwnd
+
+
+def _cover(f: dict) -> str:
+    """The geometry of a window over all of the stand-in's own area (*f*: its facts)."""
+    return f"{f['width'] + 120}x{f['height'] + 160}+{f['x'] - 60}+{f['y'] - 60}"
+
+
+@needs_x
+def test_the_foreground_noted_as_the_x_server_tells_it(hidden_root, standin):
+    """`ForegroundNotes` on the job's Xvfb: the window in front given to a window of the test's and back to the
+    stand-in, each change noted as `fronted` gives it (the class of the test's own window kept, nothing of the
+    stand-in's but its process and windows); closed, no note comes."""
+    from taslation import capture
+
+    w = standin.window
+    notes = desktop.ForegroundNotes.start()
+    assert notes is not None and notes.hooked and capture.ForegroundNotes is desktop.ForegroundNotes
+    seen: list = []
+
+    def noted(hwnd: int) -> bool:
+        return _until(lambda: seen.extend(notes.take()) or any(n.hwnd == hwnd for n in seen))
+
+    try:
+        _, mine = _own_window(hidden_root, "Own notes window", "200x120+900+600")
+        desktop.give_foreground(mine)
+        assert noted(mine)
+        note = next(n for n in seen if n.hwnd == mine)
+        assert (note.pid, note.root) == (os.getpid(), mine) and note.own_class
+        desktop.give_foreground(w.hwnd)
+        assert noted(w.hwnd)
+        note = next(n for n in seen if n.hwnd == w.hwnd)
+        assert (note.pid, note.root, note.owner, note.own_class) == (standin.pid, w.hwnd, w.hwnd, "")
+        assert notes.now().hwnd == w.hwnd and not any(n.hwnd == 0 for n in seen)
+    finally:
+        notes.close()
+    assert not notes.hooked
+    notes.take()  # (what came before it closed)
+    desktop.give_foreground(mine)
+    assert _until(lambda: desktop.foreground_window() == mine)
+    time.sleep(0.2)
+    assert notes.take() == []  # (closed: none comes)
+
+
+@needs_x
+def test_the_time_of_the_last_input_as_the_x_server_tells_it():
+    """The X server's idle time read as the time of the last input: with no input on the job's Xvfb, the same time
+    at every reading (the readings' own round trips are no input)."""
+    from taslation import capture
+
+    first = desktop.last_input()
+    assert first > 0 and capture.last_input is desktop.last_input
+    time.sleep(0.2)
+    assert desktop.last_input() == first
+
+
+def nudge_pointer() -> None:
+    """The pointer moved by one pixel and back by XTest, on the X server of $DISPLAY - only ever called by a test
+    marked `sends_keys`: the workflow's own Xvfb."""
+    assert may_send_keys()
+    xtst = ctypes.CDLL("libXtst.so.6")
+    xtst.XTestFakeRelativeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+    c = xlib.Connection()
+    try:
+        with c.lock:
+            for dx in (1, -1):
+                xtst.XTestFakeRelativeMotionEvent(c.dpy, dx, 0, 0)
+            c.x11.XSync(c.dpy, 0)
+    finally:
+        c.close()
+
+
+@sends_keys
+@needs_x
+def test_a_move_of_the_pointer_is_an_input():
+    """The pointer moved (XTest, on the job's own Xvfb: `sends_keys`): a later time of the last input."""
+    before = desktop.last_input()
+    time.sleep(0.2)
+    nudge_pointer()
+    assert _until(lambda: desktop.last_input() > before + 150)
+
+
+@needs_x
+def test_the_stand_in_raised_for_a_look_and_put_back(hidden_root, standin):
+    """Under a window of the test's that covers it and has the foreground, the stand-in raised for a look
+    (`raise_window`: on top, the foreground left where it is) and put back under that window (`lower_window`) - by
+    the window manager's requests (openbox's), no key, no click."""
+    from taslation import capture
+
+    w, canvas = standin.window, standin.facts["canvas"]
+    _, mine = _own_window(hidden_root, "Own cover window", _cover(standin.facts))
+    desktop.give_foreground(mine)
+    assert _until(lambda: desktop.foreground_window() == mine and desktop.fully_covered(canvas))
+    raised = desktop.raise_window(w.hwnd)
+    assert raised is not None and (raised.hwnd, raised.above) == (w.hwnd, mine), raised
+    assert desktop.raise_window(w.hwnd) is None  # (raised already)
+    assert _until(lambda: not desktop.behind_others(canvas))
+    assert desktop.foreground_window() == mine  # (the foreground left where it was)
+    desktop.lower_window(raised)
+    assert _until(lambda: desktop.fully_covered(canvas)) and desktop.foreground_window() == mine
+    assert capture.raise_window is desktop.raise_window and capture.lower_window is desktop.lower_window
+
+
+@needs_x
+def test_the_minimised_stand_in_shown_again_under_a_window_of_the_test_s(hidden_root, standin):
+    """The stand-in minimised and shown again (`unminimise_window`, as a viewer chosen minimised is) under a window
+    of the test's that has the foreground and keeps it: the window manager (openbox) gives the foreground to the
+    window it shows, and is asked for the test's window again."""
+    from taslation import capture
+
+    w, canvas = standin.window, standin.facts["canvas"]
+    _, mine = _own_window(hidden_root, "Own window over it", _cover(standin.facts))
+    desktop.give_foreground(mine)
+    assert _until(lambda: desktop.foreground_window() == mine)
+    standin.send("iconify")
+    assert _until(lambda: desktop.window_minimised(w.hwnd))
+    assert desktop.unminimise_window(w.hwnd, mine)
+    assert _until(lambda: desktop.window_shown(w.hwnd))
+    assert _until(lambda: desktop.foreground_window() == mine and desktop.fully_covered(canvas)), (
+        desktop.foreground_window(), mine, desktop.windows_over(canvas))
+    assert not desktop.unminimise_window(w.hwnd, mine)  # (not minimised: nothing)
+    assert capture.unminimise_window is desktop.unminimise_window
+
+
+@needs_x
+def test_the_stand_in_moved_and_resized_where_its_frame_is_asked_to_be(standin):
+    """`move_window` with the rectangle `window_rect` gives: the stand-in's frame there, its size with it - asked of
+    the window manager (openbox), as a pager asks - and back where it was."""
+    from taslation import capture
+
+    w = standin.window
+    before = desktop.window_rect(w.hwnd)
+    there = (before[0] - 40, before[1] - 30, before[2] + 20, before[3] + 10)
+    assert desktop.move_window(w.hwnd, there)
+    assert _until(lambda: desktop.window_rect(w.hwnd) == there), (desktop.window_rect(w.hwnd), there)
+    assert desktop.move_window(w.hwnd, before)
+    assert _until(lambda: desktop.window_rect(w.hwnd) == before), (desktop.window_rect(w.hwnd), before)
+    assert desktop.window_shown(w.hwnd) and capture.move_window is desktop.move_window
 
 
 @needs_x

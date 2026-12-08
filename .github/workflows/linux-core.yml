@@ -86,9 +86,10 @@ jobs:
           # Xvfb: an X server of the job's own that no person sees; xauth and the X tools for the log; openbox: an
           # EWMH window manager (_NET_ACTIVE_WINDOW, _NET_CLIENT_LIST_STACKING, the work area); picom: a compositing
           # manager (without one an ARGB window's clear pixels show black); the X libraries the window's part loads
-          # (taslation/capture/x11/xlib.py: Composite, Damage, RandR, X-Resource, Shape - the layer's input region),
-          # which a desktop has and a runner may not; libXtst for the one test that presses a key, on this Xvfb alone
-          # (tests/test_x11_app.py, `sends_keys`: TASLATION_TEST_KEYS_DISPLAY in the suite's step below)
+          # (taslation/capture/x11/xlib.py: Composite, Damage, RandR, X-Resource, Shape - the layer's input region -,
+          # SYNC - the idle time), which a desktop has and a runner may not; libXtst for the two tests that send input,
+          # on this Xvfb alone (tests/test_x11_app.py presses a key, tests/test_x11_desktop.py moves the pointer by a
+          # pixel and back; conftest's `sends_keys`: TASLATION_TEST_KEYS_DISPLAY in the suite's step below)
           sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils x11-xserver-utils openbox picom \
             libx11-6 libxcomposite1 libxdamage1 libxrandr2 libxres1 libxext6 libxtst6
 
