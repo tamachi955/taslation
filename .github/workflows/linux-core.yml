@@ -12,7 +12,8 @@
 # gpu-checks.yml as well: the same push is checked on Windows.)
 #
 # It keeps nothing between runs: the models come from main's cache where one fits (a cache made on Windows does not
-# open here, so they are downloaded), pip's downloads are not kept. No secret is used. The saved files are sealed with
+# open here, so they are downloaded), pip's downloads are not kept, and the translation program's Linux build (the
+# pin's, about 24 MB) is downloaded by the headless leg at each run. No secret is used. The saved files are sealed with
 # the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on disk); one
 # step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own.
 name: Linux core
@@ -176,6 +177,26 @@ jobs:
             tests 2>&1 | tee pytest-linux-${{ matrix.display }}.txt
           exit "${PIPESTATUS[0]}"
 
+      # The translation program for Linux as setup_models.py installs it (`install_engine`): the build engine-pin.json
+      # names under systems for this machine (linux-x64, about 24 MB, downloaded at each run - nothing kept - and
+      # checked against its pinned size and SHA-256 before anything is unpacked), its one folder left out, the
+      # programs TASlation never runs deleted, into an app folder of its own (the suite never finds it); then
+      # started as TASlation starts it, in the environment llama_server.child_env makes: --version, every library
+      # found, the links of its libraries kept (tests/test_engine_install.py, TASLATION_TEST_ENGINE_DIR). No model is
+      # downloaded and nothing is served. What the build takes on disk is printed (the pin's disk_bytes for it).
+      - name: The translation program from the pin
+        id: engine
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
+        run: |
+          app="$RUNNER_TEMP/taslation-app"
+          mkdir -p "$app"
+          cp engine-pin.json "$app/"
+          $PY setup_models.py --engine cpu --app-dir "$app"
+          echo "On disk: $(du -sb "$app/engine" | cut -f1) bytes"
+          ls -l "$app/engine"
+          TASLATION_TEST_ENGINE_DIR="$app/engine" $PY -m pytest -q -p no:cacheprovider -rA -s \
+            tests/test_engine_install.py -k engine_installed_from_the_pin
+
       - name: The saved files' key in a real Secret Service (a GNOME Keyring of the run's own)
         id: secret
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
@@ -190,6 +211,7 @@ jobs:
         if: always()
         env:
           SECRET_OUTCOME: ${{ steps.secret.outcome }}
+          ENGINE_OUTCOME: ${{ steps.engine.outcome }}
           TITLE: >-
             ${{ matrix.display == 'x11' && 'Linux with an X server (Xvfb, openbox, picom)' || 'Linux, no display' }}
         run: |
@@ -232,6 +254,8 @@ jobs:
                       lines += [f"First failures in full - {kind}: `{name}`", "", "```", text.strip()[-12000:], "```", ""]
           secret = os.environ.get("SECRET_OUTCOME") or "not run"
           lines.append(f"A real Secret Service (GNOME Keyring): {secret}")
+          engine = os.environ.get("ENGINE_OUTCOME") or "not run"
+          lines.append(f"The pinned translation program installed and started (--version): {engine}")
           text = "\n".join(lines)
           print(text)
           summary = os.environ.get("GITHUB_STEP_SUMMARY")

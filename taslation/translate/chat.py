@@ -205,7 +205,8 @@ def failed_message(error: llama_server.EngineFailed, model: str, auto_model: Any
                    target_language: str = "") -> Message:
     """What a request says when the engine could not serve its model (*error*): the model's file not installed
     (``translator.model_missing`` for a model the target language chose, *auto_model*, else ``ollama.model_missing``),
-    no engine installed (``health.ollama_not_installed``), or one that did not start or answer
+    no engine installed (``health.ollama_not_installed``), one that could not start for a library of the system's
+    missing (``health.engine_library_missing`` {library}: Linux and the BSDs), or one that did not start or answer
     (``health.ollama_no_answer``)."""
     if error.code == llama_server.CODE_NO_MODEL:
         if auto_model is not None:
@@ -215,6 +216,8 @@ def failed_message(error: llama_server.EngineFailed, model: str, auto_model: Any
         return Message("ollama.model_missing", model=str(model))
     if error.code == llama_server.CODE_NO_ENGINE:
         return Message("health.ollama_not_installed")
+    if error.code == llama_server.CODE_NO_LIBRARY:
+        return Message("health.engine_library_missing", library=str(error.detail))
     return Message("health.ollama_no_answer")
 
 

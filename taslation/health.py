@@ -14,7 +14,8 @@ short timeout (`CONNECT_TIMEOUT`) instead; a server on this computer accepts at 
 * ``health.ollama_not_installed``: the translation engine (``llama-server.exe``, `llama_server.find_engine`: under the
   program folder's ``engine``, or ``engine_path``) is not installed (install.cmd puts it there);
 * ``health.ollama_no_answer``: the engine did not start at its last try in this process (`llama_server.Engine.failure`:
-  it ended, or did not answer within its wait), until a start goes through;
+  it ended, or did not answer within its wait), until a start goes through; ``health.engine_library_missing``
+  {library} in its place when it ended at once for a library of the system's that is not there (Linux, the BSDs);
 * the translation model, as `taslation.translate.models.choose` makes of the setting ``translator_model`` and the
   models whose files are installed (`models.installed_ids`): ``translator.model_missing`` {model, name, language} - the
   model the language needs, or the one the setting names, is not installed and nothing can stand in for it -;
@@ -150,7 +151,8 @@ def check_engine(settings: Any) -> list[Message]:
     """What stands in the way of the translation engine: ``health.ollama_not_installed`` when its program is not where
     it is looked for (`llama_server.find_engine`), ``health.ollama_no_answer`` when it did not start at its last try in
     this process (its engine's ``failure``: it ended, or did not answer; a model's file missing is the model's line,
-    `check_translation_model`); empty when all is well. Nothing is started, nothing asked."""
+    `check_translation_model`) - ``health.engine_library_missing`` when a library of the system's kept it from
+    starting -; empty when all is well. Nothing is started, nothing asked."""
     from . import llama_server
     from .config import REPO_DIR
     from .translate.models import known_engine
@@ -159,6 +161,8 @@ def check_engine(settings: Any) -> list[Message]:
         return [Message("health.ollama_not_installed")]
     engine = known_engine(settings)
     failure = getattr(engine, "failure", None) if engine is not None else None
+    if failure is not None and failure.code == llama_server.CODE_NO_LIBRARY:
+        return [Message("health.engine_library_missing", library=str(failure.detail))]
     if failure is not None and failure.code not in (llama_server.CODE_NO_MODEL, llama_server.CODE_NO_ENGINE):
         return [Message("health.ollama_no_answer")]
     return []

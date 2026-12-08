@@ -54,6 +54,7 @@ TEMPLATES: dict[str, str] = {
     "layout.classical": "그림 위의 글자는 기본 방식으로 찾고 있습니다. install.cmd를 두 번 클릭하면 더 많이 찾습니다.",
     "health.ollama_not_installed": "번역 프로그램이 설치되어 있지 않습니다. TASlation 폴더의 install.cmd를 두 번 클릭하세요.",
     "health.ollama_no_answer": "번역 프로그램이 시작되지 않았습니다. PC를 다시 시작한 다음 TASlation을 다시 여세요. 이미 번역한 페이지는 읽을 수 있습니다.",
+    "health.engine_library_missing": "번역 프로그램을 시작할 수 없습니다. 시스템 라이브러리 {library}이(가) 없습니다. 시스템의 패키지 관리자로 설치한 다음 TASlation을 다시 여세요. 이미 번역한 페이지는 읽을 수 있습니다.",
     "health.ocr_missing": "일본어를 읽는 부분이 없습니다. TASlation 폴더의 install.cmd를 두 번 클릭하세요. 이미 번역한 페이지는 계속 표시됩니다.",
     "pipeline.no_text": "이 페이지에는 글자가 없습니다.",
     "rename.unreadable": "{path}을(를) 읽을 수 없습니다. {folder} 밖으로 옮긴 다음 다시 시도하세요.",

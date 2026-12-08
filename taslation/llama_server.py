@@ -87,6 +87,11 @@ build, which an update of the driver mends - is `driver_fault`: the window then 
 (`ui.dialogs.gpu_driver`) and doctor its advice; any other reason (out of memory, the program ended without a CUDA
 error line, the backend not there at all) is said as before.
 
+A library of the system's missing (Linux and the BSDs: `missing_library`, the dynamic loader's line in the log, the
+program ended before it ran): the start fails with `CODE_NO_LIBRARY` and the library's file name, which the window and
+the commands say in one sentence (``health.engine_library_missing``: install it with the system's package manager)
+in place of the bare "did not start"; nothing of the GPU is judged from it.
+
 What the System page says of the program (`devices.engine_facts`), read from the files alone, nothing run: the
 release the installer wrote into the engine folder (`installed_release`, setup_models.py's ``engine-installed.json``),
 the one this version of TASlation names (`pinned_release`, ``engine-pin.json`` in the app's folder), and the CUDA
@@ -295,6 +300,14 @@ VULKAN_LOG: dict[str, tuple[str, ...]] = {
               "ErrorInitializationFailed", "InitializationFailedError", "ggml_vulkan: Device memory allocation"),
     "driver": ("ErrorIncompatibleDriver", "IncompatibleDriverError", "VK_ERROR_INCOMPATIBLE_DRIVER"),
 }
+# What the dynamic loader of Linux and the BSDs (glibc's ld.so) prints, and the program ends with (exit code 127),
+# when a shared library the program needs is not on the system: "llama-server: error while loading shared
+# libraries: libgomp.so.1: cannot open shared object file: No such file or directory" - on its standard error, so in
+# the server's log (`missing_library`). The pinned Linux build needs from the system, as its files list them
+# (2026-12-08): libgomp.so.1 (GNU OpenMP), libssl.so.3 and libcrypto.so.3 (OpenSSL 3), libstdc++.so.6, libgcc_s.so.1,
+# libm and libc; its own libraries lie beside it.
+LIBRARY_MISSING = re.compile(r"error while loading shared libraries: ([A-Za-z0-9._+-]{1,80}): cannot open shared "
+                             r"object file")
 STAMP_FILE = "engine-installed.json"  # in the engine folder: the release and variant installed (setup_models.py)
 PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of TASlation installs (setup_models.py)
 # the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
@@ -335,6 +348,7 @@ CODE_NO_ENGINE = "engine_missing"  # no llama-server.exe where the engine was lo
 CODE_NO_MODEL = "model_missing"  # the launch's model file is not there
 CODE_NOT_STARTED = "not_started"  # Windows would not start the program
 CODE_EXITED = "exited"  # it ended before it answered (its exit code in `detail`)
+CODE_NO_LIBRARY = "library_missing"  # ... at once, a library of the system's missing (its file's name in `detail`)
 CODE_NO_ANSWER = "no_answer"  # it did not answer within LOAD_WAIT_S (it was stopped)
 
 # what came of an engine letting go of its server (`Engine.stop`, `finish_all`): printed by the commands and doctor,
@@ -348,7 +362,7 @@ KEPT = ("The translation program TASlation started did not stop within {seconds:
 
 class EngineFailed(RuntimeError):
     """The engine could not serve a launch: *code* is one of the ``CODE_*`` above, *detail* a number or a name (an
-    exit code, an exception's class), never a path or a text of the server's."""
+    exit code, an exception's class, a library's file name), never a path or a text of the server's."""
 
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"the translation engine could not serve ({code}{': ' + detail if detail else ''})")
@@ -1311,6 +1325,22 @@ def gpu_missing_reason(log: Path | None) -> str:
     return GPU_MISSING_TEXT
 
 
+def missing_library(log: Path | None) -> str:
+    """The file name of the system's library the server's log *log* says the dynamic loader did not find
+    (`LIBRARY_MISSING`: the program ended before it ran, on Linux or a BSD), as the loader names it
+    ("libgomp.so.1"); "" without such a line, or without a log. The beginning of the log alone is read
+    (`LOG_SCAN_BYTES`): the loader's line is the first and only one."""
+    if log is None:
+        return ""
+    try:
+        with open(log, "rb") as f:
+            head = f.read(LOG_SCAN_BYTES)
+    except OSError:
+        return ""
+    found = LIBRARY_MISSING.search(head.decode("utf-8", "replace"))
+    return found.group(1) if found else ""
+
+
 def vulkan_error_in(log: Path | None) -> str | None:
     """The first line of the server's log *log* that says a Vulkan failure (`VULKAN_LOG` "driver" or "error", not
     verified), stripped as `gpu_error_in` strips and cut to `GPU_ERROR_MOST`; None when there is none, or no log. Its
@@ -1655,8 +1685,8 @@ class Engine:
         """Why the start of *launch* that failed with *error* says the GPU engine does not work: its log's CUDA error
         line (`gpu_error_in`) or the Vulkan build's (`vulkan_error_in`, not verified), or that it ended during its start
         on the GPU; None for a launch on the processor, and for a failure that says nothing of the GPU (no program, no
-        model, no answer without an error line)."""
-        if not launch.gpu or error.code in (CODE_NO_ENGINE, CODE_NO_MODEL, CODE_NOT_STARTED):
+        model, a library of the system's missing, no answer without an error line)."""
+        if not launch.gpu or error.code in (CODE_NO_ENGINE, CODE_NO_MODEL, CODE_NOT_STARTED, CODE_NO_LIBRARY):
             return None
         line = gpu_error_in(self._last_log) or vulkan_error_in(self._last_log)
         if line:
@@ -1739,6 +1769,10 @@ class Engine:
             if joined:
                 raise _JoinedGone()
             self._status(STATUS_FAILED)
+            library = missing_library(self._last_log)  # (the loader's line: a library of the system's not there)
+            if library:
+                LOG.warning("the translation engine cannot start: the system's library %s is missing", library)
+                raise EngineFailed(CODE_NO_LIBRARY, library)
             raise EngineFailed(CODE_EXITED, "" if code is None else str(code))
         self._let_go(force=not joined)  # (one of another TASlation's is that one's to stop: it waits as long)
         self._status(STATUS_FAILED)

@@ -351,6 +351,9 @@ def test_a_model_not_installed_goes_to_install_cmd(settings):
 def test_an_engine_not_installed_or_that_does_not_start_ends_the_run(settings):
     for code, said in ((llama_server.CODE_NO_ENGINE, "health.ollama_not_installed"),
                        (llama_server.CODE_EXITED, "health.ollama_no_answer"),
-                       (llama_server.CODE_NO_ANSWER, "health.ollama_no_answer")):
+                       (llama_server.CODE_NO_ANSWER, "health.ollama_no_answer"),
+                       (llama_server.CODE_NO_LIBRARY, "health.engine_library_missing")):
         error = failed_message(EngineFailed(code), QWEN.id)
         assert error.code == said and fatal(error) and not worth_asking_again(error)
+    lacking = failed_message(EngineFailed(llama_server.CODE_NO_LIBRARY, "libssl.so.3"), QWEN.id)
+    assert dict(lacking.params) == {"library": "libssl.so.3"} and "libssl.so.3" in str(lacking)

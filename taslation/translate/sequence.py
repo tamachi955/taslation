@@ -34,7 +34,7 @@ from .continuation import facts_of
 # translation program that does not answer even after it was asked again and started again).
 FATAL_CODES = frozenset({"ollama.unreachable", "ollama.model_missing", "translator.model_missing", "plamo.cannot_write",
                          "ollama.not_loopback", "pipeline.no_translator", "ollama.not_answering",
-                         "health.ollama_not_installed", "health.ollama_no_answer"})
+                         "health.ollama_not_installed", "health.ollama_no_answer", "health.engine_library_missing"})
 
 
 def fatal(error: Any) -> bool:

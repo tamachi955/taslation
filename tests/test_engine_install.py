@@ -11,8 +11,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
+import sys
 import threading
 import urllib.error
 import zipfile
@@ -500,3 +503,49 @@ def test_check_says_when_a_gpu_build_lacks_its_backend_or_is_unknown(release, ca
     (release.engine / setup_models.ENGINE_STAMP).write_text(json.dumps({**stamp, "variant": "metal"}), "utf-8")
     setup_models.check_engine(release.app)
     assert "(metal); a build this version of TASlation does not know" in capsys.readouterr().out
+
+
+# ---- the real release, installed by the Linux workflow
+
+
+# the engine folder the Linux workflow's headless leg installed with ``setup_models.py --engine cpu --app-dir ...``
+# from the pin's ``systems`` entry - the real download, checked as the installer checks it (.github/workflows/
+# linux-core.yml); named nowhere else, so this test runs there alone
+INSTALLED_ENGINE = "TASLATION_TEST_ENGINE_DIR"
+
+
+@pytest.mark.skipif(not os.environ.get(INSTALLED_ENGINE),
+                    reason="no translation program installed for this test (the Linux workflow installs the pin's)")
+def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
+    """The pinned release as setup_models.py installed it: its stamp names the pin's tag, the server is the one
+    program left, each link of its libraries (libllama.so -> libllama.so.1 -> libllama.so.1.1.0, ...) still leads to
+    a file of the folder, every library the server and its own libraries need is found (``ldd``, in the environment
+    TASlation gives the server: `llama_server.child_env`), and ``llama-server --version``, started in that environment
+    from its folder, ends with 0. No model: nothing is loaded, nothing served."""
+    folder = Path(os.environ[INSTALLED_ENGINE]).resolve()
+    exe = llama_server.find_engine(folder.parent)
+    assert exe == folder / llama_server.EXE_NAME
+    pin = setup_models.pin_for_system(setup_models.read_engine_pin(ROOT / setup_models.ENGINE_PIN))
+    stamp = setup_models.engine_stamp(folder) or {}
+    assert stamp.get("tag") == pin["tag"] and stamp.get("variant") == "cpu"
+    assert stamp.get("files") == [item["file"] for item in pin["variants"]["cpu"]]
+    programs = sorted(p.name for p in folder.rglob("*") if p.is_file() and setup_models._a_program(p))
+    assert programs == [llama_server.EXE_NAME]  # (the release's other tools pruned)
+    links = [p for p in folder.rglob("*") if p.is_symlink()]
+    if sys.platform.startswith("linux"):
+        assert links, "no link among the release's libraries: the unpacking lost them"
+    for link in links:
+        target = link.resolve()
+        assert target.is_file() and target.is_relative_to(folder), f"{link.name} -> {os.readlink(link)}"
+    env = llama_server.child_env(exe, False)
+    if shutil.which("ldd"):
+        for path in [exe, *sorted(folder.glob("lib*.so"))]:
+            seen = subprocess.run(["ldd", str(path)], env=env, capture_output=True, text=True, timeout=60)
+            lacking = [line.strip() for line in seen.stdout.splitlines() if "not found" in line]
+            assert not lacking, f"{path.name}: {lacking}"
+    done = subprocess.run([str(exe), "--version"], env=env, cwd=exe.parent, capture_output=True, text=True,
+                          timeout=120)
+    said = (done.stdout + done.stderr).strip()
+    assert done.returncode == 0, said
+    assert not llama_server.LIBRARY_MISSING.search(said)
+    print(said)

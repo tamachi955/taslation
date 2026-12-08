@@ -101,6 +101,7 @@ PARAMS: dict[str, tuple[str, ...]] = {
     # health checks (health.check)
     "health.ollama_not_installed": (),
     "health.ollama_no_answer": (),
+    "health.engine_library_missing": ("library",),  # (a library file's name, "libgomp.so.1": Linux, the BSDs)
     "health.ocr_missing": ("path",),
     # a rename refused (RenameRefused.message)
     "rename.unreadable": ("path", "folder"),
@@ -183,6 +184,9 @@ TEMPLATES: dict[str, str] = {
                                     "TASlation folder."),
     "health.ollama_no_answer": ("The translation program did not start. Restart your PC, then open TASlation again. "
                                 "Pages already translated can still be read."),
+    "health.engine_library_missing": ("The translation program cannot start: the system library {library} is "
+                                      "missing. Install it with your system's package manager, then open TASlation "
+                                      "again. Pages already translated can still be read."),
     "health.ocr_missing": ("The part that reads Japanese is missing. Double-click install.cmd in the TASlation folder. "
                            "Pages already translated still show."),
     "rename.unreadable": "{path} cannot be read. Move it out of {folder}, then try again.",

@@ -680,21 +680,30 @@ def test_a_linux_build_is_installed_from_its_systems_entry(tmp_path, monkeypatch
     # (a release whose server lies deeper than in one folder is not put in place: with the one folder left out, its
     # server is still not at the top)
     assert setup_models.install_engine("cpu", app) == 1 and "hold no llama-server" in capsys.readouterr().out
-    # the release's layout (llama.cpp's release workflow): every file in one folder, llama-<tag>/
+    # the release's layout (llama.cpp's release workflow; the pinned ubuntu archive as listed on 2026-12-08): every file
+    # in one folder, llama-<tag>/; the server a small launcher whose work is in libllama-server-impl.so, which needs
+    # libllama.so.1 and the others, each library a chain of links (libllama.so -> libllama.so.1 -> libllama.so.1.1.0)
+    # that the unpacking and the pruning keep whole
     data = _tar(store / name, [("llama-b1/", None, 0o755, ""), ("llama-b1/llama-server", b"\x7fELF server", 0o755, ""),
+                               ("llama-b1/libllama-server-impl.so", b"\x7fELF impl", 0o755, ""),
                                ("llama-b1/llama-cli", b"\x7fELF cli", 0o755, ""),
-                               ("llama-b1/libggml.so.0", b"\x7fELF lib", 0o644, ""),
-                               ("llama-b1/libggml.so", None, 0o777, "libggml.so.0"),
+                               ("llama-b1/libllama.so.1.1.0", b"\x7fELF lib", 0o644, ""),
+                               ("llama-b1/libllama.so.1", None, 0o777, "libllama.so.1.1.0"),
+                               ("llama-b1/libllama.so", None, 0o777, "libllama.so.1"),
+                               ("llama-b1/libggml-cpu-haswell.so", b"\x7fELF cpu", 0o644, ""),
                                ("llama-b1/LICENSE", b"lic", 0o644, "")])
     pin["systems"]["linux-x64"]["variants"]["cpu"] = [_item(name, data)]
     (app / setup_models.ENGINE_PIN).write_text(json.dumps(pin), "utf-8")
     Answer.headers = {"Content-Length": str(len(data))}
     assert setup_models.install_engine("cpu", app) == 0
     engine = app / llama_server.ENGINE_FOLDER
-    assert sorted(p.name for p in engine.iterdir()) == ["LICENSE", "engine-installed.json", "libggml.so",
-                                                        "libggml.so.0", "llama-server"]
+    assert sorted(p.name for p in engine.iterdir()) == [
+        "LICENSE", "engine-installed.json", "libggml-cpu-haswell.so", "libllama-server-impl.so", "libllama.so",
+        "libllama.so.1", "libllama.so.1.1.0", "llama-server"]  # (llama-cli pruned, no library)
     assert os.access(engine / "llama-server", os.X_OK) and llama_server.find_engine(app) == engine / "llama-server"
-    assert os.readlink(engine / "libggml.so") == "libggml.so.0"
+    assert os.readlink(engine / "libllama.so") == "libllama.so.1"
+    assert os.readlink(engine / "libllama.so.1") == "libllama.so.1.1.0"
+    assert (engine / "libllama.so").read_bytes() == b"\x7fELF lib"
     assert json.loads((engine / "engine-installed.json").read_text("utf-8"))["files"] == [name]
 
 

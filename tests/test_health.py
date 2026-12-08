@@ -90,6 +90,10 @@ def test_the_engine_missing_and_an_engine_that_did_not_start(tmp_path, monkeypat
     (down,) = health.check(s)
     assert down.code == "health.ollama_no_answer"
     assert str(down).startswith("The translation program did not start.")
+    engine.failure = EngineFailed(llama_server.CODE_NO_LIBRARY, "libgomp.so.1")  # (Linux: the loader's line)
+    (lacking,) = health.check(s)
+    assert lacking.code == "health.engine_library_missing" and dict(lacking.params) == {"library": "libgomp.so.1"}
+    assert str(lacking).startswith("The translation program cannot start: the system library libgomp.so.1 is missing.")
     for code in (llama_server.CODE_NO_MODEL, llama_server.CODE_NO_ENGINE):  # (the model's line, the program's line)
         engine.failure = EngineFailed(code)
         assert health.check_engine(s) == []

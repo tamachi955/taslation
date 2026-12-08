@@ -2113,11 +2113,25 @@ started:
    that would land outside the engine folder. On Linux and the BSDs the server starts with its own folder first on
    `LD_LIBRARY_PATH` (`llama_server.library_path`): its shared libraries lie beside it, and whether the build's run
    path names that folder ($ORIGIN) or not, they are found there - the variable names the very same folder; macOS's
-   loader variables are left alone (the builds name their folder with @loader_path). None of the real archives has
-   been downloaded, unpacked or run yet (their layout is read from the release workflow; how much room they take
-   unpacked is not measured, so the check of the room counts three times the download); `engine_path` in
-   `taslation.toml` still names a `llama-server` of the person's own, and nothing of it has run with a real server.
-   Linux's GPU builds are not pinned.
+   loader variables are left alone (the builds name their folder with @loader_path). The Linux x64 archive of the
+   pinned release, as listed on 2026-12-08: 62 entries under `llama-<tag>/`; `llama-server` is a small launcher
+   whose work is in `libllama-server-impl.so`, which needs `libllama.so.1`, `libllama-common.so.1`, `libggml.so.1`,
+   `libggml-base.so.1` and `libmtmd.so.1`, each library a chain of links (`libllama.so` -> `libllama.so.1` ->
+   `libllama.so.1.1.0`), the CPU backends `libggml-cpu-<processor>.so` beside them; the launcher and the impl library
+   name `$ORIGIN` as their run path, so `LD_LIBRARY_PATH` is a second way to the same folder. The unpacking keeps the
+   links, and the pruning deletes programs alone (`_a_program`: never a `.so` or `.so.<n>`, a link to one included).
+   **What a Linux system must have for it** (the build does not ship them): OpenSSL 3 (`libssl.so.3`,
+   `libcrypto.so.3`), GNU OpenMP (`libgomp.so.1`, Debian's and Ubuntu's `libgomp1`), `libstdc++.so.6`,
+   `libgcc_s.so.1`, `libm` and `libc`. Where one is missing the dynamic loader ends the server before it runs, and
+   its line in the server's log names the library: the start fails with `CODE_NO_LIBRARY` and the window and the
+   commands say which library to install with the system's package manager (`health.engine_library_missing`), in
+   place of "did not start". The Linux workflow's headless leg installs that build at each run through
+   `setup_models.py --engine cpu` (the real download, checked against the pin) into an app folder of its own and
+   starts `llama-server --version` in the environment TASlation gives it, with every library found (`ldd`) and the
+   links kept (`tests/test_engine_install.py`, `TASLATION_TEST_ENGINE_DIR`); it prints what the build takes on disk,
+   for the pin's `disk_bytes` (until then the check of the room counts three times the download). No model is
+   served there; the macOS archives and the arm64 one have not been downloaded. `engine_path` in `taslation.toml`
+   still names a `llama-server` of the person's own. Linux's GPU builds are not pinned.
 2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's
    design" below). The capture of the viewer's window, the see-through click-through layer and the page-turn keys
    taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the

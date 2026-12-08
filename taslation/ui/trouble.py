@@ -33,7 +33,8 @@ CPU_SECONDS_PER_LINE = 4.0  # PLaMo 3 Translate 2B on a laptop's processor, abou
 CLOSED, MINIMISED, BLACK = "closed", "minimised", "black"
 CHOOSE, SHOW = "choose", "show"
 TROUBLE_ACTIONS = {CLOSED: CHOOSE, MINIMISED: SHOW, BLACK: SHOW}
-DOWN_CODES = frozenset({"health.ollama_no_answer"})  # the engine did not start: Start translator again
+# the engine did not start: Start translator again (a library of the system's missing: once it is installed)
+DOWN_CODES = frozenset({"health.ollama_no_answer", "health.engine_library_missing"})
 MODEL_CODES = frozenset({"translator.model_missing", "translator.other_model"})  # Download model
 
 

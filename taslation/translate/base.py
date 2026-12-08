@@ -282,7 +282,8 @@ class Reasked:
 # program that does not answer)
 NO_REASK_CODES = frozenset({"ollama.timeout", "ollama.unreachable", "ollama.model_missing", "translator.model_missing",
                             "plamo.cannot_write", "ollama.not_loopback", "pipeline.no_translator",
-                            "ollama.not_answering", "health.ollama_not_installed", "health.ollama_no_answer"})
+                            "ollama.not_answering", "health.ollama_not_installed", "health.ollama_no_answer",
+                            "health.engine_library_missing"})
 
 
 # a request for lines asked for again that failed with one of these was answered, with nothing usable in it (every

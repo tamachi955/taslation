@@ -58,6 +58,7 @@ TEMPLATES: dict[str, str] = {
     "layout.classical": "Çizimin üzerindeki yazılar temel yöntemle aranıyor. Daha fazlasını bulmak için install.cmd dosyasına çift tıklayın.",
     "health.ollama_not_installed": "Çeviri programı yüklü değil. TASlation klasöründeki install.cmd dosyasına çift tıklayın.",
     "health.ollama_no_answer": ("Çeviri programı başlamadı. Bilgisayarınızı yeniden başlatın, sonra TASlation'ı yeniden açın. Çevrilmiş sayfalar yine okunabilir."),
+    "health.engine_library_missing": "Çeviri programı başlayamıyor: {library} sistem kitaplığı eksik. Sisteminizin paket yöneticisiyle kurun, sonra TASlation'ı yeniden açın. Çevrilmiş sayfalar yine okunabilir.",
     "health.ocr_missing": ("Japonca okuyan bölüm eksik. TASlation klasöründeki install.cmd dosyasına çift tıklayın. Çevrilmiş sayfalar gösterilmeye devam eder."),
     "pipeline.no_text": "Bu sayfada metin yok.",
     "rename.unreadable": "{path} okunamıyor. Onu {folder} dışına taşıyın, sonra yeniden deneyin.",

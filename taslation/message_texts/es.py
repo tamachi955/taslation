@@ -56,6 +56,7 @@ TEMPLATES: dict[str, str] = {
     "layout.classical": "El texto sobre el dibujo se busca de la forma básica. Haz doble clic en install.cmd para encontrar más.",
     "health.ollama_not_installed": "El programa de traducción no está instalado. Haz doble clic en install.cmd en la carpeta de TASlation.",
     "health.ollama_no_answer": ("El programa de traducción no arrancó. Reinicia el PC y abre TASlation de nuevo. Las páginas ya traducidas se pueden seguir leyendo."),
+    "health.engine_library_missing": "El programa de traducción no puede arrancar: falta la biblioteca del sistema {library}. Instálala con el gestor de paquetes de tu sistema y abre TASlation de nuevo. Las páginas ya traducidas se pueden seguir leyendo.",
     "health.ocr_missing": ("Falta la parte que lee japonés. Haz doble clic en install.cmd en la carpeta de TASlation. Las páginas ya traducidas se siguen mostrando."),
     "pipeline.no_text": "No hay texto en esta página.",
     "rename.unreadable": "{path} no se puede leer. Sácalo de {folder} y vuelve a intentarlo.",

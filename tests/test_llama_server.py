@@ -597,6 +597,33 @@ def test_a_server_that_dies_while_loading_fails_with_its_exit_code(app, machine)
     assert statuses[-1] == "failed" and record(app) == [] and engine.url is None
 
 
+LOADER_LINE = (b"llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: "
+               b"No such file or directory\n")  # (glibc's ld.so, Linux: the program ends with 127 before it runs)
+
+
+def test_a_library_of_the_system_s_missing_is_named_and_judges_nothing_of_the_gpu(app, machine):
+    machine.plan, machine.dies_after, machine.log_text = ["down"], 1, LOADER_LINE
+    with pytest.raises(EngineFailed) as failed:
+        engine_of(app).serve(plamo(app))  # (asked for the GPU: the processor is not tried, the GPU not marked)
+    assert (failed.value.code, failed.value.detail) == (ls.CODE_NO_LIBRARY, "libgomp.so.1")
+    assert ls.gpu_unusable() is None and machine.tries == 1
+    assert "libgomp" not in str(EngineFailed(ls.CODE_EXITED, "127"))
+
+
+def test_the_loader_s_line_names_the_library_and_nothing_else_does(tmp_path):
+    log = tmp_path / "engine.log"
+    assert ls.missing_library(None) == "" and ls.missing_library(log) == ""  # (no log)
+    log.write_bytes(LOADER_LINE)
+    assert ls.missing_library(log) == "libgomp.so.1"
+    log.write_bytes(b"/opt/x/llama-server: error while loading shared libraries: libssl.so.3: cannot open shared "
+                    b"object file: No such file or directory\r\n")
+    assert ls.missing_library(log) == "libssl.so.3"
+    for other in (b"load_backend: loaded CPU backend\n", b"error while loading shared libraries: /a/b c: cannot open "
+                  b"shared object file\n", b"error while loading shared libraries: libx.so.1: wrong ELF class\n"):
+        log.write_bytes(other)
+        assert ls.missing_library(log) == "", other  # (no name of a file alone: nothing named)
+
+
 def test_a_server_that_never_answers_is_stopped(app, machine):
     machine.plan = ["loading"]
     engine = engine_of(app, clock=Clock(step=1.0))

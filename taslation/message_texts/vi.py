@@ -55,6 +55,7 @@ TEMPLATES: dict[str, str] = {
     "layout.classical": "Chữ trên hình vẽ đang được tìm theo cách cơ bản. Hãy nhấp đúp vào install.cmd để tìm được nhiều hơn.",
     "health.ollama_not_installed": "Chưa cài chương trình dịch. Hãy nhấp đúp vào install.cmd trong thư mục TASlation.",
     "health.ollama_no_answer": ("Chương trình dịch đã không khởi động. Hãy khởi động lại máy tính rồi mở lại TASlation. Các trang đã dịch vẫn đọc được."),
+    "health.engine_library_missing": "Chương trình dịch không thể khởi động: thiếu thư viện hệ thống {library}. Hãy cài đặt bằng trình quản lý gói của hệ thống rồi mở lại TASlation. Các trang đã dịch vẫn đọc được.",
     "health.ocr_missing": ("Thiếu phần đọc tiếng Nhật. Hãy nhấp đúp vào install.cmd trong thư mục TASlation. Các trang đã dịch vẫn hiển thị."),
     "pipeline.no_text": "Trang này không có chữ.",
     "rename.unreadable": "Không đọc được {path}. Hãy chuyển nó ra khỏi {folder} rồi thử lại.",
