@@ -6,8 +6,9 @@ Each question to a framework runs in a child Python of the test's own (`_child`)
 type can end a process outright, and so ends only the child, the test saying how. What is checked: libproc names this
 process, its parent and its start (`osys.procs`); a thread's quality of service is lowered and raised again by the
 thread itself (`taslation.threads`); a power assertion is held under TASlation's name and let go of; a file goes to
-the Trash as the Finder moves it, and comes back out of the test's way; CoreText gives a face with the script's letter
-for every script the lettering knows (`render.fonts`); CoreFoundation's tokenizer breaks a Thai line between words
+the Trash as the Finder moves it, and comes back out of the test's way; the lettering has a font with the script's
+letter that FreeType opens for every script it knows, CoreText's or a known path's (`render.fonts`), CoreText's at
+least for Latin; CoreFoundation's tokenizer breaks a Thai line between words
 alone, and where ICU's own iterator (the system's ``libicucore``, asked here as a reference only) breaks it; the
 process's session is the window server's ("aqua") on a runner. The Keychain is tested by tests/test_osys.py, against
 a keychain of the workflow's own (``TASLATION_TEST_KEYCHAIN=1``), never a person's.
@@ -162,18 +163,29 @@ def test_coretext_gives_each_script_a_face_with_its_letter():
         found = {}
         for script, (language, letter) in fonts._CORETEXT.items():
             asked = macos.font_for(letter, language)
+            cascade = macos.fonts_for(letter, language)
             path = fonts._coretext_font(script)
             spec = fonts.find_font(text=letter * 3 if script != "lgc" else "Hello", language=language)
-            found[script] = {"asked": asked, "face": path, "covers": bool(path) and fonts.covers(path, letter),
-                             "chosen": spec.path, "chosen_covers": fonts.covers(spec.path, letter)}
+            found[script] = {"asked": asked, "cascade": len(cascade), "face": path,
+                             "covers": bool(path) and fonts.covers(path, letter),
+                             "opens": bool(path) and fonts._opens(path), "chosen": spec.path,
+                             "chosen_covers": fonts.covers(spec.path, letter),
+                             "chosen_opens": bool(spec.path) and fonts._opens(spec.path)}
         print(json.dumps(found))
         """)
     for script, facts in said.items():
-        print(f"{script}: CoreText {facts['asked']} -> {facts['face']}; the lettering takes {facts['chosen']}")
-    lacking = sorted(script for script, facts in said.items() if not (facts["face"] and facts["covers"]))
-    assert not lacking, f"no CoreText face with the script's letter for {lacking}: {said}"
-    unchosen = sorted(script for script, facts in said.items() if not facts["chosen_covers"])
-    assert not unchosen, f"the lettering's font lacks the letter for {unchosen}: {said}"
+        print(f"{script}: CoreText {facts['asked']} ({facts['cascade']} faces in all) -> {facts['face']}; "
+              f"the lettering takes {facts['chosen']}")
+    # (CoreText's own face for a script may be one FreeType has no reader for, and its cascade list may hold no other
+    # for the script - Chinese on macOS 26 -: the known paths stand in then, said here; the lettering's font must have
+    # the letter and open, whichever it is)
+    lacking = sorted(script for script, facts in said.items()
+                     if not (facts["face"] and facts["covers"] and facts["opens"]))
+    print(f"no CoreText face with the script's letter that FreeType opens, the known paths taken: {lacking or 'none'}")
+    assert "lgc" not in lacking, said  # (Helvetica Bold itself: CoreText asked at all)
+    unchosen = sorted(script for script, facts in said.items()
+                      if not (facts["chosen_covers"] and facts["chosen_opens"]))
+    assert not unchosen, f"the lettering's font lacks the letter, or FreeType does not open it, for {unchosen}: {said}"
 
 
 def test_the_tokenizer_breaks_a_thai_line_between_words_as_icu_does():

@@ -766,7 +766,8 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 # there: tests/test_osys.py lays it out with stand-ins.) The macOS archive (the release's one build for each of its
 # processors; arm64's with Metal) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on
 # Windows and Linux. The arm64 one is installed and started by the macOS workflow (.github/workflows/macos-core.yml:
-# its libraries by @rpath, the run path @loader_path); its disk_bytes wait for that measurement.
+# its libraries by @rpath, the run path @loader_path), and measured there unpacked: 34,001,965 bytes on 2026-12-08,
+# its disk_bytes rounded up (the x64 one's are not measured: the 3 times its download stands in).
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 

@@ -753,7 +753,8 @@ def test_the_checkouts_pin_reads_as_ever_and_a_pin_may_hold_other_systems(tmp_pa
 def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
     """The release's own archives for the other systems (the sizes and sums are GitHub's list of the release's
     assets; that they unpack and run is established for a build only once it is downloaded - the Linux workflow does
-    it for linux-x64's CPU and Vulkan builds): the CPU build of each, of the same release as Windows' builds; Linux's
+    it for linux-x64's CPU and Vulkan builds, the macOS workflow for macos-arm64's): the CPU build of each, of the same
+    release as Windows' builds; Linux's
     Vulkan builds; for linux-x64 the CUDA build with its CUDA runtime, of one CUDA version, the newest the release
     has - as Windows' cuda variant is -, and no arm64 CUDA build. Their names are the release's."""
     real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
@@ -772,6 +773,8 @@ def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
             if system == "linux-x64" and variant in ("cpu", "vulkan"):  # (measured on the Linux workflow's runner)
                 assert setup_models.engine_disk_bytes(pinned, variant) == {"cpu": 49_000_000,
                                                                            "vulkan": 95_000_000}[variant]
+            elif system == "macos-arm64":  # (measured on the macOS workflow's runner: 34,001,965 bytes)
+                assert setup_models.engine_disk_bytes(pinned, variant) == 35_000_000
             else:  # (not measured unpacked yet: the room is counted as three times the downloads)
                 unpacked = round(sum(item["bytes"] for item in files) * setup_models.ENGINE_UNPACKED_FACTOR)
                 assert setup_models.engine_disk_bytes(pinned, variant) == unpacked

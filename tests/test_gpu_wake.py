@@ -158,8 +158,15 @@ def test_kept_warm_every_keep_warm_s_while_the_viewer_is_in_front_and_not_once_i
 
 @pytest.mark.parametrize("work", ["job", "detection", "request", "step"])
 def test_no_pass_begins_once_work_of_taslation_s_begins_and_it_resumes_after_the_pause(tmp_path, made, work):
+    """(the work begins while a pass is in flight - the third, held until then -: the most it waits for, and the spell
+    under way ends with it; the next, once the work is over, is the second. Left to the clock, the work began between
+    two passes where the test's thread looked at once, and in a pass where it looked late: on GitHub's macOS runner
+    that pass counted a spell of its own, three in all)"""
     model, passes, wake, _front = _kept(tmp_path, made, seconds=0.05)
+    held, begun = threading.Event(), [False]
+    passes.until = lambda: len(passes.calls) < 2 or (held.set() or begun[0])
     assert _until(lambda: len(passes.of()) >= 2)
+    assert held.wait(5.0)  # (the third pass in flight)
     step = [""]
     wake.step_of = lambda: step[0]
     request = None
@@ -173,6 +180,7 @@ def test_no_pass_begins_once_work_of_taslation_s_begins_and_it_resumes_after_the
         request.__enter__()
     else:
         step[0] = "translate"  # (a translation behind the reader: the translation program's work on the card)
+    begun[0] = True  # (the pass in flight ends its *seconds* after the work began)
     time.sleep(0.6)
     during = passes.of()
     assert not [c for c in during if c[1] > began]  # none begun once it began

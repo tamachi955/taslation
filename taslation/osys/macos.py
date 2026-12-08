@@ -126,6 +126,7 @@ def _declare_cf(lib: Any) -> None:
     _sig(lib.CFDataGetBytePtr, _vp, _vp)
     _sig(lib.CFDictionaryCreate, _vp, _vp, ctypes.POINTER(_vp), ctypes.POINTER(_vp), _index, _vp, _vp)
     _sig(lib.CFDictionaryGetValue, _vp, _vp, _vp)
+    _sig(lib.CFArrayCreate, _vp, _vp, ctypes.POINTER(_vp), _index, _vp)
     _sig(lib.CFArrayGetCount, _index, _vp)
     _sig(lib.CFArrayGetValueAtIndex, _vp, _vp, _index)
     _sig(lib.CFURLGetFileSystemRepresentation, ctypes.c_ubyte, _vp, ctypes.c_ubyte, ctypes.c_char_p, _index)
@@ -428,6 +429,9 @@ def trash(path: str | os.PathLike) -> Path:
 # ------------------------------------------------------------------ a font for a script's letter (CoreText)
 BASE_FONT = "Helvetica-Bold"  # the font the cascade starts from: bold, so that it gives the script's bold face
 FONT_PATH_MAX = 4096
+CASCADE_MOST = 64  # the faces of a cascade list looked at, at most
+# the system's font of placeholders, one for every letter of a block: its cmap has them all, and it draws none of them
+LAST_RESORT = "LastResort"
 _by_language: list[bool] = []  # whether CoreText takes a language for its cascade (macOS 10.15 and later)
 
 
@@ -435,9 +439,11 @@ def _declare_coretext(lib: Any) -> None:
     if _cf() is None:
         raise AttributeError("CoreFoundation")
     _sig(lib.CTFontCreateWithName, _vp, _vp, ctypes.c_double, _vp)
+    _sig(lib.CTFontCreateWithFontDescriptor, _vp, _vp, ctypes.c_double, _vp)
     _sig(lib.CTFontCreateForString, _vp, _vp, _vp, CFRange)
     _sig(lib.CTFontCopyAttribute, _vp, _vp, _vp)
     _sig(lib.CTFontCopyPostScriptName, _vp, _vp)
+    _sig(lib.CTFontCopyDefaultCascadeListForLanguages, _vp, _vp, _vp)
     try:
         _sig(lib.CTFontCreateForStringWithLanguage, _vp, _vp, _vp, CFRange, _vp)
         _by_language[:] = [True]
@@ -445,12 +451,35 @@ def _declare_coretext(lib: Any) -> None:
         _by_language[:] = [False]
 
 
+def _coretext() -> Any:
+    return _declare("coretext", f"{FRAMEWORKS}/CoreText.framework/CoreText", _declare_coretext)
+
+
+def _face_of(ct: Any, font: Any) -> tuple[str, str] | None:
+    """(the file, the face's PostScript name) of the CTFont *font*; None where it names no file."""
+    cf = _cf()
+    url = ct.CTFontCopyAttribute(font, constant(ct, "kCTFontURLAttribute"))
+    if not url:
+        return None
+    try:
+        buffer = ctypes.create_string_buffer(FONT_PATH_MAX)
+        if not cf.CFURLGetFileSystemRepresentation(url, 1, buffer, FONT_PATH_MAX):
+            return None
+    finally:
+        release(url)
+    postscript = ct.CTFontCopyPostScriptName(font)
+    try:
+        return os.fsdecode(buffer.value), text_of(postscript) if postscript else ""
+    finally:
+        release(postscript)
+
+
 def font_for(letter: str, language: str = "", base: str = BASE_FONT) -> tuple[str, str] | None:
     """(the font file, the face's PostScript name) CoreText draws *letter* in for *language* (a BCP 47 code: "ja",
     "zh-Hans", "th"; the system's own order where "") when the bold *base* font lacks it - the system's cascade, as a
     text field would draw it -, the base itself where it has it; None where CoreText is not here or names no file.
     The face's index in a collection is the caller's to find by that name (`render.fonts`)."""
-    ct = _declare("coretext", f"{FRAMEWORKS}/CoreText.framework/CoreText", _declare_coretext)
+    ct = _coretext()
     if ct is None or not letter:
         return None
     cf, made = _cf(), []
@@ -473,20 +502,64 @@ def font_for(letter: str, language: str = "", base: str = BASE_FONT) -> tuple[st
         if not drawn:
             return None
         made.append(drawn)
-        url = ct.CTFontCopyAttribute(drawn, constant(ct, "kCTFontURLAttribute"))
-        if not url:
-            return None
-        made.append(url)
-        buffer = ctypes.create_string_buffer(FONT_PATH_MAX)
-        if not cf.CFURLGetFileSystemRepresentation(url, 1, buffer, FONT_PATH_MAX):
-            return None
-        postscript = ct.CTFontCopyPostScriptName(drawn)
-        if postscript:
-            made.append(postscript)
-        return os.fsdecode(buffer.value), text_of(postscript) if postscript else ""
+        return _face_of(ct, drawn)
     finally:
         for ref in reversed(made):
             release(ref)
+
+
+def fonts_for(letter: str, language: str = "", base: str = BASE_FONT) -> list[tuple[str, str]]:
+    """The faces CoreText would draw *letter* in for *language*, in its order: the one it draws it in (`font_for`),
+    then the faces of the bold *base* font's cascade list for the language (CTFontCopyDefaultCascadeListForLanguages:
+    the system's fallback order, the language's own faces first) - each once, as (the file, the PostScript name), the
+    ones that name no file and the last resort's placeholders (`LAST_RESORT`) left out, CASCADE_MOST looked at; []
+    where CoreText is not here. Which has the letter, and which a reader of font files other than CoreText can open,
+    is the caller's to find (`render.fonts`): the face the system draws a script in may be one FreeType has no reader
+    for (macOS 26 draws Chinese in a face of a private folder that FreeType calls "unknown file format")."""
+    found = font_for(letter, language, base)
+    faces = [found] if found is not None and not _last_resort(found[1]) else []
+    ct = _coretext()
+    if ct is None or not letter:
+        return faces
+    cf, made = _cf(), []
+    try:
+        name = cf_string(base)
+        made.append(name)
+        font = ct.CTFontCreateWithName(name, 24.0, None)
+        if not font:
+            return faces
+        made.append(font)
+        languages = None
+        if language:
+            code = cf_string(language)
+            made.append(code)
+            languages = cf.CFArrayCreate(None, (_vp * 1)(code), 1, _address(cf, "kCFTypeArrayCallBacks"))
+            made.append(languages)
+        cascade = ct.CTFontCopyDefaultCascadeListForLanguages(font, languages)
+        if not cascade:
+            return faces
+        made.append(cascade)
+        for i in range(min(int(cf.CFArrayGetCount(cascade)), CASCADE_MOST)):
+            descriptor = cf.CFArrayGetValueAtIndex(cascade, i)  # (the list's own: not released here)
+            if not descriptor:
+                continue
+            each = ct.CTFontCreateWithFontDescriptor(descriptor, 24.0, None)
+            if not each:
+                continue
+            try:
+                face = _face_of(ct, each)
+            finally:
+                release(each)
+            if face is not None and face not in faces and not _last_resort(face[1]):
+                faces.append(face)
+        return faces
+    finally:
+        for ref in reversed(made):
+            release(ref)
+
+
+def _last_resort(postscript: str) -> bool:
+    return postscript.lstrip(".").startswith(LAST_RESORT)
 
 
 # ------------------------------------------------------------------ line breaks (CFStringTokenizer)

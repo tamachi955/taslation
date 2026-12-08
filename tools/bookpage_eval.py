@@ -51,13 +51,15 @@ from taslation import bookpage  # noqa: E402
 
 DATASET = Path.home() / ".taslation" / "datasets" / "openmantra" / "images"
 FONT_DIRS = (Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/opentype/noto"),
-             Path("/System/Library/Fonts"))
-LATIN = ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
-LATIN_BOLD = ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf")
-SERIF = ("georgia.ttf", "times.ttf", "DejaVuSerif.ttf")
-# (Noto Sans CJK on Linux: Debian's and Ubuntu's fonts-noto-cjk)
-JAPANESE = ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc")
-JAPANESE_BOLD = ("YuGothB.ttc", "meiryob.ttc", "msgothic.ttc", "NotoSansCJK-Bold.ttc")
+             Path("/System/Library/Fonts"), Path("/System/Library/Fonts/Supplemental"))
+# (each list: Windows' file, then Linux's, then macOS's - Arial, Georgia and Hiragino Sans are the system's there)
+LATIN = ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "Arial.ttf")
+LATIN_BOLD = ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf")
+SERIF = ("georgia.ttf", "times.ttf", "DejaVuSerif.ttf", "Georgia.ttf")
+# (Noto Sans CJK on Linux: Debian's and Ubuntu's fonts-noto-cjk. Without one of them a page of "Japanese" is a page of
+# Pillow's empty squares, which tells nothing of a page of text: `font_file` says whether there is one)
+JAPANESE = ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc", "ヒラギノ角ゴシック W3.ttc")
+JAPANESE_BOLD = ("YuGothB.ttc", "meiryob.ttc", "msgothic.ttc", "NotoSansCJK-Bold.ttc", "ヒラギノ角ゴシック W6.ttc")
 W, H = 1900, 915  # the frame: a window 1900x1000 with its band (85 px) left out by the capture area
 SIZES = ((W, H), (1280, 640), (900, 915), (640, 915))
 HOLDOUT_SIZES = ((1600, 800), (1366, 600), (720, 1000), (1100, 915), (2560, 1300))
@@ -69,13 +71,23 @@ WORDS = ("the of and a to in is was it for on with as by at from this that be ar
          "garden river morning evening window letter table summer winter market station village kitchen").split()
 
 
-def font(names: tuple[str, ...], size: int) -> ImageFont.ImageFont:
-    """The first of *names* found in the usual font folders, at *size*; Pillow's own font where none is."""
+def font_file(names: tuple[str, ...]) -> Path | None:
+    """The first of *names* found in the usual font folders that FreeType opens; None where none is."""
     for folder in FONT_DIRS:
         for name in names:
             if (folder / name).is_file():
-                return ImageFont.truetype(str(folder / name), size)
-    return ImageFont.load_default(size)
+                try:
+                    ImageFont.truetype(str(folder / name), 12)
+                except OSError:
+                    continue
+                return folder / name
+    return None
+
+
+def font(names: tuple[str, ...], size: int) -> ImageFont.ImageFont:
+    """The first of *names* found in the usual font folders, at *size*; Pillow's own font where none is."""
+    found = font_file(names)
+    return ImageFont.truetype(str(found), size) if found is not None else ImageFont.load_default(size)
 
 
 def sentence(rng: random.Random, n: int) -> str:

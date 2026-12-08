@@ -95,23 +95,34 @@ def test_the_pipeline_letters_an_auto_direction_as_no_style(settings):
     assert np.array_equal(pictures[0], pictures[1]) and np.array_equal(pictures[0], pictures[2])
 
 
+def _words_along(ink: np.ndarray) -> tuple[int, int]:
+    """The lengths in rows of a turned line's ink above and below its widest run of blank rows - the space between its
+    two words - read from the top down. (Where each word lies, not where the line's ink is heaviest: the ink's centre
+    moved 13 px between "WWW iiiiii" and "iiiiii WWW" in Comic Sans Bold, the first Latin font on Windows, but only
+    7.5 px in Arial Bold, the first on macOS - the same in both directions, read the right way on both systems.)"""
+    rows = np.flatnonzero(ink.any(axis=1))
+    k = int(np.argmax(np.diff(rows)))
+    return int(rows[k] - rows[0] + 1), int(rows[-1] - rows[k + 1] + 1)
+
+
 @pytest.mark.parametrize("direction", ["down", "up"])
 def test_a_quarter_turn_letters_inside_the_region_and_reads_the_right_way(direction):
     font = _latin_font()
     region = _region((170, 40, 230, 360))  # tall and narrow: one line, turned
-    ink, done = _drawn(region, "WWW iiiiii", font, direction=direction)
+    # (a long word and a short one, the long one longer in every font, a fixed-width one too: four wide letters, two
+    # narrow ones)
+    ink, done = _drawn(region, "WWWW ii", font, direction=direction)
     ys, xs = np.nonzero(ink)
     assert done.size > 0 and xs.size
     assert xs.min() >= 170 and xs.max() < 230 and ys.min() >= 40 and ys.max() < 360  # inside the region
     assert np.ptp(ys) > 3 * np.ptp(xs)  # the line runs down the region
-    heavy_first = float(np.nonzero(ink)[0].mean())
-    other, _ = _drawn(region, "iiiiii WWW", font, direction=direction)
-    heavy_last = float(np.nonzero(other)[0].mean())
-    if direction == "down":  # read from the top: the heavy word, written first, lies higher
-        assert heavy_first < heavy_last - 10
+    top, bottom = _words_along(ink)
+    other_top, other_bottom = _words_along(_drawn(region, "ii WWWW", font, direction=direction)[0])
+    if direction == "down":  # read from the top: the word written first lies higher
+        assert top > bottom and other_top < other_bottom
     else:  # read from the bottom up: the word written first lies lower
-        assert heavy_first > heavy_last + 10
-    upright, _ = _drawn(_region((40, 170, 360, 230)), "WWW iiiiii", font)
+        assert top < bottom and other_top > other_bottom
+    upright, _ = _drawn(_region((40, 170, 360, 230)), "WWWW ii", font)
     assert abs(int(ink.sum()) - int(upright.sum())) < 0.25 * int(upright.sum())  # the same text, turned
 
 

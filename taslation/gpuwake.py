@@ -486,12 +486,19 @@ class GpuWake:
         began = self.clock()
         ran = self._pass(layout, None)
         if ran == "ran":
+            # (TASlation's own work begun while the pass ran - a job or a detection, which end the spell under way as
+            # they begin, a request or a step behind the reader -, or begun and ended: the pass was the spell's last,
+            # not the first of a new one. A pass that ended after a job had begun counted a spell of its own, ended at
+            # the next look; seen on a slow computer, where the job came while a pass was in flight)
+            worked = bool(self.busy())
             with self._lock:
-                self._keep_why = ""
-                if self._keep_since is None:
-                    self._keep_since = began
-                    self.counts["keep_spells"] += 1
+                worked = worked or (self._last_busy is not None and self._last_busy >= began)
                 self.counts["keep_forwards"] += 1
+                if not worked:
+                    self._keep_why = ""
+                    if self._keep_since is None:
+                        self._keep_since = began
+                        self.counts["keep_spells"] += 1
         elif ran == "released":
             with self._lock:
                 self._end_spell("released")

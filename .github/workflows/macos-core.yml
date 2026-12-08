@@ -68,7 +68,7 @@ jobs:
           uname -m
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
           # (the system's fonts the lettering asks CoreText for, by script: render/fonts.py's _MAC paths are a
-          # fallback; tests/test_macos.py prints what CoreText gives)
+          # fallback; "The lettering's fonts" below says what CoreText gives)
           ls /System/Library/Fonts | head -40
 
       # PyTorch from PyPI: its macOS build for Apple silicon (the processor, and Metal's MPS where the GPU offers it -
@@ -88,6 +88,23 @@ jobs:
                 "| taslation", taslation.__version__, "|", platform.platform())
           EOF
           .venv/bin/python -m pip freeze --exclude-editable > packages-macos.txt
+
+      # The lettering's font for each script on this macOS, said and not checked here (tests/test_macos.py checks it):
+      # the face CoreText draws the script's letter in, the one taken - the first of CoreText's cascade that has the
+      # letter and that FreeType opens: the face of the first may be one it cannot (render/fonts.py, _coretext_font) -
+      # and the font the lettering takes, a known path where CoreText gave none
+      - name: The lettering's fonts
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $PY - << 'EOF' || echo "::warning::the lettering's fonts were not listed"
+          from taslation.osys import macos
+          from taslation.render import fonts
+          for script, (language, letter) in fonts._CORETEXT.items():
+              drawn = macos.font_for(letter, language)
+              taken = fonts._coretext_font(script)
+              chosen = fonts.find_font(text=letter * 3 if script != "lgc" else "Hello", language=language).path
+              print(f"{script}: CoreText draws {letter} in {drawn}; taken: {taken}; the lettering's font: {chosen}")
+          EOF
 
       # The OCR, layout and inpainting models and the fonts, about 1.1 GB, at the revisions setup_models.py fixes
       - name: Download the models

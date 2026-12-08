@@ -808,9 +808,11 @@ class Video:
 # ---------------------------------------------------------------------------------------------------- the drawing
 @lru_cache(maxsize=64)
 def font(size: int, bold: bool = False, mono: bool = False) -> Any:
-    names = (("consolab.ttf", "courbd.ttf", "DejaVuSansMono-Bold.ttf") if mono else
-             ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if bold else
-             ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"))
+    # (Windows' files, then Linux's, then macOS's, which Pillow looks for in the system's font folders: without any,
+    # Pillow's own font, whose letters lie apart enough to be taken for words by `lines_layout`)
+    names = (("consolab.ttf", "courbd.ttf", "DejaVuSansMono-Bold.ttf", "Courier New Bold.ttf") if mono else
+             ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf") if bold else
+             ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "Arial.ttf"))
     for name in names:
         try:
             return ImageFont.truetype(name, size)
@@ -1987,7 +1989,7 @@ def beat_spans() -> dict[str, tuple[float, float]]:
 @lru_cache(maxsize=16)
 def ja_font(size: int) -> Any:
     """A face with Japanese letters (the lines layer, drawn where the texts are)."""
-    for name in ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc"):
+    for name in ("YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc", "ヒラギノ角ゴシック W3.ttc"):
         try:
             return ImageFont.truetype(name, size)
         except OSError:
