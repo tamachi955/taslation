@@ -27,7 +27,9 @@ on another system gets that answer); none of them raises for a missing framework
 * Whether this process runs in a desktop session of the window server's (CoreGraphics: `aqua_session`), what
   `osys.display_session` calls "aqua".
 * The computer's memory (``hw.memsize``: `memory_bytes`) and what Metal says of its default GPU (`metal_gpu`: name,
-  recommended working set, unified memory), for the one judgement at the start on Apple silicon (`taslation.applegpu`).
+  recommended working set, unified memory), for the one judgement at the start on Apple silicon (`taslation.applegpu`);
+  the system's version and build (`system_version`), part of what a check of the page's models on that GPU is
+  remembered under (`taslation.mpscheck`).
 
 The window's part on macOS (`taslation.capture.macos`, stage 3b) asks its frameworks through the same loading and
 declaring, CoreFoundation's values (`number_of`, `items_of`, `value_in` read the window server's lists) and Objective-C
@@ -867,6 +869,29 @@ def memory_bytes() -> int | None:
     return int(value.value) or None
 
 
+def _sysctl_text(name: bytes) -> str:
+    """The text value of the sysctl *name* ("" where it cannot be read): its length asked first, then the bytes."""
+    lib = _declare("sysctl", LIBSYSTEM, _declare_sysctl)
+    if lib is None:
+        return ""
+    size = ctypes.c_size_t(0)
+    if lib.sysctlbyname(name, None, ctypes.byref(size), None, 0) != 0 or not 0 < size.value < 4096:
+        return ""
+    buffer = ctypes.create_string_buffer(size.value)
+    if lib.sysctlbyname(name, buffer, ctypes.byref(size), None, 0) != 0:
+        return ""
+    return buffer.value.decode("utf-8", "replace").strip()
+
+
+def system_version() -> str:
+    """macOS's version and build as the system says them, "15.1.1 (24B91)" (``kern.osproductversion``, what
+    ``sw_vers -productVersion`` prints, and ``kern.osversion``, the build: every update of the system changes the build,
+    a security response among them); "" off macOS. Read through ctypes - Python's platform module would read a file
+    of the system's, and elsewhere starts programs (tests/test_no_console.py)."""
+    version, build = _sysctl_text(b"kern.osproductversion"), _sysctl_text(b"kern.osversion")
+    return f"{version} ({build})" if version and build else version or build
+
+
 def _declare_metal(lib: Any) -> None:
     _sig(lib.MTLCreateSystemDefaultDevice, _vp)
 
@@ -920,4 +945,4 @@ __all__ = ["BsdInfo", "KeychainError", "MetalGpu", "QOS_BACKGROUND", "QOS_DEFAUL
            "forget", "framework", "items_of", "keep_awake", "keychain_accounts", "keychain_add", "keychain_secret",
            "kind_is", "let_sleep", "line_breaks", "line_breaks_available", "memory_bytes", "metal_gpu", "number_of",
            "objc_class", "objc_runtime", "pids", "program_of", "qos", "release", "selector", "send", "set_qos", "sig",
-           "text_of", "trash", "value_in"]
+           "system_version", "text_of", "trash", "value_in"]

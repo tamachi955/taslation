@@ -14,9 +14,10 @@ about the same size where one exists (tier 0), else what the classical detectors
 the white area around the lettering (tier 2), else the plain box (tier 3).
 
 The model is loaded from local files on first use, on the GPU when torch has one and on the CPU when it has none or the
-GPU is full; `LayoutModel.release` gives its memory back and the next page loads it again. Nothing is fetched: the
-weights are ``setup_models.py``'s to fetch, ``transformers`` reads the model's two files and no code comes with them
-(none of the model's own, no hub kernels: `LOAD_OPTIONS`).
+GPU is full - on Apple silicon's GPU only where this Mac's own check of the model there passed before the session
+(`taslation.mpscheck`, EXPERIMENTAL); `LayoutModel.release` gives its memory back and the next page loads it again.
+Nothing is fetched: the weights are ``setup_models.py``'s to fetch, ``transformers`` reads the model's two files and no
+code comes with them (none of the model's own, no hub kernels: `LOAD_OPTIONS`).
 """
 
 from __future__ import annotations
@@ -265,20 +266,25 @@ class LayoutModel:
         if self.failed:
             return False
         if self._device:
-            return self._device in ("cuda", torchdev.XPU)
-        return self._planned() in ("cuda", torchdev.XPU)
+            return self._device in ("cuda", torchdev.XPU, torchdev.MPS)
+        return self._planned() in ("cuda", torchdev.XPU, torchdev.MPS)
 
     @staticmethod
     def _planned() -> str:
         """Where the model loads: the GPU where torch has CUDA and the session's plan has it there
         (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session) - torch's CUDA as
         `torchdev.cuda` counts it, so that AMD's ROCm build answers "cuda" only where the experimental AMD GPU is in
-        use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
+        use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`); else Apple silicon's GPU ("mps")
+        where this Mac's own check of the model there was passed before this session (`mpscheck.passed`: a pass
+        remembered under this system, torch, GPU and model file) - never on the session's own check."""
+        from .. import mpscheck
         from ..ocr import place
 
         if torchdev.cuda() and place.on_gpu(place.LAYOUT):
             return "cuda"
-        return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAYOUT) else "cpu"
+        if torchdev.xpu() and place.on_gpu(place.LAYOUT):
+            return torchdev.XPU
+        return torchdev.MPS if mpscheck.passed(mpscheck.LAYOUT) and place.on_gpu(place.LAYOUT) else "cpu"
 
     def _load(self, device: str = "") -> None:
         """The model loaded on *device* (where it is planned when none is given), its batch norms folded into their
@@ -330,6 +336,24 @@ class LayoutModel:
                 for a, b, c, d, s, i in zip((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h,
                                             scores, ids) if int(i) in CLASSES]
 
+    def raw(self, rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """What `_forward` makes its boxes of, for every one of the model's queries, none left out: each query's best
+        score (float64), its class id and its box in *rgb*'s pixels (x0, y0, x1, y1, float64), by the very pass
+        `_forward` runs (loaded first where it is not: `_load`, on its planned device). For the check on Apple
+        silicon's GPU (`taslation.mpscheck`), which compares query by query: the boxes as they come, a NaN with them."""
+        import torch
+
+        if self._net is None:
+            self._load()
+        h, w = rgb.shape[:2]
+        with torch.inference_mode():
+            out = self._net(pixel_values=self._pixels(rgb))
+            scores, ids = out.logits.sigmoid()[0].max(-1)
+            scores, ids = scores.double().cpu().numpy(), ids.cpu().numpy()
+            boxes = out.pred_boxes[0].double().cpu().numpy()
+        cx, cy, bw, bh = boxes.T
+        return scores, ids, np.stack(((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h), -1)
+
     @analysis.timed("layout_model")
     def detect(self, rgb: np.ndarray, cancel: Any = None) -> list[Detection]:
         """The boxes of one page unit, in its coordinates. With the GPU full (loading or running: `place.out_of_memory`)
@@ -355,9 +379,10 @@ class LayoutModel:
             why = "OutOfMemoryError"
             try:
                 check_cancel(cancel)  # (in the try: a release asked meanwhile is still done, below)
-                if self._net is None:
-                    self._load(device)
-                return self._forward(rgb)
+                with torchdev.serial(device):  # (Apple silicon's GPU: one piece of work there at a time)
+                    if self._net is None:
+                        self._load(device)
+                    return self._forward(rgb)
             except Cancelled:
                 raise
             except Exception as e:  # noqa: BLE001 - only the memory running out on the GPU is handled here (and on
@@ -429,8 +454,8 @@ class LayoutModel:
         gc.collect()
         if (device or self._device) == "cuda":
             torch.cuda.empty_cache()
-        elif torchdev.is_xpu(device or self._device):  # (the experimental Intel GPU's own cache)
-            torchdev.empty_cache()
+        elif torchdev.is_xpu(device or self._device) or str(device or self._device).startswith(torchdev.MPS):
+            torchdev.empty_cache()  # (the experimental Intel GPU's own cache, or Apple silicon's GPU's)
         self._device = ""
 
     def release(self) -> None:

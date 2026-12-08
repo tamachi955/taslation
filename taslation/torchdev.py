@@ -54,8 +54,8 @@ What CUDA has and the experimental GPUs do not get: the readers' CUDA graphs (`o
 AMD's build; not counted in the readers' need there: `ocr.place.readers_graphs`), the card kept ready between pages and
 woken at a turn (`gpuwake`: only with the layout model on NVIDIA's CUDA) and the GPU's shorter page budget
 (`budget.gpu_up`: a page has the processor's). The models compute in fp32 there as on CUDA (none uses autocast or half
-floats); torch's cached memory on the card is given back as on CUDA (`empty_cache`, `give_back_idle` on the Intel GPU;
-torch's CUDA calls themselves on the AMD GPU). Nothing here sends anything anywhere.
+floats); torch's cached memory on the card is given back as on CUDA (`empty_cache`, `give_back_idle` on the Intel GPU
+and on Apple silicon's; torch's CUDA calls themselves on the AMD GPU). Nothing here sends anything anywhere.
 
 APPLE SILICON'S GPU (`mps`: torch's MPS, EXPERIMENTAL as the two above and NOT VERIFIED on a real Mac -
 docs/DEVELOPMENT.md, "The GPU on a Mac"), asked once a session and kept, by the same steps: macOS on an arm64 processor
@@ -72,7 +72,7 @@ processor instead of failing. Its name is Metal's (`applegpu.name`) and its memo
 counts there (`applegpu.capacity_mib`: the GPU computes in the computer's memory, which the translation model on Metal
 shares - one judgement for both, `ocr.place.card_total`).
 
-What runs there, model by model (`MPS_PARTS`), until a real Mac has shown otherwise:
+What runs there, model by model, until a real Mac has shown otherwise:
 
 * the OCR readers - charspot, nar and CPT - on the GPU: their work is what `_sanity` checks, in fp32 as on CUDA (nothing
   in half floats or bfloat16), the page's bytes copied over as bytes and made floats there (as on CUDA since 2.5.3:
@@ -80,18 +80,22 @@ What runs there, model by model (`MPS_PARTS`), until a real Mac has shown otherw
   at a time on it (`serial`, from `ocr.place.DeviceModels`): torch makes no promise for MPS work from several threads
   at once, and a failure there would end the process, which no net catches. Any failure that raises takes them to the
   processor for the session through the same net as on the other experimental GPUs (`on_experimental`, `failed`).
-* the layout model on the processor, by design: its deformable attention samples the image where the model's own
-  offsets say (``grid_sample`` with zeros outside), not what `_sanity` vouches for, and a box gone wrong there loses
-  bubbles on every page - a fault no net catches; it runs on a GPU only beside LaMa ("auto"), which is not there either.
-  Its batch norms are folded for the processor as on any computer without a GPU (`detect.layout.fold_norms`).
-* LaMa on the processor, by design: its Fourier convolutions compute in complex numbers (torch.fft's rfftn and irfftn
-  on complex64), which MPS took up late and not for every shape; without a GPU it erases after the page is shown
-  (`render.artwork.later_here`), so the page does not wait for it.
+* the layout model and LaMa only where THIS Mac has shown, with the real model, that the GPU gives what the processor
+  gives (`taslation.mpscheck`): a check run behind the session's first page, its pass remembered under the system's
+  version, torch's, the GPU's name and the model file, the model on the GPU from the next start on. Until then, and
+  wherever the check finds otherwise, they stay on the processor: the layout model's deformable attention samples the
+  image where the model's own offsets say (``grid_sample`` with zeros outside), beyond what `_sanity` vouches for, and
+  a box gone wrong there loses bubbles on every page - a fault no net catches; LaMa's Fourier convolutions compute in
+  complex numbers (torch.fft's rfftn and irfftn on complex64), which MPS took up late and not for every shape. Without
+  a pass LaMa erases after the page is shown (`render.artwork.later_here`), so the page does not wait for it, and the
+  layout model, which runs beside an erase at once alone ("auto"), does not run. With a pass the layout model loads
+  unfolded there (`detect.layout.fold_norms` is the processor's and CUDA's) and both go through `serial` as the readers
+  do.
 
-Those two stay out because the GPU torch has for them is asked through `cuda` and `xpu` alone (`artwork.has_cuda`,
-`artwork.ArtEraser._planned`, `detect.layout.LayoutModel._planned`), which on a Mac say no; only the readers' placing
-asks `mps` (`ocr.place`, `gpu_device`). The card kept warm (`gpuwake`) never runs there: it needs the layout model on
-NVIDIA's CUDA."""
+Without a pass the GPU torch has for those two is asked through `cuda` and `xpu` alone (`artwork.has_cuda`,
+`artwork.ArtEraser._device`, `detect.layout.LayoutModel._planned`), which on a Mac say no; with one they ask `mps` too,
+through `mpscheck.passed`. The card kept warm (`gpuwake`) never runs there: it needs the layout model on NVIDIA's
+CUDA."""
 
 from __future__ import annotations
 
@@ -112,8 +116,8 @@ MiB = 1024 * 1024
 PROBE = 8  # the start's sum on an experimental GPU: this many ones, each plus one
 ERROR_CHARS = 300  # of a failure's text in the log
 GPU_WORDS = {XPU: "the Intel GPU", ROCM: "the AMD GPU", MPS: "Apple silicon's GPU"}  # (the log's words for each)
-# the parts of `ocr.place` torch's MPS may take (the module's docstring: the readers alone, LaMa and the layout model on
-# the processor by design)
+# the parts of `ocr.place` torch's MPS takes on the start's own check (`_sanity`); LaMa and the layout model only after
+# this Mac's check of each model there (`taslation.mpscheck`, the module's docstring)
 MPS_PARTS = ("readers", "cpt")
 # set in this process's environment on macOS before torch is imported (`prepare_environment`): an operation torch's MPS
 # lacks runs on the processor instead of raising (torch reads it as its library loads, not later)
@@ -223,8 +227,9 @@ def mps() -> bool:
 def experimental() -> bool:
     """Whether the page's torch models may run on an experimental GPU this session, the Intel GPU or the AMD GPU (each
     asked as `xpu` and `amd` ask it: nothing more than a read of torch's version where its build is not installed).
-    Apple silicon's GPU is asked apart (`mps`): it takes the readers alone, and the translation model beside them is
-    the judgement's to place there or not, as on an NVIDIA card - not the Vulkan build's own choice."""
+    Apple silicon's GPU is asked apart (`mps`): it takes the readers (LaMa and the layout model only after this Mac's
+    own check of each, `taslation.mpscheck`), and the translation model beside them is the judgement's to place there
+    or not, as on an NVIDIA card - not the Vulkan build's own choice."""
     return xpu() or amd()
 
 
@@ -453,8 +458,10 @@ def on_experimental(device: Any) -> bool:
 @contextlib.contextmanager
 def serial(device: Any) -> Iterator[None]:
     """One piece of work at a time on Apple silicon's GPU (*device* "mps": a reader's read or its copy made there,
-    `ocr.place.DeviceModels`), whatever thread asks - the page's, the work behind the reader, the read beside -: torch
-    makes no promise for MPS work encoded from several threads at once, and a failure there would end the process.
+    `ocr.place.DeviceModels`; LaMa's load and window, `render.artwork.ArtEraser._try`; the layout model's load and
+    pass, `detect.layout.LayoutModel.detect`; the check of those two, `mpscheck`), whatever thread asks - the page's,
+    the work behind the reader, the read beside -: torch makes no promise for MPS work encoded from several threads at
+    once, and a failure there would end the process. Not reentrant: what holds it calls nothing that takes it again.
     Any other device: nothing (CUDA's reads overlap as they always did)."""
     if not str(device).startswith(MPS):
         yield
@@ -491,12 +498,21 @@ def empty_cache() -> None:
 
 
 def give_back_idle(limit_mib: int) -> bool:
-    """`artwork.give_back_idle` on the Intel GPU: the memory torch's allocator keeps idle there given back when it is
-    more than *limit_mib*. Whether it gave any back; never raises. (On the AMD GPU torch's CUDA calls do it.)"""
+    """`artwork.give_back_idle` on the Intel GPU and on Apple silicon's: the memory torch's allocator keeps idle there
+    given back when it is more than *limit_mib* (on Apple silicon's GPU what Metal's driver holds for torch beyond the
+    tensors alive, ``torch.mps.driver_allocated_memory`` less ``current_allocated_memory``: the computer's own memory,
+    which LaMa's windows of every size would otherwise pile up there). Whether it gave any back; never raises. (On the
+    AMD GPU torch's CUDA calls do it.)"""
     torch = sys.modules.get("torch")
-    if torch is None or _kind != XPU:
+    if torch is None or _kind not in (XPU, MPS):
         return False
     try:
+        if _kind == MPS:
+            with _mps_lock:
+                if torch.mps.driver_allocated_memory() - torch.mps.current_allocated_memory() <= limit_mib * MiB:
+                    return False
+                torch.mps.empty_cache()
+            return True
         if torch.xpu.memory_reserved() - torch.xpu.memory_allocated() <= limit_mib * MiB:
             return False
         torch.xpu.empty_cache()

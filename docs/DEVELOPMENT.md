@@ -1869,7 +1869,8 @@ torch (`tests/test_install_scripts.py`, the tests with "intel" in their names).
 the layout model, LaMa; the translation program chooses its own, its Vulkan build): CUDA as always, the Intel GPU
 (`torchdev.xpu`: the setting `intel_gpu` not "off", torch's version with "+xpu", `torch.xpu.is_available()`, no CUDA,
 a name and a memory from `get_device_properties(0)`, one sum computed there), the AMD GPU (below), Apple silicon's
-GPU for the OCR readers alone ("The GPU on a Mac" below) or none. On a CUDA
+GPU for the OCR readers, and for LaMa and the layout model after this Mac's own check of each ("The GPU on a Mac"
+below), or none. On a CUDA
 or CPU build it only reads torch's version from its package's files, and torch is not imported for it. The tests
 stand both experimental GPUs down (`tests/conftest.py`, `no_experimental_gpu_unless_asked`); `tests/test_torchdev.py`
 asks for them with stand-ins.
@@ -2030,21 +2031,89 @@ Windows' alone. Model by model, until a real Mac has shown otherwise:
   from `ocr.place.DeviceModels`), as torch makes no promise for MPS work from several threads at once and a crash
   there would end the process. Any exception there takes the readers to the processor for the session through the
   experimental GPUs' net (`on_experimental`; `the <part> failed on Apple silicon's GPU (experimental)` in the log once).
-* the layout model: on the processor, by design. Its deformable attention samples where the model's own offsets say
-  (``grid_sample`` with zeros outside, beyond what `_sanity` vouches for), and a box gone wrong loses bubbles on every
-  page, a fault no net catches. Its batch norms are folded for the processor as on any computer without a GPU.
-* LaMa: on the processor, by design. Its Fourier convolutions compute in complex numbers (torch.fft on complex64),
-  which MPS took up late and not for every shape; without a GPU it erases after the page is shown, so the page does
-  not wait for it.
+* the layout model and LaMa: on the GPU only where THIS Mac has shown, with the real model, that the GPU gives what
+  the processor gives (`taslation/mpscheck.py`, below), on the processor until then. The layout model's deformable
+  attention samples where the model's own offsets say (``grid_sample`` with zeros outside, beyond what `_sanity`
+  vouches for), and a box gone wrong loses bubbles on every page, a fault no net catches; LaMa's Fourier convolutions
+  compute in complex numbers (torch.fft's rfftn and irfftn on complex64), which MPS took up late and not for every
+  shape. On the processor LaMa erases after the page is shown (`artwork.later_here`), so the page does not wait for it,
+  and the layout model, which on "auto" runs beside an erase at once alone, does not run; its batch norms are folded
+  for the processor as on any computer without a GPU, and left unfolded on the GPU (an experimental GPU's way).
 
-Those two never reach MPS because the GPU torch has for them is asked through CUDA and XPU alone (`artwork.has_cuda`,
-the layout model's and the eraser's plans); only the readers' placing asks `mps` (`torchdev.MPS_PARTS`). A page has
-the processor's time budget (`budget.gpu_up` asks CUDA). **Nothing is kept warm** (`gpuwake`: it needs the layout
-model on CUDA; no measurement says Apple silicon's GPU is slow to wake), and **no NVML** is asked (`devices._nvml_first`
-answers none off Windows and Linux): no driver row on the System page, the GPU named as Metal says it, the
-translation program's release named "(Metal)", no CUDA note under the stage list (`system_page.first_notes`).
-`taslation doctor` adds one line: `Apple silicon's GPU (experimental): <name>, <N> MiB counted for it (...)` or
-`Apple silicon's GPU: none here (...)`.
+**This Mac's own check of LaMa and the layout model** (`mpscheck`). The rule: a model runs on the GPU in a session
+only where a pass of its check was remembered BEFORE that session, under the key it has now - the system's version
+and build (`osys.macos.system_version`, from ``kern.osproductversion`` and ``kern.osversion``), torch's version, the
+GPU's name and the model's files (names, sizes, SHA-256; a file whose size and modification time are those remembered
+is not read again). Any of them changed - an update of macOS or of torch, another Mac, another model file - and the
+model is checked again. The session's answers are settled at the first ask and kept: nothing moves in a session.
+
+* *When it runs*: behind the reader, once a session per model, in the window's warm-up of the page's models
+  (`mpscheck.Behind`, appended by `Pipeline.warm_page_models` after the session's own models; the warm-up's thread
+  runs below normal), on model instances of its own. A pass counts from the next start. Chosen over a check at the
+  load, before the first use, because the one judgement at the start comes before any model is loaded (its box asks
+  before anything is in memory) and a check needs both copies of a model loaded and run: at the load it would either
+  come after the judgement, which could then not count the model where it goes, or move both loads before the
+  judgement and hold the start - for a cost on a real Mac nobody has measured (the GPU's half compiles Metal's kernels
+  for every operation it meets the first time) and that comes again after every update of macOS or of torch. Behind,
+  the judgement stays the one place that places the models, reading the remembered pass as one more fact of the
+  computer, the same at every start; the first session after a change runs as the Mac build did before (LaMa after
+  the page, no layout model). The GPU's half holds the GPU's lock (`torchdev.serial`) for one model's load and run:
+  a page reading on the GPU meanwhile waits for that at most, once per key.
+* *The inputs* (numpy's arithmetic alone, no font, nothing of a book, the same bytes on every computer): LaMa one
+  window of 256 x 264 px (`artwork.SMALLEST`, the smallest window the erase runs it on, and not square, so its Fourier
+  units meet an odd width, 33 after three downsamplings, which ``irfftn``'s ``s=`` rebuilds - with the ortho norm the
+  model uses) of a tone, a gradient and strokes with an elliptic hole, compared as the network gives it before it is
+  made bytes (`render.lama.LamaInpainter.raw`, taken to levels by `run`'s own arithmetic); the layout model one page of
+  900 x 640 px with three outlined bubbles holding columns of crosses and a toned panel - 3 bubbles and 3 texts over
+  0.84 on the processor - compared query by query (`LayoutModel.raw`: every query's best score, class and box).
+* *The bounds*: LaMa every value within 2 of 255 levels (`LAMA_LEVELS`); the layout model: the processor found a box
+  of 0.5 or more, every query either side keeps (0.05, the model's own `LOW_SCORE`) of the same class, its box within
+  0.05 px (`LAYOUT_PX`; the pipeline keeps boxes to 0.1 px) and its score within 0.001 (`LAYOUT_SCORE`); a value that
+  is not a number, an exception or a bound exceeded fails. What they stand on, measured 2026-12-08 on the development
+  computer's processor with the real models and these inputs: float32 against float64 LaMa 0.00038 levels at the most
+  (9 of 202,752 values one level apart once made bytes), the layout model 0.00004 px and 2e-7 in score; one thread
+  against eight (another order of the sums) LaMa 0.00023 levels; the layout model folded against unfolded 0.00009 px
+  and 1.2e-7. The 2.5.3 round found the detector's boxes on CUDA within 0.00031 px of the processor's; how far CUDA
+  lies from the processor on these two inputs was not measured (no GPU runs for it). The bounds sit orders of
+  magnitude above that noise and below anything a page would show: float noise a thousand times the processor's own
+  moves a level by one at most, while an operation that computes wrongly - a spectrum off by a bin, a padding off by
+  a pixel - moves many values by tens.
+* *What is said*: a pass, one INFO line (`LaMa computes on Apple silicon's GPU (experimental) as on the processor
+  (at most N of 255 levels apart, ...): on the GPU from the next start; the check took X s on the processor and Y s
+  on the GPU, loads included`); a failure, one WARNING line naming the model and by how much (`... computes otherwise
+  on Apple silicon's GPU (experimental) than on the processor (...)`) or why (`... could not be checked on Apple
+  silicon's GPU (experimental) (<error>)`), the model on the processor, the next session checking again. Nothing more
+  reaches the reader than the experimental paths say. At the next start a remembered pass is said once (`... passed
+  this Mac's check there before; on the GPU this session`).
+* *The file*: `mps-checks.json` in the state folder, plain JSON like `timings.json` - per model the key, the date, what
+  was found and the seconds; a pass rewrites it whole, a failure writes nothing. Never exported
+  (`backup.NEVER_EXPORTED`), gone with the data folder at the uninstall; deleting it only makes the next session check
+  again.
+* *The judgement* counts the two models on the GPU only with a pass (`ocr.place.page_models_on_gpu`, at their CUDA
+  figures, LaMa 680 or 970 MiB and the layout model 360), and only where they fit beside the rest: where one would make
+  the start short it stays on the processor, said at INFO, the layout model first, then LaMa
+  (`ocr.place._room_for_checked`) - a pass never brings the start's box or sends the readers to the processor, which
+  `TO_PROCESSOR` would move before them. On the 8 GB Mac with PLaMo all of it fits (3,450 + 970 + 360 MiB of 5,461:
+  off Windows the screen's height is not read, so LaMa counts its tall figure); with Qwen in PLaMo's place (4,610) the
+  layout model stays on the processor there, and LaMa too where Metal says less than two thirds of the memory.
+* *The page's flow* follows where LaMa runs this session, not whether the computer has a GPU: with LaMa on the GPU
+  (`artwork.on_apple_gpu`: a pass and the plan keeping it there) the erase runs at once with the GPU's window sizes and
+  pixel budget, as on CUDA, and the layout model beside it on "auto"; without, the erase comes after the page. A
+  failure there at run time takes LaMa to the processor at once for the rest of the session, as on CUDA.
+* *What it costs*: on a Mac, not known. The processor's half on the development computer (8 threads, torch 2.14.1):
+  LaMa 0.29 s a run, 0.7 s with its load; the layout model 0.45-0.6 s a run, 4.6 s with its load and the first import
+  of transformers (that import is paid once a session anyway where the layout model runs). The GPU's half adds as
+  much again or more the first time (Metal's kernels compiled); `tests/test_mps_check.py` prints the processor's half
+  of every run as a notice.
+
+A page has the processor's time budget (`budget.gpu_up` asks CUDA). **Nothing is kept warm** (`gpuwake`: it needs the
+layout model on CUDA - "mps" is not; no measurement says Apple silicon's GPU is slow to wake), and **no NVML** is asked
+(`devices._nvml_first` answers none off Windows and Linux): no driver row on the System page, the GPU named as Metal
+says it, the translation program's release named "(Metal)", no CUDA note under the stage list
+(`system_page.first_notes`). `taslation doctor` adds one line: `Apple silicon's GPU (experimental): <name>, <N> MiB
+counted for it (...)` or `Apple silicon's GPU: none here (...)`, and under it a line per model on the check
+(`mpscheck.describe`: passed on its date and on the GPU, or no pass under this system, torch and model, or not
+installed, or MPS not usable here).
 
 **Tests.** `tests/test_apple_gpu.py` stands in for all of it on every system (the capacity's arithmetic with made-up
 memory, the read once and never off a Mac, the Metal build's launch arguments, `on_gpu`, MPS asked never off a Mac,
@@ -2055,25 +2124,43 @@ real `torchdev.mps()` (not available there: the processor, no WARNING allowed). 
 `test_the_engine_installed_from_the_pin_lists_metal_s_device_as_taslation_counts_it` (with the pinned engine installed,
 macos-core.yml) runs ``--list-devices`` as TASlation starts the server and checks that MTL0's name and MiB are what
 `osys.macos.metal_gpu` reads. No translation model is downloaded on the runner for it, so nothing is translated on
-Metal there.
+Metal there. `tests/test_mps_check.py` stands in for this Mac's check of LaMa and the layout model on every system:
+the inputs and the bounds, the comparisons, the check with stand-in models and a stand-in "mps" that computes alike,
+beyond the bound, raises or gives values that are not numbers (one WARNING each, nothing written), the pass counting
+from the next start alone, each change of the key (macOS, torch, the GPU, a model file's size or bytes) checking
+again, the file's leave-outs, the warm-up that runs the check once, the judgement with and without passes and where
+they do not fit, where the models and the erase then run; with the real models installed it runs the check's
+processor's half twice (the layout model's second copy unfolded) and prints its seconds as a notice; on the macOS
+runner it asks the real `torchdev.mps()` (not available there: nothing due, checked, written or warned).
 
 **What a person with an Apple silicon Mac should run** to verify (and report, with the Mac's model and memory):
 
 1. `taslation doctor`: the line `Apple silicon's GPU (experimental): Apple M..., <N> MiB counted for it (the smaller
-   of Metal's working set, <W> MiB, and two thirds of the memory, <M> MiB)`; under "Where each stage runs" the reading
-   on "GPU (Apple M..., experimental)", detection and the erase on the CPU, the translation on "GPU (Apple M...)"; the
-   translation program's lines without an error.
+   of Metal's working set, <W> MiB, and two thirds of the memory, <M> MiB)` and under it a line for LaMa and one for
+   the layout model (at the first start: `no pass of this Mac's check under this system, torch and model; on the
+   processor - ...`); under "Where each stage runs" the reading on "GPU (Apple M..., experimental)", detection and the
+   erase on the CPU, the translation on "GPU (Apple M...)"; the translation program's lines without an error.
 2. `log.txt` (the state folder) after one page: `Apple silicon's GPU (experimental): <name>, <N> MiB counted for it,
    torch <version> (MPS); the OCR readers may run there` and `the GPU at the judgement: ...` say it is in use;
    `Apple silicon's GPU (experimental) could not be used (<error>): the processor this session` says it is not, and
    why (the error is what to report); `the <part> failed on Apple silicon's GPU (experimental) (<error>)` names a
-   reader that went to the processor.
+   reader that went to the processor. Then, within a minute of the window's start, the check of the two page models:
+   `LaMa computes on Apple silicon's GPU (experimental) as on the processor (...): on the GPU from the next start; the
+   check took X s on the processor and Y s on the GPU, loads included` and the same for the layout model - or a
+   WARNING that one `computes otherwise` (by how much) or `could not be checked` (why). Report those lines whole: the
+   figures in them and the seconds are what nobody has yet. `mps-checks.json` in the state folder holds what was
+   found (no book in it). Quit and start again: `LaMa and the layout model passed this Mac's check there before; on
+   the GPU this session`, doctor's lines saying `passed this Mac's check there on <date>`, "Where each stage runs"
+   with detection and the erase on the GPU, and `the GPU at the judgement: ...` counting `lama 970` and `layout 360`
+   (or a line that one stayed on the processor for the room). A page then: the erase at once, not after the page; the
+   seconds of the first lettered line and of the whole page beside those of the first start (the processor's).
 3. One page: `taslation translate <a page image of your own> --json` twice, once as installed and once with
    ``ocr_runs_on = "cpu"`` and ``translator_device = "cpu"`` in `taslation.toml`: the Japanese lines must be the same,
    the translations close (the model samples), the seconds of each run noted.
 4. The sample pages (OpenMantra, `python tools/fetch_openmantra.py` once): `python tools/openmantra_eval.py --seed 1
-   --dump gpu.jsonl --out gpu.json` and the same with `--processor --dump cpu.jsonl --out cpu.json`. Detection is the
-   processor's in both, so its numbers must be equal; the CER and the Japanese lines in the two dumps should be the
+   --dump gpu.jsonl --out gpu.json` and the same with `--processor --dump cpu.jsonl --out cpu.json`. Detection runs
+   where the same check put it in both (`--processor` moves the readers and the translation model alone), so its
+   numbers must be equal; the CER and the Japanese lines in the two dumps should be the
    same (a line read otherwise on MPS is a finding to report, with the lines: the self-check allows 1e-4, which can
    turn a close choice of a letter); chrF close (Metal and the
    processor sum the model's numbers in other orders, so a seed draws alike only on one of them; `compare_runs.py`

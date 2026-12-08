@@ -14,9 +14,11 @@ the one judgement reads as its capacity the smaller of Metal's working set and t
 (`applegpu.capacity_mib`, `card_total`) - the same rule, one figure read otherwise. On it: the translation model on
 Metal (the Metal build of the translation program, `llama_server.KIND_METAL`), counted, placed and sent to the
 processor when short exactly as on an NVIDIA card, and the OCR readers and CPT on torch's MPS where `torchdev.mps`
-finds it (no CUDA graphs; one read at a time, `torchdev.serial`); LaMa and the layout model stay on the processor there
-by design (`torchdev.MPS_PARTS`), and so are never counted. Every figure below was measured on CUDA: on Metal and MPS
-it stands in for one never measured there.
+finds it (no CUDA graphs; one read at a time, `torchdev.serial`); LaMa and the layout model only where this Mac's own
+check of each there passed before the session (`taslation.mpscheck`: counted then, at their CUDA figures, and on the
+processor otherwise - never counted for a check the session itself runs), and only where they fit beside the rest: a
+pass never makes the start short (`_room_for_checked`). Every figure below was measured on CUDA: on Metal and MPS it
+stands in for one never measured there.
 
 THE JUDGEMENT (`judge`), once, as the session starts (the window: `taslation.ui.jobs`, after the legal notice while
 the viewer chooser is on the screen, before any model is loaded or the engine started; a command: when
@@ -389,10 +391,37 @@ def make_plan(settings: Any, choice: str = "ask", cuda: bool | None = None,
     found = (facts or gather)(settings)
     if found is None:
         return Plan(why=NO_GPU)
-    wanted = needs(settings, cuda)
+    wanted = _room_for_checked(found, needs(settings, cuda), cuda)
     plan = judge(found, wanted, choice)
     say_judgement(found, wanted, plan, choice)
     return plan
+
+
+def _room_for_checked(facts: GpuFacts, wanted: list[Need], cuda: bool | None) -> list[Need]:
+    """*wanted*, where Apple silicon's GPU (torch's MPS, no CUDA) counts LaMa and the layout model by a pass of this
+    Mac's own check of each (`page_models_on_gpu`, `taslation.mpscheck`), with each of them kept only where the rest
+    is not short with it: a pass never makes the start short, never brings the start's box, never sends a part that
+    was on the GPU before it to the processor (`TO_PROCESSOR` would send CPT and the readers before them). The layout
+    model leaves first (on "auto" it runs beside an erase at once alone), then LaMa - which then fills after the page
+    is shown, as without a pass (`render.artwork.on_apple_gpu`: not in the plan's *gpu*). Said in the log. Everywhere
+    else (CUDA, the experimental Intel and AMD GPUs, no GPU), *wanted* as it is: the rule as ever."""
+    gated = [part for part in (LAYOUT, LAMA) if any(n.part == part for n in wanted)]
+    if not gated or not short_by(facts, wanted):
+        return wanted
+    if cuda is None:
+        from ..render.artwork import has_cuda
+
+        cuda = has_cuda()
+    if cuda or not torchdev.mps():
+        return wanted
+    for part in gated:
+        LOG.info("Apple silicon's GPU (experimental): %s passed this Mac's check there, but the start would be short "
+                 "by %d MiB with it: on the processor", "LaMa" if part == LAMA else "the layout model",
+                 short_by(facts, wanted))
+        wanted = [n for n in wanted if n.part != part]
+        if not short_by(facts, wanted):
+            break
+    return wanted
 
 
 def short_after(facts: GpuFacts, needs: Iterable[Need]) -> list[tuple[str, int]]:
@@ -583,7 +612,7 @@ def _placement(part: str, settings: Any, cuda: bool | None) -> Placement:
         from ..render.artwork import has_cuda
 
         cuda = has_cuda()
-    if not cuda and not torchdev.mps():  # (Apple silicon's GPU takes the readers alone: `torchdev.MPS_PARTS`)
+    if not cuda and not torchdev.mps():  # (Apple silicon's GPU: the readers on the start's check, `torchdev.MPS_PARTS`)
         return Placement("cpu", NO_CUDA)
     if setting == "gpu":
         return Placement("gpu", SET)
@@ -632,10 +661,11 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     (`torchdev.experimental`), the translation model is counted as fixed: its Vulkan build may compute on the same
     card, but where it runs stays the translation program's own choice, as on a computer without an NVIDIA GPU - the
     room never moves it there. On Apple silicon's GPU (`torchdev.mps`: torch's MPS) the readers and CPT are counted as
-    on CUDA, without graphs, LaMa and the layout model never (they stay on the processor there: `torchdev.MPS_PARTS`),
-    and the translation model, on Metal (`llama_server.KIND_METAL`), is counted and placed as on an NVIDIA card: the
-    GPU computes in the computer's memory, one pool for all of them (`card_total`). The figures were measured on CUDA:
-    on MPS they stand in for what was never measured there."""
+    on CUDA, without graphs, LaMa and the layout model only where they will be there - a pass of this Mac's own check
+    of each remembered before the session (`mpscheck.passed`, `page_models_on_gpu`) -, and the translation model, on
+    Metal (`llama_server.KIND_METAL`), is counted and placed as on an NVIDIA card: the GPU computes in the computer's
+    memory, one pool for all of them (`card_total`). The figures were measured on CUDA: on MPS they stand in for what
+    was never measured there."""
     out: list[Need] = []
     device = translator_device(settings)
     if device != "cpu":
@@ -655,9 +685,8 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
         out.append(Need(READERS, readers_need(settings), fixed=setting == "gpu", extra=readers_graphs(settings)))
         if not missing_readers(settings.models_dir):  # (without the other two, charspot reads alone)
             out.append(Need(CPT, CPT_MIB, fixed=setting == "gpu"))
-    if not cuda:  # (Apple silicon's GPU: the readers alone)
-        return out
-    lama, layout = page_models_on_gpu(settings)
+    # (Apple silicon's GPU, no CUDA: LaMa and the layout model only after this Mac's own check of each: `mpscheck`)
+    lama, layout = page_models_on_gpu(settings) if cuda else page_models_on_gpu(settings, cuda=False)
     if lama:
         out.append(Need(LAMA, LAMA_TALL_MIB if tall_screen() else LAMA_MIB))
     if layout:
@@ -762,17 +791,23 @@ def _translator_need(settings: Any, cache: tuple[str, bool] | None = None) -> in
     return round(model.size_bytes / MiB * UNKNOWN_SHARE) if model.size_bytes else None
 
 
-def page_models_on_gpu(settings: Any) -> tuple[bool, bool]:
+def page_models_on_gpu(settings: Any, cuda: bool = True) -> tuple[bool, bool]:
     """Whether LaMa and the layout model of *settings* run on the GPU, by the pipeline's own rules (`artwork.available`
-    on a computer with CUDA; the layout model with "on", or with "auto" where LaMa runs)."""
+    on a computer with CUDA, *cuda*; the layout model with "on", or with "auto" where LaMa runs). Without CUDA - on
+    Apple silicon's GPU (`torchdev.mps`) - each only where this Mac's own check of it there passed before the session
+    (`mpscheck.passed`), the layout model on "auto" only beside LaMa there (LaMa on the processor erases after the
+    page is shown, without it)."""
+    from .. import mpscheck
     from ..detect import layout
     from ..render import artwork
 
     models_dir = settings.models_dir
+    lama_gpu = cuda or mpscheck.passed(mpscheck.LAMA)
     lama = getattr(settings, "erase_mode", "fill") == "fill" and artwork.available(
-        models_dir, getattr(settings, "art_erase", "auto"), cuda=True)
+        models_dir, getattr(settings, "art_erase", "auto"), cuda=lama_gpu)
     wanted = getattr(settings, "detect_model", "auto")
-    return lama, (wanted == "on" or (wanted == "auto" and lama)) and layout.available(models_dir)
+    model = (wanted == "on" or (wanted == "auto" and lama)) and layout.available(models_dir)
+    return lama and lama_gpu, model and (cuda or mpscheck.passed(mpscheck.LAYOUT))
 
 
 # ------------------------------------------------------------------ the networks on a device

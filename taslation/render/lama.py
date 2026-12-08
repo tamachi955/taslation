@@ -215,15 +215,31 @@ class LamaInpainter:
         """*image* (h, w, 3, uint8) with *mask* (h, w, nonzero = the hole) filled. *between*: called between the
         network's layers (`Lama.stepped`; the same picture)."""
         h, w = image.shape[:2]
-        pad_h, pad_w = (MOD - h % MOD) % MOD, (MOD - w % MOD) % MOD
-        x = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)[None].float().div(255)
-        y = torch.from_numpy(mask.astype(np.float32))[None, None]
-        x = nn.functional.pad(x, (0, pad_w, 0, pad_h), mode="reflect")
-        y = nn.functional.pad(y, (0, pad_w, 0, pad_h))
+        x, y = _inputs(image, mask)
         with torch.inference_mode():
             x, y = x.to(self.device), y.to(self.device)
             out = (self.net(x, y) if between is None else self.net.stepped(x, y, between))[0, :, :h, :w]
         return out.mul(255).round().clamp(0, 255).byte().permute(1, 2, 0).cpu().numpy()
+
+    def raw(self, image: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        """`run`'s picture before it is made bytes: (h, w, 3) float32 in 0..1 as the network gave it on its device,
+        copied to the processor - what the check on Apple silicon's GPU compares with the processor's
+        (`taslation.mpscheck`: a NaN shows here, where `run`'s bytes would hide it)."""
+        h, w = image.shape[:2]
+        x, y = _inputs(image, mask)
+        with torch.inference_mode():
+            out = self.net(x.to(self.device), y.to(self.device))[0, :, :h, :w]
+        return out.permute(1, 2, 0).float().cpu().numpy()
+
+
+def _inputs(image: np.ndarray, mask: np.ndarray) -> tuple[torch.Tensor, torch.Tensor]:
+    """*image* (h, w, 3, uint8) and *mask* (h, w) as the network takes them, on the processor: (1, 3, h', w') in 0..1
+    and (1, 1, h', w'), padded to sizes that divide by `MOD` (the picture by reflection, the mask with zeros)."""
+    h, w = image.shape[:2]
+    pad_h, pad_w = (MOD - h % MOD) % MOD, (MOD - w % MOD) % MOD
+    x = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)[None].float().div(255)
+    y = torch.from_numpy(mask.astype(np.float32))[None, None]
+    return nn.functional.pad(x, (0, pad_w, 0, pad_h), mode="reflect"), nn.functional.pad(y, (0, pad_w, 0, pad_h))
 
 
 __all__ = ["Lama", "LamaInpainter", "check", "convert", "generator", "load"]

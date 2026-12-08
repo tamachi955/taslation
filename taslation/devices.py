@@ -321,16 +321,19 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     torch does and say "experimental" (`StageDevice.experimental`); the translation's row is as on a computer without
     an NVIDIA GPU (the translation program's GPU is NVIDIA's alone). On a Mac with Apple silicon (`applegpu`): the
     reading row says "GPU (Apple ..., experimental)" where torch's MPS takes the readers (`torchdev.mps`), the
-    translation's row the GPU by its name where the Metal build serves the model there; detection and the erase on
-    the processor (`torchdev.MPS_PARTS`)."""
-    from . import applegpu, torchdev
+    translation's row the GPU by its name where the Metal build serves the model there; the layout model and LaMa
+    there too only where this Mac's own check of each passed before the session and the plan keeps it there
+    (`mpscheck.passed`, `artwork.on_apple_gpu`), else on the processor (LaMa then after the page is shown, as on a
+    computer without a GPU)."""
+    from . import applegpu, mpscheck, torchdev
     from .detect import layout
     from .render import artwork
 
     from .ocr import place
 
     cuda = artwork.has_cuda() if cuda is None else cuda
-    apple = torchdev.mps()  # (Apple silicon's GPU under torch: the OCR readers alone; False elsewhere, nothing asked)
+    apple = torchdev.mps()  # (Apple silicon's GPU under torch: the OCR readers, LaMa and the layout model after this
+    # Mac's own check of each; False elsewhere, nothing asked)
     if cuda or apple:
         place.plan_for(settings)  # (the session's plan; a command's, ``taslation doctor``'s, made now as it would be)
     name = (gpu_name() if cuda or applegpu.facts() is not None else "") if gpu is None else gpu
@@ -339,10 +342,16 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     models_dir = settings.models_dir
     detect_model = getattr(settings, "detect_model", "auto")
     art_erase = getattr(settings, "art_erase", "auto")
-    lama = getattr(settings, "erase_mode", "fill") == "fill" and artwork.available(models_dir, art_erase, cuda=cuda)
+    # on a Mac, LaMa and the layout model are on Apple silicon's GPU only where this Mac's own check of each passed
+    # before the session (`mpscheck.passed`; False everywhere else, nothing asked) - LaMa as the pipeline has it
+    # (`artwork.on_apple_gpu`: the plan keeps it there too, else it fills after the page is shown)
+    lama_cuda = bool(cuda) or (apple and artwork.on_apple_gpu())
+    layout_cuda = bool(cuda) or (apple and mpscheck.passed(mpscheck.LAYOUT))
+    lama = (getattr(settings, "erase_mode", "fill") == "fill"
+            and artwork.available(models_dir, art_erase, cuda=lama_cuda))
     model = (detect_model == "on" or (detect_model == "auto" and lama)) and layout.available(models_dir)
-    layout_gpu = bool(cuda and model and place.on_gpu(place.LAYOUT))  # (the session's plan: `ocr.place`)
-    lama_gpu = bool(cuda and lama and place.on_gpu(place.LAMA))
+    layout_gpu = bool(layout_cuda and model and place.on_gpu(place.LAYOUT))  # (the session's plan: `ocr.place`)
+    lama_gpu = bool(lama_cuda and lama and place.on_gpu(place.LAMA))
     classical = _("The classical detectors")
     reading = ocr_device(settings, ocr, cuda, pages)
     if experimental and reading.device == "gpu":

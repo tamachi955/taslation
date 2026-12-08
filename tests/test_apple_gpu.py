@@ -3,9 +3,10 @@ judgement at the start reading the smaller of Metal's working set and two thirds
 (`taslation.applegpu`) instead of NVML, the translation program's Metal build launched as the CUDA and Vulkan builds
 are on the GPU (`llama_server.KIND_METAL`), the OCR readers on torch's MPS where it answers and computes alike
 (`torchdev.mps`: the platform, torch's build, the start's sum and the sanity check against the processor - any failure
-the processor for the session, said once), the layout model and LaMa on the processor there by design, one read at a
-time on it, ``PYTORCH_ENABLE_MPS_FALLBACK`` set before torch is imported, NVML's readers answering "none here" and the
-keep-warm off; the System page's and doctor's rows. Everything stands in for the Mac on every system (no test here uses
+the processor for the session, said once), the layout model and LaMa on the processor there without a pass of this
+Mac's own check of each (tests/test_mps_check.py stands in for the check and its pass), one read at a time on it,
+``PYTORCH_ENABLE_MPS_FALLBACK`` set before torch is imported, NVML's readers answering "none here" and the keep-warm
+off; the System page's and doctor's rows. Everything stands in for the Mac on every system (no test here uses
 a GPU, and the suite's torch has no MPS); on macOS (GitHub's runner) the real Metal device and torch's MPS are read
 too, and said in the run's log: the runner's virtual GPU is no Apple silicon GPU, and what it shows is no measure of a
 real Mac's."""
@@ -257,7 +258,13 @@ def test_a_gpu_that_computes_alike_takes_the_readers_and_is_named_as_metal_names
     assert torchdev.on_experimental("mps") and torchdev.on_experimental("mps:0")
     assert not torchdev.on_experimental("cuda")
     torchdev.empty_cache()
-    assert asked.emptied == 1 and not torchdev.give_back_idle(0)
+    assert asked.emptied == 1
+    # (what Metal's driver holds for torch beyond the tensors alive: LaMa's windows' idle blocks, given back above the
+    # limit - `artwork.give_back_idle`, after a window there)
+    monkeypatch.setattr(torch.mps, "driver_allocated_memory", lambda: 900 * MIB)
+    monkeypatch.setattr(torch.mps, "current_allocated_memory", lambda: 100 * MIB)
+    assert not torchdev.give_back_idle(800) and asked.emptied == 1  # (800 MiB idle: kept)
+    assert torchdev.give_back_idle(128) and asked.emptied == 2
     assert torchdev.log_lines("2.99") == (f"{M2} (Apple silicon's GPU, experimental); 5461 MiB counted for it",
                                           f"torch 2.99, MPS (experimental): {M2}")
     assert gpuwake._experimental()  # (the keep-warm: none on it)
@@ -398,7 +405,7 @@ def test_the_judgement_on_the_smallest_mac_puts_everything_there(monkeypatch, tm
     assert place.card_total() == 5461 and place.gather(settings) == GpuFacts(5461)
     assert place.server_cache(settings) == ("q8_0", True)  # (the Metal build's KV cache, the full window)
     needs = {n.part: n for n in place.needs(settings, cuda=False)}
-    assert set(needs) == {TRANSLATOR, READERS, CPT}  # (LaMa and the layout model on the processor there)
+    assert set(needs) == {TRANSLATOR, READERS, CPT}  # (LaMa and the layout model on the processor: no pass there)
     assert needs[READERS].mib == place.CHARSPOT_MIB + place.NAR_MIB and needs[READERS].extra == 0  # (no graphs)
     assert not needs[TRANSLATOR].fixed  # (judged as on an NVIDIA card, not the Vulkan build's own choice)
     plan = place.judge(place.gather(settings), needs.values())

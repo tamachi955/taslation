@@ -974,9 +974,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.target == "zh":
         s.target_language = "Chinese (Traditional)"  # the OpenMantra Chinese is traditional
     s.validate()
-    from taslation import torchdev
+    from taslation import mpscheck, torchdev
 
     torchdev.use(s)  # (as the app's start does, before torch is imported: on a Mac MPS's fallback variable is set)
+    mpscheck.use(s)  # (as the app's start does: on a Mac, LaMa and the layout model on its GPU after this Mac's pass)
     sheets = load_glossary(args.glossary, s.target_language)
     names = load_names(args.names)
     try:

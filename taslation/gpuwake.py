@@ -51,8 +51,9 @@ card kept warm at the input nothing more is done (the wake "refused" as ``warm``
 
 NOT: with the setting "off"; for a layout model that is not there, failed, not loaded (it is never loaded for this) or
 not on the GPU; after a pass failed (none again this session, said once in the log). So never on a Mac: the layout
-model stays on the processor there by design (`torchdev.MPS_PARTS`), and the readers on Apple silicon's GPU make
-`torchdev.in_use` true besides; nothing showed a slow first pass on Apple silicon's GPU to keep it from - the cost
+model is on the processor there, or on Apple silicon's GPU after this Mac's own check of it ("mps", not "cuda":
+`taslation.mpscheck`), and the readers on that GPU make `torchdev.in_use` true besides; nothing showed a slow first
+pass on Apple silicon's GPU to keep it from - the cost
 above was measured on an NVIDIA card under Windows -, so nothing there is woken either (not measured). The OCR
 readers and the translation program are not run for it: the readers' CUDA graphs replay under one lock shared with
 every read (`ocr.graphs`: a read of this module's in flight would hold up the page's first crops by a whole batch); the

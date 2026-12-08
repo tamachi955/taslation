@@ -1951,13 +1951,27 @@ def runs_here(setting: str, cuda: bool | None = None) -> bool:
     """THE RULE for `art_erase`, which everything that asks whether the erase on the art runs goes by (`available`,
     `devices.stage_devices`, `health.page_models_missing`): "off" never; "lama" always, on the
     CPU too; "auto" (the default) only where torch has a CUDA GPU: *cuda* when the caller knows it, else `has_cuda`,
-    asked only for "auto". The weights are `available`'s to check. A GPU that fails at run time moves the work to the
-    CPU for the rest of the session (`ArtEraser._fill`): a fallback, not this rule's choice."""
+    asked only for "auto" - or, on a Mac, where LaMa runs on Apple silicon's GPU this session (`on_apple_gpu`: this
+    Mac's own check of it there passed before the session, and the session's plan keeps it there). The weights are
+    `available`'s to check. A GPU that fails at run time moves the work to the CPU for the rest of the session
+    (`ArtEraser._fill`): a fallback, not this rule's choice."""
     if setting == "off":
         return False
     if setting == "auto":
-        return has_cuda() if cuda is None else bool(cuda)
+        return (has_cuda() or on_apple_gpu()) if cuda is None else bool(cuda)
     return True
+
+
+def on_apple_gpu() -> bool:
+    """Whether LaMa runs on Apple silicon's GPU this session (EXPERIMENTAL): this Mac's own check of it there was
+    passed before the session (`mpscheck.passed`: nothing is asked off a Mac with Apple silicon) and the session's plan
+    keeps it there (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there yet; no plan yet, as
+    the settings say). Where it is not, LaMa on "auto" fills after the page is shown, as on a computer without a GPU
+    (`later_here`) - a check that failed this session or before, or none yet, among it."""
+    from .. import mpscheck
+    from ..ocr import place
+
+    return mpscheck.passed(mpscheck.LAMA) and place.on_gpu(place.LAMA)
 
 
 def installed(models_dir: Path) -> bool:
@@ -2002,9 +2016,12 @@ def available(models_dir: Path, setting: str = "auto", cuda: bool | None = None)
 
 def later_here(models_dir: Path, setting: str = "auto", cuda: bool | None = None) -> bool:
     """Whether the model's fill comes after the page is shown (`ArtEraser.later`): art_erase "auto" (the default) on a
-    computer where it does not run at once - torch has no CUDA GPU (`runs_here`; *cuda* as there) - with LaMa's
-    weights installed. "lama" runs it at once on the processor too, "off" never; without the weights nothing changes:
-    the page is erased with no model, as before. Asked of the weights first, as `available` is."""
+    computer where it does not run at once - torch has no CUDA GPU, and on a Mac LaMa is not on Apple silicon's GPU
+    this session (`runs_here`, `on_apple_gpu`; *cuda* as there) - with LaMa's weights installed. "lama" runs it at
+    once on the processor too, "off" never; without the weights nothing changes: the page is erased with no model, as
+    before. Asked of the weights first, as `available` is. So it is decided from where LaMa runs this session, not
+    from whether the computer has a GPU: a Mac whose check of LaMa has not passed fills later, as a computer without
+    a GPU does."""
     return setting == "auto" and installed(models_dir) and not runs_here(setting, cuda)
 
 
@@ -2277,13 +2294,17 @@ class ArtEraser:
         """Where the model loads: the GPU where torch has CUDA and the session's plan has it there
         (`ocr.place.on_gpu`: not sent to the processor for the room, no failure there this session) - torch's CUDA as
         `torchdev.cuda` counts it, so that AMD's ROCm build answers "cuda" only where the experimental AMD GPU is in
-        use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`)."""
-        from .. import torchdev
+        use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`); else Apple silicon's GPU ("mps")
+        where this Mac's own check of LaMa there was passed before this session (`mpscheck.passed`) - never on the
+        session's own check."""
+        from .. import mpscheck, torchdev
         from ..ocr import place
 
         if torchdev.cuda() and place.on_gpu(place.LAMA):
             return "cuda"
-        return torchdev.XPU if torchdev.xpu() and place.on_gpu(place.LAMA) else "cpu"
+        if torchdev.xpu() and place.on_gpu(place.LAMA):
+            return torchdev.XPU
+        return torchdev.MPS if mpscheck.passed(mpscheck.LAMA) and place.on_gpu(place.LAMA) else "cpu"
 
     def _load(self, device: str) -> None:
         from .lama import LamaInpainter
@@ -2295,13 +2316,17 @@ class ArtEraser:
              between: Callable[[], None] | None = None) -> tuple[np.ndarray | None, str]:
         """LaMa on *device* (loaded there first when it is not): the filled part, or None and why not. The exception is
         let go here, before anything is freed: its traceback holds the tensors of the failed step. *between*: called
-        between the network's layers (the pass's run, `_Forward.between`; its `_GivenUp` goes on up)."""
+        between the network's layers (the pass's run, `_Forward.between`; its `_GivenUp` goes on up). On Apple
+        silicon's GPU one piece of work there at a time (`torchdev.serial`)."""
+        from .. import torchdev
+
         try:
-            if self._model is None:
-                self._load(device)
-            if between is not None:
-                return self._model.run(part, hole, between), ""
-            return self._model.run(part, hole), ""
+            with torchdev.serial(device):
+                if self._model is None:
+                    self._load(device)
+                if between is not None:
+                    return self._model.run(part, hole, between), ""
+                return self._model.run(part, hole), ""
         except _GivenUp:
             raise
         except Exception as e:  # noqa: BLE001 - out of memory, a broken file: not worth a page
@@ -2635,7 +2660,7 @@ class ArtEraser:
 
         self._model = None
         gc.collect()
-        if torchdev.is_xpu(device):  # (the experimental Intel GPU's own cache)
+        if torchdev.is_xpu(device) or str(device).startswith(torchdev.MPS):  # (the Intel GPU's or Apple silicon's)
             torchdev.empty_cache()
         elif device != "cpu":
             import torch

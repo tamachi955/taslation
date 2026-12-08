@@ -2405,8 +2405,11 @@ class Pipeline:
         the session's plan has it (`ocr.place.on_gpu`): the window calls it at its start, with the other models, so
         that the first page waits for neither (a fresh start's first cached page 5.3 s with "auto", 3.3 s without).
         Nothing is lettered or kept but the models. The first page that comes meanwhile waits only for what is still
-        loading (each model's own lock). The thread, or None when there is nothing to warm (or it is warming
-        already)."""
+        loading (each model's own lock). On a Mac with Apple silicon, after them, the checks of LaMa and the layout
+        model on its GPU that are due (`mpscheck.due`, `mpscheck.Behind`: once a session each, on models of their
+        own, a pass counting from the next start; a page reading on that GPU meanwhile waits at most for one model's
+        run there, `torchdev.serial`) - nothing anywhere else. The thread, or None when there is nothing to warm (or
+        it is warming already)."""
         running = self._warming
         if running is not None and running.is_alive():
             return None
@@ -2417,7 +2420,11 @@ class Pipeline:
         if layout is not None and (getattr(layout, "failed", False)
                                    or (s.detect_model == "auto" and eraser is None)):
             layout = None  # ("auto" only runs it with the inpainting: `_detect`)
-        models = [m for m in (layout, eraser) if m is not None and hasattr(m, "warm")]
+        models: list[Any] = [m for m in (layout, eraser) if m is not None and hasattr(m, "warm")]
+        from . import mpscheck
+
+        if mpscheck.due(s):  # ([] off a Mac with Apple silicon's GPU usable, nothing asked)
+            models.append(mpscheck.Behind(s))
         if not models:
             return None
         thread = threading.Thread(target=self._warm, args=(models,), name="taslation-warm-models", daemon=True)
@@ -2678,9 +2685,10 @@ class Pipeline:
     def _build_models(self) -> None:
         """The layout model and the erase on the art, as the settings in force ask and as far as they are installed;
         nothing is loaded here. The erase follows `artwork.available` (its rule, `artwork.runs_here`: art_erase "auto"
-        only where torch has a CUDA GPU, "lama" on the CPU too). The layout model finds more on the art than the
-        classical detectors do, and the paper fill damages the art there, so on "auto" it only comes with the
-        inpainting. On a computer without a GPU, art_erase "auto" with the inpainting model installed
+        only where torch has a CUDA GPU - or, on a Mac, where LaMa runs on Apple silicon's GPU this session after this
+        Mac's own check of it, `artwork.on_apple_gpu` -, "lama" on the CPU too). The layout model finds more on the
+        art than the classical detectors do, and the paper fill damages the art there, so on "auto" it only comes with
+        the inpainting. On a computer without a GPU, art_erase "auto" with the inpainting model installed
         (`artwork.later_here`) makes an erase whose model fill comes after the page is shown (`ArtEraser.later`,
         `refine`); the layout model does not come with that one on "auto": on the processor it adds some 0.8 s to
         each page before its first line is read (docs/DEVELOPMENT.md), so the regions the pass fills there are those

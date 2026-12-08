@@ -717,6 +717,11 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
               f"Metal's working set, {gpu.working_set_mib} MiB, and two thirds of the memory, {gpu.memory_mib} MiB)"
               if gpu is not None else "Apple silicon's GPU: none here (an Intel Mac, or no Metal GPU that shares the "
               "computer's memory): nothing is judged or placed on it")
+        if gpu is not None:  # (LaMa and the layout model there: this Mac's own check of each, `mpscheck`)
+            from . import mpscheck
+
+            for line in mpscheck.describe():
+                print(f"  {line}")
     missing = check_model_dir(settings.ocr_model_dir)
     if missing:
         ok = False
@@ -1503,11 +1508,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "gui":  # <state dir>/log.txt: what went wrong and on what, never what is read
         errorlog.setup(settings)
-    from . import bookname, torchdev, viewerparts
+    from . import bookname, mpscheck, torchdev, viewerparts
 
     viewerparts.use(settings.state_dir)  # what was learned of the viewers on this computer (`_book_name`)
     bookname.use(settings.state_dir)  # the books whose two fields the reader split unlike the parser
     torchdev.use(settings)  # intel_gpu, amd_gpu: the experimental GPUs allowed, or not (nothing is asked of torch here)
+    # this Mac's checks of LaMa and the layout model on Apple silicon's GPU: where they are remembered and where the
+    # models are (nothing is read here; asked on a Mac with Apple silicon alone, at the start's judgement)
+    mpscheck.use(settings)
     # Nothing but the loopback port of the translation engine TASlation starts, from here on (none until it has one:
     # `netguard.follow_port`).
     netguard.install()

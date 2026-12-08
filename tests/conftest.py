@@ -740,15 +740,19 @@ def no_experimental_gpu_unless_asked(monkeypatch):
     GPU of AMD's ROCm build, Apple silicon's GPU through MPS): each starts with no answer kept, the installed torch
     counted as neither build (`torchdev.xpu_build`, `torchdev.rocm_build`) and the machine as no Mac with Apple silicon
     (`torchdev.mps_platform`), so that CUDA's and the processor's answers are what they always were;
-    tests/test_torchdev.py and tests/test_apple_gpu.py stand in for those GPUs themselves."""
-    from taslation import torchdev
+    tests/test_torchdev.py and tests/test_apple_gpu.py stand in for those GPUs themselves. No check of a page's model
+    on Apple silicon's GPU is remembered or asked from one test to the next (`mpscheck.forget`: no folders, no answer;
+    tests/test_mps_check.py stands in for them)."""
+    from taslation import mpscheck, torchdev
 
     torchdev.forget()
+    mpscheck.forget()
     monkeypatch.setattr(torchdev, "xpu_build", lambda: False)
     monkeypatch.setattr(torchdev, "rocm_build", lambda: False)
     monkeypatch.setattr(torchdev, "mps_platform", lambda: False)
     yield
     torchdev.forget()
+    mpscheck.forget()
 
 
 @pytest.fixture(autouse=True)
