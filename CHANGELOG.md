@@ -3,6 +3,12 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.4 - 2026-12-08
+
+- With a GPU kept ready between pages, the next warm-up could begin up to a few hundredths of a second before
+  the 0.3 s pause after a step of reading ahead had passed, so that work starting just then waited for it (about
+  0.1 s at most). The pause is counted from the step's real end now.
+
 ## 2.5.3 - 2026-12-08
 
 - The page is read a little sooner on an NVIDIA GPU: finding the text areas takes about 55 ms a page instead of
