@@ -2720,16 +2720,24 @@ past macOS's limit) and "input" (kCGEventTapDisabledByUserInput, of which Apple'
 user input" - the secure input of a password field, say, whose keys a tap never sees anyway). At either the tap is
 enabled again while it is wanted (`Hooks._disabled`), the first of each kind is said in the log (a hold too long as a
 warning, the input's as information), and the last notice is kept as it came (`Hooks.last_disabled`: why, whether the
-tap was wanted then, the milliseconds since TASlation's own last disabling and enabling of the tap - the tap is made
-enabled and `_make` disables it at once until `_look` enables it, so a notice a few milliseconds after that disabling
-is TASlation's own, not the person's). Nothing is lost to the viewer in between: a disabled tap is passed by, and the
-events meanwhile go on to their programs as without TASlation; what is lost is the tap's sight of them - a turn input
-in the gap is neither held nor counted, and its page is followed by the viewer's frames, as without the permission. The
-gap lasts until the notice is handled on the tap's thread, which waits in its run loop but for its looks and the
-function's calls. A notice that follows TASlation's own disabling (the tap not wanted: `_look`) finds the tap not
-wanted and leaves it disabled. On the runner, where no one types, the keys test saw one "input" and no "timeout"
-(ci/linux-28); its notice now says the last notice's facts, which tell whether it was the tap's own disabling at its
-making, and the App test's notice the App's counts (the App runner's facts: the turns' `disabled`). The App's securing
+tap was wanted then, the milliseconds since TASlation's own last disabling and enabling of the tap). The "input" kind
+is ALSO the window server's echo of TASlation's own disabling: on the runner, where no one types, the keys test saw one
+"input" and no "timeout" (ci/linux-28), and its notice of the last one (ci/linux-29: `{'why': 'input', 'wanted': True,
+'own_disable_ms': 0.1, 'own_enable_ms': 0.1}`) showed it came 0.1 ms after the tap was disabled at its making - the
+tap was made enabled (CGEventTapCreate has no option to make one disabled), `_make` disabled it at once and the same
+look enabled it again. So `_make`, called only where the tap is wanted, now leaves it enabled as it is made (enabled
+once: `hooked`, `installs`), and the runner's keys test asks for no "input" notice at all; and an "input" notice
+within `ECHO_S` (0.25 s) of TASlation's own disabling (the tap no longer wanted: `_look`) is counted apart as "own" and
+not said. The bound: the echo is handled as soon as the tap's thread is back in its run loop - at once after the look
+that disabled the tap, unless events held before it are given on first, a few milliseconds each -, so 0.25 s is far
+beyond it, and short enough that a person's input in it is unlikely; one counted wrongly changes only the count and
+the log line, never what is done (an echo finds the tap not wanted and leaves it disabled, or enabled again by a look
+meanwhile, where enabling it again changes nothing). Nothing is lost to the viewer while the tap is disabled: a
+disabled tap is passed by, and the events meanwhile go on to their programs as without TASlation; what is lost is the
+tap's sight of them - a turn input in the gap is neither held nor counted, and its page is followed by the viewer's
+frames, as without the permission. The gap lasts until the notice is handled on the tap's thread, which waits in its
+run loop but for its looks and the function's calls. The keys test's notice says the counts and the last notice, the
+App test's notice the App's counts (the App runner's facts: the turns' `disabled`). The App's securing
 is a reference to the newest frame under the session's lock (`stream.secure`); the tap test's securing asks the stand-in
 what it was given, by a command the stand-in answers without a turn of Tk's event loop ("given": one that turned it,
 "facts", made a call of the tap's function 560 ms long on the runner, ci/linux-27 - Tk's loop asks the window server for

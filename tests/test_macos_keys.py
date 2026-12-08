@@ -203,7 +203,7 @@ def test_a_tap_macos_disabled_is_enabled_again_while_wanted(caplog):
         assert hooks.last_disabled == {"why": "timeout", "wanted": True, "own_disable_ms": None, "own_enable_ms": None}
         assert hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None) == 0
         assert hooks._cg.enabled == [(501, True), (501, True)]
-        assert hooks.disabled == {"timeout": 1, "input": 1}  # (counted: the tests' notice says them)
+        assert hooks.disabled == {"timeout": 1, "input": 1, "own": 0}  # (counted: the tests' notice says them)
         last = hooks.last_disabled  # (as it came: TASlation had enabled the tap again at the notice before)
         assert last["why"] == "input" and last["wanted"] and last["own_disable_ms"] is None
         assert 0.0 <= last["own_enable_ms"] < 1000.0
@@ -212,12 +212,40 @@ def test_a_tap_macos_disabled_is_enabled_again_while_wanted(caplog):
         hooks._switch(501, False)  # (as `_look` disables it: a notice after it is TASlation's own disabling's)
         hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None)
     assert len(hooks._cg.enabled) == 4 and hooks._cg.enabled[-1] == (501, False)  # (not enabled again)
-    assert hooks.disabled == {"timeout": 2, "input": 2}
+    assert hooks.disabled == {"timeout": 2, "input": 2, "own": 0}  # (a timeout is never an echo)
     assert not hooks.last_disabled["wanted"] and 0.0 <= hooks.last_disabled["own_disable_ms"] < 1000.0
     said = [(r.levelno, r.getMessage()) for r in caplog.records if "disabled the event tap" in r.getMessage()]
     assert [level for level, _ in said] == [logging.WARNING, logging.INFO]  # (each kind said once)
     assert "kept an event too long" in said[0][1] and "kCGEventTapDisabledByUserInput" in said[1][1]
     assert "ms after TASlation's own last disabling" in said[1][1]
+
+
+def test_the_echo_of_taslation_s_own_disabling_is_counted_apart_and_never_said(caplog):
+    """GitHub's macOS runner (ci/linux-29), where no one types: the keys test's one notice of the "input" kind came 0.1
+    ms after TASlation's own disabling of the tap - the window server's echo of that call. One within ECHO_S of
+    TASlation's own disabling is counted as "own" and not said, and changes nothing that is done; one with no own
+    disabling before it (or that long after it) is the "input" kind, said once."""
+    hooks, _turns, _held = _hooks()
+    hooks._tap, hooks.hooked = 501, True
+    with caplog.at_level(logging.INFO, logger=keys.__name__):
+        hooks._switch(501, False)  # (the tap no longer wanted: `_look` disables it)
+        hooks.hooked = False
+        assert hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None) == 0  # (its echo, at once)
+        assert hooks.disabled == {"timeout": 0, "input": 0, "own": 1} and hooks._cg.enabled == [(501, False)]
+        last = hooks.last_disabled
+        assert last["why"] == "own" and not last["wanted"] and 0.0 <= last["own_disable_ms"] < 1000.0 * keys.ECHO_S
+        hooks._switch(501, False)
+        hooks._switch(501, True)  # (wanted again at once: `_look` enabled it before the echo came)
+        hooks.hooked = True
+        hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None)
+        assert hooks.disabled["own"] == 2 and hooks._cg.enabled[-1] == (501, True)  # (enabled, as wanted)
+        assert not [r for r in caplog.records if "disabled the event tap" in r.getMessage()]  # (an echo: not said)
+        hooks._own[False] -= keys.ECHO_S  # (that disabling ECHO_S ago: a notice now is none of its echo)
+        hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None)
+        hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None)
+    assert hooks.disabled == {"timeout": 0, "input": 2, "own": 2} and hooks.last_disabled["why"] == "input"
+    said = [r.getMessage() for r in caplog.records if "disabled the event tap" in r.getMessage()]
+    assert len(said) == 1 and "kCGEventTapDisabledByUserInput" in said[0]  # (said once)
 
 
 class FakeLoop:
@@ -293,18 +321,26 @@ def test_the_tap_is_made_where_wanted_enabled_while_wanted_and_never_asked_for_w
     (made,) = hooks._cg.made
     assert made[:4] == (keys.ANNOTATED_SESSION, keys.HEAD_INSERT, keys.ACTIVE, keys.MASK) and made[4] is hooks._callback
     assert ("add", 701, 601, "kCFRunLoopCommonModes") in loop.calls
-    assert hooks._cg.enabled == [(501, False), (501, True)] and hooks.hooked and hooks.installs == 1
+    # made enabled, as CGEventTapCreate makes it, and left so: enabled once, never disabled and enabled again (that
+    # disabling's echo was the one "input" notice on the runner, ci/linux-29)
+    assert hooks._cg.enabled == [] and hooks.hooked and hooks.installs == 1
+    assert hooks._own[True] > float("-inf") and hooks._own[False] == float("-inf")  # (its own enabling, kept)
     assert hooks._viewer_pid == PID and hooks._front == VIEWER
     assert hooks._viewer_box == stood_in.box and set(stood_in.bounded) == {VIEWER}  # (where it lies: each look)
+    hooks._look(loop)
+    assert hooks._cg.enabled == [] and hooks.installs == 1  # (wanted still: nothing asked)
     wanted[0] = False  # (another program in front: disabled, no event passes through it)
     hooks._look(loop)
-    assert hooks._cg.enabled[-1] == (501, False) and not hooks.hooked
+    assert hooks._cg.enabled == [(501, False)] and not hooks.hooked
     hooks._look(loop)
-    assert len(hooks._cg.enabled) == 3  # (as it was: nothing asked)
-    wanted[0] = True
+    assert len(hooks._cg.enabled) == 1  # (as it was: nothing asked)
+    wanted[0] = True  # (the viewer in front again: enabled by the look)
+    hooks._look(loop)
+    assert hooks._cg.enabled == [(501, False), (501, True)] and hooks.hooked and hooks.installs == 2
     hooks.viewer_root = lambda: 0  # (no viewer named: not wanted)
     hooks._look(loop)
-    assert not hooks.hooked and hooks.on == 0 and hooks.notices == 3  # (wanted; not wanted; no viewer)
+    assert hooks._cg.enabled[-1] == (501, False) and not hooks.hooked and hooks.on == 0
+    assert hooks.notices == 4  # (wanted; not wanted; wanted; no viewer)
     assert hooks._viewer_box is None and stood_in.bounded[-1] == 0  # (no viewer: no place)
     hooks._unmake(loop)
     assert ("remove", 701, 601, "kCFRunLoopCommonModes") in loop.calls and ("invalidate", 501) in loop.calls
@@ -312,8 +348,8 @@ def test_the_tap_is_made_where_wanted_enabled_while_wanted_and_never_asked_for_w
 
 
 def test_the_thread_s_whole_life(stood_in, monkeypatch):
-    """`start` (here with macOS's libraries stood in): the thread looks, makes the tap and enables it, waits in its
-    run loop; `refresh` and `stop` stop the run loop at once; at the end the tap is let go."""
+    """`start` (here with macOS's libraries stood in): the thread looks, makes the tap (enabled as it is made), waits
+    in its run loop; `refresh` and `stop` stop the run loop at once; at the end the tap is disabled and let go."""
     cg, loop = FakeCG(), FakeLoop(run_s=0.01)
     monkeypatch.setattr(keys, "ON_MACOS", True)
     monkeypatch.setattr(keys, "_tap_lib", lambda: cg)
@@ -327,7 +363,7 @@ def test_the_thread_s_whole_life(stood_in, monkeypatch):
     finally:
         hooks.stop()
     assert not hooks.hooked and hooks._thread is None and ("invalidate", 501) in loop.calls
-    assert cg.enabled[-1] == (501, False) and hooks._loop is None
+    assert cg.enabled == [(501, False)] and hooks._loop is None  # (made enabled; disabled once, at the end)
 
 
 def test_the_hooks_start_only_on_macos_and_the_window_in_front_is_the_desktop_s(monkeypatch):
@@ -437,6 +473,9 @@ def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_o
         assert came and [(t.by, t.key, t.held) for t in turns.take()] == [("wheel", "down", "frame")], scroll
         assert given and mac_standin.send("facts")["wheeled"][len(wheeled):] == [-1], scroll  # (given on, once)
         assert hooks.disabled["timeout"] == 0, (secure_ms, turns.counters())  # (no hold past macOS's limit)
+        # no notice of the "input" kind where no one types: the one of ci/linux-29 was the echo of the tap's disabling
+        # at its making (0.1 ms after it), which is no longer done; one after TASlation's own disabling is "own"
+        assert hooks.disabled["input"] == 0, (hooks.disabled, hooks.last_disabled)
     finally:
         hooks.stop()
     assert not hooks.hooked

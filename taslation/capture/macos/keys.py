@@ -41,8 +41,14 @@ Nothing is sent to the viewer: the window server delivers the very event it held
   password field, say, whose keys a tap never sees anyway): the function is told by a notice in place of an event, the
   tap is enabled again at it while wanted, each kind counted (`Hooks.disabled`) and said in the log once, the last
   notice kept as it came (`Hooks.last_disabled`: with the time since TASlation's own last disabling and enabling of the
-  tap, which tells a notice of its own disabling from one of the person's input). A disabled tap is passed by: the
-  events meanwhile go on to their programs, none lost, unseen by it - a turn among them is followed by the frames.
+  tap). A disabled tap is passed by: the events meanwhile go on to their programs, none lost, unseen by it - a turn
+  among them is followed by the frames.
+* The notice of the "input" kind is ALSO the window server's echo of TASlation's own disabling: on GitHub's macOS
+  runner, where no one types, the one such notice of the keys test came 0.1 ms after the tap was disabled at its
+  making (ci/linux-29: the tap was made enabled, as CGEventTapCreate makes every tap - it has no option to make one
+  disabled -, disabled at once and enabled by the same look). So the tap is made only where it is wanted and left
+  enabled as it is made - enabled once, never disabled and enabled again -, and an "input" notice within ECHO_S of
+  TASlation's own disabling (the tap no longer wanted) is counted apart (``own``) and not said.
 
 HELD, NOT SWALLOWED. The hold of a turn input until the page on show is secured is the function's own call, as on
 Windows (the low-level hook's callback, `CallNextHookEx` after the frame is secured) and on X11 (a synchronous grab,
@@ -105,6 +111,12 @@ ANNOTATED_SESSION, HEAD_INSERT, ACTIVE = 2, 0, 0  # kCGAnnotatedSessionEventTap,
 MASK = (1 << LEFT_DOWN) | (1 << LEFT_UP) | (1 << KEY_DOWN) | (1 << SCROLL)
 WANTED_S = 0.25  # the windows in front looked at this often (see the module)
 RETRY_S = 5.0  # a tap refused (no permission) is asked for again this often while it is wanted
+# a notice of the "input" kind this soon after TASlation's own disabling of the tap is the window server's echo of that
+# call (0.1 ms after it on GitHub's macOS runner, ci/linux-29), counted apart ("own") and not said: the thread handles
+# it as soon as it is back in its run loop - at once after `_look`, unless events held before it are given on first, a
+# few milliseconds each -, so the bound is far beyond the echo yet short enough that a person's input in it is
+# unlikely; a notice taken for an echo wrongly changes only the count and the log, never what is done (`_disabled`)
+ECHO_S = 0.25
 JOIN_S = 2.0
 ACCESSIBILITY = "Accessibility"  # the permission as System Settings names it (Privacy & Security)
 
@@ -227,8 +239,10 @@ class Hooks:
         self.installs = 0  # how many times it was enabled
         self.notices = 0  # the looks at what is wanted after a change (`refresh`, the window in front, the viewer)
         self.refused = 0  # taps not had: no Accessibility permission, or macOS gave none
-        self.disabled = {"timeout": 0, "input": 0}  # the times macOS disabled the tap: its function kept an event too
-        # long, or "by user input" (kCGEventTapDisabledByUserInput) - each enabled again at the notice while wanted
+        # the times macOS told the tap's function it disabled the tap: its function kept an event too long, "by user
+        # input" (kCGEventTapDisabledByUserInput), or that kind within ECHO_S of TASlation's own disabling (its echo) -
+        # each enabled again at the notice while wanted
+        self.disabled = {"timeout": 0, "input": 0, "own": 0}
         # the last such notice as it came (`_disabled`): why, whether the tap was wanted then, the ms since TASlation
         # itself last disabled and enabled it (None: never) - the tests' notice says it
         self.last_disabled: dict[str, Any] | None = None
@@ -352,9 +366,11 @@ class Hooks:
         self._own[bool(on)] = time.monotonic()
 
     def _make(self, cf: Any) -> None:
-        """The tap made, disabled, its source on this thread's run loop; where the Accessibility permission is missing
-        nothing is asked of the system (no dialog of its), the tap counted refused and the permission named in the log
-        once."""
+        """(Only where the tap is wanted: `_look`) The tap made, its source on this thread's run loop, and left enabled
+        as CGEventTapCreate makes it - enabled once (`hooked`, `installs`), not disabled and enabled again: that
+        disabling's echo was the one notice of the "input" kind on GitHub's macOS runner (ci/linux-29, see the module).
+        Where the Accessibility permission is missing nothing is asked of the system (no dialog of its), the tap counted
+        refused and the permission named in the log once."""
         self._tried_at = time.monotonic()
         missing = missing_permission()
         tap = None
@@ -375,8 +391,10 @@ class Hooks:
             self.refused += 1
             return
         cf.CFRunLoopAddSource(cf.CFRunLoopGetCurrent(), source, mac.constant(cf, "kCFRunLoopCommonModes"))
-        self._switch(tap, False)  # (made enabled; enabled by `_look` while wanted)
         self._tap, self._source = int(tap), int(source)
+        self.hooked = True  # (made enabled: TASlation's own enabling, once)
+        self.installs += 1
+        self._own[True] = time.monotonic()
         if not self._said:
             self._said = True
             LOG.info("turn keys: event tap made")
@@ -410,25 +428,28 @@ class Hooks:
     def _disabled(self, why: str) -> None:
         """macOS's notice that it disabled the tap (*why*: "timeout", the function kept an event past macOS's limit;
         "input", kCGEventTapDisabledByUserInput): counted, kept as it came (`last_disabled`), the first of each kind
-        said in the log, and the tap enabled again while it is wanted. The events that came while it was disabled went
-        on to their programs without it - none lost to the viewer, but unseen by the tap: a turn among them is followed
-        by the viewer's frames. The notice comes on this thread's run loop, where this thread waits but for its looks
-        (`_look`) and the function's calls, so the gap is the window server's time to tell it. A notice that comes
-        after TASlation's own disabling (the tap made enabled and disabled at once by `_make`, or not wanted: `_look`)
-        finds `hooked` False and leaves the tap as TASlation set it - or True where `_look` has enabled it meanwhile,
-        and enabling it again changes nothing."""
+        said in the log, and the tap enabled again while it is wanted. An "input" notice within ECHO_S of TASlation's
+        own disabling (`_switch`: the tap no longer wanted, `_look`) is that disabling's echo (see the module): counted
+        as "own" and not said. The events that came while the tap was disabled went on to their programs without it -
+        none lost to the viewer, but unseen by the tap: a turn among them is followed by the viewer's frames. The notice
+        comes on this thread's run loop, where this thread waits but for its looks (`_look`) and the function's calls,
+        so the gap is the window server's time to tell it. An echo finds `hooked` False and leaves the tap disabled as
+        TASlation set it - or True where `_look` has enabled it again meanwhile, and enabling it again changes
+        nothing: what is done never depends on the kind a notice is counted as."""
         now = time.monotonic()
 
         def since(t: float) -> float | None:
             return None if t == float("-inf") else round(1000.0 * (now - t), 1)
 
+        if why == "input" and now - self._own[False] < ECHO_S:
+            why = "own"  # (the echo of TASlation's own disabling: no person's input, nothing to say)
         self.disabled[why] += 1
         self.last_disabled = {"why": why, "wanted": self.hooked, "own_disable_ms": since(self._own[False]),
                               "own_enable_ms": since(self._own[True])}
         if self.disabled[why] == 1 and why == "timeout":  # (a hold that went past macOS's limit: said once)
             LOG.warning("turn keys: macOS disabled the event tap, its function having kept an event too long (the "
                         "events went on without it); enabled again while wanted")
-        elif self.disabled[why] == 1:  # ("input", said once with what tells TASlation's own disabling from the input)
+        elif self.disabled[why] == 1 and why == "input":  # (said once, with the times since TASlation's own switches)
             LOG.info("turn keys: macOS disabled the event tap by input (kCGEventTapDisabledByUserInput), %s ms after "
                      "TASlation's own last disabling of it and %s ms after its enabling; the events went on without "
                      "it; enabled again while wanted (wanted now: %s)", self.last_disabled["own_disable_ms"],
