@@ -76,8 +76,10 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     START_S,
     WATCHED,
     PaneWatch,
+    alpha_boxes,
     describe_cover,
     double_click,
+    edit_input,
     own_menu,
     wakes_viewer,
 )
@@ -203,59 +205,6 @@ def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int
             if hwnds is not None:
                 hwnds.append(window)
     return out
-
-
-def alpha_boxes(bgra: np.ndarray) -> list[st.Box]:
-    """Boxes (left, top, right, bottom) that together hold exactly the pixels of the picture *bgra* whose alpha is not
-    0: each row's runs of them, a run of rows with the very same runs one box (a pane's plates: a few boxes each)."""
-    opaque = np.asarray(bgra)[:, :, 3] > 0
-    height, width = opaque.shape
-    boxes: list[st.Box] = []
-    open_runs: dict[tuple[int, int], int] = {}  # (left, right) -> the row it began at
-    padded = np.zeros(width + 2, np.int8)
-    for y in range(height + 1):
-        runs: set[tuple[int, int]] = set()
-        if y < height:
-            padded[1:-1] = opaque[y]
-            edges = np.flatnonzero(np.diff(padded))
-            runs = {(int(edges[k]), int(edges[k + 1])) for k in range(0, len(edges), 2)}
-        for run in [r for r in open_runs if r not in runs]:
-            boxes.append((run[0], open_runs.pop(run), run[1], y))
-        for run in runs:
-            open_runs.setdefault(run, y)
-    boxes.sort(key=lambda b: (b[1], b[0]))
-    return boxes
-
-
-def edit_input(size: tuple[int, int], holes: tuple[st.Box, ...]) -> list[st.Box]:
-    """Boxes (left, top, right, bottom) that together hold exactly the pixels of a page of *size* (width, height) that
-    are not in one of the *holes* - the boxes where the lettering's window takes the pointer while editing:
-    `edit_compose` draws the page at EDIT_ALPHA but the holes (the windows over the viewer, a bar's rows), which it
-    leaves clear, and Windows' layered window takes the pointer wherever its alpha is not 0 (`alpha_boxes` would find
-    the same in the picture; this needs no look at its pixels). Each band of rows between the holes' edges gives the
-    runs it has outside them, a run of bands with the very same runs one box."""
-    width, height = int(size[0]), int(size[1])
-    cut = [(max(0, int(h[0])), max(0, int(h[1])), min(width, int(h[2])), min(height, int(h[3]))) for h in holes]
-    cut = [h for h in cut if h[2] > h[0] and h[3] > h[1]]
-    edges = sorted({0, height, *(h[1] for h in cut), *(h[3] for h in cut)})
-    boxes: list[st.Box] = []
-    open_runs: dict[tuple[int, int], int] = {}  # (left, right) -> the row it began at
-    for top, bottom in zip(edges, edges[1:]):
-        runs: list[tuple[int, int]] = []
-        x = 0
-        for left, right in sorted((h[0], h[2]) for h in cut if h[1] <= top and bottom <= h[3]):
-            if left > x:
-                runs.append((x, left))
-            x = max(x, right)
-        if x < width:
-            runs.append((x, width))
-        for run in [r for r in open_runs if r not in runs]:
-            boxes.append((run[0], open_runs.pop(run), run[1], top))
-        for run in runs:
-            open_runs.setdefault(run, top)
-    boxes.extend((run[0], began, run[1], height) for run, began in open_runs.items())
-    boxes.sort(key=lambda b: (b[1], b[0]))
-    return boxes
 
 
 class SeeThrough(_windows.SeeThrough):

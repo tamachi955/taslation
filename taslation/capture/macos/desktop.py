@@ -2,9 +2,9 @@
 pixels now - the `desktop` service of `taslation.capture` (Windows': `capture.windows`), asked of the window server
 through `quartz` (ctypes on CoreGraphics, the Accessibility API and AppKit's screens). The names it gives are
 `PROVIDES`; any other name of the service (what is the same on every system - `WindowInfo`, `CaptureError`, the
-viewers' ranking by title, a blank frame - and what comes in a later step of stage 3b: the window events, the foreground
-given, the viewer raised, shown again or moved, TASlation's dialogs over it) is Windows' module's (`__getattr__`), which
-off Windows does nothing and reaches nothing of the screen.
+viewers' ranking by title, a blank frame - and what comes in a later step of stage 3b: the window events, the viewer
+raised, shown again or moved, TASlation's dialogs over it) is Windows' module's (`__getattr__`), which off Windows does
+nothing and reaches nothing of the screen.
 
 What a window is here. A window's number (``hwnd``, as on Windows) is the window server's (a CGWindowID). Tk's ids of
 its own widgets (``winfo_id``) are none of them: a function given one answers as for a window that is gone.
@@ -36,23 +36,29 @@ its own widgets (``winfo_id``) are none of them: a function given one answers as
 * The foreground: the frontmost ordinary window on the screen of the application in front (the Accessibility API's
   focused application, with that permission; else the frontmost ordinary window of any). A window's process and the
   window itself are what `foreground_owner` and `fronted` tell; macOS names no window another is a dialog of, so a
-  dialog of the viewer's in front is another window ("other").
+  dialog of the viewer's in front is another window ("other"). The foreground given (`give_foreground`: the viewer's
+  window, at a press of the person's on the see-through layer while another program is in front) is the Accessibility
+  API's, as a window manager's - the application made the one in front, the window raised over its others -, or,
+  without that permission, AppKit's request that the application come to the front.
 * The window under the pointer (`window_at_pointer`): the one a click there would reach - a window that lets every
   click through is passed over (AppKit's hit test).
 * The order: the windows on the screen above the window, as the window server orders them; a window counts as over
   another while it is at the ordinary level or a level programs' own panels take (`OVER_LAYERS`: floating, modal and
   utility panels - Tk's ``-topmost`` among them) and is not fully transparent - the Dock, the menu bar, menus, the
-  screen saver and the cursor lie over nothing, as Windows leaves the taskbar and the click-through windows out -; it
-  hides what lies under it (`opaque`) while its opacity is full.
+  screen saver and the cursor lie over nothing, as Windows leaves the taskbar and the click-through windows out, and
+  so do the see-through layer's own windows (`LAYER_TITLES`) -; it hides what lies under it (`opaque`) while its
+  opacity is full.
 * The time of the last input (`last_input`): CoreGraphics' seconds since any input of the session.
 
-Nothing here sends a key or a click, moves or raises a window, or reads anything of a window but its place, its state,
-its title and - for `capture_window`, the viewer's - its pixels; no permission is ever requested (no dialog shown).
+Nothing here sends a key or a click, moves or raises a window but the viewer's at `give_foreground`, or reads anything
+of a window but its place, its state, its title and - for `capture_window`, the viewer's - its pixels; no permission is
+ever requested (no dialog shown).
 Where the window server cannot be asked (another system, no desktop session) the functions answer as Windows' do off
 Windows (no window, nothing in front), or raise the `CaptureError` they raise there."""
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import time
@@ -77,7 +83,14 @@ PROVIDES = (
     "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
     "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
     "foreground_owner", "fronted", "windows_over", "behind_others", "fully_covered", "covered_by_opaque", "last_input",
+    "give_foreground",
 )
+# the titles of the see-through layer's windows (`capture.macos.layer`: the lettering's, and the side panes'), which
+# lie over the viewer at a panel's level and count as no window over it (see the module: the order)
+LAYER_TITLES = ("TASlation see-through", "TASlation pane")
+GIVE_WAIT_S = 0.5  # how long `give_foreground` waits, when it is to, for the window to be the one in front
+# NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps (the second ignored since macOS 14)
+ACTIVATE_OPTIONS = (1 << 0) | (1 << 1)
 
 # the levels of the windows that count as over another (see the module: the order): the ordinary level up to the
 # utility panels' (kCGNormalWindowLevel 0 ... kCGUtilityWindowLevel 19); the Dock's is 20, the menu bar's 24
@@ -105,9 +118,12 @@ def listed(window: quartz.Window) -> bool:
             and window.bounds[2] > 0 and window.bounds[3] > 0)
 
 
-def counts_over(window: quartz.Window, opaque: bool) -> bool:
+def counts_over(window: quartz.Window, opaque: bool, own_pid: int | None = None) -> bool:
     """Whether *window*, above another, lies over it (see the module: the order); with *opaque*, whether it hides what
-    lies under it too."""
+    lies under it too. A window of the see-through layer (this process's, *own_pid*, titled one of `LAYER_TITLES`)
+    never does: it lets the viewer show through it, as Windows' click-through layered windows do."""
+    if window.pid == (os.getpid() if own_pid is None else own_pid) and window.name in LAYER_TITLES:
+        return False
     return (window.layer in OVER_LAYERS and window.alpha > 0 and window.bounds[2] > 0 and window.bounds[3] > 0
             and (not opaque or window.alpha >= 1.0))
 
@@ -475,6 +491,47 @@ def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
     if not tops:
         return "other"
     return front_owner(pid, tops, os.getpid() if own_pid is None else own_pid, int(viewer or 0))
+
+
+def _activate(pid: int) -> bool:
+    """The application of the process *pid* asked to come to the front with all of its windows (AppKit's
+    ``NSRunningApplication activateWithOptions:``), where the Accessibility API cannot be used; whether it was asked.
+    (Since macOS 14 a program that is not itself in front may be refused: the system decides.)"""
+    runtime = mac.objc_runtime()
+    if mac.framework("AppKit") is None or runtime is None or pid <= 0:
+        return False
+    pool = runtime.objc_autoreleasePoolPush()
+    try:
+        app = mac.send(ctypes.c_void_p, ctypes.c_int32)(mac.objc_class("NSRunningApplication"),
+                                                       mac.selector("runningApplicationWithProcessIdentifier:"), pid)
+        if not app:
+            return False
+        return bool(mac.send(ctypes.c_bool, ctypes.c_ulong)(app, mac.selector("activateWithOptions:"),
+                                                           ACTIVATE_OPTIONS))
+    finally:
+        runtime.objc_autoreleasePoolPop(pool)
+
+
+def give_foreground(hwnd: int, wait: bool = True) -> bool:
+    """The window *hwnd* (the viewer's, at a press of the person's on the see-through layer while another program was
+    in front) made the window in front: its application the one in front and the window raised over its others,
+    through the Accessibility API (`quartz.bring_to_front`, as a window manager does: no key, no click), else its
+    application asked to come to the front (`_activate`). With *wait*, whether it is in front within GIVE_WAIT_S;
+    without, whether it was asked for. False for a window that is gone or not on the screen (minimised: left so)."""
+    w = _window(hwnd)
+    if w is None or not w.onscreen:
+        return False
+    if foreground_window() == w.number:
+        return True
+    asked = quartz.bring_to_front(w.pid, w.bounds) or _activate(w.pid)
+    if not wait:
+        return bool(asked)
+    end = time.monotonic() + GIVE_WAIT_S
+    while time.monotonic() < end:
+        if foreground_window() == w.number:
+            return True
+        time.sleep(0.02)
+    return foreground_window() == w.number
 
 
 def fronted(hwnd: int, own_pid: int | None = None) -> Fronted:

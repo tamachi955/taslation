@@ -114,9 +114,10 @@ def test_the_desktop_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
 
 
 def test_the_desktop_is_macos_s_on_macos():
-    """On macOS the `desktop` service and the names it gives are `capture.macos.desktop`'s (`PROVIDES`, each its own);
-    what it does not give yet (the window events, the foreground given, the viewer raised or moved: stage 3b's later
-    steps) is Windows' module's, which does nothing there. Elsewhere it is not the service."""
+    """On macOS the `desktop` service and the names it gives are `capture.macos.desktop`'s (`PROVIDES`, each its own:
+    the foreground given at a press on the layer among them); what it does not give yet (the window events, the viewer
+    raised or moved: stage 3b's later steps) is Windows' module's, which does nothing there. Elsewhere it is not the
+    service."""
     from taslation.capture import windows
     from taslation.capture.macos import ON_MACOS, desktop
 
@@ -130,7 +131,8 @@ def test_the_desktop_is_macos_s_on_macos():
     assert (capture.desktop is desktop) == ON_MACOS and capture.desktop is own
     for name in exported:
         assert getattr(capture, name) is getattr(own, name), name
-    assert desktop.WindowInfo is windows.WindowInfo and desktop.give_foreground is windows.give_foreground
+    assert desktop.WindowInfo is windows.WindowInfo and desktop.WindowEvents is windows.WindowEvents
+    assert "give_foreground" in desktop.PROVIDES and desktop.give_foreground is not windows.give_foreground
 
 
 # what the window's part asks of the `stream` service by name (ui.live, ui.turnfollow, ui.seethrough, ui.report)
@@ -172,20 +174,25 @@ X11_LAYER_OWN = ("SeeThrough", "UNMANAGED_ROOT", "cursor_pos", "button_down", "v
 
 def test_the_layer_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     """On Linux and the BSDs the `layer` service is `capture.x11.layer` (Windows' see-through window with X11's
-    answers, its own where the system differs); elsewhere Windows' `capture.seethrough`. Both have every name the
-    window's part asks of it; the window's part names the service alone (`ui.seethrough`'s ``window``)."""
+    answers, its own where the system differs); on macOS `capture.macos.layer` (the same with AppKit's panels);
+    elsewhere Windows' `capture.seethrough`. Each has every name the window's part asks of it; the window's part names
+    the service alone (`ui.seethrough`'s ``window``)."""
     from taslation.capture import seethrough
+    from taslation.capture.macos import ON_MACOS
+    from taslation.capture.macos import layer as mac_layer
     from taslation.capture.x11 import ON_X11
     from taslation.capture.x11 import layer as x11_layer
     from taslation.ui import seethrough as ui
 
     for name in LAYER_NAMES:
-        assert hasattr(x11_layer, name) and hasattr(seethrough, name), name
-    for name in X11_LAYER_OWN:
+        assert hasattr(x11_layer, name) and hasattr(seethrough, name) and hasattr(mac_layer, name), name
+    for name in X11_LAYER_OWN:  # (macOS's gives the same names as its own)
         assert getattr(x11_layer, name) is not getattr(seethrough, name), name
-    assert x11_layer.UNMANAGED_ROOT is True and seethrough.UNMANAGED_ROOT is False
+        assert getattr(mac_layer, name) is not getattr(seethrough, name), name
+    assert x11_layer.UNMANAGED_ROOT is True and mac_layer.UNMANAGED_ROOT is True and seethrough.UNMANAGED_ROOT is False
     assert issubclass(x11_layer.SeeThrough, seethrough.SeeThrough)
-    own = x11_layer if ON_X11 else seethrough
+    assert issubclass(mac_layer.SeeThrough, seethrough.SeeThrough)
+    own = x11_layer if ON_X11 else mac_layer if ON_MACOS else seethrough
     assert capture.layer is own and ui.window is own
 
 
@@ -197,22 +204,28 @@ X11_KEYS_OWN = ("Hooks", "foreground_root", "root_of")
 
 def test_the_keys_are_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     """On Linux and the BSDs the `keys` service is `capture.x11.keys` (the turn inputs by synchronous grabs on the
-    viewer's window); elsewhere Windows' low-level hooks (`capture.turnkeys`). Both have every name the following of the
-    turns asks of it, and its hooks are named and used alike."""
+    viewer's window); on macOS `capture.macos.keys` (an event tap of CoreGraphics'); elsewhere Windows' low-level hooks
+    (`capture.turnkeys`). Each has every name the following of the turns asks of it, and its hooks are named and used
+    alike."""
     import inspect
 
     from taslation.capture import turnkeys
+    from taslation.capture.macos import ON_MACOS
+    from taslation.capture.macos import keys as mac_keys
     from taslation.capture.x11 import ON_X11
     from taslation.capture.x11 import keys as x11_keys
     from taslation.ui import turnfollow
 
     for name in KEYS_NAMES:
-        assert hasattr(x11_keys, name) and hasattr(turnkeys, name), name
-    for name in X11_KEYS_OWN:
+        assert hasattr(x11_keys, name) and hasattr(turnkeys, name) and hasattr(mac_keys, name), name
+    for name in X11_KEYS_OWN:  # (macOS's gives the same names as its own)
         assert getattr(x11_keys, name) is not getattr(turnkeys, name), name
-    assert x11_keys.Turn is turnkeys.Turn and x11_keys.TurnKeys is turnkeys.TurnKeys
-    for method in ("start", "refresh", "stop"):
-        assert inspect.signature(getattr(x11_keys.Hooks, method)) == inspect.signature(getattr(turnkeys.Hooks, method))
-    assert inspect.signature(x11_keys.Hooks.__init__) == inspect.signature(turnkeys.Hooks.__init__)
-    own = x11_keys if ON_X11 else turnkeys
+        assert getattr(mac_keys, name) is not getattr(turnkeys, name), name
+    for module in (x11_keys, mac_keys):
+        assert module.Turn is turnkeys.Turn and module.TurnKeys is turnkeys.TurnKeys
+        for method in ("start", "refresh", "stop"):
+            assert inspect.signature(getattr(module.Hooks, method)) == inspect.signature(getattr(turnkeys.Hooks,
+                                                                                                 method))
+        assert inspect.signature(module.Hooks.__init__) == inspect.signature(turnkeys.Hooks.__init__)
+    own = x11_keys if ON_X11 else mac_keys if ON_MACOS else turnkeys
     assert capture.keys is own and turnfollow._keys is own and turnfollow.Hooks is own.Hooks

@@ -1,0 +1,331 @@
+"""The turn inputs on macOS (`taslation.capture.macos.keys`, the `keys` service there, stage 3b of the port): what needs
+no window server on every system (the turn keys by macOS's key codes as Windows names them, the wheel's ticks of a
+mouse and a gesture's one, an event the tap holds stamped as Windows' hooks stamp it and always given on unchanged,
+the tap made where it is wanted, enabled and disabled as it is, never asked for without the Accessibility permission
+and the permission named once, the thread's whole life), and - on GitHub's macOS runner, where the macOS workflow
+allows input (conftest.py `MAC_KEYS`) - the tap itself on the stand-in viewer of tests/test_macos_desktop.py: a turn
+key posted to the stand-in in front taken first and given on to it. Nothing is sent elsewhere: no key and no click
+but the one posted to the runner's own stand-in."""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import time
+from types import SimpleNamespace
+
+import pytest
+from conftest import mac_sends_keys
+from test_macos_desktop import mac_standin  # noqa: F401 (the fixture)
+from test_macos_layer import _warp
+from test_x11_desktop import _until
+
+from taslation.capture import turnkeys
+from taslation.capture.macos import desktop, keys, quartz
+from taslation.capture.turnkeys import TURN_VKS, TurnKeys
+from taslation.osys import macos as mac
+
+REAL_START = keys.Hooks.start  # (the tests' fixture keeps the thread from starting: the tests on macOS start it here)
+VIEWER, PID = 77, 4242
+
+
+# ------------------------------------------------------------------ on every system
+def test_the_turn_keys_are_windows_turn_keys_by_macos_s_key_codes():
+    assert sorted(keys.TURN_KEYCODES.values()) == sorted(TURN_VKS)  # (each of Windows' turn keys, once)
+    named = {0x7B: "left", 0x7C: "right", 0x7D: "down", 0x7E: "up", 0x31: "space", 0x74: "page_up",
+             0x79: "page_down", 0x73: "home", 0x77: "end"}  # (kVK_LeftArrow, ..., kVK_End)
+    assert {code: TURN_VKS[vk] for code, vk in keys.TURN_KEYCODES.items()} == named
+    assert keys.Turn is turnkeys.Turn and keys.TurnKeys is TurnKeys
+    assert keys.MASK == (1 << 1) | (1 << 2) | (1 << 10) | (1 << 22)  # (left down and up, key down, scroll)
+
+
+def test_a_mouse_s_wheel_ticks_each_time_and_a_gesture_once():
+    assert keys.direction(1, 0) == 120 and keys.direction(-3, 0) == -120  # (up, down)
+    assert keys.direction(0, 2) == -120 and keys.direction(0, -1) == 120 and keys.direction(0, 0) == 0  # (left, right)
+    wheel = keys.Wheel()
+    assert wheel.delta((-1, 0), (-10, 0), False, 0, 0) == -120  # (a mouse's tick)
+    assert wheel.delta((-1, 0), (-10, 0), False, 0, 0) == -120  # (and the next)
+    assert wheel.delta((0, 0), (0, 0), False, 0, 0) == 0  # (no movement)
+    gesture = [((0, 0), (0, 0), keys.BEGAN), ((0, 0), (-3, 0), 2), ((-1, 0), (-8, 0), 2), ((0, 0), (0, 0), keys.ENDED)]
+    assert [wheel.delta(lines, points, True, phase, 0) for lines, points, phase in gesture] == [0, -120, 0, 0]
+    assert wheel.delta((-1, 0), (-20, 0), True, 0, 1) == 0  # (its momentum after: none)
+    assert wheel.delta((0, 0), (4, 0), True, keys.BEGAN, 0) == 120  # (the next gesture: its first movement)
+    assert wheel.delta((0, 0), (4, 0), True, 2, 0) == 0
+    assert wheel.delta((0, 0), (0, 0), True, keys.CANCELLED, 0) == 0
+    assert wheel.delta((1, 0), (9, 0), True, 0, 0) == 120  # (continuous without a phase: as a mouse's)
+
+
+class FakeCG:
+    """CoreGraphics as the tap asks it, stood in: each event a number, its fields and flags and place in *events*; the
+    tap made (`made`: what was asked) or refused (`refuse`), enabled and disabled (`enabled`)."""
+
+    def __init__(self, events=None, refuse=False):
+        self.events = events or {}
+        self.refuse = refuse
+        self.made: list[tuple] = []
+        self.enabled: list[tuple] = []
+
+    def CGEventGetIntegerValueField(self, event, field):  # noqa: N802
+        return self.events[event].get(field, 0)
+
+    def CGEventGetFlags(self, event):  # noqa: N802
+        return self.events[event].get("flags", 0)
+
+    def CGEventGetLocation(self, event):  # noqa: N802
+        x, y = self.events[event].get("at", (0.0, 0.0))
+        return SimpleNamespace(x=x, y=y)
+
+    def CGEventTapCreate(self, *args):  # noqa: N802
+        self.made.append(args)
+        return 0 if self.refuse else 501
+
+    def CGEventTapEnable(self, tap, on):  # noqa: N802
+        self.enabled.append((tap, bool(on)))
+
+
+def _hooks(events=None) -> tuple[keys.Hooks, TurnKeys, list]:
+    """Hooks on the viewer VIEWER of the process PID, in front, with the TurnKeys they hand to and a CoreGraphics
+    stood in (`FakeCG`); the frames the turns took."""
+    held: list = []
+    turns = TurnKeys(secure=lambda: held.append("frame") or "frame", clock=lambda: 10.0)
+    hooks = keys.Hooks(lambda: True, lambda: VIEWER, turns)
+    hooks._cg = FakeCG(events)
+    hooks.on, hooks._viewer_pid, hooks._front = VIEWER, PID, VIEWER
+    return hooks, turns, held
+
+
+def test_an_event_the_tap_holds_is_stamped_as_windows_hooks_stamp_it_and_always_given_on():
+    right, cmd_right, other, elsewhere = 1, 2, 3, 4
+    events = {right: {keys.KEYCODE: 0x7C, keys.TARGET_PID: PID},
+              cmd_right: {keys.KEYCODE: 0x7C, keys.TARGET_PID: PID, "flags": keys.COMMAND},
+              other: {keys.KEYCODE: 0x00, keys.TARGET_PID: PID},  # (kVK_ANSI_A: no turn key)
+              elsewhere: {keys.KEYCODE: 0x7B, keys.TARGET_PID: 99}}  # (a key that goes to another program)
+    hooks, turns, held = _hooks(events)
+    for event in (right, cmd_right, other, elsewhere):
+        assert hooks._on_event(None, keys.KEY_DOWN, event, None) == event  # (given on, unchanged)
+    taken = turns.take()
+    assert [(t.by, t.key, t.held) for t in taken] == [("key", "right", "frame")] and held == ["frame"]
+    assert turns.not_front == 1 and turns.calls == 3  # (the A key: nothing kept, not even timed)
+    hooks._front = 5  # (another window of the viewer's program in front)
+    assert hooks._on_event(None, keys.KEY_DOWN, right, None) == right and turns.take() == []
+    hooks._cg = None  # (whatever goes wrong: the event given on, nothing raised)
+    assert hooks._on_event(None, keys.KEY_DOWN, right, None) == right
+    hooks.turns = None
+    assert hooks._on_event(None, keys.KEY_DOWN, right, None) == right
+
+
+def test_the_wheel_and_a_click_over_the_viewer_are_turns_and_the_layer_s_window_takes_them_while_editing():
+    tick, zoom, editing, under_only, down, up, far = 1, 2, 3, 4, 5, 6, 7
+    events = {tick: {keys.LINES_Y: -1, keys.UNDER_TAKING: VIEWER, keys.UNDER: 900},  # (the layer under the pointer)
+              zoom: {keys.LINES_Y: 1, keys.UNDER_TAKING: VIEWER, "flags": keys.CONTROL},
+              editing: {keys.LINES_Y: -1, keys.UNDER_TAKING: 900, keys.UNDER: 900},  # (the lettering takes the mouse)
+              under_only: {keys.LINES_Y: 1, keys.UNDER: VIEWER},  # (the window server names no taker)
+              down: {keys.UNDER_TAKING: VIEWER, "at": (300.4, 200.0)},
+              up: {keys.UNDER_TAKING: VIEWER, "at": (302.0, 201.0)},  # (within DRAG_PX: a click)
+              far: {keys.UNDER_TAKING: VIEWER, "at": (340.0, 200.0)}}  # (further: a drag)
+    hooks, turns, _held = _hooks(events)
+    for event in (tick, zoom, editing, under_only):
+        assert hooks._on_event(None, keys.SCROLL, event, None) == event
+    assert [(t.by, t.key) for t in turns.take()] == [("wheel", "down"), ("wheel", "up")]
+    for event in (down, up, down, far):
+        assert hooks._on_event(None, keys.LEFT_DOWN if event == down else keys.LEFT_UP, event, None) == event
+    assert [(t.by, t.key, t.held) for t in turns.take()] == [("click", "left", "frame")] and turns.drags == 1
+    hooks.on = 0  # (no viewer named: nothing is a turn)
+    hooks._on_event(None, keys.SCROLL, tick, None)
+    assert turns.take() == []
+
+
+def test_a_tap_macos_disabled_is_enabled_again_while_wanted():
+    hooks, _turns, _held = _hooks()
+    hooks._tap, hooks.hooked = 501, True
+    assert hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None) is None
+    assert hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None) == 0
+    assert hooks._cg.enabled == [(501, True), (501, True)]
+    hooks.hooked = False  # (not wanted now: left disabled)
+    hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None)
+    assert len(hooks._cg.enabled) == 2
+
+
+class FakeLoop:
+    """CoreFoundation's run loop as the tap's thread asks it, stood in: its calls kept; a run waits *run_s*."""
+
+    def __init__(self, run_s: float = 0.0):
+        self.calls: list[tuple] = []
+        self.run_s = run_s
+
+    def CFMachPortCreateRunLoopSource(self, alloc, port, order):  # noqa: N802
+        self.calls.append(("source", port))
+        return 601
+
+    def CFRunLoopGetCurrent(self):  # noqa: N802
+        return 701
+
+    def CFRunLoopAddSource(self, loop, source, mode):  # noqa: N802
+        self.calls.append(("add", loop, source, mode))
+
+    def CFRunLoopRemoveSource(self, loop, source, mode):  # noqa: N802
+        self.calls.append(("remove", loop, source, mode))
+
+    def CFMachPortInvalidate(self, port):  # noqa: N802
+        self.calls.append(("invalidate", port))
+
+    def CFRunLoopRunInMode(self, mode, seconds, once):  # noqa: N802
+        time.sleep(min(self.run_s, seconds))
+        return 3
+
+    def CFRunLoopStop(self, loop):  # noqa: N802
+        self.calls.append(("stop", loop))
+
+
+@pytest.fixture
+def stood_in(monkeypatch):
+    """The window server stood in for the thread's looks: the viewer's process, the window in front (`front`), the
+    Accessibility permission (`allowed`), CoreFoundation's constants and releases."""
+    state = SimpleNamespace(front=VIEWER, allowed=True, released=[])
+    monkeypatch.setattr(desktop, "window_pid", lambda hwnd: {VIEWER: PID}.get(hwnd, 0))
+    monkeypatch.setattr(desktop, "foreground_window", lambda: state.front)
+    monkeypatch.setattr(quartz, "accessibility_allowed", lambda: state.allowed)
+    monkeypatch.setattr(mac, "constant", lambda lib, name: name)
+    monkeypatch.setattr(mac, "release", lambda ref: state.released.append(ref))
+    return state
+
+
+def test_the_tap_is_made_where_wanted_enabled_while_wanted_and_never_asked_for_without_the_permission(stood_in,
+                                                                                                     caplog):
+    wanted = [True]
+    hooks = keys.Hooks(lambda: wanted[0], lambda: VIEWER, TurnKeys())
+    hooks._cg, loop = FakeCG(), FakeLoop()
+    stood_in.allowed = False  # (no Accessibility permission: nothing asked of the system, the permission named once)
+    with caplog.at_level(logging.INFO, logger=keys.__name__):
+        hooks._look(loop)
+        hooks._tried_at = float("-inf")
+        hooks._look(loop)
+    assert hooks._cg.made == [] and hooks.refused == 2 and not hooks.hooked and hooks.on == VIEWER
+    lines = [r.getMessage() for r in caplog.records if "turn keys" in r.getMessage()]
+    assert len(lines) == 1 and "Accessibility permission" in lines[0] and keys.missing_permission() == "Accessibility"
+    stood_in.allowed = True  # (granted meanwhile: taken up once RETRY_S has gone by)
+    hooks._look(loop)
+    assert hooks._cg.made == [] and hooks.refused == 2  # (within RETRY_S: not asked again yet)
+    hooks._tried_at = float("-inf")
+    hooks._look(loop)
+    (made,) = hooks._cg.made
+    assert made[:4] == (keys.ANNOTATED_SESSION, keys.HEAD_INSERT, keys.ACTIVE, keys.MASK) and made[4] is hooks._callback
+    assert ("add", 701, 601, "kCFRunLoopCommonModes") in loop.calls
+    assert hooks._cg.enabled == [(501, False), (501, True)] and hooks.hooked and hooks.installs == 1
+    assert hooks._viewer_pid == PID and hooks._front == VIEWER
+    wanted[0] = False  # (another program in front: disabled, no event passes through it)
+    hooks._look(loop)
+    assert hooks._cg.enabled[-1] == (501, False) and not hooks.hooked
+    hooks._look(loop)
+    assert len(hooks._cg.enabled) == 3  # (as it was: nothing asked)
+    wanted[0] = True
+    hooks.viewer_root = lambda: 0  # (no viewer named: not wanted)
+    hooks._look(loop)
+    assert not hooks.hooked and hooks.on == 0 and hooks.notices == 3  # (wanted; not wanted; no viewer)
+    hooks._unmake(loop)
+    assert ("remove", 701, 601, "kCFRunLoopCommonModes") in loop.calls and ("invalidate", 501) in loop.calls
+    assert stood_in.released == [601, 501] and hooks._tap is None
+
+
+def test_the_thread_s_whole_life(stood_in, monkeypatch):
+    """`start` (here with macOS's libraries stood in): the thread looks, makes the tap and enables it, waits in its
+    run loop; `refresh` and `stop` stop the run loop at once; at the end the tap is let go."""
+    cg, loop = FakeCG(), FakeLoop(run_s=0.01)
+    monkeypatch.setattr(keys, "ON_MACOS", True)
+    monkeypatch.setattr(keys, "_tap_lib", lambda: cg)
+    monkeypatch.setattr(keys, "_loop_lib", lambda: loop)
+    hooks = keys.Hooks(lambda: True, lambda: VIEWER, TurnKeys())
+    assert REAL_START(hooks) and REAL_START(hooks) is False  # (once)
+    try:
+        assert _until(lambda: hooks.hooked, 5.0) and hooks.installs == 1
+        hooks.refresh()
+        assert ("stop", 701) in loop.calls
+    finally:
+        hooks.stop()
+    assert not hooks.hooked and hooks._thread is None and ("invalidate", 501) in loop.calls
+    assert cg.enabled[-1] == (501, False) and hooks._loop is None
+
+
+def test_the_hooks_start_only_on_macos_and_the_window_in_front_is_the_desktop_s(monkeypatch):
+    if not keys.ON_MACOS:
+        assert REAL_START(keys.Hooks(lambda: True)) is False  # (Windows and X11 have their own)
+    monkeypatch.setattr(desktop, "foreground_window", lambda: 41)
+    assert keys.foreground_root() == 41 and keys.root_of(77) == 77 and keys.root_of(0) == 0
+
+
+# ------------------------------------------------------------------ on macOS: the tap on the stand-in viewer
+def test_the_accessibility_permission_as_this_runner_has_it(mac_desktop, capsys):
+    """Said in the run's log, not checked: whether the tests' process has the permission the tap needs."""
+    with capsys.disabled():
+        print(f"\n::notice title=The turn keys' permission::Accessibility for the tests' process: "
+              f"{quartz.accessibility_allowed()} (missing: {keys.missing_permission() or 'none'})", flush=True)
+
+
+def _post_key(code: int) -> None:
+    """The key *code* pressed and let go, as a keyboard's (CGEventPost at the HID level: through the session's taps,
+    to the program in front) - on the runner's own stand-in alone (`MAC_KEYS`)."""
+    lib = ctypes.CDLL(quartz.CORE_GRAPHICS)
+    lib.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+    lib.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    lib.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    for down in (True, False):
+        event = lib.CGEventCreateKeyboardEvent(None, code, down)
+        try:
+            lib.CGEventPost(0, event)  # (kCGHIDEventTap)
+        finally:
+            mac.release(event)
+
+
+def _post_wheel(lines: int) -> None:
+    """A tick of a mouse's wheel (*lines*: up positive), at the pointer (CGEventCreateScrollWheelEvent2, posted at the
+    HID level) - on the runner's own stand-in alone (`MAC_KEYS`)."""
+    lib = ctypes.CDLL(quartz.CORE_GRAPHICS)
+    lib.CGEventCreateScrollWheelEvent2.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32,
+                                                   ctypes.c_int32, ctypes.c_int32]
+    lib.CGEventCreateScrollWheelEvent2.restype = ctypes.c_void_p
+    lib.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    event = lib.CGEventCreateScrollWheelEvent2(None, 1, 1, lines, 0, 0)  # (kCGScrollEventUnitLine, one wheel)
+    try:
+        lib.CGEventPost(0, event)
+    finally:
+        mac.release(event)
+
+
+@mac_sends_keys
+def test_a_turn_key_posted_to_the_stand_in_is_taken_first_and_given_on(mac_standin, capsys):
+    hwnd = mac_standin.hwnd
+    missing = keys.missing_permission()
+    if missing:
+        with capsys.disabled():
+            print(f"\n::notice title=The turn keys' tap::not tried: the tests' process has no {missing} permission "
+                  f"on this runner", flush=True)
+        pytest.skip(f"no {missing} permission for the tests' process on this runner")
+    mac_standin.send("front")
+    if not _until(lambda: desktop.foreground_window() == hwnd, 5.0):
+        desktop.give_foreground(hwnd)
+    if not _until(lambda: desktop.foreground_window() == hwnd, 5.0):
+        pytest.skip(f"the stand-in did not come in front (in front: {desktop.foreground_window()}, process "
+                    f"{quartz.front_pid()}): a key posted would go to another program")
+    turns = TurnKeys()
+    hooks = keys.Hooks(lambda: desktop.foreground_window() == hwnd, lambda: hwnd, turns)
+    assert REAL_START(hooks)
+    try:
+        assert _until(lambda: hooks.hooked, 5.0), (hooks.refused, hooks.installs, hooks.notices)
+        assert hooks.on == hwnd and hooks._viewer_pid == mac_standin.pid
+        _post_key(0x7C)  # (the right arrow)
+        assert _until(lambda: turns.due(), 5.0), turns.counters()
+        assert [(t.by, t.key) for t in turns.take()] == [("key", "right")]
+        assert _until(lambda: "Right" in mac_standin.send("facts")["typed"], 5.0)  # (given on to the viewer)
+        f = mac_standin.facts
+        wheel = "not tried"
+        if _warp((f["x"] + 80, f["y"] + 120)):  # (the pointer onto the stand-in's canvas)
+            _post_wheel(-1)
+            came = _until(lambda: turns.due(), 3.0)
+            wheel = f"{[(t.by, t.key) for t in turns.take()]} (a turn came: {came}), the stand-in's " \
+                    f"{mac_standin.send('facts')['wheeled']}"
+        with capsys.disabled():  # (said, not checked: whether the posted tick goes where a mouse's would)
+            print(f"\n::notice title=The turn keys' tap::a key: taken and given on; a wheel's tick: {wheel}; "
+                  f"{turns.counters()}", flush=True)
+    finally:
+        hooks.stop()
+    assert not hooks.hooked

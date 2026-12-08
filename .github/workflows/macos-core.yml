@@ -8,9 +8,11 @@
 # assertion, the Trash, CoreText, CoreFoundation's line breaks, the window server's session). Stage 3b's window's part
 # is tried here as each service comes: the desktop and the viewer's frames (ScreenCaptureKit) read a stand-in viewer,
 # a Tk window in a child Python of the tests' own (tests/test_macos_desktop.py, tests/test_macos_stream.py, the
-# measurement of tests/test_cross_system_export.py); the suite's own process opens no window, and no input is sent.
-# TASLATION_TEST_MAC_DESKTOP=1 makes those tests fail rather than skip where the window server cannot be read: here it
-# must be (the runner's Screen Recording permission is granted).
+# measurement of tests/test_cross_system_export.py), the see-through layer lies over it from another child Python
+# (tests/test_macos_layer.py), and the turn keys are taken from it (tests/test_macos_keys.py); the suite's own process
+# opens no window. TASLATION_TEST_MAC_DESKTOP=1 makes those tests fail rather than skip where the window server cannot
+# be read: here it must be (the runner's Screen Recording permission is granted). TASLATION_TEST_MAC_KEYS=1 lets the
+# tests send input - to their own stand-in viewer alone, on the runner's own desktop session.
 #
 # It runs for a push to a branch named ci/linux-... (so that one push checks Linux and macOS together) or
 # ci/mac-..., and when started by hand. (A ci/ branch starts tests.yml and gpu-checks.yml as well: the same push is
@@ -161,6 +163,9 @@ jobs:
         env:
           TASLATION_KEYSTORE: memory
           TASLATION_TEST_MAC_DESKTOP: '1'
+          # (input may be sent here, to the tests' own stand-in viewer alone: a key posted to it in front, the pointer
+          # moved onto it - tests/conftest.py MAC_KEYS; the runner's desktop session is the run's own)
+          TASLATION_TEST_MAC_KEYS: '1'
         run: |
           # (stopped as by Ctrl+C before the job's time is up - macOS has no `timeout`: a timer of Python's sends the
           # SIGINT -, so that its report is still written and read below; a test that runs past five minutes has

@@ -124,6 +124,21 @@ def may_send_keys() -> bool:
 sends_keys = pytest.mark.skipif(not may_send_keys(), reason=f"no input is sent but where {KEYS_DISPLAY} names "
                                 "$DISPLAY: the Linux workflow's own Xvfb")
 
+# KEYS_DISPLAY's twin on macOS: the macOS workflow alone sets it (to "1"), on GitHub's runner, whose desktop session is
+# the run's own; a test may then send input there - a key posted to the runner's own stand-in viewer in front, the
+# pointer moved onto it - and nowhere else, never on a person's Mac
+MAC_KEYS = "TASLATION_TEST_MAC_KEYS"
+
+
+def may_send_mac_keys() -> bool:
+    """Whether a test may send input here: on macOS where the macOS workflow says so (MAC_KEYS)."""
+    return sys.platform == "darwin" and os.environ.get(MAC_KEYS) == "1"
+
+
+# a test that sends input on macOS (tests/test_macos_keys.py's key, tests/test_macos_layer.py's move of the pointer)
+mac_sends_keys = pytest.mark.skipif(not may_send_mac_keys(), reason=f"no input is sent on macOS but where {MAC_KEYS} "
+                                    "is 1: the macOS workflow, on GitHub's runner")
+
 # macOS, stage 3b of the port: the window server read for real - the desktop and the frames of a stand-in viewer
 # (tests/test_macos_desktop.py, tests/test_macos_stream.py, the measurement of tests/test_cross_system_export.py) -
 # where this process may read it (`mac_desktop_missing`). The macOS workflow sets MAC_DESKTOP, which turns the skip into
@@ -556,11 +571,13 @@ def no_real_input_hooks(monkeypatch):
     """No test installs Windows' low-level keyboard and mouse hooks (`capture.turnkeys.Hooks`: the following of the
     turns' and developer measuring's - every key and click of the person's own on this machine would pass through the
     tests' process while they run): their thread never starts. The tests of what the hooks' callback does call
-    `TurnKeys.on_input` themselves. (X11's grabs of the turn inputs the same: `capture.x11.keys.Hooks`.)"""
+    `TurnKeys.on_input` themselves. (X11's grabs of the turn inputs the same: `capture.x11.keys.Hooks`; and macOS's
+    event tap, `capture.macos.keys.Hooks`.)"""
     from taslation.capture import turnkeys
+    from taslation.capture.macos import keys as mac_keys
     from taslation.capture.x11 import keys as x11_keys
 
-    for hooks in (turnkeys.Hooks, x11_keys.Hooks):
+    for hooks in (turnkeys.Hooks, x11_keys.Hooks, mac_keys.Hooks):
         monkeypatch.setattr(hooks, "start", lambda self: False)
 
 

@@ -14,8 +14,8 @@ On X11 (stage 2 of the port, docs/DEVELOPMENT.md "Other operating systems: where
 from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop`, `stream`, `layer` and
 `keys` are `capture.x11.desktop`, `capture.x11.stream`, `capture.x11.layer` and `capture.x11.keys` there, and the
 names the first two give (their `PROVIDES`) are their own here. On macOS (stage 3b) they come from `capture.macos` the
-same way, as each works on the macOS runner: `desktop` and `stream` are `capture.macos.desktop` and
-`capture.macos.stream` there so far (`layer` and `keys` are still Windows' modules).
+same way, as each works on the macOS runner: `desktop`, `stream`, `layer` and `keys` are `capture.macos.desktop`,
+`capture.macos.stream`, `capture.macos.layer` and `capture.macos.keys` there.
 Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
 screen (its tests skip there, each with its reason). Code that is the same on every system - the viewers' ranking by
 title, a browser's tab title, a black or a blank frame, the counting of the frames that came, a turn key's kind -
@@ -120,8 +120,9 @@ SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".
 # services reach its screen - an X server that answers is still asked of at the start (the layer's, `ui.seethrough`:
 # where none does, the window says why and ends). What the window's part asks where X11 does what Windows does (the
 # windows listed, a viewer chosen and watched for: `ui.viewers`); `IS_WINDOWS` stays where only Windows does it. Not on
-# macOS yet: its desktop and stream are there, its layer and keys are stage 3b's next steps, and the window is allowed
-# there once they are (`gui` says in one line until then that the window's part is not there).
+# macOS yet: its four services are there, and the window is allowed there with stage 3b's next step - the window's
+# events and its permissions asked at the start (`gui` says in one line until then that the window's part is not
+# there).
 WINDOW_PART = IS_WINDOWS or _x11.ON_X11
 
 if _x11.ON_X11:
@@ -135,7 +136,7 @@ elif _macos.ON_MACOS:
     from .macos import desktop as _desktop
     from .macos import stream as _stream
 
-    SERVICES.update(desktop=".macos.desktop", stream=".macos.stream")
+    SERVICES.update(desktop=".macos.desktop", stream=".macos.stream", layer=".macos.layer", keys=".macos.keys")
     globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
     globals().update({name: getattr(_stream, own) for name, own in _stream.PROVIDES.items()})
 

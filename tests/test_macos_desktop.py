@@ -170,6 +170,11 @@ def test_the_list_s_rule_and_the_order_s():
                                                                                                 opaque=True)
     assert not desktop.counts_over(_window(1, layer=20), opaque=False)  # (the Dock lies over nothing)
     assert not desktop.counts_over(_window(1, alpha=0.0), opaque=False)
+    for title in desktop.LAYER_TITLES:  # (the see-through layer's own windows let the viewer show through)
+        assert not desktop.counts_over(_window(1, layer=3, pid=OWN, name=title), opaque=False)
+        assert desktop.counts_over(_window(1, layer=3, pid=OWN + 1, name=title), opaque=False)  # (another process's)
+        assert not desktop.counts_over(_window(1, layer=3, pid=77, name=title), False, own_pid=77)
+    assert desktop.counts_over(_window(1, layer=3, pid=OWN, name="TASlation"), opaque=False)  # (a dialog of its own)
 
 
 def test_the_front_window_is_the_first_ordinary_one_of_the_application_in_front():
@@ -372,6 +377,39 @@ def test_the_window_in_front_and_whose_it_is(server):
     assert desktop.front_facts(11) == (501, (11,)) and desktop.front_facts(0) == (0, ())
 
 
+def test_the_viewer_given_the_foreground_by_the_accessibility_api_else_appkit_s_request(server, monkeypatch):
+    """`give_foreground` (at a press on the see-through layer while another program is in front): the Accessibility
+    API asked to make the viewer's application the one in front and raise the window at its bounds; without that
+    permission AppKit's request that the application come to the front; nothing for a window gone or off the screen,
+    nor for one in front already. With *wait*, whether it came in front within GIVE_WAIT_S."""
+    asked: list = []
+    allowed = {"ax": True, "appkit": True}
+
+    def bring(pid, bounds=None):
+        asked.append(("ax", pid, bounds))
+        if allowed["ax"]:
+            server.front = pid
+        return allowed["ax"]
+
+    monkeypatch.setattr(quartz, "bring_to_front", bring)
+    monkeypatch.setattr(desktop, "_activate", lambda pid: asked.append(("appkit", pid)) or allowed["appkit"])
+    monkeypatch.setattr(desktop, "GIVE_WAIT_S", 0.05)
+    assert desktop.foreground_window() == 12
+    assert desktop.give_foreground(11, wait=False) and asked == [("ax", 501, (100.0, 50.0, 800.0, 600.0))]
+    assert desktop.foreground_window() == 11
+    assert desktop.give_foreground(11) and len(asked) == 1  # (in front already: nothing asked)
+    server.front, allowed["ax"] = 502, False  # (no Accessibility permission: AppKit's request, which macOS may refuse)
+    asked.clear()
+    assert desktop.give_foreground(11, wait=False) and asked == [("ax", 501, (100.0, 50.0, 800.0, 600.0)),
+                                                                   ("appkit", 501)]
+    assert not desktop.give_foreground(11)  # (asked, but it did not come in front within the wait)
+    allowed["appkit"] = False
+    assert not desktop.give_foreground(11, wait=False)
+    asked.clear()
+    assert not desktop.give_foreground(18) and not desktop.give_foreground(99) and not desktop.give_foreground(0)
+    assert asked == []  # (minimised, gone, none: left so)
+
+
 def test_the_window_under_the_pointer(server):
     assert desktop.window_at_pointer() == 11
     server.hit = None  # (AppKit not asked: the frontmost window there)
@@ -429,7 +467,8 @@ def test_the_names_of_the_service_it_does_not_give_are_windows_s():
     from taslation.capture import windows
 
     assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title
-    assert desktop.give_foreground is windows.give_foreground  # (a later step of stage 3b)
+    assert desktop.WindowEvents is windows.WindowEvents  # (a later step of stage 3b)
+    assert desktop.give_foreground is not windows.give_foreground  # (the layer's step: its own)
     for name in desktop.PROVIDES:
         assert name in vars(desktop) and callable(vars(desktop)[name]), name
 
@@ -449,6 +488,9 @@ right = None if kind == "cover" else canvas.create_rectangle(160, 0, 4000, 4000,
 canvas.pack(fill="both", expand=True)
 if kind == "cover":
     root.attributes("-topmost", True)
+typed, wheeled = [], []  # (the keys and the wheel's turns it was given: tests/test_macos_keys.py's posted key)
+root.bind_all("<KeyPress>", lambda e: typed.append(e.keysym))
+root.bind_all("<MouseWheel>", lambda e: wheeled.append(e.delta))
 root.update()
 for _ in range(500):
     if canvas.winfo_viewable():
@@ -461,7 +503,8 @@ root.update()
 def say():
     root.update()
     print(json.dumps({"pid": os.getpid(), "x": canvas.winfo_rootx(), "y": canvas.winfo_rooty(),
-                      "width": canvas.winfo_width(), "height": canvas.winfo_height(), "state": root.state()}),
+                      "width": canvas.winfo_width(), "height": canvas.winfo_height(), "state": root.state(),
+                      "typed": typed, "wheeled": wheeled}),
           flush=True)
 
 

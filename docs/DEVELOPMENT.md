@@ -2580,11 +2580,12 @@ priority because a thread may raise it again itself, where a process's nice valu
 
 **Decisions of stage 3b.** The C interfaces are still called through ctypes - CoreGraphics' window list, pictures,
 displays, pointer and input time, the permissions' preflights, the Accessibility API, CoreMedia's and CoreVideo's
-buffers, and later the event tap and CFRunLoop -, and so are the few methods of AppKit's the desktop asks (`NSScreen
+buffers, the event tap and CFRunLoop -, and so are the few methods of AppKit's the desktop asks (`NSScreen
 screens` and `visibleFrame`, `NSWindow windowNumberAtPoint:belowWindowWithWindowNumber:`), each with `objc_msgSend`
 cast to its exact type. pyobjc (MIT) is taken where ctypes would have to build Objective-C itself: ScreenCaptureKit
 answers through blocks on queues of its own and calls an object of the program's that adopts its protocols
-(`SCStreamOutput`, `SCStreamDelegate`), and the layer's AppKit panel (the next step) is such an object too. Only the
+(`SCStreamOutput`, `SCStreamDelegate`), and the layer's AppKit panels are such objects too (classes of the program's
+own: a panel that never becomes the key window, a view that takes the mouse's events). Only the
 bridges needed are named, macOS-only in pyproject.toml (`sys_platform == 'darwin'`), pinned to the version the runner
 proved: `pyobjc-framework-ScreenCaptureKit` and `pyobjc-framework-CoreMedia` (a frame's interval is a `CMTime`),
 which bring `pyobjc-core` and `pyobjc-framework-Cocoa` (Foundation, AppKit) - four packages; the workflow's install
@@ -2593,8 +2594,9 @@ step prints what each takes on disk. pyobjc is never imported off macOS, nor on 
 runs and the desktop takes the window's picture itself (`route` says why).
 
 **Stage 3b: the desktop and the frames on macOS** (`capture.macos`: `quartz`, `desktop`, `stream`). `taslation.capture`
-takes the two services' names (`PROVIDES`) in place of Windows' on macOS; `layer` and `keys` are still Windows' modules
-there, and `WINDOW_PART` stays False until they come (step 5). What a window is: the window server's number (a
+takes the two services' names (`PROVIDES`) in place of Windows' on macOS; `layer` and `keys` are macOS's own too (the
+next paragraph), and `WINDOW_PART` stays False until the window itself is allowed there (step 5). What a window is: the
+window server's number (a
 CGWindowID: the desktop's ``hwnd``); Tk's ids of its widgets are none of them. The list (`list_windows`) holds the
 windows on the screen at the ordinary level (layer 0: not the menu bar, the Dock, menus or panels) that have a title
 and are not fully transparent, largest first. A minimised window is not on the screen, and macOS does not tell it from
@@ -2614,7 +2616,7 @@ the work area is AppKit's visible frame of it (without the menu bar and the Dock
 at the bottom left, y upwards) into the window server's. The window in front is the frontmost ordinary window of the
 application in front - the Accessibility API's focused application, which needs that permission; without it the
 frontmost ordinary window of any program. The window under the pointer is AppKit's hit test (`windowNumberAtPoint:`),
-which passes over a window that lets every click through (the layer, later). A window counts as over another while it
+which passes over a window that lets every click through (the layer's). A window counts as over another while it
 is at a level from the ordinary one up to the utility panels' (0 to 19: Tk's `-topmost` among them; the Dock is 20,
 the menu bar 24) and not fully transparent, and hides what lies under it while it is opaque. The last input is
 CoreGraphics' seconds since any input of the session. The pixels: the stream's newest frame of the window, else its
@@ -2659,6 +2661,54 @@ reads and the requests moved about never met it -, so it is made to come in test
 tests/test_catch_on_sight.py
 (`stop_as_the_run_begins`); such a step now stops as one stopped in a request does, the page left for a later step
 (`backlog._stopped_without_a_request`).
+
+**Stage 3b: the see-through layer and the turn inputs on macOS** (`capture.macos`: `layer`, `keys`). The layer is
+Windows' `SeeThrough` with the system's answers and acts in their place, as X11's is (the module names each); its
+windows are three of AppKit's panels - the lettering's and the two side panes' -, each borderless, non-opaque,
+shadowless and NON-ACTIVATING (a click on it never makes TASlation the application in front, and it never becomes the
+key window: the viewer keeps the keys), at a panel's level (the lettering at the floating one, the panes one above
+it), on every Space and as auxiliary windows over a full-screen one (`canJoinAllSpaces`, `fullScreenAuxiliary`), out
+of the window cycling, never hidden while TASlation is not in front, each picture the contents of a layer of
+CoreAnimation's (a CGImage of the layer's own premultiplied BGRA bytes). Cocoa makes and changes windows on the main
+thread alone, so `start` makes them there (Tk's thread) and refuses on any other; the window thread decides as on
+Windows and hands the newest of what it decided - a picture, a place, shown or hidden, the boxes where a window takes
+the pointer, the cursor - to the main thread, which applies it at its next turn of the run loop
+(`performSelectorOnMainThread:` without a wait): nothing waits for the main thread. macOS has no input region a program
+may set (Windows' alpha, X11's shape extension): a window lets every press through or takes every one over its whole
+frame. So the main thread sets each window's `ignoresMouseEvents` by where the pointer is - taken while it is in one
+of the boxes the window's picture takes (the left pane's opaque pixels, the right pane's plates, while editing the
+page but its holes: `alpha_boxes`, `edit_input`, shared with X11's layer in `capture.seethrough` now), let through
+otherwise - at each move of the pointer (AppKit's monitors of the mouse's moves: no permission, no event taken) and at
+each look, never while a button is held. The windows' views queue AppKit's mouse events for the window thread, which
+gives them to Windows' and X11's code (`_pane_event`, `_edit_event`); Control with the first button is the second, as
+macOS's secondary click. A press on the layer while another program is in front first makes the viewer the window in
+front (`desktop.give_foreground`: the Accessibility API raises the window and makes its application frontmost, else
+AppKit activates the program). The layer's space is the viewer's display's pixels (docs/ARCHITECTURE.md "Points and
+pixels on macOS"). Not on macOS yet: the action keys on the page (Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y:
+the left pane and the menus do the actions); the cursor while editing is set as best it can be (the program in front
+owns the cursor).
+The turn inputs are an event tap of CoreGraphics' where the window server has named each event's process
+(`kCGAnnotatedSessionEventTap`), on a thread of its own with its run loop: a turn key while the key goes to the
+viewer's program and the viewer's window is in front, a tick of the wheel over the viewer's window (a mouse's each
+tick, a trackpad's gesture once at its first movement, its momentum none; not with Control or Command, the zoom) and a
+primary click on it are handed to Windows' `TurnKeys` - the code Windows' hooks call - and every event is given on
+unchanged; the tap is an active one, so the frame of the page is secured before the viewer has the key. It is enabled
+only while it is wanted (the viewer's window or one of TASlation's in front): macOS gives this thread no cheap notice
+of the window in front, so it looks every 0.25 s (`WANTED_S`) and at once at each `refresh` and `stop`. Without the
+Accessibility permission the tap is never asked for (no dialog of the system's: `quartz.accessibility_allowed` only
+looks), the permission is named in the log once and the turns are followed by the frames alone; it is looked at again
+every 5 s while the tap is wanted. A tap macOS disabled (a function that kept an event too long, a password field's
+secure input) is enabled again at the notice. tests/test_macos_layer.py and tests/test_macos_keys.py try both with
+AppKit, pyobjc's classes, CoreGraphics and CoreFoundation stood in, on every system; on the macOS runner the layer runs
+in a child Python of its own on its main thread over the stand-in viewer (its patch on the screen over the viewer,
+letting a click through, left out under a cover, following a recolour; the panes beside the page; editing's input; its
+windows gone at its close), and the tap in the suite's process on the stand-in. A test that moves the pointer or posts
+a key does so only where the macOS workflow sets `TASLATION_TEST_MAC_KEYS=1` (tests/conftest.py `MAC_KEYS`,
+`mac_sends_keys`: the twin of the X leg's `TASLATION_TEST_KEYS_DISPLAY`) - the pointer moved onto the runner's own
+stand-in, a right arrow posted to the stand-in in front, never anything on a person's Mac -, and the tap's test is
+skipped with a notice where the tests' process has no Accessibility permission. A Retina display, a full-screen
+viewer, several displays, a trackpad's gestures, the cursor over a program not in front and a real viewer are for a
+real Mac.
 
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
 on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does

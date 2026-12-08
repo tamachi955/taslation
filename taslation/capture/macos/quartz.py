@@ -2,8 +2,11 @@
 CoreGraphics (the windows' list, a window's or the screen's pixels, the displays, the pointer, the time since the last
 input, the Screen Recording permission), the Accessibility API of ApplicationServices (the application in front) and
 AppKit's screens (the part of each display the menu bar and the Dock leave free, the window under the pointer) -, with
-`osys.macos`'s loading of the frameworks and its CoreFoundation values. The desktop (`capture.macos.desktop`) and the
-frames (`capture.macos.stream`) ask it; nothing else does.
+`osys.macos`'s loading of the frameworks and its CoreFoundation values. The desktop (`capture.macos.desktop`), the
+frames (`capture.macos.stream`), the see-through layer (`capture.macos.layer`: the button's state, a picture of its own
+made a CGImage) and the turn keys (`capture.macos.keys`) ask it; nothing else does. One function acts rather than
+asks: `bring_to_front`, the viewer's window made the one in front through the Accessibility API, as a window manager
+does (`desktop.give_foreground`).
 
 Every answer is the window server's in its own units, points, in the one space of all displays whose origin is the top
 left corner of the main display (see `capture.macos`); a picture is in pixels, the backing store's (`Display.scale`
@@ -266,6 +269,37 @@ def _ax() -> Any:
     if mac.cf() is None:
         return None
     return mac.declare("accessibility", APPLICATION_SERVICES, _declare_ax)
+
+
+def _declare_ax_front(lib: Any) -> None:
+    mac.sig(lib.AXUIElementCreateApplication, _vp, ctypes.c_int32)
+    mac.sig(lib.AXUIElementSetAttributeValue, ctypes.c_int32, _vp, _vp, _vp)
+    mac.sig(lib.AXUIElementPerformAction, ctypes.c_int32, _vp, _vp)
+    mac.sig(lib.AXValueGetValue, ctypes.c_bool, _vp, ctypes.c_uint32, _vp)
+
+
+def _ax_front() -> Any:
+    """The Accessibility API's functions a window is brought to the front by (`bring_to_front`), or None."""
+    if _ax() is None:
+        return None
+    return mac.declare("accessibility-front", APPLICATION_SERVICES, _declare_ax_front)
+
+
+def _declare_layer(lib: Any) -> None:
+    size = ctypes.c_size_t
+    mac.sig(lib.CGEventSourceButtonState, ctypes.c_bool, ctypes.c_int32, ctypes.c_uint32)
+    mac.sig(lib.CGDataProviderCreateWithCFData, _vp, _vp)
+    mac.sig(lib.CGDataProviderRelease, None, _vp)
+    mac.sig(lib.CGImageCreate, _vp, size, size, size, size, size, _vp, ctypes.c_uint32, _vp, _vp, ctypes.c_bool,
+            ctypes.c_int32)
+
+
+def _layer_cg() -> Any:
+    """CoreGraphics' functions the see-through layer asks (`capture.macos.layer`: the button's state, a picture made
+    from its own pixels), or None."""
+    if _cg() is None:
+        return None
+    return mac.declare("quartz-layer", CORE_GRAPHICS, _declare_layer)
 
 
 def available() -> bool:
@@ -539,6 +573,131 @@ def accessibility_allowed() -> bool | None:
     macOS."""
     ax = _ax()
     return bool(ax.AXIsProcessTrusted()) if ax is not None else None
+
+
+PRIMARY_BUTTON = 0  # kCGMouseButtonLeft
+
+
+def button_down() -> bool | None:
+    """Whether the pointer's primary button is held down now (``CGEventSourceButtonState`` of the session: read only,
+    nothing taken); None where it cannot be asked."""
+    lib = _layer_cg()
+    return bool(lib.CGEventSourceButtonState(COMBINED_SESSION, PRIMARY_BUTTON)) if lib is not None else None
+
+
+def main_height() -> float | None:
+    """The height in points of the main display (the one with the menu bar, whose top left corner is the origin of
+    the window server's space): what turns a rectangle of AppKit's (origin at the bottom left) into the window
+    server's and back (`top_left_of`); None where the window server cannot be asked."""
+    lib = _cg()
+    return float(lib.CGDisplayBounds(lib.CGMainDisplayID()).size.height) if lib is not None else None
+
+
+def image_of(bgra: np.ndarray) -> int | None:
+    """A CGImage of the picture *bgra* (premultiplied BGRA, height x width x 4: the layer's own pictures), a copy of
+    its bytes in memory of CoreGraphics' - the picture may be drawn over at once -, its colours sRGB's (the frames'
+    and so the lettering's); None where it cannot be made. Released with `release_image`."""
+    lib, srgb, cf = _layer_cg(), _srgb(), mac.cf()
+    if lib is None or srgb is None or cf is None:
+        return None
+    pixels = np.ascontiguousarray(bgra, np.uint8)
+    if pixels.ndim != 3 or pixels.shape[2] != 4 or not pixels.shape[0] or not pixels.shape[1]:
+        return None
+    height, width = int(pixels.shape[0]), int(pixels.shape[1])
+    data = cf.CFDataCreate(None, ctypes.c_char_p(pixels.ctypes.data), pixels.nbytes)  # (copied)
+    if not data:
+        return None
+    try:
+        provider = lib.CGDataProviderCreateWithCFData(data)
+    finally:
+        mac.release(data)  # (the provider keeps it)
+    if not provider:
+        return None
+    try:
+        image = lib.CGImageCreate(width, height, 8, 32, width * 4, srgb[1], PREMULTIPLIED_FIRST | LITTLE_32, provider,
+                                  None, False, 0)
+    finally:
+        lib.CGDataProviderRelease(provider)
+    return int(image) if image else None
+
+
+def release_image(image: int | None) -> None:
+    """A CGImage of `image_of` let go of."""
+    lib = _cg()
+    if image and lib is not None:
+        lib.CGImageRelease(image)
+
+
+AX_POINT, AX_SIZE = 1, 2  # kAXValueCGPointType, kAXValueCGSizeType
+AX_SLACK_PT = 2.0  # an Accessibility window and the window server's are the same where their places differ so little
+
+
+def _ax_copy(ax: Any, element: int, name: str) -> int | None:
+    """The attribute *name* of the Accessibility element *element*, copied (to `mac.release`); None for none."""
+    key = mac.cf_string(name)
+    try:
+        found = _vp()
+        if ax.AXUIElementCopyAttributeValue(element, key, ctypes.byref(found)) != 0 or not found.value:
+            return None
+        return int(found.value)
+    finally:
+        mac.release(key)
+
+
+def _ax_place(ax: Any, front: Any, element: int) -> Box | None:
+    """(x, y, width, height) of the Accessibility window *element* (points, in the window server's space)."""
+    position, size = _ax_copy(ax, element, "AXPosition"), _ax_copy(ax, element, "AXSize")
+    try:
+        at, extent = CGPoint(), CGSize()
+        if not position or not size or not front.AXValueGetValue(position, AX_POINT, ctypes.byref(at)) or \
+                not front.AXValueGetValue(size, AX_SIZE, ctypes.byref(extent)):
+            return None
+        return float(at.x), float(at.y), float(extent.width), float(extent.height)
+    finally:
+        mac.release(position)
+        mac.release(size)
+
+
+def same_place(a: Box, b: Box, slack: float = AX_SLACK_PT) -> bool:
+    """Whether two places (x, y, width, height) are one window's: each edge within *slack* points."""
+    return all(abs(float(p) - float(q)) <= slack for p, q in zip(a, b))
+
+
+def bring_to_front(pid: int, bounds: Box | None = None) -> bool:
+    """The application of the process *pid* made the one in front and its window at *bounds* (the window server's
+    place of it) raised over its others, through the Accessibility API (``AXFrontmost``, ``AXRaise``: what a window
+    manager does on macOS; no key and no click). Whether the application was made the one in front: False without the
+    Accessibility permission (looked at, never requested), or where it cannot be asked."""
+    ax, front = _ax(), _ax_front()
+    if ax is None or front is None or not pid or not ax.AXIsProcessTrusted():
+        return False
+    app = front.AXUIElementCreateApplication(int(pid))
+    if not app:
+        return False
+    try:
+        ax.AXUIElementSetMessagingTimeout(app, AX_TIMEOUT_S)
+        true = mac.constant(mac.cf(), "kCFBooleanTrue")
+        name = mac.cf_string("AXFrontmost")
+        try:
+            done = front.AXUIElementSetAttributeValue(app, name, true) == 0
+        finally:
+            mac.release(name)
+        windows = _ax_copy(ax, app, "AXWindows") if bounds is not None else None
+        try:
+            for element in mac.items_of(windows) if windows else []:
+                place = _ax_place(ax, front, element)
+                if place is not None and same_place(place, bounds):
+                    action = mac.cf_string("AXRaise")
+                    try:
+                        front.AXUIElementPerformAction(element, action)
+                    finally:
+                        mac.release(action)
+                    break
+        finally:
+            mac.release(windows)
+        return done
+    finally:
+        mac.release(app)
 
 
 def front_pid() -> int:
