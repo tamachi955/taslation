@@ -9,9 +9,10 @@ import pytest
 from fake_engine import FakeEngine, install_model, use_engine
 from fake_llama_server import FakeLlamaServer, free_port
 
-from taslation import health, llama_server, netguard
+from taslation import health, llama_server, netguard, osys
 from taslation.config import OCR_REQUIRED_FILES, OCR_MODEL_DIRNAME, Settings
 from taslation.llama_server import EngineFailed
+from taslation.messages import english_templates, render
 from taslation.translate.models import PLAMO, QWEN
 
 
@@ -80,7 +81,11 @@ def test_the_engine_missing_and_an_engine_that_did_not_start(tmp_path, monkeypat
     install_model(monkeypatch, s.models_dir, QWEN)
     (missing,) = health.check(s)
     assert missing.code == "health.ollama_not_installed" and dict(missing.params) == {}
-    assert str(missing) == "The translation program is not installed. Double-click install.cmd in the TASlation folder."
+    assert render(missing, english_templates(osys.WINDOWS)) == (
+        "The translation program is not installed. Double-click install.cmd in the TASlation folder.")
+    assert render(missing, english_templates(osys.LINUX)) == (
+        "The translation program is not installed. Open a terminal in the TASlation folder and run ./install.sh.")
+    assert str(missing) == render(missing, english_templates())  # (the system that runs)
     assert health.check_engine(s) == [missing]
     s = _settings(tmp_path / "b")
     install_model(monkeypatch, s.models_dir, QWEN)
@@ -118,22 +123,31 @@ def test_the_default_model_is_install_cmds_and_no_command_is_named(tmp_path, mon
     s = _settings(tmp_path, model="auto")
     (missing,) = health.check(s)
     assert missing.code == "translator.model_missing"
-    assert str(missing) == ("The translation model for this language, PLaMo 3 Translate 2B, is not installed. Run "
-                            "install.cmd again to install it.")
+    windows, elsewhere = english_templates(osys.WINDOWS), english_templates(osys.MACOS)
+    assert render(missing, windows) == ("The translation model for this language, PLaMo 3 Translate 2B, is not "
+                                        "installed. Run install.cmd again to install it.")
+    assert render(missing, elsewhere) == ("The translation model for this language, PLaMo 3 Translate 2B, is not "
+                                          "installed. To install it, open a terminal in the TASlation folder and run "
+                                          "./install.sh again.")
     install_model(monkeypatch, s.models_dir, QWEN)  # Qwen stands in for a language PLaMo writes: a notice
     (other,) = health.check(s)
     assert other.code == "translator.other_model" and dict(other.params)["used"] == QWEN.display_name
-    assert str(other).endswith("Run install.cmd again to install PLaMo 3 Translate 2B.")
+    assert render(other, windows).endswith("Run install.cmd again to install PLaMo 3 Translate 2B.")
+    assert render(other, elsewhere).endswith("To install PLaMo 3 Translate 2B, open a terminal in the TASlation folder "
+                                             "and run ./install.sh again.")
     install_model(monkeypatch, s.models_dir, PLAMO)
     assert health.check(s) == []
     assert [m.code for m in health.check(s, language="Turkish")] == []  # (Qwen writes it, and is there)
     no_ocr = _settings(tmp_path / "b", ocr=False)
     install_model(monkeypatch, no_ocr.models_dir, PLAMO)
     (ocr,) = health.check(no_ocr, model=PLAMO.id)
-    assert str(ocr) == ("The part that reads Japanese is missing. Double-click install.cmd in the TASlation folder. "
-                        "Pages already translated still show.")
-    for message in (missing, other, ocr):
-        assert "command" not in message.params and "terminal" not in str(message) and "Ollama" not in str(message)
+    assert render(ocr, windows) == ("The part that reads Japanese is missing. Double-click install.cmd in the "
+                                    "TASlation folder. Pages already translated still show.")
+    assert render(ocr, elsewhere) == ("The part that reads Japanese is missing. Open a terminal in the TASlation "
+                                      "folder and run ./install.sh. Pages already translated still show.")
+    for message in (missing, other, ocr):  # (a terminal on Linux and macOS alone, where install.sh runs in one)
+        assert "command" not in message.params and "Ollama" not in str(message)
+        assert "terminal" not in render(message, windows) and "terminal" in render(message, elsewhere)
 
 
 def test_a_model_named_by_the_setting_is_that_one_installed_or_not(tmp_path, monkeypatch):

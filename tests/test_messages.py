@@ -191,4 +191,6 @@ def test_a_missing_ocr_model_says_how_to_get_it(tmp_path):
         CharspotEngine(tmp_path / "nothing-here")
     m = info.value.message
     assert m.code == "ocr.model_missing" and m.params["path"] == str(tmp_path / "nothing-here")
-    assert "install.cmd" in str(info.value)
+    from taslation.cli import installer
+
+    assert installer() in str(info.value)  # (install.cmd on Windows, install.sh on Linux and macOS)

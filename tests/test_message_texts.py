@@ -9,16 +9,17 @@ import string
 
 import pytest
 
+from taslation import osys
 from taslation.message_texts import LANGUAGES, catalog
-from taslation.messages import FOLLOW_UPS, JOINER, PARAMS, TEMPLATES, Message, render
+from taslation.messages import FOLLOW_UPS, JOINER, PARAMS, TEMPLATES, TEMPLATES_ELSEWHERE, Message, render
 
 COUNTS = (0, 1, 2, 5, 21, 1000)
 URL = "http://127.0.0.1:11434"
 # languages that phrase counts so that no word agrees with the number: no plural, or more than two forms
 NO_AGREEMENT = {"ja", "zh", "zh-tw", "ko", "th", "vi", "id", "tr", "ru", "pl"}
 # never translated: the product, Ollama, commands, file and protocol names, key names
-KEEP = ("TASlation", "Ollama", "> Ollama", "install.cmd", "ollama pull {model}", "`{command}`", "manga-ocr", "OCR", "HTTP", "JSON",
-        "http(s)", "Windows", "hwnd", "Left", "Right", "PageDown", "Space")
+KEEP = ("TASlation", "Ollama", "> Ollama", "install.cmd", "./install.sh", "ollama pull {model}", "`{command}`",
+        "manga-ocr", "OCR", "HTTP", "JSON", "http(s)", "Windows", "hwnd", "Left", "Right", "PageDown", "Space")
 # code -> the left pane's controls it names, by their English keys in the window catalogs (taslation.i18n)
 BUTTONS = {
     "ollama.slow": ("Stop",),
@@ -128,11 +129,16 @@ def test_the_placeholders_are_those_of_the_english_template(lang):
 @pytest.mark.parametrize("lang", ALL)
 def test_what_install_cmd_provides_is_never_a_command(lang):
     """The translation program, the translation models and the reader all come with install.cmd: every line that says
-    one is missing names it, and none a command (the pull commands went with Ollama)."""
-    cat = catalog(lang)
+    one is missing names it, and none a command (the pull commands went with Ollama). On Linux and macOS install.sh,
+    run in a terminal in TASlation's folder, brings them, and the line names that (`taslation.systemtexts`)."""
+    cat = catalog(lang, osys.WINDOWS)
+    elsewhere = catalog(lang, osys.LINUX)
+    assert elsewhere == catalog(lang, osys.MACOS)
     for code in ("health.ollama_not_installed", "health.ocr_missing", "ollama.model_missing",
                  "translator.model_missing", "translator.other_model"):
         assert "install.cmd" in cat[code] and "{command}" not in cat[code], (lang, code)
+        assert "./install.sh" in elsewhere[code] and "install.cmd" not in elsewhere[code], (lang, code)
+        assert "{command}" not in elsewhere[code], (lang, code)
     for gone in ("health.model_missing", "health.other_model", "health.chosen_model_missing",
                  "health.chosen_other_model", "health.ollama_down", "ollama.partly_on_gpu"):
         assert gone not in cat, (lang, gone)
@@ -183,6 +189,10 @@ def test_what_is_never_translated_stays(lang):
         for token in KEEP:
             if token in TEMPLATES[code]:
                 assert token in template, f"{lang} {code}: {token!r} is missing from {template!r}"
+    for code, template in _module(lang).TEMPLATES_ELSEWHERE.items():  # (Linux and macOS: `taslation.systemtexts`)
+        for token in KEEP:
+            if token in TEMPLATES_ELSEWHERE[code]:
+                assert token in template, f"{lang} {code}: {token!r} is missing from {template!r}"
 
 
 def test_messages_name_the_buttons_as_the_window_does():
@@ -215,16 +225,21 @@ def test_every_window_language_has_a_catalog():
 
     assert set(LANGUAGES) == set(i18n.UI_LANGUAGES) - {"en"}
     for lang in LANGUAGES:
-        assert catalog(lang) == {**TEMPLATES, **_module(lang).TEMPLATES}
+        module = _module(lang)
+        assert catalog(lang, osys.WINDOWS) == {**TEMPLATES, **module.TEMPLATES}
+        for system in (osys.LINUX, osys.MACOS):  # (install.sh in a terminal: `taslation.systemtexts`)
+            assert catalog(lang, system) == {**TEMPLATES, **module.TEMPLATES, **module.TEMPLATES_ELSEWHERE}
+        assert catalog(lang) == catalog(lang, osys.family())  # (the system that runs)
 
 
 def test_english_for_en_and_for_any_other_code():
     before = dict(TEMPLATES)
     for lang in ("en", "xx", "", None, "ja-xx"):
-        assert catalog(lang) == TEMPLATES
+        assert catalog(lang, osys.WINDOWS) == TEMPLATES
+        assert catalog(lang, osys.LINUX) == {**TEMPLATES, **TEMPLATES_ELSEWHERE} == catalog(lang, osys.MACOS)
     english = catalog("en")
     english["pipeline.translated"] = "changed"
-    assert TEMPLATES == before and catalog("en") == before  # a copy every time, the registry untouched
+    assert TEMPLATES == before and catalog("en", osys.WINDOWS) == before  # a copy every time, the registry untouched
     assert catalog("ZH_TW") == catalog("zh-tw") != catalog("zh")
     assert catalog("ja") is not catalog("ja")
 

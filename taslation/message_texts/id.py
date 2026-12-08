@@ -74,3 +74,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Model terjemahan untuk bahasa ini, {name}, belum terpasang; untuk sementara menerjemahkan dengan {used}. Jalankan install.cmd lagi untuk memasang {name}.",
     "plamo.cannot_write": "Model yang dipilih di pengaturan tidak bisa menerjemahkan ke bahasa ini. Hapus translator_model dari berkas pengaturan, maka TASlation memilih sendiri model yang tepat.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Model terjemahan {model} belum terpasang. Untuk memasangnya, buka terminal di folder TASlation lalu jalankan ./install.sh lagi.",
+    "translator.model_missing": "Model terjemahan untuk bahasa ini, {name}, belum terpasang. Untuk memasangnya, buka terminal di folder TASlation lalu jalankan ./install.sh lagi.",
+    "translator.other_model": "Model terjemahan untuk bahasa ini, {name}, belum terpasang; untuk sementara menerjemahkan dengan {used}. Untuk memasang {name}, buka terminal di folder TASlation lalu jalankan ./install.sh lagi.",
+    "ocr.model_missing": "Bagian yang membaca teks Jepang tidak ada. Buka terminal di folder TASlation lalu jalankan ./install.sh. Halaman yang sudah diterjemahkan tetap tampil.",
+    "ocr.one_reader": "Pembacaan teks Jepang berjalan dalam bentuk dasar. Untuk meningkatkannya, buka terminal di folder TASlation lalu jalankan ./install.sh.",
+    "layout.classical": "Teks di atas gambar dicari dengan cara dasar. Untuk menemukan lebih banyak, buka terminal di folder TASlation lalu jalankan ./install.sh.",
+    "health.ollama_not_installed": "Program penerjemah belum terpasang. Buka terminal di folder TASlation lalu jalankan ./install.sh.",
+    "health.ocr_missing": "Bagian yang membaca teks Jepang tidak ada. Buka terminal di folder TASlation lalu jalankan ./install.sh. Halaman yang sudah diterjemahkan tetap tampil.",
+}

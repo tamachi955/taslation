@@ -73,3 +73,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "この言語の翻訳モデル {name} がインストールされていないため、当面は {used} で翻訳します。{name} をインストールするには、install.cmd をもう一度実行してください。",
     "plamo.cannot_write": "設定で選ばれたモデルはこの言語に翻訳できません。設定ファイルから translator_model を削除すると、TASlation が合ったモデルを自動で選びます。",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "翻訳モデル {model} がインストールされていません。インストールするには、TASlation フォルダーでターミナルを開き、./install.sh をもう一度実行してください。",
+    "translator.model_missing": "この言語の翻訳モデル {name} がインストールされていません。インストールするには、TASlation フォルダーでターミナルを開き、./install.sh をもう一度実行してください。",
+    "translator.other_model": "この言語の翻訳モデル {name} がインストールされていないため、当面は {used} で翻訳します。{name} をインストールするには、TASlation フォルダーでターミナルを開き、./install.sh をもう一度実行してください。",
+    "ocr.model_missing": "日本語を読み取る部分がありません。TASlation フォルダーでターミナルを開き、./install.sh を実行してください。翻訳済みのページは表示できます。",
+    "ocr.one_reader": "日本語の読み取りは簡易版で動いています。TASlation フォルダーでターミナルを開いて ./install.sh を実行すると、読み取りがよくなります。",
+    "layout.classical": "絵の上の文字は簡易な方法で探しています。TASlation フォルダーでターミナルを開いて ./install.sh を実行すると、より多く見つかります。",
+    "health.ollama_not_installed": "翻訳プログラムがインストールされていません。TASlation フォルダーでターミナルを開き、./install.sh を実行してください。",
+    "health.ocr_missing": "日本語を読み取る部分がありません。TASlation フォルダーでターミナルを開き、./install.sh を実行してください。翻訳済みのページは表示できます。",
+}

@@ -432,6 +432,8 @@ def _open(hidden_root, tmp_path, answer, program, on_update=None):
 def dialog_checks(monkeypatch, program):
     monkeypatch.setattr(updates, "Check", FakeCheck)
     monkeypatch.setattr(updates, "installed_version", lambda: "0.8.1")
+    # Windows' dialog with its Update now, on every system (Linux and macOS have none: the test of their dialog)
+    monkeypatch.setattr(updates, "updates_itself", lambda: True)
     return program
 
 
@@ -460,6 +462,35 @@ def test_the_dialog_shows_a_newer_version_with_its_changes_and_update_now(tmp_pa
     assert updates.load_state(tmp_path / "state")["newest"] == "0.9.0"  # noted
     d.update_btn.invoke()
     assert chosen == ["0.9.0"] and not d.winfo_exists()
+
+
+@pytest.mark.parametrize("code", ["en", "ja"])
+def test_on_linux_and_macos_a_newer_version_is_said_with_install_sh_and_no_update_now(tmp_path, hidden_root,
+                                                                                    dialog_checks, monkeypatch, code):
+    """Off Windows nothing runs update.cmd: the dialog names the newer version with its changes, says in one sentence
+    how to put it in place (from GitHub, unpacked over the folder, install.sh again in a terminal) and has Close
+    alone - no Update now, no Later, no Windows file named (`updates.updates_itself`, `systemtexts.ELSEWHERE`)."""
+    from taslation import systemtexts
+
+    monkeypatch.setattr(updates, "updates_itself", lambda: False)
+    set_language(code)
+    try:
+        chosen = []
+        _w, d = _open(hidden_root, tmp_path, newer_answer(), dialog_checks, on_update=chosen.append)
+        windows = ("Update now closes TASlation, downloads the new version from GitHub, updates the program files and "
+                   "starts TASlation again. The files it replaces are kept: update.cmd -Back goes back to this "
+                   "version.")
+        assert d.shown == "newer" and d.update_btn is None and chosen == []
+        assert _(systemtexts.ELSEWHERE[windows]) in d.lines and _(windows) not in d.lines
+        texts = _texts(d)
+        assert _("Update now") not in texts and _("Later") not in texts and _("Close") in texts
+        for line in d.lines:
+            assert not systemtexts.WINDOWS_FILES.search(line), (code, line)
+        assert "./install.sh" in d.lines[-1] and str(d.close_btn.cget("text")) == _("Close")
+        d.close_btn.invoke()
+        assert not d.winfo_exists()
+    finally:
+        set_language("en")
 
 
 def test_the_dialog_says_this_is_the_newest_version(tmp_path, hidden_root, dialog_checks):

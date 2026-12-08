@@ -668,7 +668,9 @@ def test_the_window_says_so_when_pages_go_the_old_way(installed):
     assert TRUE_MISSING(installed)
     _install(installed.models_dir, *PAGE_MODELS)
     assert not TRUE_MISSING(installed)
-    assert "install.cmd" in Message("layout.classical")
+    from taslation.cli import installer
+
+    assert installer() in Message("layout.classical")  # (install.cmd on Windows, install.sh elsewhere)
     installed.detect_model, installed.art_erase = "off", "off"
     (installed.models_dir / LAYOUT_MODEL.dirname / "config.json").unlink()
     assert not TRUE_MISSING(installed)

@@ -17,7 +17,8 @@
 #      final check saying what still lacks;
 #      on macOS: a Mac with Apple silicon (an Intel Mac is refused: PyTorch has no build for it), a terminal that does
 #      not run under Rosetta 2, macOS 14 or newer (`MACOS_FLOOR`: why that one), Python 3.11 or newer as a program for
-#      Apple silicon - python.org's or Homebrew's; never macOS's own /usr/bin/python3, which is 3.9 and, where Apple's
+#      Apple silicon - python.org's (the way recommended where none is found: its installer brings tkinter) or
+#      Homebrew's (for who uses Homebrew already); never macOS's own /usr/bin/python3, which is 3.9 and, where Apple's
 #      command line tools are not installed, brings up the system's offer to install them -, with certificates for
 #      HTTPS (the downloads below need them) and tkinter (the window). Nothing is installed for it here, no Homebrew
 #      command is run, no dialog of the system's is brought up: what lacks is said with where to get it, and the run
@@ -41,15 +42,17 @@
 #      helps is said (the graphics driver, and for the CUDA build the driver CUDA's version needs). A run that changed
 #      nothing (every file of this folder as it was: `fingerprint`) says so before it. On macOS then: the two
 #      permissions TASlation's window needs (Screen Recording, Accessibility) and the program they go to (the terminal
-#      it is started from), where in System Settings - nothing is opened or asked for here -, how to start the window,
-#      and how to remove everything again.
+#      it is started from), where in System Settings - nothing is opened or asked for here -, how to start the window
+#      (by double-click: TASlation.command in this folder, which the Finder opens in Terminal; whether macOS asks
+#      before its first start, by its quarantine mark: `LAUNCHER_MARKED`), and how to remove everything again.
 #
 # Options: --language NAME (the language to translate into: English unless asked at the console), --no-models (or
 # TASLATION_INSTALL_NO_MODELS=1: no model, font or translation model is downloaded - the Linux and macOS workflows run
 # the script so on a clean runner -; the translation program is still installed), --help. Not on Linux: the
 # experimental PyTorch builds for Intel and AMD GPUs (Windows' install.ps1 offers them), arm64's CUDA build (not
-# pinned), a shortcut in the desktop's menu, the questions about updates. Not on macOS: a start by double-click (no
-# .command file, no application bundle: docs/DEVELOPMENT.md says what each would take), the questions about updates.
+# pinned), a shortcut in the desktop's menu (docs/DEVELOPMENT.md says what a .desktop file would take), the questions
+# about updates. Not on macOS: an application bundle (TASlation.command starts the window by double-click for now:
+# docs/DEVELOPMENT.md), the questions about updates.
 # Nothing here reaches the network but pip, the package index and setup_models.py's downloads; nothing is sent
 # anywhere.
 
@@ -460,11 +463,15 @@ macos_system() {
             done
         done
     fi
+    # (the way recommended first: python.org's installer, which brings tkinter, and its one step for HTTPS - checked
+    # below -; Homebrew's second, for who uses it already, with what its upgrades do to a Python a venv was made with)
     [ -n "$PYBIN" ] || stop "TASlation needs Python 3.11 or newer for Apple silicon (3.13 is the one it is tested" \
-        "with), and none was found here (macOS's own /usr/bin/python3 is not used: it is 3.9). Install one - from" \
-        "python.org (https://www.python.org/downloads/macos/: its installer brings tkinter), or with Homebrew" \
-        "(https://brew.sh): brew install python@3.13 python-tk@3.13 -, then run install.sh again" \
-        "(PYTHON=/path/to/python3 ./install.sh names one)."
+        "with), and none was found here (macOS's own /usr/bin/python3 is not used: it is 3.9). Recommended:" \
+        "python.org's installer for macOS (https://www.python.org/downloads/macos/), which brings tkinter; then" \
+        "double-click \"Install Certificates.command\" in /Applications/Python 3.13 once. If you already use" \
+        "Homebrew: brew install python@3.13 python-tk@3.13 - a later brew upgrade can replace that Python, and" \
+        "install.sh then has to be run again. Once one is installed, run install.sh again (PYTHON=/path/to/python3" \
+        "./install.sh names one)."
     PYVER=$("$PYBIN" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
     case "$("$PYBIN" -c 'import sys; print(sys.base_prefix)' 2> /dev/null)" in
         /Library/Frameworks/Python.framework/*) PY_FROM=python.org ;;
@@ -509,7 +516,7 @@ sys.exit(not (p.cafile or (p.capath and os.listdir(p.capath))))' 2> /dev/null; t
 # start. Nothing is opened, nothing asked for: the person goes there, and `taslation doctor` (its preflights, which
 # bring up no dialog) names what still lacks. Then how to start the window and how to remove everything again.
 macos_after() {
-    local app pane state
+    local app pane state also
     case "${TERM_PROGRAM:-}" in
         Apple_Terminal) app=Terminal ;;
         iTerm.app) app=iTerm ;;
@@ -531,10 +538,23 @@ macos_after() {
     say "  a permission counts from a program's next start. Every program run in $app has them then."
     say '  install.sh opened no settings and asked for nothing; `taslation doctor` names what still lacks.'
 
+    # (a start by double-click is TASlation.command, which the Finder opens in Terminal - whatever terminal install.sh
+    # ran in -, so that the permissions are Terminal's then; macOS asks before its first start only where the copy
+    # came with its quarantine mark: `LAUNCHER_MARKED`, looked at before this is said)
     step "Starting TASlation"
-    say "  In $app:"
+    also=" too (Terminal's own, beside $app's)"
+    [ "$app" != Terminal ] && [ -n "${TERM_PROGRAM:-}" ] || also=""
+    say "  By double-click: TASlation.command in this folder. The Finder opens it in Terminal, which then needs the"
+    say "  two permissions above$also."
+    if [ "${LAUNCHER_MARKED:-0}" = 1 ]; then
+        say "  This copy carries macOS's quarantine mark (a download unpacked by the Finder), so macOS asks once before"
+        say "  the first start whether to open TASlation.command: on macOS 15 and newer allow it in System Settings >"
+        say "  Privacy & Security (Open Anyway), on macOS 14 Control-click the file and choose Open."
+    fi
+    say "  Or in $app:"
     say "    \"$VENV/bin/taslation\" gui"
-    say "  (A start by double-click is not made yet.)"
+    say "  Either way TASlation runs in that terminal window: keep it open while you use TASlation (closing it quits"
+    say "  TASlation)."
 
     step "Removing TASlation again"
     say "  1. this folder, with the program files (.venv), the translation program (engine) and the models:"
@@ -548,6 +568,7 @@ macos_after() {
     say "       security delete-generic-password -s \"TASlation saved-files key\""
     say "     repeated until it says that no such item could be found"
     say "  4. the two permissions, where nothing else run in $app needs them: select $app in each list and click -"
+    [ -z "$also" ] || say "     (and Terminal in each list, where it got them for TASlation.command)"
     say "  5. if you want the space back, pip's downloads: ~/Library/Caches/pip"
 }
 
@@ -744,6 +765,15 @@ print(re.search(r"cuda-(\d+)\.", name).group(1))' "$ROOT/engine-pin.json" 2> /de
 fi
 say ""
 if [ "$SYSTEM" = Darwin ]; then
+    # (whether the launcher carries macOS's quarantine mark - a copy downloaded by a browser and unpacked by the Finder
+    # does, a clone made with git does not -, for `macos_after`'s words on the first start by double-click: only looked
+    # at, with getxattr through the program files' Python; install.sh takes the mark off nothing of its own)
+    LAUNCHER_MARKED=$("$VPY" -c 'import ctypes, os, sys
+get = ctypes.CDLL(None).getxattr
+get.restype = ctypes.c_ssize_t
+get.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+print(int(get(os.fsencode(sys.argv[1]), b"com.apple.quarantine", None, 0, 0, 0) >= 0))' "$ROOT/TASlation.command" \
+        2> /dev/null) || LAUNCHER_MARKED=0
     if [ "$code" -eq 0 ]; then
         say "TASlation is installed (EXPERIMENTAL on macOS)."
     else

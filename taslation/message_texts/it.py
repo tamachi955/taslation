@@ -73,3 +73,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Il modello di traduzione per questa lingua, {name}, non è installato; per ora si traduce con {used}. Esegui di nuovo install.cmd per installare {name}.",
     "plamo.cannot_write": "Il modello scelto nelle impostazioni non può tradurre in questa lingua. Togli translator_model dal file delle impostazioni e TASlation sceglierà da solo il modello giusto.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Il modello di traduzione {model} non è installato. Per installarlo, apri un terminale nella cartella di TASlation ed esegui di nuovo ./install.sh.",
+    "translator.model_missing": "Il modello di traduzione per questa lingua, {name}, non è installato. Per installarlo, apri un terminale nella cartella di TASlation ed esegui di nuovo ./install.sh.",
+    "translator.other_model": "Il modello di traduzione per questa lingua, {name}, non è installato; per ora si traduce con {used}. Per installare {name}, apri un terminale nella cartella di TASlation ed esegui di nuovo ./install.sh.",
+    "ocr.model_missing": "Manca la parte che legge il giapponese. Apri un terminale nella cartella di TASlation ed esegui ./install.sh. Le pagine già tradotte restano visibili.",
+    "ocr.one_reader": "La lettura del giapponese funziona in forma di base. Per migliorarla, apri un terminale nella cartella di TASlation ed esegui ./install.sh.",
+    "layout.classical": "Il testo sul disegno viene cercato in modo base. Per trovarne di più, apri un terminale nella cartella di TASlation ed esegui ./install.sh.",
+    "health.ollama_not_installed": "Il programma di traduzione non è installato. Apri un terminale nella cartella di TASlation ed esegui ./install.sh.",
+    "health.ocr_missing": "Manca la parte che legge il giapponese. Apri un terminale nella cartella di TASlation ed esegui ./install.sh. Le pagine già tradotte restano visibili.",
+}

@@ -1449,8 +1449,10 @@ def test_install_sh_on_a_mac_runs_nothing_of_the_system_s_and_says_where_the_per
                   "Privacy & Security > Accessibility", "quit $app and open it again", "`taslation doctor` names",
                   '\\"$VENV/bin/taslation\\" gui', "$ROOT", "${TASLATION_STATE_DIR:-$HOME/.taslation}",
                   f'security delete-generic-password -s \\"{keystore.KEYCHAIN_SERVICE}\\"', "click -",
-                  "Apple_Terminal) app=Terminal"):
+                  "Apple_Terminal) app=Terminal", "By double-click: TASlation.command in this folder",
+                  '"${LAUNCHER_MARKED:-0}" = 1', "keep it open while you use TASlation"):
         assert words in after, words
+    assert "is not made yet" not in after  # (the start by double-click is TASlation.command)
     assert "[ \"$path\" != /usr/bin/python3 ]" in text and "/usr/bin/python3 is not used" in text
 
 
@@ -1509,6 +1511,35 @@ def _run_install_sh(tmp_path: Path, env: dict[str, str]) -> subprocess.Completed
     return done
 
 
+def _no_python_line() -> str:
+    """install.sh's one line on a Mac where no usable Python is found, as `stop` joins its parts (each a "..." of the
+    call, joined by one space)."""
+    text = INSTALL_SH.read_text("utf-8")
+    call = re.search(r'\[ -n "\$PYBIN" \] \|\| stop ((?:"[^"\\]*(?:\\.[^"\\]*)*"\s*\\?\s*)+)', text).group(1)
+    parts = re.findall(r'"((?:[^"\\]|\\.)*)"', call)
+    return " ".join(part.replace('\\"', '"') for part in parts)
+
+
+def test_install_sh_on_a_mac_without_python_recommends_python_org_first_and_homebrew_second():
+    """Where no usable Python is found on a Mac, the one line recommends python.org's installer first (it brings
+    tkinter), with its one step for HTTPS ("Install Certificates.command", which install.sh checks), and names Homebrew
+    second, for who uses it already, with the caution that a later brew upgrade can replace that Python and install.sh
+    then has to be run again; it installs nothing itself and accepts either (the owner's order, 2026-12)."""
+    line = _no_python_line()
+    assert line.startswith("TASlation needs Python 3.11 or newer for Apple silicon (3.13 is the one it is tested "
+                           "with), and none was found here (macOS's own /usr/bin/python3 is not used: it is 3.9).")
+    order = ["Recommended: python.org's installer for macOS (https://www.python.org/downloads/macos/)",
+             "which brings tkinter", 'double-click "Install Certificates.command" in /Applications/Python 3.13 once',
+             "If you already use Homebrew: brew install python@3.13 python-tk@3.13",
+             "a later brew upgrade can replace that Python, and install.sh then has to be run again",
+             "Once one is installed, run install.sh again (PYTHON=/path/to/python3 ./install.sh names one)."]
+    places = [line.find(words) for words in order]
+    assert -1 not in places and places == sorted(places), (places, line)
+    # (the one step after python.org's installer is the one install.sh checks next, and names where it lacks)
+    assert '|| name="double-click \\"Install Certificates.command\\" in /Applications/Python $PYVER"' in (
+        INSTALL_SH.read_text("utf-8"))
+
+
 MAC_PLACES = ("/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.11",
               "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
               "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12",
@@ -1550,28 +1581,31 @@ def test_install_sh_refuses_on_a_mac_in_one_line_before_it_installs_anything(tmp
     assert done.stdout.startswith("TASlation for macOS - installer (EXPERIMENTAL") and "== This computer" in done.stdout
     lines = [line for line in done.stderr.splitlines() if line]
     assert len(lines) == 1 and lines[0].startswith(said.format(python=python)), done.stderr
-    if case == "no python":
-        assert "brew install python@3.13 python-tk@3.13" in lines[0] and "https://www.python.org/" in lines[0]
+    if case == "no python":  # (python.org's installer first, Homebrew second: `test_..._python_org_first`)
+        assert lines[0] == _no_python_line(), lines[0]
     if case == "no certificates":
         assert "== The program files" not in done.stdout
 
 
 @pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
-@pytest.mark.parametrize("major, terminal, pane, app", [
-    (15, "Apple_Terminal", "Screen & System Audio Recording", "Terminal"),
-    (14, "iTerm.app", "Screen Recording", "iTerm"),
-    (26, "", "Screen & System Audio Recording", "the terminal you start TASlation from"),
+@pytest.mark.parametrize("major, terminal, pane, app, marked", [
+    (15, "Apple_Terminal", "Screen & System Audio Recording", "Terminal", "0"),
+    (14, "iTerm.app", "Screen Recording", "iTerm", "1"),
+    (26, "", "Screen & System Audio Recording", "the terminal you start TASlation from", ""),
 ])
-def test_install_sh_s_last_words_on_a_mac(tmp_path, major, terminal, pane, app):
+def test_install_sh_s_last_words_on_a_mac(tmp_path, major, terminal, pane, app, marked):
     """`macos_after` as install.sh says it at its end on a Mac, run on its own by macOS's bash where there is one: the
-    two permissions in System Settings' own names for this macOS, for the terminal TERM_PROGRAM names, the start, and
+    two permissions in System Settings' own names for this macOS, for the terminal TERM_PROGRAM names, the start - by
+    double-click TASlation.command, which the Finder opens in Terminal (whose permissions they are then: said beside
+    another terminal's), with the words on macOS's question before its first start only where the copy carries the
+    quarantine mark (`LAUNCHER_MARKED`), or the command in the terminal, either way in a window to keep open -, and
     the removal with this folder's and the state folder's paths and the Keychain's item."""
     text = INSTALL_SH.read_text("utf-8")
     functions = "\n".join(re.search(rf"^{name}\(\) \{{(?:[^\n]*\}}$|\n.*?\n\}}$)", text, re.S | re.M).group(0)
                           for name in ("say", "step", "macos_after"))  # (a function of one line, or of several)
     bash = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
     script = (f"set -u\n{functions}\nROOT=/Users/x/taslation VENV=/Users/x/taslation/.venv MACOS_MAJOR={major}\n"
-              "macos_after")
+              + (f"LAUNCHER_MARKED={marked}\n" if marked else "") + "macos_after")
     env = {"PATH": os.environ.get("PATH", ""), "HOME": "/Users/x", "TERM_PROGRAM": terminal}
     done = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0 and done.stderr == "", done.stderr
@@ -1579,9 +1613,16 @@ def test_install_sh_s_last_words_on_a_mac(tmp_path, major, terminal, pane, app):
     assert f"    1. System Settings > Privacy & Security > {pane}: turn on {app}\n" in out
     assert f"    2. System Settings > Privacy & Security > Accessibility: turn on {app}\n" in out
     assert f"Then quit {app} and open it again" in out and "`taslation doctor` names what still lacks" in out
-    assert '    "/Users/x/taslation/.venv/bin/taslation" gui\n' in out
+    other = app == "iTerm"  # (a terminal of its own named: Terminal's permissions said beside its)
+    assert ("  By double-click: TASlation.command in this folder. The Finder opens it in Terminal, which then needs "
+            "the\n  two permissions above" + (" too (Terminal's own, beside iTerm's)" if other else "") + ".\n") in out
+    assert ("quarantine mark" in out) == (marked == "1") and ("Open Anyway" in out) == (marked == "1")
+    assert f"  Or in {app}:\n" + '    "/Users/x/taslation/.venv/bin/taslation" gui\n' in out
+    assert "keep it open while you use TASlation (closing it quits\n  TASlation)." in out
+    assert "is not made yet" not in out and "install.cmd" not in out
     assert "       /Users/x/taslation\n" in out and "       /Users/x/.taslation\n" in out
     assert 'security delete-generic-password -s "TASlation saved-files key"' in out
+    assert ("(and Terminal in each list, where it got them for TASlation.command)" in out) == other
 
 
 # ------------------------------------------------------------------ the window's part off Windows

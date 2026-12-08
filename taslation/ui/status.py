@@ -16,6 +16,7 @@ from ..messages import FOLLOW_UPS, JOINER, Message
 from ..pipeline import summary as page_summary
 from ..regions import PageResult
 from ..render.shaping import letter_by_letter
+from ..systemtexts import for_system
 from . import status_slot, trouble
 from .banner import BAND_COLOURS, NOTICE_COLOURS, PROBLEM_COLOURS, SetupBanner, Strip, busy_title, is_notice
 from .constants import READY
@@ -180,7 +181,8 @@ class StatusMixin:
         target = getattr(self, "lang_var", None)
         language = target.get().strip() if target is not None else ""
         if not getattr(self, "_unshaped_closed", False) and letter_by_letter(language):  # (`render.shaping`)
-            rows.append((_("Lettering in {language} cannot be shaped on this computer: its letters are drawn one by one, so conjuncts and vowel signs come out wrong. Run install.cmd again to install what is missing.").format(
+            # (install.cmd on Windows; on Linux and macOS install.sh in a terminal: `systemtexts.for_system`)
+            rows.append((_(for_system("Lettering in {language} cannot be shaped on this computer: its letters are drawn one by one, so conjuncts and vowel signs come out wrong. Run install.cmd again to install what is missing.")).format(
                 language=_(language)), NOTICE_COLOURS, (_("Close"), self._close_unshaped_line)))
         self.setup_banner.show_rows(rows)
         self._place_strip(self.setup_banner, bool(rows))

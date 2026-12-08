@@ -546,12 +546,17 @@ def test_a_target_language_this_computer_cannot_shape_is_said_until_closed(flow,
     assert flow.setup_banner.texts() == []  # English: nothing to say
     flow.lang_var.set("Hindi")
     flow._show_banner()
+    from taslation import osys
+
+    windows = osys.is_windows()  # (install.cmd on Windows, install.sh in a terminal elsewhere: `systemtexts`)
+    said = ("Run install.cmd again to install what is missing." if windows else
+            "To install what is missing, open a terminal in the TASlation folder and run ./install.sh again.")
     assert flow.setup_banner.texts() == ["Lettering in Hindi cannot be shaped on this computer: its letters are drawn "
-                                         "one by one, so conjuncts and vowel signs come out wrong. Run install.cmd "
-                                         "again to install what is missing."]
+                                         "one by one, so conjuncts and vowel signs come out wrong. " + said]
     set_language("ja")
     flow._show_banner()
-    assert flow.setup_banner.texts()[0].startswith("この PC ではヒンディー語の文字を正しく組めません。")
+    here = "この PC では" if windows else "このコンピューターでは"
+    assert flow.setup_banner.texts()[0].startswith(here + "ヒンディー語の文字を正しく組めません。")
     flow._close_unshaped_line()
     assert flow.setup_banner.texts() == []
     flow.lang_var.set("Bengali")

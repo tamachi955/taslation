@@ -47,15 +47,22 @@ def test_choice_is_remembered(tmp_path):
 
 def _keys_used_in_window() -> set[str]:
     """Every key the window shows, in every module of taslation/ui: _("..."), the status lines said by key
-    (say("...") on the Tk side, key="..." from the worker), and the words and messages it keeps by name."""
+    (say("...") on the Tk side, key="..." from the worker), the texts said by system (for_system("..."): the Windows
+    key and its Linux and macOS key, `taslation.systemtexts`), and the words and messages it keeps by name."""
+    from taslation.systemtexts import ELSEWHERE
+
     keys: set[str] = set()
     for path in sorted(UI.rglob("*.py")):
         toks = list(tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline))
         for i, tok in enumerate(toks[:-2]):
-            called = tok.string in ("_", "say") and toks[i + 1].string == "("
+            called = tok.string in ("_", "say", "for_system") and toks[i + 1].string == "("
             named = tok.string == "key" and toks[i + 1].string == "="
             if tok.type == tokenize.NAME and (called or named) and toks[i + 2].type == tokenize.STRING:
-                keys.add(ast.literal_eval(toks[i + 2].string))
+                key = ast.literal_eval(toks[i + 2].string)
+                keys.add(key)
+                if tok.string == "for_system":
+                    assert key in ELSEWHERE, (path.name, key)  # (a text said by system has its other side)
+                    keys.add(ELSEWHERE[key])
     from taslation.ui import app
 
     keys |= set(app.STATUS_WORDS.values()) | {app.READY}

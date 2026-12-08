@@ -21,6 +21,7 @@ from ...capture import foreground_owner, foreground_window, give_foreground
 from ...cache import CacheStore
 from ...i18n import _
 from ...recycle import to_recycle_bin
+from ...systemtexts import for_system
 from .. import theme
 from ..book_fields import BookFields, refused_line
 from ..layout import fit_columns, place_window, wrap_label
@@ -569,8 +570,8 @@ class CachesDialog(tk.Toplevel):
         self.backup_line = ttk.Label(frm, textvariable=self.backup_var, justify="left", wraplength=600)
         self.backup_line.pack(anchor="w", fill="x", pady=(4, 0))
         self._explanations.append(self.backup_line)
-        if not self._backup_ready:
-            self._say(_("Export and import are not installed. Double-click install.cmd in the TASlation folder."), error=True)
+        if not self._backup_ready:  # (install.cmd on Windows, install.sh elsewhere: `systemtexts.for_system`)
+            self._say(_(for_system("Export and import are not installed. Double-click install.cmd in the TASlation folder.")), error=True)
 
         frm.bind("<Configure>", lambda e: self._wrap_explanations(e.width - 16))
         self._fill()
@@ -795,7 +796,7 @@ class CachesDialog(tk.Toplevel):
         self._backup_ready = False
         self.import_btn.configure(state="disabled")
         self._sync_buttons()
-        self._warn(_("Export and import are not installed. Double-click install.cmd in the TASlation folder."))
+        self._warn(_(for_system("Export and import are not installed. Double-click install.cmd in the TASlation folder.")))
 
     def _export(self) -> None:
         """The caches chosen to one file encrypted with a passphrase, each with its page information and series sheet,

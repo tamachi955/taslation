@@ -72,3 +72,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Mô hình dịch cho ngôn ngữ này, {name}, chưa được cài; tạm thời dịch bằng {used}. Hãy chạy lại install.cmd để cài {name}.",
     "plamo.cannot_write": "Mô hình được chọn trong phần cài đặt không dịch được sang ngôn ngữ này. Hãy xoá translator_model khỏi tệp cài đặt, TASlation sẽ tự chọn mô hình phù hợp.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Mô hình dịch {model} chưa được cài đặt. Để cài đặt, hãy mở terminal trong thư mục TASlation và chạy lại ./install.sh.",
+    "translator.model_missing": "Mô hình dịch cho ngôn ngữ này, {name}, chưa được cài đặt. Để cài đặt, hãy mở terminal trong thư mục TASlation và chạy lại ./install.sh.",
+    "translator.other_model": "Mô hình dịch cho ngôn ngữ này, {name}, chưa được cài; tạm thời dịch bằng {used}. Để cài {name}, hãy mở terminal trong thư mục TASlation và chạy lại ./install.sh.",
+    "ocr.model_missing": "Thiếu phần đọc tiếng Nhật. Hãy mở terminal trong thư mục TASlation và chạy ./install.sh. Các trang đã dịch vẫn hiển thị.",
+    "ocr.one_reader": "Phần đọc tiếng Nhật đang chạy ở dạng cơ bản. Để đọc tốt hơn, hãy mở terminal trong thư mục TASlation và chạy ./install.sh.",
+    "layout.classical": "Chữ trên hình vẽ đang được tìm theo cách cơ bản. Để tìm được nhiều hơn, hãy mở terminal trong thư mục TASlation và chạy ./install.sh.",
+    "health.ollama_not_installed": "Chưa cài chương trình dịch. Hãy mở terminal trong thư mục TASlation và chạy ./install.sh.",
+    "health.ocr_missing": "Thiếu phần đọc tiếng Nhật. Hãy mở terminal trong thư mục TASlation và chạy ./install.sh. Các trang đã dịch vẫn hiển thị.",
+}

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from taslation import notice
+from taslation import notice, osys
 from taslation.cache import CacheStore
 from taslation.config import Settings
 from taslation.i18n import CATALOGS, set_language
@@ -37,9 +37,10 @@ JARGON = ("ollama", "ocr", "cache", "http", "json", "fingerprint", "hwnd", "prin
 
 @pytest.mark.parametrize("code", SEEN_BY_EVERY_READER)
 def test_what_every_reader_meets_has_no_jargon_in_any_language(code):
-    for lang in ALL:
-        text = catalog(lang)[code].lower()
-        assert not any(word in text for word in JARGON), (lang, code, text)
+    for system in (osys.WINDOWS, osys.LINUX, osys.MACOS):  # (a few say install.sh off Windows: `systemtexts`)
+        for lang in ALL:
+            text = catalog(lang, system)[code].lower()
+            assert not any(word in text for word in JARGON), (system, lang, code, text)
 
 
 def test_the_english_says_what_to_do_next():

@@ -16,6 +16,7 @@ from taslation.annotations import AnnotationStore
 from taslation.translate.sequence import fatal
 from taslation.cache import CachedBubble, CachedPage, CacheStore, TextEdit
 from taslation.config import Settings
+from taslation.cli import installer
 from taslation.messages import Message
 from taslation.notes import is_temporary_name, series_key
 from taslation.pipeline import Pipeline
@@ -396,11 +397,12 @@ def test_a_cached_page_keeps_the_readers_order(settings, sample_page):
 
 # ------------------------------------------------------------------ a model or an engine that is not installed
 def test_a_model_not_installed_goes_to_install_cmd(settings):
+    """(install.cmd on Windows, install.sh on Linux and macOS: `taslation.systemtexts`)"""
     error = failed_message(EngineFailed(llama_server.CODE_NO_MODEL), "qwen3.5:4b")
-    assert error.code == "ollama.model_missing" and "install.cmd" in str(error)
+    assert error.code == "ollama.model_missing" and installer() in str(error)
     assert fatal(error) and not worth_asking_again(error)  # the next request fails the same
     chosen = failed_message(EngineFailed(llama_server.CODE_NO_MODEL), QWEN.id, QWEN, "Turkish")  # (by the language)
-    assert chosen.code == "translator.model_missing" and "install.cmd" in str(chosen) and fatal(chosen)
+    assert chosen.code == "translator.model_missing" and installer() in str(chosen) and fatal(chosen)
 
 
 def test_an_engine_not_installed_or_that_does_not_start_ends_the_run(settings):

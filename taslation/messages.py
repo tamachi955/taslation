@@ -20,6 +20,10 @@ The contract, for a window or anything else that shows them:
 * ``str(message)`` is the English text: ``TEMPLATES[code]`` formatted with the params, with its follow-ups.
   `Message` is a ``str`` subclass holding that text, so code that knows nothing of codes (today's window,
   the CLI, a log line) uses it as the string it always got.
+* A few codes say a step of Windows' own (install.cmd): on Linux and macOS their English template is
+  ``TEMPLATES_ELSEWHERE[code]`` (install.sh in a terminal), read at the Message's making and at each `render`
+  (`english_templates`; the languages' catalogs do the same: `taslation.message_texts.catalog`,
+  `taslation.systemtexts`). The code and its params are the same on every system.
 
 Templates use ``str.format`` fields. Two additions: a format spec with a bar, ``{n:entry|entries}``, renders the
 number and the singular or plural word ("1 entry", "3 entries"); a missing param or one of the wrong type never
@@ -31,6 +35,8 @@ from __future__ import annotations
 import string
 import types
 from typing import Any, Mapping
+
+from . import osys
 
 JOINER = " - "  # between a message and its follow-ups
 
@@ -209,6 +215,30 @@ TEMPLATES: dict[str, str] = {
                         "Translation bookshelf... > Export (encrypted)...) and import that file here (Import...)."),
 }
 
+# code -> its English text on Linux and macOS, for the codes whose Windows text names install.cmd: there TASlation is
+# installed again with install.sh, run in a terminal in its folder (`taslation.systemtexts`). The same placeholders as
+# Windows' template; `english_templates` and the language modules of `taslation.message_texts` (their own
+# ``TEMPLATES_ELSEWHERE``) put them in place of Windows' where another system runs.
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": ("The translation model {model} is not installed. To install it, open a terminal in the "
+                             "TASlation folder and run ./install.sh again."),
+    "translator.model_missing": ("The translation model for this language, {name}, is not installed. To install it, "
+                                 "open a terminal in the TASlation folder and run ./install.sh again."),
+    "translator.other_model": ("The translation model for this language, {name}, is not installed; translating with "
+                               "{used} for now. To install {name}, open a terminal in the TASlation folder and run "
+                               "./install.sh again."),
+    "ocr.model_missing": ("The part that reads Japanese is missing. Open a terminal in the TASlation folder and run "
+                          "./install.sh. Pages already translated still show."),
+    "ocr.one_reader": ("The Japanese reader is running in its basic form. To read better, open a terminal in the "
+                       "TASlation folder and run ./install.sh."),
+    "layout.classical": ("Lettering on the drawing is looked for in the basic way. To find more of it, open a terminal "
+                         "in the TASlation folder and run ./install.sh."),
+    "health.ollama_not_installed": ("The translation program is not installed. Open a terminal in the TASlation folder "
+                                    "and run ./install.sh."),
+    "health.ocr_missing": ("The part that reads Japanese is missing. Open a terminal in the TASlation folder and run "
+                           "./install.sh. Pages already translated still show."),
+}
+
 # code -> (param, follow-up code): the follow-up's sentence comes after the message when the param is set
 FOLLOW_UPS: dict[str, tuple[tuple[str, str], ...]] = {
     "pipeline.from_cache": (("review", "pipeline.to_review"), ("error", "pipeline.page_error")),
@@ -263,9 +293,31 @@ def _format(template: str, params: Mapping[str, Any], catalog: Mapping[str, str]
         return template
 
 
+def on_windows(system: str | None = None) -> bool:
+    """Whether *system* (`osys.family`'s name; the one that runs when None, read at each call) is Windows."""
+    return (system or osys.family()) == osys.WINDOWS
+
+
+def english_templates(system: str | None = None) -> dict[str, str]:
+    """{code: English template} on *system* (`osys.family`'s name; the one that runs when None): `TEMPLATES` on
+    Windows, with `TEMPLATES_ELSEWHERE` in place of Windows' texts on every other system. A new dict on every call;
+    as a catalog for `render` it gives one system's English on any system (what the tests compare)."""
+    if on_windows(system):
+        return dict(TEMPLATES)
+    return {**TEMPLATES, **TEMPLATES_ELSEWHERE}
+
+
+def _english(code: str) -> str | None:
+    """*code*'s English template on the system that runs (`english_templates`, without the copy)."""
+    if code in TEMPLATES_ELSEWHERE and not on_windows():
+        return TEMPLATES_ELSEWHERE[code]
+    return TEMPLATES.get(code)
+
+
 def _own_text(code: str, params: Mapping[str, Any], catalog: Mapping[str, str] | None) -> str:
-    """The message's own sentence (without follow-ups): the catalog's template, else the English one."""
-    template = (catalog or {}).get(code) or TEMPLATES.get(code)
+    """The message's own sentence (without follow-ups): the catalog's template, else the English one of the system
+    that runs (`english_templates`)."""
+    template = (catalog or {}).get(code) or _english(code)
     if template is None:  # an unknown code: say what there is
         shown = ", ".join(f"{k}={v}" for k, v in params.items())
         return code + (f" ({shown})" if shown else "")

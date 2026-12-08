@@ -74,3 +74,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Das Übersetzungsmodell für diese Sprache, {name}, ist nicht installiert; vorerst wird mit {used} übersetzt. Führen Sie install.cmd erneut aus, um {name} zu installieren.",
     "plamo.cannot_write": "Das in den Einstellungen gewählte Modell kann nicht in diese Sprache übersetzen. Entfernen Sie translator_model aus der Einstellungsdatei, dann wählt TASlation selbst das passende Modell.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Das Übersetzungsmodell {model} ist nicht installiert. Um es zu installieren, öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh erneut aus.",
+    "translator.model_missing": "Das Übersetzungsmodell für diese Sprache, {name}, ist nicht installiert. Um es zu installieren, öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh erneut aus.",
+    "translator.other_model": "Das Übersetzungsmodell für diese Sprache, {name}, ist nicht installiert; vorerst wird mit {used} übersetzt. Um {name} zu installieren, öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh erneut aus.",
+    "ocr.model_missing": "Der Teil, der Japanisch liest, fehlt. Öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus. Bereits übersetzte Seiten werden weiter angezeigt.",
+    "ocr.one_reader": "Das Lesen des Japanischen läuft in der einfachen Form. Um es zu verbessern, öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus.",
+    "layout.classical": "Schrift auf der Zeichnung wird auf die einfache Art gesucht. Um mehr davon zu finden, öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus.",
+    "health.ollama_not_installed": "Das Übersetzungsprogramm ist nicht installiert. Öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus.",
+    "health.ocr_missing": "Der Teil, der Japanisch liest, fehlt. Öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus. Bereits übersetzte Seiten werden weiter angezeigt.",
+}

@@ -2,10 +2,11 @@
 process of its own; TASlation's own process asks nothing), then says one of: this is the newest version (with its
 version and date), GitHub could not be asked (one plain sentence: `reason_text`), or a newer version is out - both
 versions with their dates, the changes since this one in a scrolling plain-text box (`change_lines`: a bullet or a
-paragraph of the changelog one line that the box wraps), Update now and Later. In a git clone nothing is asked: git
-updates it. Opened again within a minute of an answer that was no failure, it shows that answer again and asks nothing
-(`updates.recent`). Under it, the box that turns the start's look on and off (``update_check``, kept in taslation.toml
-as the Settings dialog keeps it), with one sentence on what is asked of whom.
+paragraph of the changelog one line that the box wraps), Update now and Later (on Windows; on Linux and macOS one
+sentence of how to put it in place with install.sh, and Close: `updates.updates_itself`). In a git clone nothing is
+asked: git updates it. Opened again within a minute of an answer that was no failure, it shows that answer again and
+asks nothing (`updates.recent`). Under it, the box that turns the start's look on and off (``update_check``, kept in
+taslation.toml as the Settings dialog keeps it), with one sentence on what is asked of whom.
 
 The dialog is centred over the window and kept on the work area of the monitor there (`layout.place_window`); each
 time what it says changes, it is placed again as a dialog of its new size would be (`layout.place_again`), without
@@ -22,6 +23,7 @@ from typing import Any, Callable
 
 from ... import config
 from ...i18n import _
+from ...systemtexts import for_system
 from .. import layout, updates
 from .caches import in_lines
 
@@ -220,13 +222,17 @@ class UpdateDialog(tk.Toplevel):
             self.changes.pack(side="left", fill="both", expand=True)
             fill_changes(self.changes, answer.get("changes", ""))  # plain text: shown, never run or opened
             self.changes.configure(state="disabled")
-            self._sentence(_("Update now closes TASlation, downloads the new version from GitHub, updates the program files and starts TASlation again. The files it replaces are kept: update.cmd -Back goes back to this version."),
+            # Update now on Windows alone (update.cmd); on Linux and macOS one sentence of how to put the new version in
+            # place with install.sh, and Close (`updates.updates_itself`, `systemtexts.ELSEWHERE`)
+            itself = updates.updates_itself()
+            self._sentence(_(for_system("Update now closes TASlation, downloads the new version from GitHub, updates the program files and starts TASlation again. The files it replaces are kept: update.cmd -Back goes back to this version.", itself)),
                            pady=(10, 0))
-            self.close_btn.configure(text=_("Later"))
-            self.update_btn = ttk.Button(self.btns, text=_("Update now"), default="active",
-                                         command=lambda: self._update(answer["newest"]))
-            self.update_btn.pack(side="right", padx=(0, 6))
-            self.update_btn.focus_set()
+            if itself:
+                self.close_btn.configure(text=_("Later"))
+                self.update_btn = ttk.Button(self.btns, text=_("Update now"), default="active",
+                                             command=lambda: self._update(answer["newest"]))
+                self.update_btn.pack(side="right", padx=(0, 6))
+                self.update_btn.focus_set()
 
     def _answered(self, answer: dict[str, Any]) -> None:
         """(Tk) The asking program answered: noted (`updates.noted`) and kept for a minute (`updates.remember`), then

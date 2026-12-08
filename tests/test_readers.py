@@ -409,7 +409,16 @@ def test_without_any_third_reader_charspot_reads_alone(tmp_path, monkeypatch):
 
 
 def test_a_window_with_one_reader_says_so_in_a_line_of_its_own_message():
-    assert Message("ocr.one_reader") == "The Japanese reader is running in its basic form. Double-click install.cmd to read better."
+    from taslation import osys
+    from taslation.messages import english_templates, render
+
+    one = Message("ocr.one_reader")
+    assert render(one, english_templates(osys.WINDOWS)) == ("The Japanese reader is running in its basic form. "
+                                                            "Double-click install.cmd to read better.")
+    assert render(one, english_templates(osys.LINUX)) == ("The Japanese reader is running in its basic form. To read "
+                                                          "better, open a terminal in the TASlation folder and run "
+                                                          "./install.sh.")
+    assert one == render(one, english_templates())
 
 
 # ---------------------------------------------------------------- the real models

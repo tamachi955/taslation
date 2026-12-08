@@ -71,3 +71,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "未安装此语言的翻译模型 {name}；暂时使用 {used} 翻译。要安装 {name}，请再次运行 install.cmd。",
     "plamo.cannot_write": "设置中选择的模型无法翻译成此语言。请从设置文件中删除 translator_model，TASlation 会自动选择合适的模型。",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "未安装翻译模型 {model}。要安装它，请在 TASlation 文件夹中打开终端，再次运行 ./install.sh。",
+    "translator.model_missing": "未安装此语言的翻译模型 {name}。要安装它，请在 TASlation 文件夹中打开终端，再次运行 ./install.sh。",
+    "translator.other_model": "未安装此语言的翻译模型 {name}；暂时使用 {used} 翻译。要安装 {name}，请在 TASlation 文件夹中打开终端，再次运行 ./install.sh。",
+    "ocr.model_missing": "缺少读取日文的部分。请在 TASlation 文件夹中打开终端，运行 ./install.sh。已翻译的页面仍可显示。",
+    "ocr.one_reader": "日文读取正以基础方式运行。在 TASlation 文件夹中打开终端并运行 ./install.sh，可以读得更好。",
+    "layout.classical": "画面上的文字正以基础方式查找。在 TASlation 文件夹中打开终端并运行 ./install.sh，可以找到更多。",
+    "health.ollama_not_installed": "翻译程序尚未安装。请在 TASlation 文件夹中打开终端，运行 ./install.sh。",
+    "health.ocr_missing": "缺少读取日文的部分。请在 TASlation 文件夹中打开终端，运行 ./install.sh。已翻译的页面仍可显示。",
+}

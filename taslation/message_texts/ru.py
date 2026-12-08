@@ -76,3 +76,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Модель перевода для этого языка, {name}, не установлена; пока перевод идёт моделью {used}. Запустите install.cmd ещё раз, чтобы установить {name}.",
     "plamo.cannot_write": "Модель, выбранная в настройках, не умеет переводить на этот язык. Удалите translator_model из файла настроек, и TASlation сам выберет подходящую модель.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Модель перевода {model} не установлена. Чтобы установить её, откройте терминал в папке TASlation и запустите ./install.sh ещё раз.",
+    "translator.model_missing": "Модель перевода для этого языка, {name}, не установлена. Чтобы установить её, откройте терминал в папке TASlation и запустите ./install.sh ещё раз.",
+    "translator.other_model": "Модель перевода для этого языка, {name}, не установлена; пока перевод идёт моделью {used}. Чтобы установить {name}, откройте терминал в папке TASlation и запустите ./install.sh ещё раз.",
+    "ocr.model_missing": "Нет части, которая читает японский текст. Откройте терминал в папке TASlation и запустите ./install.sh. Уже переведённые страницы по-прежнему показываются.",
+    "ocr.one_reader": "Чтение японского текста работает в базовом виде. Чтобы улучшить его, откройте терминал в папке TASlation и запустите ./install.sh.",
+    "layout.classical": "Текст на рисунке ищется базовым способом. Чтобы находить больше, откройте терминал в папке TASlation и запустите ./install.sh.",
+    "health.ollama_not_installed": "Программа перевода не установлена. Откройте терминал в папке TASlation и запустите ./install.sh.",
+    "health.ocr_missing": "Нет части, которая читает японский текст. Откройте терминал в папке TASlation и запустите ./install.sh. Уже переведённые страницы по-прежнему показываются.",
+}

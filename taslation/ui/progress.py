@@ -18,6 +18,7 @@ from typing import Any, Mapping, Sequence
 
 from PIL import Image
 
+from .. import osys
 from ..i18n import _, current
 from ..message_texts import catalog
 from ..messages import Message, render
@@ -95,16 +96,18 @@ def unsure_art(region: Any, usual: float) -> bool:
 
 
 @lru_cache(maxsize=None)
-def _catalog(lang: str) -> Mapping[str, str]:
-    """The message catalog of a window language, made once (read-only)."""
-    return types.MappingProxyType(catalog(lang))
+def _catalog(lang: str, system: str) -> Mapping[str, str]:
+    """The message catalog of a window language on a system (`osys.family`'s name: a few texts differ off Windows,
+    `taslation.systemtexts`), made once (read-only)."""
+    return types.MappingProxyType(catalog(lang, system))
 
 
 def rendered(message: Any) -> str:
     """*message* in the window's language: a `Message` rendered with the message catalog of the window's language
-    (its follow-ups and the Messages in its params too); anything else as the text it is ("" for None)."""
+    on the system that runs (its follow-ups and the Messages in its params too); anything else as the text it is ("" for
+    None)."""
     if isinstance(message, Message):
-        return render(message, _catalog(current()))
+        return render(message, _catalog(current(), osys.family()))
     return "" if message is None else str(message)
 
 

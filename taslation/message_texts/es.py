@@ -73,3 +73,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "El modelo de traducción para este idioma, {name}, no está instalado; por ahora se traduce con {used}. Ejecuta install.cmd de nuevo para instalar {name}.",
     "plamo.cannot_write": "El modelo elegido en la configuración no puede traducir a este idioma. Quita translator_model del archivo de configuración y TASlation elegirá el modelo adecuado por sí solo.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "El modelo de traducción {model} no está instalado. Para instalarlo, abre una terminal en la carpeta de TASlation y ejecuta ./install.sh de nuevo.",
+    "translator.model_missing": "El modelo de traducción para este idioma, {name}, no está instalado. Para instalarlo, abre una terminal en la carpeta de TASlation y ejecuta ./install.sh de nuevo.",
+    "translator.other_model": "El modelo de traducción para este idioma, {name}, no está instalado; por ahora se traduce con {used}. Para instalar {name}, abre una terminal en la carpeta de TASlation y ejecuta ./install.sh de nuevo.",
+    "ocr.model_missing": "Falta la parte que lee japonés. Abre una terminal en la carpeta de TASlation y ejecuta ./install.sh. Las páginas ya traducidas se siguen mostrando.",
+    "ocr.one_reader": "La lectura del japonés funciona en su forma básica. Para mejorarla, abre una terminal en la carpeta de TASlation y ejecuta ./install.sh.",
+    "layout.classical": "El texto sobre el dibujo se busca de la forma básica. Para encontrar más, abre una terminal en la carpeta de TASlation y ejecuta ./install.sh.",
+    "health.ollama_not_installed": "El programa de traducción no está instalado. Abre una terminal en la carpeta de TASlation y ejecuta ./install.sh.",
+    "health.ocr_missing": "Falta la parte que lee japonés. Abre una terminal en la carpeta de TASlation y ejecuta ./install.sh. Las páginas ya traducidas se siguen mostrando.",
+}

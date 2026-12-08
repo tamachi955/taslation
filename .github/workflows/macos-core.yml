@@ -25,7 +25,9 @@
 # downloaded at each run and started (--version, its libraries, the devices it finds) - and installed once more by
 # install.sh, macOS's install path, run on a clean copy of the repository with macOS's own bash, twice (the second run
 # must change nothing), and once more by the program's own download code for a look at what Gatekeeper sees of it
-# (the quarantine mark, the signature, spctl's answer: said, not checked). No secret is used. The saved
+# (the quarantine mark, the signature, spctl's answer: said, not checked). TASlation.command, the start by
+# double-click, is run from that clean copy without and with its program files (dry where the window would open:
+# TASLATION_LAUNCHER_DRY, the launcher's own switch for its tests). No secret is used. The saved
 # files are sealed with the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory,
 # never on disk); one step seals and opens with the real Keychain - a keychain of the run's own, made the default and
 # only one searched, so that no dialog of the runner's login keychain can come. The run also writes an encrypted export
@@ -267,7 +269,8 @@ jobs:
             || { echo "::error::install.sh ended before its last step"; bad=1; }
           [ -x "$clean/engine/llama-server" ] || { echo "::error::install.sh left no translation program"; exit 1; }
           for words in "Privacy & Security > Screen" "Privacy & Security > Accessibility" "taslation doctor" \
-                       "/.venv/bin/taslation\" gui" "security delete-generic-password" "$RUNNER_TEMP/clean-state"; do
+                       "/.venv/bin/taslation\" gui" "security delete-generic-password" "$RUNNER_TEMP/clean-state" \
+                       "By double-click: TASlation.command in this folder"; do
             grep -qF "$words" install-sh-macos.txt || { echo "::error::install.sh's last words lack: $words"; bad=1; }
           done
           echo "::group::taslation doctor, from the installed place"
@@ -284,6 +287,115 @@ jobs:
             bad=1
           }
           exit $bad
+
+      # TASlation.command, macOS's start by double-click (EXPERIMENTAL), as the clean copy of install.sh's step has it:
+      # its mode (100755 in git, executable in the copy `git archive` gave), `bash -n` with macOS's own bash; a run in a
+      # folder of its own with no program files (its two lines, exit 1, and no wait - nothing on its input is a
+      # terminal); then from the installed clean copy, through a symbolic link from another folder: where TASlation's
+      # preflights do not pass on the runner, the launcher runs for real - `taslation gui` says what lacks in its own
+      # line and ends, no window opened -; where they pass (the runner's Screen Recording permission is granted), the
+      # window WOULD open, so it runs with TASLATION_LAUNCHER_DRY=1, which the launcher alone honours (for its tests):
+      # everything up to the start, the command said, nothing started. Each run is ended after 120 s at most (macOS
+      # has no `timeout`), and no process of the clean copy may be left behind. tests/test_launcher.py runs it on
+      # stand-ins in the suite above.
+      - name: TASlation.command, the start by double-click (from the clean copy)
+        id: launcher
+        if: ${{ !cancelled() && steps.installsh.outcome != 'skipped' }}
+        timeout-minutes: 10
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          $PY - "$RUNNER_TEMP" << 'EOF' 2>&1 | tee launcher-macos.txt
+          import os, shutil, subprocess, sys, time
+          from pathlib import Path
+
+          temp = Path(sys.argv[1])
+          clean = (temp / "taslation-clean").resolve()
+          launcher = clean / "TASlation.command"
+          start = "TASlation runs in this window: keep it open while you use TASlation - closing it quits TASlation."
+          bad = []
+
+
+          def run(path, **env):
+              environ = {k: v for k, v in os.environ.items() if k != "TASLATION_MODELS_DIR"}
+              environ.update(TASLATION_STATE_DIR=str(temp / "launcher-state"), **env)
+              began = time.monotonic()
+              try:
+                  done = subprocess.run(["/bin/bash", str(path)], env=environ, capture_output=True, text=True,
+                                        timeout=120, stdin=subprocess.DEVNULL)
+              except subprocess.TimeoutExpired as e:  # (a wait for a key without a terminal, or a window opened)
+                  bad.append(f"{path} {env or ''} did not end within 120 s")
+                  done = subprocess.CompletedProcess(e.cmd, -1, str(e.stdout or ""), str(e.stderr or ""))
+              print(f"--- {path} {env or ''}: exit {done.returncode} after {time.monotonic() - began:.1f} s\n"
+                    f"stdout:\n{done.stdout}stderr:\n{done.stderr}")
+              return done
+
+
+          def running():  # (the processes started from the clean copy's files, as pgrep lists them)
+              listed = subprocess.run(["pgrep", "-fl", str(clean)], capture_output=True, text=True).stdout
+              return set(line for line in listed.splitlines() if line.strip())
+
+
+          before = running()  # (any of install.sh's step's own are not the launcher's)
+          listed = subprocess.run(["git", "ls-files", "-s", "TASlation.command"], capture_output=True, text=True).stdout
+          if not listed.startswith("100755 "):
+              bad.append(f"TASlation.command's mode in git is not 100755: {listed.strip()!r}")
+          if not os.access(launcher, os.X_OK):
+              bad.append("TASlation.command is not executable in the clean copy")
+          if subprocess.run(["/bin/bash", "-n", str(launcher)]).returncode != 0:
+              bad.append("bash -n refused TASlation.command")
+
+          bare = temp / "launcher-bare"
+          bare.mkdir(exist_ok=True)
+          shutil.copy(launcher, bare / "TASlation.command")
+          done = run(bare / "TASlation.command")
+          want = ["TASlation is not installed in this folder yet: .venv/bin/taslation is missing.",
+                  f'Run install.sh first (in Terminal: cd "{bare.resolve()}" && ./install.sh), and open '
+                  "TASlation.command again after it."]
+          if done.returncode != 1 or done.stdout or done.stderr.splitlines() != want:
+              bad.append("without program files the launcher did not say its two lines and end with 1")
+
+          if not os.access(clean / ".venv/bin/taslation", os.X_OK):  # (install.sh's step failed before the end)
+              for line in bad + ["the clean copy has no program files: install.sh's step did not make them"]:
+                  print(f"::error::{line}")
+              sys.exit(1)
+          asked = subprocess.run([str(clean / ".venv/bin/python"), "-c", "from taslation.cli import "
+                                  "macos_window_part_missing as m; print('\\n'.join(m()))"],
+                                 capture_output=True, text=True, timeout=120,
+                                 env={**os.environ, "TASLATION_STATE_DIR": str(temp / "launcher-state")})
+          if asked.returncode != 0:
+              bad.append(f"the preflights could not be asked: {asked.stderr.strip()[-500:]}")
+          missing = [line for line in asked.stdout.split("\n") if line.strip()]
+          links = temp / "launcher-links"
+          links.mkdir(exist_ok=True)
+          link = links / "TASlation.command"
+          if not link.is_symlink():
+              link.symlink_to(launcher)
+          if missing:  # (the preflights do not pass here: the launcher runs for real, and gui stops at its line)
+              done = run(link)
+              if done.returncode == 0 or done.stdout.splitlines()[:1] != [start]:
+                  bad.append("the launcher's run with the preflights failing did not end with gui's failure")
+              for line in missing:
+                  if line not in done.stderr:
+                      bad.append(f"gui's own line was not said: {line}")
+              if f"TASlation ended with exit status {done.returncode} (what it said is above)." not in done.stderr:
+                  bad.append("the launcher did not say how TASlation ended")
+              how = "the preflights do not pass here: run for real, gui said what lacks and ended"
+          else:  # (they pass: the window would open - the dry switch of the launcher's own)
+              done = run(link, TASLATION_LAUNCHER_DRY="1")
+              dry = f'(TASLATION_LAUNCHER_DRY: nothing is started. The command: "{clean}/.venv/bin/taslation" gui)'
+              if done.returncode != 0 or done.stdout.splitlines() != [start, dry]:
+                  bad.append("the launcher's dry run through a link did not say the clean copy's command")
+              how = "the preflights pass here: the window would open, so the run was dry (TASLATION_LAUNCHER_DRY=1)"
+          time.sleep(1)
+          left = running() - before
+          if left:
+              bad.append(f"processes of the clean copy were left behind: {'; '.join(sorted(left))}")
+          print(f"::notice title=TASlation.command on the runner::{how}; preflights' lines: {missing or 'none'}")
+          for line in bad:
+              print(f"::error::{line}")
+          sys.exit(1 if bad else 0)
+          EOF
 
       # What macOS's Gatekeeper sees of the translation program, said in a notice and checked nowhere - looks that
       # change nothing of the system's: the quarantine mark (com.apple.quarantine) of the pin's archive as the
@@ -392,6 +504,7 @@ jobs:
           KEYCHAIN_OUTCOME: ${{ steps.keychain.outcome }}
           ENGINE_OUTCOME: ${{ steps.engine.outcome }}
           INSTALLSH_OUTCOME: ${{ steps.installsh.outcome }}
+          LAUNCHER_OUTCOME: ${{ steps.launcher.outcome }}
           EXPORT_OUTCOME: ${{ steps.export.outcome }}
         run: |
           "${PY:-python3}" - macos.xml << 'EOF'
@@ -440,6 +553,9 @@ jobs:
           installsh = os.environ.get("INSTALLSH_OUTCOME") or "not run"
           lines.append(f"install.sh on a clean copy, twice (the second run changing nothing), with macOS's bash: "
                        f"{installsh}")
+          launcher = os.environ.get("LAUNCHER_OUTCOME") or "not run"
+          lines.append(f"TASlation.command (the start by double-click) from the clean copy, without and with program "
+                       f"files: {launcher}")
           made = os.environ.get("EXPORT_OUTCOME") or "not run"
           lines.append(f"An export written on macOS for the import on the other systems (made/ in the run's output): "
                        f"{made}")
@@ -463,6 +579,7 @@ jobs:
             engine-macos.txt
             install-sh-macos.txt
             install-sh-macos-again.txt
+            launcher-macos.txt
             gatekeeper-macos.txt
             doctor-keychain.txt
             made/

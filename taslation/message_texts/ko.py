@@ -71,3 +71,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "이 언어의 번역 모델 {name}이(가) 설치되어 있지 않아 당분간 {used} 모델로 번역합니다. {name} 모델을 설치하려면 install.cmd를 다시 실행하세요.",
     "plamo.cannot_write": "설정에서 선택한 모델은 이 언어로 번역할 수 없습니다. 설정 파일에서 translator_model을 지우면 TASlation이 알맞은 모델을 직접 고릅니다.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "{model} 번역 모델이 설치되어 있지 않습니다. 설치하려면 TASlation 폴더에서 터미널을 열고 ./install.sh를 다시 실행하세요.",
+    "translator.model_missing": "이 언어의 번역 모델 {name}이(가) 설치되어 있지 않습니다. 설치하려면 TASlation 폴더에서 터미널을 열고 ./install.sh를 다시 실행하세요.",
+    "translator.other_model": "이 언어의 번역 모델 {name}이(가) 설치되어 있지 않아 당분간 {used} 모델로 번역합니다. {name} 모델을 설치하려면 TASlation 폴더에서 터미널을 열고 ./install.sh를 다시 실행하세요.",
+    "ocr.model_missing": "일본어를 읽는 부분이 없습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하세요. 이미 번역한 페이지는 계속 표시됩니다.",
+    "ocr.one_reader": "일본어 읽기가 기본 형태로 실행 중입니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하면 더 잘 읽습니다.",
+    "layout.classical": "그림 위의 글자는 기본 방식으로 찾고 있습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하면 더 많이 찾습니다.",
+    "health.ollama_not_installed": "번역 프로그램이 설치되어 있지 않습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하세요.",
+    "health.ocr_missing": "일본어를 읽는 부분이 없습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하세요. 이미 번역한 페이지는 계속 표시됩니다.",
+}

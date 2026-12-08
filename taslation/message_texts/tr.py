@@ -75,3 +75,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Bu dilin çeviri modeli {name} kurulu değil; şimdilik {used} modeliyle çevriliyor. {name} modelini kurmak için install.cmd dosyasını yeniden çalıştırın.",
     "plamo.cannot_write": "Ayarlarda seçilen model bu dile çeviri yapamıyor. Ayar dosyasından translator_model satırını silin; TASlation doğru modeli kendisi seçer.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "{model} çeviri modeli kurulu değil. Kurmak için TASlation klasöründe bir terminal açın ve ./install.sh dosyasını yeniden çalıştırın.",
+    "translator.model_missing": "Bu dilin çeviri modeli {name} kurulu değil. Kurmak için TASlation klasöründe bir terminal açın ve ./install.sh dosyasını yeniden çalıştırın.",
+    "translator.other_model": "Bu dilin çeviri modeli {name} kurulu değil; şimdilik {used} modeliyle çevriliyor. {name} modelini kurmak için TASlation klasöründe bir terminal açın ve ./install.sh dosyasını yeniden çalıştırın.",
+    "ocr.model_missing": "Japonca okuyan bölüm eksik. TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın. Çevrilmiş sayfalar gösterilmeye devam eder.",
+    "ocr.one_reader": "Japonca okuma temel biçimde çalışıyor. İyileştirmek için TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın.",
+    "layout.classical": "Çizimin üzerindeki yazılar temel yöntemle aranıyor. Daha fazlasını bulmak için TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın.",
+    "health.ollama_not_installed": "Çeviri programı yüklü değil. TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın.",
+    "health.ocr_missing": "Japonca okuyan bölüm eksik. TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın. Çevrilmiş sayfalar gösterilmeye devam eder.",
+}

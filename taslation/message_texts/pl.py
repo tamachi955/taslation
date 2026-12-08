@@ -77,3 +77,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Model tłumaczenia dla tego języka, {name}, nie jest zainstalowany; na razie tłumaczenie odbywa się modelem {used}. Uruchom ponownie install.cmd, aby zainstalować {name}.",
     "plamo.cannot_write": "Model wybrany w ustawieniach nie potrafi tłumaczyć na ten język. Usuń translator_model z pliku ustawień, a TASlation sam wybierze właściwy model.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Model tłumaczenia {model} nie jest zainstalowany. Aby go zainstalować, otwórz terminal w folderze TASlation i uruchom ponownie ./install.sh.",
+    "translator.model_missing": "Model tłumaczenia dla tego języka, {name}, nie jest zainstalowany. Aby go zainstalować, otwórz terminal w folderze TASlation i uruchom ponownie ./install.sh.",
+    "translator.other_model": "Model tłumaczenia dla tego języka, {name}, nie jest zainstalowany; na razie tłumaczenie odbywa się modelem {used}. Aby zainstalować {name}, otwórz terminal w folderze TASlation i uruchom ponownie ./install.sh.",
+    "ocr.model_missing": "Brakuje części czytającej japoński. Otwórz terminal w folderze TASlation i uruchom ./install.sh. Strony już przetłumaczone nadal się wyświetlają.",
+    "ocr.one_reader": "Odczyt japońskiego działa w wersji podstawowej. Aby go ulepszyć, otwórz terminal w folderze TASlation i uruchom ./install.sh.",
+    "layout.classical": "Tekst na rysunku jest wyszukiwany w sposób podstawowy. Aby znaleźć go więcej, otwórz terminal w folderze TASlation i uruchom ./install.sh.",
+    "health.ollama_not_installed": "Program tłumaczący nie jest zainstalowany. Otwórz terminal w folderze TASlation i uruchom ./install.sh.",
+    "health.ocr_missing": "Brakuje części czytającej japoński. Otwórz terminal w folderze TASlation i uruchom ./install.sh. Strony już przetłumaczone nadal się wyświetlają.",
+}

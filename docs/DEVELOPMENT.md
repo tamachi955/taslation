@@ -49,10 +49,11 @@ build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session w
 **On macOS** (EXPERIMENTAL: the port is not released; a Mac with Apple silicon and macOS 14 or newer) the same
 `./install.sh` does it, run in Terminal from the repository's folder: it checks the Mac, finds a Python 3.11 or newer
 of python.org's or Homebrew's (it installs none and runs no Homebrew command: what lacks is named with where to get
-it), takes PyTorch from PyPI and the translation program's one build for Apple silicon, lets setup_models.py ask for
-each licence, ends with `taslation doctor` and then says which two permissions to give to which program in System
-Settings, how to start the window and how to remove everything again ("macOS's install path" below says all of it,
-and what only a real Mac can confirm). By hand:
+it; python.org's installer recommended, Homebrew's for a person who uses Homebrew), takes PyTorch from PyPI and the
+translation program's one build for Apple silicon, lets setup_models.py ask for each licence, ends with `taslation
+doctor` and then says which two permissions to give to which program in System Settings, how to start the window (by
+double-click: TASlation.command in the folder) and how to remove everything again ("macOS's install path" below says
+all of it, and what only a real Mac can confirm). By hand:
 
 ```bash
 python3 -m venv .venv                   # Python 3.11 or newer (python.org's or Homebrew's)
@@ -2830,8 +2831,12 @@ folder, `./install.sh`:
    python.org's (/Library/Frameworks/Python.framework) places - for a shell whose profile has not been given them -,
    each taken only where it is 3.11 or newer and a program for Apple silicon (`py_fault`); never /usr/bin/python3,
    macOS's stand-in for the command line tools' Python 3.9, which, where the tools are not installed, brings up the
-   system's offer to install them. None found: the line names python.org's installer (which brings tkinter) and
-   `brew install python@3.13 python-tk@3.13`, and nothing is run - no Homebrew command, no installer. A Python without
+   system's offer to install them. None found: the one line recommends python.org's installer for macOS first (it
+   brings tkinter; then its "Install Certificates.command" once, the step the script checks below) and names Homebrew
+   second, for a person who already uses it (`brew install python@3.13 python-tk@3.13`, with the caution that a later
+   `brew upgrade` can replace that Python, after which install.sh has to be run again - the venv's Python is gone then,
+   which TASlation.command says too); either is accepted, and nothing is run - no Homebrew command, no installer
+   (owner's choice, 2026-12-09; tests/test_osys.py checks the order of the parts). A Python without
    certificates for HTTPS (python.org's, until its "Install Certificates.command" has run once: Python's own HTTPS
    trusts its OpenSSL's certificates, never the keychain - pip carries its own and would not show it, setup_models.py's
    downloads would fail) is refused with that command named; a Python without tkinter is said (the window needs it; the
@@ -2867,21 +2872,102 @@ folder, `./install.sh`:
    TERM_PROGRAM) - and every program run in it then has it: System Settings > Privacy & Security > Screen & System Audio
    Recording (macOS 15's name; Screen Recording on 14) and > Accessibility, the terminal turned on (added with + where
    it is not listed), the terminal quit and opened again; `taslation doctor` names what still lacks.
-7. *The start*: `"<folder>/.venv/bin/taslation" gui` in that terminal. *The removal*: the folder (the program files,
+7. *The start*: by double-click, TASlation.command in the folder (below), which the Finder opens in Terminal - so
+   Terminal needs the two permissions too where the install ran in another terminal (said then, "too (Terminal's own,
+   beside iTerm's)"); where the folder's launcher carries the quarantine mark (`LAUNCHER_MARKED`, looked at with the
+   venv's Python, getxattr through ctypes: nothing is taken off), a line says that macOS asks once before its first
+   start, with where to allow it; or `"<folder>/.venv/bin/taslation" gui` in that terminal. Either way TASlation runs
+   in that terminal window, which stays open while it is used. *The removal*: the folder (the program files,
    the translation program, the models; the models' folder TASLATION_MODELS_DIR names, where set), the state folder
    (~/.taslation or TASLATION_STATE_DIR: settings, translations, series sheets, logs), the saved files' key in the
    login keychain (Keychain Access, or `security delete-generic-password -s "TASlation saved-files key"` until no such
-   item is found: one item per key), the terminal's entries in the two lists (select, "-"), and pip's downloads
-   (~/Library/Caches/pip) if the space is wanted back.
+   item is found: one item per key), the terminal's entries in the two lists (select, "-"; Terminal's too where it got
+   them for TASlation.command), and pip's downloads (~/Library/Caches/pip) if the space is wanted back.
 
-A start by double-click is not made. A `.command` file (a shell script Finder opens in Terminal) would start the
-window with Terminal's permissions, as above; it must keep its executable bit, and one that came in a ZIP from a
-browser carries the quarantine mark, so that Gatekeeper asks before its first start (from a clone it does not). An
-application bundle (`TASlation.app`: an Info.plist with a bundle id, a launcher in Contents/MacOS that starts the
+**The window's texts that name a Windows step** (install.cmd, update.cmd) are whole sentences of their own off
+Windows, in all 17 languages, never a placeholder filled per system (a placeholder would leave each language's
+sentence built around "double-click" half right): the window's catalog keys through `systemtexts.ELSEWHERE` and
+`for_system` (the caches dialog's missing export, the status line's lettering that cannot be shaped, the update
+dialog's newer version - which off Windows offers no Update now, `ui.updates.updates_itself`, and says to download the
+new version, unpack it over the folder and run install.sh again), the messages through `messages.TEMPLATES_ELSEWHERE`
+and each `message_texts` module's own (the models, readers and layout model that are missing, the translation program
+that is not installed). Windows' sentences stay byte for byte (pinned in tests/test_systemtexts.py). Left as they are,
+on purpose: texts reached on Windows alone (`systemtexts.WINDOWS_ONLY`: update.cmd that could not be started; the
+update dialog's file check), the line that says the window needs Windows (shown on the other systems, where Windows is
+the point), "{key} is a key of Windows." (a key's name), the double-clicks of the mouse in the window's help (the same
+on every system), the log's lines and the comments. Not files or steps, and so not in this round, but worded for
+Windows still: the Recycle Bin, the taskbar, Windows' colour and size settings, "restart your PC", 「この PC」 in the
+fonts' lines and the saved files' protection "for this Windows user" - each a candidate for the same mechanism.
+tests/test_systemtexts.py sweeps the package's catalog keys and messages for a Windows file name (`WINDOWS_FILES`) or
+the double-click word (`DOUBLE_CLICK`) and renders every such text for Linux and macOS in every language.
+
+**The start by double-click on macOS: TASlation.command** (EXPERIMENTAL; the owner's choice for now, 2026-12-09 -
+the application bundle waits). A tracked bash script in the repository's folder, mode 100755 in git (a
+clone and GitHub's source ZIP give it its executable bit; .gitattributes keeps it LF: `*.command text eol=lf`), for
+macOS's /bin/bash 3.2. The Finder opens a `.command` file in Terminal, which runs it:
+
+* It finds its own folder from wherever it is opened, a symbolic link to it followed link by link (bash 3.2 has no
+  `readlink -f`; at most 40 hops), then `cd -P` for the folder's real path; a Finder alias is no link - the Finder
+  opens the file the alias stands for. It runs nothing outside that folder.
+* Where `.venv/bin/taslation` or `.venv/bin/python` is missing it says so in one line and, in a second, to run
+  install.sh first (`cd "<folder>" && ./install.sh` in Terminal) and open TASlation.command again after it; where the
+  venv's Python no longer runs (the Python it was made with replaced since - a `brew upgrade` of Homebrew's -), it says
+  that with "install.sh again". Exit status 1. (A folder moved after the install is not caught there: the venv's
+  Python still runs, `taslation`'s first line names the old place, and bash's "bad interpreter" and the exit status
+  line say it; install.sh again mends it.)
+* Otherwise one line says that TASlation runs in this window and closing it quits TASlation, and it runs
+  `.venv/bin/taslation gui` there (no arguments passed on: the Finder gives none, and bash 3.2's `set -u` refuses an
+  empty `"$@"`). Its exit status is TASlation's; a failure is said in one more line ("TASlation ended with exit status
+  N (what it said is above).").
+* *Terminal's window stays open while TASlation runs* (decided): TASlation is a process of that window - Terminal is
+  the program macOS gives the two permissions to, and closing the window (or quitting Terminal) ends TASlation with
+  it. The launcher does not detach it (a TASlation that outlived its window would lose the terminal its permissions
+  are counted for, and its messages would go nowhere).
+* After a message or a failure it waits for a key ("Press any key to close this window."), so that a Terminal set to
+  close its window when the shell exits does not take the message with it; only where its input is a terminal
+  (`[ -t 0 ]`): a test or a script never waits. A clean end of TASlation does not wait.
+* It asks for nothing: no sudo, no settings pane, no permission asked for, no quarantine mark taken off (none of
+  `NEVER_RUN` at a command's place, tests/test_launcher.py). What the window lacks on the Mac is said by TASlation's
+  own line, gui's preflights (`cli.macos_window_part_missing`), and the window stays readable then (the wait above).
+* `TASLATION_LAUNCHER_DRY=1` is honoured by the launcher alone, for its tests: everything up to the start is done, the
+  command it would run is said, nothing is started - the macOS runner's preflights may pass (its Screen Recording
+  permission is granted), where a real run would open the window. `gui` has no dry way of its own.
+
+The quarantine mark: a ZIP downloaded by a browser and unpacked by the Finder (Archive Utility) gives every file the
+mark, the launcher too; then macOS asks once before its first start - an unsigned script opened from the Finder: on
+macOS 15 and newer the Finder refuses it and System Settings > Privacy & Security offers "Open Anyway", on 14 a
+Control-click > Open asks. install.sh says so in its last words where the launcher carries the mark (`LAUNCHER_MARKED`)
+and takes nothing off. A clone, `git archive` and the runner's checkout carry no mark.
+
+tests/test_launcher.py: the file itself on every system (shebang, LF, nothing of bash 4, mode 100755 in git, nothing
+asked for, install.sh named and nothing of Windows'), and on a POSIX system with bash runs against stand-ins of the
+program files (missing, a Python that does not run, TASlation ending with 0, 1, 3, two symbolic links, a
+pseudo-terminal on the input for the wait). The macOS workflow's step "TASlation.command, the start by double-click"
+runs it from the clean copy install.sh made: its mode and `bash -n`, a run in a folder with no program files (the two
+lines, exit 1, no wait), then through a symbolic link: where the runner's preflights do not pass, for real (gui's own
+line, its failure said), where they pass, dry; each run ended after 120 s at most, and no process of the clean copy
+left behind. Only a real Mac can confirm: the Finder's double-click opening it in Terminal and Gatekeeper's question
+for a quarantined copy (both macOS versions' ways to allow it), that a browser's ZIP keeps the executable bit through
+Archive Utility, Terminal's "When the shell exits" setting with the wait, that closing the window ends TASlation
+(SIGHUP to the window's processes), the two permissions given to Terminal and counted for the launcher's start, and a
+venv broken by a Homebrew upgrade said by the launcher's second line.
+
+An application bundle (`TASlation.app`: an Info.plist with a bundle id, a launcher in Contents/MacOS that starts the
 venv's Python, an icon) would get permissions of its own instead of the terminal's - macOS ties them to the bundle's
 code signature, so an ad-hoc signature, which changes with every build, would lose them at each update, and a lasting
 identity needs a Developer ID signature; without notarisation Gatekeeper refuses a downloaded bundle at its first
-start; and the Python it starts would have to be the bundle's own or named by it. Neither is built in this round.
+start; and the Python it starts would have to be the bundle's own or named by it. Not built.
+
+*A counterpart on Linux* (not built; what it would take): a desktop entry, `taslation.desktop` with `Type=Application`,
+`Exec="<folder>/.venv/bin/taslation" gui`, `Path=<folder>`, `Terminal=false` (TASlation's lines go to its log then;
+`Terminal=true` would need a terminal emulator the desktop chooses, which not every desktop has) and an `Icon=` - a PNG
+of TASlation's, which the repository does not have yet. Its paths are absolute, so install.sh would write it at the
+install (never tracked) into `~/.local/share/applications` (the desktop's menu; `update-desktop-database` where there
+is one), with the removal's list gaining the file; a copy on the desktop itself must be marked executable and, on
+GNOME, trusted (`gio set <file> metadata::trusted true`), which is a choice of the person's. The window still wants an
+X11 session (a Wayland session gets the line that says so, `WINDOW_PART_NEEDS_X11`, which with `Terminal=false` only
+the log would show - so the entry would want the X11 check before it is offered, or a dialog of its own), and tests:
+the entry's text per `desktop-file-validate`'s rules, written and removed by install.sh's stand-in runs.
 
 The Keychain: doctor reads the saved files' key (none on a first install: nothing is asked). Where the Python a venv
 was made from is replaced (a Homebrew upgrade of python@3.13), the keychain's access list no longer names the program
@@ -2891,7 +2977,8 @@ doctor's, not install.sh's.
 On GitHub's runner (`.github/workflows/macos-core.yml`, "install.sh on a clean copy"): the script from a clean copy
 with `--no-models` and macOS's bash, its look at the runner's Mac (setup-python's 3.13 found by name), PyTorch from
 PyPI, the pin's build downloaded, checked and installed, doctor and `llama-server --version` from the installed place,
-the last words checked, and a second run that changes nothing; then the Gatekeeper notice. Its refusals and its last
+the last words checked, and a second run that changes nothing; then TASlation.command from that copy (above) and the
+Gatekeeper notice. Its refusals and its last
 words are tried with stand-ins of the Mac on every POSIX system (tests/test_osys.py: `_mac_stand_ins`, macOS's own
 bash where there is one). Only a real Mac can confirm: a person's Terminal with python.org's or Homebrew's Python (the
 runner's is setup-python's), the quarantine mark where the person's terminal sets it and Gatekeeper's answer at a real

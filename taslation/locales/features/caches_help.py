@@ -1,6 +1,9 @@
 """The window's strings for the encrypted cache export (the Caches dialog, the warnings before an export or an
 import, and the passphrase dialog: what the file is for, the live hints, the missing cryptography package) and for
-the Help menu with its About dialog."""
+the Help menu with its About dialog. The missing package's line names install.cmd on Windows and, on Linux and
+macOS, install.sh run in a terminal: a key of its own for each (`taslation.systemtexts`).
+
+Machine-translated; no native review."""
 
 from __future__ import annotations
 
@@ -41,6 +44,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "匯出和匯入尚未安裝。請雙擊 TASlation 資料夾中的 install.cmd。",
         "ko": "내보내기와 가져오기가 설치되어 있지 않습니다. TASlation 폴더의 install.cmd를 두 번 클릭하세요.",
         "th": "ยังไม่ได้ติดตั้งการส่งออกและนำเข้า ดับเบิลคลิก install.cmd ในโฟลเดอร์ TASlation",
+    },
+    # (Linux and macOS: install.sh in a terminal - `taslation.systemtexts`)
+    "Export and import are not installed. Open a terminal in the TASlation folder and run ./install.sh.": {
+        "ja": "エクスポートとインポートはインストールされていません。TASlation フォルダーでターミナルを開き、./install.sh を実行してください。",
+        "es": "La exportación y la importación no están instaladas. Abre una terminal en la carpeta de TASlation y ejecuta ./install.sh.",
+        "pt": "A exportação e a importação não estão instaladas. Abra um terminal na pasta do TASlation e execute ./install.sh.",
+        "fr": "L'exportation et l'importation ne sont pas installées. Ouvrez un terminal dans le dossier de TASlation et exécutez ./install.sh.",
+        "de": "Export und Import sind nicht installiert. Öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus.",
+        "it": "Esportazione e importazione non sono installate. Apri un terminale nella cartella di TASlation ed esegui ./install.sh.",
+        "nl": "Exporteren en importeren zijn niet geïnstalleerd. Open een terminal in de TASlation-map en voer ./install.sh uit.",
+        "pl": "Eksport i import nie są zainstalowane. Otwórz terminal w folderze TASlation i uruchom ./install.sh.",
+        "ru": "Экспорт и импорт не установлены. Откройте терминал в папке TASlation и запустите ./install.sh.",
+        "tr": "Dışa ve içe aktarma yüklü değil. TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın.",
+        "id": "Ekspor dan impor belum terpasang. Buka terminal di folder TASlation lalu jalankan ./install.sh.",
+        "vi": "Chưa cài xuất và nhập. Hãy mở terminal trong thư mục TASlation và chạy ./install.sh.",
+        "zh": "导出和导入尚未安装。请在 TASlation 文件夹中打开终端，运行 ./install.sh。",
+        "zh-tw": "匯出和匯入尚未安裝。請在 TASlation 資料夾中開啟終端機，執行 ./install.sh。",
+        "ko": "내보내기와 가져오기가 설치되어 있지 않습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하세요.",
+        "th": "ยังไม่ได้ติดตั้งการส่งออกและนำเข้า เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh",
     },
     "Exported {pages} page(s) of {book} to {file}.": {
         "ja": "{book} の {pages} ページを {file} に書き出しました。",

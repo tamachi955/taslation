@@ -1095,6 +1095,10 @@ def _shown_texts():
             text = catalog(language).get(code)
             if text:
                 yield language, template, text
+    for code, template in messages.TEMPLATES_ELSEWHERE.items():  # (Linux and macOS: `taslation.systemtexts`)
+        yield "en", template, template
+        for language in LANGUAGES:
+            yield language, template, catalog(language, "linux")[code]
 
 
 def test_no_shown_word_names_a_key_or_a_place_of_the_former_window():

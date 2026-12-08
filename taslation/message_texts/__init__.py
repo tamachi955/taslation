@@ -10,14 +10,19 @@ from every code of `taslation.messages.TEMPLATES` (the follow-ups included) to i
   window's buttons and menus exactly as that language's window catalog (`taslation.i18n`) has them;
 * params, commands (``ollama pull ...``, ``python setup_models.py``), URLs, model names and TASlation as they are.
 
-``catalog(lang)`` gives the catalog `taslation.messages.render` takes, for a window language code.
+Each module has a ``TEMPLATES_ELSEWHERE`` dict too: for every code of `taslation.messages.TEMPLATES_ELSEWHERE` (those
+whose Windows text names install.cmd), its template on Linux and macOS - install.sh, run in a terminal in TASlation's
+folder (`taslation.systemtexts`) -, a whole sentence of its own with the placeholders of Windows' template.
+
+``catalog(lang)`` gives the catalog `taslation.messages.render` takes, for a window language code, on the system that
+runs (``catalog(lang, system)`` for another one: `taslation.osys.family`'s names).
 """
 
 from __future__ import annotations
 
 import importlib
 
-from ..messages import TEMPLATES as ENGLISH
+from ..messages import english_templates, on_windows
 
 LANGUAGES: tuple[str, ...] = ("ja", "es", "pt", "fr", "de", "it", "nl", "pl", "ru", "tr", "id", "vi", "zh", "zh-tw", "ko", "th")
 
@@ -27,14 +32,20 @@ def _language(lang: str | None) -> str:
     return str(lang or "").strip().lower().replace("_", "-")
 
 
-def catalog(lang: str | None) -> dict[str, str]:
+def catalog(lang: str | None, system: str | None = None) -> dict[str, str]:
     """{code: template} for every code of `taslation.messages.TEMPLATES`, in the window language *lang* ("ja",
-    "zh-tw", ...); English for "en" and for a language that has no module here. A new dict on every call."""
+    "zh-tw", ...); English for "en" and for a language that has no module here. On *system* (`osys.family`'s name;
+    the one that runs when None): off Windows the codes of ``TEMPLATES_ELSEWHERE`` take the language's template of
+    Linux and macOS (`taslation.messages.english_templates` in English). A new dict on every call."""
+    english = english_templates(system)
     code = _language(lang)
     if code not in LANGUAGES:
-        return dict(ENGLISH)
-    texts: dict[str, str] = importlib.import_module(f"{__name__}.{code.replace('-', '_')}").TEMPLATES
-    return {key: texts.get(key) or english for key, english in ENGLISH.items()}
+        return english
+    module = importlib.import_module(f"{__name__}.{code.replace('-', '_')}")
+    texts: dict[str, str] = dict(module.TEMPLATES)
+    if not on_windows(system):
+        texts.update(module.TEMPLATES_ELSEWHERE)
+    return {key: texts.get(key) or text for key, text in english.items()}
 
 
 __all__ = ["LANGUAGES", "catalog"]

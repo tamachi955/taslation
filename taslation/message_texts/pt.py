@@ -73,3 +73,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "O modelo de tradução para este idioma, {name}, não está instalado; por enquanto a tradução usa {used}. Execute install.cmd novamente para instalar {name}.",
     "plamo.cannot_write": "O modelo escolhido nas configurações não consegue traduzir para este idioma. Remova translator_model do arquivo de configurações, e o TASlation escolherá sozinho o modelo certo.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "O modelo de tradução {model} não está instalado. Para instalá-lo, abra um terminal na pasta do TASlation e execute ./install.sh novamente.",
+    "translator.model_missing": "O modelo de tradução para este idioma, {name}, não está instalado. Para instalá-lo, abra um terminal na pasta do TASlation e execute ./install.sh novamente.",
+    "translator.other_model": "O modelo de tradução para este idioma, {name}, não está instalado; por enquanto a tradução usa {used}. Para instalar {name}, abra um terminal na pasta do TASlation e execute ./install.sh novamente.",
+    "ocr.model_missing": "Falta a parte que lê japonês. Abra um terminal na pasta do TASlation e execute ./install.sh. As páginas já traduzidas continuam aparecendo.",
+    "ocr.one_reader": "A leitura do japonês funciona na forma básica. Para melhorá-la, abra um terminal na pasta do TASlation e execute ./install.sh.",
+    "layout.classical": "O texto sobre o desenho é procurado da forma básica. Para encontrar mais, abra um terminal na pasta do TASlation e execute ./install.sh.",
+    "health.ollama_not_installed": "O programa de tradução não está instalado. Abra um terminal na pasta do TASlation e execute ./install.sh.",
+    "health.ocr_missing": "Falta a parte que lê japonês. Abra um terminal na pasta do TASlation e execute ./install.sh. As páginas já traduzidas continuam aparecendo.",
+}

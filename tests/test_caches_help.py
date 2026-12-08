@@ -18,7 +18,7 @@ import pytest
 from conftest import needs_windows
 
 import taslation
-from taslation import backup, cli, errorlog
+from taslation import backup, cli, errorlog, osys
 from taslation.cache import CacheStore, CachedBubble, CachedPage
 from taslation.config import Settings
 from taslation.i18n import UI_LANGUAGES, _, set_language
@@ -427,7 +427,8 @@ def test_the_package_gone_after_the_dialog_opened_is_said_in_the_windows_languag
     d._sync_buttons()
     monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.ciphers.aead", None)
     d._export()
-    said = "Экспорт и импорт не установлены. Дважды щёлкните install.cmd в папке TASlation."
+    said = ("Экспорт и импорт не установлены. Дважды щёлкните install.cmd в папке TASlation." if osys.is_windows() else
+            "Экспорт и импорт не установлены. Откройте терминал в папке TASlation и запустите ./install.sh.")
     assert warnings == [said] == [d.backup_var.get()] and not (tmp_path / "x.stcache").exists()
     assert str(d.export_btn.cget("state")) == "disabled" and str(d.import_btn.cget("state")) == "disabled"
     d.destroy()

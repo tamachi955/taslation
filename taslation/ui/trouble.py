@@ -70,7 +70,7 @@ def action_button(window: Any, action: str) -> tuple[str, Callable[[], None]]:
 
 def setup_line(message: Any) -> str:
     """A setup check's line on the banner: the Message in the window's language, but for a missing translation model,
-    which the window downloads itself (Download model), not install.cmd."""
+    which the window downloads itself (Download model), not install.cmd (nor install.sh off Windows)."""
     code, params = code_of(message), dict(getattr(message, "params", {}) or {})
     if code == "translator.model_missing":
         return _("The translation model for this language, {name}, is not installed. Press Download model to install it.").format(name=params.get("name", ""))

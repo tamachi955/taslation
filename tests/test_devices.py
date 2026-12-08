@@ -307,7 +307,9 @@ def test_an_install_with_one_reader_says_so_in_that_line_and_is_no_error(start, 
     assert [k for k, _d in events] == ["health", "status", "status", "models", "ready", "compute", "status"]
     w._status_render = lambda: "Ready."
     line = events[-1][1]["text"]()
-    assert "basic form" in line and "install.cmd" in line and line.endswith("Ready.")
+    from taslation.cli import installer
+
+    assert "basic form" in line and installer() in line and line.endswith("Ready.")  # (install.sh off Windows)
 
 
 def test_the_loaded_line_in_the_window_s_language(start):

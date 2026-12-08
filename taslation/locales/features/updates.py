@@ -1,7 +1,8 @@
 """The window's strings for looking for a new version and updating to it (`ui.updates`, `ui.dialogs.updates`): Help >
 Check for updates... and its dialog (the newest version, could not ask, a newer version with its changes, Update now
 and Later, the box that turns the start's look on), the quiet status line of the start's look, what Update now says
-when update.cmd cannot be started, the sentences of check_update.py's reasons, and the System page's row
+when update.cmd cannot be started, the sentence of Linux and macOS in Update now's place (install.sh in a terminal:
+`taslation.systemtexts`), the sentences of check_update.py's reasons, and the System page's row
 (``update_check``, `ui.dialogs.system_page`). The menus are named as elsewhere (ja 「ヘルプ」, de „Hilfe“).
 
 Machine-translated; no native review."""
@@ -146,6 +147,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "「立即更新」會關閉 TASlation，從 GitHub 下載新版本，更新程式檔案，然後重新啟動 TASlation。被取代的檔案會保留：update.cmd -Back 可回到這個版本。",
         "ko": "지금 업데이트를 누르면 TASlation을 닫고, GitHub에서 새 버전을 내려받아 프로그램 파일을 업데이트한 뒤 TASlation을 다시 시작합니다. 바뀌는 파일은 보관되므로 update.cmd -Back으로 이 버전으로 돌아갈 수 있습니다.",
         "th": "อัปเดตตอนนี้ จะปิด TASlation ดาวน์โหลดเวอร์ชันใหม่จาก GitHub อัปเดตไฟล์โปรแกรม แล้วเปิด TASlation อีกครั้ง ไฟล์ที่ถูกแทนที่จะถูกเก็บไว้: update.cmd -Back จะกลับไปยังเวอร์ชันนี้",
+    },
+    # (Linux and macOS: no Update now; install.sh in a terminal - `taslation.systemtexts`)
+    "On this system TASlation does not update itself: download the new version from GitHub, unpack it over this TASlation folder, then open a terminal in the folder and run ./install.sh again.": {
+        "ja": "このシステムでは TASlation は自動では更新されません。新しいバージョンを GitHub からダウンロードしてこの TASlation フォルダーに上書きで展開し、そのフォルダーでターミナルを開いて ./install.sh をもう一度実行してください。",
+        "es": "En este sistema TASlation no se actualiza solo: descarga la versión nueva de GitHub, descomprímela sobre esta carpeta de TASlation y luego abre una terminal en la carpeta y ejecuta ./install.sh de nuevo.",
+        "pt": "Neste sistema o TASlation não se atualiza sozinho: baixe a versão nova do GitHub, descompacte-a sobre esta pasta do TASlation e depois abra um terminal na pasta e execute ./install.sh novamente.",
+        "fr": "Sur ce système, TASlation ne se met pas à jour tout seul : téléchargez la nouvelle version depuis GitHub, décompressez-la par-dessus ce dossier de TASlation, puis ouvrez un terminal dans le dossier et exécutez de nouveau ./install.sh.",
+        "de": "Auf diesem System aktualisiert sich TASlation nicht selbst: Laden Sie die neue Version von GitHub herunter, entpacken Sie sie über diesen TASlation-Ordner, öffnen Sie dann ein Terminal im Ordner und führen Sie ./install.sh erneut aus.",
+        "it": "Su questo sistema TASlation non si aggiorna da solo: scarica la nuova versione da GitHub, estraila sopra questa cartella di TASlation, poi apri un terminale nella cartella ed esegui di nuovo ./install.sh.",
+        "nl": "Op dit systeem werkt TASlation zichzelf niet bij: download de nieuwe versie van GitHub, pak die uit over deze TASlation-map, open daarna een terminal in de map en voer ./install.sh opnieuw uit.",
+        "pl": "W tym systemie TASlation nie aktualizuje się sam: pobierz nową wersję z GitHub, rozpakuj ją do tego folderu TASlation, zastępując pliki, a potem otwórz terminal w tym folderze i uruchom ponownie ./install.sh.",
+        "ru": "В этой системе TASlation не обновляется сам: скачайте новую версию с GitHub, распакуйте её поверх этой папки TASlation, затем откройте терминал в этой папке и запустите ./install.sh ещё раз.",
+        "tr": "Bu sistemde TASlation kendini güncellemez: yeni sürümü GitHub'dan indirin, bu TASlation klasörünün üzerine açın, ardından klasörde bir terminal açıp ./install.sh dosyasını yeniden çalıştırın.",
+        "id": "Di sistem ini TASlation tidak memperbarui dirinya sendiri: unduh versi baru dari GitHub, ekstrak menimpa folder TASlation ini, lalu buka terminal di folder itu dan jalankan ./install.sh lagi.",
+        "vi": "Trên hệ thống này TASlation không tự cập nhật: hãy tải phiên bản mới từ GitHub, giải nén đè lên thư mục TASlation này, rồi mở terminal trong thư mục đó và chạy lại ./install.sh.",
+        "zh": "在此系统上 TASlation 不会自动更新：请从 GitHub 下载新版本，解压覆盖到此 TASlation 文件夹，然后在该文件夹中打开终端，再次运行 ./install.sh。",
+        "zh-tw": "在此系統上 TASlation 不會自動更新：請從 GitHub 下載新版本，解壓縮覆蓋到此 TASlation 資料夾，然後在該資料夾中開啟終端機，再次執行 ./install.sh。",
+        "ko": "이 시스템에서는 TASlation이 스스로 업데이트되지 않습니다. GitHub에서 새 버전을 내려받아 이 TASlation 폴더에 덮어써서 압축을 푼 뒤, 그 폴더에서 터미널을 열고 ./install.sh를 다시 실행하세요.",
+        "th": "บนระบบนี้ TASlation ไม่อัปเดตตัวเอง ให้ดาวน์โหลดเวอร์ชันใหม่จาก GitHub แตกไฟล์ทับโฟลเดอร์ TASlation นี้ แล้วเปิดเทอร์มินัลในโฟลเดอร์นั้นและเรียก ./install.sh อีกครั้ง",
     },
     "Update now": {
         "ja": "今すぐ更新", "es": "Actualizar ahora", "pt": "Atualizar agora", "fr": "Mettre à jour maintenant",

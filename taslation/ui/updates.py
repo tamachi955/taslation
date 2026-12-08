@@ -21,6 +21,8 @@ X.Y.Z -WaitFor <this process> -Confirmed -Restart``; the environment as Windows 
 offline guard's: `update_env`), and closes the window as closing does; when update.cmd cannot be started the window
 says so and stays open. update.ps1 then waits for this
 process to end, downloads that version's ZIP with check_update.py, runs the update and starts TASlation again.
+Update now is Windows' alone (`updates_itself`): on Linux and macOS the dialog says how to put a newer version in place
+with install.sh instead, and nothing starts update.cmd.
 """
 
 from __future__ import annotations
@@ -91,6 +93,17 @@ def program_root(root: Path | str | None = None) -> Path:
 def is_clone(root: Path | None = None) -> bool:
     """Whether the program files are a git clone (git updates those, not GitHub's ZIP)."""
     return (program_root(root) / ".git").exists()
+
+
+def updates_itself() -> bool:
+    """Whether Update now is offered (`dialogs.updates.UpdateDialog`): on Windows alone, where update.cmd and
+    update.ps1 do it. On Linux and macOS a newer version is named with its changes, and one sentence says how to put
+    it in place - downloaded from GitHub, unpacked over the folder, install.sh again in a terminal
+    (`systemtexts.ELSEWHERE`); nothing there would start update.cmd. The system is read at each call
+    (`osys.family`), so that a test stands in for either side by patching this."""
+    from .. import osys
+
+    return osys.is_windows()
 
 
 def state_path(state_dir: Path | str) -> Path:

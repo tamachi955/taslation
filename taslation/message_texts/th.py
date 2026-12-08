@@ -72,3 +72,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "ยังไม่ได้ติดตั้งโมเดลแปลสำหรับภาษานี้ ({name}) ตอนนี้จึงแปลด้วย {used} เรียก install.cmd อีกครั้งเพื่อติดตั้ง {name}",
     "plamo.cannot_write": "โมเดลที่เลือกไว้ในการตั้งค่าแปลเป็นภาษานี้ไม่ได้ ลบ translator_model ออกจากไฟล์การตั้งค่า แล้ว TASlation จะเลือกโมเดลที่เหมาะสมเอง",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "ยังไม่ได้ติดตั้งโมเดลแปล {model} หากต้องการติดตั้ง ให้เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh อีกครั้ง",
+    "translator.model_missing": "ยังไม่ได้ติดตั้งโมเดลแปลสำหรับภาษานี้ ({name}) หากต้องการติดตั้ง ให้เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh อีกครั้ง",
+    "translator.other_model": "ยังไม่ได้ติดตั้งโมเดลแปลสำหรับภาษานี้ ({name}) ตอนนี้จึงแปลด้วย {used} หากต้องการติดตั้ง {name} ให้เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh อีกครั้ง",
+    "ocr.model_missing": "ไม่มีส่วนที่อ่านภาษาญี่ปุ่น เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh หน้าที่แปลแล้วยังแสดงได้",
+    "ocr.one_reader": "การอ่านภาษาญี่ปุ่นทำงานในแบบพื้นฐาน เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh เพื่อให้อ่านได้ดีขึ้น",
+    "layout.classical": "ตัวอักษรบนภาพวาดถูกค้นหาด้วยวิธีพื้นฐาน เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh เพื่อให้พบมากขึ้น",
+    "health.ollama_not_installed": "ยังไม่ได้ติดตั้งโปรแกรมแปล เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh",
+    "health.ocr_missing": "ไม่มีส่วนที่อ่านภาษาญี่ปุ่น เปิดเทอร์มินัลในโฟลเดอร์ TASlation แล้วเรียก ./install.sh หน้าที่แปลแล้วยังแสดงได้",
+}

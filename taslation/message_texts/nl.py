@@ -74,3 +74,16 @@ TEMPLATES: dict[str, str] = {
     "translator.other_model": "Het vertaalmodel voor deze taal, {name}, is niet geïnstalleerd; voorlopig wordt met {used} vertaald. Voer install.cmd opnieuw uit om {name} te installeren.",
     "plamo.cannot_write": "Het model dat in de instellingen is gekozen, kan niet naar deze taal vertalen. Haal translator_model uit het instellingenbestand, dan kiest TASlation zelf het juiste model.",
 }
+
+# Linux and macOS: the codes whose text above names install.cmd, as said where TASlation is installed again with
+# install.sh, run in a terminal in its folder (`taslation.messages.TEMPLATES_ELSEWHERE`, `taslation.systemtexts`)
+TEMPLATES_ELSEWHERE: dict[str, str] = {
+    "ollama.model_missing": "Het vertaalmodel {model} is niet geïnstalleerd. Open om het te installeren een terminal in de TASlation-map en voer ./install.sh opnieuw uit.",
+    "translator.model_missing": "Het vertaalmodel voor deze taal, {name}, is niet geïnstalleerd. Open om het te installeren een terminal in de TASlation-map en voer ./install.sh opnieuw uit.",
+    "translator.other_model": "Het vertaalmodel voor deze taal, {name}, is niet geïnstalleerd; voorlopig wordt met {used} vertaald. Open om {name} te installeren een terminal in de TASlation-map en voer ./install.sh opnieuw uit.",
+    "ocr.model_missing": "Het deel dat Japans leest ontbreekt. Open een terminal in de TASlation-map en voer ./install.sh uit. Al vertaalde pagina's blijven zichtbaar.",
+    "ocr.one_reader": "Het lezen van Japans draait in de basisvorm. Open om het te verbeteren een terminal in de TASlation-map en voer ./install.sh uit.",
+    "layout.classical": "Tekst op de tekening wordt op de basismanier gezocht. Open om er meer te vinden een terminal in de TASlation-map en voer ./install.sh uit.",
+    "health.ollama_not_installed": "Het vertaalprogramma is niet geïnstalleerd. Open een terminal in de TASlation-map en voer ./install.sh uit.",
+    "health.ocr_missing": "Het deel dat Japans leest ontbreekt. Open een terminal in de TASlation-map en voer ./install.sh uit. Al vertaalde pagina's blijven zichtbaar.",
+}
