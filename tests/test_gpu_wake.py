@@ -417,8 +417,14 @@ def test_the_cap_ends_a_wake_counted_from_the_newest_ask(tmp_path, made):
     wake.ask("key")
     assert _until(lambda: _ended(wake))
     w = wake._wake
-    assert w.end == "cap" and 0.25 <= w.ended - w.asked < 0.25 + 0.2 and len(w.forwards) >= 3
-    assert w.ended - began < 1.0
+    # passes back to back from the ask until the cap - as many as fit at the length they took, not a fixed number (a
+    # 20 ms pass stood in took 136 and 143 ms on GitHub's macOS runner once, ci/linux-28: two passes where three were
+    # counted on): each begun at once after the ask or the pass before, the look before the last finding the cap not
+    # passed yet, the one after it ending the wake at once
+    ends = [w.asked] + [t1 for _, t1 in w.forwards]
+    gaps = [t0 - end for (t0, _), end in zip(w.forwards, ends)]
+    assert w.end == "cap" and w.forwards and max(gaps) < 0.05 and ends[-2] - w.asked < 0.25 <= w.ended - w.asked
+    assert w.ended - ends[-1] < 0.05 and w.ended - began < 1.0
     wake.ask("key")  # (another turn: a wake of its own)
     assert _until(lambda: wake._wake is not w and wake._wake.began is not None)
     second = wake._wake

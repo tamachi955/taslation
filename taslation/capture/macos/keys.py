@@ -36,8 +36,13 @@ Nothing is sent to the viewer: the window server delivers the very event it held
   system's is ever brought up: `quartz.accessibility_allowed` looks), counted as refused (`Hooks.refused`) and the
   permission named in the log once; the turns are followed by the frames alone then. It is looked at again every
   RETRY_S while the tap is wanted, so a permission granted meanwhile is taken up.
-* macOS disables a tap whose function keeps the event waiting too long, or at the person's secure input (a password
-  field): the tap is enabled again at the notice of it, while wanted.
+* macOS disables a tap whose function keeps the event waiting too long (`DISABLED_BY_TIMEOUT`), or "by user input"
+  (`DISABLED_BY_INPUT`: kCGEventTapDisabledByUserInput, of which Apple's header says no more - the secure input of a
+  password field, say, whose keys a tap never sees anyway): the function is told by a notice in place of an event, the
+  tap is enabled again at it while wanted, each kind counted (`Hooks.disabled`) and said in the log once, the last
+  notice kept as it came (`Hooks.last_disabled`: with the time since TASlation's own last disabling and enabling of the
+  tap, which tells a notice of its own disabling from one of the person's input). A disabled tap is passed by: the
+  events meanwhile go on to their programs, none lost, unseen by it - a turn among them is followed by the frames.
 
 HELD, NOT SWALLOWED. The hold of a turn input until the page on show is secured is the function's own call, as on
 Windows (the low-level hook's callback, `CallNextHookEx` after the frame is secured) and on X11 (a synchronous grab,
@@ -223,7 +228,11 @@ class Hooks:
         self.notices = 0  # the looks at what is wanted after a change (`refresh`, the window in front, the viewer)
         self.refused = 0  # taps not had: no Accessibility permission, or macOS gave none
         self.disabled = {"timeout": 0, "input": 0}  # the times macOS disabled the tap: its function kept an event too
-        # long, or the person's secure input (a password field) - each enabled again at the notice while wanted
+        # long, or "by user input" (kCGEventTapDisabledByUserInput) - each enabled again at the notice while wanted
+        # the last such notice as it came (`_disabled`): why, whether the tap was wanted then, the ms since TASlation
+        # itself last disabled and enabled it (None: never) - the tests' notice says it
+        self.last_disabled: dict[str, Any] | None = None
+        self._own = {False: float("-inf"), True: float("-inf")}  # when TASlation last disabled and enabled the tap
         self.on = 0  # the viewer's window the wheel and the clicks are looked for over (0: none)
         self._viewer_pid = 0  # its process: the one a turn key goes to
         self._viewer_box: tuple[float, float, float, float] | None = None  # its bounds (points) at the last look
@@ -329,12 +338,18 @@ class Hooks:
         if self._tap is None:
             return
         if want and not self.hooked:
-            self._cg.CGEventTapEnable(self._tap, True)
+            self._switch(self._tap, True)
             self.hooked = True
             self.installs += 1
         elif not want and self.hooked:
-            self._cg.CGEventTapEnable(self._tap, False)
+            self._switch(self._tap, False)
             self.hooked = False
+
+    def _switch(self, tap: int, on: bool) -> None:
+        """The tap enabled (*on*) or disabled by TASlation, the time of it kept: what tells a notice of macOS's that
+        follows TASlation's own disabling from one of the person's input (`_disabled`)."""
+        self._cg.CGEventTapEnable(tap, on)
+        self._own[bool(on)] = time.monotonic()
 
     def _make(self, cf: Any) -> None:
         """The tap made, disabled, its source on this thread's run loop; where the Accessibility permission is missing
@@ -360,7 +375,7 @@ class Hooks:
             self.refused += 1
             return
         cf.CFRunLoopAddSource(cf.CFRunLoopGetCurrent(), source, mac.constant(cf, "kCFRunLoopCommonModes"))
-        self._cg.CGEventTapEnable(tap, False)  # (enabled by `_look` while wanted)
+        self._switch(tap, False)  # (made enabled; enabled by `_look` while wanted)
         self._tap, self._source = int(tap), int(source)
         if not self._said:
             self._said = True
@@ -371,7 +386,7 @@ class Hooks:
         tap, source, self._tap, self._source = self._tap, self._source, None, None
         self.hooked = False
         if tap:
-            self._cg.CGEventTapEnable(tap, False)
+            self._switch(tap, False)
             if source:
                 cf.CFRunLoopRemoveSource(cf.CFRunLoopGetCurrent(), source, mac.constant(cf, "kCFRunLoopCommonModes"))
                 mac.release(source)
@@ -385,18 +400,41 @@ class Hooks:
         del proxy, refcon
         try:
             if kind in (DISABLED_BY_TIMEOUT, DISABLED_BY_INPUT):
-                why = "timeout" if kind == DISABLED_BY_TIMEOUT else "input"
-                self.disabled[why] += 1
-                if why == "timeout" and self.disabled[why] == 1:  # (said once: a hold that went past macOS's limit)
-                    LOG.warning("turn keys: macOS disabled the event tap, its function having kept an event too long "
-                                "(the events went on without it); enabled again while wanted")
-                if self.hooked and self._tap:
-                    self._cg.CGEventTapEnable(self._tap, True)
+                self._disabled("timeout" if kind == DISABLED_BY_TIMEOUT else "input")
             elif event:
                 self._turn(int(kind), event)
         except Exception:  # noqa: BLE001 - never in the way of an input
             pass
         return event
+
+    def _disabled(self, why: str) -> None:
+        """macOS's notice that it disabled the tap (*why*: "timeout", the function kept an event past macOS's limit;
+        "input", kCGEventTapDisabledByUserInput): counted, kept as it came (`last_disabled`), the first of each kind
+        said in the log, and the tap enabled again while it is wanted. The events that came while it was disabled went
+        on to their programs without it - none lost to the viewer, but unseen by the tap: a turn among them is followed
+        by the viewer's frames. The notice comes on this thread's run loop, where this thread waits but for its looks
+        (`_look`) and the function's calls, so the gap is the window server's time to tell it. A notice that comes
+        after TASlation's own disabling (the tap made enabled and disabled at once by `_make`, or not wanted: `_look`)
+        finds `hooked` False and leaves the tap as TASlation set it - or True where `_look` has enabled it meanwhile,
+        and enabling it again changes nothing."""
+        now = time.monotonic()
+
+        def since(t: float) -> float | None:
+            return None if t == float("-inf") else round(1000.0 * (now - t), 1)
+
+        self.disabled[why] += 1
+        self.last_disabled = {"why": why, "wanted": self.hooked, "own_disable_ms": since(self._own[False]),
+                              "own_enable_ms": since(self._own[True])}
+        if self.disabled[why] == 1 and why == "timeout":  # (a hold that went past macOS's limit: said once)
+            LOG.warning("turn keys: macOS disabled the event tap, its function having kept an event too long (the "
+                        "events went on without it); enabled again while wanted")
+        elif self.disabled[why] == 1:  # ("input", said once with what tells TASlation's own disabling from the input)
+            LOG.info("turn keys: macOS disabled the event tap by input (kCGEventTapDisabledByUserInput), %s ms after "
+                     "TASlation's own last disabling of it and %s ms after its enabling; the events went on without "
+                     "it; enabled again while wanted (wanted now: %s)", self.last_disabled["own_disable_ms"],
+                     self.last_disabled["own_enable_ms"], self.hooked)
+        if self.hooked and self._tap:
+            self._switch(self._tap, True)
 
     def _under(self, event: Any) -> int:
         """The window the mouse's event goes to: the one the window server names as taking it there (the see-through

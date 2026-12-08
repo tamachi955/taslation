@@ -181,19 +181,43 @@ def test_the_wheel_and_a_click_over_the_viewer_are_turns_and_the_layer_s_window_
     assert turns.take() == []
 
 
+def test_the_viewer_s_bounds_are_the_window_server_s_list_s_and_none_where_it_has_no_answer(monkeypatch):
+    listed = {VIEWER: SimpleNamespace(bounds=(100, 50, 800, 600))}
+
+    def window(hwnd):
+        if hwnd == 13:
+            raise OSError("no answer")
+        return listed.get(hwnd)
+
+    monkeypatch.setattr(quartz, "window", window)  # (stood in: never the real window server's)
+    assert keys._bounds(VIEWER) == (100.0, 50.0, 800.0, 600.0)
+    assert keys._bounds(0) is None and keys._bounds(5) is None and keys._bounds(13) is None
+
+
 def test_a_tap_macos_disabled_is_enabled_again_while_wanted(caplog):
     hooks, _turns, _held = _hooks()
     hooks._tap, hooks.hooked = 501, True
-    with caplog.at_level(logging.WARNING, logger=keys.__name__):
+    assert hooks.last_disabled is None
+    with caplog.at_level(logging.INFO, logger=keys.__name__):
         assert hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None) is None
+        assert hooks.last_disabled == {"why": "timeout", "wanted": True, "own_disable_ms": None, "own_enable_ms": None}
         assert hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None) == 0
         assert hooks._cg.enabled == [(501, True), (501, True)]
         assert hooks.disabled == {"timeout": 1, "input": 1}  # (counted: the tests' notice says them)
+        last = hooks.last_disabled  # (as it came: TASlation had enabled the tap again at the notice before)
+        assert last["why"] == "input" and last["wanted"] and last["own_disable_ms"] is None
+        assert 0.0 <= last["own_enable_ms"] < 1000.0
+        hooks._on_event(None, keys.DISABLED_BY_INPUT, 0, None)
         hooks.hooked = False  # (not wanted now: left disabled)
+        hooks._switch(501, False)  # (as `_look` disables it: a notice after it is TASlation's own disabling's)
         hooks._on_event(None, keys.DISABLED_BY_TIMEOUT, None, None)
-    assert len(hooks._cg.enabled) == 2 and hooks.disabled["timeout"] == 2
-    said = [r.getMessage() for r in caplog.records if "disabled the event tap" in r.getMessage()]
-    assert len(said) == 1  # (a hold past macOS's limit said once)
+    assert len(hooks._cg.enabled) == 4 and hooks._cg.enabled[-1] == (501, False)  # (not enabled again)
+    assert hooks.disabled == {"timeout": 2, "input": 2}
+    assert not hooks.last_disabled["wanted"] and 0.0 <= hooks.last_disabled["own_disable_ms"] < 1000.0
+    said = [(r.levelno, r.getMessage()) for r in caplog.records if "disabled the event tap" in r.getMessage()]
+    assert [level for level, _ in said] == [logging.WARNING, logging.INFO]  # (each kind said once)
+    assert "kept an event too long" in said[0][1] and "kCGEventTapDisabledByUserInput" in said[1][1]
+    assert "ms after TASlation's own last disabling" in said[1][1]
 
 
 class FakeLoop:
@@ -229,10 +253,18 @@ class FakeLoop:
 
 @pytest.fixture
 def stood_in(monkeypatch):
-    """The window server stood in for the thread's looks: the viewer's process, the window in front (`front`), the
-    Accessibility permission (`allowed`), CoreFoundation's constants and releases."""
-    state = SimpleNamespace(front=VIEWER, allowed=True, released=[])
+    """The window server stood in for the thread's looks: the viewer's process and its bounds (`box`; `bounded`: the
+    windows asked for), the window in front (`front`), the Accessibility permission (`allowed`), CoreFoundation's
+    constants and releases. Nothing of these tests reaches a real window server - on a Mac the real one would answer
+    the look at the viewer's bounds, its lists let go through the stood-in release (ci/linux-28)."""
+    state = SimpleNamespace(front=VIEWER, allowed=True, released=[], box=(100.0, 50.0, 800.0, 600.0), bounded=[])
+
+    def bounds(hwnd):
+        state.bounded.append(hwnd)
+        return state.box if hwnd == VIEWER else None
+
     monkeypatch.setattr(desktop, "window_pid", lambda hwnd: {VIEWER: PID}.get(hwnd, 0))
+    monkeypatch.setattr(keys, "_bounds", bounds)
     monkeypatch.setattr(desktop, "foreground_window", lambda: state.front)
     monkeypatch.setattr(quartz, "accessibility_allowed", lambda: state.allowed)
     monkeypatch.setattr(mac, "constant", lambda lib, name: name)
@@ -263,6 +295,7 @@ def test_the_tap_is_made_where_wanted_enabled_while_wanted_and_never_asked_for_w
     assert ("add", 701, 601, "kCFRunLoopCommonModes") in loop.calls
     assert hooks._cg.enabled == [(501, False), (501, True)] and hooks.hooked and hooks.installs == 1
     assert hooks._viewer_pid == PID and hooks._front == VIEWER
+    assert hooks._viewer_box == stood_in.box and set(stood_in.bounded) == {VIEWER}  # (where it lies: each look)
     wanted[0] = False  # (another program in front: disabled, no event passes through it)
     hooks._look(loop)
     assert hooks._cg.enabled[-1] == (501, False) and not hooks.hooked
@@ -272,6 +305,7 @@ def test_the_tap_is_made_where_wanted_enabled_while_wanted_and_never_asked_for_w
     hooks.viewer_root = lambda: 0  # (no viewer named: not wanted)
     hooks._look(loop)
     assert not hooks.hooked and hooks.on == 0 and hooks.notices == 3  # (wanted; not wanted; no viewer)
+    assert hooks._viewer_box is None and stood_in.bounded[-1] == 0  # (no viewer: no place)
     hooks._unmake(loop)
     assert ("remove", 701, 601, "kCFRunLoopCommonModes") in loop.calls and ("invalidate", 501) in loop.calls
     assert stood_in.released == [601, 501] and hooks._tap is None
@@ -398,8 +432,8 @@ def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_o
         with capsys.disabled():  # (what the window server named for the tick: whether it named the viewer's window)
             print(f"\n::notice title=The turn keys' tap::two keys held while secured, then given on once each, in "
                   f"order; a wheel's tick: a turn {came}, given on {given}, as read {scroll}; the securing (asking "
-                  f"the stand-in) took {secure_ms} ms; the tap disabled by macOS {hooks.disabled}; "
-                  f"{turns.counters()}", flush=True)
+                  f"the stand-in) took {secure_ms} ms; the tap disabled by macOS {hooks.disabled}, the last notice "
+                  f"{hooks.last_disabled}; {turns.counters()}", flush=True)
         assert came and [(t.by, t.key, t.held) for t in turns.take()] == [("wheel", "down", "frame")], scroll
         assert given and mac_standin.send("facts")["wheeled"][len(wheeled):] == [-1], scroll  # (given on, once)
         assert hooks.disabled["timeout"] == 0, (secure_ms, turns.counters())  # (no hold past macOS's limit)

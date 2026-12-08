@@ -2714,25 +2714,39 @@ only while it is wanted (the viewer's window or one of TASlation's in front): ma
 of the window in front, so it looks every 0.25 s (`WANTED_S`) and at once at each `refresh` and `stop`. Without the
 Accessibility permission the tap is never asked for (no dialog of the system's: `quartz.accessibility_allowed` only
 looks), the permission is named in the log once and the turns are followed by the frames alone; it is looked at again
-every 5 s while the tap is wanted. A tap macOS disabled (a function that kept an event too long, a password field's
-secure input) is enabled again at the notice; each is counted (`Hooks.disabled`), and the first for a hold too long is
-said in the log. The App's securing is a reference to the newest frame under the session's lock (`stream.secure`); the
-tap test's securing asks the stand-in what it was given, by a command the stand-in answers without a turn of Tk's event
-loop ("given": one that turned it, "facts", made a call of the tap's function 560 ms long on the runner, ci/linux-27 -
-Tk's loop asks the window server for events, which held the input meanwhile), and its notice says the securing's times
-and whether macOS disabled the tap. tests/test_macos_layer.py and tests/test_macos_keys.py try both with AppKit,
-pyobjc's classes, CoreGraphics and CoreFoundation stood in, on every system; on the macOS runner the layer runs in a
-child Python of its own on its main thread over the stand-in viewer (its patch on the screen over the viewer, letting a
-click through, left out under a cover, following a recolour; the panes beside the page; editing's input; its windows
-gone at its close), and the tap in the suite's process on the stand-in. A test that moves the pointer or posts a key
-does so only where the macOS workflow sets `TASLATION_TEST_MAC_KEYS=1` (tests/conftest.py `MAC_KEYS`, `mac_sends_keys`:
-the twin of the X leg's `TASLATION_TEST_KEYS_DISPLAY`) - the pointer moved onto the runner's own stand-in, a right arrow
-and a tick of the wheel posted to the stand-in in front, never anything on a person's Mac -, and the tap's test is
-skipped with a notice where the tests' process has no Accessibility permission. AppKit's hit test
-(`quartz.window_number_at`: the window a press would reach) is asked in the layer's child, a process with an application
-of AppKit's as TASlation's own is; in the tests' process, which has none, it answered 0 over the stand-in (ci/linux-26),
-and the notices say both answers. A Retina display, a full-screen viewer, several displays, a trackpad's gestures, the
-cursor over a program not in front and a real viewer are for a real Mac.
+every 5 s while the tap is wanted. macOS tells the tap's function that it disabled the tap by a notice in place of an
+event, of two kinds, counted in `Hooks.disabled`: "timeout" (kCGEventTapDisabledByTimeout: the function kept an event
+past macOS's limit) and "input" (kCGEventTapDisabledByUserInput, of which Apple's header says no more than "disabled by
+user input" - the secure input of a password field, say, whose keys a tap never sees anyway). At either the tap is
+enabled again while it is wanted (`Hooks._disabled`), the first of each kind is said in the log (a hold too long as a
+warning, the input's as information), and the last notice is kept as it came (`Hooks.last_disabled`: why, whether the
+tap was wanted then, the milliseconds since TASlation's own last disabling and enabling of the tap - the tap is made
+enabled and `_make` disables it at once until `_look` enables it, so a notice a few milliseconds after that disabling
+is TASlation's own, not the person's). Nothing is lost to the viewer in between: a disabled tap is passed by, and the
+events meanwhile go on to their programs as without TASlation; what is lost is the tap's sight of them - a turn input
+in the gap is neither held nor counted, and its page is followed by the viewer's frames, as without the permission. The
+gap lasts until the notice is handled on the tap's thread, which waits in its run loop but for its looks and the
+function's calls. A notice that follows TASlation's own disabling (the tap not wanted: `_look`) finds the tap not
+wanted and leaves it disabled. On the runner, where no one types, the keys test saw one "input" and no "timeout"
+(ci/linux-28); its notice now says the last notice's facts, which tell whether it was the tap's own disabling at its
+making, and the App test's notice the App's counts (the App runner's facts: the turns' `disabled`). The App's securing
+is a reference to the newest frame under the session's lock (`stream.secure`); the tap test's securing asks the stand-in
+what it was given, by a command the stand-in answers without a turn of Tk's event loop ("given": one that turned it,
+"facts", made a call of the tap's function 560 ms long on the runner, ci/linux-27 - Tk's loop asks the window server for
+events, which held the input meanwhile), and its notice says the securing's times and whether macOS disabled the tap.
+tests/test_macos_layer.py and tests/test_macos_keys.py try both with AppKit, pyobjc's classes, CoreGraphics and
+CoreFoundation stood in, on every system; on the macOS runner the layer runs in a child Python of its own on its main
+thread over the stand-in viewer (its patch on the screen over the viewer, letting a click through, left out under a
+cover, following a recolour; the panes beside the page; editing's input; its windows gone at its close), and the tap in
+the suite's process on the stand-in. A test that moves the pointer or posts a key does so only where the macOS workflow
+sets `TASLATION_TEST_MAC_KEYS=1` (tests/conftest.py `MAC_KEYS`, `mac_sends_keys`: the twin of the X leg's
+`TASLATION_TEST_KEYS_DISPLAY`) - the pointer moved onto the runner's own stand-in, a right arrow and a tick of the wheel
+posted to the stand-in in front, never anything on a person's Mac -, and the tap's test is skipped with a notice where
+the tests' process has no Accessibility permission. AppKit's hit test (`quartz.window_number_at`: the window a press
+would reach) is asked in the layer's child, a process with an application of AppKit's as TASlation's own is; in the
+tests' process, which has none, it answered 0 over the stand-in (ci/linux-26), and the notices say both answers. A
+Retina display, a full-screen viewer, several displays, a trackpad's gestures, the cursor over a program not in front
+and a real viewer are for a real Mac.
 
 **Stage 3b: TASlation's window on macOS** (step 5). `taslation gui` and `taslation read` run on macOS where the window's
 preflights pass (`cli._no_window_part`, `cli.macos_window_part_missing`): the desktop of a person logged in at the Mac

@@ -394,7 +394,10 @@ def test_the_runner_reports_what_the_window_has_come_to():
     line = runner.facts(app, [])
     assert (line["follow"], line["front"]) == ("events", "viewer")
     assert line["turns"] == {"on": True, "hooked": True, "seen": 2, "inputs": 2, "by_key": 1, "made": True,
-                             "installs": 1, "refused": 0, "notices": 0}  # (what the hooks have, 0 for what not)
+                             "installs": 1, "refused": 0, "notices": 0,
+                             "disabled": {}}  # (what the hooks have, 0 or none for what not)
+    app._turn_state.hooks.disabled = {"timeout": 0, "input": 1}  # (macOS's tap: the times macOS disabled it)
+    assert runner.facts(app, [])["turns"]["disabled"] == {"timeout": 0, "input": 1}
     app._turn_state.hooks = None  # (none made: the following of the turns by the frames alone)
     assert runner.facts(app, [])["turns"]["made"] is False
     boxes = runner.Boxes()

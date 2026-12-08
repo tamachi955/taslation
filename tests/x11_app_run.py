@@ -121,7 +121,8 @@ def facts(app: Any, said: list[str]) -> dict[str, Any]:
                         "by_key": int(turns.counts.get("by_key", 0)), "made": hooks is not None,
                         "installs": int(getattr(hooks, "installs", 0) or 0),
                         "refused": int(getattr(hooks, "refused", 0) or 0),
-                        "notices": int(getattr(hooks, "notices", 0) or 0)}
+                        "notices": int(getattr(hooks, "notices", 0) or 0),
+                        "disabled": dict(getattr(hooks, "disabled", None) or {})}  # (macOS's tap: its notices)
     result = getattr(app, "last_result", None)
     if result is not None:
         out["regions"] = len(result.regions)

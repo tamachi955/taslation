@@ -211,6 +211,9 @@ def test_a_turn_key_in_the_viewer_is_held_first_and_its_next_page_read(mac_run, 
     assert run.app.wait(lambda f: (f.get("page") not in (None, before["page"]) and len(f.get("translated") or ()) >= 3)
                         or f.get("stage") == "failed", TURN_S), run.app.told()
     assert all(re.fullmatch(r"Line \d+\.", text) for text in run.app.latest["translated"]), run.app.told()
+    with capsys.disabled():  # (the tap as the App had it: whether macOS disabled it meanwhile, and why)
+        print(f"\n::notice title=TASlation's window on macOS::the turn key held and its next page read; the turn "
+              f"keys: {run.app.latest.get('turns')}", flush=True)
 
 
 @requires_ocr
