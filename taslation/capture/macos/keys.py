@@ -38,11 +38,28 @@ Nothing is sent to the viewer: the window server delivers the very event it held
 * macOS disables a tap whose function keeps the event waiting too long, or at the person's secure input (a password
   field): the tap is enabled again at the notice of it, while wanted.
 
-The function never holds anything back and never changes anything: every event is given on as it came, at once,
-whatever happened in it - an exception is swallowed, never raised into the window server's call. It never blocks: a key
-that is no turn key costs a dictionary look-up, a turn a lock of the capture's taken for a few attribute reads and
-Python's interpreter lock, which another thread may hold up to its switch interval. What it costs is measured as on
-Windows (`TurnKeys.counters`). *recorder* (developer measuring's) is Windows' only."""
+HELD, NOT SWALLOWED. The hold of a turn input until the page on show is secured is the function's own call, as on
+Windows (the low-level hook's callback, `CallNextHookEx` after the frame is secured) and on X11 (a synchronous grab,
+`XAllowEvents` with ReplayKeyboard after it): the window server delivers nothing of the session's input until the
+function returns, so the frame secured in it (`TurnKeys.on_input`, `on_press`: the capture's newest frame by
+reference - nothing copied, nothing waited for) is the page as it was on show when the key went down, and the viewer
+has the key only after it. The function swallows nothing and posts nothing: every event is given on as it came - the
+very event, its target, its modifiers, a held key's auto-repeats (each a key down, each a turn, as the viewer takes
+each) and its key up (not even looked at: not in the tap's mask) - and TASlation sends the viewer nothing. An event
+is NOT taken out (NULL returned) to be posted again when the page is secured: that is the design the following of the
+turns refused on Windows (docs/DEVELOPMENT.md "Following the page turns by the reader's keys": nothing swallowed,
+nothing sent again), and on macOS it would be worse - an event posted again is a new event of TASlation's process,
+its target decided anew when it is posted (another program, should the person have switched meanwhile) and its source
+TASlation's (a viewer may ignore keys a program posts); one held for later is lost should TASlation stall or end, or
+should macOS disable the tap for its time (below) while holding it. What bounds the hold is macOS's own limit on a
+tap's function: one that keeps an event longer has its tap disabled (`DISABLED_BY_TIMEOUT`) and the events go on
+without it - never lost -, and it is enabled again at the notice. Secure input (a password field) gives the tap no key
+at all: the key goes to its program unseen, a turn missed and the page followed by its frames.
+
+Whatever happens in the function, an exception is swallowed, never raised into the window server's call. It never
+blocks: a key that is no turn key costs a dictionary look-up, a turn a lock of the capture's taken for a few attribute
+reads and Python's interpreter lock, which another thread may hold up to its switch interval. What it costs is
+measured as on Windows (`TurnKeys.counters`). *recorder* (developer measuring's) is Windows' only."""
 
 from __future__ import annotations
 
@@ -67,7 +84,7 @@ TURN_KEYCODES: dict[int, int] = {0x7B: 0x25, 0x7C: 0x27, 0x7D: 0x28, 0x7E: 0x26,
 # by its time or by the person's input), the fields read of them, the modifier flags
 LEFT_DOWN, LEFT_UP, KEY_DOWN, SCROLL = 1, 2, 10, 22
 DISABLED_BY_TIMEOUT, DISABLED_BY_INPUT = 0xFFFFFFFE, 0xFFFFFFFF
-KEYCODE = 9  # kCGKeyboardEventKeycode
+KEYCODE, AUTOREPEAT = 9, 8  # kCGKeyboardEventKeycode, ...Autorepeat (a held key's repeat: a turn each, as on Windows)
 LINES_Y, LINES_X = 11, 12  # kCGScrollWheelEventDeltaAxis1, ...Axis2 (lines: a mouse's wheel)
 POINTS_Y, POINTS_X = 96, 97  # kCGScrollWheelEventPointDeltaAxis1, ...Axis2 (a gesture's movement)
 CONTINUOUS = 88  # kCGScrollWheelEventIsContinuous (a trackpad, a smooth wheel)

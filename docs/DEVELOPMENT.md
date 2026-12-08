@@ -2691,8 +2691,16 @@ The turn inputs are an event tap of CoreGraphics' where the window server has na
 (`kCGAnnotatedSessionEventTap`), on a thread of its own with its run loop: a turn key while the key goes to the
 viewer's program and the viewer's window is in front, a tick of the wheel over the viewer's window (a mouse's each
 tick, a trackpad's gesture once at its first movement, its momentum none; not with Control or Command, the zoom) and a
-primary click on it are handed to Windows' `TurnKeys` - the code Windows' hooks call - and every event is given on
-unchanged; the tap is an active one, so the frame of the page is secured before the viewer has the key. It is enabled
+primary click on it are handed to Windows' `TurnKeys` - the code Windows' hooks call. The tap is an active one: the
+window server gives the session's input on only when its function returns, so a turn input is HELD while the page on
+show is secured (the newest frame by reference) and the very event goes on to the viewer after it - its target,
+modifiers, auto-repeats and key up as they came -, as Windows' hook (`CallNextHookEx` after the secure) and X11's
+synchronous grab (`ReplayKeyboard` after it) hold theirs. No event is taken out (NULL) to be posted again once the
+page is secured: nothing swallowed, nothing sent again, as on Windows ("Following the page turns by the reader's
+keys"); on macOS a posted event would also be a new one of TASlation's process, its target decided again as it is
+posted, and one held for later would be lost should TASlation stall or macOS disable the tap meanwhile. The hold is
+bounded by macOS's own limit on a tap's function: past it the tap is disabled and the events go on without it (never
+lost), and it is enabled again at the notice; secure input (a password field) gives the tap no key. It is enabled
 only while it is wanted (the viewer's window or one of TASlation's in front): macOS gives this thread no cheap notice
 of the window in front, so it looks every 0.25 s (`WANTED_S`) and at once at each `refresh` and `stop`. Without the
 Accessibility permission the tap is never asked for (no dialog of the system's: `quartz.accessibility_allowed` only

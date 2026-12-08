@@ -3,9 +3,10 @@ no window server on every system (the turn keys by macOS's key codes as Windows 
 mouse and a gesture's one, an event the tap holds stamped as Windows' hooks stamp it and always given on unchanged,
 the tap made where it is wanted, enabled and disabled as it is, never asked for without the Accessibility permission
 and the permission named once, the thread's whole life), and - on GitHub's macOS runner, where the macOS workflow
-allows input (conftest.py `MAC_KEYS`) - the tap itself on the stand-in viewer of tests/test_macos_desktop.py: a turn
-key posted to the stand-in in front taken first and given on to it. Nothing is sent elsewhere: no key and no click
-but the one posted to the runner's own stand-in."""
+allows input (conftest.py `MAC_KEYS`) - the tap itself on the stand-in viewer of tests/test_macos_desktop.py: turn
+keys posted to the stand-in in front held while the page is secured (the stand-in has not had them then) and given on
+to it, once each and in order. Nothing is sent elsewhere: no key and no click but those posted to the runner's own
+stand-in."""
 
 from __future__ import annotations
 
@@ -112,6 +113,32 @@ def test_an_event_the_tap_holds_is_stamped_as_windows_hooks_stamp_it_and_always_
     assert hooks._on_event(None, keys.KEY_DOWN, right, None) == right
     hooks.turns = None
     assert hooks._on_event(None, keys.KEY_DOWN, right, None) == right
+
+
+def test_a_turn_key_is_held_until_the_page_is_secured_and_then_the_very_event_given_on():
+    """The hold is the tap's function itself (the window server gives the session's input on only when it returns):
+    the frame is secured inside the call, and what the call returns is the event it was given - never NULL, never
+    another event (nothing is posted again). A held key's auto-repeats are turns each, Shift is let through (Shift+Space
+    turns back), and the event's flags are read, never changed."""
+    down, repeat, shifted, option = 1, 2, 3, 4
+    events = {down: {keys.KEYCODE: 0x31, keys.TARGET_PID: PID},
+              repeat: {keys.KEYCODE: 0x31, keys.TARGET_PID: PID, keys.AUTOREPEAT: 1},
+              shifted: {keys.KEYCODE: 0x31, keys.TARGET_PID: PID, "flags": keys.SHIFT},
+              option: {keys.KEYCODE: 0x31, keys.TARGET_PID: PID, "flags": keys.OPTION}}
+    hooks, _turns, _held = _hooks(events)
+    calls: list = []
+    in_call = [False]
+    turns = TurnKeys(secure=lambda: calls.append(("secured", in_call[0])) or "frame")
+    hooks.turns = turns
+    for event in (down, repeat, shifted, option):
+        in_call[0] = True
+        given = hooks._on_event(None, keys.KEY_DOWN, event, None)
+        in_call[0] = False
+        calls.append(("given on", given))
+    assert calls == [("secured", True), ("given on", down), ("secured", True), ("given on", repeat),
+                     ("secured", True), ("given on", shifted), ("given on", option)]
+    assert [(t.by, t.key) for t in turns.take()] == [("key", "space")] * 3  # (Option+Space: another command)
+    assert [e.get("flags", 0) for e in events.values()] == [0, 0, keys.SHIFT, keys.OPTION]  # (as they came)
 
 
 def test_the_wheel_and_a_click_over_the_viewer_are_turns_and_the_layer_s_window_takes_them_while_editing():
@@ -292,7 +319,7 @@ def _post_wheel(lines: int) -> None:
 
 
 @mac_sends_keys
-def test_a_turn_key_posted_to_the_stand_in_is_taken_first_and_given_on(mac_standin, capsys):
+def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_once_in_order(mac_standin, capsys):
     hwnd = mac_standin.hwnd
     missing = keys.missing_permission()
     if missing:
@@ -306,16 +333,24 @@ def test_a_turn_key_posted_to_the_stand_in_is_taken_first_and_given_on(mac_stand
     if not _until(lambda: desktop.foreground_window() == hwnd, 5.0):
         pytest.skip(f"the stand-in did not come in front (in front: {desktop.foreground_window()}, process "
                     f"{quartz.front_pid()}): a key posted would go to another program")
-    turns = TurnKeys()
+    # (the page "secured" is what the stand-in had been given when the tap's function secured it: asked of the stand-in
+    # from inside the function - the window server holds the key meanwhile, so the stand-in has not had it yet)
+    typed_then: list[list[str]] = []
+    turns = TurnKeys(secure=lambda: typed_then.append(list(mac_standin.send("facts")["typed"])) or "frame")
     hooks = keys.Hooks(lambda: desktop.foreground_window() == hwnd, lambda: hwnd, turns)
+    before = list(mac_standin.send("facts")["typed"])
     assert REAL_START(hooks)
     try:
         assert _until(lambda: hooks.hooked, 5.0), (hooks.refused, hooks.installs, hooks.notices)
         assert hooks.on == hwnd and hooks._viewer_pid == mac_standin.pid
-        _post_key(0x7C)  # (the right arrow)
-        assert _until(lambda: turns.due(), 5.0), turns.counters()
-        assert [(t.by, t.key) for t in turns.take()] == [("key", "right")]
-        assert _until(lambda: "Right" in mac_standin.send("facts")["typed"], 5.0)  # (given on to the viewer)
+        for code, name in ((0x7C, "right"), (0x7B, "left")):  # (the right arrow, then the left: one at a time)
+            _post_key(code)
+            assert _until(lambda: turns.due(), 5.0), turns.counters()
+            assert [(t.by, t.key, t.held) for t in turns.take()] == [("key", name, "frame")]
+        assert typed_then == [before, before + ["Right"]]  # (each held while secured: not the stand-in's yet)
+        assert _until(lambda: len(mac_standin.send("facts")["typed"]) >= len(before) + 2, 5.0)
+        time.sleep(0.3)  # (nothing more comes: each key given on once)
+        assert mac_standin.send("facts")["typed"] == before + ["Right", "Left"]  # (once each, in order)
         f = mac_standin.facts
         wheel = "not tried"
         if _warp((f["x"] + 80, f["y"] + 120)):  # (the pointer onto the stand-in's canvas)
@@ -324,7 +359,8 @@ def test_a_turn_key_posted_to_the_stand_in_is_taken_first_and_given_on(mac_stand
             wheel = f"{[(t.by, t.key) for t in turns.take()]} (a turn came: {came}), the stand-in's " \
                     f"{mac_standin.send('facts')['wheeled']}"
         with capsys.disabled():  # (said, not checked: whether the posted tick goes where a mouse's would)
-            print(f"\n::notice title=The turn keys' tap::a key: taken and given on; a wheel's tick: {wheel}; "
+            print(f"\n::notice title=The turn keys' tap::two keys held while secured, then given on once each, in "
+                  f"order; a wheel's tick: {wheel}; "
                   f"{turns.counters()}", flush=True)
     finally:
         hooks.stop()
