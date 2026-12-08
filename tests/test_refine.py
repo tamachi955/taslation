@@ -113,12 +113,17 @@ def test_a_region_the_model_would_fill_gets_the_fill_without_it_and_is_owed(tmp_
 # ------------------------------------------------------------------ a step of the pass
 class _Model:
     """LaMa's stand-in for the pass: fills the hole with 77, keeps what it was given; *gate* holds a run back; it
-    runs *layers* layers of *layer_s* each with the pass's pause between them (`between`), counted in *ran*."""
+    runs *layers* layers of *layer_s* each with the pass's pause between them (`between`), counted in *ran*;
+    *pausing* is set while the run is in a pause. *turn* (layer, stop, stopped): a turn during that layer - *stop* set
+    as it ends, which ends it only once *stopped* is set (the wait for the fill has given up: a layer at work ends after
+    the turn whatever the computer's speed, without a time a test must guess)."""
 
-    def __init__(self, gate: threading.Event | None = None, layers: int = 1, layer_s: float = 0.0):
+    def __init__(self, gate: threading.Event | None = None, layers: int = 1, layer_s: float = 0.0,
+                 turn: tuple[int, threading.Event, threading.Event] | None = None):
         self.given: list[tuple[np.ndarray, np.ndarray]] = []
-        self.gate = gate
+        self.gate, self.turn = gate, turn
         self.layers, self.layer_s, self.ran = layers, layer_s, 0
+        self.pausing = threading.Event()
 
     def __call__(self, eraser, device, part, hole, between=None):
         self.given.append((part.copy(), hole.copy()))
@@ -127,8 +132,15 @@ class _Model:
         for i in range(self.layers):
             time.sleep(self.layer_s)
             self.ran += 1
+            if self.turn is not None and self.ran == self.turn[0]:
+                self.turn[1].set()
+                self.turn[2].wait(10)
             if between is not None and i < self.layers - 1:
-                between()
+                self.pausing.set()
+                try:
+                    between()
+                finally:
+                    self.pausing.clear()
         out = part.copy()
         out[hole] = 77
         return out, ""
@@ -238,19 +250,23 @@ def test_a_turn_stops_the_wait_at_once_and_the_fill_is_taken_at_the_next_step(la
 
 def test_a_turn_pauses_the_run_after_its_layer_and_the_next_step_lets_it_go_on(later_pipeline, monkeypatch):
     p, _model = later_pipeline
-    model = _Model(layers=40, layer_s=0.02)
+    cancel, stopped = threading.Event(), threading.Event()
+    model = _Model(layers=40, layer_s=0.02, turn=(3, cancel, stopped))  # (a turn during the third layer)
     monkeypatch.setattr(ArtEraser, "_try", _as_try(model))
     page, r0 = _translated()
     p._render(page.copy(), [copy.deepcopy(r0)])
-    cancel = threading.Event()
     held = p._refine_budget(b"page", page.shape[0] * page.shape[1])
-    threading.Timer(0.15, cancel.set).start()
     with pytest.raises(Cancelled):
         _step(p, page, copy.deepcopy(r0), pl._RefineStep(cancel, *held))
-    time.sleep(0.1)  # (the layer at work ends)
-    paused = model.ran
+    # The wait gave up (it took the run's go-ahead back before it said so); now the layer at work ends, and the run
+    # pauses after it - not after a time the layers were guessed to take (a loaded runner once took more than 0.1 s
+    # for one of these 20 ms layers). The 0.3 s after only give a run that would go on the chance to show it.
+    stopped.set()
+    end = time.monotonic() + 10.0
+    while not model.pausing.is_set() and time.monotonic() < end:
+        time.sleep(0.01)
     time.sleep(0.3)
-    assert 0 < paused < 40 and model.ran == paused  # (no layer runs while no step waits)
+    assert model.ran == 3 and model.pausing.is_set()  # (no layer runs while no step waits)
     step = pl._RefineStep(None, *held)
     _step(p, page, copy.deepcopy(r0), step)
     assert step.refined == 1 and model.ran == 40 and len(model.given) == 1  # (the same run went on to its end)

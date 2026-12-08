@@ -48,6 +48,7 @@ from taslation.config import Settings  # noqa: E402
 from taslation.osys import keystore  # noqa: E402
 
 LOOKUP_WIDTH = Settings().fingerprint_max_distance  # the bits within which the cache takes a page for one it holds
+CORNER_PX = 24  # (macOS) how near a corner of the capture a differing pixel is said to lie
 _PAYLOADS: dict[Path, bytes] = {}  # (each file's payload, decrypted once: a key costs about half a second)
 
 
@@ -539,12 +540,20 @@ def test_on_macos_a_page_captured_from_a_stand_in_viewer_is_found_within_the_loo
             Image.fromarray(drawing).save(png)
             shot, route, scale = _captured_on_macos(png, drawing.shape[1::-1], tmp_path / f"standin-{i}-errors.txt")
             differ = np.abs(shot.astype(np.int16) - drawing.astype(np.int16)).max(axis=2)
+            # (where they lie: 2.5.4's run found the same count on every page, so the window's shape rather than the
+            # drawing - presumably its rounded corners, which the canvas reaches at the bottom of the window)
+            ys, xs = np.nonzero(differ)
+            high, wide = differ.shape
+            near = (np.minimum(ys, high - 1 - ys) < CORNER_PX) & (np.minimum(xs, wide - 1 - xs) < CORNER_PX)
+            top = ys < high // 2
+            where = (f"{int((near & top).sum())} within {CORNER_PX} pixels of a top corner, "
+                     f"{int((near & ~top).sum())} of a bottom one")
             direct, captured = made.unit_of(i, drawing), made.unit_of(i, shot)
             to_direct = fingerprint.hamming(captured.fingerprint, direct.fingerprint)
             to_held = fingerprint.hamming(captured.fingerprint, held[i]["fp"])
             found = cache.lookup(captured.fingerprint, captured.aspect, LOOKUP_WIDTH)
             said.append(f"page {i} ({route}, {scale:g} pixels a point): {int((differ > 0).sum())} of {differ.size} "
-                        f"pixels differ from the drawing (by {int(differ.max())} at most); fingerprint "
+                        f"pixels differ from the drawing (by {int(differ.max())} at most; {where}); fingerprint "
                         f"{to_direct}/{fingerprint.FINGERPRINT_BITS} from the same drawing computed directly, "
                         f"{to_held} from the export made on Windows at full size; found in its cache: "
                         f"{'page ' + str(found[0].seq) if found else 'no'}")

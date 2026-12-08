@@ -67,6 +67,17 @@ def is_posix() -> bool:
     return family() != WINDOWS
 
 
+ARM64 = "arm64"  # `machine` on a Mac with Apple silicon
+
+
+def machine() -> str:
+    """The processor's architecture as the system's kernel names it ("arm64" on Apple silicon, "x86_64"), by
+    ``os.uname`` - a system call: Python's platform module may start a program to find it out
+    (tests/test_no_console.py) -; "" on Windows, which has no ``os.uname`` (nothing asks it there)."""
+    uname = getattr(os, "uname", None)
+    return str(uname().machine) if uname is not None else ""
+
+
 X11, WAYLAND, AQUA = "x11", "wayland", "aqua"
 
 
@@ -99,5 +110,5 @@ def display_session(environ: Mapping[str, str] | None = None) -> str:
     return X11 if env.get("DISPLAY") else ""
 
 
-__all__ = ["AQUA", "FAMILIES", "LINUX", "MACOS", "OTHER", "WAYLAND", "WINDOWS", "X11", "display_session", "family",
-           "is_posix", "is_windows"]
+__all__ = ["AQUA", "ARM64", "FAMILIES", "LINUX", "MACOS", "OTHER", "WAYLAND", "WINDOWS", "X11", "display_session",
+           "family", "is_posix", "is_windows", "machine"]

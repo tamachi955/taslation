@@ -13,6 +13,7 @@ window of another program moved."""
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import os
@@ -73,6 +74,66 @@ def test_a_picture_s_rows_are_read_whatever_their_padding(monkeypatch):
     facts["CGImageGetBitsPerPixel"] = 64  # (a picture of 16 bits a channel: none)
     lib = SimpleNamespace(**{name: (lambda value: lambda image: value)(value) for name, value in facts.items()})
     assert quartz.bgra_of_image(lib, 99) is None
+
+
+def test_a_picture_is_drawn_again_in_srgb_pixel_for_pixel(monkeypatch):
+    """CGWindowListCreateImage's pictures (the display's colour space) drawn again into a bitmap of sRGB's, the
+    colours ScreenCaptureKit's frames are asked in: blue-green-red-alpha in memory, at the picture's own size, copied
+    and not blended, nothing resampled; where that cannot be, the display's values as they came."""
+    drawn = np.arange(2 * 3 * 4, dtype=np.uint8).reshape(2, 3, 4)
+    held: dict = {}
+
+    def create(data, width, height, bits, row, space, info):
+        held.update(data=data, made=(width, height, bits, row, space, info))
+        return held.get("context", 7)
+
+    def draw(context, rect, image):
+        held["rect"] = (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, image)
+        ctypes.memmove(held["data"], drawn.tobytes(), drawn.nbytes)  # (CoreGraphics draws into the memory it got)
+
+    lib = SimpleNamespace(CGBitmapContextCreate=create, CGContextDrawImage=draw,
+                          CGContextSetBlendMode=lambda context, mode: held.__setitem__("blend", mode),
+                          CGContextSetInterpolationQuality=lambda context, q: held.__setitem__("quality", q),
+                          CGContextRelease=lambda context: held.__setitem__("released", context))
+    picture = SimpleNamespace(CGImageGetWidth=lambda image: 3, CGImageGetHeight=lambda image: 2)
+    monkeypatch.setattr(quartz, "_srgb", lambda: (lib, 55))
+    pixels = quartz.srgb_pixels(picture, 99)
+    assert pixels.shape == (2, 3, 4) and pixels.tolist() == drawn.tolist()
+    assert held["made"] == (3, 2, 8, 12, 55, quartz.PREMULTIPLIED_FIRST | quartz.LITTLE_32)
+    assert held["rect"] == (0.0, 0.0, 3.0, 2.0, 99) and held["released"] == 7
+    assert held["blend"] == quartz.BLEND_COPY and held["quality"] == quartz.INTERPOLATION_NONE
+    held["context"] = 0  # (no bitmap made)
+    assert quartz.srgb_pixels(picture, 99) is None
+    monkeypatch.setattr(quartz, "_srgb", lambda: None)  # (no sRGB here)
+    assert quartz.srgb_pixels(picture, 99) is None
+    released: list[int] = []
+    monkeypatch.setattr(quartz, "_image_maker", lambda: lambda bounds, option, number, image_option: 42)
+    monkeypatch.setattr(quartz, "_cg", lambda: SimpleNamespace(CGImageRelease=released.append))
+    monkeypatch.setattr(quartz, "bgra_of_image", lambda lib, image: "the display's values")
+    assert quartz.window_image(5) == "the display's values" and released == [42]
+    monkeypatch.setattr(quartz, "srgb_pixels", lambda lib, image: "in sRGB")
+    assert quartz.screen_image(0, 0, 10, 10) == "in sRGB" and released == [42, 42]
+
+
+def test_a_window_the_lone_question_leaves_out_is_looked_for_among_all_of_them(monkeypatch):
+    """A window asked alone that the window server does not list so (off the screen: what it answers is not promised)
+    is looked for in the list of all windows before it is taken for gone."""
+    away = _window(18, (200, 200, 400, 300), pid=507, owner="Books", name="Minimised", onscreen=False)
+    asked: list[tuple[int, int]] = []
+
+    def window_list(option, relative=0):
+        asked.append((option, relative))
+        return [] if option == quartz.INCLUDING else [_window(11), away]
+
+    monkeypatch.setattr(quartz, "window_list", window_list)
+    assert quartz.window(18) == away and asked == [(quartz.INCLUDING, 18), (quartz.ALL, quartz.NULL_WINDOW)]
+    asked.clear()
+    assert quartz.window(99) is None and len(asked) == 2  # (gone: in neither)
+    monkeypatch.setattr(quartz, "window_list", lambda option, relative=0: asked.append((option, relative)) or [away])
+    asked.clear()
+    assert quartz.window(18) == away and asked == [(quartz.INCLUDING, 18)]  # (listed alone: one question)
+    monkeypatch.setattr(quartz, "window_list", lambda option, relative=0: None)
+    assert quartz.window(18) is None  # (no window server)
 
 
 def test_appkit_s_rectangles_points_and_pixels():
@@ -566,18 +627,26 @@ def test_the_stand_in_s_own_pixels_even_under_another_window(mac_standin, tmp_pa
     shown_left, shown_right = _halves(canvas_in(image, hwnd, f))
     assert _close(shown_left, RED) and _close(shown_right, BLUE), (shown_left, shown_right)
 
-    def on_the_screen(*colours: tuple[int, int, int]) -> bool:
-        shown = _halves(desktop.capture_screen_rect(f["x"], f["y"], f["width"], f["height"]))
-        return all(_close(c, want) for c, want in zip(shown, colours))
+    def screen_now() -> tuple[tuple[int, ...], tuple[int, ...]]:
+        return _halves(desktop.capture_screen_rect(f["x"], f["y"], f["width"], f["height"]))
 
-    assert _until(lambda: on_the_screen(RED, BLUE))  # (the screen as it is shown: the stand-in)
-    assert _until(lambda: not desktop.behind_others(hwnd))
+    def on_the_screen(*colours: tuple[int, int, int]) -> bool:
+        return all(_close(c, want) for c, want in zip(screen_now(), colours))
+
+    def seen() -> str:  # (what a failure says: the screen's halves, the window's own, the windows over it)
+        own = _halves(canvas_in(desktop.capture_window(hwnd), hwnd, f))
+        return (f"the screen's halves {screen_now()}, the window's own {own}, the windows over it "
+                f"{desktop.windows_over(hwnd)}, in front {desktop.foreground_window()} (the stand-in {hwnd})")
+
+    # (the screen's picture is CGWindowListCreateImage's, drawn again in sRGB as the frames are: `quartz.srgb_pixels`)
+    assert _until(lambda: on_the_screen(RED, BLUE)), seen()  # (the screen as it is shown: the stand-in)
+    assert _until(lambda: not desktop.behind_others(hwnd)), seen()
     width, height = right - left + 120, bottom - top + 120
     cover = start_standin(tmp_path, "cover", "Cover", f"{width}x{height}+{left - 60}+{top - 60}", "cover")
     try:
         assert _until(lambda: desktop.fully_covered(hwnd)), (cover.window, desktop.windows_over(hwnd))
         assert desktop.behind_others(hwnd) and desktop.covered_by_opaque(hwnd) and desktop.windows_over(hwnd)
-        assert _until(lambda: on_the_screen(GREEN, GREEN))  # (the screen shows the cover)
+        assert _until(lambda: on_the_screen(GREEN, GREEN)), seen()  # (the screen shows the cover)
         under = _halves(canvas_in(desktop.capture_window(hwnd), hwnd, f))  # (the stand-in's own pixels)
         assert _close(under[0], RED) and _close(under[1], BLUE), under
     finally:
@@ -587,8 +656,16 @@ def test_the_stand_in_s_own_pixels_even_under_another_window(mac_standin, tmp_pa
 
 def test_the_stand_in_minimised_and_shown_again(mac_standin):
     hwnd = mac_standin.hwnd
-    mac_standin.send("iconify")
-    assert _until(lambda: desktop.window_minimised(hwnd))
+    mac_standin.send("front")  # (its program the active one first, as a person's would be who minimises its window)
+    said = mac_standin.send("iconify")
+
+    def seen() -> str:  # (what a failure says: Tk's state of it, the window asked alone and in the list of all)
+        alone = quartz.window_list(quartz.INCLUDING, hwnd)
+        among = [w for w in quartz.window_list(quartz.ALL) or () if w.number == hwnd]
+        return (f"Tk's state after iconify {said.get('state')!r}, now {mac_standin.send('facts').get('state')!r}; "
+                f"the window asked alone {alone}, in the list of all {among}")
+
+    assert _until(lambda: desktop.window_minimised(hwnd)), seen()
     assert not desktop.window_shown(hwnd) and desktop.visible_rect(hwnd) is None
     assert not desktop.fully_covered(hwnd) and desktop.window_exists(hwnd)
     with pytest.raises(CaptureError):

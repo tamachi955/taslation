@@ -2426,7 +2426,12 @@ the menu bar 24) and not fully transparent, and hides what lies under it while i
 CoreGraphics' seconds since any input of the session. The pixels: the stream's newest frame of the window, else its
 picture now by `CGWindowListCreateImage` of the window alone (gone from the SDK since macOS 15, still in the system:
 the runner's macOS 26 has it; where it is missing the capture fails) - both the window's own pixels whatever lies over
-it, all of it at its display's backing scale. The stream is ScreenCaptureKit's of the window alone
+it, all of it at its display's backing scale, and both in sRGB: CGWindowListCreateImage's pictures (the window's, and
+the screen's in `capture_screen_rect`, which only Windows' own fallback calls) come in the display's colour space and
+are drawn again into a bitmap of sRGB's (`quartz.srgb_pixels`), so that a capture's colours do not depend on its way
+(on a Display P3 display sRGB's (250, 50, 50) is about (230, 71, 62)). A window is asked of the window server alone
+first and, where that lists nothing, looked for among all of its windows (`quartz.window`), lest one off the screen
+be taken for gone. The stream is ScreenCaptureKit's of the window alone
 (`SCContentFilter(desktopIndependentWindow:)`), made to the window's points times its scale in 32-bit BGRA, sRGB,
 without the cursor or the shadow, at most one frame in `update_ms` (`minimumFrameInterval`): Windows' contract
 (`wgc.Frame`, the counts, changes, arrivals and listeners), with what differs said in the module - ScreenCaptureKit

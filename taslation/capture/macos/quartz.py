@@ -16,24 +16,25 @@ Without the Screen Recording permission the window server withholds the titles o
 pixels whatever lies over it, on any display. CGWindowListCreateImage, which `window_image` and `screen_image` call, is
 gone from the SDK since macOS 15 though still in the system (the frames come from ScreenCaptureKit, `capture.macos.
 stream`; this is the picture of a window now where no frame of the stream fits): where it is missing they answer
-None."""
+None. Its pictures come in the display's colour space and are drawn again in sRGB, the colours the frames are asked
+in (`srgb_pixels`)."""
 
 from __future__ import annotations
 
 import ctypes
-import platform
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
+from ... import osys
 from ...osys import macos as mac
 
 CORE_GRAPHICS = f"{mac.FRAMEWORKS}/CoreGraphics.framework/CoreGraphics"
 APPLICATION_SERVICES = f"{mac.FRAMEWORKS}/ApplicationServices.framework/ApplicationServices"
 
-# CGWindowListOption
-ON_SCREEN, ABOVE, BELOW, INCLUDING, NO_DESKTOP = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 4
+# CGWindowListOption (ALL: every window, those off the screen too)
+ALL, ON_SCREEN, ABOVE, BELOW, INCLUDING, NO_DESKTOP = 0, 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 4
 # CGWindowImageOption: without the shadow, at the backing store's resolution
 IMAGE_IGNORE_FRAMING, IMAGE_BEST = 1 << 0, 1 << 3
 NULL_WINDOW = 0  # kCGNullWindowID
@@ -47,6 +48,9 @@ FOCUSED_APPLICATION = "AXFocusedApplication"  # kAXFocusedApplicationAttribute
 ALPHA_FIRST = frozenset({2, 4, 6})
 ALPHA_NONE = frozenset({0, 5, 6})
 BYTE_ORDER_MASK, LITTLE_32 = 0x7000, 0x2000
+# a picture drawn again in sRGB (`srgb_pixels`): kCGColorSpaceSRGB, kCGImageAlphaPremultipliedFirst with
+# kCGBitmapByteOrder32Little (blue-green-red-alpha in memory), kCGBlendModeCopy, kCGInterpolationNone
+SRGB_NAME, PREMULTIPLIED_FIRST, BLEND_COPY, INTERPOLATION_NONE = "kCGColorSpaceSRGB", 2, 17, 1
 WINDOW_KEYS = ("kCGWindowNumber", "kCGWindowLayer", "kCGWindowBounds", "kCGWindowAlpha", "kCGWindowOwnerPID",
                "kCGWindowOwnerName", "kCGWindowName", "kCGWindowIsOnscreen")
 
@@ -220,6 +224,35 @@ def _image_maker() -> Any:
     return lib.CGWindowListCreateImage if lib is not None else None
 
 
+def _declare_srgb(lib: Any) -> None:
+    size = ctypes.c_size_t
+    mac.sig(lib.CGColorSpaceCreateWithName, _vp, _vp)
+    mac.sig(lib.CGBitmapContextCreate, _vp, _vp, size, size, size, size, _vp, ctypes.c_uint32)
+    mac.sig(lib.CGContextSetBlendMode, None, _vp, ctypes.c_int32)
+    mac.sig(lib.CGContextSetInterpolationQuality, None, _vp, ctypes.c_int32)
+    mac.sig(lib.CGContextDrawImage, None, _vp, CGRect, _vp)
+    mac.sig(lib.CGContextRelease, None, _vp)
+
+
+_srgb_space: list[int] = []  # sRGB's colour space (CGColorSpaceRef), made once and kept for the process; 0: none
+
+
+def _srgb() -> tuple[Any, int] | None:
+    """CoreGraphics' drawing functions and sRGB's colour space; None where either is missing."""
+    if _cg() is None:
+        return None
+    lib = mac.declare("quartz-srgb", CORE_GRAPHICS, _declare_srgb)
+    if lib is None:
+        return None
+    if not _srgb_space:
+        try:
+            name = mac.constant(lib, SRGB_NAME)
+        except ValueError:
+            name = None
+        _srgb_space.append(int(lib.CGColorSpaceCreateWithName(name) or 0) if name else 0)
+    return (lib, _srgb_space[0]) if _srgb_space[0] else None
+
+
 def _declare_ax(lib: Any) -> None:
     mac.sig(lib.AXIsProcessTrusted, ctypes.c_bool)
     mac.sig(lib.AXUIElementCreateSystemWide, _vp)
@@ -291,11 +324,21 @@ def window_list(option: int, relative: int = NULL_WINDOW) -> list[Window] | None
 
 
 def window(number: int) -> Window | None:
-    """The window *number*, on the screen or not; None where it is gone (or the window server cannot be asked)."""
+    """The window *number*, on the screen or not; None where it is gone (or the window server cannot be asked).
+    Asked alone first (`INCLUDING`: one entry); where that lists nothing, in the list of every window (`ALL`: off the
+    screen too, minimised, on another Space, its program hidden), lest a window the first way does not list while it is
+    off the screen be taken for one that is gone - Apple documents `INCLUDING` with the options of the windows on the
+    screen, and its answer for a window off it is not promised. A gone window costs the longer list, once a look."""
     if not 0 < int(number) <= 0xFFFFFFFF:  # (a CGWindowID is 32 bits: Tk's own ids of its widgets are no window's)
         return None
-    found = window_list(INCLUDING, int(number))
-    return next((w for w in found or () if w.number == int(number)), None)
+    for option in (INCLUDING, ALL):
+        found = window_list(option, int(number) if option == INCLUDING else NULL_WINDOW)
+        if found is None:
+            return None
+        hit = next((w for w in found if w.number == int(number)), None)
+        if hit is not None:
+            return hit
+    return None
 
 
 # ------------------------------------------------------------------ pixels
@@ -322,6 +365,34 @@ def bgra_of_image(lib: Any, image: int) -> np.ndarray | None:
     return np.ascontiguousarray(bgra_order(pixels, lib.CGImageGetBitmapInfo(image), lib.CGImageGetAlphaInfo(image)))
 
 
+def srgb_pixels(lib: Any, image: int) -> np.ndarray | None:
+    """The pixels of the CGImage *image* (height, width, 4) in blue-green-red-alpha order, its colours in sRGB: drawn
+    again, pixel for pixel, into a bitmap of sRGB's (CoreGraphics converts from the picture's own colour space as it
+    draws). CGWindowListCreateImage gives its pictures in the colour space of the display, whose values for the same
+    colour differ from sRGB's on a display that is not sRGB's (Display P3: sRGB's (250, 50, 50) is about (230, 71, 62)
+    there), while ScreenCaptureKit's frames are asked in sRGB (`capture.macos.stream`): so a capture's colours do not
+    depend on the way it was taken. None where it cannot be drawn so (`bgra_of_image` then: the display's values)."""
+    srgb = _srgb()
+    if srgb is None:
+        return None
+    width, height = int(lib.CGImageGetWidth(image)), int(lib.CGImageGetHeight(image))
+    if width <= 0 or height <= 0:
+        return None
+    draw, space = srgb
+    out = np.zeros((height, width, 4), np.uint8)  # (the bitmap's own memory: rows from the top, 4 bytes a pixel)
+    context = draw.CGBitmapContextCreate(out.ctypes.data, width, height, 8, width * 4, space,
+                                         PREMULTIPLIED_FIRST | LITTLE_32)
+    if not context:
+        return None
+    try:
+        draw.CGContextSetBlendMode(context, BLEND_COPY)  # (the picture's pixels as they are, its alpha too)
+        draw.CGContextSetInterpolationQuality(context, INTERPOLATION_NONE)  # (at its own size: nothing resampled)
+        draw.CGContextDrawImage(context, CGRect(CGPoint(0.0, 0.0), CGSize(float(width), float(height))), image)
+    finally:
+        draw.CGContextRelease(context)
+    return out
+
+
 def _picture(bounds: CGRect, option: int, number: int, image_option: int) -> np.ndarray | None:
     make = _image_maker()
     if make is None:
@@ -331,22 +402,23 @@ def _picture(bounds: CGRect, option: int, number: int, image_option: int) -> np.
     if not image:
         return None
     try:
-        return bgra_of_image(lib, image)
+        pixels = srgb_pixels(lib, image)
+        return pixels if pixels is not None else bgra_of_image(lib, image)
     finally:
         lib.CGImageRelease(image)
 
 
 def window_image(number: int) -> np.ndarray | None:
-    """The window *number*'s own pixels now (BGRA), all of its area without its shadow, at its display's backing
-    scale, whatever lies over it; None where it gives none (gone, or CGWindowListCreateImage missing). Without the
-    Screen Recording permission the picture of another program's window shows the desktop instead: the desktop asks
-    the permission first (`screen_capture_allowed`)."""
+    """The window *number*'s own pixels now (BGRA, in sRGB: `srgb_pixels`), all of its area without its shadow, at its
+    display's backing scale, whatever lies over it; None where it gives none (gone, or CGWindowListCreateImage
+    missing). Without the Screen Recording permission the picture of another program's window shows the desktop
+    instead: the desktop asks the permission first (`screen_capture_allowed`)."""
     return _picture(RECT_NULL, INCLUDING, int(number), IMAGE_IGNORE_FRAMING | IMAGE_BEST)
 
 
 def screen_image(x: float, y: float, width: float, height: float) -> np.ndarray | None:
-    """The screen as it is shown in the rectangle (points), every window over it composed (BGRA, at the best backing
-    scale under it); None where it cannot be had."""
+    """The screen as it is shown in the rectangle (points), every window over it composed (BGRA in sRGB, at the best
+    backing scale under it); None where it cannot be had."""
     return _picture(CGRect(CGPoint(x, y), CGSize(width, height)), ON_SCREEN, NULL_WINDOW, IMAGE_BEST)
 
 
@@ -381,7 +453,7 @@ def _rect_sender() -> Any:
     """objc_msgSend for a method that gives a rectangle (NSRect: four doubles): on Apple silicon objc_msgSend itself,
     on an Intel processor objc_msgSend_stret (a structure this large comes back through memory there)."""
     runtime = mac.objc_runtime()
-    name = "objc_msgSend" if platform.machine() == "arm64" else "objc_msgSend_stret"
+    name = "objc_msgSend" if osys.machine() == osys.ARM64 else "objc_msgSend_stret"
     address = ctypes.cast(getattr(runtime, name), _vp).value
     return ctypes.CFUNCTYPE(CGRect, _vp, _vp)(address)
 
