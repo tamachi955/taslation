@@ -373,6 +373,15 @@ def virtual_screen() -> tuple[int, int, int, int]:
             int(metric(SM_CYVIRTUALSCREEN)))
 
 
+def tk_scale() -> float:
+    """How many of the layer's screen units (its windows' places, the panes', the pointer's: `cursor_pos`,
+    `SeeThrough.pane_shown`, `client_origin`) make one of Tk's (a window's ``geometry``, ``winfo_rootx``, a menu's
+    ``tk_popup``): 1 here, both being Windows' pixels (the process aware of each monitor's DPI) - and X11's. macOS's
+    layer works in pixels of the viewer's display where Tk places in points (`capture.macos.layer`): its scale then.
+    `ui.seethrough.tk_box` turns a place of the layer's into Tk's by it."""
+    return 1.0
+
+
 def window_facts(hwnd: int) -> dict[str, Any] | None:
     """How the top-level window *hwnd* is on the screen, read only (any thread): shown (``IsWindowVisible``),
     minimised, whether any part of its rectangle lies on a monitor (``MonitorFromRect``, MONITOR_DEFAULTTONULL), its

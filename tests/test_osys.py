@@ -1304,7 +1304,7 @@ def test_the_window_s_part_is_refused_in_one_line_off_windows(monkeypatch, capsy
     from taslation.config import Settings
 
     monkeypatch.setattr(osys, "is_windows", lambda: False)
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.OTHER)  # (neither X11's nor macOS's window part)
     settings = Settings(state_dir=tmp_path / "state", ui_language="ja")
     args = SimpleNamespace(window=None, role=None, window_options=None, auto=True, book=None, series=None, volume=None)
     assert cli.cmd_gui(args, settings) == 1
@@ -1315,6 +1315,51 @@ def test_the_window_s_part_is_refused_in_one_line_off_windows(monkeypatch, capsy
     set_language("en")
     assert cli.cmd_read(SimpleNamespace(window="x"), Settings(state_dir=tmp_path / "state")) == 1
     assert capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
+
+
+def test_on_macos_the_window_s_part_runs_where_its_preflights_pass_and_names_what_lacks(monkeypatch, capsys,
+                                                                                         tmp_path):
+    """macOS (stage 3b): the window's part runs in a desktop session with the Screen Recording and the Accessibility
+    permissions; without a session one line says it needs one, and a missing permission is named - both missing, both
+    lines on one line -, in the window's language. The permissions are only looked at (stood in here)."""
+    from taslation import capture
+    from taslation.capture.macos import quartz
+    from taslation.config import Settings
+    from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
+
+    monkeypatch.setattr(osys, "is_windows", lambda: False)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
+    monkeypatch.setattr(capture._macos, "ON_MACOS", True)  # (the seam's look at the permissions: macOS's)
+    allowed = {"session": False, "screen": False, "access": False}
+    monkeypatch.setattr(osys, "_aqua_session", lambda: allowed["session"])
+    monkeypatch.setattr(quartz, "screen_capture_allowed", lambda: allowed["screen"])
+    monkeypatch.setattr(quartz, "accessibility_allowed", lambda: allowed["access"])
+    args = SimpleNamespace(window=None, role=None, window_options=None, auto=True, book=None, series=None, volume=None)
+    assert cli.cmd_gui(args, Settings(state_dir=tmp_path / "state", ui_language="ja")) == 1
+    assert capsys.readouterr().err.strip().splitlines() == [CATALOGS["ja"][cli.WINDOW_PART_NEEDS_AQUA]]
+    set_language("en")
+    allowed["session"] = True
+    settings = Settings(state_dir=tmp_path / "state")
+    assert cli._no_window_part(settings)
+    both = f"{cli.WINDOW_PART_NEEDS_SCREEN_RECORDING} {cli.WINDOW_PART_NEEDS_ACCESSIBILITY}"
+    assert capsys.readouterr().err.strip() == both
+    allowed["screen"] = True
+    assert cli.cmd_read(SimpleNamespace(window="x"), settings) == 1
+    assert capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_ACCESSIBILITY
+    allowed["access"] = True  # (all there: the window's part runs, nothing said)
+    assert not cli._no_window_part(settings) and capsys.readouterr().err == ""
+    assert cli.macos_window_part_missing() == [] and capture.permissions_missing() == ()
+    allowed["screen"] = False
+    assert capture.permissions_missing() == (capture.SCREEN_RECORDING,)
+    monkeypatch.setattr(capture._macos, "ON_MACOS", False)
+    assert capture.permissions_missing() == ()  # (no such permissions on the other systems)
+    for code in FEATURE_LANGUAGES:  # (every language of the window has them, IMAGE said as the other lines say it)
+        session = CATALOGS[code][cli.WINDOW_PART_NEEDS_AQUA]
+        other = CATALOGS[code][cli.WINDOW_PART_ELSEWHERE]
+        assert session.split("`taslation translate ")[1].split("`")[0] == other.split("`taslation translate ")[1].split(
+            "`")[0], code
+        for line in (cli.WINDOW_PART_NEEDS_SCREEN_RECORDING, cli.WINDOW_PART_NEEDS_ACCESSIBILITY):
+            assert "TASlation" in CATALOGS[code][line] and "Python" in CATALOGS[code][line], (code, line)
 
 
 def test_on_linux_outside_an_x11_session_the_window_s_part_says_it_needs_one(monkeypatch, capsys, tmp_path):

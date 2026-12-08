@@ -131,7 +131,7 @@ def test_the_desktop_is_macos_s_on_macos():
     assert (capture.desktop is desktop) == ON_MACOS and capture.desktop is own
     for name in exported:
         assert getattr(capture, name) is getattr(own, name), name
-    assert desktop.WindowInfo is windows.WindowInfo and desktop.WindowEvents is windows.WindowEvents
+    assert desktop.WindowInfo is windows.WindowInfo and desktop.WindowEvents is not windows.WindowEvents  # (polled)
     assert "give_foreground" in desktop.PROVIDES and desktop.give_foreground is not windows.give_foreground
 
 
@@ -166,7 +166,8 @@ def test_the_stream_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
 
 # what the window's part asks of the `layer` service by name (ui.seethrough, ui.live, ui.report)
 LAYER_NAMES = ("SeeThrough", "IS_WINDOWS", "UNMANAGED_ROOT", "REPORT_FPS_S", "WATCHED", "describe_cover", "cursor_pos",
-               "button_down", "virtual_screen", "viewer_dpi", "viewer_in_front", "window_facts", "shell_at", "no_peek")
+               "button_down", "virtual_screen", "viewer_dpi", "viewer_in_front", "window_facts", "shell_at", "no_peek",
+               "tk_scale")
 # ... and what X11's gives as its own (the rest is Windows' module's, the same on every system)
 X11_LAYER_OWN = ("SeeThrough", "UNMANAGED_ROOT", "cursor_pos", "button_down", "virtual_screen", "viewer_dpi",
                  "viewer_in_front", "window_facts", "shell_at", "no_peek")
@@ -190,6 +191,8 @@ def test_the_layer_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
         assert getattr(x11_layer, name) is not getattr(seethrough, name), name
         assert getattr(mac_layer, name) is not getattr(seethrough, name), name
     assert x11_layer.UNMANAGED_ROOT is True and mac_layer.UNMANAGED_ROOT is True and seethrough.UNMANAGED_ROOT is False
+    assert x11_layer.tk_scale is seethrough.tk_scale and mac_layer.tk_scale is not seethrough.tk_scale  # (Tk's units)
+    assert seethrough.tk_scale() == 1.0
     assert issubclass(x11_layer.SeeThrough, seethrough.SeeThrough)
     assert issubclass(mac_layer.SeeThrough, seethrough.SeeThrough)
     own = x11_layer if ON_X11 else mac_layer if ON_MACOS else seethrough

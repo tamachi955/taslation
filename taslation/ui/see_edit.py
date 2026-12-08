@@ -610,8 +610,9 @@ def open_place_entry(app: Any, region: Any) -> bool:
     drop_place_entry(app)
     app._choose(region)
     ask = place_ask(regions)
-    app._see_place_entry = PlaceEntry(app, region, now + 1, len(regions),
-                                      (origin[0] + x, origin[1] + y, origin[0] + x + w, origin[1] + y + h), ask)
+    app._see_place_entry = PlaceEntry(app, region, now + 1, len(regions),  # (in Tk's units: `seethrough.tk_box`)
+                                      seethrough.tk_box((origin[0] + x, origin[1] + y, origin[0] + x + w,
+                                                         origin[1] + y + h)), ask)
     app.say(ask, n=len(regions))
     return True
 
@@ -658,9 +659,11 @@ def editor_place(app: Any, region: Any) -> Callable[[int, int], tuple[int, int]]
         return None
     box = tuple(int(v) for v in region.bbox)
     dpi = int(getattr(app, "_see_dpi", st.BASE_DPI))
-    gap = st.scaled(EDITOR_GAP, dpi)
-    left, top, right, bottom = origin[0] + box[0], origin[1] + box[1], origin[0] + box[2], origin[1] + box[3]
-    panes = pane_boxes(app, origin)
+    # (the region's box, the gap and the panes in Tk's units, where the editor is placed: `seethrough.tk_box`)
+    (gap,) = seethrough.tk_box((st.scaled(EDITOR_GAP, dpi),))
+    left, top, right, bottom = seethrough.tk_box((origin[0] + box[0], origin[1] + box[1], origin[0] + box[2],
+                                                  origin[1] + box[3]))
+    panes = [seethrough.tk_box(p) for p in pane_boxes(app, origin)]
 
     def place(width: int, height: int) -> tuple[int, int]:
         from .layout import frame_extents, work_area
@@ -712,7 +715,7 @@ def editor_beside(app: Any, editor: Any, region: Any) -> bool:
     if origin is None or place is None:
         return False
     box = tuple(int(v) for v in region.bbox)
-    screen_box = (origin[0] + box[0], origin[1] + box[1], origin[0] + box[2], origin[1] + box[3])
+    screen_box = seethrough.tk_box((origin[0] + box[0], origin[1] + box[1], origin[0] + box[2], origin[1] + box[3]))
     try:
         editor.update_idletasks()
         x, y = int(editor.winfo_rootx()), int(editor.winfo_rooty())

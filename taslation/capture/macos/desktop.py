@@ -1,10 +1,11 @@
 """The desktop on macOS: the windows, their places, states and order, the displays, the foreground, and a window's
 pixels now - the `desktop` service of `taslation.capture` (Windows': `capture.windows`), asked of the window server
 through `quartz` (ctypes on CoreGraphics, the Accessibility API and AppKit's screens). The names it gives are
-`PROVIDES`; any other name of the service (what is the same on every system - `WindowInfo`, `CaptureError`, the
-viewers' ranking by title, a blank frame - and what comes in a later step of stage 3b: the window events, the viewer
-raised, shown again or moved, TASlation's dialogs over it) is Windows' module's (`__getattr__`), which off Windows does
-nothing and reaches nothing of the screen.
+`PROVIDES`, with the window events by polling (`WindowEvents`, `ForegroundNotes`: `capture.macos.events`); any other
+name of the service (what is the same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a
+blank frame - and what macOS does not have done by TASlation: the viewer raised, shown again or moved, TASlation's
+dialogs kept over it by Windows' own means) is Windows' module's (`__getattr__`), which off Windows does nothing and
+reaches nothing of the screen.
 
 What a window is here. A window's number (``hwnd``, as on Windows) is the window server's (a CGWindowID). Tk's ids of
 its own widgets (``winfo_id``) are none of them: a function given one answers as for a window that is gone.
@@ -72,6 +73,7 @@ from ...osys import macos as mac
 from .. import windows as _windows
 from ..windows import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo, covers, front_owner, rects_overlap
 from . import quartz, stream
+from .events import ForegroundNotes, WindowEvents  # noqa: F401 - (the window events, polled: `capture.macos.events`)
 from .quartz import best_index, intersection, rect_of  # noqa: F401 - (the places' arithmetic, the same for the stream)
 
 LOG = logging.getLogger(__name__)
@@ -83,7 +85,7 @@ PROVIDES = (
     "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
     "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
     "foreground_owner", "fronted", "windows_over", "behind_others", "fully_covered", "covered_by_opaque", "last_input",
-    "give_foreground",
+    "give_foreground", "WindowEvents", "ForegroundNotes",
 )
 # the titles of the see-through layer's windows (`capture.macos.layer`: the lettering's, and the side panes'), which
 # lie over the viewer at a panel's level and count as no window over it (see the module: the order)

@@ -666,10 +666,14 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
 
     ok = True
     windows = osys.is_windows()
-    # (the window's part: Windows, and an X11 session on Linux and the BSDs - `_no_window_part`'s rule; elsewhere
-    # `taslation.capture` is not imported)
+    # (the window's part: Windows, an X11 session on Linux and the BSDs, and macOS where its preflights pass -
+    # `_no_window_part`'s rule; elsewhere `taslation.capture` is not imported, and on macOS only in a desktop
+    # session, for the permissions' look)
     x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform
     window_part = windows or (x11_system and osys.display_session() == osys.X11)
+    mac_missing = macos_window_part_missing() if osys.family() == osys.MACOS else []
+    if osys.family() == osys.MACOS:  # (macOS, stage 3b: where its preflights pass - `_no_window_part`'s rule)
+        window_part = not mac_missing
     print(f"taslation {__version__}  python {sys.version.split()[0]}  {sys.platform}")
     print(netguard.describe())
     print(f"Config file: {_config_line(getattr(args, 'config', None))}")
@@ -680,9 +684,12 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
             print(f"Capture: {capture_route()}")
         except Exception as e:  # noqa: BLE001 - (an X server that does not answer) said, never fatal
             print(f"Capture: error {type(e).__name__}: {e}")
+    elif mac_missing:
+        for line in mac_missing:
+            print(f"Capture: none here yet - {line}")
     else:
-        print("Capture: none here (the window's part of TASlation needs Windows, or an X11 session on Linux; "
-              "`taslation translate IMAGE` works here)")
+        print("Capture: none here (the window's part of TASlation needs Windows, an X11 session on Linux, or macOS "
+              "with its permissions; `taslation translate IMAGE` works here)")
     if not windows:
         from . import protect
 
@@ -1397,18 +1404,48 @@ def _audit_saved_files(settings: Settings) -> None:
 WINDOW_PART_ELSEWHERE = "Window capture needs Windows; use `taslation translate IMAGE` on this OS."
 WINDOW_PART_NEEDS_X11 = ("Window capture needs an X11 (Xorg) desktop session here: under Wayland one program cannot "
                          "follow another's window. Log in with an X11 session, or use `taslation translate IMAGE`.")
+# macOS (stage 3b of the port): the window's part needs the desktop of a person logged in at the Mac, and two of the
+# permissions of Privacy & Security (each named in its line; both missing: both lines, one after the other on one line)
+WINDOW_PART_NEEDS_AQUA = ("Window capture on macOS needs the desktop of a person logged in at this Mac, not a login "
+                          "over the network; use `taslation translate IMAGE` here.")
+WINDOW_PART_NEEDS_SCREEN_RECORDING = (
+    "TASlation needs the Screen Recording permission: in System Settings, Privacy & Security, Screen & System "
+    "Audio Recording, turn it on for the program TASlation runs in (Terminal, or Python), then start TASlation again.")
+WINDOW_PART_NEEDS_ACCESSIBILITY = (
+    "TASlation needs the Accessibility permission: in System Settings, Privacy & Security, Accessibility, "
+    "turn it on for the program TASlation runs in (Terminal, or Python), then start TASlation again.")
+
+
+def macos_window_part_missing() -> list[str]:
+    """(macOS) What the window's part lacks on this Mac, as the lines that say so (`_no_window_part`; none: it runs):
+    the desktop of a person logged in at the Mac (`osys.display_session`: "aqua"), the Screen Recording permission
+    (another program's window listed, titled and captured: `capture.macos.desktop`) and the Accessibility permission
+    (the turn keys seen first, `capture.macos.keys`; the program in front, `quartz.front_pid`; the viewer given the
+    foreground, `desktop.give_foreground`). Each is only looked at (``CGPreflightScreenCaptureAccess``,
+    ``AXIsProcessTrusted``, through the seam: `capture.permissions_missing`): no dialog of the system's is brought
+    up, nothing is asked for."""
+    from . import osys
+
+    if osys.display_session() != osys.AQUA:
+        return [WINDOW_PART_NEEDS_AQUA]
+    from . import capture
+
+    lines = {capture.SCREEN_RECORDING: WINDOW_PART_NEEDS_SCREEN_RECORDING,
+             capture.ACCESSIBILITY: WINDOW_PART_NEEDS_ACCESSIBILITY}
+    return [lines[name] for name in capture.permissions_missing()]
 
 
 def _no_window_part(settings: Settings) -> bool:
     """Whether the window's part of TASlation (the viewer's frames, the see-through layer, the keys: `taslation.capture`,
     `taslation.ui`) is missing on this system, said in one line in the window's language when it is (the status line's
-    own text for it, `ui.viewers`). It is there on Windows, and on Linux and the BSDs in an X11 session
+    own text for it, `ui.viewers`). It is there on Windows, on Linux and the BSDs in an X11 session
     (`osys.display_session`; stage 2 of the port, docs/DEVELOPMENT.md: an X server that does not answer, or one without
-    a compositing manager, is the see-through layer's to tell as the window starts). Missing on Linux and the BSDs
-    outside one - a Wayland session, or none -, which is said to need one (`WINDOW_PART_NEEDS_X11`), and on macOS
-    and the other systems, said to need Windows (`WINDOW_PART_ELSEWHERE`; macOS until stage 3b of the port - the
-    line's words kept, so that no new text needs its translations). Nothing of the window's part is imported before
-    this is asked."""
+    a compositing manager, is the see-through layer's to tell as the window starts), and on macOS where its preflights
+    pass (stage 3b: `macos_window_part_missing` - a desktop session, the Screen Recording and the Accessibility
+    permissions; what lacks is named). Missing on Linux and the BSDs outside an X11 session - a Wayland session, or
+    none -, which is said to need one (`WINDOW_PART_NEEDS_X11`), and on the other systems, said to need Windows
+    (`WINDOW_PART_ELSEWHERE`). Nothing of the window's part is imported before this is asked (on macOS its
+    preflights are the first of it)."""
     from . import osys
 
     if osys.is_windows():
@@ -1416,10 +1453,15 @@ def _no_window_part(settings: Settings) -> bool:
     x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform  # (`capture.x11.ON_X11`'s systems)
     if x11_system and osys.display_session() == osys.X11:
         return False
+    lines = [WINDOW_PART_NEEDS_X11 if x11_system else WINDOW_PART_ELSEWHERE]
+    if osys.family() == osys.MACOS:
+        lines = macos_window_part_missing()
+        if not lines:
+            return False
     from .i18n import set_language, tr
 
     set_language(_ui_language(settings))
-    _complain(tr(WINDOW_PART_NEEDS_X11 if x11_system else WINDOW_PART_ELSEWHERE))
+    _complain(" ".join(tr(line) for line in lines))
     return True
 
 

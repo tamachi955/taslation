@@ -116,14 +116,36 @@ from .windows import (  # noqa: F401
 # so that importing the package costs what it did (the layer's module is the largest of them)
 SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".seethrough", "keys": ".turnkeys"}
 
-# Whether this system has the window's part: Windows, and X11 on Linux and the BSDs (stage 2 of the port), whose
-# services reach its screen - an X server that answers is still asked of at the start (the layer's, `ui.seethrough`:
-# where none does, the window says why and ends). What the window's part asks where X11 does what Windows does (the
-# windows listed, a viewer chosen and watched for: `ui.viewers`); `IS_WINDOWS` stays where only Windows does it. Not on
-# macOS yet: its four services are there, and the window is allowed there with stage 3b's next step - the window's
-# events and its permissions asked at the start (`gui` says in one line until then that the window's part is not
-# there).
-WINDOW_PART = IS_WINDOWS or _x11.ON_X11
+# Whether this system has the window's part: Windows, X11 on Linux and the BSDs (stage 2 of the port) and macOS
+# (stage 3b), whose services reach its screen - an X server that answers is still asked of at the start (the layer's,
+# `ui.seethrough`: where none does, the window says why and ends), and on macOS the desktop session and the two
+# permissions the window needs are looked at before it starts (`cli.macos_window_part_missing`: what lacks is named
+# in one line). What the window's part asks where the system does what Windows does (the windows listed, a viewer
+# chosen and watched for: `ui.viewers`); `IS_WINDOWS` stays where only Windows does it.
+WINDOW_PART = IS_WINDOWS or _x11.ON_X11 or _macos.ON_MACOS
+
+# the permissions of the system's own the window's part may lack (`permissions_missing`): macOS's two of Privacy &
+# Security - Screen Recording (another program's window listed, titled and captured) and Accessibility (the turn keys
+# seen first, the program in front read, the viewer given the foreground)
+SCREEN_RECORDING, ACCESSIBILITY = "screen recording", "accessibility"
+
+
+def permissions_missing() -> tuple[str, ...]:
+    """The permissions of the system's own that the window's part lacks here (`SCREEN_RECORDING`, `ACCESSIBILITY`;
+    none: it has what it needs), for `cli` to name before the window starts. Only macOS has such permissions; none is
+    missing elsewhere. Each is only looked at (``CGPreflightScreenCaptureAccess``, ``AXIsProcessTrusted``): no dialog
+    of the system's is brought up and nothing is asked for. Here, in the seam, so that nothing outside the package
+    imports a system's module (tests/test_capture_seam.py)."""
+    if not _macos.ON_MACOS:
+        return ()
+    from .macos import quartz
+
+    missing = []
+    if quartz.screen_capture_allowed() is not True:
+        missing.append(SCREEN_RECORDING)
+    if quartz.accessibility_allowed() is not True:
+        missing.append(ACCESSIBILITY)
+    return tuple(missing)
 
 if _x11.ON_X11:
     from .x11 import desktop as _desktop

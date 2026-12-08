@@ -467,7 +467,8 @@ def test_the_names_of_the_service_it_does_not_give_are_windows_s():
     from taslation.capture import windows
 
     assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title
-    assert desktop.WindowEvents is windows.WindowEvents  # (a later step of stage 3b)
+    assert desktop.WindowEvents is not windows.WindowEvents  # (its own, by polling: `capture.macos.events`)
+    assert desktop.ForegroundNotes is not windows.ForegroundNotes
     assert desktop.give_foreground is not windows.give_foreground  # (the layer's step: its own)
     for name in desktop.PROVIDES:
         assert name in vars(desktop) and callable(vars(desktop)[name]), name

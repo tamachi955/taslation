@@ -2339,8 +2339,8 @@ third under way:
    signals to its process group, `flock` for the record, nice values only where they can be raised again). `taslation
    gui` and `taslation read` run in an X11 session (stage 2); on Linux and the BSDs outside one, a Wayland one or none
    (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else `DISPLAY`), they say in one line that
-   the window's part needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window), and on
-   macOS that it needs Windows (stage 3b will change that). The
+   the window's part needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window); on macOS
+   they run where the window's preflights pass, and say in one line what lacks otherwise (stage 3b). The
    translation program's CPU builds for Linux (x64, arm64: the release's "ubuntu" archives) and macOS (arm64, x64)
    are pinned in `engine-pin.json`'s `systems`, with the sizes and sums GitHub lists for them, and `setup_models.py
    --engine cpu` installs them as it installs Windows' (`install_engine`): their archives hold every file in one
@@ -2595,7 +2595,7 @@ runs and the desktop takes the window's picture itself (`route` says why).
 
 **Stage 3b: the desktop and the frames on macOS** (`capture.macos`: `quartz`, `desktop`, `stream`). `taslation.capture`
 takes the two services' names (`PROVIDES`) in place of Windows' on macOS; `layer` and `keys` are macOS's own too (the
-next paragraph), and `WINDOW_PART` stays False until the window itself is allowed there (step 5). What a window is: the
+next paragraph), and `WINDOW_PART` is true there ("TASlation's window on macOS" below). What a window is: the
 window server's number (a
 CGWindowID: the desktop's ``hwnd``); Tk's ids of its widgets are none of them. The list (`list_windows`) holds the
 windows on the screen at the ordinary level (layer 0: not the menu bar, the Dock, menus or panels) that have a title
@@ -2684,9 +2684,13 @@ gives them to Windows' and X11's code (`_pane_event`, `_edit_event`); Control wi
 macOS's secondary click. A press on the layer while another program is in front first makes the viewer the window in
 front (`desktop.give_foreground`: the Accessibility API raises the window and makes its application frontmost, else
 AppKit activates the program). The layer's space is the viewer's display's pixels (docs/ARCHITECTURE.md "Points and
-pixels on macOS"). Not on macOS yet: the action keys on the page (Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y:
-the left pane and the menus do the actions); the cursor while editing is set as best it can be (the program in front
-owns the cursor).
+pixels on macOS"); Tk's windows placed by its places take them in points (`tk_scale`, `ui.seethrough.tk_box`). Not
+taken on macOS: the action keys on the page (Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y: the left pane and the
+menus do the actions) - Windows' keys have no plain counterpart on a Mac's keyboard (no Insert key; its Delete is
+Windows' Backspace; the F keys are the media keys unless Fn is held; undo and redo are Command+Z and Command+Shift+Z;
+a letter's key code is a place on the keyboard, its letter the layout's), so which keys a Mac takes is the owner's
+choice to make; the way is there (the layer's own active tap, taking a chosen key out while the viewer is in front, as
+Windows' hook does). The cursor while editing is set as best it can be (the program in front owns the cursor).
 The turn inputs are an event tap of CoreGraphics' where the window server has named each event's process
 (`kCGAnnotatedSessionEventTap`), on a thread of its own with its run loop: a turn key while the key goes to the
 viewer's program and the viewer's window is in front, a tick of the wheel over the viewer's window (a mouse's each
@@ -2717,6 +2721,43 @@ stand-in, a right arrow posted to the stand-in in front, never anything on a per
 skipped with a notice where the tests' process has no Accessibility permission. A Retina display, a full-screen
 viewer, several displays, a trackpad's gestures, the cursor over a program not in front and a real viewer are for a
 real Mac.
+
+**Stage 3b: TASlation's window on macOS** (step 5). `taslation gui` and `taslation read` run on macOS where the window's
+preflights pass (`cli._no_window_part`, `cli.macos_window_part_missing`): the desktop of a person logged in at the Mac
+(`osys.display_session` "aqua", not a login over ssh), the Screen Recording permission (another program's window listed,
+titled and captured) and the Accessibility permission (the turn keys' tap, the application in front, the viewer given
+the foreground). The permissions are only looked at, through the seam (`capture.permissions_missing`:
+``CGPreflightScreenCaptureAccess``, ``AXIsProcessTrusted``) - no dialog of the system's is brought up -, and what lacks
+is said in one line in the window's language (`cli.WINDOW_PART_NEEDS_AQUA`, `WINDOW_PART_NEEDS_SCREEN_RECORDING`,
+`WINDOW_PART_NEEDS_ACCESSIBILITY`, each naming the place in System Settings; both permissions missing: both lines, one
+after the other; the words in every language of the window, taslation/locales/features/macos_session.py); doctor's
+"Capture:" line names the same. `capture.WINDOW_PART` is true on macOS, so the window asks there what it asks where the
+system does what Windows does (the windows listed, the viewer named with --window chosen and watched for: `ui.viewers`).
+The window events (`capture.macos.events`, the `desktop` service's `WindowEvents` and `ForegroundNotes` there) are BY
+POLLING: a thread looks at the window server every `EVENTS_S` (0.1 s) - the window in front, and the watched window's
+title, bounds and whether it is on the screen - and notes what changed as Windows' and X11's do ("front", "renamed",
+"moved" with `on_moved`, "closed"; a window server that does not answer is no change, never a closing). macOS's ways to
+be told instead are not cheap here: the Accessibility API's observers are set on an element of its own, which carries no
+window number and is found only by its place and size, anew at each change of viewer, with one more observer per program
+for the window in front; NSWorkspace's notices tell of a program come to the front, not a window, on Tk's run loop
+through pyobjc. A change waits at most 0.1 s; a page turned is followed by its frames and the turn keys, not by these
+notes. With them the viewer is followed by events (follow = "events") and the following of the turns by the keys begins,
+as on Windows and X11. The places of the layer's that place one of Tk's windows or menus (a pane's tip and its menus,
+the target languages' list, a dialog kept clear of a pane, the area editor, the place entry) are made Tk's points first
+(`ui.seethrough.tk_box`, by the layer's `tk_scale`: its `space_scale` on macOS, 1 on Windows and X11 - nothing changes
+there). The action keys on the page are not taken on macOS (the paragraph above says why). tests/test_macos_events.py
+tries the polling with the window server stood in, on every system, and on the runner the stand-in viewer renamed,
+grown, minimised and shown again, and closed; tests/test_osys.py the preflights' lines; tests/test_macos_app.py runs the
+window from end to end on the runner as tests/test_x11_app.py does on the X leg - the same runner, tests/x11_app_run.py,
+with nothing of X11's in it, over the same stand-in viewer, its translations the canned engine's -: the viewer its query
+names chosen, its frame's place, followed by the window events with the turns followed by the keys, the page read and
+its lines translated, the lettering on the screen where the patches are (the runner's display is of 1 pixel a point),
+the side panes beside the page, a Right arrow posted to the stand-in in front where the workflow allows input and the
+tests' process has the Accessibility permission (held by the tap while the page is secured, given on, the next page
+shown, read and translated), and its windows gone at its close. tests/test_macos_keys.py shows the hold itself: a turn
+key posted to the stand-in reaches it once, in order, only after the page was secured. A Retina display (Tk's places in
+points against the layer's pixels), a full-screen viewer and a real viewer are for a real Mac; the hints that name
+Windows' keys (the action keys) are not changed for macOS yet.
 
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
 on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does
@@ -2770,7 +2811,7 @@ callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask 
   side panes, the clicks the panes take, the keys it takes while the viewer is in front, `key_state`, `pressing`,
   `report_facts`), `PaneWatch`, `cover_rects`, `cursor_pos`, `button_down`, `double_click`, `viewer_dpi`,
   `viewer_in_front`, `virtual_screen`, `window_facts`, `shell_at`, `no_peek`, `own_menu`, `WATCHED`,
-  `describe_cover`.
+  `describe_cover`, `tk_scale` (the layer's screen units in one of Tk's: 1 but on macOS).
 * `keys` - the turn inputs taken first: `Hooks` (installed while the viewer or TASlation is in front), `TurnKeys`,
   `Turn` (the last two the same on every system), `foreground_root` and `root_of` (the window in front and a window's
   top-level one, which the following of the turns compares).

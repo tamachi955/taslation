@@ -1856,14 +1856,27 @@ def tip_tick(app: Any, over: Any) -> None:
         app._see_tip = (*found, held[2], show_tip(app, *found, avoid=shown_at(other) or pane_place(app, other)))
 
 
+def tk_box(box: Any) -> Any:
+    """A box (left, top, right, bottom) or a point of the layer's screen space (the panes' places, the pointer, the
+    viewer's client origin and what is reckoned from them) in Tk's units, where a Tk window or menu is placed by it
+    (`window.tk_scale`: 1 on Windows and X11; on macOS the layer's pixels made Tk's points). None stays None."""
+    if box is None:
+        return None
+    scale = float(window.tk_scale() or 1.0)
+    if scale == 1.0:
+        return tuple(int(v) for v in box)
+    return tuple(int(round(v / scale)) for v in box)
+
+
 def show_tip(app: Any, words: str, box: tuple[int, int, int, int],
              avoid: tuple[int, int, int, int] | None = None) -> Any:
-    """A tip of *words* beside the pane's row at *box* (the screen's px) (`tip_tick`), clear of the screen box
-    *avoid* (the other pane's place) where the work area lets it; None where it cannot be made."""
+    """A tip of *words* beside the pane's row at *box* (the layer's screen space) (`tip_tick`), clear of the screen box
+    *avoid* (the other pane's place) where the work area lets it; None where it cannot be made. Both are made Tk's
+    units first (`tk_box`)."""
     from .tooltip import ScreenTip
 
     try:
-        return ScreenTip(app, words, box, avoid)
+        return ScreenTip(app, words, tk_box(box), tk_box(avoid))
     except tk.TclError:
         return None
 

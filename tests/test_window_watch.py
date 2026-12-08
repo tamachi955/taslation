@@ -150,16 +150,18 @@ def test_no_watch_without_window_capture(monkeypatch):
     assert w.said == ["Window capture needs Windows; use `taslation translate IMAGE` on this OS."]
 
 
-def test_the_window_s_part_is_windows_and_x11_s():
-    """The viewer is listed and chosen where the system has the window's part (`capture.WINDOW_PART`): on Windows,
-    and on X11 (Linux and the BSDs, stage 2 of the port); elsewhere (macOS) the status line says it needs Windows."""
+def test_the_window_s_part_is_windows_and_x11_s_and_macos_s():
+    """The viewer is listed and chosen where the system has the window's part (`capture.WINDOW_PART`): on Windows, on
+    X11 (Linux and the BSDs, stage 2 of the port) and on macOS (stage 3b, its preflights asked before the window
+    starts: `cli.macos_window_part_missing`); elsewhere the status line says it needs Windows."""
     import sys
 
     from taslation import capture
+    from taslation.capture.macos import ON_MACOS
     from taslation.capture.x11 import ON_X11
 
     assert viewers.WINDOW_PART is capture.WINDOW_PART
-    assert capture.WINDOW_PART == (sys.platform == "win32" or ON_X11)
+    assert capture.WINDOW_PART == (sys.platform == "win32" or ON_X11 or ON_MACOS)
 
 
 def test_a_viewer_closed_and_opened_again_is_chosen_again_only_when_it_was_named(screen, monkeypatch):

@@ -207,7 +207,7 @@ def group_at_pane(app: Any, group: str) -> bool:
     hit = next((hit for name, hit in memo[1].hits if name == row), None) if memo is not None else None
     if box is None or hit is None:
         return False
-    popup(app, box[2], box[1] + hit[1], group)
+    popup(app, *seethrough.tk_box((box[2], box[1] + hit[1])), group)  # (Tk's units: `seethrough.tk_box`)
     return True
 
 
@@ -224,7 +224,7 @@ def menu_by_key(app: Any) -> bool:
     row = groups.row_name(groups.NAMES[0])
     hit = next((hit for name, hit in memo[1].hits if name == row), None) if memo is not None else None
     if box is not None and hit is not None:
-        x, y = box[2], box[1] + hit[1]
+        x, y = seethrough.tk_box((box[2], box[1] + hit[1]))  # (Tk's units, as the pointer's below)
     else:
         try:
             x, y = app.winfo_pointerxy()
@@ -302,12 +302,15 @@ def languages_at_pane(app: Any) -> bool:
     menu = targets_menu(app)
     build_targets(app, menu, columns)
     rows = -(-count // columns)
-    tall = rows * st.scaled(TARGET_ENTRY_PX, dpi) + 2 * st.scaled(MENU_EDGE_PX, dpi)
+    # (the pane's place and the menu's figures in Tk's units, where the menu is placed: `seethrough.tk_box` - the
+    # same on Windows and X11; macOS's layer works in pixels of the viewer's display, Tk in points)
+    tall, edges = seethrough.tk_box((rows * st.scaled(TARGET_ENTRY_PX, dpi) + 2 * st.scaled(MENU_EDGE_PX, dpi),
+                                     2 * st.scaled(MENU_EDGE_PX, dpi)))
     try:  # (Tk's own figure for it, when taller: a larger menu font set on the machine)
-        tall = max(tall, int(menu.winfo_reqheight()) + 2 * st.scaled(MENU_EDGE_PX, dpi))
+        tall = max(tall, int(menu.winfo_reqheight()) + edges)
     except (tk.TclError, AttributeError, TypeError, ValueError):
         pass
-    x, top, bottom = box[2], box[1] + row[1], box[1] + row[3]
+    x, top, bottom = seethrough.tk_box((box[2], box[1] + row[1], box[1] + row[3]))
     _track(app, menu, x, list_top(top, bottom, tall, work_area(app, x, top)), "targets")
     return True
 
@@ -385,7 +388,7 @@ class _Dialog(tk.Toplevel):
         from .layout import keep_clear
 
         side = self.clear_of()
-        return bool(side) and keep_clear(self, seethrough.pane_place(self.app, side))
+        return bool(side) and keep_clear(self, seethrough.tk_box(seethrough.pane_place(self.app, side)))
 
     def show(self, focus: tk.Misc | None = None, at: tuple[int, int] | None = None, keys: bool = False) -> None:
         """Shown, placed over the viewer (*at*: centred on that screen point instead) - clear of a side pane's place

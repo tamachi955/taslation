@@ -81,6 +81,7 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     double_click,
     edit_input,
     own_menu,
+    tk_scale,
     wakes_viewer,
 )
 from ..windows import CaptureError

@@ -9,8 +9,9 @@
 # is tried here as each service comes: the desktop and the viewer's frames (ScreenCaptureKit) read a stand-in viewer,
 # a Tk window in a child Python of the tests' own (tests/test_macos_desktop.py, tests/test_macos_stream.py, the
 # measurement of tests/test_cross_system_export.py), the see-through layer lies over it from another child Python
-# (tests/test_macos_layer.py), and the turn keys are taken from it (tests/test_macos_keys.py); the suite's own process
-# opens no window. TASLATION_TEST_MAC_DESKTOP=1 makes those tests fail rather than skip where the window server cannot
+# (tests/test_macos_layer.py), the turn keys are taken from it (tests/test_macos_keys.py), its window's changes are
+# noted (tests/test_macos_events.py), and TASlation's window runs over it from end to end in a child Python
+# (tests/test_macos_app.py, the canned engine translating); the suite's own process opens no window. TASLATION_TEST_MAC_DESKTOP=1 makes those tests fail rather than skip where the window server cannot
 # be read: here it must be (the runner's Screen Recording permission is granted). TASLATION_TEST_MAC_KEYS=1 lets the
 # tests send input - to their own stand-in viewer alone, on the runner's own desktop session.
 #
@@ -131,9 +132,12 @@ jobs:
         run: $PY setup_models.py --models-dir models --agreed --brief --font --fonts
 
       # The commands of the headless core, once each, as a person would run them: doctor (no translation program is
-      # installed in the checkout: it says so, and its exit code says something is missing), translate and audit with
-      # the echo translator (the pipeline whole, on the processor, nothing written), the stores' listings, and gui,
-      # which says in one line that the window's part is not there (stage 3b).
+      # installed in the checkout: it says so, and its exit code says something is missing; its "Capture:" lines say
+      # whether the window's preflights pass here), translate and audit with the echo translator (the pipeline whole,
+      # on the processor, nothing written) and the stores' listings. gui is not run here: where the preflights pass
+      # (a desktop session, the Screen Recording and the Accessibility permissions: stage 3b) it opens the window,
+      # which tests/test_macos_app.py runs from end to end with the canned engine; what the preflights find is said
+      # instead (`cli.macos_window_part_missing`: the lines gui and read would say, none where the window starts).
       - name: The commands without a window
         env:
           TASLATION_KEYSTORE: memory
@@ -142,12 +146,10 @@ jobs:
           bad=0
           .venv/bin/taslation doctor
           echo "::notice::taslation doctor ended with $? (1 expected: no translation program in the checkout)"
-          .venv/bin/taslation gui 2> gui.txt
+          lacks=$($PY -c "from taslation import cli; print(' '.join(cli.macos_window_part_missing()) or 'nothing')")
           code=$?
-          cat gui.txt
-          if [ "$code" != 1 ] || [ "$(wc -l < gui.txt | tr -d ' ')" != 1 ]; then
-            echo "::error::taslation gui: exit $code"; bad=1
-          fi
+          echo "::notice title=The window's preflights on macOS::what lacks here: $lacks"
+          if [ "$code" != 0 ]; then echo "::error::the window's preflights: exit $code"; bad=1; fi
           for command in "translate tests/fixtures/sample_page.png --translator echo" \
                          "audit tests/fixtures/sample_page.png --translator echo" "glossary list" "cache list"; do
             echo "::group::taslation $command"

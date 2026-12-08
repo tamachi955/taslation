@@ -58,8 +58,15 @@ going on taking every click and key itself.
   set as the pointer moves over the lettering's window - best effort: macOS lets the program in front own the cursor,
   and whether it keeps the one set here over a window of a program not in front is for a real Mac to show.
 * The keys of the actions on the page (Windows' hot keys: Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y) are not
-  held on macOS yet (`_hot_keys_here` False: `key_state` says none is held); the left pane and the menus do the
-  actions.
+  held on macOS (`_hot_keys_here` False: `key_state` says none is held); the left pane and the menus do the actions.
+  Not for want of a way - an event tap of the layer's own that takes such a key out (returns NULL) while the viewer is
+  in front, as RegisterHotKey takes it on Windows, with the Accessibility permission the turn keys' tap has - but for
+  want of the keys: a Mac's keyboard has no Insert key (Help in its place on the extended ones, Fn+Return on others),
+  its Delete is Windows' Backspace and Fn+Delete its forward delete, the F keys are the brightness, the sound and
+  Mission Control's unless Fn is held, and Undo and Redo are Command+Z and Shift+Command+Z there - which a viewer of
+  its own may take for itself -, while a letter's key code is a place on the keyboard that its layout names
+  (UCKeyTranslate), not the letter. Which keys the actions take on a Mac is the owner's to choose; until then none is
+  taken from the viewer.
 * The viewer's window sized by its edge hides the side panes from the press on (Windows' `_sizing_tick`): a press
   within SIZING_IN_PX of its frame's edge, inside or out (`on_frame_edge`; never in full screen), held since.
 
@@ -148,6 +155,12 @@ def space_scale() -> float:
     """The pixels a point of the layer's space holds now (see the module): the backing scale of the viewer's display
     as the window's last look found it, 1.0 before one."""
     return _space[0]
+
+
+def tk_scale() -> float:
+    """How many of the layer's units make one of Tk's (`capture.seethrough.tk_scale`): the layer's space is pixels of
+    the viewer's display, Tk places in points - `space_scale`."""
+    return space_scale()
 
 
 def pixel_box(bounds: quartz.Box, scale: float) -> st.Box:

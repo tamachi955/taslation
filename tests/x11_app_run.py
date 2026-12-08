@@ -1,6 +1,8 @@
-"""(tests/test_x11_app.py's own; not a test file) TASlation's window as ``taslation gui --window QUERY --book BOOK``
-opens it (`ui.app.App`, run as `ui.app.run_app` runs it), in a process of its own on an X server, its translations
-made by the canned engine (tools/canned_engine.py: "Line N." for each line; no model, no translation program).
+"""(tests/test_x11_app.py's and tests/test_macos_app.py's own; not a test file) TASlation's window as ``taslation gui
+--window QUERY --book BOOK`` opens it (`ui.app.App`, run as `ui.app.run_app` runs it), in a process of its own on an X
+server or macOS's window server (nothing here is either's: the `taslation.capture` seam names the system's services),
+its translations made by the canned engine (tools/canned_engine.py: "Line N." for each line; no model, no translation
+program).
 
     python tests/x11_app_run.py QUERY BOOK
 
@@ -109,7 +111,7 @@ def facts(app: Any, said: list[str]) -> dict[str, Any]:
         except CaptureError:
             out["origin"] = None
     following = getattr(app, "_following", None)  # (`ui.live.Following`: made at the first heartbeat)
-    out["follow"] = str(getattr(following, "mode", "") or "")  # "events": the X server's events, "poll"
+    out["follow"] = str(getattr(following, "mode", "") or "")  # "events": the system's window events, "poll"
     out["front"] = str(getattr(following, "owner", "") or "") if following is not None else ""
     turns = getattr(app, "_turn_state", None)  # (`ui.turnfollow.TurnState`: the turns followed by the keys)
     if turns is not None:
