@@ -252,7 +252,9 @@ def exe_name(system: str | None = None) -> str:
 def library_name(part: str, system: str | None = None) -> str:
     """The file name of ggml's library *part* ("cuda", "vulkan") on *system*: ``ggml-cuda.dll`` on Windows,
     ``libggml-cuda.so`` on Linux, ``libggml-cuda.dylib`` on macOS - as llama.cpp's build names them (the Windows ones
-    measured; the others from its build files, not verified against a release of the other systems)."""
+    measured; Linux's are its release builds' (built with each backend a library of its own, beside the program), the
+    Vulkan build's checked by the Linux workflow's install of it - an install refuses a build without it -, the CUDA
+    build's from the release's build files alone; macOS's not verified against a release)."""
     system = system or osys.family()
     if system == osys.WINDOWS:
         return f"ggml-{part}.dll"
@@ -312,7 +314,9 @@ STAMP_FILE = "engine-installed.json"  # in the engine folder: the release and va
 PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of TASlation installs (setup_models.py)
 # the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
 # ``cublas64_13.dll``; CUDA 11's ``cudart64_110.dll`` has three digits and is not taken: `backend_cuda`); on Linux
-# ``libcudart.so.13`` and ``libcublas.so.13`` (CUDA's own names; not verified with a release of llama.cpp's)
+# ``libcudart.so.13`` and ``libcublas.so.13`` - the names the release's CUDA runtime archive for Linux holds, beside
+# ``libcublasLt.so.13``, as plain files to be unpacked beside the program (llama.cpp's release workflow and the asset
+# list of the pinned release, read on 2026-12-08; the archive itself was not downloaded)
 _CUDA_DLL = re.compile(r"(?:cudart|cublas)64_(\d{2})\.dll", re.IGNORECASE) if osys.is_windows() else re.compile(
     r"lib(?:cudart|cublas)\.so\.(\d{2})")
 API_KEY_ENV = "LLAMA_API_KEY"  # the environment's spelling of llama-server's --api-key (its documentation's "env:")

@@ -7,6 +7,8 @@
 *.gif binary
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+# install.sh: bash reads a carriage return as part of the line, so LF in every checkout and ZIP
+*.sh text eol=lf
 # read as bytes by a test and by two languages: the same on every computer
 engine-pin.json text eol=lf
 # the README's recording shows OpenMantra pages, CC BY-NC 4.0: never in a ZIP of the repository

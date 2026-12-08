@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -472,6 +473,65 @@ def test_the_programs_names_per_system():
     assert setup_models.ENGINE_BACKENDS == {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULKAN_DLL}
 
 
+def test_on_linux_nvidia_s_driver_library_is_asked_by_its_name_and_nowhere_but_windows_and_linux(monkeypatch):
+    """`devices._nvml_first` on Linux: ``libnvidia-ml.so.1`` (NVIDIA's driver library, which nvidia-smi uses) loaded
+    by its name, the same functions asked as on Windows - the card's name, memory and the driver's version for the
+    start's one judgement of the card (`ocr.place.card_total`), the translator's place (`translate.models.on_gpu`)
+    and the KV cache (`llama_server.small_gpu`). No driver (the library missing): nothing, as without NVIDIA's card.
+    macOS and the others: never asked. The library is a stand-in."""
+    import ctypes
+
+    from taslation import devices
+
+    loaded: list[str] = []
+
+    class Nvml:
+        def nvmlInit_v2(self):
+            return 0
+
+        def nvmlDeviceGetHandleByIndex_v2(self, index, handle):
+            return 0
+
+        def nvmlDeviceGetName(self, handle, name, size):
+            name.value = b"Stand-in GPU"
+            return 0
+
+        def nvmlDeviceGetMemoryInfo(self, handle, memory):
+            memory._obj.total, memory._obj.used = 8192 * 1024 * 1024, 512 * 1024 * 1024
+            return 0
+
+        def nvmlSystemGetDriverVersion(self, version, size):
+            version.value = b"580.95.05"
+            return 0
+
+        def nvmlShutdown(self):
+            return 0
+
+    def cdll(name, *args, **kwargs):
+        loaded.append(name)
+        return Nvml()
+
+    def version() -> str:  # (`devices.nvml_driver_version`'s question: conftest stands in for the function itself)
+        text = ctypes.create_string_buffer(devices.NVML_VERSION_CHARS)
+        asked = devices._nvml_first(lambda nvml, handle: nvml.nvmlSystemGetDriverVersion(text, 80) == 0)
+        return text.value.decode("ascii") if asked else ""
+
+    monkeypatch.setattr(devices, "sys", SimpleNamespace(platform="linux", modules=sys.modules))
+    monkeypatch.setattr(ctypes, "CDLL", cdll)
+    assert devices.nvml_memory_mib() == 8192 and devices.nvml_usage_mib() == (8192, 512)
+    assert devices.nvml_name() == "Stand-in GPU" and version() == "580.95.05"
+    assert set(loaded) == {devices.NVML_LINUX} == {"libnvidia-ml.so.1"}
+
+    def missing(name, *args, **kwargs):
+        raise OSError(f"{name}: cannot open shared object file")
+
+    monkeypatch.setattr(ctypes, "CDLL", missing)  # (no NVIDIA driver)
+    assert devices.nvml_memory_mib() == 0 and devices.nvml_name() == "" and version() == ""
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: pytest.fail("NVML was asked on macOS"))
+    monkeypatch.setattr(devices, "sys", SimpleNamespace(platform="darwin", modules=sys.modules))
+    assert devices.nvml_usage_mib() is None
+
+
 def test_the_pin_names_each_systems_builds():
     assert setup_models.engine_system("win32", "ARM64") == "windows-x64"  # (Windows: the top level, as always)
     assert setup_models.engine_system("linux", "x86_64") == "linux-x64"
@@ -506,24 +566,41 @@ def test_the_checkouts_pin_reads_as_ever_and_a_pin_may_hold_other_systems(tmp_pa
             setup_models.read_engine_pin(path)
 
 
-def test_the_checkouts_pin_names_the_cpu_builds_of_linux_and_macos_of_its_release():
+def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
     """The release's own archives for the other systems (the sizes and sums are GitHub's list of the release's
-    assets; that they unpack and run is not established until one is downloaded): one archive each, the CPU build,
-    of the same release as Windows' builds, its name the release's."""
+    assets; that they unpack and run is established for a build only once it is downloaded - the Linux workflow does
+    it for linux-x64's CPU and Vulkan builds): the CPU build of each, of the same release as Windows' builds; Linux's
+    Vulkan builds; for linux-x64 the CUDA build with its CUDA runtime, of one CUDA version, the newest the release
+    has - as Windows' cuda variant is -, and no arm64 CUDA build. Their names are the release's."""
     real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    tag = real["tag"]
     names = {"linux-x64": "ubuntu-x64", "linux-arm64": "ubuntu-arm64", "macos-arm64": "macos-arm64",
              "macos-x64": "macos-x64"}
+    builds = {"linux-x64": ["cpu", "cuda", "vulkan"], "linux-arm64": ["cpu", "vulkan"], "macos-arm64": ["cpu"],
+              "macos-x64": ["cpu"]}
     assert sorted(real["systems"]) == sorted(names)
     assert set(names) | {"windows-x64"} == set(setup_models.ENGINE_SYSTEMS)
     for system, name in names.items():
         pinned = setup_models.pin_for_system(real, system)
-        assert list(pinned["variants"]) == ["cpu"] and pinned["tag"] == real["tag"]
-        [item] = pinned["variants"]["cpu"]
-        assert item["file"] == f"llama-{real['tag']}-bin-{name}.tar.gz" and item["bytes"] > 1_000_000
-        assert re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
-        # (not measured unpacked yet: the room is counted as three times the download)
-        unpacked = round(item["bytes"] * setup_models.ENGINE_UNPACKED_FACTOR)
-        assert setup_models.engine_disk_bytes(pinned, "cpu") == unpacked
+        assert sorted(pinned["variants"]) == builds[system] and pinned["tag"] == tag
+        for variant, files in pinned["variants"].items():
+            assert all(item["bytes"] > 1_000_000 and re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) for item in files)
+            if system == "linux-x64" and variant == "cpu":  # (measured on the Linux workflow's runner, pruned)
+                assert setup_models.engine_disk_bytes(pinned, "cpu") == 49_000_000
+            else:  # (not measured unpacked yet: the room is counted as three times the downloads)
+                unpacked = round(sum(item["bytes"] for item in files) * setup_models.ENGINE_UNPACKED_FACTOR)
+                assert setup_models.engine_disk_bytes(pinned, variant) == unpacked
+        [cpu] = pinned["variants"]["cpu"]
+        assert cpu["file"] == f"llama-{tag}-bin-{name}.tar.gz"
+        if "vulkan" in pinned["variants"]:
+            [vulkan] = pinned["variants"]["vulkan"]
+            assert vulkan["file"] == f"llama-{tag}-bin-{name.replace('ubuntu-', 'ubuntu-vulkan-')}.tar.gz"
+    build, runtime = setup_models.pin_for_system(real, "linux-x64")["variants"]["cuda"]
+    windows_cuda = re.search(r"-cuda-(\d+\.\d+)-", real["variants"]["cuda"][0]["file"]).group(1)
+    linux_cuda = re.fullmatch(rf"llama-{tag}-bin-ubuntu-cuda-(\d+\.\d+)-x64\.tar\.gz", build["file"]).group(1)
+    assert linux_cuda == windows_cuda  # (the newest CUDA the release has, on both systems)
+    assert runtime["file"] == "cudart-" + build["file"]  # (the release's name for the build's CUDA runtime)
+    assert runtime["bytes"] > build["bytes"]  # (the runtime is the larger part, as on Windows)
 
 
 def test_a_system_the_pin_has_no_build_for_installs_nothing_and_says_which(tmp_path, monkeypatch, capsys):
@@ -531,9 +608,9 @@ def test_a_system_the_pin_has_no_build_for_installs_nothing_and_says_which(tmp_p
     app.mkdir()
     (app / setup_models.ENGINE_PIN).write_bytes((ROOT / "engine-pin.json").read_bytes())
     monkeypatch.setattr(setup_models.urllib.request, "urlopen", lambda *a, **k: pytest.fail("something was fetched"))
-    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "linux-x64")
-    assert setup_models.install_engine("cuda", app) == 1  # (Linux's GPU builds are not pinned)
-    assert "has no variant 'cuda for linux-x64'" in capsys.readouterr().out
+    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "linux-arm64")
+    assert setup_models.install_engine("cuda", app) == 1  # (arm64's CUDA build is not pinned)
+    assert "has no variant 'cuda for linux-arm64'" in capsys.readouterr().out
     monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "")  # (a system the pin cannot name)
     assert setup_models.install_engine("cpu", app) == 1
     assert f"has no variant 'cpu for {sys.platform}'" in capsys.readouterr().out
@@ -634,15 +711,60 @@ def test_an_archive_in_one_folder_is_unpacked_without_it_and_a_name_that_leaves_
         assert not any(target.iterdir())
 
 
+# The Linux CUDA build's two archives as the release lays them out (llama.cpp's release workflow and the pinned
+# release's asset list, read on 2026-12-08; neither archive downloaded): the build packed from its build/bin folder
+# under ``llama-<tag>/`` - the server, the other programs, each of ggml's backends a library of its own
+# (libggml-cuda.so among them) and the run path $ORIGIN -, and the CUDA runtime under a folder named after its own
+# archive, three plain files (copied without links) to be unpacked beside the binaries. The archives' names are the
+# pin's with a made-up release (the pinned release and its CUDA version are named in engine-pin.json alone).
+CUDA_RUNTIME = ("libcudart.so.13", "libcublas.so.13", "libcublasLt.so.13")
+
+
+def _cuda_pair(folder: Path, tag: str = "b1") -> tuple[Path, Path]:
+    real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    pinned = setup_models.pin_for_system(real, "linux-x64")["variants"]["cuda"][0]["file"]
+    build = folder / pinned.replace(real["tag"], tag)
+    _tar(build, [(f"llama-{tag}/", None, 0o755, ""), (f"llama-{tag}/llama-server", b"\x7fELF server", 0o755, ""),
+                 (f"llama-{tag}/llama-cli", b"\x7fELF cli", 0o755, ""),
+                 (f"llama-{tag}/rpc-server", b"\x7fELF rpc", 0o755, ""),
+                 (f"llama-{tag}/libllama-server-impl.so", b"\x7fELF impl", 0o755, ""),
+                 (f"llama-{tag}/libggml-base.so", b"\x7fELF base", 0o644, ""),
+                 (f"llama-{tag}/libggml-cpu-haswell.so", b"\x7fELF cpu", 0o644, ""),
+                 (f"llama-{tag}/libggml-cuda.so", b"\x7fELF cuda", 0o644, ""),
+                 (f"llama-{tag}/LICENSE", b"lic", 0o644, "")])
+    runtime = folder / ("cudart-" + build.name)
+    top = runtime.name.removesuffix(".tar.gz")
+    _tar(runtime, [(f"{top}/", None, 0o755, "")] + [(f"{top}/{name}", b"\x7fELF " + name.encode(), 0o644, "")
+                                                    for name in CUDA_RUNTIME])
+    return build, runtime
+
+
+def test_the_cuda_build_and_its_runtime_unpack_into_one_flat_folder_though_their_folders_differ(tmp_path):
+    """Each archive's own one folder is left out (`setup_models.one_folder` per archive): the build's ``llama-<tag>/``
+    and the runtime's folder of another name both land at the top of the one folder, the three runtime libraries
+    beside the server and its CUDA backend, where the backend's run path ($ORIGIN) finds them."""
+    build, runtime = _cuda_pair(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    for archive in (build, runtime):
+        setup_models._unpack(archive, out)
+    assert sorted(p.name for p in out.iterdir()) == sorted(
+        ["LICENSE", "libggml-base.so", "libggml-cpu-haswell.so", "libggml-cuda.so", "libllama-server-impl.so",
+         "llama-cli", "llama-server", "rpc-server", *CUDA_RUNTIME])
+    assert all((out / name).read_bytes() == b"\x7fELF " + name.encode() for name in CUDA_RUNTIME)
+    assert not any(p.is_dir() for p in out.iterdir())
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX only: programs known by their format")
 def test_off_windows_only_the_server_of_the_programs_is_kept(tmp_path):
+    libraries = ["libggml-base.so", "libllama.so.0", "libggml-metal.dylib", "libggml-cuda.so", "libggml-vulkan.so",
+                 *CUDA_RUNTIME]  # (the GPU builds' backends and the CUDA runtime: libraries, kept)
     for name, data in (("llama-server", b"\x7fELF s"), ("llama-cli", b"\x7fELF c"), ("rpc-server", b"\x7fELF r"),
-                       ("libggml-base.so", b"\x7fELF l"), ("libllama.so.0", b"\x7fELF l"), ("LICENSE", b"text"),
-                       ("libggml-metal.dylib", b"\xcf\xfa\xed\xfe")):
+                       ("LICENSE", b"text"), *((name, b"\x7fELF l") for name in libraries)):
         (tmp_path / name).write_bytes(data)
+    (tmp_path / "libggml-metal.dylib").write_bytes(b"\xcf\xfa\xed\xfe")
     assert sorted(setup_models.prune_engine(tmp_path)) == ["llama-cli", "rpc-server"]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["LICENSE", "libggml-base.so", "libggml-metal.dylib",
-                                                           "libllama.so.0", "llama-server"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["LICENSE", "llama-server", *libraries])
 
 
 @linux_only
@@ -705,6 +827,212 @@ def test_a_linux_build_is_installed_from_its_systems_entry(tmp_path, monkeypatch
     assert os.readlink(engine / "libllama.so.1") == "libllama.so.1.1.0"
     assert (engine / "libllama.so").read_bytes() == b"\x7fELF lib"
     assert json.loads((engine / "engine-installed.json").read_text("utf-8"))["files"] == [name]
+
+
+@linux_only
+def test_linux_s_cuda_build_with_its_runtime_and_its_vulkan_build_are_installed_and_known(tmp_path, monkeypatch,
+                                                                                          capsys):
+    """The CUDA build's two archives in the release's layouts (`_cuda_pair`) installed as one engine: the runtime's
+    three libraries beside the server and libggml-cuda.so, the programs but the server pruned, the program known as
+    the CUDA build of CUDA 13 (`llama_server.engine_kind`, `backend_cuda`), its environment the engine folder first on
+    LD_LIBRARY_PATH and no backend variable (the backend lies beside the program, where llama.cpp finds it); it serves
+    where the CPU build is wanted, not where the Vulkan build is, which replaces it - libggml-vulkan.so beside the
+    server, the Vulkan build's kind. Nothing is fetched: the release is a stand-in, served by its names."""
+    store = tmp_path / "release"
+    store.mkdir()
+    build, runtime = _cuda_pair(store)
+    vulkan = store / "llama-b1-bin-ubuntu-vulkan-x64.tar.gz"
+    _tar(vulkan, [("llama-b1/", None, 0o755, ""), ("llama-b1/llama-server", b"\x7fELF server", 0o755, ""),
+                  ("llama-b1/llama-cli", b"\x7fELF cli", 0o755, ""),
+                  ("llama-b1/libllama-server-impl.so", b"\x7fELF impl", 0o755, ""),
+                  ("llama-b1/libggml-base.so", b"\x7fELF base", 0o644, ""),
+                  ("llama-b1/libggml-vulkan.so", b"\x7fELF vulkan", 0o644, ""),
+                  ("llama-b1/LICENSE", b"lic", 0o644, "")])
+    files = {p.name: p.read_bytes() for p in (build, runtime, vulkan)}
+    real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    base = "https://example.invalid/releases/download/b1/"
+    variants = {"cpu": [_item("llama-b1-bin-ubuntu-x64.tar.gz", b"never asked")],
+                "cuda": [_item(build.name, files[build.name]), _item(runtime.name, files[runtime.name])],
+                "vulkan": [_item(vulkan.name, files[vulkan.name])]}
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / setup_models.ENGINE_PIN).write_text(json.dumps(
+        {**real, "tag": "b1", "base_url": base, "systems": {"linux-x64": {"variants": variants}}}), "utf-8")
+    asked: list[str] = []
+
+    class Answer(io.BytesIO):
+        status = 200
+
+        def __init__(self, data: bytes):
+            super().__init__(data)
+            self.headers = {"Content-Length": str(len(data))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+
+    def urlopen(request, timeout=None):
+        name = getattr(request, "full_url", request).removeprefix(base)
+        asked.append(name)
+        return Answer(files[name]) if name in files else pytest.fail(f"another address was asked: {name}")
+
+    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: "linux-x64")
+    monkeypatch.setattr(setup_models.urllib.request, "urlopen", urlopen)
+    from taslation import translator_install as ti
+
+    monkeypatch.setattr(ti, "free_gb", lambda path: 999.0)
+    assert setup_models.install_engine("cuda", app) == 0, capsys.readouterr().out
+    assert asked == [build.name, runtime.name]
+    engine = app / llama_server.ENGINE_FOLDER
+    assert sorted(p.name for p in engine.iterdir()) == sorted(
+        ["LICENSE", "engine-installed.json", "libggml-base.so", "libggml-cpu-haswell.so", "libggml-cuda.so",
+         "libllama-server-impl.so", "llama-server", *CUDA_RUNTIME])  # (llama-cli and rpc-server pruned)
+    exe = llama_server.find_engine(app)
+    assert exe == engine / "llama-server" and os.access(exe, os.X_OK)
+    assert llama_server.engine_kind(exe) == llama_server.KIND_CUDA
+    assert llama_server.find_backend(exe) == engine / "libggml-cuda.so"
+    assert llama_server.backend_cuda(llama_server.find_backend(exe)) == "13"
+    stamp = json.loads((engine / "engine-installed.json").read_text("utf-8"))
+    assert (stamp["variant"], stamp["files"]) == ("cuda", [build.name, runtime.name])
+    env = llama_server.child_env(exe, True, {"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/opt/x"}, platform="linux")
+    assert env["LD_LIBRARY_PATH"].split(":")[0] == str(engine) and llama_server.BACKEND_VAR not in env
+    capsys.readouterr()
+    assert setup_models.install_engine("cpu", app) == 0  # (the CUDA build runs on the processor too: kept)
+    assert "already installed; it runs on the processor too" in capsys.readouterr().out and len(asked) == 2
+    assert setup_models.install_engine("vulkan", app) == 0  # (never where the Vulkan build is wanted: replaced)
+    assert asked[2:] == [vulkan.name]
+    assert sorted(p.name for p in engine.iterdir()) == sorted(
+        ["LICENSE", "engine-installed.json", "libggml-base.so", "libggml-vulkan.so", "libllama-server-impl.so",
+         "llama-server"])
+    assert llama_server.engine_kind(llama_server.find_engine(app)) == llama_server.KIND_VULKAN
+    assert not (app / setup_models.ENGINE_DOWNLOADS).exists() and not (app / setup_models.ENGINE_OLD).exists()
+
+
+# ---- the real release, installed by the Linux workflow
+# The engine folder the Linux workflow's headless leg installed with ``setup_models.py --engine <variant>`` from the
+# pin's ``systems`` entry - the real download, checked as the installer checks it (.github/workflows/linux-core.yml:
+# its CPU build as install.sh installs it into a clean copy of the repository, its Vulkan build with --app-dir into an
+# app folder of its own); named nowhere else, so this test runs there alone.
+INSTALLED_ENGINE = "TASLATION_TEST_ENGINE_DIR"
+KINDS = {"cpu": "", "cuda": llama_server.KIND_CUDA, "vulkan": llama_server.KIND_VULKAN}
+
+
+@pytest.mark.skipif(not os.environ.get(INSTALLED_ENGINE),
+                    reason="no translation program installed for this test (the Linux workflow installs the pin's)")
+def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
+    """The pinned release as setup_models.py installed it, in the variant its stamp names: the stamp names the pin's
+    tag and that variant's files, the server is the one program left, the program is of the variant's kind
+    (`llama_server.engine_kind`: libggml-vulkan.so beside the Vulkan build's server), each link of its libraries
+    (libllama.so -> libllama.so.1 -> libllama.so.1.1.0, ...) still leads to a file of the folder, every library the
+    server and its own libraries need is found (``ldd``, in the environment TASlation gives the server:
+    `llama_server.child_env` - the Vulkan build's needs the system's Vulkan loader, libvulkan.so.1), and
+    ``llama-server --version``, started in that environment from its folder, ends with 0. No model: nothing is
+    loaded, nothing served."""
+    folder = Path(os.environ[INSTALLED_ENGINE]).resolve()
+    exe = llama_server.find_engine(folder.parent)
+    assert exe == folder / llama_server.EXE_NAME
+    pin = setup_models.pin_for_system(setup_models.read_engine_pin(ROOT / setup_models.ENGINE_PIN))
+    stamp = setup_models.engine_stamp(folder) or {}
+    variant = stamp.get("variant")
+    assert stamp.get("tag") == pin["tag"] and variant in pin["variants"]
+    assert stamp.get("files") == [item["file"] for item in pin["variants"][variant]]
+    assert llama_server.engine_kind(exe) == KINDS[variant]
+    programs = sorted(p.name for p in folder.rglob("*") if p.is_file() and setup_models._a_program(p))
+    assert programs == [llama_server.EXE_NAME]  # (the release's other tools pruned)
+    links = [p for p in folder.rglob("*") if p.is_symlink()]
+    if sys.platform.startswith("linux"):
+        assert links, "no link among the release's libraries: the unpacking lost them"
+    for link in links:
+        target = link.resolve()
+        assert target.is_file() and target.is_relative_to(folder), f"{link.name} -> {os.readlink(link)}"
+    env = llama_server.child_env(exe, variant != "cpu")
+    if shutil.which("ldd"):
+        for path in [exe, *sorted(folder.glob("lib*.so"))]:
+            seen = subprocess.run(["ldd", str(path)], env=env, capture_output=True, text=True, timeout=60)
+            lacking = [line.strip() for line in seen.stdout.splitlines() if "not found" in line]
+            assert not lacking, f"{path.name}: {lacking}"
+    done = subprocess.run([str(exe), "--version"], env=env, cwd=exe.parent, capture_output=True, text=True,
+                          timeout=120)
+    said = (done.stdout + done.stderr).strip()
+    assert done.returncode == 0, said
+    assert not llama_server.LIBRARY_MISSING.search(said)
+    print(said)
+
+
+# ------------------------------------------------------------------ Linux's installer, install.sh (EXPERIMENTAL)
+# (run whole on a clean copy, without the models, by the Linux workflow's headless leg; here: what it is made of)
+INSTALL_SH = ROOT / "install.sh"
+
+
+def _install_sh_code() -> list[str]:
+    """install.sh's lines without its comments (a ``#`` that begins a line, or follows a blank outside quotes)."""
+    lines = []
+    for line in INSTALL_SH.read_text("utf-8").splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        lines.append(re.sub(r"\s#\s.*$", "", line) if line.count('"') % 2 == 0 else line)
+    return lines
+
+
+def test_install_sh_is_bash_in_lf_says_it_is_experimental_and_never_runs_sudo():
+    """install.sh is a bash script with LF line ends (.gitattributes keeps them so in every checkout and ZIP: bash
+    reads a carriage return as part of the line), says that it is experimental, and runs no sudo itself: every sudo in
+    it is a command printed for the person (in a quoted text or a ${...:+...}), never one at a command's place."""
+    raw = INSTALL_SH.read_bytes()
+    assert raw.startswith(b"#!/usr/bin/env bash\n") and b"\r" not in raw
+    assert "*.sh text eol=lf" in (ROOT / ".gitattributes").read_text("ascii").splitlines()
+    assert "EXPERIMENTAL" in raw.decode("utf-8").split("\nset ", 1)[0]
+    code = _install_sh_code()
+    at_command = re.compile(r"(?:^|[;&|(`]|\bthen|\bdo|\belse)\s*(?:exec\s+|command\s+|env\s+)?sudo\b")
+    assert not [line for line in code if at_command.search(line.strip())]
+    assert any("sudo apt-get install" in line for line in code)  # (printed: the distribution's command)
+    assert not [line for line in code if re.search(r"\b(?:apt-get|dnf|pacman)\s+(?:-\S+\s+)*install\b", line)
+                and "sudo " not in line]
+
+
+def test_install_sh_chooses_the_builds_as_install_ps1_does():
+    """install.sh's choice of the translation program's build is install.ps1's (`Select-EngineVariant`): the CUDA build
+    where nvidia-smi answers (on x86-64: the one system the pin has it for), else the Vulkan build for a GPU of a maker
+    whose PCI vendor is not one of install.ps1's ``$NotVulkanVendors`` (the same list), else the CPU build - each a
+    variant the pin has for the system install.sh picks it on; and PyTorch's CUDA builds are install.ps1's
+    (``$TorchCudaBuilds``: the same index names from the same compute capability)."""
+    text = INSTALL_SH.read_text("utf-8")
+    ps1 = (ROOT / "install.ps1").read_text("utf-8-sig")
+    windows = re.search(r"^\$NotVulkanVendors = @\(([^)]*)\)", ps1, re.M)
+    linux = re.search(r'^NOT_VULKAN_VENDORS=" ([0-9A-F ]+) "$', text, re.M)
+    assert windows and linux
+    assert linux.group(1).split() == re.findall(r"'([0-9A-F]{4})'", windows.group(1))
+    chosen = set(re.findall(r"^\s*ENGINE=(\w+)\s*$", text, re.M))
+    assert chosen == {"cpu", "cuda", "vulkan"} and chosen <= set(setup_models.ENGINE_VARIANTS)
+    systems = setup_models.read_engine_pin(ROOT / setup_models.ENGINE_PIN)["systems"]
+    assert set(systems["linux-x64"]["variants"]) == {"cpu", "cuda", "vulkan"}
+    assert set(systems["linux-arm64"]["variants"]) == {"cpu", "vulkan"}  # (install.sh: CUDA's build on x64 alone)
+    assert re.search(r'if \[ "\$ARCH" = x64 \]; then\s+ENGINE=cuda', text)
+    builds = re.findall(r"Index = '[^']*/(cu\d+)'; FromCompute = \[version\]'([\d.]+)'", ps1)
+    assert [build for build, _ in builds] == ["cu126", "cu130"]
+    assert "build=cu126" in text and 'version_ge "$NV_CC" 5.0' in text and builds[0][1] == "5.0"
+    assert 'version_ge "$NV_CC" 10.0; then build=cu130' in text and builds[1][1] == "10.0"
+    runs = re.findall(r'^\s*setup "[^"]+" (--[^\n]*)$', text, re.M)
+    assert len(runs) == 3  # (the models and fonts, the translation program, the translation model)
+    options = setup_models.main.__code__.co_consts  # (each option it gives setup_models.py is one main() defines)
+    for option in {option for run in runs for option in re.findall(r"--[\w-]+", run)}:
+        assert option in options, option
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+def test_install_sh_parses_and_answers_help_without_looking_at_the_system(tmp_path):
+    """``bash -n`` finds no fault in install.sh, and --help prints its use and ends with 0 before any check of the
+    system (an unknown option: the use on stderr, exit 2) - nothing installed, nothing asked."""
+    assert subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True, text=True, timeout=60).returncode == 0
+    done = subprocess.run(["bash", str(INSTALL_SH), "--help"], capture_output=True, text=True, timeout=60,
+                          cwd=tmp_path, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0 and done.stdout.startswith("Usage: ./install.sh") and "--no-models" in done.stdout
+    assert "This computer" not in done.stdout
+    done = subprocess.run(["bash", str(INSTALL_SH), "--no-such-option"], capture_output=True, text=True, timeout=60,
+                          cwd=tmp_path, stdin=subprocess.DEVNULL)
+    assert done.returncode == 2 and done.stderr.startswith("Usage:")
 
 
 # ------------------------------------------------------------------ the window's part off Windows

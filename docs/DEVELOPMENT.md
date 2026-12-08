@@ -21,6 +21,31 @@ taslation doctor
 `backup` brings `cryptography`, needed only for encrypted cache exports. `--font` fetches Comic Neue Bold and Bold Italic for English
 lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
 
+**On Linux** (EXPERIMENTAL: the port is not released, "Other operating systems: where the port stands" below)
+`./install.sh` does all of this in the repository's folder, in English alone: it checks the system and prints the
+distribution's command for the packages that lack (apt, dnf or pacman - it never runs sudo), chooses PyTorch's build
+and the translation program's as install.ps1 does (`Select-EngineVariant`, `$TorchCudaBuilds`: CUDA's where
+nvidia-smi answers, else Vulkan's for a GPU of another maker found in sysfs, else the CPU builds), lets
+setup_models.py ask for each licence, and ends with `taslation doctor`; `--no-models` leaves the models, fonts and the
+translation model out (the Linux workflow runs it so on a clean copy), `--help` says the rest. By hand:
+
+```bash
+python3 -m venv .venv                   # Python 3.11 or newer, with venv (and tkinter for the window)
+. .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+# or, with an NVIDIA GPU (nvidia-smi answers), on x86-64: whl/cu126 (driver 525.60.13+), whl/cu130 for Blackwell (580+)
+pip install -e .[dev,backup]
+python setup_models.py --font --fonts
+python setup_models.py --engine cpu     # vulkan: another maker's GPU (Mesa's Vulkan driver); cuda: NVIDIA, x86-64
+python setup_models.py --translator-for English
+taslation doctor
+```
+
+What the system must have (Debian's and Ubuntu's names; install.sh names Fedora's and Arch's too): `libgomp1` and
+`libssl3` for the translation program, `libgl1` and `libglib2.0-0` for OpenCV, `libfontconfig1`, the X libraries the
+window loads (`libx11-6`, `libxext6`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libxres1`) and, for the Vulkan
+build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session with a compositing manager.
+
 The scripts under `tools/` are for developing TASlation. They are not part of the application, never ship in a
 release, and are the only code in the repository allowed to write page images to disk or to use the network.
 
@@ -2125,13 +2150,35 @@ started:
    `libgcc_s.so.1`, `libm` and `libc`. Where one is missing the dynamic loader ends the server before it runs, and
    its line in the server's log names the library: the start fails with `CODE_NO_LIBRARY` and the window and the
    commands say which library to install with the system's package manager (`health.engine_library_missing`), in
-   place of "did not start". The Linux workflow's headless leg installs that build at each run through
-   `setup_models.py --engine cpu` (the real download, checked against the pin) into an app folder of its own and
-   starts `llama-server --version` in the environment TASlation gives it, with every library found (`ldd`) and the
-   links kept (`tests/test_engine_install.py`, `TASLATION_TEST_ENGINE_DIR`); it prints what the build takes on disk,
-   for the pin's `disk_bytes` (until then the check of the room counts three times the download). No model is
-   served there; the macOS archives and the arm64 one have not been downloaded. `engine_path` in `taslation.toml`
-   still names a `llama-server` of the person's own. Linux's GPU builds are not pinned.
+   place of "did not start". The Linux workflow's headless leg installs that build at each run through install.sh
+   on a clean copy of the repository (`setup_models.py --engine cpu`: the real download, checked against the pin)
+   and starts `llama-server --version` in the environment TASlation gives it, with every library found (`ldd`) and
+   the links kept (`tests/test_osys.py`, `TASLATION_TEST_ENGINE_DIR`); it prints what the build takes on disk,
+   which is the pin's `disk_bytes` for linux-x64 (48,170,120 bytes on 2026-12-08, pinned rounded up; the other
+   builds are counted as three times their download until measured). No model is served there; the macOS archives
+   and the arm64 ones have not been downloaded. `engine_path` in `taslation.toml` still names a `llama-server` of
+   the person's own.
+   **Linux's GPU builds** are pinned as Windows' are (`cpu`, `cuda`, `vulkan`): the Vulkan builds for x64 and arm64
+   (`ubuntu-vulkan`: the CPU build's layout and flags - every backend a library loaded at run time, `$ORIGIN` the run
+   path - with `libggml-vulkan.so` beside the server), and for x64 alone the build of the CUDA version Windows' has,
+   with its runtime in an archive of its own (`cudart-...`) whose one folder is named after that archive and holds
+   three plain files, `libcudart.so.<major>`, `libcublas.so.<major>` and `libcublasLt.so.<major>`, which land beside
+   the server as llama.cpp's release says ("extract next to the binaries"); `_unpack` leaves out each archive's own
+   one folder, whatever its name. The ROCm, SYCL and OpenVINO builds and arm64's CUDA build are not pinned, nor the
+   older CUDA version's (a current driver is expected, as on Windows: the newest CUDA build only). The kind of a build
+   (`llama_server.engine_kind`) is read from the backend beside the server (`libggml-cuda.so`, `libggml-vulkan.so`),
+   its CUDA major from the runtime's file names; a GPU build is started with its folder first on `LD_LIBRARY_PATH`
+   and no `GGML_BACKEND_PATH` (the backend lies beside the program). The start's one judgement of the card's
+   capacity, the translator's place, the KV cache's type for a small card and the System page read NVIDIA's NVML as
+   on Windows: on Linux `libnvidia-ml.so.1`, which NVIDIA's driver installs into the system's library folders
+   (`devices._nvml_first`; nvidia-smi uses the same library); a Vulkan build counts as on the GPU as on Windows
+   (`translate.models.on_gpu`). The headless leg installs the Vulkan build at each run (about 38 MB) and starts
+   `--version` with the system's Vulkan loader, and prints once what `--list-devices` finds there with Mesa's
+   lavapipe (a Vulkan device on the processor; said, not checked). The CUDA pair (about 680 MB) is never downloaded
+   on a runner (GitHub's bandwidth): its layout - two archives with differently named folders unpacked into one flat
+   folder, the runtime's files and the backends kept by the pruning, the kind, the CUDA major, the environment - is
+   tested with archives made in the real layouts (`tests/test_osys.py`). That it runs on a real NVIDIA GPU under
+   Linux, and the Vulkan build on a real AMD or Intel GPU, has not been tried.
 2. **Linux on X11: the window's part** (started: the seam, the test run with an X server; "The second stage's
    design" below). The capture of the viewer's window, the see-through click-through layer and the page-turn keys
    taken first and passed on, behind the capture package's seam; `keep_awake`; the fonts of the lettering and the
@@ -2155,8 +2202,10 @@ archives for Ubuntu and macOS.
 
 **Testing on Linux.** `.github/workflows/linux-core.yml` runs on a push to a branch named `ci/linux-...` (and by
 hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
-models, then one test against a real Secret Service (a GNOME Keyring of the run's own, under `dbus-run-session`), and
-a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
+models, then - without a display - install.sh run on a clean copy of the commit with `--no-models` (it must end with 0
+and leave the program files and the translation program, whose CPU build is then started) and the Vulkan build
+installed and started (stage 1 above), one test against a real Secret Service (a GNOME Keyring of the run's own,
+under `dbus-run-session`), and a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
 `windows_part("why")` (tests/conftest.py), or from inside a fixture or one case of a parametrised test with
 `needs_windows("why")` - a fixture that stands in for user32's functions (`capture.seethrough._user32`,
 `capture.windows.user32`, which those modules have on Windows alone) skips its tests that way; the reasons the window's
@@ -2214,6 +2263,19 @@ deleted; a file names its key's id. A priority is lowered only where the process
 slowly - on most desktops nothing is lowered; control groups, the one way an unprivileged process could give way and
 take it back, are not used. ICU is loaded by its versioned name from the system's library folders alone, with ICU's
 versioned function names (`ubrk_open_74`), the plain ones as a fallback.
+Where no Secret Service answers (a desktop without a keyring, a server, a runner), the saved files are not written:
+`protect` raises `Unavailable` at once (no wait for a bus), the book's translations stay in memory and are shown as
+ever, and the person is told - the window's status line in words of their own ("saved protected or not at all",
+`Pipeline.save_unprotected`; never "free some disk space"), the close's warning as for any failed save, doctor's
+"Saved files: CANNOT BE PROTECTED here (...)", a command's warning on stderr (`cli._say_unsaved`). Neither a plain
+file nor a key in a file is the fallback: DPAPI's intent on Windows is that what a book's text is in on disk can be
+opened by the person's own login alone, and a key file beside the files it opens (or anywhere the same user reads)
+gives a copy of the folder the text with it - which is what the seal is there to prevent; writing in plain text
+without a word would break the promise silently. These are a reader's translations and notes, not passwords, so
+going without the saves costs the reader a re-translation, never a secret. (Should a keyring-less Linux be wanted
+after all, a key file of mode 0600 outside the state folder, named in doctor's line, would be the owner's choice to
+make; it is not made.) tests/test_keeping_work.py tries it with the real store's code over a session bus that is
+not there.
 
 **The second stage's design.** The window's part reaches the system through one package, `taslation.capture`, and
 nothing outside it imports one of its system modules (tests/test_capture_seam.py). It names four services, each a
@@ -2283,9 +2345,10 @@ the stand-in of user32 in two dialogs' tests (taken only where there is one), we
 
 **The desktop on X11** (`capture.x11.desktop`, the first service there). `taslation.capture` takes its names
 (`PROVIDES`) in place of Windows' on Linux and the BSDs - the window events among them ("The window events on X11"
-below); what X11 has nothing of yet - moving, raising and unminimising a window, keeping the viewer under TASlation's
-window, the last input, the foreground's notes for the log - is still Windows' module's there, which does nothing off
-Windows. A window's number is an X window id, and the windows of the
+below); what X11 has no counterpart for - the viewer kept directly under TASlation's window, the covered viewer's
+probe, the put-back of a window a Windows version up to 1.0.1 enlarged (`restore_window`) - is still Windows'
+module's there, which does nothing off Windows (the module's docstring says why each). A window's number is an X
+window id, and the windows of the
 list are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the one with
 WM_STATE - for a Tk window its wrapper, which `wm frame` names only where no window manager put a frame around it. A
 function given the frame or a widget's window answers for the program's window where Windows answers for the
@@ -2294,9 +2357,9 @@ have to name Tk's windows by their client window on X11: the layer's step. The p
 (Composite, automatic redirection of the window read, the last four kept redirected), under any window; the order of
 the windows is the root's children, where a window with no input region (a compositing manager's overlay, the layer)
 lies over nothing, as Windows' click-through windows. tests/test_x11_desktop.py reads a stand-in viewer, a Tk window
-in a process of its own, on the runner's Xvfb, and tests/test_capture.py's windows tests run there too. A Linux
-installer will need the X libraries the window's part loads (Debian's and Ubuntu's packages libx11-6,
-libxcomposite1, libxdamage1, libxrandr2, libxres1, libxext6): Tk brings libX11 alone.
+in a process of its own, on the runner's Xvfb, and tests/test_capture.py's windows tests run there too. install.sh
+looks for the X libraries the window's part loads and names the packages that bring them (Debian's and Ubuntu's
+libx11-6, libxcomposite1, libxdamage1, libxrandr2, libxres1, libxext6): Tk brings libX11 alone.
 
 **The stream on X11** (`capture.x11.stream`). The viewer's frames come as on Windows, through Windows' module's
 classes and its way of keeping them (`wgc.Frame`, `wgc.Held`, `crop_box`, the session's count, changes, arrivals and
@@ -2397,9 +2460,21 @@ the taskbar's button and peek. The dialogs' text is scaled by the desktop's DPI 
 `Xft.dpi` above; Tk's own measure where none is set), and Tk's own fonts, which are sized in pixels on X11, are given
 their size in points at the first scale (`fonts_in_points`), so that they follow it as Windows' do. The log of the
 foreground has its notes from the X server's events (`ForegroundNotes`, "The window events on X11" below) and the
-window in front at each tick. Not on X11 yet: a dialog that comes by itself shown without the keys (the window manager
-decides), the hidden window in front handing the foreground back (a window manager gives the keys back to the window
-it took them from as a dialog closes).
+window in front at each tick. A dialog that comes by itself while the person reads is shown without the keys as on
+Windows (`ui.layout._before_quiet_show`, before Tk maps it): the window manager is asked not to give it the keys
+(`capture.map_without_focus`: `_NET_WM_USER_TIME` 0, EWMH's "do not focus this window as it is mapped") and to keep
+it over the viewer chosen, a full-screen viewer with the keys too (`capture.dialog_over`: WM_TRANSIENT_FOR the
+viewer's window, which makes it a dialog of the viewer's that window managers stack over it; Tk's ``-topmost``,
+`_NET_WM_STATE_ABOVE`, alone is stacked under a full-screen window that has the keys). A window manager that gives it
+the keys all the same has them given back to the window that had them (`_keys_kept`: looked at 150 and 600 ms after
+the dialog is shown, while the person has not clicked it). As a dialog closes, Windows hands the foreground to its
+owner, TASlation's hidden window, which gives it on to the viewer; that window is never activated on X11 (no window
+manager handles it), and where nothing is in front just after a dialog of its own went, it counts as in front
+(`ui.seethrough._root_in_front`) so that the viewer gets the keys back the same way; a window manager that gave
+them back to the viewer or the window before needs nothing. tests/test_x11_desktop.py checks the properties on every
+system against a fake window manager and, on the X leg's Xvfb with openbox, a dialog shown without the keys over the
+stand-in viewer, in sight over it full screen with the keys, and the keys back with it when a dialog clicked goes;
+whether other window managers honour `_NET_WM_USER_TIME` 0 is not known.
 
 **The turn inputs on X11** (`capture.x11.keys`, the `keys` service there). X11 has no hook that sees every key
 before the programs do, so the turn keys (the arrows, Space, Page Up and Page Down, Home and End, alone or with Shift)
@@ -2452,9 +2527,15 @@ TASlation's that was in front is asked for again then, whether or not the window
 window is in front. Moved (`move_window`, Windows' put-back of a window an old version enlarged, which X11 never had):
 `_NET_MOVERESIZE_WINDOW` by the frame's corner (north-west gravity), the program's window's size without
 `_NET_FRAME_EXTENTS` and with the drawn shadow's `_GTK_FRAME_EXTENTS`. Without EWMH's requests the X server's own are
-made (XRaiseWindow, XRestackWindows, XMoveResizeWindow). Still Windows' alone: the viewer kept directly under
-TASlation's window (`keep_viewer_under`), a dialog kept on top (`stay_on_top`), and the covered viewer's probe
-(`ui.live._learn_covered`: on X11 a covered window keeps its own pixels through Composite). tests/test_x11_desktop.py
+made (XRaiseWindow, XRestackWindows, XMoveResizeWindow). A dialog kept on top (`stay_on_top`, SetWindowPos on
+Windows) is Tk's ``-topmost`` here, and over a full-screen viewer a dialog of the viewer's (`dialog_over`, "Tk's side
+on X11" above). Windows' alone, with no honest counterpart on X11: the viewer kept directly under TASlation's window
+(`keep_viewer_under`, `ui.order`) and the covered viewer's probe (`ui.live._learn_covered`) - on Windows a browser
+covered wholly stops drawing, which they are there for; on X11 the compositing manager keeps a covered window's own
+pixels and the stream reads them (tests/test_x11_desktop.py: the stand-in covered wholly still draws and is read;
+whether a real browser on X11 stops drawing when covered was not tried) -, and the put-back of a window an old
+Windows version enlarged (`restore_window`, `recovery.put_back_enlarged`: no version enlarged a window elsewhere).
+tests/test_x11_desktop.py
 checks the requests on every system against a fake window manager and, on the X leg's Xvfb with openbox, the
 stand-in raised over a window of the test's and put back under it with the foreground left alone, shown again from
 minimised under it with the foreground kept, and moved and resized and back.

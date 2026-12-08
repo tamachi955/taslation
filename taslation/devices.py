@@ -10,7 +10,8 @@ torch's XPU build, and the AMD GPU of AMD's ROCm build, whose torch's CUDA count
 (`cuda_available`). Their stages say "GPU (<its name>, experimental)" (`EXPERIMENTAL_GPU`, by the name torch gives it),
 and the translation's row stays as on a computer without an NVIDIA GPU (`gpu_name`). Nothing is started or loaded to
 find out: torch's CUDA is asked for the GPU's name only once it is in use (asking first would take video memory the
-translator needs), else NVIDIA's driver library (NVML, ``nvml.dll`` in System32, by its full path) is asked for it; the
+translator needs), else NVIDIA's driver library (NVML: ``nvml.dll`` in System32 by its full path, on Linux
+``libnvidia-ml.so.1`` from the system's library folders: `_nvml_first`) is asked for it; the
 translation engine is not asked at all - what it serves, and where, is what it was started with
 (`llama_server.Engine.setup`). Where the stages run:
 
@@ -191,7 +192,7 @@ def gpu_name() -> str:
 
 def nvml_name() -> str:
     """The first GPU's name as NVIDIA's driver library says it (Windows: ``System32\\nvml.dll`` by its full path,
-    nothing else is loaded), "" when there is none."""
+    Linux: ``libnvidia-ml.so.1``, `_nvml_first`; nothing else is loaded), "" when there is none."""
     name = ctypes.create_string_buffer(96)
     found = _nvml_first(lambda nvml, handle: nvml.nvmlDeviceGetName(handle, name, 96) == 0)
     return name.value.decode("utf-8", "replace").strip() if found else ""
@@ -223,7 +224,7 @@ NVML_VERSION_CHARS = 80  # NVML_SYSTEM_DRIVER_VERSION_BUFFER_SIZE: room for the 
 @functools.lru_cache(maxsize=1)
 def nvml_driver_version() -> str:
     """The NVIDIA graphics driver's version as its driver library says it ("621.47": NVML's
-    nvmlSystemGetDriverVersion, as `nvml_name` asks - ``System32\\nvml.dll`` by its full path; no program is started,
+    nvmlSystemGetDriverVersion, as `nvml_name` asks - `_nvml_first`'s library; no program is started,
     no console comes up), read once a session and held (the dialog on a driver the translation program could not use,
     `ui.dialogs.gpu_driver`, and the System page, `engine_facts`); "" where there is no NVIDIA GPU or it does not
     say."""
@@ -232,15 +233,21 @@ def nvml_driver_version() -> str:
     return version.value.decode("ascii", "replace").strip() if found else ""
 
 
+NVML_LINUX = "libnvidia-ml.so.1"  # NVML as NVIDIA's driver for Linux installs it, found as the system finds libraries
+
+
 def _nvml_first(ask: Any) -> bool:
-    """*ask* (nvml, the first GPU's handle) -> whether it answered, run with NVML open; False without NVML or a GPU."""
-    if sys.platform != "win32":
+    """*ask* (nvml, the first GPU's handle) -> whether it answered, run with NVML open; False without NVML or a GPU.
+    Windows: ``System32\\nvml.dll`` by its full path; Linux: `NVML_LINUX` by its name, from the system's library
+    folders (NVIDIA's driver puts it there, nvidia-smi uses it; the same functions); nowhere else."""
+    linux = sys.platform.startswith("linux")
+    if sys.platform != "win32" and not linux:
         return False
     path = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvml.dll"
-    if not path.is_file():
+    if not linux and not path.is_file():
         return False
     try:
-        nvml = ctypes.WinDLL(str(path))
+        nvml = ctypes.CDLL(NVML_LINUX) if linux else ctypes.WinDLL(str(path))  # (no NVIDIA driver: OSError)
         if nvml.nvmlInit_v2() != 0:
             return False
         try:

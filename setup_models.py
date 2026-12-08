@@ -29,9 +29,10 @@ script you run once, by hand. It fetches:
   (`taslation.translate.models`), where TASlation's translation program reads it;
 * with ``--engine cpu|cuda|vulkan``, the translation program: llama.cpp's server from the release ``engine-pin.json``
   names (llama.cpp's own GitHub releases) in that build (CUDA's for an NVIDIA GPU, Vulkan's for another maker's, else
-  the CPU build: install.ps1 chooses), the variant's files checked against their size and SHA-256, unpacked into a
-  folder of its own and put in place as ``<app folder>\\engine`` only when complete, without the programs TASlation
-  never runs (`install_engine`); on Linux and macOS the CPU build the pin names for that system (its ``systems``).
+  the CPU build: install.ps1 chooses, install.sh on Linux), the variant's files checked against their size and
+  SHA-256, unpacked into a folder of its own and put in place as ``<app folder>\\engine`` only when complete, without
+  the programs TASlation never runs (`install_engine`); on Linux and macOS the build the pin names for that system
+  (its ``systems``: the CPU build everywhere, the Vulkan build on Linux, the CUDA build on Linux x64).
 
 The TASlation application itself never imports this file and never touches the
 network; it loads the model from the local directory this script fills.
@@ -743,7 +744,8 @@ ENGINE_OLD = ".engine-old"  # ... the engine it replaces, there until deleted
 # pruning; measured on 2026-12-02: CUDA's 1.2 times after it, the CPU build's 2.5 times before it)
 ENGINE_UNPACKED_FACTOR = 3.0
 # The builds: "cuda" for an NVIDIA GPU, "vulkan" for a GPU of another maker (AMD, Intel, ...), "cpu" without either
-# (install.ps1 chooses). Each GPU build carries the CPU backends too, and TASlation runs it on the processor where its
+# (install.ps1 chooses on Windows, install.sh on Linux, alike). Each GPU build carries the CPU backends too, and
+# TASlation runs it on the processor where its
 # start's judgement says so ("-dev none"): an engine of a GPU build serves where the CPU build is wanted, never where
 # the other GPU build is (`engine_serves`).
 ENGINE_VARIANTS = ("cpu", "cuda", "vulkan")
@@ -752,11 +754,17 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 # The systems a pin file may hold builds for besides Windows' (`engine_system`): the top level's ``variants`` and
 # ``disk_bytes`` are Windows' (x64), as they always were - install.ps1 and update.ps1 read them there -, and another
 # system's are under ``systems`` -> its name -> ``variants`` / ``disk_bytes`` (`pin_for_system`). The pin names the
-# release's CPU builds of Linux (its "ubuntu" archives) and macOS there, with the sizes and sums GitHub lists for them;
-# their archives hold every file in one folder, ``llama-<tag>/``, left out when they are unpacked (`_unpack`). The
-# macOS archive (the release's one build for each of its processors) is under "cpu" too: the choice of a GPU build is
-# install.ps1's, on Windows alone. Linux's GPU builds (Vulkan, CUDA and others) are not pinned: how their archives are
-# laid out was not established.
+# release's builds of Linux (its "ubuntu" archives) and macOS there, with the sizes and sums GitHub lists for them:
+# the CPU build of each; Linux's Vulkan builds (x64 and arm64); for linux-x64 the CUDA build of the newest CUDA the
+# release has and its CUDA runtime, a second archive (``cudart-<the build's archive>``), as for Windows - not arm64's
+# CUDA build, nor the older CUDA, ROCm, SYCL or OpenVINO builds. Each archive holds its files in one folder - the
+# build's ``llama-<tag>/``, the runtime's named after its own archive (three plain libraries, libcudart.so.13 and
+# its kin, to lie beside the program: the builds' run path is their own folder, $ORIGIN) -, left out when it is
+# unpacked (`_unpack`, each archive's own), so that a variant's archives land together in one flat folder, as
+# Windows' ZIPs do. (Their layouts from llama.cpp's release workflow and the asset list, read on 2026-12-08; the CPU
+# and Vulkan builds of linux-x64 are installed and started by the Linux workflow, the CUDA pair is never downloaded
+# there: tests/test_osys.py lays it out with stand-ins.) The macOS archive (the release's one build for each of its
+# processors) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on Windows and Linux.
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 
@@ -885,7 +893,8 @@ def engine_backend(folder: Path, variant: str) -> Path | None:
 def one_folder(names: list[tuple[str, bool]]) -> str:
     """The one folder every entry of an archive lies in, from its entries' names and whether each is a folder
     (*names*): llama.cpp packs its builds for Linux and macOS under one, ``llama-<tag>/`` (its release workflow's
-    ``tar --transform "s,^\\.,llama-<tag>,"``), where its ZIPs for Windows are flat. "" where they do not all lie in
+    ``tar --transform "s,^\\.,llama-<tag>,"``), and the CUDA runtime for Linux under one named after its archive,
+    where its ZIPs for Windows are flat. "" where they do not all lie in
     one folder, a file lies at the top, or a name begins with "/", "." or ".." (the names are then checked as they
     are, `_unpack`)."""
     top = ""

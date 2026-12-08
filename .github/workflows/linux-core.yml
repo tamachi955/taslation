@@ -12,10 +12,11 @@
 # gpu-checks.yml as well: the same push is checked on Windows.)
 #
 # It keeps nothing between runs: the models come from main's cache where one fits (a cache made on Windows does not
-# open here, so they are downloaded), pip's downloads are not kept, and the translation program's Linux build (the
-# pin's, about 24 MB) is downloaded by the headless leg at each run. No secret is used. The saved files are sealed with
-# the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on disk); one
-# step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own.
+# open here, so they are downloaded), pip's downloads are not kept, and the translation program's Linux builds (the
+# pin's CPU and Vulkan builds, about 24 and 38 MB) are downloaded by the headless leg at each run, the CPU build by
+# Linux's installer, install.sh, run there on a clean copy without the models. No secret is used. The saved files are
+# sealed with the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on
+# disk); one step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own.
 name: Linux core
 
 on:
@@ -39,7 +40,7 @@ jobs:
   core:
     name: ${{ matrix.display == 'x11' && 'Linux with an X server' || 'Headless core on Linux' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60  # (the suite's 32 minutes at most, then install.sh's .venv and the two builds)
     strategy:
       fail-fast: false  # (each run's table is wanted whatever the other's)
       matrix:
@@ -178,25 +179,75 @@ jobs:
             tests 2>&1 | tee pytest-linux-${{ matrix.display }}.txt
           exit "${PIPESTATUS[0]}"
 
-      # The translation program for Linux as setup_models.py installs it (`install_engine`): the build engine-pin.json
-      # names under systems for this machine (linux-x64, about 24 MB, downloaded at each run - nothing kept - and
-      # checked against its pinned size and SHA-256 before anything is unpacked), its one folder left out, the
-      # programs TASlation never runs deleted, into an app folder of its own (the suite never finds it); then
-      # started as TASlation starts it, in the environment llama_server.child_env makes: --version, every library
-      # found, the links of its libraries kept (tests/test_engine_install.py, TASLATION_TEST_ENGINE_DIR). No model is
-      # downloaded and nothing is served. What the build takes on disk is printed (the pin's disk_bytes for it).
-      - name: The translation program from the pin
+      # Linux's installer, install.sh (EXPERIMENTAL), as a person runs it from a copy of the repository - the commit's
+      # files alone, as `git archive` gives them, in a folder of their own with no .venv, no models and no engine -
+      # with no console to answer from and --no-models (no model, font or translation model is downloaded: the
+      # licences are not agreed for anyone here): its checks of the system (printed: what it found, the packages it
+      # would name), its .venv with PyTorch's CPU build (pip's downloads of the step above are reused), TASlation,
+      # the translation program, `taslation doctor` (whose exit code says the models are missing: the script still
+      # ends with 0). It must end with 0 and leave .venv/bin/taslation and the translation program.
+      #
+      # That translation program is the one setup_models.py installs (`install_engine`) for this machine (linux-x64)
+      # and no GPU: the pin's CPU build (about 24 MB), downloaded at each run - nothing kept - and checked against its
+      # pinned size and SHA-256 before anything is unpacked, its one folder left out, the programs TASlation never
+      # runs deleted; then started as TASlation starts it, in the environment llama_server.child_env makes:
+      # --version, every library found, the links of its libraries kept (tests/test_osys.py,
+      # TASLATION_TEST_ENGINE_DIR). Nothing is served. What it takes on disk is printed (the pin's disk_bytes).
+      - name: install.sh on a clean copy, and the translation program it installed
         id: engine
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
         run: |
-          app="$RUNNER_TEMP/taslation-app"
+          clean="$RUNNER_TEMP/taslation-clean"
+          mkdir -p "$clean" "$RUNNER_TEMP/clean-state"
+          git archive --format=tar HEAD | tar -x -C "$clean"
+          set +e
+          env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$RUNNER_TEMP/clean-state" \
+            timeout 25m "$clean/install.sh" --no-models < /dev/null 2>&1 | tee install-sh.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          bad=0
+          [ "$code" = 0 ] || { echo "::error::install.sh ended with $code"; bad=1; }
+          [ -x "$clean/.venv/bin/taslation" ] || { echo "::error::install.sh left no .venv/bin/taslation"; bad=1; }
+          grep -q '^== Final check' install-sh.txt || { echo "::error::install.sh ended before its last step"; bad=1; }
+          [ -x "$clean/engine/llama-server" ] || { echo "::error::install.sh left no translation program"; exit 1; }
+          echo "On disk: $(du -sb "$clean/engine" | cut -f1) bytes"
+          ls -l "$clean/engine"
+          TASLATION_TEST_ENGINE_DIR="$clean/engine" $PY -m pytest -q -p no:cacheprovider -rA -s \
+            tests/test_osys.py -k engine_installed_from_the_pin
+          exit $bad
+
+      # The translation program's Vulkan build (about 38 MB), the same way into an app folder of its own (the suite
+      # never finds it), downloaded at each run. It needs the system's Vulkan loader (libvulkan1); with Mesa's drivers
+      # (mesa-vulkan-drivers: lavapipe, a Vulkan device on the processor) the devices it finds are printed once
+      # (--list-devices) - said, not checked: the runner has no GPU. The CUDA build (about 680 MB with its runtime) is
+      # never downloaded here: its layout is tested with stand-ins (tests/test_osys.py), and no runner has an NVIDIA
+      # GPU.
+      - name: The translation program's Vulkan build from the pin
+        id: vulkan
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.display == 'none' }}
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers
+          app="$RUNNER_TEMP/taslation-vulkan"
           mkdir -p "$app"
           cp engine-pin.json "$app/"
-          $PY setup_models.py --engine cpu --app-dir "$app"
+          $PY setup_models.py --engine vulkan --app-dir "$app"
           echo "On disk: $(du -sb "$app/engine" | cut -f1) bytes"
           ls -l "$app/engine"
           TASLATION_TEST_ENGINE_DIR="$app/engine" $PY -m pytest -q -p no:cacheprovider -rA -s \
-            tests/test_engine_install.py -k engine_installed_from_the_pin
+            tests/test_osys.py -k engine_installed_from_the_pin
+          # (once, said and not checked: the devices the Vulkan build finds on a runner without a GPU, in the
+          # environment TASlation gives a launch on the GPU)
+          $PY - "$app/engine/llama-server" << 'EOF' || echo "::warning::llama-server --list-devices did not run"
+          import subprocess, sys
+          from taslation import llama_server
+          exe = sys.argv[1]
+          done = subprocess.run([exe, "--list-devices"], env=llama_server.child_env(exe, True), capture_output=True,
+                                text=True, timeout=120)
+          said = (done.stdout + done.stderr).strip()
+          print(f"llama-server --list-devices ended with {done.returncode}:\n{said}")
+          devices = [line.strip() for line in said.splitlines() if line.strip().startswith("Vulkan")]
+          print(f"::notice::Vulkan devices the build found here: {'; '.join(devices) or 'none'}")
+          EOF
 
       - name: The saved files' key in a real Secret Service (a GNOME Keyring of the run's own)
         id: secret
@@ -213,6 +264,7 @@ jobs:
         env:
           SECRET_OUTCOME: ${{ steps.secret.outcome }}
           ENGINE_OUTCOME: ${{ steps.engine.outcome }}
+          VULKAN_OUTCOME: ${{ steps.vulkan.outcome }}
           TITLE: >-
             ${{ matrix.display == 'x11' && 'Linux with an X server (Xvfb, openbox, picom)' || 'Linux, no display' }}
         run: |
@@ -256,7 +308,10 @@ jobs:
           secret = os.environ.get("SECRET_OUTCOME") or "not run"
           lines.append(f"A real Secret Service (GNOME Keyring): {secret}")
           engine = os.environ.get("ENGINE_OUTCOME") or "not run"
-          lines.append(f"The pinned translation program installed and started (--version): {engine}")
+          lines.append(f"install.sh on a clean copy (no models), and the pinned translation program it installed "
+                       f"started (--version): {engine}")
+          vulkan = os.environ.get("VULKAN_OUTCOME") or "not run"
+          lines.append(f"... its Vulkan build installed and started (--version): {vulkan}")
           text = "\n".join(lines)
           print(text)
           summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -274,5 +329,6 @@ jobs:
             pytest-linux-${{ matrix.display }}.txt
             linux-${{ matrix.display }}.xml
             packages-linux.txt
+            install-sh.txt
           retention-days: 7
           if-no-files-found: ignore
