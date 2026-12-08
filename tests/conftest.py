@@ -737,16 +737,31 @@ def no_real_gpu_measured_for_the_ocr(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_experimental_gpu_unless_asked(monkeypatch):
     """No test uses an experimental GPU of this machine's torch (`torchdev`: the Intel GPU of the XPU build, the AMD
-    GPU of AMD's ROCm build): each starts with no answer kept and the installed torch counted as neither build
-    (`torchdev.xpu_build`, `torchdev.rocm_build`), so that CUDA's and the processor's answers are what they always
-    were; tests/test_torchdev.py stands in for those GPUs itself."""
+    GPU of AMD's ROCm build, Apple silicon's GPU through MPS): each starts with no answer kept, the installed torch
+    counted as neither build (`torchdev.xpu_build`, `torchdev.rocm_build`) and the machine as no Mac with Apple silicon
+    (`torchdev.mps_platform`), so that CUDA's and the processor's answers are what they always were;
+    tests/test_torchdev.py and tests/test_apple_gpu.py stand in for those GPUs themselves."""
     from taslation import torchdev
 
     torchdev.forget()
     monkeypatch.setattr(torchdev, "xpu_build", lambda: False)
     monkeypatch.setattr(torchdev, "rocm_build", lambda: False)
+    monkeypatch.setattr(torchdev, "mps_platform", lambda: False)
     yield
     torchdev.forget()
+
+
+@pytest.fixture(autouse=True)
+def no_real_apple_gpu(monkeypatch):
+    """No test reads this machine's Apple silicon GPU (`applegpu`: Metal's figures and the computer's memory, the
+    judgement's capacity on a Mac): none, as on Windows and Linux - so that the macOS runner judges, names and places as
+    the other systems do; tests/test_apple_gpu.py stands in for one, and on macOS reads the real one."""
+    from taslation import applegpu
+
+    applegpu.forget()
+    monkeypatch.setattr(applegpu, "_read", lambda: None)
+    yield
+    applegpu.forget()
 
 
 @pytest.fixture

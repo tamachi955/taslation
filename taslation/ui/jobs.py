@@ -638,7 +638,10 @@ class JobsMixin:
         (`place.say_judgement`). Nothing is asked or started for it. Whether the start goes on. On an experimental
         GPU, the Intel GPU or the AMD GPU (`torchdev`: its memory in all is the capacity, `place.card_total`), what
         does not fit goes to the processor unasked, as with ``gpu_short`` "processor": the box is never shown for
-        it."""
+        it. On a Mac with Apple silicon the capacity is the part of the computer's memory its GPU is counted at
+        (`applegpu`), judged as an NVIDIA card's, and the box may come as there, its words true there too - on no
+        Apple silicon Mac with the defaults: the smallest, 8 GB, is counted at most at 5,461 MiB against 3,450 for every
+        part and the margin (4,610 with Qwen)."""
         from .. import torchdev
         from ..ocr import place
 
@@ -649,8 +652,8 @@ class JobsMixin:
             if facts is None:  # (no NVIDIA GPU: nothing judged, nothing asked)
                 place.settle(place.Plan(why=place.NO_GPU))
                 return True
-            if torchdev.in_use():  # (an experimental GPU, Intel's or AMD's: never the box)
-                choice = "processor"
+            if torchdev.kind() in (torchdev.XPU, torchdev.ROCM):  # (Intel's or AMD's, asked by `gather`: never the box;
+                choice = "processor"  # Apple silicon's GPU under torch, asked or not by now, is judged as NVIDIA's)
             needs = place.needs(s)
             plan = place.judge(facts, needs, choice)
             place.say_judgement(facts, needs, plan, choice)

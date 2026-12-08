@@ -297,7 +297,7 @@ def forget_engines() -> None:
 
 def engine_kind(settings: Any) -> str:
     """The GPU kind of the translation program *settings* find (`llama_server.engine_kind` of `find_engine`, as
-    `engine_for` finds it): "cuda", "vulkan" or "" - from its files alone."""
+    `engine_for` finds it): "cuda", "vulkan", "metal" or "" - from its files alone."""
     from .. import llama_server
     from ..config import REPO_DIR
 
@@ -308,18 +308,23 @@ def on_gpu(settings: Any) -> bool:
     """Whether the translation engine runs on the GPU for *settings*: ``translator_device`` "gpu" always, "cpu"
     never; else (the default) where this computer has an NVIDIA GPU (`devices.nvml_memory_mib`) - or the program is
     the Vulkan build (`engine_kind`: any graphics card; nothing judged of its memory, the engine's fallback decides
-    whether it works, `llama_server.Engine._serve_any`) - and the judgement at the start did not send the model to the
-    processor (`ocr.place.translator_on_processor`, which a GPU the engine could not use makes true too:
-    `llama_server.gpu_unusable`)."""
+    whether it works, `llama_server.Engine._serve_any`), or the Metal build on a Mac whose Apple silicon GPU was found
+    (`applegpu.facts`; its memory judged at the start as an NVIDIA card's) - and the judgement at the start did not send
+    the model to the processor (`ocr.place.translator_on_processor`, which a GPU the engine could not use makes true
+    too: `llama_server.gpu_unusable`)."""
     from ..ocr import place
 
     device = place.translator_device(settings)
     if device in ("gpu", "cpu"):
         return device == "gpu"
+    from .. import applegpu
     from ..devices import nvml_memory_mib
-    from ..llama_server import KIND_VULKAN
+    from ..llama_server import KIND_METAL, KIND_VULKAN
 
-    gpu = nvml_memory_mib() > 0 or engine_kind(settings) == KIND_VULKAN
+    gpu = nvml_memory_mib() > 0
+    if not gpu:
+        kind = engine_kind(settings)
+        gpu = kind == KIND_VULKAN or (kind == KIND_METAL and applegpu.facts() is not None)
     return gpu and not place.translator_on_processor()
 
 
@@ -327,8 +332,8 @@ def launch_for(settings: Any, model: TranslatorModel, gpu: bool | None = None) -
     """The `llama_server.Launch` of *model* for *settings*: its file under the models folder (`model_path`: there or
     not - a start without it fails with ``model_missing``), its context (the chat model's ``translator_num_ctx``, 0 or
     nothing for its own), on the GPU or the processor (*gpu*, else `on_gpu`), the KV cache as the program's GPU kind
-    has it (`engine_kind`: the Vulkan build's ``q8_0``), the window cache as ``translator_window_cache`` says ("off":
-    none), the chat template for the chat model."""
+    has it (`engine_kind`: the Vulkan and Metal builds' ``q8_0``), the window cache as ``translator_window_cache``
+    says ("off": none), the chat template for the chat model."""
     from .. import llama_server
 
     ctx = model.ctx

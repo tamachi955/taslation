@@ -911,6 +911,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--target", choices=("en", "zh"), default="en",
                     help="the target language and the gold translation scored against (zh: Traditional Chinese)")
     ap.add_argument("--detect-model", choices=("auto", "on", "off"), help="the setting of that name (default: TASlation's)")
+    ap.add_argument("--processor", action="store_true",
+                    help="the OCR readers and the translation model on the processor (ocr_runs_on and "
+                         "translator_device \"cpu\"): the run a GPU's is set against (docs/DEVELOPMENT.md, \"The GPU "
+                         "on a Mac\")")
     ap.add_argument("--no-slant", action="store_true", help="slant_text off: every region upright, as before slants")
     ap.add_argument("--runs", type=int, default=1, help="translate every series N times (default 1); each run is kept")
     ap.add_argument("--seed", type=int,
@@ -959,6 +963,8 @@ def main(argv: list[str] | None = None) -> int:
         s.translator_model = args.model
     if args.detect_model:
         s.detect_model = args.detect_model
+    if args.processor:
+        s.ocr_runs_on, s.translator_device = "cpu", "cpu"
     if args.no_slant:
         s.slant_text = False
     if args.window_cache:
@@ -968,6 +974,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.target == "zh":
         s.target_language = "Chinese (Traditional)"  # the OpenMantra Chinese is traditional
     s.validate()
+    from taslation import torchdev
+
+    torchdev.use(s)  # (as the app's start does, before torch is imported: on a Mac MPS's fallback variable is set)
     sheets = load_glossary(args.glossary, s.target_language)
     names = load_names(args.names)
     try:

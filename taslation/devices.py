@@ -13,7 +13,10 @@ find out: torch's CUDA is asked for the GPU's name only once it is in use (askin
 translator needs), else NVIDIA's driver library (NVML: ``nvml.dll`` in System32 by its full path, on Linux
 ``libnvidia-ml.so.1`` from the system's library folders: `_nvml_first`) is asked for it; the
 translation engine is not asked at all - what it serves, and where, is what it was started with
-(`llama_server.Engine.setup`). Where the stages run:
+(`llama_server.Engine.setup`). On a Mac with Apple silicon (`applegpu`, EXPERIMENTAL): its GPU is named as Metal says it
+(`gpu_name`), the translation program's Metal build may translate there, and torch's MPS may read the OCR there
+(`torchdev.mps`, "GPU (Apple ..., experimental)"); detection and the erase stay on the processor there. Where the
+stages run:
 
 * detection: the classical detectors on the CPU; with the layout model in use (`detect_model`, installed) the model
   runs on the GPU where torch has CUDA and the judgement at the start put it there (`ocr.place.on_gpu`), else on the
@@ -177,9 +180,14 @@ def cuda_available() -> bool:
 def gpu_name() -> str:
     """The first CUDA GPU's name: from torch where CUDA is in use already, else from NVML; "" when not known. With AMD's
     ROCm build (`torchdev.rocm_build`) from NVML alone: torch's CUDA is the AMD GPU there, not the NVIDIA GPU this name
-    is for (the translation program's rows; the stages of the page's models name the AMD GPU by `torchdev.name`)."""
-    from . import torchdev
+    is for (the translation program's rows; the stages of the page's models name the AMD GPU by `torchdev.name`). On a
+    Mac with Apple silicon its GPU's name as Metal says it (`applegpu.name`: the GPU the translation program's Metal
+    build computes on; there is no NVML there)."""
+    from . import applegpu, torchdev
 
+    apple = applegpu.name()
+    if apple:
+        return apple
     torch = sys.modules.get("torch")
     if torch is not None and not torchdev.rocm_build():
         try:
@@ -311,18 +319,22 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     where *ocr* (the window's readers) is (`ocr_device`). Where the page's models run on an experimental GPU, the
     Intel GPU or the AMD GPU (`torchdev.in_use`: *cuda* then says that GPU), the stages of torch's models name it as
     torch does and say "experimental" (`StageDevice.experimental`); the translation's row is as on a computer without
-    an NVIDIA GPU (the translation program's GPU is NVIDIA's alone)."""
-    from . import torchdev
+    an NVIDIA GPU (the translation program's GPU is NVIDIA's alone). On a Mac with Apple silicon (`applegpu`): the
+    reading row says "GPU (Apple ..., experimental)" where torch's MPS takes the readers (`torchdev.mps`), the
+    translation's row the GPU by its name where the Metal build serves the model there; detection and the erase on
+    the processor (`torchdev.MPS_PARTS`)."""
+    from . import applegpu, torchdev
     from .detect import layout
     from .render import artwork
 
     from .ocr import place
 
     cuda = artwork.has_cuda() if cuda is None else cuda
-    if cuda:
+    apple = torchdev.mps()  # (Apple silicon's GPU under torch: the OCR readers alone; False elsewhere, nothing asked)
+    if cuda or apple:
         place.plan_for(settings)  # (the session's plan; a command's, ``taslation doctor``'s, made now as it would be)
-    name = (gpu_name() if cuda else "") if gpu is None else gpu
-    experimental = bool(cuda) and torchdev.in_use()  # (the experimental Intel or AMD GPU: `torchdev`)
+    name = (gpu_name() if cuda or applegpu.facts() is not None else "") if gpu is None else gpu
+    experimental = (bool(cuda) or apple) and torchdev.in_use()  # (the experimental Intel, AMD or Apple GPU)
     pages = torchdev.name() if experimental else name  # (the GPU of torch's models)
     models_dir = settings.models_dir
     detect_model = getattr(settings, "detect_model", "auto")
@@ -545,7 +557,8 @@ DRIVER_ADVICE_ANY = ("Update the graphics driver of your graphics card from the 
                      "again.")
 # under the System page's list where the program is the Vulkan build: the list's first note speaks of CUDA alone
 VULKAN_NOTE = "The translation program uses the GPU through Vulkan, which is not limited to NVIDIA."
-VARIANT_NAMES = {"cuda": "CUDA", "cpu": "CPU", "vulkan": "Vulkan"}  # the installer's variants, as the page names them
+VARIANT_NAMES = {"cuda": "CUDA", "cpu": "CPU", "vulkan": "Vulkan",  # the installer's variants, as the page names them
+                 "metal": "Metal"}  # (the build for Apple silicon, the pin's macos-arm64 "cpu": named by what it is)
 # why the translation runs on the processor this session (`EngineFacts.why`)
 WHY_NO_GPU, WHY_BY_SETTING, WHY_SHORT, WHY_GPU_UNUSABLE = "no_gpu", "set", "short", "unusable"
 
@@ -562,7 +575,8 @@ class EngineFacts:
     (*cuda*: `llama_server.backend_cuda`; "" not known or not a CUDA build), and where it translates this session
     (*state*: "gpu", "processor", "" not started yet; *why*, for the processor: `WHY_NO_GPU`, `WHY_BY_SETTING`,
     `WHY_SHORT`, `WHY_GPU_UNUSABLE` or ""; *reason*: the engine's reason the GPU could not be used,
-    `llama_server.gpu_unusable`)."""
+    `llama_server.gpu_unusable`). *apple*: the GPU is Apple silicon's (`applegpu`: *gpu* its name as Metal says it, no
+    memory of its own and no driver of its own - macOS's - to name)."""
 
     program: str = ""
     installed: str = ""
@@ -577,6 +591,7 @@ class EngineFacts:
     why: str = ""
     reason: str = ""
     kind: str = ""
+    apple: bool = False
 
     @property
     def driver_fault(self) -> bool:
@@ -603,7 +618,7 @@ def engine_facts(settings: Any, translator: Any = None, gpu: str | None = None, 
     the driver's version (NVML, as `gpu_name` and `nvml_memory_mib`; *gpu*, *gpu_mib*, *driver* stand in for them), and
     where *translator* (the window's: `_served_share`) is served now and why there. Files and values already held only:
     nothing is started or run for it."""
-    from . import llama_server
+    from . import applegpu, llama_server
     from .config import REPO_DIR
     from .ocr import place
 
@@ -613,7 +628,8 @@ def engine_facts(settings: Any, translator: Any = None, gpu: str | None = None, 
     backend = llama_server.find_backend(exe) if kind == llama_server.KIND_CUDA else None
     name = gpu_name() if gpu is None else gpu
     mib = nvml_memory_mib() if gpu_mib is None else gpu_mib
-    version = (nvml_driver_version() if name or mib else "") if driver is None else driver
+    apple = bool(name) and applegpu.name() == name  # (Apple silicon's GPU, by the name Metal gave: `gpu_name`)
+    version = (nvml_driver_version() if (name or mib) and not apple else "") if driver is None else driver
     reason = llama_server.gpu_unusable() or ""
     _model, share = _served_share(settings, translator)
     state, why = "", ""
@@ -631,7 +647,7 @@ def engine_facts(settings: Any, translator: Any = None, gpu: str | None = None, 
         elif not (name or mib) and kind != llama_server.KIND_VULKAN:  # (the Vulkan build needs no NVIDIA GPU)
             why = WHY_NO_GPU
     return EngineFacts(str(exe or ""), installed, variant, llama_server.pinned_release(REPO_DIR), name, int(mib or 0),
-                       version, bool(kind), llama_server.backend_cuda(backend), state, why, reason, kind)
+                       version, bool(kind), llama_server.backend_cuda(backend), state, why, reason, kind, apple)
 
 
 def memory_gb(mib: int) -> str:
@@ -647,17 +663,21 @@ def engine_rows(facts: EngineFacts) -> list[tuple[str, str, str]]:
     for the Vulkan build, or not installed), and where it translates this session with why (the processor: no NVIDIA
     GPU, the setting, the GPU's memory, or the graphics card that could not be used with the engine's reason - and,
     where that is the driver's matter, its advice, `driver_advice`). Facts only: the advice comes only with a GPU that
-    could not be used."""
+    could not be used. On a Mac with Apple silicon (*apple*): the graphics card is its GPU by name alone, no driver row,
+    the Metal build's release named "Metal"."""
     label = {key: _(text) for key, text in ENGINE_LABELS.items()}
     rows = [(label["program"], _(PROGRAM_FOUND) if facts.program else _(PROGRAM_MISSING), "")]
     installed = facts.installed or _(UNKNOWN)
     if facts.installed and facts.variant:
-        installed += f" ({VARIANT_NAMES.get(facts.variant, facts.variant)})"
+        variant = "metal" if facts.kind == "metal" else facts.variant  # (the macos-arm64 build: its GPU part says it)
+        installed += f" ({VARIANT_NAMES.get(variant, variant)})"
     other = bool(facts.installed and facts.expected and facts.installed != facts.expected)
     rows.append((label["release"], _(RELEASE_TEXT).format(installed=installed, expected=facts.expected or _(UNKNOWN)),
                  _(RELEASE_OTHER) if other else ""))
-    nvidia = bool(facts.gpu or facts.gpu_mib)
-    if not nvidia:
+    nvidia = bool(facts.gpu or facts.gpu_mib) and not facts.apple
+    if facts.apple:  # (Apple silicon's GPU by its name: its memory is the computer's, its driver macOS's)
+        card = facts.gpu
+    elif not nvidia:
         card = _(NO_NVIDIA)
     elif facts.gpu_mib:
         card = _(CARD_TEXT).format(name=facts.gpu or "NVIDIA", memory=memory_gb(facts.gpu_mib))

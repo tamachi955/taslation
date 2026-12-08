@@ -9,6 +9,15 @@ ROCm build, whose torch has CUDA only as `taslation.torchdev` lets it (its memor
 capacity, `card_total`; what does not fit goes to the processor unasked, the translation model counted there but never
 moved, `needs`; no CUDA graphs, `readers_graphs`; any failure there is the net's, `DeviceModels`).
 
+On a Mac with Apple silicon (EXPERIMENTAL, not verified on a real Mac): the GPU computes in the computer's memory, and
+the one judgement reads as its capacity the smaller of Metal's working set and two thirds of that memory
+(`applegpu.capacity_mib`, `card_total`) - the same rule, one figure read otherwise. On it: the translation model on
+Metal (the Metal build of the translation program, `llama_server.KIND_METAL`), counted, placed and sent to the
+processor when short exactly as on an NVIDIA card, and the OCR readers and CPT on torch's MPS where `torchdev.mps`
+finds it (no CUDA graphs; one read at a time, `torchdev.serial`); LaMa and the layout model stay on the processor there
+by design (`torchdev.MPS_PARTS`), and so are never counted. Every figure below was measured on CUDA: on Metal and MPS
+it stands in for one never measured there.
+
 THE JUDGEMENT (`judge`), once, as the session starts (the window: `taslation.ui.jobs`, after the legal notice while
 the viewer chooser is on the screen, before any model is loaded or the engine started; a command: when
 its readers are placed, `plan_for`): the card's capacity - its total memory, the one figure read of the card
@@ -574,7 +583,7 @@ def _placement(part: str, settings: Any, cuda: bool | None) -> Placement:
         from ..render.artwork import has_cuda
 
         cuda = has_cuda()
-    if not cuda:
+    if not cuda and not torchdev.mps():  # (Apple silicon's GPU takes the readers alone: `torchdev.MPS_PARTS`)
         return Placement("cpu", NO_CUDA)
     if setting == "gpu":
         return Placement("gpu", SET)
@@ -600,11 +609,11 @@ def readers_need(settings: Any) -> int:
 def readers_graphs(settings: Any = None) -> int:
     """Of `readers_need`, the MiB of the readers' CUDA graphs (`taslation.ocr.graphs`, `READERS_GRAPHS_MIB`: nar's
     in charspot's pool take nothing more; 0 where none are captured, ``graphs.ENABLED`` off or an experimental GPU:
-    the Intel GPU has no CUDA graphs, and on the AMD GPU none are captured, `graphs.wanted` -
-    `torchdev.experimental`)."""
+    the Intel GPU and Apple silicon's have no CUDA graphs, and on the AMD GPU none are captured, `graphs.wanted` -
+    `torchdev.experimental`, `torchdev.mps`)."""
     from . import graphs
 
-    return READERS_GRAPHS_MIB if graphs.ENABLED and not torchdev.experimental() else 0
+    return READERS_GRAPHS_MIB if graphs.ENABLED and not torchdev.experimental() and not torchdev.mps() else 0
 
 
 def translator_device(settings: Any) -> str:
@@ -622,7 +631,11 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     (`page_models_on_gpu`). Nothing is asked or started. On an experimental GPU, the Intel GPU or the AMD GPU
     (`torchdev.experimental`), the translation model is counted as fixed: its Vulkan build may compute on the same
     card, but where it runs stays the translation program's own choice, as on a computer without an NVIDIA GPU - the
-    room never moves it there."""
+    room never moves it there. On Apple silicon's GPU (`torchdev.mps`: torch's MPS) the readers and CPT are counted as
+    on CUDA, without graphs, LaMa and the layout model never (they stay on the processor there: `torchdev.MPS_PARTS`),
+    and the translation model, on Metal (`llama_server.KIND_METAL`), is counted and placed as on an NVIDIA card: the
+    GPU computes in the computer's memory, one pool for all of them (`card_total`). The figures were measured on CUDA:
+    on MPS they stand in for what was never measured there."""
     out: list[Need] = []
     device = translator_device(settings)
     if device != "cpu":
@@ -633,7 +646,7 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
         from ..render.artwork import has_cuda
 
         cuda = has_cuda()
-    if not cuda:
+    if not cuda and not torchdev.mps():
         return out
     setting = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
     if setting != "cpu":
@@ -642,6 +655,8 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
         out.append(Need(READERS, readers_need(settings), fixed=setting == "gpu", extra=readers_graphs(settings)))
         if not missing_readers(settings.models_dir):  # (without the other two, charspot reads alone)
             out.append(Need(CPT, CPT_MIB, fixed=setting == "gpu"))
+    if not cuda:  # (Apple silicon's GPU: the readers alone)
+        return out
     lama, layout = page_models_on_gpu(settings)
     if lama:
         out.append(Need(LAMA, LAMA_TALL_MIB if tall_screen() else LAMA_MIB))
@@ -659,7 +674,7 @@ def gather(settings: Any = None) -> GpuFacts | None:
 
 def server_cache(settings: Any) -> tuple[str, bool]:
     """The KV cache type and whether the window cache is full-size of the engine's launch on the GPU for *settings*
-    (`llama_server.default_kv_cache`: q8_0 on a GPU of 6 GB or less, f16 above, q8_0 for the Vulkan build -
+    (`llama_server.default_kv_cache`: q8_0 on a GPU of 6 GB or less, f16 above, q8_0 for the Vulkan and Metal builds -
     `translate.models.engine_kind`; the full window unless ``translator_window_cache`` is "off")."""
     from ..llama_server import default_kv_cache
     from ..translate.models import engine_kind
@@ -693,9 +708,15 @@ def card_total() -> int | None:
     answers. Where the page's models run on an experimental GPU (`torchdev.experimental`: the Intel GPU, asked only
     with torch's XPU build installed, or the AMD GPU, only with AMD's ROCm build - builds no NVIDIA computer gets from
     the installer), that GPU's memory in all as torch says it (`torchdev.total_mib`) instead: it is the card they would
-    share (NVML knows no AMD card)."""
+    share (NVML knows no AMD card). On a Mac with Apple silicon, first of all, the capacity its GPU is counted at
+    (`applegpu.capacity_mib`: the smaller of Metal's working set and two thirds of the computer's memory), whether
+    torch's MPS takes the readers or not - the translation model on Metal is judged on it as on an NVIDIA card."""
+    from .. import applegpu
     from ..devices import nvml_memory_mib
 
+    apple = applegpu.capacity_mib()
+    if apple is not None:
+        return apple
     if torchdev.experimental():
         return torchdev.total_mib() or None
     found = nvml_memory_mib()
@@ -914,7 +935,8 @@ class DeviceModels:
             return True
         why = ""
         try:
-            copy = self._copy_to(device)
+            with torchdev.serial(device):  # (on Apple silicon's GPU one piece of work at a time: `torchdev.serial`)
+                copy = self._copy_to(device)
         except RuntimeError as e:
             why = self._said(device, e)
         except Exception as e:  # noqa: BLE001 - on an experimental GPU any failure (`torchdev`); on NVIDIA's none
@@ -951,7 +973,8 @@ class DeviceModels:
         why = ""
         device = held[0]
         try:
-            return read(*held)
+            with torchdev.serial(device):  # (on Apple silicon's GPU one read at a time: `torchdev.serial`)
+                return read(*held)
         except RuntimeError as e:
             why = self._said(device, e)
         except Exception as e:  # noqa: BLE001 - on an experimental GPU any failure (`torchdev`), but a cancel

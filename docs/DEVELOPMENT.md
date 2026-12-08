@@ -60,7 +60,10 @@ taslation doctor
 ```
 
 Nothing of the system's is to be installed: the saved files' key is kept in the login keychain, and the fonts, ICU
-(for Thai), the Trash and the rest are the system's own frameworks, asked through ctypes (`osys.macos`).
+(for Thai), the Trash and the rest are the system's own frameworks, asked through ctypes (`osys.macos`). Nothing more
+is needed for the GPU on Apple silicon (EXPERIMENTAL, not verified on a real Mac: "The GPU on a Mac" below): PyPI's
+torch for macOS has MPS, `--engine cpu` installs the translation program's Metal build there, Metal and the memory's
+figure are read through ctypes, and `pip install -e .` brings the pyobjc bridges the window's part uses.
 
 The scripts under `tools/` are for developing TASlation. They are not part of the application, never ship in a
 release, and are the only code in the repository allowed to write page images to disk or to use the network.
@@ -1865,7 +1868,8 @@ torch (`tests/test_install_scripts.py`, the tests with "intel" in their names).
 `taslation/torchdev.py` is the one place that says which accelerator the page's torch models use (the OCR readers,
 the layout model, LaMa; the translation program chooses its own, its Vulkan build): CUDA as always, the Intel GPU
 (`torchdev.xpu`: the setting `intel_gpu` not "off", torch's version with "+xpu", `torch.xpu.is_available()`, no CUDA,
-a name and a memory from `get_device_properties(0)`, one sum computed there), the AMD GPU (below) or none. On a CUDA
+a name and a memory from `get_device_properties(0)`, one sum computed there), the AMD GPU (below), Apple silicon's
+GPU for the OCR readers alone ("The GPU on a Mac" below) or none. On a CUDA
 or CPU build it only reads torch's version from its package's files, and torch is not imported for it. The tests
 stand both experimental GPUs down (`tests/conftest.py`, `no_experimental_gpu_unless_asked`); `tests/test_torchdev.py`
 asks for them with stand-ins.
@@ -1974,6 +1978,106 @@ the readers, the layout model (RT-DETR's deformable attention, `grid_sample`) an
 (one that has not raises, and that part goes to the processor); what `total_memory` says on a Ryzen AI processor,
 whose GPU shares the computer's RAM; the times. After a fall back to the CPU build, AMD's runtime packages stay in
 the program folder (as the Intel runtime does). Measure before any figure is written down.
+
+## The GPU on a Mac (experimental)
+
+On a Mac with Apple silicon TASlation may use the GPU: the translation program's Metal build for the translation
+model, torch's MPS for the OCR readers. It is EXPERIMENTAL and NOT VERIFIED: the project has no Mac, and GitHub's
+macOS runner has a virtual GPU ("Apple Paravirtual device") on which the Metal build starts and lists its device but
+torch's MPS is not available. Nothing of the speed or the correctness on Metal or MPS has been seen on a real Mac;
+the models' memory needs below were measured on CUDA and only stand in for figures nobody has. An Intel Mac
+gets none of it (torch has no build for Intel Macs, and the translation program's build for them was never tried on
+a GPU): everything runs on the processor there, as before.
+
+**The one judgement at the start** is the same rule as on an NVIDIA card (`ocr.place`: the capacity alone, judged
+once at the start, nothing moved during the session; what other programs hold is the person's business). The GPU has
+no memory of its own, so its capacity is read otherwise (`taslation/applegpu.py`): the smaller of Metal's working set
+for the default device (``recommendedMaxWorkingSetSize``, the figure llama.cpp's Metal backend gives as MTL0's memory:
+4,778 MiB on the runner, whose memory is 7,168 MiB) and two thirds of ``hw.memsize`` - read once a session in the
+process through ctypes (`osys.macos.metal_gpu`, `memory_bytes`; nothing is computed or compiled for it, while
+``llama-server --list-devices`` took 27 s on the runner). The smallest Apple silicon Mac, 8 GB, counts at most
+5,461 MiB (two thirds; what Metal says there is not known to the project); the defaults need 3,450 (PLaMo, the three
+OCR readers, the context and the margin) and Qwen in PLaMo's place 4,610, so everything goes to the GPU there unless
+Metal says far less, and the start's box (Start on the processor / Quit, no new words) does not come with the
+defaults; where it comes, it says what it says on an NVIDIA card. The readers share that one pool with the
+translation model: one judgement for both.
+
+**The translation model on Metal.** The pin's macos-arm64 archive (setup_models.py's `--engine cpu`) is the Metal
+build (``libggml-metal.dylib`` beside the server: `llama_server.KIND_METAL`, `engine_kind`). Where the judgement puts
+the translation model on the GPU (`translate.models.on_gpu`: the Metal build, `applegpu.facts`, not moved to the
+processor), it is launched as the CUDA and Vulkan builds are: ``-ngl 99`` and no device named - llama.cpp uses its
+one GPU device, MTL0, as it uses the one CUDA device; naming ``-dev MTL0`` would add a launch argument no other
+system has, for the same effect. On the processor: ``-dev none -ngl 0``, as everywhere. Its KV cache is q8_0
+(`default_kv_cache`, as for the Vulkan build: the pool is shared). A server that does not start on the GPU is served
+on the processor for the session, through the same net as on the other systems (`gpu_unusable`); the driver dialog
+never comes for Metal's words (`driver_fault_kind` knows CUDA's and Vulkan's alone).
+
+**The page's models under MPS** (`torchdev.mps`, beside the Intel and AMD GPUs above, with no setting of its own:
+``ocr_runs_on = "cpu"`` is the way off). Asked once a session on macOS with an arm64 processor: torch built with MPS
+and finding it, one sum on the device (`_probe`, as for XPU and ROCm) and, beyond what those two are asked, the
+readers' kinds of work computed on "mps" and on the processor from the same small inputs and compared within 1e-4
+(`_sanity`: matrix products, softmax, layer norm, convolutions dense and depthwise, unfold, bilinear grid sampling,
+attention with a mask, einsum, argmax, bytes made floats). Not built or not available (the runner): the processor,
+one INFO line, no error. A failed sum or check: one WARNING, the processor for the session.
+``PYTORCH_ENABLE_MPS_FALLBACK=1`` is set before torch is imported (`torchdev.prepare_environment`, from
+`torchdev.use` at the start of the window and of every command, and of `tools/openmantra_eval.py`), so an operation
+MPS lacks runs on the processor instead of raising. It is not in the update's guard variables: the updater is
+Windows' alone. Model by model, until a real Mac has shown otherwise:
+
+* the OCR readers (charspot, nar, CPT): on the GPU. Their work is what `_sanity` checks; fp32 as on CUDA (no half
+  floats, no bfloat16); the page's bytes copied over as bytes and made floats there (as on CUDA since 2.5.3); no CUDA
+  graphs (CUDA's alone; `readers_graphs` counts none); one read or copy at a time on the device (`torchdev.serial`,
+  from `ocr.place.DeviceModels`), as torch makes no promise for MPS work from several threads at once and a crash
+  there would end the process. Any exception there takes the readers to the processor for the session through the
+  experimental GPUs' net (`on_experimental`; `the <part> failed on Apple silicon's GPU (experimental)` in the log once).
+* the layout model: on the processor, by design. Its deformable attention samples where the model's own offsets say
+  (``grid_sample`` with zeros outside, beyond what `_sanity` vouches for), and a box gone wrong loses bubbles on every
+  page, a fault no net catches. Its batch norms are folded for the processor as on any computer without a GPU.
+* LaMa: on the processor, by design. Its Fourier convolutions compute in complex numbers (torch.fft on complex64),
+  which MPS took up late and not for every shape; without a GPU it erases after the page is shown, so the page does
+  not wait for it.
+
+Those two never reach MPS because the GPU torch has for them is asked through CUDA and XPU alone (`artwork.has_cuda`,
+the layout model's and the eraser's plans); only the readers' placing asks `mps` (`torchdev.MPS_PARTS`). A page has
+the processor's time budget (`budget.gpu_up` asks CUDA). **Nothing is kept warm** (`gpuwake`: it needs the layout
+model on CUDA; no measurement says Apple silicon's GPU is slow to wake), and **no NVML** is asked (`devices._nvml_first`
+answers none off Windows and Linux): no driver row on the System page, the GPU named as Metal says it, the
+translation program's release named "(Metal)", no CUDA note under the stage list (`system_page.first_notes`).
+`taslation doctor` adds one line: `Apple silicon's GPU (experimental): <name>, <N> MiB counted for it (...)` or
+`Apple silicon's GPU: none here (...)`.
+
+**Tests.** `tests/test_apple_gpu.py` stands in for all of it on every system (the capacity's arithmetic with made-up
+memory, the read once and never off a Mac, the Metal build's launch arguments, `on_gpu`, MPS asked never off a Mac,
+the unavailable path without a warning, the failed sum and check, the readers and CPT placed on "mps", the lock, a
+failure there going to the processor, the variable set before torch's import in a child Python, the judgement on an
+8 GB and a 4 GB Mac, the System page's rows); on the macOS runner it also reads the real Metal device and asks the
+real `torchdev.mps()` (not available there: the processor, no WARNING allowed). `tests/test_osys.py`'s
+`test_the_engine_installed_from_the_pin_lists_metal_s_device_as_taslation_counts_it` (with the pinned engine installed,
+macos-core.yml) runs ``--list-devices`` as TASlation starts the server and checks that MTL0's name and MiB are what
+`osys.macos.metal_gpu` reads. No translation model is downloaded on the runner for it, so nothing is translated on
+Metal there.
+
+**What a person with an Apple silicon Mac should run** to verify (and report, with the Mac's model and memory):
+
+1. `taslation doctor`: the line `Apple silicon's GPU (experimental): Apple M..., <N> MiB counted for it (the smaller
+   of Metal's working set, <W> MiB, and two thirds of the memory, <M> MiB)`; under "Where each stage runs" the reading
+   on "GPU (Apple M..., experimental)", detection and the erase on the CPU, the translation on "GPU (Apple M...)"; the
+   translation program's lines without an error.
+2. `log.txt` (the state folder) after one page: `Apple silicon's GPU (experimental): <name>, <N> MiB counted for it,
+   torch <version> (MPS); the OCR readers may run there` and `the GPU at the judgement: ...` say it is in use;
+   `Apple silicon's GPU (experimental) could not be used (<error>): the processor this session` says it is not, and
+   why (the error is what to report); `the <part> failed on Apple silicon's GPU (experimental) (<error>)` names a
+   reader that went to the processor.
+3. One page: `taslation translate <a page image of your own> --json` twice, once as installed and once with
+   ``ocr_runs_on = "cpu"`` and ``translator_device = "cpu"`` in `taslation.toml`: the Japanese lines must be the same,
+   the translations close (the model samples), the seconds of each run noted.
+4. The sample pages (OpenMantra, `python tools/fetch_openmantra.py` once): `python tools/openmantra_eval.py --seed 1
+   --dump gpu.jsonl --out gpu.json` and the same with `--processor --dump cpu.jsonl --out cpu.json`. Detection is the
+   processor's in both, so its numbers must be equal; the CER and the Japanese lines in the two dumps should be the
+   same (a line read otherwise on MPS is a finding to report, with the lines: the self-check allows 1e-4, which can
+   turn a close choice of a letter); chrF close (Metal and the
+   processor sum the model's numbers in other orders, so a seed draws alike only on one of them; `compare_runs.py`
+   with `--runs 3` for a fair look); the seconds per stage the figures nobody has yet.
 
 ## The GPU computer's checks on GitHub's runners
 
@@ -2231,8 +2335,11 @@ third under way:
    Accelerate for BLAS. Its libraries are named by @rpath with @loader_path as
    the run path (no DYLD_* variable is set: macOS drops them for protected programs, and they would be searched before
    the system's own libraries). `gui` and `read` say in one line that the window's part is not there (the line of the
-   other systems: no new words). PyTorch runs on the processor; MPS (Metal) is not used - on the runner PyTorch 2.15's
-   MPS is built but not available (its virtual GPU lacks what MPS needs). **3b, the window's part** (started: "Stage
+   other systems: no new words). Apple silicon's GPU (EXPERIMENTAL, not verified on a real Mac: "The GPU on a Mac"
+   above): the translation model on the Metal build and the OCR readers on torch's MPS where the start's one judgement
+   and the self-check allow it - on the runner the Metal build lists the virtual GPU, and PyTorch 2.15's MPS is built
+   but not available there (its virtual GPU lacks what MPS needs: the processor, without an error). **3b, the window's
+   part** (started: "Stage
    3b: the desktop and the frames on macOS" below), in five steps, each tried on the runner before the next: the
    desktop (the windows, their places and order, the displays, the front; done) and the viewer's frames by
    ScreenCaptureKit (done), then the see-through layer and the panes (a click-through, non-activating window over the
@@ -2246,8 +2353,8 @@ with X11 (an Xvfb of the job's own) another process's window is found and captur
 layer shows the window through it with per-pixel alpha and lets a click through, and a passive key grab with
 `XAllowEvents(ReplayKeyboard)` sees a key first, holds it and passes the very key on, as the low-level hook does on
 Windows. On macOS, with the runner's permissions granted, the capture, a click-through window and an event tap work;
-there is no MPS for PyTorch there. PyTorch's CPU build installs on both, and llama.cpp's pinned release publishes
-archives for Ubuntu and macOS.
+PyTorch's MPS is not available on its virtual GPU. PyTorch's CPU build installs on both, and llama.cpp's pinned
+release publishes archives for Ubuntu and macOS.
 
 **Testing on Linux.** `.github/workflows/linux-core.yml` runs on a push to a branch named `ci/linux-...` (and by
 hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the

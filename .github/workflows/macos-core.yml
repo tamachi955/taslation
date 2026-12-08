@@ -187,8 +187,10 @@ jobs:
       # pinned size and SHA-256 before anything is unpacked, its one folder left out, the programs TASlation never runs
       # deleted; then started as TASlation starts it, in the environment llama_server.child_env makes (no DYLD_*
       # variable): --version, every library the system's or the folder's by @rpath / @loader_path (otool), the links
-      # kept (tests/test_osys.py, TASLATION_TEST_ENGINE_DIR). Nothing is served. What it takes on disk is printed (the
-      # pin's disk_bytes for macos-arm64), and the devices it finds (--list-devices: Metal's, said, not checked).
+      # kept, and Metal's device as it lists it (--list-devices) the one TASlation reads for the start's judgement
+      # (`osys.macos.metal_gpu`: the same name and MiB) - tests/test_osys.py, TASLATION_TEST_ENGINE_DIR. Nothing is
+      # served (no translation model is downloaded here). What it takes on disk is printed (the pin's disk_bytes for
+      # macos-arm64), and the devices it finds in the environment of a launch on the processor (said, not checked).
       - name: The translation program's macOS build from the pin
         id: engine
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

@@ -709,6 +709,14 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         except Exception as e:  # pragma: no cover
             print(f"  {mod:13s} MISSING ({e})")
             ok = False
+    if osys.family() == osys.MACOS:  # (the one judgement's figure there: `applegpu`; where each stage runs: below)
+        from . import applegpu
+
+        gpu = applegpu.facts()
+        print(f"Apple silicon's GPU (experimental): {gpu.name}, {gpu.capacity_mib} MiB counted for it (the smaller of "
+              f"Metal's working set, {gpu.working_set_mib} MiB, and two thirds of the memory, {gpu.memory_mib} MiB)"
+              if gpu is not None else "Apple silicon's GPU: none here (an Intel Mac, or no Metal GPU that shares the "
+              "computer's memory): nothing is judged or placed on it")
     missing = check_model_dir(settings.ocr_model_dir)
     if missing:
         ok = False

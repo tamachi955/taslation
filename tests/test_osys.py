@@ -1105,6 +1105,15 @@ def test_linux_s_cuda_build_with_its_runtime_and_its_vulkan_build_are_installed_
 # app folder of its own); named nowhere else, so this test runs there alone.
 INSTALLED_ENGINE = "TASLATION_TEST_ENGINE_DIR"
 KINDS = {"cpu": "", "cuda": llama_server.KIND_CUDA, "vulkan": llama_server.KIND_VULKAN}
+# a device the translation program lists (``--list-devices``), as on GitHub's macOS runner:
+# "MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)"
+LISTED_DEVICE = re.compile(r"^\s*(MTL\d+):\s*(.+?)\s*\((\d+) MiB, (\d+) MiB free\)", re.M)
+
+
+def _kind_of(variant: str) -> str:
+    """The GPU kind (`llama_server.engine_kind`) of the program of the pin's *variant* here: on macOS its "cpu" is the
+    one build for Apple silicon, which carries Metal (libggml-metal.dylib beside the server)."""
+    return llama_server.KIND_METAL if sys.platform == "darwin" and variant == "cpu" else KINDS[variant]
 
 
 MACOS_SYSTEM_LIBRARIES = ("/usr/lib/", "/System/Library/")  # (macOS's own, in its shared cache)
@@ -1142,11 +1151,11 @@ def _links_found_on_macos(exe: Path, folder: Path, env: dict[str, str]) -> None:
 def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
     """The pinned release as setup_models.py installed it, in the variant its stamp names: the stamp names the pin's
     tag and that variant's files, the server is the one program left, the program is of the variant's kind
-    (`llama_server.engine_kind`: libggml-vulkan.so beside the Vulkan build's server), each link of its libraries
-    (libllama.so -> libllama.so.1 -> libllama.so.1.1.0, ...) still leads to a file of the folder, every library the
-    server and its own libraries need is found (``ldd``, in the environment TASlation gives the server:
-    `llama_server.child_env` - the Vulkan build's needs the system's Vulkan loader, libvulkan.so.1; on macOS
-    ``otool``'s names and run paths instead: `_links_found_on_macos`), and
+    (`llama_server.engine_kind`: libggml-vulkan.so beside the Vulkan build's server, libggml-metal.dylib beside the
+    macOS build's: `_kind_of`), each link of its libraries (libllama.so -> libllama.so.1 -> libllama.so.1.1.0, ...)
+    still leads to a file of the folder, every library the server and its own libraries need is found (``ldd``, in
+    the environment TASlation gives the server: `llama_server.child_env` - the Vulkan build's needs the system's Vulkan
+    loader, libvulkan.so.1; on macOS ``otool``'s names and run paths instead: `_links_found_on_macos`), and
     ``llama-server --version``, started in that environment from its folder, ends with 0. No model: nothing is
     loaded, nothing served."""
     folder = Path(os.environ[INSTALLED_ENGINE]).resolve()
@@ -1157,7 +1166,7 @@ def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
     variant = stamp.get("variant")
     assert stamp.get("tag") == pin["tag"] and variant in pin["variants"]
     assert stamp.get("files") == [item["file"] for item in pin["variants"][variant]]
-    assert llama_server.engine_kind(exe) == KINDS[variant]
+    assert llama_server.engine_kind(exe) == _kind_of(variant)
     programs = sorted(p.name for p in folder.rglob("*") if p.is_file() and setup_models._a_program(p))
     assert programs == [llama_server.EXE_NAME]  # (the release's other tools pruned)
     links = [p for p in folder.rglob("*") if p.is_symlink()]
@@ -1180,6 +1189,40 @@ def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
     assert done.returncode == 0, said
     assert not llama_server.LIBRARY_MISSING.search(said)
     print(said)
+
+
+METAL_READ = ("import json; from taslation.osys import macos; g = macos.metal_gpu(); "
+              "print(json.dumps(None if g is None else [g.name, g.working_set, g.unified]))")
+
+
+@pytest.mark.skipif(not os.environ.get(INSTALLED_ENGINE) or sys.platform != "darwin",
+                    reason="macOS only, with the pin's translation program installed (the macOS workflow)")
+def test_the_engine_installed_from_the_pin_lists_metal_s_device_as_taslation_counts_it(capsys):
+    """The pin's build for Apple silicon is the Metal build (`llama_server.KIND_METAL`), and the GPU device it lists -
+    ``llama-server --list-devices``, started as TASlation starts it on the GPU (`llama_server.child_env`) from its
+    folder: Metal's backend made, no model - is the one Metal says is the default device (`osys.macos.metal_gpu`, read
+    in a Python of its own), its memory Metal's working set to the MiB, the figure `applegpu` counts for the one
+    judgement. What it lists is said in the run's log. A start without a model is all this run can do: no translation
+    model is downloaded for it (the workflow has none), so nothing is translated on Metal here, and the runner's
+    virtual GPU would be no measure of a real Mac's anyway."""
+    folder = Path(os.environ[INSTALLED_ENGINE]).resolve()
+    exe = llama_server.find_engine(folder.parent)
+    assert exe is not None and llama_server.engine_kind(exe) == llama_server.KIND_METAL
+    assert llama_server.default_kv_cache(True, llama_server.engine_kind(exe)) == "q8_0"
+    done = subprocess.run([str(exe), "--list-devices"], env=llama_server.child_env(exe, True), cwd=exe.parent,
+                          capture_output=True, text=True, timeout=300)
+    said = (done.stdout + done.stderr).strip()
+    listed = LISTED_DEVICE.findall(said)
+    child = subprocess.run([sys.executable, "-c", METAL_READ], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    lines = child.stdout.strip().splitlines()
+    metal = json.loads(lines[-1]) if child.returncode == 0 and lines else None
+    with capsys.disabled():  # (on the run's own output, at a line's start: the runner takes it for a notice)
+        print(f"\n::notice title=Metal's device as the translation program lists it::{listed or 'none'}; Metal's "
+              f"default device read in Python: {metal} (exit codes {done.returncode}, {child.returncode})", flush=True)
+    assert done.returncode == 0 and listed, said[-3000:]
+    assert child.returncode == 0 and metal is not None, child.stderr[-3000:]
+    name, total = listed[0][1], int(listed[0][2])
+    assert name == metal[0] and abs(total - metal[1] // (1024 * 1024)) <= 1, (listed, metal)
 
 
 # ------------------------------------------------------------------ Linux's installer, install.sh (EXPERIMENTAL)

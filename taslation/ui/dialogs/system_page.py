@@ -88,6 +88,21 @@ def column_widths(width: int) -> list[int]:
     return [max(40, int(width * share) - GAP) for share in SHARES]
 
 
+CUDA_NOTE = "Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out."
+
+
+def first_notes(system: str | None = None) -> list[str]:
+    """The first note under the list, in the window's language: that only an NVIDIA GPU with CUDA counts - but on an
+    experimental GPU, Intel's, AMD's or Apple silicon's (`torchdev.in_use`: its rows say "experimental"), and on a Mac
+    (*system*: `osys.family`'s, this one's when None), where there is no NVIDIA GPU and Apple silicon's counts
+    (`applegpu`), where it would not be true: none there."""
+    from ... import osys
+
+    if torchdev.in_use() or osys.family(system) == osys.MACOS:
+        return []
+    return [_(CUDA_NOTE)]
+
+
 def with_later_erase(settings: Any, rows: list[devices.StageDevice]) -> list[devices.StageDevice]:
     """*rows* (`devices.stage_devices`) with LaMa named in the erase's row on the CPU where it fills in after the page
     is shown (`render.artwork.later_here`: art_erase "auto", no GPU, the model installed, the layout model not asked
@@ -273,10 +288,7 @@ class SystemPage(ttk.Frame):
             shown = (_(STAGE_NAMES[r.stage]), r.where(), "\n".join(r.models), note)
             self.shown_rows.append(shown)
             self._row(n, shown)
-        # (on an experimental GPU, Intel's or AMD's, `torchdev`, the first line would be wrong: its rows say
-        # "experimental")
-        notes = [] if torchdev.in_use() else [
-            _("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to find out.")]
+        notes = first_notes()
         if facts is not None and facts.kind == "vulkan":  # (the translation program's Vulkan build: any graphics card)
             notes.append(_(devices.VULKAN_NOTE))
         # (the judgement at the start: short, and what went to the processor; the translator's failure in the group)

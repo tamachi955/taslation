@@ -1,8 +1,8 @@
 """What macOS's own frameworks give the seam (`taslation.osys`, the port's third stage, docs/DEVELOPMENT.md), through
 ctypes alone. No package: pyobjc (MIT-licensed) would bridge all of it, but it is some tens of megabytes of bridges for
-a few C functions of each framework, and the Objective-C calls here are three (the Trash's). Every function answers as
-"none here" off macOS and where its framework does not load (a test that stands in for macOS on another system gets
-that answer); none of them raises for a missing framework but where it says so.
+a few C functions of each framework, and the Objective-C calls here are a handful (the Trash's, Metal's device's).
+Every function answers as "none here" off macOS and where its framework does not load (a test that stands in for macOS
+on another system gets that answer); none of them raises for a missing framework but where it says so.
 
 * CoreFoundation's values (`cf_string`, `text_of`, `cf_data`, `bytes_of`, `dictionary`, `release`): what the other
   frameworks take and give. A value made or copied here is released by the code that made it (CoreFoundation's "Create
@@ -26,6 +26,8 @@ that answer); none of them raises for a missing framework but where it says so.
   (`osys.procs`): macOS has no ``/proc``.
 * Whether this process runs in a desktop session of the window server's (CoreGraphics: `aqua_session`), what
   `osys.display_session` calls "aqua".
+* The computer's memory (``hw.memsize``: `memory_bytes`) and what Metal says of its default GPU (`metal_gpu`: name,
+  recommended working set, unified memory), for the one judgement at the start on Apple silicon (`taslation.applegpu`).
 
 The window's part on macOS (`taslation.capture.macos`, stage 3b) asks its frameworks through the same loading and
 declaring, CoreFoundation's values (`number_of`, `items_of`, `value_in` read the window server's lists) and Objective-C
@@ -41,7 +43,7 @@ import errno
 import os
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import MACOS, family
 
@@ -836,6 +838,68 @@ def aqua_session() -> bool:
     return bool(session)
 
 
+# ------------------------------------------------------------------ the computer's memory and its GPU (Metal)
+class MetalGpu(NamedTuple):
+    """What Metal says of the system's default GPU (`metal_gpu`): its *name* ("Apple M2"), the most memory it
+    recommends a process keep in use on it at once in bytes (*working_set*: ``recommendedMaxWorkingSetSize``, the figure
+    llama.cpp's Metal backend gives as the device's memory, "MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)"
+    on GitHub's macOS runner) and whether it shares the computer's memory (*unified*: ``hasUnifiedMemory``; Apple
+    silicon's GPU does, and an Intel Mac's built-in one)."""
+
+    name: str
+    working_set: int
+    unified: bool
+
+
+def _declare_sysctl(lib: Any) -> None:
+    _sig(lib.sysctlbyname, ctypes.c_int, ctypes.c_char_p, _vp, ctypes.POINTER(ctypes.c_size_t), _vp, ctypes.c_size_t)
+
+
+def memory_bytes() -> int | None:
+    """The computer's memory in bytes (``hw.memsize``, what ``sysctl hw.memsize`` prints), None where it cannot be
+    read (off macOS)."""
+    lib = _declare("sysctl", LIBSYSTEM, _declare_sysctl)
+    if lib is None:
+        return None
+    value, size = ctypes.c_uint64(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_uint64))
+    if lib.sysctlbyname(b"hw.memsize", ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
+        return None
+    return int(value.value) or None
+
+
+def _declare_metal(lib: Any) -> None:
+    _sig(lib.MTLCreateSystemDefaultDevice, _vp)
+
+
+def metal_gpu() -> MetalGpu | None:
+    """The system's default Metal GPU (`MetalGpu`), asked of Metal in this process: ``MTLCreateSystemDefaultDevice``
+    (CoreGraphics loaded first - Apple's documentation: a program that draws nothing gets the default device only with
+    it), its name, working set and unified memory read and the device let go again. Nothing is computed, compiled or
+    allocated on it. None off macOS, where Metal does not load, and where there is no GPU (a virtual machine without
+    one)."""
+    if framework("CoreGraphics") is None:
+        return None
+    lib = _declare("metal", f"{FRAMEWORKS}/Metal.framework/Metal", _declare_metal)
+    runtime = _objc()
+    if lib is None or runtime is None:
+        return None
+    pool = runtime.objc_autoreleasePoolPush()
+    try:
+        device = lib.MTLCreateSystemDefaultDevice()  # (a device of the caller's: released below - the Create rule)
+        if not device:
+            return None
+        try:
+            name = _utf8(_send(_vp)(device, _sel("name")))
+            working = int(_send(ctypes.c_uint64)(device, _sel("recommendedMaxWorkingSetSize")))
+            has = _send(ctypes.c_bool, _vp)(device, _sel("respondsToSelector:"), _sel("hasUnifiedMemory"))
+            unified = bool(_send(ctypes.c_bool)(device, _sel("hasUnifiedMemory"))) if has else False
+        finally:
+            _send(None)(device, _sel("release"))
+    finally:
+        runtime.objc_autoreleasePoolPop(pool)
+    return MetalGpu(name.strip(), working, unified)
+
+
 # ------------------------------------------------------------------ for the window's part (`taslation.capture.macos`)
 # The loading and declaring, CoreFoundation's values and the Objective-C runtime of this module, under the names the
 # window's part on macOS calls them by: its CoreGraphics, Accessibility and AppKit questions (`capture.macos.quartz`)
@@ -850,9 +914,10 @@ selector = _sel  # selector("screens")
 sig = _sig  # sig(function, restype, *argtypes): a function's types declared
 
 
-__all__ = ["BsdInfo", "KeychainError", "QOS_BACKGROUND", "QOS_DEFAULT", "QOS_UNSPECIFIED", "QOS_USER_INITIATED",
-           "QOS_USER_INTERACTIVE", "QOS_UTILITY", "aqua_session", "bsd_info", "bytes_of", "can_trash", "can_trash_here",
-           "cf", "cf_data", "cf_string", "constant", "declare", "dictionary", "font_for", "forget", "framework",
-           "items_of", "keep_awake", "keychain_accounts", "keychain_add", "keychain_secret", "kind_is", "let_sleep",
-           "line_breaks", "line_breaks_available", "number_of", "objc_class", "objc_runtime", "pids", "program_of",
-           "qos", "release", "selector", "send", "set_qos", "sig", "text_of", "trash", "value_in"]
+__all__ = ["BsdInfo", "KeychainError", "MetalGpu", "QOS_BACKGROUND", "QOS_DEFAULT", "QOS_UNSPECIFIED",
+           "QOS_USER_INITIATED", "QOS_USER_INTERACTIVE", "QOS_UTILITY", "aqua_session", "bsd_info", "bytes_of",
+           "can_trash", "can_trash_here", "cf", "cf_data", "cf_string", "constant", "declare", "dictionary", "font_for",
+           "forget", "framework", "items_of", "keep_awake", "keychain_accounts", "keychain_add", "keychain_secret",
+           "kind_is", "let_sleep", "line_breaks", "line_breaks_available", "memory_bytes", "metal_gpu", "number_of",
+           "objc_class", "objc_runtime", "pids", "program_of", "qos", "release", "selector", "send", "set_qos", "sig",
+           "text_of", "trash", "value_in"]

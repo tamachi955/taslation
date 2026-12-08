@@ -21,6 +21,19 @@ build on the GPU without an NVIDIA card too, nothing judged of the card's memory
 module's fallback alone, as for CUDA: a server that ends during its start, or whose log says it found no device, is
 served on the processor. The log's words of the Vulkan build are in one table, `VULKAN_LOG`, not verified.
 
+The Metal build (`engine_kind` "metal": ``libggml-metal.dylib`` beside the program): the pinned release's one build for
+macOS on Apple silicon (the pin's macos-arm64 "cpu" variant: it is the processor's build and Metal's in one). On the GPU
+its launch is the CUDA build's and the Vulkan build's - every layer offloaded (``-ngl 99``) and no device named:
+llama.cpp offloads to its one GPU device, which it lists as ``MTL0`` (on GitHub's macOS runner, 2026-12-08: "MTL0:
+Apple Paravirtual device (4778 MiB, 4778 MiB free)", beside "BLAS: Accelerate", the processor's matrix library); on the
+processor ``-ngl 0`` and ``-dev none``, as for the others. Its KV cache is ``q8_0`` on the GPU, as the Vulkan build's
+(`default_kv_cache`), and nothing is set in its environment (`child_env`: macOS's loader variables are left alone).
+Whether a launch asks for the GPU is `taslation.translate.models.on_gpu`'s (Apple silicon's GPU found,
+`taslation.applegpu`, and the judgement at the start, which counts the model in the computer's memory); a GPU that
+does not work is this module's fallback, as for the others (a server that ends during its start, or "no usable GPU
+found"); no words of the Metal backend's own are looked for in its log (none was seen fail). NOT VERIFIED on a real
+Mac: neither its speed nor its answers (docs/DEVELOPMENT.md, "The GPU on a Mac").
+
 What a process is given (`Launch`, frozen: everything fixed for the life of a process): the model file, the logical
 model id (``--alias``: the name the server's answers carry, e.g. ``taslation-plamo3-translate-2b``), the context in
 tokens, the GPU (all layers, ``-ngl 99``) or the processor (none, ``-ngl 0``, and ``-dev none``: no device at all, so
@@ -263,8 +276,12 @@ def library_name(part: str, system: str | None = None) -> str:
 
 BACKEND_DLL = library_name("cuda")  # ggml-cuda.dll on Windows
 VULKAN_DLL = library_name("vulkan")  # the Vulkan build's GPU part, beside the program (`engine_kind`)
-KIND_CUDA, KIND_VULKAN = "cuda", "vulkan"  # the GPU kinds of a program (`engine_kind`; "" none)
+# the Metal build's GPU part, beside the program on macOS: libggml-metal.dylib, a link to libggml-metal.1.dylib, as the
+# pinned build for Apple silicon unpacks (seen on the macOS workflow's runner, 2026-12-08)
+METAL_LIB = library_name("metal")
+KIND_CUDA, KIND_VULKAN, KIND_METAL = "cuda", "vulkan", "metal"  # the GPU kinds of a program (`engine_kind`; "" none)
 KV_CACHE_VULKAN = "q8_0"  # a launch of the Vulkan build on the GPU, whatever the card (`default_kv_cache`)
+KV_CACHE_METAL = "q8_0"  # ... and of the Metal build on Apple silicon's GPU, which computes in the computer's memory
 EXE_NAME = exe_name()  # llama-server.exe on Windows
 ENGINE_FOLDER = "engine"  # under the app's folder
 SEARCH_DEPTH = 3  # how deep `find_engine` and `find_backend` look in their folder
@@ -399,14 +416,18 @@ def find_backend(exe: Path | str) -> Path | None:
 def engine_kind(exe: Path | str | None) -> str:
     """The GPU kind of the program *exe*, from its files alone: `KIND_CUDA` with a CUDA backend (`find_backend`),
     `KIND_VULKAN` with ``ggml-vulkan.dll`` beside the program (`VULKAN_DLL`: the official Vulkan build unpacks flat,
-    and llama.cpp finds a backend there itself - nothing is set for it, `child_env`), "" for a build without either
-    (the processor's) or no program. Nothing is loaded or run for it."""
+    and llama.cpp finds a backend there itself - nothing is set for it, `child_env`), `KIND_METAL` with
+    ``libggml-metal.dylib`` beside it (`METAL_LIB`: the build for Apple silicon, which the pin calls its "cpu" variant -
+    it is that release's one macOS build for arm64, and it carries Metal), "" for a build without any of them (the
+    processor's) or no program. Nothing is loaded or run for it."""
     if exe is None:
         return ""
     exe = Path(exe)
     if find_backend(exe) is not None:
         return KIND_CUDA
-    return KIND_VULKAN if (exe.parent / VULKAN_DLL).is_file() else ""
+    if (exe.parent / VULKAN_DLL).is_file():
+        return KIND_VULKAN
+    return KIND_METAL if (exe.parent / METAL_LIB).is_file() else ""
 
 
 def backend_cuda(backend: Path | str | None) -> str:
@@ -498,9 +519,13 @@ def default_kv_cache(gpu: bool, kind: str = "") -> str:
     context fits so, about 4 times the speed), else ``f16`` (llama-server's own; on the processor the RAM is not
     short). A launch of the Vulkan build on the GPU (*kind* `KIND_VULKAN`) gets ``q8_0`` whatever the card
     (`KV_CACHE_VULKAN`: the card's memory is not read for it - NVML is NVIDIA's -, and the smaller cache leaves room on
-    a card that shares the computer's memory too)."""
+    a card that shares the computer's memory too); so does one of the Metal build on Apple silicon's GPU (*kind*
+    `KIND_METAL`, `KV_CACHE_METAL`), which always computes in the computer's memory - the figure the judgement counts
+    the model at there (`ocr.place.KNOWN_TRANSLATORS`, measured with ``q8_0`` on the 6 GB card)."""
     if gpu and kind == KIND_VULKAN:
         return KV_CACHE_VULKAN
+    if gpu and kind == KIND_METAL:
+        return KV_CACHE_METAL
     return KV_CACHE_SMALL_GPU if gpu and small_gpu() else KV_CACHE_DEFAULT
 
 

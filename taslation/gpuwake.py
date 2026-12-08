@@ -50,9 +50,12 @@ asks one as a key does (most clicks there turn the page; one that does not costs
 card kept warm at the input nothing more is done (the wake "refused" as ``warm``).
 
 NOT: with the setting "off"; for a layout model that is not there, failed, not loaded (it is never loaded for this) or
-not on the GPU; after a pass failed (none again this session, said once in the log). The OCR readers and the
-translation program are not run for it: the readers' CUDA graphs replay under one lock shared with every read
-(`ocr.graphs`: a read of this module's in flight would hold up the page's first crops by a whole batch); the
+not on the GPU; after a pass failed (none again this session, said once in the log). So never on a Mac: the layout
+model stays on the processor there by design (`torchdev.MPS_PARTS`), and the readers on Apple silicon's GPU make
+`torchdev.in_use` true besides; nothing showed a slow first pass on Apple silicon's GPU to keep it from - the cost
+above was measured on an NVIDIA card under Windows -, so nothing there is woken either (not measured). The OCR
+readers and the translation program are not run for it: the readers' CUDA graphs replay under one lock shared with
+every read (`ocr.graphs`: a read of this module's in flight would hold up the page's first crops by a whole batch); the
 translation program has one slot, which a request of this module's would take from the page's first request, and its
 own light requests did not keep it ready (above) - the layout model's passes in this process did, for both.
 
@@ -643,8 +646,9 @@ def _planned_on_gpu() -> bool:
 
 
 def _experimental() -> bool:
-    """Whether the page's models are on an experimental GPU this session (`torchdev.in_use`, without asking): its
-    "cuda" (the AMD GPU's ROCm build) gets no pass, as the keep-warm was measured on NVIDIA's CUDA alone."""
+    """Whether the page's models are on an experimental GPU this session (`torchdev.in_use`, without asking: Apple
+    silicon's among them): its "cuda" (the AMD GPU's ROCm build) gets no pass, as the keep-warm was measured on NVIDIA's
+    CUDA alone."""
     try:
         from . import torchdev
 

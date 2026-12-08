@@ -55,25 +55,73 @@ AMD's build; not counted in the readers' need there: `ocr.place.readers_graphs`)
 woken at a turn (`gpuwake`: only with the layout model on NVIDIA's CUDA) and the GPU's shorter page budget
 (`budget.gpu_up`: a page has the processor's). The models compute in fp32 there as on CUDA (none uses autocast or half
 floats); torch's cached memory on the card is given back as on CUDA (`empty_cache`, `give_back_idle` on the Intel GPU;
-torch's CUDA calls themselves on the AMD GPU). Nothing here sends anything anywhere."""
+torch's CUDA calls themselves on the AMD GPU). Nothing here sends anything anywhere.
+
+APPLE SILICON'S GPU (`mps`: torch's MPS, EXPERIMENTAL as the two above and NOT VERIFIED on a real Mac -
+docs/DEVELOPMENT.md, "The GPU on a Mac"), asked once a session and kept, by the same steps: macOS on an arm64 processor
+(`mps_platform`: elsewhere nothing is asked or imported for it); torch built with MPS and finding it
+(``torch.backends.mps.is_built()``, ``is_available()`` - GitHub's macOS runner has a virtual GPU on which it is not
+available: the processor, said at INFO, no error); the start's sum computed on "mps" (`_probe`); and, beyond what the
+other two are asked, the readers' kinds of work computed there and on the processor from the same small inputs and
+compared (`_sanity`: matrix products, softmax, layer norm, convolutions, unfold, bilinear grid sampling, attention with
+a mask, einsum, argmax, bytes turned into floats), so that an operation that computes otherwise on this GPU keeps the
+readers off it before they read a line. No setting of its own: ``ocr_runs_on`` "cpu" keeps them on the processor.
+`PYTORCH_ENABLE_MPS_FALLBACK` is set before torch is imported (`TORCH_ENV`, `prepare_environment`, from `use` at the
+start of the window and of every command - `import taslation.cli` imports no torch): an operation MPS lacks runs on the
+processor instead of failing. Its name is Metal's (`applegpu.name`) and its memory the capacity the start's judgement
+counts there (`applegpu.capacity_mib`: the GPU computes in the computer's memory, which the translation model on Metal
+shares - one judgement for both, `ocr.place.card_total`).
+
+What runs there, model by model (`MPS_PARTS`), until a real Mac has shown otherwise:
+
+* the OCR readers - charspot, nar and CPT - on the GPU: their work is what `_sanity` checks, in fp32 as on CUDA (nothing
+  in half floats or bfloat16), the page's bytes copied over as bytes and made floats there (as on CUDA since 2.5.3:
+  exact on any device), charspot's depthwise convolutions by unfold as on CUDA, no CUDA graphs (CUDA's alone). One read
+  at a time on it (`serial`, from `ocr.place.DeviceModels`): torch makes no promise for MPS work from several threads
+  at once, and a failure there would end the process, which no net catches. Any failure that raises takes them to the
+  processor for the session through the same net as on the other experimental GPUs (`on_experimental`, `failed`).
+* the layout model on the processor, by design: its deformable attention samples the image where the model's own
+  offsets say (``grid_sample`` with zeros outside), not what `_sanity` vouches for, and a box gone wrong there loses
+  bubbles on every page - a fault no net catches; it runs on a GPU only beside LaMa ("auto"), which is not there either.
+  Its batch norms are folded for the processor as on any computer without a GPU (`detect.layout.fold_norms`).
+* LaMa on the processor, by design: its Fourier convolutions compute in complex numbers (torch.fft's rfftn and irfftn
+  on complex64), which MPS took up late and not for every shape; without a GPU it erases after the page is shown
+  (`render.artwork.later_here`), so the page does not wait for it.
+
+Those two stay out because the GPU torch has for them is asked through `cuda` and `xpu` alone (`artwork.has_cuda`,
+`artwork.ArtEraser._planned`, `detect.layout.LayoutModel._planned`), which on a Mac say no; only the readers' placing
+asks `mps` (`ocr.place`, `gpu_device`). The card kept warm (`gpuwake`) never runs there: it needs the layout model on
+NVIDIA's CUDA."""
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import sys
 import threading
-from typing import Any
+from typing import Any, Iterator, MutableMapping
+
+from . import osys
 
 LOG = logging.getLogger(__name__)
 
-CUDA, XPU, ROCM = "cuda", "xpu", "rocm"
+CUDA, XPU, ROCM, MPS = "cuda", "xpu", "rocm", "mps"
 SETTING_VALUES = ("auto", "off")  # ``intel_gpu`` and ``amd_gpu``
 MiB = 1024 * 1024
 PROBE = 8  # the start's sum on an experimental GPU: this many ones, each plus one
 ERROR_CHARS = 300  # of a failure's text in the log
-GPU_WORDS = {XPU: "the Intel GPU", ROCM: "the AMD GPU"}  # (the log's words for each)
+GPU_WORDS = {XPU: "the Intel GPU", ROCM: "the AMD GPU", MPS: "Apple silicon's GPU"}  # (the log's words for each)
+# the parts of `ocr.place` torch's MPS may take (the module's docstring: the readers alone, LaMa and the layout model on
+# the processor by design)
+MPS_PARTS = ("readers", "cpt")
+# set in this process's environment on macOS before torch is imported (`prepare_environment`): an operation torch's MPS
+# lacks runs on the processor instead of raising (torch reads it as its library loads, not later)
+TORCH_ENV = {"PYTORCH_ENABLE_MPS_FALLBACK": "1"}
+SANITY_TOLERANCE = 1e-4  # `_sanity`: the GPU's results against the processor's, absolute and relative (fp32 both)
 
 _lock = threading.Lock()
+_mps_lock = threading.Lock()  # one read on Apple silicon's GPU at a time (`serial`)
 _allowed = {XPU: True, ROCM: True}  # (`use`: the settings ``intel_gpu`` and ``amd_gpu``)
 _answers: dict[str, bool] = {}  # `xpu`'s and `amd`'s answers, once asked
 _kind = ""  # the experimental GPU in use: XPU, ROCM, or "" (none)
@@ -86,12 +134,36 @@ _said: set[str] = set()  # the parts whose failure on an experimental GPU the lo
 def use(settings: Any) -> None:
     """The settings ``intel_gpu`` and ``amd_gpu`` of *settings* in force (the start of the window and of a command,
     `cli.main`, before anything asks): "off" keeps the page's models on the processor where torch is that GPU's build.
-    A change later counts from the next start, as the session's answer is kept."""
+    A change later counts from the next start, as the session's answer is kept. On macOS `TORCH_ENV` is set first
+    (`prepare_environment`): this is called before torch is imported."""
+    prepare_environment()
     intel = str(getattr(settings, "intel_gpu", "auto") or "auto").strip().lower()
     amd_setting = str(getattr(settings, "amd_gpu", "auto") or "auto").strip().lower()
     with _lock:
         _allowed[XPU] = intel != "off"
         _allowed[ROCM] = amd_setting != "off"
+
+
+def prepare_environment(system: str | None = None, environ: MutableMapping[str, str] | None = None) -> bool:
+    """`TORCH_ENV` set in *environ* (this process's when None) on macOS (*system*, ``sys.platform`` when None: the
+    family `osys.family` gives), as the offline guard sets its variables (`netguard.OFFLINE_ENV`): whether it was set.
+    Torch reads ``PYTORCH_ENABLE_MPS_FALLBACK`` as its library loads, so it must come before torch's import - `use`
+    calls this at the start of the window and of every command, before anything imports torch (`import taslation.cli`
+    imports none). Elsewhere nothing is set: the variable means nothing to torch's other builds."""
+    if osys.family(system) != osys.MACOS:
+        return False
+    env = os.environ if environ is None else environ
+    for name, value in TORCH_ENV.items():
+        env[name] = value
+    if environ is None and "torch" in sys.modules:
+        LOG.info("torch was imported before %s was set: an operation MPS lacks may raise instead",
+                 ", ".join(TORCH_ENV))
+    return True
+
+
+def mps_platform() -> bool:
+    """Whether this is macOS on Apple silicon, where torch's MPS may be asked (`mps`); nothing is imported for it."""
+    return osys.family() == osys.MACOS and osys.machine() == osys.ARM64
 
 
 def xpu_build() -> bool:
@@ -139,9 +211,20 @@ def amd() -> bool:
         return _answers[ROCM]
 
 
+def mps() -> bool:
+    """Whether the OCR readers may run on Apple silicon's GPU this session, torch's device "mps" (the module's
+    docstring: asked once, and kept; nothing asked off macOS on Apple silicon). Never raises."""
+    with _lock:
+        if MPS not in _answers:
+            _answers[MPS] = _ask_mps()
+        return _answers[MPS]
+
+
 def experimental() -> bool:
     """Whether the page's torch models may run on an experimental GPU this session, the Intel GPU or the AMD GPU (each
-    asked as `xpu` and `amd` ask it: nothing more than a read of torch's version where its build is not installed)."""
+    asked as `xpu` and `amd` ask it: nothing more than a read of torch's version where its build is not installed).
+    Apple silicon's GPU is asked apart (`mps`): it takes the readers alone, and the translation model beside them is
+    the judgement's to place there or not, as on an NVIDIA card - not the Vulkan build's own choice."""
     return xpu() or amd()
 
 
@@ -233,6 +316,81 @@ def _ask_amd() -> bool:
     return True
 
 
+def _ask_mps() -> bool:
+    """`mps`'s answer, found now (under `_lock`)."""
+    global _kind, _name, _total_mib
+    if not mps_platform():
+        return False  # (every other computer: nothing said, nothing imported)
+    if _kind:  # (another accelerator in use: a torch is one build)
+        return False
+    try:
+        import torch
+
+        found = getattr(getattr(torch, "backends", None), "mps", None)
+        if found is None or not found.is_built():
+            LOG.info("Apple silicon's GPU (experimental): this torch was built without MPS; the processor")
+            return False
+        if not found.is_available():
+            LOG.info("Apple silicon's GPU (experimental): torch's MPS is not available here; the processor")
+            return False
+        with _mps_lock:
+            _probe(torch, MPS)
+            _sanity(torch, MPS)
+    except Exception as e:  # noqa: BLE001 - a GPU that does not compute, or not alike: the processor, as without it
+        LOG.warning("Apple silicon's GPU (experimental) could not be used (%s: %s): the processor this session",
+                    type(e).__name__, _text(e))
+        return False
+    from . import applegpu
+
+    _kind, _name, _total_mib = MPS, applegpu.name() or applegpu.DEFAULT_NAME, applegpu.capacity_mib() or 0
+    LOG.info("Apple silicon's GPU (experimental): %s, %d MiB counted for it, torch %s (MPS); the OCR readers may run "
+             "there", _name, _total_mib, getattr(torch, "__version__", "?"))
+    return True
+
+
+def _sanity(torch: Any, device: str) -> None:
+    """The readers' kinds of work (the module's docstring) computed on *device* and on the processor from the same small
+    inputs, and compared within `SANITY_TOLERANCE` (whole numbers exactly); raises RuntimeError naming the first that
+    came back otherwise. A few milliseconds, once a session; nothing of a page is in it."""
+    import torch.nn.functional as F
+
+    g = torch.Generator().manual_seed(0)
+
+    def made(*shape: int) -> Any:
+        return torch.randn(*shape, generator=g)
+
+    a, b = made(5, 16), made(16, 9)
+    image, depthwise, dense = made(1, 8, 12, 12), made(8, 1, 3, 3), made(4, 8, 3, 3)
+    emb, grid = made(1, 8, 6, 6), torch.rand(1, 3, 4, 2, generator=g) * 2 - 1
+    q, k, v = made(1, 2, 5, 8), made(1, 2, 7, 8), made(1, 2, 7, 8)
+    mask = torch.rand(1, 1, 5, 7, generator=g) > 0.3
+    mask[..., 0] = True  # (every row attends to something)
+    alpha, stacked = made(3, 3), made(3, 1, 2, 4)
+    data = torch.arange(256, dtype=torch.uint8)
+    checks: dict[str, Any] = {
+        "matrix product": lambda d: a.to(d) @ b.to(d),
+        "softmax": lambda d: (a.to(d) @ b.to(d)).softmax(-1),
+        "layer norm": lambda d: F.layer_norm(a.to(d), (16,)),
+        "convolution": lambda d: F.conv2d(image.to(d), dense.to(d), padding=1),
+        "depthwise convolution": lambda d: F.conv2d(image.to(d), depthwise.to(d), padding=1, groups=8),
+        "unfold": lambda d: F.unfold(image.to(d), 3, padding=1),
+        "grid sampling": lambda d: F.grid_sample(emb.to(d), grid.to(d), mode="bilinear", align_corners=False),
+        "attention": lambda d: F.scaled_dot_product_attention(q.to(d), k.to(d), v.to(d), attn_mask=mask.to(d)),
+        "einsum": lambda d: torch.einsum("jl,lbnd->jbnd", alpha.to(d), stacked.to(d)),
+        "argmax": lambda d: (a.to(d) @ b.to(d)).argmax(-1),
+        "bytes to floats": lambda d: data.to(d).float() / 255,
+    }
+    with torch.inference_mode():
+        for what, compute in checks.items():
+            want, got = compute("cpu"), compute(device).to("cpu")
+            if want.shape != got.shape or want.dtype != got.dtype:
+                raise RuntimeError(f"the {what} came back as {tuple(got.shape)} {got.dtype} on the GPU")
+            same = (torch.equal(want, got) if not want.is_floating_point()
+                    else torch.allclose(want, got, atol=SANITY_TOLERANCE, rtol=SANITY_TOLERANCE))
+            if not same:
+                raise RuntimeError(f"the {what} came back otherwise on the GPU than on the processor")
+
+
 def _rocm_version(torch: Any) -> str:
     """The ROCm (HIP) version *torch* was built with, as it says it, "?" where it does not."""
     said = getattr(torch, "version", None)
@@ -248,31 +406,35 @@ def _probe(torch: Any, device: str = XPU) -> None:
 
 
 def in_use() -> bool:
-    """Whether an experimental GPU (`kind`) is in use, as `xpu` or `amd` answered, without asking: False before they
-    were asked (nothing is imported or started for it)."""
+    """Whether an experimental GPU (`kind`) is in use, as `xpu`, `amd` or `mps` answered, without asking: False before
+    they were asked (nothing is imported or started for it)."""
     return bool(_kind)
 
 
 def kind() -> str:
-    """The experimental GPU in use, without asking: `XPU`, `ROCM`, or "" (none, or not asked yet)."""
+    """The experimental GPU in use, without asking: `XPU`, `ROCM`, `MPS`, or "" (none, or not asked yet)."""
     return _kind
 
 
 def name() -> str:
-    """The experimental GPU's name as torch says it while it is in use (`in_use`), else ""."""
+    """The experimental GPU's name as torch says it while it is in use (`in_use`; Apple silicon's as Metal says it),
+    else ""."""
     return _name if _kind else ""
 
 
 def total_mib() -> int:
     """The experimental GPU's memory in all, in MiB, while it is in use (`in_use`), else 0: the capacity the start's
-    judgement reads (`ocr.place.card_total`)."""
+    judgement reads (`ocr.place.card_total`; on Apple silicon the capacity it reads there, `applegpu.capacity_mib`)."""
     return _total_mib if _kind else 0
 
 
 def gpu_device() -> str:
-    """Torch's device for "the GPU" where the session's plan puts a part there: "xpu" on the Intel GPU (`xpu`), else
-    "cuda" (as it always was; AMD's build answers as "cuda" too)."""
-    return XPU if xpu() else CUDA
+    """Torch's device for "the GPU" where the session's plan puts a part there: "xpu" on the Intel GPU (`xpu`), "mps"
+    on Apple silicon's GPU (`mps`: asked only there, and only the readers' placing asks this), else "cuda" (as it
+    always was; AMD's build answers as "cuda" too)."""
+    if xpu():
+        return XPU
+    return MPS if mps() else CUDA
 
 
 def is_xpu(device: Any) -> bool:
@@ -282,10 +444,23 @@ def is_xpu(device: Any) -> bool:
 
 def on_experimental(device: Any) -> bool:
     """Whether *device* (torch's device, or its name) is an experimental GPU's, whose nets take any failure there to
-    the processor: the Intel GPU's "xpu", or "cuda" while the AMD GPU is in use (`kind`: its ROCm build answers as
-    "cuda"). "cuda" otherwise is CUDA's, whose nets are as they always were."""
+    the processor: the Intel GPU's "xpu", Apple silicon's "mps", or "cuda" while the AMD GPU is in use (`kind`: its
+    ROCm build answers as "cuda"). "cuda" otherwise is CUDA's, whose nets are as they always were."""
     text = str(device)
-    return text.startswith(XPU) or (_kind == ROCM and text.startswith(CUDA))
+    return text.startswith((XPU, MPS)) or (_kind == ROCM and text.startswith(CUDA))
+
+
+@contextlib.contextmanager
+def serial(device: Any) -> Iterator[None]:
+    """One piece of work at a time on Apple silicon's GPU (*device* "mps": a reader's read or its copy made there,
+    `ocr.place.DeviceModels`), whatever thread asks - the page's, the work behind the reader, the read beside -: torch
+    makes no promise for MPS work encoded from several threads at once, and a failure there would end the process.
+    Any other device: nothing (CUDA's reads overlap as they always did)."""
+    if not str(device).startswith(MPS):
+        yield
+        return
+    with _mps_lock:
+        yield
 
 
 def failed(part: str, error: BaseException) -> None:
@@ -300,13 +475,17 @@ def failed(part: str, error: BaseException) -> None:
 
 
 def empty_cache() -> None:
-    """The memory torch keeps cached on the Intel GPU given back (its runtime stays); nothing where it is not in
-    use (on the AMD GPU torch's CUDA calls give it back, as on CUDA). Never raises."""
+    """The memory torch keeps cached on the Intel GPU or Apple silicon's GPU given back (its runtime stays); nothing
+    where neither is in use (on the AMD GPU torch's CUDA calls give it back, as on CUDA). Never raises."""
     torch = sys.modules.get("torch")
-    if torch is None or _kind != XPU:
+    if torch is None or _kind not in (XPU, MPS):
         return
     try:
-        torch.xpu.empty_cache()
+        if _kind == MPS:
+            with _mps_lock:
+                torch.mps.empty_cache()
+        else:
+            torch.xpu.empty_cache()
     except Exception:  # noqa: BLE001 - it stays cached, no more than that
         pass
 
@@ -333,6 +512,9 @@ def log_lines(version: str) -> tuple[str, str]:
     if _kind == ROCM:
         gpu = f"{_name} (AMD GPU, experimental); {_total_mib} MiB in all"
         return gpu, f"torch {version}, ROCm {_rocm_version(torch)} (experimental): {_name}"
+    if _kind == MPS:
+        gpu = f"{_name} (Apple silicon's GPU, experimental); {_total_mib} MiB counted for it"
+        return gpu, f"torch {version}, MPS (experimental): {_name}"
     xpu_version = getattr(getattr(torch, "version", None), "xpu", None) or "?"
     gpu = f"{_name} (Intel GPU, experimental); {_total_mib} MiB in all"
     return gpu, f"torch {version}, XPU {xpu_version} (experimental): {_name}"
@@ -353,6 +535,7 @@ def forget() -> None:
         _said.clear()
 
 
-__all__ = ["CUDA", "ROCM", "SETTING_VALUES", "XPU", "amd", "cuda", "empty_cache", "experimental", "failed", "forget",
-           "give_back_idle", "gpu_device", "in_use", "is_xpu", "kind", "log_lines", "name", "on_experimental",
-           "rocm_build", "total_mib", "use", "xpu", "xpu_build"]
+__all__ = ["CUDA", "MPS", "MPS_PARTS", "ROCM", "SETTING_VALUES", "TORCH_ENV", "XPU", "amd", "cuda", "empty_cache",
+           "experimental", "failed", "forget", "give_back_idle", "gpu_device", "in_use", "is_xpu", "kind", "log_lines",
+           "mps", "mps_platform", "name", "on_experimental", "prepare_environment", "rocm_build", "serial", "total_mib",
+           "use", "xpu", "xpu_build"]
