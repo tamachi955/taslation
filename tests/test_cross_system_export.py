@@ -133,9 +133,10 @@ def test_the_pages_drawn_here_are_the_maker_s_pixels_and_fingerprints_bit_for_bi
 
 
 VARIANTS = {  # the test passphrase as it may be typed on another system: one key (`backup._normal`)
-    "full-width-spaces": made.TEST_PASSPHRASE.replace(" ", "　"),
+    "full-width-spaces": made.TEST_PASSPHRASE.replace(" ", made.FULL_WIDTH_SPACE),
     "accent-typed-apart": unicodedata.normalize("NFD", made.TEST_PASSPHRASE),
-    "no-break-spaces-and-accent-apart": unicodedata.normalize("NFD", made.TEST_PASSPHRASE.replace(" ", " ")),
+    "no-break-spaces-and-accent-apart": unicodedata.normalize(
+        "NFD", made.TEST_PASSPHRASE.replace(" ", made.NO_BREAK_SPACE)),
     "as-typed-when-made": made.TYPED_WHEN_MADE,
 }
 

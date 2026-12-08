@@ -54,7 +54,8 @@ SYSTEMS = ("windows", "linux")  # the systems a file is made on, as its name say
 # the passphrase the files are opened with, and as it was typed when they were written: the same words with a Japanese
 # input method's full-width spaces and the accent typed apart (NFD) - one key (`backup._normal`: spaces, then NFC)
 TEST_PASSPHRASE = "Saltmarsh café lamplighters 潮見"
-TYPED_WHEN_MADE = unicodedata.normalize("NFD", TEST_PASSPHRASE.replace(" ", "　"))
+FULL_WIDTH_SPACE, NO_BREAK_SPACE = chr(0x3000), chr(0xA0)  # (written so: no invisible character in the source)
+TYPED_WHEN_MADE = unicodedata.normalize("NFD", TEST_PASSPHRASE.replace(" ", FULL_WIDTH_SPACE))
 
 GROUND = 43  # the viewer's dark ground round the page
 PAPER = 255
