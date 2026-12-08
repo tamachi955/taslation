@@ -110,12 +110,13 @@ def word(text: str, size: int = 28, vertical: bool = True, pad: int = 14) -> np.
     """*text* set upright in a Japanese font, one glyph per cell (as lettering is set), white ground."""
     from PIL import ImageDraw, ImageFont
 
-    from taslation.render.fonts import covers
+    from taslation.render.fonts import covers, split_face
 
     spec = find_font(text="日本語", language="Japanese")
     if not spec.path or not covers(spec.path, text):
         pytest.skip("no Japanese font on this computer")
-    font = ImageFont.truetype(spec.path, size)
+    file, index = split_face(spec.path)  # (a face of a collection, as macOS's CoreText may name it: "path#index")
+    font = ImageFont.truetype(file, size, index=index)
     n = len(text)
     w, h = (size + 2 * pad, size * n + 2 * pad) if vertical else (size * n + 2 * pad, size + 2 * pad)
     img = Image.new("L", (w, h), 255)

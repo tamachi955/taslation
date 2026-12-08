@@ -47,10 +47,15 @@ def test_what_a_page_of_a_book_is_judged_by(pages):
 
 @pytest.mark.parametrize("size", [(1900, 915), (900, 915)])
 def test_a_page_of_text_or_a_blank_tab_is_no_book_s(size):
+    # (a page of Japanese text where the tool finds a Japanese font: without one - GitHub's macOS runner before the tool
+    # knew Hiragino Sans - it is a page of Pillow's empty squares, "unsure" as a column of squares is)
+    japanese = ev.font_file(ev.JAPANESE) is not None
     for kind, frame in (("text", ev.text_page(1, size)), ("text-japanese", ev.text_page(1, size, japanese=True)),
                         ("text-dark", ev.text_page(1, size, dark=True)), ("document", ev.document_page(1, size)),
                         ("blank", ev.blank_tab(1, size)), ("blank-empty", ev.blank_tab(1, size, empty=True)),
                         ("standin-plain", ev.standin_other(0, size)), ("standin-japanese", ev.standin_other(1, size))):
+        if kind == "text-japanese" and not japanese:
+            continue
         assert bookpage.judge(frame) == "not", kind
 
 

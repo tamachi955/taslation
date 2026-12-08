@@ -94,8 +94,10 @@ _WINDOWS: dict[str, list[str]] = {
 _MAC: dict[str, list[str]] = {
     "lgc": ["/Library/Fonts/Arial Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/System/Library/Fonts/Helvetica.ttc"],
     "symbols": ["/System/Library/Fonts/Apple Symbols.ttf", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"],
-    "sc": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc"],
-    "tc": ["/System/Library/Fonts/PingFang.ttc"],
+    "sc": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
+           "/System/Library/Fonts/Hiragino Sans GB.ttc"],
+    "tc": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
+           "/System/Library/Fonts/Hiragino Sans GB.ttc"],
     "jp": ["/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
     "kr": ["/System/Library/Fonts/AppleSDGothicNeo.ttc"],
     "thai": ["/System/Library/Fonts/Thonburi.ttc", "/System/Library/Fonts/Supplemental/Ayuthaya.ttf"],
@@ -122,8 +124,9 @@ _LINUX: dict[str, list[str]] = {
 # distribution's folders, other fonts - (`osys.fontconfig.match`: the desktop's sans in bold, for the script's
 # language), and a letter of the script the font it names must have to be taken (fontconfig always names one, the
 # nearest it has, which may lack the script); no ask for the signs, whose font is the one that draws them all
-# macOS: the language and a letter of the script CoreText's cascade is asked for (`osys.macos.font_for`: after the bold
-# `osys.macos.BASE_FONT`), whose face must have that letter to be taken; no ask for the signs (as for fontconfig)
+# macOS: the language and a letter of the script CoreText's cascade is asked for (`osys.macos.fonts_for`: after the bold
+# `osys.macos.BASE_FONT`), whose face must have that letter, and open in FreeType, to be taken; no ask for the signs
+# (as for fontconfig)
 _CORETEXT: dict[str, tuple[str, str]] = {
     "lgc": ("en", "A"),
     "sc": ("zh-Hans", "汉"),
@@ -196,9 +199,10 @@ class FontSpec:
 
 def _system_candidates(script: str) -> list[Path]:
     """The system's font files for *script*, the first there taken: Windows' by their paths; on macOS the face
-    CoreText's cascade gives the script (`_coretext_font`: the system's own bold face for it, wherever the system
-    keeps it - some faces are downloaded assets outside the fonts folders) before the paths of `_MAC` (whose
-    collections' first faces are not always the bold ones), for Latin text after them (Arial Bold first, as before);
+    CoreText's cascade gives the script (`_coretext_font`: the system's own bold face for it where FreeType opens it,
+    wherever the system keeps it - some faces are downloaded assets outside the fonts folders) before the paths of
+    `_MAC` (whose collections' first faces are not always the bold ones; one there that FreeType does not open, or
+    without the script's letter, left out), for Latin text after them (Arial Bold first, as before);
     on Linux the paths of Debian's and Ubuntu's packages (`_LINUX`), then the font fontconfig names for the script
     where it has the script's letter (`_fontconfig_font`) - a face of a collection as "path#index" (`_present`,
     `split_face`)."""
@@ -207,7 +211,9 @@ def _system_candidates(script: str) -> list[Path]:
         names = _WINDOWS.get(script, _WINDOWS["lgc"])
         return [fonts / n for n in names]
     if sys.platform == "darwin":
-        found = [Path(p) for p in _MAC.get(script, _MAC["lgc"])]
+        letter = _CORETEXT.get(script, ("", ""))[1]
+        found = [Path(p) for p in _MAC.get(script, _MAC["lgc"])
+                 if not _present(Path(p)) or (_opens(p) and (not letter or covers(p, letter)))]
         drawn = _coretext_font(script)
         if drawn is not None and Path(drawn) not in found:
             found.insert(len(found) if script == "lgc" else 0, Path(drawn))
@@ -234,19 +240,35 @@ def _fontconfig_font(script: str) -> str | None:
 
 @functools.lru_cache(maxsize=32)
 def _coretext_font(script: str) -> str | None:
-    """(macOS) The face CoreText's cascade draws *script*'s letter in (`_CORETEXT`, `osys.macos.font_for`), as
-    "path#index" for a face of a collection other than the first, when it has that letter; None where CoreText is not
-    there (Windows, Linux), names no file, or names one without the letter."""
+    """(macOS) The first face of CoreText's cascade for *script*'s letter (`_CORETEXT`, `osys.macos.fonts_for`: the
+    face it draws the letter in, then its cascade list for the language) that has that letter and that FreeType opens
+    (`_opens`), as "path#index" for a face of a collection other than the first; None where CoreText is not there
+    (Windows, Linux) or names no such face. (GitHub's macOS 26 runner: CoreText draws Chinese in PingFang UI, a
+    collection of a private folder that FreeType calls "unknown file format" - taken as it was, the lettering fell back
+    to Pillow's own font, which has no Chinese, and tests that open the font raised)"""
     asked = _CORETEXT.get(script)
     if asked is None:
         return None
     from ..osys import macos
 
-    found = macos.font_for(asked[1], asked[0])
-    if found is None:
-        return None
-    path = _face_by_postscript(*found)
-    return path if _present(Path(path)) and covers(path, asked[1]) else None
+    for file, postscript in macos.fonts_for(asked[1], asked[0]):
+        path = _face_by_postscript(file, postscript)
+        if _present(Path(path)) and covers(path, asked[1]) and _opens(path):
+            return path
+    return None
+
+
+@functools.lru_cache(maxsize=64)
+def _opens(path: str) -> bool:
+    """Whether FreeType, through Pillow, opens the face at *path* ("path#index" for a face of a collection): a font
+    file the system draws with may be one FreeType has no reader for (`_coretext_font`), and `load_font` would set the
+    text in Pillow's own font then."""
+    file, index = split_face(path)
+    try:
+        ImageFont.truetype(file, 12, index=index, layout_engine=LAYOUT)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def _face_by_postscript(file: str, postscript: str) -> str:

@@ -157,88 +157,132 @@ def test_a_request_the_server_takes_and_never_answers_ends_at_its_bound_and_is_a
 
 
 TURN_S = BOUND_S / 5  # (a reader who turns a page every 6 s against the 30 s bound)
+LOOK_S = 0.02  # (`llama_http.POLL_S` in the reader's tests: a request looks at its cancel so often while it waits)
 
 
-def _reader_turning(t: PlamoTranslator, told: list[Message], most: int, gap: float) -> int:
-    """A reader who turns a page every TURN_S seconds - each page's request cancelled then - with *gap* seconds
-    between two pages in which nothing is asked; until the window is told ``ollama.no_answer`` or *most* pages. The
-    pages turned."""
+class ReaderClock:
+    """The client's clock (`llama_http`'s ``time.monotonic``) for a reader who turns pages (`reader`): it moves by
+    LOOK_S at each look a request takes at its cancel while it waits for its first event (`turned`), by the reader's
+    gap between two pages (`between`), and by nothing else; a page's request is cancelled once it has waited TURN_S by
+    it. Every count is the same on a fast computer and on a slow one: the real seconds of a look, of a turn's timer and
+    of the thread's wake-up after it were counted before - on GitHub's macOS runner the requests of three pages
+    already reached the 0.6 s bound, where five do by the reader's own pace."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.waits: llama_http.Waits | None = None
+        self.looks = 0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def page(self, waits: llama_http.Waits) -> None:
+        """A new page turned to: its request's looks from nothing (the client's count of waits, *waits*, read)."""
+        self.waits, self.looks = waits, 0
+
+    def turned(self) -> bool:
+        """(a request's look at its cancel) Whether the reader has turned on: TURN_S of this page's waiting gone by,
+        LOOK_S more at each look while a request waits for its first event (`Waits` counts that time)."""
+        if self.waits is not None and self.waits._waiting:
+            self.now += LOOK_S
+            self.looks += 1
+        return self.looks * LOOK_S >= TURN_S - 1e-9
+
+    def between(self, gap: float) -> None:
+        """The reader between two pages: no request under way, *gap* seconds by the clock."""
+        self.now += gap
+
+
+class _Turn(threading.Event):
+    """A page's cancel, set by the reader's turn (`ReaderClock.turned`)."""
+
+    def __init__(self, clock: ReaderClock) -> None:
+        super().__init__()
+        self.clock = clock
+
+    def is_set(self) -> bool:
+        return super().is_set() or self.clock.turned()
+
+
+@pytest.fixture
+def reader(monkeypatch) -> ReaderClock:
+    """The client read by the reader's clock, its requests looking at their cancel every LOOK_S."""
+    from types import SimpleNamespace
+
+    clock = ReaderClock()
+    monkeypatch.setattr(llama_http, "POLL_S", LOOK_S)
+    monkeypatch.setattr(llama_http, "time", SimpleNamespace(monotonic=clock.monotonic))
+    return clock
+
+
+def _reader_turning(t: PlamoTranslator, told: list[Message], most: int, gap: float, clock: ReaderClock) -> int:
+    """A reader who turns a page after TURN_S seconds of its request's waiting - each page's request cancelled then
+    (`ReaderClock`) - with *gap* seconds between two pages in which nothing is asked; until the window is told
+    ``ollama.no_answer`` or *most* pages. The pages turned."""
     from taslation.messages import Cancelled
 
     turns = 0
     while turns < most and "ollama.no_answer" not in _codes(told):
         turns += 1
-        cancel = threading.Event()
-        timer = threading.Timer(TURN_S, cancel.set)
-        timer.start()
+        clock.page(t.client.waits)
         try:
-            t.translate_page([LINE], cancel=cancel)
+            t.translate_page([LINE], cancel=_Turn(clock))
         except Cancelled:
             pass
-        finally:
-            timer.cancel()
-        time.sleep(gap)
+        clock.between(gap)
     return turns
 
 
-def test_a_reader_who_turns_before_the_bound_has_the_rule_fire_once_the_waits_add_up_to_it(stand, monkeypatch):
+def test_a_reader_who_turns_before_the_bound_has_the_rule_fire_once_the_waits_add_up_to_it(stand, reader):
     """(the stop of 2026-11-21: the server took every request and answered none, the reader's turns cancelled each
     after 6 to 7 s, and the 30 s bound of a request was never reached) The seconds without a byte are counted over the
     requests in a row that got none, the gaps with no request under way left out: the rule fires once they reach the
     bound, the window told of the seconds waited in all."""
-    monkeypatch.setattr(llama_http, "POLL_S", 0.02)
     stand.plan = ["silent"] * 60
     t, told = _translator(stand)
-    turns = _reader_turning(t, told, most=15, gap=BOUND_S / 2)
+    turns = _reader_turning(t, told, most=15, gap=BOUND_S / 2, clock=reader)
     said = [m for m in told if m.code == "ollama.no_answer"]
     assert said, f"the rule never fired in {turns} pages turned"
-    assert turns >= 4  # (0.12 s a page: the waits reach 0.6 s on the fifth; the gaps, 0.3 s each, are not counted)
+    # (0.12 s a page: five pages' waits reach 0.6 s, each cancelled at its look of 0.12 s, the sixth's first look
+    # past the bound; the gaps, 0.3 s each, counted would have fired it in the third)
+    assert turns == 6
     assert BOUND_S <= said[0].params["seconds"] <= BOUND_S + 0.2
     assert len(said) == 1
 
 
-def test_the_backlogs_requests_stopped_by_a_turn_are_counted_with_the_page_on_shows(stand, monkeypatch):
+def test_the_backlogs_requests_stopped_by_a_turn_are_counted_with_the_page_on_shows(stand, reader):
     """(the work behind the reader, `taslation.backlog`) A request of the backlog's, stopped as a page job comes to
     wait for the worker (its `Preempt`), counts what it waited as a page's request cancelled by a turn does: the pages
     on show and the pages turned past take turns, and the rule fires once their waits add up to the bound."""
     from taslation.backlog import Preempt
     from taslation.messages import Cancelled
 
-    monkeypatch.setattr(llama_http, "POLL_S", 0.02)
     stand.plan = ["silent"] * 60
     t, told = _translator(stand)
     kinds: list[str] = []
     while len(kinds) < 15 and "ollama.no_answer" not in _codes(told):
         behind = len(kinds) % 2 == 1
         kinds.append("behind" if behind else "on show")
-        if behind:  # (a page job comes to wait for the worker TURN_S into the backlog's step)
-            due = time.monotonic() + TURN_S
-            cancel: Any = Preempt(lambda: time.monotonic() >= due)
-            timer = None
-        else:
-            cancel = threading.Event()
-            timer = threading.Timer(TURN_S, cancel.set)
-            timer.start()
+        reader.page(t.client.waits)
+        # (behind: a page job comes to wait for the worker TURN_S into the backlog's step)
+        cancel: Any = Preempt(reader.turned) if behind else _Turn(reader)
         try:
             t.translate_page([LINE], cancel=cancel)
         except Cancelled:
             pass
-        finally:
-            if timer is not None:
-                timer.cancel()
-        time.sleep(BOUND_S / 2)
+        reader.between(BOUND_S / 2)
     said = [m for m in told if m.code == "ollama.no_answer"]
     assert said, f"the rule never fired in {len(kinds)} requests"
-    assert "behind" in kinds[:-1] and len(kinds) >= 4  # (the backlog's waits were counted on the way)
+    assert "behind" in kinds[:-1] and len(kinds) == 6  # (the backlog's waits were counted on the way)
     assert BOUND_S <= said[0].params["seconds"] <= BOUND_S + 0.2 and len(said) == 1
 
 
-def test_any_answer_between_the_turns_starts_the_count_again(stand, monkeypatch):
-    """(the guard of the count: three pages turned before their answer, the fourth answered - 0.4 s in a row at most)"""
-    monkeypatch.setattr(llama_http, "POLL_S", 0.02)
+def test_any_answer_between_the_turns_starts_the_count_again(stand, reader):
+    """(the guard of the count: three pages turned before their answer, the fourth answered - 0.36 s in a row at
+    most)"""
     stand.plan = ["silent", "silent", "silent", "answer"] * 4
     t, told = _translator(stand)
-    assert _reader_turning(t, told, most=16, gap=0.05) == 16
+    assert _reader_turning(t, told, most=16, gap=0.05, clock=reader) == 16
     assert "ollama.no_answer" not in _codes(told) and len(stand.modes) == 16
 
 

@@ -539,6 +539,10 @@ jobs:
           exit $code
 
       # The job's verdict: it fails when a criterion of correctness fails (or there is no report), and only then.
+      # A Python that could not start at all is started again: Windows' 0xC0000142 (STATUS_DLL_INIT_FAILED, the exit
+      # code -1073741502), with nothing written, ended this step at once in 3 of 8 runs from ci/linux-14 on, each time
+      # right after the stand-in tool's run had ended and written its report. Only that code with neither summary file
+      # written is tried again - 5 s apart, 3 tries at the most, each said -; any other code is the verdict's own.
       - name: The verdict
         if: always()
         env:
@@ -547,9 +551,18 @@ jobs:
         run: |
           . .github/gpu-checks/helpers.ps1
           $py = $(if ($env:PY) { $env:PY } else { 'python' })
-          & $py .github/gpu-checks/summarise.py standin (Join-Path $ChecksDir 'standin\report.json') --console (Join-Path $ChecksDir 'console.txt') --facts $FactsFile --group $env:GROUP --role $env:ROLE --out $ChecksDir --timeout $env:SCENARIO_TIMEOUT --check
-          $code = $LASTEXITCODE
           $md = Join-Path $ChecksDir 'summary.md'
+          $json = Join-Path $ChecksDir 'summary.json'
+          $notStarted = -1073741502  # (0xC0000142)
+          for ($try = 1; $try -le 3; $try++) {
+            & $py .github/gpu-checks/summarise.py standin (Join-Path $ChecksDir 'standin\report.json') --console (Join-Path $ChecksDir 'console.txt') --facts $FactsFile --group $env:GROUP --role $env:ROLE --out $ChecksDir --timeout $env:SCENARIO_TIMEOUT --check
+            $code = $LASTEXITCODE
+            $wrote = (Test-Path -LiteralPath $md) -or (Test-Path -LiteralPath $json)
+            if ($code -ne $notStarted -or $wrote -or $try -eq 3) { break }
+            $next = "try $($try + 1) of 3 in 5 s"
+            Write-Host "::warning::the verdict's Python could not start (0xC0000142, nothing written): $next"
+            Start-Sleep -Seconds 5
+          }
           if (Test-Path -LiteralPath $md) { Get-Content -LiteralPath $md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
           exit $code
 

@@ -5,7 +5,8 @@ once and the benchmark's every title, that the translation program and model are
 install.ps1's own switches, keyed by their pins, where TASlation looks for them, where PLaMo's licence is agreed (one
 step, install.ps1's exact sentence, the owner's agreement beside it), that no cache and no artifact holds the dataset or
 a picture, and what its summaries and verdicts make of the tools' reports. Nothing here runs the workflow, the
-translation program or a model; GitHub's ZIP has no .github, so a copy unpacked from it skips these.
+translation program or a model (the verdict's step alone runs, on Windows, with a batch file standing in for Python:
+when it is started again); GitHub's ZIP has no .github, so a copy unpacked from it skips these.
 """
 
 from __future__ import annotations
@@ -660,6 +661,51 @@ def test_the_helpers_it_names_are_there_ascii_and_parse():
     for name in used - {"Set-Content", "Get-Content", "Get-ChildItem", "Get-Item", "Set-Location"}:
         assert f"function {name}" in helpers, name
     assert "trial" not in text.lower() and "trial" not in helpers.lower()
+
+
+NOT_STARTED = 0xC0000142  # (STATUS_DLL_INIT_FAILED: a process that could not start at all)
+# (what stands in for Python in the verdict's step: it counts its starts beside itself; the first FAILS of them end as
+# a process that could not start, then it writes summary.md where WRITES is 1 and ends with FINAL)
+STAND_IN = """@echo off
+set n=0
+if exist "%~dp0tries.txt" set /p n=<"%~dp0tries.txt"
+set /a n=n+1
+>"%~dp0tries.txt" echo %n%
+if %n% LEQ %FAILS% exit /b -1073741502
+if "%WRITES%"=="1" echo the verdict>"%RUNNER_TEMP%\\gpu-checks\\summary.md"
+exit /b %FINAL%
+"""
+
+
+@needs_pwsh
+@pytest.mark.skipif(sys.platform != "win32", reason="a batch file stands in for Python, as on the Windows runner")
+def test_the_verdict_starts_python_again_only_when_it_could_not_start_and_wrote_nothing(tmp_path):
+    """(a Python that ended with 0xC0000142 right after the stand-in tool's run, nothing written: 3 of 8 runs) The
+    verdict's step starts it again, 3 times at the most, each said; a verdict's own code - a fail, a pass, even that
+    code with its summary written - is never started again."""
+    import os
+
+    run = _step("standin", "The verdict")["run"].replace("Start-Sleep -Seconds 5", "Start-Sleep -Milliseconds 10")
+    assert "-1073741502" in run and "-le 3" in run and "$wrote" in run
+    for fails, writes, final, tries, warnings, code in ((2, "1", "1", 3, 2, 1), (5, "0", "0", 3, 2, NOT_STARTED),
+                                                         (0, "1", "0", 1, 0, 0), (0, "0", "1", 1, 0, 1),
+                                                         (0, "1", "-1073741502", 1, 0, NOT_STARTED)):
+        case = tmp_path / f"{fails}-{writes}-{final.lstrip('-')}"
+        (case / "temp").mkdir(parents=True)
+        (case / "python.cmd").write_text(STAND_IN, "ascii")
+        script = case / "verdict.ps1"
+        script.write_text("$ErrorActionPreference = 'stop'\n" + run, "utf-8")  # (as GitHub runs a pwsh step)
+        env = {**os.environ, "RUNNER_TEMP": str(case / "temp"), "GITHUB_STEP_SUMMARY": str(case / "summary.txt"),
+               "PY": str(case / "python.cmd"), "GROUP": "c", "ROLE": "reader", "SCENARIO_TIMEOUT": "600",
+               "FAILS": str(fails), "WRITES": writes, "FINAL": final}
+        r = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)], cwd=ROOT, env=env,
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+                           stdin=subprocess.DEVNULL)
+        said = (r.stdout + r.stderr).count("::warning::the verdict's Python could not start")
+        started = int((case / "tries.txt").read_text("ascii").strip())
+        assert (started, said, r.returncode & 0xFFFFFFFF) == (tries, warnings, code), (fails, writes, final, r.stdout,
+                                                                                         r.stderr)
+        assert all(f"try {k + 2} of 3" in r.stdout + r.stderr for k in range(warnings))  # (each try named)
 
 
 @needs_pwsh

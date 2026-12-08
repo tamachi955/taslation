@@ -2079,7 +2079,10 @@ its page with the keys, unless a dialog of TASlation's was open, and the stand-i
 holds at their cap, pages left half done, ...; for k the pages caught, how the pages read back began and their first
 bubble, the time the backlog took to empty; editing's times, `edit_figures`: the jobs a drag, a place typed or a
 rectangle start, the Delete key held, which needs the stand-in really in front), with what each scenario was meant
-to show and whether it still did. A benchmark job
+to show and whether it still did. The step "The verdict" starts its Python again - after 5 s, at most three tries,
+each said by a warning - when, and only when, it could not start at all (exit code 0xC0000142, the process could not
+initialise, and nothing written): that happened three times in eight runs, right after the stand-in's run had ended;
+a verdict's own failure is never tried again. A benchmark job
 fails when its title's F1, CER or chrF leaves its tolerance around
 the runners' own figures in `.github/gpu-checks/benchmark-expected.json` (a run of fewer pages or another
 `detect_model` is not compared). The expected figures were taken with the translation program TASlation starts (the
@@ -2217,15 +2220,20 @@ third under way:
    Finder's Trash (`NSFileManager trashItemAtURL:resultingItemURL:error:` through the Objective-C runtime: Put Back
    restores them); Thai line breaks from the system's ICU through CoreFoundation's `CFStringTokenizer` (the line-break
    unit; `libicucore` itself is no public interface); a script's font from CoreText's cascade after Helvetica Bold
-   (the system's bold face for the script, wherever the system keeps it - some faces are downloaded assets outside
-   the fonts folders -, its face in a collection found by its PostScript name), then the paths `render.fonts` knew;
-   `osys.display_session` "aqua" where the window server gives the process a session. The pinned macOS arm64 build of
-   the translation program is installed by `setup_models.py --engine cpu` and started on the runner; its libraries
-   are named by @rpath with @loader_path as the run path (no DYLD_* variable is set: macOS drops them for protected
-   programs, and they would be searched before the system's own libraries). `gui` and `read` say in one line that
-   the window's part is not there (the line of the other systems: no new words). PyTorch runs on the processor;
-   MPS (Metal) is not used - on the runner, whose GPU is a virtual one, PyTorch has none. **3b, the window's part**:
-   ScreenCaptureKit for the frames, a click-through window, an event tap for the keys (not started).
+   (the face CoreText draws the script's letter in, then the faces of its cascade list for the language, the first
+   that has the letter and that FreeType opens - the system's own face for Chinese on macOS 26, PingFang UI in a
+   private folder, is one FreeType calls "unknown file format" -, wherever the system keeps it - some faces are
+   downloaded assets outside the fonts folders -, its face in a collection found by its PostScript name, the last
+   resort's placeholders never), then the paths `render.fonts` knew; `osys.display_session` "aqua" where the window
+   server gives the process a session. The pinned macOS arm64 build of the translation program is installed by
+   `setup_models.py --engine cpu` and started on the runner (34,001,965 bytes on disk, `disk_bytes` in
+   engine-pin.json); it is built with Metal - on the runner it lists the virtual GPU, "Apple Paravirtual device", and
+   Accelerate for BLAS. Its libraries are named by @rpath with @loader_path as
+   the run path (no DYLD_* variable is set: macOS drops them for protected programs, and they would be searched before
+   the system's own libraries). `gui` and `read` say in one line that the window's part is not there (the line of the
+   other systems: no new words). PyTorch runs on the processor; MPS (Metal) is not used - on the runner PyTorch 2.15's
+   MPS is built but not available (its virtual GPU lacks what MPS needs). **3b, the window's part**: ScreenCaptureKit
+   for the frames, a click-through window, an event tap for the keys (not started).
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
    window is out of reach of a program's capture and keys without the portal's consent each time.
 
@@ -2277,7 +2285,27 @@ Cocoa makes windows on the main thread alone and ends the process otherwise, whi
 written for - stage 3b's. macOS's frameworks are asked for real by tests/test_macos.py, each question in a child
 Python (a function declared with a wrong type ends the child, not the run); on Windows and Linux the code that calls
 them runs with them stood in (tests/test_osys.py). There is no Intel leg: PyTorch has published no build for Intel
-Macs since 2.3.
+Macs since 2.3. A step lists the lettering's font for each script as CoreText gives it and as the lettering takes it.
+
+**What the first macOS run found.** CoreText draws Chinese on macOS 26 in PingFang UI, a collection in a private
+folder that FreeType calls "unknown file format": the lettering would have set Chinese in Pillow's own font, which has
+none. A face of CoreText's is taken only where FreeType opens it, the next of its cascade list for the language where
+the first does not (`osys.macos.fonts_for`), and a known path is left out where FreeType does not open it or it lacks
+the script's letter. The keep-warm of the GPU counted a spell of its own for a pass that was in flight when a page job
+or a detection began (`gpuwake.GpuWake._keep_tick`); the test now holds a pass in flight until the work begins. Three
+tests were made to Windows' and Linux's fonts - a quarter-turned line's ink by its centre (Arial Bold, the first Latin
+font on macOS, moves it less than Comic Sans Bold: the words are found by the space between them now), and the made-up
+pages of tools/bookpage_eval.py and tools/promo_video.py, drawn in Pillow's own font where their fonts' file names are
+not there (they know macOS's now) -, and the reader who turns pages before the no-answer bound counted the real
+seconds of a slow runner (tests/test_no_answer.py reads the client's waits by a clock of the reader's own: a request's
+look at its cancel is one step of it). The second run found the keep-warm resuming early after a step behind the reader
+(0.27 s after it on Linux, 0.18 s on macOS, against 0.3): the end of such a step, and of a read holding the layout
+model's lock, is told by no one, and the pause was counted from the last look that saw the work under way, up to a look
+before its end; it counts from the first look that finds the work over now (`gpuwake.SEEN_ONLY`), and a test ends the
+work right before a look, the worst case, on every system. tools/promo_video.py knew no Japanese font of macOS's and
+drew its Japanese lines in Arial there, which drew nothing for them: it opens Hiragino Sans by its whole path (Pillow
+compares a bare file name with the font folders' names as they are written, and macOS may keep a Japanese name
+decomposed).
 
 **What the first Linux run found in the core.** Pillow lays text out with libraqm wherever it finds FriBiDi at run time,
 which is most Linux systems and not Windows (Pillow's Windows build looks for a FriBiDi DLL TASlation does not ship):
