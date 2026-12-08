@@ -27,7 +27,9 @@ ENLARGED_TABLE, the window's handle -> its process, class, rectangle before and 
 that ended without putting it back - a crash, the process ended - did not leave it large. What such a session left
 there is put back once, at the start (`put_back_enlarged`): only a window that still exists with the same process and
 class, shown, not maximised, and still of the size it was given (`capture.restore_window`: the person may have
-resized it since); then the table is cleared. No key is pressed for it.
+resized it since); then the table is cleared. No key is pressed for it. This is Windows' alone: no version enlarged a
+window on another system, so a table found there (a state folder brought from a Windows computer) names windows of
+that computer's, and is cleared without asking anything of this screen's windows.
 """
 
 from __future__ import annotations
@@ -37,7 +39,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .capture import CaptureError, Enlarged, frame_count, restore_window, window_class, window_exists, window_pid
+from .capture import (IS_WINDOWS, CaptureError, Enlarged, frame_count, restore_window, window_class, window_exists,
+                      window_pid)
 from .i18n import load_ui_table, save_ui_entry
 
 ENLARGED_TABLE = "enlarged_windows"  # ui.json: the viewers' windows a version up to 1.0.1 enlarged and did not put back
@@ -116,10 +119,10 @@ def put_back_enlarged(state_dir: Path | str) -> int:
     """At the start: every window a session of a version up to 1.0.1 enlarged and did not put back, back on its
     rectangle before - only
     one that still exists with the same process and class and has the size it was given (`capture.restore_window`).
-    The table is cleared either way. Returns how many were put back."""
+    The table is cleared either way. Returns how many were put back. (Off Windows none: the module's docstring.)"""
     table = load_ui_table(Path(state_dir), ENLARGED_TABLE)
     put = 0
-    for key, value in table.items():
+    for key, value in table.items() if IS_WINDOWS else ():
         try:
             hwnd, entry = int(key), json.loads(value)
             before = tuple(int(v) for v in entry["before"])

@@ -448,6 +448,18 @@ def recently_closed(app: Any, within: float = CLOSED_S) -> bool:
     return time.monotonic() - float(getattr(app, "_see_closed_at", -1e9)) < within
 
 
+def _root_in_front(app: Any, hwnd: int, front: int) -> bool:
+    """Whether the hidden window *hwnd* stands in front as Windows puts it there when a dialog of its own goes: the
+    window in front (*front*) itself; and on X11, where no window manager ever activates it (an override-redirect
+    window, `capture.x11.layer.UNMANAGED_ROOT`), nothing in front within CLOSED_S of a dialog of its own gone - the
+    window manager gave the keys to no window, where Windows gives them to the dialog's owner. (One that gave them to
+    the window the dialog was of - the viewer's, `capture.dialog_over` - or to the window that had them before needs
+    nothing; one that gave them to another program's window is left so.)"""
+    if front == hwnd:
+        return True
+    return bool(window.UNMANAGED_ROOT) and not front and recently_closed(app)
+
+
 def own_dialogs(app: Any) -> list[Any]:
     """The dialogs of the hidden window's on the screen (Tk's ``wm stackorder``: mapped, lowest first), each a frame
     of its own - no tip, no popup without a frame, not the start's decoy, not the window itself."""
@@ -492,7 +504,7 @@ def front_tick(app: Any, clicked: bool = False) -> str:
 
     try:
         hwnd = root_hwnd(app)
-        if not hwnd or (not clicked and foreground_window() != hwnd):
+        if not hwnd or (not clicked and not _root_in_front(app, hwnd, foreground_window())):
             return ""
     except (OSError, RuntimeError):
         return ""
@@ -630,8 +642,9 @@ def menu_up(app: Any) -> bool:
 
 
 def hand_back(app: Any) -> bool:
-    """The hidden window in front (Windows gives it the foreground when a dialog of its own closes, or a menu ended):
-    the foreground given back to the viewer, so that the reader's next key goes to the book - not while a menu of
+    """The hidden window in front (Windows gives it the foreground when a dialog of its own closes, or a menu ended;
+    on X11 nothing in front just after: `_root_in_front`): the foreground given back to the viewer, so that the
+    reader's next key goes to the book - not while a menu of
     TASlation's is up, nor just after the reader asked for a dialog (it is on its way: HAND_BACK_WAIT_S). Whether it
     was given back."""
     if not hidden(app) or menu_up(app) or _recently_asked(app, HAND_BACK_WAIT_S):
@@ -643,7 +656,7 @@ def hand_back(app: Any) -> bool:
 
     try:
         hwnd = root_hwnd(app)
-        if not hwnd or foreground_window() != hwnd or not window_exists(win.hwnd):
+        if not hwnd or not _root_in_front(app, hwnd, foreground_window()) or not window_exists(win.hwnd):
             return False
         give_foreground(win.hwnd)
     except (OSError, RuntimeError):

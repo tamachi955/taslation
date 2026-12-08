@@ -26,7 +26,11 @@ person's choice of order, and so is the viewer in front); a window that came bet
 front - shown without activation, put there by its program - is what the spell's later looks catch. Nothing either
 while TASlation is minimised, for a viewer minimised (handled as ever: `viewers`), hidden or topmost, nor while it is
 raised for a look (`live.LiveViewMixin._raise_viewer`). Nothing is asked of a window but its place and what covers
-it."""
+it.
+
+Windows' alone. On X11 (`capture.x11.desktop`'s docstring) the window's part needs a compositing manager, which keeps
+each window's pixels whatever lies over it, and TASlation reads them from there: a viewer covered wholly still draws
+and is read, so nothing is put in another order there (nor is a covered viewer learned: `live`)."""
 
 from __future__ import annotations
 

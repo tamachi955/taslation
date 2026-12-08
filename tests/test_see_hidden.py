@@ -257,6 +257,32 @@ def test_the_foreground_windows_give_the_hidden_window_goes_back_to_the_viewer(m
     assert ui.hand_back(app) is False and given == [5, 5]
 
 
+def test_on_x11_nothing_in_front_just_after_a_dialog_went_is_the_hidden_window_in_front(monkeypatch):
+    """X11: the hidden window is override-redirect, never activated - a window manager that gives the keys to no
+    window as a dialog of TASlation's goes stands for Windows activating the dialog's owner: the viewer gets them, as
+    `hand_back` and the tick (`front_tick`) give them on Windows. Only just after a dialog went (CLOSED_S); nothing in
+    front at another time, or on Windows (where the hidden window itself is in front then), is left alone."""
+    front = [0]
+    given = handing(monkeypatch, front)
+    monkeypatch.setattr(ui.window, "cursor_pos", lambda: (10, 10))
+    monkeypatch.setattr(ui.window, "shell_at", lambda point: False)
+    monkeypatch.setattr(ui, "own_dialogs", lambda app: [])
+    app = SimpleNamespace(_see_hidden=True, _own_hwnd=lambda: 77, selected=SimpleNamespace(hwnd=5))
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", True)
+    assert ui.hand_back(app) is False and ui.front_tick(app) == "" and given == []  # (no dialog went just now)
+    app._see_closed_at = time.monotonic()
+    assert ui.hand_back(app) is True and given == [5]
+    assert ui.front_tick(app) == "viewer" and given == [5, 5]
+    front[0] = 99  # (the window manager gave the keys to a window: the viewer, or another program's - left so)
+    assert ui.hand_back(app) is False and ui.front_tick(app) == "" and given == [5, 5]
+    front[0] = 0
+    app._see_closed_at -= ui.CLOSED_S + 0.1
+    assert ui.hand_back(app) is False and given == [5, 5]
+    app._see_closed_at = time.monotonic()
+    monkeypatch.setattr(ui.window, "UNMANAGED_ROOT", False)  # (Windows: its owner, the hidden window, is in front)
+    assert ui.hand_back(app) is False and ui.front_tick(app) == "" and given == [5, 5]
+
+
 # ------------------------------------------------------------------ the dialogs: where, and who gets the keys
 def test_the_hidden_windows_dialogs_are_centred_over_the_viewer_and_a_dialogs_own_over_it(hidden_root, monkeypatch):
     class Top(ui.HiddenWindowMixin, tk.Toplevel):

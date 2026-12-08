@@ -84,6 +84,7 @@ from . import budget
 from . import fingerprint as fp
 from . import linememo
 from . import locate_large
+from . import protect
 from . import size_mix
 from . import soundwords
 from .size_mix import SizeMix
@@ -2273,6 +2274,7 @@ class Pipeline:
     ):
         self._base_settings = settings
         self._save_errors: dict[str, str] = {}  # store ("cache", "annotations") -> why its last save failed
+        self._unprotected: set[str] = set()  # ... those of them whose save failed for want of protection
         self._saves_held = 0  # > 0: within `saves_held`, a save of the cache waits for `flush_saves`
         self._save_due: BookCache | None = None  # the cache whose save waits
         self._held_for: Provisional | None = None  # a page job's frame not confirmed yet: what goes back if never
@@ -2466,6 +2468,7 @@ class Pipeline:
         with self._sizes_lock:
             self._book_sizes = deque(maxlen=self._book_sizes.maxlen)  # (a new one: see `_add_sizes`)
         self._save_errors.pop("cache", None)
+        self._unprotected.discard("cache")
 
     @property
     def pages_not_saved(self) -> str:
@@ -2479,8 +2482,17 @@ class Pipeline:
         system's words for it (no space left, permission denied), no path and nothing of the book."""
         return self.pages_not_saved or self._save_errors.get("annotations", "")
 
+    @property
+    def save_unprotected(self) -> bool:
+        """Whether the save `save_error` names failed for want of protection (`protect.Unavailable`: on Linux no
+        secret store answered, on Windows its data protection refused): nothing was written, plain or otherwise, and
+        no disk space freed or file closed helps - the window says so in words of their own (`ui.jobs`)."""
+        name = "cache" if self.pages_not_saved else "annotations"
+        return name in self._unprotected and bool(self._save_errors.get(name))
+
     def _save_store(self, name: str, store: Any) -> bool:
-        """*store*.save(); a failure (a full disk, a locked file) is no reason to lose the page at hand, so it does
+        """*store*.save(); a failure (a full disk, a locked file; files that cannot be protected now, which are never
+        written unprotected instead: `save_unprotected`) is no reason to lose the page at hand, so it does
         not raise: it is kept in `save_error` for the window to say, until a save of *name* works.
         Within `saves_held`, a save of the cache waits for `flush_saves` (True); so does one while a page job's frame
         is not confirmed (`Provisional`), the cache left marked as it was before the job - and one while the window's
@@ -2498,8 +2510,13 @@ class Pipeline:
             store.save()
         except OSError as e:
             self._save_errors[name] = str(e.strerror or type(e).__name__)
+            if isinstance(e, protect.Unavailable):
+                self._unprotected.add(name)
+            else:
+                self._unprotected.discard(name)
             return False
         self._save_errors.pop(name, None)
+        self._unprotected.discard(name)
         return True
 
     @contextmanager
@@ -2693,6 +2710,7 @@ class Pipeline:
     def set_annotations(self, annotations: "BookAnnotations | None") -> None:
         self.annotations = annotations
         self._save_errors.pop("annotations", None)
+        self._unprotected.discard("annotations")
         self._overrides = clean_book_settings(annotations.settings) if annotations is not None else {}
         self._build_detectors()
 

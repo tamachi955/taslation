@@ -1694,3 +1694,17 @@ def stay_on_top(hwnd: int) -> bool:
         return False
     user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_STAY)
     return bool(user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+
+
+def map_without_focus(hwnd: int) -> bool:
+    """(before this program's dialog *hwnd* is shown quietly) Nothing to ask on Windows: Tk's ``wm state normal``
+    shows a window with SW_SHOWNOACTIVATE, which never activates it (`ui.layout.show_quietly`). True. (X11 asks the
+    window manager: `capture.x11.desktop.map_without_focus`.)"""
+    return True
+
+
+def dialog_over(hwnd: int, viewer: int) -> bool:
+    """(before this program's dialog *hwnd* is shown quietly) Nothing to do on Windows: a topmost dialog
+    (`stay_on_top`) is above the viewer's window *viewer*, a full-screen one too. False: nothing was set. (X11 makes
+    it a dialog of the viewer's for the window manager: `capture.x11.desktop.dialog_over`.)"""
+    return False

@@ -5,7 +5,10 @@ on a fake server, the time of the last input, and the requests that raise, show 
 window manager is asked them), and - where there is one, the Linux workflow's Xvfb with openbox and picom - a stand-in
 viewer, a plain Tk window in a process of its own, read as the viewer is: listed with its title, class, process and
 program, its places, its own pixels under another window, its states, the foreground given, told and noted, raised
-for a look and put back, shown again from minimised, moved, and gone. Nothing is sent to the X server but the
+for a look and put back, shown again from minimised, moved, and gone; and what X11 does where Windows has its own: a
+dialog of the test's shown quietly (no keys taken, over the stand-in and over it full screen, the keys back to it
+when the dialog goes), and the stand-in's drawing read while it is covered wholly (why the viewer is not kept under
+TASlation's window here). Nothing is sent to the X server but the
 windows' and the foreground's requests of the tests' own windows and of the stand-in's (as TASlation asks them of the
 viewer's), and in one test - only where the workflow names its own Xvfb for it (`sends_keys`) - a move of the pointer
 by one pixel and back: no key, no click."""
@@ -23,6 +26,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import warnings
 from types import SimpleNamespace
 
 import numpy as np
@@ -375,7 +379,12 @@ class _Manager:
             XRaiseWindow=lambda dpy, w: self.asked.append(("XRaiseWindow", w)),
             XMapWindow=self._map,
             XMoveResizeWindow=lambda dpy, w, x, y, width, height: self.asked.append(
-                ("XMoveResizeWindow", w, x, y, width, height)))
+                ("XMoveResizeWindow", w, x, y, width, height)),
+            XFlush=lambda dpy: None)
+
+    def set_prop(self, window, name, kind, value) -> None:
+        self.asked.append(("XChangeProperty", window, name, kind, list(value)))
+        self.props[(window, name)] = list(value)
 
     def use(self):
         return contextlib.nullcontext(self)
@@ -492,6 +501,48 @@ def test_the_viewer_moved_as_the_window_manager_is_asked(manager):
     assert c.asked == [("XMoveResizeWindow", 10, 101, 72, 398, 277)]
 
 
+def test_a_dialog_shown_quietly_asks_for_no_keys_and_is_kept_over_the_viewer_as_a_dialog_of_it(manager, monkeypatch):
+    """Before TASlation's dialog (60, unshown: Tk's window 61 inside it) is shown quietly: its user time 0 (no keys as
+    it is mapped) and WM_TRANSIENT_FOR the viewer's program's window (the frame 11 given: its window 10) - properties
+    of TASlation's own window alone, nothing asked of the viewer's. Nothing for a window shown already, another
+    program's window, a viewer minimised or gone, nor one of TASlation's own windows as the viewer."""
+    c = manager()
+    clients = {11: 10, 61: 60}
+    monkeypatch.setattr(desktop, "_client", lambda c, w: clients.get(w, w) if w in (10, 11, 30, 50, 60, 61) else 0)
+    c.pids[60] = os.getpid()
+    c.minimised.add(60)  # (unshown: not viewable, as `_viewable` has it in the fake)
+    assert desktop.map_without_focus(61) and desktop.dialog_over(61, 11)
+    assert c.asked == [("XChangeProperty", 60, "_NET_WM_USER_TIME", xlib.XA_CARDINAL, [0]),
+                       ("XChangeProperty", 60, "WM_TRANSIENT_FOR", xlib.XA_WINDOW, [10])]
+    assert not desktop.map_without_focus(50) and not desktop.dialog_over(50, 10)  # (shown already)
+    c.minimised.add(30)
+    assert not desktop.map_without_focus(30) and not desktop.dialog_over(30, 10)  # (another program's)
+    assert not desktop.dialog_over(61, 50)  # (TASlation's own window is no viewer)
+    assert not desktop.dialog_over(61, 99) and not desktop.dialog_over(61, 0) and not desktop.map_without_focus(0)
+    c.minimised.add(10)
+    assert not desktop.dialog_over(61, 10)  # (a dialog of a minimised window would be hidden with it)
+    assert len(c.asked) == 2
+    from taslation.capture import windows
+
+    # (Windows': nothing to ask - SW_SHOWNOACTIVATE shows it without the keys, topmost keeps it over a full screen)
+    assert windows.map_without_focus(61) is True and windows.dialog_over(61, 10) is False
+
+
+def test_the_owner_of_a_dialog_is_followed_within_its_program_alone(monkeypatch):
+    """`_owner_root` (Windows' GA_ROOTOWNER) follows WM_TRANSIENT_FOR to the end within one process: TASlation's
+    dialog kept over the viewer as a dialog of it (`dialog_over`) stays TASlation's - its own top window -, while a
+    viewer's popup of its own dialog leads to the viewer; processes the server cannot tell are taken for one."""
+    c = SimpleNamespace(root=1, cardinals=lambda w, name: {(60, "WM_TRANSIENT_FOR"): [10],
+                                                            (20, "WM_TRANSIENT_FOR"): [21],
+                                                            (21, "WM_TRANSIENT_FOR"): [10]}.get((w, name)))
+    pids = {10: 7, 20: 7, 21: 7, 60: os.getpid()}
+    monkeypatch.setattr(desktop, "_client", lambda c, w: w)
+    monkeypatch.setattr(desktop, "_pid", lambda c, w: pids.get(w, 0))
+    assert desktop._owner_root(c, 60) == 60 and desktop._owner_root(c, 20) == 10 and desktop._owner_root(c, 10) == 10
+    pids[60] = 0  # (no process known for it: followed, as before)
+    assert desktop._owner_root(c, 60) == 10
+
+
 # ------------------------------------------------------------------ on an X server: a stand-in viewer
 STANDIN = r"""
 import faulthandler, json, sys, tkinter as tk
@@ -503,6 +554,8 @@ root.geometry("320x240+1180+680")  # (out of the way of the other tests' windows
 canvas = tk.Canvas(root, width=320, height=240, highlightthickness=0, borderwidth=0, background="#fa3232")
 right = canvas.create_rectangle(160, 0, 2000, 2000, fill="#3232fa", outline="#3232fa")
 canvas.pack(fill="both", expand=True)
+told = []  # (what the X server told it of its visibility: covered or not, as a program learns it)
+canvas.bind("<Visibility>", lambda event: told.append(str(event.state)))
 root.update()
 # Shown: the window manager maps it in its own time. (Not `wait_visibility`, which waits for a VisibilityNotify to
 # come after it is called: one that came during `update` is never seen again, and it waits for good.)
@@ -516,7 +569,8 @@ for _ in range(1000):
 def say():
     root.update()
     print(json.dumps({"canvas": canvas.winfo_id(), "x": canvas.winfo_rootx(), "y": canvas.winfo_rooty(),
-                      "width": canvas.winfo_width(), "height": canvas.winfo_height()}), flush=True)
+                      "width": canvas.winfo_width(), "height": canvas.winfo_height(), "visibility": told[-4:]}),
+          flush=True)
 
 
 def command(*_args):
@@ -528,6 +582,7 @@ def command(*_args):
      "recolour": lambda: canvas.configure(background="#32fa32"),  # (its left half green)
      "redraw": lambda: canvas.itemconfigure(right, fill="#3232fa"),  # (the same picture drawn again)
      "grow": lambda: root.geometry("400x300"),
+     "fullscreen": lambda: root.attributes("-fullscreen", True),
      "rename": lambda: root.title(sys.argv[1] + " (2)")}.get(line, lambda: None)()
     say()
 
@@ -989,3 +1044,138 @@ def test_the_stand_in_gone(standin):
     assert desktop.window_title(w.hwnd) == "" and desktop.window_pid(w.hwnd) == 0
     assert desktop.monitor_rect(w.hwnd) is None and not desktop.window_shown(w.hwnd)
     assert not any(x.hwnd == w.hwnd for x in desktop.list_windows())
+
+
+# ------------------------------------------------------------------ what Windows' alone does, and X11's own ways
+YELLOW = (250, 250, 50)
+
+
+def _pumped(root: tk.Tk, check, seconds: float = 8.0) -> bool:
+    """`_until` with the test's Tk loop run meanwhile (the dialogs' own `after` calls: `layout._keys_kept`)."""
+    def look() -> bool:
+        root.update()
+        return bool(check())
+
+    return _until(look, seconds)
+
+
+def _quiet_dialog(root: tk.Tk, title: str, geometry: str) -> tk.Toplevel:
+    """A dialog of the test's as TASlation's are before they are shown quietly: made, withdrawn and placed (yellow all
+    over, so that the screen tells whether it is in sight)."""
+    d = tk.Toplevel(root, background="#fafa32")
+    d.title(title)
+    d.withdraw()
+    d.geometry(geometry)
+    d.update_idletasks()
+    return d
+
+
+def _stacked_over(upper: int, lower: int) -> bool:
+    """Whether the window manager stacks the program's window *upper* above *lower* (`_NET_CLIENT_LIST_STACKING`)."""
+    c = xlib.shared()
+    with c.use():
+        order = c.cardinals(c.root, "_NET_CLIENT_LIST_STACKING") or []
+    return upper in order and lower in order and order.index(upper) > order.index(lower)
+
+
+def _shown_quietly(root: tk.Tk, standin, title: str, geometry: str, monkeypatch) -> tuple[tk.Toplevel, int]:
+    """With the stand-in as the viewer chosen and in front: a dialog shown quietly (`layout.show_quietly`, as a box
+    that came by itself is), waited for on the screen; it and its program's window."""
+    from taslation.ui import layout
+
+    w = standin.window
+    monkeypatch.setattr(root, "selected", SimpleNamespace(hwnd=w.hwnd), raising=False)
+    desktop.give_foreground(w.hwnd)
+    assert _until(lambda: desktop.foreground_window() == w.hwnd)
+    d = _quiet_dialog(root, title, geometry)
+    layout.show_quietly(d)
+    found: list = []
+    assert _pumped(root, lambda: found.extend(x for x in desktop.list_windows(True) if x.title == title) or found)
+    assert _pumped(root, lambda: desktop.window_shown(found[0].hwnd))
+    time.sleep(0.2)
+    root.update()
+    return d, found[0].hwnd
+
+
+@needs_x
+def test_a_dialog_shown_quietly_leaves_the_keys_with_the_stand_in_and_lies_over_it(hidden_root, standin, monkeypatch):
+    """A dialog that comes by itself while the stand-in has the keys (`layout.show_quietly`): shown without them - the
+    window manager asked not to give them (`map_without_focus`), and given back where it did (`_keys_kept`) -, over the
+    stand-in as a dialog of it for the window manager (`dialog_over`), waiting for a click (``_see_quiet``)."""
+    w = standin.window
+    d, mine = _shown_quietly(hidden_root, standin, "Quiet dialog", "220x140+1150+650", monkeypatch)
+    time.sleep(0.8)  # (past the last look of `_keys_kept`)
+    assert _pumped(hidden_root, lambda: desktop.foreground_window() == w.hwnd), (
+        desktop.foreground_window(), w.hwnd, mine)
+    assert d._see_quiet and _stacked_over(mine, w.hwnd)
+    c = xlib.shared()
+    with c.use():
+        assert (c.cardinals(mine, "WM_TRANSIENT_FOR") or [0])[0] == w.hwnd
+        assert (c.cardinals(mine, "_NET_WM_USER_TIME") or [None])[0] == 0
+        assert desktop._owner_root(c, mine) == mine  # (TASlation's own still, not a dialog of the stand-in's)
+    assert desktop.fronted(mine).root == mine and desktop.foreground_owner(mine, w.hwnd) == "own"
+    if getattr(d, "_see_keys_back", 0):
+        warnings.warn("the window manager gave a dialog shown quietly the keys: they were given back")
+
+
+@needs_x
+def test_a_dialog_shown_quietly_is_in_sight_over_a_full_screen_stand_in_with_the_keys(hidden_root, standin,
+                                                                                      monkeypatch):
+    """The stand-in full screen with the keys - EWMH stacks such a window above every window "above" (Tk's
+    ``-topmost``) -: a dialog shown quietly is on the screen over it all the same, as a dialog of it (Windows makes it
+    topmost), and the keys stay with the stand-in."""
+    w = standin.window
+    standin.send("fullscreen")
+    assert _until(lambda: desktop.is_fullscreen(w.hwnd))
+    d, mine = _shown_quietly(hidden_root, standin, "Quiet over full screen", "220x140+300+300", monkeypatch)
+    box = desktop.client_rect_on_screen(mine)
+    assert box is not None
+
+    def in_sight() -> bool:
+        shown = desktop.capture_screen_rect(box[0] + 20, box[1] + 20, box[2] - 40, box[3] - 40)
+        return _close(_colour(np.asarray(shown)), YELLOW)
+
+    assert _pumped(hidden_root, in_sight), _colour(np.asarray(desktop.capture_screen_rect(*box)))
+    assert _stacked_over(mine, w.hwnd) and desktop.foreground_window() == w.hwnd
+
+
+@needs_x
+def test_a_dialog_gone_leaves_the_keys_with_the_viewer(hidden_root, standin, monkeypatch):
+    """A dialog shown quietly, clicked (the keys given to it, as the window manager gives them to a window clicked) and
+    closed: the keys go back to the stand-in - the window manager gives them to the window the dialog was of, or to
+    none, where TASlation's tick gives them to the viewer as on Windows (`seethrough.hand_back`, `_root_in_front`)."""
+    from taslation.ui import seethrough
+
+    w = standin.window
+    d, mine = _shown_quietly(hidden_root, standin, "Dialog that goes", "220x140+1150+650", monkeypatch)
+    d._see_clicked = True  # (the person went to it: `_keys_kept` leaves it so)
+    desktop.give_foreground(mine)
+    assert _pumped(hidden_root, lambda: desktop.foreground_window() == mine)
+    d.destroy()
+    hidden_root.update()
+    closed_at = time.monotonic()
+    assert _until(lambda: desktop.foreground_window() in (w.hwnd, 0) and desktop.foreground_window() != mine)
+    app = SimpleNamespace(_see_hidden=True, _own_hwnd=lambda: 1, selected=SimpleNamespace(hwnd=w.hwnd),
+                          _see_closed_at=closed_at)  # (TASlation's hidden window: override-redirect, never in front)
+    if desktop.foreground_window() == 0:
+        warnings.warn("the window manager gave the keys to no window as the dialog went: handed back by TASlation")
+        assert seethrough.hand_back(app)
+    assert _until(lambda: desktop.foreground_window() == w.hwnd)
+
+
+@needs_x
+def test_a_stand_in_covered_wholly_still_draws_and_its_drawing_is_read(hidden_root, standin):
+    """Why the viewer is not kept under TASlation's window on X11 (`capture.keep_viewer_under`, `ui.order`: Windows'
+    alone): covered wholly by another window, the stand-in draws anew (its left half green) and its drawing is read -
+    the compositing manager keeps its pixels whatever lies over it. What the X server told it of being covered is
+    noted (a warning), not judged: a program that stopped drawing when told so would need what Windows has."""
+    if not xlib.shared().compositing():
+        pytest.skip("no compositing manager on this X server")
+    f = standin.facts
+    _own_window(hidden_root, "Own cover window", _cover(f))
+    assert _until(lambda: desktop.fully_covered(f["canvas"]))
+    standin.send("recolour")
+    assert _until(lambda: _close(_halves(desktop.capture_window(f["canvas"]))[0], GREEN))
+    assert desktop.fully_covered(f["canvas"])
+    told = standin.send("look")["visibility"]
+    warnings.warn(f"what the X server told the covered stand-in of its visibility: {told}")

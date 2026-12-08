@@ -1452,7 +1452,8 @@ class LiveViewMixin(BlackViewerMixin):
         (`_raise_viewer`) and asked again; a frame then says it draws only so. Either is kept (`_note_covered`); no
         frame either way says nothing. Nothing is asked of a viewer not hidden wholly (it draws for the eye then),
         of a browser (the published rule), of one known already, or of one raised for a look. *done* is called
-        after, either way."""
+        after, either way. Windows' alone: on X11 a viewer's pixels are read from the compositing manager's pixmap of
+        it, which keeps what it draws whatever covers it (`capture.x11.desktop`'s docstring)."""
         def finish() -> None:
             if done is not None:
                 done()

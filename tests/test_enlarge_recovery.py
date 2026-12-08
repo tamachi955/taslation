@@ -25,6 +25,7 @@ SMALL = (100, 100, 900, 756)
 def screen(monkeypatch):
     """The windows that exist now: handle -> (process, class); what was put back."""
     s = {"windows": {7: (4100, "ViewerClass")}, "restored": [], "fits": True}
+    monkeypatch.setattr(recovery, "IS_WINDOWS", True)  # (Windows' own: on every system, its side a fake)
     monkeypatch.setattr(recovery, "window_exists", lambda hwnd: hwnd in s["windows"])
     monkeypatch.setattr(recovery, "window_pid", lambda hwnd: s["windows"].get(hwnd, (0, ""))[0])
     monkeypatch.setattr(recovery, "window_class", lambda hwnd: s["windows"].get(hwnd, (0, ""))[1])
@@ -53,6 +54,16 @@ def test_the_next_start_puts_back_only_the_same_window_still_of_the_size_given_a
     assert recovery.put_back_enlarged(tmp_path) == 1
     assert screen["restored"] == [Enlarged(7, SMALL, WORK)] and load_ui_table(tmp_path, TABLE) == {}
     assert recovery.put_back_enlarged(tmp_path) == 0  # once only
+
+
+def test_off_windows_the_table_of_a_windows_computer_is_cleared_and_no_window_asked(tmp_path, screen, monkeypatch):
+    """A state folder brought from a Windows computer to another system: its handles name that computer's windows
+    (no version enlarged a window elsewhere), so none of this screen's windows is asked about or moved."""
+    left_enlarged(tmp_path, Enlarged(7, SMALL, WORK), screen)
+    monkeypatch.setattr(recovery, "IS_WINDOWS", False)
+    monkeypatch.setattr(recovery, "window_exists", lambda hwnd: pytest.fail("a window was asked about"))
+    assert recovery.put_back_enlarged(tmp_path) == 0
+    assert screen["restored"] == [] and load_ui_table(tmp_path, TABLE) == {}
 
 
 def test_a_window_the_person_resized_since_stays_as_it_is(tmp_path, screen):

@@ -1,5 +1,7 @@
 """The window's strings for a save that failed: the status line while the translations stay in memory, and the warning
-when the window closes with them still unwritten (a full disk, a locked file)."""
+when the window closes with them still unwritten (a full disk, a locked file); and the status line of a save refused
+because the files could not be protected (on Linux no secret store answered: `Pipeline.save_unprotected`), whose
+translations are machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
     "Could not save the translations ({error}). They stay in memory until a save works: free some disk space, or close what holds the file.": {
@@ -37,5 +39,23 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "部分譯文無法儲存（{error}），關閉此視窗後將遺失。",
         "ko": "일부 번역을 저장하지 못했습니다({error}). 이 창을 닫으면 사라집니다.",
         "th": "บันทึกคำแปลบางส่วนไม่ได้ ({error}) และจะหายไปเมื่อปิดหน้าต่างนี้",
+    },
+    "Could not save the translations ({error}). TASlation saves them protected or not at all: they stay in memory until a save works.": {
+        "ja": "翻訳を保存できませんでした（{error}）。TASlation は翻訳を保護した形でしか保存しません。保存できるまではメモリに残ります。",
+        "es": "No se pudieron guardar las traducciones ({error}). TASlation solo las guarda protegidas: siguen en memoria hasta que se guarden.",
+        "pt": "Não foi possível salvar as traduções ({error}). O TASlation só as salva protegidas: elas ficam na memória até que seja possível salvar.",
+        "fr": "Impossible d'enregistrer les traductions ({error}). TASlation ne les enregistre que protégées : elles restent en mémoire jusqu'à ce qu'un enregistrement réussisse.",
+        "de": "Die Übersetzungen konnten nicht gespeichert werden ({error}). TASlation speichert sie nur geschützt: Sie bleiben im Arbeitsspeicher, bis das Speichern gelingt.",
+        "it": "Impossibile salvare le traduzioni ({error}). TASlation le salva solo protette: restano in memoria finché il salvataggio non riesce.",
+        "nl": "De vertalingen konden niet worden opgeslagen ({error}). TASlation slaat ze alleen beveiligd op: ze blijven in het geheugen tot opslaan lukt.",
+        "pl": "Nie udało się zapisać tłumaczeń ({error}). TASlation zapisuje je tylko w postaci chronionej: pozostają w pamięci, dopóki zapis się nie powiedzie.",
+        "ru": "Не удалось сохранить переводы ({error}). TASlation сохраняет их только в защищённом виде: они остаются в памяти, пока сохранение не удастся.",
+        "tr": "Çeviriler kaydedilemedi ({error}). TASlation onları yalnızca korumalı olarak kaydeder: kaydetme başarılı olana dek bellekte kalırlar.",
+        "id": "Terjemahan tidak dapat disimpan ({error}). TASlation hanya menyimpannya dalam bentuk terlindungi: terjemahan tetap di memori sampai berhasil disimpan.",
+        "vi": "Không lưu được bản dịch ({error}). TASlation chỉ lưu bản dịch ở dạng được bảo vệ: bản dịch vẫn nằm trong bộ nhớ cho đến khi lưu được.",
+        "zh": "无法保存译文（{error}）。TASlation 只以受保护的形式保存译文：在保存成功之前，译文保留在内存中。",
+        "zh-tw": "無法儲存譯文（{error}）。TASlation 只以受保護的形式儲存譯文：在儲存成功之前，譯文保留在記憶體中。",
+        "ko": "번역을 저장하지 못했습니다({error}). TASlation은 번역을 보호된 형태로만 저장합니다. 저장에 성공할 때까지 메모리에 남아 있습니다.",
+        "th": "บันทึกคำแปลไม่ได้ ({error}) TASlation บันทึกคำแปลในรูปแบบที่ป้องกันไว้เท่านั้น คำแปลจะอยู่ในหน่วยความจำจนกว่าจะบันทึกได้",
     },
 }

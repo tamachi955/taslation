@@ -537,6 +537,14 @@ def _print_result(result, as_json: bool) -> None:
     print("timings: " + ", ".join(f"{k} {v:.2f}s" for k, v in result.timings.items()))
 
 
+def _say_unsaved(pipeline: Any) -> None:
+    """A save of the book's translations that failed (`Pipeline.save_error`: a full disk, a held file, or files that
+    cannot be protected here - never written unprotected instead), said on stderr; the command's result stands."""
+    error = getattr(pipeline, "save_error", "")
+    if error:
+        print(f"warning: the book's translations were not saved ({error})", file=sys.stderr)
+
+
 def _ui_language(settings: Settings) -> str:
     """The window's language: --ui-language or the config, else the one chosen on the first start, else English."""
     from .i18n import load_ui_language
@@ -657,23 +665,34 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     from .render import find_font
 
     ok = True
-    windows = osys.is_windows()  # (elsewhere the window's part is not there yet, and `taslation.capture` not imported)
+    windows = osys.is_windows()
+    # (the window's part: Windows, and an X11 session on Linux and the BSDs - `_no_window_part`'s rule; elsewhere
+    # `taslation.capture` is not imported)
+    x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform
+    window_part = windows or (x11_system and osys.display_session() == osys.X11)
     print(f"taslation {__version__}  python {sys.version.split()[0]}  {sys.platform}")
     print(netguard.describe())
     print(f"Config file: {_config_line(getattr(args, 'config', None))}")
-    if windows:
-        from .capture import capture_route
+    if window_part:
+        try:
+            from .capture import capture_route
 
-        print(f"Capture: {capture_route()}")
+            print(f"Capture: {capture_route()}")
+        except Exception as e:  # noqa: BLE001 - (an X server that does not answer) said, never fatal
+            print(f"Capture: error {type(e).__name__}: {e}")
     else:
-        print("Capture: not on this system yet (the window's part of TASlation runs on Windows only; "
+        print("Capture: none here (the window's part of TASlation needs Windows, or an X11 session on Linux; "
               "`taslation translate IMAGE` works here)")
+    if not windows:
         from . import protect
 
         why = protect.missing()
         if why:
             ok = False
-            print(f"Saved files: CANNOT BE PROTECTED here ({why}); nothing with text of a book is saved")
+            # (never in plain text instead - `protect`'s docstring: what is translated stays in memory alone)
+            needs = (" until a secret store answers: a desktop keyring (GNOME Keyring, KWallet, KeePassXC) running and "
+                     "unlocked" if "secret store" in why else "")
+            print(f"Saved files: CANNOT BE PROTECTED here ({why}); nothing with text of a book is saved{needs}")
         else:
             from .osys import keystore
 
@@ -719,11 +738,12 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     books = CacheStore(settings.cache_dir).list()
     print(f"Translation cache: {settings.cache_dir} ({len(books)} book(s); text only, no images)")
     print(f"Target language: {settings.target_language}")
-    if windows:
+    if window_part:
         try:
-            from .capture import IS_WINDOWS, list_windows
+            from .capture import WINDOW_PART, list_windows
 
-            print(f"Capture: {len(list_windows())} window(s) visible" if IS_WINDOWS else "Capture: not available on this OS")
+            print(f"Capture: {len(list_windows())} window(s) visible" if WINDOW_PART
+                  else "Capture: not available on this OS")
         except Exception as e:  # pragma: no cover
             print(f"Capture: error {e}")
     try:
@@ -764,6 +784,7 @@ def cmd_translate(args: argparse.Namespace, settings: Settings) -> int:
     result = pipeline.process(image, use_cache=bool(book), translate=not args.no_translate, progress=_progress)
     pipeline.release_translator()
     _print_result(result, args.json)
+    _say_unsaved(pipeline)
     if args.show:
         from .ui.preview import show_preview
 
@@ -787,6 +808,7 @@ def cmd_read(args: argparse.Namespace, settings: Settings) -> int:
     result = pipeline.process(image, progress=_progress)
     pipeline.release_translator()
     _print_result(result, args.json)
+    _say_unsaved(pipeline)
     from .ui.preview import show_preview
 
     show_preview(result.image, f"TASlation - {win.title}")

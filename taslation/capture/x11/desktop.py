@@ -2,10 +2,21 @@
 pixels now - the `desktop` service of `taslation.capture` (Windows': `capture.windows`), asked of the X server
 through `xlib`'s one shared connection - and the window events, on a connection and a thread of their own
 (`WindowEvents`, `ForegroundNotes`). The names it gives are `PROVIDES`; any other name of the service (what is the
-same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a blank frame - and what X11 does
-not have yet: the viewer kept under TASlation's windows, `keep_viewer_under`; a dialog kept on top, `stay_on_top`; a
-viewer a Windows version up to 1.0.1 enlarged put back, `restore_window`) is Windows' module's (`__getattr__`), which
-off Windows does nothing and reaches nothing of the screen.
+same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a blank frame - and what is
+Windows' alone) is Windows' module's (`__getattr__`), which off Windows does nothing and reaches nothing of the
+screen. Windows' alone, with the reason X11 has no counterpart:
+
+* the viewer kept directly under TASlation's windows (`keep_viewer_under`, `ui.order`) and the covered viewer
+  learned (`ui.live`'s probe): on Windows a browser whose window others cover wholly stops drawing (its occlusion
+  tracking), which they are there for. Here TASlation needs a compositing manager, which keeps each window's own
+  pixels in a pixmap of its own whatever lies over it, and reads them from there (`capture.x11.stream`): a window
+  covered wholly still draws, and its drawing is read (tests/test_x11_desktop.py, on the runner). Whether a browser
+  on X11 stops drawing on its own when it is covered is not known, and was not tried (no browser on the runner);
+* a viewer a Windows version up to 1.0.1 enlarged, put back (`restore_window`, `recovery.put_back_enlarged`): no
+  version enlarged a window on another system;
+* a dialog made topmost (`stay_on_top`, SetWindowPos): here `ui.layout.stay_on_top` asks Tk's ``-topmost``
+  (`_NET_WM_STATE_ABOVE`) and, for a dialog shown without the keys, `dialog_over` - the dialog a dialog of the
+  viewer's for the window manager -, with `map_without_focus` before it is shown.
 
 What a window is here. A window's number (``hwnd``, as on Windows) is an X window id. The windows of the list
 (`list_windows`) are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the
@@ -54,6 +65,9 @@ around it, a Tk widget's own (``winfo_id``) - answers for the top-level window i
 * The viewer's window raised for a look and put back (`raise_window`, `lower_window`), shown again from minimised
   under TASlation's window (`unminimise_window`) and moved (`move_window`): each asked of the window manager as a
   pager asks it (`_NET_RESTACK_WINDOW`, ICCCM's map of an iconic window, `_NET_MOVERESIZE_WINDOW`), no key pressed.
+* A dialog of TASlation's shown without the keys (`map_without_focus`: `_NET_WM_USER_TIME` 0) and kept over the
+  viewer, a full-screen one too (`dialog_over`: WM_TRANSIENT_FOR the viewer's window): properties of TASlation's own
+  window, set before it is shown.
 
 Nothing here sends a key or a click, or reads anything of a window but its properties, its place, its events and -
 for `capture_window`, the viewer's - its pixels; a window is raised, shown again or moved only by the calls above,
@@ -90,7 +104,7 @@ PROVIDES = (
     "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
     "foreground_owner", "fronted", "give_foreground", "windows_over", "behind_others", "fully_covered",
     "covered_by_opaque", "WindowEvents", "ForegroundNotes", "last_input", "raise_window", "lower_window",
-    "unminimise_window", "move_window",
+    "unminimise_window", "move_window", "map_without_focus", "dialog_over",
 )
 
 # window types that are no program's window to read in (EWMH's _NET_WM_WINDOW_TYPE_...): Windows' tool windows and
@@ -291,8 +305,10 @@ def _client(c: xlib.Connection, window: int) -> int:
 
 
 def _owner_root(c: xlib.Connection, client: int) -> int:
-    """The window *client* is a dialog or popup of, followed to the end (WM_TRANSIENT_FOR: Windows' GA_ROOTOWNER);
-    *client* itself where it is no one's."""
+    """The window *client* is a dialog or popup of, followed to the end (WM_TRANSIENT_FOR: Windows' GA_ROOTOWNER) -
+    within its program: a window of another process it names is where it stops (TASlation's dialog kept over the
+    viewer is a dialog of the viewer's for the window manager, `dialog_over`, and stays TASlation's here; two
+    processes the X server cannot tell are taken for one); *client* itself where it is no one's."""
     seen = {client}
     at = client
     for _ in range(MAX_DEPTH):
@@ -300,7 +316,11 @@ def _owner_root(c: xlib.Connection, client: int) -> int:
         if not owner or owner in seen or owner == c.root:
             break
         seen.add(owner)
-        at = _client(c, owner) or owner
+        nxt = _client(c, owner) or owner
+        mine, theirs = _pid(c, at), _pid(c, nxt)
+        if mine and theirs and mine != theirs:
+            break
+        at = nxt
     return at
 
 
@@ -1053,6 +1073,65 @@ def move_window(hwnd: int, rect: Rect) -> bool:
             return c.send_to_root(client, "_NET_MOVERESIZE_WINDOW", (flags, x, y, width, height))
         c.errors()  # (an earlier request's error is not this one's)
         c.x11.XMoveResizeWindow(c.dpy, client, x + left, y + top, width, height)
+        return not c.errors()
+
+
+# ------------------------------------------------------------------ a dialog of this program's shown quietly
+# (properties of this program's own top-level window, set before the window manager shows it - nothing is asked of
+# the viewer's window, nor sent to it)
+def _own_unshown(c: xlib.Connection, hwnd: int) -> int:
+    """The top-level window of this program's window *hwnd* (Tk's window of a top-level, ``winfo id``: its wrapper),
+    while it is not shown - what a window manager reads as it first shows it; 0 for a window shown, gone, or of
+    another program (one whose process the X server cannot tell is taken for this one's)."""
+    client = _client(c, int(hwnd))
+    if not client or _viewable(c, client) or _pid(c, client) not in (0, os.getpid()):
+        return 0
+    return client
+
+
+def map_without_focus(hwnd: int) -> bool:
+    """(before this program's dialog *hwnd* is shown, `ui.layout.show_quietly`) The window manager asked not to give
+    it the foreground as it shows it: `_NET_WM_USER_TIME` 0 on its top-level window (EWMH: a window whose user time is
+    0 is not to be focused when it is mapped - openbox, mutter, KWin and xfwm honour it). Windows' own, with no request
+    at all: Tk's ``wm state normal`` shows a window with SW_SHOWNOACTIVATE. A window manager that gives it the
+    foreground all the same is undone by the caller (`ui.layout.show_quietly`). Whether the property was set."""
+    c = _reachable()
+    if c is None or not hwnd:
+        return False
+    with c.use():
+        client = _own_unshown(c, hwnd)
+        if not client:
+            return False
+        c.errors()  # (an earlier request's error is not this one's)
+        c.set_prop(client, "_NET_WM_USER_TIME", xlib.XA_CARDINAL, [0])
+        c.x11.XFlush(c.dpy)
+        return not c.errors()
+
+
+def dialog_over(hwnd: int, viewer: int) -> bool:
+    """(before this program's dialog *hwnd* is shown quietly, `ui.layout.stay_on_top`) Windows' topmost dialog over
+    the viewer on X11: the dialog made a dialog of the viewer's window *viewer* for the window manager -
+    WM_TRANSIENT_FOR naming the viewer's program's window (ICCCM 4.1.2.6; a window of another program may be named,
+    as a desktop portal's file chooser names the window it is for) -, so that it is stacked above the viewer, in the
+    viewer's layer. Why not only "above" (`_NET_WM_STATE_ABOVE`, which Tk's ``-topmost`` asks for and the caller asks
+    for too): EWMH stacks a full-screen window that has the keys above every window "above", and the dialog, shown
+    without the keys, would be hidden under a book read full screen; a dialog of the viewer's goes up with it. A window
+    manager gives the keys back to the window a dialog is of when the dialog goes. Only this program's own window's
+    property is set, before it is shown: the viewer is not told and nothing of it changes (`_owner_root` stops at the
+    viewer: the dialog stays this program's). Not for a viewer gone, hidden or minimised (a dialog of a minimised
+    window is hidden with it). Whether the property was set."""
+    c = _reachable()
+    if c is None or not hwnd or not viewer:
+        return False
+    with c.use():
+        client = _own_unshown(c, hwnd)
+        owner = _client(c, int(viewer))
+        if (not client or not owner or owner == client or not _viewable(c, owner) or _minimised(c, owner)
+                or _pid(c, owner) == os.getpid()):
+            return False
+        c.errors()  # (an earlier request's error is not this one's)
+        c.set_prop(client, "WM_TRANSIENT_FOR", xlib.XA_WINDOW, [owner])
+        c.x11.XFlush(c.dpy)
         return not c.errors()
 
 

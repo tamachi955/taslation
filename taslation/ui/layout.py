@@ -493,7 +493,9 @@ def place_by_book(win: tk.Toplevel, parent: tk.Misc) -> bool:
 def stay_on_top(win: tk.Toplevel) -> None:
     """*win* topmost, above a full-screen viewer too, and never activated for it: Windows is asked directly
     (`capture.stay_on_top`, SWP_NOACTIVATE) once the dialog has its frame, so that a dialog shown without the
-    foreground (`show_quietly`) stays without it; before that, and outside Windows, Tk's own ``-topmost``."""
+    foreground (`show_quietly`) stays without it; before that, and outside Windows, Tk's own ``-topmost`` (X11:
+    `_NET_WM_STATE_ABOVE`, which a full-screen window with the keys is stacked above - a dialog shown quietly is
+    kept above the viewer as a dialog of the viewer's: `_before_quiet_show`)."""
     from ..capture import stay_on_top as on_top
 
     try:
@@ -518,9 +520,12 @@ def show_quietly(win: tk.Toplevel, focus: tk.Misc | None = None) -> None:
     the keys, *focus* the first) and is marked meanwhile (``_see_quiet``: `seethrough.front_tick` brings no such
     dialog to the front, a region editor's closing gives the foreground back past it). A dialog never shown before
     is mapped by ``wm state normal`` at the primary monitor's top left whatever place it was given while withdrawn:
-    it is mapped unseen (alpha 0) and moved to the place `place_window` gave it before it is seen."""
+    it is mapped unseen (alpha 0) and moved to the place `place_window` gave it before it is seen.
+    On X11 a window manager decides what a window shown gets: it is asked first not to give it the keys and to keep it
+    over the viewer (`_before_quiet_show`), and one that gave it the keys all the same is undone (`_keys_kept`)."""
     win._see_quiet = True  # type: ignore[attr-defined]
     spot = getattr(win, "_placed_at", None)
+    front = _before_quiet_show(win)
 
     def taken(_event: Any = None) -> None:
         if not getattr(win, "_see_quiet", False):
@@ -551,6 +556,65 @@ def show_quietly(win: tk.Toplevel, focus: tk.Misc | None = None) -> None:
             except tk.TclError:
                 pass
     stay_on_top(win)
+    _keys_kept(win, front)
+
+
+QUIET_LOOKS_MS = (150, 600)  # (X11) a dialog shown quietly is looked at so long after it is shown (`_keys_kept`)
+
+
+def _before_quiet_show(win: tk.Toplevel) -> int:
+    """(X11; Windows' SW_SHOWNOACTIVATE needs nothing asked: 0) Before the dialog *win* is shown quietly, its window
+    still unshown: the window manager asked not to give it the keys as it shows it (`capture.map_without_focus`)
+    and to keep it over the viewer chosen, a full-screen one with the keys too (`capture.dialog_over`: a dialog of
+    the viewer's for the window manager). The window in front now, for `_keys_kept` (0: none, or not known)."""
+    if IS_WINDOWS:
+        return 0
+    from ..capture import dialog_over, map_without_focus
+
+    try:
+        win.update_idletasks()  # (Tk's first pass over a withdrawn top-level makes the window the manager handles)
+        own = int(win.winfo_id())
+        front = foreground_window()
+        map_without_focus(own)
+        viewer = int(getattr(getattr(win._root(), "selected", None), "hwnd", 0) or 0)
+        if viewer:
+            dialog_over(own, viewer)
+        return int(front or 0)
+    except (tk.TclError, OSError, RuntimeError, ValueError, TypeError):
+        return 0
+
+
+def _keys_kept(win: tk.Toplevel, front: int) -> None:
+    """(X11) A window manager that gave the dialog *win*, shown quietly, the keys all the same (one that does not
+    honour `capture.map_without_focus`): at each of QUIET_LOOKS_MS after it is shown, while the dialog is in front and
+    no press of the person's was on it (``_see_clicked``: a click is how one goes to a dialog shown quietly), the keys
+    given back to the window *front* that had them, and the dialog waits quietly again (``_see_quiet``; the focus Tk
+    moved into it stays there for the click that comes). Nothing where nothing was in front, or on Windows."""
+    if IS_WINDOWS or not front:
+        return
+
+    def clicked(_event: Any = None) -> None:
+        win._see_clicked = True  # type: ignore[attr-defined]
+
+    def look() -> None:
+        from .seethrough import top_handle
+
+        try:
+            if getattr(win, "_see_clicked", False) or not win.winfo_exists():
+                return
+            mine = top_handle(win)
+            if mine and foreground_window() == mine and window_exists(front) and give_foreground(front, wait=False):
+                win._see_quiet = True  # type: ignore[attr-defined]
+                win._see_keys_back = int(getattr(win, "_see_keys_back", 0)) + 1  # type: ignore[attr-defined]
+        except (tk.TclError, OSError, RuntimeError, ValueError, TypeError):
+            pass
+
+    try:
+        win.bind("<ButtonPress>", clicked, add="+")
+        for ms in QUIET_LOOKS_MS:
+            win.after(ms, look)
+    except tk.TclError:
+        pass
 
 
 def show_by_itself(win: tk.Toplevel, parent: tk.Misc, focus: tk.Misc | None = None,

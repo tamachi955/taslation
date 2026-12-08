@@ -1089,9 +1089,16 @@ class JobsMixin:
             self._post("translate_done")
 
     def _say_failed_save(self) -> None:
-        """The status line says that a save failed, while the job that met it is still the latest news."""
+        """The status line says that a save failed, while the job that met it is still the latest news: a full disk
+        or a held file in the words that say what to do, and files that could not be protected
+        (`Pipeline.save_unprotected`: on Linux no secret store answered) in words of their own - nothing was written
+        unprotected instead, and no disk space or closed file would help; the reason (`protect`'s) names what is
+        missing."""
         error = getattr(self.pipeline, "save_error", "")
-        if error:
+        if error and getattr(self.pipeline, "save_unprotected", False):
+            self._post("status", key="Could not save the translations ({error}). TASlation saves them protected or not at all: they stay in memory until a save works.",
+                       values={"error": error})
+        elif error:
             self._post("status", key="Could not save the translations ({error}). They stay in memory until a save works: free some disk space, or close what holds the file.",
                        values={"error": error})
 
