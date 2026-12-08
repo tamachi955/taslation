@@ -721,15 +721,17 @@ def _free_port() -> int:
     raise OSError("no free port of 127.0.0.1")
 
 
-# ------------------------------------------------------------------ processes (Windows here; Linux: `osys.procs`)
-# Off Windows each helper below hands over to `taslation.osys.procs` (its docstring: /proc on Linux, signals to the
-# server's process group, nice values for the priority classes, flock for the record's lock); where that cannot name
-# processes (macOS, for now) they answer as they always did there - no process named, nothing stopped but the
-# engine's own child (`Engine._end_unrecorded`), no priority changed.
+# ------------------------------------------------------------------ processes (Windows here; others: `osys.procs`)
+# Off Windows each helper below hands over to `taslation.osys.procs` (its docstring: /proc on Linux, libproc on macOS,
+# signals to the server's process group, nice values for the priority classes - on macOS never lowered, as it could
+# not be raised again -, flock for the record's lock); where that cannot name processes (another POSIX system) they
+# answer as they always did there - no process named, nothing stopped but the engine's own child
+# (`Engine._end_unrecorded`), no priority changed.
 class ProcessInfo(NamedTuple):
     """A running process as Windows knows it: its program's full path and when it started (a FILETIME: 100 ns since
     1601, as GetProcessTimes gives it; the same number names the same process, a reused pid has another). On Linux
-    the start is ``/proc``'s, in clock ticks since the system's start (`osys.procs.info`)."""
+    the start is ``/proc``'s, in clock ticks since the system's start, on macOS libproc's, in microseconds since 1970
+    (`osys.procs.info`)."""
 
     exe: str
     started: int

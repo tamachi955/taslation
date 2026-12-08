@@ -235,18 +235,19 @@ Windows' code unchanged behind it:
 | What | Windows | Linux | macOS |
 |---|---|---|---|
 | The system's family (`osys.family`) | `windows` | `linux` | `macos` |
-| The saved files' protection (`protect`) | DPAPI, `TASLATION-PROTECTED-1` | AES-256-GCM, `TASLATION-PROTECTED-KEY-1`, the key in the Secret Service (`osys.keystore`); where none answers nothing is saved - never in plain text, no key file - and the window, doctor and the commands say so | not yet: nothing is saved |
-| The translation program's process (`llama_server`) | Toolhelp, process handles, priority classes, a named mutex, Ctrl+Break | `/proc`, signals to its process group, nice values only where reversible, `flock` (`osys.procs`) | its own child alone; no lowering |
-| Thread priority (`threads`) | `SetThreadPriority` | nice values only where reversible, or for good for a thread that ends with its task | nothing |
-| Keeping the computer awake (`threads`) | `SetThreadExecutionState` | not yet (the window's) | not yet |
-| Delete to the bin (`recycle`) | the Recycle Bin (`SHFileOperationW`) | the freedesktop.org Trash (`osys.trash`) | not yet: nothing is moved |
-| Thai line breaks (`render.breaks`) | System32's ICU | the system's `libicuuc.so.<major>` (`osys.icu`) | the module's rules |
+| The saved files' protection (`protect`) | DPAPI, `TASLATION-PROTECTED-1` | AES-256-GCM, `TASLATION-PROTECTED-KEY-1`, the key in the Secret Service (`osys.keystore`); where none answers nothing is saved - never in plain text, no key file - and the window, doctor and the commands say so | the same format, the key in the login keychain (`osys.keystore`, `osys.macos`: Security's SecItem functions by ctypes); where it does not answer nothing is saved |
+| The translation program's process (`llama_server`) | Toolhelp, process handles, priority classes, a named mutex, Ctrl+Break | `/proc`, signals to its process group, nice values only where reversible, `flock` (`osys.procs`) | libproc (`osys.macos`), signals to its process group, `flock`; never lowered (macOS lets a process that is not root's raise a nice value only) |
+| Thread priority (`threads`) | `SetThreadPriority` | nice values only where reversible, or for good for a thread that ends with its task | the thread's quality of service (utility below normal), which a thread lowers and raises itself |
+| Keeping the computer awake (`threads`) | `SetThreadExecutionState` | not yet (the window's) | a power assertion of the process's (IOKit) |
+| Delete to the bin (`recycle`) | the Recycle Bin (`SHFileOperationW`) | the freedesktop.org Trash (`osys.trash`) | the Finder's Trash (`NSFileManager`, through the Objective-C runtime: `osys.macos`) |
+| Thai line breaks (`render.breaks`) | System32's ICU | the system's `libicuuc.so.<major>` (`osys.icu`) | the system's ICU through CoreFoundation's `CFStringTokenizer` (`osys.icu`, `osys.macos`) |
+| The system's fonts for a script (`render.fonts`) | Windows' Fonts folder, by file name | the files of Debian's and Ubuntu's packages, then fontconfig's (`osys.fontconfig`) | CoreText's cascade - the system's bold face for the script, wherever it keeps it -, then known paths |
 | Pillow's layout of the lettering (`render.fonts.LAYOUT`) | basic (Pillow finds no FriBiDi DLL) | basic, though Pillow would use libraqm with the system's FriBiDi | basic |
 | The program's file names (`llama_server`) | `llama-server.exe`, `ggml-*.dll` | `llama-server`, `libggml-*.so` | `llama-server`, `libggml-*.dylib` |
-| The pinned builds (`engine-pin.json`, `setup_models.py`) | the top level's `variants`: `cpu`, `cuda` (with the CUDA runtime's archive), `vulkan` | `systems` → `linux-x64`: `cpu`, `cuda` (with the runtime's archive, `cudart-...`), `vulkan`; `linux-arm64`: `cpu`, `vulkan`; each archive's one folder left out when unpacked; the x64 CPU and Vulkan builds installed and started on GitHub's runner, the CUDA pair tried by its layout alone | `systems` → `macos-arm64`, `macos-x64`: the CPU build; not downloaded |
+| The pinned builds (`engine-pin.json`, `setup_models.py`) | the top level's `variants`: `cpu`, `cuda` (with the CUDA runtime's archive), `vulkan` | `systems` → `linux-x64`: `cpu`, `cuda` (with the runtime's archive, `cudart-...`), `vulkan`; `linux-arm64`: `cpu`, `vulkan`; each archive's one folder left out when unpacked; the x64 CPU and Vulkan builds installed and started on GitHub's runner, the CUDA pair tried by its layout alone | `systems` → `macos-arm64`, `macos-x64`: the release's one build of each (llama.cpp's release workflow builds the arm64 one with Metal); the arm64 one installed and started on GitHub's runner, its libraries named by @rpath / @loader_path (no DYLD_* set) |
 | The GPU's facts (`devices`: the start's judgement of the card, the translator's place, the System page) | NVML, System32's `nvml.dll` | NVML, `libnvidia-ml.so.1` from NVIDIA's driver (not tried on a real NVIDIA GPU) | none: the processor |
 | The installer | install.ps1 (install.cmd) | install.sh, EXPERIMENTAL, in English: the system checked and its missing packages named (never sudo), the builds chosen as install.ps1 chooses them, `taslation doctor` at the end | not yet |
-| The window's part | all of it | in an X11 session (stage 2, under way: `capture.x11`, `capture.WINDOW_PART`); outside one `gui` and `read` say in one line that it needs one | not yet: they say so in one line |
+| The window's part | all of it | in an X11 session (stage 2, under way: `capture.x11`, `capture.WINDOW_PART`); outside one `gui` and `read` say in one line that it needs one | not yet (stage 3b): they say so in one line; `osys.display_session` tells the window server's session ("aqua") |
 
 Still Windows' alone, and where: the window's part - `taslation/capture/` (the seam: its exported functions and
 four services, `desktop`, `stream`, `layer` and `keys`, which are `capture/windows.py`, `wgc.py`, `seethrough.py`
@@ -259,9 +260,10 @@ docs/DEVELOPMENT.md "The second stage's design") and `taslation/ui/` (built on i
 The headless core - the commands
 `doctor`, `translate`, `audit`, `cache`, `glossary`, `annotations`, `review`, `notice`, the pipeline, the OCR, the
 lettering and the stores - imports none of the window's part (tests/test_osys.py checks it in a process of its own)
-and runs on Linux; GitHub's Linux machine runs it and the whole test suite (.github/workflows/linux-core.yml), once
-without a display and once with an X server of the job's own, the window's tests skipped there with their reason
-(tests/conftest.py: `windows_part`, `needs_windows`, `WINDOWS_ONLY_FILES`, `WINDOWS_ONLY_MODULES`).
+and runs on Linux and macOS; GitHub's Linux machine runs it and the whole test suite (.github/workflows/linux-core.yml),
+once without a display and once with an X server of the job's own, and GitHub's macOS machine once
+(.github/workflows/macos-core.yml, Tk refused there as on a machine without a display), the window's tests skipped
+with their reason (tests/conftest.py: `windows_part`, `needs_windows`, `WINDOWS_ONLY_FILES`, `WINDOWS_ONLY_MODULES`).
 
 ## What is stored where
 

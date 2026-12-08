@@ -195,11 +195,15 @@ def test_the_stores_save_and_read_in_the_key_format_and_a_plain_file_is_converte
 def test_the_store_is_chosen_by_the_system_and_the_variable(monkeypatch):
     monkeypatch.delenv(keystore.STORE_ENV, raising=False)
     for system, expected in ((osys.LINUX, keystore._SecretService), (osys.OTHER, keystore._SecretService),
-                             (osys.MACOS, keystore._None), (osys.WINDOWS, keystore._None)):
+                             (osys.MACOS, keystore._Keychain), (osys.WINDOWS, keystore._None)):
         monkeypatch.setattr(keystore, "family", lambda platform=None, s=system: s)
         assert isinstance(keystore.backend(), expected), system
     monkeypatch.setenv(keystore.STORE_ENV, "memory")
     assert keystore.backend() is keystore._memory and "stand-in" in keystore.store_name()
+    monkeypatch.setenv(keystore.STORE_ENV, "keychain")  # (each system's store named: on any system)
+    assert isinstance(keystore.backend(), keystore._Keychain) and "Keychain" in keystore.store_name()
+    monkeypatch.setenv(keystore.STORE_ENV, "secret-service")
+    assert isinstance(keystore.backend(), keystore._SecretService)
     monkeypatch.setenv(keystore.STORE_ENV, "a-store-of-its-own")
     with pytest.raises(keystore.StoreUnavailable, match="names no store"):
         keystore.backend().find(None)
@@ -220,6 +224,88 @@ def test_the_secret_service_failing_is_never_taken_for_no_key(monkeypatch):
         keystore._SecretService().find(None)
     with pytest.raises(keystore.StoreUnavailable):
         keystore._SecretService().add("0" * 16, bytes(32))
+
+
+@pytest.fixture
+def keychain(monkeypatch):
+    """macOS's Keychain stood in (`osys.macos`'s three questions to it, answered from a dict: service and account ->
+    the secret), as on macOS (the family) with the system's store chosen; none known before or after the test."""
+    from taslation.osys import macos
+
+    items: dict[tuple[str, str], bytes] = {}
+
+    def add(service, account, label, secret):
+        assert label == keystore.LABEL and isinstance(secret, bytes)
+        items.setdefault((service, account), secret)  # (a duplicate item is no error, as errSecDuplicateItem is not)
+
+    monkeypatch.setattr(macos, "keychain_accounts", lambda service: [a for s, a in items if s == service])
+    monkeypatch.setattr(macos, "keychain_secret", lambda service, account: items.get((service, account)))
+    monkeypatch.setattr(macos, "keychain_add", add)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
+    monkeypatch.setattr(keystore, "family", lambda platform=None: osys.MACOS)
+    monkeypatch.delenv(keystore.STORE_ENV, raising=False)
+    keystore.forget()
+    yield items
+    keystore.forget()
+
+
+def test_on_macos_the_key_is_kept_in_the_keychain_by_its_id(keychain):
+    sealed = protect.seal(b'{"schema": 1}')
+    assert sealed.startswith(protect.KEY_HEADER) and protect.available() and protect.missing() == ""
+    assert list(keychain) == [(keystore.KEYCHAIN_SERVICE, keystore.key_id(next(iter(keychain.values()))))]
+    keystore.forget()  # (the key read from the stand-in again)
+    assert protect.open_(sealed) == b'{"schema": 1}'
+    assert keystore.store_name() == keystore._Keychain.name
+    found = keystore._Keychain().find(None)
+    assert found == [(kid, key) for (_service, kid), key in keychain.items()]
+    assert keystore._Keychain().find("0" * 2 * keystore.ID_BYTES) == []
+
+
+def test_the_keychain_failing_is_never_taken_for_no_key(keychain, monkeypatch):
+    """A Keychain that does not answer (locked and not allowed to ask, a dialog refused) is StoreUnavailable, never
+    "no key yet" (which would make a second key); nothing is sealed then."""
+    from taslation.osys import macos
+
+    def refuse(*_args):
+        raise macos.KeychainError(-25308, "User interaction is not allowed.")
+
+    for name in ("keychain_accounts", "keychain_secret", "keychain_add"):
+        monkeypatch.setattr(macos, name, refuse)
+    with pytest.raises(keystore.StoreUnavailable, match="Keychain did not answer"):
+        keystore._Keychain().find(None)
+    with pytest.raises(keystore.StoreUnavailable, match="Keychain did not answer"):
+        keystore._Keychain().find("0" * 16)
+    with pytest.raises(keystore.StoreUnavailable, match="Keychain did not keep"):
+        keystore._Keychain().add("0" * 16, bytes(32))
+    assert "Keychain" in protect.missing() and not protect.available()
+    with pytest.raises(protect.Unavailable):
+        protect.seal(b"{}")
+    assert keychain == {}
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="off macOS: no Security framework to ask")
+def test_off_macos_the_keychain_answers_nothing_and_says_so():
+    with pytest.raises(keystore.StoreUnavailable, match="Keychain did not answer"):
+        keystore._Keychain().find(None)
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or os.environ.get("TASLATION_TEST_KEYCHAIN") != "1",
+                    reason="macOS only, with a keychain of the run's own (TASLATION_TEST_KEYCHAIN=1)")
+def test_the_real_keychain_keeps_the_key_across_processes(monkeypatch, tmp_path):
+    """The real login keychain (a keychain of the macOS workflow's own, its default and only one): a key added by
+    this process, read by another."""
+    monkeypatch.setenv(keystore.STORE_ENV, keystore.KEYCHAIN)
+    keystore.forget()
+    sealed = protect.seal(b'{"schema": 1}')
+    keystore.forget()
+    assert protect.open_(sealed) == b'{"schema": 1}'
+    path = tmp_path / "sealed.bin"
+    path.write_bytes(sealed)
+    code = ("import sys; from taslation import protect; "
+            "sys.exit(0 if protect.open_(open(sys.argv[1], 'rb').read()) == b'{\"schema\": 1}' else 1)")
+    env = {**os.environ, keystore.STORE_ENV: keystore.KEYCHAIN}
+    assert subprocess.run([sys.executable, "-c", code, str(path)], env=env, timeout=60).returncode == 0
+    keystore.forget()
 
 
 @pytest.mark.skipif(sys.platform != "linux" or os.environ.get("TASLATION_TEST_SECRET_SERVICE") != "1",
@@ -262,22 +348,62 @@ def test_priorities_are_lowered_only_where_they_can_be_raised_again(monkeypatch)
     assert not procs.reversible(19)
 
 
-def test_off_linux_no_process_is_named_and_nothing_is_lowered(monkeypatch):
-    monkeypatch.setattr(procs, "family", lambda platform=None: osys.MACOS)
+def test_on_another_posix_system_no_process_is_named_and_nothing_is_lowered(monkeypatch):
+    monkeypatch.setattr(procs, "family", lambda platform=None: osys.OTHER)
     assert not procs.supported() and procs.info(os.getpid()) is None and procs.parents() == {}
     assert not procs.reversible(0) and not procs.same(os.getpid(), 1)
 
 
-@linux_only
+def test_on_macos_a_process_is_named_by_libproc_and_nothing_is_lowered(monkeypatch):
+    """libproc stood in (`osys.macos`): the program's path and the start in microseconds since 1970, a zombie no
+    process, the children by their parent; a nice value is never lowered for a process that is not root's (macOS
+    lets it be raised only), on any system the test runs on."""
+    from taslation.osys import macos
+
+    table = {100: (1, macos.SZOMB - 3, 1_700_000_000, 250_000, "/usr/bin/one"),
+             101: (100, macos.SZOMB - 3, 1_700_000_001, 7, "/opt/two"),
+             102: (100, macos.SZOMB, 1_700_000_002, 0, "/opt/gone")}
+
+    def bsd_info(pid):
+        if pid not in table:
+            return None
+        ppid, status, sec, usec, _exe = table[pid]
+        return macos.BsdInfo(pbi_ppid=ppid, pbi_status=status, pbi_start_tvsec=sec, pbi_start_tvusec=usec)
+
+    monkeypatch.setattr(procs, "family", lambda platform=None: osys.MACOS)
+    monkeypatch.setattr(macos, "libproc", lambda: object())
+    monkeypatch.setattr(macos, "bsd_info", bsd_info)
+    monkeypatch.setattr(macos, "program_of", lambda pid: table[pid][4] if pid in table else None)
+    monkeypatch.setattr(macos, "pids", lambda: [100, 101, 102, 103])
+    assert procs.supported()
+    assert procs.info(100) == procs.Info("/usr/bin/one", 1_700_000_000_250_000)
+    assert procs.info(101) == procs.Info("/opt/two", 1_700_000_001_000_007)
+    assert procs.info(102) is None and procs.info(103) is None and procs.info(0) is None
+    assert procs.same(101, 1_700_000_001_000_007) and not procs.same(101, 1_700_000_001)
+    assert procs.parents() == {1: [100], 100: [101]}
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        assert not procs.reversible(0) and not procs.reversible(19)
+    monkeypatch.setattr(macos, "libproc", lambda: None)
+    assert not procs.supported() and procs.info(100) is None and procs.parents() == {}
+
+
+posix_named = pytest.mark.skipif(sys.platform not in ("linux", "darwin"),
+                                 reason="Linux and macOS only: processes named (/proc, libproc), signals, flock")
+
+
+@posix_named
 def test_a_process_is_named_by_its_program_and_its_start():
     me = procs.info(os.getpid())
-    assert me is not None and os.path.realpath(me.exe) == os.path.realpath(sys.executable)
+    assert me is not None
+    # (macOS names the program that runs: a framework build's Python.app inside the framework for its bin/python3)
+    assert os.path.realpath(me.exe) == os.path.realpath(sys.executable) or (
+        sys.platform == "darwin" and Path(me.exe).name.lower().startswith("python")), me.exe
     assert procs.same(os.getpid(), me.started) and not procs.same(os.getpid(), me.started + 1)
     assert llama_server.process_info(os.getpid()) == llama_server.ProcessInfo(me.exe, me.started)
-    assert procs.info(2 ** 22 + 7) is None  # (above pid_max on the runners: no such process)
+    assert procs.info(2 ** 22 + 7) is None  # (above pid_max on the runners, and macOS's 99,999: no such process)
 
 
-@linux_only
+@posix_named
 def test_a_server_in_a_session_of_its_own_stops_at_sigint_and_its_children_are_known():
     code = ("import subprocess, sys, time\n"
             "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
@@ -299,14 +425,17 @@ def test_a_server_in_a_session_of_its_own_stops_at_sigint_and_its_children_are_k
             proc.wait(5)
 
 
-@linux_only
+@posix_named
 def test_a_child_is_reniced_thread_by_thread_and_killed_by_its_start():
+    """(macOS keeps one nice value for the process: its number alone stands for its threads)"""
     proc = subprocess.Popen([sys.executable, "-c", "import threading, time\n"
                              "threading.Thread(target=time.sleep, args=(60,), daemon=True).start(); time.sleep(60)"])
     try:
         time.sleep(0.3)
         me = procs.info(proc.pid)
-        assert me is not None and len(procs.threads_of(proc.pid)) >= 2
+        assert me is not None
+        assert len(procs.threads_of(proc.pid)) >= 2 if sys.platform == "linux" else procs.threads_of(proc.pid) == [
+            proc.pid]
         assert procs.set_nice(proc.pid, 7) and procs.nice_of(proc.pid) == 7
         assert all(os.getpriority(os.PRIO_PROCESS, tid) == 7 for tid in procs.threads_of(proc.pid))
         assert llama_server.priority_class(proc.pid, me.started) == procs.BELOW_NORMAL
@@ -340,7 +469,7 @@ def test_a_thread_is_lowered_where_it_can_be_raised_again_or_for_good(monkeypatc
     assert threads.thread_priority() == threads.NORMAL  # (the test's own thread untouched)
 
 
-@linux_only
+@posix_named
 def test_the_records_lock_is_held_across_processes_and_entered_again_by_its_thread(tmp_path):
     record = tmp_path / "engines.json"
     lock_file = record.with_name(record.name + ".lock")
@@ -409,6 +538,7 @@ def test_a_file_on_another_device_goes_to_that_devices_trash_or_stays(home_trash
 
 
 def test_recycle_moves_to_the_trash_one_by_one_and_says_the_first_it_could_not(home_trash, tmp_path, monkeypatch):
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)  # (the freedesktop.org Trash, on any system)
     files = []
     for name in ("a.json", "b.json", "c.json"):
         files.append(tmp_path / name)
@@ -419,8 +549,43 @@ def test_recycle_moves_to_the_trash_one_by_one_and_says_the_first_it_could_not(h
     with pytest.raises(recycle.NoRecycleBin, match="did not take 2 file"):
         recycle._to_trash(files)
     assert not files[0].exists() and files[1].exists() and files[2].exists()  # (none deleted for good)
+
+
+def test_on_macos_recycle_moves_to_the_finder_s_trash_one_by_one(tmp_path, monkeypatch):
+    """NSFileManager's Trash stood in (`osys.macos`): each file moved by itself; a volume without a Trash for this
+    user keeps all its files; the first the Trash refuses stops the rest, none deleted."""
+    from taslation.osys import macos
+
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    files = []
+    for name in ("a.json", "b.json", "c.json"):
+        files.append(tmp_path / name)
+        files[-1].write_text(name, "utf-8")
+
+    def move(path):
+        if Path(path).name == "c.json":
+            raise OSError(5, "the Trash did not take it (stood in)", str(path))
+        return Path(path).replace(gone / Path(path).name)
+
     monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
-    assert recycle.available() == (sys.platform == "win32")  # (macOS: none here yet)
+    monkeypatch.setattr(macos, "can_trash_here", lambda: False)
+    assert not recycle.available()
+    with pytest.raises(recycle.NoRecycleBin, match="no Recycle Bin on this system"):
+        recycle.to_recycle_bin(files)
+    monkeypatch.setattr(macos, "can_trash_here", lambda: True)
+    monkeypatch.setattr(macos, "can_trash", lambda path: Path(path).name != "b.json")
+    monkeypatch.setattr(macos, "trash", move)
+    assert recycle.available()
+    with pytest.raises(recycle.NoRecycleBin, match="has no Recycle Bin"):
+        recycle.to_recycle_bin(files)
+    assert all(p.exists() for p in files)  # (nothing moved: the volume of one has no Trash)
+    monkeypatch.setattr(macos, "can_trash", lambda path: True)
+    assert recycle.to_recycle_bin(files[:2] + [tmp_path / "missing.json"]) == files[:2]
+    assert sorted(p.name for p in gone.iterdir()) == ["a.json", "b.json"]
+    with pytest.raises(recycle.NoRecycleBin, match="did not take 1 file"):
+        recycle.to_recycle_bin(files[2:])
+    assert files[2].exists()
 
 
 @linux_only
@@ -440,8 +605,27 @@ def test_icu_is_looked_for_by_its_versioned_name_in_the_system_folders(tmp_path,
     assert found == [(tmp_path / "libicuuc.so.74", 74), (tmp_path / "libicuuc.so.70", 70)]
     folders = icu.linux_folders()  # (the system's folders alone: never one a variable names)
     assert Path("/usr/lib") in folders and Path("/usr/lib64") in folders and len(folders) == len(set(folders))
+    from taslation.osys import macos
+    from taslation.render import breaks
+
     monkeypatch.setattr(icu, "family", lambda platform=None: osys.MACOS)
-    assert icu.load() is None  # (macOS: the rules stand in)
+    monkeypatch.setattr(macos, "line_breaks_available", lambda: False)
+    assert icu.load() is None  # (macOS without CoreFoundation: the rules stand in)
+    monkeypatch.setattr(macos, "line_breaks_available", lambda: True)
+    lib = icu.load()  # (macOS: ICU through CoreFoundation's tokenizer, asked in UTF-16 units as ICU is)
+    assert lib.line_cuts is macos.line_breaks and "CFStringTokenizer" in lib.library
+    asked = []
+
+    def line_cuts(data, units, locale):
+        asked.append((data, units, locale))
+        return [1, 2, 3]
+
+    monkeypatch.setattr(breaks, "_ICU", SimpleNamespace(library="a stand-in", line_cuts=line_cuts))
+    text = "a\U0001F600bc"  # (a letter beyond the Basic Multilingual Plane takes two units: no cut inside it)
+    assert breaks._icu_cuts(text) == [1, 2]
+    assert asked == [(text.encode("utf-16-le"), 5, "th")]
+    monkeypatch.setattr(breaks, "_ICU", SimpleNamespace(library="a stand-in", line_cuts=lambda *_a: None))
+    assert breaks._icu_cuts("กข") is None
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not icu.linux_candidates(),
@@ -920,15 +1104,46 @@ INSTALLED_ENGINE = "TASLATION_TEST_ENGINE_DIR"
 KINDS = {"cpu": "", "cuda": llama_server.KIND_CUDA, "vulkan": llama_server.KIND_VULKAN}
 
 
+MACOS_SYSTEM_LIBRARIES = ("/usr/lib/", "/System/Library/")  # (macOS's own, in its shared cache)
+
+
+def _links_found_on_macos(exe: Path, folder: Path, env: dict[str, str]) -> None:
+    """(macOS) Every library the server and the libraries beside it name (``otool -L``) is the system's own or one of
+    the folder's, named by @rpath, @loader_path or @executable_path - never a path of the machine the build was made on
+    -; the server's run paths (``otool -l``'s LC_RPATH, which its libraries' @rpath names are looked up by too) lead to
+    its own folder where it names a library by @rpath; and the server's environment adds no variable of the dynamic
+    loader (DYLD_*: macOS drops them for protected programs, and TASlation sets none - `llama_server.child_env`)."""
+    assert sorted(k for k in env if k.startswith("DYLD_")) == sorted(k for k in os.environ if k.startswith("DYLD_"))
+    for path in [exe, *sorted(folder.glob("*.dylib"))]:
+        if path.is_symlink():
+            continue
+        seen = subprocess.run(["otool", "-L", str(path)], capture_output=True, text=True, timeout=60)
+        assert seen.returncode == 0, seen.stderr
+        named = [line.strip().split(" (compatibility")[0] for line in seen.stdout.splitlines()[1:] if line.strip()]
+        loads = subprocess.run(["otool", "-l", str(path)], capture_output=True, text=True, timeout=60).stdout
+        rpaths = re.findall(r"cmd LC_RPATH\s+cmdsize \d+\s+path (\S+)", loads)
+        print(f"{path.name}: run paths {rpaths}; libraries {named}")
+        for lib in named:
+            if lib.startswith(MACOS_SYSTEM_LIBRARIES):
+                continue
+            assert lib.startswith(("@rpath/", "@loader_path/", "@executable_path/")), f"{path.name} names {lib}"
+            assert (folder / lib.split("/", 1)[1]).exists(), f"{path.name} names {lib}, which is not in the folder"
+            if lib.startswith("@rpath/") and path == exe:
+                assert any(r.rstrip("/") in ("@loader_path", "@executable_path", "@loader_path/.",
+                                             "@executable_path/.") for r in rpaths), f"{path.name}: {rpaths}"
+
+
 @pytest.mark.skipif(not os.environ.get(INSTALLED_ENGINE),
-                    reason="no translation program installed for this test (the Linux workflow installs the pin's)")
+                    reason="no translation program installed for this test (the Linux and macOS workflows install "
+                           "the pin's)")
 def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
     """The pinned release as setup_models.py installed it, in the variant its stamp names: the stamp names the pin's
     tag and that variant's files, the server is the one program left, the program is of the variant's kind
     (`llama_server.engine_kind`: libggml-vulkan.so beside the Vulkan build's server), each link of its libraries
     (libllama.so -> libllama.so.1 -> libllama.so.1.1.0, ...) still leads to a file of the folder, every library the
     server and its own libraries need is found (``ldd``, in the environment TASlation gives the server:
-    `llama_server.child_env` - the Vulkan build's needs the system's Vulkan loader, libvulkan.so.1), and
+    `llama_server.child_env` - the Vulkan build's needs the system's Vulkan loader, libvulkan.so.1; on macOS
+    ``otool``'s names and run paths instead: `_links_found_on_macos`), and
     ``llama-server --version``, started in that environment from its folder, ends with 0. No model: nothing is
     loaded, nothing served."""
     folder = Path(os.environ[INSTALLED_ENGINE]).resolve()
@@ -949,7 +1164,9 @@ def test_the_engine_installed_from_the_pin_starts_as_taslation_starts_it():
         target = link.resolve()
         assert target.is_file() and target.is_relative_to(folder), f"{link.name} -> {os.readlink(link)}"
     env = llama_server.child_env(exe, variant != "cpu")
-    if shutil.which("ldd"):
+    if sys.platform == "darwin":
+        _links_found_on_macos(exe, folder, env)
+    elif shutil.which("ldd"):
         for path in [exe, *sorted(folder.glob("lib*.so"))]:
             seen = subprocess.run(["ldd", str(path)], env=env, capture_output=True, text=True, timeout=60)
             lacking = [line.strip() for line in seen.stdout.splitlines() if "not found" in line]
@@ -1117,9 +1334,13 @@ def test_the_desktop_session_from_the_environment(monkeypatch):
     assert session({"XDG_SESSION_TYPE": "tty", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}) == osys.WAYLAND
     assert session({"DISPLAY": ":1"}) == osys.X11 and session({"XDG_SESSION_TYPE": "X11 "}) == osys.X11
     assert session({}) == "" and session({"XDG_SESSION_TYPE": "tty"}) == ""
-    for other in (osys.WINDOWS, osys.MACOS):
-        monkeypatch.setattr(osys, "family", lambda platform=None, other=other: other)
-        assert session({"DISPLAY": ":0"}) == ""
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.WINDOWS)
+    assert session({"DISPLAY": ":0"}) == ""
+    # (macOS: the window server's session, whatever the environment says - an X server there is XQuartz's)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
+    for has_one, expected in ((True, osys.AQUA), (False, "")):
+        monkeypatch.setattr(osys, "_aqua_session", lambda has_one=has_one: has_one)
+        assert session({"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}) == expected and session({}) == expected
 
 
 def test_the_headless_core_imports_nothing_of_the_window_s_part(tmp_path):

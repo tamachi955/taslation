@@ -56,9 +56,10 @@ Where crypt32 is missing on Windows, nothing is protected and nothing is written
 `Unavailable` (an OSError, which a save reports as a failed save and keeps in memory), and a protected file cannot be
 opened. Standard library only on Windows, like `names.py` and `atomic.py`, which use it.
 
-The other systems (Linux; macOS not yet), the format ``TASLATION-PROTECTED-KEY-1`` (`KEY_HEADER`, `KEY_NOTE`): no
-DPAPI there, so the file is sealed with AES-256-GCM (``cryptography``, a requirement off Windows: pyproject.toml) under
-a random key the system's secret store keeps for this user (`taslation.osys.keystore`: the Secret Service on Linux)::
+The other systems (Linux, macOS), the format ``TASLATION-PROTECTED-KEY-1`` (`KEY_HEADER`, `KEY_NOTE`): no DPAPI
+there, so the file is sealed with AES-256-GCM (``cryptography``, a requirement off Windows: pyproject.toml) under a
+random key the system's secret store keeps for this user (`taslation.osys.keystore`: the Secret Service on Linux, the
+login keychain on macOS)::
 
     TASLATION-PROTECTED-KEY-1
     Protected by TASlation with a key this user's secret store keeps: ... Not JSON.
@@ -66,16 +67,16 @@ a random key the system's secret store keeps for this user (`taslation.osys.keys
 
 The id (`keystore.key_id`) names the key the file was sealed with: it is opened with that key alone, looked up in the
 store by it (a file whose key the store does not keep is `CannotOpen` NOT_HERE, *elsewhere*: another user's, another
-computer's, or a key taken out of the store). The first line and the id are the cipher's associated data: a changed
-byte anywhere but in the note line, or a file cut short, cannot be opened. Where no store answers (a server without a
-desktop session, a runner), `seal` raises `Unavailable` and nothing is written, as on a Windows without crypt32; the
-developers' and the tests' stand-in (``TASLATION_KEYSTORE=memory``) seals as well, with a key that lives in the
-process alone. The two formats share the magic (`MAGIC`, `is_protected`): every rule of the stores works for both.
-Each opens on its own kind of system only: a file of the key format on Windows, or of the DPAPI format elsewhere, is
-`CannotOpen` NOT_HERE, *elsewhere* (set aside by the stores, never written over), and a file sealed on one system is
-moved to another by the encrypted export, as between two Windows computers. Which format `seal` writes is decided by
-the system that runs (`taslation.osys.family`); on Windows nothing of this part is ever reached but the reading of a
-key-format file, which is refused without asking any store.
+computer's, or a key taken out of the store). The first line and the id are the cipher's associated data: a changed byte
+anywhere but in the note line, or a file cut short, cannot be opened. Where no store answers (a server without a desktop
+session, a runner, a locked keychain that may not ask to be unlocked), `seal` raises `Unavailable` and nothing is
+written, as on a Windows without crypt32; the developers' and the tests' stand-in (``TASLATION_KEYSTORE=memory``) seals
+as well, with a key that lives in the process alone. The two formats share the magic (`MAGIC`, `is_protected`): every
+rule of the stores works for both. Each opens on its own kind of system only: a file of the key format on Windows, or of
+the DPAPI format elsewhere, is `CannotOpen` NOT_HERE, *elsewhere* (set aside by the stores, never written over), and a
+file sealed on one system is moved to another by the encrypted export, as between two Windows computers. Which format
+`seal` writes is decided by the system that runs (`taslation.osys.family`); on Windows nothing of this part is ever
+reached but the reading of a key-format file, which is refused without asking any store.
 """
 
 from __future__ import annotations

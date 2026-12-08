@@ -7,7 +7,10 @@ Devanagari, Bengali). For each script we prefer a font in ``<models>/fonts``
 ``--font`` the Comic Neue lettering font), then a system font that covers the
 script, then Pillow's built-in font. On Linux the system's fonts are the files of
 Debian's and Ubuntu's packages, then the one fontconfig names for the script
-where it has the script's letters (``osys.fontconfig``: any distribution's).
+where it has the script's letters (``osys.fontconfig``: any distribution's). On
+macOS the face CoreText's own cascade draws the script's letters in after a bold
+font (``osys.macos.font_for``: as a text field would draw them, the system's
+bold face for the script, wherever the system keeps it), then known paths.
 
 A series sheet may suggest a lettering font by family name (``find_font``'s
 *suggested*). The name is looked up among the installed fonts on each reader's
@@ -119,6 +122,21 @@ _LINUX: dict[str, list[str]] = {
 # distribution's folders, other fonts - (`osys.fontconfig.match`: the desktop's sans in bold, for the script's
 # language), and a letter of the script the font it names must have to be taken (fontconfig always names one, the
 # nearest it has, which may lack the script); no ask for the signs, whose font is the one that draws them all
+# macOS: the language and a letter of the script CoreText's cascade is asked for (`osys.macos.font_for`: after the bold
+# `osys.macos.BASE_FONT`), whose face must have that letter to be taken; no ask for the signs (as for fontconfig)
+_CORETEXT: dict[str, tuple[str, str]] = {
+    "lgc": ("en", "A"),
+    "sc": ("zh-Hans", "汉"),
+    "tc": ("zh-Hant", "漢"),
+    "jp": ("ja", "あ"),
+    "kr": ("ko", "한"),
+    "thai": ("th", "ก"),
+    "arabic": ("ar", "ع"),
+    "hebrew": ("he", "א"),
+    "devanagari": ("hi", "क"),
+    "bengali": ("bn", "ক"),
+}
+
 _FONTCONFIG: dict[str, tuple[str, str]] = {
     "lgc": ("sans-serif:weight=bold", "A"),
     "sc": ("sans-serif:lang=zh-cn:weight=bold", "汉"),
@@ -177,15 +195,23 @@ class FontSpec:
 
 
 def _system_candidates(script: str) -> list[Path]:
-    """The system's font files for *script*, the first there taken: Windows' and macOS's by their paths; on Linux the
-    paths of Debian's and Ubuntu's packages (`_LINUX`), then the font fontconfig names for the script where it has
-    the script's letter (`_fontconfig_font`) - a face of a collection as "path#index" (`_present`, `split_face`)."""
+    """The system's font files for *script*, the first there taken: Windows' by their paths; on macOS the face
+    CoreText's cascade gives the script (`_coretext_font`: the system's own bold face for it, wherever the system
+    keeps it - some faces are downloaded assets outside the fonts folders) before the paths of `_MAC` (whose
+    collections' first faces are not always the bold ones), for Latin text after them (Arial Bold first, as before);
+    on Linux the paths of Debian's and Ubuntu's packages (`_LINUX`), then the font fontconfig names for the script
+    where it has the script's letter (`_fontconfig_font`) - a face of a collection as "path#index" (`_present`,
+    `split_face`)."""
     if sys.platform == "win32":
         fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
         names = _WINDOWS.get(script, _WINDOWS["lgc"])
         return [fonts / n for n in names]
     if sys.platform == "darwin":
-        return [Path(p) for p in _MAC.get(script, _MAC["lgc"])]
+        found = [Path(p) for p in _MAC.get(script, _MAC["lgc"])]
+        drawn = _coretext_font(script)
+        if drawn is not None and Path(drawn) not in found:
+            found.insert(len(found) if script == "lgc" else 0, Path(drawn))
+        return found
     found = [Path(p) for p in _LINUX.get(script, _LINUX["lgc"])]
     asked = _fontconfig_font(script)
     if asked is not None and Path(asked) not in found:
@@ -204,6 +230,40 @@ def _fontconfig_font(script: str) -> str | None:
 
     path = fontconfig.match(asked[0])
     return path if path is not None and _present(Path(path)) and covers(path, asked[1]) else None
+
+
+@functools.lru_cache(maxsize=32)
+def _coretext_font(script: str) -> str | None:
+    """(macOS) The face CoreText's cascade draws *script*'s letter in (`_CORETEXT`, `osys.macos.font_for`), as
+    "path#index" for a face of a collection other than the first, when it has that letter; None where CoreText is not
+    there (Windows, Linux), names no file, or names one without the letter."""
+    asked = _CORETEXT.get(script)
+    if asked is None:
+        return None
+    from ..osys import macos
+
+    found = macos.font_for(asked[1], asked[0])
+    if found is None:
+        return None
+    path = _face_by_postscript(*found)
+    return path if _present(Path(path)) and covers(path, asked[1]) else None
+
+
+def _face_by_postscript(file: str, postscript: str) -> str:
+    """*file* with "#index" for its face whose PostScript name (the 'name' table's 6) is *postscript*; the file alone
+    (its first face) where that is the first or no face has that name."""
+    try:
+        with open(file, "rb") as f:
+            for index, offset in enumerate(_face_offsets(f)):
+                tables = _tables(f, offset)
+                if b"name" not in tables:
+                    continue
+                off, length = tables[b"name"]
+                if postscript and _names(_read_at(f, off, min(length, 1 << 20)), (6,)).get(6) == postscript:
+                    return f"{file}#{index}" if index else file
+    except (OSError, struct.error, ValueError):
+        pass
+    return file
 
 
 def _present(candidate: Path) -> bool:
@@ -400,8 +460,9 @@ def _tables(f, offset: int) -> dict[bytes, tuple[int, int]]:
     return tables
 
 
-def _names(raw: bytes) -> dict[int, str]:
-    """nameID -> string from a 'name' table (English preferred, Unicode or Mac Roman records only)."""
+def _names(raw: bytes, wanted: tuple[int, ...] = (1, 2, 4, 16, 17)) -> dict[int, str]:
+    """nameID -> string from a 'name' table, for the IDs *wanted* (family, subfamily, full name, typographic family
+    and subfamily; 6 is the PostScript name) - English preferred, Unicode or Mac Roman records only."""
     if len(raw) < 6:
         return {}
     _fmt, count, str_off = struct.unpack_from(">HHH", raw, 0)
@@ -412,7 +473,7 @@ def _names(raw: bytes) -> dict[int, str]:
         if pos + 12 > len(raw):
             break
         pid, eid, lid, nid, ln, so = struct.unpack_from(">HHHHHH", raw, pos)
-        if nid not in (1, 2, 4, 16, 17):
+        if nid not in wanted:
             continue
         chunk = raw[str_off + so:str_off + so + ln]
         if len(chunk) < ln:

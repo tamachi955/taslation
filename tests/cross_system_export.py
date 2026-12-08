@@ -5,8 +5,8 @@ export-from-<system>.json (the system, the versions of Python, NumPy and OpenCV,
 fingerprint OpenCV computed of them there).
 
 The saved files themselves never move to another system: Windows seals them with DPAPI for one Windows user on one
-computer, Linux with a key that user's secret store keeps (`taslation.protect`). The export is the one form that
-moves (`taslation.backup`: scrypt and AES-256-GCM, its passphrase its only protection), and an import saves what it
+computer, Linux and macOS with a key that user's secret store keeps (`taslation.protect`). The export is the one form
+that moves (`taslation.backup`: scrypt and AES-256-GCM, its passphrase its only protection), and an import saves what it
 holds through the stores, sealed again in the importing system's way. So each system's file is made by its own code
 and read by the other's: a test on the same system would only show the code agrees with itself.
 
@@ -15,8 +15,8 @@ the stores it fills lie in a temporary folder of its own, deleted afterwards)::
 
     python tests/cross_system_export.py --out tests/fixtures/export-from-windows.taslation-cache
 
-The Linux one is made by the Linux workflow at each run and kept with that run's output (docs/DEVELOPMENT.md, "An
-export between systems", says how it is fetched and committed).
+The Linux one is made by the Linux workflow at each run and the macOS one by the macOS workflow, each kept with that
+run's output (docs/DEVELOPMENT.md, "An export between systems", says how it is fetched and committed).
 
 The book is invented (`SERIES`, `BOOK`), and so are its lines and its series sheet. Its pages are drawn with NumPy
 alone: rectangles, filled ellipses and their rings, stripes - whole numbers only, no font, no smoothing - so their
@@ -49,7 +49,7 @@ BOOK = f"{SERIES} 2"
 MODEL = "fixture-translator:2b"
 LANGUAGE = "English"
 SUFFIX = ".taslation-cache"  # (not .stcache, which .gitignore keeps out of the repository as a reader's own export)
-SYSTEMS = ("windows", "linux")  # the systems a file is made on, as its name says it (`fixture_path`)
+SYSTEMS = ("windows", "linux", "macos")  # the systems a file is made on, as its name says it (`fixture_path`)
 
 # the passphrase the files are opened with, and as it was typed when they were written: the same words with a Japanese
 # input method's full-width spaces and the accent typed apart (NFD) - one key (`backup._normal`: spaces, then NFC)
@@ -328,12 +328,12 @@ def facts(stores: Any) -> dict[str, Any]:
 
 
 def fixture_path(system: str, folder: Path | None = None) -> Path:
-    """The export file made on *system* ("windows", "linux") as the repository keeps it."""
+    """The export file made on *system* ("windows", "linux", "macos") as the repository keeps it."""
     return (folder or Path(__file__).resolve().parent / "fixtures") / f"export-from-{system}{SUFFIX}"
 
 
 def this_system() -> str:
-    """This system as a file's name says it: "windows", "linux" or another family (`osys.family`)."""
+    """This system as a file's name says it: "windows", "linux", "macos" or another family (`osys.family`)."""
     from taslation import osys
 
     return osys.family()

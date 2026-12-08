@@ -1,20 +1,21 @@
 """A reader's translations carried from one system to another by the encrypted export (`taslation.backup`): the saved
-files themselves do not move - Windows seals them with DPAPI for one Windows user on one computer, Linux with a key
-the user's secret store keeps (`taslation.protect`) -, so the export is what does, and this is shown with real files
-made on each system by its own code: tests/fixtures/export-from-windows.taslation-cache, made on Windows, read here on
-Linux, and export-from-linux.taslation-cache, made on Linux, read here on Windows (each read on its own system too).
-The book in them is invented and drawn the same way everywhere (tests/cross_system_export.py, which made them).
+files themselves do not move - Windows seals them with DPAPI for one Windows user on one computer, Linux and macOS
+with a key the user's secret store keeps (`taslation.protect`) -, so the export is what does, and this is shown with
+real files made on each system by its own code: tests/fixtures/export-from-windows.taslation-cache, made on Windows,
+export-from-linux.taslation-cache, made on Linux, and export-from-macos.taslation-cache, made on macOS, each read on
+every system (its own too; a file not committed yet skips, saying so). The book in them is invented and drawn the same
+way everywhere (tests/cross_system_export.py, which made them).
 
 For each file: its format is the one this version writes and reads (the first line, the header's fields, scrypt's
 parameters, the salt's and the nonce's lengths, the payload's version and parts), so that a silent change of the
 format fails here; its pages drawn here are the maker's very pixels, and the fingerprints computed of them here are
 bit for bit the ones the maker's system computed (the cache finds a page by them: a difference is a finding, and its
 distance is said); the passphrase typed another way - a Japanese input method's full-width spaces, the accent typed
-apart, a no-break space - opens it, and one letter otherwise does not; imported here, its every part is in the
-stores, sealed again in this system's way (DPAPI on Windows, the secret store's key elsewhere; a real Secret Service
-in the Linux workflow's step that has one), and holds what the same book made here holds; the cache answers the page
-drawn here - found by its fingerprint, the invented lines lettered, nothing read and nothing asked of a model; and
-with no secret store the import refuses as every save does, writes nothing and says why.
+apart, a no-break space - opens it, and one letter otherwise does not; imported here, its every part is in the stores,
+sealed again in this system's way (DPAPI on Windows, the secret store's key elsewhere; a real Secret Service in the
+Linux workflow's step that has one, a real keychain in the macOS workflow's), and holds what the same book made here
+holds; the cache answers the page drawn here - found by its fingerprint, the invented lines lettered, nothing read and
+nothing asked of a model; and with no secret store the import refuses as every save does, writes nothing and says why.
 
 On the Linux workflow's X leg, a measurement: the page shown by a stand-in viewer at half its size and captured
 through the X server, against its fingerprint computed directly and the one the Windows file holds (a notice in the
@@ -66,8 +67,8 @@ def export_file(request) -> Path:
     path = made.fixture_path(request.param)
     if not path.is_file():
         pytest.skip(f"the export made on {request.param} is not in the repository yet (tests/fixtures/{path.name}): "
-                    f"the Linux workflow's headless leg writes one at each run, kept with its output, to be committed "
-                    f"once (docs/DEVELOPMENT.md, \"An export between systems\")")
+                    f"the workflow of that system writes one at each run, kept with its output, to be committed once "
+                    f"(docs/DEVELOPMENT.md, \"An export between systems\")")
     return path
 
 
@@ -268,7 +269,19 @@ def test_with_no_secret_store_the_import_refuses_as_saves_do_writes_nothing_and_
 def test_imported_with_the_real_secret_service_its_files_open_in_another_process(export_file, monkeypatch, tmp_path):
     """(The Linux workflow's step with a GNOME Keyring of the run's own) The import's files sealed with the key the
     Secret Service keeps: another process, which has nothing of this one's memory, opens each of them."""
-    monkeypatch.setenv(keystore.STORE_ENV, keystore.SECRET_SERVICE)
+    _imported_files_open_in_another_process(export_file, monkeypatch, tmp_path, keystore.SECRET_SERVICE)
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or os.environ.get("TASLATION_TEST_KEYCHAIN") != "1",
+                    reason="macOS only, with a keychain of the run's own (TASLATION_TEST_KEYCHAIN=1)")
+def test_imported_with_the_real_keychain_its_files_open_in_another_process(export_file, monkeypatch, tmp_path):
+    """(The macOS workflow's step with a keychain of the run's own, its default and only one) The import's files
+    sealed with the key the Keychain keeps: another process opens each of them."""
+    _imported_files_open_in_another_process(export_file, monkeypatch, tmp_path, keystore.KEYCHAIN)
+
+
+def _imported_files_open_in_another_process(export_file: Path, monkeypatch, tmp_path: Path, store: str) -> None:
+    monkeypatch.setenv(keystore.STORE_ENV, store)
     keystore.forget()
     try:
         stores = made.stores_in(tmp_path / "state")
@@ -277,7 +290,7 @@ def test_imported_with_the_real_secret_service_its_files_open_in_another_process
         assert len(files) == 4
         code = ("import json, sys; from taslation import protect; "
                 "print(json.dumps([json.loads(protect.read(p))['schema'] for p in sys.argv[1:]]))")
-        env = {**os.environ, keystore.STORE_ENV: keystore.SECRET_SERVICE}
+        env = {**os.environ, keystore.STORE_ENV: store}
         done = subprocess.run([sys.executable, "-c", code, *map(str, files)], env=env, capture_output=True, text=True,
                               timeout=60)
         assert done.returncode == 0 and json.loads(done.stdout) == [1] * len(files), done.stderr[-2000:]

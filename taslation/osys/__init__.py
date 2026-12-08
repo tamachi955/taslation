@@ -4,28 +4,30 @@ TASlation has always run, called unchanged (most of it still lives where it alwa
 `taslation.protect`'s DPAPI, `taslation.llama_server`'s Win32 process helpers, `taslation.recycle`'s shell operation,
 `taslation.threads`); what is here is what the other systems need, and what both share.
 
-What is behind the seam, and where each system stands (stage 1 of the port, docs/DEVELOPMENT.md "Other operating
-systems: where the port stands"):
+What is behind the seam, and where each system stands (stages 1 and 3a of the port, docs/DEVELOPMENT.md "Other
+operating systems: where the port stands"):
 
-=====================  ===========================  ===============================  ==============================
+=====================  ===========================  ===============================  ===============================
 service                Windows                      Linux                            macOS
-=====================  ===========================  ===============================  ==============================
-saved-file protection  DPAPI (`protect`)            a key in the Secret Service       not yet: refuses to save
-                                                    (`keystore`), AES-GCM sealed
-                                                    (`protect`)
-translation program    Win32 helpers                /proc, signals to its process    not yet: as before (its own
-(`llama_server`)       (`llama_server`)             group, nice, flock (`procs`)     child only, SIGTERM)
-thread priority,       SetThreadPriority,           nice of the thread, only where   nothing
-keep awake (`threads`) SetThreadExecutionState      it can be undone; nothing awake
-trash (`recycle`)      the Recycle Bin (shell)      the freedesktop.org Trash         not yet: refuses
-                                                    (`trash`)
-Thai line breaks       icu.dll / icuuc.dll from     libicuuc.so.NN from the system's  not yet: the module's own
-(`render.breaks`)      System32 (`icu`)             library folders (`icu`)           rules
-window part            capture, layer, keys         X11 (stage 2, under way:         not yet (stage 3)
-                                                    `capture.x11`); a Wayland
-                                                    session or none: refused,
-                                                    with why (`display_session`)
-=====================  ===========================  ===============================  ==============================
+=====================  ===========================  ===============================  ===============================
+saved-file protection  DPAPI (`protect`)            a key in the Secret Service       a key in the login keychain
+                                                    (`keystore`), AES-GCM sealed     (`keystore`, `macos`), AES-GCM
+                                                    (`protect`)                      sealed (`protect`)
+translation program    Win32 helpers                /proc, signals to its process    libproc (`macos`), signals to
+(`llama_server`)       (`llama_server`)             group, nice, flock (`procs`)     its group, flock (`procs`)
+thread priority,       SetThreadPriority,           nice of the thread, only where   quality of service; a power
+keep awake (`threads`) SetThreadExecutionState      it can be undone; nothing awake  assertion (`macos`)
+trash (`recycle`)      the Recycle Bin (shell)      the freedesktop.org Trash         the Finder's Trash
+                                                    (`trash`)                        (NSFileManager: `macos`)
+Thai line breaks       icu.dll / icuuc.dll from     libicuuc.so.NN from the system's  ICU through CoreFoundation's
+(`render.breaks`)      System32 (`icu`)             library folders (`icu`)           tokenizer (`icu`, `macos`)
+system fonts           Windows' Fonts folder        known paths, then fontconfig     CoreText's cascade, known
+(`render.fonts`)                                    (`fontconfig`)                   paths (`macos`)
+window part            capture, layer, keys         X11 (stage 2: `capture.x11`);    not yet (stage 3b); the
+                                                    a Wayland session or none:       session is told apart
+                                                    refused, with why                (`display_session`: "aqua")
+                                                    (`display_session`)
+=====================  ===========================  ===============================  ===============================
 
 Nothing here reaches the network, and nothing here writes a page or a text of a book anywhere. The family is read
 from ``sys.platform`` at each call, so that a test stands in for another system by patching `family` (or
@@ -65,7 +67,14 @@ def is_posix() -> bool:
     return family() != WINDOWS
 
 
-X11, WAYLAND = "x11", "wayland"
+X11, WAYLAND, AQUA = "x11", "wayland", "aqua"
+
+
+def _aqua_session() -> bool:
+    """(macOS) Whether the window server gives this process a session (`osys.macos.aqua_session`)."""
+    from . import macos
+
+    return macos.aqua_session()
 
 
 def display_session(environ: Mapping[str, str] | None = None) -> str:
@@ -73,10 +82,14 @@ def display_session(environ: Mapping[str, str] | None = None) -> str:
     (``os.environ`` when None): what the session says it is (``XDG_SESSION_TYPE``: "x11" or "wayland"), else
     `WAYLAND` where a Wayland compositor is named (``WAYLAND_DISPLAY``), else `X11` where an X display is
     (``DISPLAY``), else "" (a console, a remote shell without a display). A Wayland session with XWayland has a
-    ``DISPLAY`` too: it is Wayland's all the same, the other programs' windows being Wayland's. "" on Windows and
-    macOS, whose desktops are their own."""
-    if family() in (WINDOWS, MACOS):
+    ``DISPLAY`` too: it is Wayland's all the same, the other programs' windows being Wayland's. On macOS `AQUA` where
+    the window server gives this process a session (a person logged in at the computer, a runner's own session;
+    `_aqua_session`), else "" (a login over ssh, a daemon) - an X server there (XQuartz) is no session of the
+    viewer's. "" on Windows, whose desktop is its own."""
+    if family() == WINDOWS:
         return ""
+    if family() == MACOS:
+        return AQUA if _aqua_session() else ""
     env = os.environ if environ is None else environ
     said = env.get("XDG_SESSION_TYPE", "").strip().lower()
     if said in (X11, WAYLAND):
@@ -86,5 +99,5 @@ def display_session(environ: Mapping[str, str] | None = None) -> str:
     return X11 if env.get("DISPLAY") else ""
 
 
-__all__ = ["FAMILIES", "LINUX", "MACOS", "OTHER", "WAYLAND", "WINDOWS", "X11", "display_session", "family",
+__all__ = ["AQUA", "FAMILIES", "LINUX", "MACOS", "OTHER", "WAYLAND", "WINDOWS", "X11", "display_session", "family",
            "is_posix", "is_windows"]

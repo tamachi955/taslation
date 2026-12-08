@@ -764,7 +764,9 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 # Windows' ZIPs do. (Their layouts from llama.cpp's release workflow and the asset list, read on 2026-12-08; the CPU
 # and Vulkan builds of linux-x64 are installed and started by the Linux workflow, the CUDA pair is never downloaded
 # there: tests/test_osys.py lays it out with stand-ins.) The macOS archive (the release's one build for each of its
-# processors) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on Windows and Linux.
+# processors; arm64's with Metal) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on
+# Windows and Linux. The arm64 one is installed and started by the macOS workflow (.github/workflows/macos-core.yml:
+# its libraries by @rpath, the run path @loader_path); its disk_bytes wait for that measurement.
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 

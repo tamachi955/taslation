@@ -24,12 +24,19 @@ Which store (`backend`):
   package, every failure is an exception of its own (`StoreUnavailable` here), never "none". A locked collection is
   unlocked as the store asks (its own prompt, GNOME's or KDE's: the person types the login password there, never
   here); a prompt dismissed is `StoreUnavailable`, and nothing is saved.
-* macOS: the Keychain, not yet (stage 3 of the port): `StoreUnavailable`, so nothing is saved.
+* macOS: the Keychain (`KEYCHAIN`), through Security's SecItem functions by ctypes (`osys.macos`: no package): each
+  key a generic-password item of the service `KEYCHAIN_SERVICE`, its account the key's id, its label `LABEL`, in the
+  default keychain - the login keychain, which the person's login unlocks -, found in the keychains macOS searches.
+  The ids are listed by the items' attributes alone, and a key read by its id; an item already there under an id is
+  the same key (the id is the key's own), so adding it again leaves it. macOS gives the program that made an item its
+  secret without asking; another program (another Python after an update) is let read it once the person allows it in
+  macOS's own dialog. A locked keychain is unlocked in macOS's dialog; a dialog dismissed, or a process that cannot show
+  one (a login over ssh), is `StoreUnavailable`, and nothing is saved.
 * Windows: none (DPAPI, `taslation.protect`).
 * ``TASLATION_KEYSTORE=memory`` (`STORE_ENV`; for developers and the test suite, never a default): a stand-in that
   keeps the keys in this process's memory alone - what is saved opens in the same process and in no other, never
   later. It never writes anything in plain text either. tests/conftest.py sets it off Windows, where GitHub's runners
-  have no secret store.
+  have no secret store. ``secret-service`` and ``keychain`` name the system's store itself.
 
 Where no store answers (a server without a desktop session, a runner), `StoreUnavailable` (an OSError): the caller
 (`taslation.protect`) refuses to save, rather than save without protection."""
@@ -48,6 +55,8 @@ from . import LINUX, MACOS, OTHER, WINDOWS, family
 STORE_ENV = "TASLATION_KEYSTORE"  # "memory": the developers' and the tests' stand-in; "" or unset: the system's store
 MEMORY = "memory"
 SECRET_SERVICE = "secret-service"
+KEYCHAIN = "keychain"
+KEYCHAIN_SERVICE = "TASlation saved-files key"  # the Keychain items' service (what Keychain Access shows as Where)
 KEY_BYTES = 32  # AES-256
 ID_BYTES = 8  # the key's id, as a file names it
 # the item's attributes in the secret store (they are not secret: the store keeps them searchable, in the clear)
@@ -178,24 +187,55 @@ def _close(connection: Any) -> None:
         pass
 
 
+class _Keychain(_Store):
+    """macOS's Keychain (the module's docstring), one question to Security at a time."""
+
+    name = "the Keychain (this user's login keychain)"
+
+    def find(self, wanted: str | None) -> list[tuple[str, bytes]]:
+        from . import macos
+
+        try:
+            ids = [wanted] if wanted is not None else macos.keychain_accounts(KEYCHAIN_SERVICE)
+            found = []
+            for kid in ids:
+                secret = macos.keychain_secret(KEYCHAIN_SERVICE, kid)
+                if secret is not None:
+                    found.append((kid, secret))
+            return found
+        except macos.KeychainError as e:
+            raise StoreUnavailable(f"the Keychain did not answer: {e}") from None
+
+    def add(self, kid: str, key: bytes) -> None:
+        from . import macos
+
+        try:
+            macos.keychain_add(KEYCHAIN_SERVICE, kid, LABEL, bytes(key))
+        except macos.KeychainError as e:
+            raise StoreUnavailable(f"the Keychain did not keep the key: {e}") from None
+
+
 _memory = _Memory()
 _secret_service = _SecretService()
+_keychain = _Keychain()
+_KNOWN = (MEMORY, SECRET_SERVICE, KEYCHAIN)
 
 
 def backend() -> _Store:
     """The store of this system and this process's environment (the module's docstring): `STORE_ENV`'s stand-in when
-    it says `MEMORY`, else the Secret Service on Linux (and another POSIX system), else one that says why there is
-    none."""
+    it says `MEMORY` (or the store it names), else the Secret Service on Linux (and another POSIX system), the
+    Keychain on macOS, else one that says why there is none."""
     chosen = os.environ.get(STORE_ENV, "").strip().lower()
     if chosen == MEMORY:
         return _memory
-    if chosen and chosen != SECRET_SERVICE:
-        return _None(f"{STORE_ENV}={chosen!r} names no store TASlation knows (\"{MEMORY}\" or \"{SECRET_SERVICE}\")")
+    if chosen and chosen not in _KNOWN:
+        return _None(f"{STORE_ENV}={chosen!r} names no store TASlation knows "
+                     f"({', '.join(repr(name) for name in _KNOWN)})")
     system = family()
+    if chosen == KEYCHAIN or (not chosen and system == MACOS):
+        return _keychain
     if chosen == SECRET_SERVICE or system in (LINUX, OTHER):
         return _secret_service
-    if system == MACOS:
-        return _None("TASlation does not use the macOS Keychain yet")
     if system == WINDOWS:
         return _None("Windows protects TASlation's saved files with DPAPI, not with a stored key")
     return _None("this system has no secret store TASlation uses")
@@ -279,5 +319,6 @@ def forget() -> None:
         _memory.items.clear()
 
 
-__all__ = ["ATTRIBUTES", "ID_ATTRIBUTE", "KEY_BYTES", "LABEL", "MEMORY", "SECRET_SERVICE", "STORE_ENV",
+__all__ = ["ATTRIBUTES", "ID_ATTRIBUTE", "KEYCHAIN", "KEYCHAIN_SERVICE", "KEY_BYTES", "LABEL", "MEMORY",
+           "SECRET_SERVICE", "STORE_ENV",
            "StoreUnavailable", "available", "backend", "forget", "key_for", "key_id", "sealing_key", "store_name"]

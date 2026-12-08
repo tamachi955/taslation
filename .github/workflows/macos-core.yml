@@ -1,0 +1,301 @@
+# The port to other systems, stage 3a (docs/DEVELOPMENT.md, "Other operating systems: where the port stands"):
+# TASlation's headless core - the commands that need no window, the pipeline, the OCR, the lettering, the stores and
+# their protection - on GitHub's macOS machine (macos-latest: Apple silicon), and the whole test suite there. What of
+# the window's part is not there yet on macOS (the capture, the see-through layer, the keys, the window's dialogs: stage
+# 3b) skips, each test with the reason it gives (tests/conftest.py: `windows_part`, `WINDOWS_ONLY_FILES`, and Tk refused
+# as on a machine without a display), and the run ends with a table of what passed, failed and was skipped, and why.
+# macOS's own frameworks are asked for real by tests/test_macos.py (libproc, a thread's quality of service, a power
+# assertion, the Trash, CoreText, CoreFoundation's line breaks, the window server's session). No window is opened, no
+# input is sent.
+#
+# It runs for a push to a branch named ci/linux-... (so that one push checks Linux and macOS together) or
+# ci/mac-..., and when started by hand. (A ci/ branch starts tests.yml and gpu-checks.yml as well: the same push is
+# checked on Windows.) No Intel leg: PyTorch publishes no build for macOS on Intel processors since its version 2.3,
+# and the Intel runners are being retired.
+#
+# It keeps nothing between runs: the models are downloaded (a cache made on Windows does not open here), pip's
+# downloads are not kept, and the translation program's macOS build (the pin's macos-arm64 archive, about 17 MB) is
+# downloaded at each run and started (--version, its libraries, the devices it finds). No secret is used. The saved
+# files are sealed with the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory,
+# never on disk); one step seals and opens with the real Keychain - a keychain of the run's own, made the default and
+# only one searched, so that no dialog of the runner's login keychain can come. The run also writes an encrypted export
+# of an invented book, kept with its output (made/), for the test that imports an export made on macOS on the other
+# systems (tests/test_cross_system_export.py).
+name: macOS core
+
+on:
+  push:
+    branches: ['ci/linux-**', 'ci/mac-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-core-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  core:
+    name: Headless core on macOS
+    runs-on: macos-latest
+    timeout-minutes: 100  # (the suite's 55 minutes at most, the models' download, the build and the keychain)
+    defaults:
+      run:
+        shell: bash
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}/models
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: The state folder (the runner's own temporary folder, which a job's env cannot name)
+        run: echo "TASLATION_STATE_DIR=$RUNNER_TEMP/taslation-state" >> "$GITHUB_ENV"
+
+      - name: Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The machine
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          # (the system's fonts the lettering asks CoreText for, by script: render/fonts.py's _MAC paths are a
+          # fallback; tests/test_macos.py prints what CoreText gives)
+          ls /System/Library/Fonts | head -40
+
+      # PyTorch from PyPI: its macOS build for Apple silicon (the processor, and Metal's MPS where the GPU offers it -
+      # not on a runner, whose GPU is a virtual one; printed below, not used: TASlation's models run on the processor
+      # here)
+      - name: Install the packages (PyTorch's macOS build)
+        id: install
+        run: |
+          python -m venv .venv
+          echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+          .venv/bin/python -m pip install torch
+          .venv/bin/python -m pip install -e ".[backup,dev]"
+          .venv/bin/python - << 'EOF'
+          import platform, torch, taslation
+          mps = torch.backends.mps
+          print("torch", torch.__version__, "| MPS built", mps.is_built(), "available", mps.is_available(),
+                "| taslation", taslation.__version__, "|", platform.platform())
+          EOF
+          .venv/bin/python -m pip freeze --exclude-editable > packages-macos.txt
+
+      # The OCR, layout and inpainting models and the fonts, about 1.1 GB, at the revisions setup_models.py fixes
+      - name: Download the models
+        run: $PY setup_models.py --models-dir models --agreed --brief --font --fonts
+
+      # The commands of the headless core, once each, as a person would run them: doctor (no translation program is
+      # installed in the checkout: it says so, and its exit code says something is missing), translate and audit with
+      # the echo translator (the pipeline whole, on the processor, nothing written), the stores' listings, and gui,
+      # which says in one line that the window's part is not there (stage 3b).
+      - name: The commands without a window
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          set +e
+          bad=0
+          .venv/bin/taslation doctor
+          echo "::notice::taslation doctor ended with $? (1 expected: no translation program in the checkout)"
+          .venv/bin/taslation gui 2> gui.txt
+          code=$?
+          cat gui.txt
+          if [ "$code" != 1 ] || [ "$(wc -l < gui.txt | tr -d ' ')" != 1 ]; then
+            echo "::error::taslation gui: exit $code"; bad=1
+          fi
+          for command in "translate tests/fixtures/sample_page.png --translator echo" \
+                         "audit tests/fixtures/sample_page.png --translator echo" "glossary list" "cache list"; do
+            echo "::group::taslation $command"
+            .venv/bin/taslation $command
+            code=$?
+            echo "::endgroup::"
+            if [ "$code" != 0 ]; then echo "::error::taslation $command: exit $code"; bad=1; fi
+          done
+          exit $bad
+
+      - name: The test suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          # (stopped as by Ctrl+C before the job's time is up - macOS has no `timeout`: a timer of Python's sends the
+          # SIGINT -, so that its report is still written and read below; a test that runs past five minutes has
+          # every thread's stack written to the log)
+          $PY - pytest-macos.txt 3300 -m pytest -q -p no:cacheprovider -rfE --tb=long --durations=25 \
+            -o faulthandler_timeout=300 --continue-on-collection-errors --junitxml=macos.xml tests << 'EOF'
+          import signal, subprocess, sys, threading
+          log, limit, args = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+          proc = subprocess.Popen([sys.executable, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          timer = threading.Timer(limit, lambda: proc.send_signal(signal.SIGINT))
+          timer.start()
+          with open(log, "wb") as f:
+              for line in proc.stdout:
+                  sys.stdout.buffer.write(line)
+                  sys.stdout.buffer.flush()
+                  f.write(line)
+          code = proc.wait()
+          timer.cancel()
+          sys.exit(code)
+          EOF
+
+      # The translation program setup_models.py installs (`install_engine`) for this machine (macos-arm64): the pin's
+      # one macOS build for Apple silicon (about 17 MB), downloaded at each run - nothing kept - and checked against its
+      # pinned size and SHA-256 before anything is unpacked, its one folder left out, the programs TASlation never runs
+      # deleted; then started as TASlation starts it, in the environment llama_server.child_env makes (no DYLD_*
+      # variable): --version, every library the system's or the folder's by @rpath / @loader_path (otool), the links
+      # kept (tests/test_osys.py, TASLATION_TEST_ENGINE_DIR). Nothing is served. What it takes on disk is printed (the
+      # pin's disk_bytes for macos-arm64), and the devices it finds (--list-devices: Metal's, said, not checked).
+      - name: The translation program's macOS build from the pin
+        id: engine
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          app="$RUNNER_TEMP/taslation-app"
+          mkdir -p "$app"
+          cp engine-pin.json "$app/"
+          $PY setup_models.py --engine cpu --app-dir "$app"
+          # (macOS has no `du -b`: the files' and links' sizes summed, as `du -sb` counts them)
+          size=$($PY -c 'import os, sys; print(sum(os.lstat(os.path.join(d, f)).st_size
+                         for d, _, fs in os.walk(sys.argv[1]) for f in fs))' "$app/engine")
+          echo "::notice::the macos-arm64 build takes $size bytes on disk (engine-pin.json's disk_bytes)"
+          ls -l "$app/engine"
+          file "$app/engine/llama-server"
+          TASLATION_TEST_ENGINE_DIR="$app/engine" $PY -m pytest -q -p no:cacheprovider -rA -s \
+            tests/test_osys.py -k engine_installed_from_the_pin 2>&1 | tee engine-macos.txt
+          # (once, said and not checked: the devices the build finds here, in the environment TASlation gives it)
+          $PY - "$app/engine/llama-server" << 'EOF' || echo "::warning::llama-server --list-devices did not run"
+          import subprocess, sys
+          from taslation import llama_server
+          exe = sys.argv[1]
+          done = subprocess.run([exe, "--list-devices"], env=llama_server.child_env(exe, False), capture_output=True,
+                                text=True, timeout=120)
+          said = (done.stdout + done.stderr).strip()
+          print(f"llama-server --list-devices ended with {done.returncode}:\n{said}")
+          devices = [line.strip() for line in said.splitlines() if line.strip().startswith(("MTL", "Metal", "BLAS"))]
+          print(f"::notice::devices the macOS build found here: {'; '.join(devices) or 'none'}")
+          EOF
+
+      # The key in a real Keychain: a keychain of the run's own (made, unlocked, the default and the only one the user's
+      # search list names - the runner's login keychain is not searched, so no dialog of its can come), sealed and
+      # opened by two processes, an export made on Windows and one made on Linux imported, their files opened by
+      # another process, and doctor's line on the saved files. Never a person's keychain.
+      - name: The saved files' key in a real Keychain (a keychain of the run's own)
+        id: keychain
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          kc="$RUNNER_TEMP/taslation-ci.keychain-db"
+          security create-keychain -p taslation-ci "$kc"
+          security set-keychain-settings "$kc"
+          security unlock-keychain -p taslation-ci "$kc"
+          security list-keychains -d user -s "$kc"
+          security default-keychain -d user -s "$kc"
+          echo "searched: $(security list-keychains -d user | tr -s ' \n' ' ')"
+          echo "default: $(security default-keychain -d user)"
+          TASLATION_TEST_KEYCHAIN=1 $PY -m pytest -q -p no:cacheprovider -rA \
+            tests/test_osys.py tests/test_cross_system_export.py -k real_keychain
+          { TASLATION_KEYSTORE= .venv/bin/taslation doctor || true; } > doctor-keychain.txt
+          grep "^Saved files:" doctor-keychain.txt
+          grep -q "^Saved files: sealed with a key kept by the Keychain" doctor-keychain.txt
+          # (the items TASlation added: their attributes, never a secret)
+          security find-generic-password -s "TASlation saved-files key" "$kc" | grep -E '"(acct|svce|labl)"'
+
+      # An export written here, on macOS, by the committed maker (tests/cross_system_export.py: the invented book, drawn
+      # in whole numbers, exported under the test's passphrase with the real scrypt parameters), for the test that
+      # imports it on the other systems (tests/test_cross_system_export.py): made at each run and kept with the run's
+      # output (made/), committed once as tests/fixtures/export-from-macos.* (docs/DEVELOPMENT.md, "An export between
+      # systems"). Its stores lie in a folder of the maker's own; the stand-in of the secret store seals them.
+      - name: An export written on macOS, for the import on the other systems
+        id: export
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          mkdir -p made "$RUNNER_TEMP/export-state"
+          TASLATION_STATE_DIR="$RUNNER_TEMP/export-state" $PY tests/cross_system_export.py \
+            --out made/export-from-macos.taslation-cache
+          shasum -a 256 made/export-from-macos.*
+
+      - name: What passed, failed and was skipped
+        if: always()
+        env:
+          KEYCHAIN_OUTCOME: ${{ steps.keychain.outcome }}
+          ENGINE_OUTCOME: ${{ steps.engine.outcome }}
+          EXPORT_OUTCOME: ${{ steps.export.outcome }}
+        run: |
+          "${PY:-python3}" - macos.xml << 'EOF'
+          import collections, os, sys
+          import xml.etree.ElementTree as ET
+
+          lines = []
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except (OSError, ET.ParseError) as e:
+              lines.append(f"No report of the test suite ({type(e).__name__}): it did not run to its end; its log says "
+                           "where it stopped.")
+              root = None
+          if root is not None:
+              counts, skips, failed = collections.Counter(), collections.Counter(), []
+              for case in root.iter("testcase"):
+                  name = f"{case.get('classname', '')}::{case.get('name', '')}"
+                  kind = "passed"
+                  for child in case:
+                      if child.tag in ("failure", "error"):
+                          kind = "failed" if child.tag == "failure" else "error"
+                          failed.append((kind, name, child.get("message") or "", child.text or ""))
+                          break
+                      if child.tag == "skipped":
+                          kind = "skipped"
+                          skips[" ".join((child.get("message") or "(no reason given)").split())] += 1
+                          break
+                  counts[kind] += 1
+              lines += ["| passed | failed | errors | skipped | in all |", "|---:|---:|---:|---:|---:|",
+                        f"| {counts['passed']} | {counts['failed']} | {counts['error']} | {counts['skipped']} "
+                        f"| {sum(counts.values())} |", ""]
+              lines += ["Skipped, by reason:", "", "| tests | reason |", "|---:|---|"]
+              lines += [f"| {n} | {reason[:300].replace('|', '/')} |" for reason, n in skips.most_common()]
+              lines.append("")
+              if failed:
+                  lines.append(f"Failed ({len(failed)}):")
+                  lines += [f"* {kind}: `{name}`: {message[:200]}" for kind, name, message, _text in failed]
+                  lines.append("")
+                  for kind, name, message, text in failed[:5]:
+                      lines += [f"First failures in full - {kind}: `{name}`", "", "```", text.strip()[-12000:], "```",
+                                ""]
+          keychain = os.environ.get("KEYCHAIN_OUTCOME") or "not run"
+          lines.append(f"A real Keychain (a keychain of the run's own): {keychain}")
+          engine = os.environ.get("ENGINE_OUTCOME") or "not run"
+          lines.append(f"The pinned translation program's macOS build installed and started (--version): {engine}")
+          made = os.environ.get("EXPORT_OUTCOME") or "not run"
+          lines.append(f"An export written on macOS for the import on the other systems (made/ in the run's output): "
+                       f"{made}")
+          text = "\n".join(lines)
+          print(text)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write("### macOS (Apple silicon), no window\n\n" + text + "\n")
+          EOF
+
+      - name: Keep the output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: |
+            pytest-macos.txt
+            macos.xml
+            packages-macos.txt
+            engine-macos.txt
+            doctor-keychain.txt
+            made/
+          retention-days: 7
+          if-no-files-found: ignore

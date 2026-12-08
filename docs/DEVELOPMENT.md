@@ -46,6 +46,22 @@ What the system must have (Debian's and Ubuntu's names; install.sh names Fedora'
 window loads (`libx11-6`, `libxext6`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libxres1`) and, for the Vulkan
 build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session with a compositing manager.
 
+**On macOS** (EXPERIMENTAL, the headless core alone: stage 3a of the port below; no installer yet), by hand:
+
+```bash
+python3 -m venv .venv                   # Python 3.11 or newer (python.org's or Homebrew's)
+. .venv/bin/activate
+pip install torch                       # PyPI's macOS build, for Apple silicon (none for Intel Macs after PyTorch 2.2)
+pip install -e .[dev,backup]
+python setup_models.py --font --fonts
+python setup_models.py --engine cpu     # the release's one macOS build for this processor (arm64's has Metal)
+python setup_models.py --translator-for English
+taslation doctor
+```
+
+Nothing of the system's is to be installed: the saved files' key is kept in the login keychain, and the fonts, ICU
+(for Thai), the Trash and the rest are the system's own frameworks, asked through ctypes (`osys.macos`).
+
 The scripts under `tools/` are for developing TASlation. They are not part of the application, never ship in a
 release, and are the only code in the repository allowed to write page images to disk or to use the network.
 
@@ -2117,8 +2133,8 @@ keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.git
 
 ## Other operating systems: where the port stands
 
-TASlation runs on Windows. A port to Linux and macOS goes in four stages; the first is done, the others are not
-started:
+TASlation runs on Windows. A port to Linux and macOS goes in four stages; the first is done, the second and the
+third under way:
 
 1. **The seam and the headless core** (done). What differs by system is behind `taslation/osys/` (docs/ARCHITECTURE.md,
    "The systems: what runs where"), Windows' code unchanged behind it. On Linux the headless core runs: the commands
@@ -2130,7 +2146,7 @@ started:
    gui` and `taslation read` run in an X11 session (stage 2); on Linux and the BSDs outside one, a Wayland one or none
    (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else `DISPLAY`), they say in one line that
    the window's part needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window), and on
-   macOS that it needs Windows. The
+   macOS that it needs Windows (stage 3b will change that). The
    translation program's CPU builds for Linux (x64, arm64: the release's "ubuntu" archives) and macOS (arm64, x64)
    are pinned in `engine-pin.json`'s `systems`, with the sizes and sums GitHub lists for them, and `setup_models.py
    --engine cpu` installs them as it installs Windows' (`install_engine`): their archives hold every file in one
@@ -2156,8 +2172,8 @@ started:
    the links kept (`tests/test_osys.py`, `TASLATION_TEST_ENGINE_DIR`); it prints what the build takes on disk,
    which is the pin's `disk_bytes` for linux-x64 (48,170,120 bytes on 2026-12-08, pinned rounded up; the Vulkan
    build's 94,976,650 bytes the same day; the other builds are counted as three times their download until
-   measured). No model is served there; the macOS archives
-   and the arm64 ones have not been downloaded. `engine_path` in `taslation.toml` still names a `llama-server` of
+   measured). No model is served there; the Linux arm64 archives have not been downloaded (the macOS arm64 one:
+   stage 3a). `engine_path` in `taslation.toml` still names a `llama-server` of
    the person's own.
    **Linux's GPU builds** are pinned as Windows' are (`cpu`, `cuda`, `vulkan`): the Vulkan builds for x64 and arm64
    (`ubuntu-vulkan`: the CPU build's layout and flags - every backend a library loaded at run time, `$ORIGIN` the run
@@ -2189,8 +2205,27 @@ started:
    taken where it has the script's letters); the scale (done: `Xft.dpi`, one for every monitor) and several monitors;
    the window itself in an X11 session, tried from end to end over a stand-in viewer (started: "The window from end to
    end on X11" below).
-3. **macOS.** The Keychain for the saved files' key, the Trash, ScreenCaptureKit for the frames, a click-through
-   window, an event tap for the keys, the processes (no `/proc`: `libproc`).
+3. **macOS**, in two parts. **3a, the headless core** (under way: on the runner, "Testing on macOS" below): the
+   commands and the pipeline as on Linux, with macOS's own frameworks behind the seam, through ctypes alone
+   (`osys.macos`): the saved files' key in the login keychain (Security's `SecItemAdd` / `SecItemCopyMatching`,
+   generic-password items of the service "TASlation saved-files key", each named by its key's id; `osys.keystore`),
+   the processes by libproc (`proc_pidinfo`, `proc_pidpath`, `proc_listallpids`: the program and the start in
+   microseconds since 1970, a zombie no process; `osys.procs`), signals to the server's group and `flock` as on
+   Linux, no nice value ever lowered (macOS lets a process that is not root's raise one only); a thread's priority
+   its quality of service (below normal = utility, which the thread lowers and raises again itself: `threads`);
+   keeping the computer awake by a power assertion named "TASlation: a page is on show" (IOKit); deletes to the
+   Finder's Trash (`NSFileManager trashItemAtURL:resultingItemURL:error:` through the Objective-C runtime: Put Back
+   restores them); Thai line breaks from the system's ICU through CoreFoundation's `CFStringTokenizer` (the line-break
+   unit; `libicucore` itself is no public interface); a script's font from CoreText's cascade after Helvetica Bold
+   (the system's bold face for the script, wherever the system keeps it - some faces are downloaded assets outside
+   the fonts folders -, its face in a collection found by its PostScript name), then the paths `render.fonts` knew;
+   `osys.display_session` "aqua" where the window server gives the process a session. The pinned macOS arm64 build of
+   the translation program is installed by `setup_models.py --engine cpu` and started on the runner; its libraries
+   are named by @rpath with @loader_path as the run path (no DYLD_* variable is set: macOS drops them for protected
+   programs, and they would be searched before the system's own libraries). `gui` and `read` say in one line that
+   the window's part is not there (the line of the other systems: no new words). PyTorch runs on the processor;
+   MPS (Metal) is not used - on the runner, whose GPU is a virtual one, PyTorch has none. **3b, the window's part**:
+   ScreenCaptureKit for the frames, a click-through window, an event tap for the keys (not started).
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
    window is out of reach of a program's capture and keys without the portal's consent each time.
 
@@ -2228,6 +2263,21 @@ minutes has every thread's stack written to the log (`faulthandler_timeout`). Of
 files with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the
 process's memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
 stand-in store) and its Linux-only tests are skipped.
+
+**Testing on macOS.** `.github/workflows/macos-core.yml` runs on GitHub's macOS machine (Apple silicon) for a push to
+a branch named `ci/linux-...` - so that one push checks Linux and macOS together - or `ci/mac-...` (and by hand): the
+commands without a window once each, the whole test suite with PyTorch's macOS build and the models (stopped by a
+timer of Python's, macOS having no `timeout`), the pinned macOS build of the translation program installed and
+started (`--version`, its libraries by `otool`, what it takes on disk and the devices it finds printed), the tests
+against a real Keychain - a keychain of the run's own, made the default and the only one the user's search list
+names, so that no dialog of the runner's login keychain can come (`TASLATION_TEST_KEYCHAIN=1`) -, an export made on
+macOS for the import on the other systems, and the table of what passed, failed and was skipped. Tk is refused in
+the tests on macOS as on a machine without a display (tests/conftest.py, `TASLATION_TEST_MAC_TK=1` lets it open):
+Cocoa makes windows on the main thread alone and ends the process otherwise, which the window's tests were not
+written for - stage 3b's. macOS's frameworks are asked for real by tests/test_macos.py, each question in a child
+Python (a function declared with a wrong type ends the child, not the run); on Windows and Linux the code that calls
+them runs with them stood in (tests/test_osys.py). There is no Intel leg: PyTorch has published no build for Intel
+Macs since 2.3.
 
 **What the first Linux run found in the core.** Pillow lays text out with libraqm wherever it finds FriBiDi at run time,
 which is most Linux systems and not Windows (Pillow's Windows build looks for a FriBiDi DLL TASlation does not ship):
@@ -2280,12 +2330,23 @@ after all, a key file of mode 0600 outside the state folder, named in doctor's l
 make; it is not made.) tests/test_keeping_work.py tries it with the real store's code over a session bus that is
 not there.
 
+**Decisions of stage 3a.** macOS's frameworks are called through ctypes, not pyobjc (MIT-licensed, but some tens
+of megabytes of bridges for a few C functions per framework; the Objective-C calls are three, the Trash's, made with
+`objc_msgSend` cast to each method's exact type - on Apple silicon a variadic call would pass the arguments where the
+method does not look). The key is kept in the login keychain, a file-based keychain, not in the data-protection
+keychain, which only a signed program with a keychain-access-groups entitlement may use; an item is read without a
+question by the program that made it, and by another (a Python updated in place) after macOS asks the person once,
+in its own dialog. Where the keychain cannot be asked (locked with no way to ask, a login over ssh) nothing is saved,
+as on Linux without a Secret Service (doctor: "until the Keychain answers"). The Thai line breaks come from the public
+tokenizer rather than from `libicucore`, which Apple keeps private. A thread's quality of service stands for its
+priority because a thread may raise it again itself, where a process's nice value, once raised, stays.
+
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
 on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does
 (`backup.py`), and tests/test_cross_system_export.py shows it with real files each system's own code wrote:
-`tests/fixtures/export-from-windows.taslation-cache`, made on Windows and read on Linux, and
-`export-from-linux.taslation-cache`, made on Linux and read on Windows (each read on its own system too; marked
-binary in .gitattributes, so no checkout changes a byte). Both hold one invented book (tests/cross_system_export.py,
+`tests/fixtures/export-from-windows.taslation-cache`, made on Windows, `export-from-linux.taslation-cache`, made on
+Linux, and `export-from-macos.taslation-cache`, made on macOS, each read on every system (its own too; marked binary
+in .gitattributes, so no checkout changes a byte). Both hold one invented book (tests/cross_system_export.py,
 their maker: three pages drawn with NumPy in whole numbers - no font, no smoothing, the same pixels everywhere -,
 invented lines, page information, a series sheet and series defaults: every part of the payload's schema 2), under the
 test's passphrase written as a Japanese input method types it (full-width spaces, the accent apart), with the real
@@ -2305,8 +2366,9 @@ width, `fingerprint_max_distance`). The Windows file is made with `python tests/
 tests/fixtures/export-from-windows.taslation-cache` (a `TASLATION_STATE_DIR` of its own; its stores lie in a
 temporary folder); the Linux one by the workflow's headless leg at each run ("An export written on Linux", kept in the
 run's output as `made/`), committed once: `gh run download <run id> -n linux-none -D <a folder of its own>`, then its
-`made/export-from-linux.taslation-cache` and `made/export-from-linux.json` copied into tests/fixtures. Until then the
-tests of the Linux file skip, saying so. A file is made again only when the format or the book changes on purpose.
+`made/export-from-linux.taslation-cache` and `made/export-from-linux.json` copied into tests/fixtures; the macOS one
+alike by the macOS workflow (`-n macos`, `made/export-from-macos.*`). The macOS workflow imports the Windows and the
+Linux files once more under a real Keychain. Until a file is committed its tests skip, saying so. A file is made again only when the format or the book changes on purpose.
 
 **The second stage's design.** The window's part reaches the system through one package, `taslation.capture`, and
 nothing outside it imports one of its system modules (tests/test_capture_seam.py). It names four services, each a

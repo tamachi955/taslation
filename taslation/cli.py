@@ -690,8 +690,13 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         if why:
             ok = False
             # (never in plain text instead - `protect`'s docstring: what is translated stays in memory alone)
-            needs = (" until a secret store answers: a desktop keyring (GNOME Keyring, KWallet, KeePassXC) running and "
-                     "unlocked" if "secret store" in why else "")
+            if "Keychain" in why:  # (macOS)
+                needs = " until the Keychain answers: this user's login keychain unlocked"
+            elif "secret store" in why:
+                needs = (" until a secret store answers: a desktop keyring (GNOME Keyring, KWallet, KeePassXC) running "
+                         "and unlocked")
+            else:
+                needs = ""
             print(f"Saved files: CANNOT BE PROTECTED here ({why}); nothing with text of a book is saved{needs}")
         else:
             from .osys import keystore
@@ -1388,8 +1393,9 @@ def _no_window_part(settings: Settings) -> bool:
     (`osys.display_session`; stage 2 of the port, docs/DEVELOPMENT.md: an X server that does not answer, or one without
     a compositing manager, is the see-through layer's to tell as the window starts). Missing on Linux and the BSDs
     outside one - a Wayland session, or none -, which is said to need one (`WINDOW_PART_NEEDS_X11`), and on macOS
-    and the other systems, said to need Windows (`WINDOW_PART_ELSEWHERE`; macOS until the port's third stage). Nothing
-    of the window's part is imported before this is asked."""
+    and the other systems, said to need Windows (`WINDOW_PART_ELSEWHERE`; macOS until stage 3b of the port - the
+    line's words kept, so that no new text needs its translations). Nothing of the window's part is imported before
+    this is asked."""
     from . import osys
 
     if osys.is_windows():

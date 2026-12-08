@@ -10,7 +10,14 @@ the layout model's lock below normal while a page job waits for it, the very pri
 exists for -; elsewhere it stays at normal, and `set_priority` says False. A thread of its own that ends with its one
 task and never needs normal again (the inpainting's pass after the page: `render.artwork.ArtEraser._forward_later`)
 is lowered *for_good* wherever lowering is allowed, as on Windows. Keeping the computer awake is the window's (stage 2
-of the port): nothing on Linux yet. Elsewhere (macOS, for now) none of it does anything."""
+of the port): nothing on Linux yet.
+
+On macOS a thread's priority is its quality-of-service class (`osys.macos.qos`), which a thread may lower and raise
+again itself: below normal is `osys.macos.QOS_UTILITY` (the class the system gives work a person does not wait for;
+on Apple's own processors such a thread may be run on the efficiency cores), normal is the class it had before it was
+lowered (`osys.macos.QOS_DEFAULT` for one that had none set). The computer and the display are kept awake by a power
+assertion of the process's (`osys.macos.keep_awake`), which macOS lets go of when the process ends. On another system
+none of it does anything."""
 
 from __future__ import annotations
 
@@ -26,7 +33,10 @@ NICE_BELOW = 5  # Linux: how much nicer than the process's main thread a thread 
 
 def thread_priority() -> int | None:
     """The calling thread's Windows priority (0 normal, -1 below normal; None elsewhere or when it cannot be read). On
-    Linux the same two values, from its nice value against the main thread's (`_linux_priority`)."""
+    Linux the same two values, from its nice value against the main thread's (`_linux_priority`); on macOS from its
+    quality-of-service class (`_mac_priority`)."""
+    if sys.platform == "darwin":
+        return _mac_priority()
     if sys.platform != "win32":
         return _linux_priority()
     try:
@@ -41,7 +51,10 @@ def thread_priority() -> int | None:
 
 def set_priority(priority: int, for_good: bool = False) -> bool:
     """Set the calling thread's Windows priority (THREAD_PRIORITY_*: -1 below normal, 0 normal); False elsewhere. On
-    Linux its nice value, where that may be undone or the thread is lowered *for_good* (`_linux_set`)."""
+    Linux its nice value, where that may be undone or the thread is lowered *for_good* (`_linux_set`); on macOS its
+    quality-of-service class (`_mac_set`)."""
+    if sys.platform == "darwin":
+        return _mac_set(priority)
     if sys.platform != "win32":
         return _linux_set(priority, for_good)
     try:
@@ -98,6 +111,42 @@ def _linux_set(priority: int, for_good: bool = False) -> bool:
     return True
 
 
+_mac_before = threading.local()  # (macOS) the class a thread had before it was lowered (`_mac_set`), per thread
+
+
+def _mac_priority() -> int | None:
+    """(macOS) `BELOW_NORMAL` for a thread at `osys.macos.QOS_UTILITY` or below, else `NORMAL` (one with no class set
+    included); None where the class cannot be read."""
+    from .osys import macos
+
+    cls = macos.qos()
+    if cls is None:
+        return None
+    return BELOW_NORMAL if macos.QOS_UNSPECIFIED < cls <= macos.QOS_UTILITY else NORMAL
+
+
+def _mac_set(priority: int) -> bool:
+    """(macOS) The calling thread at `osys.macos.QOS_UTILITY` (below normal), the class it had before remembered, or
+    back at that class (`NORMAL`: `osys.macos.QOS_DEFAULT` where none was remembered); whether it was set. A thread
+    may raise its own class again, so a thread lowered *for_good* is no different here."""
+    from .osys import macos
+
+    now = macos.qos()
+    if now is None or priority not in (NORMAL, BELOW_NORMAL):
+        return False
+    lowered = macos.QOS_UNSPECIFIED < now <= macos.QOS_UTILITY
+    if priority == BELOW_NORMAL:
+        if lowered:
+            return True
+        _mac_before.cls = now
+        return macos.set_qos(macos.QOS_UTILITY)
+    if not lowered:
+        return True
+    before = getattr(_mac_before, "cls", None)
+    _mac_before.cls = None
+    return macos.set_qos(before if before and before > macos.QOS_UTILITY else macos.QOS_DEFAULT)
+
+
 def lower_priority(for_good: bool = False) -> int | None:
     """The calling thread at BELOW_NORMAL priority (a worker beside the page on show); what it had before. *for_good*:
     a thread that never goes back to normal (on Linux it is lowered then even where it could not be raised again)."""
@@ -127,7 +176,13 @@ def at_least_normal() -> Iterator[bool]:
 
 def keep_awake(display: bool) -> None:
     """Keep the PC from sleeping (Windows), and with *display* the display too: the window asks for both while it is
-    open, since a viewer stops repainting once the display is off (`release_awake` lets go of both)."""
+    open, since a viewer stops repainting once the display is off (`release_awake` lets go of both). On macOS a power
+    assertion of the process's (`osys.macos.keep_awake`)."""
+    if sys.platform == "darwin":
+        from .osys import macos
+
+        macos.keep_awake(display)
+        return
     if sys.platform != "win32":
         return
     try:
@@ -139,6 +194,12 @@ def keep_awake(display: bool) -> None:
 
 
 def release_awake() -> None:
+    """What `keep_awake` asked for let go of."""
+    if sys.platform == "darwin":
+        from .osys import macos
+
+        macos.let_sleep()
+        return
     if sys.platform != "win32":
         return
     try:

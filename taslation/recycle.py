@@ -5,7 +5,9 @@ Bin, or a file the bin will not take, leaves the files where they are and says s
 
 On Linux the files go to the desktops' Trash instead (`taslation.osys.trash`, the freedesktop.org Trash
 specification), one by one, each restorable in the file manager; a file with no Trash on its own device stays where
-it is (nothing is copied across devices). macOS has none here yet (`available` is False there: nothing is moved)."""
+it is (nothing is copied across devices). On macOS to the Trash as the Finder moves files there
+(``NSFileManager``'s ``trashItemAtURL``, through the Objective-C runtime: `taslation.osys.macos.trash`), one by one,
+each restorable with Put Back; a volume with no Trash for this user (most network volumes) keeps its files."""
 
 from __future__ import annotations
 
@@ -32,13 +34,24 @@ class NoRecycleBin(OSError):
 
 
 def available() -> bool:
-    """Whether this system has a Recycle Bin to move files to (Windows), or a Trash (Linux)."""
-    return sys.platform == "win32" or osys.family() == osys.LINUX
+    """Whether this system has a Recycle Bin to move files to (Windows), or a Trash (Linux; macOS where its
+    Objective-C runtime and Foundation load)."""
+    system = osys.family()
+    if system == osys.MACOS:
+        from .osys import macos
+
+        return macos.can_trash_here()
+    return sys.platform == "win32" or system == osys.LINUX
 
 
 def _has_bin(path: Path) -> bool:
     """Whether the drive of *path* has a Recycle Bin (`SHQueryRecycleBinW` answers for it; a network share does not);
-    on Linux whether it has a Trash on its own device (`osys.trash.can_take`)."""
+    on Linux whether it has a Trash on its own device (`osys.trash.can_take`), on macOS whether its volume has one
+    for this user (`osys.macos.can_trash`)."""
+    if osys.family() == osys.MACOS:
+        from .osys import macos
+
+        return macos.can_trash(path)
     if sys.platform != "win32":
         from .osys import trash
 
@@ -57,7 +70,7 @@ def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
     """Move the files *paths* to the Recycle Bin in one operation (one entry to restore in Explorer); those that do not
     exist are passed by. Returns the files moved. NoRecycleBin when there is no Recycle Bin for them (nothing is moved)
     or the shell did not move them all (those it did not move stay in their place; none is deleted for good). On Linux
-    to the Trash, a file at a time (`_to_trash`)."""
+    and macOS to the Trash, a file at a time (`_to_trash`)."""
     files = [Path(os.path.abspath(p)) for p in paths if Path(p).exists()]
     if not files:
         return []
@@ -65,7 +78,7 @@ def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
         raise NoRecycleBin("there is no Recycle Bin on this system")
     if not all(_has_bin(p) for p in files):
         raise NoRecycleBin("the drive of these files has no Recycle Bin")
-    if sys.platform != "win32":
+    if sys.platform != "win32" or osys.family() == osys.MACOS:
         return _to_trash(files)
 
     class SHFILEOPSTRUCTW(ctypes.Structure):
@@ -86,13 +99,20 @@ def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
 
 
 def _to_trash(files: list[Path]) -> list[Path]:
-    """(Linux) *files* moved to the Trash one by one (`osys.trash.move`), all of them; NoRecycleBin at the first it
-    did not take - those moved before it are in the Trash, it and the rest stay where they are."""
-    from .osys import trash
+    """(Linux, macOS) *files* moved to the Trash one by one (`osys.trash.move`; `osys.macos.trash`), all of them;
+    NoRecycleBin at the first it did not take - those moved before it are in the Trash, it and the rest stay where
+    they are."""
+    if osys.family() == osys.MACOS:
+        from .osys import macos
 
+        move = macos.trash
+    else:
+        from .osys import trash
+
+        move = trash.move
     for done, path in enumerate(files):
         try:
-            trash.move(path)
+            move(path)
         except OSError as e:
             raise NoRecycleBin(f"the Trash did not take {len(files) - done} file(s) ({e})") from e
     return files

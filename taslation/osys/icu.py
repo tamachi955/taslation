@@ -6,8 +6,10 @@ Windows: ``icu.dll`` in the system folder (Windows 10 version 1903 and later), `
 was. Linux: the newest ``libicuuc.so.<major>`` in the system's library folders (`LINUX_FOLDERS`, the distribution's
 multiarch folder first; never one a variable such as ``LD_LIBRARY_PATH`` points to), whose functions carry ICU's
 version suffix (``ubrk_open_74``: ICU renames its C functions by major version unless it was built not to - then the
-plain name is tried); its Thai dictionary is in ``libicudata``, which the library loads itself. macOS: not yet - the
-system's ``libicucore`` is no public interface of Apple's -, so the rules stand in there."""
+plain name is tried); its Thai dictionary is in ``libicudata``, which the library loads itself. macOS: the system's
+``libicucore`` is no public interface of Apple's, so ICU is asked through one that is - CoreFoundation's
+``CFStringTokenizer`` with its line-break unit (`taslation.osys.macos.line_breaks`), which runs that ICU with its Thai
+dictionary -; what `load` gives there has a ``line_cuts(data, units, locale)`` in place of the four functions."""
 
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import LINUX, WINDOWS, family
+from . import LINUX, MACOS, WINDOWS, family
 
 FUNCTIONS = ("ubrk_open", "ubrk_first", "ubrk_next", "ubrk_close")
 _SONAME = re.compile(r"libicuuc\.so\.(\d+)$")
@@ -106,14 +108,25 @@ def _linux() -> Any:
     return None
 
 
+def _macos() -> Any:
+    """macOS's line breaks through CoreFoundation (the module's docstring); None where it does not load."""
+    from . import macos
+
+    if not macos.line_breaks_available():
+        return None
+    return SimpleNamespace(library="CoreFoundation (CFStringTokenizer)", line_cuts=macos.line_breaks)
+
+
 def load() -> Any:
-    """The break iterator's library of this system (the module's docstring), with `FUNCTIONS` as attributes; None
-    where there is none."""
+    """The break iterator's library of this system (the module's docstring), with `FUNCTIONS` as attributes (on
+    macOS a ``line_cuts`` function instead); None where there is none."""
     system = family()
     if system == WINDOWS:
         return _windows()
     if system == LINUX:
         return _linux()
+    if system == MACOS:
+        return _macos()
     return None
 
 

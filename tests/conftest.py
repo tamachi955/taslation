@@ -15,6 +15,29 @@ if sys.platform != "win32":
     # A run that names a store itself (the Linux workflow's step with a real Secret Service) keeps its own.
     os.environ.setdefault("TASLATION_KEYSTORE", "memory")
 
+# macOS, stage 3a of the port (docs/DEVELOPMENT.md): the headless core alone. Tk there would open its windows on the
+# desktop session of the machine (a runner has one), and Cocoa lets windows be made on the main thread alone - it ends
+# the process otherwise, and with it the whole run -, which the window's tests were not written for: a Tk root is
+# refused as on a machine without a display (a Tcl interpreter without Tk, `tkinter.Tcl`, still works), so those tests
+# skip with that reason (`tk_root`, `no_display_skip`) until stage 3b tests the window there. MAC_TK=1 lets Tk open.
+MAC_TK = "TASLATION_TEST_MAC_TK"
+if sys.platform == "darwin" and os.environ.get(MAC_TK) != "1":
+    try:
+        import tkinter as _tkinter
+    except ImportError:  # (a Python without Tk: nothing to refuse)
+        _tkinter = None
+    if _tkinter is not None:
+        _tk_init = _tkinter.Tk.__init__
+
+        def _no_window_on_macos(self, screenName=None, baseName=None, className="Tk", useTk=True, sync=False,
+                                use=None):
+            if useTk:
+                raise _tkinter.TclError(f"no display (macOS: the window's tests wait for stage 3b of the port; "
+                                        f"{MAC_TK}=1 lets Tk open)")
+            _tk_init(self, screenName, baseName, className, useTk, sync, use)
+
+        _tkinter.Tk.__init__ = _no_window_on_macos
+
 
 def _no_other_checkouts_modules() -> None:
     """An editable install of another checkout (a git worktree's tests run with the main folder's virtual environment,
@@ -125,10 +148,15 @@ def windows_lettering_font(path: str | None) -> None:
 
 
 def no_display_skip() -> None:
-    """Skipped where Tk has no display to open a window on (a Linux machine without X: GitHub's runners), with the
-    reason the shared Tk root's fixture gives (`tk_root`), for a test that opens its own root."""
-    if sys.platform != "win32" and sys.platform != "darwin" and not (os.environ.get("DISPLAY")
-                                                                       or os.environ.get("WAYLAND_DISPLAY")):
+    """Skipped where Tk has no display to open a window on (a Linux machine without X: GitHub's runners; macOS until
+    stage 3b of the port, `MAC_TK`), with the reason the shared Tk root's fixture gives (`tk_root`), for a test that
+    opens its own root."""
+    if sys.platform == "darwin":
+        if os.environ.get(MAC_TK) != "1":
+            pytest.skip(f"no display (macOS: the window's tests wait for stage 3b of the port; {MAC_TK}=1 lets Tk "
+                        f"open)")
+        return
+    if sys.platform != "win32" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         pytest.skip("no display (no display name and no $DISPLAY environment variable)")
 
 

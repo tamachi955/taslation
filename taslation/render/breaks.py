@@ -3,12 +3,12 @@ leans on the next one.
 
 Thai is written without spaces between its words (a space ends a phrase or a sentence), so a line may break only
 where a word ends (`thai_cuts`, `thai_words`). The line-break iterator Windows itself has finds those places with its
-Thai dictionary: ICU's, in ``icu.dll`` (Windows 10 version 1903 and later; ``icuuc.dll`` before), called through
-ctypes; on Linux the system's ``libicuuc.so`` (`taslation.osys.icu`). Where it is missing (macOS for now, a system
-without ICU, an older Windows) rules of this module's own stand in: never inside a
-cluster of letters (`cluster_cuts`), that is never before a vowel sign, a tone mark or a vowel written after its
-consonant, never after a vowel written before its consonant, never before the consonant that closes a syllable after
-mai han-akat or mai taikhu, nor before a letter made silent; and never where the syllable surely goes on
+Thai dictionary: ICU's, in ``icu.dll`` (Windows 10 version 1903 and later; ``icuuc.dll`` before), called through ctypes;
+on Linux the system's ``libicuuc.so``, on macOS the same ICU through CoreFoundation's tokenizer (`taslation.osys.icu`).
+Where it is missing (a system without ICU, an older Windows) rules of this module's own stand in: never inside a cluster
+of letters (`cluster_cuts`), that is never before a vowel sign, a tone mark or a vowel written after its consonant,
+never after a vowel written before its consonant, never before the consonant that closes a syllable after mai han-akat
+or mai taikhu, nor before a letter made silent; and never where the syllable surely goes on
 (`_syllable_cuts`: a vowel's own อ or ย, a leading ห or อ, an initial cluster, a final consonant). Without the
 dictionary a line may still break inside a word, but only between its syllables.
 
@@ -274,8 +274,8 @@ _ICU: Any = None  # the break iterator's library once looked for (False: there i
 
 def _icu() -> Any:
     """The system's ICU library with the line-break iterator's functions declared, from the system's own folders only
-    (`taslation.osys.icu`: Windows' System32, Linux's library folders); None where there is none (macOS for now, a
-    Linux without ICU, a Windows before 10 version 1703)."""
+    (`taslation.osys.icu`: Windows' System32, Linux's library folders, macOS's CoreFoundation); None where there is
+    none (a Linux without ICU, a Windows before 10 version 1703)."""
     global _ICU
     if _ICU is None:
         from ..osys import icu
@@ -297,6 +297,31 @@ def _icu_cuts(text: str) -> list[int] | None:
         return None
     data = text.encode("utf-16-le")
     units = len(data) // 2
+    if hasattr(lib, "line_cuts"):  # (macOS: CoreFoundation's tokenizer, in UTF-16 units as ICU's)
+        try:
+            found = lib.line_cuts(data, units, "th")
+        except OSError:
+            return None
+        if found is None:
+            return None
+        cuts = list(found)
+    else:
+        cuts = _ubrk_cuts(lib, data, units)
+        if cuts is None:
+            return None
+    if units != len(text):  # a character beyond the Basic Multilingual Plane takes two UTF-16 units
+        index: dict[int, int] = {}
+        unit = 0
+        for i, ch in enumerate(text):
+            index[unit] = i
+            unit += 2 if ord(ch) > 0xFFFF else 1
+        cuts = [index[c] for c in cuts if c in index]
+    return cuts
+
+
+def _ubrk_cuts(lib: Any, data: bytes, units: int) -> list[int] | None:
+    """ICU's line breaks of the UTF-16 *data* (*units* code units) in code units, its end left out; None when the
+    iterator cannot be opened."""
     buffer = ctypes.create_string_buffer(data, len(data) + 2)  # kept alive while the iterator reads it
     status = ctypes.c_int(0)
     try:
@@ -315,13 +340,6 @@ def _icu_cuts(text: str) -> list[int] | None:
             cuts.append(at)
     finally:
         lib.ubrk_close(it)
-    if units != len(text):  # a character beyond the Basic Multilingual Plane takes two UTF-16 units
-        index: dict[int, int] = {}
-        unit = 0
-        for i, ch in enumerate(text):
-            index[unit] = i
-            unit += 2 if ord(ch) > 0xFFFF else 1
-        cuts = [index[c] for c in cuts if c in index]
     return cuts
 
 

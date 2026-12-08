@@ -99,8 +99,8 @@ def test_a_model_the_settings_replaced_meanwhile_is_let_go(settings):
 def test_the_warm_up_runs_below_normal(settings):
     import sys
 
-    if sys.platform != "win32":
-        pytest.skip("Windows thread priorities")
+    if sys.platform not in ("win32", "darwin"):
+        pytest.skip("thread priorities a thread may lower and raise again: Windows' and macOS's (quality of service)")
     from taslation import threads
 
     seen = []
@@ -119,8 +119,8 @@ def test_a_thread_below_normal_holds_a_models_lock_at_normal_and_goes_back_below
     for a holder at its own priority - else for as long as a busy processor leaves a low thread time)"""
     import sys
 
-    if sys.platform != "win32":
-        pytest.skip("Windows thread priorities")
+    if sys.platform not in ("win32", "darwin"):
+        pytest.skip("thread priorities a thread may lower and raise again: Windows' and macOS's (quality of service)")
     from taslation import threads
 
     seen: list = []

@@ -1,15 +1,17 @@
 """Processes on the POSIX systems, for the translation program TASlation starts (`taslation.llama_server`, whose
 Windows half - Toolhelp, process handles, priority classes, the named mutex, the Ctrl+Break helper - stays where it
 always was, unchanged): who a process is, the processes it started, the signals that stop it, its priority, and the
-lock of the record every TASlation process shares. Linux reads ``/proc``; on macOS (and another POSIX system) a
-process cannot be named yet (`info` is None), so that the engine there serves its own child alone, as before the port
-(stage 3).
+lock of the record every TASlation process shares. Linux reads ``/proc``; macOS, which has none, asks libproc
+(`osys.macos`: ``proc_pidinfo``, ``proc_pidpath``, ``proc_listallpids``); on another POSIX system a process cannot be
+named (`info` is None), so that the engine there serves its own child alone, as before the port.
 
 Who a process is (`info`): its program (``/proc/<pid>/exe``) and when it started (``/proc/<pid>/stat``'s
 ``starttime``, in clock ticks since the system's start: the same number names the same process, a reused number has
 another, as Windows' creation time does). A process that has ended but whose parent has not reaped it yet (a zombie,
 state ``Z``) is no process here. A program deleted while it runs (``/proc/<pid>/exe`` ends with " (deleted)") keeps
-its path without those words.
+its path without those words. On macOS the program is libproc's path of it and the start is ``proc_bsdinfo``'s, in
+microseconds since 1970 (macOS gives a number out again sooner than Linux - below 100,000 -, which the start tells
+apart); a zombie (``SZOMB``) is no process there either.
 
 Stopping (`ask_to_stop`, `kill`): the server runs in a session and a process group of its own (``start_new_session``:
 `llama_server._spawn`), as on Windows in a console and a group of its own. The graceful try is SIGINT to its group:
@@ -21,14 +23,16 @@ at the time recorded (`same`), looked at just before it is sent; Linux reuses a 
 signal is no practical risk, and nothing holds the number meanwhile as a Windows handle does (`pinned`).
 
 Priority (`nice_of`, `set_nice`, `reversible`): Windows' priority classes stand for nice values (`NICE_OF_CLASS`;
-`class_of_nice` the other way). Linux keeps a nice value per thread: a process is reniced thread by thread
-(``/proc/<pid>/task``), each thread it starts later taking the value of the thread that starts it. Any process may
-raise its own threads' nice value (compute lower) and that of the processes of its user; it may lower it again (back
-towards normal) only within its ``RLIMIT_NICE`` (a nice value of ``20 - limit`` at the lowest; the limit is 0 on most
-systems, so: never) or with ``CAP_SYS_NICE`` (root has it). So a priority is only lowered where the way back is
-allowed (`reversible`): a server lowered for the work behind the reader that could not be raised again would compute
-the reader's own page at the lower priority for the rest of its life. Where it is not allowed - most desktops - the
-engine and the threads keep the priority they started with (`taslation.llama_server.Engine._yield`,
+`class_of_nice` the other way). macOS keeps one nice value for a process (``setpriority`` of the process: no thread
+list), and lets a process that is not root raise it but never lower it again - so nothing is lowered there
+(`reversible`: no ``RLIMIT_NICE``, no ``CAP_SYS_NICE``). Linux keeps a nice value per thread: a process is reniced
+thread by thread (``/proc/<pid>/task``), each thread it starts later taking the value of the thread that starts it.
+Any process may raise its own threads' nice value (compute lower) and that of the processes of its user; it may lower
+it again (back towards normal) only within its ``RLIMIT_NICE`` (a nice value of ``20 - limit`` at the lowest; the limit
+is 0 on most systems, so: never) or with ``CAP_SYS_NICE`` (root has it). So a priority is only lowered where the way
+back is allowed (`reversible`): a server lowered for the work behind the reader that could not be raised again would
+compute the reader's own page at the lower priority for the rest of its life. Where it is not allowed - most desktops -
+the engine and the threads keep the priority they started with (`taslation.llama_server.Engine._yield`,
 `taslation.threads`). Not done here: control groups (systemd's ``CPUWeight`` of a scope of its own), the one way an
 unprivileged process could give way and take it back - and with the kernel's automatic grouping by session
 (``CONFIG_SCHED_AUTOGROUP``), a nice value orders a process only against the others of its session, which a server in
@@ -48,7 +52,7 @@ import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import LINUX, family
+from . import LINUX, MACOS, family
 
 PROC = Path("/proc")
 LOCK_STEP_S = 0.05  # how often a lock held by another process is tried again
@@ -62,15 +66,47 @@ NICE_OF_CLASS = {IDLE: 19, BELOW_NORMAL: 10, NORMAL: 0, ABOVE_NORMAL: -5, HIGH: 
 
 
 class Info(NamedTuple):
-    """A running process: its program's full path and when it started (clock ticks since the system's start)."""
+    """A running process: its program's full path and when it started (clock ticks since the system's start; on macOS
+    microseconds since 1970)."""
 
     exe: str
     started: int
 
 
 def supported() -> bool:
-    """Whether processes can be named here (`info`): Linux, with ``/proc``."""
-    return family() == LINUX and (PROC / "self" / "stat").is_file()
+    """Whether processes can be named here (`info`): Linux, with ``/proc``; macOS, with libproc."""
+    system = family()
+    if system == MACOS:
+        from . import macos
+
+        return macos.libproc() is not None
+    return system == LINUX and (PROC / "self" / "stat").is_file()
+
+
+def _mac_info(pid: int) -> Info | None:
+    """(macOS) The running process *pid* from libproc (the module's docstring), None for none or a zombie."""
+    from . import macos
+
+    found = macos.bsd_info(pid)
+    if found is None or found.pbi_status == macos.SZOMB:
+        return None
+    exe = macos.program_of(pid)
+    if not exe:
+        return None
+    return Info(exe, int(found.pbi_start_tvsec) * 1_000_000 + int(found.pbi_start_tvusec))
+
+
+def _mac_parents() -> dict[int, list[int]]:
+    """(macOS) Every running process's children by its parent's number, from libproc."""
+    from . import macos
+
+    found: dict[int, list[int]] = {}
+    for pid in macos.pids():
+        info_ = macos.bsd_info(pid)
+        if info_ is None or info_.pbi_status == macos.SZOMB:
+            continue
+        found.setdefault(int(info_.pbi_ppid), []).append(pid)
+    return found
 
 
 def _stat(pid: int) -> list[str] | None:
@@ -92,6 +128,8 @@ def info(pid: int) -> Info | None:
     this system cannot name processes (`supported`)."""
     if not isinstance(pid, int) or pid <= 0 or not supported():
         return None
+    if family() == MACOS:
+        return _mac_info(pid)
     fields = _stat(pid)
     if fields is None or len(fields) < 20 or fields[0] in ("Z", "X", "x"):
         return None
@@ -114,11 +152,13 @@ def same(pid: Any, started: Any) -> bool:
 
 
 def parents() -> dict[int, list[int]]:
-    """Every running process's children, by the parent's number (from ``/proc/<pid>/stat``'s ppid); empty where
-    processes cannot be named."""
+    """Every running process's children, by the parent's number (from ``/proc/<pid>/stat``'s ppid; on macOS from
+    libproc); empty where processes cannot be named."""
     found: dict[int, list[int]] = {}
     if not supported():
         return found
+    if family() == MACOS:
+        return _mac_parents()
     try:
         names = os.listdir(PROC)
     except OSError:
@@ -226,7 +266,13 @@ def set_nice(pid: int, nice: int) -> bool:
 
 
 def _nice_floor() -> int:
-    """The lowest nice value this process may set (its ``RLIMIT_NICE``: ``20 - limit``); -20 with CAP_SYS_NICE."""
+    """The lowest nice value this process may set (its ``RLIMIT_NICE``: ``20 - limit``); -20 with CAP_SYS_NICE. On
+    macOS, which has neither, -20 for root and 20 (none lower than the highest) for anyone else."""
+    if family() == MACOS:
+        try:
+            return -20 if os.geteuid() == 0 else 20
+        except AttributeError:
+            return 20
     if _has_cap_sys_nice():
         return -20
     try:
