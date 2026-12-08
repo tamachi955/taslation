@@ -158,8 +158,15 @@ def test_kept_warm_every_keep_warm_s_while_the_viewer_is_in_front_and_not_once_i
 
 @pytest.mark.parametrize("work", ["job", "detection", "request", "step"])
 def test_no_pass_begins_once_work_of_taslation_s_begins_and_it_resumes_after_the_pause(tmp_path, made, work):
+    """(the work begins while a pass is in flight - the third, held until then -: the most it waits for, and the spell
+    under way ends with it; the next, once the work is over, is the second. Left to the clock, the work began between
+    two passes where the test's thread looked at once, and in a pass where it looked late: on GitHub's macOS runner
+    that pass counted a spell of its own, three in all)"""
     model, passes, wake, _front = _kept(tmp_path, made, seconds=0.05)
+    held, begun = threading.Event(), [False]
+    passes.until = lambda: len(passes.calls) < 2 or (held.set() or begun[0])
     assert _until(lambda: len(passes.of()) >= 2)
+    assert held.wait(5.0)  # (the third pass in flight)
     step = [""]
     wake.step_of = lambda: step[0]
     request = None
@@ -173,6 +180,7 @@ def test_no_pass_begins_once_work_of_taslation_s_begins_and_it_resumes_after_the
         request.__enter__()
     else:
         step[0] = "translate"  # (a translation behind the reader: the translation program's work on the card)
+    begun[0] = True  # (the pass in flight ends its *seconds* after the work began)
     time.sleep(0.6)
     during = passes.of()
     assert not [c for c in during if c[1] > began]  # none begun once it began
@@ -190,6 +198,43 @@ def test_no_pass_begins_once_work_of_taslation_s_begins_and_it_resumes_after_the
     first = min(c[1] for c in passes.of() if c[1] > ended)
     assert KEEP_WARM_AFTER_S - 0.02 <= first - ended < KEEP_WARM_AFTER_S + 0.5  # (resumed after the pause)
     assert wake.counters()["keep_spells"] == 2
+
+
+@pytest.mark.parametrize("work", ["step", "lock"])
+def test_the_pause_after_work_known_by_looking_alone_counts_from_the_first_look_that_finds_it_over(tmp_path, made,
+                                                                                                   work):
+    """A step behind the reader, the model's lock held by a read: no end of theirs is told, the keep-warm's looks find
+    it. Here the work ends right before a look (the viewer's front asked at every look, before what uses the card: the
+    test's hook), the look before it BUSY_LOOK_S earlier - the worst case, met by the timing of GitHub's Linux runner:
+    the pause counted from that look, the keep-warm's pass came a look early there, 0.27 s after the step. Counted from
+    the look that finds the work over, never earlier than KEEP_WARM_AFTER_S after it, whatever the looks' timing."""
+    model, passes, wake, _front = _kept(tmp_path, made)
+    assert _until(lambda: len(passes.of()) >= 2)
+    step, looks, ended, end_at = ["translate"], [], [], [None]
+
+    def front_of():  # (every look of the keep-warm's: the work ended right before the one at *end_at*)
+        looks.append(time.perf_counter())
+        if end_at[0] is not None and len(looks) >= end_at[0] and not ended:
+            ended.append(time.perf_counter())
+            if work == "step":
+                step[0] = ""
+            else:
+                model._lock.release()  # (a plain lock: the read's end, told by no one)
+        return True
+
+    if work == "lock":
+        model._lock.acquire()  # (a read: after the pass in flight, if one is)
+    else:
+        wake.step_of = lambda: step[0]
+    wake.front_of = front_of  # (from here every look finds the work under way, until it ends)
+    assert _until(lambda: len(looks) >= 4)  # (the work seen at several looks)
+    end_at[0] = len(looks) + 2
+    assert _until(lambda: ended, 3.0)
+    assert _until(lambda: [c for c in passes.of() if c[1] > ended[0]], 3.0)
+    first = min(c[1] for c in passes.of() if c[1] > ended[0])
+    assert not [c for c in passes.of() if looks[0] < c[1] < ended[0]]  # (none while the work went on)
+    assert KEEP_WARM_AFTER_S <= first - ended[0] < KEEP_WARM_AFTER_S + 0.5
+    assert wake.counters()[f"keep_ended_{'behind' if work == 'step' else 'in_use'}"] == 1
 
 
 def test_a_page_s_detection_waits_for_the_keep_warm_s_pass_in_flight_at_the_most_counted_as_the_wake_s(

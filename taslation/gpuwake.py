@@ -101,6 +101,10 @@ HOLDER = "wake"  # (the layout model's lock's holder while a pass of this module
 # the reasons the keep-warm waits for TASlation's own work (looked at again every BUSY_LOOK_S); any other holds it
 # KEEP_LOOK_S
 BUSY = frozenset(("detecting", "in_use", "job", "request", "behind", "after"))
+# TASlation's own work on the card known by looking alone (`busy`): no end of it is told - a job's and a detection's are
+# (`job_ended`, `detection_ended`), a request's is (`ocr.place.last_request_end`) -, so the pause after it counts from
+# the first look that finds it over (`keep_refusal`)
+SEEN_ONLY = frozenset(("in_use", "behind"))
 
 
 @dataclass
@@ -157,7 +161,9 @@ class GpuWake:
         self._wake: Wake | None = None  # the newest turn's wake, under way or ended, until a detection takes it
         self._detecting = 0  # detections under way (`stop_for_detection` .. `detection_ended`)
         self._jobs = 0  # page jobs under way (`job_began` .. `job_ended`)
-        self._last_busy: float | None = None  # when TASlation's own work was last seen using the card (or ended)
+        # when TASlation's own work was last seen using the card, or ended (told, or first seen over: `keep_refusal`)
+        self._last_busy: float | None = None
+        self._seen_busy = ""  # what of TASlation's own work the keep-warm's last look found using the card ("" none)
         self._last_pass: float | None = None  # when a pass of this module's last ended
         self._last_front: float | None = None  # when the viewer was last seen in front
         self._keep_since: float | None = None  # the keep-warm's spell under way: its first pass's start
@@ -403,6 +409,7 @@ class GpuWake:
         ("no_window": none to say the viewer is in front; "not_front" for FRONT_GRACE_S), the model (`refusal`), the
         translation program not wholly on the GPU ("translator"), TASlation's own work on the card (`busy`) or ended
         within KEEP_WARM_AFTER_S ("after")."""
+        seen, self._seen_busy = self._seen_busy, ""  # (what the look before found, if it got as far as `busy`)
         setting = self.setting()
         if setting != "on":
             return setting
@@ -417,7 +424,13 @@ class GpuWake:
         now = self.clock()
         if why:
             self._last_busy = now
+            self._seen_busy = why
             return why
+        if seen in SEEN_ONLY:
+            # (the first look that finds such work over: the pause counts from here, never from the last look that saw
+            # it, which was up to a look before its end - more where this thread woke late: after a step behind the
+            # reader the keep-warm resumed 0.27 s after it on GitHub's Linux runner, 0.18 s on its macOS runner)
+            self._last_busy = now
         if self._last_busy is not None and now - self._last_busy < KEEP_WARM_AFTER_S:
             return "after"
         ended = _last_request_end()
@@ -486,12 +499,19 @@ class GpuWake:
         began = self.clock()
         ran = self._pass(layout, None)
         if ran == "ran":
+            # (TASlation's own work begun while the pass ran - a job or a detection, which end the spell under way as
+            # they begin, a request or a step behind the reader -, or begun and ended: the pass was the spell's last,
+            # not the first of a new one. A pass that ended after a job had begun counted a spell of its own, ended at
+            # the next look; seen on a slow computer, where the job came while a pass was in flight)
+            worked = bool(self.busy())
             with self._lock:
-                self._keep_why = ""
-                if self._keep_since is None:
-                    self._keep_since = began
-                    self.counts["keep_spells"] += 1
+                worked = worked or (self._last_busy is not None and self._last_busy >= began)
                 self.counts["keep_forwards"] += 1
+                if not worked:
+                    self._keep_why = ""
+                    if self._keep_since is None:
+                        self._keep_since = began
+                        self.counts["keep_spells"] += 1
         elif ran == "released":
             with self._lock:
                 self._end_spell("released")
