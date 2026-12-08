@@ -152,11 +152,14 @@ class WindowInfo:
 
 # ------------------------------------------------------------------ which window is the viewer
 # Chrome, Edge and the other Chromium browsers; Firefox - on Windows by their window classes, on X11 by the second
-# string of their WM_CLASS (`capture.x11.desktop`)
+# string of their WM_CLASS (`capture.x11.desktop`), on macOS by the program's name the window server gives (`capture.
+# macos.desktop`; Safari there too, macOS's own)
 BROWSER_CLASSES = ("Chrome_WidgetWin_1", "MozillaWindowClass",
                    "Google-chrome", "Google-chrome-beta", "Google-chrome-unstable", "Chromium", "Chromium-browser",
                    "chromium", "Microsoft-edge", "Microsoft-edge-beta", "Microsoft-edge-dev", "Brave-browser",
-                   "Vivaldi-stable", "Opera", "firefox", "Firefox", "firefox-esr", "Firefox-esr")
+                   "Vivaldi-stable", "Opera", "firefox", "Firefox", "firefox-esr", "Firefox-esr",
+                   "Google Chrome", "Google Chrome Beta", "Google Chrome Canary", "Microsoft Edge", "Brave Browser",
+                   "Vivaldi", "Firefox Developer Edition", "Firefox Nightly", "Safari", "Safari Technology Preview")
 BROWSER_NAMES = ("google chrome", "microsoft edge", "mozilla firefox", "firefox", "chromium", "brave", "opera",
                  "vivaldi")
 # The profile a browser names between the tab's title and its own name ("<tab> - 個人 - Microsoft Edge").

@@ -2232,8 +2232,12 @@ third under way:
    the run path (no DYLD_* variable is set: macOS drops them for protected programs, and they would be searched before
    the system's own libraries). `gui` and `read` say in one line that the window's part is not there (the line of the
    other systems: no new words). PyTorch runs on the processor; MPS (Metal) is not used - on the runner PyTorch 2.15's
-   MPS is built but not available (its virtual GPU lacks what MPS needs). **3b, the window's part**: ScreenCaptureKit
-   for the frames, a click-through window, an event tap for the keys (not started).
+   MPS is built but not available (its virtual GPU lacks what MPS needs). **3b, the window's part** (started: "Stage
+   3b: the desktop and the frames on macOS" below), in five steps, each tried on the runner before the next: the
+   desktop (the windows, their places and order, the displays, the front; done) and the viewer's frames by
+   ScreenCaptureKit (done), then the see-through layer and the panes (a click-through, non-activating window over the
+   viewer), the keys (an event tap holding a turn key and the wheel and giving them on), and `gui` allowed on macOS
+   where the permissions are there, the window tried end to end against a stand-in viewer.
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
    window is out of reach of a program's capture and keys without the portal's consent each time.
 
@@ -2280,12 +2284,23 @@ started (`--version`, its libraries by `otool`, what it takes on disk and the de
 against a real Keychain - a keychain of the run's own, made the default and the only one the user's search list
 names, so that no dialog of the runner's login keychain can come (`TASLATION_TEST_KEYCHAIN=1`) -, an export made on
 macOS for the import on the other systems, and the table of what passed, failed and was skipped. Tk is refused in
-the tests on macOS as on a machine without a display (tests/conftest.py, `TASLATION_TEST_MAC_TK=1` lets it open):
-Cocoa makes windows on the main thread alone and ends the process otherwise, which the window's tests were not
-written for - stage 3b's. macOS's frameworks are asked for real by tests/test_macos.py, each question in a child
+the suite's own process on macOS as on a machine without a display (tests/conftest.py, `TASLATION_TEST_MAC_TK=1` lets
+it open): Cocoa makes a process's windows on its main thread alone and ends the process otherwise, which the window's
+tests were not written for. Stage 3b's tests open their windows in child Pythons of their own, each on its own main
+thread: the stand-in viewer of tests/test_macos_desktop.py (a Tk window, red with its right half blue, taking
+commands on its stdin - minimise, show again, recolour, draw the same again, grow, rename, ask to come in front) and a
+green `-topmost` cover; the suite's process reads them through the window server as the window reads the viewer. Before
+any of that, the desktop's and the frames' calls are tried once in a child Python (`MAC_DESKTOP_CHECK`: its own Tk
+window listed, streamed and captured, the displays, the pointer, the application in front), so that a function
+declared with a wrong type ends the child and not the run; the tests take the `mac_desktop` fixture, which skips where
+the window server cannot be read (not macOS, no aqua session, no Screen Recording permission, the check failed: the
+reason said) and fails instead where the workflow sets `TASLATION_TEST_MAC_DESKTOP=1` - on the runner, whose
+permissions are granted. macOS's frameworks are asked for real by tests/test_macos.py, each question in a child
 Python (a function declared with a wrong type ends the child, not the run); on Windows and Linux the code that calls
-them runs with them stood in (tests/test_osys.py). There is no Intel leg: PyTorch has published no build for Intel
-Macs since 2.3. A step lists the lettering's font for each script as CoreText gives it and as the lettering takes it.
+them runs with them stood in (tests/test_osys.py, tests/test_macos_desktop.py and tests/test_macos_stream.py: the
+window server, ScreenCaptureKit and pyobjc stood in). There is no Intel leg: PyTorch has published no build for Intel
+Macs since 2.3. A step lists the lettering's font for each script as CoreText gives it and as the lettering takes it,
+and the install step what pyobjc's packages take on disk.
 
 **What the first macOS run found.** CoreText draws Chinese on macOS 26 in PingFang UI, a collection in a private
 folder that FreeType calls "unknown file format": the lettering would have set Chinese in Pillow's own font, which has
@@ -2368,6 +2383,67 @@ in its own dialog. Where the keychain cannot be asked (locked with no way to ask
 as on Linux without a Secret Service (doctor: "until the Keychain answers"). The Thai line breaks come from the public
 tokenizer rather than from `libicucore`, which Apple keeps private. A thread's quality of service stands for its
 priority because a thread may raise it again itself, where a process's nice value, once raised, stays.
+
+**Decisions of stage 3b.** The C interfaces are still called through ctypes - CoreGraphics' window list, pictures,
+displays, pointer and input time, the permissions' preflights, the Accessibility API, CoreMedia's and CoreVideo's
+buffers, and later the event tap and CFRunLoop -, and so are the few methods of AppKit's the desktop asks (`NSScreen
+screens` and `visibleFrame`, `NSWindow windowNumberAtPoint:belowWindowWithWindowNumber:`), each with `objc_msgSend`
+cast to its exact type. pyobjc (MIT) is taken where ctypes would have to build Objective-C itself: ScreenCaptureKit
+answers through blocks on queues of its own and calls an object of the program's that adopts its protocols
+(`SCStreamOutput`, `SCStreamDelegate`), and the layer's AppKit panel (the next step) is such an object too. Only the
+bridges needed are named, macOS-only in pyproject.toml (`sys_platform == 'darwin'`), pinned to the version the runner
+proved: `pyobjc-framework-ScreenCaptureKit` and `pyobjc-framework-CoreMedia` (a frame's interval is a `CMTime`),
+which bring `pyobjc-core` and `pyobjc-framework-Cocoa` (Foundation, AppKit) - four packages; the workflow's install
+step prints what each takes on disk. pyobjc is never imported off macOS, nor on macOS before a stream is asked for
+(`capture.macos.stream.bridge`). Where it is not installed, or the Screen Recording permission is missing, no stream
+runs and the desktop takes the window's picture itself (`route` says why).
+
+**Stage 3b: the desktop and the frames on macOS** (`capture.macos`: `quartz`, `desktop`, `stream`). `taslation.capture`
+takes the two services' names (`PROVIDES`) in place of Windows' on macOS; `layer` and `keys` are still Windows' modules
+there, and `WINDOW_PART` stays False until they come (step 5). What a window is: the window server's number (a
+CGWindowID: the desktop's ``hwnd``); Tk's ids of its widgets are none of them. The list (`list_windows`) holds the
+windows on the screen at the ordinary level (layer 0: not the menu bar, the Dock, menus or panels) that have a title
+and are not fully transparent, largest first. A minimised window is not on the screen, and macOS does not tell it from
+one on another Space or of a hidden program: none is listed (Windows lists a minimised one), while a window chosen
+before keeps its number (`window_minimised`: it exists and is not on the screen). The title is the window server's
+(`kCGWindowName`; a browser's is its tab's), given for another program's window only with the Screen Recording
+permission: without it the list holds TASlation's own windows alone, the log says once which permission is missing
+(System Settings, Privacy & Security, Screen & System Audio Recording) and a capture of another program's window
+raises a `CaptureError` naming it (`missing_permissions`). The class is the program's name as the window server gives
+it ("Google Chrome", "Safari", "Firefox": `capture.windows.BROWSER_CLASSES` has the browsers' macOS names), the
+program the executable's file name (libproc). The places are in points ("Points and pixels on macOS",
+docs/ARCHITECTURE.md): a window's frame without its shadow, the title bar included - macOS draws no frame of the
+system's round a window, so all of it is its own area (`client_rect_on_screen`), and the title bar's rows are the
+reading area's to leave out, as on Windows those of a title bar a browser draws itself. A display is CoreGraphics'
+(its rectangle, its backing scale from its mode's pixel and point widths), a window's the one that holds most of it;
+the work area is AppKit's visible frame of it (without the menu bar and the Dock), turned from AppKit's space (origin
+at the bottom left, y upwards) into the window server's. The window in front is the frontmost ordinary window of the
+application in front - the Accessibility API's focused application, which needs that permission; without it the
+frontmost ordinary window of any program. The window under the pointer is AppKit's hit test (`windowNumberAtPoint:`),
+which passes over a window that lets every click through (the layer, later). A window counts as over another while it
+is at a level from the ordinary one up to the utility panels' (0 to 19: Tk's `-topmost` among them; the Dock is 20,
+the menu bar 24) and not fully transparent, and hides what lies under it while it is opaque. The last input is
+CoreGraphics' seconds since any input of the session. The pixels: the stream's newest frame of the window, else its
+picture now by `CGWindowListCreateImage` of the window alone (gone from the SDK since macOS 15, still in the system:
+the runner's macOS 26 has it; where it is missing the capture fails) - both the window's own pixels whatever lies over
+it, all of it at its display's backing scale. The stream is ScreenCaptureKit's of the window alone
+(`SCContentFilter(desktopIndependentWindow:)`), made to the window's points times its scale in 32-bit BGRA, sRGB,
+without the cursor or the shadow, at most one frame in `update_ms` (`minimumFrameInterval`): Windows' contract
+(`wgc.Frame`, the counts, changes, arrivals and listeners), with what differs said in the module - ScreenCaptureKit
+sends a frame when the window's picture changed and "idle" frames otherwise, which are none here, so a window that
+draws the same picture again may give no frame at all (the counts of `Frame.same` are fewer than on Windows); a resize
+is taken up by the running stream (`updateConfiguration`, the count going on) and a new update interval too; the
+session ends when the window server lists the window no more or the stream stops with an error. A session's start
+(the windows ScreenCaptureKit shares, the stream's start) takes longer than `START_WAIT_S`, so the first capture of a
+viewer may be its picture now; the frames come from then on. tests/test_macos_desktop.py and
+tests/test_macos_stream.py try all of it with the window server, ScreenCaptureKit and pyobjc stood in on every system,
+and on the macOS runner against the stand-in viewer: listed with its title, program and process, its places, its own
+pixels under a green cover while the screen shows the cover, minimised and shown again, its frames as it draws, the
+same picture drawn again told as no change, the capture cut from the newest frame, a resize, and the session's end
+with the window; tests/test_cross_system_export.py measures there, as on the X leg, a page shown by a stand-in and
+captured, against its fingerprint drawn directly and the one the Windows export holds (its route and the backing scale
+said with it). The runner's display is of 1 pixel a point: a Retina display's 2 (pictures twice the size, Tk's
+drawing of a picture doubled), several displays, a full-screen Space and a real viewer are for a real Mac.
 
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
 on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does

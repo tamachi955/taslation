@@ -37,6 +37,12 @@ dependencies = [
   "cryptography>=42; sys_platform != 'win32'",
   # ... the Secret Service (GNOME Keyring, KDE Wallet, KeePassXC) over D-Bus, in Python (it brings jeepney)
   "secretstorage>=3.3; sys_platform == 'linux'",
+  # (macOS: the port's stage 3b) the viewer's frames from ScreenCaptureKit (taslation/capture/macos/stream.py): pyobjc's
+  # bridges of it and of CoreMedia (a frame's interval is a CMTime), which bring pyobjc-core and the Cocoa bridge - the
+  # only ones taken; the C functions (CoreGraphics, the Accessibility API, CoreMedia's and CoreVideo's buffers) are
+  # called through ctypes
+  "pyobjc-framework-ScreenCaptureKit==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-CoreMedia==13.1; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

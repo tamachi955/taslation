@@ -13,7 +13,9 @@ is secured, then passed on). They are `desktop`, `stream`, `layer` and `keys` on
 On X11 (stage 2 of the port, docs/DEVELOPMENT.md "Other operating systems: where the port stands") the same four come
 from `capture.x11`, one service at a time as it works on the Linux runner's X server: `desktop`, `stream`, `layer` and
 `keys` are `capture.x11.desktop`, `capture.x11.stream`, `capture.x11.layer` and `capture.x11.keys` there, and the
-names the first two give (their `PROVIDES`) are their own here.
+names the first two give (their `PROVIDES`) are their own here. On macOS (stage 3b) they come from `capture.macos` the
+same way, as each works on the macOS runner: `desktop` and `stream` are `capture.macos.desktop` and
+`capture.macos.stream` there so far (`layer` and `keys` are still Windows' modules).
 Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
 screen (its tests skip there, each with its reason). Code that is the same on every system - the viewers' ranking by
 title, a browser's tab title, a black or a blank frame, the counting of the frames that came, a turn key's kind -
@@ -22,6 +24,7 @@ still lives in Windows' modules and is imported from there by the other systems'
 from importlib import import_module
 from types import ModuleType
 
+from . import macos as _macos
 from . import x11 as _x11
 
 from .wgc import close as stop_capture  # noqa: F401
@@ -116,7 +119,9 @@ SERVICES: dict[str, str] = {"desktop": ".windows", "stream": ".wgc", "layer": ".
 # Whether this system has the window's part: Windows, and X11 on Linux and the BSDs (stage 2 of the port), whose
 # services reach its screen - an X server that answers is still asked of at the start (the layer's, `ui.seethrough`:
 # where none does, the window says why and ends). What the window's part asks where X11 does what Windows does (the
-# windows listed, a viewer chosen and watched for: `ui.viewers`); `IS_WINDOWS` stays where only Windows does it.
+# windows listed, a viewer chosen and watched for: `ui.viewers`); `IS_WINDOWS` stays where only Windows does it. Not on
+# macOS yet: its desktop and stream are there, its layer and keys are stage 3b's next steps, and the window is allowed
+# there once they are (`gui` says in one line until then that the window's part is not there).
 WINDOW_PART = IS_WINDOWS or _x11.ON_X11
 
 if _x11.ON_X11:
@@ -124,6 +129,13 @@ if _x11.ON_X11:
     from .x11 import stream as _stream
 
     SERVICES.update(desktop=".x11.desktop", stream=".x11.stream", layer=".x11.layer", keys=".x11.keys")
+    globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
+    globals().update({name: getattr(_stream, own) for name, own in _stream.PROVIDES.items()})
+elif _macos.ON_MACOS:
+    from .macos import desktop as _desktop
+    from .macos import stream as _stream
+
+    SERVICES.update(desktop=".macos.desktop", stream=".macos.stream")
     globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
     globals().update({name: getattr(_stream, own) for name, own in _stream.PROVIDES.items()})
 

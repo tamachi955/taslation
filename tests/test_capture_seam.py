@@ -15,7 +15,8 @@ import taslation
 from taslation import capture
 
 PACKAGE = Path(taslation.__file__).resolve().parent
-SYSTEM_MODULES = ("windows", "wgc", "seethrough", "turnkeys", "x11")  # (x11: the package of X11's, and its modules)
+# (x11 and macos: the packages of X11's and macOS's, and their modules)
+SYSTEM_MODULES = ("windows", "wgc", "seethrough", "turnkeys", "x11", "macos")
 
 
 def _system_module(parts: list[str]) -> bool:
@@ -55,12 +56,14 @@ def test_the_check_finds_each_way_of_writing_such_an_import(tmp_path):
     sample.write_text("from ..capture.windows import window_rect\nfrom ..capture import seethrough as window\n"
                       "import taslation.capture.wgc\nfrom ..capture import layer, window_rect\n"
                       "from . import windows\nfrom ..capture.x11.desktop import list_windows\n"
-                      "from ..capture import x11\nimport taslation.capture.x11.xlib\nfrom .x11 import desktop\n",
-                      encoding="utf-8")
+                      "from ..capture import x11\nimport taslation.capture.x11.xlib\nfrom .x11 import desktop\n"
+                      "from ..capture.macos.stream import latest\nfrom ..capture import macos\n", encoding="utf-8")
     assert _imports_of_system_modules(sample) == ["from ..capture.windows import ...",
                                                   "from ..capture import seethrough", "import taslation.capture.wgc",
                                                   "from ..capture.x11.desktop import ...", "from ..capture import x11",
-                                                  "import taslation.capture.x11.xlib"]
+                                                  "import taslation.capture.x11.xlib",
+                                                  "from ..capture.macos.stream import ...",
+                                                  "from ..capture import macos"]
 
 
 def test_the_services_are_the_system_s_modules():
@@ -78,10 +81,22 @@ def test_the_services_are_the_system_s_modules():
         capture.no_such_service  # noqa: B018
 
 
+def _desktop_here():
+    """The `desktop` service's module of this system: X11's on Linux and the BSDs, macOS's on macOS, else Windows'."""
+    from taslation.capture import windows
+    from taslation.capture.macos import ON_MACOS
+    from taslation.capture.macos import desktop as mac_desktop
+    from taslation.capture.x11 import ON_X11
+    from taslation.capture.x11 import desktop as x11_desktop
+
+    return x11_desktop if ON_X11 else mac_desktop if ON_MACOS else windows
+
+
 def test_the_desktop_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     """On Linux and the BSDs the `desktop` service and the names it gives are `capture.x11.desktop`'s (`PROVIDES`:
-    each its own, not one it hands on from Windows' module); elsewhere Windows' module's. The seam's names are the same
-    on every system: X11's take the place of Windows' ones, none is added."""
+    each its own, not one it hands on from Windows' module); on macOS `capture.macos.desktop`'s (the next test);
+    elsewhere Windows' module's. The seam's names are the same on every system: X11's take the place of Windows' ones,
+    none is added."""
     from taslation.capture import windows
     from taslation.capture.x11 import ON_X11, desktop
 
@@ -91,11 +106,31 @@ def test_the_desktop_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
         assert callable(getattr(windows, name)), name  # (a name of Windows' service as well)
     exported = [name for name in desktop.PROVIDES if name in vars(capture)]
     assert set(desktop.PROVIDES) - set(exported) == {"window_maximised"}  # (the service's, not one of the seam's)
-    own = desktop if ON_X11 else windows
+    own = _desktop_here()
     assert capture.desktop is own
-    for name in exported:
+    for name in exported:  # (on macOS a name macOS's module does not give is Windows' there and here alike)
         assert getattr(capture, name) is getattr(own, name), name
     assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title  # (the rest: Windows')
+
+
+def test_the_desktop_is_macos_s_on_macos():
+    """On macOS the `desktop` service and the names it gives are `capture.macos.desktop`'s (`PROVIDES`, each its own);
+    what it does not give yet (the window events, the foreground given, the viewer raised or moved: stage 3b's later
+    steps) is Windows' module's, which does nothing there. Elsewhere it is not the service."""
+    from taslation.capture import windows
+    from taslation.capture.macos import ON_MACOS, desktop
+
+    assert ON_MACOS == (sys.platform == "darwin")
+    for name in desktop.PROVIDES:
+        assert name in vars(desktop) and callable(vars(desktop)[name]), name  # (its own)
+        assert callable(getattr(windows, name)), name  # (a name of Windows' service as well)
+    exported = [name for name in desktop.PROVIDES if name in vars(capture)]
+    assert set(desktop.PROVIDES) - set(exported) == {"window_maximised"}  # (the service's, not one of the seam's)
+    own = _desktop_here()
+    assert (capture.desktop is desktop) == ON_MACOS and capture.desktop is own
+    for name in exported:
+        assert getattr(capture, name) is getattr(own, name), name
+    assert desktop.WindowInfo is windows.WindowInfo and desktop.give_foreground is windows.give_foreground
 
 
 # what the window's part asks of the `stream` service by name (ui.live, ui.turnfollow, ui.seethrough, ui.report)
@@ -107,19 +142,24 @@ STREAM_NAMES = ("Frame", "Held", "crop_box", "ROUTE", "RETRY_S", "START_WAIT_S",
 
 def test_the_stream_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     """On Linux and the BSDs the `stream` service and the seam's names of it are `capture.x11.stream`'s (`PROVIDES`:
-    the seam's name -> its own); elsewhere Windows Graphics Capture's (`capture.wgc`). Both have every name the
-    window's part asks of the service."""
+    the seam's name -> its own); on macOS ScreenCaptureKit's (`capture.macos.stream`); elsewhere Windows Graphics
+    Capture's (`capture.wgc`). Each has every name the window's part asks of the service."""
     from taslation.capture import wgc
+    from taslation.capture.macos import ON_MACOS
+    from taslation.capture.macos import stream as mac_stream
     from taslation.capture.x11 import ON_X11, stream
 
     for name in STREAM_NAMES:
-        assert hasattr(stream, name) and hasattr(wgc, name), name
-    own = stream if ON_X11 else wgc
+        assert hasattr(stream, name) and hasattr(wgc, name) and hasattr(mac_stream, name), name
+    own = stream if ON_X11 else mac_stream if ON_MACOS else wgc
     assert capture.stream is own
-    assert set(stream.PROVIDES) == {"stop_capture", "frame_arrived", "frame_count", "frames_come", "capture_route"}
+    for module in (stream, mac_stream):
+        assert set(module.PROVIDES) == {"stop_capture", "frame_arrived", "frame_count", "frames_come",
+                                        "capture_route"}
+        for name, attr in module.PROVIDES.items():
+            assert attr in vars(module) and callable(vars(module)[attr]), attr  # (its own)
     for name, attr in stream.PROVIDES.items():
         assert getattr(capture, name) is getattr(own, attr), name
-        assert attr in vars(stream) and callable(vars(stream)[attr]), attr  # (its own)
 
 
 # what the window's part asks of the `layer` service by name (ui.seethrough, ui.live, ui.report)

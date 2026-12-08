@@ -5,8 +5,12 @@
 # 3b) skips, each test with the reason it gives (tests/conftest.py: `windows_part`, `WINDOWS_ONLY_FILES`, and Tk refused
 # as on a machine without a display), and the run ends with a table of what passed, failed and was skipped, and why.
 # macOS's own frameworks are asked for real by tests/test_macos.py (libproc, a thread's quality of service, a power
-# assertion, the Trash, CoreText, CoreFoundation's line breaks, the window server's session). No window is opened, no
-# input is sent.
+# assertion, the Trash, CoreText, CoreFoundation's line breaks, the window server's session). Stage 3b's window's part
+# is tried here as each service comes: the desktop and the viewer's frames (ScreenCaptureKit) read a stand-in viewer,
+# a Tk window in a child Python of the tests' own (tests/test_macos_desktop.py, tests/test_macos_stream.py, the
+# measurement of tests/test_cross_system_export.py); the suite's own process opens no window, and no input is sent.
+# TASLATION_TEST_MAC_DESKTOP=1 makes those tests fail rather than skip where the window server cannot be read: here it
+# must be (the runner's Screen Recording permission is granted).
 #
 # It runs for a push to a branch named ci/linux-... (so that one push checks Linux and macOS together) or
 # ci/mac-..., and when started by hand. (A ci/ branch starts tests.yml and gpu-checks.yml as well: the same push is
@@ -88,6 +92,20 @@ jobs:
                 "| taslation", taslation.__version__, "|", platform.platform())
           EOF
           .venv/bin/python -m pip freeze --exclude-editable > packages-macos.txt
+          # (pyobjc's packages pyproject.toml brings on macOS - the ScreenCaptureKit and CoreMedia bridges and what they
+          # bring -, each with what its installed files take on disk)
+          .venv/bin/python - << 'EOF'
+          import importlib.metadata as md
+          total = 0
+          for dist in sorted(md.distributions(), key=lambda d: d.metadata["Name"].lower()):
+              name = dist.metadata["Name"]
+              if not name.lower().startswith("pyobjc"):
+                  continue
+              size = sum(f.size or 0 for f in dist.files or ())
+              total += size
+              print(f"{name} {dist.version}: {size / 1e6:.2f} MB")
+          print(f"::notice::pyobjc's packages installed take {total / 1e6:.1f} MB")
+          EOF
 
       # The lettering's font for each script on this macOS, said and not checked here (tests/test_macos.py checks it):
       # the face CoreText draws the script's letter in, the one taken - the first of CoreText's cascade that has the
@@ -142,6 +160,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           TASLATION_KEYSTORE: memory
+          TASLATION_TEST_MAC_DESKTOP: '1'
         run: |
           # (stopped as by Ctrl+C before the job's time is up - macOS has no `timeout`: a timer of Python's sends the
           # SIGINT -, so that its report is still written and read below; a test that runs past five minutes has
@@ -299,7 +318,7 @@ jobs:
           summary = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary:
               with open(summary, "a", encoding="utf-8") as f:
-                  f.write("### macOS (Apple silicon), no window\n\n" + text + "\n")
+                  f.write("### macOS (Apple silicon)\n\n" + text + "\n")
           EOF
 
       - name: Keep the output

@@ -27,6 +27,10 @@ that answer); none of them raises for a missing framework but where it says so.
 * Whether this process runs in a desktop session of the window server's (CoreGraphics: `aqua_session`), what
   `osys.display_session` calls "aqua".
 
+The window's part on macOS (`taslation.capture.macos`, stage 3b) asks its frameworks through the same loading and
+declaring, CoreFoundation's values (`number_of`, `items_of`, `value_in` read the window server's lists) and Objective-C
+runtime, by the public names at the end of the module (`declare`, `cf`, `send`, ...).
+
 Nothing here reaches the network, writes a page or a text of a book anywhere, or shows anything; the one thing that may
 show is macOS's own dialog to unlock the keychain or to let this program read its item, which only the system draws."""
 
@@ -114,8 +118,12 @@ def _declare_cf(lib: Any) -> None:
     ulong = ctypes.c_ulong
     _sig(lib.CFRelease, None, _vp)
     _sig(lib.CFGetTypeID, ulong, _vp)
-    for name in ("CFStringGetTypeID", "CFDataGetTypeID", "CFArrayGetTypeID", "CFDictionaryGetTypeID"):
+    for name in ("CFStringGetTypeID", "CFDataGetTypeID", "CFArrayGetTypeID", "CFDictionaryGetTypeID",
+                 "CFNumberGetTypeID", "CFBooleanGetTypeID"):
         _sig(getattr(lib, name), ulong)
+    _sig(lib.CFNumberGetValue, ctypes.c_ubyte, _vp, _index, _vp)
+    _sig(lib.CFNumberIsFloatType, ctypes.c_ubyte, _vp)
+    _sig(lib.CFBooleanGetValue, ctypes.c_ubyte, _vp)
     _sig(lib.CFStringCreateWithBytes, _vp, _vp, ctypes.c_char_p, _index, ctypes.c_uint32, ctypes.c_ubyte)
     _sig(lib.CFStringCreateWithCharacters, _vp, _vp, _vp, _index)
     _sig(lib.CFStringGetLength, _index, _vp)
@@ -197,9 +205,48 @@ def dictionary(pairs: list[tuple[Any, Any]]) -> int | None:
 
 
 def _is(ref: Any, kind: str) -> bool:
-    """Whether the CoreFoundation value *ref* is of *kind* ("String", "Data", "Array", "Dictionary")."""
+    """Whether the CoreFoundation value *ref* is of *kind* ("String", "Data", "Array", "Dictionary", "Number",
+    "Boolean")."""
     cf = _cf()
     return bool(ref) and cf.CFGetTypeID(ref) == getattr(cf, f"CF{kind}GetTypeID")()
+
+
+NUMBER_SINT64, NUMBER_DOUBLE = 4, 13  # kCFNumberSInt64Type, kCFNumberDoubleType
+
+
+def number_of(ref: Any) -> int | float | None:
+    """The value of the CFNumber or CFBoolean *ref*: an int for a whole number and for a boolean (1, 0), a float for a
+    floating one; None for no value, or a value of another kind."""
+    if not ref:
+        return None
+    cf = _cf()
+    if _is(ref, "Boolean"):
+        return int(bool(cf.CFBooleanGetValue(ref)))
+    if not _is(ref, "Number"):
+        return None
+    if cf.CFNumberIsFloatType(ref):
+        real = ctypes.c_double()
+        cf.CFNumberGetValue(ref, NUMBER_DOUBLE, ctypes.byref(real))
+        return float(real.value)
+    whole = ctypes.c_int64()
+    cf.CFNumberGetValue(ref, NUMBER_SINT64, ctypes.byref(whole))
+    return int(whole.value)
+
+
+def items_of(ref: Any) -> list[int]:
+    """The values of the CFArray *ref*, got and not retained: they live as long as the array ([] for no array)."""
+    if not _is(ref, "Array"):
+        return []
+    cf = _cf()
+    return [cf.CFArrayGetValueAtIndex(ref, i) for i in range(cf.CFArrayGetCount(ref))]
+
+
+def value_in(ref: Any, key: Any) -> int | None:
+    """The value of *key* (a CoreFoundation value: a framework's CFString constant) in the CFDictionary *ref*, got and
+    not retained; None where it holds none, or *ref* is no dictionary."""
+    if not key or not _is(ref, "Dictionary"):
+        return None
+    return _cf().CFDictionaryGetValue(ref, key) or None
 
 
 # ------------------------------------------------------------------ the Keychain (Security)
@@ -789,9 +836,23 @@ def aqua_session() -> bool:
     return bool(session)
 
 
+# ------------------------------------------------------------------ for the window's part (`taslation.capture.macos`)
+# The loading and declaring, CoreFoundation's values and the Objective-C runtime of this module, under the names the
+# window's part on macOS calls them by: its CoreGraphics, Accessibility and AppKit questions (`capture.macos.quartz`)
+# and the frames' bytes (`capture.macos.stream`) are declared and asked the same way, through the same caches.
+declare = _declare  # declare(group, path, declare_fn): a library with its functions' types declared once, or None
+cf = _cf  # CoreFoundation with its functions' types declared, or None
+kind_is = _is  # kind_is(ref, "Array"): whether a CoreFoundation value is of that kind
+objc_runtime = _objc  # libobjc with its functions' types declared (Foundation loaded), or None
+send = _send  # send(restype, *argtypes): objc_msgSend as a function of exactly that type
+objc_class = _class  # objc_class("NSScreen"): a class of the runtime's (nil where its framework is not loaded)
+selector = _sel  # selector("screens")
+sig = _sig  # sig(function, restype, *argtypes): a function's types declared
+
+
 __all__ = ["BsdInfo", "KeychainError", "QOS_BACKGROUND", "QOS_DEFAULT", "QOS_UNSPECIFIED", "QOS_USER_INITIATED",
            "QOS_USER_INTERACTIVE", "QOS_UTILITY", "aqua_session", "bsd_info", "bytes_of", "can_trash", "can_trash_here",
-           "cf_data",
-           "cf_string", "constant", "dictionary", "font_for", "forget", "framework", "keep_awake",
-           "keychain_accounts", "keychain_add", "keychain_secret", "let_sleep", "line_breaks", "line_breaks_available",
-           "pids", "program_of", "qos", "release", "set_qos", "text_of", "trash"]
+           "cf", "cf_data", "cf_string", "constant", "declare", "dictionary", "font_for", "forget", "framework",
+           "items_of", "keep_awake", "keychain_accounts", "keychain_add", "keychain_secret", "kind_is", "let_sleep",
+           "line_breaks", "line_breaks_available", "number_of", "objc_class", "objc_runtime", "pids", "program_of",
+           "qos", "release", "selector", "send", "set_qos", "sig", "text_of", "trash", "value_in"]

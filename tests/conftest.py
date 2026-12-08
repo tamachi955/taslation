@@ -20,6 +20,8 @@ if sys.platform != "win32":
 # the process otherwise, and with it the whole run -, which the window's tests were not written for: a Tk root is
 # refused as on a machine without a display (a Tcl interpreter without Tk, `tkinter.Tcl`, still works), so those tests
 # skip with that reason (`tk_root`, `no_display_skip`) until stage 3b tests the window there. MAC_TK=1 lets Tk open.
+# The suite's own process stays without a window on macOS for good: stage 3b's tests of the desktop and the frames open
+# theirs in child Pythons of their own, each on its own main thread (`mac_desktop`, tests/test_macos_desktop.py).
 MAC_TK = "TASLATION_TEST_MAC_TK"
 if sys.platform == "darwin" and os.environ.get(MAC_TK) != "1":
     try:
@@ -121,6 +123,107 @@ def may_send_keys() -> bool:
 # a test that sends input (tests/test_x11_app.py's key, tests/test_x11_desktop.py's move of the pointer)
 sends_keys = pytest.mark.skipif(not may_send_keys(), reason=f"no input is sent but where {KEYS_DISPLAY} names "
                                 "$DISPLAY: the Linux workflow's own Xvfb")
+
+# macOS, stage 3b of the port: the window server read for real - the desktop and the frames of a stand-in viewer
+# (tests/test_macos_desktop.py, tests/test_macos_stream.py, the measurement of tests/test_cross_system_export.py) -
+# where this process may read it (`mac_desktop_missing`). The macOS workflow sets MAC_DESKTOP, which turns the skip into
+# a failure: there the window server must be read. Nothing is sent to it but the stand-ins' own windows' requests.
+MAC_DESKTOP = "TASLATION_TEST_MAC_DESKTOP"
+CHECKOUT = Path(__file__).resolve().parents[1]
+
+# The desktop's and the frames' calls tried once in a child Python of their own before the suite's process makes any
+# of them (a function declared with a wrong type ends the child, not the run): a Tk window of the child's own (Cocoa
+# makes windows on the main thread: the child's), listed, its frame from ScreenCaptureKit, its capture, the displays and
+# their visible frames, the pointer, the window under it, the input's time, the application in front. The last line is
+# what it found (`mac_desktop_facts`).
+MAC_DESKTOP_CHECK = r"""
+import faulthandler, json, os, time, tkinter as tk
+
+faulthandler.enable()
+from taslation.capture.macos import desktop, quartz, stream
+
+root = tk.Tk()
+root.title("TASlation desktop check")
+root.geometry("200x150+300+300")
+tk.Canvas(root, width=200, height=150, background="#fa3232", highlightthickness=0).pack()
+root.update()
+own, end = [], time.monotonic() + 15
+while not own and time.monotonic() < end:
+    root.after(50)
+    root.update()
+    own = [w for w in desktop.list_windows(True) if w.pid == os.getpid()]
+facts = {"own": len(own), "displays": [[d.number, list(d.rect), d.scale] for d in quartz.displays() or []],
+         "visible": {str(k): list(v) for k, v in (quartz.visible_frames() or {}).items()},
+         "pointer": quartz.pointer(), "at_pointer": desktop.window_at_pointer(), "idle": quartz.idle_seconds(),
+         "front_pid": quartz.front_pid(), "foreground": desktop.foreground_window(),
+         "screen_recording": quartz.screen_capture_allowed(), "accessibility": quartz.accessibility_allowed(),
+         "route": stream.route()}
+if own:
+    hwnd = own[0].hwnd
+    frame = stream.latest(hwnd, 10.0)
+    image = desktop.capture_window(hwnd)
+    facts.update(window=list(own[0].rect), frame=None if frame is None else list(frame.size),
+                 captured=list(image.size), streamed=desktop.captured_frame(hwnd) is not None,
+                 picture=None if (p := quartz.window_image(hwnd)) is None else list(p.shape))
+    stream.close(wait=True)
+root.destroy()
+print(json.dumps(facts))
+"""
+_mac_desktop: list[tuple[str, dict]] = []  # (why the window server cannot be read here, what the check found), once
+
+
+def _mac_desktop_tried() -> tuple[str, dict]:
+    if sys.platform != "darwin":
+        return "not macOS", {}
+    from taslation.capture.macos import quartz
+    from taslation.osys import macos as mac
+
+    if not mac.aqua_session():
+        return "no session of the window server (aqua) for this process", {}
+    if quartz.screen_capture_allowed() is not True:
+        return "no Screen Recording permission for this process (System Settings, Privacy & Security)", {}
+    import subprocess
+
+    env = {**os.environ, "PYTHONPATH": str(CHECKOUT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    try:
+        done = subprocess.run([sys.executable, "-c", MAC_DESKTOP_CHECK], capture_output=True, text=True, timeout=120,
+                              env=env, cwd=str(CHECKOUT))
+    except subprocess.TimeoutExpired as e:
+        return f"the desktop's check in a child Python did not end in 120 s: {str(e.stderr or '')[-1500:]}", {}
+    lines = [line for line in done.stdout.splitlines() if line.strip()]
+    if done.returncode != 0 or not lines:
+        return (f"the desktop's check in a child Python ended with {done.returncode}: {done.stdout[-1000:]} "
+                f"{done.stderr[-2500:]}"), {}
+    facts = json.loads(lines[-1])
+    if not facts.get("own"):
+        return f"the desktop's check did not find its own window listed in 15 s: {facts}", facts
+    return "", facts
+
+
+def mac_desktop_missing() -> str:
+    """Why the tests cannot read macOS's window server here ("" where they can): not macOS, no session of the window
+    server, no Screen Recording permission, or the desktop's check in a child Python (`MAC_DESKTOP_CHECK`) that ended
+    otherwise than with its own window found - tried once a run."""
+    if not _mac_desktop:
+        _mac_desktop.append(_mac_desktop_tried())
+    return _mac_desktop[0][0]
+
+
+def mac_desktop_facts() -> dict:
+    """What the desktop's check found (`MAC_DESKTOP_CHECK`); {} where it did not run."""
+    mac_desktop_missing()
+    return _mac_desktop[0][1]
+
+
+@pytest.fixture
+def mac_desktop():
+    """A test that reads macOS's window server for real: skipped where it cannot be read (`mac_desktop_missing`, the
+    reason said), failed instead in the macOS workflow (MAC_DESKTOP), where it must be."""
+    why = mac_desktop_missing()
+    if why:
+        if sys.platform == "darwin" and os.environ.get(MAC_DESKTOP) == "1":
+            pytest.fail(f"macOS's window server cannot be read by the tests here: {why}")
+        pytest.skip(f"macOS only: its window server, read for real ({why})")
 
 
 def needs_windows(why: str) -> None:

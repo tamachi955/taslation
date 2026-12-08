@@ -1,0 +1,631 @@
+"""The desktop on macOS (`taslation.capture.macos.desktop` with `quartz`, stage 3b of the port): what needs no window
+server on every system - a picture's bytes in every layout CoreGraphics gives them, AppKit's rectangles turned into
+the window server's, points and pixels, a window's display, the list's rule, the order's, the front window's - and the
+desktop's every answer against a window server stood in (`FakeServer`: the windows, the displays and their visible
+frames, the application in front, the pointer, the last input, the permission), and its answers where there is no
+window server at all; and - on macOS with its window server, GitHub's macOS runner (the `mac_desktop` fixture of
+tests/conftest.py, which tries the desktop's calls in a child Python first) - a stand-in viewer, a plain Tk window in a
+process of its own, read as the viewer is: listed with its title, program and process, its places in points, its own
+pixels at its display's backing scale under another window, minimised and shown again, the window in front, the
+displays. The suite's own process opens no window on macOS (Cocoa wants each process's windows on its main thread: the
+stand-ins have theirs). Nothing is sent to the window server but the stand-ins' own requests: no key, no click, no
+window of another program moved."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from conftest import mac_desktop_facts
+from test_x11_desktop import BLUE, GREEN, RED, _close, _halves, _line, _until
+
+from taslation.capture import CaptureError
+from taslation.capture.macos import desktop, quartz, stream
+from taslation.osys import macos as mac
+
+TITLE = "Stand-in viewer 見本 ü – plain"
+OWN = os.getpid()
+
+
+# ------------------------------------------------------------------ on every system: what needs no window server
+def _pixel(*values: int) -> np.ndarray:
+    """One row of two pixels, each the four bytes *values* as a buffer holds them."""
+    return np.array([[values, values]], np.uint8)
+
+
+def test_a_picture_s_bytes_in_every_layout_coregraphics_gives_them():
+    blue_green_red_alpha = [10, 20, 30, 7]
+    little, big = quartz.LITTLE_32, 0
+    first, last, none_first, none_last = 2, 1, 6, 5  # premultiplied first and last, the padding first and last
+    as_is = _pixel(10, 20, 30, 7)
+    same = quartz.bgra_order(as_is, little | 2, first)  # (B G R A in memory already: the very array)
+    assert same is as_is
+    assert quartz.bgra_order(_pixel(7, 10, 20, 30), little, last)[0, 0].tolist() == blue_green_red_alpha
+    assert quartz.bgra_order(_pixel(7, 30, 20, 10), big, first)[0, 0].tolist() == blue_green_red_alpha
+    assert quartz.bgra_order(_pixel(30, 20, 10, 7), big, last)[0, 0].tolist() == blue_green_red_alpha
+    padded = _pixel(10, 20, 30, 7)
+    opaque = quartz.bgra_order(padded, little, none_first)  # (the padding byte made 255, in a copy)
+    assert opaque[0, 1].tolist() == [10, 20, 30, 255] and padded[0, 0, 3] == 7
+    assert quartz.bgra_order(_pixel(30, 20, 10, 0), big, none_last)[0, 0].tolist() == [10, 20, 30, 255]
+
+
+def test_a_picture_s_rows_are_read_whatever_their_padding(monkeypatch):
+    rows = np.zeros((2, 16), np.uint8)  # 3 pixels of 4 bytes a row, 4 bytes of padding; the last row's not given
+    rows[0, 0:4] = [10, 20, 30, 255]
+    rows[1, 8:12] = [40, 50, 60, 255]
+    raw = rows.tobytes()[:28]
+    released: list[int] = []
+    monkeypatch.setattr(mac, "bytes_of", lambda data: raw)
+    monkeypatch.setattr(mac, "release", released.append)
+    facts = {"CGImageGetWidth": 3, "CGImageGetHeight": 2, "CGImageGetBytesPerRow": 16, "CGImageGetBitsPerPixel": 32,
+             "CGImageGetBitmapInfo": quartz.LITTLE_32 | 2, "CGImageGetAlphaInfo": 2}
+    lib = SimpleNamespace(**{name: (lambda value: lambda image: value)(value) for name, value in facts.items()},
+                          CGImageGetDataProvider=lambda image: 5, CGDataProviderCopyData=lambda provider: 6)
+    pixels = quartz.bgra_of_image(lib, 99)
+    assert pixels.shape == (2, 3, 4) and pixels.flags.c_contiguous and released == [6]
+    assert pixels[0, 0].tolist() == [10, 20, 30, 255] and pixels[1, 2].tolist() == [40, 50, 60, 255]
+    facts["CGImageGetBitsPerPixel"] = 64  # (a picture of 16 bits a channel: none)
+    lib = SimpleNamespace(**{name: (lambda value: lambda image: value)(value) for name, value in facts.items()})
+    assert quartz.bgra_of_image(lib, 99) is None
+
+
+def test_appkit_s_rectangles_points_and_pixels():
+    assert quartz.top_left_of((0, 75, 1440, 800), 900) == (0, 25, 1440, 800)  # (a visible frame above the Dock)
+    assert quartz.top_left_of((1440, 0, 1920, 1080), 900) == (1440, -180, 1920, 1080)  # (a taller display beside it)
+    assert quartz.pixels_of((800, 600), 2.0) == (1600, 1200) and quartz.pixels_of((333.3, 10), 1.5) == (500, 15)
+    assert quartz.rect_of((10.4, 20.6, 100.2, 50.5)) == (10, 21, 111, 71)
+    assert quartz.intersection((0, 0, 10, 10), (5, 5, 20, 20)) == (5, 5, 10, 10)
+    assert quartz.intersection((0, 0, 10, 10), (10, 0, 20, 10)) is None
+
+
+def test_a_window_s_display_is_the_one_holding_most_of_it_else_the_nearest():
+    main, side = quartz.Display(1, (0, 0, 1440, 900), 2.0), quartz.Display(2, (1440, 0, 1920, 1080), 1.0)
+    assert quartz.display_for((100, 50, 800, 600), [main, side]) is main
+    assert quartz.display_for((1300, 100, 400, 300), [main, side]) is side  # (140 points on the main one, 260 beside)
+    assert quartz.display_for((5000, 100, 10, 10), [main, side]) is side  # (on none: the nearest)
+    assert quartz.display_for((100, 50, 800, 600), []) is None
+
+
+def _window(number: int, bounds=(100, 50, 800, 600), *, layer: int = 0, alpha: float = 1.0, pid: int = 501,
+            owner: str = "Google Chrome", name: str | None = "A tab", onscreen: bool = True) -> quartz.Window:
+    return quartz.Window(number, layer, tuple(float(v) for v in bounds), alpha, pid, owner, name, onscreen)
+
+
+def test_the_list_s_rule_and_the_order_s():
+    assert desktop.listed(_window(1))
+    assert not desktop.listed(_window(1, name=None))  # (its title withheld: no Screen Recording permission)
+    assert not desktop.listed(_window(1, name=""))
+    assert not desktop.listed(_window(1, layer=24))  # (the menu bar)
+    assert not desktop.listed(_window(1, alpha=0.0)) and not desktop.listed(_window(1, onscreen=False))
+    assert not desktop.listed(_window(1, (0, 0, 0, 10)))
+    assert desktop.counts_over(_window(1), opaque=True) and desktop.counts_over(_window(1, layer=19), opaque=True)
+    assert desktop.counts_over(_window(1, alpha=0.5), opaque=False) and not desktop.counts_over(_window(1, alpha=0.5),
+                                                                                                opaque=True)
+    assert not desktop.counts_over(_window(1, layer=20), opaque=False)  # (the Dock lies over nothing)
+    assert not desktop.counts_over(_window(1, alpha=0.0), opaque=False)
+
+
+def test_the_front_window_is_the_first_ordinary_one_of_the_application_in_front():
+    windows = [_window(15, layer=24, pid=1), _window(19, layer=3, pid=502), _window(13, pid=OWN),
+               _window(11, pid=501), _window(12, pid=502)]
+    assert desktop.front_window_of(windows, 502) == 12  # (its panel is no window in front)
+    assert desktop.front_window_of(windows, 0) == 13  # (not told: the frontmost ordinary window of any)
+    assert desktop.front_window_of(windows, 777) == 0
+
+
+def test_a_program_s_name_is_its_executable_s(monkeypatch):
+    monkeypatch.setattr(mac, "program_of", lambda pid: {7: "/Applications/Some Reader.app/Contents/MacOS/Reader",
+                                                         8: None}.get(pid))
+    assert desktop.program_name(7) == "reader" and desktop.program_name(8) == "" and desktop.program_name(0) == ""
+
+
+# ------------------------------------------------------------------ on every system: a window server stood in
+class FakeServer:
+    """The window server as `quartz` asks it, stood in: *windows* front to back (`window_list`'s order), the displays,
+    their visible frames, the application in front, the pointer and the window under it, the seconds since the last
+    input, the Screen Recording permission, and a window's picture (BGRA, the window's points at its display's
+    scale, its first pixel blue 10, green 20, red 30)."""
+
+    def __init__(self) -> None:
+        self.windows = [
+            _window(15, (0, 0, 1440, 25), layer=24, pid=1, owner="Window Server", name="Menubar"),
+            _window(16, (0, 825, 1440, 75), layer=20, pid=2, owner="Dock", name="Dock"),
+            _window(19, (850, 600, 200, 150), layer=3, alpha=0.9, pid=503, owner="Notes", name="Floating"),
+            _window(13, (1000, 700, 300, 150), pid=OWN, owner="Python", name="TASlation"),
+            _window(11, (100, 50, 800, 600), pid=501, owner="Google Chrome", name="Reader tab"),
+            _window(12, (0, 25, 300, 200), pid=502, owner="Finder", name="Downloads"),
+            _window(14, (400, 400, 200, 200), pid=504, owner="Mail", name=None),
+            _window(17, (300, 300, 100, 100), alpha=0.0, pid=505, owner="Ghost", name="ghost"),
+            _window(20, (1500, 100, 400, 300), pid=506, owner="Preview", name="On the side"),
+        ]
+        self.away = [_window(18, (200, 200, 400, 300), pid=507, owner="Books", name="Minimised", onscreen=False)]
+        self.displays = [quartz.Display(1, (0, 0, 1440, 900), 2.0), quartz.Display(2, (1440, 0, 1920, 1080), 1.0)]
+        self.visible = {1: (0, 25, 1440, 800), 2: (1440, 0, 1920, 1080)}
+        self.front, self.at, self.hit, self.idle, self.allowed = 502, (150.0, 100.0), 11, 2.0, True
+        self.pictures: list[int] = []
+
+    def window_list(self, option: int, relative: int = 0):
+        if option & quartz.INCLUDING:
+            return [w for w in self.windows + self.away if w.number == relative]
+        if option & quartz.ABOVE:
+            numbers = [w.number for w in self.windows]
+            return self.windows[: numbers.index(relative)] if relative in numbers else []
+        return list(self.windows)
+
+    def window_image(self, number: int):
+        self.pictures.append(number)
+        w = quartz.window(number)
+        if w is None:
+            return None
+        width, height = quartz.pixels_of(w.bounds[2:], quartz.display_for(w.bounds, self.displays).scale)
+        pixels = np.zeros((height, width, 4), np.uint8)
+        pixels[0, 0] = [10, 20, 30, 255]
+        return pixels
+
+    def screen_image(self, x, y, width, height):
+        return np.full((int(height) * 2, int(width) * 2, 4), 200, np.uint8)
+
+
+@pytest.fixture
+def server(monkeypatch) -> FakeServer:
+    s = FakeServer()
+    monkeypatch.setattr(quartz, "available", lambda: True)
+    monkeypatch.setattr(quartz, "window_list", s.window_list)
+    monkeypatch.setattr(quartz, "displays", lambda: list(s.displays))
+    monkeypatch.setattr(quartz, "visible_frames", lambda: dict(s.visible))
+    monkeypatch.setattr(quartz, "front_pid", lambda: s.front)
+    monkeypatch.setattr(quartz, "pointer", lambda: s.at)
+    monkeypatch.setattr(quartz, "window_number_at", lambda x, y: s.hit)
+    monkeypatch.setattr(quartz, "idle_seconds", lambda: s.idle)
+    monkeypatch.setattr(quartz, "screen_capture_allowed", lambda: s.allowed)
+    monkeypatch.setattr(quartz, "window_image", s.window_image)
+    monkeypatch.setattr(quartz, "screen_image", s.screen_image)
+    monkeypatch.setattr(stream, "latest", lambda hwnd, timeout=0.0: None)  # (no frames: the picture now)
+    monkeypatch.setattr(mac, "program_of", lambda pid: f"/Applications/P{pid}.app/Contents/MacOS/Program{pid}")
+    monkeypatch.setattr(desktop, "_last_frame", None)
+    monkeypatch.setattr(desktop, "_said_withheld", [False])
+    return s
+
+
+def test_the_list_holds_the_titled_ordinary_windows_on_the_screen_largest_first(server):
+    listed = desktop.list_windows()
+    assert [w.hwnd for w in listed] == [11, 20, 12]  # (800 x 600, 400 x 300, 300 x 200 points)
+    reader = listed[0]
+    assert (reader.title, reader.class_name, reader.pid, reader.rect) == ("Reader tab", "Google Chrome", 501,
+                                                                         (100, 50, 900, 650))
+    assert reader.program == "program501"
+    assert [w.hwnd for w in desktop.list_windows(include_own=True)] == [11, 20, 12, 13]
+    assert desktop.find_window("reader tab").hwnd == 11 and desktop.find_window("nothing such") is None
+    assert [w.hwnd for w in desktop.match_windows("downloads")] == [12]
+    assert [w.hwnd for w in desktop.match_windows("taslation", listed)] == []  # (its own: not in the list given)
+
+
+def test_a_window_s_title_class_process_and_states(server):
+    assert desktop.window_title(11) == "Reader tab" and desktop.window_class(11) == "Google Chrome"
+    assert desktop.window_pid(11) == 501 and desktop.window_title(14) == ""  # (withheld)
+    assert desktop.window_exists(18) and desktop.window_minimised(18) and not desktop.window_shown(18)
+    assert desktop.visible_rect(18) is None and desktop.window_rect(18) == (200, 200, 600, 500)
+    assert desktop.window_shown(11) and not desktop.window_minimised(11) and not desktop.window_shown(17)
+    for gone in (0, 99, -3, None, "x", 1 << 40):  # (none; gone; no window's number; Tk's id of a widget)
+        assert not desktop.window_exists(gone) and desktop.window_pid(gone) == 0 and desktop.window_class(gone) == ""
+    with pytest.raises(CaptureError):
+        desktop.window_rect(99)
+
+
+def test_a_window_s_places_in_points_and_its_display(server):
+    assert desktop.window_rect(11) == (100, 50, 900, 650) == desktop.visible_rect(11)
+    assert desktop.client_rect_on_screen(11) == (100, 50, 800, 600)  # (all of it: the title bar is the window's own)
+    assert desktop.monitor_rect(11) == (0, 0, 1440, 900) and desktop.work_area(11) == (0, 25, 1440, 825)
+    assert desktop.monitor_rect(20) == (1440, 0, 3360, 1080) == desktop.work_area(20)
+    assert desktop.backing_scale(11) == 2.0 and desktop.backing_scale(20) == 1.0 and desktop.backing_scale(99) == 1.0
+    assert desktop.monitor_rect(99) is None and desktop.work_area(99) is None and desktop.screen_dpi() is None
+    server.visible = {}  # (AppKit not asked: the display's whole rectangle)
+    assert desktop.work_area(11) == (0, 0, 1440, 900)
+
+
+def test_a_window_filling_its_work_area_or_its_display(server):
+    server.windows.append(_window(21, (0, 25, 1440, 800), pid=508, name="Filled"))
+    server.windows.append(_window(22, (0, 0, 1440, 900), pid=509, name="Full screen"))
+    assert desktop.window_maximised(21) and not desktop.is_fullscreen(21)
+    assert desktop.is_fullscreen(22) and desktop.window_maximised(22)
+    assert not desktop.window_maximised(11) and not desktop.is_fullscreen(11)
+    assert not desktop.window_maximised(18) and not desktop.is_fullscreen(18)  # (not on the screen)
+
+
+def test_the_capture_is_the_window_s_picture_at_its_display_s_scale(server):
+    image = desktop.capture_window(11)
+    assert image.mode == "RGB" and image.size == (1600, 1200)  # (800 x 600 points at 2 pixels a point)
+    assert image.getpixel((0, 0)) == (30, 20, 10) and server.pictures == [11]
+    assert desktop.captured_frame(11) is None  # (no frame of the stream: the picture now)
+    assert desktop.capture_window(20).size == (400, 300)  # (the side display: 1 pixel a point)
+    shown = desktop.capture_screen_rect(10, 20, 30, 40)
+    assert shown.size == (60, 80) and shown.getpixel((0, 0)) == (200, 200, 200)
+    with pytest.raises(CaptureError) as gone:
+        desktop.capture_window(99)
+    assert gone.value.message.code == "viewer.gone"
+    with pytest.raises(CaptureError) as away:
+        desktop.capture_window(18)
+    assert away.value.message.code == "viewer.no_area"
+    with pytest.raises(CaptureError):
+        desktop.capture_screen_rect(0, 0, 0, 10)
+
+
+def test_without_the_screen_recording_permission_the_permission_is_named(server, caplog):
+    server.allowed = False
+    assert desktop.missing_permissions() == (desktop.SCREEN_RECORDING,)
+    with caplog.at_level(logging.WARNING, logger=desktop.__name__):
+        desktop.list_windows()
+        desktop.list_windows()
+    said = [r.getMessage() for r in caplog.records if desktop.SCREEN_RECORDING in r.getMessage()]
+    assert len(said) == 1  # (once)
+    with pytest.raises(CaptureError) as refused:
+        desktop.capture_window(11)
+    assert refused.value.message.code == "viewer.api_failed"
+    assert desktop.SCREEN_RECORDING in refused.value.message.params["call"] and server.pictures == []
+    assert desktop.capture_window(13).size == (600, 300)  # (TASlation's own window: its pixels are its own)
+    server.allowed = True
+    assert desktop.missing_permissions() == ()
+
+
+def test_the_capture_is_cut_from_the_stream_s_frame_of_the_window_s_size(server, monkeypatch):
+    from taslation.capture import wgc
+
+    pixels = np.zeros((1200, 1600, 4), np.uint8)
+    pixels[..., 2] = 250  # (red)
+    frames = [wgc.Frame(np.zeros((600, 800, 4), np.uint8), 4), wgc.Frame(pixels, 5)]
+    asked: list[tuple] = []
+    monkeypatch.setattr(stream, "latest", lambda hwnd, timeout=0.0: frames[0])
+
+    def restart(hwnd, size):
+        asked.append((hwnd, size))
+        frames.pop(0)
+        return True
+
+    monkeypatch.setattr(stream, "restart", restart)
+    monkeypatch.setattr(stream, "fitted", lambda hwnd, size: asked.append(("fitted", hwnd, size)))
+    image = desktop.capture_window(11)  # (a frame of the old size: the stream made anew, its next frame taken)
+    assert image.size == (1600, 1200) and image.getpixel((5, 5)) == (250, 0, 0)
+    assert asked == [(11, (1600, 1200)), ("fitted", 11, (1600, 1200))] and server.pictures == []
+    assert desktop.captured_frame(11) is frames[0] and desktop.captured_frame(12) is None
+    assert np.array_equal(np.asarray(desktop.frame_image(11, frames[0])), np.asarray(image))
+    assert desktop.frame_image(11, wgc.Frame(np.zeros((10, 10, 4), np.uint8), 6)) is None  # (another size)
+    assert desktop.fresh_frame(11, 4) and not desktop.fresh_frame(11, 5) and not desktop.fresh_frame(99, 0)
+
+
+def test_the_window_in_front_and_whose_it_is(server):
+    assert desktop.foreground_window() == 12  # (the application in front's frontmost ordinary window)
+    server.front = 0  # (no Accessibility permission: the frontmost ordinary window of any)
+    assert desktop.foreground_window() == 13
+    assert desktop.foreground_owner(11, 11) == "viewer" and desktop.foreground_owner(13, 11) == "own"
+    assert desktop.foreground_owner(12, 11) == "other" and desktop.foreground_owner(0, 11) == "other"
+    assert desktop.foreground_owner(99, 11) == "other"
+    noted = desktop.fronted(11)
+    assert (noted.hwnd, noted.pid, noted.root, noted.owner, noted.own_class) == (11, 501, 11, 11, "")
+    assert desktop.fronted(13).own_class == "Python" and desktop.fronted(99).pid == 0
+    assert desktop.front_facts(11) == (501, (11,)) and desktop.front_facts(0) == (0, ())
+
+
+def test_the_window_under_the_pointer(server):
+    assert desktop.window_at_pointer() == 11
+    server.hit = None  # (AppKit not asked: the frontmost window there)
+    assert desktop.window_at_pointer() == 11
+    server.at = (1100, 750)
+    assert desktop.window_at_pointer() == 13
+    server.at = None
+    assert desktop.window_at_pointer() == 0
+
+
+def test_the_windows_over_one_by_their_levels(server):
+    assert desktop.windows_over(11) == [(1000, 700, 1300, 850), (850, 600, 1050, 750)]  # (the nearest first)
+    assert desktop.windows_over(11, opaque=True) == [(1000, 700, 1300, 850)]  # (the panel lets the window show)
+    assert desktop.behind_others(11) and not desktop.covered_by_opaque(11) and not desktop.fully_covered(11)
+    assert desktop.windows_over(18) == [] and desktop.windows_over(99) == []
+    assert desktop.behind_others(12) and not desktop.behind_others(20)  # (the reader's window over the Finder's)
+    server.windows.insert(0, _window(30, (50, 0, 1000, 800), layer=3, pid=510, name="Cover"))
+    assert desktop.fully_covered(11) and desktop.covered_by_opaque(11)
+    assert not desktop.fully_covered(18)
+
+
+def test_the_last_input_s_time_steady_between_readings(server, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(desktop, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(desktop, "_last_input", [0])
+    assert desktop.last_input() == 98000
+    clock[0], server.idle = 100.01, 2.01  # (the same input, read again: the clocks' difference alone)
+    assert desktop.last_input() == 98000
+    clock[0], server.idle = 100.02, 2.0
+    assert desktop.last_input() == 98000  # (20 ms off: within INPUT_SLACK_MS)
+    clock[0], server.idle = 101.0, 0.5
+    assert desktop.last_input() == 100500
+    server.idle = None
+    assert desktop.last_input() == 0
+
+
+def test_without_a_window_server_nothing_is_found_and_the_capture_says_why(monkeypatch):
+    monkeypatch.setattr(quartz, "_cg", lambda: None)
+    monkeypatch.setattr(quartz, "_ax", lambda: None)
+    monkeypatch.setattr(stream, "latest", lambda hwnd, timeout=0.0: None)
+    for asks in (desktop.list_windows, lambda: desktop.window_title(5), lambda: desktop.window_rect(5),
+                 lambda: desktop.capture_window(5), lambda: desktop.capture_screen_rect(0, 0, 10, 10)):
+        with pytest.raises(CaptureError) as failed:
+            asks()
+        assert failed.value.message.code == "viewer.api_failed"
+    assert not desktop.window_exists(5) and desktop.window_pid(5) == 0 and not desktop.window_shown(5)
+    assert desktop.foreground_window() == 0 and desktop.window_at_pointer() == 0 and desktop.last_input() == 0
+    assert desktop.monitor_rect(5) is None and desktop.work_area(5) is None and desktop.windows_over(5) == []
+    assert not desktop.fully_covered(5) and not desktop.behind_others(5) and desktop.missing_permissions() == ()
+    assert desktop.backing_scale(5) == 1.0 and quartz.displays() is None and quartz.visible_frames() is None
+    assert quartz.front_pid() == 0 and quartz.accessibility_allowed() is None and quartz.window_image(5) is None
+
+
+def test_the_names_of_the_service_it_does_not_give_are_windows_s():
+    from taslation.capture import windows
+
+    assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title
+    assert desktop.give_foreground is windows.give_foreground  # (a later step of stage 3b)
+    for name in desktop.PROVIDES:
+        assert name in vars(desktop) and callable(vars(desktop)[name]), name
+
+
+# ------------------------------------------------------------------ on macOS: a stand-in viewer
+STANDIN = r"""
+import faulthandler, json, os, select, sys, tkinter as tk
+
+faulthandler.dump_traceback_later(20)  # (where it stands, on its error output, should it say nothing for so long)
+title, geometry, kind = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "viewer"
+root = tk.Tk(className="standin")
+root.title(title)
+root.geometry(geometry)
+canvas = tk.Canvas(root, width=320, height=240, highlightthickness=0, borderwidth=0,
+                   background="#32fa32" if kind == "cover" else "#fa3232")
+right = None if kind == "cover" else canvas.create_rectangle(160, 0, 4000, 4000, fill="#3232fa", outline="#3232fa")
+canvas.pack(fill="both", expand=True)
+if kind == "cover":
+    root.attributes("-topmost", True)
+root.update()
+for _ in range(500):
+    if canvas.winfo_viewable():
+        break
+    root.after(10)
+    root.update()
+root.update()
+
+
+def say():
+    root.update()
+    print(json.dumps({"pid": os.getpid(), "x": canvas.winfo_rootx(), "y": canvas.winfo_rooty(),
+                      "width": canvas.winfo_width(), "height": canvas.winfo_height(), "state": root.state()}),
+          flush=True)
+
+
+def front():
+    root.lift()
+    root.focus_force()
+
+
+commands = {"iconify": root.iconify, "deiconify": root.deiconify, "front": front, "facts": lambda: None,
+            "recolour": lambda: canvas.configure(background="#32fa32"),  # (its left half green)
+            "redraw": lambda: canvas.itemconfigure(right, fill="#3232fa"),  # (the same picture drawn again)
+            "grow": lambda: root.geometry("400x300"), "rename": lambda: root.title(title + " (2)")}
+pending = [b""]
+
+
+def look():
+    # (stdin read as it comes, without blocking Tk: one command a line, each answered by the facts after it)
+    while select.select([sys.stdin], [], [], 0)[0]:
+        chunk = os.read(sys.stdin.fileno(), 4096)
+        if not chunk:
+            root.destroy()
+            return
+        pending[0] += chunk
+    while b"\n" in pending[0]:
+        line, pending[0] = pending[0].split(b"\n", 1)
+        command = line.decode("utf-8").strip()
+        if command == "quit":
+            root.destroy()
+            return
+        commands.get(command, lambda: None)()
+        say()
+    root.after(20, look)
+
+
+say()
+faulthandler.cancel_dump_traceback_later()
+root.after(20, look)
+root.mainloop()
+"""
+
+
+def _own_window(pid: int, kind: str):
+    """The window of the stand-in of the process *pid*: a viewer's as the list has it (`WindowInfo`); a cover's - a
+    panel's level, which the list leaves out - as the window server lists it (`quartz.Window`). None while there is
+    none."""
+    if kind == "viewer":
+        return next((w for w in desktop.list_windows() if w.pid == pid), None)
+    on_screen = quartz.window_list(quartz.ON_SCREEN | quartz.NO_DESKTOP) or []
+    return next((w for w in on_screen if w.pid == pid and w.layer in desktop.OVER_LAYERS), None)
+
+
+def start_standin(tmp_path, name: str, title: str, geometry: str, kind: str = "viewer") -> SimpleNamespace:
+    """A stand-in (`STANDIN`) in a process of its own, its window found by its process (`_own_window`): *kind*
+    "viewer" (red, its right half blue) or "cover" (green, kept over the others by ``-topmost``). `send` gives it a
+    command and takes its facts after it (its canvas's place and size in points); `stop` ends it."""
+    errors = (tmp_path / f"{name}-errors.txt").open("w+", encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, "-c", STANDIN, title, geometry, kind], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=errors, text=True, encoding="utf-8")
+
+    def told() -> str:
+        errors.flush()
+        errors.seek(0)
+        return f"exit code {proc.poll()}, its error output: {errors.read()[-4000:]!r}"
+
+    def send(command: str) -> dict:
+        proc.stdin.write(command + "\n")
+        proc.stdin.flush()
+        return _line(proc, told)
+
+    def stop() -> None:
+        try:
+            proc.stdin.write("quit\n")
+            proc.stdin.flush()
+            proc.wait(10)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait(5)
+        for pipe in (proc.stdin, proc.stdout, errors):
+            try:
+                pipe.close()
+            except OSError:  # (the stand-in gone first: what was left to write goes nowhere)
+                pass
+
+    try:
+        facts = _line(proc, told)
+        found: list = []
+        listed = _until(lambda: found.append(_own_window(proc.pid, kind)) or found[-1] is not None, 15.0)
+        assert listed, f"the stand-in's window is not listed: {told()}"
+    except BaseException:
+        stop()
+        raise
+    window = found[-1]
+    return SimpleNamespace(proc=proc, pid=proc.pid, facts=facts, window=window,
+                           hwnd=window.hwnd if kind == "viewer" else window.number, send=send, told=told, stop=stop)
+
+
+@pytest.fixture
+def mac_standin(mac_desktop, tmp_path):
+    """The stand-in viewer (`start_standin`) at 320 x 240 points inside the runner's display of 1024 x 768, ended
+    after the test with the frames of it a capture began (`capture.macos.stream`)."""
+    standin = start_standin(tmp_path, "standin", TITLE, "320x240+160+200")
+    try:
+        yield standin
+    finally:
+        stream.close(wait=True)
+        standin.stop()
+
+
+def canvas_in(image, hwnd: int, facts: dict):
+    """The stand-in's canvas cut from a picture of all of its window (*image*, at the window's backing scale)."""
+    left, top, right, _bottom = desktop.window_rect(hwnd)
+    scale = image.width / (right - left)
+    x, y = facts["x"] - left, facts["y"] - top
+    return image.crop(tuple(round(v * scale) for v in (x, y, x + facts["width"], y + facts["height"])))
+
+
+def test_the_window_server_answers_a_child_python(mac_desktop, capsys):
+    """What the desktop's check in a child Python found (tests/conftest.py, `MAC_DESKTOP_CHECK`), said in the run's
+    log: the displays, the route of the frames, a frame's and a capture's size."""
+    facts = mac_desktop_facts()
+    with capsys.disabled():  # (on the run's own output, at a line's start: the runner takes it for a notice)
+        print(f"\n::notice title=The window server as a child Python found it::{json.dumps(facts)}", flush=True)
+    assert facts["own"] >= 1 and facts["captured"] and facts["displays"]
+
+
+def test_the_stand_in_is_listed_with_its_title_program_and_process(mac_standin):
+    w, pid = mac_standin.window, mac_standin.pid
+    assert w.title == TITLE and "python" in w.program and "python" in w.class_name.lower()
+    assert desktop.window_title(w.hwnd) == TITLE and desktop.window_class(w.hwnd) == w.class_name
+    assert desktop.window_pid(w.hwnd) == pid and desktop.program_name(pid) == w.program
+    assert desktop.find_window(TITLE).hwnd == w.hwnd and w in desktop.match_windows("stand-in viewer")
+    assert desktop.window_exists(w.hwnd) and not desktop.window_exists(0)
+    mac_standin.send("rename")
+    assert _until(lambda: desktop.window_title(w.hwnd) == TITLE + " (2)")
+
+
+def test_the_places_of_the_stand_in_in_points(mac_standin):
+    f, w = mac_standin.facts, mac_standin.window
+    rect = desktop.window_rect(w.hwnd)
+    assert rect == w.rect == desktop.visible_rect(w.hwnd)
+    assert desktop.client_rect_on_screen(w.hwnd) == (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+    # the canvas inside the window, the title bar above it (drawn in the window's own pixels)
+    assert rect[0] <= f["x"] and rect[2] >= f["x"] + f["width"] and rect[3] >= f["y"] + f["height"]
+    assert 0 < f["y"] - rect[1] <= 60, (rect, f)
+    shown = quartz.displays()
+    assert shown and all(d.scale >= 1.0 for d in shown) and shown[0].rect[:2] == (0.0, 0.0)  # (the main one first)
+    monitor = desktop.monitor_rect(w.hwnd)
+    assert monitor in [quartz.rect_of(d.rect) for d in shown] and quartz.intersection(monitor, rect) == rect
+    work = desktop.work_area(w.hwnd)
+    assert work is not None and quartz.intersection(work, monitor) == work and work[1] > monitor[1]  # (the menu bar)
+    display = quartz.display_for(quartz.window(w.hwnd).bounds, shown)
+    assert desktop.backing_scale(w.hwnd) == display.scale
+    assert desktop.window_shown(w.hwnd) and not desktop.window_minimised(w.hwnd)
+    assert not desktop.window_maximised(w.hwnd) and not desktop.is_fullscreen(w.hwnd)
+    assert desktop.screen_dpi() is None and desktop.window_at_pointer() >= 0 and desktop.last_input() >= 0
+
+
+def test_the_stand_in_s_own_pixels_even_under_another_window(mac_standin, tmp_path):
+    f, hwnd = mac_standin.facts, mac_standin.hwnd
+    left, top, right, bottom = desktop.window_rect(hwnd)
+    image = desktop.capture_window(hwnd)
+    assert image.size == quartz.pixels_of((right - left, bottom - top), desktop.backing_scale(hwnd))
+    shown_left, shown_right = _halves(canvas_in(image, hwnd, f))
+    assert _close(shown_left, RED) and _close(shown_right, BLUE), (shown_left, shown_right)
+
+    def on_the_screen(*colours: tuple[int, int, int]) -> bool:
+        shown = _halves(desktop.capture_screen_rect(f["x"], f["y"], f["width"], f["height"]))
+        return all(_close(c, want) for c, want in zip(shown, colours))
+
+    assert _until(lambda: on_the_screen(RED, BLUE))  # (the screen as it is shown: the stand-in)
+    assert _until(lambda: not desktop.behind_others(hwnd))
+    width, height = right - left + 120, bottom - top + 120
+    cover = start_standin(tmp_path, "cover", "Cover", f"{width}x{height}+{left - 60}+{top - 60}", "cover")
+    try:
+        assert _until(lambda: desktop.fully_covered(hwnd)), (cover.window, desktop.windows_over(hwnd))
+        assert desktop.behind_others(hwnd) and desktop.covered_by_opaque(hwnd) and desktop.windows_over(hwnd)
+        assert _until(lambda: on_the_screen(GREEN, GREEN))  # (the screen shows the cover)
+        under = _halves(canvas_in(desktop.capture_window(hwnd), hwnd, f))  # (the stand-in's own pixels)
+        assert _close(under[0], RED) and _close(under[1], BLUE), under
+    finally:
+        cover.stop()
+    assert _until(lambda: not desktop.behind_others(hwnd))
+
+
+def test_the_stand_in_minimised_and_shown_again(mac_standin):
+    hwnd = mac_standin.hwnd
+    mac_standin.send("iconify")
+    assert _until(lambda: desktop.window_minimised(hwnd))
+    assert not desktop.window_shown(hwnd) and desktop.visible_rect(hwnd) is None
+    assert not desktop.fully_covered(hwnd) and desktop.window_exists(hwnd)
+    with pytest.raises(CaptureError):
+        desktop.capture_window(hwnd)
+    assert all(w.hwnd != hwnd for w in desktop.list_windows())  # (not on the screen: not listed, unlike Windows)
+    mac_standin.send("deiconify")
+    assert _until(lambda: desktop.window_shown(hwnd))
+    assert _until(lambda: _close(_halves(canvas_in(desktop.capture_window(hwnd), hwnd, mac_standin.facts))[0], RED))
+
+
+def test_the_window_in_front_and_whose_it_is_on_the_window_server(mac_standin, capsys):
+    w, hwnd, pid = mac_standin.window, mac_standin.hwnd, mac_standin.pid
+    front = desktop.foreground_window()
+    if front:  # (a window in front: an ordinary one, of the application in front where that is told)
+        fw = quartz.window(front)
+        assert fw is not None and fw.layer == quartz.NORMAL_LAYER and quartz.front_pid() in (0, fw.pid)
+    assert desktop.foreground_owner(hwnd, hwnd) == "viewer" and desktop.foreground_owner(hwnd, 0) == "other"
+    assert desktop.foreground_owner(hwnd, hwnd, own_pid=pid) == "own" and desktop.foreground_owner(0, hwnd) == "other"
+    noted = desktop.fronted(hwnd)
+    assert (noted.hwnd, noted.pid, noted.root, noted.owner, noted.own_class) == (hwnd, pid, hwnd, hwnd, "")
+    assert desktop.fronted(hwnd, own_pid=pid).own_class == w.class_name
+    assert desktop.front_facts(hwnd) == (pid, (hwnd,))
+    mac_standin.send("front")  # (the stand-in asks to come in front itself: macOS may let it or not)
+    came = _until(lambda: desktop.foreground_window() == hwnd, 5.0)
+    with capsys.disabled():
+        print(f"\n::notice title=The stand-in in front::asked by the stand-in itself, it came in front: {came} "
+              f"(the application in front: process {quartz.front_pid()}, the stand-in's {pid}; Accessibility "
+              f"permission {quartz.accessibility_allowed()})", flush=True)
+
+
+def test_the_displays_and_their_visible_frames(mac_desktop):
+    shown = quartz.displays()
+    visible = quartz.visible_frames()
+    assert shown and visible is not None and shown[0].number in visible
+    for d in shown:
+        if d.number in visible:
+            area = quartz.rect_of(d.rect)
+            assert quartz.intersection(quartz.rect_of(visible[d.number]), area) == quartz.rect_of(visible[d.number])
+    at = quartz.pointer()
+    assert at is not None and quartz.window_number_at(*at) is not None and quartz.idle_seconds() >= 0

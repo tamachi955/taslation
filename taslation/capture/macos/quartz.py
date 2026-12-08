@@ -1,0 +1,494 @@
+"""What the window server and the system tell of the windows and the displays on macOS, through ctypes alone - on
+CoreGraphics (the windows' list, a window's or the screen's pixels, the displays, the pointer, the time since the last
+input, the Screen Recording permission), the Accessibility API of ApplicationServices (the application in front) and
+AppKit's screens (the part of each display the menu bar and the Dock leave free, the window under the pointer) -, with
+`osys.macos`'s loading of the frameworks and its CoreFoundation values. The desktop (`capture.macos.desktop`) and the
+frames (`capture.macos.stream`) ask it; nothing else does.
+
+Every answer is the window server's in its own units, points, in the one space of all displays whose origin is the top
+left corner of the main display (see `capture.macos`); a picture is in pixels, the backing store's (`Display.scale`
+pixels a point). A function answers None (or 0, or nothing) off macOS and where its framework does not load, and never
+asks the person anything: the permissions are only looked at (`screen_capture_allowed`, `accessibility_allowed`: the
+preflights, which show no dialog), never requested.
+
+Without the Screen Recording permission the window server withholds the titles of other programs' windows
+(`Window.name` None) and gives a picture of one without its pixels (the desktop behind it); with it, a window's own
+pixels whatever lies over it, on any display. CGWindowListCreateImage, which `window_image` and `screen_image` call, is
+gone from the SDK since macOS 15 though still in the system (the frames come from ScreenCaptureKit, `capture.macos.
+stream`; this is the picture of a window now where no frame of the stream fits): where it is missing they answer
+None."""
+
+from __future__ import annotations
+
+import ctypes
+import platform
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from ...osys import macos as mac
+
+CORE_GRAPHICS = f"{mac.FRAMEWORKS}/CoreGraphics.framework/CoreGraphics"
+APPLICATION_SERVICES = f"{mac.FRAMEWORKS}/ApplicationServices.framework/ApplicationServices"
+
+# CGWindowListOption
+ON_SCREEN, ABOVE, BELOW, INCLUDING, NO_DESKTOP = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 4
+# CGWindowImageOption: without the shadow, at the backing store's resolution
+IMAGE_IGNORE_FRAMING, IMAGE_BEST = 1 << 0, 1 << 3
+NULL_WINDOW = 0  # kCGNullWindowID
+NORMAL_LAYER = 0  # kCGNormalWindowLevel: a program's ordinary window
+COMBINED_SESSION, ANY_INPUT = 0, 0xFFFFFFFF  # kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType
+MAX_DISPLAYS = 32
+AX_TIMEOUT_S = 0.25  # how long the Accessibility API waits for an application's answer
+FOCUSED_APPLICATION = "AXFocusedApplication"  # kAXFocusedApplicationAttribute
+# CGImageAlphaInfo whose alpha byte comes first (premultiplied, straight, none: skipped); the byte order of a 32-bit
+# pixel (kCGBitmapByteOrderMask, kCGBitmapByteOrder32Little); alpha "none" kinds, whose alpha byte is padding
+ALPHA_FIRST = frozenset({2, 4, 6})
+ALPHA_NONE = frozenset({0, 5, 6})
+BYTE_ORDER_MASK, LITTLE_32 = 0x7000, 0x2000
+WINDOW_KEYS = ("kCGWindowNumber", "kCGWindowLayer", "kCGWindowBounds", "kCGWindowAlpha", "kCGWindowOwnerPID",
+               "kCGWindowOwnerName", "kCGWindowName", "kCGWindowIsOnscreen")
+
+_vp = ctypes.c_void_p
+
+
+class CGPoint(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+class CGSize(ctypes.Structure):
+    _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+
+class CGRect(ctypes.Structure):
+    _fields_ = [("origin", CGPoint), ("size", CGSize)]
+
+
+RECT_NULL = CGRect(CGPoint(float("inf"), float("inf")), CGSize(0.0, 0.0))  # CGRectNull: "the window's own bounds"
+
+Box = tuple[float, float, float, float]  # x, y, width, height in points
+
+
+@dataclass(frozen=True)
+class Window:
+    """One window as the window server lists it: its number (a CGWindowID, what the desktop calls a window's
+    ``hwnd``), its level (`NORMAL_LAYER` for a program's ordinary window; the Dock, the menu bar, menus and the cursor
+    higher), its bounds (`Box`: the frame and the title bar with it, without the shadow), its opacity 0-1, its
+    program's process and name, its title (None: withheld - no Screen Recording permission - or none) and whether it
+    is on the screen now (not minimised, not on another Space, its program not hidden)."""
+
+    number: int
+    layer: int
+    bounds: Box
+    alpha: float
+    pid: int
+    owner: str
+    name: str | None
+    onscreen: bool
+
+
+@dataclass(frozen=True)
+class Display:
+    """One display: its number (a CGDirectDisplayID), its rectangle in the space of all displays (`Box`, points) and
+    its backing scale (pixels a point: 2 on a Retina display)."""
+
+    number: int
+    rect: Box
+    scale: float
+
+
+# ------------------------------------------------------------------ what needs no window server (each system's tests)
+def bgra_order(pixels: np.ndarray, bitmap_info: int, alpha_info: int) -> np.ndarray:
+    """*pixels* (height, width, 4), a 32-bit picture's bytes as its buffer holds them, in blue-green-red-alpha order:
+    the byte order its *bitmap_info* gives (32-bit little endian, else big) and where its *alpha_info* puts the alpha
+    byte (first or last). A picture without alpha has its padding byte made 255. *pixels* itself where it is in that
+    order already and has alpha (no copy)."""
+    # (the components in the 32-bit word's order are A R G B with the alpha first, R G B A with it last; little endian
+    # lays the word's bytes out backwards: B G R A and A B G R in memory, big endian as they are)
+    little = (bitmap_info & BYTE_ORDER_MASK) == LITTLE_32
+    first = alpha_info in ALPHA_FIRST
+    if little:
+        order = None if first else [1, 2, 3, 0]
+    else:
+        order = [3, 2, 1, 0] if first else [2, 1, 0, 3]
+    out = pixels if order is None else pixels[..., order]
+    if alpha_info in ALPHA_NONE:
+        out = out.copy() if out is pixels else out
+        out[..., 3] = 255
+    return out
+
+
+def top_left_of(frame: Box, main_height: float) -> Box:
+    """A rectangle of AppKit's (*frame*: x, y from the bottom left corner of the main display, y upwards) in the
+    window server's space (the top left corner of the main display, y downwards); *main_height* is the main display's
+    height in points."""
+    x, y, width, height = frame
+    return x, main_height - (y + height), width, height
+
+
+def pixels_of(size: tuple[float, float], scale: float) -> tuple[int, int]:
+    """The pixels (width, height) of a picture of *size* points at the backing *scale*."""
+    return int(round(size[0] * scale)), int(round(size[1] * scale))
+
+
+Rect = tuple[int, int, int, int]  # left, top, right, bottom in whole points
+
+
+def rect_of(bounds: Box) -> Rect:
+    """A window's or a display's bounds (x, y, width, height: points, maybe fractional) as a rectangle of whole points
+    (left, top, right, bottom), each edge rounded."""
+    x, y, width, height = bounds
+    return round(x), round(y), round(x + width), round(y + height)
+
+
+def intersection(a: Rect, b: Rect) -> Rect | None:
+    """The part two rectangles (left, top, right, bottom) share; None where they share no point."""
+    left, top, right, bottom = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    return (left, top, right, bottom) if right > left and bottom > top else None
+
+
+def best_index(rect: Rect, areas: list[Rect] | tuple[Rect, ...]) -> int | None:
+    """Which of *areas* (the displays) holds most of *rect*; where none holds any of it the nearest; None for none."""
+    best, most = None, 0
+    for i, area in enumerate(areas):
+        shared = intersection(rect, area)
+        size = (shared[2] - shared[0]) * (shared[3] - shared[1]) if shared else 0
+        if size > most:
+            best, most = i, size
+    if best is not None or not areas:
+        return best
+
+    def gap(i: int) -> int:
+        m = areas[i]
+        dx = max(m[0] - rect[2], rect[0] - m[2], 0)
+        dy = max(m[1] - rect[3], rect[1] - m[3], 0)
+        return dx * dx + dy * dy
+
+    return min(range(len(areas)), key=gap)
+
+
+def display_for(bounds: Box, shown: list[Display] | tuple[Display, ...]) -> Display | None:
+    """The display of a window of *bounds*: the one of *shown* that holds most of it, else the nearest; None for no
+    display. The desktop's places (`capture.macos.desktop`) and the stream's size (`capture.macos.stream`) both take a
+    window's display so, and so its backing scale."""
+    at = best_index(rect_of(bounds), [rect_of(d.rect) for d in shown])
+    return shown[at] if at is not None else None
+
+
+# ------------------------------------------------------------------ the frameworks
+def _declare_cg(lib: Any) -> None:
+    u32, size = ctypes.c_uint32, ctypes.c_size_t
+    mac.sig(lib.CGWindowListCopyWindowInfo, _vp, u32, u32)
+    mac.sig(lib.CGRectMakeWithDictionaryRepresentation, ctypes.c_bool, _vp, ctypes.POINTER(CGRect))
+    mac.sig(lib.CGGetActiveDisplayList, ctypes.c_int32, u32, ctypes.POINTER(u32), ctypes.POINTER(u32))
+    mac.sig(lib.CGDisplayBounds, CGRect, u32)
+    mac.sig(lib.CGMainDisplayID, u32)
+    mac.sig(lib.CGDisplayCopyDisplayMode, _vp, u32)
+    mac.sig(lib.CGDisplayModeGetWidth, size, _vp)
+    mac.sig(lib.CGDisplayModeGetPixelWidth, size, _vp)
+    mac.sig(lib.CGDisplayModeRelease, None, _vp)
+    mac.sig(lib.CGEventCreate, _vp, _vp)
+    mac.sig(lib.CGEventGetLocation, CGPoint, _vp)
+    mac.sig(lib.CGEventSourceSecondsSinceLastEventType, ctypes.c_double, ctypes.c_int32, u32)
+    mac.sig(lib.CGPreflightScreenCaptureAccess, ctypes.c_bool)
+    for name in ("CGImageGetWidth", "CGImageGetHeight", "CGImageGetBytesPerRow", "CGImageGetBitsPerPixel"):
+        mac.sig(getattr(lib, name), size, _vp)
+    mac.sig(lib.CGImageGetBitmapInfo, u32, _vp)
+    mac.sig(lib.CGImageGetAlphaInfo, u32, _vp)
+    mac.sig(lib.CGImageGetDataProvider, _vp, _vp)
+    mac.sig(lib.CGDataProviderCopyData, _vp, _vp)
+    mac.sig(lib.CGImageRelease, None, _vp)
+
+
+def _cg() -> Any:
+    """CoreGraphics with its functions' types declared; None off macOS and where it does not load."""
+    if mac.cf() is None:
+        return None
+    return mac.declare("quartz", CORE_GRAPHICS, _declare_cg)
+
+
+def _declare_image(lib: Any) -> None:
+    mac.sig(lib.CGWindowListCreateImage, _vp, CGRect, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32)
+
+
+def _image_maker() -> Any:
+    """CGWindowListCreateImage; None where the system has it no more (see the module) or this is not macOS."""
+    if _cg() is None:
+        return None
+    lib = mac.declare("quartz-image", CORE_GRAPHICS, _declare_image)
+    return lib.CGWindowListCreateImage if lib is not None else None
+
+
+def _declare_ax(lib: Any) -> None:
+    mac.sig(lib.AXIsProcessTrusted, ctypes.c_bool)
+    mac.sig(lib.AXUIElementCreateSystemWide, _vp)
+    mac.sig(lib.AXUIElementCopyAttributeValue, ctypes.c_int32, _vp, _vp, ctypes.POINTER(_vp))
+    mac.sig(lib.AXUIElementGetPid, ctypes.c_int32, _vp, ctypes.POINTER(ctypes.c_int32))
+    mac.sig(lib.AXUIElementSetMessagingTimeout, ctypes.c_int32, _vp, ctypes.c_float)
+
+
+def _ax() -> Any:
+    """The Accessibility API (ApplicationServices' HIServices) with its functions' types declared, or None."""
+    if mac.cf() is None:
+        return None
+    return mac.declare("accessibility", APPLICATION_SERVICES, _declare_ax)
+
+
+def available() -> bool:
+    """Whether the window server can be asked here: macOS, its CoreGraphics loaded."""
+    return _cg() is not None
+
+
+_keys: dict[str, int] = {}  # the window list's keys (CoreGraphics' CFString constants), read once
+
+
+def _window_keys(lib: Any) -> dict[str, int]:
+    if not _keys:
+        _keys.update({name: mac.constant(lib, name) for name in WINDOW_KEYS})
+    return _keys
+
+
+# ------------------------------------------------------------------ the windows
+def _window_of(lib: Any, keys: dict[str, int], entry: int) -> Window | None:
+    """The window a dictionary of CGWindowListCopyWindowInfo's describes (None for one without a number)."""
+
+    def number(key: str) -> int | float | None:
+        return mac.number_of(mac.value_in(entry, keys[key]))
+
+    def text(key: str) -> str | None:
+        ref = mac.value_in(entry, keys[key])
+        return mac.text_of(ref) if mac.kind_is(ref, "String") else None
+
+    found = number("kCGWindowNumber")
+    if not found:
+        return None
+    rect = CGRect()
+    held = mac.value_in(entry, keys["kCGWindowBounds"])
+    if not held or not lib.CGRectMakeWithDictionaryRepresentation(held, ctypes.byref(rect)):
+        rect = CGRect()
+    alpha = number("kCGWindowAlpha")
+    return Window(int(found), int(number("kCGWindowLayer") or 0),
+                  (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height),
+                  1.0 if alpha is None else float(alpha), int(number("kCGWindowOwnerPID") or 0),
+                  text("kCGWindowOwnerName") or "", text("kCGWindowName"), bool(number("kCGWindowIsOnscreen")))
+
+
+def window_list(option: int, relative: int = NULL_WINDOW) -> list[Window] | None:
+    """The windows CGWindowListCopyWindowInfo lists for *option* (`ON_SCREEN`, `ABOVE`, ... with *relative*, a
+    window's number), front to back as the window server orders them; None where the window server cannot be asked."""
+    lib = _cg()
+    if lib is None:
+        return None
+    keys = _window_keys(lib)
+    listed = lib.CGWindowListCopyWindowInfo(option, relative)
+    if not listed:
+        return None
+    try:
+        return [w for w in (_window_of(lib, keys, entry) for entry in mac.items_of(listed)) if w is not None]
+    finally:
+        mac.release(listed)
+
+
+def window(number: int) -> Window | None:
+    """The window *number*, on the screen or not; None where it is gone (or the window server cannot be asked)."""
+    if not 0 < int(number) <= 0xFFFFFFFF:  # (a CGWindowID is 32 bits: Tk's own ids of its widgets are no window's)
+        return None
+    found = window_list(INCLUDING, int(number))
+    return next((w for w in found or () if w.number == int(number)), None)
+
+
+# ------------------------------------------------------------------ pixels
+def bgra_of_image(lib: Any, image: int) -> np.ndarray | None:
+    """The pixels of the CGImage *image* (height, width, 4) in blue-green-red-alpha order, a copy of its own; None
+    for a picture of another depth than 32 bits a pixel, or none."""
+    width, height = lib.CGImageGetWidth(image), lib.CGImageGetHeight(image)
+    row, bits = lib.CGImageGetBytesPerRow(image), lib.CGImageGetBitsPerPixel(image)
+    if bits != 32 or width <= 0 or height <= 0 or row < width * 4:
+        return None
+    data = lib.CGDataProviderCopyData(lib.CGImageGetDataProvider(image))
+    if not data:
+        return None
+    try:
+        raw = mac.bytes_of(data)
+    finally:
+        mac.release(data)
+    if len(raw) < row * (height - 1) + width * 4:
+        return None
+    if len(raw) < row * height:  # (the last row may end with its last pixel, without its padding)
+        raw += bytes(row * height - len(raw))
+    rows = np.frombuffer(raw, np.uint8, count=row * height).reshape(height, row)
+    pixels = rows[:, : width * 4].reshape(height, width, 4)
+    return np.ascontiguousarray(bgra_order(pixels, lib.CGImageGetBitmapInfo(image), lib.CGImageGetAlphaInfo(image)))
+
+
+def _picture(bounds: CGRect, option: int, number: int, image_option: int) -> np.ndarray | None:
+    make = _image_maker()
+    if make is None:
+        return None
+    lib = _cg()
+    image = make(bounds, option, number, image_option)
+    if not image:
+        return None
+    try:
+        return bgra_of_image(lib, image)
+    finally:
+        lib.CGImageRelease(image)
+
+
+def window_image(number: int) -> np.ndarray | None:
+    """The window *number*'s own pixels now (BGRA), all of its area without its shadow, at its display's backing
+    scale, whatever lies over it; None where it gives none (gone, or CGWindowListCreateImage missing). Without the
+    Screen Recording permission the picture of another program's window shows the desktop instead: the desktop asks
+    the permission first (`screen_capture_allowed`)."""
+    return _picture(RECT_NULL, INCLUDING, int(number), IMAGE_IGNORE_FRAMING | IMAGE_BEST)
+
+
+def screen_image(x: float, y: float, width: float, height: float) -> np.ndarray | None:
+    """The screen as it is shown in the rectangle (points), every window over it composed (BGRA, at the best backing
+    scale under it); None where it cannot be had."""
+    return _picture(CGRect(CGPoint(x, y), CGSize(width, height)), ON_SCREEN, NULL_WINDOW, IMAGE_BEST)
+
+
+# ------------------------------------------------------------------ the displays
+def displays() -> list[Display] | None:
+    """The active displays, the main one first; None where the window server cannot be asked."""
+    lib = _cg()
+    if lib is None:
+        return None
+    found = (ctypes.c_uint32 * MAX_DISPLAYS)()
+    count = ctypes.c_uint32()
+    if lib.CGGetActiveDisplayList(MAX_DISPLAYS, found, ctypes.byref(count)) != 0:
+        return None
+    out = []
+    for number in found[: count.value]:
+        r = lib.CGDisplayBounds(number)
+        scale = 1.0
+        mode = lib.CGDisplayCopyDisplayMode(number)
+        if mode:
+            try:
+                points, pixels = lib.CGDisplayModeGetWidth(mode), lib.CGDisplayModeGetPixelWidth(mode)
+                scale = pixels / points if points and pixels else 1.0
+            finally:
+                lib.CGDisplayModeRelease(mode)
+        out.append(Display(int(number), (r.origin.x, r.origin.y, r.size.width, r.size.height), float(scale)))
+    main = lib.CGMainDisplayID()
+    out.sort(key=lambda d: d.number != main)
+    return out
+
+
+def _rect_sender() -> Any:
+    """objc_msgSend for a method that gives a rectangle (NSRect: four doubles): on Apple silicon objc_msgSend itself,
+    on an Intel processor objc_msgSend_stret (a structure this large comes back through memory there)."""
+    runtime = mac.objc_runtime()
+    name = "objc_msgSend" if platform.machine() == "arm64" else "objc_msgSend_stret"
+    address = ctypes.cast(getattr(runtime, name), _vp).value
+    return ctypes.CFUNCTYPE(CGRect, _vp, _vp)(address)
+
+
+def visible_frames() -> dict[int, Box] | None:
+    """Each display's rectangle without the menu bar and the Dock (AppKit's ``NSScreen visibleFrame``), by its number,
+    in the window server's space; None where AppKit cannot be asked."""
+    if _cg() is None or mac.framework("AppKit") is None or mac.objc_runtime() is None:
+        return None
+    runtime = mac.objc_runtime()
+    pool = runtime.objc_autoreleasePoolPush()
+    try:
+        screens = mac.send(_vp)(mac.objc_class("NSScreen"), mac.selector("screens"))
+        if not screens:
+            return None
+        count = mac.send(ctypes.c_ulong)(screens, mac.selector("count"))
+        key = mac.send(_vp, ctypes.c_char_p)(mac.objc_class("NSString"), mac.selector("stringWithUTF8String:"),
+                                             b"NSScreenNumber")
+        frame_of = _rect_sender()
+        main_height = _cg().CGDisplayBounds(_cg().CGMainDisplayID()).size.height
+        out: dict[int, Box] = {}
+        for i in range(count):
+            screen = mac.send(_vp, ctypes.c_ulong)(screens, mac.selector("objectAtIndex:"), i)
+            described = mac.send(_vp)(screen, mac.selector("deviceDescription"))
+            number = mac.send(_vp, _vp)(described, mac.selector("objectForKey:"), key) if described else None
+            if not number:
+                continue
+            display = mac.send(ctypes.c_uint32)(number, mac.selector("unsignedIntValue"))
+            seen = frame_of(screen, mac.selector("visibleFrame"))
+            frame = (seen.origin.x, seen.origin.y, seen.size.width, seen.size.height)
+            out[int(display)] = top_left_of(frame, main_height)
+        return out
+    finally:
+        runtime.objc_autoreleasePoolPop(pool)
+
+
+# ------------------------------------------------------------------ the pointer, the input, the front
+def pointer() -> tuple[float, float] | None:
+    """Where the pointer is (points); None where it cannot be asked."""
+    lib = _cg()
+    event = lib.CGEventCreate(None) if lib is not None else None
+    if not event:
+        return None
+    try:
+        at = lib.CGEventGetLocation(event)
+        return float(at.x), float(at.y)
+    finally:
+        mac.release(event)
+
+
+def window_number_at(x: float, y: float) -> int | None:
+    """The number of the window a click at (*x*, *y*) would reach - the frontmost there that takes clicks: a window
+    that lets every click through (TASlation's layer) is passed over (AppKit's ``NSWindow
+    windowNumberAtPoint:belowWindowWithWindowNumber:``, which wants the point in AppKit's space); 0 for none, None
+    where AppKit cannot be asked."""
+    lib = _cg()
+    if lib is None or mac.framework("AppKit") is None or mac.objc_runtime() is None:
+        return None
+    main_height = lib.CGDisplayBounds(lib.CGMainDisplayID()).size.height
+    ask = mac.send(ctypes.c_long, CGPoint, ctypes.c_long)
+    return int(ask(mac.objc_class("NSWindow"), mac.selector("windowNumberAtPoint:belowWindowWithWindowNumber:"),
+                   CGPoint(x, main_height - y), 0))
+
+
+def idle_seconds() -> float | None:
+    """How long ago the last input came (a key, a button, the wheel, a move of the pointer: any), in seconds; None
+    where it cannot be asked."""
+    lib = _cg()
+    if lib is None:
+        return None
+    return float(lib.CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, ANY_INPUT))
+
+
+def screen_capture_allowed() -> bool | None:
+    """Whether this program has the Screen Recording permission (``CGPreflightScreenCaptureAccess``: asked, no dialog
+    shown); None off macOS."""
+    lib = _cg()
+    return bool(lib.CGPreflightScreenCaptureAccess()) if lib is not None else None
+
+
+def accessibility_allowed() -> bool | None:
+    """Whether this program has the Accessibility permission (``AXIsProcessTrusted``: no dialog shown); None off
+    macOS."""
+    ax = _ax()
+    return bool(ax.AXIsProcessTrusted()) if ax is not None else None
+
+
+def front_pid() -> int:
+    """The process of the application in front (the Accessibility API's focused application); 0 where it cannot be
+    told - no Accessibility permission, or none in front."""
+    ax = _ax()
+    if ax is None:
+        return 0
+    system = ax.AXUIElementCreateSystemWide()
+    if not system:
+        return 0
+    name = mac.cf_string(FOCUSED_APPLICATION)
+    try:
+        ax.AXUIElementSetMessagingTimeout(system, AX_TIMEOUT_S)
+        found = _vp()
+        if ax.AXUIElementCopyAttributeValue(system, name, ctypes.byref(found)) != 0 or not found.value:
+            return 0
+        try:
+            pid = ctypes.c_int32()
+            return int(pid.value) if ax.AXUIElementGetPid(found.value, ctypes.byref(pid)) == 0 else 0
+        finally:
+            mac.release(found.value)
+    finally:
+        mac.release(name)
+        mac.release(system)

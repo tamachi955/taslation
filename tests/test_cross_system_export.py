@@ -19,7 +19,8 @@ nothing asked of a model; and with no secret store the import refuses as every s
 
 On the Linux workflow's X leg, a measurement: the page shown by a stand-in viewer at half its size and captured
 through the X server, against its fingerprint computed directly and the one the Windows file holds (a notice in the
-run's log; asserted only within the cache's lookup width)."""
+run's log; asserted only within the cache's lookup width). The same on GitHub's macOS runner, captured through the
+window server (ScreenCaptureKit's frame, else CGWindowListCreateImage) at the display's backing scale."""
 
 from __future__ import annotations
 
@@ -407,5 +408,150 @@ def test_on_x11_a_page_captured_from_a_stand_in_viewer_is_found_within_the_looku
         stream.close(wait=True)  # (the frames of the stand-in a capture began: `capture.x11.stream`)
     with capsys.disabled():  # (on the run's own output, at a line's start: the runner takes it for a notice)
         print("\n::notice title=Pages captured through X (lookup width "
+              f"{LOOKUP_WIDTH} of {fingerprint.FINGERPRINT_BITS} bits)::" + " | ".join(said), flush=True)
+    assert worst <= LOOKUP_WIDTH, said
+
+
+# ------------------------------------------------------------------ on macOS: the same measurement
+# (Tk's stand-in in a child Python of its own: Cocoa makes a process's windows on its main thread, and the suite's own
+# process opens none on macOS. Its facts are the canvas's place in points and its process, by which its window is
+# found.)
+MAC_STANDIN = r"""
+import json, os, select, sys, tkinter as tk
+
+root = tk.Tk(className="standin")
+root.title(sys.argv[1])
+image = tk.PhotoImage(file=sys.argv[2])
+root.geometry(f"{image.width()}x{image.height()}+60+60")
+canvas = tk.Canvas(root, width=image.width(), height=image.height(), highlightthickness=0, borderwidth=0,
+                   background="#2b2b2b")
+canvas.create_image(0, 0, image=image, anchor="nw")
+canvas.pack()
+root.update()
+for _ in range(1000):
+    if canvas.winfo_viewable():
+        break
+    root.after(10)
+    root.update()
+root.update()
+print(json.dumps({"pid": os.getpid(), "x": canvas.winfo_rootx(), "y": canvas.winfo_rooty(),
+                  "width": canvas.winfo_width(), "height": canvas.winfo_height()}), flush=True)
+
+
+def look():  # (any line, or the end of stdin, ends it)
+    if select.select([sys.stdin], [], [], 0)[0]:
+        root.destroy()
+        return
+    root.after(50, look)
+
+
+root.after(50, look)
+root.mainloop()
+"""
+
+
+def _captured_on_macos(png: Path, size: tuple[int, int], errors: Path) -> tuple[np.ndarray, str, float]:
+    """The stand-in viewer (`MAC_STANDIN`) showing *png*, captured as the window captures the viewer on macOS
+    (`capture.macos.desktop.capture_window`: all of its window at its display's backing scale), its canvas cut from it
+    and brought to *size* where the scale is not 1 (a mean of each scale x scale pixels: what doubling undoes), once two
+    captures in a row agree and the paper is in them: (the pixels, the route that gave them, the scale). The stand-in is
+    closed after."""
+    import select
+
+    from taslation.capture import CaptureError
+    from taslation.capture.macos import desktop
+
+    with errors.open("w+", encoding="utf-8") as err:
+        proc = subprocess.Popen([sys.executable, "-c", MAC_STANDIN, "Stand-in reader - export check", str(png)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
+        try:
+            ready, _, _ = select.select([proc.stdout], [], [], 30)
+            line = proc.stdout.readline() if ready else ""
+            err.flush()
+            err.seek(0)
+            assert line, f"the stand-in said nothing (exit code {proc.poll()}): {err.read()[-3000:]}"
+            facts = json.loads(line)
+            found: list = []
+            end = time.monotonic() + 15
+            while not found and time.monotonic() < end:
+                found = [w for w in desktop.list_windows() if w.pid == facts["pid"]]
+                time.sleep(0.1)
+            assert found, f"the stand-in's window is not listed: {facts}"
+            hwnd = found[0].hwnd
+            last, end = None, time.monotonic() + 15
+            while time.monotonic() < end:
+                try:
+                    image = desktop.capture_window(hwnd)
+                    left, top, right, _bottom = desktop.window_rect(hwnd)
+                    scale = image.width / (right - left)
+                    x, y = facts["x"] - left, facts["y"] - top
+                    box = tuple(round(v * scale) for v in (x, y, x + facts["width"], y + facts["height"]))
+                    cut = image.crop(box)
+                    if cut.size != size:
+                        cut = cut.resize(size, Image.Resampling.BOX)
+                    shot = np.asarray(cut.convert("RGB"))
+                except CaptureError:
+                    shot = None
+                if (shot is not None and last is not None and np.array_equal(shot, last)
+                        and (shot > 200).mean() > 0.2):
+                    route = "ScreenCaptureKit" if desktop.captured_frame(hwnd) is not None else \
+                        "CGWindowListCreateImage"
+                    return shot, route, scale
+                last = shot
+                time.sleep(0.25)
+            raise AssertionError(f"no settled capture of the stand-in in 15 s: {facts}, the last one "
+                                 f"{None if last is None else last.shape}")
+        finally:
+            try:
+                proc.stdin.write("quit\n")
+                proc.stdin.flush()
+                proc.wait(10)
+            except (OSError, subprocess.TimeoutExpired):
+                proc.kill()
+                proc.wait(5)
+            for pipe in (proc.stdin, proc.stdout):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+
+
+def test_on_macos_a_page_captured_from_a_stand_in_viewer_is_found_within_the_lookup_width(mac_desktop, tmp_path,
+                                                                                          capsys):
+    """The X leg's measurement on macOS: each page at half its size shown by a Tk stand-in viewer and captured
+    through the window server as the window captures the viewer there, against the same drawing's fingerprint computed
+    directly and the page as the export made on Windows holds it. The distances, the route and the backing scale are
+    said in the run's log; only that the distances lie within the cache's lookup width is asserted. The runner's
+    display is of 1 pixel a point: on a Retina display (2) the capture is twice the drawing's size, Tk draws the page
+    doubled, and the cut is brought back to the drawing's size by the mean of each 2 x 2 pixels - the drawing itself
+    where the doubling repeated each pixel, a smoothed one where Tk smoothed it."""
+    from taslation.capture.macos import stream
+
+    source = made.fixture_path("windows")
+    data = json.loads(_payload(source))
+    held = sorted(data["books"][0]["cache"]["pages"], key=lambda p: p["seq"])
+    cache = backup.open_export(source, made.TEST_PASSPHRASE).caches[0]
+    said, worst = [], 0
+    try:
+        for i in range(len(made.PAGES)):
+            drawing = made.half_size(made.frame_pixels(i))
+            png = tmp_path / f"page-{i}.png"
+            Image.fromarray(drawing).save(png)
+            shot, route, scale = _captured_on_macos(png, drawing.shape[1::-1], tmp_path / f"standin-{i}-errors.txt")
+            differ = np.abs(shot.astype(np.int16) - drawing.astype(np.int16)).max(axis=2)
+            direct, captured = made.unit_of(i, drawing), made.unit_of(i, shot)
+            to_direct = fingerprint.hamming(captured.fingerprint, direct.fingerprint)
+            to_held = fingerprint.hamming(captured.fingerprint, held[i]["fp"])
+            found = cache.lookup(captured.fingerprint, captured.aspect, LOOKUP_WIDTH)
+            said.append(f"page {i} ({route}, {scale:g} pixels a point): {int((differ > 0).sum())} of {differ.size} "
+                        f"pixels differ from the drawing (by {int(differ.max())} at most); fingerprint "
+                        f"{to_direct}/{fingerprint.FINGERPRINT_BITS} from the same drawing computed directly, "
+                        f"{to_held} from the export made on Windows at full size; found in its cache: "
+                        f"{'page ' + str(found[0].seq) if found else 'no'}")
+            worst = max(worst, to_direct, to_held)
+    finally:
+        stream.close(wait=True)  # (the frames of the stand-in a capture began: `capture.macos.stream`)
+    with capsys.disabled():  # (on the run's own output, at a line's start: the runner takes it for a notice)
+        print("\n::notice title=Pages captured through the window server of macOS (lookup width "
               f"{LOOKUP_WIDTH} of {fingerprint.FINGERPRINT_BITS} bits)::" + " | ".join(said), flush=True)
     assert worst <= LOOKUP_WIDTH, said
