@@ -639,6 +639,42 @@ def test_the_next_page_stops_a_step_at_once_and_what_was_answered_is_stored(sett
     assert b.step(p) == "translate" and not p.cache.pages[0].incomplete
 
 
+def stop_as_the_run_begins(monkeypatch, p: Pipeline) -> list[str]:
+    """The backlog's next translation stopped as its run begins, before its first request (`p.stop_warm`, as
+    `ui.jobs._start_translate` stops it for a page to read: a turn): `translate_units` then returns with nothing asked
+    and nothing raised. The hosts met (by their class's name), one at the most."""
+    from taslation.translate import sequence
+
+    real_run = sequence._translate_run
+    met: list[str] = []
+
+    def run(host, *args, **kwargs):
+        if not met:
+            met.append(type(host).__name__)
+            p.stop_warm()
+        return real_run(host, *args, **kwargs)
+
+    monkeypatch.setattr(sequence, "_translate_run", run)
+    return met
+
+
+def test_a_stop_as_a_translation_begins_stops_the_step_and_the_page_stays(settings, sample_page, monkeypatch):
+    """A turn (any job) as the backlog's translation begins, before its first request: the page stays in the backlog,
+    its translation the next step's (`backlog._stopped_without_a_request`). Before, it was finished as "failed" -
+    never translated behind the reader, read again only when shown (ci/linux-24: tools/behind_replay.py's pass on
+    GitHub's macOS runner finished 2 of its 3 pages)."""
+    posted, post = _events()
+    b = Backlog(post)
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), "Stopped as it begins")
+    _job(p, b, sample_page, _confirmed())
+    assert b.step(p) == "made"
+    p.translator = DictTranslator(EN_TEXTS)
+    met = stop_as_the_run_begins(monkeypatch, p)
+    assert b.step(p) == "stopped" and len(b.entries) == 1 and met == ["_Host"] and not p.translator.calls
+    assert _stages(posted)[-1] == ("translate", "waiting") and p.cache.pages[0].incomplete
+    assert b.step(p) == "translate" and not b.entries and not p.cache.pages[0].incomplete
+
+
 def test_a_step_stopped_mid_page_gives_the_pairs_answered_by_then_to_the_pages_pairs(settings, sample_page):
     # (a translator that does not grow its context - `_Recording` -: before, the pairs answered before the stop never
     # reached `Pipeline._context`, so the next request did not have them; one that grows it has them grown as it goes)

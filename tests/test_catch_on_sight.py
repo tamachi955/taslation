@@ -348,6 +348,26 @@ def test_a_frame_confirmed_while_the_frames_still_changed_but_held_is_caught_on_
     assert entry.provisional
 
 
+def test_a_stop_as_its_translation_begins_leaves_a_page_caught_on_sight_to_the_next_step(settings, sample_page,
+                                                                                       monkeypatch):
+    """(`_translate_apart`) A turn as the translation of a page caught on sight begins, before its first request: the
+    page stays, nothing held apart yet, and the next step translates it apart (`backlog._stopped_without_a_request`,
+    as for a page caught for good: tests/test_backlog.py)."""
+    from test_backlog import stop_as_the_run_begins
+
+    b = Backlog(_events()[1])
+    p = _pipeline(settings, Turning(EN_TEXTS, answer=1), "Stopped apart as it begins")
+    _job(p, b, sample_page, _held())
+    (entry,) = b.entries
+    p.translator = DictTranslator(APART)
+    assert b.step(p) == "made"
+    met = stop_as_the_run_begins(monkeypatch, p)
+    assert b.step(p) == "stopped" and b.entries == [entry] and met == ["_ApartHost"] and not p.translator.calls
+    assert entry.provisional and not entry.apart.texts and not b._unchecked
+    assert b.step(p) == "translate" and not b.entries and entry.apart.texts
+    assert b._unchecked == {entry.screen.sight: entry}  # (held apart for its check at its next showing, as ever)
+
+
 # ------------------------------------------------------------------ checked when shown again
 def test_shown_again_as_the_same_picture_it_is_lettered_from_what_was_held_apart_nothing_read_or_asked(
         settings, sample_page, monkeypatch):
