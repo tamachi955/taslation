@@ -2989,8 +2989,8 @@ and each `message_texts` module's own (the models, readers and layout model that
 that is not installed). Windows' sentences stay byte for byte (pinned in tests/test_systemtexts.py). Left as they are,
 on purpose: texts reached on Windows alone (`systemtexts.WINDOWS_ONLY`: update.cmd that could not be started; the
 update dialog's file check), the line that says the window needs Windows (shown on the other systems, where Windows is
-the point), "{key} is a key of Windows." (a key's name), the double-clicks of the mouse in the window's help (the same
-on every system), the log's lines and the comments. tests/test_systemtexts.py sweeps the package's catalog keys and
+the point), the double-clicks of the mouse in the window's help (the same on every system), the log's lines and the
+comments. tests/test_systemtexts.py sweeps the package's catalog keys and
 messages for a Windows file name (`WINDOWS_FILES`) or the double-click word (`DOUBLE_CLICK`) and renders every such
 text for Linux and macOS in every language.
 
@@ -3003,15 +3003,23 @@ are protected for "this user" (Windows: this Windows user), Help's "Your data" n
 (a keyring made afresh, a reset login keychain, a new user account, a reinstalled system), Japanese 「この PC」 in the
 fonts' lines is このコンピューター or この Mac, the text size's tip names the desktop's or the Mac's size, a minimised
 browser is brought back from the desktop's panel or window list (macOS: the Dock), the viewer shown again "was
-minimised". Two say what is different there, not only the word: no taskbar button of TASlation's opens the menu off
-Windows, so the note of a left pane with no room says to widen the viewer's window, and Help's panes paragraph names
-the key that opens the menu; and the dialogs' colours offer Light and Dark alone (`ui.dialogs.settings.theme_choices`),
-since the system's light or dark is read on Windows alone (`ui.theme.system_dark`) - a setting of "system" shows as
-Light and is kept until another choice is made. The sweep reads every text the window shows on Linux and macOS, every
-message, in every language, for the words of Windows' desktop (`systemtexts.WINDOWS_WORDS`: Windows, PC, the Recycle
-Bin, the taskbar in each language's word); set apart, each with why: the colours' "As Windows is set" and the high
-contrast line (Windows alone), the line that the window needs Windows, the Windows part's own guard, and "{key} is a
-key of Windows." (the keys' reasons, worded apart).
+minimised", the keys Windows keeps for itself (Tab, F10, Alt+F4: the Shortcut keys dialog's reason) are the
+desktop's on Linux (a Mac's are its own, `ui.shortcuts.MAC_SYSTEM_KEYS`). Three say what is different there, not only
+the word. The way to the menu: TASlation's own window has no taskbar button off Windows, so the note of a left pane
+with no room and Help's panes paragraph name the system's own way (`ui.menu_way`: TASlation's icon in the Dock, whose
+click comes to Tk as the application's reopening, ``::tk::mac::ReopenApplication``; on X11 a window of its own kept
+minimised in the desktop's panel or window list, `menu_way.PanelEntry`, shown again at a click there and minimised
+again at once) - and where the window manager keeps no such entry, the note says to widen the viewer's window
+(`seethrough.NO_ROOM_WIDER`). The colours: "as the system is set" follows the system's light or dark there too
+(`osys.appearance`: macOS's appearance, ``AppleInterfaceStyle`` through CoreFoundation's preferences; on Linux the
+freedesktop.org settings portal's ``color-scheme`` over the session's D-Bus with jeepney, which the Secret Service's
+package brings, else ``GTK_THEME``, GTK's settings.ini and KDE's kdeglobals; asked in the background, the answer kept,
+looked at every 2 s - TASlation's window never comes to the front there), and where the desktop tells nothing of it
+the dialogs offer Light and Dark alone, the tip saying why (`ui.dialogs.settings.theme_choices`, `theme_tip`) - a
+setting of "system" shows as Light and is kept until another choice is made. The sweep reads every text the window
+shows on Linux and macOS, every message, in every language, for the words of Windows' desktop
+(`systemtexts.WINDOWS_WORDS`: Windows, PC, the Recycle Bin, the taskbar in each language's word); set apart, each with
+why: the high contrast line (Windows alone), the line that the window needs Windows and the Windows part's own guard.
 
 **The start by double-click on macOS: TASlation.command** (EXPERIMENTAL; the owner's choice for now, 2026-12-09 -
 the application bundle waits). A tracked bash script in the repository's folder, mode 100755 in git (a
@@ -3354,7 +3362,8 @@ taskbar button, cannot be had so under a window manager: one keeps the windows i
 monitor (openbox a tenth of them, others the title bar), where a window at alpha 0 would still take the clicks it lies
 under. So it is an override-redirect window there (`UNMANAGED_ROOT`, made so before Tk first shows it: `_unmanaged`):
 it goes where it is put, off every monitor, at alpha 0, is never activated - no decoy is needed at the start - and has
-no frame and no taskbar button; the left pane and the key of Open the menu are the way to the program. Its dialogs stay
+no frame and no taskbar button; the left pane, the key of Open the menu and a window of its own kept minimised in the
+desktop's panel (`ui.menu_way.PanelEntry`) are the way to the program. Its dialogs stay
 Tk transients of it (Tk shows a transient as its master is: mapped), which the window manager handles as its own
 windows. The desktop service names a program's window by the window that carries WM_STATE, not by the frame a window
 manager put around it, which is what Tk's ``wm frame`` gives; Tk's windows are named so for the log of the

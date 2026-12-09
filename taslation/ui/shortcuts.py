@@ -30,9 +30,10 @@ What a key may be (`Keymap.problem`, said in the window's language by `problem_t
 dialogs), nor the key of another action of the same place - the page's keys among themselves, the dialogs' among
 themselves: a key on the page is a hot key held only while the viewer is in front, never while a dialog of TASlation's
 is, so the page's Undo and Find and replace's are both Ctrl+Z. In a dialog: Ctrl or Alt or an F key (a plain key
-would be taken from its text boxes), never Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the boxes'
-editing). On the page: an F key the browsers leave alone (F2, F4, F8, F9, F13 to F24: not F1, F3, F5, F6, F7, F10,
-F11, F12), Insert or Delete, alone or with Ctrl, Shift or Alt - never Ctrl and Alt together (AltGr types characters
+would be taken from its text boxes), never Tab, F10 or Alt+F4 (Windows' own, and the X11 desktops': the controls
+moved between, the menus opened, the window closed - said by system, `systemtexts.WORDS`) nor Ctrl+A, C, V or X (the
+boxes' editing). On the page: an F key the browsers leave alone (F2, F4, F8, F9, F13 to F24: not F1, F3, F5, F6, F7,
+F10, F11, F12), Insert or Delete, alone or with Ctrl, Shift or Alt - never Ctrl and Alt together (AltGr types characters
 on many keyboards), nor Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the
 browsers' and the text boxes'). A key the table gives an action is refused for it only while another action of its
 place has it (Undo's and Redo's Ctrl+Z and Ctrl+Y on the page, which the page's rules refuse to any other action,
@@ -51,7 +52,9 @@ person's that took the same combination for itself (a window manager's, say) hav
 taken by the event tap of `capture.macos.keys` while the viewer is in front, as Windows' hot keys are, and named as a
 Mac names them (`key_text`: "⌃⌥⇧Z"; a menu's entry in the words Tk's menus on macOS read, `accelerator`); the window's
 sentences that name a key on the page have a Mac's own (`MAC_KEYBOARD_TEXTS`, `for_keyboard`). The dialogs' keys stay
-as they are (Tk's Control there is the ⌃ key), named with a Mac's symbols."""
+as they are (Tk's Control there is the ⌃ key), named with a Mac's symbols; the keys a dialog's may not be there are
+Tab and macOS's own (`MAC_SYSTEM_KEYS`: Mission Control's, the input sources', the keyboard's focus), not Windows' F10
+and ⌥F4, which are nothing of macOS's (⌘, which would name ⌘Q and ⌘Tab, is no key of TASlation's at all)."""
 
 from __future__ import annotations
 
@@ -64,6 +67,7 @@ from typing import Any, Callable, Iterable, Mapping
 from .. import osys
 from ..atomic import write_atomic
 from ..i18n import _
+from ..systemtexts import for_system
 from .constants import ADD_AREA, KEY_ARROWS
 
 SHORTCUTS_FILE = "shortcuts.json"  # in the state folder
@@ -99,6 +103,14 @@ MAC_KEY_SYMBOLS = {"Return": "↩", "Escape": "⎋", "BackSpace": "⌫", "Delete
 MAC_ACCELERATOR_WORDS = {"Control": "Control", "Alt": "Option", "Shift": "Shift"}
 MAC_OPTION_MASK, MAC_COMMAND_MASK = 0x10, 0x8
 MAC_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyz")  # with ⌃⌥ (and ⇧ or not): the keys on the page on a Mac
+# on a Mac, the keys a dialog's may not be besides Tab (`system_key`): macOS's own keyboard shortcuts as it comes
+# (System Settings > Keyboard > Keyboard Shortcuts) among those a key of TASlation's can be - none has ⌘ -, which
+# macOS takes before any program sees them: ⌃↑ Mission Control, ⌃↓ the application's windows, ⌃← and ⌃→ a Space to
+# the left or right, F11 Show Desktop, ⌃Space and ⌃⌥Space the input sources, ⌃F1 to ⌃F8 the keyboard's focus (full
+# keyboard access, the menu bar, the Dock, the window, its toolbar, a floating window, how Tab moves, the status menus)
+MAC_SYSTEM_KEYS = frozenset({"Control-Up", "Control-Down", "Control-Left", "Control-Right", "F11", "Control-space",
+                             "Control-Alt-space", *(f"Control-F{n}" for n in range(1, 9))})
+TAB_KEYS = frozenset({"Tab", "ISO_Left_Tab"})  # (X11 names Shift+Tab ISO_Left_Tab)
 
 
 def mac_keyboard() -> bool:
@@ -158,7 +170,9 @@ EDITING_ACTIONS = ("page_undo", "page_redo")
 # keys dialog (`problem_text`: {key} the key as the keyboard names it, {action} the action that has it)
 REASONS: dict[str, tuple[str, str]] = {
     "escape": ("Esc closes the dialogs", "Esc is fixed: it closes the dialogs."),
-    "windows": ("a key of Windows", "{key} is a key of Windows."),
+    # (the system's own key, `system_key`: said by system - the desktop's on Linux, `systemtexts.WORDS`; macOS's,
+    # `MAC_KEYBOARD_TEXTS`)
+    "windows": ("the system's own key", "{key} is a key of Windows."),
     "plain": ("a plain key would be taken from a dialog's text boxes",
               "{key} alone would be taken from the boxes you type in: a key in a dialog needs Ctrl or Alt, or is an "
               "F key."),
@@ -224,6 +238,17 @@ MAC_KEYBOARD_TEXTS: dict[str, str] = {
     REASONS["plain"][1]: ("{key} alone would be taken from the boxes you type in: a key in a dialog needs ⌃ or ⌥, or "
                           "is an F key."),
 }
+
+
+def system_key(key: str) -> bool:
+    """Whether *key* (as `normal` writes it) is one the system keeps for itself, which a dialog's key may not be
+    (`REASONS`' "windows"; on the page Alt+F4 alone, the page's own rules refusing the rest): on Windows, and on the
+    X11 desktops, which keep the same ones, Tab (the controls moved between), F10 (the menus) and Alt+F4 (the window
+    closed); on a Mac Tab and macOS's own (`MAC_SYSTEM_KEYS`)."""
+    mods, base = split(normal(key))
+    if mac_keyboard():
+        return base in TAB_KEYS or normal(key) in MAC_SYSTEM_KEYS
+    return base in WINDOWS_KEYS or (base == "F4" and "Alt" in mods)
 
 
 def for_keyboard(key: str) -> str:
@@ -420,7 +445,7 @@ class Keymap:
             if base not in PAGE_KEYS and not (_is_function_key(base) and base not in BROWSER_F_KEYS):
                 return "viewer", None
         elif not own:
-            if base in WINDOWS_KEYS or (base == "F4" and "Alt" in mods):
+            if system_key(key):
                 return "windows", None
             if not ("Control" in mods or "Alt" in mods) and not _is_function_key(base):
                 return "plain", None  # (the dialogs have boxes to type in)
@@ -447,8 +472,9 @@ class Keymap:
         if found is None:
             return None
         reason, other = found
-        return _(for_keyboard(REASONS[reason][1])).format(key=key_text(key),
-                                                          action=_(BY_NAME[other].label) if other else "")
+        # (a Mac's sentence first, `for_keyboard`; then Linux's own for one that names Windows, `for_system`)
+        return _(for_system(for_keyboard(REASONS[reason][1]))).format(
+            key=key_text(key), action=_(BY_NAME[other].label) if other else "")
 
     def with_key(self, name: str, key: str | None) -> "Keymap":
         """This keymap with *key* the one key of the action *name* (None: no key)."""

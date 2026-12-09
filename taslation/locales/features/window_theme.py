@@ -63,4 +63,23 @@ TEXTS: dict[str, dict[str, str]] = {
         'ko': 'Windows의 고대비가 켜져 있습니다. 대화 상자는 Windows의 색을 씁니다.',
         'th': 'เปิดคอนทราสต์สูงของ Windows อยู่: กล่องโต้ตอบใช้สีของ Windows',
     },
+    # (Linux, a desktop that tells programs nothing of its light or dark: `ui.dialogs.settings.THEME_TIP_FIXED`)
+    "The dialogs' colours: light or dark. This desktop does not tell programs whether it is set light or dark, so the dialogs cannot follow it. The side panes take theirs from the ground of the page in the viewer.": {
+        'ja': 'ダイアログの配色です。ライトまたはダーク。このデスクトップはライトかダークかの設定をプログラムに知らせないため、ダイアログはそれに合わせられません。左右のパネルの色は、ビューアのページの地の色に合わせます。',
+        'es': 'Los colores de los diálogos: claros u oscuros. Este escritorio no indica a los programas si está en claro u oscuro, así que los diálogos no pueden seguirlo. Los paneles laterales toman los suyos del fondo de la página en el visor.',
+        'pt': 'As cores das caixas de diálogo: claras ou escuras. Esta área de trabalho não informa aos programas se está em claro ou escuro, então as caixas de diálogo não podem acompanhá-la. Os painéis laterais tomam as suas do fundo da página no visualizador.',
+        'fr': 'Les couleurs des boîtes de dialogue : claires ou sombres. Ce bureau n’indique pas aux programmes s’il est réglé en clair ou en sombre, les boîtes de dialogue ne peuvent donc pas le suivre. Les volets latéraux prennent les leurs du fond de la page dans la visionneuse.',
+        'de': 'Die Farben der Dialoge: hell oder dunkel. Diese Arbeitsumgebung teilt Programmen nicht mit, ob sie hell oder dunkel eingestellt ist, daher können die Dialoge ihr nicht folgen. Die Seitenbereiche nehmen ihre vom Hintergrund der Seite im Viewer.',
+        'it': 'I colori delle finestre di dialogo: chiari o scuri. Questo desktop non dice ai programmi se è impostato chiaro o scuro, quindi le finestre di dialogo non possono seguirlo. I pannelli laterali prendono i loro dallo sfondo della pagina nel visualizzatore.',
+        'nl': "De kleuren van de dialoogvensters: licht of donker. Dit bureaublad laat programma's niet weten of het licht of donker is ingesteld, dus de dialoogvensters kunnen het niet volgen. De zijpanelen nemen de hunne van de achtergrond van de pagina in de viewer.",
+        'pl': 'Kolory okien dialogowych: jasne lub ciemne. Ten pulpit nie informuje programów, czy ustawiono jasny, czy ciemny wygląd, więc okna dialogowe nie mogą za nim podążać. Panele boczne biorą swoje z tła strony w czytniku.',
+        'ru': 'Цвета диалоговых окон: светлые или тёмные. Этот рабочий стол не сообщает программам, выбрано ли светлое или тёмное оформление, поэтому диалоговые окна не могут ему следовать. Боковые панели берут свои от фона страницы в программе просмотра.',
+        'tr': 'İletişim kutularının renkleri: açık ya da koyu. Bu masaüstü programlara açık mı koyu mu ayarlandığını bildirmez, bu yüzden iletişim kutuları onu izleyemez. Yan bölmeler renklerini görüntüleyicideki sayfanın zemininden alır.',
+        'id': 'Warna dialog: terang atau gelap. Desktop ini tidak memberi tahu program apakah diatur terang atau gelap, jadi dialog tidak dapat mengikutinya. Panel samping mengambil warnanya dari latar halaman di penampil.',
+        'vi': 'Màu của các hộp thoại: sáng hoặc tối. Môi trường máy tính này không cho chương trình biết nó đang đặt sáng hay tối, nên các hộp thoại không thể theo nó. Các khung bên lấy màu theo nền của trang trong trình xem.',
+        'zh': '对话框的配色：浅色或深色。此桌面不会告诉程序它设为浅色还是深色，因此对话框无法跟随。两侧窗格的颜色取自查看器中页面的底色。',
+        'zh-tw': '對話方塊的配色：淺色或深色。此桌面不會告訴程式它設為淺色還是深色，因此對話方塊無法跟隨。兩側窗格的顏色取自檢視器中頁面的底色。',
+        'ko': '대화 상자의 색입니다. 밝게 또는 어둡게 표시합니다. 이 데스크톱은 밝게인지 어둡게인지 프로그램에 알려 주지 않으므로 대화 상자가 따라갈 수 없습니다. 양쪽 패널의 색은 뷰어에 있는 페이지의 바탕에서 가져옵니다.',
+        'th': 'สีของกล่องโต้ตอบ: สว่างหรือมืด เดสก์ท็อปนี้ไม่บอกโปรแกรมว่าตั้งเป็นสว่างหรือมืด กล่องโต้ตอบจึงตามไม่ได้ แผงด้านข้างใช้สีตามพื้นของหน้ากระดาษในโปรแกรมอ่าน',
+    },
 }

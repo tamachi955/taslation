@@ -26,6 +26,8 @@ on another system gets that answer); none of them raises for a missing framework
   (`osys.procs`): macOS has no ``/proc``.
 * Whether this process runs in a desktop session of the window server's (CoreGraphics: `aqua_session`), what
   `osys.display_session` calls "aqua".
+* Whether the Mac's appearance is dark (CoreFoundation's preferences: `interface_dark`), which the dialogs' colours
+  follow where they are set to follow the system (`osys.appearance`, `ui.theme`).
 * The computer's memory (``hw.memsize``: `memory_bytes`) and what Metal says of its default GPU (`metal_gpu`: name,
   recommended working set, unified memory), for the one judgement at the start on Apple silicon (`taslation.applegpu`);
   the system's version and build (`system_version`), part of what a check of the page's models on that GPU is
@@ -838,6 +840,42 @@ def aqua_session() -> bool:
     session = lib.CGSessionCopyCurrentDictionary()
     release(session)
     return bool(session)
+
+
+# ------------------------------------------------------------------ the light or dark appearance (CoreFoundation)
+INTERFACE_STYLE = "AppleInterfaceStyle"  # the global preference System Settings > Appearance sets ("Dark", or none)
+
+
+def _declare_preferences(lib: Any) -> None:
+    _sig(lib.CFPreferencesAppSynchronize, ctypes.c_ubyte, _vp)
+    _sig(lib.CFPreferencesCopyAppValue, _vp, _vp, _vp)
+
+
+def interface_dark() -> bool | None:
+    """Whether the Mac's appearance is dark (System Settings > Appearance: Dark, or Auto while it is dark): the global
+    preference ``AppleInterfaceStyle`` is "Dark" then and absent while it is light - read through CoreFoundation's
+    preferences of any application (``CFPreferencesCopyAppValue`` with ``kCFPreferencesAnyApplication``) after they
+    are read again from the system (``CFPreferencesAppSynchronize``: a value this process read before is not kept
+    while the person changes it). Only read, in this process, in well under a millisecond; None off macOS and where
+    CoreFoundation cannot be asked."""
+    cf = _cf()
+    lib = _declare("preferences", f"{FRAMEWORKS}/CoreFoundation.framework/CoreFoundation", _declare_preferences)
+    if cf is None or lib is None:
+        return None
+    try:
+        anyone = constant(cf, "kCFPreferencesAnyApplication")
+    except (ValueError, OSError):
+        return None
+    key = cf_string(INTERFACE_STYLE)
+    try:
+        lib.CFPreferencesAppSynchronize(anyone)
+        value = lib.CFPreferencesCopyAppValue(key, anyone)
+        try:
+            return bool(value) and _is(value, "String") and text_of(value).strip().lower() == "dark"
+        finally:
+            release(value)
+    finally:
+        release(key)
 
 
 # ------------------------------------------------------------------ the computer's memory and its GPU (Metal)

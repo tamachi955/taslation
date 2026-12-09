@@ -1,8 +1,10 @@
 """The strings of a side pane with too little room beside the page: the note the left pane's lack of room brings once
 a session (`ui.seethrough.room_tick`, `room_note`), with Open the menu's key as the reader has it ({key}: "Ctrl+F2"
-at first), or the taskbar button where that action has no key or another program holds it. "The menu" is the one
-that key opens (`locales/features/shortcut_keys.py`, "Open the menu"); the taskbar button is named as the help names
-it (`one_mode.py`).
+at first), or the taskbar button where that action has no key or another program holds it (its Linux and macOS words,
+the desktop's panel and the Dock: `system_words.py`), or - where there is no such way to the menu either (a Linux
+desktop whose window manager keeps no entry of TASlation's, `ui.menu_way`) - how the panes come back. "The menu" is
+the one that key opens (`locales/features/shortcut_keys.py`, "Open the menu"); the taskbar button is named as the
+help names it (`one_mode.py`).
 
 Machine-translated; no native review."""
 
@@ -42,5 +44,23 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "頁面旁邊沒有放置控制項的空間。按一下工作列上 TASlation 的按鈕開啟選單。",
         "ko": "페이지 옆에 조작 패널을 둘 자리가 없습니다. 작업 표시줄의 TASlation 버튼을 클릭하면 메뉴가 열립니다.",
         "th": "ข้างหน้ากระดาษไม่มีที่สำหรับตัวควบคุม คลิกปุ่มของ TASlation บนแถบงานเพื่อเปิดเมนู",
+    },
+    "The controls have no room beside the page. Make the viewer's window wider, or the page smaller, to bring them back.": {
+        "ja": "ページの横に操作のパネルを置く余地がありません。ビューアのウィンドウを広げるか、ページを小さくすると戻ります。",
+        "es": "Los controles no caben junto a la página. Ensancha la ventana del visor, o reduce la página, para que vuelvan.",
+        "pt": "Os controles não cabem ao lado da página. Alargue a janela do visualizador, ou reduza a página, para que voltem.",
+        "fr": "Les commandes n’ont pas la place à côté de la page. Élargissez la fenêtre de la visionneuse, ou réduisez la page, pour les faire revenir.",
+        "de": "Neben der Seite ist kein Platz für die Bedienelemente. Machen Sie das Fenster des Viewers breiter oder die Seite kleiner, damit sie zurückkommen.",
+        "it": "Accanto alla pagina non c’è spazio per i comandi. Allarga la finestra del visualizzatore, o rimpicciolisci la pagina, per farli tornare.",
+        "nl": "Naast de pagina is geen ruimte voor de bediening. Maak het venster van de viewer breder, of de pagina kleiner, om die terug te krijgen.",
+        "pl": "Obok strony nie ma miejsca na elementy sterujące. Poszerz okno czytnika albo zmniejsz stronę, aby wróciły.",
+        "ru": "Рядом со страницей нет места для элементов управления. Сделайте окно программы просмотра шире или страницу меньше, чтобы они вернулись.",
+        "tr": "Sayfanın yanında denetimler için yer yok. Geri gelmeleri için görüntüleyicinin penceresini genişletin ya da sayfayı küçültün.",
+        "id": "Tidak ada ruang untuk kontrol di samping halaman. Lebarkan jendela penampil, atau perkecil halaman, agar kontrol kembali.",
+        "vi": "Không còn chỗ cho các nút điều khiển bên cạnh trang. Hãy mở rộng cửa sổ trình xem, hoặc thu nhỏ trang, để chúng hiện lại.",
+        "zh": "页面旁边没有放置控件的空间。把查看器窗口拉宽或把页面缩小，控件就会回来。",
+        "zh-tw": "頁面旁邊沒有放置控制項的空間。把檢視器視窗拉寬或把頁面縮小，控制項就會回來。",
+        "ko": "페이지 옆에 조작 패널을 둘 자리가 없습니다. 뷰어 창을 넓히거나 페이지를 작게 하면 다시 나타납니다.",
+        "th": "ข้างหน้ากระดาษไม่มีที่สำหรับตัวควบคุม ขยายหน้าต่างโปรแกรมอ่านให้กว้างขึ้น หรือทำให้หน้าเล็กลง เพื่อให้ตัวควบคุมกลับมา",
     },
 }

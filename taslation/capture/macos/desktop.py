@@ -4,9 +4,10 @@ through `quartz` (ctypes on CoreGraphics, the Accessibility API and AppKit's scr
 `PROVIDES`, with the window events (`WindowEvents`, `ForegroundNotes`: `capture.macos.events`, woken by the
 Accessibility API's notes of the programs, polled where they do not come); any other
 name of the service (what is the same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a
-blank frame - and what macOS does not have done by TASlation: the viewer raised, shown again or moved, TASlation's
+blank frame - and what macOS does not have done by TASlation: the viewer raised for a moment or moved, TASlation's
 dialogs kept over it by Windows' own means) is Windows' module's (`__getattr__`), which off Windows does nothing and
-reaches nothing of the screen.
+reaches nothing of the screen. A minimised viewer is shown again (`unminimise_window`: Show viewer, a viewer chosen
+while it is in the Dock) through the Accessibility API, as `give_foreground` gives it the foreground.
 
 What a window is here. A window's number (``hwnd``, as on Windows) is the window server's (a CGWindowID). Tk's ids of
 its own widgets (``winfo_id``) are none of them: a function given one answers as for a window that is gone.
@@ -52,7 +53,8 @@ its own widgets (``winfo_id``) are none of them: a function given one answers as
   opacity is full.
 * The time of the last input (`last_input`): CoreGraphics' seconds since any input of the session.
 
-Nothing here sends a key or a click, moves or raises a window but the viewer's at `give_foreground`, or reads anything
+Nothing here sends a key or a click, shows or raises a window but the viewer's (`give_foreground`,
+`unminimise_window`), moves one, or reads anything
 of a window but its place, its state, its title and - for `capture_window`, the viewer's - its pixels; no permission is
 ever requested (no dialog shown).
 Where the window server cannot be asked (another system, no desktop session) the functions answer as Windows' do off
@@ -86,12 +88,13 @@ PROVIDES = (
     "visible_rect", "client_rect_on_screen", "capture_window", "captured_frame", "frame_image", "fresh_frame",
     "capture_screen_rect", "monitor_rect", "work_area", "screen_dpi", "foreground_window", "window_at_pointer",
     "foreground_owner", "fronted", "windows_over", "behind_others", "fully_covered", "covered_by_opaque", "last_input",
-    "give_foreground", "WindowEvents", "ForegroundNotes",
+    "give_foreground", "unminimise_window", "WindowEvents", "ForegroundNotes",
 )
 # the titles of the see-through layer's windows (`capture.macos.layer`: the lettering's, and the side panes'), which
 # lie over the viewer at a panel's level and count as no window over it (see the module: the order)
 LAYER_TITLES = ("TASlation see-through", "TASlation pane")
 GIVE_WAIT_S = 0.5  # how long `give_foreground` waits, when it is to, for the window to be the one in front
+SHOW_WAIT_S = 1.0  # how long `unminimise_window` waits for the window to be on the screen again (the Dock's animation)
 # NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps (the second ignored since macOS 14)
 ACTIVATE_OPTIONS = (1 << 0) | (1 << 1)
 
@@ -535,6 +538,29 @@ def give_foreground(hwnd: int, wait: bool = True) -> bool:
             return True
         time.sleep(0.02)
     return foreground_window() == w.number
+
+
+def unminimise_window(hwnd: int, below: int | None = None) -> bool:
+    """Windows' `unminimise_window` on macOS: the window *hwnd* that is not on the screen - minimised into the Dock,
+    or its application hidden - shown again as it was (`quartz.show_again`, the Accessibility API: unhidden, taken out
+    of the Dock, raised over the other windows without the keys - the application is not made the one in front, so
+    the keys stay where they were). *below* (TASlation's window, which Windows puts it directly under) is not asked
+    for: macOS has no request that puts one program's window under another's, and TASlation's see-through layer lies
+    at a panel's level, over any ordinary window. Whether it is on the screen again within SHOW_WAIT_S (the Dock's
+    animation); False without the Accessibility permission, for a window that is gone or on the screen already, and
+    for one on another Space of the desktop (left there)."""
+    del below
+    w = _window(hwnd)
+    if w is None or w.onscreen:
+        return False
+    if not quartz.show_again(w.pid, w.bounds, w.name or ""):
+        return False
+    end = time.monotonic() + SHOW_WAIT_S
+    while time.monotonic() < end:
+        if window_shown(w.number):
+            return True
+        time.sleep(0.02)
+    return window_shown(w.number)
 
 
 def fronted(hwnd: int, own_pid: int | None = None) -> Fronted:

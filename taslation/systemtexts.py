@@ -119,18 +119,20 @@ WORDS: dict[str, str] = {
         "Not installed on this computer, so the automatic font is used instead.",
     "The font \"{font}\" is not installed on this computer: the automatic font is used instead.":
         "The font \"{font}\" is not installed on this computer, so the automatic font is used instead.",
-    # the left pane with no room (ui/seethrough.py `room_note`): off Windows no taskbar button of TASlation's opens
-    # the menu
+    # the left pane with no room (ui/seethrough.py `room_note`): TASlation's own window has no taskbar button off
+    # Windows; on X11 a window of its own stands for it in the desktop's panel or window list (`ui.menu_way`: said only
+    # while the window manager keeps it there, else `seethrough.NO_ROOM_WIDER`), on macOS TASlation's icon in the Dock
     "The controls have no room beside the page. Click TASlation's button on the taskbar for the menu.":
-        "The controls have no room beside the page. Make the viewer's window wider, or the page smaller, to bring "
-        "them back.",
+        "The controls have no room beside the page. Click TASlation in the desktop's panel or window list for the "
+        "menu.",
     # Help > One mode: the same, and the key that opens the menu (no key named: its key is the person's)
     "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. "
     "TASlation's taskbar button then opens a menu with the left pane's controls and the seven menus from File to "
     "Help.":
         "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. "
-        "The key that opens the menu then shows the left pane's controls and the seven menus from File to Help; a "
-        "wider viewer window brings the panes back.",
+        "TASlation in the desktop's panel or window list (where the desktop shows one), or the key that opens the "
+        "menu, then opens a menu with the left pane's controls and the seven menus from File to Help; a wider viewer "
+        "window brings the panes back.",
     # a minimised browser (ui/live.py): the desktop's panel or window list (Linux), the Dock (macOS)
     "Waiting: the browser window with the book is minimised. Click it on the taskbar to bring it back.":
         "Waiting: the browser window with the book is minimised. Bring it back from your desktop's panel or window "
@@ -141,12 +143,20 @@ WORDS: dict[str, str] = {
     # Settings > Window: the text size (ui/dialogs/settings.py)
     "The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it).":
         "The size of the dialogs' text, times what the desktop sets for the screen (100 %: as the desktop has it).",
-    # Settings > Window: the colours - off Windows the system's light or dark is not read, so the choices are Light
-    # and Dark (`ui.dialogs.settings.theme_choices`)
+    # Settings > Window: the colours - off Windows the system's light or dark as `osys.appearance` reads it (macOS's
+    # appearance, the desktop's colour scheme): its first choice and its tip, where it can be read
+    # (`ui.dialogs.settings.theme_choices`, `theme_tip`; else Light and Dark alone, `THEME_TIP_FIXED`)
+    "As Windows is set":
+        "As the system is set",
     "The dialogs' colours: light, dark, or as Windows has them for apps (the app mode in Windows' colour settings). "
     "The side panes take theirs from the ground of the page in the viewer. While Windows' high contrast is on, the "
     "dialogs take Windows' colours.":
-        "The dialogs' colours: light or dark. The side panes take theirs from the ground of the page in the viewer.",
+        "The dialogs' colours: light, dark, or as the system is set (light or dark, followed as it changes). The side "
+        "panes take theirs from the ground of the page in the viewer.",
+    # the Shortcut keys dialog: a key the system keeps for itself (`ui.shortcuts.system_key`: Tab, F10 and Alt+F4 on
+    # the X11 desktops as on Windows; a Mac's are said in its own words first, `ui.shortcuts.MAC_KEYBOARD_TEXTS`)
+    "{key} is a key of Windows.":
+        "{key} is a key of the desktop: it moves between the controls, opens the menus or closes the window.",
 }
 
 # Windows' key -> macOS's own key, where the Mac has its own word: the Trash, the Dock, "your Mac", the login keychain
@@ -195,6 +205,16 @@ MAC_WORDS: dict[str, str] = {
         "Waiting: the browser window with the book is minimised. Click it in the Dock to bring it back.",
     "The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it).":
         "The size of the dialogs' text, times its usual size on this Mac (100 %: as macOS has it).",
+    # the left pane with no room, and Help > One mode: TASlation's icon in the Dock (a click on it comes to Tk as the
+    # application's reopening, `ui.menu_way`)
+    "The controls have no room beside the page. Click TASlation's button on the taskbar for the menu.":
+        "The controls have no room beside the page. Click TASlation's icon in the Dock for the menu.",
+    "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. "
+    "TASlation's taskbar button then opens a menu with the left pane's controls and the seven menus from File to "
+    "Help.":
+        "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. "
+        "TASlation's icon in the Dock, or the key that opens the menu, then opens a menu with the left pane's "
+        "controls and the seven menus from File to Help; a wider viewer window brings the panes back.",
 }
 
 # keys that name a file of Windows' and are said on Windows alone -> why no other system meets them

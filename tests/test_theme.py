@@ -91,9 +91,28 @@ def test_system_follows_windows_app_mode_both_ways_and_is_light_where_it_cannot_
     assert theme.system_dark() is True
     monkeypatch.setattr(theme, "_read_apps_light", unreadable)
     assert theme.system_dark() is False
-    monkeypatch.setattr(theme, "IS_WINDOWS", False)  # outside Windows: light, nothing read
+    assert theme.follows_system()
+    # outside Windows: what the system says (`osys.appearance`: macOS's appearance, the desktop's colour scheme), light
+    # where it says nothing; Windows' registry never read, nor its high contrast
+    from taslation.osys import appearance
+
+    monkeypatch.setattr(theme, "IS_WINDOWS", False)
     monkeypatch.setattr(theme, "_read_apps_light", lambda: pytest.fail("read outside Windows"))
-    assert theme.system_dark() is False and theme.high_contrast() is False
+    said = {"dark": True}
+
+    def dark():
+        if isinstance(said["dark"], Exception):
+            raise said["dark"]
+        return said["dark"]
+
+    monkeypatch.setattr(appearance, "dark", dark)
+    assert theme.system_dark() is True and theme.follows_system() and theme.high_contrast() is False
+    said["dark"] = False
+    assert theme.system_dark() is False and theme.follows_system()
+    said["dark"] = None  # (nothing told here: light, and the dialogs offer Light and Dark alone)
+    assert theme.system_dark() is False and not theme.follows_system()
+    said["dark"] = OSError("broken")
+    assert theme.system_dark() is False and not theme.follows_system()
     # what the window shows for each setting
     assert theme.effective("system", contrast=False, dark_system=True) == theme.DARK_MODE
     assert theme.effective("system", contrast=False, dark_system=False) == theme.LIGHT_MODE
@@ -556,10 +575,12 @@ def test_the_settings_dialog_offers_the_three_and_saves_the_choice(hidden_root, 
 
 
 def test_off_windows_the_colours_are_light_and_dark_and_system_stays(hidden_root, in_force, titles, monkeypatch):
-    """Linux and macOS (the system stood in for): no choice and no tip names Windows."""
+    """Linux (the system stood in for) where the desktop tells nothing of its light or dark: no choice and no tip
+    names Windows, the choices are Light and Dark, and the tip says why."""
     from taslation import osys
 
     monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
+    monkeypatch.setattr(theme, "follows_system", lambda: False)
     got = []
     d = dlg.SettingsDialog(hidden_root, in_force, on_saved=got.append)
     assert list(_colours_box(d).cget("values")) == ["Light", "Dark"]
@@ -571,6 +592,24 @@ def test_off_windows_the_colours_are_light_and_dark_and_system_stays(hidden_root
     d.destroy()
 
 
+def test_off_windows_the_colours_follow_the_system_where_it_is_read(hidden_root, in_force, titles, monkeypatch):
+    """Linux and macOS where the system's light or dark is read (`osys.appearance`): the first choice is to follow
+    it, in words that name no Windows ("As the system is set"), and it is kept as "system"."""
+    from taslation import osys
+
+    monkeypatch.setattr(theme, "follows_system", lambda: True)
+    for system in (osys.LINUX, osys.MACOS):
+        monkeypatch.setattr(osys, "family", lambda platform=None, system=system: system)
+        d = dlg.SettingsDialog(hidden_root, in_force)
+        assert list(_colours_box(d).cget("values")) == ["As the system is set", "Light", "Dark"]
+        assert d.colours_var.get() == "As the system is set" and d.values()["theme"] == "system"
+        d.colours_var.set("Dark")
+        assert d.values()["theme"] == "dark"
+        d.colours_var.set("As the system is set")
+        assert d.values()["theme"] == "system"
+        d.destroy()
+
+
 def test_the_settings_dialog_says_while_high_contrast_is_on(hidden_root, in_force, titles, monkeypatch):
     monkeypatch.setattr(theme, "high_contrast", lambda query=None: True)
     d = dlg.SettingsDialog(hidden_root, in_force)
@@ -578,8 +617,22 @@ def test_the_settings_dialog_says_while_high_contrast_is_on(hidden_root, in_forc
     d.destroy()
 
 
+def test_off_windows_the_system_s_light_or_dark_is_looked_at_again_while_it_is_followed():
+    """(macOS, Linux) TASlation's own window never comes to the front there, so `App._colours_again` runs every
+    SYSTEM_LOOK_MS while the colours follow the system, and not while they are set light or dark."""
+    looks, later = [], []
+    fake = SimpleNamespace(settings=SimpleNamespace(theme="system"), _colours_again=lambda: looks.append("look"),
+                           after=lambda ms, fn: later.append(ms), _system_colours_tick=None)
+    app_mod.App._system_colours_tick(fake)
+    assert looks == ["look"] and later == [theme.SYSTEM_LOOK_MS] and theme.SYSTEM_LOOK_MS <= 2000
+    fake.settings.theme = "dark"
+    app_mod.App._system_colours_tick(fake)
+    assert looks == ["look"] and later == [theme.SYSTEM_LOOK_MS] * 2  # (looked at again once it follows again)
+
+
 def test_the_strings_are_in_every_language():
-    for english in (*(label for _value, label in dlg.THEME_CHOICES), "Colours:", dlg.THEME_TIP, dlg.CONTRAST_TEXT):
+    for english in (*(label for _value, label in dlg.THEME_CHOICES), "Colours:", dlg.THEME_TIP, dlg.CONTRAST_TEXT,
+                    dlg.THEME_TIP_FIXED):
         assert english in window_theme.TEXTS
         assert all(english in CATALOGS[code] for code in CATALOGS if code != "en"), english
 

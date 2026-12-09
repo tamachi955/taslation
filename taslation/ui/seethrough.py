@@ -84,8 +84,10 @@ where no window lies over it - and the viewer the keys alone.
   (the button's menu, its thumbnail's X, Alt+F4) quits as the left pane's Quit does (``WM_DELETE_WINDOW``,
   `App._on_close`). On X11 it is an override-redirect window instead (`_unmanaged`, `capture.x11.layer.
   UNMANAGED_ROOT`: a window manager keeps its own windows partly on a monitor): off every monitor as it is put, at
-  alpha 0, never activated, with no frame and no taskbar button - the left pane and the key of Open the menu are the
-  way to the program there -, its dialogs handled by the window manager as ever; the desktop service names Tk's
+  alpha 0, never activated, with no frame and no taskbar button - the left pane, the key of Open the menu and a
+  minimised window of its own in the desktop's panel (`menu_way.PanelEntry`; on macOS TASlation's icon in the Dock:
+  `menu_way`, `way_clicked`) are the way to the program there -, its dialogs handled by the window manager as ever;
+  the desktop service names Tk's
   windows by their program's window there, not the frame around it (`top_handle`). Never minimised, maximised or full
   screen. Its first showing is a quiet one (`quiet_start`'s decoy)
   and takes no foreground. `keep_hidden` puts each of those back should anything have changed it (counted; a
@@ -240,7 +242,8 @@ def _unmanaged(app: Any) -> None:
     them its frame and the keys; one it does not handle goes where it is put, off every monitor (`root_geometry`), and
     is never activated, so it takes no foreground at its start and needs no decoy -, at alpha 0 (`App._apply_alpha`:
     a compositing manager's opacity), titled BUTTON_TITLE. Its dialogs stay Tk transients of it, which the window
-    manager handles as ever. It has no taskbar button: the left pane, and the key of Open the menu, are the way to the
+    manager handles as ever. It has no taskbar button: the left pane, the key of Open the menu, and a window of its
+    own kept minimised in the desktop's panel (`menu_way`: on macOS TASlation's icon in the Dock) are the way to the
     program. Where Tk refuses, the window is left as Tk has it, on the screen (a window manager's window at alpha 0
     off its monitors could not be had)."""
     try:
@@ -430,8 +433,8 @@ def _closed(app: Any, event: Any) -> None:
     """(a top-level of the window's unmapped or destroyed) When, for `front_tick`: Windows then activates its owner,
     the hidden window, which is no click of the reader's. Tips and popups without a frame are not counted."""
     widget = getattr(event, "widget", None)
-    if not isinstance(widget, tk.Toplevel):
-        return
+    if not isinstance(widget, tk.Toplevel) or getattr(widget, "_see_entry", False):
+        return  # (X11's panel entry minimised again is no dialog going: `menu_way`)
     try:
         if widget.wm_overrideredirect():
             return
@@ -476,7 +479,8 @@ def own_dialogs(app: Any) -> list[Any]:
         except (KeyError, tk.TclError):
             continue
         try:
-            if widget is app or widget in decoy or not isinstance(widget, tk.Toplevel) or widget.wm_overrideredirect():
+            if (widget is app or widget in decoy or not isinstance(widget, tk.Toplevel) or widget.wm_overrideredirect()
+                    or getattr(widget, "_see_entry", False)):  # (X11's panel entry shown a moment: `menu_way`)
                 continue
         except tk.TclError:
             continue
@@ -553,6 +557,57 @@ def front_tick(app: Any, clicked: bool = False) -> str:
     return "viewer" if hand_back(app) else ""
 
 
+def way_clicked(app: Any, origin: str) -> str:
+    """A click on the way to the menu where TASlation's own window has no taskbar button (`menu_way`: *origin*
+    "dock", TASlation's icon in the Dock on macOS; "panel", its entry in the desktop's panel or window list on X11):
+    what `front_tick` does after a click on Windows' button - a dialog of the window's on show comes to the front
+    ("dialog"); else the viewer chooser while no viewer is chosen or it is gone ("chooser"); the button's menu at the
+    pointer while the left pane has no room beside the page ("menu": `see_menu.build_button`, at the pointer in Tk's
+    units, as the key's menu); else the keys back to the viewer ("viewer": the click made TASlation the program in
+    front). Not while a menu of TASlation's is up. "" when nothing was done. No handle of the hidden window is needed
+    (Windows gives it the foreground for its menu; here the menu takes the pointer and the keys itself)."""
+    if not hidden(app) or menu_up(app):
+        return ""
+    did(app, f"a click on the way to the menu ({origin})")
+    from ..capture import give_foreground, window_exists
+
+    dialogs = _shown_dialogs(app)
+    if dialogs:
+        try:
+            dialogs[-1].lift()
+            dialogs[-1].focus_force()
+        except tk.TclError:
+            return ""
+        _count(app, "dialog")
+        return "dialog"
+    from . import see_menu
+
+    win = getattr(app, "selected", None)
+    try:
+        gone = win is None or not window_exists(win.hwnd)
+    except (OSError, RuntimeError):
+        gone = True
+    try:
+        if gone:
+            asked(app)
+            see_menu.open_viewer(app)
+            _count(app, "chooser")
+            return "chooser"
+        if not left_room(app):
+            try:
+                x, y = app.winfo_pointerxy()
+            except (tk.TclError, AttributeError):
+                return ""
+            _count(app, "menu")
+            see_menu.popup(app, x, y, "button")
+            return "menu"
+        give_foreground(win.hwnd)  # (as `front_tick` gives it: the seam's call, the same on every system)
+    except (OSError, RuntimeError):
+        return ""
+    _count(app, "viewer")
+    return "viewer"
+
+
 def _count(app: Any, what: str) -> None:
     """What `front_tick` did, counted for the tools (``_see_front``)."""
     counts = app.__dict__.setdefault("_see_front", {})
@@ -622,8 +677,8 @@ def _mapped(app: Any, event: Any) -> None:
     """(a top-level of the window's is shown) One the reader asked for (`asked`) is lifted and given the keys: it is
     what they wait for. The others are left as their own code has them; tips (no frame) and the start's decoy too."""
     widget = getattr(event, "widget", None)
-    if not hidden(app) or not isinstance(widget, tk.Toplevel):
-        return
+    if not hidden(app) or not isinstance(widget, tk.Toplevel) or getattr(widget, "_see_entry", False):
+        return  # (X11's panel entry shown at a click there is the click's: `menu_way`)
     _remember_kind(app, widget)
     did(app, f"{_name_of(widget)} shown{' quietly' if getattr(widget, '_see_quiet', False) else ''}")
     if not _recently_asked(app, ASKED_S) or getattr(widget, "_see_quiet", False):
@@ -1072,6 +1127,9 @@ def start(app: Any) -> bool:
 
         see_menu.init(app)
         start_foreground_log(app)
+        from . import menu_way
+
+        menu_way.start(app)  # (macOS: the Dock's click; X11: an entry in the desktop's panel - no taskbar button there)
         try:
             app.bind_class("Toplevel", "<Map>", lambda e: _mapped(app, e), add="+")
             for sequence in ("<Unmap>", "<Destroy>"):
@@ -1719,6 +1777,9 @@ NO_ROOM_S = 5.0  # a pane hidden for lack of room beside the page so long (`room
 # one's setup lines in their dialog - not for a moment's lack (a window being sized, a wide page shown a moment)
 NO_ROOM = "The controls have no room beside the page. Press {key} for the menu."
 NO_ROOM_BUTTON = "The controls have no room beside the page. Click TASlation's button on the taskbar for the menu."
+# (no key and no way to the menu: a Linux desktop whose window manager keeps no entry of TASlation's, `menu_way.way`)
+NO_ROOM_WIDER = ("The controls have no room beside the page. Make the viewer's window wider, or the page smaller, to "
+                 "bring them back.")
 
 
 def room_tick(app: Any, whys: tuple[str, str], on_show: bool) -> None:
@@ -1803,8 +1864,10 @@ def right_says(app: Any) -> bool:
 def room_note(app: Any) -> str:
     """The note of the left pane with no room (`room_tick`): Open the menu's key as the reader has it
     (`shortcuts.current`, its first key named as the keyboard names it); the taskbar button instead where the action
-    has no key, or another program holds it (`SeeThrough.key_state`: "refused")."""
-    from . import shortcuts
+    has no key, or another program holds it (`SeeThrough.key_state`: "refused") - off Windows its own way to the menu
+    in its words (`menu_way.way`: TASlation's icon in the Dock, its entry in the desktop's panel), and where there is
+    none either, how the panes come back (`NO_ROOM_WIDER`)."""
+    from . import menu_way, shortcuts
 
     keys = shortcuts.current().of("open_menu")
     state_of = getattr(getattr(app, "_see_through", None), "key_state", None)
@@ -1813,7 +1876,7 @@ def room_note(app: Any) -> str:
     except Exception:  # noqa: BLE001 - (not known: the key as it is)
         state = ""
     if not keys or state == "refused":
-        return _(for_system(NO_ROOM_BUTTON))
+        return _(for_system(NO_ROOM_BUTTON)) if menu_way.way(app) else _(NO_ROOM_WIDER)
     return _(NO_ROOM).format(key=shortcuts.key_text(keys[0]))
 
 

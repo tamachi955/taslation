@@ -642,13 +642,51 @@ def _pick_window(query: str):
 
 # --- commands ------------------------------------------------------------------
 
-def cmd_windows(_args: argparse.Namespace, _settings: Settings) -> int:
-    from .capture import IS_WINDOWS, list_windows
+def windows_list_missing() -> list[str]:
+    """What keeps `taslation windows` from listing the windows here, as the lines that say so (none: it lists them):
+    the window's part's own preflights (`_no_window_part`'s rule), but for what a list does not need. Linux and the
+    BSDs outside an X11 session: `WINDOW_PART_NEEDS_X11`. macOS: the desktop of a person logged in at the Mac
+    (`WINDOW_PART_NEEDS_AQUA`) and the Screen Recording permission (`WINDOW_PART_NEEDS_SCREEN_RECORDING`: without it
+    the window server gives no other program's window a title, and the list would hold nothing but this process's
+    windows, which it has none of) - the Accessibility permission is the turn keys' and the foreground's, which a list
+    does not ask. Any other system: `WINDOW_PART_ELSEWHERE`. Windows: none. Only looked at, as the preflights are:
+    nothing of the window's part is imported before the session is known, no dialog of the system's comes up."""
+    from . import osys
 
-    if not IS_WINDOWS:
-        print("window capture is only available on Windows; use `taslation translate IMAGE` here")
+    if osys.is_windows():
+        return []
+    x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform  # (`capture.x11.ON_X11`'s systems)
+    if x11_system:
+        return [] if osys.display_session() == osys.X11 else [WINDOW_PART_NEEDS_X11]
+    if osys.family() != osys.MACOS:
+        return [WINDOW_PART_ELSEWHERE]
+    if osys.display_session() != osys.AQUA:
+        return [WINDOW_PART_NEEDS_AQUA]
+    from . import capture
+
+    return [WINDOW_PART_NEEDS_SCREEN_RECORDING] if capture.SCREEN_RECORDING in capture.permissions_missing() else []
+
+
+def cmd_windows(_args: argparse.Namespace, settings: Settings) -> int:
+    """The windows TASlation can read here, each with its number and its label (`capture.list_windows`, through the
+    seam: Windows', X11's or macOS's own - the windows the viewer chooser offers). Where the list cannot be had
+    (`windows_list_missing`), the lines that say why, in the window's language, and exit code 1; an error of the
+    system's in one line, and exit code 1 too."""
+    missing = windows_list_missing()
+    if missing:
+        from .i18n import set_language, tr
+
+        set_language(_ui_language(settings))
+        _complain(" ".join(tr(line) for line in missing))
         return 1
-    for w in list_windows():
+    from .capture import CaptureError, list_windows
+
+    try:
+        found = list_windows()
+    except (CaptureError, OSError) as e:  # (an X server that does not answer, a window server that cannot be asked)
+        _complain(f"error: the windows could not be listed: {e}")
+        return 1
+    for w in found:
         print(f"{w.hwnd:>10d}  {w.label()}")
     return 0
 

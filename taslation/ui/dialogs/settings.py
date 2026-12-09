@@ -257,24 +257,48 @@ THEME_TIP = ("The dialogs' colours: light, dark, or as Windows has them for apps
              "settings). The side panes take theirs from the ground of the page in the viewer. While Windows' high "
              "contrast is on, the dialogs take Windows' colours.")
 CONTRAST_TEXT = "Windows' high contrast is on: the dialogs take Windows' colours."
+# (Linux) the tip where the desktop tells programs nothing of its light or dark: the choices are Light and Dark alone
+THEME_TIP_FIXED = ("The dialogs' colours: light or dark. This desktop does not tell programs whether it is set light "
+                   "or dark, so the dialogs cannot follow it. The side panes take theirs from the ground of the page "
+                   "in the viewer.")
 
 
-def theme_choices(system: str | None = None) -> tuple[tuple[str, str], ...]:
+def theme_choices(system: str | None = None, follows: bool | None = None) -> tuple[tuple[str, str], ...]:
     """The colours offered on *system* (`osys.family`'s name; the one that runs when None): `THEME_CHOICES` on
-    Windows; Light and Dark elsewhere, where the system's light or dark is not read (`theme.system_dark`: light),
-    so that no choice names Windows. A setting of "system" shows as Light there and stays as it is until another
-    choice is made (`SettingsDialog.values`)."""
-    return THEME_CHOICES if on_windows(system) else THEME_CHOICES[1:]
+    Windows; on Linux and macOS the same with the first choice in words of their own ("As the system is set":
+    `systemtexts.WORDS`, so that no choice names Windows) where the system's light or dark can be read (*follows*;
+    None: `theme.follows_system`), else Light and Dark alone - a setting of "system" shows as Light there and stays
+    as it is until another choice is made (`SettingsDialog.values`)."""
+    if on_windows(system):
+        return THEME_CHOICES
+    if follows is None:
+        follows = theme.follows_system()
+    if not follows:
+        return THEME_CHOICES[1:]
+    value, label = THEME_CHOICES[0]
+    return ((value, for_system(label, windows=False)), *THEME_CHOICES[1:])
 
 
-def theme_setting(shown: str, at_open: tuple[str, str], system: str | None = None) -> str:
+def theme_tip(system: str | None = None, follows: bool | None = None) -> str:
+    """The colours row's tip (a key of the window's) on *system*: Windows' own (`THEME_TIP`); elsewhere its words of
+    Linux and macOS where the choices follow the system (`theme_choices`), else that the desktop tells nothing of its
+    light or dark (`THEME_TIP_FIXED`)."""
+    if on_windows(system):
+        return THEME_TIP
+    if follows is None:
+        follows = theme.follows_system()
+    return for_system(THEME_TIP, windows=False) if follows else THEME_TIP_FIXED
+
+
+def theme_setting(shown: str, at_open: tuple[str, str], system: str | None = None,
+                  follows: bool | None = None) -> str:
     """The colours setting the box's label *shown* stands for: while it shows what it showed when the dialog opened,
     the setting it had then (*at_open*: that label and the setting, "" for a setting the choices do not know); else the
     choice of `theme_choices` it names (the first for none)."""
     label_then, setting = at_open
     if setting and shown == label_then:
         return setting
-    choices = theme_choices(system)
+    choices = theme_choices(system, follows)
     return next((value for value, label in choices if _(label) == shown), choices[0][0])
 
 
@@ -554,7 +578,9 @@ class SettingsDialog(tk.Toplevel):
         tip(_(for_system("The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it).")), name, box)
         name = ttk.Label(window, text=_("Colours:"))
         name.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        choices, setting = theme_choices(), getattr(self.settings, "theme", "system")
+        self._colours_follow = theme.follows_system()  # (off Windows: whether the system's light or dark is read)
+        choices = theme_choices(follows=self._colours_follow)
+        setting = getattr(self.settings, "theme", "system")
         self.colours_var = tk.StringVar(self, value=self._shown(choices, setting))
         # (kept as it is while the box shows what it showed: off Windows "system" shows as Light: `theme_setting`)
         self._colours_at_open = (self.colours_var.get(), setting if setting in dict(THEME_CHOICES) else "")
@@ -562,7 +588,7 @@ class SettingsDialog(tk.Toplevel):
         box = ttk.Combobox(window, textvariable=self.colours_var, values=shown, state="readonly",
                            width=box_chars(shown))
         box.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
-        tip(_(for_system(THEME_TIP)), name, box)
+        tip(_(theme_tip(follows=self._colours_follow)), name, box)
         if theme.high_contrast():  # the choice waits while Windows' high contrast is on (`theme.effective`)
             ttk.Label(window, text=in_lines(_(CONTRAST_TEXT), self.text_width), justify="left").grid(
                 row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
@@ -733,7 +759,8 @@ class SettingsDialog(tk.Toplevel):
             out["fit_tries"] = self.fit_tries()
         if PART_APPEARANCE in self.shows:
             out["ui_scale"] = scale_of(self.scale.get())
-            out["theme"] = theme_setting(self.colours_var.get(), getattr(self, "_colours_at_open", ("", "")))
+            out["theme"] = theme_setting(self.colours_var.get(), getattr(self, "_colours_at_open", ("", "")),
+                                         follows=getattr(self, "_colours_follow", None))
         for spec in SHOWN_ROWS:  # (a row of a part held but not shown: as it is in force)
             if SECTION_PART[spec.section] not in self.shows:
                 continue

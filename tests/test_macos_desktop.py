@@ -410,6 +410,136 @@ def test_the_viewer_given_the_foreground_by_the_accessibility_api_else_appkit_s_
     assert asked == []  # (minimised, gone, none: left so)
 
 
+def test_a_minimised_viewer_shown_again_through_the_accessibility_api(server, monkeypatch):
+    """`unminimise_window` (Show viewer; a viewer chosen while it is in the Dock): the window server's minimised window
+    asked of its application through the Accessibility API by its process, place and title (`quartz.show_again`),
+    then waited for on the screen; nothing for a window on the screen, gone or none, and False where nothing could be
+    asked (no permission) or it did not come back within SHOW_WAIT_S (another Space). TASlation's window (*below*) is
+    not asked for: macOS puts no program's window under another's."""
+    asked: list = []
+    answer = {"asked": True, "comes": True}
+
+    def show_again(pid, bounds, title=""):
+        asked.append((pid, bounds, title))
+        if answer["comes"]:
+            server.away[0] = _window(18, (200, 200, 400, 300), pid=507, owner="Books", name="Minimised")
+        return answer["asked"]
+
+    monkeypatch.setattr(quartz, "show_again", show_again)
+    monkeypatch.setattr(desktop, "SHOW_WAIT_S", 0.05)
+    assert desktop.unminimise_window(18, below=13)
+    assert asked == [(507, (200.0, 200.0, 400.0, 300.0), "Minimised")] and desktop.window_shown(18)
+    asked.clear()
+    assert not desktop.unminimise_window(18) and asked == []  # (on the screen now: nothing asked)
+    assert not desktop.unminimise_window(11) and not desktop.unminimise_window(99) and not desktop.unminimise_window(0)
+    assert asked == []
+    server.away[0] = _window(18, (200, 200, 400, 300), pid=507, owner="Books", name=None, onscreen=False)
+    answer["comes"] = False  # (asked, but it stays off the screen: on another Space)
+    assert not desktop.unminimise_window(18) and asked == [(507, (200.0, 200.0, 400.0, 300.0), "")]
+    answer["asked"] = False  # (nothing could be asked: no Accessibility permission)
+    assert not desktop.unminimise_window(18) and len(asked) == 2
+    from taslation import capture
+
+    if quartz.osys.family() == quartz.osys.MACOS:  # (the seam gives it on macOS, Windows' own elsewhere)
+        assert capture.unminimise_window is desktop.unminimise_window
+
+
+def test_which_of_an_application_s_windows_is_the_minimised_one():
+    """`quartz.minimised_one`: of the minimised ones, the one at the window server's place of the window; else the
+    one alone of its title; else the one alone minimised; never a guess between several."""
+    at = (200.0, 200.0, 400.0, 300.0)
+    shown = quartz.AxWindow(False, at, "Reader")  # (on the screen at that very place: not the one)
+    other = quartz.AxWindow(True, (0.0, 0.0, 300.0, 200.0), "Downloads")
+    placed = quartz.AxWindow(True, (201.0, 199.0, 400.0, 301.0), "Reader")  # (within AX_SLACK_PT)
+    assert quartz.minimised_one([shown, other, placed], at, "Reader") == 2
+    unplaced = quartz.AxWindow(True, None, "Reader")
+    assert quartz.minimised_one([shown, other, unplaced], at, "Reader") == 2  # (by its title)
+    assert quartz.minimised_one([shown, other, unplaced], at, "") is None  # (two minimised, nothing to tell them)
+    assert quartz.minimised_one([shown, other, unplaced, unplaced], at, "Reader") is None
+    assert quartz.minimised_one([shown, unplaced], None, "") == 1  # (the one alone minimised)
+    assert quartz.minimised_one([shown], at, "Reader") is None and quartz.minimised_one([], at, "Reader") is None
+
+
+def test_showing_again_asks_the_application_through_the_accessibility_api(monkeypatch):
+    """`quartz.show_again` on the Accessibility API stood in: a hidden application unhidden, the minimised window of
+    its place taken out of the Dock and raised - nothing set true, the application never made the one in front
+    (``AXFrontmost`` untouched) -, every value it copied released; nothing without the permission."""
+    elements = {"app": {"AXHidden": 1, "AXWindows": ["w1", "w2"]},
+                "w1": {"AXMinimized": 0, "AXPosition": (0.0, 0.0), "AXSize": (300.0, 200.0), "AXTitle": "Other"},
+                "w2": {"AXMinimized": 1, "AXPosition": (200.0, 200.0), "AXSize": (400.0, 300.0), "AXTitle": "Reader"}}
+    handles: dict[int, object] = {}
+    copied: list[int] = []
+    released: list[int] = []
+    done: list[tuple] = []
+    trusted = [True]
+
+    def handle(value) -> int:
+        handles[len(handles) + 1000] = value
+        return len(handles) + 999
+
+    class Ax:
+        def AXIsProcessTrusted(self):
+            return trusted[0]
+
+        def AXUIElementSetMessagingTimeout(self, element, seconds):
+            done.append(("timeout", handles[element], seconds))
+
+        def AXUIElementCopyAttributeValue(self, element, key, out):
+            value = elements.get(handles[element], {}).get(handles[key])
+            if value is None:
+                return -25212  # kAXErrorNoValue
+            out._obj.value = handle(("value", handles[key], value))
+            copied.append(out._obj.value)
+            return 0
+
+    class Front:
+        def AXUIElementCreateApplication(self, pid):
+            done.append(("application", pid))
+            return handle("app")
+
+        def AXUIElementSetAttributeValue(self, element, key, value):
+            done.append(("set", handles[element], handles[key], value))
+            return 0
+
+        def AXUIElementPerformAction(self, element, action):
+            done.append(("action", handles[element], handles[action]))
+            return 0
+
+        def AXValueGetValue(self, value, kind, out):
+            point = handles[value][2]
+            target = out._obj
+            if kind == quartz.AX_POINT:
+                target.x, target.y = point
+            else:
+                target.width, target.height = point
+            return True
+
+    monkeypatch.setattr(quartz, "_ax", lambda: Ax())
+    monkeypatch.setattr(quartz, "_ax_front", lambda: Front())
+    monkeypatch.setattr(mac, "cf", lambda: object())
+    monkeypatch.setattr(mac, "constant", lambda lib, name: {"kCFBooleanFalse": "false"}[name])
+    monkeypatch.setattr(mac, "cf_string", handle)
+    monkeypatch.setattr(mac, "release", lambda ref: released.append(ref) if ref else None)
+    monkeypatch.setattr(mac, "number_of", lambda ref: handles[ref][2] if ref else None)
+    monkeypatch.setattr(mac, "kind_is", lambda ref, kind: kind == "String" and isinstance(handles[ref][2], str))
+    monkeypatch.setattr(mac, "text_of", lambda ref: handles[ref][2])
+    monkeypatch.setattr(mac, "items_of", lambda ref: [handle(name) for name in handles[ref][2]])
+    assert quartz.show_again(507, (200.0, 200.0, 400.0, 300.0), "Reader")
+    sets = [d for d in done if d[0] in ("set", "action")]
+    assert sets == [("set", "app", "AXHidden", "false"), ("set", "w2", "AXMinimized", "false"),
+                    ("action", "w2", "AXRaise")]
+    assert ("application", 507) in done and all(d[2] != "AXFrontmost" for d in sets)
+    assert set(copied) <= set(released)  # (every copied value let go of)
+    done.clear()
+    elements["app"]["AXHidden"] = 0
+    elements["w2"]["AXMinimized"] = 0  # (nothing minimised, nothing hidden: nothing asked)
+    assert not quartz.show_again(507, (200.0, 200.0, 400.0, 300.0), "Reader")
+    assert [d for d in done if d[0] in ("set", "action")] == []
+    trusted[0] = False
+    done.clear()
+    assert not quartz.show_again(507, (200.0, 200.0, 400.0, 300.0), "Reader") and done == []
+
+
 def test_the_window_under_the_pointer(server):
     assert desktop.window_at_pointer() == 11
     server.hit = None  # (AppKit not asked: the frontmost window there)
@@ -831,6 +961,35 @@ def test_the_stand_in_minimised_and_shown_again(mac_standin):
     mac_standin.send("deiconify")
     assert _until(lambda: desktop.window_shown(hwnd))
     assert _until(lambda: _close(_halves(canvas_in(desktop.capture_window(hwnd), hwnd, mac_standin.facts))[0], RED))
+
+
+def test_the_stand_in_minimised_is_shown_again_by_the_desktop(mac_standin, capsys):
+    """Show viewer on macOS (`desktop.unminimise_window`, through the seam): the stand-in minimised into the Dock by
+    its own Tk, then shown again by the Accessibility API - on the screen, its own pixels read again, Tk's state of it
+    normal. Without the Accessibility permission for the tests' process nothing is asked and False is the answer (said
+    in the run's log); the stand-in shows itself again then."""
+    from taslation import capture
+
+    hwnd = mac_standin.hwnd
+    assert capture.unminimise_window is desktop.unminimise_window
+    mac_standin.send("front")
+    mac_standin.send("iconify")
+    assert _until(lambda: desktop.window_minimised(hwnd))
+    allowed = quartz.accessibility_allowed()
+    shown = capture.unminimise_window(hwnd, below=None)
+    with capsys.disabled():
+        print(f"\n::notice title=Show viewer on macOS::the stand-in shown again from the Dock: {shown} (Accessibility "
+              f"permission {allowed}; in front afterwards: process {quartz.front_pid()}, the stand-in's "
+              f"{mac_standin.pid})", flush=True)
+    if allowed is not True:
+        assert not shown
+        mac_standin.send("deiconify")
+        assert _until(lambda: desktop.window_shown(hwnd))
+        return
+    assert shown and desktop.window_shown(hwnd) and not desktop.window_minimised(hwnd)
+    assert _until(lambda: mac_standin.send("facts").get("state") == "normal")
+    assert _until(lambda: _close(_halves(canvas_in(desktop.capture_window(hwnd), hwnd, mac_standin.facts))[0], RED))
+    assert not capture.unminimise_window(hwnd)  # (on the screen: nothing more)
 
 
 def test_the_window_in_front_and_whose_it_is_on_the_window_server(mac_standin, capsys):

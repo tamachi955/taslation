@@ -4,6 +4,12 @@ high contrast comes before all three: while it is on, the window keeps Windows' 
 theme, and the few colours the window sets itself are taken from Windows' system colours (`CONTRAST`). Both are
 looked at as the window starts and whenever it comes to the front (`App._colours_again`).
 
+On macOS and Linux "system" follows what the system says (`osys.appearance`: macOS's appearance; the desktop's colour
+scheme through the freedesktop.org settings portal, else its hints) - looked at as the window starts and every
+SYSTEM_LOOK_MS after (`App._system_colours_tick`: TASlation's own window never comes to the front there), each look
+taking the last answer at once. Where the system's light or dark cannot be read (a Linux desktop that tells programs
+nothing of it) the dialogs offer Light and Dark alone (`follows_system`), and "system" shows light.
+
 What is chrome follows the theme here; what belongs to the page does not (the page area's dark ground, the frames
 drawn on a page, the lettering, the page list's state colours): those keep their colours in every theme, and are dark
 already.
@@ -43,6 +49,7 @@ DARK_THEME = "taslation-dark"  # the ttk theme of the dark mode ...
 BASE_THEME = "clam"  # ... made on this one: its elements and layouts, none of its colours
 PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"  # (HKEY_CURRENT_USER)
 APPS_VALUE = "AppsUseLightTheme"  # 0: Windows' app mode is dark
+SYSTEM_LOOK_MS = 2000  # (macOS, Linux) the system's light or dark looked at so often while "system" is set
 OPTION_PRIORITY = 60  # the option database entries of the dark mode ("userDefault": above Tk's own widgetDefault)
 
 # ------------------------------------------------------------------ the palettes
@@ -173,15 +180,35 @@ def _read_apps_light() -> int:
 
 
 def system_dark(read: Callable[[], int] | None = None) -> bool:
-    """Whether Windows has its programs dark (Settings > Personalisation > Colours: the app mode). Light where it
-    cannot be read, and outside Windows."""
+    """Whether the system has its programs dark: on Windows its app mode (Settings > Personalisation > Colours);
+    elsewhere what the system says (`osys.appearance.dark`: macOS's appearance, the desktop's colour scheme on Linux -
+    its last answer, never waited for but once at the start). Light where it cannot be read."""
     if read is None:
         if not IS_WINDOWS:
-            return False
+            from ..osys import appearance
+
+            try:
+                return bool(appearance.dark())
+            except Exception:  # noqa: BLE001 - not read: light, as ever
+                return False
         read = _read_apps_light
     try:
         return int(read()) == 0
     except (OSError, ImportError, TypeError, ValueError):
+        return False
+
+
+def follows_system() -> bool:
+    """Whether the colours can follow the system here (the Settings dialog's "as the system is set": `ui.dialogs.
+    settings.theme_choices`): always on Windows; elsewhere where the system's light or dark can be read
+    (`osys.appearance.readable`)."""
+    if IS_WINDOWS:
+        return True
+    from ..osys import appearance
+
+    try:
+        return appearance.readable()
+    except Exception:  # noqa: BLE001 - not known: Light and Dark alone
         return False
 
 

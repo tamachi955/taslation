@@ -329,6 +329,8 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         if settings.ignored_keys:
             self.after(LATER_MS, self._warn_ignored)
         self.bind("<Activate>", self._colours_again, add="+")  # Windows' app mode or high contrast changed meanwhile
+        if not theme.IS_WINDOWS:  # (macOS, Linux: the system's light or dark looked at again now and then)
+            self.after(theme.SYSTEM_LOOK_MS, self._system_colours_tick)
         self.history = EditHistory()
         self._editor: Any = None  # the open region editor, which the model's answers go to
         self._review: Any = None  # the open review list
@@ -717,6 +719,21 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         if theme.apply(self, str(getattr(self.settings, "theme", "system"))) != before:
             self._show_banner()
             self._show_band()
+
+    def _system_colours_tick(self) -> None:
+        """(macOS, Linux) While the colours follow the system ("system"), its light or dark looked at again every
+        `theme.SYSTEM_LOOK_MS` (`_colours_again`): TASlation's own window never comes to the front there, which is
+        when Windows' app mode is looked at again. The look takes the system's last answer at once - asked again in
+        the background where it takes a question (`osys.appearance`): the window never waits for it."""
+        try:
+            if str(getattr(self.settings, "theme", "system")) == "system":
+                self._colours_again()
+        except tk.TclError:  # (the window going)
+            return
+        try:
+            self.after(theme.SYSTEM_LOOK_MS, self._system_colours_tick)
+        except (tk.TclError, RuntimeError):
+            pass
 
     def _job_settings_changed(self) -> None:
         """(worker) The settings of the page changed: the detectors and page models made for them (nothing is loaded

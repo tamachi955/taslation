@@ -95,12 +95,53 @@ def test_a_key_is_named_as_the_keyboard_names_it_in_the_window_s_language():
 
 
 @pytest.mark.parametrize("name, key, why", [
-    ("copy_format", "Escape", "Esc closes the dialogs"), ("copy_format", "Tab", "a key of Windows"),
-    ("editor_next", "F10", "a key of Windows"), ("editor_next", "Alt-F4", "a key of Windows"),
+    ("copy_format", "Escape", "Esc closes the dialogs"), ("copy_format", "Tab", "the system's own key"),
+    ("editor_next", "F10", "the system's own key"), ("editor_next", "Alt-F4", "the system's own key"),
     ("editor_next", "s", "plain key"), ("copy_format", "Control-c", "editing the text"),
     ("paste_format", "Control-x", "editing the text"), ("editor_next", "Alt-Up", "already the key of editor_previous")])
 def test_what_a_key_may_not_be(name, key, why):
     assert why in Keymap().problem(name, key)
+
+
+@pytest.mark.parametrize("system", ("windows", "linux", "macos"))
+def test_the_system_s_own_keys_are_said_by_system(monkeypatch, system):
+    """A key the system keeps for itself (`shortcuts.system_key`), in the Shortcut keys dialog's words: Windows' as
+    ever; the desktop's on Linux (Tab, F10, Alt+F4: the same keys, no Windows named, `systemtexts.WORDS`); macOS's on
+    a Mac - Tab and macOS's own shortcuts (Mission Control, the Spaces, Show Desktop, the input sources, the keyboard's
+    focus), not Windows' F10 and Alt+F4 there - in every language."""
+    from taslation import osys
+    from taslation.i18n import CATALOGS
+    from taslation.systemtexts import WINDOWS_WORDS, WORDS
+
+    monkeypatch.setattr(osys, "family", lambda platform=None: system)
+    monkeypatch.setattr(shortcuts, "mac_keyboard", lambda: system == "macos")  # (conftest.py says Windows' keys)
+    keymap = Keymap()
+    windows_text = shortcuts.REASONS["windows"][1]
+    if system == "macos":
+        for key in ("Tab", "Control-Up", "Control-Right", "F11", "Control-F2", "Control-space", "Control-Alt-space"):
+            assert keymap.why("copy_format", key) == ("windows", None), key
+            assert keymap.problem_text("copy_format", key) == f"{key_text(key)} is a key of macOS.", key
+        for key in ("F10", "Alt-F4"):  # (nothing of macOS's: a dialog may have them)
+            assert keymap.why("copy_format", key) is None, key
+        return
+    for key in ("Tab", "F10", "Alt-F4"):
+        assert keymap.why("copy_format", key) == ("windows", None), key
+    assert keymap.why("copy_format", "Control-Up") is None and keymap.why("copy_format", "F11") is None
+    said = keymap.problem_text("copy_format", "Alt-F4")
+    if system == "windows":
+        assert said == "Alt+F4 is a key of Windows."
+        return
+    assert said == WORDS[windows_text].format(key="Alt+F4") and not WINDOWS_WORDS.search(said)
+    assert keymap.problem_text("translate", "Alt-F4") == said  # (on the page: Alt+F4 alone, the same words)
+    for lang, texts in CATALOGS.items():
+        if lang == "en":
+            continue
+        set_language(lang)
+        try:
+            text = keymap.problem_text("copy_format", "Tab")
+            assert text == texts[WORDS[windows_text]].format(key=key_text("Tab")) and not WINDOWS_WORDS.search(text)
+        finally:
+            set_language("en")
 
 
 def test_an_editor_key_may_be_an_f_key_or_with_ctrl_or_alt():
@@ -211,7 +252,7 @@ def test_the_keys_on_the_page_at_first_are_none_of_the_browsers_keys():
     ("Alt-d", "browsers"), ("space", "browsers"), ("Next", "browsers"), ("Home", "browsers"), ("Right", "browsers"),
     ("1", "browsers"), ("Control-Insert", "a key of the browsers"), ("Shift-Insert", "a key of the browsers"),
     ("Shift-Delete", "a key of the browsers"), ("Control-Shift-Delete", "a key of the browsers"),
-    ("Control-F4", "a key of the browsers"), ("Alt-F4", "a key of Windows"), ("Escape", "Esc closes the dialogs"),
+    ("Control-F4", "a key of the browsers"), ("Alt-F4", "the system's own key"), ("Escape", "Esc closes the dialogs"),
     ("F2", "already the key of show_translation"), ("Insert", "already the key of add_area")])
 def test_what_a_key_on_the_page_may_not_be(key, why):
     assert why in Keymap().problem("translate", key)

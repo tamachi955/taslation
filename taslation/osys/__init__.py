@@ -23,7 +23,10 @@ Thai line breaks       icu.dll / icuuc.dll from     libicuuc.so.NN from the syst
 (`render.breaks`)      System32 (`icu`)             library folders (`icu`)           tokenizer (`icu`, `macos`)
 system fonts           Windows' Fonts folder        known paths, then fontconfig     CoreText's cascade, known
 (`render.fonts`)                                    (`fontconfig`)                   paths (`macos`)
-window part            capture, layer, keys         X11 (stage 2: `capture.x11`);    not yet (stage 3b); the
+light or dark          the app mode in the          the settings portal's colour     the appearance's preference
+(`appearance`)         registry (`ui.theme`)        scheme over D-Bus, else GTK's    (CoreFoundation: `macos`)
+                                                    and KDE's settings
+window part           capture, layer, keys         X11 (stage 2: `capture.x11`);    not yet (stage 3b); the
                                                     a Wayland session or none:       session is told apart
                                                     refused, with why                (`display_session`: "aqua")
                                                     (`display_session`)

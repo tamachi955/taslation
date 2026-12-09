@@ -492,8 +492,11 @@ def test_the_left_pane_with_no_room_a_while_beside_a_page_brings_the_note_once_a
 
 
 def test_the_note_names_open_the_menu_s_key_as_the_reader_has_it_or_the_taskbar_button(monkeypatch, english_after):
+    """Windows (stood in for on every system: the hidden window's taskbar button is Windows' way to the menu)."""
+    from taslation import osys
     from taslation.ui import shortcuts
 
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.WINDOWS)
     app = SimpleNamespace(_see_through=SimpleNamespace(key_state=lambda name: "held"))
     assert shortcuts.current().of("open_menu") and ui.room_note(app) == ui.NO_ROOM.format(key="Ctrl+F2")
     monkeypatch.setattr(shortcuts, "_CURRENT", [shortcuts.Keymap().with_key("open_menu", "Shift+F7")])
@@ -510,19 +513,41 @@ def test_the_note_names_open_the_menu_s_key_as_the_reader_has_it_or_the_taskbar_
 
 
 @pytest.mark.parametrize("system", ("linux", "macos"))
-def test_off_windows_the_note_without_a_key_names_no_taskbar_button(monkeypatch, english_after, system):
-    """Linux and macOS (stood in for): no taskbar button of TASlation's opens the menu there, so the note says how
-    the panes come back (`systemtexts.WORDS`)."""
+def test_off_windows_the_note_without_a_key_names_the_system_s_own_way_to_the_menu(monkeypatch, english_after, system):
+    """Linux and macOS (stood in for): no taskbar button of TASlation's opens the menu there; the note names the
+    system's own way (`menu_way.way`: TASlation's entry in the desktop's panel on X11 while the window manager keeps
+    it, `systemtexts.WORDS`; TASlation's icon in the Dock, `systemtexts.MAC_WORDS`), and where there is none, how the
+    panes come back (`NO_ROOM_WIDER`). None names the taskbar, in any language."""
     from taslation import osys
-    from taslation.systemtexts import WORDS
-    from taslation.ui import shortcuts
+    from taslation.i18n import CATALOGS
+    from taslation.systemtexts import MAC_WORDS, WINDOWS_WORDS, WORDS
+    from taslation.ui import menu_way, shortcuts
 
     monkeypatch.setattr(osys, "family", lambda platform=None: system)
     monkeypatch.setattr(shortcuts, "_CURRENT", [shortcuts.Keymap().with_key("open_menu", None)])
     app = SimpleNamespace(_see_through=None)
-    assert ui.room_note(app) == WORDS[ui.NO_ROOM_BUTTON] and "taskbar" not in ui.room_note(app)
-    i18n.set_language("ja")
-    assert ui.room_note(app) == i18n.tr(WORDS[ui.NO_ROOM_BUTTON]) and "タスクバー" not in ui.room_note(app)
+    assert menu_way.way(app) == "" and ui.room_note(app) == ui.NO_ROOM_WIDER  # (no way: the entry not kept)
+    app._see_way = menu_way.DOCK if system == "macos" else menu_way.PANEL
+    words = MAC_WORDS if system == "macos" else WORDS
+    assert ui.room_note(app) == words[ui.NO_ROOM_BUTTON]
+    assert ("Dock" in ui.room_note(app)) == (system == "macos") and "taskbar" not in ui.room_note(app)
+    for lang, texts in CATALOGS.items():
+        if lang == "en":
+            continue
+        i18n.set_language(lang)
+        assert ui.room_note(app) == texts[words[ui.NO_ROOM_BUTTON]] and not WINDOWS_WORDS.search(ui.room_note(app))
+        app._see_way = ""
+        assert ui.room_note(app) == texts[ui.NO_ROOM_WIDER] and not WINDOWS_WORDS.search(ui.room_note(app))
+        app._see_way = menu_way.DOCK if system == "macos" else menu_way.PANEL
+
+
+def test_the_notes_strings_are_in_every_language():
+    from taslation.i18n import CATALOGS
+    from taslation.locales.features import pane_room
+
+    for english in (ui.NO_ROOM, ui.NO_ROOM_BUTTON, ui.NO_ROOM_WIDER):
+        assert english in pane_room.TEXTS
+        assert all(english in CATALOGS[code] for code in CATALOGS if code != "en"), english
 
 
 def test_the_right_pane_with_no_room_a_while_sends_the_setup_lines_to_their_dialog_and_back(monkeypatch):

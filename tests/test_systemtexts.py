@@ -23,17 +23,11 @@ ALL = ("en", *LANGUAGES)
 ELSEWHERE_SYSTEMS = (osys.LINUX, osys.MACOS)
 # keys that name a part of Windows and are never shown on Linux or macOS by the window, each with why
 WORDS_ON_WINDOWS_ALONE = {
-    "As Windows is set": "the colours' first choice, offered on Windows alone (`ui.dialogs.settings.theme_choices`)",
     "Windows' high contrast is on: the dialogs take Windows' colours.": (
         "shown while Windows' high contrast is on (`ui.theme.high_contrast`, never off Windows)"),
     "Window capture needs Windows; use `taslation translate IMAGE` on this OS.": (
         "said on a system with no window part at all (`capture.WINDOW_PART`): on Linux outside an X11 session and on a "
         "Mac without its permissions the window does not start, and `cli._no_window_part` says their own lines"),
-}
-# keys that name a part of Windows and are still shown off Windows, left to the work on the keys' names and reasons
-# (ui/shortcuts.py), each with what it says there
-LEFT_TO_THE_KEYS = {
-    "{key} is a key of Windows.": "Alt+F4 refused for an action: the window manager's key on Linux, none on macOS",
 }
 # message codes that name Windows and are said by Windows' own part alone
 MESSAGES_ON_WINDOWS_ALONE = {
@@ -225,10 +219,10 @@ def test_every_message_of_linux_and_macos_is_a_whole_sentence_in_every_language(
 def test_no_text_the_window_shows_off_windows_names_a_part_of_windows(system, name):
     """The sweep: every key of every catalogue as Linux or macOS shows it (`for_system`), and every message there, in
     every language, says none of Windows' Recycle Bin, taskbar, PC, Windows user or the like (`WINDOWS_WORDS`), but
-    the keys and codes said on Windows alone (each with why) and those left to the work on the keys."""
+    the keys and codes said on Windows alone (each with why)."""
     system(name)
     keys = set().union(*(set(texts) for texts in CATALOGS.values()))
-    apart = set(WINDOWS_ONLY) | set(WORDS_ON_WINDOWS_ALONE) | set(LEFT_TO_THE_KEYS)
+    apart = set(WINDOWS_ONLY) | set(WORDS_ON_WINDOWS_ALONE)
     shown = {for_system(key) for key in keys} - apart
     for lang in ALL:
         for key in shown:
@@ -245,12 +239,11 @@ def test_the_sweep_s_words_are_those_the_windows_texts_say():
     code of the Messages' tables in English (else the pattern no longer matches what it is to find)."""
     for key in WORDS:
         assert any(WINDOWS_WORDS.search(key if lang == "en" else CATALOGS[lang][key]) for lang in ALL), key
-    for key in (*WORDS_ON_WINDOWS_ALONE, *LEFT_TO_THE_KEYS):
+    for key in WORDS_ON_WINDOWS_ALONE:
         assert WINDOWS_WORDS.search(key) and key in CATALOGS["ja"], key
     for code in (*TEMPLATES_WORDS, *MESSAGES_ON_WINDOWS_ALONE):
         assert WINDOWS_WORDS.search(TEMPLATES[code]), code
-    assert all(why.strip() for why in (*WORDS_ON_WINDOWS_ALONE.values(), *LEFT_TO_THE_KEYS.values(),
-                                       *MESSAGES_ON_WINDOWS_ALONE.values()))
+    assert all(why.strip() for why in (*WORDS_ON_WINDOWS_ALONE.values(), *MESSAGES_ON_WINDOWS_ALONE.values()))
     for word in ("Recycle Bin", "taskbar", "restart your PC", "この PC にあります", "ごみ箱", "工作列", "Windows ユーザー",
                  "Geri Dönüşüm Kutusu", "barre des tâches", "ถังรีไซเคิล", "รีสตาร์ทพีซี", "панели задач"):
         assert WINDOWS_WORDS.search(word), word
@@ -313,19 +306,32 @@ def test_every_message_of_the_words_is_whole_in_every_language():
             assert "Mac" in text and text != module.TEMPLATES_WORDS[code], (lang, code)
 
 
-def test_the_colours_offered_off_windows_are_light_and_dark(system):
-    """Off Windows the system's light or dark is not read, so the colours are Light and Dark and their tip names no
-    Windows; a setting of "system" stays as it is while the box shows what it showed."""
+def test_the_colours_offered_off_windows_follow_the_system_where_it_is_read(system):
+    """Off Windows, where the system's light or dark is read (`osys.appearance`), the first choice follows it in words
+    of its own; where it is not (a Linux desktop that tells nothing), the colours are Light and Dark and the tip says
+    why. No choice and no tip names Windows there; a setting of "system" stays as it is while the box shows what it
+    showed."""
     from taslation.ui.dialogs import settings as dialog
 
     assert dialog.theme_choices(osys.WINDOWS) == dialog.THEME_CHOICES
+    assert dialog.theme_tip(osys.WINDOWS) == dialog.THEME_TIP
     assert dialog.theme_setting("Dark", ("As Windows is set", "system"), osys.WINDOWS) == "dark"
     assert dialog.theme_setting("As Windows is set", ("As Windows is set", "system"), osys.WINDOWS) == "system"
     for name in ELSEWHERE_SYSTEMS:
         system(name)
-        assert dialog.theme_choices() == (("light", "Light"), ("dark", "Dark"))
-        assert dialog.theme_setting("Light", ("Light", "system")) == "system"  # (as it was: nothing chosen)
-        assert dialog.theme_setting("Dark", ("Light", "system")) == "dark"
-        assert dialog.theme_setting("Light", ("Dark", "dark")) == "light"
-        assert dialog.theme_setting("Light", ("Light", "")) == "light"  # (a setting the choices do not know)
-        assert for_system(dialog.THEME_TIP) == WORDS[dialog.THEME_TIP] and "Windows" not in for_system(dialog.THEME_TIP)
+        assert dialog.theme_choices(follows=False) == (("light", "Light"), ("dark", "Dark"))
+        assert dialog.theme_tip(follows=False) == dialog.THEME_TIP_FIXED
+        assert dialog.theme_setting("Light", ("Light", "system"), follows=False) == "system"  # (nothing chosen)
+        assert dialog.theme_setting("Dark", ("Light", "system"), follows=False) == "dark"
+        assert dialog.theme_setting("Light", ("Dark", "dark"), follows=False) == "light"
+        assert dialog.theme_setting("Light", ("Light", ""), follows=False) == "light"  # (a setting not known)
+        follow = dialog.theme_choices(follows=True)
+        assert follow == (("system", "As the system is set"), ("light", "Light"), ("dark", "Dark"))
+        assert follow[0][1] == WORDS[dialog.THEME_CHOICES[0][1]]
+        assert dialog.theme_tip(follows=True) == WORDS[dialog.THEME_TIP] == for_system(dialog.THEME_TIP)
+        assert dialog.theme_setting("As the system is set", ("Dark", "dark"), follows=True) == "system"
+        assert dialog.theme_setting("Light", ("As the system is set", "system"), follows=True) == "light"
+        for lang in ALL:
+            for text in (*(label for _value, label in follow), dialog.theme_tip(follows=True), dialog.THEME_TIP_FIXED):
+                said = text if lang == "en" else CATALOGS[lang][text]
+                assert not WINDOWS_WORDS.search(said), (name, lang, said)

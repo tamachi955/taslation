@@ -414,7 +414,7 @@ def _windowless(monkeypatch):
     """As `pythonw` runs from the Start menu: no stderr, and message boxes written down instead of shown."""
     boxes = []
     monkeypatch.setattr(sys, "stderr", None)
-    monkeypatch.setattr(cli, "_complain", lambda text, details=False: boxes.append(text))
+    monkeypatch.setattr(cli, "_complain", lambda text, details=False, box=False: boxes.append(text))
     return boxes
 
 

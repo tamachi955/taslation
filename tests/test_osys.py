@@ -1743,6 +1743,67 @@ def test_on_a_bsd_the_window_s_part_is_x11_s_as_on_linux_and_another_system_s_ne
     assert missing("sunos5") and capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
 
 
+def test_the_windows_command_lists_through_the_seam_on_every_system_with_its_own_preflights(monkeypatch, capsys,
+                                                                                         tmp_path):
+    """`taslation windows` lists what `capture.list_windows` gives (Windows', X11's, macOS's: the seam), each window
+    with its number and label; where the list cannot be had the window's part's own lines say why, in the window's
+    language, exit code 1: Linux outside an X11 session, a Mac without the desktop of a person logged in at it or
+    without the Screen Recording permission - the Accessibility permission is not a list's -, another system. An error
+    of the system's is one line, never a traceback. The system, the session and the permissions are stood in."""
+    from taslation import capture
+    from taslation.capture import CaptureError, WindowInfo
+    from taslation.capture.macos import quartz
+    from taslation.config import Settings
+    from taslation.i18n import CATALOGS, set_language
+
+    listed = [WindowInfo(4242, "Stand-in viewer", "standin", 77, (0, 0, 800, 600), "python")]
+    monkeypatch.setattr(capture, "list_windows", lambda include_own=False: listed)
+    monkeypatch.setattr(osys, "is_windows", lambda: False)
+    for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+
+    def run(system: str, language: str = "en") -> tuple[int, str, str]:
+        monkeypatch.setattr(osys, "family", lambda platform=None: system)
+        code = cli.cmd_windows(SimpleNamespace(), Settings(state_dir=tmp_path / "state", ui_language=language))
+        set_language("en")
+        out = capsys.readouterr()
+        return code, out.out, out.err.strip()
+
+    # (no X11 session: Wayland, or none)
+    assert run(osys.LINUX, "ja") == (1, "", CATALOGS["ja"][cli.WINDOW_PART_NEEDS_X11])
+    monkeypatch.setenv("DISPLAY", ":0")
+    code, out, err = run(osys.LINUX)
+    assert code == 0 and err == "" and out.splitlines() == [f"{4242:>10d}  {listed[0].label()}"]
+    real = sys.platform
+    sys.platform = "sunos5"  # (for these calls alone: neither a BSD's X11 nor macOS)
+    try:
+        assert run(osys.OTHER) == (1, "", cli.WINDOW_PART_ELSEWHERE)
+    finally:
+        sys.platform = real
+    # macOS: the session, then the Screen Recording permission; Accessibility missing changes nothing for a list
+    monkeypatch.setattr(capture._macos, "ON_MACOS", True)
+    allowed = {"session": False, "screen": False, "access": False}
+    monkeypatch.setattr(osys, "_aqua_session", lambda: allowed["session"])
+    monkeypatch.setattr(quartz, "screen_capture_allowed", lambda: allowed["screen"])
+    monkeypatch.setattr(quartz, "accessibility_allowed", lambda: allowed["access"])
+    assert run(osys.MACOS) == (1, "", cli.WINDOW_PART_NEEDS_AQUA)
+    allowed["session"] = True
+    assert run(osys.MACOS, "de") == (1, "", CATALOGS["de"][cli.WINDOW_PART_NEEDS_SCREEN_RECORDING])
+    allowed["screen"] = True
+    code, out, err = run(osys.MACOS)
+    assert code == 0 and err == "" and "Stand-in viewer" in out
+    assert cli.windows_list_missing() == [] and cli.macos_window_part_missing() == [cli.WINDOW_PART_NEEDS_ACCESSIBILITY]
+
+    def fails(include_own=False):
+        raise CaptureError("the window server cannot be asked")
+
+    monkeypatch.setattr(capture, "list_windows", fails)
+    code, out, err = run(osys.MACOS)
+    assert code == 1 and out == "" and err.startswith("error: the windows could not be listed:")
+    monkeypatch.setattr(osys, "is_windows", lambda: True)  # (Windows: no preflight, the list as ever)
+    assert cli.windows_list_missing() == []
+
+
 def test_the_desktop_session_from_the_environment(monkeypatch):
     monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
     session = osys.display_session

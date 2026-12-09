@@ -4,9 +4,10 @@ input, the Screen Recording permission), the Accessibility API of ApplicationSer
 AppKit's screens (the part of each display the menu bar and the Dock leave free, the window under the pointer) -, with
 `osys.macos`'s loading of the frameworks and its CoreFoundation values. The desktop (`capture.macos.desktop`), the
 frames (`capture.macos.stream`), the see-through layer (`capture.macos.layer`: the button's state, a picture of its own
-made a CGImage) and the turn keys (`capture.macos.keys`) ask it; nothing else does. One function acts rather than
-asks: `bring_to_front`, the viewer's window made the one in front through the Accessibility API, as a window manager
-does (`desktop.give_foreground`).
+made a CGImage) and the turn keys (`capture.macos.keys`) ask it; nothing else does. Two functions act rather than
+ask, each through the Accessibility API as a window manager does: `bring_to_front`, the viewer's window made the one in
+front (`desktop.give_foreground`), and `show_again`, the viewer's window brought back from the Dock - or its hidden
+application shown - without the keys (`desktop.unminimise_window`).
 
 Every answer is the window server's in its own units, points, in the one space of all displays whose origin is the top
 left corner of the main display (see `capture.macos`); a picture is in pixels, the backing store's (`Display.scale`
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 
@@ -698,6 +699,105 @@ def bring_to_front(pid: int, bounds: Box | None = None) -> bool:
         finally:
             mac.release(windows)
         return done
+    finally:
+        mac.release(app)
+
+
+@dataclass(frozen=True)
+class AxWindow:
+    """What `show_again` reads of one of an application's windows through the Accessibility API: whether it is
+    minimised (``AXMinimized``), its place (x, y, width, height: points, the window server's space; None where it is
+    not given) and its title ("" for none)."""
+
+    minimised: bool
+    place: Box | None
+    title: str
+
+
+def minimised_one(windows: Sequence[AxWindow], bounds: Box | None, title: str) -> int | None:
+    """Which of an application's *windows* (`AxWindow`, in the Accessibility API's order) is the window server's
+    minimised window at *bounds* titled *title* (`show_again`): of the minimised ones, the one at that place (a
+    minimised window keeps the frame it had: `same_place`); else the one alone of that title; else the one alone
+    minimised. None where none is told for sure - a window shown again that was not the one asked for would be another
+    of the person's windows brought out of the Dock."""
+    down = [i for i, w in enumerate(windows) if w.minimised]
+    if bounds is not None:
+        placed = [i for i in down if windows[i].place is not None and same_place(windows[i].place, bounds)]
+        if placed:
+            return placed[0]
+    if title:
+        named = [i for i in down if windows[i].title == title]
+        if len(named) == 1:
+            return named[0]
+    return down[0] if len(down) == 1 else None
+
+
+def _ax_set(front: Any, element: int, name: str, value: Any) -> bool:
+    """The attribute *name* of the Accessibility element *element* set to the CoreFoundation value *value*; whether
+    the application took it."""
+    key = mac.cf_string(name)
+    try:
+        return front.AXUIElementSetAttributeValue(element, key, value) == 0
+    finally:
+        mac.release(key)
+
+
+def _ax_flag(ax: Any, element: int, name: str) -> bool | None:
+    """The boolean attribute *name* of *element* (None where it is not given)."""
+    found = _ax_copy(ax, element, name)
+    try:
+        value = mac.number_of(found)
+        return None if value is None else bool(value)
+    finally:
+        mac.release(found)
+
+
+def _ax_title(ax: Any, element: int) -> str:
+    found = _ax_copy(ax, element, "AXTitle")
+    try:
+        return mac.text_of(found) if found and mac.kind_is(found, "String") else ""
+    finally:
+        mac.release(found)
+
+
+def show_again(pid: int, bounds: Box | None, title: str = "") -> bool:
+    """The window of the process *pid* at *bounds* titled *title* (the window server's place and name of a window
+    that is not on the screen) shown again through the Accessibility API, as a window manager does on macOS - no key,
+    no click, the application not made the one in front: its application unhidden where it was hidden (``AXHidden``
+    false: Hide, Command-H), the window taken out of the Dock where it was minimised (``AXMinimized`` false; which of
+    its windows: `minimised_one`), then raised over the other windows (``AXRaise``, which brings a window to the front
+    without the keys: `bring_to_front` raises the same way). Whether anything was asked of the application: False
+    without the Accessibility permission (looked at, never requested), where it cannot be asked, and where it has no
+    such window (one on another Space of the desktop is left there)."""
+    ax, front = _ax(), _ax_front()
+    if ax is None or front is None or not pid or not ax.AXIsProcessTrusted():
+        return False
+    app = front.AXUIElementCreateApplication(int(pid))
+    if not app:
+        return False
+    try:
+        ax.AXUIElementSetMessagingTimeout(app, AX_TIMEOUT_S)
+        false = mac.constant(mac.cf(), "kCFBooleanFalse")
+        asked = False
+        if _ax_flag(ax, app, "AXHidden"):
+            asked = _ax_set(front, app, "AXHidden", false)
+        windows = _ax_copy(ax, app, "AXWindows")
+        try:
+            elements = mac.items_of(windows) if windows else []
+            read = [AxWindow(bool(_ax_flag(ax, e, "AXMinimized")), _ax_place(ax, front, e), _ax_title(ax, e))
+                    for e in elements]
+            chosen = minimised_one(read, bounds, title)
+            if chosen is not None:
+                element = elements[chosen]
+                asked = _ax_set(front, element, "AXMinimized", false) or asked
+                action = mac.cf_string("AXRaise")
+                try:
+                    front.AXUIElementPerformAction(element, action)
+                finally:
+                    mac.release(action)
+        finally:
+            mac.release(windows)
+        return asked
     finally:
         mac.release(app)
 
