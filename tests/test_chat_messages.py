@@ -8,7 +8,8 @@ import time
 import pytest
 from fake_llama_server import CHAT, FakeLlamaServer, free_port
 
-from taslation import netguard
+from taslation import netguard, osys
+from taslation.messages import english_templates
 from taslation.translate import TranslationError
 from taslation.translate.chat import ChatTranslator
 from taslation.translate.llama_http import error_detail
@@ -34,8 +35,9 @@ def test_other_http_errors_say_what_the_server_said(server, streamed):
     m = info.value.message
     assert m.code == "ollama.http_error"
     assert dict(m.params) == {"status": 500, "path": CHAT, "detail": "the model's process has ended"}
-    assert str(m) == ("The translation program refused (500). Press Translate to try again; if it repeats, restart "
-                      "your PC.")
+    assert str(m) == english_templates()["ollama.http_error"].format(status=500)  # (the system's own words)
+    assert english_templates(osys.WINDOWS)["ollama.http_error"].format(status=500) == (
+        "The translation program refused (500). Press Translate to try again; if it repeats, restart your PC.")
     assert str(info.value) == str(m) and "{" not in str(m)  # no raw JSON
 
 

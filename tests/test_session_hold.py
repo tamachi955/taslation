@@ -139,7 +139,6 @@ class Window:
     """What `JobsMixin._ensure_cache` needs of the window: its stores, a pipeline, the events it posts."""
 
     _ensure_cache = JobsMixin._ensure_cache
-    _open_stores = JobsMixin._open_stores
     _hold_saving = JobsMixin._hold_saving
 
     def __init__(self, settings):

@@ -12,12 +12,14 @@ from types import SimpleNamespace
 import pytest
 from fake_engine import FakeEngine, install_model, use_engine
 
-from taslation import cli, llama_server
+from taslation import cli, llama_server, osys
 from taslation.config import Settings
+from taslation.messages import english_templates
 from taslation.translate.models import PLAMO, QWEN
 
 PORT = 52011  # (the stand-in engine's port: never Ollama's usual one)
 REASON = "CUDA error: the provided PTX was compiled with an unsupported toolchain"
+# Windows' line (Linux and macOS say "your computer", "your Mac": `messages.TEMPLATES_WORDS`, `taslation.systemtexts`)
 NO_ANSWER = ("The translation program did not start. Restart your PC, then open TASlation again. Pages already "
              "translated can still be read.")
 
@@ -174,7 +176,9 @@ def test_an_engine_that_did_not_start_is_said(tmp_path, monkeypatch, capsys):
     install_model(monkeypatch, s.models_dir, PLAMO)
     _engine(monkeypatch, fail_with=llama_server.CODE_EXITED)
     ok, lines, _err = _doctor(s, capsys)
-    assert not ok and lines[3:] == [f"  it did not start: {NO_ANSWER}"]
+    said = english_templates()["health.ollama_no_answer"]  # (the system's own words: Windows' is NO_ANSWER)
+    assert not ok and lines[3:] == [f"  it did not start: {said}"]
+    assert english_templates(osys.WINDOWS)["health.ollama_no_answer"] == NO_ANSWER
 
 
 def _finish_the_stand_in(monkeypatch, engine: FakeEngine) -> None:

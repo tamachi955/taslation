@@ -17,7 +17,7 @@ from taslation.capture import WindowInfo
 from taslation.config import Settings
 from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, UI_LANGUAGES, _, set_language
 from taslation.locales.features import help_guide, help_tips
-from taslation.systemtexts import for_system
+from taslation.systemtexts import for_system, paired
 from taslation.ui import app as app_mod
 from taslation.ui import tooltip
 from taslation.ui.dialogs.area import AreaDialog
@@ -201,10 +201,11 @@ def test_the_guide_calls_the_controls_what_the_window_calls_them(code):
     catalog = CATALOGS[code]
     for start, words in NAMED:
         key = _guide(start)
-        text = catalog.get(key, "")
-        assert text, (code, key[:40])  # (translated: test_five_topics_of_some_thirty_lines_...)
-        for word in words:
-            assert catalog[word].lower() in text.lower(), (code, start, word)
+        for said in (key, *paired(key)):  # (and the paragraph as Linux and macOS have it: `taslation.systemtexts`)
+            text = catalog.get(said, "")
+            assert text, (code, said[:40])  # (translated: test_five_topics_of_some_thirty_lines_...)
+            for word in words:
+                assert word in said and catalog[word].lower() in text.lower(), (code, start, word, said[:40])
 
 
 # ------------------------------------------------------------------ the help window
