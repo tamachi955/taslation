@@ -509,6 +509,11 @@ jobs:
           # 2026-12-02) minimised before the scenarios, so that the verdicts judge TASlation, not the image
           # (tools/runner_desktop.py: on GitHub's runners alone, only windows there before the run began)
           $arguments += @('--tidy-runner-desktop')
+          # what the session holds (USER/GDI objects and handles, windows, whether a program can still be started),
+          # printed to this step's console at the start, between the segments, after each closing and as the tool's
+          # last act - the verdict's 0xC0000142 began right after the tool's end, and nothing after this step can be
+          # relied on to keep anything (tools/runner_resources.py: on GitHub's runners alone, measurement only)
+          $arguments += @('--resource-probe')
           if ($env:WAIT_DONE -ne '0') { $arguments += @('--wait-done', $env:WAIT_DONE) }
           # the group's role (the tool's own is Reader mode), editing measured (its role editing as --editing has it)
           # and the stand-in's size (none: the tool's)

@@ -225,7 +225,11 @@ RUNNERS ONLY as well (`runner_desktop`): before the scenarios, the windows the r
 before the run began (a terminal, a console, the Performance Options dialog) minimised without activation
 (``runner_desktop`` in the report: class, size, program; no title), and the foreground given to the stand-in's window
 when one of them kept it; one of them in front while still minimised is "tidied" to the keys' look, not "other", and
-takes no evidence.
+takes no evidence. ``--resource-probe``, ON GITHUB'S RUNNERS ONLY as well (`runner_resources`, measurement alone):
+what the session holds - USER and GDI objects and handles of the tool, the engine, the browser and the session, the
+windows, the session's state, and whether a program can still be started -, printed to the console ("resources:")
+at the start, after each segment (with the window at rest, the next segment held until the probe is done:
+`Director.probe_hold`), after TASlation, the engine and the browser are closed, and as the process's last act.
 
 At the end: the window closed through its own close, the engine's servers stopped as TASlation's end stops them
 (`llama_server.finish_all`) and checked gone (or the canned engine and its server stopped), the browser's process tree
@@ -263,6 +267,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import runner_resources  # noqa: E402
 import standin_viewer as sv  # noqa: E402
 
 REAL_STATE = Path.home() / ".taslation"
@@ -277,6 +282,9 @@ AREA = (0, 85, 0, 0)  # the owner's capture area on the browser reader: the brow
 TICK_MS = 40  # the director looks this often (the Tk loop)
 OCR_EVERY_S = 0.1
 IDLE_S = 2.0  # the window at rest so long before the next scenario is released
+# --resource-probe (`runner_resources`): a probe due after a segment is taken once the window is at rest, or this long
+# after it became due all the same; the next segment is held for it `runner_resources.HOLD_S` at most
+PROBE_REST_CAP_S = 30.0
 REST_MS = 2000  # a screen on show sharp so long is one the reader rested on
 STALE_MS = 1000  # a page lettered on show this long after the stand-in left it is an overlay left behind
 LAG_MS = 1000  # ... any page of the window's this long: the window did not follow
@@ -3116,6 +3124,12 @@ class Director:
         self.wait_refined: float | None = getattr(args, "wait_refined", None)
         self._result_screen: tuple[Any, tuple[int, bool] | None] | None = None  # (`result_screen`'s, for its result)
         self.control = {"go": 0, "hold": 0, "sharp": 0, "turns": 0}
+        # --resource-probe: the probes due (the segments ended, the hover scene over: `probe_watch`), since when, and
+        # when the one under way began (`probe_hold`)
+        self.probes_due: list[str] = []
+        self.probe_due_at: float | None = None
+        self.probe_began: float | None = None
+        self.hover_alive = False
         self.holds: list[dict[str, Any]] = []
         self.keeps: list[dict[str, Any]] = []
         self.screen_now: tuple[int, bool] | None = None
@@ -3161,6 +3175,7 @@ class Director:
                     self.mon.tick()
                 if self.tabs is not None:
                     self.tabs.tick()
+                self.probe_watch()
         except Exception as e:  # noqa: BLE001 - said by its type and where it rose (no message: no text), and the run ends
             self.stop(f"{type(e).__name__} in the driver{_where(e)}")
         if not self.over:
@@ -3536,12 +3551,16 @@ class Director:
                 return
             acting = self.see is not None and self.see.acting()  # (a scene of the watch's - editing's, say - not cut)
             if (self.ended and rested and self.backlog_done() and not acting) or waited > self.args.timeout:
+                if self.probe_hold(rested):  # (--resource-probe: the last segment's probe before the end)
+                    return
                 if waited > self.args.timeout:
                     self.released["end"] = {"timed_out": True}
                 self.finish()
             return
         seg = self.segments[self.index]
         if self.phase == "prepare":
+            if self.probe_hold(rested):  # (--resource-probe: between segments, the one before's probe)
+                return
             if seg.name in WINDOW_STEPS and self.mon is not None and waited <= self.args.timeout \
                     and not self.mon.may_begin(rested and (self.index > 0 or self.first_page_done())):
                 return  # (a window step waits for the window at rest and the watch's pointer scene over)
@@ -3589,6 +3608,50 @@ class Director:
         if self.phase == "running" and (self.waiting_go > seg.go or self.ended):
             self.index += 1
             self.phase, self.phase_at = "prepare", now
+            self.probe_due(seg.name)
+
+    # --resource-probe (`runner_resources`, on GitHub's runners alone): measurement between the segments, never in one
+    def probe_due(self, label: str) -> None:
+        """A probe due for *label* (a segment ended, the hover scene over): taken by `probe_hold` once the window is at
+        rest between segments. Nothing when the probes are off."""
+        if runner_resources.on():
+            self.probes_due.append(label)
+            if self.probe_due_at is None:
+                self.probe_due_at = time.monotonic()
+
+    def probe_watch(self) -> None:
+        """The see-through watch's hover scene (`standin_seethrough.SeeWatch.hover_thread`) over: a probe due."""
+        hover = getattr(self.see, "hover_thread", None)
+        if hover is None:
+            return
+        if hover.is_alive():
+            self.hover_alive = True
+        elif self.hover_alive:
+            self.hover_alive = False
+            self.probe_due("hover")
+
+    def probe_hold(self, rested: bool) -> bool:
+        """Whether the next segment (or the end) waits for a probe: one under way, for `runner_resources.HOLD_S` at
+        most; one due, until the window is at rest (`PROBE_REST_CAP_S` at most), then started on its own thread (the
+        Tk loop goes on) - the probes due since the last one in one, their labels joined with "+". Called in the
+        "prepare" phase and at the end only: between segments, never inside one. False at once when the probes are
+        off: nothing of the run changes then."""
+        if not self.probes_due and self.probe_began is None:
+            return False
+        now = time.monotonic()
+        if runner_resources.busy():
+            return self.probe_began is not None and now - self.probe_began < runner_resources.HOLD_S
+        self.probe_began = None
+        if not self.probes_due:
+            return False
+        if not rested and self.probe_due_at is not None and now - self.probe_due_at < PROBE_REST_CAP_S:
+            return True
+        label = "+".join(self.probes_due)
+        self.probes_due, self.probe_due_at = [], None
+        if runner_resources.start(label):
+            self.probe_began = now
+            return True
+        return False
 
     def release(self, go: int | None = None, hold: int | None = None, sharp: int | None = None) -> None:
         """The control file written: the stand-in's script released to *go* (``gN``); with --wait-done, its holds to
@@ -5011,6 +5074,13 @@ def run(args: argparse.Namespace) -> int:
                               "soft_first": "on" if soft_first else "off"}
     if seed is not None:
         report["state_from_files"] = seeded  # (how many files the state began with; no name, no path)
+    # (GitHub's runners alone, measurement only: `runner_resources`. Configured before anything of TASlation's is
+    # imported, so that its last probe, an atexit handler, runs after theirs; the first probe before anything opens)
+    refused = runner_resources.configure(bool(getattr(args, "resource_probe", False)), os.getpid())
+    if getattr(args, "resource_probe", False):
+        print(f"{runner_resources.PREFIX} {'refused, ' + refused if refused else 'probes on'}", flush=True)
+        sv._end_process = runner_resources.watched_end(sv._end_process)  # (each process the browser's close ends, said)
+    runner_resources.take("start")
     if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: the windows as the run begins, before
         import runner_desktop  # the stand-in and TASlation start; `runner_desktop`, refused elsewhere)
 
@@ -5131,6 +5201,8 @@ def run(args: argparse.Namespace) -> int:
     report["standin_draws_covered"] = bool(args.standin_draws_covered)
     browser = sv.StandinBrowser(found[1], page, standin_dir / "profile", standin_rect, token, args.scale,
                                 draws_covered=args.standin_draws_covered, full_screen=args.standin_full_screen)
+    runner_resources.set_browser(lambda: {browser.proc.pid, *browser.tree,
+                                          *(proc.pid for proc, _profile in browser.more_browsers)})
     closed: dict[str, Any] = {}
     try:
         hwnd = browser.wait_window()
@@ -5170,9 +5242,12 @@ def run(args: argparse.Namespace) -> int:
             canned.finish()
             canned.server.stop()
             report["canned_requests"] = dict(canned.server.counts)
+            runner_resources.take("canned engine stopped")
         closed = browser.close()
+        runner_resources.take("browser closed")
     if engine_watch is not None:  # (the window has closed: TASlation's end, as its own run_app makes it)
         report["server_started"] = engine_watch.report(state, out)
+        runner_resources.take("engine stopped")
     run_ = report.get("run") or {}
     keep = run_.get("failed") or run_.get("frame_stalls") or run_.get("no_answer") or (out / "stacks.txt").exists()
     if getattr(args, "evidence_dir", None) is not None:  # (what `runner_evidence` kept, its captures ended)
@@ -5181,6 +5256,9 @@ def run(args: argparse.Namespace) -> int:
         report["evidence"] = runner_evidence.report()
     report["analysis"] = keep_analysis(state, out)  # (the session's analysis log, before the state folder goes)
     report["cleanup"] = cleanup(report, closed, state, standin_dir, out / "app_log" if keep else None)
+    probes = runner_resources.summary()  # (the probes so far: the last one comes at the process's end)
+    if probes is not None:
+        report["resource_probe"] = probes
     path = out / "report.json"
     path.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     print_table(report, path)
@@ -5602,6 +5680,7 @@ def run_app(args: argparse.Namespace, report: dict[str, Any], browser: sv.Standi
             behind.close()
         logging.getLogger().removeHandler(tap)
         see.close()
+        runner_resources.take("taslation closed")  # (--resource-probe: the window, its layer and panes gone)
     run_ = summarise(director, notes, tap, browser, patched, guard, began, ended, top, dpr, mode,
                      cache_at_end(settings))
     try:
@@ -6957,6 +7036,13 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                          "first window of another process in front and the first side pane hidden as covered, each "
                          "kept as a picture of the desktop and a listing of its windows and processes in DIR, at "
                          "most twice a run (`runner_evidence`; the workflow's stand-in jobs pass it)")
+    ap.add_argument(runner_resources.SWITCH, dest="resource_probe", action="store_true",
+                    help="ON GITHUB'S RUNNERS ONLY (GITHUB_ACTIONS true; refused elsewhere, nothing looked at): what "
+                         "the session holds - USER/GDI objects and handles of the tool, engine, browser and session, "
+                         "the windows, the session's state, whether a program can still be started (and the event "
+                         "logs where one cannot) - printed to the console (\"resources:\") at the start, between the "
+                         "segments, after each closing and at the process's end (`runner_resources`; measurement "
+                         "only; the workflow's stand-in jobs pass it)")
     args = ap.parse_args(argv)
     if args.soft_first is None:
         args.soft_first = "off" if args.standin_profile else "on"

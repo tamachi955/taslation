@@ -644,6 +644,9 @@ def test_the_stand_in_jobs_alone_keep_their_evidence_for_a_day_when_there_is_any
     # and the windows the runner image leaves minimised before the scenarios (tools/runner_desktop.py), there alone
     assert "$arguments += @('--tidy-runner-desktop')" in run
     assert sum("--tidy-runner-desktop" in s.get("run", "") for job in wf["jobs"] for s in _steps(job, wf)) == 1
+    # and what the session holds, printed to the step's console (tools/runner_resources.py), there alone
+    assert "$arguments += @('--resource-probe')" in run
+    assert sum("--resource-probe" in s.get("run", "") for job in wf["jobs"] for s in _steps(job, wf)) == 1
     names = [s.get("name") for s in _steps("standin", wf)]
     assert names.index("Keep the evidence") == names.index("Keep the numbers") + 1
 

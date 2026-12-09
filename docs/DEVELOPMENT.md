@@ -2312,6 +2312,24 @@ front is one the tidy minimised, the tool then gives the foreground to the stand
 is none), as TASlation gives the viewer the foreground, and records to which. One of those windows in front while
 still minimised is "tidied" to the keys' look (listed with its moment, not a fault, no evidence taken); any other
 process's window, one of those shown again included, is "other" as before.
+The stand-in job of the resized window (r1-r8) twice ended so that from the end of the tool's process on no process
+could start in that session (0xC0000142 for the verdict's pwsh and for the uploads' node: ci/linux-26 and
+ci/linux-32), and nothing after the step was kept. So the stand-in jobs pass `--resource-probe`, again only where
+GITHUB_ACTIONS is true (`tools/runner_resources.py`, measurement alone): the tool prints to its console, each line
+beginning "resources:", what the session holds - USER and GDI objects (now and at their peak) and handles of the
+tool's process (TASlation's window runs in it), its other children, the engine, the stand-in's browser (summed, and
+its largest process) and the session (summed, and GetGuiResources' GR_GLOBAL totals); the desktop's top-level and
+message-only windows, with the window classes of the run's own processes counted (class names, never titles); the
+session's processes and which came and went; the commit left; SM_SHUTTINGDOWN; the window station, desktop and input
+desktop; and two starts of a program with no window (`cmd /c exit 0`, the Python asking user32 for the desktop's
+window), their exit codes and ms. A probe is taken at the start, after each segment (the hover scene too) once the
+window is at rest - the next segment held until it is done, 5 s at most (`Director.probe_hold`), never inside a
+segment -, after TASlation, the engine and the browser are closed, and as the process's last act (an atexit handler
+registered before TASlation's), then a table of the changes from probe to probe; each process the browser's close
+ends is said with its program and parent. Where a start fails, the whole probe and the last 5 minutes of the System
+and Application event logs (read in the tool's own process with ReadEventLogW) follow at once. A look costs some
+10-60 ms, the two starts some 150 ms (measured on a developer's computer, 2026-12-09; the runner's are in each
+line: "look", "starts").
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
 ## Releases
