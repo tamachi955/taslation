@@ -147,6 +147,17 @@ def permissions_missing() -> tuple[str, ...]:
         missing.append(ACCESSIBILITY)
     return tuple(missing)
 
+
+def mac_letter_at(keycode: int) -> str | None:
+    """The letter (small) of the key at the place *keycode* of a Mac's ANSI keyboard (a virtual key code, kVK_ANSI_A
+    and the like: `capture.macos.keys.ANSI_LETTERS`), None for a place that is no letter's - for `ui.shortcuts`, which
+    reads a key pressed with Option on a Mac by its place (Option makes another character of the letter). Here, in
+    the seam, so that nothing outside the package imports a system's module (tests/test_capture_seam.py); a table
+    alone, asked on any system (the tests stand a Mac in)."""
+    from .macos.keys import ANSI_LETTERS
+
+    return ANSI_LETTERS.get(int(keycode))
+
 if _x11.ON_X11:
     from .x11 import desktop as _desktop
     from .x11 import stream as _stream

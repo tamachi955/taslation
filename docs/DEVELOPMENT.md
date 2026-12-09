@@ -2765,7 +2765,8 @@ to AppKit's key equivalent); the window's sentences that name Insert, Delete or 
 reasons), their translations in taslation/locales/features/mac_keys.py - on Windows and Linux every word is as it was,
 byte for byte (`mac_keyboard` is macOS alone). The Shortcut keys dialog reads a pressed key by its letter on a Mac
 (`key_of_event`: Tk names Option+T "dagger"; the letter from Control's control character, else from the key code's
-top byte, the ANSI keyboard's place, `keys.ANSI_LETTERS`; Command: no key of TASlation's). The layer takes them where
+top byte, the ANSI keyboard's place, `keys.ANSI_LETTERS` through the seam's `capture.mac_letter_at`; Command: no key
+of TASlation's). The layer takes them where
 Windows registers its hot keys (`_take_key`, `_let_key`, on Windows' own rule `_key_tick`: while wanted and the
 viewer's window in front): the event tap (`keys.ActionKeys`) swallows - returns NULL for - a key down whose process is
 the viewer's, whose modifiers are exactly the key's (Caps Lock aside) and whose letter (the layout's, read by
