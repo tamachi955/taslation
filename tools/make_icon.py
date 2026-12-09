@@ -6,7 +6,10 @@ short vertical bars (Japanese set in columns), the one in front is green and hol
 get thinner than about one pixel, so the icon still reads at 16 px.
 
 Writes taslation/ui/assets/taslation.ico (16, 24, 32, 48, 64, 128 and 256 px) and taslation/ui/assets/taslation.png
-(256 px). Run it again after changing the drawing: python tools/make_icon.py
+(256 px) for the window; for the start by double-click off Windows (taslation/osys/start_entries.py, which install.sh
+runs: nothing is drawn at install time) the desktop's icon theme's sizes, taslation/ui/assets/icons/taslation-N.png
+(`HICOLOR_SIZES`), and macOS's taslation/ui/assets/taslation.icns (`ICNS_SIZES`, each size drawn as below). A file
+whose bytes would not change is left alone. Run it again after changing the drawing: python tools/make_icon.py
 """
 
 from __future__ import annotations
@@ -17,6 +20,10 @@ from PIL import Image, ImageDraw
 
 ASSETS = Path(__file__).resolve().parents[1] / "taslation" / "ui" / "assets"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
+# the icon theme's sizes a desktop entry's Icon is looked up in (hicolor/NxN/apps/taslation.png), and the sizes of
+# macOS's .icns (Pillow's ICNS writer keeps each of these as a PNG of its own)
+HICOLOR_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+ICNS_SIZES = (16, 32, 64, 128, 256, 512, 1024)
 SUPERSAMPLE = 4
 DESIGN = 256  # the drawing below is made on a 256 x 256 grid
 
@@ -131,14 +138,44 @@ def draw_icon(size: int) -> Image.Image:
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def _write(path: Path, save) -> bool:
+    """*save*(file) into *path* where the bytes differ from what is there (a run that changes no drawing changes no
+    tracked file); whether it was written."""
+    import io
+
+    buffer = io.BytesIO()
+    save(buffer)
+    data = buffer.getvalue()
+    if path.is_file() and path.read_bytes() == data:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return True
+
+
 def main() -> int:
     ASSETS.mkdir(parents=True, exist_ok=True)
-    frames = {size: draw_icon(size) for size in SIZES}
+    frames = {size: draw_icon(size) for size in sorted(set(SIZES) | set(HICOLOR_SIZES) | set(ICNS_SIZES))}
     largest = frames[max(SIZES)]
-    largest.save(ASSETS / "taslation.png", format="PNG", optimize=True)
     others = [frames[size] for size in SIZES if size != max(SIZES)]
-    largest.save(ASSETS / "taslation.ico", format="ICO", sizes=[(s, s) for s in SIZES], append_images=others)
-    print(f"wrote {ASSETS / 'taslation.ico'} ({', '.join(str(s) for s in SIZES)} px) and {ASSETS / 'taslation.png'}")
+    written = []
+    if _write(ASSETS / "taslation.png", lambda f: largest.save(f, format="PNG", optimize=True)):
+        written.append(ASSETS / "taslation.png")
+    if _write(ASSETS / "taslation.ico", lambda f: largest.save(f, format="ICO", sizes=[(s, s) for s in SIZES],
+                                                               append_images=others)):
+        written.append(ASSETS / "taslation.ico")
+    for size in HICOLOR_SIZES:
+        path = ASSETS / "icons" / f"taslation-{size}.png"
+        if _write(path, lambda f, s=size: frames[s].save(f, format="PNG", optimize=True)):
+            written.append(path)
+    biggest = frames[max(ICNS_SIZES)]
+    if _write(ASSETS / "taslation.icns", lambda f: biggest.save(
+            f, format="ICNS", append_images=[frames[s] for s in ICNS_SIZES if s != max(ICNS_SIZES)])):
+        written.append(ASSETS / "taslation.icns")
+    for path in written:
+        print(f"wrote {path}")
+    if not written:
+        print("nothing to write: every icon file is as drawn")
     return 0
 
 

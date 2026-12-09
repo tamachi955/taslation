@@ -24,3 +24,5 @@ taslation.toml
 /.engine-download/
 /.engine-new/
 /.engine-old/
+# macOS's start by double-click without a terminal, which install.sh makes in this folder (taslation/osys/start_entries.py)
+/TASlation.app/

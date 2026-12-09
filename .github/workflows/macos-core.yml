@@ -498,6 +498,102 @@ jobs:
             --out made/export-from-macos.taslation-cache
           shasum -a 256 made/export-from-macos.*
 
+      # TASlation.app and the update on macOS (EXPERIMENTAL), on the clean copy of install.sh's step: the bundle
+      # install.sh wrote in the folder (plutil -lint on its Info.plist, its keys, its program's mode and `bash -n`), its
+      # program run with TASLATION_LAUNCHER_DRY=1 (TASlation.sh says the command and that TASlation.app started it;
+      # nothing is started - a real start would open the window or stop at the permissions), install.sh's last words
+      # still naming TASlation.command first; then update.sh from a ZIP made here as GitHub makes a tag's (`git archive
+      # --format=zip`), its version one higher, with --yes and no console - the new install.sh run with
+      # TASLATION_UPDATING and TASLATION_INSTALL_NO_MODELS (no model; pip's downloads are those of install.sh's step) -,
+      # the bundle's version following, the replaced files kept in .previous, then --back, and --download --dry-run
+      # (GitHub is not asked). Gatekeeper's and the permissions' view of the bundle are not looked at: the runner has no
+      # person to grant them. Nothing is downloaded that the steps above did not download.
+      - name: TASlation.app and update.sh (on the clean copy)
+        id: appupdate
+        if: ${{ !cancelled() && steps.installsh.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          TASLATION_KEYSTORE: memory
+        run: |
+          clean=$(cd -P "$RUNNER_TEMP/taslation-clean" && pwd)
+          state="$RUNNER_TEMP/clean-state"
+          here="$PWD"
+          bad=0
+          set +e
+          app="$clean/TASlation.app"
+          plutil -lint "$app/Contents/Info.plist" || { echo "::error::plutil refused TASlation.app's Info.plist"; bad=1; }
+          plutil -p "$app/Contents/Info.plist"
+          for key in "LSMinimumSystemVersion:14.0" "CFBundleIdentifier:io.github.tamachi955.taslation" \
+                     "CFBundleExecutable:TASlation" "LSUIElement:true"; do
+            got=$(plutil -extract "${key%%:*}" raw -o - "$app/Contents/Info.plist")
+            [ "$got" = "${key#*:}" ] || { echo "::error::Info.plist's ${key%%:*} is $got, not ${key#*:}"; bad=1; }
+          done
+          [ -x "$app/Contents/MacOS/TASlation" ] && /bin/bash -n "$app/Contents/MacOS/TASlation" \
+            || { echo "::error::TASlation.app's program is not an executable bash script"; bad=1; }
+          [ -f "$app/Contents/Resources/taslation.icns" ] || { echo "::error::TASlation.app has no icon"; bad=1; }
+          said=$(TASLATION_LAUNCHER_DRY=1 "$app/Contents/MacOS/TASlation" 2>&1 < /dev/null)
+          code=$?
+          echo "TASlation.app's program, dry: exit $code: $said"
+          want="(TASLATION_LAUNCHER_DRY: nothing is started. The command: \"$clean/.venv/bin/taslation\" gui,"
+          [ "$code" = 0 ] && [ "${said#"$want"}" != "$said" ] && printf '%s\n' "$said" | grep -q "=app)" \
+            || { echo "::error::TASlation.app's program did not run TASlation.sh as TASlation.app"; bad=1; }
+          for words in "By double-click: TASlation.command in this folder" "TASlation.app in this folder" \
+                       "./update.sh --back"; do
+            grep -qF "$words" install-sh-macos.txt || { echo "::error::install.sh's last words lack: $words"; bad=1; }
+          done
+
+          old=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$clean/pyproject.toml" | head -n 1)
+          new=$($PY -c 'import sys; x, y, z = sys.argv[1].split("."); print(f"{x}.{y}.{int(z) + 1}")' "$old")
+          zip="$RUNNER_TEMP/next/taslation-$new.zip"
+          mkdir -p "$RUNNER_TEMP/next"
+          git archive --format=zip --prefix="taslation-$new/" HEAD > "$RUNNER_TEMP/next/archive.zip"
+          $PY - "$RUNNER_TEMP/next/archive.zip" "$zip" "$old" "$new" << 'EOF'
+          import sys, zipfile
+          source, target, old, new = sys.argv[1:]
+          with zipfile.ZipFile(source) as z, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+              for info in z.infolist():
+                  data = z.read(info)
+                  if info.filename.count("/") == 1 and info.filename.endswith("/pyproject.toml"):
+                      data = data.replace(f'version = "{old}"'.encode(), f'version = "{new}"'.encode(), 1)
+                  out.writestr(info, data)
+          EOF
+          cd "$clean"
+          echo "::group::./update.sh --from taslation-$new.zip --yes"
+          env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$state" TASLATION_INSTALL_NO_MODELS=1 \
+            /bin/bash ./update.sh --from "$zip" --yes < /dev/null > "$here/update-sh-macos.txt" 2>&1
+          code=$?
+          cat "$here/update-sh-macos.txt"
+          echo "::endgroup::"
+          [ "$code" = 0 ] || { echo "::error::update.sh ended with $code"; bad=1; }
+          grep -q "^version = \"$new\"" pyproject.toml || { echo "::error::update.sh did not put $new in place"; bad=1; }
+          grep -q '^== Final check' "$here/update-sh-macos.txt" \
+            || { echo "::error::the new install.sh did not get to its last step"; bad=1; }
+          grep -qx "to: $new" .previous/previous-version.txt && grep -qx "version: $old" .previous/previous-version.txt \
+            || { echo "::error::update.sh kept no note of $old in .previous"; bad=1; }
+          got=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
+          [ "$got" = "$new" ] || { echo "::error::TASlation.app's version is $got after the update, not $new"; bad=1; }
+          echo "::group::./update.sh --back --yes"
+          env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$state" /bin/bash ./update.sh --back --yes < /dev/null \
+            > "$here/update-sh-macos-back.txt" 2>&1
+          code=$?
+          cat "$here/update-sh-macos-back.txt"
+          echo "::endgroup::"
+          [ "$code" = 0 ] || { echo "::error::update.sh --back ended with $code"; bad=1; }
+          grep -q "^version = \"$old\"" pyproject.toml && [ ! -e .previous ] \
+            || { echo "::error::update.sh --back did not put $old back"; bad=1; }
+          said=$(env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$state" /bin/bash ./update.sh --download --dry-run \
+            < /dev/null 2>&1)
+          code=$?
+          printf '%s\n' "$said"
+          [ "$code" = 0 ] && printf '%s\n' "$said" | grep -q "Dry run finished; nothing was changed." \
+            || { echo "::error::update.sh --download --dry-run did not end as a dry run"; bad=1; }
+          cd "$here"
+          outcome=$([ "$bad" = 0 ] && echo success || echo failure)
+          printf '%s\n\n%s\n\n' "### macOS: TASlation.app and update.sh" \
+            "The bundle (plutil, its program dry), and update.sh from a ZIP of $new then --back: $outcome" \
+            >> "$GITHUB_STEP_SUMMARY"
+          exit $bad
+
       - name: What passed, failed and was skipped
         if: always()
         env:

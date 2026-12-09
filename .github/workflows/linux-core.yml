@@ -280,6 +280,117 @@ jobs:
             --out made/export-from-linux.taslation-cache
           sha256sum made/export-from-linux.*
 
+      # The start from the desktop's menu and the update on Linux (EXPERIMENTAL), on the clean copy of install.sh's
+      # step: the desktop entry install.sh wrote (taslation.desktop in ~/.local/share/applications, checked with
+      # desktop-file-validate where the runner has it - nothing is installed for it -, and its icons), install.sh's last
+      # words naming it, TASlation.sh run dry in an X11 session and for real in a Wayland session and in none (its two
+      # lines, exit 1, nothing started); then update.sh from a ZIP made here as GitHub makes a tag's (`git archive
+      # --format=zip`: the commit's files with their modes, in one folder), its version one higher, with --yes and no
+      # console - the new install.sh run with TASLATION_UPDATING and TASLATION_INSTALL_NO_MODELS (no model; pip's
+      # downloads are those install.sh's step made) -, the replaced files kept in .previous, then --back, and
+      # --download --dry-run (GitHub is not asked). Nothing is downloaded that the steps above did not download.
+      # tests/test_shortcuts.py, tests/test_launcher.py and tests/test_update_sh.py run these on stand-ins in the suite.
+      - name: The start from the desktop's menu and update.sh (on the clean copy)
+        id: desktop
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' && matrix.display == 'none' }}
+        timeout-minutes: 30
+        run: |
+          clean="$RUNNER_TEMP/taslation-clean"
+          state="$RUNNER_TEMP/clean-state"
+          here="$PWD"
+          bad=0
+          set +e
+          data="${XDG_DATA_HOME:-$HOME/.local/share}"
+          entry="$data/applications/taslation.desktop"
+          if [ -f "$entry" ]; then
+            cat "$entry"
+            if command -v desktop-file-validate > /dev/null; then
+              desktop-file-validate "$entry" || { echo "::error::desktop-file-validate refused $entry"; bad=1; }
+            else
+              echo "::notice::desktop-file-validate is not on this runner: the entry was not validated"
+            fi
+          else
+            echo "::error::install.sh wrote no desktop entry ($entry)"
+            bad=1
+          fi
+          for size in 16 24 32 48 64 128 256 512; do
+            [ -f "$data/icons/hicolor/${size}x${size}/apps/taslation.png" ] \
+              || { echo "::error::install.sh wrote no ${size}x${size} icon"; bad=1; }
+          done
+          for words in "$entry" "From the desktop's menu: TASlation" "./update.sh --back" "shortcuts remove"; do
+            grep -qF "$words" install-sh.txt || { echo "::error::install.sh's last words lack: $words"; bad=1; }
+          done
+
+          said=$(env DISPLAY=:99 XDG_SESSION_TYPE=x11 TASLATION_LAUNCHER_DRY=1 timeout 60 "$clean/TASlation.sh" 2>&1)
+          code=$?
+          echo "TASlation.sh, dry, X11: exit $code: $said"
+          want="(TASLATION_LAUNCHER_DRY: nothing is started. The command: \"$clean/.venv/bin/taslation\" gui,"
+          [ "$code" = 0 ] && [ "${said#"$want"}" != "$said" ] \
+            || { echo "::error::TASlation.sh's dry run in an X11 session did not say the command"; bad=1; }
+          for session in wayland none; do
+            if [ "$session" = wayland ]; then
+              said=$(env -u DISPLAY WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland \
+                timeout 60 "$clean/TASlation.sh" 2>&1 < /dev/null)
+            else
+              said=$(env -u DISPLAY -u WAYLAND_DISPLAY XDG_SESSION_TYPE=tty timeout 60 "$clean/TASlation.sh" 2>&1 \
+                < /dev/null)
+            fi
+            code=$?
+            echo "TASlation.sh, $session: exit $code: $said"
+            [ "$code" = 1 ] && printf '%s\n' "$said" | grep -q "needs an X11 (Xorg) desktop session" \
+              || { echo "::error::TASlation.sh in a session of $session did not say that it needs X11"; bad=1; }
+          done
+
+          old=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$clean/pyproject.toml" | head -n 1)
+          new=$($PY -c 'import sys; x, y, z = sys.argv[1].split("."); print(f"{x}.{y}.{int(z) + 1}")' "$old")
+          zip="$RUNNER_TEMP/next/taslation-$new.zip"
+          mkdir -p "$RUNNER_TEMP/next"
+          git archive --format=zip --prefix="taslation-$new/" HEAD > "$RUNNER_TEMP/next/archive.zip"
+          $PY - "$RUNNER_TEMP/next/archive.zip" "$zip" "$old" "$new" << 'EOF'
+          import sys, zipfile
+          source, target, old, new = sys.argv[1:]
+          with zipfile.ZipFile(source) as z, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+              for info in z.infolist():
+                  data = z.read(info)
+                  if info.filename.count("/") == 1 and info.filename.endswith("/pyproject.toml"):
+                      data = data.replace(f'version = "{old}"'.encode(), f'version = "{new}"'.encode(), 1)
+                  out.writestr(info, data)
+          EOF
+          cd "$clean"
+          echo "::group::./update.sh --from taslation-$new.zip --yes"
+          env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$state" TASLATION_INSTALL_NO_MODELS=1 \
+            timeout 25m ./update.sh --from "$zip" --yes < /dev/null > "$here/update-sh.txt" 2>&1
+          code=$?
+          cat "$here/update-sh.txt"
+          echo "::endgroup::"
+          [ "$code" = 0 ] || { echo "::error::update.sh ended with $code"; bad=1; }
+          grep -q "^version = \"$new\"" pyproject.toml || { echo "::error::update.sh did not put $new in place"; bad=1; }
+          grep -q '^== Final check' "$here/update-sh.txt" \
+            || { echo "::error::the new install.sh did not get to its last step"; bad=1; }
+          grep -qx "to: $new" .previous/previous-version.txt && grep -qx "version: $old" .previous/previous-version.txt \
+            || { echo "::error::update.sh kept no note of $old in .previous"; bad=1; }
+          echo "::group::./update.sh --back --yes"
+          env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$state" timeout 10m ./update.sh --back --yes < /dev/null \
+            > "$here/update-sh-back.txt" 2>&1
+          code=$?
+          cat "$here/update-sh-back.txt"
+          echo "::endgroup::"
+          [ "$code" = 0 ] || { echo "::error::update.sh --back ended with $code"; bad=1; }
+          grep -q "^version = \"$old\"" pyproject.toml && [ ! -e .previous ] \
+            || { echo "::error::update.sh --back did not put $old back"; bad=1; }
+          said=$(env -u TASLATION_MODELS_DIR TASLATION_STATE_DIR="$state" timeout 5m ./update.sh --download --dry-run \
+            < /dev/null 2>&1)
+          code=$?
+          printf '%s\n' "$said"
+          [ "$code" = 0 ] && printf '%s\n' "$said" | grep -q "Dry run finished; nothing was changed." \
+            || { echo "::error::update.sh --download --dry-run did not end as a dry run"; bad=1; }
+          cd "$here"
+          outcome=$([ "$bad" = 0 ] && echo success || echo failure)
+          printf '%s\n\n%s\n\n' "### Linux: the start from the desktop's menu and update.sh" \
+            "Entry, icons, TASlation.sh, and update.sh from a ZIP of $new then --back, on the clean copy: $outcome" \
+            >> "$GITHUB_STEP_SUMMARY"
+          exit $bad
+
       - name: What passed, failed and was skipped
         if: always()
         env:

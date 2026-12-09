@@ -82,6 +82,9 @@ class GuardState:
 _state: GuardState | None = None
 _lock = threading.RLock()
 _originals: dict[str, Any] = {}
+# the variables of OFFLINE_ENV and PROXY_ENV as this process had them before the guard first set or cleared them (None:
+# it had none), for a program this process starts that must reach the network as the person would (`value_before_guard`)
+_before_guard: dict[str, str | None] = {}
 
 
 def is_loopback_host(host: Any) -> bool:
@@ -254,6 +257,8 @@ def install(allowed_ports: int | frozenset[int] | set[int] | None = None, *, aud
     elif allowed_ports:
         ports = frozenset(int(p) for p in allowed_ports)
     with _lock:
+        for k in (*OFFLINE_ENV, *PROXY_ENV):
+            _before_guard.setdefault(k, os.environ.get(k))
         for k, v in OFFLINE_ENV.items():
             os.environ[k] = v
         for k in PROXY_ENV:
@@ -299,6 +304,16 @@ def uninstall() -> None:
         for fname in ("gethostbyname", "gethostbyname_ex", "gethostbyaddr"):
             setattr(socket, fname, _originals.pop(fname))
         st.installed = False  # also turns the audit hook inert
+
+
+def value_before_guard(name: str) -> str | None:
+    """The environment variable *name* as this process had it before the guard set or cleared it (None where it had
+    none); one the guard never touched, as it is now. update.sh's terminal on Linux gets these (`ui.updates.update_env`:
+    its downloads go as a person's own would, through the person's proxy)."""
+    with _lock:
+        if name in _before_guard:
+            return _before_guard[name]
+    return os.environ.get(name)
 
 
 def state() -> GuardState | None:

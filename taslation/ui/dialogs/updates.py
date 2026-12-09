@@ -2,8 +2,9 @@
 process of its own; TASlation's own process asks nothing), then says one of: this is the newest version (with its
 version and date), GitHub could not be asked (one plain sentence: `reason_text`), or a newer version is out - both
 versions with their dates, the changes since this one in a scrolling plain-text box (`change_lines`: a bullet or a
-paragraph of the changelog one line that the box wraps), Update now and Later (on Windows; on Linux and macOS one
-sentence of how to put it in place with install.sh, and Close: `updates.updates_itself`). In a git clone nothing is
+paragraph of the changelog one line that the box wraps), Update now and Later (on Windows update.cmd; on Linux and
+macOS update.sh in a terminal window, where a terminal program is found - else one sentence of how to put it in place
+with install.sh, and Close: `updates.updates_itself`). In a git clone nothing is
 asked: git updates it. Opened again within a minute of an answer that was no failure, it shows that answer again and
 asks nothing (`updates.recent`). Under it, the box that turns the start's look on and off (``update_check``, kept in
 taslation.toml as the Settings dialog keeps it), with one sentence on what is asked of whom.
@@ -222,11 +223,16 @@ class UpdateDialog(tk.Toplevel):
             self.changes.pack(side="left", fill="both", expand=True)
             fill_changes(self.changes, answer.get("changes", ""))  # plain text: shown, never run or opened
             self.changes.configure(state="disabled")
-            # Update now on Windows alone (update.cmd); on Linux and macOS one sentence of how to put the new version in
-            # place with install.sh, and Close (`updates.updates_itself`, `systemtexts.ELSEWHERE`)
+            # Update now: on Windows update.cmd, on Linux and macOS update.sh in a terminal window of its own
+            # (`updates.in_a_terminal`); where no terminal program is found there, one sentence of how to put the new
+            # version in place with install.sh, and Close (`updates.updates_itself`, `systemtexts.ELSEWHERE`)
             itself = updates.updates_itself()
-            self._sentence(_(for_system("Update now closes TASlation, downloads the new version from GitHub, updates the program files and starts TASlation again. The files it replaces are kept: update.cmd -Back goes back to this version.", itself)),
-                           pady=(10, 0))
+            if itself and updates.in_a_terminal():
+                self._sentence(_("Update now closes TASlation and runs the update in a terminal window: it downloads the new version from GitHub, updates the program files and starts TASlation again. The files it replaces are kept: ./update.sh --back in the TASlation folder goes back to this version."),
+                               pady=(10, 0))
+            else:
+                self._sentence(_(for_system("Update now closes TASlation, downloads the new version from GitHub, updates the program files and starts TASlation again. The files it replaces are kept: update.cmd -Back goes back to this version.", itself)),
+                               pady=(10, 0))
             if itself:
                 self.close_btn.configure(text=_("Later"))
                 self.update_btn = ttk.Button(self.btns, text=_("Update now"), default="active",
