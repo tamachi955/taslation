@@ -194,7 +194,7 @@ class ShortcutKeysDialog(tk.Toplevel):
         name = self.chosen()
         if name is None:
             return
-        for key in BY_NAME[name].keys:
+        for key in BY_NAME[name].table():  # (this system's: a Mac's keys on the page are others)
             problem = self.keymap.problem_text(name, key)
             if problem:
                 self.line(problem, error=True)

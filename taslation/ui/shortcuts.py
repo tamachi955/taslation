@@ -36,7 +36,22 @@ F11, F12), Insert or Delete, alone or with Ctrl, Shift or Alt - never Ctrl and A
 on many keyboards), nor Ctrl+F4, Ctrl+Insert, Shift+Insert, Shift+Delete, Ctrl+Delete or Ctrl+Shift+Delete (the
 browsers' and the text boxes'). A key the table gives an action is refused for it only while another action of its
 place has it (Undo's and Redo's Ctrl+Z and Ctrl+Y on the page, which the page's rules refuse to any other action,
-and which a reader may choose again after giving them another key)."""
+and which a reader may choose again after giving them another key).
+
+ON A MAC (`mac_keyboard`: macOS, read at each call) the keys on the page are others (`Action.mac_keys`, `MAC_TABLE`):
+Control and Option with a letter (⌃⌥), the letter of the action's name - Translate ⌃⌥T, Show translation ⌃⌥S, Open
+the menu ⌃⌥M, Add a place to translate ⌃⌥A, Drop the chosen regions ⌃⌥D, Undo ⌃⌥Z and Redo ⌃⌥⇧Z (Shift with it, as
+⇧⌘Z is a Mac's Redo). A Mac's keyboard has no Insert, its Delete is Windows' Backspace, its F keys are the brightness,
+the sound and Mission Control's unless Fn is held, and Command is every program's own (the browsers' and the viewers'
+first); macOS, Safari, Chrome and Firefox give Control and Option together with a letter to nothing (macOS's own
+combinations with both have Command too, ⌃⌥Space chooses the input source, and Control alone or Option alone types a
+character or edits a line), and Control keeps Option from typing a character. So a key on the page there is a letter
+with ⌃⌥, with ⇧ or without, never with ⌘ (`why`: "mac_page"); VoiceOver, while it is on, and a program of the
+person's that took the same combination for itself (a window manager's, say) have it before TASlation. The keys are
+taken by the event tap of `capture.macos.keys` while the viewer is in front, as Windows' hot keys are, and named as a
+Mac names them (`key_text`: "⌃⌥⇧Z"; a menu's entry in the words Tk's menus on macOS read, `accelerator`); the window's
+sentences that name a key on the page have a Mac's own (`MAC_KEYBOARD_TEXTS`, `for_keyboard`). The dialogs' keys stay
+as they are (Tk's Control there is the ⌃ key), named with a Mac's symbols."""
 
 from __future__ import annotations
 
@@ -46,6 +61,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from .. import osys
 from ..atomic import write_atomic
 from ..i18n import _
 from .constants import ADD_AREA, KEY_ARROWS
@@ -56,7 +72,7 @@ SHIFT_MASK, CONTROL_MASK = 0x1, 0x4
 ALT_MASK = 0x20000 if sys.platform == "win32" else 0x8  # (on Windows, Tk's Mod1 is Num Lock)
 MODIFIER_KEYSYMS = frozenset({"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Caps_Lock",
                               "Num_Lock", "Scroll_Lock", "Win_L", "Win_R", "Meta_L", "Meta_R", "Super_L", "Super_R",
-                              "App", "ISO_Level3_Shift"})
+                              "App", "ISO_Level3_Shift", "Option_L", "Option_R", "Command_L", "Command_R"})
 WINDOWS_KEYS = frozenset({"Tab", "ISO_Left_Tab", "F10"})  # Windows' own (with Alt+F4)
 EDITING_LETTERS = frozenset("acvx")  # Ctrl with them edits the text of a box
 ALIASES = {"KP_Enter": "Return"}
@@ -73,35 +89,57 @@ PAGE_KEYS = frozenset({"Insert", "Delete"})  # the keys but F keys a key on the 
 VK = {"Insert": 0x2D, "Delete": 0x2E, **{f"F{n}": 0x6F + n for n in range(1, 25)},
       **{letter: ord(letter.upper()) for letter in "abcdefghijklmnopqrstuvwxyz"}}
 MOD_BITS = {"Alt": 0x0001, "Control": 0x0002, "Shift": 0x0004}  # RegisterHotKey's modifiers
+# on a Mac (`mac_keyboard`): the modifiers as a Mac names them (⌃ Control, ⌥ Option, ⇧ Shift; ⌘ is no modifier of a key
+# of TASlation's), the keys it names by a symbol (its menus' own), Tk's words for them in a menu's accelerator (Tk's
+# menus on macOS read the modifiers' names and show a Mac's symbols), and Tk's Option and Command in a key's state
+# there (Mod2 and Mod1: Tk's Alt is Option)
+MAC_MODIFIERS = {"Control": "⌃", "Alt": "⌥", "Shift": "⇧"}
+MAC_KEY_SYMBOLS = {"Return": "↩", "Escape": "⎋", "BackSpace": "⌫", "Delete": "⌦", "Tab": "⇥", "Prior": "⇞",
+                   "Next": "⇟", "Home": "↖", "End": "↘"}
+MAC_ACCELERATOR_WORDS = {"Control": "Control", "Alt": "Option", "Shift": "Shift"}
+MAC_OPTION_MASK, MAC_COMMAND_MASK = 0x10, 0x8
+MAC_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyz")  # with ⌃⌥ (and ⇧ or not): the keys on the page on a Mac
+
+
+def mac_keyboard() -> bool:
+    """Whether the keys are a Mac's (macOS: the keys on the page are `Action.mac_keys`, named with a Mac's symbols),
+    read at each call (`osys.family`; the tests stand it in)."""
+    return osys.family() == osys.MACOS
 
 
 @dataclass(frozen=True)
 class Action:
     """One thing TASlation does on a key: its *name* (in the keymap's file), *label* (English, a key of the window's
-    catalogs), its *keys* at first and *where* the key works (``ON_PAGE``, ``FIND_REPLACE``, ``REGION_EDITOR``)."""
+    catalogs), its *keys* at first and *where* the key works (``ON_PAGE``, ``FIND_REPLACE``, ``REGION_EDITOR``);
+    *mac_keys* its keys at first on a Mac where they are others (the actions on the page: see the module)."""
 
     name: str
     label: str
     keys: tuple[str, ...] = ()
     where: str = REGION_EDITOR
+    mac_keys: tuple[str, ...] | None = None
 
     @property
     def on_page(self) -> bool:
         return self.where == ON_PAGE
 
+    def table(self) -> tuple[str, ...]:
+        """Its keys at first on this system: *mac_keys* on a Mac where it has them (`mac_keyboard`), else *keys*."""
+        return self.mac_keys if self.mac_keys is not None and mac_keyboard() else self.keys
+
 
 ACTIONS: tuple[Action, ...] = (
     # on the page (see the module's notes for why these keys): the F2 family, which the browsers leave alone, and the
-    # editing keys Insert and Delete, alone
-    Action("translate", "Translate", ("Shift-F2",), ON_PAGE),
-    Action("show_translation", "Show translation", ("F2",), ON_PAGE),
-    Action("open_menu", "Open the menu", ("Control-F2",), ON_PAGE),
-    Action("add_area", ADD_AREA, ("Insert",), ON_PAGE),
-    Action("drop_chosen", "Drop the chosen regions", ("Delete",), ON_PAGE),
+    # editing keys Insert and Delete, alone; on a Mac each with Control and Option, the letter of its name
+    Action("translate", "Translate", ("Shift-F2",), ON_PAGE, ("Control-Alt-t",)),
+    Action("show_translation", "Show translation", ("F2",), ON_PAGE, ("Control-Alt-s",)),
+    Action("open_menu", "Open the menu", ("Control-F2",), ON_PAGE, ("Control-Alt-m",)),
+    Action("add_area", ADD_AREA, ("Insert",), ON_PAGE, ("Control-Alt-a",)),
+    Action("drop_chosen", "Drop the chosen regions", ("Delete",), ON_PAGE, ("Control-Alt-d",)),
     # Edit's Undo and Redo on the page, with the keys every editor has: held only while the page is edited with the
-    # translation shown (`EDITING_ACTIONS`); in Reader mode they are the viewer's
-    Action("page_undo", "Undo", ("Control-z",), ON_PAGE),
-    Action("page_redo", "Redo", ("Control-y",), ON_PAGE),
+    # translation shown (`EDITING_ACTIONS`); in Reader mode they are the viewer's (on a Mac Z, and Redo Shift with it)
+    Action("page_undo", "Undo", ("Control-z",), ON_PAGE, ("Control-Alt-z",)),
+    Action("page_redo", "Redo", ("Control-y",), ON_PAGE, ("Control-Alt-Shift-z",)),
     Action("undo", "Undo", ("Control-z",), FIND_REPLACE),
     Action("redo", "Redo", ("Control-y", "Control-Shift-z"), FIND_REPLACE),
     Action("find", "Find", ("Control-f",), FIND_REPLACE),
@@ -133,7 +171,65 @@ REASONS: dict[str, tuple[str, str]] = {
                "Delete, alone or with Ctrl, Shift or Alt."),
     "browser": ("a key of the browsers", "{key} is a key of the browsers."),
     "taken": ("already the key of {action}", "{key} is already the key of {action}."),
+    # on a Mac alone (`mac_keyboard`: see the module)
+    "mac_page": ("on a Mac the viewer's, the browsers' or macOS's: on the page a letter with Control and Option, with "
+                 "Shift or without",
+                 "{key} is the viewer's, the browsers' or macOS's. On the page, choose a letter with ⌃⌥ (Control and "
+                 "Option), with or without ⇧ (Shift)."),
 }
+
+# The window's sentences that name a key on the page (or a dialog's key in Windows' words), each with a Mac's own -
+# the same sentence with a Mac's keys (`for_keyboard`; the 16 languages of each in locales/features/mac_keys.py). On
+# Windows and Linux every one of them stays byte for byte what it was. tests/test_mac_keys.py finds each of Windows'
+# sentences where the window says it (a help topic's paragraph, a tip of Settings, the status line of editing, a
+# reason of `REASONS`), so that none is changed on one side alone.
+MAC_KEYBOARD_TEXTS: dict[str, str] = {
+    # Help > How to use..., Editing (`dialogs.help.TOPICS`)
+    "TASlation starts editing: the page's regions are outlined boxes with numbers in the reading order. Click a box "
+    "to select it, double-click it to open it in the region editor, drag it to move it, drag a corner to resize it; "
+    "Shift+click selects several, and Delete drops those selected (Edit > Undo brings them back). A click on empty "
+    "space clears the selection; a drag there adds a text area.":
+        "TASlation starts editing: the page's regions are outlined boxes with numbers in the reading order. Click a "
+        "box to select it, double-click it to open it in the region editor, drag it to move it, drag a corner to "
+        "resize it; Shift+click selects several, and ⌃⌥D drops those selected (Edit > Undo brings them back). A click "
+        "on empty space clears the selection; a drag there adds a text area.",
+    "Edit > Add a place to translate, or Insert while the viewer is in front, adds a text area in Reader mode too: "
+    "drag a rectangle over the text, and it is read and translated. A right click, Insert or Add a place to translate "
+    "again gives it up (View > Appearance... turns Insert off).":
+        "Edit > Add a place to translate, or ⌃⌥A while the viewer is in front, adds a text area in Reader mode too: "
+        "drag a rectangle over the text, and it is read and translated. A right click, ⌃⌥A or Add a place to "
+        "translate again gives it up (View > Appearance... turns ⌃⌥A off).",
+    # Help > How to use..., When something goes wrong
+    "A bubble stays untranslated: press Translate. If it is still empty, choose Edit > Add a place to translate (or "
+    "press Insert) and drag a rectangle over the text; if a box is already there, drag or resize it while editing.":
+        "A bubble stays untranslated: press Translate. If it is still empty, choose Edit > Add a place to translate "
+        "(or press ⌃⌥A) and drag a rectangle over the text; if a box is already there, drag or resize it while "
+        "editing.",
+    # the tip of Settings' row of the key (`dialogs.settings.ADD_KEY_TIP`)
+    "While the viewer is in front, this key (Insert at first) starts adding a text area, as Edit > Add a place to "
+    "translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut keys... gives it "
+    "another key and lists TASlation's other keys.":
+        "While the viewer is in front, this key (⌃⌥A at first) starts adding a text area, as Edit > Add a place to "
+        "translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut keys... gives "
+        "it another key and lists TASlation's other keys.",
+    # the status line while editing (`see_edit.EDIT_ON`)
+    "Editing: click a bubble to select it, double-click it to edit it, drag it to move it, press Delete to drop it; "
+    "drag on empty space to add one, click its number to change its place in the reading order. Turn pages with the "
+    "keys.":
+        "Editing: click a bubble to select it, double-click it to edit it, drag it to move it, press ⌃⌥D to drop it; "
+        "drag on empty space to add one, click its number to change its place in the reading order. Turn pages with "
+        "the keys.",
+    # the Shortcut keys dialog's reasons (`problem_text`): a dialog's keys in a Mac's words
+    REASONS["windows"][1]: "{key} is a key of macOS.",
+    REASONS["plain"][1]: ("{key} alone would be taken from the boxes you type in: a key in a dialog needs ⌃ or ⌥, or "
+                          "is an F key."),
+}
+
+
+def for_keyboard(key: str) -> str:
+    """The window's key to say for *key* (English, a key of the window's catalogs): its Mac's sentence on a Mac
+    (`MAC_KEYBOARD_TEXTS`), *key* itself elsewhere and for a sentence that names no key."""
+    return MAC_KEYBOARD_TEXTS.get(key, key) if mac_keyboard() else key
 
 
 def split(key: str) -> tuple[tuple[str, ...], str]:
@@ -179,7 +275,9 @@ def sequences(key: str) -> list[str]:
 
 
 def key_of_event(event: Any) -> str | None:
-    """The key a key press stands for (Tk's *event*), None for a modifier pressed alone."""
+    """The key a key press stands for (Tk's *event*), None for a modifier pressed alone. On a Mac Tk's Option is
+    Mod2 (Alt here) and a key with Command none of TASlation's (None: waited on); a letter typed with Control or Option
+    is the letter its key has on the keyboard's layout, whatever character Option makes of it (`_mac_letter`)."""
     keysym = str(getattr(event, "keysym", "") or "")
     if not keysym or keysym in MODIFIER_KEYSYMS or keysym == "??":
         return None
@@ -187,9 +285,38 @@ def key_of_event(event: Any) -> str | None:
         state = int(getattr(event, "state", 0) or 0)
     except (TypeError, ValueError):
         state = 0
+    if mac_keyboard():
+        if state & MAC_COMMAND_MASK:
+            return None
+        mods = [name for name, mask in (("Control", CONTROL_MASK), ("Alt", MAC_OPTION_MASK), ("Shift", SHIFT_MASK))
+                if state & mask]
+        if mods and mods != ["Shift"]:
+            keysym = _mac_letter(event, keysym)
+        return normal("-".join((*mods, keysym)))
     mods = [name for name, mask in (("Control", CONTROL_MASK), ("Alt", ALT_MASK), ("Shift", SHIFT_MASK))
             if state & mask]
     return normal("-".join((*mods, keysym)))
+
+
+def _mac_letter(event: Any, keysym: str) -> str:
+    """(a Mac: a key pressed with Control or Option) The letter of the key, where Tk's *keysym* is not one: Control
+    makes a control character of a letter (Control+T: 0x14, read back as T), Option another character (Option+T: †),
+    whose key is then found by its place (Tk's keycode on macOS carries the key's virtual key code in its top byte;
+    `capture.macos.keys.ANSI_LETTERS`, the letters of the ANSI keyboard's places). *keysym* where none is found."""
+    if len(keysym) == 1 and keysym.isascii() and keysym.isalpha():
+        return keysym.lower()
+    char = str(getattr(event, "char", "") or "")
+    if len(char) == 1 and 1 <= ord(char) <= 26:
+        return chr(0x60 + ord(char))
+    try:
+        code = int(getattr(event, "keycode", 0) or 0)
+    except (TypeError, ValueError):
+        code = 0
+    if code >= 1 << 24:
+        from ..capture.macos.keys import ANSI_LETTERS  # (a Mac's table: needed there alone)
+
+        return ANSI_LETTERS.get((code >> 24) & 0xFF, keysym)
+    return keysym
 
 
 def key_names() -> dict[str, str]:
@@ -203,10 +330,14 @@ def key_names() -> dict[str, str]:
 
 
 def key_text(key: str) -> str:
-    """*key* as the keyboard names it, in the window's language: "Ctrl+Shift+Z", "F5", "Alt+↑", "Enter"."""
+    """*key* as the keyboard names it, in the window's language: "Ctrl+Shift+Z", "F5", "Alt+↑", "Enter". On a Mac as
+    a Mac's menus name it: the modifiers' symbols in a Mac's order before the key, nothing between ("⌃⌥⇧Z", "⌥↑",
+    "⌃↩")."""
     mods, base = split(normal(key))
     names = key_names()
     shown = names.get(base, base.upper() if len(base) == 1 else base)
+    if mac_keyboard():
+        return "".join((*(MAC_MODIFIERS[m] for m in mods), MAC_KEY_SYMBOLS.get(base, shown)))
     return "+".join((*(names[m] for m in mods), shown))
 
 
@@ -237,7 +368,7 @@ class Keymap:
         for name, keys in (own or {}).items():
             if name in BY_NAME:
                 keys = tuple(normal(key) for key in keys)
-                if keys != tuple(normal(key) for key in BY_NAME[name].keys):
+                if keys != tuple(normal(key) for key in BY_NAME[name].table()):
                     self.own[name] = keys
 
     def __eq__(self, other: object) -> bool:
@@ -254,7 +385,7 @@ class Keymap:
         """The keys of the action *name*."""
         if name in self.own:
             return self.own[name]
-        return tuple(normal(key) for key in BY_NAME[name].keys)
+        return tuple(normal(key) for key in BY_NAME[name].table())
 
     def shown(self, name: str) -> str:
         """The keys of the action *name* as the buttons name them ("" for none)."""
@@ -273,10 +404,13 @@ class Keymap:
         action = BY_NAME[name]
         key = normal(key)
         mods, base = split(key)
-        own = key in {normal(k) for k in action.keys}
+        own = key in {normal(k) for k in action.table()}
         if base == "Escape":
             return "escape", None
-        if not own and action.on_page:
+        if not own and action.on_page and mac_keyboard():
+            if not ("Control" in mods and "Alt" in mods and base in MAC_LETTERS):
+                return "mac_page", None  # (a Mac's rule on the page: a letter with ⌃⌥, see the module)
+        elif not own and action.on_page:
             if "Control" in mods and "Alt" in mods:
                 return "altgr", None
             if base == "F4" and "Alt" in mods:
@@ -313,7 +447,8 @@ class Keymap:
         if found is None:
             return None
         reason, other = found
-        return _(REASONS[reason][1]).format(key=key_text(key), action=_(BY_NAME[other].label) if other else "")
+        return _(for_keyboard(REASONS[reason][1])).format(key=key_text(key),
+                                                          action=_(BY_NAME[other].label) if other else "")
 
     def with_key(self, name: str, key: str | None) -> "Keymap":
         """This keymap with *key* the one key of the action *name* (None: no key)."""
@@ -466,9 +601,21 @@ NOT_AVAILABLE = "{key} (not available)"  # a key on the page another program hol
 
 def accelerator(name: str, state: str = "", keymap: Keymap | None = None) -> str:
     """What a menu shows beside the entry of the action on the page *name*: its first key as the keyboard names it,
-    "(not available)" after it while Windows refuses it (*state* "refused": `SeeThrough.key_state`); "" for none."""
+    "(not available)" after it while Windows refuses it (*state* "refused": `SeeThrough.key_state`); "" for none. On a
+    Mac in the words Tk's menus there read (`mac_accelerator`), which show it with a Mac's symbols."""
     keys = (keymap or current()).of(name)
     if not keys:
         return ""
     shown = key_text(keys[0])
-    return _(NOT_AVAILABLE).format(key=shown) if state == "refused" else shown
+    if state == "refused":
+        return _(NOT_AVAILABLE).format(key=shown)
+    return mac_accelerator(keys[0]) if mac_keyboard() else shown
+
+
+def mac_accelerator(key: str) -> str:
+    """*key* as Tk's menus on macOS read an entry's accelerator: the modifiers' names (Control, Option, Shift) and the
+    key, joined by "-" ("Control-Option-Shift-z"); a Mac's menu shows it with its symbols (⌃⌥⇧Z). A letter stays small:
+    a capital one would be Shift's to AppKit, whichever way Tk passes it on. A menu's key there is only shown: the key
+    itself is the event tap's (`capture.macos.keys`), and the menus are no menu bar's."""
+    mods, base = split(normal(key))
+    return "-".join((*(MAC_ACCELERATOR_WORDS[m] for m in mods), base))

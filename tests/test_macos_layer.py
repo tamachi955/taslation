@@ -47,7 +47,7 @@ A, B = (100, 100, 200, 160), (300, 100, 380, 160)  # two regions' boxes on a pag
 PRESS, RELEASE, MOVE = layer.PRESS, layer.RELEASE, layer.MOVE
 # the module's own answer of the viewer in front, taken before any test runs: on macOS the seam's `layer` is this
 # module, and the tests' fixture `no_real_hot_key` (conftest.py) puts "never" in its place for every test - the tests
-# of the function itself put it back (`_real_front`; macOS holds no hot key: `_hot_keys_here`)
+# of the function itself put it back (`_real_front`): no key of an action is taken from a window of the tests' then
 REAL_VIEWER_IN_FRONT = layer.viewer_in_front
 
 
@@ -71,7 +71,7 @@ def test_macos_s_window_is_windows_class_with_macos_s_answers():
     assert layer.PaneWatch is windows_layer.PaneWatch and layer.describe_cover is windows_layer.describe_cover
     assert layer.alpha_boxes is windows_layer.alpha_boxes and layer.edit_input is windows_layer.edit_input
     assert (layer.TITLE, layer.PANE_TITLE) == desktop.LAYER_TITLES and layer.UNMANAGED_ROOT is True
-    assert not layer.SeeThrough()._hot_keys_here()  # (the keys of the actions on the page: not held on macOS yet)
+    assert layer.SeeThrough()._hot_keys_here()  # (the keys of the actions on the page: held by the event tap)
 
 
 def test_the_layer_s_space_is_points_times_the_backing_scale_and_appkit_s_frames_are_its_own():

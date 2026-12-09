@@ -582,6 +582,17 @@ def no_real_input_hooks(monkeypatch):
         monkeypatch.setattr(hooks, "start", lambda self: False)
 
 
+@pytest.fixture(autouse=True)
+def keys_of_windows(monkeypatch):
+    """Every test sees the keys of Windows' table and Windows' words for them (`ui.shortcuts.mac_keyboard` False) -
+    on GitHub's macOS runner too, where the suite's tests of the keys are Windows' and Linux's; the tests of a Mac's
+    keys (tests/test_mac_keys.py) say a Mac's themselves. (A child Python of a test - the App on the macOS runner -
+    has the keys of its system.)"""
+    from taslation.ui import shortcuts
+
+    monkeypatch.setattr(shortcuts, "mac_keyboard", lambda: False)
+
+
 def _real_state_folder(state_dir) -> bool:
     """Whether *state_dir* is (or is in) a state folder of this machine's own: the home folder's, by any of the
     project's names."""

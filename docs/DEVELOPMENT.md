@@ -2694,13 +2694,36 @@ gives them to Windows' and X11's code (`_pane_event`, `_edit_event`); Control wi
 macOS's secondary click. A press on the layer while another program is in front first makes the viewer the window in
 front (`desktop.give_foreground`: the Accessibility API raises the window and makes its application frontmost, else
 AppKit activates the program). The layer's space is the viewer's display's pixels (docs/ARCHITECTURE.md "Points and
-pixels on macOS"); Tk's windows placed by its places take them in points (`tk_scale`, `ui.seethrough.tk_box`). Not
-taken on macOS: the action keys on the page (Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y: the left pane and the
-menus do the actions) - Windows' keys have no plain counterpart on a Mac's keyboard (no Insert key; its Delete is
-Windows' Backspace; the F keys are the media keys unless Fn is held; undo and redo are Command+Z and Command+Shift+Z;
-a letter's key code is a place on the keyboard, its letter the layout's), so which keys a Mac takes is the owner's
-choice to make; the way is there (the layer's own active tap, taking a chosen key out while the viewer is in front, as
-Windows' hook does). The cursor while editing is set as best it can be (the program in front owns the cursor).
+pixels on macOS"); Tk's windows placed by its places take them in points (`tk_scale`, `ui.seethrough.tk_box`). The
+keys of the actions on the page are a Mac's own: Control and Option with the action's letter (`ui.shortcuts`
+`Action.mac_keys`) - Translate ⌃⌥T, Show translation ⌃⌥S, Open the menu ⌃⌥M, Add a place to translate ⌃⌥A, Drop the
+chosen regions ⌃⌥D, Undo on the page ⌃⌥Z, Redo on the page ⌃⌥⇧Z (Redo as Command+Shift+Z is to Command+Z). Windows'
+keys have no counterpart there (no Insert key; a Mac's Delete is Windows' Backspace; the F keys are the media keys
+unless Fn is held), Command's combinations are the browsers' and macOS's own (Safari's, Chrome's and Firefox's
+shortcuts are Command, Option+Command, Control+Command and Control+Tab ones), Control alone is the text fields'
+editing and Option alone types characters (Option+T is †); macOS's own Control+Option shortcuts carry Command too
+(Control+Option+Command+8, the inverted colours) and Control+Option+Space, the input source's, has no letter. Known
+clashes, neither detectable: VoiceOver while it is on (its VO keys are Control+Option) and a program of the person's
+own that took a Control+Option letter (a window manager's, say). On the page a key must be such a letter with or
+without Shift (`Keymap.why`: "mac_page", said in every language); the dialogs' keys stay Tk's Control bindings
+(Control is the ⌃ key on a Mac too). The keys are named with a Mac's symbols on a Mac (`key_text`: ⌃⌥⇧T, ↩, ⎋, ⌫, ⌦)
+and the menus get Tk's words for them (`accelerator`: "Control-Option-t", a small letter - a capital would add Shift
+to AppKit's key equivalent); the window's sentences that name Insert, Delete or Windows have a Mac's in their place
+(`shortcuts.MAC_KEYBOARD_TEXTS`, `for_keyboard`: the help, a tip of Settings, the status line while editing, two
+reasons), their translations in taslation/locales/features/mac_keys.py - on Windows and Linux every word is as it was,
+byte for byte (`mac_keyboard` is macOS alone). The Shortcut keys dialog reads a pressed key by its letter on a Mac
+(`key_of_event`: Tk names Option+T "dagger"; the letter from Control's control character, else from the key code's
+top byte, the ANSI keyboard's place, `keys.ANSI_LETTERS`; Command: no key of TASlation's). The layer takes them where
+Windows registers its hot keys (`_take_key`, `_let_key`, on Windows' own rule `_key_tick`: while wanted and the
+viewer's window in front): the event tap (`keys.ActionKeys`) swallows - returns NULL for - a key down whose process is
+the viewer's, whose modifiers are exactly the key's (Caps Lock aside) and whose letter (the layout's, read by
+``CGEventKeyboardGetUnicodeString``: a control character with Control, else the key's place) is the key's; its
+auto-repeats and its key up are swallowed too, as Windows' hot key takes the key from the viewer, and the press is
+handed to the layer's thread, which does it as Windows' WM_HOTKEY (`_hot_key`). The turn keys are not touched by it:
+they are held and given on, never swallowed. The tap is the turns' while that one is enabled, else one of the keys'
+own, enabled only while a key is held (the viewer in front) - no new permission: the Accessibility permission the turn
+keys need already. A Control+Option letter typed in TASlation's own windows stays Tk's (the tap takes only keys going
+to the viewer's process). The cursor while editing is set as best it can be (the program in front owns the cursor).
 The turn inputs are an event tap of CoreGraphics' where the window server has named each event's process
 (`kCGAnnotatedSessionEventTap`), on a thread of its own with its run loop: a turn key while the key goes to the
 viewer's program and the viewer's window is in front, a tick of the wheel over the viewer's window (a mouse's each
@@ -2758,9 +2781,10 @@ thread over the stand-in viewer (its patch on the screen over the viewer, lettin
 cover, following a recolour; the panes beside the page; editing's input; its windows gone at its close), and the tap in
 the suite's process on the stand-in. A test that moves the pointer or posts a key does so only where the macOS workflow
 sets `TASLATION_TEST_MAC_KEYS=1` (tests/conftest.py `MAC_KEYS`, `mac_sends_keys`: the twin of the X leg's
-`TASLATION_TEST_KEYS_DISPLAY`) - the pointer moved onto the runner's own stand-in, a right arrow and a tick of the wheel
-posted to the stand-in in front, never anything on a person's Mac -, and the tap's test is skipped with a notice where
-the tests' process has no Accessibility permission. AppKit's hit test (`quartz.window_number_at`: the window a press
+`TASLATION_TEST_KEYS_DISPLAY`) - the pointer moved onto the runner's own stand-in, a right arrow, a tick of the wheel
+and the keys of an action posted to the stand-in in front, never anything on a person's Mac -, and the tap's test is
+skipped with a notice where the tests' process has no Accessibility permission. AppKit's hit test
+(`quartz.window_number_at`: the window a press
 would reach) is asked in the layer's child, a process with an application of AppKit's as TASlation's own is; in the
 tests' process, which has none, it answered 0 over the stand-in (ci/linux-26), and the notices say both answers. A
 Retina display, a full-screen viewer, several displays, a trackpad's gestures, the cursor over a program not in front
@@ -2777,21 +2801,37 @@ is said in one line in the window's language (`cli.WINDOW_PART_NEEDS_AQUA`, `WIN
 after the other; the words in every language of the window, taslation/locales/features/macos_session.py); doctor's
 "Capture:" line names the same. `capture.WINDOW_PART` is true on macOS, so the window asks there what it asks where the
 system does what Windows does (the windows listed, the viewer named with --window chosen and watched for: `ui.viewers`).
-The window events (`capture.macos.events`, the `desktop` service's `WindowEvents` and `ForegroundNotes` there) are BY
-POLLING: a thread looks at the window server every `EVENTS_S` (0.1 s) - the window in front, and the watched window's
-title, bounds and whether it is on the screen - and notes what changed as Windows' and X11's do ("front", "renamed",
-"moved" with `on_moved`, "closed"; a window server that does not answer is no change, never a closing). macOS's ways to
-be told instead are not cheap here: the Accessibility API's observers are set on an element of its own, which carries no
-window number and is found only by its place and size, anew at each change of viewer, with one more observer per program
-for the window in front; NSWorkspace's notices tell of a program come to the front, not a window, on Tk's run loop
-through pyobjc. A change waits at most 0.1 s; a page turned is followed by its frames and the turn keys, not by these
-notes. With them the viewer is followed by events (follow = "events") and the following of the turns by the keys begins,
-as on Windows and X11. The places of the layer's that place one of Tk's windows or menus (a pane's tip and its menus,
+The window events (`capture.macos.events`, the `desktop` service's `WindowEvents` and `ForegroundNotes` there): a thread
+looks at the window server - the window in front, and the watched window's title, bounds and whether it is on the
+screen - and notes what changed as Windows' and X11's do ("front", "renamed", "moved" with `on_moved`, "closed"; a
+window server that does not answer is no change, never a closing). It is WOKEN BY THE PROGRAMS' NOTES: an AXObserver of
+the Accessibility API's for the viewer's program and for the program in front (`events.Observers`; never TASlation's
+own, whose answers would come from Tk's main thread), each set on the program's application element - which needs no
+window's element, so nothing is looked for by place and size -, with its windows moved, resized, minimised and shown
+again, retitled, made and gone, its focused and main window changed, and the program activated, deactivated, hidden and
+shown (`NOTIFICATIONS`); the observers' sources are on the thread's own run loop, which it waits in a slice of
+`EVENTS_S` at a time (``CFRunLoopRunInMode`` returning after a source), so a note has it look at once. The notes only
+wake it: what changed is what the look finds. After a note or a change it looks every `EVENTS_S` (0.1 s) for `BURST_S`
+(1 s), a drag told of at its start only; else every `SAFETY_S` (0.5 s), the safety net. It looks every `EVENTS_S`, as
+it always did, where the notes cannot come: no Accessibility permission (looked at, never asked), another system, a
+program that takes no observer or accepts none of its windows' notes, and a program that takes it but does not tell -
+one whose window a look every `SAFETY_S` found changed with no note before it, `UNTOLD_AFTER` (3) times (said once in
+the log). No new permission (the turn keys' Accessibility), no new package (ctypes, `osys.macos`); each program's
+answers are waited for `quartz.AX_TIMEOUT_S` at the most. NSWorkspace's notices would tell only of a program come to
+the front, on Tk's run loop through pyobjc: not used. A page turned is followed by its frames and the turn keys, not by
+these notes. With them the viewer is followed by events (follow = "events") and the following of the turns by the
+keys begins, as on Windows and X11. The places of the layer's that place one of Tk's windows or menus (a pane's tip and its menus,
 the target languages' list, a dialog kept clear of a pane, the area editor, the place entry) are made Tk's points first
 (`ui.seethrough.tk_box`, by the layer's `tk_scale`: its `space_scale` on macOS, 1 on Windows and X11 - nothing changes
-there). The action keys on the page are not taken on macOS (the paragraph above says why). tests/test_macos_events.py
-tries the polling with the window server stood in, on every system, and on the runner the stand-in viewer renamed,
-grown, minimised and shown again, and closed; tests/test_osys.py the preflights' lines; tests/test_macos_app.py runs the
+there). The keys of the actions on the page are a Mac's own (the paragraph above). tests/test_macos_events.py tries the
+looks with the window server stood in, and the observers with the Accessibility API and the run loop stood in (set and
+let go of with the programs, refused, silent, a note that wakes the thread), on every system; on the runner the
+stand-in viewer renamed, grown, minimised and shown again, and closed, and how soon a move and a resize of it are noted
+with the notes and with the polling of before (its notice: the delays from the stand-in asked to the note, the looks a
+second, the notes that came). tests/test_mac_keys.py tries a Mac's keys on every system (the table, the rule, the
+names, the sentences in every language, the tap's swallowing with CoreGraphics stood in, the layer's holding), and
+tests/test_macos_keys.py posts ⌃⌥T to the stand-in on the runner (swallowed, its press handed on; ⌃T and a Right
+arrow after it reach the stand-in); tests/test_osys.py the preflights' lines; tests/test_macos_app.py runs the
 window from end to end on the runner as tests/test_x11_app.py does on the X leg - the same runner, tests/x11_app_run.py,
 with nothing of X11's in it, over the same stand-in viewer, its translations the canned engine's -: the viewer its query
 names chosen, its frame's place, followed by the window events with the turns followed by the keys, the page read and

@@ -393,7 +393,9 @@ def test_the_window_takes_the_keys_at_once_binds_them_in_find_and_replace_and_sa
 def test_the_words_are_in_every_language():
     used = {dialog_mod.TITLE, dialog_mod.NOTE, dialog_mod.REFUSED, dialog_mod.NOT_SAVED, groups.SHORTCUT_KEYS,
             shortcuts.ON_PAGE, shortcuts.REGION_EDITOR, shortcuts.NOT_AVAILABLE, "Works in", "Open the menu", "Find"}
-    used |= {text for code, (_log, text) in shortcuts.REASONS.items() if code not in ("windows", "taken", "editing")}
+    # (a Mac's own reason is with a Mac's sentences: locales/features/mac_keys.py, tests/test_mac_keys.py)
+    used |= {text for code, (_log, text) in shortcuts.REASONS.items()
+             if code not in ("windows", "taken", "editing", "mac_page")}
     assert used <= set(key_words.TEXTS)
     for english, texts in key_words.TEXTS.items():
         assert sorted(texts) == sorted(FEATURE_LANGUAGES), english

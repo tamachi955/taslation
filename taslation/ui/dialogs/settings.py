@@ -68,6 +68,7 @@ from ...render.typeset import CONDENSE_STEPS
 from .. import theme
 from ..layout import dialog_area, frame_extents, place_window, work_area
 from ..scaling import UI_SCALES, clamp_scale
+from ..shortcuts import for_keyboard
 from ..tooltip import tip
 from .caches import box_chars, in_lines
 from .system_page import SystemPage
@@ -630,7 +631,7 @@ class SettingsDialog(tk.Toplevel):
                 check.grid(row=row, column=0, columnspan=2, sticky="w", pady=(4, 0))
                 widgets = (check,)
             if spec.tip:
-                tip(_(spec.tip), *widgets)
+                tip(_(for_keyboard(spec.tip)), *widgets)  # (ADD_KEY_TIP names Insert: a Mac's names its own key)
             self.extra[spec.key] = var
             row += 1
             for number in [n for n in numbers if n.after == spec.key]:
