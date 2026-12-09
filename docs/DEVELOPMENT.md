@@ -3127,9 +3127,10 @@ started (a marker file the window waits 10 s for), removes itself and runs `upda
 had before the offline guard (`netguard.value_before_guard`). Restarted as the window was started: TASlation.sh on
 Linux; TASlation.app through `open`, else in update.sh's terminal, on macOS.
 
-tests/test_shortcuts.py (the entry read back by the specification's rules, the bundle, its program on stand-ins,
-desktop-file-validate where installed), tests/test_launcher.py (TASlation.sh), tests/test_update_sh.py (update.py on
-made-up folders, update.sh on stand-ins), tests/test_updates_window.py (the terminal, its script, the handshake). The
+tests/test_start_without_terminal.py (the entry read back by the specification's rules, the bundle, its program on
+stand-ins, desktop-file-validate where installed, the box of a failed start), tests/test_launcher.py (TASlation.sh),
+tests/test_update_sh.py (update.py on made-up folders, update.sh on stand-ins), tests/test_updates_window.py (the
+terminal, its script, the handshake). The
 Linux and macOS workflows' steps "The start from the desktop's menu and update.sh" and "TASlation.app and update.sh"
 run them on the clean copy: the entry validated where the runner has desktop-file-validate, plutil on the bundle, the
 launchers dry, an update from a ZIP made by `git archive` with a higher version and its `--back`. Only a real desktop

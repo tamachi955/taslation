@@ -1448,7 +1448,7 @@ WINDOW_PART_PYTHON_FROM_APP = (
     "Started from TASlation.app, TASlation runs in Python: turn the permission on for Python, adding it with the + "
     "button below the list where it is missing ({path}; in that window Shift-Command-G takes a path).")
 # how TASlation.sh says it started `taslation gui` (TASLATION_STARTED_BY: the desktop's menu, TASlation.app), with no
-# terminal to show what is said on stderr: a failure at the start is said in a box as well (`_complain`)
+# terminal to show what is said on stderr: a failure at the start is said in a box as well (`_show_in_a_box`)
 STARTED_BY_LAUNCHER = ("desktop", "app")
 
 
@@ -1498,24 +1498,37 @@ def _started_without_terminal() -> bool:
 
 
 def _show_in_a_box(text: str) -> None:
-    """(Linux, macOS) *text* in a message box of Tk's, for a start without a terminal (`_started_without_terminal`);
-    nothing where no box can be made (no display, no tkinter)."""
+    """(Linux, macOS) *text* in a box with one OK, for a start without a terminal (`_started_without_terminal`: its
+    callers ask); nothing where no box can be made (no display, no tkinter). Made of Tk's plain widgets in a Tk of its
+    own, as TASlation's own boxes are (`ui.dialogs.caches.WarningBox`), not with that box itself: it comes with the
+    window's part (`taslation.capture`), which is what failed here, or what its preflights found lacking
+    (`_no_window_part`: nothing of it is imported before them); tkinter's message boxes are used nowhere
+    (tests/test_message_boxes.py)."""
     try:
         import tkinter as tk
-        from tkinter import messagebox
 
         root = tk.Tk()
     except Exception:  # noqa: BLE001 - no box here: stderr has it
         return
     try:
-        root.withdraw()
-        messagebox.showerror("TASlation", text, parent=root)
-    except Exception:  # noqa: BLE001
+        root.title("TASlation")
+        root.resizable(False, False)
+        frame = tk.Frame(root, padx=16, pady=12)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text=text, justify="left", anchor="w", wraplength=480).pack(fill="x")
+        ok = tk.Button(frame, text="OK", width=8, default="active", command=root.destroy)
+        ok.pack(side="right", pady=(12, 0))
+        for key in ("<Return>", "<KP_Enter>", "<Escape>"):
+            root.bind(key, lambda _event: root.destroy())
+        root.attributes("-topmost", True)
+        ok.focus_set()
+        root.mainloop()
+    except Exception:  # noqa: BLE001 - the box could not be shown: stderr has it
         pass
     finally:
         try:
             root.destroy()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - closed by its OK already
             pass
 
 
@@ -1549,7 +1562,9 @@ def _no_window_part(settings: Settings) -> bool:
     if (osys.family() == osys.MACOS and lines != [WINDOW_PART_NEEDS_AQUA]
             and os.environ.get("TASLATION_STARTED_BY") == "app"):
         text += " " + tr(WINDOW_PART_PYTHON_FROM_APP).format(path=python_app_path())
-    _complain(text, box=True)
+    _complain(text)
+    if _started_without_terminal():
+        _show_in_a_box(text)
     return True
 
 
@@ -1571,15 +1586,12 @@ def cmd_gui(args: argparse.Namespace, settings: Settings) -> int:
                    auto=getattr(args, "auto", True))
 
 
-def _complain(text: str, details: bool = False, box: bool = False) -> None:
+def _complain(text: str, details: bool = False) -> None:
     """*text* where the person who started this looks: stderr, or a message box from the Start menu, where ``pythonw``
     has neither stderr nor anything else that shows. *details*: the box asks whether to copy the details for a report
-    (`errorlog.details_text`: the version, the system, the last error; nothing of the books) and copies them on Yes.
-    *box*: on Linux and macOS, started without a terminal (`_started_without_terminal`), in a box of Tk's as well."""
+    (`errorlog.details_text`: the version, the system, the last error; nothing of the books) and copies them on Yes."""
     if sys.stderr is not None:
         print(text, file=sys.stderr)
-        if box and _started_without_terminal():
-            _show_in_a_box(text)
     elif sys.platform == "win32":
         import ctypes
 
@@ -1601,8 +1613,10 @@ def _gui(args: argparse.Namespace, settings: Settings) -> int:
         LOG.exception("the window could not start")
         if sys.stderr is not None and not _started_without_terminal():
             raise
-        _complain(f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun {installer()} again.", details=True,
-                  box=True)
+        text = f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun {installer()} again."
+        _complain(text, details=True)
+        if _started_without_terminal():  # (Linux, macOS: TASlation.sh's start; stderr may be nobody's)
+            _show_in_a_box(text)
         return 1
 
 

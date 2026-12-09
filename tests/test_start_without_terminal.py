@@ -298,3 +298,61 @@ def test_only_a_launcher_s_start_without_a_terminal_counts(monkeypatch):
     assert not cli._started_without_terminal()
     monkeypatch.setattr(sys, "platform", "win32")
     assert not cli._started_without_terminal()
+
+
+@pytest.mark.parametrize("started_by", ["desktop", None])
+def test_a_window_that_cannot_open_is_said_in_a_box_after_a_launcher_s_start(monkeypatch, tmp_path, started_by):
+    """(A start from the desktop's menu or TASlation.app: no terminal shows stderr.) The box comes besides what
+    `_complain` says, never in its place; from a terminal the traceback stays, as before."""
+    from types import SimpleNamespace
+
+    from taslation import cli
+    from taslation.config import Settings
+
+    def fail(args, settings):
+        raise RuntimeError("no display")
+
+    said, boxes = [], []
+    monkeypatch.setattr(cli, "cmd_gui", fail)
+    monkeypatch.setattr(cli, "_complain", lambda text, details=False: said.append((text, details)))
+    monkeypatch.setattr(cli, "_show_in_a_box", boxes.append)
+    monkeypatch.setattr(sys, "stderr", _NoTerminal())
+    monkeypatch.setattr(sys, "platform", "linux")
+    if started_by:
+        monkeypatch.setenv("TASLATION_STARTED_BY", started_by)
+        assert cli._gui(SimpleNamespace(), Settings(state_dir=tmp_path / "state")) == 1
+        (text, details), = said
+        assert details and "TASlation could not start." in text and "no display" in text and boxes == [text]
+    else:
+        monkeypatch.delenv("TASLATION_STARTED_BY", raising=False)
+        with pytest.raises(RuntimeError):
+            cli._gui(SimpleNamespace(), Settings(state_dir=tmp_path / "state"))
+        assert said == [] and boxes == []
+
+
+def test_where_no_box_can_be_made_nothing_more_is_said(monkeypatch):
+    """(No display, or a Python without tkinter: stderr has said it.) Window-free: Tk itself is stood in for."""
+    import tkinter
+
+    from taslation import cli
+
+    def no_display(*_args, **_kwargs):
+        raise tkinter.TclError("no display name and no $DISPLAY environment variable")
+
+    monkeypatch.setattr(tkinter, "Tk", no_display)
+    assert cli._show_in_a_box("TASlation could not start.") is None
+
+
+def test_the_box_is_made_of_plain_widgets_and_never_of_the_window_s_part():
+    """`_show_in_a_box` runs where the window's part failed or lacks a permission: it imports nothing of it
+    (`taslation.capture`, `taslation.ui`) and uses none of tkinter's message boxes (tests/test_message_boxes.py)."""
+    import ast
+    import inspect
+
+    from taslation import cli
+
+    tree = ast.parse(inspect.getsource(cli._show_in_a_box).lstrip())
+    names = {alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+             for alias in node.names}
+    modules = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert names == {"tkinter"} and not modules
