@@ -166,6 +166,179 @@ def test_a_leg_takes_one_translator(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+# ------------------------------------------------------------------ the readers alone, the pass beside, the threads
+def test_the_readers_crops_are_the_repository_s_own_test_pages():
+    boxes = port_speed.fixture_boxes()
+    assert len(boxes) == 12 and {name for name, _ in boxes} == set(port_speed.FIXTURE_PAGES)
+    crops = port_speed.fixture_crops()
+    assert len(crops) == 12
+    (x0, y0, x1, y1) = boxes[0][1]
+    m = port_speed.CROP_MARGIN
+    assert crops[0].size == (x1 - x0 + 2 * m, y1 - y0 + 2 * m) and crops[0].mode == "RGB"
+    assert len(port_speed.fixture_lines()) == 12 and all(port_speed.fixture_lines())
+
+
+def test_a_digest_says_only_whether_two_runs_read_the_same():
+    a = port_speed.digest(["abc", "def"])
+    assert len(a) == port_speed.DIGEST_HEX and a == port_speed.digest(["abc", "def"])
+    assert a != port_speed.digest(["abcdef"]) and a != port_speed.digest(["abc", "deg"])
+
+
+def test_the_reads_time_every_crop_after_a_first_round():
+    calls = []
+
+    def read(crop):
+        calls.append(crop)
+        return str(crop)
+
+    got = port_speed._reads(read, [1, 2, 3], 2)
+    assert len(calls) == 9 and got["ms"]["n"] == 6 and got["first_round_ms"]["n"] == 3
+    assert got["readings"] == port_speed.digest(["1", "2", "3"])
+
+
+def test_the_threads_are_given_back_after_the_block():
+    torch = pytest.importorskip("torch")
+    held = torch.get_num_threads()
+    with port_speed._Threads(1):
+        assert torch.get_num_threads() == 1
+    assert torch.get_num_threads() == held
+    with port_speed._Threads(None):
+        assert torch.get_num_threads() == held
+
+
+def test_the_profile_names_the_operators_that_took_most():
+    torch = pytest.importorskip("torch")
+    x = torch.rand((64, 64))
+    got = port_speed._profile(lambda: [x @ x for _ in range(3)])
+    assert "error" not in got and 0 < len(got["top"]) <= port_speed.PROFILE_TOP
+    assert any("mm" in name for name, _ms, _calls in got["top"])
+    assert all(isinstance(ms, float) and calls >= 1 for _name, ms, calls in got["top"])
+    assert "error" in port_speed._profile(lambda: 1 / 0)
+
+
+def test_charspot_s_ways_and_the_one_read_as_tasl_reads_here():
+    names = [name for name, *_ in port_speed.charspot_configs(True)]
+    assert names == ["channels_last+onednn", "channels_last", "plain", "unfold"]
+    assert [c for c in port_speed.charspot_configs(False)] == [("channels_last", "channels_last", False),
+                                                               ("plain", "plain", False), ("unfold", "unfold", False)]
+    assert port_speed.app_config(True, "channels_last") == "channels_last+onednn"
+    assert port_speed.app_config(False, "plain") == "plain" and port_speed.app_config(True, "plain") == "plain"
+
+
+def _reader_run(ms: float, readings: str = "d1", ways=None) -> dict:
+    return {"default": {"ms": {"median": ms}, "readings": readings},
+            "one_thread": {"ms": {"median": ms * 2}, "readings": readings}, "ways": ways or {"conv": 13}}
+
+
+def test_the_readers_summary():
+    out = {"app": "plain", "charspot": {"channels_last": _reader_run(368.0), "plain": _reader_run(60.0, ways={
+        "Winograd3x3Depthwise": 9, "unfold": 4}), "unfold": _reader_run(80.0)},
+        "nar": _reader_run(190.0), "third": {"missing": True}}
+    got = port_speed.readers_summary(out)
+    assert got["charspot_ms"] == 60.0 and got["charspot_one_thread_ms"] == 120.0
+    assert got["charspot_channels_last_ms"] == 368.0 and got["charspot_onednn_ms"] is None
+    assert got["charspot_plain_ways"] == {"Winograd3x3Depthwise": 9, "unfold": 4}
+    assert got["nar_ms"] == 190.0 and got["nar_one_thread_ms"] == 380.0 and got["third_ms"] is None
+    assert got["charspot_same_readings"] is True and got["charspot_readings"] == "d1"
+    out["charspot"]["unfold"] = _reader_run(80.0, "d2")
+    got = port_speed.readers_summary(out)
+    assert got["charspot_same_readings"] is False and got["charspot_readings"] is None
+    assert port_speed.readers_summary({})["charspot_same_readings"] is None
+
+
+def test_the_thread_counts_of_the_translation_program():
+    assert port_speed.thread_counts(4, 2) == [0, 1, 2, 4]  # (GitHub's Windows and Linux runners)
+    assert port_speed.thread_counts(3, 3, 3) == [0, 1, 3]  # (the macOS runner)
+    assert port_speed.thread_counts(10, 10, 8) == [0, 1, 8, 10]
+    assert port_speed.thread_counts(1, None) == [0, 1] and port_speed.thread_counts(None, None) == [0, 1]
+
+
+def test_the_threads_and_metal_s_library_from_the_server_s_lines():
+    lines = ["ggml_metal_library_init: using embedded metal library",
+             "ggml_metal_library_init: loaded in 26.874 sec",
+             "system_info: n_threads = 3 (n_threads_batch = 3) / 3 | CPU : NEON = 1 |"]
+    assert port_speed.parsed_threads(lines) == 3 and port_speed.metal_seconds(lines) == 26.874
+    assert port_speed.parsed_threads(None) is None and port_speed.metal_seconds(["nothing"]) is None
+    # a leg's record of the run: the threads from its system lines or its start lines, Metal's from the latter
+    run = {"launch": {"system": ["CPU : NEON = 1"]}, "start_lines": lines}
+    leg = port_speed.summarise_leg("engine-cpu", [], run, pages=1, rounds=1)
+    assert leg["engine_threads"] == 3 and leg["metal_library_s"] == 26.874
+    assert port_speed.summarise_leg("engine-cpu", [], None, pages=1, rounds=1)["engine_threads"] is None
+
+
+def test_every_server_of_the_measurement_is_given_its_threads(monkeypatch):
+    from taslation import llama_server
+
+    monkeypatch.setattr(llama_server.Launch, "args", lambda self, exe: ["llama-server", "-m", "model.gguf"])
+    port_speed._engine_threads(3)
+    assert llama_server.Launch.args(None, "x") == ["llama-server", "-m", "model.gguf", "-t", "3"]
+
+
+def test_the_engine_s_runs_by_their_part():
+    def run(threads, rate, said=None):
+        return {"threads": threads, "n_threads": said, "speed": {"eval_tok_per_s": rate, "prompt_tok_per_s": rate * 9},
+                "page_ms": {"median": 1000.0 / rate}, "load_s": 4.0, "started_s": 3.5, "metal_library_s": None}
+
+    got = port_speed.engine_summary([run(0, 10.7, 2), run(1, 6.0), run(2, 10.9), run(4, 8.1)], 4, 2)
+    assert got["default"]["threads"] == 2 and got["one"]["threads"] == 1 and got["physical"]["threads"] == 2
+    assert got["logical"]["eval_tok_per_s"] == 8.1 and "performance" not in got
+    assert got["best_threads"] == 2
+    assert port_speed.engine_summary([], 4, 2) == {"best_threads": None}
+
+
+def test_the_engine_s_measurement_is_refused_beside_a_running_tasl(tmp_path, monkeypatch, capsys):
+    import standin_viewer as sv
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(sv, "others_running", lambda *a, **k: [4242])
+    assert port_speed.main(["engine", "--dir", str(tmp_path)]) == sv.REFUSED
+    assert "another TASlation runs" in capsys.readouterr().err and not list(tmp_path.iterdir())
+    with pytest.raises(SystemExit, match="1 or more"):
+        port_speed.main(["engine", "--dir", str(tmp_path), "--rounds", "0"])
+
+
+def test_the_stand_in_s_window_is_found_by_the_interpreter_s_process_too():
+    """On Windows a venv's python.exe starts the interpreter as a process of its own: the window belongs to the
+    process the stand-in names, not to the one started (ci/linux-34's Windows screen step)."""
+    other = SimpleNamespace(pid=10, title="Something", hwnd=1)
+    launcher_none = SimpleNamespace(pid=20, title="Tk", hwnd=2)
+    mine = SimpleNamespace(pid=30, title=port_speed.STANDIN_TITLE, hwnd=3)
+    assert port_speed.standin_window([other, launcher_none, mine], {20, 30}) is mine
+    assert port_speed.standin_window([other, mine], {20}) is None
+    assert port_speed.standin_window([other, launcher_none], {20}) is launcher_none  # (no title said: the process's)
+    assert port_speed.standin_window([], {20, 30}) is None
+
+
+def test_the_stand_in_s_first_line_passes_over_other_lines(monkeypatch):
+    child = port_speed._Child.__new__(port_speed._Child)
+    import queue
+
+    child.lines = queue.Queue()
+    for line in ("a warning from a library", "", '{"pid": 5, "ready": true}'):
+        child.lines.put(line)
+    assert child.first(1.0) == {"pid": 5, "ready": True}
+    assert child.first(0.05) == {}
+
+
+def test_screens_read_keeps_the_start_s_lines_without_folders(tmp_path):
+    log = tmp_path / "server.log"
+    log.write_text("\n".join([
+        "build: 6000 (abc) with cc",
+        "load_backend: loaded CPU backend from C:\\Users\\someone\\engine\\ggml-cpu-haswell.dll",
+        "ggml_metal_library_init: loaded in 26.874 sec",
+        "llama_model_load: mmap = true",
+        "print_info: file type = Q4_K",
+        "system_info: n_threads = 2 (n_threads_batch = 2) / 4 | CPU : SSE3 = 1 |",
+        "main: model loaded",
+        "main: server is listening on http://127.0.0.1:5000"]), encoding="utf-8")
+    got = screens_read.start_lines(SimpleNamespace(_last_log=log))
+    assert got[0] == "load_backend: loaded CPU backend from ggml-cpu-haswell.dll"
+    assert "ggml_metal_library_init: loaded in 26.874 sec" in got and "main: model loaded" in got
+    assert not any("someone" in line or "build:" in line or "file type" in line for line in got)
+    assert screens_read.start_lines(SimpleNamespace(_last_log=None)) is None
+    assert screens_read.start_lines(None) is None
+
+
 # ------------------------------------------------------------------ the tables
 def _system(name: str, page: float, rate: float | None = None, regions=(4, 5)) -> dict:
     legs = {"canned": {"exit": 0, "done": 6, "reads": 6, "page_ms": {"median": page, "p90": page * 1.5},
@@ -194,6 +367,31 @@ def test_the_systems_side_by_side_windows_first_with_shares_of_windows():
     assert any(n.startswith("linux: no leg with the translation model") for n in said)
     same = port_speed.notes([_system("windows", 1.0, 1.0), _system("macos", 1.0, 1.0)])
     assert same == ["The same regions per page on every system: [4, 5]."]
+
+
+def test_the_readers_the_pass_and_the_threads_in_the_table():
+    def system(name, charspot_ms, digest_, onednn, rate):
+        s = _system(name, 1000.0, 10.0)
+        s["facts"]["torch"].update(mkldnn=onednn, charspot_layout="channels_last" if onednn else "plain")
+        s["models"]["readers"] = {"summary": {"charspot_ms": charspot_ms, "charspot_readings": digest_,
+                                              "charspot_same_readings": True, "nar_ms": 190.0}}
+        s["models"]["contention"] = {"alone": {"ms": {"median": 60.0}},
+                                     "limited": {"reading": {"ms": {"median": 90.0}}, "omp_set": True},
+                                     "unlimited": {"reading": {"ms": {"median": 240.0}}}}
+        s["engine"] = {"summary": {"default": {"threads": 2, "eval_tok_per_s": rate}, "best_threads": 2},
+                       "version": {"first_ms": 900.0, "next_ms": 40.0}}
+        return s
+
+    rows = port_speed.compare_table([system("windows", 72.0, "aaa", True, 10.7),
+                                     system("macos", 60.0, "aaa", False, 7.7)]).splitlines()
+    assert "| Readers alone: charspot as read here (ms a crop) | 72.0 | 60.0 (0.83) |" in rows
+    assert "| charspot's layout here | channels_last | plain |" in rows
+    assert any(r.startswith("| ... while LaMa's pass runs on one thread (ms) | 90.0 |") for r in rows)
+    assert any(r.startswith("| Engine threads: llama.cpp's own count | 2 | 2") for r in rows)
+    said = port_speed.notes([system("windows", 72.0, "aaa", True, 10.7), system("linux", 58.0, "aaa", True, 12.9)])
+    assert "charspot read the test crops alike on linux, windows." in said
+    said = port_speed.notes([system("windows", 72.0, "aaa", True, 10.7), system("macos", 60.0, "bbb", False, 7.7)])
+    assert any(n.startswith("charspot read the test crops differently") for n in said)
 
 
 def test_a_system_s_files_joined_and_its_table(tmp_path, monkeypatch, capsys):
@@ -262,7 +460,10 @@ def test_the_workflow_runs_on_a_ci_push_marked_speed_or_by_hand_with_read_only_r
     assert set(jobs) == {"bridge", "windows", "linux", "macos", "compare"}
     assert "[speed]" in jobs["bridge"]["if"] and "workflow_dispatch" in jobs["bridge"]["if"]
     for name in ("windows", "linux", "macos"):
-        assert jobs[name]["needs"] == "bridge" and jobs[name]["timeout-minutes"] <= 30
+        assert jobs[name]["needs"] == "bridge" and jobs[name]["timeout-minutes"] <= 50
+        for command in ("port_speed.py models", "port_speed.py engine", "port_speed.py screen", "port_speed.py pages"):
+            steps = [s for s in jobs[name]["steps"] if command in s.get("run", "")]
+            assert steps and all(s.get("timeout-minutes") for s in steps), (name, command)
     assert jobs["windows"]["runs-on"] == "windows-2025" and jobs["linux"]["runs-on"] == "ubuntu-latest"
     assert jobs["macos"]["runs-on"] == "macos-latest"
     assert all(b < 128 for b in WORKFLOW.read_bytes())
@@ -304,9 +505,17 @@ def test_the_three_systems_run_the_same_tool_with_the_same_pages_and_keep_number
         runs = _runs(job)
         for command in ("port_speed.py facts --dir port-speed", "port_speed.py models --dir port-speed",
                         "--leg canned --canned 1 --rounds", "--leg engine-cpu --engine --translator-device cpu",
+                        "port_speed.py engine --dir port-speed --seed",
                         "port_speed.py screen --dir port-speed", "port_speed.py table --dir port-speed --summary",
                         "tools/fetch_openmantra.py --target"):
             assert command in runs, (name, command)
+        # the threads' measurement: with the translation program only, before the pages with the model (the
+        # program's first start on the system is its own figure), its failure not the job's
+        names = [s.get("name") for s in job["steps"]]
+        threads = next(s for s in job["steps"] if "port_speed.py engine " in s.get("run", ""))
+        assert "steps.translator.outputs.cache-hit == 'true'" in threads["if"] and threads["continue-on-error"] is True
+        cpu_pages = next(s for s in job["steps"] if "--leg engine-cpu" in s.get("run", ""))
+        assert names.index(threads["name"]) < names.index(cpu_pages["name"])
         assert runs.count("--titles") == runs.count("--per-title") == runs.count("--root") >= 2
         keep = [s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
         assert len(keep) == 1 and keep[0]["with"]["path"] == "port-speed/"

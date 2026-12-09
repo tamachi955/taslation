@@ -515,6 +515,118 @@ def _depthwise_by_unfold(dense: Any) -> Any:
     return dense
 
 
+# The processor's layout of the dense network (`cpu_layout`). CHANNELS_LAST: its 4-D weights and its input
+# channels-last (NHWC), every convolution through oneDNN, whose depthwise kernels are fastest so - where torch is built
+# with oneDNN (its x86 builds: Windows, Linux), as before. PLAIN: where it is not (its macOS build for Apple silicon),
+# a channels-last depthwise convolution falls to torch's convolution one channel at a time (``Slow2d`` for each group,
+# then a concatenation): charspot read in 368 ms a crop on GitHub's macOS runner against 72 on its Windows runner and
+# 58 on its Linux runner (ci/linux-34, 2026-12-09), while the other readers, the layout model and LaMa were as fast
+# there or faster; on the x86 test computer, oneDNN switched off, 174 ms against 23.5 with it, the same texts. So
+# there the network stays in the usual layout and each depthwise convolution is done by a kernel torch has for it
+# where it has one (`DEPTHWISE_KERNELS`: ARM's 3 x 3 Winograd kernel for the stride-1 ones, which takes a contiguous
+# input; `_own_kernel` asks torch which it would pick), else by `unfold` and a product summed over the kernel (as
+# `_depthwise_by_unfold` on the GPU). The same numbers within rounding. UNFOLD: PLAIN with every depthwise
+# convolution by unfold, torch's kernels left aside - for the speed tool's comparison (tools/port_speed.py), never
+# chosen here.
+CHANNELS_LAST, PLAIN, UNFOLD = "channels_last", "plain", "unfold"
+CPU_LAYOUTS = (CHANNELS_LAST, PLAIN, UNFOLD)
+DEPTHWISE_KERNELS = ("Winograd3x3Depthwise",)  # (`torch._C._ConvBackend` names: a kernel for a whole depthwise layer)
+
+
+def cpu_layout() -> str:
+    """CHANNELS_LAST where torch convolves with oneDNN on the processor (built with it, not switched off), else
+    PLAIN."""
+    try:
+        import torch
+
+        if torch.backends.mkldnn.is_available() and torch.backends.mkldnn.enabled:
+            return CHANNELS_LAST
+    except Exception:  # noqa: BLE001 - a build that cannot say: the layout that is never slow
+        pass
+    return PLAIN
+
+
+def _own_kernel(conv: Any) -> str:
+    """The backend torch picks on the processor for the depthwise convolution *conv* on a contiguous input
+    (``torch._C._select_conv_backend``, which computes nothing; its name, e.g. "Winograd3x3Depthwise", "Slow2d"), ""
+    where it cannot say."""
+    try:
+        import torch
+
+        x = torch.zeros((1, conv.in_channels, 16, 16))
+        with torch.no_grad():
+            backend = torch._C._select_conv_backend(
+                x, conv.weight.detach(), None if conv.bias is None else conv.bias.detach(), list(conv.stride),
+                list(conv.padding), list(conv.dilation), False, [0, 0], conv.groups)
+        return str(getattr(backend, "name", "") or str(backend).rsplit(".", 1)[-1])
+    except Exception:  # noqa: BLE001 - a torch without it: the depthwise convolution by unfold
+        return ""
+
+
+def _depthwise_for_cpu(dense: Any, kernels: tuple[str, ...] = DEPTHWISE_KERNELS) -> Any:
+    """The processor's copy of *dense* for a torch without oneDNN (PLAIN, the comment above `CHANNELS_LAST`): a copy
+    sharing its tensors (nothing is copied), each depthwise convolution in it done by torch's own kernel for it where
+    torch has one of *kernels* (`DEPTHWISE_KERNELS`; its input made contiguous), else by `unfold` and a product summed
+    over the kernel. *dense* itself is left as it is (the GPU's copies are made from it: `CharspotEngine._copy_to`)."""
+    import copy
+
+    import torch
+    import torch.nn.functional as F
+    from torch import nn
+
+    class CpuDepthwise(nn.Module):
+        def __init__(self, conv: nn.Conv2d, direct: bool):
+            super().__init__()
+            self.weight, self.bias = conv.weight, conv.bias
+            self.kernel, self.stride, self.padding = conv.kernel_size, conv.stride, conv.padding
+            self.in_channels, self.dilation = conv.in_channels, conv.dilation
+            self.groups, self.direct = conv.groups, bool(direct)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            if self.direct:
+                return F.conv2d(x.contiguous(), self.weight, self.bias, self.stride, self.padding, 1, self.groups)
+            b, c, h, w = x.shape
+            ho = (h + 2 * self.padding[0] - self.kernel[0]) // self.stride[0] + 1
+            wo = (w + 2 * self.padding[1] - self.kernel[1]) // self.stride[1] + 1
+            cols = F.unfold(x, self.kernel, padding=self.padding, stride=self.stride).view(b, c, -1, ho * wo)
+            y = (cols * self.weight.view(c, -1, 1)).sum(2)
+            if self.bias is not None:
+                y = y + self.bias.view(1, c, 1)
+            return y.view(b, c, ho, wo)
+
+    def swap(module: nn.Module) -> None:
+        for name, child in module.named_children():
+            if isinstance(child, nn.Conv2d) and child.groups > 1 and child.groups == child.in_channels:
+                setattr(module, name, CpuDepthwise(child, _own_kernel(child) in kernels))
+            else:
+                swap(child)
+
+    shared = {id(t): t for t in (*dense.parameters(), *dense.buffers())}
+    run = copy.deepcopy(dense, shared)
+    swap(run)
+    return run
+
+
+def depthwise_ways(dense: Any) -> dict[str, int]:
+    """How the depthwise convolutions of a processor's copy of the dense network are done, counted: "unfold", torch's
+    kernel by its name (`_depthwise_for_cpu`), or, for a convolution left as it is, "conv" (the backend torch picks
+    for it, oneDNN's where it has oneDNN). For the speed tool (tools/port_speed.py)."""
+    from torch import nn
+
+    ways: dict[str, int] = {}
+    for module in dense.modules():
+        if isinstance(module, nn.Conv2d):
+            if not (module.groups > 1 and module.groups == module.in_channels):
+                continue
+            way = "conv"
+        elif type(module).__name__ == "CpuDepthwise":
+            way = _own_kernel(module) if module.direct else "unfold"
+        else:
+            continue
+        ways[way] = ways.get(way, 0) + 1
+    return ways
+
+
 def _capture(into: Any, dense: Any, tail: Any, device: str) -> None:
     """The GPU copy's CUDA graphs (`graphs.Graphs.capture`): the dense network for each of `graph_grids`, the tail
     for 1 to `GRAPH_CHARS` characters, on synthetic inputs (pixels 0..255, embeddings and boxes as the pooling gives
@@ -550,8 +662,10 @@ class CharspotEngine(DeviceModels):
     have different shapes, and a page's worth takes a fraction of a second). Raises `ModelNotInstalled` when it is not
     there.
 
-    On the CPU the dense network keeps its 4-D weights and its input channels-last (NHWC): its depthwise convolutions
-    run faster that way, reading the same (the identity check of the gold set's crops). The GPU's copy is in the usual
+    On the CPU, where torch has oneDNN, the dense network keeps its 4-D weights and its input channels-last (NHWC): its
+    depthwise convolutions run faster that way, reading the same (the identity check of the gold set's crops). Where it
+    has not (torch's build for Apple silicon) it keeps the usual layout and does its depthwise convolutions by torch's
+    own kernel or by unfold (*layout*: `cpu_layout`, the comment above `CHANNELS_LAST`). The GPU's copy is in the usual
     layout, and reads the same too.
 
     On the GPU its depthwise convolutions are done without cuDNN (`_depthwise_by_unfold`), which would ready its
@@ -560,11 +674,14 @@ class CharspotEngine(DeviceModels):
 
     name = "charspot"
 
-    def __init__(self, model_dir: Path, threads: int = 0):
+    def __init__(self, model_dir: Path, threads: int = 0, layout: str | None = None):
         super().__init__()
         self.model_dir = Path(model_dir)
         if check_model_dir(self.model_dir):
             raise ModelNotInstalled(Message("ocr.model_missing", path=str(self.model_dir)))
+        self.layout = cpu_layout() if layout is None else layout
+        if self.layout not in CPU_LAYOUTS:
+            raise ValueError(f"not a layout of the processor's: {layout!r}")
         import torch
         from safetensors.torch import load_file
 
@@ -576,8 +693,12 @@ class CharspotEngine(DeviceModels):
         dense, tail = (m.eval() for m in _build(cfg, weights["tail.cls.weight"].shape[0]))
         dense.load_state_dict({k[6:]: v for k, v in weights.items() if k.startswith("dense.")})
         tail.load_state_dict({k[5:]: v for k, v in weights.items() if k.startswith("tail.")})
-        dense.to(memory_format=torch.channels_last)
-        self._cpu_models = (dense, tail)
+        self._source = dense  # (what a GPU's copy is made from: `_copy_to`)
+        if self.layout == CHANNELS_LAST:
+            dense.to(memory_format=torch.channels_last)
+            self._cpu_models = (dense, tail)
+        else:
+            self._cpu_models = (_depthwise_for_cpu(dense, DEPTHWISE_KERNELS if self.layout == PLAIN else ()), tail)
         self._out_str = load_vocab(self.model_dir / cfg["vocab"], cfg["n_cls"])
 
     def _copy_to(self, device: str) -> tuple[Any, ...]:
@@ -585,7 +706,7 @@ class CharspotEngine(DeviceModels):
 
         from . import graphs
 
-        dense, tail = self._cpu_models
+        dense, tail = self._source, self._cpu_models[1]
         dense, tail = _depthwise_by_unfold(device_copy(dense, device, torch.contiguous_format)), device_copy(tail, device)
         return dense, tail, graphs.made(self.name, device, lambda into: _capture(into, dense, tail, device))
 
@@ -602,7 +723,9 @@ class CharspotEngine(DeviceModels):
         with torch.inference_mode(), graphs.held(captured[0] if captured else None) as held:
             x = torch.from_numpy(pixels)[None]
             if device == "cpu":
-                x = x.float().contiguous(memory_format=torch.channels_last)
+                x = x.float()
+                if self.layout == CHANNELS_LAST:
+                    x = x.contiguous(memory_format=torch.channels_last)
             else:
                 x = x.to(device).float()  # (the bytes go over; 0..255 as floats is exact on either side)
             heat, box, ruby, emb = graphs.run(held, ("dense", *x.shape[2:]), dense, x)

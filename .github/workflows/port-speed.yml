@@ -2,10 +2,11 @@
 # tools/port_speed.py, run alike on GitHub's Windows, Linux and macOS runners - the machine's facts; the layout model and
 # LaMa alone on the processor; the public sample pages (OpenMantra, CC BY-NC 4.0) read as the window reads the page on
 # show (tools/screens_read.py) with a canned translator (the reading and the lettering, the same answers everywhere) and
-# with the translation model on the processor (the same seed everywhere; on the Mac once more on Metal); and, on each
-# runner's own desktop, the capture of a stand-in viewer's window and TASlation's see-through layer over it. Each job
-# prints its table into its step summary and keeps a small JSON (numbers only); the job "Side by side" sets them next to
-# each other, Linux's and macOS's figures also as shares of Windows'.
+# with the translation model on the processor (the same seed everywhere; on the Mac once more on Metal); the three
+# readers alone and the reading beside LaMa's pass after the page; the translation program with each count of threads;
+# and, on each runner's own desktop, the capture of a stand-in viewer's window and TASlation's see-through layer over
+# it. Each job prints its table into its step summary and keeps a small JSON (numbers only); the job "Side by side" sets
+# them next to each other, Linux's and macOS's figures also as shares of Windows'.
 #
 # It runs for a push to a branch named ci/... whose commit message holds "[speed]", and when started by hand.
 #
@@ -210,7 +211,7 @@ jobs:
     name: Windows
     needs: bridge
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -287,9 +288,9 @@ jobs:
           & $env:PY tools/port_speed.py facts --dir port-speed
           exit $LASTEXITCODE
 
-      - name: The layout model and LaMa alone
+      - name: The layout model, LaMa and the readers alone
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           & $env:PY tools/port_speed.py models --dir port-speed
           exit $LASTEXITCODE
@@ -299,6 +300,15 @@ jobs:
         run: |
           & $env:PY tools/port_speed.py pages --dir port-speed --leg canned --canned 1 --rounds $env:ROUNDS `
             --titles $env:TITLES --per-title $env:PER_TITLE --root "$env:RUNNER_TEMP\openmantra"
+          exit $LASTEXITCODE
+
+      # (before the pages with the model: its first start of the program is the system's first look at it)
+      - name: The translation program's threads
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 14
+        run: |
+          & $env:PY tools/port_speed.py engine --dir port-speed --seed $env:SEED
           exit $LASTEXITCODE
 
       - name: The pages, the translation model on the processor
@@ -338,7 +348,7 @@ jobs:
     needs: bridge
     if: needs.bridge.outputs.xos_models == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -417,9 +427,9 @@ jobs:
       - name: The machine
         run: $PY tools/port_speed.py facts --dir port-speed
 
-      - name: The layout model and LaMa alone
+      - name: The layout model, LaMa and the readers alone
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: $PY tools/port_speed.py models --dir port-speed
 
       - name: The pages, canned translator
@@ -427,6 +437,13 @@ jobs:
         run: |
           $PY tools/port_speed.py pages --dir port-speed --leg canned --canned 1 --rounds "$ROUNDS" \
             --titles "$TITLES" --per-title "$PER_TITLE" --root "$RUNNER_TEMP/openmantra"
+
+      # (before the pages with the model: its first start of the program is the system's first look at it)
+      - name: The translation program's threads
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 14
+        run: $PY tools/port_speed.py engine --dir port-speed --seed "$SEED"
 
       - name: The pages, the translation model on the processor
         if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
@@ -460,7 +477,7 @@ jobs:
     needs: bridge
     if: needs.bridge.outputs.xos_models == 'true'
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     defaults:
       run:
         shell: bash
@@ -517,9 +534,9 @@ jobs:
       - name: The machine
         run: $PY tools/port_speed.py facts --dir port-speed
 
-      - name: The layout model and LaMa alone
+      - name: The layout model, LaMa and the readers alone
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: $PY tools/port_speed.py models --dir port-speed
 
       - name: The pages, canned translator
@@ -527,6 +544,14 @@ jobs:
         run: |
           $PY tools/port_speed.py pages --dir port-speed --leg canned --canned 1 --rounds "$ROUNDS" \
             --titles "$TITLES" --per-title "$PER_TITLE" --root "$RUNNER_TEMP/openmantra"
+
+      # (before the pages with the model: its first start of the program is the system's first look at it; Metal's
+      # library, which the macOS build makes at each start, is said in its log)
+      - name: The translation program's threads
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 16
+        run: $PY tools/port_speed.py engine --dir port-speed --seed "$SEED"
 
       - name: The pages, the translation model on the processor
         if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}

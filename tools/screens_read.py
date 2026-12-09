@@ -285,6 +285,36 @@ def _placed(placement: Any) -> dict[str, Any] | None:
             "room": getattr(placement, "room", None), "error": str(getattr(placement, "error", "") or "")}
 
 
+# the lines of the server's log about its start kept in a run's record (`start_lines`): the backends' and Metal's (its
+# library: "ggml_metal_library_init: loaded in 26.5 sec" where it compiles its shaders), the model's loading (mmap,
+# buffers, the tensors), the warm-up and the threads - llama.cpp's own wording, each file's name cut to its last part
+START_LINE = re.compile(r"(ggml_metal|\bMTL|\bMetal\b|load_backend|load_tensors:|\bllama_model_load:|warm(?:ing)? ?up|"
+                        r"\bmmap\b|\bmlock\b|loaded in|n_threads|model loaded|listening)", re.IGNORECASE)
+START_LINES_KEPT = 40
+START_LINE_MOST = 240
+PATHLIKE = re.compile(r"(?:[A-Za-z]:)?[\\/][^\s'\"]*[\\/]([^\s\\/'\"]+)")
+
+
+def start_lines(engine: Any) -> list[str] | None:
+    """The lines of the log of the server *engine* started (`START_LINE`; at the most `START_LINES_KEPT`, each cut to
+    `START_LINE_MOST` characters, a path cut to its file's name), None where it keeps no log (it joined a server)."""
+    log = getattr(engine, "_last_log", None)
+    if log is None:
+        return None
+    from taslation import llama_server
+
+    try:
+        with open(log, "rb") as f:
+            head = f.read(llama_server.LOG_SCAN_BYTES).decode("utf-8", "replace")
+    except OSError:
+        return None
+    kept: list[str] = []
+    for line in head.splitlines():
+        if START_LINE.search(line) and len(kept) < START_LINES_KEPT:
+            kept.append(PATHLIKE.sub(lambda m: m.group(1), " ".join(line.split()))[:START_LINE_MOST])
+    return kept
+
+
 def run_record(translator: Any, settings: Any, readers: Any, load_s: float, first_request: int,
                canned_ms: int = 0) -> dict[str, Any]:
     """What the run had (--run-out): the translator, the seconds its first request took (the model's start), the
@@ -311,6 +341,9 @@ def run_record(translator: Any, settings: Any, readers: Any, load_s: float, firs
 
     engine = getattr(translator, "engine", None)
     record["launch"] = openmantra_eval.launch_record(translator, engine)  # (its own failures kept in it)
+    started = getattr(engine, "started_s", None)
+    record["started_s"] = round(float(started), 2) if isinstance(started, (int, float)) else None
+    record["start_lines"] = start_lines(engine)
     try:
         record["program"] = openmantra_eval.engine_release(settings)
         record["gpu_unusable"] = llama_server.gpu_unusable()
