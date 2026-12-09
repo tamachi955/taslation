@@ -467,7 +467,7 @@ def test_the_names_of_the_service_it_does_not_give_are_windows_s():
     from taslation.capture import windows
 
     assert desktop.WindowInfo is windows.WindowInfo and desktop.tab_title is windows.tab_title
-    assert desktop.WindowEvents is not windows.WindowEvents  # (its own, by polling: `capture.macos.events`)
+    assert desktop.WindowEvents is not windows.WindowEvents  # (its own: `capture.macos.events`)
     assert desktop.ForegroundNotes is not windows.ForegroundNotes
     assert desktop.give_foreground is not windows.give_foreground  # (the layer's step: its own)
     for name in desktop.PROVIDES:
@@ -520,10 +520,25 @@ def front():
     root.focus_force()
 
 
+# (moved and resized back and forth: tests/test_macos_events.py's measure of how soon each is noted)
+places, sizes = ["+160+200", "+220+240"], ["320x240", "360x270"]
+
+
+def move():
+    places.reverse()
+    root.geometry(places[0])
+
+
+def resize():
+    sizes.reverse()
+    root.geometry(sizes[0])
+
+
 commands = {"iconify": root.iconify, "deiconify": root.deiconify, "front": front, "facts": lambda: None,
             "recolour": lambda: canvas.configure(background="#32fa32"),  # (its left half green)
             "redraw": lambda: canvas.itemconfigure(right, fill="#3232fa"),  # (the same picture drawn again)
-            "grow": lambda: root.geometry("400x300"), "rename": lambda: root.title(title + " (2)")}
+            "grow": lambda: root.geometry("400x300"), "rename": lambda: root.title(title + " (2)"),
+            "move": move, "resize": resize}
 pending = [b""]
 
 

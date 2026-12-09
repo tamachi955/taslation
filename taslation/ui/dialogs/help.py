@@ -15,6 +15,7 @@ from typing import Callable
 
 from ...i18n import _
 from ..banner import break_lines
+from ..shortcuts import for_keyboard  # (a paragraph that names a key on the page: a Mac's has its own keys)
 from ..layout import dialog_area, place_window, work_area
 from ..wrap import wrap_line
 from .notice import NoticeDialog
@@ -166,7 +167,7 @@ class HelpWindow(tk.Toplevel):
             self.topics[heading] = self.text.index("end-1c")
             self._insert(_(heading), width, self._bold.measure, ("heading",))
             for paragraph in paragraphs:
-                self._insert(_(paragraph), width, self._font.measure, ("start",))
+                self._insert(_(for_keyboard(paragraph)), width, self._font.measure, ("start",))
         self.text.configure(state="disabled")
         if top is not None:
             self.text.yview(self.topics[top])

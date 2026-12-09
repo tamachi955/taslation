@@ -4,10 +4,10 @@ going on taking every click and key itself.
 
 * The class is Windows' `SeeThrough` with what the system answers and does in its place (`_viewer_state`,
   `_viewer_boxes`, `_peek`, `_cursor`, `_button`, `_in_front`, `_dpi_of`, `_covers_of`, `_put`, `_unput`, `_pane_put`,
-  `_pane_unput`, `_hot_keys_here`, `_mouse_take`, `_set_cursor`, `_edit_held`, `_wake_viewer`, `_sizing_tick`,
-  `_right_plates`; its thread, `_run`, `_wait`, `_poke`, `_pump`): what a look decides from the viewer's frame, where
-  the panes go and when they hide, the patch under the pointer, editing, the records and all that the Tk thread hands
-  it are the very same code.
+  `_pane_unput`, `_hot_keys_here`, `_take_key`, `_let_key`, `_mouse_take`, `_set_cursor`, `_edit_held`, `_wake_viewer`,
+  `_sizing_tick`, `_right_plates`; its thread, `_run`, `_wait`, `_poke`, `_pump`): what a look decides from the
+  viewer's frame, where the panes go and when they hide, the patch under the pointer, editing, the keys of the actions,
+  the records and all that the Tk thread hands it are the very same code.
 * Three windows of AppKit's, made by `start` on the thread that calls it - the main thread, Tk's: Cocoa makes and
   changes windows there alone (and ends the process otherwise) -, each a borderless, non-opaque, shadowless
   NON-ACTIVATING PANEL (``NSWindowStyleMaskNonactivatingPanel``: a click on it never makes TASlation the application in
@@ -57,16 +57,14 @@ going on taking every click and key itself.
 * The cursor over the page while editing says what a press there does (`_set_cursor`, `CURSORS`: AppKit's cursors),
   set as the pointer moves over the lettering's window - best effort: macOS lets the program in front own the cursor,
   and whether it keeps the one set here over a window of a program not in front is for a real Mac to show.
-* The keys of the actions on the page (Windows' hot keys: Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y) are not
-  held on macOS (`_hot_keys_here` False: `key_state` says none is held); the left pane and the menus do the actions.
-  Not for want of a way - an event tap of the layer's own that takes such a key out (returns NULL) while the viewer is
-  in front, as RegisterHotKey takes it on Windows, with the Accessibility permission the turn keys' tap has - but for
-  want of the keys: a Mac's keyboard has no Insert key (Help in its place on the extended ones, Fn+Return on others),
-  its Delete is Windows' Backspace and Fn+Delete its forward delete, the F keys are the brightness, the sound and
-  Mission Control's unless Fn is held, and Undo and Redo are Command+Z and Shift+Command+Z there - which a viewer of
-  its own may take for itself -, while a letter's key code is a place on the keyboard that its layout names
-  (UCKeyTranslate), not the letter. Which keys the actions take on a Mac is the owner's to choose; until then none is
-  taken from the viewer.
+* The keys of the actions on the page (Windows' hot keys: Insert, Delete, the F2 family, Ctrl+Z and Ctrl+Y; on a Mac
+  Control and Option with a letter, ⌃⌥T, ⌃⌥S, ⌃⌥M, ⌃⌥A, ⌃⌥D, ⌃⌥Z and ⌃⌥⇧Z: `ui.shortcuts`, which says why) are held
+  by Windows' own `_key_tick` - while the viewer is in front, each while its action wants it - in the layer's
+  `keys.ActionKeys` (`_take_key`, `_let_key`): the event tap of `capture.macos.keys` (the following of the turns' while
+  it is enabled, else one of its own) swallows such a key on its way to the viewer's process, as RegisterHotKey takes
+  it on Windows - with the Accessibility permission the turn keys' tap has -, its repeats and its key up too, and
+  queues its press for this thread, which does it as Windows' WM_HOTKEY does (`_pump`, `_hot_key`). A key is matched by
+  its letter as the keyboard's layout reads it (`keys.letter_of`), not by its place.
 * The viewer's window sized by its edge hides the side panes from the press on (Windows' `_sizing_tick`): a press
   within SIZING_IN_PX of its frame's edge, inside or out (`on_frame_edge`; never in full screen), held since.
 
@@ -109,7 +107,7 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     wakes_viewer,
 )
 from ..windows import CaptureError
-from . import ON_MACOS, desktop, quartz, stream
+from . import ON_MACOS, desktop, keys, quartz, stream
 
 TITLE, PANE_TITLE = desktop.LAYER_TITLES  # (the desktop counts no window so titled as one over the viewer)
 WINDOWS = ("lettering", *PANES)
@@ -472,6 +470,8 @@ class SeeThrough(_windows.SeeThrough):
         self._up_since: float | None = None  # (`_edit_held`) since when the button is up while a press is held
         self._last_pointer: tuple[Any, bool] | None = None  # (`_right_plates`) the pointer and the button at the look
         self._events: deque[tuple[str, int, int, int, int, int]] = deque(maxlen=512)  # from the main thread (`_took`)
+        # the keys of the actions held (`_take_key`), their presses from the event tap's thread (`_pump`)
+        self._action_keys = keys.ActionKeys(self._poke)
         # what each window is to show, as the window thread decided it (under `_ui_lock`), and what the main thread
         # applied of it (its own): shown, the picture (a CGImage) and its serial, its place and size (the layer's
         # space), the scale, the boxes that take the pointer
@@ -718,6 +718,7 @@ class SeeThrough(_windows.SeeThrough):
         finally:
             stream.remove_listener(self._on_frame)
             self._key_tick(0)
+            self._action_keys.close()  # (its own tap ended, if it had one)
             self._edit_cancel("closed")
             self._hide("closed")
             self._panes_hide("closed")
@@ -741,16 +742,19 @@ class SeeThrough(_windows.SeeThrough):
 
     def _pump(self) -> None:
         """The presses, releases and drags queued since the last call: a side pane's (`_pane_event`), the lettering's
-        while editing (`_edit_event`)."""
+        while editing (`_edit_event`); then the keys of the actions pressed (`keys.ActionKeys.presses`), each the hot
+        key it is (`_hot_key`, Windows' own: kept for the Tk thread)."""
         while True:
             try:
                 side, kind, x, y, button, flags = self._events.popleft()
             except IndexError:
-                return
+                break
             if side == "lettering":
                 self._edit_event(kind, x, y, button, flags)
             elif side in PANES:
                 self._pane_event(side, kind, x, y, button)
+        for ident in self._action_keys.presses():
+            self._hot_key(ident)
 
     def _pane_event(self, side: str, kind: int, x: int, y: int, button: int) -> None:
         """A press or a release of *button* at (*x*, *y*) on the side pane *side*: a press of any button (the wheel
@@ -871,11 +875,32 @@ class SeeThrough(_windows.SeeThrough):
         del viewer
         return int(round(st.BASE_DPI * self._scale))
 
-    KEY_ERRORS = "macOS"
+    KEY_ERRORS = "macOS"  # (`_hold_key`'s log: "macOS -1", a key no Mac's key stands for: `keys.NO_KEY`)
 
     def _hot_keys_here(self) -> bool:
-        """(the keys of the actions on the page are not held on macOS yet: see the module)"""
-        return False
+        """(the keys of the actions on the page are held by the event tap: see the module)"""
+        return True
+
+    def _key_tick(self, viewer: int) -> None:
+        """Windows' `_key_tick`, the viewer's process told to the keys held first (`keys.ActionKeys.watch`): a key is
+        taken only on its way to that process."""
+        self._action_keys.watch(viewer)
+        super()._key_tick(viewer)
+
+    def _take_key(self, ident: int, mods: int, vk: int) -> int | None:
+        """The key of the action *ident* (*vk* with exactly *mods*: RegisterHotKey's, `ui.shortcuts.hot_key_spec`)
+        made TASlation's: held in the layer's `keys.ActionKeys`, whose event tap swallows it on its way to the viewer
+        - Windows' hot key; held, as there, only while the viewer is in front (`_key_tick`). None where it was;
+        `keys.NO_KEY` for a key no Mac's key of an action stands for (`keys.spec_key`)."""
+        found = keys.spec_key(mods, vk)
+        if found is None:
+            return keys.NO_KEY
+        self._action_keys.take(ident, *found)
+        return None
+
+    def _let_key(self, ident: int) -> None:
+        """The key of the action *ident* let go of: the viewer's again."""
+        self._action_keys.let(ident)
 
     def _covers_of(self, viewer: int, client: st.Box, hwnds: list[int]) -> list[st.Box]:
         return cover_rects(viewer, client, self.own_windows(), hwnds, self._scale)

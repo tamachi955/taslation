@@ -37,7 +37,8 @@ def test_the_turn_keys_are_windows_turn_keys_by_macos_s_key_codes():
              0x79: "page_down", 0x73: "home", 0x77: "end"}  # (kVK_LeftArrow, ..., kVK_End)
     assert {code: TURN_VKS[vk] for code, vk in keys.TURN_KEYCODES.items()} == named
     assert keys.Turn is turnkeys.Turn and keys.TurnKeys is TurnKeys
-    assert keys.MASK == (1 << 1) | (1 << 2) | (1 << 10) | (1 << 22)  # (left down and up, key down, scroll)
+    # (left down and up, key down and up - the key up for the keys of the actions alone -, scroll)
+    assert keys.MASK == (1 << 1) | (1 << 2) | (1 << 10) | (1 << 11) | (1 << 22)
 
 
 def test_a_mouse_s_wheel_ticks_each_time_and_a_gesture_once():
@@ -75,6 +76,12 @@ class FakeCG:
     def CGEventGetLocation(self, event):  # noqa: N802
         x, y = self.events[event].get("at", (0.0, 0.0))
         return SimpleNamespace(x=x, y=y)
+
+    def CGEventKeyboardGetUnicodeString(self, event, most, count, units):  # noqa: N802
+        """(a key's characters as the layout read them: the event's "chars")"""
+        data = self.events[event].get("chars", "").encode("utf-16-le")[: 2 * int(most)]
+        ctypes.memmove(units, data, len(data))
+        count._obj.value = len(data) // 2
 
     def CGEventTapCreate(self, *args):  # noqa: N802
         self.made.append(args)
@@ -381,16 +388,20 @@ def test_the_accessibility_permission_as_this_runner_has_it(mac_desktop, capsys)
               f"{quartz.accessibility_allowed()} (missing: {keys.missing_permission() or 'none'})", flush=True)
 
 
-def _post_key(code: int) -> None:
+def _post_key(code: int, flags: int = 0) -> None:
     """The key *code* pressed and let go, as a keyboard's (CGEventPost at the HID level: through the session's taps,
-    to the program in front) - on the runner's own stand-in alone (`MAC_KEYS`)."""
+    to the program in front), with the modifiers *flags* held (CGEventSetFlags: macOS's, `keys.CONTROL`, ...) - on the
+    runner's own stand-in alone (`MAC_KEYS`)."""
     lib = ctypes.CDLL(quartz.CORE_GRAPHICS)
     lib.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
     lib.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    lib.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
     lib.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
     for down in (True, False):
         event = lib.CGEventCreateKeyboardEvent(None, code, down)
         try:
+            if flags:
+                lib.CGEventSetFlags(event, flags)
             lib.CGEventPost(0, event)  # (kCGHIDEventTap)
         finally:
             mac.release(event)
@@ -479,3 +490,57 @@ def test_turn_keys_posted_to_the_stand_in_are_held_until_secured_then_given_on_o
     finally:
         hooks.stop()
     assert not hooks.hooked
+
+
+@mac_sends_keys
+def test_a_key_of_an_action_posted_to_the_stand_in_is_swallowed_and_its_press_handed_on(mac_standin, monkeypatch,
+                                                                                       capsys):
+    """The keys of the actions on the page (`keys.ActionKeys`, the macOS layer's: Windows' hot keys): ⌃⌥T posted to the
+    stand-in in front, its key held by an `ActionKeys` with a tap of its own (no following of the turns runs here),
+    never reaches the stand-in - neither its key down nor its key up - and its press is handed on once; a key with other
+    modifiers (⌃T) and a turn key after it go on to the stand-in as they came (tests/test_mac_keys.py has the rest)."""
+    hwnd = mac_standin.hwnd
+    missing = keys.missing_permission()
+    if missing:
+        with capsys.disabled():
+            print(f"\n::notice title=The keys of the actions::not tried: the tests' process has no {missing} "
+                  f"permission on this runner", flush=True)
+        pytest.skip(f"no {missing} permission for the tests' process on this runner")
+    mac_standin.send("front")
+    if not _until(lambda: desktop.foreground_window() == hwnd, 5.0):
+        desktop.give_foreground(hwnd)
+    if not _until(lambda: desktop.foreground_window() == hwnd, 5.0):
+        pytest.skip(f"the stand-in did not come in front (in front: {desktop.foreground_window()}, process "
+                    f"{quartz.front_pid()}): a key posted would go to another program")
+    # (the keys' own tap starts here: the tests' fixture keeps every other from starting)
+    monkeypatch.setattr(keys.Hooks, "start", REAL_START)
+    pressed: list[float] = []
+    taker = keys.ActionKeys(lambda: pressed.append(time.perf_counter()))
+    taker.watch(hwnd)
+    assert taker.pid == mac_standin.pid
+    try:
+        taker.take(0x0A13, "t", keys.CONTROL | keys.OPTION)  # (Translate's, as the layer holds it: `_take_key`)
+        tap = taker._tap
+        assert tap is not None and _until(lambda: tap.hooked, 5.0), (tap and (tap.refused, tap.notices))
+        before = list(mac_standin.send("facts")["typed"])
+        posted = time.perf_counter()
+        _post_key(0x11, keys.CONTROL | keys.OPTION)  # (kVK_ANSI_T with ⌃⌥)
+        assert _until(lambda: bool(pressed), 5.0), taker.counts
+        time.sleep(0.3)  # (anything of it on its way to the stand-in comes meanwhile)
+        after_combo = list(mac_standin.send("facts")["typed"])
+        _post_key(0x11, keys.CONTROL)  # (⌃T: not a key held, the stand-in's)
+        _post_key(0x7C)  # (the right arrow: the stand-in's, as ever)
+        given = _until(lambda: "Right" in mac_standin.send("facts")["typed"][len(before):], 5.0)
+        typed = list(mac_standin.send("facts")["typed"])
+        with capsys.disabled():
+            print(f"\n::notice title=The keys of the actions::⌃⌥T posted to the stand-in: its press handed on "
+                  f"{round(1000.0 * (pressed[0] - posted), 1)} ms after it was posted, the stand-in typed "
+                  f"{after_combo[len(before):]} of it (nothing: swallowed); then ⌃T and Right typed "
+                  f"{typed[len(before):]}; counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS "
+                  f"{tap.disabled}", flush=True)
+        assert after_combo == before  # (neither its key down nor its key up reached the stand-in)
+        assert taker.presses() == [0x0A13] and taker.counts == {"pressed": 1, "repeats": 0, "released": 1}
+        assert given and typed[-1] == "Right" and tap.taken == 2, typed  # (⌃T and Right: given on, not taken)
+    finally:
+        taker.close()
+    assert taker._tap is None

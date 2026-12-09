@@ -1,7 +1,8 @@
 """The desktop on macOS: the windows, their places, states and order, the displays, the foreground, and a window's
 pixels now - the `desktop` service of `taslation.capture` (Windows': `capture.windows`), asked of the window server
 through `quartz` (ctypes on CoreGraphics, the Accessibility API and AppKit's screens). The names it gives are
-`PROVIDES`, with the window events by polling (`WindowEvents`, `ForegroundNotes`: `capture.macos.events`); any other
+`PROVIDES`, with the window events (`WindowEvents`, `ForegroundNotes`: `capture.macos.events`, woken by the
+Accessibility API's notes of the programs, polled where they do not come); any other
 name of the service (what is the same on every system - `WindowInfo`, `CaptureError`, the viewers' ranking by title, a
 blank frame - and what macOS does not have done by TASlation: the viewer raised, shown again or moved, TASlation's
 dialogs kept over it by Windows' own means) is Windows' module's (`__getattr__`), which off Windows does nothing and

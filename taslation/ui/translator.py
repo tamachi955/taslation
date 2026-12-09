@@ -772,8 +772,9 @@ class TranslatorMixin:
         self._chosen_region = None
         self._redisplay()
         from .see_edit import EDIT_OFF, EDIT_ON
+        from .shortcuts import for_keyboard  # (EDIT_ON names Delete: a Mac's names its own key)
 
-        self.say(EDIT_ON if self.role_var.get() == "translator" else EDIT_OFF)
+        self.say(for_keyboard(EDIT_ON) if self.role_var.get() == "translator" else EDIT_OFF)
         if self.role_var.get() == "translator":
             self._complete_on_show()
 
