@@ -1889,7 +1889,7 @@ def _console(tmp: Path, parent: str, *arguments: str) -> tuple[int, float]:
     folder.mkdir()
     (folder / "parent.py").write_text(parent)
     quoted = ", ".join("'" + a + "'" for a in (str(folder / "parent.py"), *arguments))
-    command = (_functions("Invoke-Console", "Join-Arguments", "T")
+    command = (_functions("Invoke-Console", "Join-Arguments", "T", *HELD_START)
                + "function Write-Info { }; $ErrorActionPreference = 'Stop'; "
                + f"$w = [Diagnostics.Stopwatch]::StartNew(); $c = Invoke-Console '{sys.executable}' @({quoted}); "
                + "$w.Stop(); \"$c $($w.Elapsed.TotalSeconds)\"")
@@ -1916,6 +1916,185 @@ def test_the_console_call_keeps_arguments_whole(tmp_path):
         f"open(r'{seen}', 'w').write(json.dumps(sys.argv[1:]))\n"), "plain", "a b", "C:\\with space\\", 'C:\\x y[backup]')
     assert code == 0
     assert json.loads(seen.read_text()) == ["plain", "a b", "C:\\with space\\", "C:\\x y[backup]"]
+
+
+# ---- the process start that keeps the exit code (Start-HeldProcess)
+HELD_START = ("Start-HeldProcess", "Get-InnermostMessage")
+BASE_PYTHON = Path(getattr(sys, "_base_executable", "") or sys.executable)
+BASE_PYTHONW = BASE_PYTHON.with_name("pythonw.exe")
+# how Invoke-Console started a program before (Start-Process -NoNewWindow -PassThru, the handle taken after it)
+FORMER_CONSOLE_CALL = (
+    "function Invoke-FormerConsole([string]$Exe, [string[]]$Arguments) { "
+    "  $found = @(Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue); "
+    "  if ($found.Count -gt 0) { $Exe = $found[0].Source }; "
+    "  $p = Start-Process -FilePath $Exe -ArgumentList (Join-Arguments $Arguments) -NoNewWindow -PassThru; "
+    "  $null = $p.Handle; $p.WaitForExit(); return $p.ExitCode }; ")
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_program_that_ended_before_its_exit_code_is_read_keeps_it(shell, tmp_path):
+    """The race the Ollama 1.x test lost now and then, made certain by a wait of 800 ms between the start and the
+    look: Windows PowerShell 5.1's Start-Process -PassThru object (the handle taken after the program ended) has no
+    exit code; Start-HeldProcess's has it, on the console and through ShellExecute, in both PowerShells."""
+    stub = tmp_path / "ends at once.cmd"
+    stub.write_text("@echo off\r\nexit /b 7\r\n", "ascii")
+    command = (
+        _functions(*HELD_START)
+        + f"$p = Start-HeldProcess '{stub}' 'uninstall --id x' -Console; Start-Sleep -Milliseconds 800; "
+        "$p.WaitForExit(); \"held console [$($p.ExitCode)]\"; "
+        + f"$p = Start-HeldProcess '{BASE_PYTHONW}' '-c \"import sys; sys.exit(5)\"'; Start-Sleep -Milliseconds 800; "
+        "$p.WaitForExit(); \"held shell [$($p.ExitCode)]\"; "
+        + f"$q = Start-Process -FilePath '{stub}' -ArgumentList 'uninstall --id x' -NoNewWindow -PassThru; "
+        "Start-Sleep -Milliseconds 800; $null = $q.Handle; $q.WaitForExit(); \"former [$($q.ExitCode)]\""
+    )
+    r = _ps(shell, command)
+    assert r.returncode == 0, r.stdout + r.stderr
+    said = r.stdout.splitlines()
+    assert said[:2] == ["held console [7]", "held shell [5]"]
+    assert said[2] == ("former []" if shell == "powershell" else "former [7]")  # (the race itself, as it was)
+
+
+def _child_report(tmp_path: Path) -> tuple[Path, Path]:
+    """A program that says what it was given (its command line as Windows has it, its arguments, its folder, a
+    variable of this PowerShell's, whether it shares the PowerShell's console) into report.json, a line on stdout and
+    one on stderr, and ends with 5; and a .cmd that runs it with its own arguments."""
+    report = tmp_path / "report.json"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import ctypes, json, os, sys\n"
+        "k = ctypes.WinDLL('kernel32')\n"
+        "k.GetCommandLineW.restype = ctypes.c_wchar_p\n"
+        "ids = (ctypes.c_uint * 64)()\n"
+        "n = k.GetConsoleProcessList(ids, 64)\n"
+        f"json.dump({{'line': k.GetCommandLineW(), 'argv': sys.argv[1:], 'cwd': os.getcwd(),\n"
+        "           'var': os.environ.get('TASLATION_TEST_VARIABLE'),\n"
+        "           'shared': int(os.environ.get('TASLATION_TEST_SHELL', '0')) in list(ids)[:n]},\n"
+        f"          open(r'{report}', 'w', encoding='utf-8'))\n"
+        "print('child: on stdout', flush=True)\n"
+        "print('child: on stderr', file=sys.stderr, flush=True)\n"
+        "sys.exit(5)\n", "utf-8")
+    wrapper = tmp_path / "child wrapper.cmd"
+    wrapper.write_text(f'@echo off\r\n"{BASE_PYTHON}" "{child}" %*\r\nexit /b %ERRORLEVEL%\r\n', "ascii")
+    return report, wrapper
+
+
+CONSOLE_ARGUMENTS = ["plain", "a b", 'say "hi"', "C:\\with space\\", "", "back\\\\slash\\", 'q\\"q', "x y[backup]",
+                     "\u65e5\u672c \u8a9e"]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("through", ["program", "cmd"])
+def test_the_console_call_gives_a_program_what_start_process_gave_it(shell, through, tmp_path):
+    """Byte for byte as Start-Process -NoNewWindow started it: the same command line (Join-Arguments' quoting of blanks,
+    quotes, backslashes, an empty argument, Japanese), the current folder of the PowerShell (not the process's own),
+    its environment, its console (shared: Ctrl+C reaches both), its stdout and stderr, and the exit code."""
+    report, wrapper = _child_report(tmp_path)
+    folder = tmp_path / "current folder"
+    folder.mkdir()
+    exe = str(BASE_PYTHON) if through == "program" else str(wrapper)
+    arguments = ([str(tmp_path / "child.py")] if through == "program" else []) + CONSOLE_ARGUMENTS
+    listed = ", ".join("'" + a.replace("'", "''") + "'" for a in arguments)
+    runs = {}
+    for name, call in (("former", "Invoke-FormerConsole"), ("held", "Invoke-Console")):
+        command = (
+            _functions("Invoke-Console", "Join-Arguments", "T", *HELD_START) + FORMER_CONSOLE_CALL
+            + "function Write-Info([string]$s) { Write-Host \"info: $s\" }; "
+            "$env:TASLATION_TEST_VARIABLE = 'a value of this PowerShell''s'; $env:TASLATION_TEST_SHELL = \"$PID\"; "
+            f"Set-Location -LiteralPath '{folder}'; "
+            f"$c = {call} '{exe}' @({listed}); \"exit code [$c]\""
+        )
+        r = _ps(shell, command)
+        assert r.returncode == 0, r.stdout + r.stderr
+        runs[name] = (r.stdout, r.stderr, json.loads(report.read_text("utf-8")))
+        report.unlink()
+    assert runs["held"][:2] == runs["former"][:2]
+    for key, value in runs["former"][2].items():
+        assert runs["held"][2][key] == value, key
+    out, err, seen = runs["held"]
+    assert out.splitlines() == ["child: on stdout", "exit code [5]"] and err.strip() == "child: on stderr"
+    assert seen["argv"] == CONSOLE_ARGUMENTS and seen["cwd"] == str(folder)
+    assert seen["var"] == "a value of this PowerShell's" and seen["shared"] is True
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("form", ["folder", "hidden"])
+def test_a_program_started_as_windows_starts_one_gets_what_start_process_gave_it(shell, form, tmp_path):
+    """The other way (ShellExecute: update.ps1's start of TASlation with its folder, install.ps1's hidden ollama
+    serve), on pythonw.exe, which shows no window: the same command line, folder and environment as Start-Process gave
+    it, and its exit code."""
+    report = tmp_path / "report.json"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import ctypes, json, os, sys\n"
+        "k = ctypes.WinDLL('kernel32')\n"
+        "k.GetCommandLineW.restype = ctypes.c_wchar_p\n"
+        "json.dump({'line': k.GetCommandLineW(), 'cwd': os.getcwd(), 'var': os.environ.get('TASLATION_TEST_VARIABLE')},"
+        f" open(r'{report}', 'w', encoding='utf-8'))\n"
+        "sys.exit(4)\n", "utf-8")
+    folder = tmp_path / "its folder"
+    folder.mkdir()
+    arguments = f"{child} gui" if form == "folder" else f"{child} serve"
+    former = (f"-WorkingDirectory '{folder}'" if form == "folder" else "-WindowStyle Hidden")
+    held = (f"'{folder}'" if form == "folder" else "-Hidden")
+    seen = {}
+    for name, start in (
+            ("former", f"$p = Start-Process -FilePath '{BASE_PYTHONW}' -ArgumentList '{arguments}' {former} -PassThru; "
+                       "$null = $p.Handle"),
+            ("held", f"$p = Start-HeldProcess '{BASE_PYTHONW}' '{arguments}' {held}")):
+        command = (_functions(*HELD_START) + "$env:TASLATION_TEST_VARIABLE = 'of this PowerShell'; "
+                   f"Set-Location -LiteralPath '{tmp_path}'; {start}; $p.WaitForExit(); \"exit code [$($p.ExitCode)]\"")
+        r = _ps(shell, command)
+        assert r.returncode == 0, r.stdout + r.stderr
+        seen[name] = json.loads(report.read_text("utf-8"))
+        report.unlink()
+        if name == "held":
+            assert r.stdout.strip() == "exit code [4]"
+    assert seen["held"] == seen["former"]
+    assert seen["held"]["cwd"] == str(folder if form == "folder" else tmp_path)
+    assert seen["held"]["var"] == "of this PowerShell"
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_program_that_cannot_start_is_said_in_windows_own_words(shell, tmp_path):
+    # (Windows' words are in its language: written to a file in UTF-8, as the PowerShell's own output may be in
+    # another code page than this process reads)
+    said = tmp_path / "said.txt"
+    command = (_functions("Invoke-Console", "Join-Arguments", "T", *HELD_START)
+               + f"function Write-Info([string]$s) {{ [IO.File]::WriteAllText('{said}', $s) }}; "
+               f"$c = Invoke-Console '{tmp_path / 'not there.exe'}' @('x'); \"exit code [$c]\"")
+    r = _ps(shell, command)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "exit code [-1]"
+    info = said.read_text("utf-8")
+    start = f"could not run {tmp_path / 'not there.exe'}: "
+    assert info.startswith(start) and len(info) > len(start) and "Exception calling" not in info
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_the_hidden_ollama_serve_starts_in_the_current_folder_without_ollama_s_cloud_and_is_held(shell, tmp_path):
+    """Start-HiddenServe on a stand-in that runs no window (pythonw.exe running ``serve``, a script of the test's in
+    the current folder): OLLAMA_NO_CLOUD=1 for it alone, the folder, its exit code read 800 ms after it ended."""
+    seen = tmp_path / "serve-saw.txt"
+    (tmp_path / "serve").write_text(
+        f"import os, sys\nopen(r'{seen}', 'w').write(os.environ.get('OLLAMA_NO_CLOUD', '-') + ' ' + os.getcwd())\n"
+        "sys.exit(3)\n", "utf-8")
+    command = (_functions("Start-HiddenServe", "T", *HELD_START)
+               + "function Write-Detail([string]$s) { Write-Host \"detail: $s\" }; $env:OLLAMA_NO_CLOUD = $null; "
+               f"Set-Location -LiteralPath '{tmp_path}'; $p = Start-HiddenServe '{BASE_PYTHONW}'; "
+               "Start-Sleep -Milliseconds 800; $p.WaitForExit(); "
+               "\"exit code [$($p.ExitCode)] after: [$env:OLLAMA_NO_CLOUD]\"")
+    r = _ps(shell, command)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "exit code [3] after: []"
+    assert seen.read_text() == f"1 {tmp_path}"
+
+
+def test_install_and_update_start_programs_alike_and_never_with_start_process():
+    for name in HELD_START:
+        assert _function_text("install.ps1", name) == _function_text("update.ps1", name), name
+    for script in SCRIPTS + ("update.ps1",):
+        code = [line.split("#", 1)[0] for line in (ROOT / script).read_text("ascii").splitlines()]
+        assert not [line for line in code if "Start-Process" in line], script
 
 
 # ---- a folder or user name outside the ANSI code page
