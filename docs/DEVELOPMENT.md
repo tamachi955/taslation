@@ -2888,8 +2888,10 @@ folder, `./install.sh`:
 Windows, in all 17 languages, never a placeholder filled per system (a placeholder would leave each language's
 sentence built around "double-click" half right): the window's catalog keys through `systemtexts.ELSEWHERE` and
 `for_system` (the caches dialog's missing export, the status line's lettering that cannot be shaped, the update
-dialog's newer version - which off Windows offers no Update now, `ui.updates.updates_itself`, and says to download the
-new version, unpack it over the folder and run install.sh again), the messages through `messages.TEMPLATES_ELSEWHERE`
+dialog's newer version - which off Windows offers Update now with a sentence of its own naming ./update.sh --back
+(update.sh in a terminal window, below), and only where no terminal program is found no Update now,
+`ui.updates.updates_itself`, saying to download the new version, unpack it over the folder and run install.sh
+again), the messages through `messages.TEMPLATES_ELSEWHERE`
 and each `message_texts` module's own (the models, readers and layout model that are missing, the translation program
 that is not installed). Windows' sentences stay byte for byte (pinned in tests/test_systemtexts.py). Left as they are,
 on purpose: texts reached on Windows alone (`systemtexts.WINDOWS_ONLY`: update.cmd that could not be started; the
@@ -2952,22 +2954,77 @@ Archive Utility, Terminal's "When the shell exits" setting with the wait, that c
 (SIGHUP to the window's processes), the two permissions given to Terminal and counted for the launcher's start, and a
 venv broken by a Homebrew upgrade said by the launcher's second line.
 
-An application bundle (`TASlation.app`: an Info.plist with a bundle id, a launcher in Contents/MacOS that starts the
-venv's Python, an icon) would get permissions of its own instead of the terminal's - macOS ties them to the bundle's
-code signature, so an ad-hoc signature, which changes with every build, would lose them at each update, and a lasting
-identity needs a Developer ID signature; without notarisation Gatekeeper refuses a downloaded bundle at its first
-start; and the Python it starts would have to be the bundle's own or named by it. Not built.
+**The start without a terminal: TASlation.sh, Linux's desktop entry, macOS's TASlation.app** (EXPERIMENTAL;
+`taslation/osys/start_entries.py`, written by install.sh's step 6 unless `--no-shortcut`; TASlation.command stays macOS's
+named start). TASlation.sh is a tracked launcher beside install.sh (mode 100755, LF, bash 3.2): it finds its folder
+as TASlation.command does, says in two lines on stderr what lacks - the program files missing or their Python no
+longer running (install.sh named, with the `cd` line), and on Linux a session that is not X11 (the rule of
+`osys.display_session`: Wayland, or none) - and, with no terminal on stderr off macOS, shows the same two lines in the
+first box program of the desktop's it finds (zenity, kdialog, xmessage); then it sets `TASLATION_STARTED_BY` (desktop,
+or app as TASlation.app gives it) and runs `.venv/bin/taslation gui` with `exec`, in its own process.
+`TASLATION_LAUNCHER_DRY=1` says the command and starts nothing. `taslation gui`, started so without a terminal, says a
+failure at its start in a box of Tk's as well (`cli._started_without_terminal`, `_show_in_a_box`).
 
-*A counterpart on Linux* (not built; what it would take): a desktop entry, `taslation.desktop` with `Type=Application`,
-`Exec="<folder>/.venv/bin/taslation" gui`, `Path=<folder>`, `Terminal=false` (TASlation's lines go to its log then;
-`Terminal=true` would need a terminal emulator the desktop chooses, which not every desktop has) and an `Icon=` - a PNG
-of TASlation's, which the repository does not have yet. Its paths are absolute, so install.sh would write it at the
-install (never tracked) into `~/.local/share/applications` (the desktop's menu; `update-desktop-database` where there
-is one), with the removal's list gaining the file; a copy on the desktop itself must be marked executable and, on
-GNOME, trusted (`gio set <file> metadata::trusted true`), which is a choice of the person's. The window still wants an
-X11 session (a Wayland session gets the line that says so, `WINDOW_PART_NEEDS_X11`, which with `Terminal=false` only
-the log would show - so the entry would want the X11 check before it is offered, or a dialog of its own), and tests:
-the entry's text per `desktop-file-validate`'s rules, written and removed by install.sh's stand-in runs.
+*Linux*: `~/.local/share/applications/taslation.desktop` (`$XDG_DATA_HOME` where it is absolute; never a system-wide
+path, never sudo) with `Exec=` and `TryExec=` naming the folder's TASlation.sh (the specification's quoting: the
+argument in double quotes with `"`, `` ` ``, `$` and `\` escaped, `%` doubled, then the string escapes; a path with
+a line break gets no entry), `Terminal=false`, `Icon=taslation`, `Categories=Utility;`, and its icons in the hicolor
+theme (16 to 512 px). Only the person's own folders; written only where it changed (a second install.sh changes
+nothing); `python -m taslation.osys.start_entries remove <folder>` takes the entry and icons away only where the entry
+names that folder's launcher, and install.sh's last words name the files. No `update-desktop-database` (the menus
+watch the folder) and no `StartupWMClass` (Tk's window class is "Tk", its instance the program's name, "taslation" -
+GNOME is thought to match that instance to the entry's name; unverified).
+
+*macOS*: `TASlation.app` in the folder (in .gitignore; KEPT by update.py), written as data - never copied, so it
+carries no quarantine mark and Gatekeeper does not assess it; no `codesign`, `xattr`, `spctl` or `open` is run by
+install.sh. Info.plist: `io.github.tamachi955.taslation`, `LSMinimumSystemVersion` 14.0, `LSUIElement` (Tk's window
+brings its own Dock icon), the version of pyproject.toml, the tracked `taslation.icns`. Its program (Contents/MacOS/
+TASlation, bash 3.2) finds TASlation.sh in the folder the bundle lies in, else the folder it was made for (a bundle
+dragged to /Applications), and runs it with `exec /bin/bash`; TASlation.sh `exec`s the venv's `taslation`, whose first
+line runs the venv's Python - a link to the framework Python's `bin/python3.X`, which itself runs
+`Python.app/Contents/MacOS/Python` in the same process. So the process macOS's privacy checks (TCC) see as
+responsible for the Screen Recording and Accessibility requests is thought to be that Python.app (org.python.python),
+not TASlation.app and not Terminal: install.sh's last words name its path (`PYAPP`), and `taslation gui`'s preflight
+lines, started from TASlation.app, add one sentence naming it (`cli.WINDOW_PART_PYTHON_FROM_APP`,
+locales/features/start_without_terminal.py). python.org's Python is signed with a Developer ID, so the grant is kept
+across TASlation's updates and Python's own patch updates; Homebrew's is signed ad hoc, so a `brew upgrade` of it
+asks again. Making TASlation.app itself the responsible program would need a compiled main program that starts
+Python as a child, signed - ad hoc its identity changes at every build (each install.sh), so the grant would be lost
+at each update; with a Developer ID it would hold. Not done. Unverified on a real Mac: the attribution, the Dock and
+menu bar while Python runs a bundle with `LSUIElement`, Finder's start of an unsigned bundle written locally, and a
+failure before Python runs (shown nowhere: TASlation.command says it).
+
+The icons are drawn at development time by tools/make_icon.py (taslation.png, .ico, icons/taslation-N.png,
+taslation.icns, `*.icns binary` in .gitattributes) and tracked; nothing is drawn at install time.
+
+**Updating on Linux and macOS: update.sh** (EXPERIMENTAL). update.sh (tracked, 100755) runs update.py (standard
+library only) with the venv's Python, `-I`, `exec`; update.py does update.ps1's steps with update.ps1's guarantees:
+asked only (`./update.sh`, or the window's Update now after it showed both versions), the network only through the
+same check_update.py (CHANGELOG.md's beginning, then the tag's ZIP from GitHub's hosts, checked as on Windows), the
+ZIP unpacked as data (`unpack`: no entry outside its folder, no link or device, a size cap; executable bits as the ZIP
+keeps them), the copy checked (install.sh, pyproject.toml naming taslation, the package; the version GitHub announced),
+nothing of it run before; the files it replaces kept in .previous with update.ps1's note (`version:`, `kept:`, `to:`,
+`added:`), the person's files never copied (`KEPT_NAMES`: update.ps1's and TASlation.app), each file put in place by a
+rename (a running update.sh keeps the file it opened), then the new install.sh run with `TASLATION_UPDATING` (PyTorch's
+build kept; the translation program it replaces to .previous/engine, `--engine-keep`); `--back` puts it all back.
+Options: `--from`, `--download [--version]`, `--back`, `--yes`, `--dry-run`, `--wait-for PID`, `--confirmed`,
+`--restart [desktop|app|terminal]`. install.sh also asks the daily look question at a console (as install.ps1) and
+keeps the answer in taslation.toml (`taslation/install_answers.py`). The window's Update now off Windows
+(`ui.updates.launch_in_terminal`): a script in a private temporary folder, opened by macOS's Terminal
+(`open -a Terminal`) or Linux's first terminal program found ($TERMINAL, then `LINUX_TERMINALS`), which says that it
+started (a marker file the window waits 10 s for), removes itself and runs `update.sh --download --version X.Y.Z
+--wait-for <pid> --confirmed --restart <way>`; the window closes only then. Its environment is the one this process
+had before the offline guard (`netguard.value_before_guard`). Restarted as the window was started: TASlation.sh on
+Linux; TASlation.app through `open`, else in update.sh's terminal, on macOS.
+
+tests/test_shortcuts.py (the entry read back by the specification's rules, the bundle, its program on stand-ins,
+desktop-file-validate where installed), tests/test_launcher.py (TASlation.sh), tests/test_update_sh.py (update.py on
+made-up folders, update.sh on stand-ins), tests/test_updates_window.py (the terminal, its script, the handshake). The
+Linux and macOS workflows' steps "The start from the desktop's menu and update.sh" and "TASlation.app and update.sh"
+run them on the clean copy: the entry validated where the runner has desktop-file-validate, plutil on the bundle, the
+launchers dry, an update from a ZIP made by `git archive` with a higher version and its `--back`. Only a real desktop
+can confirm the menu's entry and its icon, the box programs, each terminal program's handling of the script, and
+GNOME's matching of the window to the entry.
 
 The Keychain: doctor reads the saved files' key (none on a first install: nothing is asked). Where the Python a venv
 was made from is replaced (a Homebrew upgrade of python@3.13), the keychain's access list no longer names the program

@@ -38,21 +38,34 @@
 #      CPU build - install.ps1's rule (Select-EngineVariant), the GPUs found in sysfs where Windows asks its display
 #      adapters -; on macOS the pin's one build for Apple silicon (Metal in it; "cpu" in the pin), whose files lose
 #      macOS's quarantine mark where they carry it - they alone, after the pin's check (setup_models.unquarantine) -;
-#   5. the final check, `taslation doctor`, whose lines are shown; where the GPU build could not use the GPU, what
+#   5. whether TASlation may look for a new version when it starts (update_check), asked once per installation as
+#      install.ps1 asks it - only a person at the console answers it, Enter is no, and a run without one keeps nothing
+#      (`taslation.install_answers`: the answer goes into taslation.toml);
+#   6. the start by double-click (`taslation.osys.start_entries`, which writes a file only where it differs): on Linux a
+#      desktop entry in the person's own applications folder (~/.local/share/applications/taslation.desktop) with
+#      the icon in the person's own icon theme, both running TASlation.sh in this folder, never in a terminal; on
+#      macOS TASlation.app in this folder (EXPERIMENTAL, unverified on a real Mac: TASlation.command stays the start
+#      named first). --no-shortcut leaves it out;
+#   7. the final check, `taslation doctor`, whose lines are shown; where the GPU build could not use the GPU, what
 #      helps is said (the graphics driver, and for the CUDA build the driver CUDA's version needs). A run that changed
-#      nothing (every file of this folder as it was: `fingerprint`) says so before it. On macOS then: the two
-#      permissions TASlation's window needs (Screen Recording, Accessibility) and the program they go to (the terminal
-#      it is started from), where in System Settings - nothing is opened or asked for here -, how to start the window
-#      (by double-click: TASlation.command in this folder, which the Finder opens in Terminal; whether macOS asks
-#      before its first start, by its quarantine mark: `LAUNCHER_MARKED`), and how to remove everything again.
+#      nothing (every file of this folder as it was: `fingerprint`, and no shortcut written) says so before it. On
+#      macOS then: the two permissions TASlation's window needs (Screen Recording, Accessibility) and the program they
+#      go to (the terminal it is started from; Python when TASlation.app starts it), where in System Settings -
+#      nothing is opened or asked for here -, how to start the window (by double-click: TASlation.command in this
+#      folder, which the Finder opens in Terminal; whether macOS asks before its first start, by its quarantine mark:
+#      `LAUNCHER_MARKED`; or TASlation.app), how to update it (./update.sh) and how to remove everything again; on
+#      Linux how to start it, update it and remove it again.
 #
-# Options: --language NAME (the language to translate into: English unless asked at the console), --no-models (or
-# TASLATION_INSTALL_NO_MODELS=1: no model, font or translation model is downloaded - the Linux and macOS workflows run
-# the script so on a clean runner -; the translation program is still installed), --help. Not on Linux: the
-# experimental PyTorch builds for Intel and AMD GPUs (Windows' install.ps1 offers them), arm64's CUDA build (not
-# pinned), a shortcut in the desktop's menu (docs/DEVELOPMENT.md says what a .desktop file would take), the questions
-# about updates. Not on macOS: an application bundle (TASlation.command starts the window by double-click for now:
-# docs/DEVELOPMENT.md), the questions about updates.
+# Run by update.sh (update.py: TASLATION_UPDATING, as update.ps1 runs install.ps1) it keeps the program files' PyTorch
+# as it is - a CPU build where a GPU build would run too, so that an update never starts that download unasked - and
+# the translation program it replaces goes to .previous/engine (./update.sh --back puts it back), where that update
+# kept the earlier version's files there.
+#
+# Options: --language NAME (the language to translate into: taslation.toml's, else the window's last one, else English,
+# unless asked at the console), --no-models (or TASLATION_INSTALL_NO_MODELS=1: no model, font or translation model is
+# downloaded - the Linux and macOS workflows run the script so on a clean runner -; the translation program is still
+# installed), --no-shortcut, --help. Not on Linux: the experimental PyTorch builds for Intel and AMD GPUs (Windows'
+# install.ps1 offers them), arm64's CUDA build (not pinned).
 # Nothing here reaches the network but pip, the package index and setup_models.py's downloads; nothing is sent
 # anywhere.
 
@@ -98,7 +111,7 @@ stop() { # (its words given in parts are said as one line)
 
 usage() {
     cat << 'EOF'
-Usage: ./install.sh [--language NAME] [--no-models]
+Usage: ./install.sh [--language NAME] [--no-models] [--no-shortcut]
 
 Installs TASlation into this folder on Linux or macOS (EXPERIMENTAL): its program files in .venv, the reading models
 and fonts (you are asked to agree to their licences), the translation program and the translation model for NAME
@@ -109,15 +122,21 @@ what is missing is named with where to get it (a Mac with Apple silicon and macO
   --language NAME   the language to translate into (English, Spanish, Portuguese (Brazil), ...)
   --no-models       download no model, font or translation model (the translation program is still installed);
                     TASLATION_INSTALL_NO_MODELS=1 does the same
+  --no-shortcut     make no start by double-click (Linux: no entry in the desktop's menu; macOS: no TASlation.app)
 EOF
 }
 
 NO_MODELS=""
 case "${TASLATION_INSTALL_NO_MODELS:-}" in "" | 0 | no | false) ;; *) NO_MODELS=1 ;; esac
+NO_SHORTCUT=""
+# run by update.sh (update.py), as update.ps1 runs install.ps1: an update (install.ps1's $FromUpdate)
+UPDATING=""
+[ -z "${TASLATION_UPDATING:-}${TASLATION_UPDATE_PAUSE:-}" ] || UPDATING=1
 LANGUAGE_NAME=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-models) NO_MODELS=1 ;;
+        --no-shortcut) NO_SHORTCUT=1 ;;
         --language)
             shift
             [ $# -gt 0 ] || stop "--language needs the name of a language (English, Spanish, ...)."
@@ -555,6 +574,21 @@ macos_after() {
     say "    \"$VENV/bin/taslation\" gui"
     say "  Either way TASlation runs in that terminal window: keep it open while you use TASlation (closing it quits"
     say "  TASlation)."
+    # (TASlation.app, `taslation.osys.start_entries`: its program runs TASlation.sh, which starts TASlation in the same
+    # process - so the permissions are asked of the Python that runs it, its Python.app, `PYAPP`, not of a terminal)
+    if [ "${SHORTCUT_MADE:-}" = 1 ]; then
+        say "  Or without a terminal (EXPERIMENTAL, not yet tried on a real Mac): TASlation.app in this folder (it can"
+        say "  be dragged to the Applications folder or the Dock). Started so, TASlation runs in Python, which then"
+        say "  needs the two permissions instead: in each list turn on Python, or add it with the + button:"
+        say "    ${PYAPP:-Python}"
+        say "  (in the window the + button opens, Shift-Command-G takes that path). Where TASlation.app shows nothing,"
+        say "  start TASlation.command: it says in its window what is missing."
+    fi
+
+    step "Updating TASlation"
+    say "  In TASlation: Help > Check for updates... (Update now runs the update in a Terminal window). Or in $app:"
+    say "    cd \"$ROOT\" && ./update.sh"
+    say "  ./update.sh --back goes back to the version before the last update."
 
     step "Removing TASlation again"
     say "  1. this folder, with the program files (.venv), the translation program (engine) and the models:"
@@ -569,7 +603,47 @@ macos_after() {
     say "     repeated until it says that no such item could be found"
     say "  4. the two permissions, where nothing else run in $app needs them: select $app in each list and click -"
     [ -z "$also" ] || say "     (and Terminal in each list, where it got them for TASlation.command)"
+    [ "${SHORTCUT_MADE:-}" != 1 ] || say "     (and Python in each list, where it got them for TASlation.app;" \
+        "a TASlation.app moved out of this folder goes to the Trash too)"
     say "  5. if you want the space back, pip's downloads: ~/Library/Caches/pip"
+}
+
+# ------------------------------------------------------------------ the end's words on Linux
+# How to start the window (the desktop's menu: the entry `taslation.osys.start_entries` wrote, or the command), how to
+# update it and how to remove everything again - the entry and its icons named by their paths.
+linux_after() {
+    local state
+    state=${TASLATION_STATE_DIR:-$HOME/.taslation}
+    step "Starting TASlation"
+    if [ "${SHORTCUT_MADE:-}" = 1 ]; then
+        say "  From the desktop's menu: TASlation (it runs TASlation.sh in this folder; the window needs an X11"
+        say "  session)."
+        say "  Or in a terminal:"
+    else
+        say "  In a terminal:"
+    fi
+    say "    \"$VENV/bin/taslation\" gui"
+
+    step "Updating TASlation"
+    say "  In TASlation: Help > Check for updates... (Update now runs the update in a terminal window). Or in a"
+    say "  terminal:"
+    say "    cd \"$ROOT\" && ./update.sh"
+    say "  ./update.sh --back goes back to the version before the last update."
+
+    step "Removing TASlation again"
+    say "  1. this folder, with the program files (.venv), the translation program (engine) and the models:"
+    say "       $ROOT"
+    [ -z "${TASLATION_MODELS_DIR:-}" ] || say "     and the models' folder TASLATION_MODELS_DIR names:" \
+        "$TASLATION_MODELS_DIR"
+    say "  2. TASlation's own folder, with its settings, translations, series sheets and logs:"
+    say "       $state"
+    if [ "${SHORTCUT_MADE:-}" = 1 ]; then
+        say "  3. the entry in the desktop's menu and its icon (before step 1, in a terminal:"
+        say "       \"$VENV/bin/python\" -m taslation.osys.start_entries remove \"$ROOT\"):"
+        "$VPY" -m taslation.osys.start_entries where "$ROOT" 2> /dev/null | sed 's/^/       /'
+    fi
+    say "  The key its saved files are sealed with stays in your desktop's keyring (\"TASlation: the key of its saved"
+    say "  translations\"), where its keyring program can delete it."
 }
 
 # what this folder is made of, as one line: every file in it (but .git and Python's caches) and in the models' folder
@@ -640,6 +714,9 @@ if [ -z "$have" ] && [ "$SYSTEM" = Darwin ]; then
 elif [ -z "$have" ]; then
     info "PyTorch ($TORCH_BUILD build) ..."
     pip_install torch --index-url "$TORCH_INDEX/$TORCH_BUILD" || stop "PyTorch did not install: run install.sh again."
+elif [ "$have" = cpu ] && [ "$TORCH_BUILD" != cpu ] && [ -n "$UPDATING" ]; then
+    # (an update keeps it, as install.ps1 does in update.ps1's run: the GPU build's download is never started unasked)
+    ok "PyTorch already there (its CPU build: an update keeps it; run install.sh yourself for its $TORCH_BUILD build)"
 elif [ "$have" = cpu ] && [ "$TORCH_BUILD" != cpu ]; then
     info "PyTorch's CPU build makes way for its GPU build ($TORCH_BUILD) ..."
     pip_install --force-reinstall --no-deps torch --index-url "$TORCH_INDEX/$TORCH_BUILD" \
@@ -714,19 +791,87 @@ else
 fi
 
 step "The translation program"
-setup "The translation program" --engine "$ENGINE" --brief --keep-partial
+# (in the run after update.sh, the translation program this replaces goes to .previous/engine - ./update.sh --back
+# puts it back -, where that update kept the earlier version's files there: install.ps1's way)
+keep=""
+if [ -n "$UPDATING" ] && [ -f "$ROOT/.previous/previous-version.txt" ] && [ ! -e "$ROOT/.previous/engine" ]; then
+    keep="$ROOT/.previous/engine"
+fi
+setup "The translation program" --engine "$ENGINE" --brief --keep-partial ${keep:+--engine-keep "$keep"}
 
+# what a person answered before (`taslation.install_answers`): the language taslation.toml or the window has, and
+# whether TASlation may look for a new version when it starts
+answers() { "$VPY" -m taslation.install_answers "$@" "$ROOT" 2> /dev/null; }
 if [ -z "$NO_MODELS" ]; then
     step "The translation model"
-    if [ -z "$LANGUAGE_NAME" ] && [ -t 0 ]; then
-        read -r -p "  Translate into which language? [English] " LANGUAGE_NAME || LANGUAGE_NAME=""
+    offered=$(answers language) || offered="" # (the name, a tab, where it comes from)
+    tab=$(printf '\t')
+    from=${offered#*"$tab"}
+    offered=${offered%%"$tab"*}
+    [ -n "$offered" ] || { offered=English from=built-in; }
+    if [ -z "$LANGUAGE_NAME" ] && [ "$from" = taslation.toml ]; then
+        LANGUAGE_NAME=$offered
+        info "Translating into $offered (set in taslation.toml)."
+    elif [ -z "$LANGUAGE_NAME" ] && [ -t 0 ]; then
+        read -r -p "  Translate into which language? [$offered] " LANGUAGE_NAME || LANGUAGE_NAME=""
     fi
-    LANGUAGE_NAME=${LANGUAGE_NAME:-English}
+    LANGUAGE_NAME=${LANGUAGE_NAME:-$offered}
     setup "The translation model" --translator-for "$LANGUAGE_NAME" --brief --keep-partial
     [ "$LANGUAGE_NAME" = English ] || info "Choose $LANGUAGE_NAME in the To: box of TASlation's window."
 fi
 
-if [ -n "$BEFORE" ] && [ "$BEFORE" = "$(fingerprint)" ]; then
+# ------------------------------------------------------------------ 5. looking for a new version
+# (install.ps1's question, once per installation: a file that has the answer is not asked again; only a person at the
+# console answers it, Enter is no; a run without one keeps nothing - the window's default is off)
+step "Looking for a new version"
+said=$(answers update-check) || said=""
+if [ -n "$said" ]; then
+    ok "update_check is set already ($said in $(answers settings-file)); not asked"
+elif [ -t 0 ]; then
+    info "TASlation can look for a new version when it starts, at most once a day."
+    info "It then asks GitHub for one small file. Nothing about you or your books is sent;"
+    info "GitHub sees your IP address and the time, as any site you open does."
+    info "Tools > System... in TASlation can change this later; Help > Check for updates... asks only when you"
+    info "choose it."
+    read -r -p "  Look for a new version when TASlation starts? [y/N] " answer || answer=""
+    case "$answer" in [yY] | [yY][eE][sS]) answer=daily ;; *) answer=off ;; esac
+    if kept=$("$VPY" -m taslation.install_answers keep-update-check "$answer" "$ROOT"); then
+        ok "update_check = \"$answer\" kept in $kept"
+    else
+        warn "update_check could not be kept: TASlation will not look for a new version by itself."
+    fi
+else
+    info "not asked (no console to answer at): TASlation looks for a new version only when you choose"
+    info "Help > Check for updates..."
+fi
+
+# ------------------------------------------------------------------ 6. the start by double-click
+SHORTCUT_CHANGED=""
+SHORTCUT_MADE=""
+if [ -n "$NO_SHORTCUT" ]; then
+    :
+else
+    if [ "$SYSTEM" = Darwin ]; then
+        step "TASlation.app (EXPERIMENTAL)"
+    else
+        step "The start from the desktop's menu"
+    fi
+    if written=$("$VPY" -m taslation.osys.start_entries make "$ROOT"); then
+        SHORTCUT_MADE=1
+        if [ -n "$written" ]; then
+            SHORTCUT_CHANGED=1
+            printf '%s\n' "$written" | sed 's/^/  ok  written: /'
+        elif [ "$SYSTEM" = Darwin ]; then
+            ok "TASlation.app already there ($ROOT/TASlation.app)"
+        else
+            ok "already there ($("$VPY" -m taslation.osys.start_entries where "$ROOT" | head -n 1))"
+        fi
+    else
+        warn "the start by double-click could not be made (what went wrong is above)"
+    fi
+fi
+
+if [ -n "$BEFORE" ] && [ "$BEFORE" = "$(fingerprint)" ] && [ -z "$SHORTCUT_CHANGED" ]; then
     say ""
     say "Nothing was changed: everything was already installed here."
 fi
@@ -774,15 +919,24 @@ get.restype = ctypes.c_ssize_t
 get.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
 print(int(get(os.fsencode(sys.argv[1]), b"com.apple.quarantine", None, 0, 0, 0) >= 0))' "$ROOT/TASlation.command" \
         2> /dev/null) || LAUNCHER_MARKED=0
+    # (the Python.app the program files' Python runs as - a framework build's, python.org's or Homebrew's -, else
+    # that Python's own program: what TASlation.app's start gives the permissions to)
+    PYAPP=$("$VPY" -c 'import os, sys
+app = os.path.join(sys.base_prefix, "Resources", "Python.app")
+print(app if os.path.isdir(app) else os.path.realpath(getattr(sys, "_base_executable", sys.executable)))' \
+        2> /dev/null) || PYAPP=""
     if [ "$code" -eq 0 ]; then
         say "TASlation is installed (EXPERIMENTAL on macOS)."
     else
         say "TASlation cannot translate yet: the check above says what is missing. Run install.sh again."
     fi
     macos_after
-elif [ "$code" -eq 0 ]; then
-    say "TASlation is installed (EXPERIMENTAL on Linux). Start its window with: $VENV/bin/taslation gui"
 else
-    say "TASlation cannot translate yet: the check above says what is missing. Run install.sh again."
+    if [ "$code" -eq 0 ]; then
+        say "TASlation is installed (EXPERIMENTAL on Linux). Start its window with: $VENV/bin/taslation gui"
+    else
+        say "TASlation cannot translate yet: the check above says what is missing. Run install.sh again."
+    fi
+    linux_after
 fi
 exit 0

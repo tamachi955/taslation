@@ -1,8 +1,9 @@
 """The window's strings for looking for a new version and updating to it (`ui.updates`, `ui.dialogs.updates`): Help >
 Check for updates... and its dialog (the newest version, could not ask, a newer version with its changes, Update now
 and Later, the box that turns the start's look on), the quiet status line of the start's look, what Update now says
-when update.cmd cannot be started, the sentence of Linux and macOS in Update now's place (install.sh in a terminal:
-`taslation.systemtexts`), the sentences of check_update.py's reasons, and the System page's row
+when update.cmd cannot be started, Update now's sentence of Linux and macOS (update.sh in a terminal window: its
+own lines when no terminal runs it) and the sentence in its place where no terminal program is found (install.sh in a
+terminal: `taslation.systemtexts`), the sentences of check_update.py's reasons, and the System page's row
 (``update_check``, `ui.dialogs.system_page`). The menus are named as elsewhere (ja 「ヘルプ」, de „Hilfe“).
 
 Machine-translated; no native review."""
@@ -148,6 +149,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "지금 업데이트를 누르면 TASlation을 닫고, GitHub에서 새 버전을 내려받아 프로그램 파일을 업데이트한 뒤 TASlation을 다시 시작합니다. 바뀌는 파일은 보관되므로 update.cmd -Back으로 이 버전으로 돌아갈 수 있습니다.",
         "th": "อัปเดตตอนนี้ จะปิด TASlation ดาวน์โหลดเวอร์ชันใหม่จาก GitHub อัปเดตไฟล์โปรแกรม แล้วเปิด TASlation อีกครั้ง ไฟล์ที่ถูกแทนที่จะถูกเก็บไว้: update.cmd -Back จะกลับไปยังเวอร์ชันนี้",
     },
+    # (Linux and macOS: Update now runs update.sh in a terminal window - `ui.updates.launch_in_terminal`)
+    "Update now closes TASlation and runs the update in a terminal window: it downloads the new version from GitHub, updates the program files and starts TASlation again. The files it replaces are kept: ./update.sh --back in the TASlation folder goes back to this version.": {
+        "ja": "「今すぐ更新」を押すと、TASlation を閉じてターミナルのウィンドウで更新を実行します。新しいバージョンを GitHub からダウンロードしてプログラムのファイルを更新し、TASlation をもう一度起動します。置き換えるファイルは残しておくので、TASlation フォルダーで ./update.sh --back を実行するとこのバージョンに戻せます。",
+        "es": "Actualizar ahora cierra TASlation y ejecuta la actualización en una ventana de terminal: descarga la versión nueva de GitHub, actualiza los archivos del programa y vuelve a abrir TASlation. Los archivos que sustituye se guardan: ./update.sh --back en la carpeta de TASlation vuelve a esta versión.",
+        "pt": "Atualizar agora fecha o TASlation e executa a atualização numa janela de terminal: baixa a versão nova do GitHub, atualiza os arquivos do programa e abre o TASlation de novo. Os arquivos substituídos são guardados: ./update.sh --back na pasta do TASlation volta a esta versão.",
+        "fr": "Mettre à jour maintenant ferme TASlation et lance la mise à jour dans une fenêtre de terminal : elle télécharge la nouvelle version depuis GitHub, met à jour les fichiers du programme et relance TASlation. Les fichiers remplacés sont conservés : ./update.sh --back dans le dossier de TASlation revient à cette version.",
+        "de": "Jetzt aktualisieren schließt TASlation und führt die Aktualisierung in einem Terminalfenster aus: Sie lädt die neue Version von GitHub herunter, aktualisiert die Programmdateien und startet TASlation wieder. Die ersetzten Dateien werden aufbewahrt: ./update.sh --back im TASlation-Ordner kehrt zu dieser Version zurück.",
+        "it": "Aggiorna ora chiude TASlation ed esegue l'aggiornamento in una finestra del terminale: scarica la nuova versione da GitHub, aggiorna i file del programma e riavvia TASlation. I file sostituiti vengono conservati: ./update.sh --back nella cartella di TASlation torna a questa versione.",
+        "nl": "Nu bijwerken sluit TASlation en voert de update uit in een terminalvenster: die downloadt de nieuwe versie van GitHub, werkt de programmabestanden bij en start TASlation opnieuw. De vervangen bestanden worden bewaard: ./update.sh --back in de TASlation-map gaat terug naar deze versie.",
+        "pl": "Aktualizuj teraz zamyka TASlation i uruchamia aktualizację w oknie terminala: pobiera nową wersję z GitHub, aktualizuje pliki programu i ponownie uruchamia TASlation. Zastąpione pliki są zachowywane: ./update.sh --back w folderze TASlation wraca do tej wersji.",
+        "ru": "«Обновить сейчас» закрывает TASlation и запускает обновление в окне терминала: оно загружает новую версию с GitHub, обновляет файлы программы и снова запускает TASlation. Заменённые файлы сохраняются: ./update.sh --back в папке TASlation возвращает к этой версии.",
+        "tr": "Şimdi güncelle, TASlation'ı kapatır ve güncellemeyi bir terminal penceresinde çalıştırır: yeni sürümü GitHub'dan indirir, program dosyalarını günceller ve TASlation'ı yeniden başlatır. Değiştirilen dosyalar saklanır: TASlation klasöründe ./update.sh --back bu sürüme geri döner.",
+        "id": "Perbarui sekarang menutup TASlation dan menjalankan pembaruan di jendela terminal: mengunduh versi baru dari GitHub, memperbarui berkas program, lalu menjalankan TASlation lagi. Berkas yang diganti disimpan: ./update.sh --back di folder TASlation kembali ke versi ini.",
+        "vi": "Cập nhật ngay sẽ đóng TASlation và chạy bản cập nhật trong một cửa sổ terminal: tải phiên bản mới từ GitHub, cập nhật các tệp chương trình rồi mở lại TASlation. Các tệp bị thay thế được giữ lại: ./update.sh --back trong thư mục TASlation sẽ quay về phiên bản này.",
+        "zh": "“立即更新”会关闭 TASlation，并在终端窗口中运行更新：从 GitHub 下载新版本，更新程序文件，然后重新启动 TASlation。被替换的文件会保留：在 TASlation 文件夹中运行 ./update.sh --back 可回到这个版本。",
+        "zh-tw": "「立即更新」會關閉 TASlation，並在終端機視窗中執行更新：從 GitHub 下載新版本，更新程式檔案，然後重新啟動 TASlation。被取代的檔案會保留：在 TASlation 資料夾中執行 ./update.sh --back 可回到這個版本。",
+        "ko": "지금 업데이트를 누르면 TASlation을 닫고 터미널 창에서 업데이트를 실행합니다. GitHub에서 새 버전을 내려받아 프로그램 파일을 업데이트한 뒤 TASlation을 다시 시작합니다. 바뀌는 파일은 보관되므로 TASlation 폴더에서 ./update.sh --back을 실행하면 이 버전으로 돌아갈 수 있습니다.",
+        "th": "อัปเดตตอนนี้ จะปิด TASlation และเรียกการอัปเดตในหน้าต่างเทอร์มินัล: ดาวน์โหลดเวอร์ชันใหม่จาก GitHub อัปเดตไฟล์โปรแกรม แล้วเปิด TASlation อีกครั้ง ไฟล์ที่ถูกแทนที่จะถูกเก็บไว้: ./update.sh --back ในโฟลเดอร์ TASlation จะกลับไปยังเวอร์ชันนี้",
+    },
     # (Linux and macOS: no Update now; install.sh in a terminal - `taslation.systemtexts`)
     "On this system TASlation does not update itself: download the new version from GitHub, unpack it over this TASlation folder, then open a terminal in the folder and run ./install.sh again.": {
         "ja": "このシステムでは TASlation は自動では更新されません。新しいバージョンを GitHub からダウンロードしてこの TASlation フォルダーに上書きで展開し、そのフォルダーでターミナルを開いて ./install.sh をもう一度実行してください。",
@@ -272,6 +292,51 @@ TEXTS: dict[str, dict[str, str]] = {
         "vi": "Không thể khởi động update.cmd ({reason}).", "zh": "无法启动 update.cmd（{reason}）。",
         "zh-tw": "無法啟動 update.cmd（{reason}）。", "ko": "update.cmd를 시작하지 못했습니다({reason}).",
         "th": "เริ่ม update.cmd ไม่ได้ ({reason})",
+    },
+    # (Linux and macOS: the terminal window that runs update.sh - `ui.updates.launch_in_terminal`)
+    "No terminal program was found to run the update in.": {
+        "ja": "更新を実行するターミナルのプログラムが見つかりませんでした。",
+        "es": "No se encontró ningún programa de terminal en el que ejecutar la actualización.",
+        "pt": "Não foi encontrado nenhum programa de terminal para executar a atualização.",
+        "fr": "Aucun programme de terminal n'a été trouvé pour lancer la mise à jour.",
+        "de": "Es wurde kein Terminalprogramm gefunden, in dem die Aktualisierung laufen kann.",
+        "it": "Non è stato trovato nessun programma di terminale in cui eseguire l'aggiornamento.",
+        "nl": "Er is geen terminalprogramma gevonden om de update in uit te voeren.",
+        "pl": "Nie znaleziono programu terminala, w którym można uruchomić aktualizację.",
+        "ru": "Не найдена программа терминала, в которой можно запустить обновление.",
+        "tr": "Güncellemeyi çalıştıracak bir terminal programı bulunamadı.",
+        "id": "Tidak ditemukan program terminal untuk menjalankan pembaruan.",
+        "vi": "Không tìm thấy chương trình terminal nào để chạy bản cập nhật.",
+        "zh": "找不到可运行更新的终端程序。", "zh-tw": "找不到可執行更新的終端機程式。",
+        "ko": "업데이트를 실행할 터미널 프로그램을 찾지 못했습니다.", "th": "ไม่พบโปรแกรมเทอร์มินัลสำหรับเรียกการอัปเดต",
+    },
+    "{program} could not be started ({reason}).": {
+        "ja": "{program} を起動できませんでした（{reason}）。", "es": "No se pudo iniciar {program} ({reason}).",
+        "pt": "Não foi possível iniciar o {program} ({reason}).", "fr": "{program} n'a pas pu être lancé ({reason}).",
+        "de": "{program} konnte nicht gestartet werden ({reason}).",
+        "it": "Non è stato possibile avviare {program} ({reason}).", "nl": "{program} kon niet worden gestart ({reason}).",
+        "pl": "Nie udało się uruchomić programu {program} ({reason}).", "ru": "Не удалось запустить {program} ({reason}).",
+        "tr": "{program} başlatılamadı ({reason}).", "id": "{program} tidak dapat dijalankan ({reason}).",
+        "vi": "Không thể khởi động {program} ({reason}).", "zh": "无法启动 {program}（{reason}）。",
+        "zh-tw": "無法啟動 {program}（{reason}）。", "ko": "{program}을(를) 시작하지 못했습니다({reason}).",
+        "th": "เริ่ม {program} ไม่ได้ ({reason})",
+    },
+    "{program} did not run the update within {seconds} seconds.": {
+        "ja": "{program} が {seconds} 秒以内に更新を実行しませんでした。",
+        "es": "{program} no ejecutó la actualización en {seconds} segundos.",
+        "pt": "O {program} não executou a atualização em {seconds} segundos.",
+        "fr": "{program} n'a pas lancé la mise à jour en {seconds} secondes.",
+        "de": "{program} hat die Aktualisierung nicht innerhalb von {seconds} Sekunden ausgeführt.",
+        "it": "{program} non ha eseguito l'aggiornamento entro {seconds} secondi.",
+        "nl": "{program} heeft de update niet binnen {seconds} seconden uitgevoerd.",
+        "pl": "Program {program} nie uruchomił aktualizacji w ciągu {seconds} sekund.",
+        "ru": "{program} не запустил обновление за {seconds} секунд.",
+        "tr": "{program} güncellemeyi {seconds} saniye içinde çalıştırmadı.",
+        "id": "{program} tidak menjalankan pembaruan dalam {seconds} detik.",
+        "vi": "{program} không chạy bản cập nhật trong vòng {seconds} giây.",
+        "zh": "{program} 未在 {seconds} 秒内运行更新。", "zh-tw": "{program} 未在 {seconds} 秒內執行更新。",
+        "ko": "{program}이(가) {seconds}초 안에 업데이트를 실행하지 않았습니다.",
+        "th": "{program} ไม่ได้เรียกการอัปเดตภายใน {seconds} วินาที",
     },
     "The update did not start: {reason} TASlation stays open.": {
         "ja": "更新を始められませんでした: {reason} TASlation は開いたままです。",

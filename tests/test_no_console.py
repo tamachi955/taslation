@@ -62,6 +62,9 @@ MEANT_TO_SHOW = {
     ("ui/updates.py", "launch_update", "subprocess.Popen"):
         "update.cmd in a console window of its own on purpose (CREATE_NEW_CONSOLE), after the person's Update now: it "
         "shows the update's progress and outlives the window",
+    ("ui/updates.py", "launch_in_terminal", "subprocess.Popen"):
+        "Linux and macOS alone: a terminal window that runs update.sh on purpose, after the person's Update now, as "
+        "update.cmd's console on Windows (never run on Windows: `updates.in_a_terminal`)",
     ("errorlog.py", "settle_platform", "platform.uname"):
         "asked once at the start with subprocess.Popen adding CREATE_NO_WINDOW (`no_window_popen`): the standard "
         "library's cmd /c ver has no window then, and every later caller - torch's import among them - gets the kept "

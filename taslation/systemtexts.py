@@ -1,7 +1,9 @@
 """The window's texts that name a file or a step of Windows' own - install.cmd, update.cmd, a double-click on one of
 them - and the texts shown in their place on Linux and macOS, where TASlation is installed again with install.sh, run
-in a terminal in TASlation's folder, and is never updated by itself (docs/DEVELOPMENT.md, "Other operating systems:
-where the port stands"). On Windows every such text stays byte for byte what it was.
+in a terminal in TASlation's folder, and updated by update.sh in a terminal window (Update now: its own sentence, which
+names no Windows file; where no terminal program is found, the sentence of `ELSEWHERE` in its place;
+docs/DEVELOPMENT.md, "Other operating systems: where the port stands"). On Windows every such text stays byte for byte
+what it was.
 
 Two kinds of text say it, and each has a whole sentence of its own for each side in every language - none is put
 together from parts, so that no language is left with half a sentence of Windows in it:
@@ -42,7 +44,8 @@ ELSEWHERE: dict[str, str] = {
         "and vowel signs come out wrong. To install what is missing, open a terminal in the TASlation folder and run "
         "./install.sh again.",
     # Help > Check for updates... with a newer version out, in a copy that is no git clone (ui/dialogs/updates.py):
-    # on Windows Update now runs update.cmd; on Linux and macOS there is no Update now (`ui.updates.updates_itself`)
+    # on Windows Update now runs update.cmd; on Linux and macOS update.sh in a terminal window (a sentence of its own,
+    # `ui.updates.in_a_terminal`), and this one where no terminal program is found (`ui.updates.updates_itself`)
     "Update now closes TASlation, downloads the new version from GitHub, updates the program files and starts "
     "TASlation again. The files it replaces are kept: update.cmd -Back goes back to this version.":
         "On this system TASlation does not update itself: download the new version from GitHub, unpack it over this "
@@ -52,8 +55,8 @@ ELSEWHERE: dict[str, str] = {
 # keys that name a file of Windows' and are said on Windows alone -> why no other system meets them
 WINDOWS_ONLY: dict[str, str] = {
     "update.cmd could not be started ({reason}).": (
-        "said by Update now alone (`ui.updates.launch_update`), a button the update dialog makes on Windows alone "
-        "(`ui.updates.updates_itself`)"),
+        "said by Windows' Update now alone (`ui.updates.launch_update`); on Linux and macOS Update now opens a "
+        "terminal window, whose failures are said in words of their own (`ui.updates.launch_in_terminal`)"),
 }
 
 # the names of Windows' own files and scripts that no text of Linux and macOS may name (a word ending in .cmd, .ps1,

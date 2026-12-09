@@ -434,6 +434,7 @@ def dialog_checks(monkeypatch, program):
     monkeypatch.setattr(updates, "installed_version", lambda: "0.8.1")
     # Windows' dialog with its Update now, on every system (Linux and macOS have none: the test of their dialog)
     monkeypatch.setattr(updates, "updates_itself", lambda: True)
+    monkeypatch.setattr(updates, "in_a_terminal", lambda: False)  # (update.cmd's sentence; update.sh's: its own test)
     return program
 
 
@@ -920,3 +921,140 @@ def test_closing_asks_nothing_and_stops_the_look_for_updates():
 
     source = inspect.getsource(app_mod.App._on_close)
     assert "_close_allowed" not in source and "updates.stop(self)" in source
+
+
+# ---------------------------------------------------------------- Update now on Linux and macOS: update.sh in a terminal
+TERMINAL_SENTENCE = ("Update now closes TASlation and runs the update in a terminal window: it downloads the new version "
+                     "from GitHub, updates the program files and starts TASlation again. The files it replaces are "
+                     "kept: ./update.sh --back in the TASlation folder goes back to this version.")
+
+
+@pytest.mark.parametrize("code", ["en", "ja"])
+def test_off_windows_with_a_terminal_the_dialog_offers_update_now_and_names_update_sh(tmp_path, hidden_root,
+                                                                                    dialog_checks, monkeypatch, code):
+    monkeypatch.setattr(updates, "in_a_terminal", lambda: True)
+    set_language(code)
+    try:
+        chosen = []
+        _w, d = _open(hidden_root, tmp_path, newer_answer(), dialog_checks, on_update=chosen.append)
+        assert d.shown == "newer" and d.update_btn is not None
+        assert _(TERMINAL_SENTENCE) in d.lines and "./update.sh --back" in _(TERMINAL_SENTENCE)
+        from taslation import systemtexts
+
+        for line in d.lines:
+            assert not systemtexts.WINDOWS_FILES.search(line), (code, line)
+        d.update_btn.invoke()
+        assert chosen == ["0.9.0"]
+    finally:
+        set_language("en")
+
+
+def test_the_terminal_that_runs_the_update(monkeypatch, tmp_path):
+    from taslation import osys
+
+    found = {"konsole": "/usr/bin/konsole", "xterm": "/usr/bin/xterm", "foot": "/usr/bin/foot"}
+    monkeypatch.setattr(osys, "family", lambda: osys.LINUX)
+    assert updates.terminal_program(found.get, {}) == ["/usr/bin/konsole", "-e"]
+    assert updates.terminal_program(found.get, {"TERMINAL": "foot"}) == ["/usr/bin/foot", "-e"]
+    assert updates.terminal_program(found.get, {"TERMINAL": "foot --hold"}) == ["/usr/bin/konsole", "-e"]
+    assert updates.terminal_program({"gnome-terminal": "/usr/bin/gnome-terminal"}.get, {}) == [
+        "/usr/bin/gnome-terminal", "--"]
+    assert updates.terminal_program({}.get, {}) is None
+    assert [name for name, _words in updates.LINUX_TERMINALS][-1] == "xterm"
+    opener = tmp_path / "open"
+    opener.write_text("", "utf-8")
+    monkeypatch.setattr(updates, "MACOS_OPEN", str(opener))
+    monkeypatch.setattr(osys, "family", lambda: osys.MACOS)
+    assert updates.terminal_program(found.get, {"TERMINAL": "foot"}) == [str(opener), "-a", "Terminal"]
+    monkeypatch.setattr(osys, "family", lambda: osys.WINDOWS)
+    assert updates.terminal_program(found.get, {}) is None
+
+
+def test_the_way_back_into_taslation_after_the_update(monkeypatch):
+    from taslation import osys
+
+    monkeypatch.setattr(osys, "family", lambda: osys.MACOS)
+    assert updates.restart_way({"TASLATION_STARTED_BY": "app"}) == "app"
+    assert updates.restart_way({}) == "terminal"
+    monkeypatch.setattr(osys, "family", lambda: osys.LINUX)
+    assert updates.restart_way({"TASLATION_STARTED_BY": "app"}) == "desktop" == updates.restart_way({})
+
+
+def test_the_terminal_s_script():
+    root = Path("/home/reader/it's TASlation")
+    marker, script = Path("/tmp/taslation-update-x/started"), Path("/tmp/taslation-update-x/taslation-update.sh")
+    text = updates.update_script("0.9.0", 4242, root, marker, script, "desktop",
+                                 {"TASLATION_STATE_DIR": "/home/reader/state dir", "PATH": "/bin"})
+    lines = text.splitlines()
+    assert lines[0] == "#!/bin/bash" and lines[1] == f": > '{marker}'" and lines[2] == f"rm -f '{script}'"
+    assert "TASLATION_STATE_DIR='/home/reader/state dir'; export TASLATION_STATE_DIR" in lines
+    quoted = str(root).replace("'", "'\\''")
+    assert f"cd '{quoted}' || exit 1" in lines
+    assert lines[-1] == (f"exec /bin/bash '{str(root / 'update.sh').replace(chr(39), chr(39) + chr(92) + chr(39) * 2)}' "
+                         "--download --version 0.9.0 --wait-for 4242 --confirmed --restart desktop")
+    assert "TASLATION_UPDATE_PAUSE=1; export TASLATION_UPDATE_PAUSE" in lines and "PATH" not in text
+    for bad in ("0.9", "0.9.0; rm -rf ~", ""):
+        with pytest.raises(ValueError):
+            updates.update_script(bad, 1, root, marker, script, "desktop", {})
+
+
+def _update_sh_files(folder: Path) -> None:
+    for name in ("update.sh", "update.py", "check_update.py"):
+        (folder / name).write_text("", "utf-8")
+
+
+def test_update_sh_starts_in_a_terminal_window_that_says_it_runs(program, monkeypatch):
+    _update_sh_files(program)
+    monkeypatch.setattr(updates, "update_env", lambda: {"PATH": "x"})
+    calls = []
+
+    def popen(args, **kwargs):
+        calls.append((args, kwargs))
+        marker = Path(args[-1]).read_text("utf-8").splitlines()[1].split("'")[1]
+        Path(marker).write_text("", "utf-8")  # (what the terminal's script does first)
+
+    assert updates.launch_in_terminal("0.9.0", pid=4242, popen=popen, terminal=["/usr/bin/xterm", "-e"]) is None
+    (args, kwargs), = calls
+    assert args[:2] == ["/usr/bin/xterm", "-e"] and Path(args[2]).name.startswith("taslation-update.")
+    assert kwargs["env"] == {"PATH": "x"} and kwargs["cwd"] == str(program) and kwargs["start_new_session"]
+    assert kwargs["stdin"] == kwargs["stdout"] == kwargs["stderr"] == subprocess.DEVNULL
+    assert not Path(args[2]).parent.exists()  # (the script's private folder is gone once it ran)
+
+
+def test_a_terminal_that_does_not_start_or_run_the_update_is_said(program, monkeypatch):
+    _update_sh_files(program)
+    monkeypatch.setattr(updates, "update_env", lambda: {})
+    made = []
+
+    def fails(args, **kwargs):
+        made.append(Path(args[-1]).parent)
+        raise FileNotFoundError(2, "No such file or directory")
+
+    said = updates.launch_in_terminal("0.9.0", popen=fails, terminal=["/usr/bin/xterm", "-e"])
+    assert said == "xterm could not be started (No such file or directory)."
+    assert made and not made[0].exists()
+    said = updates.launch_in_terminal("0.9.0", popen=lambda args, **kw: made.append(Path(args[-1]).parent),
+                                      terminal=["/usr/bin/open", "-a", "Terminal"], wait_s=1.0)
+    assert said == "Terminal did not run the update within 1 seconds." and not made[-1].exists()
+    assert updates.launch_in_terminal("0.9.0", popen=fails, terminal=[]) == (
+        "No terminal program was found to run the update in.")
+    (program / "update.sh").unlink()
+    assert updates.launch_in_terminal("0.9.0", popen=fails, terminal=["xterm"]) == (
+        "update.sh is not in the TASlation folder.")
+
+
+def test_update_now_off_windows_runs_update_sh_in_a_terminal(monkeypatch):
+    monkeypatch.setattr(updates, "in_a_terminal", lambda: True)
+    asked = []
+    monkeypatch.setattr(updates, "launch_in_terminal", lambda version: asked.append(version))
+    w = Closing()
+    assert updates.update_now(w, "0.9.0") and asked == ["0.9.0"] and w.closed == [True]
+
+
+def test_off_windows_update_sh_gets_the_environment_this_process_had_before_the_guard(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(netguard, "_before_guard", {"HF_HUB_OFFLINE": None, "NO_PROXY": "intranet.example"})
+    base = {"PATH": "/bin", "HF_HUB_OFFLINE": "1", "NO_PROXY": "*", "TASLATION_STATE_DIR": "s"}
+    env = updates.update_env(base)
+    assert env["PATH"] == "/bin" and env["TASLATION_STATE_DIR"] == "s" and "HF_HUB_OFFLINE" not in env
+    assert env["NO_PROXY"] == "intranet.example"

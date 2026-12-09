@@ -21,8 +21,13 @@ X.Y.Z -WaitFor <this process> -Confirmed -Restart``; the environment as Windows 
 offline guard's: `update_env`), and closes the window as closing does; when update.cmd cannot be started the window
 says so and stays open. update.ps1 then waits for this
 process to end, downloads that version's ZIP with check_update.py, runs the update and starts TASlation again.
-Update now is Windows' alone (`updates_itself`): on Linux and macOS the dialog says how to put a newer version in place
-with install.sh instead, and nothing starts update.cmd.
+On Linux and macOS (EXPERIMENTAL, as the port) Update now runs update.sh the same way (``--download --version X.Y.Z
+--wait-for <this process> --confirmed --restart HOW``: update.py, the same steps and guarantees as update.ps1) in a
+terminal window of its own (`launch_in_terminal`: macOS's Terminal, on Linux the first terminal program found,
+`terminal_program`), through a small script in a private temporary folder that says it started before anything else
+(`update_script`); the window closes only once it did, and says why where it did not. The environment is the one this
+process had before the offline guard (`update_env`, `netguard.value_before_guard`). Where no terminal program is found
+(`updates_itself`), the dialog says how to put a newer version in place with install.sh instead.
 """
 
 from __future__ import annotations
@@ -96,14 +101,22 @@ def is_clone(root: Path | None = None) -> bool:
 
 
 def updates_itself() -> bool:
-    """Whether Update now is offered (`dialogs.updates.UpdateDialog`): on Windows alone, where update.cmd and
-    update.ps1 do it. On Linux and macOS a newer version is named with its changes, and one sentence says how to put
-    it in place - downloaded from GitHub, unpacked over the folder, install.sh again in a terminal
-    (`systemtexts.ELSEWHERE`); nothing there would start update.cmd. The system is read at each call
-    (`osys.family`), so that a test stands in for either side by patching this."""
+    """Whether Update now is offered (`dialogs.updates.UpdateDialog`): on Windows, where update.cmd and update.ps1 do
+    it, and on Linux and macOS where a terminal program to run update.sh in is found (`terminal_program`). Where none
+    is, a newer version is named with its changes, and one sentence says how to put it in place - downloaded from
+    GitHub, unpacked over the folder, install.sh again in a terminal (`systemtexts.ELSEWHERE`). The system is read at
+    each call (`osys.family`), so that a test stands in for either side by patching this."""
     from .. import osys
 
-    return osys.is_windows()
+    return osys.is_windows() or terminal_program() is not None
+
+
+def in_a_terminal() -> bool:
+    """Whether Update now runs update.sh in a terminal window (Linux and macOS: `launch_in_terminal`), not update.cmd
+    (Windows: `launch_update`)."""
+    from .. import osys
+
+    return not osys.is_windows()
 
 
 def state_path(state_dir: Path | str) -> Path:
@@ -436,9 +449,15 @@ def stored_value(name: str) -> str | None:
 
 def update_env(base: dict[str, str] | None = None, stored: Callable[[str], str | None] | None = None) -> dict[str, str]:
     """The environment update.cmd gets: this process's, with the variables the offline guard set or cleared
-    (`GUARD_VARIABLES`) as Windows keeps them for the user or the computer (`stored_value`)."""
+    (`GUARD_VARIABLES`) as Windows keeps them for the user or the computer (`stored_value`). Off Windows - update.sh's
+    terminal - as this process had them before the guard (`netguard.value_before_guard`)."""
     if stored is None:
-        stored = stored_value
+        if sys.platform == "win32":
+            stored = stored_value
+        else:
+            from .. import netguard
+
+            stored = netguard.value_before_guard
     env = dict(os.environ if base is None else base)
     for name in GUARD_VARIABLES:
         value = stored(name)
@@ -484,11 +503,145 @@ def launch_update(version: str, root: Path | None = None, pid: int | None = None
     return _("update.cmd could not be started ({reason}).").format(reason=reason)
 
 
-def update_now(window: Any, version: str, launch: Callable[..., str | None] = launch_update) -> bool:
-    """Update now: update.cmd started (`launch_update`); the window closed as closing closes it. Whether it closed:
-    when update.cmd could not be started the window says so and stays open."""
+# ---------------------------------------------------------------- Update now on Linux and macOS: update.sh
+# Linux's terminal programs, the first one found runs the update (after $TERMINAL where it names one): each with the
+# words before the one program it is given to run - the update's script, a path without a blank
+LINUX_TERMINALS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("x-terminal-emulator", ("-e",)),  # (Debian's and Ubuntu's chosen one)
+    ("gnome-terminal", ("--",)),
+    ("ptyxis", ("--",)),
+    ("konsole", ("-e",)),
+    ("xfce4-terminal", ("-x",)),
+    ("mate-terminal", ("-x",)),
+    ("lxterminal", ("-e",)),
+    ("tilix", ("-e",)),
+    ("terminator", ("-x",)),
+    ("alacritty", ("-e",)),
+    ("kitty", ()),
+    ("xterm", ("-e",)),
+)
+MACOS_OPEN = "/usr/bin/open"  # LaunchServices' own command: the script opened in Terminal
+TERMINAL_WAIT_S = 10.0  # how long the window waits for the terminal to say that it runs the update
+
+
+def terminal_program(which: Callable[[str], str | None] | None = None,
+                     environ: dict[str, str] | None = None) -> list[str] | None:
+    """The command (before the script's path) that opens a terminal window running a script: macOS's Terminal (through
+    `MACOS_OPEN`), on Linux $TERMINAL where it names a program, else the first of `LINUX_TERMINALS` found; None where
+    there is none (and on Windows)."""
+    import shutil
+
+    from .. import osys
+
+    which = which or shutil.which
+    env = os.environ if environ is None else environ
+    system = osys.family()
+    if system == osys.MACOS:
+        return [MACOS_OPEN, "-a", "Terminal"] if os.path.exists(MACOS_OPEN) else None
+    if system == osys.WINDOWS:
+        return None
+    named = env.get("TERMINAL", "").strip()
+    if named and " " not in named and which(named):
+        return [which(named), "-e"]
+    for name, words in LINUX_TERMINALS:
+        found = which(name)
+        if found:
+            return [found, *words]
+    return None
+
+
+def restart_way(environ: dict[str, str] | None = None) -> str:
+    """How update.sh starts TASlation again (update.py's --restart): as this window was started - through
+    TASlation.app ("app"), else on macOS in update.sh's own terminal ("terminal", as TASlation.command runs it) and on
+    Linux as the desktop's menu starts it ("desktop", TASlation.sh)."""
+    from .. import osys
+
+    env = os.environ if environ is None else environ
+    if osys.family() == osys.MACOS:
+        return "app" if env.get("TASLATION_STARTED_BY") == "app" else "terminal"
+    return "desktop"
+
+
+def _sh(text: str) -> str:
+    """*text* as one word of bash, in single quotes."""
+    return "'" + str(text).replace("'", "'\\''") + "'"
+
+
+def update_script(version: str, pid: int, root: Path, marker: Path, script: Path, how: str,
+                  environ: dict[str, str] | None = None) -> str:
+    """The script the terminal runs: it says that it started (*marker*), removes itself, and runs update.sh in
+    TASlation's folder for *version* (``--download --version --wait-for --confirmed --restart``), its window kept
+    open at the end to be read (TASLATION_UPDATE_PAUSE, as update.cmd's); TASlation's own folders as this window has
+    them named, where they are (a terminal of macOS gets none of this process's environment)."""
+    if version_of(version) is None:
+        raise ValueError(f"not a version: {version!r}")
+    env = os.environ if environ is None else environ
+    lines = ["#!/bin/bash", f": > {_sh(marker)}", f"rm -f {_sh(script)}"]
+    for name in ("TASLATION_STATE_DIR", "TASLATION_MODELS_DIR"):
+        if env.get(name):
+            lines.append(f"{name}={_sh(env[name])}; export {name}")
+    lines += [f"cd {_sh(root)} || exit 1", "TASLATION_UPDATE_PAUSE=1; export TASLATION_UPDATE_PAUSE",
+              f"exec /bin/bash {_sh(Path(root) / 'update.sh')} --download --version {version} --wait-for {int(pid)} "
+              f"--confirmed --restart {how}", ""]
+    return "\n".join(lines)
+
+
+def launch_in_terminal(version: str, root: Path | None = None, pid: int | None = None,
+                       popen: Callable[..., Any] = subprocess.Popen, wait_s: float = TERMINAL_WAIT_S,
+                       terminal: list[str] | None = None, sleep: Callable[[float], None] = time.sleep) -> str | None:
+    """update.sh started for *version* in a terminal window of its own (Linux and macOS), which outlives the window:
+    a script in a private temporary folder (`update_script`), run by the terminal (`terminal_program`), says that it
+    started; None once it did, else what went wrong as one sentence (the script then taken away again, so that a
+    terminal that runs it later finds nothing)."""
+    import shutil
+    import tempfile
+
+    from .. import osys
+
+    root = program_root(root)
+    if is_clone(root):
+        return _("This TASlation is a git clone: update it with git.")
+    for name in ("update.sh", "update.py", "check_update.py"):
+        if not (root / name).is_file():
+            return _("{file} is not in the TASlation folder.").format(file=name)
+    if version_of(version) is None:
+        raise ValueError(f"not a version: {version!r}")
+    command = terminal if terminal is not None else terminal_program()
+    if not command:
+        return _("No terminal program was found to run the update in.")
+    program = "Terminal" if command[0] == MACOS_OPEN else Path(command[0]).name
+    folder = Path(tempfile.mkdtemp(prefix="taslation-update-"))  # (only this user can read or run what is in it)
+    script = folder / ("taslation-update.command" if osys.family() == osys.MACOS else "taslation-update.sh")
+    marker = folder / "started"
+    script.write_text(update_script(version, os.getpid() if pid is None else pid, root, marker, script,
+                                    restart_way()), "utf-8")
+    script.chmod(0o700)
+    try:
+        popen([*command, str(script)], cwd=str(root), env=update_env(), stdin=subprocess.DEVNULL,
+              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    except OSError as e:
+        shutil.rmtree(folder, ignore_errors=True)
+        reason = e.strerror or type(e).__name__
+        return _("{program} could not be started ({reason}).").format(program=program, reason=reason)
+    end = time.monotonic() + wait_s
+    while not marker.exists():
+        if time.monotonic() >= end:
+            shutil.rmtree(folder, ignore_errors=True)
+            return _("{program} did not run the update within {seconds} seconds.").format(program=program,
+                                                                                        seconds=int(wait_s))
+        sleep(0.1)
+    shutil.rmtree(folder, ignore_errors=True)
+    return None
+
+
+def update_now(window: Any, version: str, launch: Callable[..., str | None] | None = None) -> bool:
+    """Update now: update.cmd started (`launch_update`; off Windows update.sh in a terminal, `launch_in_terminal`);
+    the window closed as closing closes it. Whether it closed: when the update could not be started the window says
+    so and stays open."""
     from .dialogs.caches import tell
 
+    if launch is None:
+        launch = launch_in_terminal if in_a_terminal() else launch_update
     problem = launch(version)
     if problem is not None:
         tell(window, _("The update did not start: {reason} TASlation stays open.").format(reason=problem))

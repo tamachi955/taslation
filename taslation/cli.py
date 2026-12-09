@@ -1440,6 +1440,16 @@ WINDOW_PART_NEEDS_SCREEN_RECORDING = (
 WINDOW_PART_NEEDS_ACCESSIBILITY = (
     "TASlation needs the Accessibility permission: in System Settings, Privacy & Security, Accessibility, "
     "turn it on for the program TASlation runs in (Terminal, or Python), then start TASlation again.")
+# ... and started by TASlation.app (`osys.start_entries`: its program runs TASlation.sh, which starts TASlation in the
+# same process), the program a missing permission goes to is the Python that runs TASlation - its Python.app, named by its
+# path (`python_app_path`), which the person adds to the list where it is not there (EXPERIMENTAL, unverified on a real
+# Mac: macOS's TCC is thought to name the process's own program, Python, as the one responsible)
+WINDOW_PART_PYTHON_FROM_APP = (
+    "Started from TASlation.app, TASlation runs in Python: turn the permission on for Python, adding it with the + "
+    "button below the list where it is missing ({path}; in that window Shift-Command-G takes a path).")
+# how TASlation.sh says it started `taslation gui` (TASLATION_STARTED_BY: the desktop's menu, TASlation.app), with no
+# terminal to show what is said on stderr: a failure at the start is said in a box as well (`_complain`)
+STARTED_BY_LAUNCHER = ("desktop", "app")
 
 
 def macos_window_part_missing() -> list[str]:
@@ -1459,6 +1469,54 @@ def macos_window_part_missing() -> list[str]:
     lines = {capture.SCREEN_RECORDING: WINDOW_PART_NEEDS_SCREEN_RECORDING,
              capture.ACCESSIBILITY: WINDOW_PART_NEEDS_ACCESSIBILITY}
     return [lines[name] for name in capture.permissions_missing()]
+
+
+def python_app_path() -> str:
+    """(macOS) The program this process runs as: the Python.app bundle its program lies in (a framework build's
+    Python, python.org's or Homebrew's), else that program's own path."""
+    program = ""
+    try:
+        from .osys import macos
+
+        program = macos.program_of(os.getpid()) or ""
+    except Exception:  # noqa: BLE001 - libproc not there: the path Python knows
+        program = ""
+    program = program or os.path.realpath(sys.executable)
+    marker = ".app/Contents/MacOS/"
+    return program[: program.index(marker) + len(".app")] if marker in program else program
+
+
+def _started_without_terminal() -> bool:
+    """(Linux, macOS) Whether `taslation gui` was started by TASlation.sh (`STARTED_BY_LAUNCHER`) with no terminal
+    showing its stderr."""
+    if sys.platform == "win32" or os.environ.get("TASLATION_STARTED_BY") not in STARTED_BY_LAUNCHER:
+        return False
+    try:
+        return not (sys.stderr is not None and sys.stderr.isatty())
+    except (AttributeError, ValueError):
+        return True
+
+
+def _show_in_a_box(text: str) -> None:
+    """(Linux, macOS) *text* in a message box of Tk's, for a start without a terminal (`_started_without_terminal`);
+    nothing where no box can be made (no display, no tkinter)."""
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+    except Exception:  # noqa: BLE001 - no box here: stderr has it
+        return
+    try:
+        root.withdraw()
+        messagebox.showerror("TASlation", text, parent=root)
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        try:
+            root.destroy()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _no_window_part(settings: Settings) -> bool:
@@ -1487,7 +1545,11 @@ def _no_window_part(settings: Settings) -> bool:
     from .i18n import set_language, tr
 
     set_language(_ui_language(settings))
-    _complain(" ".join(tr(line) for line in lines))
+    text = " ".join(tr(line) for line in lines)
+    if (osys.family() == osys.MACOS and lines != [WINDOW_PART_NEEDS_AQUA]
+            and os.environ.get("TASLATION_STARTED_BY") == "app"):
+        text += " " + tr(WINDOW_PART_PYTHON_FROM_APP).format(path=python_app_path())
+    _complain(text, box=True)
     return True
 
 
@@ -1509,12 +1571,15 @@ def cmd_gui(args: argparse.Namespace, settings: Settings) -> int:
                    auto=getattr(args, "auto", True))
 
 
-def _complain(text: str, details: bool = False) -> None:
+def _complain(text: str, details: bool = False, box: bool = False) -> None:
     """*text* where the person who started this looks: stderr, or a message box from the Start menu, where ``pythonw``
     has neither stderr nor anything else that shows. *details*: the box asks whether to copy the details for a report
-    (`errorlog.details_text`: the version, the system, the last error; nothing of the books) and copies them on Yes."""
+    (`errorlog.details_text`: the version, the system, the last error; nothing of the books) and copies them on Yes.
+    *box*: on Linux and macOS, started without a terminal (`_started_without_terminal`), in a box of Tk's as well."""
     if sys.stderr is not None:
         print(text, file=sys.stderr)
+        if box and _started_without_terminal():
+            _show_in_a_box(text)
     elif sys.platform == "win32":
         import ctypes
 
@@ -1534,9 +1599,10 @@ def _gui(args: argparse.Namespace, settings: Settings) -> int:
         raise
     except Exception as e:
         LOG.exception("the window could not start")
-        if sys.stderr is not None:
+        if sys.stderr is not None and not _started_without_terminal():
             raise
-        _complain(f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun {installer()} again.", details=True)
+        _complain(f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun {installer()} again.", details=True,
+                  box=True)
         return 1
 
 
