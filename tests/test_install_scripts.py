@@ -2056,14 +2056,18 @@ def test_a_program_started_as_windows_starts_one_gets_what_start_process_gave_it
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_a_program_that_cannot_start_is_said_in_windows_own_words(shell, tmp_path):
+    # (Windows' words are in its language: written to a file in UTF-8, as the PowerShell's own output may be in
+    # another code page than this process reads)
+    said = tmp_path / "said.txt"
     command = (_functions("Invoke-Console", "Join-Arguments", "T", *HELD_START)
-               + "function Write-Info([string]$s) { Write-Host \"info: $s\" }; "
+               + f"function Write-Info([string]$s) {{ [IO.File]::WriteAllText('{said}', $s) }}; "
                f"$c = Invoke-Console '{tmp_path / 'not there.exe'}' @('x'); \"exit code [$c]\"")
     r = _ps(shell, command)
-    assert r.returncode == 0 and len(r.stdout.splitlines()) == 2, r.stdout + r.stderr
-    info, code = r.stdout.splitlines()
-    assert info.startswith(f"info: could not run {tmp_path / 'not there.exe'}: ") and code == "exit code [-1]"
-    assert "Exception calling" not in info and len(info) > len(f"info: could not run {tmp_path / 'not there.exe'}: ")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "exit code [-1]"
+    info = said.read_text("utf-8")
+    start = f"could not run {tmp_path / 'not there.exe'}: "
+    assert info.startswith(start) and len(info) > len(start) and "Exception calling" not in info
 
 
 @pytest.mark.parametrize("shell", SHELLS)
