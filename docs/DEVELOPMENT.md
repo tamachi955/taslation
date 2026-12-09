@@ -3486,8 +3486,19 @@ for tokens a second above 1.00 is faster). What each job measures:
   oneDNN, OpenMP and MPS, the translation program's release;
 * the layout model and LaMa alone on the processor (`models`), on mpscheck's own inputs (the same bytes everywhere):
   torch's arithmetic on each system with nothing else around it; LaMa once more on one thread - the count its pass
-  after the page takes on Windows, where `render.artwork._omp_threads` sets it through `libiomp5md.dll`; elsewhere
-  that pass runs on torch's own count of threads, beside the reading;
+  after the page takes (`render.artwork._omp_threads`, below). Then the three readers alone on the crops of the
+  repository's own test pages (`tests/fixtures/sample_page*.png`: 12 crops), ms a crop at torch's count of threads and
+  on one: charspot in each way of doing its depthwise layers - with oneDNN where torch has it, and as a torch without
+  oneDNN does them: channels-last, plain (torch's own depthwise kernel where it has one) and unfold - with how those
+  layers were done and torch's profile of its operators (the 10 that took most time of their own); nar and the third
+  reader; a digest of what each read (whether the ways and the systems read alike, never the text). And the reading
+  while LaMa's pass after the page runs on another thread below normal priority: alone, with the pass limited to one
+  OpenMP thread as TASlation limits it, and unlimited, with the cores the pass took alone;
+* the translation program's threads (`engine`): its first start on the system and the next (`--version`), then the
+  test pages' lines (the fixtures' own invented lines) translated on the processor with each thread count - none given
+  (llama.cpp's own choice, as TASlation starts it), one, the performance cores (Apple silicon), the physical and the
+  logical cores -, each in a process and a server of its own: the threads it says it computes on, tokens written and
+  read a second, the start (and on macOS the seconds Metal's library took to make, from the server's log);
 * the sample pages (`pages`; OpenMantra, the first two pages after the first two of the first three titles: 6 pages)
   read as the window reads the page on show, by `tools/screens_read.py` in a process of its own: twice with the
   canned translator answering each line after 1 ms (`--leg canned`: detection, reading, ordering, the rooms and the
@@ -3519,6 +3530,46 @@ system and its machine together, never the system alone; the canned leg and the 
 the engine leg what a reader would wait. A runner of one image is not always the same machine either: set runs of
 one push side by side, and run again before a small difference is read as one.
 
+What ci/linux-34 (2026-12-09) found, and what came of it:
+
+* **charspot on a torch without oneDNN.** charspot read 5 times slower on the macOS runner (368 ms a call against
+  72 on Windows and 58 on Linux) while nar, the layout model and LaMa were as fast or faster there. charspot's network
+  has 13 depthwise convolutions (one filter a channel), and it ran in channels-last. torch's x86 builds convolve those
+  with oneDNN; its macOS arm64 build has no oneDNN, and there torch takes for a channels-last depthwise layer its
+  plain way, one channel after another, each a convolution of its own, then joins them. On this PC with oneDNN
+  switched off (`torch.backends.mkldnn.flags(enabled=False)`, as such a build) the call took 174 ms against 23.5 ms.
+  `ocr.charspot.cpu_layout` now picks the layout by the build: channels-last where oneDNN is there (Windows and
+  Linux x64: the very same path as before), else the usual layout with each depthwise layer done by torch's own
+  kernel for a whole layer where torch has one for it (`Winograd3x3Depthwise` on ARM: stride 1, 3x3, a contiguous
+  input; asked of torch with `torch._C._select_conv_backend`) and by unfold where it has none (`_depthwise_for_cpu`:
+  the layers' tensors shared, the GPU's copy still made from the network as loaded). Here without oneDNN: 46.6 ms, the
+  same characters, scores and boxes (`tests/test_cpu_paths.py`). The third reader's 1.6 times is not of that kind: it
+  writes its line token by token, many small operations, and the per-operation cost of the runner's 3 virtual
+  processors (LaMa too ran faster there on one thread than on three) shows in it; the readers' rows at one thread say
+  how much.
+* **The pass after the page on Linux and macOS.** `_omp_threads` set the pass's thread to one OpenMP thread on Windows
+  alone (through torch's `libiomp5md.dll`). OpenMP keeps that count per thread (`omp_set_num_threads`;
+  `torch.set_num_threads` would set the whole process's, the reading's too), so the same call is made now in the
+  OpenMP library torch runs on in this process wherever it is: found by its file's name among the process's mapped
+  files on Linux (`/proc/self/maps`: torch's wheels bring `libgomp-<hash>.so.1`) and among its loaded images on macOS
+  (`_dyld_get_image_name`: `libomp.dylib`), the library already loaded asked again (`artwork.openmp_libraries`).
+  The `models` leg measures the reading beside the pass, limited and not.
+* **The translation program's threads.** llama.cpp's server is started with no `-t`; it takes the physical cores by
+  itself (on Apple silicon the performance cores). TASlation's start arguments stay so until the `engine` leg's
+  figures show a count that is better on a system: on a GPU every layer is on the card and the processor's threads
+  matter little; the owner's Windows figures are on a real GPU computer.
+* **47 s for the model's start on the macOS runner** (3.7 s on Linux): the `engine` leg's and the engine-cpu leg's
+  records keep the server's start and the lines of its log about the start (Metal's library, the model's load,
+  `mmap`/`mlock`) and the program's first start on the system against its next. TASlation does nothing at the
+  server's start but wait for its health answer (no warm-up of its own, no `--mlock`); llama.cpp's Metal backend
+  makes its library of shaders at each start, even with the model on the processor (`taslation/applegpu.py`: 27 s for
+  `--list-devices` on that runner), and macOS looks a program over at its first start.
+* **The Windows screen step** ended at "the stand-in's window is not listed": a venv's `python.exe` on Windows starts
+  the interpreter as a process of its own, and the window was looked for by the started process's number alone. The
+  stand-in says its own process's number in its first line, and its window is looked for by that and its title.
+
     python tools/port_speed.py facts --dir speed
+    python tools/port_speed.py models --dir speed
     python tools/port_speed.py pages --dir speed --leg canned --canned 1 --rounds 2 --root <openmantra>
+    python tools/port_speed.py engine --dir speed --seed 1
     python tools/port_speed.py table --dir speed

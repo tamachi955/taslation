@@ -56,6 +56,7 @@ import gc
 import hashlib
 import logging
 import math
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -2030,23 +2031,88 @@ def _omp_threads(count: int) -> bool:
     (`omp_set_num_threads` of the OpenMP library torch is built with, which keeps a count per thread; torch's own
     `torch.set_num_threads` sets the count every new thread starts with too - the reading's and the detection's).
     Measured 2026-12-07: LaMa at 384 x 384 on a thread set to one ran on 1.0 cores, the window's thread kept its 8.
-    Whether it was set (False where the library is not found: torch's own count then, at the thread's priority)."""
+    The library is the one torch runs on in this process (`openmp_libraries`): Windows' libiomp5md.dll beside torch,
+    Linux's and macOS's as the process has loaded it. Whether it was set (False where none is found: torch's own count
+    then, at the thread's priority)."""
     try:
         import ctypes
-        import sys
 
         import torch
 
         torch.get_num_threads()  # (torch's own start on this thread first: it sets the count once)
-        if sys.platform != "win32":
-            return False
-        path = Path(torch.__file__).parent / "lib" / "libiomp5md.dll"
-        if not path.exists():
-            return False
-        ctypes.CDLL(str(path)).omp_set_num_threads(int(count))
-        return True
+        done = False
+        for path in openmp_libraries():
+            try:
+                ctypes.CDLL(str(path)).omp_set_num_threads(int(count))
+                done = True
+            except (OSError, AttributeError):  # (not loadable again, or no such function in it: the next)
+                continue
+        return done
     except Exception:  # noqa: BLE001 - only a matter of how much of the processor it takes
         return False
+
+
+# The OpenMP libraries by their file names (`openmp_libraries`): GNU's (libgomp, which torch's Linux wheels bring under
+# a name of their own, libgomp-<hash>.so.1...), LLVM's (libomp: torch's macOS wheels' libomp.dylib) and Intel's
+# (libiomp5) - with a version or a hash, never another library whose name begins so.
+OPENMP_FILE = re.compile(r"^lib(?:gomp|omp|iomp5)(?:-[0-9A-Za-z]+)?\.(?:so(?:\.\d+)*|dylib)$")
+
+
+def openmp_libraries(system: str | None = None) -> list[Path]:
+    """The OpenMP libraries torch's work on the processor can run on in this process, for `_omp_threads`: on Windows
+    torch's own libiomp5md.dll (beside torch, the one it loads); on Linux those the process has loaded
+    (`/proc/self/maps`, `openmp_in_maps`), on macOS those among the images the dynamic loader has loaded
+    (`_dyld_get_image_name`) - by their file names (`OPENMP_FILE`). Loading one of those again (`ctypes.CDLL`) gives
+    the very library the process runs on. *system*: `sys.platform`'s (the tests')."""
+    import sys
+
+    system = sys.platform if system is None else system
+    try:
+        if system == "win32":
+            import torch
+
+            path = Path(torch.__file__).parent / "lib" / "libiomp5md.dll"
+            return [path] if path.exists() else []
+        if system.startswith("linux"):
+            return openmp_in_maps(Path("/proc/self/maps").read_text(encoding="utf-8", errors="replace"))
+        if system == "darwin":
+            return _openmp_images()
+    except Exception:  # noqa: BLE001 - none found: torch's own count
+        pass
+    return []
+
+
+def openmp_in_maps(maps: str) -> list[Path]:
+    """The OpenMP libraries (`OPENMP_FILE`) among the files mapped in Linux's ``/proc/<pid>/maps`` text *maps*, each
+    once, in the order they first appear."""
+    found: list[Path] = []
+    for line in maps.splitlines():
+        parts = line.split(None, 5)
+        if len(parts) < 6 or not parts[5].startswith("/"):
+            continue
+        path = Path(parts[5].strip())
+        if OPENMP_FILE.match(path.name) and path not in found:
+            found.append(path)
+    return found
+
+
+def _openmp_images() -> list[Path]:
+    """macOS: the OpenMP libraries (`OPENMP_FILE`) among the images the dynamic loader has loaded into the process."""
+    import ctypes
+
+    system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    system._dyld_image_count.restype = ctypes.c_uint32
+    system._dyld_get_image_name.restype = ctypes.c_char_p
+    system._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+    found: list[Path] = []
+    for i in range(int(system._dyld_image_count())):
+        name = system._dyld_get_image_name(i)
+        if not name:
+            continue
+        path = Path(name.decode("utf-8", "replace"))
+        if OPENMP_FILE.match(path.name) and path not in found:
+            found.append(path)
+    return found
 
 
 class _GivenUp(Exception):

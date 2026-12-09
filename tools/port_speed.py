@@ -12,8 +12,18 @@ system's ``port-speed-<system>.json`` with a Markdown table, ``compare`` sets se
 * ``models``: the layout model and LaMa alone, each loaded on the processor as the page loads it (`mpscheck._maker`)
   and run on mpscheck's own inputs (numpy's arithmetic: the same bytes on every computer) ``--repeats`` times after a
   first run: the load, the first run, the median and p90 of the others. LaMa once more on one thread - what its pass
-  after the page takes on Windows, where `render.artwork._omp_threads` sets it (Windows alone: elsewhere that pass
-  runs on torch's own count of threads) -; both on Apple silicon's GPU too where MPS is available.
+  after the page takes (`render.artwork._omp_threads`) -; both on Apple silicon's GPU too where MPS is available.
+  Then the three readers alone (`bench_readers`) on the crops of the repository's own test pages, at torch's count of
+  threads and on one: charspot in each way of doing its depthwise layers (`charspot_configs`: with oneDNN where torch
+  has it, and as a torch without it - channels-last, plain, unfold), how those layers were done and a profile of its
+  operators; nar and the third reader; a digest of what each read. And the reading while LaMa's pass after the page
+  runs on another thread (`bench_contention`): alone, with the pass limited to one thread of OpenMP's as TASlation
+  limits it, and unlimited.
+* ``engine`` (TASlation's translation model on the processor; refused where another TASlation runs, but on GitHub's
+  runners): the program's first start and its next (``--version``), then the lines of the test pages translated with
+  each thread count (`thread_counts`: none given - llama.cpp's own choice, as TASlation starts it -, 1, the
+  performance, physical and logical cores), each in a process and a server of its own (``engine-run``): the threads it
+  computes on, tokens written and read a second, the start (and Metal's library on macOS).
 * ``pages``: the public sample pages (OpenMantra, CC BY-NC 4.0: fetched by tools/fetch_openmantra.py into ``--root``,
   never kept in the repository, a cache or an artifact) read as the window reads the page on show, by
   tools/screens_read.py in a process of its own (`Pipeline.page_on_show`: the lines sent to the translator as they
@@ -43,16 +53,18 @@ system's ``port-speed-<system>.json`` with a Markdown table, ``compare`` sets se
 
 NUMBERS ONLY: no text of a page, read or translated, no title's name and no file's name is printed or written (a page
 is its title's place in the dataset and its page index); the pictures stay in memory. Nothing goes over the network
-but the engine's server on this computer (screens_read.py installs the socket guard). The commands that start
-something - ``pages`` (readers, a translator) and ``screen`` (windows) - refuse where another TASlation runs, as
-screens_read.py does, but on GitHub's runners (``GITHUB_ACTIONS``), where nothing else runs; ``screen`` runs there
-alone.
+but the engine's server on this computer (screens_read.py and every subcommand that loads a model install the socket
+guard). The commands that start something - ``pages`` (readers, a translator), ``engine`` (a translator) and
+``screen`` (windows) - refuse where another TASlation runs, as screens_read.py does, but on GitHub's runners
+(``GITHUB_ACTIONS``), where nothing else runs; ``screen`` runs there alone. A digest of readings (`digest`) is no
+text: it says only whether two runs read the same.
 
     python tools/port_speed.py facts --dir speed
     python tools/port_speed.py models --dir speed
     python tools/port_speed.py pages --dir speed --leg canned --canned 1 --rounds 2 --root <dataset>
     python tools/port_speed.py pages --dir speed --leg engine-cpu --engine --translator-device cpu --seed 1 --root <dataset>
     python tools/port_speed.py screen --dir speed
+    python tools/port_speed.py engine --dir speed --seed 1
     python tools/port_speed.py table --dir speed --summary
     python tools/port_speed.py compare windows/port-speed-windows.json linux/port-speed-linux.json --summary
 """
@@ -81,8 +93,8 @@ for _p in (ROOT, TOOLS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-VERSION = 1
-FACTS, MODELS, SCREEN = "facts.json", "models.json", "screen.json"
+VERSION = 2
+FACTS, MODELS, SCREEN, ENGINE = "facts.json", "models.json", "screen.json", "engine.json"
 SYSTEMS = {"win32": "windows", "linux": "linux", "darwin": "macos"}
 ORDER = ("windows", "linux", "macos")  # the systems' order in a comparison (Windows first: the others against it)
 REPEATS = 5  # runs of a model after its first (`models`)
@@ -105,6 +117,20 @@ LAYER_FLIPS = 8  # pages away and back with the layer over the stand-in
 SETTLE_S = 0.25  # rest after each change
 WAIT_S = 5.0  # the longest wait for one change to show
 STANDIN_START_S = 30.0
+
+# the readers alone (`bench_readers`, `bench_contention`): the crops of the repository's own test pages
+# (tests/fixtures: the project's invented pages and their lettering boxes, as tests/test_offline_real_ocr.py crops them)
+FIXTURE_PAGES = ("sample_page", "sample_page2")
+CROP_MARGIN = 12
+READER_REPEATS = 2  # timed rounds over the crops after a first (`_reads`)
+PROFILE_TOP = 10  # torch's operators kept from a profile, by their own time
+DIGEST_HEX = 12  # the hex digits kept of a readings' SHA-256 (`digest`: the texts themselves are never kept)
+# the translation program's threads (`engine_main`): the fixture pages' lines translated ENGINE_ROUNDS times with
+# each count (`thread_counts`), each in a process and a server of its own
+ENGINE_ROUNDS = 1
+ENGINE_TIMEOUT_S = 600
+N_THREADS = re.compile(r"\bn_threads\s*=\s*(\d+)")
+METAL_LIBRARY = re.compile(r"ggml_metal_library_init: loaded in ([0-9.]+) sec")
 
 
 # ------------------------------------------------------------------ numbers
@@ -228,8 +254,9 @@ def _run_quietly(args: Sequence[str], timeout: float = 30.0) -> str:
 
 
 def _processor_here() -> dict[str, Any]:
-    """The processor's model, its physical cores and the memory, as this system tells them."""
-    model, physical, memory = "", None, None
+    """The processor's model, its physical cores (on Apple silicon its performance cores too) and the memory, as this
+    system tells them."""
+    model, physical, memory, performance = "", None, None, None
     if sys.platform.startswith("linux"):
         try:
             model, physical = cpu_from_cpuinfo(Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace"))
@@ -242,6 +269,8 @@ def _processor_here() -> dict[str, Any]:
         physical = int(said) if said.isdigit() else None
         said = _run_quietly(["sysctl", "-n", "hw.memsize"])
         memory = int(said) if said.isdigit() else None
+        said = _run_quietly(["sysctl", "-n", "hw.perflevel0.physicalcpu"])  # (Apple silicon's performance cores)
+        performance = int(said) if said.isdigit() else None
     elif sys.platform == "win32":
         try:
             import winreg
@@ -271,7 +300,7 @@ def _processor_here() -> dict[str, Any]:
                 memory = int(status.ullTotalPhys)
         except (OSError, AttributeError):
             pass
-    return {"cpu": " ".join(model.split()), "physical": physical,
+    return {"cpu": " ".join(model.split()), "physical": physical, "performance": performance,
             "memory_gb": round(memory / 2 ** 30, 1) if memory else None}
 
 
@@ -299,8 +328,18 @@ def torch_facts() -> dict[str, Any]:
         out["parallel"] = [line[:200] for line in lines if line and not set(line) <= {"-"}][:10]
     except Exception:  # noqa: BLE001
         out["parallel"] = None
-    if sys.platform == "win32":  # (the OpenMP library whose per-thread count LaMa's later pass sets: Windows alone)
-        out["libiomp5md"] = (Path(torch.__file__).parent / "lib" / "libiomp5md.dll").exists()
+    try:  # (the OpenMP libraries whose per-thread count LaMa's later pass sets: `render.artwork.openmp_libraries`)
+        from taslation.render import artwork
+
+        out["openmp_libraries"] = [path.name for path in artwork.openmp_libraries()]
+    except Exception as e:  # noqa: BLE001
+        out["openmp_libraries"] = {"error": type(e).__name__}
+    try:
+        from taslation.ocr import charspot
+
+        out["charspot_layout"] = charspot.cpu_layout()
+    except Exception as e:  # noqa: BLE001
+        out["charspot_layout"] = {"error": type(e).__name__}
     return out
 
 
@@ -402,6 +441,509 @@ def bench_models(models_dir: Path, repeats: int) -> dict[str, Any]:
     return out
 
 
+# ------------------------------------------------------------------ the readers alone
+def fixture_boxes(root: Path = ROOT) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """(page, lettering box) of the repository's own test pages (`FIXTURE_PAGES`), in their files' order."""
+    out = []
+    for name in FIXTURE_PAGES:
+        data = json.loads((root / "tests" / "fixtures" / f"{name}.json").read_text(encoding="utf-8"))
+        out.extend((name, tuple(int(v) for v in b["text_box"])) for b in data["bubbles"])
+    return out
+
+
+def fixture_crops(root: Path = ROOT) -> list[Any]:
+    """The crops of `fixture_boxes`, `CROP_MARGIN` px round each (PIL images, in memory)."""
+    from PIL import Image
+
+    pages: dict[str, Any] = {}
+    crops = []
+    for name, (x0, y0, x1, y1) in fixture_boxes(root):
+        if name not in pages:
+            pages[name] = Image.open(root / "tests" / "fixtures" / f"{name}.png").convert("RGB")
+        crops.append(pages[name].crop((x0 - CROP_MARGIN, y0 - CROP_MARGIN, x1 + CROP_MARGIN, y1 + CROP_MARGIN)))
+    return crops
+
+
+def fixture_lines(root: Path = ROOT) -> list[str]:
+    """The lines of the repository's own test pages (their fixture files' texts): what the translation program is
+    given in `engine_run_main`. Never printed nor written."""
+    lines = []
+    for name in FIXTURE_PAGES:
+        data = json.loads((root / "tests" / "fixtures" / f"{name}.json").read_text(encoding="utf-8"))
+        lines.extend(str(b["text"]) for b in data["bubbles"])
+    return lines
+
+
+def digest(texts: Sequence[str]) -> str:
+    """The first `DIGEST_HEX` hex digits of the SHA-256 of *texts* joined: whether two runs read the same, without
+    the readings."""
+    import hashlib
+
+    return hashlib.sha256("\x1f".join(texts).encode("utf-8")).hexdigest()[:DIGEST_HEX]
+
+
+class _Threads:
+    """torch's threads set to *count* while the block runs (None: left as they are), its own count back after it."""
+
+    def __init__(self, count: int | None):
+        self.count, self.held = count, None
+
+    def __enter__(self) -> "_Threads":
+        import torch
+
+        self.held = torch.get_num_threads()
+        if self.count:
+            torch.set_num_threads(int(self.count))
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        import torch
+
+        torch.set_num_threads(self.held)
+
+
+def _reads(read: Callable[[Any], str], crops: Sequence[Any], repeats: int) -> dict[str, Any]:
+    """*read* over *crops* once (the first round: its ms a crop and the readings' `digest`), then *repeats* rounds
+    timed: their ms a crop."""
+    first, texts = [], []
+    for crop in crops:
+        began = time.perf_counter()
+        texts.append(read(crop))
+        first.append(1000 * (time.perf_counter() - began))
+    times = []
+    for _ in range(repeats):
+        for crop in crops:
+            began = time.perf_counter()
+            read(crop)
+            times.append(1000 * (time.perf_counter() - began))
+    return {"first_round_ms": stats(first), "ms": stats(times), "readings": digest(texts)}
+
+
+def _profile(run: Callable[[], Any]) -> dict[str, Any]:
+    """torch's profile of *run* on the processor: its operators' own time in all, and the `PROFILE_TOP` that took
+    most ([name, ms, calls])."""
+    try:
+        from torch.profiler import ProfilerActivity, profile
+
+        with profile(activities=[ProfilerActivity.CPU]) as prof:
+            run()
+        events = list(prof.key_averages())
+        events.sort(key=lambda e: -float(e.self_cpu_time_total))
+        return {"self_ms": round(sum(float(e.self_cpu_time_total) for e in events) / 1000, 1),
+                "top": [[str(e.key)[:80], round(float(e.self_cpu_time_total) / 1000, 1), int(e.count)]
+                        for e in events[:PROFILE_TOP]]}
+    except Exception as e:  # noqa: BLE001 - said, the others go on
+        return {"error": f"{type(e).__name__}: {' '.join(str(e).split())[:200]}"}
+
+
+def _without_onednn(off: bool) -> Any:
+    """A block with torch's oneDNN switched off where *off* (as a torch built without it convolves), else nothing."""
+    import contextlib
+    import warnings
+
+    import torch
+
+    if not off:
+        return contextlib.nullcontext()
+    stack = contextlib.ExitStack()
+    stack.enter_context(warnings.catch_warnings())
+    warnings.simplefilter("ignore")
+    stack.enter_context(torch.backends.mkldnn.flags(enabled=False))
+    return stack
+
+
+def charspot_configs(onednn: bool) -> list[tuple[str, str, bool]]:
+    """(name, layout, oneDNN on) of charspot's runs in `bench_readers`: with oneDNN where torch has it (the layout
+    TASlation takes there); and as a torch without it reads - channels-last (what TASlation took everywhere before:
+    the convolution one channel at a time), the usual layout with torch's own depthwise kernel where it has one
+    (`charspot.PLAIN`, what TASlation takes there now), and with unfold alone (`charspot.UNFOLD`)."""
+    from taslation.ocr import charspot
+
+    out = [("channels_last+onednn", charspot.CHANNELS_LAST, True)] if onednn else []
+    return out + [(charspot.CHANNELS_LAST, charspot.CHANNELS_LAST, False), (charspot.PLAIN, charspot.PLAIN, False),
+                  (charspot.UNFOLD, charspot.UNFOLD, False)]
+
+
+def app_config(onednn: bool, layout: str) -> str:
+    """The name of the run of `charspot_configs` that reads as TASlation reads here (*layout*:
+    `charspot.cpu_layout`)."""
+    return "channels_last+onednn" if onednn and layout == "channels_last" else layout
+
+
+def bench_readers(models_dir: Path, repeats: int = READER_REPEATS) -> dict[str, Any]:
+    """The three readers alone on the processor, on `fixture_crops`, at torch's own count of threads and on one
+    (`_reads`): charspot in each of `charspot_configs` (how its depthwise convolutions are done, `depthwise_ways`;
+    a profile of its operators, `_profile`), nar, and the third reader; whether each read what the others read
+    (`digest`); ``summary``: the figures the table shows."""
+    import torch
+
+    from taslation import config
+    from taslation.ocr import charspot
+
+    crops = fixture_crops()
+    onednn = bool(torch.backends.mkldnn.is_available())
+    layout = charspot.cpu_layout()
+    out: dict[str, Any] = {"crops": len(crops), "repeats": repeats, "threads": torch.get_num_threads(),
+                           "onednn": onednn, "layout": layout, "app": app_config(onednn, layout)}
+    runs: dict[str, Any] = {}
+    for name, config_layout, with_onednn in charspot_configs(onednn):
+        try:
+            with _without_onednn(not with_onednn):
+                engine = charspot.CharspotEngine(models_dir / config.OCR_CHARSPOT.dirname, layout=config_layout)
+                record: dict[str, Any] = {"layout": config_layout, "onednn": with_onednn,
+                                          "ways": charspot.depthwise_ways(engine._cpu_models[0])}
+
+                def read(crop: Any, engine: Any = engine) -> str:
+                    return engine.read_chars(crop).text
+
+                for label, count in (("default", None), ("one_thread", 1)):
+                    with _Threads(count):
+                        record[label] = _reads(read, crops, repeats)
+                record["profile"] = _profile(lambda: [read(c) for c in crops])
+            del engine
+        except Exception as e:  # noqa: BLE001 - said, the others go on
+            record = {"layout": config_layout, "onednn": with_onednn, "error": f"{type(e).__name__}: {e}"[:300]}
+        runs[name] = record
+        print(f"charspot {name}: {_m(record, 'default', 'ms', 'median')} ms a crop, one thread "
+              f"{_m(record, 'one_thread', 'ms', 'median')}; {record.get('ways')}", flush=True)
+    out["charspot"] = runs
+    others: dict[str, Any] = {}
+    third = config.third_reader(models_dir)
+    for name, model in (("nar", config.OCR_NAR), ("third", third)):
+        if model is None or model.missing(models_dir):
+            others[name] = {"missing": True}
+            continue
+        try:
+            if model is config.OCR_NAR:
+                from taslation.ocr.nar import NarEngine as Engine
+            else:
+                from taslation.ocr.cpt import CptEngine as Engine
+            engine = Engine(models_dir / model.dirname)
+            record = {"model": model.dirname}
+            for label, count in (("default", None), ("one_thread", 1)):
+                with _Threads(count):
+                    record[label] = _reads(engine.read, crops, repeats)
+            del engine
+        except Exception as e:  # noqa: BLE001
+            record = {"error": f"{type(e).__name__}: {e}"[:300]}
+        others[name] = record
+        print(f"{name}: {_m(record, 'default', 'ms', 'median')} ms a crop, one thread "
+              f"{_m(record, 'one_thread', 'ms', 'median')}", flush=True)
+    out.update(others)
+    out["summary"] = readers_summary(out)
+    return out
+
+
+def readers_summary(out: dict[str, Any]) -> dict[str, Any]:
+    """The figures of `bench_readers`' *out* the table shows: charspot as TASlation reads here and in each way, nar's
+    and the third reader's ms a crop at torch's count and on one thread, and whether charspot's runs all read the same
+    (`digest`)."""
+    runs = out.get("charspot") or {}
+    app = runs.get(out.get("app")) or {}
+    got: dict[str, Any] = {
+        "charspot_ms": _m(app, "default", "ms", "median"),
+        "charspot_one_thread_ms": _m(app, "one_thread", "ms", "median"),
+        "charspot_onednn_ms": _m(runs, "channels_last+onednn", "default", "ms", "median"),
+        "charspot_channels_last_ms": _m(runs, "channels_last", "default", "ms", "median"),
+        "charspot_plain_ms": _m(runs, "plain", "default", "ms", "median"),
+        "charspot_unfold_ms": _m(runs, "unfold", "default", "ms", "median"),
+        "charspot_plain_ways": _m(runs, "plain", "ways")}
+    for name in ("nar", "third"):
+        got[f"{name}_ms"] = _m(out, name, "default", "ms", "median")
+        got[f"{name}_one_thread_ms"] = _m(out, name, "one_thread", "ms", "median")
+    readings = {_m(r, label, "readings") for r in runs.values() for label in ("default", "one_thread")} - {None}
+    got["charspot_same_readings"] = len(readings) == 1 if readings else None
+    got["charspot_readings"] = next(iter(readings)) if len(readings) == 1 else None
+    return got
+
+
+def _pass_alone(lama: Any, given: Sequence[Any], limited: bool, runs: int = 2) -> dict[str, Any]:
+    """LaMa run *runs* times on a thread of its own below normal priority, as the pass after the page runs it, set to
+    one thread of OpenMP's where *limited* (`render.artwork._omp_threads`): its ms a run and the processor's cores it
+    took (the process's processor time over the time, nothing else running)."""
+    from taslation.render import artwork
+    from taslation.threads import lower_priority
+
+    result: dict[str, Any] = {}
+
+    def go() -> None:
+        try:
+            lower_priority(for_good=True)
+            if limited:
+                result["omp_set"] = artwork._omp_threads(artwork.LATER_THREADS)
+            cpu, wall = time.process_time(), time.perf_counter()
+            for _ in range(runs):
+                lama.raw(*given)
+            took = time.perf_counter() - wall
+            result["ms"] = round(1000 * took / runs, 1)
+            result["cores"] = round((time.process_time() - cpu) / took, 2) if took > 0 else None
+        except Exception as e:  # noqa: BLE001
+            result["error"] = f"{type(e).__name__}: {e}"[:200]
+
+    thread = threading.Thread(target=go, name="port-speed-pass-alone", daemon=True)
+    thread.start()
+    thread.join(600)
+    return result
+
+
+def bench_contention(models_dir: Path, repeats: int = READER_REPEATS) -> dict[str, Any]:
+    """The reading while LaMa's pass after the page runs (`render.artwork`'s `_forward_later`: a thread of its own,
+    below normal priority): charspot as TASlation reads here, on `fixture_crops`, alone, then with LaMa running over
+    and over on another thread set to one thread of OpenMP's (*limited*: `artwork._omp_threads`, as the pass sets it)
+    and with LaMa on torch's own count (*unlimited*); for each also the pass alone (`_pass_alone`: its ms and the cores
+    it took) and the passes' ms while the reading ran. Which OpenMP libraries the limit found
+    (`artwork.openmp_libraries`)."""
+    from taslation import config, mpscheck
+    from taslation.ocr import charspot
+    from taslation.render import artwork
+    from taslation.threads import lower_priority
+
+    if not all(p.is_file() for p in mpscheck.files_of(mpscheck.LAMA, models_dir)):
+        return {"missing": True}
+    crops = fixture_crops()
+    reader = charspot.CharspotEngine(models_dir / config.OCR_CHARSPOT.dirname)
+
+    def read(crop: Any) -> str:
+        return reader.read_chars(crop).text
+
+    lama = mpscheck._maker(mpscheck.LAMA, models_dir)("cpu")
+    given = mpscheck.lama_input()
+    lama.raw(*given)  # (its first run apart)
+    out: dict[str, Any] = {"libraries": [p.name for p in artwork.openmp_libraries()],
+                           "alone": _reads(read, crops, repeats)}
+    for name, limited in (("limited", True), ("unlimited", False)):
+        record: dict[str, Any] = {"pass_alone": _pass_alone(lama, given, limited)}
+        stop, began = threading.Event(), threading.Event()
+        passes: list[float] = []
+        said: dict[str, Any] = {}
+
+        def loop(limited: bool = limited) -> None:
+            try:
+                lower_priority(for_good=True)
+                if limited:
+                    said["omp_set"] = artwork._omp_threads(artwork.LATER_THREADS)
+                began.set()
+                while not stop.is_set():
+                    start = time.perf_counter()
+                    lama.raw(*given)
+                    passes.append(1000 * (time.perf_counter() - start))
+            except Exception as e:  # noqa: BLE001
+                said["error"] = f"{type(e).__name__}: {e}"[:200]
+                began.set()
+
+        thread = threading.Thread(target=loop, name="port-speed-pass", daemon=True)
+        thread.start()
+        began.wait(60)
+        time.sleep(0.2)
+        try:
+            record["reading"] = _reads(read, crops, repeats)
+        finally:
+            stop.set()
+            thread.join(600)
+        record.update(said)
+        record["passes_ms"] = stats(passes)
+        out[name] = record
+        print(f"reading while the pass runs ({name}): {_m(record, 'reading', 'ms', 'median')} ms a crop (alone "
+              f"{_m(out, 'alone', 'ms', 'median')}); the pass alone {_m(record, 'pass_alone', 'ms')} ms on "
+              f"{_m(record, 'pass_alone', 'cores')} cores", flush=True)
+    return out
+
+
+# ------------------------------------------------------------------ the translation program's threads
+def thread_counts(logical: int | None, physical: int | None, performance: int | None = None) -> list[int]:
+    """The thread counts `engine_main` runs the translation program with: 0 (none given: llama.cpp's own choice), 1,
+    then Apple silicon's performance cores, the physical cores and the logical ones where they are more than one and
+    not already among them."""
+    counts = [0, 1]
+    for n in (performance, physical, logical):
+        if isinstance(n, int) and n > 1 and n not in counts:
+            counts.append(n)
+    return counts
+
+
+def _engine_threads(count: int) -> None:
+    """Every server this process starts given ``-t`` *count* (llama.cpp's threads; TASlation itself passes none), for
+    the measurement alone: `llama_server.Launch.args` wrapped in this process."""
+    from taslation import llama_server
+
+    plain = llama_server.Launch.args
+
+    def args(self: Any, exe: Any) -> list[str]:
+        return [*plain(self, exe), "-t", str(int(count))]
+
+    llama_server.Launch.args = args  # type: ignore[method-assign]
+
+
+def parsed_threads(lines: Sequence[str] | None) -> int | None:
+    """The threads the server says it computes on (its system line's ``n_threads = N``), None where none says it."""
+    for line in lines or ():
+        found = N_THREADS.search(str(line))
+        if found:
+            return int(found.group(1))
+    return None
+
+
+def metal_seconds(lines: Sequence[str] | None) -> float | None:
+    """The seconds the server's Metal took to make its library (``ggml_metal_library_init: loaded in N sec``: on
+    macOS its shaders compiled at each start), None where none says it."""
+    for line in lines or ():
+        found = METAL_LIBRARY.search(str(line))
+        if found:
+            return float(found.group(1))
+    return None
+
+
+def engine_run_main(args: argparse.Namespace) -> int:
+    """(a process of its own, started by `engine_main`) The translation model on the processor with ``-t``
+    ``args.threads`` (0: none given), started as TASlation starts it, its seed ``args.seed``: its start (the first
+    request's seconds, and the server's own, `Engine.started_s`), then `fixture_lines` translated ``args.rounds``
+    times - the server's counts of those requests (`openmantra_eval.speed_of`), their ms - and its log's lines about
+    the start (`screens_read.start_lines`) and the processor (`openmantra_eval.launch_record`); written to ``args.out``.
+    Numbers only."""
+    _state_dir_of_its_own()
+    import openmantra_eval
+    import screens_read
+    from taslation.config import Settings
+    from taslation.translate.models import make_translator
+
+    if args.threads > 0:
+        _engine_threads(args.threads)
+    s = Settings()
+    s.translator_device = "cpu"
+    s.validate()
+    record: dict[str, Any] = {"threads": args.threads, "seed": args.seed}
+    translator = None
+    try:
+        from taslation import llama_server
+        from taslation.config import REPO_DIR
+        from taslation.translate import models
+
+        if llama_server.find_engine(REPO_DIR, getattr(s, "engine_path", "") or None) is None:
+            raise RuntimeError("the translation program is not installed on this computer")
+        wanted = models.by_id(models.wanted_name(s.translator_model, s.target_language))
+        if wanted is None or models.model_file(wanted, s.models_dir) is None:
+            raise RuntimeError("the translation model's file is not in the models folder")
+        translator = make_translator(s, seed=args.seed)
+        openmantra_eval._keep_stats(translator)
+        began = time.monotonic()
+        translator.translate_page(["こんにちは"])  # (the model's start, as screens_read.py's)
+        record["load_s"] = round(time.monotonic() - began, 2)
+        first = len(getattr(translator, "stats_log", None) or [])
+        lines = fixture_lines()
+        times = []
+        for _ in range(args.rounds):
+            began = time.monotonic()
+            translator.translate_page(lines)
+            times.append(1000 * (time.monotonic() - began))
+        engine = getattr(translator, "engine", None)
+        started = getattr(engine, "started_s", None)
+        record.update({"lines": len(lines), "page_ms": stats(times), "started_s": round(float(started), 2)
+                       if isinstance(started, (int, float)) else None,
+                       "speed": openmantra_eval.speed_of(list(translator.stats_log)[first:]),
+                       "launch": openmantra_eval.launch_record(translator, engine),
+                       "start_lines": screens_read.start_lines(engine)})
+        record["n_threads"] = parsed_threads([*(_m(record, "launch", "system") or ()), *(record["start_lines"] or ())])
+        record["metal_library_s"] = metal_seconds(record["start_lines"])
+    except Exception as e:  # noqa: BLE001 - what was measured is kept, the failure said
+        record["error"] = f"{type(e).__name__}: {' '.join(str(e).split())[:300]}"
+    finally:
+        try:
+            openmantra_eval.finish_engine()
+        except Exception:  # noqa: BLE001
+            pass
+    write_json(Path(args.out), record)
+    return 0 if "error" not in record else 1
+
+
+def _version_runs(runs: int = 2) -> dict[str, Any]:
+    """``llama-server --version`` run *runs* times as TASlation starts the program (`llama_server.child_env`): its ms
+    each time - the first start of a program the system has not run before against the next (macOS looks a new program
+    over at its first start)."""
+    from taslation import llama_server
+    from taslation.config import REPO_DIR
+
+    exe = llama_server.find_engine(REPO_DIR, None)
+    if exe is None:
+        return {"missing": True}
+    times, codes = [], []
+    for _ in range(runs):
+        began = time.perf_counter()
+        try:
+            done = subprocess.run([str(exe), "--version"], env=llama_server.child_env(exe, False),
+                                  capture_output=True, timeout=300,
+                                  creationflags=0x08000000 if sys.platform == "win32" else 0)
+            codes.append(done.returncode)
+        except (OSError, subprocess.SubprocessError) as e:
+            codes.append(type(e).__name__)
+        times.append(round(1000 * (time.perf_counter() - began), 1))
+    return {"first_ms": times[0] if times else None, "next_ms": times[1] if len(times) > 1 else None, "ms": times,
+            "exit": codes}
+
+
+def engine_summary(runs: Sequence[dict[str, Any]], logical: int | None, physical: int | None,
+                   performance: int | None = None) -> dict[str, Any]:
+    """The runs of `engine_main` by their part: "default" (no ``-t``: the threads llama.cpp picked, as TASlation starts
+    it), "one", "performance", "physical", "logical" - each its threads, tokens written and read a second, the lines'
+    ms and the start's seconds; and the best count by tokens written."""
+    by_count = {r.get("threads"): r for r in runs if isinstance(r, dict)}
+    roles = {"default": 0, "one": 1, "performance": performance, "physical": physical, "logical": logical}
+    out: dict[str, Any] = {}
+    for role, count in roles.items():
+        run = by_count.get(count)
+        if run is None:
+            continue
+        out[role] = {"threads": run.get("n_threads") if count == 0 else count,
+                     "eval_tok_per_s": _m(run, "speed", "eval_tok_per_s"),
+                     "prompt_tok_per_s": _m(run, "speed", "prompt_tok_per_s"),
+                     "page_ms": _m(run, "page_ms", "median"), "load_s": run.get("load_s"),
+                     "started_s": run.get("started_s"), "metal_library_s": run.get("metal_library_s")}
+    rated = [(r.get("eval_tok_per_s"), r.get("threads")) for r in out.values() if r.get("eval_tok_per_s")]
+    out["best_threads"] = max(rated, key=lambda r: r[0])[1] if rated else None
+    return out
+
+
+def engine_main(args: argparse.Namespace) -> int:
+    """The translation program's threads (`thread_counts`): `_version_runs`, then a process of `engine_run_main` for
+    each count; written to ``engine.json`` with `engine_summary`. Refused where another TASlation runs (as
+    screens_read.py), but on GitHub's runners."""
+    import standin_viewer as sv  # (tools/: the look at what else runs)
+
+    refused = sv.refuse_beside_running("port_speed engine", on_a_runner() or args.beside_a_running_one)
+    if refused is not None:
+        return refused
+    _state_dir_of_its_own()
+    folder = Path(args.dir)
+    here = _processor_here()
+    logical, physical, performance = os.cpu_count(), here.get("physical"), here.get("performance")
+    out: dict[str, Any] = {"v": VERSION, "system": system_name(), "logical": logical, "physical": physical,
+                           "performance": performance, "seed": args.seed, "rounds": args.rounds,
+                           "version": _version_runs()}
+    runs = []
+    for count in thread_counts(logical, physical, performance):
+        path = folder / f"engine-t{count}.json"
+        path.unlink(missing_ok=True)
+        command = [sys.executable, str(Path(__file__).resolve()), "engine-run", "--threads", str(count),
+                   "--rounds", str(args.rounds), "--out", str(path)]
+        if args.seed is not None:
+            command += ["--seed", str(args.seed)]
+        began = time.monotonic()
+        try:
+            code = subprocess.run(command, cwd=str(ROOT), timeout=ENGINE_TIMEOUT_S).returncode
+        except subprocess.TimeoutExpired:
+            code = -1
+        run = read_json(path) or {"threads": count}
+        run.update({"exit": code, "wall_s": round(time.monotonic() - began, 1)})
+        runs.append(run)
+        print(f"engine with -t {count or 'none'} (it computes on {run.get('n_threads')}): "
+              f"{_m(run, 'speed', 'eval_tok_per_s')} tokens written a second, {_m(run, 'speed', 'prompt_tok_per_s')} "
+              f"read; the lines {_m(run, 'page_ms', 'median')} ms; start {run.get('load_s')} s (server "
+              f"{run.get('started_s')} s, Metal's library {run.get('metal_library_s')} s); exit {code}", flush=True)
+    out["runs"] = runs
+    out["summary"] = engine_summary(runs, logical, physical, performance)
+    write_json(folder / ENGINE, out)
+    return 0 if any(r.get("exit") == 0 for r in runs) else 1
+
+
 # ------------------------------------------------------------------ pages
 def pick_pages(pages: Sequence[Any], titles: int, skip: int, per_title: int) -> list[tuple[int, Any]]:
     """(the title's place, 1 on, the page) of the pages read: the first *titles* titles in the dataset's order, of
@@ -469,6 +1011,10 @@ def summarise_leg(name: str, lines: Sequence[dict[str, Any]], run: dict[str, Any
     out["translated"] = [int(((ln.get("regions") or {}).get("status") or {}).get("translated") or 0)
                          for ln in first_round]
     out["run"] = run if isinstance(run, dict) else None
+    lines = (run.get("start_lines") or []) if isinstance(run, dict) else []
+    system = _m(run, "launch", "system")
+    out["engine_threads"] = parsed_threads([*(system if isinstance(system, list) else ()), *lines])
+    out["metal_library_s"] = metal_seconds(lines)
     return out
 
 
@@ -653,6 +1199,13 @@ def layer_patches(width: int, height: int) -> tuple[Any, ...]:
     return tuple(out)
 
 
+def standin_window(windows: Sequence[Any], pids: set[int]) -> Any:
+    """The stand-in's window among *windows* (`capture.list_windows`): one of the processes *pids*, the one titled
+    STANDIN_TITLE where there is one (a system that gives no title: the process's first); None when none is listed."""
+    mine = [w for w in windows if getattr(w, "pid", None) in pids]
+    return next((w for w in mine if getattr(w, "title", "") == STANDIN_TITLE), mine[0] if mine else None)
+
+
 class _Child:
     """The stand-in's process: its lines read on a thread of their own."""
 
@@ -668,10 +1221,22 @@ class _Child:
             self.lines.put(line)
 
     def first(self, timeout: float) -> dict[str, Any]:
-        try:
-            return json.loads(self.lines.get(timeout=timeout))
-        except (queue.Empty, ValueError):
-            return {}
+        """The stand-in's line saying it is shown (a JSON object; any other line it prints before is passed over);
+        {} after *timeout* s."""
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.01, end - time.monotonic()))
+            except queue.Empty:
+                return {}
+            try:
+                said = json.loads(line)
+            except ValueError:
+                said = None
+            if isinstance(said, dict):
+                return said
+            if time.monotonic() >= end:
+                return {}
 
     def send(self, command: str) -> None:
         assert self.proc.stdin is not None
@@ -722,7 +1287,8 @@ def _screen(out: dict[str, Any]) -> None:
     try:
         first = child.first(STANDIN_START_S)
         if not first.get("ready"):
-            raise RuntimeError(f"the stand-in did not start (exit code {child.proc.poll()})")
+            raise RuntimeError(f"the stand-in did not say it is shown within {STANDIN_START_S:.0f} s (exit code "
+                               f"{child.proc.poll()})")
         out["standin"] = {"canvas": [first.get("width"), first.get("height")]}
 
         def pump() -> None:
@@ -748,15 +1314,22 @@ def _screen(out: dict[str, Any]) -> None:
                 time.sleep(0.005)
 
         found: list[Any] = []
+        # the stand-in's process as it says it, and the one started: on Windows a venv's python.exe starts the
+        # interpreter as a process of its own, whose window it is (ci/linux-34: the Windows runner's measurement ended
+        # with "the stand-i...", most likely the window not found by the started process's number alone)
+        pids = {int(p) for p in (first.get("pid"), child.proc.pid) if isinstance(p, int)}
 
         def listed() -> bool:
-            w = next((w for w in capture.list_windows() if w.pid == child.proc.pid), None)
+            w = standin_window(capture.list_windows(), pids)
             if w is not None:
                 found.append(w)
             return w is not None
 
         if until(listed, time.monotonic(), 20.0, 0.05) is None:
-            raise RuntimeError("the stand-in's window is not listed")
+            windows = capture.list_windows()
+            raise RuntimeError(f"the stand-in's window is not listed (processes {sorted(pids)}; {len(windows)} windows "
+                               f"listed, {sum(1 for w in windows if getattr(w, 'title', '') == STANDIN_TITLE)} of them "
+                               "titled as the stand-in)")
         hwnd = int(found[-1].hwnd)
         child.send("front")
         rest(0.5)
@@ -907,10 +1480,49 @@ ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("PyTorch", ("facts", "torch", "version"), ""),
     ("torch threads", ("facts", "torch", "threads"), ""),
     ("Translation program", ("facts", "program", "program"), ""),
+    ("oneDNN in torch", ("facts", "torch", "mkldnn"), ""),
+    ("charspot's layout here", ("facts", "torch", "charspot_layout"), ""),
+    ("OpenMP libraries found", ("facts", "torch", "openmp_libraries"), ""),
     ("Layout model, CPU (ms a run)", ("models", "layout", "cpu", "runs_ms", "median"), "ms"),
     ("LaMa 256 px, CPU (ms a run)", ("models", "lama", "cpu", "runs_ms", "median"), "ms"),
     ("LaMa 256 px, CPU, 1 thread (ms)", ("models", "lama", "cpu_1_thread", "runs_ms", "median"), "ms"),
     ("LaMa 256 px, MPS (ms a run)", ("models", "lama", "mps", "runs_ms", "median"), "ms"),
+    ("Readers alone: charspot as read here (ms a crop)", ("models", "readers", "summary", "charspot_ms"), "ms"),
+    ("... charspot on one thread (ms)", ("models", "readers", "summary", "charspot_one_thread_ms"), "ms"),
+    ("... charspot with oneDNN (ms)", ("models", "readers", "summary", "charspot_onednn_ms"), "ms"),
+    ("... charspot channels-last without oneDNN (ms)", ("models", "readers", "summary", "charspot_channels_last_ms"),
+     "ms"),
+    ("... charspot plain without oneDNN (ms)", ("models", "readers", "summary", "charspot_plain_ms"), "ms"),
+    ("... charspot unfold without oneDNN (ms)", ("models", "readers", "summary", "charspot_unfold_ms"), "ms"),
+    ("... plain: its depthwise layers done by", ("models", "readers", "summary", "charspot_plain_ways"), ""),
+    ("... charspot's ways all read the same", ("models", "readers", "summary", "charspot_same_readings"), ""),
+    ("... charspot's readings (digest)", ("models", "readers", "summary", "charspot_readings"), ""),
+    ("... nar (ms a crop)", ("models", "readers", "summary", "nar_ms"), "ms"),
+    ("... nar on one thread (ms)", ("models", "readers", "summary", "nar_one_thread_ms"), "ms"),
+    ("... third reader (ms a crop)", ("models", "readers", "summary", "third_ms"), "ms"),
+    ("... third reader on one thread (ms)", ("models", "readers", "summary", "third_one_thread_ms"), "ms"),
+    ("Reading alone (ms a crop)", ("models", "contention", "alone", "ms", "median"), "ms"),
+    ("... while LaMa's pass runs on one thread (ms)", ("models", "contention", "limited", "reading", "ms", "median"),
+     "ms"),
+    ("... while LaMa's pass runs unlimited (ms)", ("models", "contention", "unlimited", "reading", "ms", "median"),
+     "ms"),
+    ("LaMa's pass alone, limited: cores taken", ("models", "contention", "limited", "pass_alone", "cores"), ""),
+    ("LaMa's pass alone, limited (ms)", ("models", "contention", "limited", "pass_alone", "ms"), "ms"),
+    ("LaMa's pass alone, unlimited: cores taken", ("models", "contention", "unlimited", "pass_alone", "cores"), ""),
+    ("LaMa's pass alone, unlimited (ms)", ("models", "contention", "unlimited", "pass_alone", "ms"), "ms"),
+    ("The pass's OpenMP limit set", ("models", "contention", "limited", "omp_set"), ""),
+    ("Engine threads: llama.cpp's own count", ("engine", "summary", "default", "threads"), ""),
+    ("... tokens written a second, its own count", ("engine", "summary", "default", "eval_tok_per_s"), "rate"),
+    ("... on one thread", ("engine", "summary", "one", "eval_tok_per_s"), "rate"),
+    ("... on the performance cores", ("engine", "summary", "performance", "eval_tok_per_s"), "rate"),
+    ("... on the physical cores", ("engine", "summary", "physical", "eval_tok_per_s"), "rate"),
+    ("... on the logical cores", ("engine", "summary", "logical", "eval_tok_per_s"), "rate"),
+    ("... tokens read a second, its own count", ("engine", "summary", "default", "prompt_tok_per_s"), "rate"),
+    ("... the most tokens written with", ("engine", "summary", "best_threads"), ""),
+    ("Engine: the program's first start (ms)", ("engine", "version", "first_ms"), "ms"),
+    ("... its next start (ms)", ("engine", "version", "next_ms"), "ms"),
+    ("... the server's start with the model (s)", ("engine", "summary", "default", "started_s"), "s"),
+    ("... Metal's library made (s)", ("engine", "summary", "default", "metal_library_s"), "s"),
     ("Canned: page (ms, median)", ("legs", "canned", "page_ms", "median"), "ms"),
     ("Canned: page (ms, p90)", ("legs", "canned", "page_ms", "p90"), "ms"),
     ("Canned: first lettering (ms)", ("legs", "canned", "first_letter_ms", "median"), "ms"),
@@ -929,7 +1541,11 @@ ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("Engine CPU: tokens written a second", ("legs", "engine-cpu", "run", "speed", "eval_tok_per_s"), "rate"),
     ("Engine CPU: tokens read a second", ("legs", "engine-cpu", "run", "speed", "prompt_tok_per_s"), "rate"),
     ("Engine CPU: model's start (s)", ("legs", "engine-cpu", "run", "load_s"), "s"),
+    ("... of it the server's start (s)", ("legs", "engine-cpu", "run", "started_s"), "s"),
+    ("... of that Metal's library (s)", ("legs", "engine-cpu", "metal_library_s"), "s"),
+    ("Engine CPU: threads it computes on", ("legs", "engine-cpu", "engine_threads"), ""),
     ("Engine GPU: page (ms, median)", ("legs", "engine-gpu", "page_ms", "median"), "ms"),
+    ("Engine GPU: model's start (s)", ("legs", "engine-gpu", "run", "load_s"), "s"),
     ("Engine GPU: tokens written a second", ("legs", "engine-gpu", "run", "speed", "eval_tok_per_s"), "rate"),
     ("Engine GPU: where the model ran (GPU share)", ("legs", "engine-gpu", "run", "served", "gpu_share"), ""),
     ("Capture of the window (ms)", ("screen", "capture", "ms", "median"), "ms"),
@@ -955,7 +1571,8 @@ def joined(folder: Path) -> dict[str, Any]:
         if isinstance(leg, dict):
             legs[path.stem[len("leg-"):]] = leg
     return {"tool": "port_speed", "v": VERSION, "system": facts.get("system") or system_name(), "facts": facts,
-            "models": read_json(folder / MODELS), "legs": legs, "screen": read_json(folder / SCREEN)}
+            "models": read_json(folder / MODELS), "legs": legs, "screen": read_json(folder / SCREEN),
+            "engine": read_json(folder / ENGINE)}
 
 
 def _cell(value: Any, unit: str) -> str:
@@ -1018,6 +1635,17 @@ def notes(systems: Sequence[dict[str, Any]]) -> list[str]:
         readers = _m(s, "legs", "canned", "run", "readers", "charspot_nar", "device")
         if readers and readers != "cpu":
             said.append(f"{name}: the readers read on {readers}.")
+        if _m(s, "models", "readers", "summary", "charspot_same_readings") is False:
+            said.append(f"{name}: charspot's ways of doing its depthwise layers did not all read the test crops alike.")
+        if _m(s, "models", "contention", "limited", "omp_set") is False:
+            said.append(f"{name}: the pass's OpenMP limit found no OpenMP library (LaMa's pass ran on torch's count).")
+    digests = {s.get("system"): _m(s, "models", "readers", "summary", "charspot_readings") for s in systems}
+    digests = {k: v for k, v in digests.items() if v}
+    if len(set(digests.values())) > 1:
+        said.append("charspot read the test crops differently on " + ", ".join(sorted(digests)) + " (digests "
+                    + "; ".join(f"{k} {v}" for k, v in digests.items()) + ").")
+    elif len(digests) > 1:
+        said.append(f"charspot read the test crops alike on {', '.join(sorted(digests))}.")
     return said
 
 
@@ -1079,19 +1707,31 @@ def models_main(args: argparse.Namespace) -> int:
     from taslation.config import Settings
 
     models_dir = Path(args.models) if args.models else Settings().models_dir
-    write_json(Path(args.dir) / MODELS, bench_models(models_dir, args.repeats))
+    path = Path(args.dir) / MODELS
+    out = bench_models(models_dir, args.repeats)
+    write_json(path, out)
+    for name, bench in (("readers", bench_readers), ("contention", bench_contention)):
+        try:
+            out[name] = bench(models_dir)
+        except Exception as e:  # noqa: BLE001 - what was measured is kept, the failure said
+            out[name] = {"error": f"{type(e).__name__}: {' '.join(str(e).split())[:300]}"}
+        write_json(path, out)  # (kept as it goes: a step stopped by its time keeps what came before)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    for name in ("facts", "models", "pages", "screen", "table"):
+    for name in ("facts", "models", "pages", "screen", "engine", "table"):
         p = sub.add_parser(name)
         p.add_argument("--dir", default="port-speed", help="the folder of this system's files")
         if name == "models":
             p.add_argument("--repeats", type=int, default=REPEATS)
             p.add_argument("--models", type=Path, default=None, help="the models folder (default: the settings')")
+        if name == "engine":
+            p.add_argument("--seed", type=int, default=None)
+            p.add_argument("--rounds", type=int, default=ENGINE_ROUNDS)
+            p.add_argument("--beside-a-running-one", action="store_true", help="start beside another TASlation")
         if name == "pages":
             p.add_argument("--leg", required=True, help="the leg's name: canned, engine-cpu, engine-gpu, ...")
             p.add_argument("--root", type=Path, default=None, help="the OpenMantra folder (tools/fetch_openmantra.py)")
@@ -1113,7 +1753,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=None, help="the systems' files joined into one")
     p.add_argument("--summary", action="store_true")
     sub.add_parser("standin")
+    p = sub.add_parser("engine-run")  # (a process of `engine_main`'s)
+    p.add_argument("--threads", type=int, required=True)
+    p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--rounds", type=int, default=ENGINE_ROUNDS)
+    p.add_argument("--out", required=True)
     args = ap.parse_args(argv)
+    if args.command in ("engine", "engine-run") and (args.rounds < 1 or getattr(args, "threads", 0) < 0):
+        raise SystemExit("--rounds is 1 or more, --threads 0 or more")
     if args.command == "pages":
         if args.rounds < 1 or args.titles < 1 or args.per_title < 1 or args.skip < 0:
             raise SystemExit("--rounds, --titles and --per-title are 1 or more, --skip 0 or more")
@@ -1124,8 +1771,8 @@ def main(argv: list[str] | None = None) -> int:
 
             args.root = openmantra.DEFAULT_ROOT
         return pages_main(args)
-    handlers = {"facts": facts_main, "models": models_main, "screen": screen_main, "table": table_main,
-                "compare": compare_main, "standin": standin_main}
+    handlers = {"facts": facts_main, "models": models_main, "screen": screen_main, "engine": engine_main,
+                "engine-run": engine_run_main, "table": table_main, "compare": compare_main, "standin": standin_main}
     return handlers[args.command](args)
 
 
