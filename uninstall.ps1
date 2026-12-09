@@ -336,11 +336,96 @@ function Clear-InstallSetting([string]$Marker, [string]$Name, [string]$Value) {
     if (-not $DryRun) { Remove-Item -LiteralPath $Marker -Force -ErrorAction SilentlyContinue }
 }
 
-# A process this run stops ended with the processes it started (taskkill /T), while it is still that process.
-function Stop-ProcessTree($Process) {
-    if ($null -eq $Process -or $Process.HasExited) { return }
-    $null = & "$env:SystemRoot\System32\taskkill.exe" /PID $Process.Id /T /F 2>&1
-    try { $null = $Process.WaitForExit(5000) } catch { }
+# A process this run stops (a translation program TASlation left running: Stop-LeftEngines) ended with the processes
+# it started, as TASlation ends its own (taslation/llama_server.py, stop_server): *Process*'s number opened and held
+# first (Open-HeldProcess: while it is held, Windows gives that number to no other process, even once the process has
+# ended), and ended only while it is still the process that started at *Started* (a FILETIME in UTC, as the record
+# and Open-HeldProcess give it); of the processes Windows lists with it as their parent, and theirs, only those proven
+# its own (Get-ProvenChildren), each through the handle that held it (Stop-HeldProcess). Never a tree of numbers alone
+# (taskkill /T): an ended process's number is reused, and a process whose parent ended long ago still names that
+# parent's old number, which may be this process's now. One more look after the end finds a child it started
+# meanwhile. Up to 5 s waited for its end. (install.ps1 has the same functions.)
+function Stop-ProcessTree($Process, [long]$Started) {
+    if ($null -eq $Process -or $Started -eq 0) { return }
+    $held = Open-HeldProcess ([long]$Process.Id)
+    if ($null -eq $held) { return }
+    $children = @()
+    try {
+        if ($held.Started -ne $Started) { return }
+        $children = @(Get-ProvenChildren ([long]$Process.Id) $Started)
+        foreach ($child in $children) { Stop-HeldProcess $child.Process $child.Started }
+        Stop-HeldProcess $held.Process $Started
+        try { $null = $held.Process.WaitForExit(5000) } catch { }
+        $later = @(Get-ProvenChildren ([long]$Process.Id) $Started)
+        foreach ($child in $later) { Stop-HeldProcess $child.Process $child.Started }
+        $children += $later
+    } finally {
+        foreach ($one in @($children) + @($held)) { try { $one.Process.Dispose() } catch { } }
+    }
+}
+
+# Process *Id* opened and held, with the start it has (Process, Started: a FILETIME in UTC, read through the handle
+# that holds it - the handle taken first, so that the start is the held process's); $null when no process runs under
+# that number or it cannot be opened.
+function Open-HeldProcess([long]$Id) {
+    if ($Id -le 0) { return $null }
+    $p = $null
+    try {
+        $p = [System.Diagnostics.Process]::GetProcessById([int]$Id)
+        $null = $p.Handle
+        if ($p.HasExited) { $p.Dispose(); return $null }
+        return [pscustomobject]@{ Process = $p; Started = [long]$p.StartTime.ToFileTimeUtc() }
+    } catch {
+        if ($null -ne $p) { try { $p.Dispose() } catch { } }
+        return $null
+    }
+}
+
+# The processes *Id* (held, the process that started at *Started*) started, and the ones they started, each held
+# (Open-HeldProcess): taken only when it started at or after its parent and not after the moment the list was taken
+# (taken before it), as taslation/llama_server.py's descendants takes them - a parent's number in the list may be an
+# ended process's, reused, and a number opened after the list may be a process started since. None when Windows'
+# list cannot be had.
+function Get-ProvenChildren([long]$Id, [long]$Started) {
+    $listedAt = [DateTime]::UtcNow.ToFileTimeUtc()
+    $byParent = @{}
+    try {
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)) {
+            $parent = [long]$p.ParentProcessId
+            if (-not $byParent.ContainsKey($parent)) { $byParent[$parent] = New-Object 'System.Collections.Generic.List[long]' }
+            $byParent[$parent].Add([long]$p.ProcessId)
+        }
+    } catch { return @() }
+    $seen = New-Object 'System.Collections.Generic.HashSet[long]'
+    $null = $seen.Add($Id)
+    $found = New-Object 'System.Collections.Generic.List[object]'
+    $todo = New-Object 'System.Collections.Generic.Stack[object]'
+    $todo.Push(@($Id, $Started))
+    while ($todo.Count -gt 0) {
+        $parent, $parentStarted = $todo.Pop()
+        if (-not $byParent.ContainsKey($parent)) { continue }
+        foreach ($child in $byParent[$parent]) {
+            if (-not $seen.Add($child)) { continue }
+            $held = Open-HeldProcess $child
+            if ($null -eq $held) { continue }
+            if ($held.Started -ge $parentStarted -and $held.Started -le $listedAt) {
+                $found.Add($held)
+                $todo.Push(@($child, $held.Started))
+            } else {
+                try { $held.Process.Dispose() } catch { }
+            }
+        }
+    }
+    return $found.ToArray()
+}
+
+# *Process* (held open: its number names it) ended, when it still runs and is the process that started at *Started*:
+# its start as read through the handle that ends it.
+function Stop-HeldProcess($Process, [long]$Started) {
+    try {
+        if ($Process.HasExited -or [long]$Process.StartTime.ToFileTimeUtc() -ne $Started) { return }
+        $Process.Kill()
+    } catch { }
 }
 
 # The running process *Id* as TASlation's record names one: Process, Path (its program) and Started (when it
@@ -398,7 +483,7 @@ function Stop-LeftEngines($Record, [string]$StateDir) {
             Write-Plan ((T 'stop the translation program TASlation started and left running (process {0})') -f $server.pid)
             continue
         }
-        Stop-ProcessTree $info.Process
+        Stop-ProcessTree $info.Process ([long]$server.started)
         if (Get-ProcessInfo ([long]$server.pid)) {
             Write-Info ((T 'The translation program TASlation started (process {0}) did not stop; it ends when you sign out.') -f $server.pid)
             $script:Left.Add((T 'the translation program TASlation started, still running (it ends when you sign out)'))

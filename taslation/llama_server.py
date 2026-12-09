@@ -1027,13 +1027,15 @@ sys.exit(0 if sent else 3)
 """
 
 
-def ask_to_stop(pid: int) -> bool:
+def ask_to_stop(pid: int, started: int | None = None) -> bool:
     """The server *pid* sent a Ctrl+Break through its console (its process group); whether it was delivered. What the
     server does with it is its own (the module's docstring): `stop_server` waits `STOP_WAIT_S`, then terminates it.
-    Off Windows SIGINT to its process group (`osys.procs.ask_to_stop`: llama-server's own handler ends it), where
-    processes can be named; nothing elsewhere."""
+    Off Windows SIGINT to its process group (`osys.procs.ask_to_stop`: llama-server's own handler ends it), only while
+    it is still the process that started at *started* (nothing holds a number there: looked at just before the
+    signal), where processes can be named; nothing elsewhere. (On Windows `stop_server` holds the server's number
+    meanwhile, `pinned`.)"""
     if sys.platform != "win32":
-        return procs.supported() and procs.ask_to_stop(pid)
+        return procs.supported() and procs.ask_to_stop(pid, started)
     python = getattr(sys, "_base_executable", "") or sys.executable
     try:
         done = subprocess.run([python, "-I", "-S", "-c", _ASK_TO_STOP, str(pid)], stdin=subprocess.DEVNULL,
@@ -1052,7 +1054,7 @@ def stop_server(pid: int, started: int) -> bool:
         if not the_server:
             return True  # it has ended (and its number may be another process's: nothing is touched)
         children = descendants(pid, started)
-        if ask_to_stop(pid) and wait_exit(pid, started, STOP_WAIT_S):
+        if ask_to_stop(pid, started) and wait_exit(pid, started, STOP_WAIT_S):
             return _end_left(pid, started, children, time.monotonic() + KILL_WAIT_S)
         for child, child_started in dict.fromkeys(descendants(pid, started) + children):
             terminate(child, child_started)
