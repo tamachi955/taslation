@@ -532,10 +532,14 @@ def _label_texts(d):
 
 
 def test_the_settings_dialog_offers_the_three_and_saves_the_choice(hidden_root, in_force, titles):
+    """On Windows the three; on Linux and macOS, where the system's light or dark is not read, Light and Dark
+    (`settings.theme_choices`), a setting of "system" shown as Light and kept until another choice is made."""
     got = []
     d = dlg.SettingsDialog(hidden_root, in_force, on_saved=got.append)
-    assert list(_colours_box(d).cget("values")) == ["As Windows is set", "Light", "Dark"]
-    assert d.colours_var.get() == "As Windows is set" and d.values()["theme"] == "system"
+    choices = ["As Windows is set", "Light", "Dark"] if sys.platform == "win32" else ["Light", "Dark"]
+    assert [label for _value, label in dlg.theme_choices()] == choices
+    assert list(_colours_box(d).cget("values")) == choices
+    assert d.colours_var.get() == choices[0] and d.values()["theme"] == "system"
     assert dlg.CONTRAST_TEXT not in _label_texts(d)
     d.colours_var.set("Dark")
     assert d.save() is True and got == [{"theme": "dark"}]
@@ -546,8 +550,24 @@ def test_the_settings_dialog_offers_the_three_and_saves_the_choice(hidden_root, 
     in_force.theme = "light"
     d = dlg.SettingsDialog(hidden_root, in_force)
     assert list(_colours_box(d).cget("values")) == [window_theme.TEXTS[label]["ja"]
-                                                    for _value, label in dlg.THEME_CHOICES]
+                                                    for _value, label in dlg.theme_choices()]
     assert d.values()["theme"] == "light"
+    d.destroy()
+
+
+def test_off_windows_the_colours_are_light_and_dark_and_system_stays(hidden_root, in_force, titles, monkeypatch):
+    """Linux and macOS (the system stood in for): no choice and no tip names Windows."""
+    from taslation import osys
+
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
+    got = []
+    d = dlg.SettingsDialog(hidden_root, in_force, on_saved=got.append)
+    assert list(_colours_box(d).cget("values")) == ["Light", "Dark"]
+    assert d.colours_var.get() == "Light" and d.values()["theme"] == "system"  # (nothing chosen: as it was)
+    d.colours_var.set("Dark")
+    assert d.values()["theme"] == "dark"
+    d.colours_var.set("Light")
+    assert d.values()["theme"] == "system"  # (the box shows what it showed)
     d.destroy()
 
 

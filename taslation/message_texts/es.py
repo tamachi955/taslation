@@ -86,3 +86,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "El programa de traducción no está instalado. Abre una terminal en la carpeta de TASlation y ejecuta ./install.sh.",
     "health.ocr_missing": "Falta la parte que lee japonés. Abre una terminal en la carpeta de TASlation y ejecuta ./install.sh. Las páginas ya traducidas se siguen mostrando.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "El programa de traducción se negó ({status}). Pulsa Traducir para volver a intentarlo; si se repite, reinicia el equipo.",
+    "health.ollama_no_answer": "El programa de traducción no arrancó. Reinicia el equipo y abre TASlation de nuevo. Las páginas ya traducidas se pueden seguir leyendo.",
+    "store.protected": "Se protegieron {files:archivo guardado|archivos guardados}: desde ahora solo este usuario puede abrirlos, en este equipo.",
+    "store.not_here": "Este usuario no puede abrir en este equipo {files:archivo guardado|archivos guardados}: se guardaron con otro usuario o en otro equipo, o están dañados. TASlation nunca los sobrescribe: un libro así empieza de cero, y su archivo se conserva al lado con un nombre nuevo. Para traer aquí las traducciones de un libro, expórtalas donde se guardaron (Archivo > Estantería de traducciones... > Exportar (cifrado)...) e importa aquí ese archivo (Importar...).",
+    "store.set_aside": "Este usuario no puede abrir en este equipo un archivo guardado de este libro: se guardó con otro usuario o en otro equipo, o está dañado. Se conserva como {path}, y el libro empieza de cero aquí. Para traer aquí sus traducciones, expórtalas donde se guardaron (Archivo > Estantería de traducciones... > Exportar (cifrado)...) e importa aquí ese archivo (Importar...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "El programa de traducción se negó ({status}). Pulsa Traducir para volver a intentarlo; si se repite, reinicia el Mac.",
+    "health.ollama_no_answer": "El programa de traducción no arrancó. Reinicia el Mac y abre TASlation de nuevo. Las páginas ya traducidas se pueden seguir leyendo.",
+}

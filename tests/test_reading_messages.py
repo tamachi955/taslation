@@ -12,6 +12,7 @@ from PIL import Image
 
 from taslation import i18n
 from taslation.capture import WindowInfo
+from taslation.systemtexts import for_system
 from taslation.ui import app as app_mod
 from taslation.ui import live
 from taslation.ui.constants import BROWSER_MINIMISED
@@ -54,7 +55,7 @@ def test_the_line_while_the_viewer_cannot_be_read_says_why(hidden_root, monkeypa
         i18n.set_language("en")
     minimised[0] = True  # the browser window minimised: its frames are blank
     w._say_waiting()
-    assert w.status_var.get() == BROWSER_MINIMISED
+    assert w.status_var.get() == for_system(BROWSER_MINIMISED)
     w = Waiting(hidden_root, VIEWER_APP)  # a viewer that is no browser: its window hidden or minimised
     w._say_waiting()
     assert w.status_var.get() == "Waiting: the viewer's window is hidden or minimised; bring it back."

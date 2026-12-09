@@ -20,7 +20,15 @@ together from parts, so that no language is left with half a sentence of Windows
 names of Windows' files (`WINDOWS_FILES`) and find each such text in one table or the other; and they render every text
 of Linux and macOS in all the window's languages and find none of those names in it, nor a double-click on a file
 (`DOUBLE_CLICK`, the words the Windows texts use for it), but install.sh. The system is read at each call
-(`taslation.osys.family`, which a test patches to stand in for another one)."""
+(`taslation.osys.family`, which a test patches to stand in for another one).
+
+The texts that name a part of Windows' desktop rather than a file - the Recycle Bin, the taskbar, Windows' display
+and colour settings, "your PC", a Windows user, Japanese この PC - are paired the same way: `WORDS` maps the Windows key
+to the key of Linux (neutral words: the trash, the desktop's panel, your computer, a user account), `MAC_WORDS` to
+macOS's own where the Mac has its own word (the Trash, the Dock, your Mac, the login keychain); both translated in
+locales/features/system_words.py, with each language's word for them (废纸篓 and Prullenmand on a Mac, ゴミ箱, Çöp
+Kutusu, ...). The Messages' are `taslation.messages.TEMPLATES_WORDS` and ``TEMPLATES_MAC_WORDS``. The sweep reads
+every text the window shows off Windows, in every language, for the words of `WINDOWS_WORDS`."""
 
 from __future__ import annotations
 
@@ -49,6 +57,143 @@ ELSEWHERE: dict[str, str] = {
         "TASlation folder, then open a terminal in the folder and run ./install.sh again.",
 }
 
+# Windows' key -> the key shown on Linux, and on macOS where `MAC_WORDS` has none, for the texts that name a part of
+# Windows' desktop rather than a file: the Recycle Bin, the taskbar, Windows' display and colour settings, "your PC",
+# a Windows user, Japanese この PC. Neutral words there (the trash, the desktop's panel, your computer, a user
+# account). The keys of Linux and macOS are translated in locales/features/system_words.py; Windows' stay where they
+# were, byte for byte.
+WORDS: dict[str, str] = {
+    # File > Translation bookshelf: Delete (ui/dialogs/caches.py): the trash (Linux), the Trash (macOS)
+    "Move the saved translations of {book} in {language} to the Recycle Bin? Its saved translations in other "
+    "languages stay. You can restore the file from the Recycle Bin.":
+        "Move the saved translations of {book} in {language} to the trash? Its saved translations in other "
+        "languages stay. You can restore the file from the trash.",
+    "Nothing was deleted: the saved translations of {book} in {language} could not go to the Recycle Bin. Open "
+    "folder shows the file; delete it there if you want it gone.":
+        "Nothing was deleted: the saved translations of {book} in {language} could not go to the trash. Open folder "
+        "shows the file; delete it there if you want it gone.",
+    "The saved translations of {book} in {language} are in the Recycle Bin; restore them from there to have them "
+    "back.":
+        "The saved translations of {book} in {language} are in the trash; restore them from there to have them "
+        "back.",
+    "Move these {n} saved translations to the Recycle Bin: {names}? Each is one book in one language; the books' "
+    "translations in other languages stay. You can restore the files from the Recycle Bin.":
+        "Move these {n} saved translations to the trash: {names}? Each is one book in one language; the books' "
+        "translations in other languages stay. You can restore the files from the trash.",
+    "{n} of them could not go to the Recycle Bin and were not deleted: {names}. Open folder shows the files; delete "
+    "them there if you want them gone.":
+        "{n} of them could not go to the trash and were not deleted: {names}. Open folder shows the files; delete "
+        "them there if you want them gone.",
+    "{n} saved translations are in the Recycle Bin; restore them from there to have them back.":
+        "{n} saved translations are in the trash; restore them from there to have them back.",
+    # Help > One mode: the translation program that does not answer (ui/dialogs/help.py)
+    "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if "
+    "that does not help, restart your PC.":
+        "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if "
+        "that does not help, restart your computer.",
+    # Help > Your data: the key of the saved files is in the user's keyring (Linux) or login keychain (macOS), not
+    # a Windows user's (`taslation.protect`)
+    "The translations, series sheets and notes are protected for your Windows user on this computer: copied to "
+    "another computer, or opened by another Windows user, they cannot be read. Programs you run yourself can still "
+    "read them.":
+        "The translations, series sheets and notes are protected for your user account on this computer: copied to "
+        "another computer, or opened by another user, they cannot be read. Programs you run yourself can still read "
+        "them.",
+    # Help > Your data: what leaves the saved files unreadable there
+    "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in File "
+    "> Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter to you, "
+    "keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled "
+    "Windows leaves the saved files unreadable.":
+        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in "
+        "File > Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter "
+        "to you, keep such a copy: a keyring made afresh (as when its password is lost), a new user account or a "
+        "reinstalled system leaves the saved files unreadable.",
+    # a font of the series sheet or of a lettering kind (ui/dialogs/glossary.py, ui/dialogs/review.py): Japanese
+    # この PC
+    "Installed here: {file}":
+        "Installed on this computer: {file}",
+    "Not installed on this computer: the automatic font is used instead.":
+        "Not installed on this computer, so the automatic font is used instead.",
+    "The font \"{font}\" is not installed on this computer: the automatic font is used instead.":
+        "The font \"{font}\" is not installed on this computer, so the automatic font is used instead.",
+    # the left pane with no room (ui/seethrough.py `room_note`): off Windows no taskbar button of TASlation's opens
+    # the menu
+    "The controls have no room beside the page. Click TASlation's button on the taskbar for the menu.":
+        "The controls have no room beside the page. Make the viewer's window wider, or the page smaller, to bring "
+        "them back.",
+    # Help > One mode: the same, and the key that opens the menu (no key named: its key is the person's)
+    "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. "
+    "TASlation's taskbar button then opens a menu with the left pane's controls and the seven menus from File to "
+    "Help.":
+        "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. "
+        "The key that opens the menu then shows the left pane's controls and the seven menus from File to Help; a "
+        "wider viewer window brings the panes back.",
+    # a minimised browser (ui/live.py): the desktop's panel or window list (Linux), the Dock (macOS)
+    "Waiting: the browser window with the book is minimised. Click it on the taskbar to bring it back.":
+        "Waiting: the browser window with the book is minimised. Bring it back from your desktop's panel or window "
+        "list.",
+    # the viewer chosen was minimised and is shown again (ui/viewers.py, ui/trouble.py)
+    "Viewer: {title}  (restored from the taskbar)":
+        "Viewer: {title}  (it was minimised: shown again)",
+    # Settings > Window: the text size (ui/dialogs/settings.py)
+    "The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it).":
+        "The size of the dialogs' text, times what the desktop sets for the screen (100 %: as the desktop has it).",
+    # Settings > Window: the colours - off Windows the system's light or dark is not read, so the choices are Light
+    # and Dark (`ui.dialogs.settings.theme_choices`)
+    "The dialogs' colours: light, dark, or as Windows has them for apps (the app mode in Windows' colour settings). "
+    "The side panes take theirs from the ground of the page in the viewer. While Windows' high contrast is on, the "
+    "dialogs take Windows' colours.":
+        "The dialogs' colours: light or dark. The side panes take theirs from the ground of the page in the viewer.",
+}
+
+# Windows' key -> macOS's own key, where the Mac has its own word: the Trash, the Dock, "your Mac", the login keychain
+MAC_WORDS: dict[str, str] = {
+    "Move the saved translations of {book} in {language} to the Recycle Bin? Its saved translations in other "
+    "languages stay. You can restore the file from the Recycle Bin.":
+        "Move the saved translations of {book} in {language} to the Trash? Its saved translations in other "
+        "languages stay. You can restore the file from the Trash.",
+    "Nothing was deleted: the saved translations of {book} in {language} could not go to the Recycle Bin. Open "
+    "folder shows the file; delete it there if you want it gone.":
+        "Nothing was deleted: the saved translations of {book} in {language} could not go to the Trash. Open folder "
+        "shows the file; delete it there if you want it gone.",
+    "The saved translations of {book} in {language} are in the Recycle Bin; restore them from there to have them "
+    "back.":
+        "The saved translations of {book} in {language} are in the Trash; restore them from there to have them "
+        "back.",
+    "Move these {n} saved translations to the Recycle Bin: {names}? Each is one book in one language; the books' "
+    "translations in other languages stay. You can restore the files from the Recycle Bin.":
+        "Move these {n} saved translations to the Trash: {names}? Each is one book in one language; the books' "
+        "translations in other languages stay. You can restore the files from the Trash.",
+    "{n} of them could not go to the Recycle Bin and were not deleted: {names}. Open folder shows the files; delete "
+    "them there if you want them gone.":
+        "{n} of them could not go to the Trash and were not deleted: {names}. Open folder shows the files; delete "
+        "them there if you want them gone.",
+    "{n} saved translations are in the Recycle Bin; restore them from there to have them back.":
+        "{n} saved translations are in the Trash; restore them from there to have them back.",
+    "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if "
+    "that does not help, restart your PC.":
+        "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if "
+        "that does not help, restart your Mac.",
+    "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in File "
+    "> Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter to you, "
+    "keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled "
+    "Windows leaves the saved files unreadable.":
+        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in "
+        "File > Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter "
+        "to you, keep such a copy: a login keychain reset (as when your password is reset without the old one), a "
+        "new user account or a reinstalled macOS leaves the saved files unreadable.",
+    "Installed here: {file}":
+        "Installed on this Mac: {file}",
+    "Not installed on this computer: the automatic font is used instead.":
+        "Not installed on this Mac: the automatic font is used instead.",
+    "The font \"{font}\" is not installed on this computer: the automatic font is used instead.":
+        "The font \"{font}\" is not installed on this Mac: the automatic font is used instead.",
+    "Waiting: the browser window with the book is minimised. Click it on the taskbar to bring it back.":
+        "Waiting: the browser window with the book is minimised. Click it in the Dock to bring it back.",
+    "The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it).":
+        "The size of the dialogs' text, times its usual size on this Mac (100 %: as macOS has it).",
+}
+
 # keys that name a file of Windows' and are said on Windows alone -> why no other system meets them
 WINDOWS_ONLY: dict[str, str] = {
     "update.cmd could not be started ({reason}).": (
@@ -64,6 +209,28 @@ WINDOWS_FILES = re.compile(r"[\w.-]+\.(?:cmd|ps1|exe|bat)\b", re.IGNORECASE)
 DOUBLE_CLICK = ("double-click", "ダブルクリック", "doble clic", "clique duas vezes", "double-cliquez", "doppelklick",
                 "doppio clic", "dubbelklik", "kliknij dwukrotnie", "дважды щёлкните", "çift tıklayın", "klik dua kali",
                 "nhấp đúp", "双击", "雙擊", "두 번 클릭", "ดับเบิลคลิก")
+# the parts of Windows' desktop by name, in the words the Windows texts of the window's languages use for them: no text
+# the window shows on Linux and macOS says one (the sweep of tests/test_systemtexts.py). Windows itself, "PC", the
+# Recycle Bin, the taskbar, Explorer, the Start menu, the Control Panel; the trash words Linux shares with Windows
+# (Corbeille, Papierkorb, Cestino, Kosz, Корзина, 回收站, 휴지통, ...) are not among them.
+WINDOWS_WORDS = re.compile(
+    r"\bWindows\b|\bPC\b|\bpc\b|Recycle Bin|[Tt]askbar|File Explorer|Start menu|Control Panel"
+    r"|ごみ箱|タスクバー|エクスプローラー|スタート メニュー|コントロール パネル"  # ja
+    r"|Papelera de reciclaje|barra de tareas"  # es
+    r"|barra de tarefas"  # pt
+    r"|barre des tâches"  # fr
+    r"|Taskleiste"  # de
+    r"|barra delle applicazioni"  # it
+    r"|taakbalk"  # nl
+    r"|pas(?:ek|ku|kiem) zadań"  # pl
+    r"|панел(?:и|ь|ью) задач"  # ru
+    r"|görev çubuğ|Geri Dönüşüm"  # tr
+    r"|bilah tugas"  # id
+    r"|thanh tác vụ"  # vi
+    r"|任务栏"  # zh
+    r"|工作列|資源回收筒"  # zh-tw
+    r"|작업 표시줄"  # ko
+    r"|แถบงาน|ถังรีไซเคิล|พีซี")  # th
 
 
 def on_windows(system: str | None = None) -> bool:
@@ -72,13 +239,24 @@ def on_windows(system: str | None = None) -> bool:
 
 
 def for_system(key: str, windows: bool | None = None) -> str:
-    """The window's key to say for *key* (a key of `ELSEWHERE`, as Windows says it): *key* itself on Windows, its
-    Linux and macOS key elsewhere. *windows* None reads the system that runs; True or False says which side is meant
-    (the update dialog's, whose button decides: `ui.updates.updates_itself`). A key that names nothing of Windows' is
-    the same on every system."""
+    """The window's key to say for *key* (a key of `ELSEWHERE` or `WORDS`, as Windows says it): *key* itself on
+    Windows, its Linux and macOS key elsewhere (macOS's own of `MAC_WORDS` on macOS). *windows* None reads the system
+    that runs; True or False says which side is meant (the update dialog's, whose button decides:
+    `ui.updates.updates_itself`). A key that names nothing of Windows' is the same on every system."""
     if windows is None:
         windows = on_windows()
-    return key if windows else ELSEWHERE.get(key, key)
+    if windows:
+        return key
+    if key in MAC_WORDS and osys.family() == osys.MACOS:
+        return MAC_WORDS[key]
+    return ELSEWHERE.get(key) or WORDS.get(key, key)
 
 
-__all__ = ["DOUBLE_CLICK", "ELSEWHERE", "INSTALLER", "WINDOWS_FILES", "WINDOWS_ONLY", "for_system", "on_windows"]
+def paired(key: str) -> list[str]:
+    """Every key said in place of *key* on some system (`for_system`): its Linux key, and macOS's where it has one;
+    none for a key that is the same everywhere. (The catalogue's tests read both sides of every pair through it.)"""
+    return [other for other in (ELSEWHERE.get(key), WORDS.get(key), MAC_WORDS.get(key)) if other]
+
+
+__all__ = ["DOUBLE_CLICK", "ELSEWHERE", "INSTALLER", "MAC_WORDS", "WINDOWS_FILES", "WINDOWS_ONLY", "WINDOWS_WORDS",
+           "WORDS", "for_system", "on_windows", "paired"]

@@ -12,7 +12,10 @@ from every code of `taslation.messages.TEMPLATES` (the follow-ups included) to i
 
 Each module has a ``TEMPLATES_ELSEWHERE`` dict too: for every code of `taslation.messages.TEMPLATES_ELSEWHERE` (those
 whose Windows text names install.cmd), its template on Linux and macOS - install.sh, run in a terminal in TASlation's
-folder (`taslation.systemtexts`) -, a whole sentence of its own with the placeholders of Windows' template.
+folder (`taslation.systemtexts`) -, a whole sentence of its own with the placeholders of Windows' template. And
+``TEMPLATES_WORDS`` and ``TEMPLATES_MAC_WORDS``: for the codes of `taslation.messages.TEMPLATES_WORDS` (those whose
+Windows text names a part of Windows: the PC, a Windows user), the text of Linux and macOS, and macOS's own where the
+Mac has its own word (`taslation.messages.TEMPLATES_MAC_WORDS`).
 
 ``catalog(lang)`` gives the catalog `taslation.messages.render` takes, for a window language code, on the system that
 runs (``catalog(lang, system)`` for another one: `taslation.osys.family`'s names).
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import importlib
 
+from .. import osys
 from ..messages import english_templates, on_windows
 
 LANGUAGES: tuple[str, ...] = ("ja", "es", "pt", "fr", "de", "it", "nl", "pl", "ru", "tr", "id", "vi", "zh", "zh-tw", "ko", "th")
@@ -35,16 +39,21 @@ def _language(lang: str | None) -> str:
 def catalog(lang: str | None, system: str | None = None) -> dict[str, str]:
     """{code: template} for every code of `taslation.messages.TEMPLATES`, in the window language *lang* ("ja",
     "zh-tw", ...); English for "en" and for a language that has no module here. On *system* (`osys.family`'s name;
-    the one that runs when None): off Windows the codes of ``TEMPLATES_ELSEWHERE`` take the language's template of
-    Linux and macOS (`taslation.messages.english_templates` in English). A new dict on every call."""
+    the one that runs when None): off Windows the codes of ``TEMPLATES_ELSEWHERE`` and ``TEMPLATES_WORDS`` take the
+    language's template of Linux and macOS, those of ``TEMPLATES_MAC_WORDS`` macOS's own there
+    (`taslation.messages.english_templates` in English). A new dict on every call."""
     english = english_templates(system)
     code = _language(lang)
     if code not in LANGUAGES:
         return english
     module = importlib.import_module(f"{__name__}.{code.replace('-', '_')}")
     texts: dict[str, str] = dict(module.TEMPLATES)
+    system = system or osys.family()
     if not on_windows(system):
         texts.update(module.TEMPLATES_ELSEWHERE)
+        texts.update(module.TEMPLATES_WORDS)
+        if system == osys.MACOS:
+            texts.update(module.TEMPLATES_MAC_WORDS)
     return {key: texts.get(key) or text for key, text in english.items()}
 
 

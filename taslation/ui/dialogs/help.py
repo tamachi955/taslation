@@ -14,6 +14,7 @@ from tkinter import ttk
 from typing import Callable
 
 from ...i18n import _
+from ...systemtexts import for_system
 from ..banner import break_lines
 from ..layout import dialog_area, place_window, work_area
 from ..wrap import wrap_line
@@ -166,7 +167,7 @@ class HelpWindow(tk.Toplevel):
             self.topics[heading] = self.text.index("end-1c")
             self._insert(_(heading), width, self._bold.measure, ("heading",))
             for paragraph in paragraphs:
-                self._insert(_(paragraph), width, self._font.measure, ("start",))
+                self._insert(_(for_system(paragraph)), width, self._font.measure, ("start",))
         self.text.configure(state="disabled")
         if top is not None:
             self.text.yview(self.topics[top])

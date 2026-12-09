@@ -14,6 +14,7 @@ import pytest
 from taslation import backup, rename
 from taslation.annotations import AnnotationStore, GlossaryStore
 from taslation.cache import CacheStore, CachedBubble, CachedPage
+from taslation.systemtexts import for_system
 from taslation.ui.dialogs import caches
 from taslation.ui.dialogs.caches import CachesDialog, RenameBookDialog, shown_size
 from taslation.ui.dialogs.import_review import ImportChoice, ImportReviewDialog
@@ -137,12 +138,12 @@ def test_several_rows_go_to_the_recycle_bin_after_one_question(hidden_root, tmp_
     _choose(d, (f"{SERIES} 2", "French"), (f"{OTHER} 1", "English"))
     d._delete()
     ((text, buttons, options),) = asked
-    assert text == caches.DELETE_MANY_QUESTION.format(
+    assert text == for_system(caches.DELETE_MANY_QUESTION).format(
         n=2, names=f"{SERIES} 2 (French), {OTHER} 1 (English)") and buttons == ("Delete", "Keep them")
     assert options == {"no_first": True} and len(binned) == 2
     assert sorted((b["book"], b["language"]) for b in stores.cache.list()) == [
         (f"{SERIES} 10", "English"), (f"{SERIES} 2", "English")]
-    assert d.backup_var.get() == caches.IN_THE_BIN_MANY.format(n=2) and changed == [f"{SERIES} 2", f"{OTHER} 1"]
+    assert d.backup_var.get() == for_system(caches.IN_THE_BIN_MANY).format(n=2) and changed == [f"{SERIES} 2", f"{OTHER} 1"]
     d.destroy()
 
 
@@ -167,7 +168,7 @@ def test_keep_them_and_a_file_the_bin_refuses(hidden_root, tmp_path, monkeypatch
     d.recycle = bin_some
     _choose(d, (f"{SERIES} 2", "French"), (f"{SERIES} 10", "English"))
     d._delete()
-    assert told == [caches.NOT_ALL_DELETED.format(n=1, names=f"{SERIES} 10 (English)")] == [d.backup_var.get()]
+    assert told == [for_system(caches.NOT_ALL_DELETED).format(n=1, names=f"{SERIES} 10 (English)")] == [d.backup_var.get()]
     assert len(stores.cache.list()) == 3
     d.destroy()
 

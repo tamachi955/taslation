@@ -87,3 +87,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Program penerjemah belum terpasang. Buka terminal di folder TASlation lalu jalankan ./install.sh.",
     "health.ocr_missing": "Bagian yang membaca teks Jepang tidak ada. Buka terminal di folder TASlation lalu jalankan ./install.sh. Halaman yang sudah diterjemahkan tetap tampil.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Program penerjemah menolak ({status}). Tekan Terjemahkan untuk mencoba lagi; jika terulang, mulai ulang komputer Anda.",
+    "health.ollama_no_answer": "Program penerjemah tidak berjalan. Mulai ulang komputer Anda, lalu buka TASlation lagi. Halaman yang sudah diterjemahkan tetap dapat dibaca.",
+    "store.protected": "{files} file tersimpan dilindungi: mulai sekarang hanya pengguna ini yang dapat membukanya, di komputer ini.",
+    "store.not_here": "{files} file tersimpan tidak dapat dibuka oleh pengguna ini di komputer ini: disimpan oleh pengguna lain atau di komputer lain, atau rusak. TASlation tidak pernah menimpanya: buku seperti itu dimulai dari awal, dan filenya disimpan di sebelahnya dengan nama baru. Untuk membawa terjemahan sebuah buku ke sini, ekspor terjemahan itu di tempat ia disimpan (Berkas > Rak terjemahan... > Ekspor (terenkripsi)...) lalu impor file tersebut di sini (Impor...).",
+    "store.set_aside": "Sebuah file tersimpan dari buku ini tidak dapat dibuka oleh pengguna ini di komputer ini: disimpan oleh pengguna lain atau di komputer lain, atau rusak. File itu disimpan sebagai {path}, dan buku ini dimulai dari awal di sini. Untuk membawa terjemahannya ke sini, ekspor di tempat ia disimpan (Berkas > Rak terjemahan... > Ekspor (terenkripsi)...) lalu impor file tersebut di sini (Impor...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Program penerjemah menolak ({status}). Tekan Terjemahkan untuk mencoba lagi; jika terulang, mulai ulang Mac Anda.",
+    "health.ollama_no_answer": "Program penerjemah tidak berjalan. Mulai ulang Mac Anda, lalu buka TASlation lagi. Halaman yang sudah diterjemahkan tetap dapat dibaca.",
+}

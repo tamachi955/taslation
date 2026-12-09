@@ -87,3 +87,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Het vertaalprogramma is niet geïnstalleerd. Open een terminal in de TASlation-map en voer ./install.sh uit.",
     "health.ocr_missing": "Het deel dat Japans leest ontbreekt. Open een terminal in de TASlation-map en voer ./install.sh uit. Al vertaalde pagina's blijven zichtbaar.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Het vertaalprogramma weigerde ({status}). Druk op Vertalen om het opnieuw te proberen; gebeurt het weer, start uw computer dan opnieuw op.",
+    "health.ollama_no_answer": "Het vertaalprogramma is niet gestart. Start uw computer opnieuw op en open TASlation daarna weer. Al vertaalde pagina's kunnen nog worden gelezen.",
+    "store.protected": "{files:bewaard bestand|bewaarde bestanden} beveiligd: voortaan kan alleen deze gebruiker ze openen, op deze computer.",
+    "store.not_here": "Deze gebruiker kan {files:bewaard bestand|bewaarde bestanden} op deze computer niet openen: bewaard door een andere gebruiker of op een andere computer, of beschadigd. TASlation overschrijft ze nooit: zo'n boek begint opnieuw, en het bestand blijft ernaast staan onder een nieuwe naam. Om de vertalingen van een boek hierheen te halen, exporteert u ze waar ze bewaard zijn (Bestand > Boekenkast met vertalingen... > Exporteren (versleuteld)...) en importeert u dat bestand hier (Importeren...).",
+    "store.set_aside": "Deze gebruiker kan een bewaard bestand van dit boek op deze computer niet openen: het is bewaard door een andere gebruiker of op een andere computer, of het is beschadigd. Het blijft bewaard als {path}, en het boek begint hier opnieuw. Om de vertalingen hierheen te halen, exporteert u ze waar ze bewaard zijn (Bestand > Boekenkast met vertalingen... > Exporteren (versleuteld)...) en importeert u dat bestand hier (Importeren...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Het vertaalprogramma weigerde ({status}). Druk op Vertalen om het opnieuw te proberen; gebeurt het weer, start uw Mac dan opnieuw op.",
+    "health.ollama_no_answer": "Het vertaalprogramma is niet gestart. Start uw Mac opnieuw op en open TASlation daarna weer. Al vertaalde pagina's kunnen nog worden gelezen.",
+}

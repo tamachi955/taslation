@@ -686,9 +686,9 @@ class CachesDialog(tk.Toplevel):
             return
         if len(entries) == 1:
             book, language = str(entries[0].get("book", "")), str(entries[0].get("language", "") or "English")
-            question = _(DELETE_QUESTION).format(book=book, language=language)
+            question = _(for_system(DELETE_QUESTION)).format(book=book, language=language)
         else:
-            question = _(DELETE_MANY_QUESTION).format(n=len(entries), names=names_line(entries))
+            question = _(for_system(DELETE_MANY_QUESTION)).format(n=len(entries), names=names_line(entries))
         if not ask(self, question, _("Delete"), _("Keep them"), no_first=True):
             return  # the list and its selection stay
         gone, failed = 0, []
@@ -705,13 +705,13 @@ class CachesDialog(tk.Toplevel):
         if len(entries) == 1:
             book, language = str(entries[0].get("book", "")), str(entries[0].get("language", "") or "English")
             if failed:
-                self._warn(_(NOT_DELETED).format(book=book, language=language))
+                self._warn(_(for_system(NOT_DELETED)).format(book=book, language=language))
             elif gone:
-                self._say(_(IN_THE_BIN).format(book=book, language=language))
+                self._say(_(for_system(IN_THE_BIN)).format(book=book, language=language))
         elif failed:
-            self._warn(_(NOT_ALL_DELETED).format(n=len(failed), names=names_line(failed)))
+            self._warn(_(for_system(NOT_ALL_DELETED)).format(n=len(failed), names=names_line(failed)))
         elif gone:
-            self._say(_(IN_THE_BIN_MANY).format(n=gone))
+            self._say(_(for_system(IN_THE_BIN_MANY)).format(n=gone))
 
     def _rename(self) -> None:
         """Rename...: the one book chosen gets the name the reader gives (`RenameBookDialog`), by the window's rename

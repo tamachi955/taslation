@@ -27,6 +27,7 @@ from ...speakers import stored as stored_speaker
 from ...subjects import choices as subject_choices
 from ...subjects import shown as shown_subject
 from ...subjects import stored as stored_subject
+from ...systemtexts import for_system
 from ...textclean import clean_reading
 from ...translate.base import accepts
 from .. import shortcuts, theme
@@ -161,7 +162,7 @@ def review_rows(regions: list[Any]) -> list[tuple[Any, str, str]]:
 def fit_line(flags: Any, font: str = "") -> str:
     """The editor's line on what the lettering could not do as formatted (*font*: the family asked for); "" for
     nothing."""
-    return " ".join(_(FIT_LINES[f]).format(font=font) for f in flags if f in FIT_LINES)
+    return " ".join(_(for_system(FIT_LINES[f])).format(font=font) for f in flags if f in FIT_LINES)
 
 
 def fitted_crop(crop: Image.Image, room: tuple[int, int] = CROP_ROOM, enlarge: float = CROP_ENLARGE) -> Image.Image:

@@ -90,3 +90,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Program tłumaczący nie jest zainstalowany. Otwórz terminal w folderze TASlation i uruchom ./install.sh.",
     "health.ocr_missing": "Brakuje części czytającej japoński. Otwórz terminal w folderze TASlation i uruchom ./install.sh. Strony już przetłumaczone nadal się wyświetlają.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Program tłumaczący odmówił ({status}). Naciśnij Przetłumacz, aby spróbować ponownie; jeśli to się powtórzy, uruchom komputer ponownie.",
+    "health.ollama_no_answer": "Program tłumaczący się nie uruchomił. Uruchom komputer ponownie, a potem znów otwórz TASlation. Strony już przetłumaczone można nadal czytać.",
+    "store.protected": "Zabezpieczone zapisane pliki: {files}. Od teraz może je otworzyć tylko ten użytkownik, na tym komputerze.",
+    "store.not_here": "Zapisane pliki, których ten użytkownik nie może otworzyć na tym komputerze: {files}. Zapisał je inny użytkownik lub inny komputer albo są uszkodzone. TASlation nigdy ich nie nadpisuje: taka książka zaczyna się od nowa, a jej plik zostaje obok pod nową nazwą. Aby przenieść tutaj tłumaczenia książki, wyeksportuj je tam, gdzie zostały zapisane (Plik > Półka z tłumaczeniami... > Eksportuj (zaszyfrowany)...), i zaimportuj ten plik tutaj (Importuj...).",
+    "store.set_aside": "Ten użytkownik nie może otworzyć na tym komputerze zapisanego pliku tej książki: zapisał go inny użytkownik lub inny komputer albo plik jest uszkodzony. Zostaje zachowany jako {path}, a książka zaczyna się tutaj od nowa. Aby przenieść tutaj jej tłumaczenia, wyeksportuj je tam, gdzie zostały zapisane (Plik > Półka z tłumaczeniami... > Eksportuj (zaszyfrowany)...), i zaimportuj ten plik tutaj (Importuj...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Program tłumaczący odmówił ({status}). Naciśnij Przetłumacz, aby spróbować ponownie; jeśli to się powtórzy, uruchom ponownie Maca.",
+    "health.ollama_no_answer": "Program tłumaczący się nie uruchomił. Uruchom ponownie Maca, a potem znów otwórz TASlation. Strony już przetłumaczone można nadal czytać.",
+}

@@ -10,6 +10,7 @@ import pytest
 from taslation import i18n
 from taslation.capture import windows
 from taslation.capture.windows import SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, unminimise_window
+from taslation.systemtexts import for_system
 from taslation.ui import app as app_mod
 from taslation.ui import live, viewers
 from taslation.ui.constants import BROWSER_MINIMISED
@@ -127,8 +128,8 @@ def test_a_minimised_browser_is_waited_for_with_a_line_and_not_restored(monkeypa
     restored = []
     monkeypatch.setattr(viewers, "unminimise_window", lambda hwnd, below=None: restored.append(hwnd) or True)
     w = Looker("Chrome_WidgetWin_1")
-    assert not w._viewer_shows_book(w.selected) and w.lines == [BROWSER_MINIMISED]
-    assert not w._viewer_shows_book(w.selected) and w.lines == [BROWSER_MINIMISED]  # said once
+    assert not w._viewer_shows_book(w.selected) and w.lines == [for_system(BROWSER_MINIMISED)]
+    assert not w._viewer_shows_book(w.selected) and w.lines == [for_system(BROWSER_MINIMISED)]  # said once
     assert restored == []  # nothing shown again by itself
     minimised.clear()
     assert w._viewer_shows_book(w.selected) and w.lines[-1] == "Viewer: Book - Browser"

@@ -84,3 +84,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "翻译程序尚未安装。请在 TASlation 文件夹中打开终端，运行 ./install.sh。",
     "health.ocr_missing": "缺少读取日文的部分。请在 TASlation 文件夹中打开终端，运行 ./install.sh。已翻译的页面仍可显示。",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "翻译程序拒绝了请求（{status}）。请按“翻译”重试；如果反复出现，请重启电脑。",
+    "health.ollama_no_answer": "翻译程序没有启动。请重启电脑，然后重新打开 TASlation。已翻译的页面仍可阅读。",
+    "store.protected": "已保护 {files} 个保存的文件：今后只有这个用户能在这台电脑上打开它们。",
+    "store.not_here": "有 {files} 个保存的文件无法由这个用户在这台电脑上打开：它们由另一个用户或在另一台电脑上保存，或已损坏。TASlation 绝不会覆盖它们：这样的书会从头开始，原文件改名后保留在旁边。要把某本书的译文带到这里，请在保存它的地方导出（文件 > 翻译书架... > 导出（加密）...），再在这里导入该文件（导入...）。",
+    "store.set_aside": "这本书的一个保存的文件无法由这个用户在这台电脑上打开：它由另一个用户或在另一台电脑上保存，或已损坏。它已保留为 {path}，这本书在这里从头开始。要把译文带到这里，请在保存它的地方导出（文件 > 翻译书架... > 导出（加密）...），再在这里导入该文件（导入...）。",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "翻译程序拒绝了请求（{status}）。请按“翻译”重试；如果反复出现，请重新启动 Mac。",
+    "health.ollama_no_answer": "翻译程序没有启动。请重新启动 Mac，然后重新打开 TASlation。已翻译的页面仍可阅读。",
+}

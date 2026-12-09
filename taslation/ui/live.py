@@ -145,6 +145,7 @@ from ..regions import PageResult
 from ..speakers import shown as shown_speaker
 from ..subjects import known as known_subject
 from ..subjects import shown as shown_subject
+from ..systemtexts import for_system
 from . import area, order, seethrough
 from .constants import (
     BLANK_SPREAD,
@@ -1252,7 +1253,7 @@ class LiveViewMixin(BlackViewerMixin):
         it wait: `capture.still_the_book`), while its window is hidden or minimised."""
         win = self.selected
         if win is not None and is_browser_class(win.class_name) and window_minimised(win.hwnd):
-            self.say(BROWSER_MINIMISED)
+            self.say(for_system(BROWSER_MINIMISED))
             return
         if win is not None and not is_browser_class(win.class_name):
             self.say("Waiting: the viewer's window is hidden or minimised; bring it back.")

@@ -88,3 +88,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Çeviri programı yüklü değil. TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın.",
     "health.ocr_missing": "Japonca okuyan bölüm eksik. TASlation klasöründe bir terminal açın ve ./install.sh dosyasını çalıştırın. Çevrilmiş sayfalar gösterilmeye devam eder.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Çeviri programı reddetti ({status}). Yeniden denemek için Çevir'e basın; tekrarlarsa bilgisayarınızı yeniden başlatın.",
+    "health.ollama_no_answer": "Çeviri programı başlamadı. Bilgisayarınızı yeniden başlatın, sonra TASlation'ı yeniden açın. Çevrilmiş sayfalar yine okunabilir.",
+    "store.protected": "{files} kayıtlı dosya korundu: bundan sonra yalnızca bu kullanıcı onları bu bilgisayarda açabilir.",
+    "store.not_here": "{files} kayıtlı dosya bu kullanıcı tarafından bu bilgisayarda açılamıyor: başka bir kullanıcı tarafından ya da başka bir bilgisayarda kaydedilmiş veya bozuk. TASlation bunların üzerine asla yazmaz: böyle bir kitap baştan başlar ve dosyası yeni bir adla yanında saklanır. Bir kitabın çevirilerini buraya getirmek için onları kaydedildikleri yerde dışa aktarın (Dosya > Çeviri kitaplığı... > Şifreli dışa aktar...) ve o dosyayı burada içe aktarın (İçe aktar...).",
+    "store.set_aside": "Bu kitabın kayıtlı bir dosyası bu kullanıcı tarafından bu bilgisayarda açılamıyor: başka bir kullanıcı tarafından ya da başka bir bilgisayarda kaydedilmiş veya bozuk. Dosya {path} olarak saklanıyor ve kitap burada baştan başlıyor. Çevirilerini buraya getirmek için onları kaydedildikleri yerde dışa aktarın (Dosya > Çeviri kitaplığı... > Şifreli dışa aktar...) ve o dosyayı burada içe aktarın (İçe aktar...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Çeviri programı reddetti ({status}). Yeniden denemek için Çevir'e basın; tekrarlarsa Mac'inizi yeniden başlatın.",
+    "health.ollama_no_answer": "Çeviri programı başlamadı. Mac'inizi yeniden başlatın, sonra TASlation'ı yeniden açın. Çevrilmiş sayfalar yine okunabilir.",
+}

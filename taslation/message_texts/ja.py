@@ -86,3 +86,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "翻訳プログラムがインストールされていません。TASlation フォルダーでターミナルを開き、./install.sh を実行してください。",
     "health.ocr_missing": "日本語を読み取る部分がありません。TASlation フォルダーでターミナルを開き、./install.sh を実行してください。翻訳済みのページは表示できます。",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "翻訳プログラムが要求を断りました（{status}）。「翻訳」を押してもう一度試してください。繰り返すときはパソコンを再起動してください。",
+    "health.ollama_no_answer": "翻訳プログラムが起動しませんでした。パソコンを再起動してから、もう一度 TASlation を開いてください。翻訳済みのページは読めます。",
+    "store.protected": "保存ファイル {files} 件を保護しました。今後は、このユーザーだけが、このパソコンでだけ開けます。",
+    "store.not_here": "保存ファイル {files} 件は、このユーザーではこのパソコンで開けません。別のユーザーか別のパソコンで保存されたか、壊れています。TASlation がこれを上書きすることはありません。その本は最初からになり、元のファイルは名前を変えて横に残します。本の翻訳をここへ移すには、保存した側で書き出して（ファイル > 翻訳本棚... > 暗号化して書き出す...）、そのファイルをここで取り込んでください（取り込む...）。",
+    "store.set_aside": "この本の保存ファイルを、このユーザーではこのパソコンで開けません。別のユーザーか別のパソコンで保存されたか、壊れています。ファイルは {path} として残し、この本はここでは最初からになります。翻訳をここへ移すには、保存した側で書き出して（ファイル > 翻訳本棚... > 暗号化して書き出す...）、そのファイルをここで取り込んでください（取り込む...）。",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "翻訳プログラムが要求を断りました（{status}）。「翻訳」を押してもう一度試してください。繰り返すときは Mac を再起動してください。",
+    "health.ollama_no_answer": "翻訳プログラムが起動しませんでした。Mac を再起動してから、もう一度 TASlation を開いてください。翻訳済みのページは読めます。",
+}

@@ -87,3 +87,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Das Übersetzungsprogramm ist nicht installiert. Öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus.",
     "health.ocr_missing": "Der Teil, der Japanisch liest, fehlt. Öffnen Sie ein Terminal im TASlation-Ordner und führen Sie ./install.sh aus. Bereits übersetzte Seiten werden weiter angezeigt.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Das Übersetzungsprogramm hat abgelehnt ({status}). Drücken Sie Übersetzen, um es noch einmal zu versuchen; wiederholt es sich, starten Sie den Computer neu.",
+    "health.ollama_no_answer": "Das Übersetzungsprogramm ist nicht gestartet. Starten Sie den Computer neu und öffnen Sie TASlation dann wieder. Bereits übersetzte Seiten können weiter gelesen werden.",
+    "store.protected": "{files:gespeicherte Datei|gespeicherte Dateien} geschützt: Ab jetzt kann nur dieser Benutzer sie öffnen, auf diesem Computer.",
+    "store.not_here": "Dieser Benutzer kann {files:gespeicherte Datei|gespeicherte Dateien} auf diesem Computer nicht öffnen: gespeichert von einem anderen Benutzer oder auf einem anderen Computer, oder beschädigt. TASlation überschreibt sie nie: Ein solches Buch beginnt neu, und seine Datei bleibt unter einem neuen Namen daneben liegen. Um die Übersetzungen eines Buchs hierher zu holen, exportieren Sie sie dort, wo sie gespeichert wurden (Datei > Übersetzungsregal... > Exportieren (verschlüsselt)...), und importieren Sie diese Datei hier (Importieren...).",
+    "store.set_aside": "Dieser Benutzer kann eine gespeicherte Datei dieses Buchs auf diesem Computer nicht öffnen: Sie wurde von einem anderen Benutzer oder auf einem anderen Computer gespeichert, oder sie ist beschädigt. Sie bleibt als {path} erhalten, und das Buch beginnt hier neu. Um seine Übersetzungen hierher zu holen, exportieren Sie sie dort, wo sie gespeichert wurden (Datei > Übersetzungsregal... > Exportieren (verschlüsselt)...), und importieren Sie diese Datei hier (Importieren...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Das Übersetzungsprogramm hat abgelehnt ({status}). Drücken Sie Übersetzen, um es noch einmal zu versuchen; wiederholt es sich, starten Sie den Mac neu.",
+    "health.ollama_no_answer": "Das Übersetzungsprogramm ist nicht gestartet. Starten Sie den Mac neu und öffnen Sie TASlation dann wieder. Bereits übersetzte Seiten können weiter gelesen werden.",
+}

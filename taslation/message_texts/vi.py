@@ -85,3 +85,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Chưa cài chương trình dịch. Hãy mở terminal trong thư mục TASlation và chạy ./install.sh.",
     "health.ocr_missing": "Thiếu phần đọc tiếng Nhật. Hãy mở terminal trong thư mục TASlation và chạy ./install.sh. Các trang đã dịch vẫn hiển thị.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Chương trình dịch đã từ chối ({status}). Bấm Dịch để thử lại; nếu lặp lại, hãy khởi động lại máy tính.",
+    "health.ollama_no_answer": "Chương trình dịch đã không khởi động. Hãy khởi động lại máy tính rồi mở lại TASlation. Các trang đã dịch vẫn đọc được.",
+    "store.protected": "Đã bảo vệ {files} tệp đã lưu: từ nay chỉ người dùng này mới mở được chúng, trên máy tính này.",
+    "store.not_here": "{files} tệp đã lưu không mở được bằng người dùng này trên máy tính này: chúng được lưu bởi người dùng khác hoặc trên máy tính khác, hoặc đã hỏng. TASlation không bao giờ ghi đè lên chúng: cuốn sách đó bắt đầu lại từ đầu, và tệp của nó được giữ bên cạnh dưới tên mới. Để đưa bản dịch của một cuốn sách sang đây, hãy xuất chúng ở nơi đã lưu (Tệp > Kệ sách bản dịch... > Xuất (đã mã hóa)...) rồi nhập tệp đó ở đây (Nhập...).",
+    "store.set_aside": "Một tệp đã lưu của cuốn sách này không mở được bằng người dùng này trên máy tính này: nó được lưu bởi người dùng khác hoặc trên máy tính khác, hoặc đã hỏng. Tệp được giữ lại với tên {path}, và cuốn sách bắt đầu lại từ đầu ở đây. Để đưa bản dịch sang đây, hãy xuất chúng ở nơi đã lưu (Tệp > Kệ sách bản dịch... > Xuất (đã mã hóa)...) rồi nhập tệp đó ở đây (Nhập...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Chương trình dịch đã từ chối ({status}). Bấm Dịch để thử lại; nếu lặp lại, hãy khởi động lại máy Mac.",
+    "health.ollama_no_answer": "Chương trình dịch đã không khởi động. Hãy khởi động lại máy Mac rồi mở lại TASlation. Các trang đã dịch vẫn đọc được.",
+}
