@@ -179,9 +179,25 @@ class Launcher:
         try:
             process.wait(timeout)
         except subprocess.TimeoutExpired:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+            _end_tree(process)
             raise
         return process.returncode, self.log.read_bytes().decode("utf-8", "replace")
+
+
+def _end_tree(process: subprocess.Popen) -> None:
+    """The script this test started and the processes under it ended - those proven its alone, held from the moment
+    they are found (tools/standin_viewer `OwnedTree`), never by parent numbers alone as ``taskkill /T`` takes them: a
+    process of the desktop whose parent's old number the script was given is never one of them."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import standin_viewer
+
+    tree = standin_viewer.OwnedTree(process.pid, "cmd.exe", any_program=True)
+    try:
+        tree.end()
+    finally:
+        tree.release()
+    if process.poll() is None:
+        process.kill()  # (through the handle its Popen holds: never another process)
 
 
 def _wait_for(path: Path, seconds: float) -> bool:

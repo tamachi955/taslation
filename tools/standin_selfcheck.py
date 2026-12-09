@@ -224,6 +224,7 @@ class Headless:
                                       f"--window-size={FULL[0]},{FULL[1]}", "about:blank"],
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.owned = sv.owned_tree(self.proc.pid, program)  # (the processes the close may end: proven its, held)
         port_file = self.profile / "DevToolsActivePort"
         end = time.monotonic() + 20
         while not port_file.is_file() or len(port_file.read_text().split()) < 2:
@@ -250,13 +251,14 @@ class Headless:
             ws.close()
         except (OSError, ConnectionError, subprocess.TimeoutExpired):
             pass
-        if sys.platform == "win32":
+        owned = getattr(self, "owned", None)
+        if owned is not None:  # (Windows: those proven the browser's alone, `standin_viewer.OwnedTree`)
             alive = {pid for pid, _parent in sv.processes()}
-            for pid in sorted(tree & alive):
-                if sv._end_process(pid):  # noqa: SLF001 - the stand-in's own way of ending its browser's tree
-                    out["processes_ended"] += 1
+            out.update(sv.tally(owned.end(tree & alive)))
         if self.proc.poll() is None:
             self.proc.kill()
+        if owned is not None:
+            owned.release()
         for _attempt in range(20):
             shutil.rmtree(self.profile, ignore_errors=True)
             if not self.profile.exists():

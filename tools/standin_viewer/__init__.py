@@ -663,7 +663,8 @@ class StandinBrowser:
         self.hwnd: int | None = None
         self.more: list[int] = []  # (windows of the book's own it opened since: `open_held`) ...
         self.more_browsers: list[tuple[subprocess.Popen, Path]] = []  # ... each its browser and profile ...
-        self.more_trees: list[set[int]] = []  # ... and the processes seen under it
+        self.more_trees: list[set[int]] = []  # ... and the processes seen under it ...
+        self.more_owned: list[OwnedTree | None] = []  # ... and those proven its, held (`OwnedTree`: ended at `close`)
         self.more_facts: dict[str, Any] = {}  # (how the last of them came: as `start_facts`)
         # (called on the log's thread with each line the page said, as it comes: the driver's own notice of a key,
         # ``ev=lead``; never raises into the reading)
@@ -703,7 +704,10 @@ class StandinBrowser:
         except BaseException:
             self._unlock()
             raise
+        # (the processes seen under it, by parent numbers: its windows are looked for among them; the processes the
+        # close ends are those proven its and held from the start on, `owned`)
         self.tree: set[int] = {self.proc.pid}
+        self.owned = owned_tree(self.proc.pid, program)
         self._reader = threading.Thread(target=self._read, args=(self.proc, self.log), name="standin-log",
                                         daemon=True)
         self._reader.start()
@@ -923,6 +927,9 @@ class StandinBrowser:
                                     text=True, encoding="utf-8", errors="replace",
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), startupinfo=quiet_start())
             self.more_browsers.append((proc, profile))
+            more_owned = getattr(self, "more_owned", None)
+            if more_owned is not None:
+                more_owned.append(owned_tree(proc.pid, program))
             own: set[int] = {proc.pid}
             self.more_trees.append(own)
             threading.Thread(target=self._read, args=(proc,), name="standin-log-2", daemon=True).start()
@@ -976,8 +983,10 @@ class StandinBrowser:
         return facts
 
     def close(self) -> dict[str, Any]:
-        """The window closed (WM_CLOSE to it), the processes of the tree still there after a while ended, the profile
-        deleted. What was done, numbers and flags only."""
+        """The window closed (WM_CLOSE to it), the processes of the tree still there after a while ended - those
+        proven the browser's alone, through the handles held since they were found (`OwnedTree`); the numbers the
+        former way listed (the tree by parent numbers) are only said -, the profile deleted. What was done, numbers and
+        flags only."""
         out: dict[str, Any] = {"closed_by_window": False, "processes_ended": 0, "profile_deleted": False}
         self._unlock()  # (a window that never came: the lock on the foreground lifted all the same)
         if self.more_browsers:  # (a window of the book's own, `open_held`: closed first, with its browser)
@@ -989,16 +998,21 @@ class StandinBrowser:
                 out["closed_by_window"] = True
             except subprocess.TimeoutExpired:
                 pass
-        self.refresh_tree()
-        left = process_tree(self.proc.pid) if self.alive() else self._descendants_left()
-        for pid in sorted(left):
-            if _end_process(pid):
-                out["processes_ended"] += 1
+        owned = getattr(self, "owned", None)
+        if owned is not None:
+            self.refresh_tree()
+            legacy = process_tree(self.proc.pid) if self.alive() else self._descendants_left()
+            out.update(tally(owned.end(legacy)))
         try:
             self.proc.wait(5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
-        out["processes_left"] = len(self._descendants_left()) + (1 if self.alive() else 0)
+        # (those held still running, given up to 2 s to end; the browser itself counted once)
+        out["processes_left"] = owned.left(2.0) if owned is not None else 0
+        if owned is None or self.proc.pid not in owned.held:
+            out["processes_left"] += 1 if self.alive() else 0
+        if owned is not None:
+            owned.release()
         for _attempt in range(20):
             shutil.rmtree(self.profile, ignore_errors=True)
             if not self.profile.exists():
@@ -1009,7 +1023,7 @@ class StandinBrowser:
 
     def _close_more(self, index: int, proc: subprocess.Popen, profile: Path) -> dict[str, Any]:
         """A browser `open_held` started, as `close` closes the first: its window asked to close, what is left of
-        its process tree ended, its profile deleted."""
+        its process tree that is proven its ended (`OwnedTree`), its profile deleted."""
         out: dict[str, Any] = {"closed_by_window": False, "processes_ended": 0, "profile_deleted": False}
         hwnd = self.more[index] if index < len(self.more) else None
         if hwnd and proc.poll() is None:
@@ -1019,19 +1033,22 @@ class StandinBrowser:
                 out["closed_by_window"] = True
             except subprocess.TimeoutExpired:
                 pass
-        table = processes()
-        alive = {pid: parent for pid, parent in table}
-        seen = self.more_trees[index] if index < len(self.more_trees) else {proc.pid}
-        if proc.poll() is None:
-            seen |= process_tree(proc.pid, table)
-        left = {pid for pid in seen if pid in alive and (pid == proc.pid or alive[pid] in seen)}
-        for pid in sorted(left):
-            if pid not in (self.proc.pid, os.getpid()) and _end_process(pid):
-                out["processes_ended"] += 1
+        more_owned = getattr(self, "more_owned", None) or []
+        owned = more_owned[index] if index < len(more_owned) else None
+        if owned is not None:
+            table = processes()
+            alive = {pid: parent for pid, parent in table}
+            seen = self.more_trees[index] if index < len(self.more_trees) else {proc.pid}
+            if proc.poll() is None:
+                seen |= process_tree(proc.pid, table)
+            legacy = {pid for pid in seen if pid in alive and (pid == proc.pid or alive[pid] in seen)}
+            out.update(tally(owned.end(legacy - {self.proc.pid, os.getpid()})))
         try:
             proc.wait(5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        if owned is not None:
+            owned.release()
         for _attempt in range(20):
             shutil.rmtree(profile, ignore_errors=True)
             if not profile.exists():
@@ -1048,14 +1065,293 @@ class StandinBrowser:
         return {pid for pid in self.tree if pid in alive and alive[pid] in self.tree and pid != self.proc.pid}
 
 
-def _end_process(pid: int) -> bool:
-    handle = _kernel32.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
-    if not handle:
-        return False
+# ---------------------------------------------------------------------------------------------------- ending a tree
+# A process is ended by a tool only when it is proven to be one the tool's own browser started (`OwnedTree`). Windows
+# gives the number of a process that has ended to the next one, and a process list's parent number is the number the
+# parent had when the child was made, never changed after: a process of the desktop whose parent ended long ago
+# (winlogon.exe and csrss.exe, whose smss.exe ended at the session's start; explorer.exe, whose userinit.exe ended at
+# sign-in) names a number that the browser, or one of its processes, may have been given since. A tree by parent
+# numbers alone takes such a process into the browser's tree, and the processes it starts after it; a list of
+# numbers taken at one moment and ended at another may end a process that took one of them in the meantime (on the
+# runners the browser's close tried to end, every time, a number whose process had ended between the list and the
+# ending: ci/linux-33, 2026-12-09). The stand-in browser's close and the headless check's both go through it.
+PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE = 0x0001, 0x1000, 0x00100000
+WAIT_TIMEOUT = 0x102
+# (a tool's own way of hearing each process a close looked at, its facts as `OwnedTree.end` gives them: the stand-in
+# e2e tool's --resource-probe sets it, `runner_resources.close_said`; None: what was left alone is printed, one line
+# each, and nothing else)
+CLOSE_SAID: Callable[[dict[str, Any]], None] | None = None
+
+
+class WinProcesses:
+    """The calls of Windows `OwnedTree` makes, each on a handle of its own (a stand-in of these in the tests): now's
+    time, the system's process list, a process opened (to be ended, or only looked at) and closed again, when it was
+    made, its program's file name, its session, whether it still runs, its ending."""
+
+    def __init__(self) -> None:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)  # (an instance of its own: its signatures are set here)
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        k.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        k.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                 ctypes.POINTER(wintypes.DWORD)]
+        k.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        k.WaitForSingleObject.restype = wintypes.DWORD
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k.GetSystemTimePreciseAsFileTime.argtypes = [ctypes.POINTER(wintypes.FILETIME)]
+        self.k = k
+
+    def now(self) -> int:
+        """Now, as a FILETIME (100 ns since 1601), the unit of `created`."""
+        t = wintypes.FILETIME()
+        self.k.GetSystemTimePreciseAsFileTime(ctypes.byref(t))
+        return (t.dwHighDateTime << 32) | t.dwLowDateTime
+
+    def snapshot(self) -> list[tuple[int, int, str]]:
+        return process_names()
+
+    def open(self, pid: int, terminate: bool = False) -> Any:
+        """A handle of process *pid* (to look at it; with *terminate* to end it as well); None when refused. While it
+        is open, Windows gives that number to no other process, even once this one has ended."""
+        access = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | (PROCESS_TERMINATE if terminate else 0)
+        return self.k.OpenProcess(access, False, int(pid)) or None
+
+    def created(self, handle: Any) -> int | None:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not self.k.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+
+    def image(self, handle: Any) -> str:
+        size = wintypes.DWORD(32768)
+        name = ctypes.create_unicode_buffer(size.value)
+        if not self.k.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+            return ""
+        return Path(name.value).name
+
+    def session(self, pid: int) -> int | None:
+        sid = wintypes.DWORD(0)
+        return int(sid.value) if self.k.ProcessIdToSessionId(int(pid), ctypes.byref(sid)) else None
+
+    def running(self, handle: Any) -> bool:
+        return self.k.WaitForSingleObject(handle, 0) == WAIT_TIMEOUT
+
+    def wait(self, handle: Any, ms: int) -> bool:
+        """Whether the process has ended, waited for up to *ms* (an ending takes a moment: TerminateProcess starts
+        it)."""
+        return self.k.WaitForSingleObject(handle, max(0, int(ms))) != WAIT_TIMEOUT
+
+    def terminate(self, handle: Any) -> bool:
+        return bool(self.k.TerminateProcess(handle, 1))
+
+    def close(self, handle: Any) -> None:
+        self.k.CloseHandle(handle)
+
+
+@dataclass
+class HeldProcess:
+    """A process proven to be of the tree (`OwnedTree`), held open since it was found: its number, the handle, when it
+    was made (a FILETIME), its program's file name, its parent's number, its session."""
+
+    pid: int
+    handle: Any
+    created: int
+    image: str
+    parent: int
+    session: int | None
+
+
+class OwnedTree:
+    """The processes a tool's browser is, and started, each proven to be one and held open from the moment it was
+    found until `release`, so that the number of one that ends meanwhile cannot name another process at its ending.
+
+    The root (*root_pid*: the process the tool started, its `subprocess.Popen` holding it as well) is held at once.
+    `grow` takes the system's list and holds each process whose parent is held and that was made after that parent was
+    (a process older than the parent its list names had another parent of that number, ended before: never taken),
+    before the list was taken (made after it: a number given again between the list and the opening), whose program is
+    the one the list names, in this tool's session. The handles held only look (no right to end). `end` ends those that
+    still run, were made when they were found (the creation time read again: the same), run the browser's program
+    (*program*'s file name) and are in this tool's session - the right to end one asked for at that moment, by a
+    number its held handle keeps from naming any other process -; any other is left alone. It also says what it found
+    of the numbers of the
+    tool's former list (*legacy*: the tree by parent numbers alone), which it ends never: gone, or left alone and why.
+    Each process looked at is told to `CLOSE_SAID` (or printed when it was left alone). *procs*: the calls of Windows
+    (`WinProcesses`). With *any_program* (a test's own script, its programs many) the ending is not limited to
+    *program*'s: each process is still proven by its held handle, its creation time and its session."""
+
+    def __init__(self, root_pid: int, program: str | Path, procs: Any = None, any_program: bool = False):
+        self.procs = procs if procs is not None else WinProcesses()
+        self.root = int(root_pid)
+        self.image = Path(str(program)).name.lower()
+        self.any_program = bool(any_program)
+        self.session = self.procs.session(os.getpid())
+        self.held: dict[int, HeldProcess] = {}
+        self.refused: dict[int, str] = {}  # (number -> why it was not taken, at the last look)
+        self.table: list[tuple[int, int, str]] = []  # (the last list looked at)
+        why = self._take(self.root, 0, None, None)
+        if why is not None:
+            self.refused[self.root] = why
+
+    def _take(self, pid: int, parent: int, listed: str | None, now: int | None) -> str | None:
+        """Process *pid* held when it is proven of the tree (the class's docstring), else why it is not."""
+        handle = self.procs.open(pid)
+        if handle is None:
+            return "not opened"
+        created, image, session = self.procs.created(handle), self.procs.image(handle), self.procs.session(pid)
+        why = None
+        if created is None:
+            why = "no creation time"
+        elif parent and created < self.held[parent].created:
+            why = "made before the process its list names as its parent (that number was another's then)"
+        elif now is not None and created > now:
+            why = "made after the list was taken (a number given again)"
+        elif listed is not None and image.lower() != listed.lower():
+            why = "not the program the list names"
+        elif session is None or session != self.session:
+            why = "in another session" if session is not None else "its session unknown"
+        if why is not None:
+            self.procs.close(handle)
+            return why
+        self.held[pid] = HeldProcess(pid, handle, int(created), image, parent, session)
+        return None
+
+    def grow(self) -> set[int]:
+        """The processes of the tree now held (the class's docstring); their numbers."""
+        if not self.held:
+            return set()
+        now = self.procs.now()
+        self.table = list(self.procs.snapshot())
+        self.refused = {}
+        grown = True
+        while grown:
+            grown = False
+            for pid, parent, listed in self.table:
+                if pid in self.held or pid == parent or parent not in self.held or pid in self.refused:
+                    continue
+                why = self._take(pid, parent, listed, now)
+                if why is None:
+                    grown = True
+                else:
+                    self.refused[pid] = why
+        return set(self.held)
+
+    def end(self, legacy: Iterable[int] = ()) -> list[dict[str, Any]]:
+        """The tree ended (the class's docstring): those under the root first, the root last; then what the numbers
+        of *legacy* that are not held were. The facts of each, as told to `CLOSE_SAID`."""
+        legacy = set(int(p) for p in legacy)
+        self.grow()
+        order = sorted(p for p in self.held if p != self.root) + ([self.root] if self.root in self.held else [])
+        out = [self._end_one(self.held[pid], pid in legacy) for pid in order]
+        out += [self._describe(pid) for pid in sorted(legacy - set(self.held))]
+        for facts in out:
+            close_told(facts)
+        return out
+
+    def _end_one(self, h: HeldProcess, in_legacy: bool) -> dict[str, Any]:
+        facts: dict[str, Any] = {"pid": h.pid, "image": h.image, "parent": h.parent, "session": h.session,
+                                 "held": True, "old_list": in_legacy, "created_matched": None}
+        if not self.procs.running(h.handle):
+            facts["result"] = "already ended"
+            return facts
+        facts["created_matched"] = self.procs.created(h.handle) == h.created
+        facts["session"] = self.procs.session(h.pid)
+        if not facts["created_matched"]:
+            facts["result"] = "left alone: its creation time is not the one it had when it was found"
+        elif h.image.lower() != self.image and not self.any_program:
+            facts["result"] = "left alone: not the browser's program"
+        elif facts["session"] != self.session:
+            facts["result"] = "left alone: not in this tool's session"
+        else:
+            facts["result"] = self._terminate(h)
+        return facts
+
+    def _terminate(self, h: HeldProcess) -> str:
+        """The held process *h* ended: the right to end it asked for only now, by its number - which names no other
+        process while the handle held is open -, its creation time read once more through the new handle."""
+        killer = self.procs.open(h.pid, terminate=True)
+        if killer is None:
+            return "not ended (refused)"
+        try:
+            if self.procs.created(killer) != h.created:
+                return "left alone: its creation time is not the one it had when it was found"
+            return "ended" if self.procs.terminate(killer) else "not ended (refused)"
+        finally:
+            self.procs.close(killer)
+
+    def _describe(self, pid: int) -> dict[str, Any]:
+        """A number of the former list that is not held: what it is now, looked at only (never ended)."""
+        listed = next(((parent, image) for p, parent, image in self.table if p == pid), None)
+        facts: dict[str, Any] = {"pid": pid, "image": listed[1] if listed else "", "parent": listed[0] if listed else 0,
+                                 "session": None, "held": False, "old_list": True, "created_matched": None}
+        handle = self.procs.open(pid, terminate=False)
+        if handle is None:
+            facts["result"] = "gone" if listed is None else "left alone: not opened"
+            return facts
+        try:
+            running = self.procs.running(handle)
+            created = self.procs.created(handle)
+            facts["session"] = self.procs.session(pid)
+            facts["image"] = self.procs.image(handle) or facts["image"]
+        finally:
+            self.procs.close(handle)
+        root = self.held.get(self.root)
+        if root is not None and created is not None:
+            facts["made"] = "before the browser" if created < root.created else "after the browser"
+        if not running:
+            facts["result"] = "gone"
+        else:
+            facts["result"] = "left alone: " + self.refused.get(pid, "not proven the browser's")
+            facts["old_close_would_end"] = True
+        return facts
+
+    def left(self, wait_s: float = 0.0) -> int:
+        """How many of those held still run, each waited for until *wait_s* from now has passed."""
+        deadline = time.monotonic() + max(0.0, wait_s)
+        return sum(1 for h in self.held.values()
+                   if not self.procs.wait(h.handle, int(max(0.0, deadline - time.monotonic()) * 1000)))
+
+    def release(self) -> None:
+        """Every handle held closed (the numbers free again)."""
+        for h in self.held.values():
+            self.procs.close(h.handle)
+        self.held = {}
+
+
+def close_told(facts: dict[str, Any]) -> None:
+    """A process a close looked at (`OwnedTree.end`), told to `CLOSE_SAID`; without it, printed when left alone."""
+    told = CLOSE_SAID
+    if told is not None:
+        try:
+            told(facts)
+        except Exception:  # noqa: BLE001 - (a tool's own way of saying it: the close goes on)
+            pass
+        return
+    if str(facts.get("result", "")).startswith("left alone"):
+        print(f"stand-in browser: process {facts.get('pid')} {facts.get('image') or '?'} (session "
+              f"{facts.get('session')}): {facts['result']}", flush=True)
+
+
+def owned_tree(pid: int, program: str | Path) -> OwnedTree | None:
+    """The register of a browser the tool just started (`OwnedTree`): Windows alone, None elsewhere or when it cannot
+    be made (then nothing but the tool's own child is ended: its `subprocess.Popen`)."""
+    if sys.platform != "win32":
+        return None
     try:
-        return bool(_kernel32.TerminateProcess(handle, 1))
-    finally:
-        _kernel32.CloseHandle(handle)
+        return OwnedTree(pid, program)
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def tally(facts: list[dict[str, Any]]) -> dict[str, int]:
+    """A close's counts from the facts of `OwnedTree.end`: ended, already ended, left alone, gone (of the former
+    list)."""
+    results = [str(f.get("result", "")) for f in facts]
+    return {"processes_ended": results.count("ended"),
+            "processes_already_ended": results.count("already ended"),
+            "processes_left_alone": sum(r.startswith("left alone") or r.startswith("not ended") for r in results),
+            "old_list_gone": results.count("gone")}
 
 
 # ---------------------------------------------------------------------------------------------------- the frames

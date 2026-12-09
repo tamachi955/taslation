@@ -37,7 +37,11 @@ logs, read inside this process (advapi32's ``OpenEventLogW`` / ``ReadEventLogW``
 each entry's source, event id, time and the first `EVENT_TEXT` characters of its strings (`event_line`) - a Win32k
 243, a User32 1074 or an Application Popup there would name the cause; a later failing probe prints only the entries
 that came since. At the end, after the last probe - the process's very last act, an ``atexit`` handler registered
-before any of TASlation's -, the change of each group's objects and of the windows from probe to probe (`deltas`).
+before any of TASlation's -, the change of each group's objects and of the windows from probe to probe (`deltas`);
+that last probe also names the session's processes of `WATCHED` there at the first probe and gone by then
+(`gone_since`). Each process the stand-in browser's close looks at is a line as well (`close_said`, `close_line`:
+`standin_viewer.OwnedTree`'s facts - held or only a number of the former list, creation time matched, what was done).
+The groups take a process under its listed parent only when it was made after it (`groups_of`).
 
 What it costs is in each line ("look" and "starts", ms). The driver runs the probes between the scenarios' segments
 only, with the window at rest, never inside a timed span (`standin_e2e.Director.probe_hold`), and holds the next
@@ -84,13 +88,16 @@ EVENT_HEADER = struct.Struct("<6I4H6I")  # EVENTLOGRECORD up to its source's nam
 CLASSES_MOST = 40  # window classes listed a line at most (the largest changes first)
 NAMES_MOST = 12  # programs that came or went listed a line at most
 HOLD_S = 5.0  # how long the driver holds the next segment for a probe under way at most
+# the session's own processes whose end would leave it unable to start a program, or without its desktop: those of
+# them there at the first probe and gone at the "exit" probe are named then (`gone_since`)
+WATCHED = ("winlogon.exe", "sihost.exe", "csrss.exe", "explorer.exe", "dwm.exe", "fontdrvhost.exe", "ctfmon.exe")
 TAKE_WAIT_S = 25.0  # how long a probe waits for the one before it (two starts' timeouts and some)
 
 _lock = threading.Lock()  # (the state)
 _probing = threading.Lock()  # (one probe at a time)
 _state: dict[str, Any] = {"on": False, "asked": False, "refused": None, "own_pid": 0, "browser": None, "t0": 0.0,
                           "records": [], "event_marks": {}, "thread": None, "write": None, "registered": False,
-                          "spawn": True, "ended": []}
+                          "spawn": True, "ended": [], "watched_start": None}
 
 
 # ---------------------------------------------------------------------------------------------------- the gate
@@ -122,7 +129,7 @@ def configure(asked: bool, own_pid: int, browser: Callable[[], Iterable[int]] | 
     with _lock:
         _state.update(on=refused is None, asked=bool(asked), refused=refused, own_pid=int(own_pid), browser=browser,
                       t0=time.monotonic(), records=[], event_marks={}, thread=None, write=write, spawn=bool(spawn),
-                      ended=[])
+                      ended=[], watched_start=None)
         if refused is None and at_exit and not _state["registered"]:
             atexit.register(_at_exit)
             _state["registered"] = True
@@ -149,9 +156,9 @@ def summary() -> dict[str, Any] | None:
             return None
         records = list(_state["records"])
         refused = _state["refused"]
+        closing = list(_state["ended"])
     return {"refused": refused, "probes": len(records),
-            "starts_failed": [r["label"] for r in records if failed_starts(r)],
-            "ended_by_the_tool": list(_state["ended"])}
+            "starts_failed": [r["label"] for r in records if failed_starts(r)], "browser_close": closing}
 
 
 # ---------------------------------------------------------------------------------------------------- what is printed
@@ -276,7 +283,7 @@ def _names(images: list[str]) -> str:
 
 def full_line(r: dict[str, Any]) -> str:
     """The whole probe *r* (JSON, one line; the processes by program and count, not by number)."""
-    data = {k: v for k, v in r.items() if k != "procs"}
+    data = {k: v for k, v in r.items() if k not in ("procs", "watched")}
     data["procs_by_program"] = dict(sorted(((k, v) for k, v in _program_counts(r.get("procs") or {}).items()),
                                            key=lambda kv: (-kv[1], kv[0])))
     return f"{PREFIX} #{r.get('n')} full {json.dumps(data, sort_keys=True, default=str)}"
@@ -287,6 +294,29 @@ def _program_counts(procs: dict[int, str]) -> dict[str, int]:
     for image in procs.values():
         counts[image] = counts.get(image, 0) + 1
     return counts
+
+
+def gone_since(start: dict[int, Any] | None, now: dict[int, Any] | None) -> list[str]:
+    """The processes of `WATCHED` there at the first probe (*start*: number -> [program, creation time]) and gone by
+    now (*now*, the same; a number now another program's, or made at another time, is gone too): "program number",
+    in the order of `WATCHED`."""
+    gone = []
+    for pid, (image, created) in (start or {}).items():
+        there = (now or {}).get(pid)
+        if there is None or str(there[0]).lower() != str(image).lower() \
+                or (created is not None and there[1] is not None and there[1] != created):
+            rank = WATCHED.index(str(image).lower()) if str(image).lower() in WATCHED else len(WATCHED)
+            gone.append((rank, int(pid), f"{image} {pid}"))
+    return [text for _rank, _pid, text in sorted(gone)]
+
+
+def watched_line(r: dict[str, Any], start: dict[int, Any] | None) -> str:
+    """The "exit" probe's line of `gone_since`."""
+    if start is None:
+        return f"{PREFIX} #{r.get('n')} processes gone since the start: not known (the first probe did not list them)"
+    gone = gone_since(start, r.get("watched"))
+    return (f"{PREFIX} #{r.get('n')} processes gone since the start: " + (", ".join(gone) if gone else
+            f"none of the {len(start)} of {', '.join(WATCHED)} there then"))
 
 
 def failed_starts(r: dict[str, Any]) -> list[str]:
@@ -406,6 +436,7 @@ if sys.platform == "win32":
     _k.CloseHandle.argtypes = [wintypes.HANDLE]
     _k.GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     _k.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    _k.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
     _k.GlobalMemoryStatusEx.argtypes = [ctypes.c_void_p]
     _k.GetCurrentThreadId.restype = wintypes.DWORD
     _u.GetGuiResources.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -463,18 +494,22 @@ def spawn_tests() -> dict[str, list[str]]:
 
 
 def gui_of(pid: int) -> dict[str, int] | None:
-    """The process *pid*'s USER and GDI objects (now and at their peak) and its handles; None when it cannot be
-    opened."""
+    """The process *pid*'s USER and GDI objects (now and at their peak), its handles and when it was made (a FILETIME,
+    "created"; None when not read); None when it cannot be opened."""
     handle = _k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
     if not handle:
         return None
     try:
         count = wintypes.DWORD(0)
         handles = int(count.value) if _k.GetProcessHandleCount(handle, ctypes.byref(count)) else -1
+        times = [wintypes.FILETIME() for _ in range(4)]
+        created = ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+                   if _k.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)) else None)
         return {"user": int(_u.GetGuiResources(handle, GR_USEROBJECTS)),
                 "gdi": int(_u.GetGuiResources(handle, GR_GDIOBJECTS)),
                 "user_peak": int(_u.GetGuiResources(handle, GR_USEROBJECTS_PEAK)),
-                "gdi_peak": int(_u.GetGuiResources(handle, GR_GDIOBJECTS_PEAK)), "handles": handles}
+                "gdi_peak": int(_u.GetGuiResources(handle, GR_GDIOBJECTS_PEAK)), "handles": handles,
+                "created": created}
     finally:
         _k.CloseHandle(handle)
 
@@ -493,16 +528,25 @@ def session_of(pid: int) -> int | None:
     return int(sid.value) if _k.ProcessIdToSessionId(int(pid), ctypes.byref(sid)) else None
 
 
-def groups_of(own_pid: int, browser: set[int], table: list[tuple[int, int, str]]) -> dict[int, str]:
+def groups_of(own_pid: int, browser: set[int], table: list[tuple[int, int, str]],
+              created: dict[int, int | None] | None = None) -> dict[int, str]:
     """The run's processes by group (`GROUPS` but "session"): the tool's own; the stand-in browser's (*browser* and
     every process under them); the engine (a program of `ENGINE_IMAGES` under the tool); the tool's other
-    descendants ("children"). *table*: (process, parent, program) of every process."""
+    descendants ("children"). *table*: (process, parent, program) of every process. With *created* (process -> when it
+    was made) a process is under its listed parent only when it was made after it: one made before had another
+    parent of that number (a desktop process whose parent ended long ago is never counted the run's)."""
+    def after(pid: int, parent: int) -> bool:
+        if created is None:
+            return True
+        made, parent_made = created.get(pid), created.get(parent)
+        return made is not None and parent_made is not None and made >= parent_made
+
     def tree(roots: set[int]) -> set[int]:
         found, grown = set(roots), True
         while grown:
             grown = False
             for pid, parent, _image in table:
-                if parent in found and pid not in found and pid != parent:
+                if parent in found and pid not in found and pid != parent and after(pid, parent):
                     found.add(pid)
                     grown = True
         return found
@@ -621,11 +665,19 @@ def look(own_pid: int, browser: set[int]) -> dict[str, Any]:
     table = standin_viewer.process_names()
     images = {pid: image for pid, _parent, image in table}
     mine = session_of(own_pid)
-    session = [pid for pid, _parent, _image in table if pid and session_of(pid) == mine]
+    sessions = {pid: session_of(pid) for pid, _parent, _image in table if pid}
+    session = [pid for pid, sid in sessions.items() if sid == mine]
     out["procs"] = {pid: images.get(pid, "?") for pid in session}
-    ours = groups_of(own_pid, browser, table)
+    rows: dict[int, dict[str, int] | None] = {}
     try:
         rows = {pid: gui_of(pid) for pid in session}
+    except Exception as e:  # noqa: BLE001 - said by its type
+        out["errors"]["gui"] = type(e).__name__
+    created = {pid: (row or {}).get("created") for pid, row in rows.items()}
+    ours = groups_of(own_pid, browser, table, created if rows else None)
+    out["watched"] = {pid: [images.get(pid, "?"), created.get(pid)] for pid, sid in sessions.items()
+                      if images.get(pid, "").lower() in WATCHED and sid in (mine, None)}
+    try:
         gui: dict[str, Any] = {}
         for group in GROUPS[:-1]:
             members = [p for p, g in ours.items() if g == group]
@@ -734,6 +786,13 @@ def _take(label: str, spawn: bool | None) -> dict[str, Any]:
     for extra in (classes_line(record, before), processes_line(record, before)):
         if extra:
             _write(extra)
+    if n == 1:
+        with _lock:
+            _state["watched_start"] = record.get("watched")
+    if label == "exit":
+        with _lock:
+            start = _state["watched_start"]
+        _write(watched_line(record, start))
     if failed_starts(record):
         _write(full_line(record))
         events()
@@ -796,27 +855,33 @@ def _at_exit() -> None:
     finish()
 
 
-def watched_end(original: Callable[[int], bool]) -> Callable[[int], bool]:
-    """*original* (the stand-in viewer's ending of a process, `standin_viewer._end_process`) with each process it is
-    asked to end printed first - its number, program, parent, session - and whether it ended; nothing else changed.
-    With the probes off, *original* itself."""
+def close_line(facts: dict[str, Any]) -> str:
+    """A process the stand-in browser's close looked at (`standin_viewer.OwnedTree.end`'s *facts*) in one line: its
+    number, program, parent, session; whether it was held since it was found as the browser's ("held") or is only a
+    number of the former list, the tree by parent numbers ("not proven the browser's"); whether its creation time
+    was the same at the ending; whether the former close would have tried to end it ("old list") and, for a process
+    of that list still running, that the former close would have ended it; what was done."""
+    if facts.get("held"):
+        made = {True: "creation time matched", False: "creation time NOT matched"}.get(facts.get("created_matched"),
+                                                                                       "creation time not read again")
+        how = "held since it was found"
+    else:
+        made = f"made {facts['made']}" if facts.get("made") else "creation time unknown"
+        how = "not proven the browser's"
+    old = "in the old list" if facts.get("old_list") else "not in the old list"
+    if facts.get("old_close_would_end"):
+        old += ", THE OLD CLOSE WOULD HAVE ENDED IT"
+    return (f"{PREFIX} the browser's close, process {facts.get('pid')} {facts.get('image') or '?'} (parent "
+            f"{facts.get('parent') or '?'}, session {facts.get('session')}, {how}, {made}, {old}): "
+            f"{facts.get('result')}")
+
+
+def close_said(facts: dict[str, Any]) -> None:
+    """`standin_viewer.CLOSE_SAID` while the probes are on: each process the browser's close looked at printed
+    (`close_line`) and kept for the report (`summary`: program, result, old list - no number)."""
     if not on():
-        return original
-
-    def ending(pid: int) -> bool:
-        try:
-            import standin_viewer
-
-            row = next(((p, q, i) for p, q, i in standin_viewer.process_names() if p == int(pid)), None)
-            sid = session_of(int(pid))
-        except Exception:  # noqa: BLE001 - (not told)
-            row, sid = None, None
-        done = original(pid)
-        text = (f"{PREFIX} the tool ended process {pid} {row[2] if row else '?'} (parent {row[1] if row else '?'}, "
-                f"session {sid}): {'ended' if done else 'not ended'}")
-        with _lock:
-            _state["ended"].append({"image": row[2] if row else "?", "ended": bool(done)})
-        _write(text)
-        return done
-
-    return ending
+        return
+    with _lock:
+        _state["ended"].append({"image": facts.get("image") or "?", "result": facts.get("result"),
+                                "held": bool(facts.get("held")), "old_list": bool(facts.get("old_list"))})
+    _write(close_line(facts))

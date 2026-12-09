@@ -74,8 +74,8 @@ def test_nothing_is_looked_at_off_github_s_runners_on_another_system_or_without_
     monkeypatch.setattr(rr, "look", lambda *a: looked.append(a))
     monkeypatch.setattr(rr, "spawn_test", lambda *a, **k: looked.append(a))
     assert not rr.on() and rr.take("start") is None and not rr.start("r1") and not rr.busy()
-    original = rr.watched_end(lambda pid: True)
-    assert original(5) is True and looked == []
+    rr.close_said({"pid": 5, "image": "chrome.exe", "held": True, "result": "ended"})  # (nothing written: off)
+    assert looked == []
     assert rr.summary()["probes"] == 0 and rr.summary()["refused"]
     rr.configure(False, 0, at_exit=False)
     assert rr.summary() is None
@@ -110,7 +110,7 @@ def test_a_probe_prints_one_line_its_classes_and_processes_and_a_table_of_change
     assert table[1].split()[1:4] == ["probe", "toolU", "toolG"]
     assert table[2].split()[1:5] == ["#1", "start", "500", "200"]
     assert table[3].split()[1:5] == ["#2", "r1", "+3", "+0"]
-    assert rr.summary() == {"refused": None, "probes": 2, "starts_failed": [], "ended_by_the_tool": []}
+    assert rr.summary() == {"refused": None, "probes": 2, "starts_failed": [], "browser_close": []}
 
 
 def test_a_failed_start_prints_the_whole_probe_and_the_event_logs_and_the_run_goes_on(written, monkeypatch):
@@ -208,22 +208,68 @@ def test_the_run_s_processes_are_grouped_and_added_up():
                              "handles": 0, "user_max": 0, "gdi_max": 0}
 
 
+def test_a_desktop_process_whose_parent_s_number_the_run_was_given_is_not_counted_the_run_s():
+    """(winlogon.exe's parent, smss.exe, ended at the session's start: its number may be the browser's now) With the
+    creation times a process is under its listed parent only when it was made after it."""
+    table = [(4242, 1, "python.exe"), (7, 4242, "chrome.exe"), (8, 7, "chrome.exe"), (600, 7, "winlogon.exe"),
+             (601, 600, "fontdrvhost.exe"), (20, 4242, "llama-server.exe"), (602, 4242, "explorer.exe")]
+    created = {4242: 1000, 7: 1100, 8: 1200, 600: 10, 601: 20, 20: 1300, 602: 30}
+    assert rr.groups_of(4242, {7}, table, created) == {4242: "tool", 7: "browser", 8: "browser", 20: "engine"}
+    assert set(rr.groups_of(4242, {7}, table)) == {4242, 7, 8, 600, 601, 20, 602}  # (by numbers alone: taken in)
+    created[8] = None  # (a process that could not be opened: not counted)
+    assert 8 not in rr.groups_of(4242, {7}, table, created)
+
+
+def test_the_last_probe_names_the_session_s_own_processes_gone_since_the_start(written, monkeypatch):
+    looks = iter([{"watched": {600: ["winlogon.exe", 10], 700: ["dwm.exe", 11], 800: ["sihost.exe", 12]}},
+                  {"watched": {600: ["winlogon.exe", 10], 700: ["dwm.exe", 11], 800: ["sihost.exe", 12]}},
+                  {"watched": {600: ["winlogon.exe", 10], 700: ["dwm.exe", 99], 801: ["sihost.exe", 13]}}])
+    monkeypatch.setattr(rr, "look", lambda own_pid, browser: {"errors": {}, **next(looks)})
+    rr.take("start")
+    rr.take("r1")
+    assert not any("gone since the start" in w for w in written)  # (the "exit" probe alone says it)
+    rr.take("exit")
+    assert written[-1] == "resources: #3 processes gone since the start: sihost.exe 800, dwm.exe 700"
+    assert rr.gone_since({600: ["winlogon.exe", 10]}, {600: ["winlogon.exe", 10]}) == []
+    assert rr.gone_since({600: ["winlogon.exe", 10]}, {600: ["chrome.exe", 10]}) == ["winlogon.exe 600"]
+    assert rr.watched_line({"n": 9, "watched": {}}, {}).endswith("none of the 0 of winlogon.exe, sihost.exe, "
+                                                                 "csrss.exe, explorer.exe, dwm.exe, fontdrvhost.exe, "
+                                                                 "ctfmon.exe there then")
+    assert "not known" in rr.watched_line({"n": 9}, None)
+    assert '"watched"' not in rr.full_line({"n": 1, "watched": {600: ["winlogon.exe", 10]}})
+
+
 def test_the_starts_of_a_probe_show_no_window():
     tests = rr.spawn_tests()
     assert tests["cmd"][1:] == ["/c", "exit 0"] and tests["py"][1:] == ["-I", "-c", rr.PY_CODE]
     assert rr.CREATE_NO_WINDOW == 0x08000000 and "GetDesktopWindow" in rr.PY_CODE
 
 
-def test_each_process_the_browser_s_close_ends_is_said_and_nothing_else_changes(written, monkeypatch):
-    import standin_viewer
-
-    monkeypatch.setattr(standin_viewer, "process_names", lambda: [(77, 7, "msedge.exe")])
-    monkeypatch.setattr(rr, "session_of", lambda pid: 1)
-    asked = []
-    ending = rr.watched_end(lambda pid: asked.append(pid) or pid == 77)
-    assert ending(77) is True and ending(78) is False and asked == [77, 78]
-    assert written == ["resources: the tool ended process 77 msedge.exe (parent 7, session 1): ended",
-                       "resources: the tool ended process 78 ? (parent ?, session 1): not ended"]
+def test_each_process_the_browser_s_close_looked_at_is_said_with_what_its_check_found(written):
+    rr.close_said({"pid": 77, "image": "chrome.exe", "parent": 7, "session": 1, "held": True, "old_list": True,
+                   "created_matched": True, "result": "ended"})
+    rr.close_said({"pid": 78, "image": "chrome.exe", "parent": 7, "session": 1, "held": True, "old_list": False,
+                   "created_matched": None, "result": "already ended"})
+    rr.close_said({"pid": 7460, "image": "", "parent": 0, "session": None, "held": False, "old_list": True,
+                   "created_matched": None, "result": "gone"})
+    rr.close_said({"pid": 600, "image": "winlogon.exe", "parent": 7, "session": 1, "held": False, "old_list": True,
+                   "made": "before the browser", "old_close_would_end": True,
+                   "result": "left alone: made before the process its list names as its parent"})
+    assert written == [
+        "resources: the browser's close, process 77 chrome.exe (parent 7, session 1, held since it was found, "
+        "creation time matched, in the old list): ended",
+        "resources: the browser's close, process 78 chrome.exe (parent 7, session 1, held since it was found, "
+        "creation time not read again, not in the old list): already ended",
+        "resources: the browser's close, process 7460 ? (parent ?, session None, not proven the browser's, creation "
+        "time unknown, in the old list): gone",
+        "resources: the browser's close, process 600 winlogon.exe (parent 7, session 1, not proven the browser's, "
+        "made before the browser, in the old list, THE OLD CLOSE WOULD HAVE ENDED IT): left alone: made before the "
+        "process its list names as its parent"]
+    assert [c["result"] for c in rr.summary()["browser_close"]] == ["ended", "already ended", "gone",
+                                                                    "left alone: made before the process its list "
+                                                                    "names as its parent"]
+    assert "pid" not in rr.summary()["browser_close"][0]  # (the report keeps no process number)
+    assert "NOT matched" in rr.close_line({"held": True, "created_matched": False, "result": "left alone: x"})
 
 
 # ---------------------------------------------------------------------------------------------------- the driver

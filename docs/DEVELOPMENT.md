@@ -2325,11 +2325,23 @@ desktop; and two starts of a program with no window (`cmd /c exit 0`, the Python
 window), their exit codes and ms. A probe is taken at the start, after each segment (the hover scene too) once the
 window is at rest - the next segment held until it is done, 5 s at most (`Director.probe_hold`), never inside a
 segment -, after TASlation, the engine and the browser are closed, and as the process's last act (an atexit handler
-registered before TASlation's), then a table of the changes from probe to probe; each process the browser's close
-ends is said with its program and parent. Where a start fails, the whole probe and the last 5 minutes of the System
-and Application event logs (read in the tool's own process with ReadEventLogW) follow at once. A look costs some
-10-60 ms, the two starts some 150 ms (measured on a developer's computer, 2026-12-09; the runner's are in each
-line: "look", "starts").
+registered before TASlation's), then a table of the changes from probe to probe; the "exit" probe also names the
+session's winlogon.exe, sihost.exe, csrss.exe, explorer.exe, dwm.exe, fontdrvhost.exe and ctfmon.exe that were there
+at the start and are gone. Where a start fails, the whole probe and the last 5 minutes of the System and Application
+event logs (read in the tool's own process with ReadEventLogW) follow at once. A look costs some 10-60 ms, the two
+starts some 150 ms (measured on a developer's computer, 2026-12-09; the runner's are in each line: "look", "starts").
+The probes of ci/linux-33 found the stand-in browser's close ending processes by a list of numbers taken earlier: in
+every run one of the numbers named a process that had ended in the meantime, and the list itself was a tree by parent
+numbers alone, which takes in a desktop process whose parent ended long ago (winlogon.exe, csrss.exe, explorer.exe)
+when the browser is given that parent's old number. So a tool now ends a process only through `OwnedTree`
+(`tools/standin_viewer`): the browser it started is held open from its start, and at the close each process listed
+under a held one is held as well when it was made after that parent and before the list, runs the program the list
+names and is in the tool's session; the ending, through those handles, is only of those still running the browser's
+program in the tool's session, their creation time read again. The numbers of the former list are looked at and said,
+never ended; with the probes on, every process the close looked at is one line ("the browser's close, process ...":
+held or not proven the browser's, creation time matched, in the old list, and "THE OLD CLOSE WOULD HAVE ENDED IT" for a
+process of that list still running that is not the browser's). The headless check (`tools/standin_selfcheck.py`)
+closes its browser the same way.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
 ## Releases

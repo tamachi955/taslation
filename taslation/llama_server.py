@@ -801,6 +801,7 @@ def _kernel32() -> Any:
         k.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
         k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
         k.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+        k.GetSystemTimePreciseAsFileTime.argtypes = (ctypes.POINTER(wintypes.FILETIME),)
         k.CreateMutexW.restype = wintypes.HANDLE
         k.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
         k.ReleaseMutex.argtypes = (wintypes.HANDLE,)
@@ -859,7 +860,9 @@ def process_info(pid: int) -> ProcessInfo | None:
 
 def descendants(pid: int, started: int) -> list[tuple[int, int]]:
     """The processes *pid* (which started at *started*) started, and theirs, as (pid, started): each one started after
-    its parent (a parent's number in a process list may be an ended process's, reused). Off Windows from /proc
+    its parent (a parent's number in a process list may be an ended process's, reused) and, on Windows, before the
+    list was taken (a process of the list that ends before it is opened leaves its number to the next process
+    Windows starts, at once: one made after the list is never the one listed). Off Windows from /proc
     (`osys.procs.parents`); empty where processes cannot be named."""
     if sys.platform != "win32":
         return _family(procs.parents(), pid, started)
@@ -874,6 +877,9 @@ def descendants(pid: int, started: int) -> list[tuple[int, int]]:
                     ("szExeFile", ctypes.c_wchar * 260)]
 
     k = _kernel32()
+    now = wintypes.FILETIME()
+    k.GetSystemTimePreciseAsFileTime(ctypes.byref(now))  # (the time of the list, taken before it: `ProcessInfo`'s)
+    listed_at = (now.dwHighDateTime << 32) | now.dwLowDateTime
     snapshot = k.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     if not snapshot or snapshot == ctypes.c_void_p(-1).value:
         return []
@@ -887,11 +893,13 @@ def descendants(pid: int, started: int) -> list[tuple[int, int]]:
             more = k.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         k.CloseHandle(snapshot)
-    return _family(parents, pid, started)
+    return _family(parents, pid, started, listed_at)
 
 
-def _family(parents: dict[int, list[int]], pid: int, started: int) -> list[tuple[int, int]]:
-    """`descendants` from *parents* (a process list's children by their parent's number)."""
+def _family(parents: dict[int, list[int]], pid: int, started: int,
+            listed_at: int | None = None) -> list[tuple[int, int]]:
+    """`descendants` from *parents* (a process list's children by their parent's number, taken at *listed_at*: a
+    process opened by such a number that started after it is another than the one listed, never taken)."""
     found: list[tuple[int, int]] = []
     todo = [(pid, started)]
     while todo:
@@ -900,7 +908,8 @@ def _family(parents: dict[int, list[int]], pid: int, started: int) -> list[tuple
             if child == parent or any(child == f for f, _s in found):
                 continue
             info = process_info(child)
-            if info is not None and info.started >= parent_started:
+            if info is not None and info.started >= parent_started \
+                    and (listed_at is None or info.started <= listed_at):
                 found.append((child, info.started))
                 todo.append((child, info.started))
     return found

@@ -5079,7 +5079,8 @@ def run(args: argparse.Namespace) -> int:
     refused = runner_resources.configure(bool(getattr(args, "resource_probe", False)), os.getpid())
     if getattr(args, "resource_probe", False):
         print(f"{runner_resources.PREFIX} {'refused, ' + refused if refused else 'probes on'}", flush=True)
-        sv._end_process = runner_resources.watched_end(sv._end_process)  # (each process the browser's close ends, said)
+        if not refused:  # (each process the browser's close looks at, said with what its check found)
+            sv.CLOSE_SAID = runner_resources.close_said
     runner_resources.take("start")
     if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: the windows as the run begins, before
         import runner_desktop  # the stand-in and TASlation start; `runner_desktop`, refused elsewhere)
@@ -5201,8 +5202,8 @@ def run(args: argparse.Namespace) -> int:
     report["standin_draws_covered"] = bool(args.standin_draws_covered)
     browser = sv.StandinBrowser(found[1], page, standin_dir / "profile", standin_rect, token, args.scale,
                                 draws_covered=args.standin_draws_covered, full_screen=args.standin_full_screen)
-    runner_resources.set_browser(lambda: {browser.proc.pid, *browser.tree,
-                                          *(proc.pid for proc, _profile in browser.more_browsers)})
+    # (the browsers the tool started: the probe takes the processes made under them after them, `groups_of`)
+    runner_resources.set_browser(lambda: {browser.proc.pid, *(proc.pid for proc, _profile in browser.more_browsers)})
     closed: dict[str, Any] = {}
     try:
         hwnd = browser.wait_window()

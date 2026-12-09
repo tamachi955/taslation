@@ -14,8 +14,9 @@ others:
   Inc.; Creative Commons Attribution-NonCommercial 4.0, not TASlation's licence), read from
   ``~/.taslation/datasets/openmantra`` where `tools/fetch_openmantra.py` put it, a page or two to a screen (the first
   on the right); the stand-in's title and ground (`VIEWER_TITLE`, `GROUND`);
-* a state folder of the run's own (`scratch_state`), the window closed as its own Close does (`finish_app`), a child
-  process ended (`_process_alive`, `_end_process`), every widget under one (`walk`)."""
+* a state folder of the run's own (`scratch_state`), the window closed as its own Close does (`finish_app`), every
+  widget under one (`walk`). (Its ending of a process by number, used by nothing, is gone: a number may be another
+  process's by then - `standin_viewer.OwnedTree`.)"""
 
 from __future__ import annotations
 
@@ -61,25 +62,6 @@ def screens_of(files: list[Path], single: bool) -> list[Image.Image]:
         both.paste(right, (left.width, 0))
         out.append(both)
     return out
-
-
-def _process_alive(pid: int) -> bool:
-    kernel32 = ctypes.WinDLL("kernel32")
-    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
-    code = wintypes.DWORD()
-    kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-    kernel32.CloseHandle(handle)
-    return code.value == 259  # STILL_ACTIVE
-
-
-def _end_process(pid: int) -> None:
-    kernel32 = ctypes.WinDLL("kernel32")
-    handle = kernel32.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
-    if handle:
-        kernel32.TerminateProcess(handle, 1)
-        kernel32.CloseHandle(handle)
 
 
 # ---------------------------------------------------------------------------------------------------- the guard
