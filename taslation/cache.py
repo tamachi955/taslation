@@ -992,10 +992,17 @@ class CacheStore:
         """The cache of *book* in *language*, from its file (`path_for`), or a new one a save will put there. A file
         this version cannot read (damaged, or written by a newer TASlation) is first set aside as ``<file
         stem>.unreadable-<date>.json``, never written over (`names.set_aside`); a file of another book is never read
-        as this one's, nor moved (FileExistsError); OSError when the file cannot be opened."""
+        as this one's, nor moved (FileExistsError); OSError when the file cannot be opened. In a session that saves
+        nothing (`protect.hold`: no secret store answers), a protected file is read as none: an empty cache in memory,
+        never written while the session lasts, so the file stays as it is."""
         path = self.path_for(book, language)
         try:
-            data = load_object(path)
+            try:
+                data = load_object(path)
+            except protect.Unavailable:
+                if not protect.held():
+                    raise
+                data = None
             if data is None:
                 return BookCache(path, book, model, language)
             there, there_language = _recorded(data)

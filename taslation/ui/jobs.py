@@ -585,6 +585,9 @@ class JobsMixin:
                 loaded.append(Message("store.protected", files=done.protected))
             if done.plain or done.unreadable:
                 loaded.append(Message("store.not_protected", files=done.plain + done.unreadable))
+        if protect.held():  # (Linux, macOS: no secret store answered at the start - the banner says what that means)
+            self._post("held")
+            return
         if not protect.available():
             return
         try:
@@ -974,10 +977,15 @@ class JobsMixin:
             if forget is not None:
                 forget()  # another book: this session's lettered pages and erases of the last one go
         if current is None or current.book != book or changed_language or current.language != language:
+            from .. import protect
+
             try:
-                cache = self.store.open(book, model, language)
-                annotations = self.annotation_store.open(book)
-                glossary = self.glossary_store.open(sheet_key(self.glossary_store, book), language)
+                try:
+                    cache, annotations, glossary = self._open_stores(book, model, language)
+                except protect.Unavailable as e:  # (Linux, macOS: no secret store answers - this session saves
+                    if not self._hold_saving(str(e)):  # nothing, and each store starts an empty copy in memory)
+                        raise
+                    cache, annotations, glossary = self._open_stores(book, model, language)
             except OSError as e:  # a file that exists but cannot be opened now is never replaced: said, and left
                 self.pipeline.set_cache(None)
                 self._post("status", key="Could not open the files TASlation keeps for {book}: {error}. Nothing was translated; close what holds the file (another TASlation, a backup tool), then try again.",
@@ -991,6 +999,13 @@ class JobsMixin:
             self.pipeline.glossary = glossary
             self.pipeline.glossary_text = glossary.format()
         return True
+
+    def _open_stores(self, book: str, model: str, language: str) -> tuple[Any, Any, Any]:
+        """The book's cache, its marks and its series sheet, from their files (`_ensure_cache`)."""
+        cache = self.store.open(book, model, language)
+        annotations = self.annotation_store.open(book)
+        glossary = self.glossary_store.open(sheet_key(self.glossary_store, book), language)
+        return cache, annotations, glossary
 
     def _job_translate(self, image: Image.Image, book: str, model: str, language: str, complete: bool = False,
                        cancel: threading.Event | None = None, again: Any = None, replace_edited: bool = False,
@@ -1096,14 +1111,31 @@ class JobsMixin:
         or a held file in the words that say what to do, and files that could not be protected
         (`Pipeline.save_unprotected`: on Linux no secret store answered) in words of their own - nothing was written
         unprotected instead, and no disk space or closed file would help; the reason (`protect`'s) names what is
-        missing."""
+        missing. On Linux and macOS (no secret store answered, or it refused the save: a keyring not running, its
+        prompt dismissed) the session saves nothing from then on (`_hold_saving`), and the banner says so once."""
         error = getattr(self.pipeline, "save_error", "")
+        if error and getattr(self.pipeline, "save_unprotected", False) and self._hold_saving(error):
+            return  # (Linux, macOS: the session saves nothing from now on, which the banner says once)
         if error and getattr(self.pipeline, "save_unprotected", False):
             self._post("status", key="Could not save the translations ({error}). TASlation saves them protected or not at all: they stay in memory until a save works.",
                        values={"error": error})
         elif error:
             self._post("status", key="Could not save the translations ({error}). They stay in memory until a save works: free some disk space, or close what holds the file.",
                        values={"error": error})
+
+    def _hold_saving(self, why: str) -> bool:
+        """Off Windows, where a secret store keeps the key of the saved files: the rest of the session saves nothing
+        (`protect.hold`: the store is not asked again, no prompt comes back at every page, and no file saved earlier
+        is written over by a copy of this session's pages alone), and the banner says so, once ("held"). True when
+        the session saves nothing (held now or before); False on Windows, where DPAPI is never held."""
+        from .. import protect
+
+        if not protect.keyed():
+            return False
+        if not protect.held():
+            protect.hold(why)
+            self._post("held")
+        return True
 
     def _look_for_colophon(self, image: Image.Image, result: Any, book: str, model: str, language: str) -> None:
         """After a page, in the worker: a page with a unit that has no text to translate (the pipeline's detector
@@ -1266,6 +1298,8 @@ class JobsMixin:
             else:
                 self.status(text.splitlines()[0] if text else "")
             self._warn_unasked(text, said=True)
+        elif kind == "held":  # Linux, macOS: the session saves nothing from now on (`_hold_saving`): the banner says it
+            self._show_banner()
         elif kind == "not_here":  # saved files this Windows user cannot open here, found at the start
             self._tell_not_here(int(data.get("files", 0)))
         elif kind == "gpu_short":  # the start: the GPU's memory short for everything (`_judge_gpu` waits)

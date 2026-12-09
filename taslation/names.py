@@ -134,7 +134,8 @@ def load_object(path: Path) -> dict[str, Any] | None:
     (`protect.readable`; an earlier version's plain file is read as it is); None when there is no such file.
     Unreadable when there is one but it holds no JSON object, or is protected and cannot be opened here (NOT_HERE:
     another Windows user's or computer's, or damaged; NEWER for a newer TASlation's); OSError when it cannot be opened
-    now (another program holds it, or Windows' data protection did not answer)."""
+    now (another program holds it, or Windows' data protection did not answer; `protect.Unavailable`, also in a session
+    that saves nothing: `protect.hold`)."""
     try:
         with open(path, "rb") as f:
             raw = f.read()
@@ -452,9 +453,16 @@ class StoreFiles:
         nothing is ever written over it, and the caller starts afresh. FileExistsError when the file holds another
         name (another process saved one there since `pick` looked): it is never read as this name's, nor moved. A
         file that records no name (or no language) is this name's; the caller gives it the name to save. OSError
-        when the file cannot be opened or set aside."""
+        when the file cannot be opened or set aside. In a session that saves nothing (`protect.hold`: no secret store
+        answers), a protected file is read as none: the caller starts an empty copy in memory, which is never written
+        while the session lasts (every save is refused), so the file stays as it is."""
         try:
-            data = load_object(path)
+            try:
+                data = load_object(path)
+            except protect.Unavailable:
+                if protect.held():
+                    return None
+                raise
             if data is None:
                 return None
             owner = self.recorded(data)

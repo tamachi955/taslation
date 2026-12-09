@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable
 
+from .. import osys, protect
 from ..i18n import _
 from ..messages import FOLLOW_UPS, JOINER, Message
 from ..pipeline import summary as page_summary
@@ -24,6 +25,22 @@ from .constants import APP_TITLE
 from .progress import busy_line, rendered
 
 BUSY_SIGNS_S = 0.3  # a job shows the busy title and bar after this long (a page from the cache is done before)
+# a session that saves nothing (`protect.hold`: no secret store answered, Linux and macOS alone): the banner's notice
+KEYRING_LINUX = ("No keyring answered (the desktop's Secret Service: GNOME Keyring, KWallet or KeePassXC), so TASlation "
+                 "saves nothing this session: its translations stay in memory and are gone when TASlation closes. "
+                 "Translations saved earlier are not shown and stay as they are; start or unlock the keyring, then "
+                 "start TASlation again.")
+KEYRING_MACOS = ("The login keychain did not answer, so TASlation saves nothing this session: its translations stay in "
+                 "memory and are gone when TASlation closes. Translations saved earlier are not shown and stay as they "
+                 "are; unlock the keychain, or allow TASlation when macOS asks, then start TASlation again.")
+
+
+def keyring_line() -> str:
+    """The notice of a session that saves nothing (`protect.hold`), in the window's language and this system's words
+    (macOS: the login keychain; Linux and another system: the desktop's keyring); "" while the session saves."""
+    if not protect.held():
+        return ""
+    return _(KEYRING_MACOS if osys.family() == osys.MACOS else KEYRING_LINUX)
 
 
 def _shown(value: Any) -> Any:
@@ -178,6 +195,9 @@ class StatusMixin:
         seconds = getattr(self, "_on_cpu", None)
         if seconds:
             rows.append((trouble.cpu_line(seconds), NOTICE_COLOURS, (_("Close"), self._close_cpu_line)))
+        held = keyring_line()  # (a session that saves nothing, Linux and macOS: once, until closed)
+        if held and not getattr(self, "_held_closed", False):
+            rows.append((held, NOTICE_COLOURS, (_("Close"), self._close_held_line)))
         target = getattr(self, "lang_var", None)
         language = target.get().strip() if target is not None else ""
         if not getattr(self, "_unshaped_closed", False) and letter_by_letter(language):  # (`render.shaping`)
@@ -195,6 +215,11 @@ class StatusMixin:
     def _close_cpu_line(self) -> None:
         """The processor's notice closed: not said again this session."""
         self._on_cpu = None
+        self._show_banner()
+
+    def _close_held_line(self) -> None:
+        """The notice of a session that saves nothing closed: not said again this session."""
+        self._held_closed = True
         self._show_banner()
 
     def _close_unshaped_line(self) -> None:

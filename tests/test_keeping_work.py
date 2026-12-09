@@ -30,6 +30,9 @@ from taslation.ui import app as app_mod
 from taslation.ui import jobs, translator as translator_mod
 from taslation.ui.history import EditHistory
 from taslation.ui.dialogs import caches
+from taslation.osys import keystore as _keystore
+
+KEYSTORE_SEALING_KEY = _keystore.sealing_key  # (the real one, put back after a test stood a failing one in)
 
 TYPED = "Typed by the reader."
 
@@ -135,6 +138,7 @@ class Again(translator_mod.TranslatorMixin):
 
     _job_translate = jobs.JobsMixin._job_translate
     _say_failed_save = jobs.JobsMixin._say_failed_save
+    _hold_saving = jobs.JobsMixin._hold_saving
     _use_model = jobs.JobsMixin._use_model
 
     def __init__(self, pipeline, result, cancel=None):
@@ -316,15 +320,16 @@ def test_annotations_that_cannot_be_saved_are_said_too(settings, sample_page, mo
     assert p.save_error and not p.pages_not_saved
 
 
-def test_with_no_secret_store_nothing_is_written_and_the_window_says_why(settings, sample_page, monkeypatch,
-                                                                         tmp_path):
+def test_with_no_secret_store_nothing_is_written_and_the_session_saves_nothing(settings, sample_page, monkeypatch,
+                                                                                tmp_path):
     """Linux with no Secret Service (a server, the runners, a desktop without a keyring): the real store's code asked
     over a session bus that is not there (on Windows, where the package is not installed, the same refusal for that
     reason). The page is translated and shown all the same, quickly; nothing is written - no file, no temporary one,
-    nothing in plain text instead - and the status line says the translations are saved protected or not at all
-    (never "free some disk space"), until a save works; the close warns as for any failed save. The memory stand-in
-    of the secret store (TASLATION_KEYSTORE, tests/conftest.py) is off for this test alone, and no store of a person's
-    is ever asked: the bus named is a path in the test's own folder."""
+    nothing in plain text instead. The first refused save holds the session (`protect.hold`): the banner says once that
+    this session saves nothing ("held"), no status line repeats it at every page, the store is not asked again (no
+    prompt at every page), and the close adds no box. The memory stand-in of the secret store (TASLATION_KEYSTORE,
+    tests/conftest.py) is off for this test alone, and no store of a person's is ever asked: the bus named is a path
+    in the test's own folder."""
     from taslation import osys, protect
     from taslation.osys import keystore
 
@@ -345,21 +350,27 @@ def test_with_no_secret_store_nothing_is_written_and_the_window_says_why(setting
         result = next(data["result"] for kind, data in w.posted if kind == "result")
         assert any(r.translated_text in EN_TEXTS.values() for r in result.regions)  # (shown all the same)
         assert p.save_unprotected and "cannot protect saved files" in p.save_error and cache.dirty
-        said = [data for kind, data in w.posted if kind == "status"]
-        assert len(said) == 1 and "protected or not at all" in said[0]["key"], said
-        assert "disk space" not in said[0]["key"] and said[0]["values"] == {"error": p.save_error}
+        assert protect.held() and w.kinds().count("held") == 1
+        assert "status" not in w.kinds()  # (the banner says it, once: `status.keyring_line`)
         written = [f for f in settings.state_dir.rglob("*") if f.is_file()]
         for f in written:  # (what the window's start may leave, ui.json and the like: no line of the page in it)
             data = f.read_bytes()
             assert not any(text.encode("utf-8") in data for text in (*EN_TEXTS, *EN_TEXTS.values())), f
         assert not [f for f in written if f.is_relative_to(settings.cache_dir)], written
+        # the next page: nothing asked of the store, nothing said again
+        monkeypatch.setattr(keystore, "sealing_key", lambda: pytest.fail("the store was asked again"))
+        w.posted.clear()
+        w._job_translate(sample_page, "Unkeyed", "m", "English")
+        assert "held" not in w.kinds() and "status" not in w.kinds()
         warned: list[str] = []
         monkeypatch.setattr(caches, "tell", lambda _parent, text, **_k: warned.append(text))
-        app_mod.last_save(p, object())  # the window's close: one more try, refused too, and said
-        assert len(warned) == 1 and "cannot protect saved files" in warned[0]
+        app_mod.last_save(p, object())  # the window's close: refused too, and nothing more said
+        assert warned == [] and cache.dirty
         assert not [f for f in settings.cache_dir.rglob("*") if f.is_file()]
-        # a full disk afterwards is said in its own words again (`save_unprotected` follows the last failure)
+        # a full disk in a session that saves (another start, its store answering) is said in its own words again
+        protect.hold("")
         monkeypatch.setenv(keystore.STORE_ENV, keystore.MEMORY)
+        monkeypatch.setattr(keystore, "sealing_key", KEYSTORE_SEALING_KEY)
         monkeypatch.setattr(cachemod, "write_atomic", full_disk)
         assert not p._save_store("cache", cache) and not p.save_unprotected
         w.posted.clear()
@@ -367,7 +378,22 @@ def test_with_no_secret_store_nothing_is_written_and_the_window_says_why(setting
         said = [data for kind, data in w.posted if kind == "status"]
         assert len(said) == 1 and "disk space" in said[0]["key"], said
     finally:
+        protect.hold("")
         keystore.forget()
+
+
+def test_on_windows_a_save_data_protection_refuses_is_said_at_every_page(settings, monkeypatch):
+    """Windows (DPAPI) is never held: a refused save is said in the status line, the translations kept in memory until
+    a save works, as ever."""
+    from taslation import osys, protect
+
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.WINDOWS)
+    p = SimpleNamespace(save_error="Windows data protection did not answer", save_unprotected=True)
+    w = Again(p, None)
+    for _ in range(2):
+        w._say_failed_save()
+    said = [data for kind, data in w.posted if kind == "status"]
+    assert len(said) == 2 and "protected or not at all" in said[0]["key"] and not protect.held()
 
 
 # ------------------------------------------------------------------ a replacement and its undo
