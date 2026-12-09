@@ -673,21 +673,55 @@ function Join-Arguments([string[]]$Arguments) {
 
 # Runs a program straight on the console, so that a prompt or a progress bar is seen as it comes. Returns the exit code.
 # Start-Process -Wait would not do: Windows PowerShell 5.1 then waits for every descendant too, and Ollama's installer
-# leaves the tray app running. The handle has to be taken for ExitCode to be there after the wait.
+# leaves the tray app running. Nor Start-Process -PassThru: its process object has no handle in Windows PowerShell 5.1,
+# and a program that ended before the handle was taken leaves ExitCode empty (Start-HeldProcess).
 function Invoke-Console([string]$Exe, [string[]]$Arguments) {
     $script:LastCommand = (Split-Path $Exe -Leaf) + ' ' + ($Arguments -join ' ')
     try {
         # a name on the PATH may be a .cmd, which the process start does not look for
         $found = @(Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue)
         if ($found.Count -gt 0) { $Exe = $found[0].Source }
-        $p = Start-Process -FilePath $Exe -ArgumentList (Join-Arguments $Arguments) -NoNewWindow -PassThru
-        $null = $p.Handle
-        $p.WaitForExit()
-        return $p.ExitCode
+        $p = Start-HeldProcess $Exe (Join-Arguments $Arguments) -Console
+        try {
+            $p.WaitForExit()
+            return $p.ExitCode
+        } finally {
+            $p.Dispose()
+        }
     } catch {
-        Write-Info ((T 'could not run {0}: {1}') -f $Exe, "$_")
+        Write-Info ((T 'could not run {0}: {1}') -f $Exe, (Get-InnermostMessage $_))
         return -1
     }
+}
+
+# *Exe* started with the command line *Arguments* (one string, as Start-Process -ArgumentList passed it on) in *Folder*
+# (else the current folder, as Start-Process takes it): -Console on this console, which it shares as with
+# Start-Process -NoNewWindow (its output where this script's goes, Ctrl+C to both), else as Windows starts a program
+# (ShellExecute, as Start-Process without -NoNewWindow; -Hidden: in a hidden window), with this process's environment
+# either way. The process object holds its handle from the start, so that its exit code is there whenever it has ended:
+# Windows PowerShell 5.1's Start-Process -PassThru gives an object without the handle, whose ExitCode stays empty when
+# the program ended before the handle was taken (a test's stand-in that ended at once did, now and then).
+# (update.ps1 has the same function.)
+function Start-HeldProcess([string]$Exe, [string]$Arguments, [string]$Folder, [switch]$Console, [switch]$Hidden) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    # (Windows PowerShell 5.1's Start-Process ended the command line with a blank after the arguments; PowerShell 7's
+    # does not: the program gets the same command line as before, to the byte)
+    if ($Arguments -and $PSVersionTable.PSEdition -ne 'Core') { $Arguments += ' ' }
+    $psi.Arguments = $Arguments
+    if (-not $Folder) { $Folder = (Get-Location -PSProvider FileSystem).ProviderPath }
+    $psi.WorkingDirectory = $Folder
+    $psi.UseShellExecute = -not $Console
+    if ($Hidden) { $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden }
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
+# What went wrong, as the innermost exception of *Failure* (an error record) says it: Windows' own words, without
+# PowerShell's 'Exception calling "Start" ...' around them.
+function Get-InnermostMessage($Failure) {
+    $e = $Failure.Exception
+    while ($null -ne $e.InnerException) { $e = $e.InnerException }
+    return $e.Message
 }
 
 # ---- pip and venv, quietly
@@ -2021,14 +2055,15 @@ function Wait-OllamaServer {
 # `ollama serve` itself in a hidden window (never Ollama's app: its first start would make Ollama start with Windows);
 # the process, $null when it did not start. It is told not to use Ollama's cloud features (OLLAMA_NO_CLOUD=1, in this
 # process's environment for the start alone, which the server inherits): without it, Ollama's server asks ollama.com
-# by itself at its start.
+# by itself at its start. Its process object holds the process from its start (Start-HeldProcess), so that its
+# number names it until it is stopped (Start-OwnOllama, Open-HeldProcess).
 function Start-HiddenServe([string]$Exe) {
     $before = $env:OLLAMA_NO_CLOUD
     try {
         $env:OLLAMA_NO_CLOUD = '1'
-        return (Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru)
+        return (Start-HeldProcess $Exe 'serve' -Hidden)
     } catch {
-        Write-Detail ((T 'ollama serve did not start: {0}') -f "$_")
+        Write-Detail ((T 'ollama serve did not start: {0}') -f (Get-InnermostMessage $_))
         return $null
     } finally {
         $env:OLLAMA_NO_CLOUD = $before
