@@ -348,6 +348,16 @@ def first_reads(ocr: Any) -> None:
             LOG.debug("a first read of %s failed", name.strip("_"))
 
 
+def open_stores(window: Any, book: str, model: str, language: str) -> tuple[Any, Any, Any]:
+    """*window*'s files of *book*: its cache, its marks and its series sheet (`JobsMixin._ensure_cache`, which opens
+    them again once the session saves nothing). A function, not a method of the window, so that a window made of the
+    single methods it is tested with opens them as the real one does."""
+    cache = window.store.open(book, model, language)
+    annotations = window.annotation_store.open(book)
+    glossary = window.glossary_store.open(sheet_key(window.glossary_store, book), language)
+    return cache, annotations, glossary
+
+
 class JobsMixin:
     """The worker, its events and the requests. A part of `app.App` (no `__init__`: the state it uses is made by
     `App.__init__` and `_init_flow_state`; the other parts are reached through ``self``)."""
@@ -981,11 +991,11 @@ class JobsMixin:
 
             try:
                 try:
-                    cache, annotations, glossary = self._open_stores(book, model, language)
+                    cache, annotations, glossary = open_stores(self, book, model, language)
                 except protect.Unavailable as e:  # (Linux, macOS: no secret store answers - this session saves
                     if not self._hold_saving(str(e)):  # nothing, and each store starts an empty copy in memory)
                         raise
-                    cache, annotations, glossary = self._open_stores(book, model, language)
+                    cache, annotations, glossary = open_stores(self, book, model, language)
             except OSError as e:  # a file that exists but cannot be opened now is never replaced: said, and left
                 self.pipeline.set_cache(None)
                 self._post("status", key="Could not open the files TASlation keeps for {book}: {error}. Nothing was translated; close what holds the file (another TASlation, a backup tool), then try again.",
@@ -999,13 +1009,6 @@ class JobsMixin:
             self.pipeline.glossary = glossary
             self.pipeline.glossary_text = glossary.format()
         return True
-
-    def _open_stores(self, book: str, model: str, language: str) -> tuple[Any, Any, Any]:
-        """The book's cache, its marks and its series sheet, from their files (`_ensure_cache`)."""
-        cache = self.store.open(book, model, language)
-        annotations = self.annotation_store.open(book)
-        glossary = self.glossary_store.open(sheet_key(self.glossary_store, book), language)
-        return cache, annotations, glossary
 
     def _job_translate(self, image: Image.Image, book: str, model: str, language: str, complete: bool = False,
                        cancel: threading.Event | None = None, again: Any = None, replace_edited: bool = False,
