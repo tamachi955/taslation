@@ -81,7 +81,12 @@ class Loaded:
     def __init__(self, folder: Path, install_code: int = 0):
         spec = importlib.util.spec_from_file_location(f"update_under_test_{next(_COUNT)}", folder / "update.py")
         self.module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.module)
+        was = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True  # (as update.sh runs it, -B: no __pycache__ of the test's beside the program)
+        try:
+            spec.loader.exec_module(self.module)
+        finally:
+            sys.dont_write_bytecode = was
         assert self.module.ROOT == folder.resolve()
         self.installs = 0
         self.install_code = install_code
@@ -219,6 +224,20 @@ def test_a_dry_run_changes_nothing(tmp_path):
     assert code == 0 and "check_update.py check" in said and "nothing was changed" in said
 
 
+def test_update_py_run_as_a_program_leaves_nothing_beside_it(tmp_path):
+    """(as update.sh runs it, but without its -B: Python caches the modules a program imports, never the program
+    itself - update.py imports the standard library alone) A dry run in a process of its own changes nothing in the
+    folder, a __pycache__ included."""
+    folder = _installed(tmp_path)
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+    done = subprocess.run([sys.executable, "-I", str(folder / "update.py"), "--from", str(_new_zip(tmp_path)),
+                           "--dry-run"], capture_output=True, text=True, timeout=120, env=env, cwd=str(folder),
+                          stdin=subprocess.DEVNULL)
+    assert done.returncode == 0 and "Dry run finished; nothing was changed." in done.stdout, done.stdout + done.stderr
+    assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == before
+
+
 @pytest.mark.parametrize("files, said", [
     ({"README.md": "x\n"}, "holds no TASlation"),
     ({**_copy_files("2.5.7"), "pyproject.toml": '[project]\nname = "other"\nversion = "2.5.7"\n'},
@@ -335,7 +354,7 @@ def test_update_sh_runs_update_py_isolated_with_its_arguments(tmp_path):
     done = subprocess.run(["bash", str(folder / "update.sh"), "--from", "a b.zip", "--yes"], capture_output=True,
                           text=True, timeout=60, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip().endswith(f"[-I][{folder.resolve()}/update.py][--from][a b.zip][--yes]")
+    assert done.stdout.strip().endswith(f"[-I][-B][{folder.resolve()}/update.py][--from][a b.zip][--yes]")
     done = subprocess.run(["bash", str(folder / "update.sh")], capture_output=True, text=True, timeout=60,
                           env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
-    assert done.returncode == 0 and done.stdout.strip().endswith(f"[-I][{folder.resolve()}/update.py]")
+    assert done.returncode == 0 and done.stdout.strip().endswith(f"[-I][-B][{folder.resolve()}/update.py]")

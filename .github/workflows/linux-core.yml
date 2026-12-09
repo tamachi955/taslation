@@ -289,7 +289,8 @@ jobs:
       # console - the new install.sh run with TASLATION_UPDATING and TASLATION_INSTALL_NO_MODELS (no model; pip's
       # downloads are those install.sh's step made) -, the replaced files kept in .previous, then --back, and
       # --download --dry-run (GitHub is not asked). Nothing is downloaded that the steps above did not download.
-      # tests/test_shortcuts.py, tests/test_launcher.py and tests/test_update_sh.py run these on stand-ins in the suite.
+      # tests/test_start_without_terminal.py, tests/test_launcher.py and tests/test_update_sh.py run these on stand-ins in
+      # the suite.
       - name: The start from the desktop's menu and update.sh (on the clean copy)
         id: desktop
         if: ${{ !cancelled() && steps.engine.outcome == 'success' && matrix.display == 'none' }}
@@ -317,7 +318,8 @@ jobs:
             [ -f "$data/icons/hicolor/${size}x${size}/apps/taslation.png" ] \
               || { echo "::error::install.sh wrote no ${size}x${size} icon"; bad=1; }
           done
-          for words in "$entry" "From the desktop's menu: TASlation" "./update.sh --back" "shortcuts remove"; do
+          for words in "$entry" "From the desktop's menu: TASlation" "./update.sh --back" \
+                       "taslation.osys.start_entries remove"; do
             grep -qF "$words" install-sh.txt || { echo "::error::install.sh's last words lack: $words"; bad=1; }
           done
 

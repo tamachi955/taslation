@@ -24,11 +24,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
-from taslation import __version__
+from taslation import __version__, llama_server
 from taslation.config import OCR_MODELS, PAGE_MODELS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,8 @@ SWITCHES = {"install.ps1": {"Yes", "DryRun"}, "uninstall.ps1": {"Yes", "DryRun"}
 SHELLS = [s for s in ("powershell", "pwsh") if shutil.which(s)]
 # Windows PowerShell 5.1 (the documented `powershell -ExecutionPolicy Bypass -File ...`) first.
 RUN_SHELL = SHELLS[0] if SHELLS else None
+# (tests/conftest.py refuses the engine's termination during a test: a test's own leftover is ended with the real one)
+REAL_TERMINATE = llama_server.terminate
 
 pytestmark = pytest.mark.skipif(not SHELLS, reason="neither powershell nor pwsh is installed")
 
@@ -136,7 +139,8 @@ def _sandbox(script: Path, tmp: Path) -> None:
               "[pscustomobject]@{ Name = $p[0]; Data = $p[1] } } } }",
               f"function Set-RunValue([string]$Name, [string]$Data) {{ Add-Content -LiteralPath '{log}' \"set the Run value $Name=$Data\" }}",
               f"function Start-HiddenServe([string]$Exe) {{ Add-Content -LiteralPath '{log}' 'started ollama serve'; return $null }}",
-              f"function Stop-ProcessTree($Process) {{ Add-Content -LiteralPath '{log}' \"ended process $($Process.Id)\"; "
+              f"function Stop-ProcessTree($Process, [long]$Started) {{ Add-Content -LiteralPath '{log}' \"ended process $($Process.Id)\"; "
+              f"Add-Content -LiteralPath '{log}' \"  as the process started at $Started\"; "
               f"$f = '{processes}'; if (Test-Path -LiteralPath $f) {{ Set-Content -LiteralPath $f -Encoding UTF8 -Value "
               "@(Get-Content -LiteralPath $f -Encoding UTF8 | Where-Object { ($_ -split \"`t\")[0] -ne [string]$Process.Id }) } }",
               f"function Get-ProcessInfo([long]$Id) {{ $f = '{processes}'; if (-not (Test-Path -LiteralPath $f)) {{ return $null }}; "
@@ -3426,6 +3430,7 @@ def test_a_translation_program_left_running_is_stopped_before_it_is_replaced(tmp
     else:
         assert r.returncode == 0, r.stdout + r.stderr
         assert "ended process 4242" in _user_env_log(tmp_path) and not (state / "engine-started.json").exists()
+        assert "  as the process started at 1234" in _user_env_log(tmp_path)  # (the record's start, checked again)
         assert "--engine cpu" in (co / "setup-args.txt").read_text()
 
 
@@ -3560,6 +3565,7 @@ def test_uninstall_stops_the_translation_program_taslation_left_running_and_noth
     if case == "used by a TASlation":
         assert "is left running: a TASlation that uses it still runs" in r.stdout
     if stopped:
+        assert "  as the process started at 1234" in _user_env_log(tmp_path)  # (the record's start, checked again)
         assert r.stdout.index("stopped the translation program TASlation had started") < r.stdout.index(
             "deleted the translation program")
 
@@ -3573,6 +3579,190 @@ def test_uninstall_dry_run_says_it_would_stop_the_translation_program_left_runni
     r = _uninstall(co, tmp_path, state, "-DryRun")
     assert "would: stop the translation program TASlation started and left running (process 4242)" in r.stdout
     assert _user_env_log(tmp_path) == [] and (state / "engine-started.json").exists() and (co / "engine").is_dir()
+
+
+# ---- how a run ends a process: held by its handle, with only the processes proven its own (as llama_server.py does)
+STOPPING = ("Stop-ProcessTree", "Open-HeldProcess", "Get-ProvenChildren", "Stop-HeldProcess")
+SERVER_START = 133_000_000_000_000_000  # (a FILETIME: in 2022)
+SECOND = 10_000_000  # (in a FILETIME's 100 ns)
+AFTER_THE_LIST = 200_000_000_000_000_000  # (in 2234: a process started after any list a test takes)
+
+
+def _function_text(script: str, name: str) -> str:
+    text = (ROOT / script).read_text("ascii")
+    start = text.index(f"\nfunction {name}(") + 1
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def _stop_tree(script: str, opens: dict[int, int], listed: list[tuple[int, int]] = (),
+               later: list[tuple[int, int]] = (), *, started: int = SERVER_START, windows_list: bool = True,
+               server: int = 100) -> tuple[list[int], int]:
+    """Stop-ProcessTree as *script* has it, on made-up processes: *opens* is what each number opens now ({pid: its
+    start}; a number not there opens nothing), *listed* Windows' list of processes (pid, its parent's pid) - *later*
+    added to it from its second look on; none at all without *windows_list* -, *server* asked to end as the process
+    that started at *started*. The numbers ended, in order, and how often the list was taken."""
+    opens_lines = "".join(f"$global:Opens[[long]{pid}] = [long]{start}; " for pid, start in opens.items())
+    first = ", ".join(f"'{pid} {parent}'" for pid, parent in listed)
+    second = ", ".join(f"'{pid} {parent}'" for pid, parent in later)
+    command = (
+        _functions("Stop-ProcessTree", "Get-ProvenChildren", "Stop-HeldProcess", script=script)
+        + "$global:Ended = New-Object 'System.Collections.Generic.List[long]'; "
+        "$global:Gone = New-Object 'System.Collections.Generic.HashSet[long]'; "
+        "$global:Opens = @{}; $global:Lists = 0; "
+        + opens_lines
+        + f"$global:First = @({first}); $global:Later = @({second}); $global:Listed = ${str(windows_list).lower()}; "
+        "function New-FakeProcess([long]$Id, [long]$Started) { "
+        "  $p = [pscustomobject]@{ Id = $Id; StartTime = [DateTime]::FromFileTimeUtc($Started) }; "
+        "  $p | Add-Member -MemberType ScriptProperty -Name HasExited -Value { $global:Gone.Contains([long]$this.Id) }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name Kill -Value { "
+        "    $global:Ended.Add([long]$this.Id); $null = $global:Gone.Add([long]$this.Id) }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }; "
+        "  $p }; "
+        "function Open-HeldProcess([long]$Id) { "
+        "  if ($global:Gone.Contains($Id) -or -not $global:Opens.ContainsKey($Id)) { return $null }; "
+        "  [pscustomobject]@{ Process = (New-FakeProcess $Id $global:Opens[$Id]); Started = [long]$global:Opens[$Id] } }; "
+        "function Get-CimInstance { $global:Lists++; if (-not $global:Listed) { throw 'no list' }; "
+        "  $entries = @($global:First); if ($global:Lists -gt 1) { $entries += @($global:Later) }; "
+        "  foreach ($e in $entries) { $a = $e -split ' '; "
+        "    [pscustomobject]@{ ProcessId = [uint32]$a[0]; ParentProcessId = [uint32]$a[1] } } }; "
+        f"Stop-ProcessTree ([pscustomobject]@{{ Id = {server} }}) {started}; "
+        "'ended: ' + ($global:Ended -join ' '); 'lists: ' + $global:Lists"
+    )
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0 and not r.stderr.strip(), r.stdout + r.stderr
+    said = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    return [int(n) for n in said["ended"].split()], int(said["lists"])
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_process_is_ended_with_the_processes_proven_its_own_and_no_other(script):
+    """Its children and theirs, each started after its parent and before the list was taken; never a process whose
+    parent ended long ago and named the number the server has now (it started before the server), nor one Windows
+    gave a listed child's number since (it started after the list), nor what they started."""
+    opens = {100: SERVER_START, 101: SERVER_START + SECOND, 102: SERVER_START + 2 * SECOND,
+             201: SERVER_START - 3600 * SECOND, 202: AFTER_THE_LIST, 203: SERVER_START + 5 * SECOND,
+             300: SERVER_START + SECOND}
+    listed = [(101, 100), (201, 100), (202, 100), (102, 101), (203, 201), (300, 4), (100, 8)]
+    ended, lists = _stop_tree(script, opens, listed)
+    assert ended == [101, 102, 100] and lists == 2  # (the children first, then the server; one more look after it)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_number_that_names_another_process_now_ends_nothing(script):
+    ended, lists = _stop_tree(script, {100: SERVER_START + 5 * SECOND, 101: SERVER_START + 6 * SECOND}, [(101, 100)])
+    assert ended == [] and lists == 0  # (not even listed: nothing of it is the server's)
+    assert _stop_tree(script, {}, [(101, 100)]) == ([], 0)  # (it has ended)
+    assert _stop_tree(script, {100: SERVER_START}, [(101, 100)], started=0) == ([], 0)  # (no start to check)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_without_windows_list_of_processes_the_process_alone_is_ended(script):
+    ended, lists = _stop_tree(script, {100: SERVER_START, 101: SERVER_START + SECOND}, [(101, 100)],
+                              windows_list=False)
+    assert ended == [100] and lists == 2
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_child_started_while_the_process_was_ended_is_found_by_one_more_look(script):
+    ended, _lists = _stop_tree(script, {100: SERVER_START, 104: SERVER_START + 3 * SECOND}, [], [(104, 100)])
+    assert ended == [100, 104]
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_held_process_is_ended_only_with_the_start_it_had(script):
+    command = (
+        _functions("Stop-HeldProcess", script=script)
+        + "$global:Ended = @(); "
+        "function New-FakeProcess([long]$Id, [long]$Started, [bool]$Exited) { "
+        "  $p = [pscustomobject]@{ Id = $Id; HasExited = $Exited; StartTime = [DateTime]::FromFileTimeUtc($Started) }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name Kill -Value { $global:Ended += $this.Id }; $p }; "
+        f"Stop-HeldProcess (New-FakeProcess 1 {SERVER_START} $false) {SERVER_START}; "
+        f"Stop-HeldProcess (New-FakeProcess 2 {SERVER_START + SECOND} $false) {SERVER_START}; "
+        f"Stop-HeldProcess (New-FakeProcess 3 {SERVER_START} $true) {SERVER_START}; "
+        "'ended: ' + ($global:Ended -join ' ')"
+    )
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0 and r.stdout.strip() == "ended: 1", r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_process_is_held_by_its_number_with_the_start_windows_gives(shell):
+    command = (
+        _functions("Open-HeldProcess")
+        + "$h = Open-HeldProcess $PID; $me = Get-Process -Id $PID; "
+        "'same: ' + ($h.Process.Id -eq $PID -and $h.Started -eq $me.StartTime.ToFileTimeUtc()); "
+        "'none: ' + ($null -eq (Open-HeldProcess 0) -and $null -eq (Open-HeldProcess -5))"
+    )
+    r = _ps(shell, command)
+    assert r.returncode == 0 and r.stdout.split() == ["same:", "True", "none:", "True"], r.stdout + r.stderr
+
+
+def _process_gone(pid: int, started: int) -> bool:
+    info = llama_server.process_info(pid)
+    return info is None or info.started != started
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_process_tree_this_test_started_is_ended_and_nothing_beside_it(shell, tmp_path):
+    """Windows' own processes, all of this test's: a Python that started one (which started one in its turn: a virtual
+    environment's python.exe starts the base one), ended with Windows' list, the handles and their starts; another of
+    this test's, started beside them, is left running. The same with a start that is not the process's: nothing."""
+    inner = tmp_path / "inner.txt"
+    code = ("import subprocess, sys, time\n"
+            "c = subprocess.Popen([sys.executable, '-c', 'import os, sys, time; "
+            "open(sys.argv[1], \"w\").write(str(os.getpid())); time.sleep(60)', sys.argv[1]])\n"
+            "time.sleep(60)\n")
+    flags = subprocess.CREATE_NO_WINDOW
+    tree = subprocess.Popen([sys.executable, "-c", code, str(inner)], creationflags=flags, stdin=subprocess.DEVNULL)
+    beside = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], creationflags=flags,
+                              stdin=subprocess.DEVNULL)
+    innermost = None
+    try:
+        deadline = time.monotonic() + 30
+        while not (inner.exists() and inner.read_text().strip()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        pid = int(inner.read_text())
+        innermost = (pid, llama_server.process_info(pid).started)
+        root = llama_server.process_info(tree.pid)
+
+        def stop(started: str) -> str:
+            return (_functions(*STOPPING)
+                    + f"$h = Open-HeldProcess {tree.pid}; Stop-ProcessTree $h.Process ({started}); 'done'")
+
+        r = _ps(shell, stop(f"$h.Started + {SECOND}"))
+        assert r.returncode == 0 and r.stdout.strip() == "done", r.stdout + r.stderr
+        assert tree.poll() is None and not _process_gone(*innermost)  # (another start: nothing ended)
+        r = _ps(shell, stop("$h.Started"))
+        assert r.returncode == 0 and r.stdout.strip() == "done", r.stdout + r.stderr
+        tree.wait(10)
+        assert _process_gone(*innermost) and _process_gone(tree.pid, root.started)
+        assert beside.poll() is None  # (not of the tree: left running)
+    finally:
+        for proc in (tree, beside):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(10)
+        if innermost and not _process_gone(*innermost):
+            REAL_TERMINATE(*innermost)
+
+
+def test_the_installer_and_the_uninstaller_end_processes_alike():
+    for name in STOPPING:
+        assert _function_text("install.ps1", name) == _function_text("uninstall.ps1", name), name
+
+
+@pytest.mark.parametrize("script", sorted(p.name for p in ROOT.glob("*.ps1")) + sorted(p.name for p in ROOT.glob("*.cmd")))
+def test_no_script_ends_a_process_by_its_number_alone(script):
+    """(taskkill /T builds its tree from parents' numbers alone; Stop-Process ends whatever a number names now)"""
+    lines = (ROOT / script).read_text("utf-8").splitlines()
+    code = [line.split("#", 1)[0] for line in lines] if script.endswith(".ps1") else \
+        [line for line in lines if not line.lstrip().lower().startswith(("rem ", "::"))]
+    assert not [line for line in code if re.search(r"taskkill|tskill|Stop-Process(?![\w-])|\.Kill\(", line,
+                                                   re.IGNORECASE) and "$Process.Kill()" not in line]
+    if script.endswith(".ps1"):
+        text = (ROOT / script).read_text("utf-8")
+        assert text.count(".Kill(") == (1 if "function Stop-HeldProcess(" in text else 0)  # (Stop-HeldProcess's alone)
 
 
 @pytest.mark.parametrize("value", ["q8_0", "f16"], ids=["still 1.x's", "the person's"])

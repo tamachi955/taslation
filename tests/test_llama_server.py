@@ -35,6 +35,7 @@ REAL_HEALTH = ls.health
 REAL_FREE_PORT = ls._free_port
 REAL_SPAWN = ls._spawn  # (conftest refuses it and the stop during a test; the fake machine's tests put them back)
 REAL_STOP = ls.stop_server
+REAL_ASK = ls.ask_to_stop
 NO_GPU_LINE = b"warning: no usable GPU found, --gpu-layers option will be ignored\r\n"
 
 
@@ -96,6 +97,7 @@ class Machine:
         self.obeys = True  # a server sent the Ctrl+Break ends
         self.killable = True
         self.asked: list[int] = []
+        self.asked_as: list[tuple[int, int | None]] = []  # (pid, the start the request named)
         self.terminated: list[int] = []
         self.classes: dict[tuple[int, int], int] = {}
         self.sets: list[tuple[tuple[int, int], int]] = []
@@ -155,10 +157,12 @@ class Machine:
     def end(self, pid):
         self.procs.pop(pid, None)
 
-    def ask(self, pid):
+    def ask(self, pid, started=None):
         self.asked.append(pid)
-        delivered = pid in self.procs
-        if self.obeys:
+        self.asked_as.append((pid, started))
+        info = self.procs.get(pid)
+        delivered = info is not None and (started is None or info.started == started)
+        if delivered and self.obeys:
             self.end(pid)
         return delivered
 
@@ -1182,6 +1186,29 @@ def test_the_stop_is_a_ctrl_break_then_terminate(app, machine, monkeypatch):
     assert engine.stop() == STOPPED
     assert machine.asked == machine.pids and machine.terminated == machine.pids
     assert waits[:2] == [ls.STOP_WAIT_S, ls.KILL_WAIT_S] and ls.STOP_WAIT_S + ls.KILL_WAIT_S <= 5
+
+
+def test_the_request_to_stop_names_the_server_s_start(app, machine):
+    """(Off Windows nothing holds a number while the stop runs: the request, SIGINT, goes only to the process that
+    started then, `osys.procs.ask_to_stop`'s *started*.)"""
+    engine = engine_of(app)
+    engine.serve(plamo(app))
+    pid = machine.pids[0]
+    started = machine.procs[pid].started
+    assert engine.stop() == STOPPED
+    assert machine.asked_as == [(pid, started)]
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_off_windows_the_request_to_stop_goes_only_to_the_process_that_started_then(monkeypatch, platform):
+    sent = []
+    monkeypatch.setattr(ls, "ask_to_stop", REAL_ASK)  # (conftest refuses the real one: here its system's part is faked)
+    monkeypatch.setattr(ls.sys, "platform", platform)
+    monkeypatch.setattr(ls.procs, "supported", lambda: True)
+    monkeypatch.setattr(ls.procs, "same", lambda pid, started: (pid, started) == (4242, 1234))
+    monkeypatch.setattr(ls.procs, "_signal", lambda pid, sig: sent.append((pid, sig)) or True)
+    assert ls.ask_to_stop(4242, 1234) and sent == [(4242, ls.procs.signal.SIGINT)]
+    assert not ls.ask_to_stop(4242, 999) and len(sent) == 1  # (its number is another process's now: nothing sent)
 
 
 def test_a_number_given_again_between_the_list_and_the_look_is_not_taken_for_the_server_s_child(monkeypatch):

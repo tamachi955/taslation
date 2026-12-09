@@ -25,5 +25,6 @@ fi
     echo "update.py is not next to update.sh. Run update.sh in the TASlation folder." >&2
     exit 1
 }
-# (${1+"$@"}: the arguments as given, and none without an error under bash 3.2's set -u)
-exec "$PYTHON" -I "$ROOT/update.py" ${1+"$@"}
+# (${1+"$@"}: the arguments as given, and none without an error under bash 3.2's set -u; -B: no __pycache__ of
+# Python's beside the program - a dry run changes nothing in the folder)
+exec "$PYTHON" -I -B "$ROOT/update.py" ${1+"$@"}

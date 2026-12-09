@@ -1,5 +1,5 @@
 """TASlation's update on Linux and macOS - EXPERIMENTAL, as the whole port is (docs/DEVELOPMENT.md, "Other operating
-systems: where the port stands"). update.sh runs it with the program files' Python (``python -I update.py``); it does
+systems: where the port stands"). update.sh runs it with the program files' Python (``python -I -B update.py``); it does
 what update.ps1 does on Windows, step for step and with the same guarantees, in English alone (as install.sh):
 
 * Never unasked: run by a person (``./update.sh``, in a terminal in TASlation's folder), or by the window's Update now
