@@ -24,11 +24,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
-from taslation import __version__
+from taslation import __version__, llama_server
 from taslation.config import OCR_MODELS, PAGE_MODELS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,8 @@ SWITCHES = {"install.ps1": {"Yes", "DryRun"}, "uninstall.ps1": {"Yes", "DryRun"}
 SHELLS = [s for s in ("powershell", "pwsh") if shutil.which(s)]
 # Windows PowerShell 5.1 (the documented `powershell -ExecutionPolicy Bypass -File ...`) first.
 RUN_SHELL = SHELLS[0] if SHELLS else None
+# (tests/conftest.py refuses the engine's termination during a test: a test's own leftover is ended with the real one)
+REAL_TERMINATE = llama_server.terminate
 
 pytestmark = pytest.mark.skipif(not SHELLS, reason="neither powershell nor pwsh is installed")
 
@@ -136,7 +139,8 @@ def _sandbox(script: Path, tmp: Path) -> None:
               "[pscustomobject]@{ Name = $p[0]; Data = $p[1] } } } }",
               f"function Set-RunValue([string]$Name, [string]$Data) {{ Add-Content -LiteralPath '{log}' \"set the Run value $Name=$Data\" }}",
               f"function Start-HiddenServe([string]$Exe) {{ Add-Content -LiteralPath '{log}' 'started ollama serve'; return $null }}",
-              f"function Stop-ProcessTree($Process) {{ Add-Content -LiteralPath '{log}' \"ended process $($Process.Id)\"; "
+              f"function Stop-ProcessTree($Process, [long]$Started) {{ Add-Content -LiteralPath '{log}' \"ended process $($Process.Id)\"; "
+              f"Add-Content -LiteralPath '{log}' \"  as the process started at $Started\"; "
               f"$f = '{processes}'; if (Test-Path -LiteralPath $f) {{ Set-Content -LiteralPath $f -Encoding UTF8 -Value "
               "@(Get-Content -LiteralPath $f -Encoding UTF8 | Where-Object { ($_ -split \"`t\")[0] -ne [string]$Process.Id }) } }",
               f"function Get-ProcessInfo([long]$Id) {{ $f = '{processes}'; if (-not (Test-Path -LiteralPath $f)) {{ return $null }}; "
@@ -1885,7 +1889,7 @@ def _console(tmp: Path, parent: str, *arguments: str) -> tuple[int, float]:
     folder.mkdir()
     (folder / "parent.py").write_text(parent)
     quoted = ", ".join("'" + a + "'" for a in (str(folder / "parent.py"), *arguments))
-    command = (_functions("Invoke-Console", "Join-Arguments", "T")
+    command = (_functions("Invoke-Console", "Join-Arguments", "T", *HELD_START)
                + "function Write-Info { }; $ErrorActionPreference = 'Stop'; "
                + f"$w = [Diagnostics.Stopwatch]::StartNew(); $c = Invoke-Console '{sys.executable}' @({quoted}); "
                + "$w.Stop(); \"$c $($w.Elapsed.TotalSeconds)\"")
@@ -1912,6 +1916,185 @@ def test_the_console_call_keeps_arguments_whole(tmp_path):
         f"open(r'{seen}', 'w').write(json.dumps(sys.argv[1:]))\n"), "plain", "a b", "C:\\with space\\", 'C:\\x y[backup]')
     assert code == 0
     assert json.loads(seen.read_text()) == ["plain", "a b", "C:\\with space\\", "C:\\x y[backup]"]
+
+
+# ---- the process start that keeps the exit code (Start-HeldProcess)
+HELD_START = ("Start-HeldProcess", "Get-InnermostMessage")
+BASE_PYTHON = Path(getattr(sys, "_base_executable", "") or sys.executable)
+BASE_PYTHONW = BASE_PYTHON.with_name("pythonw.exe")
+# how Invoke-Console started a program before (Start-Process -NoNewWindow -PassThru, the handle taken after it)
+FORMER_CONSOLE_CALL = (
+    "function Invoke-FormerConsole([string]$Exe, [string[]]$Arguments) { "
+    "  $found = @(Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue); "
+    "  if ($found.Count -gt 0) { $Exe = $found[0].Source }; "
+    "  $p = Start-Process -FilePath $Exe -ArgumentList (Join-Arguments $Arguments) -NoNewWindow -PassThru; "
+    "  $null = $p.Handle; $p.WaitForExit(); return $p.ExitCode }; ")
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_program_that_ended_before_its_exit_code_is_read_keeps_it(shell, tmp_path):
+    """The race the Ollama 1.x test lost now and then, made certain by a wait of 800 ms between the start and the
+    look: Windows PowerShell 5.1's Start-Process -PassThru object (the handle taken after the program ended) has no
+    exit code; Start-HeldProcess's has it, on the console and through ShellExecute, in both PowerShells."""
+    stub = tmp_path / "ends at once.cmd"
+    stub.write_text("@echo off\r\nexit /b 7\r\n", "ascii")
+    command = (
+        _functions(*HELD_START)
+        + f"$p = Start-HeldProcess '{stub}' 'uninstall --id x' -Console; Start-Sleep -Milliseconds 800; "
+        "$p.WaitForExit(); \"held console [$($p.ExitCode)]\"; "
+        + f"$p = Start-HeldProcess '{BASE_PYTHONW}' '-c \"import sys; sys.exit(5)\"'; Start-Sleep -Milliseconds 800; "
+        "$p.WaitForExit(); \"held shell [$($p.ExitCode)]\"; "
+        + f"$q = Start-Process -FilePath '{stub}' -ArgumentList 'uninstall --id x' -NoNewWindow -PassThru; "
+        "Start-Sleep -Milliseconds 800; $null = $q.Handle; $q.WaitForExit(); \"former [$($q.ExitCode)]\""
+    )
+    r = _ps(shell, command)
+    assert r.returncode == 0, r.stdout + r.stderr
+    said = r.stdout.splitlines()
+    assert said[:2] == ["held console [7]", "held shell [5]"]
+    assert said[2] == ("former []" if shell == "powershell" else "former [7]")  # (the race itself, as it was)
+
+
+def _child_report(tmp_path: Path) -> tuple[Path, Path]:
+    """A program that says what it was given (its command line as Windows has it, its arguments, its folder, a
+    variable of this PowerShell's, whether it shares the PowerShell's console) into report.json, a line on stdout and
+    one on stderr, and ends with 5; and a .cmd that runs it with its own arguments."""
+    report = tmp_path / "report.json"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import ctypes, json, os, sys\n"
+        "k = ctypes.WinDLL('kernel32')\n"
+        "k.GetCommandLineW.restype = ctypes.c_wchar_p\n"
+        "ids = (ctypes.c_uint * 64)()\n"
+        "n = k.GetConsoleProcessList(ids, 64)\n"
+        f"json.dump({{'line': k.GetCommandLineW(), 'argv': sys.argv[1:], 'cwd': os.getcwd(),\n"
+        "           'var': os.environ.get('TASLATION_TEST_VARIABLE'),\n"
+        "           'shared': int(os.environ.get('TASLATION_TEST_SHELL', '0')) in list(ids)[:n]},\n"
+        f"          open(r'{report}', 'w', encoding='utf-8'))\n"
+        "print('child: on stdout', flush=True)\n"
+        "print('child: on stderr', file=sys.stderr, flush=True)\n"
+        "sys.exit(5)\n", "utf-8")
+    wrapper = tmp_path / "child wrapper.cmd"
+    wrapper.write_text(f'@echo off\r\n"{BASE_PYTHON}" "{child}" %*\r\nexit /b %ERRORLEVEL%\r\n', "ascii")
+    return report, wrapper
+
+
+CONSOLE_ARGUMENTS = ["plain", "a b", 'say "hi"', "C:\\with space\\", "", "back\\\\slash\\", 'q\\"q', "x y[backup]",
+                     "\u65e5\u672c \u8a9e"]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("through", ["program", "cmd"])
+def test_the_console_call_gives_a_program_what_start_process_gave_it(shell, through, tmp_path):
+    """Byte for byte as Start-Process -NoNewWindow started it: the same command line (Join-Arguments' quoting of blanks,
+    quotes, backslashes, an empty argument, Japanese), the current folder of the PowerShell (not the process's own),
+    its environment, its console (shared: Ctrl+C reaches both), its stdout and stderr, and the exit code."""
+    report, wrapper = _child_report(tmp_path)
+    folder = tmp_path / "current folder"
+    folder.mkdir()
+    exe = str(BASE_PYTHON) if through == "program" else str(wrapper)
+    arguments = ([str(tmp_path / "child.py")] if through == "program" else []) + CONSOLE_ARGUMENTS
+    listed = ", ".join("'" + a.replace("'", "''") + "'" for a in arguments)
+    runs = {}
+    for name, call in (("former", "Invoke-FormerConsole"), ("held", "Invoke-Console")):
+        command = (
+            _functions("Invoke-Console", "Join-Arguments", "T", *HELD_START) + FORMER_CONSOLE_CALL
+            + "function Write-Info([string]$s) { Write-Host \"info: $s\" }; "
+            "$env:TASLATION_TEST_VARIABLE = 'a value of this PowerShell''s'; $env:TASLATION_TEST_SHELL = \"$PID\"; "
+            f"Set-Location -LiteralPath '{folder}'; "
+            f"$c = {call} '{exe}' @({listed}); \"exit code [$c]\""
+        )
+        r = _ps(shell, command)
+        assert r.returncode == 0, r.stdout + r.stderr
+        runs[name] = (r.stdout, r.stderr, json.loads(report.read_text("utf-8")))
+        report.unlink()
+    assert runs["held"][:2] == runs["former"][:2]
+    for key, value in runs["former"][2].items():
+        assert runs["held"][2][key] == value, key
+    out, err, seen = runs["held"]
+    assert out.splitlines() == ["child: on stdout", "exit code [5]"] and err.strip() == "child: on stderr"
+    assert seen["argv"] == CONSOLE_ARGUMENTS and seen["cwd"] == str(folder)
+    assert seen["var"] == "a value of this PowerShell's" and seen["shared"] is True
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("form", ["folder", "hidden"])
+def test_a_program_started_as_windows_starts_one_gets_what_start_process_gave_it(shell, form, tmp_path):
+    """The other way (ShellExecute: update.ps1's start of TASlation with its folder, install.ps1's hidden ollama
+    serve), on pythonw.exe, which shows no window: the same command line, folder and environment as Start-Process gave
+    it, and its exit code."""
+    report = tmp_path / "report.json"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import ctypes, json, os, sys\n"
+        "k = ctypes.WinDLL('kernel32')\n"
+        "k.GetCommandLineW.restype = ctypes.c_wchar_p\n"
+        "json.dump({'line': k.GetCommandLineW(), 'cwd': os.getcwd(), 'var': os.environ.get('TASLATION_TEST_VARIABLE')},"
+        f" open(r'{report}', 'w', encoding='utf-8'))\n"
+        "sys.exit(4)\n", "utf-8")
+    folder = tmp_path / "its folder"
+    folder.mkdir()
+    arguments = f"{child} gui" if form == "folder" else f"{child} serve"
+    former = (f"-WorkingDirectory '{folder}'" if form == "folder" else "-WindowStyle Hidden")
+    held = (f"'{folder}'" if form == "folder" else "-Hidden")
+    seen = {}
+    for name, start in (
+            ("former", f"$p = Start-Process -FilePath '{BASE_PYTHONW}' -ArgumentList '{arguments}' {former} -PassThru; "
+                       "$null = $p.Handle"),
+            ("held", f"$p = Start-HeldProcess '{BASE_PYTHONW}' '{arguments}' {held}")):
+        command = (_functions(*HELD_START) + "$env:TASLATION_TEST_VARIABLE = 'of this PowerShell'; "
+                   f"Set-Location -LiteralPath '{tmp_path}'; {start}; $p.WaitForExit(); \"exit code [$($p.ExitCode)]\"")
+        r = _ps(shell, command)
+        assert r.returncode == 0, r.stdout + r.stderr
+        seen[name] = json.loads(report.read_text("utf-8"))
+        report.unlink()
+        if name == "held":
+            assert r.stdout.strip() == "exit code [4]"
+    assert seen["held"] == seen["former"]
+    assert seen["held"]["cwd"] == str(folder if form == "folder" else tmp_path)
+    assert seen["held"]["var"] == "of this PowerShell"
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_program_that_cannot_start_is_said_in_windows_own_words(shell, tmp_path):
+    # (Windows' words are in its language: written to a file in UTF-8, as the PowerShell's own output may be in
+    # another code page than this process reads)
+    said = tmp_path / "said.txt"
+    command = (_functions("Invoke-Console", "Join-Arguments", "T", *HELD_START)
+               + f"function Write-Info([string]$s) {{ [IO.File]::WriteAllText('{said}', $s) }}; "
+               f"$c = Invoke-Console '{tmp_path / 'not there.exe'}' @('x'); \"exit code [$c]\"")
+    r = _ps(shell, command)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "exit code [-1]"
+    info = said.read_text("utf-8")
+    start = f"could not run {tmp_path / 'not there.exe'}: "
+    assert info.startswith(start) and len(info) > len(start) and "Exception calling" not in info
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_the_hidden_ollama_serve_starts_in_the_current_folder_without_ollama_s_cloud_and_is_held(shell, tmp_path):
+    """Start-HiddenServe on a stand-in that runs no window (pythonw.exe running ``serve``, a script of the test's in
+    the current folder): OLLAMA_NO_CLOUD=1 for it alone, the folder, its exit code read 800 ms after it ended."""
+    seen = tmp_path / "serve-saw.txt"
+    (tmp_path / "serve").write_text(
+        f"import os, sys\nopen(r'{seen}', 'w').write(os.environ.get('OLLAMA_NO_CLOUD', '-') + ' ' + os.getcwd())\n"
+        "sys.exit(3)\n", "utf-8")
+    command = (_functions("Start-HiddenServe", "T", *HELD_START)
+               + "function Write-Detail([string]$s) { Write-Host \"detail: $s\" }; $env:OLLAMA_NO_CLOUD = $null; "
+               f"Set-Location -LiteralPath '{tmp_path}'; $p = Start-HiddenServe '{BASE_PYTHONW}'; "
+               "Start-Sleep -Milliseconds 800; $p.WaitForExit(); "
+               "\"exit code [$($p.ExitCode)] after: [$env:OLLAMA_NO_CLOUD]\"")
+    r = _ps(shell, command)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "exit code [3] after: []"
+    assert seen.read_text() == f"1 {tmp_path}"
+
+
+def test_install_and_update_start_programs_alike_and_never_with_start_process():
+    for name in HELD_START:
+        assert _function_text("install.ps1", name) == _function_text("update.ps1", name), name
+    for script in SCRIPTS + ("update.ps1",):
+        code = [line.split("#", 1)[0] for line in (ROOT / script).read_text("ascii").splitlines()]
+        assert not [line for line in code if "Start-Process" in line], script
 
 
 # ---- a folder or user name outside the ANSI code page
@@ -3426,6 +3609,7 @@ def test_a_translation_program_left_running_is_stopped_before_it_is_replaced(tmp
     else:
         assert r.returncode == 0, r.stdout + r.stderr
         assert "ended process 4242" in _user_env_log(tmp_path) and not (state / "engine-started.json").exists()
+        assert "  as the process started at 1234" in _user_env_log(tmp_path)  # (the record's start, checked again)
         assert "--engine cpu" in (co / "setup-args.txt").read_text()
 
 
@@ -3560,6 +3744,7 @@ def test_uninstall_stops_the_translation_program_taslation_left_running_and_noth
     if case == "used by a TASlation":
         assert "is left running: a TASlation that uses it still runs" in r.stdout
     if stopped:
+        assert "  as the process started at 1234" in _user_env_log(tmp_path)  # (the record's start, checked again)
         assert r.stdout.index("stopped the translation program TASlation had started") < r.stdout.index(
             "deleted the translation program")
 
@@ -3573,6 +3758,190 @@ def test_uninstall_dry_run_says_it_would_stop_the_translation_program_left_runni
     r = _uninstall(co, tmp_path, state, "-DryRun")
     assert "would: stop the translation program TASlation started and left running (process 4242)" in r.stdout
     assert _user_env_log(tmp_path) == [] and (state / "engine-started.json").exists() and (co / "engine").is_dir()
+
+
+# ---- how a run ends a process: held by its handle, with only the processes proven its own (as llama_server.py does)
+STOPPING = ("Stop-ProcessTree", "Open-HeldProcess", "Get-ProvenChildren", "Stop-HeldProcess")
+SERVER_START = 133_000_000_000_000_000  # (a FILETIME: in 2022)
+SECOND = 10_000_000  # (in a FILETIME's 100 ns)
+AFTER_THE_LIST = 200_000_000_000_000_000  # (in 2234: a process started after any list a test takes)
+
+
+def _function_text(script: str, name: str) -> str:
+    text = (ROOT / script).read_text("ascii")
+    start = text.index(f"\nfunction {name}(") + 1
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def _stop_tree(script: str, opens: dict[int, int], listed: list[tuple[int, int]] = (),
+               later: list[tuple[int, int]] = (), *, started: int = SERVER_START, windows_list: bool = True,
+               server: int = 100) -> tuple[list[int], int]:
+    """Stop-ProcessTree as *script* has it, on made-up processes: *opens* is what each number opens now ({pid: its
+    start}; a number not there opens nothing), *listed* Windows' list of processes (pid, its parent's pid) - *later*
+    added to it from its second look on; none at all without *windows_list* -, *server* asked to end as the process
+    that started at *started*. The numbers ended, in order, and how often the list was taken."""
+    opens_lines = "".join(f"$global:Opens[[long]{pid}] = [long]{start}; " for pid, start in opens.items())
+    first = ", ".join(f"'{pid} {parent}'" for pid, parent in listed)
+    second = ", ".join(f"'{pid} {parent}'" for pid, parent in later)
+    command = (
+        _functions("Stop-ProcessTree", "Get-ProvenChildren", "Stop-HeldProcess", script=script)
+        + "$global:Ended = New-Object 'System.Collections.Generic.List[long]'; "
+        "$global:Gone = New-Object 'System.Collections.Generic.HashSet[long]'; "
+        "$global:Opens = @{}; $global:Lists = 0; "
+        + opens_lines
+        + f"$global:First = @({first}); $global:Later = @({second}); $global:Listed = ${str(windows_list).lower()}; "
+        "function New-FakeProcess([long]$Id, [long]$Started) { "
+        "  $p = [pscustomobject]@{ Id = $Id; StartTime = [DateTime]::FromFileTimeUtc($Started) }; "
+        "  $p | Add-Member -MemberType ScriptProperty -Name HasExited -Value { $global:Gone.Contains([long]$this.Id) }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name Kill -Value { "
+        "    $global:Ended.Add([long]$this.Id); $null = $global:Gone.Add([long]$this.Id) }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }; "
+        "  $p }; "
+        "function Open-HeldProcess([long]$Id) { "
+        "  if ($global:Gone.Contains($Id) -or -not $global:Opens.ContainsKey($Id)) { return $null }; "
+        "  [pscustomobject]@{ Process = (New-FakeProcess $Id $global:Opens[$Id]); Started = [long]$global:Opens[$Id] } }; "
+        "function Get-CimInstance { $global:Lists++; if (-not $global:Listed) { throw 'no list' }; "
+        "  $entries = @($global:First); if ($global:Lists -gt 1) { $entries += @($global:Later) }; "
+        "  foreach ($e in $entries) { $a = $e -split ' '; "
+        "    [pscustomobject]@{ ProcessId = [uint32]$a[0]; ParentProcessId = [uint32]$a[1] } } }; "
+        f"Stop-ProcessTree ([pscustomobject]@{{ Id = {server} }}) {started}; "
+        "'ended: ' + ($global:Ended -join ' '); 'lists: ' + $global:Lists"
+    )
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0 and not r.stderr.strip(), r.stdout + r.stderr
+    said = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    return [int(n) for n in said["ended"].split()], int(said["lists"])
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_process_is_ended_with_the_processes_proven_its_own_and_no_other(script):
+    """Its children and theirs, each started after its parent and before the list was taken; never a process whose
+    parent ended long ago and named the number the server has now (it started before the server), nor one Windows
+    gave a listed child's number since (it started after the list), nor what they started."""
+    opens = {100: SERVER_START, 101: SERVER_START + SECOND, 102: SERVER_START + 2 * SECOND,
+             201: SERVER_START - 3600 * SECOND, 202: AFTER_THE_LIST, 203: SERVER_START + 5 * SECOND,
+             300: SERVER_START + SECOND}
+    listed = [(101, 100), (201, 100), (202, 100), (102, 101), (203, 201), (300, 4), (100, 8)]
+    ended, lists = _stop_tree(script, opens, listed)
+    assert ended == [101, 102, 100] and lists == 2  # (the children first, then the server; one more look after it)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_number_that_names_another_process_now_ends_nothing(script):
+    ended, lists = _stop_tree(script, {100: SERVER_START + 5 * SECOND, 101: SERVER_START + 6 * SECOND}, [(101, 100)])
+    assert ended == [] and lists == 0  # (not even listed: nothing of it is the server's)
+    assert _stop_tree(script, {}, [(101, 100)]) == ([], 0)  # (it has ended)
+    assert _stop_tree(script, {100: SERVER_START}, [(101, 100)], started=0) == ([], 0)  # (no start to check)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_without_windows_list_of_processes_the_process_alone_is_ended(script):
+    ended, lists = _stop_tree(script, {100: SERVER_START, 101: SERVER_START + SECOND}, [(101, 100)],
+                              windows_list=False)
+    assert ended == [100] and lists == 2
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_child_started_while_the_process_was_ended_is_found_by_one_more_look(script):
+    ended, _lists = _stop_tree(script, {100: SERVER_START, 104: SERVER_START + 3 * SECOND}, [], [(104, 100)])
+    assert ended == [100, 104]
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_held_process_is_ended_only_with_the_start_it_had(script):
+    command = (
+        _functions("Stop-HeldProcess", script=script)
+        + "$global:Ended = @(); "
+        "function New-FakeProcess([long]$Id, [long]$Started, [bool]$Exited) { "
+        "  $p = [pscustomobject]@{ Id = $Id; HasExited = $Exited; StartTime = [DateTime]::FromFileTimeUtc($Started) }; "
+        "  $p | Add-Member -MemberType ScriptMethod -Name Kill -Value { $global:Ended += $this.Id }; $p }; "
+        f"Stop-HeldProcess (New-FakeProcess 1 {SERVER_START} $false) {SERVER_START}; "
+        f"Stop-HeldProcess (New-FakeProcess 2 {SERVER_START + SECOND} $false) {SERVER_START}; "
+        f"Stop-HeldProcess (New-FakeProcess 3 {SERVER_START} $true) {SERVER_START}; "
+        "'ended: ' + ($global:Ended -join ' ')"
+    )
+    r = _ps(RUN_SHELL, command)
+    assert r.returncode == 0 and r.stdout.strip() == "ended: 1", r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_process_is_held_by_its_number_with_the_start_windows_gives(shell):
+    command = (
+        _functions("Open-HeldProcess")
+        + "$h = Open-HeldProcess $PID; $me = Get-Process -Id $PID; "
+        "'same: ' + ($h.Process.Id -eq $PID -and $h.Started -eq $me.StartTime.ToFileTimeUtc()); "
+        "'none: ' + ($null -eq (Open-HeldProcess 0) -and $null -eq (Open-HeldProcess -5))"
+    )
+    r = _ps(shell, command)
+    assert r.returncode == 0 and r.stdout.split() == ["same:", "True", "none:", "True"], r.stdout + r.stderr
+
+
+def _process_gone(pid: int, started: int) -> bool:
+    info = llama_server.process_info(pid)
+    return info is None or info.started != started
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_process_tree_this_test_started_is_ended_and_nothing_beside_it(shell, tmp_path):
+    """Windows' own processes, all of this test's: a Python that started one (which started one in its turn: a virtual
+    environment's python.exe starts the base one), ended with Windows' list, the handles and their starts; another of
+    this test's, started beside them, is left running. The same with a start that is not the process's: nothing."""
+    inner = tmp_path / "inner.txt"
+    code = ("import subprocess, sys, time\n"
+            "c = subprocess.Popen([sys.executable, '-c', 'import os, sys, time; "
+            "open(sys.argv[1], \"w\").write(str(os.getpid())); time.sleep(60)', sys.argv[1]])\n"
+            "time.sleep(60)\n")
+    flags = subprocess.CREATE_NO_WINDOW
+    tree = subprocess.Popen([sys.executable, "-c", code, str(inner)], creationflags=flags, stdin=subprocess.DEVNULL)
+    beside = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], creationflags=flags,
+                              stdin=subprocess.DEVNULL)
+    innermost = None
+    try:
+        deadline = time.monotonic() + 30
+        while not (inner.exists() and inner.read_text().strip()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        pid = int(inner.read_text())
+        innermost = (pid, llama_server.process_info(pid).started)
+        root = llama_server.process_info(tree.pid)
+
+        def stop(started: str) -> str:
+            return (_functions(*STOPPING)
+                    + f"$h = Open-HeldProcess {tree.pid}; Stop-ProcessTree $h.Process ({started}); 'done'")
+
+        r = _ps(shell, stop(f"$h.Started + {SECOND}"))
+        assert r.returncode == 0 and r.stdout.strip() == "done", r.stdout + r.stderr
+        assert tree.poll() is None and not _process_gone(*innermost)  # (another start: nothing ended)
+        r = _ps(shell, stop("$h.Started"))
+        assert r.returncode == 0 and r.stdout.strip() == "done", r.stdout + r.stderr
+        tree.wait(10)
+        assert _process_gone(*innermost) and _process_gone(tree.pid, root.started)
+        assert beside.poll() is None  # (not of the tree: left running)
+    finally:
+        for proc in (tree, beside):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(10)
+        if innermost and not _process_gone(*innermost):
+            REAL_TERMINATE(*innermost)
+
+
+def test_the_installer_and_the_uninstaller_end_processes_alike():
+    for name in STOPPING:
+        assert _function_text("install.ps1", name) == _function_text("uninstall.ps1", name), name
+
+
+@pytest.mark.parametrize("script", sorted(p.name for p in ROOT.glob("*.ps1")) + sorted(p.name for p in ROOT.glob("*.cmd")))
+def test_no_script_ends_a_process_by_its_number_alone(script):
+    """(taskkill /T builds its tree from parents' numbers alone; Stop-Process ends whatever a number names now)"""
+    lines = (ROOT / script).read_text("utf-8").splitlines()
+    code = [line.split("#", 1)[0] for line in lines] if script.endswith(".ps1") else \
+        [line for line in lines if not line.lstrip().lower().startswith(("rem ", "::"))]
+    assert not [line for line in code if re.search(r"taskkill|tskill|Stop-Process(?![\w-])|\.Kill\(", line,
+                                                   re.IGNORECASE) and "$Process.Kill()" not in line]
+    if script.endswith(".ps1"):
+        text = (ROOT / script).read_text("utf-8")
+        assert text.count(".Kill(") == (1 if "function Stop-HeldProcess(" in text else 0)  # (Stop-HeldProcess's alone)
 
 
 @pytest.mark.parametrize("value", ["q8_0", "f16"], ids=["still 1.x's", "the person's"])

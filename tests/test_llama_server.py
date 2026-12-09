@@ -1134,3 +1134,16 @@ def test_the_stop_is_a_ctrl_break_then_terminate(app, machine, monkeypatch):
     assert engine.stop() == STOPPED
     assert machine.asked == machine.pids and machine.terminated == machine.pids
     assert waits[:2] == [ls.STOP_WAIT_S, ls.KILL_WAIT_S] and ls.STOP_WAIT_S + ls.KILL_WAIT_S <= 5
+
+
+def test_a_number_given_again_between_the_list_and_the_look_is_not_taken_for_the_server_s_child(monkeypatch):
+    """(Windows gives the number of a process that ended to the next one it starts, at once) A child of the list whose
+    process, opened a moment later, started after the list was taken is another process: never one of the server's
+    (`_family`'s *listed_at*), so the stop never ends it; one started before the list, after the server, is."""
+    started = {11: 150, 12: 450, 13: 160, 21: 170}  # (12: the conhost.exe listed ended; its number given at 450)
+    monkeypatch.setattr(ls, "process_info", lambda pid: ProcessInfo("x.exe", started[pid]) if pid in started else None)
+    parents = {10: [11, 12, 13], 13: [21]}
+    assert sorted(ls._family(parents, 10, 100, listed_at=400)) == [(11, 150), (13, 160), (21, 170)]
+    assert sorted(ls._family(parents, 10, 100)) == [(11, 150), (12, 450), (13, 160), (21, 170)]  # (no list time)
+    started[13] = 90  # (older than the server: another parent of that number, before it)
+    assert sorted(ls._family(parents, 10, 100, listed_at=400)) == [(11, 150)]

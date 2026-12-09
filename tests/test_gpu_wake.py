@@ -41,10 +41,11 @@ RIGHT = 0x27
 
 class Passes:
     """The model's pass (`LayoutModel._forward`) stood in for: each call recorded - the thread, its start and end, the
-    input's shape -, *seconds* long (or until *until*() holds, then *seconds* more), raising with *fail*."""
+    input's shape -, *seconds* long (or until *until*() holds, then *seconds* more), raising with *fail*; with a
+    stood-in *clock* (`StoodClock`), each pass moves it on by its ``per_pass``."""
 
-    def __init__(self, model: LayoutModel, seconds: float = 0.02, until=None, fail: bool = False) -> None:
-        self.seconds, self.until, self.fail = seconds, until, fail
+    def __init__(self, model: LayoutModel, seconds: float = 0.02, until=None, fail: bool = False, clock=None) -> None:
+        self.seconds, self.until, self.fail, self.clock = seconds, until, fail, clock
         self.calls: list[tuple[str, float, float, tuple]] = []
         self.inside = threading.Event()
         model._forward = self
@@ -60,6 +61,8 @@ class Passes:
                 while not self.until() and time.monotonic() < end:
                     time.sleep(0.002)
             time.sleep(self.seconds)
+            if self.clock is not None and self.clock.per_pass:
+                self.clock.move(self.clock.per_pass)
             return []
         finally:
             self.calls.append((threading.current_thread().name, t0, time.perf_counter(), tuple(rgb.shape)))
@@ -409,23 +412,73 @@ def test_a_page_job_begun_after_the_ask_that_ends_without_a_detection_stops_it_a
     assert wake._wake.end == "job" and wake.counters()["ended_job"] == 1
 
 
+class StoodClock:
+    """The wake's clock stood in for (`GpuWake`'s *clock*): its time moves only when the test moves it (`move`) and
+    by *per_pass* seconds within each pass of the model's (`Passes` with this clock), never by itself - so that what a
+    test proves of the cap does not hang on how fast the runner is. The times are sums of binary fractions, exact."""
+
+    def __init__(self, now: float = 100.0) -> None:
+        self.now = float(now)
+        self.per_pass = 0.0
+        self._lock = threading.Lock()
+
+    def __call__(self) -> float:
+        return self.now
+
+    def move(self, seconds: float) -> None:
+        with self._lock:  # (the test's thread and the wake's - a pass - may move it; never both at once)
+            self.now += seconds
+
+
+class CountedWaits(threading.Event):
+    """The wake's stop event (`GpuWake._stop`), every wait of the wake's thread on it counted (its timeout)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waits: list[float | None] = []
+
+    def wait(self, timeout: float | None = None) -> bool:
+        if threading.current_thread().name == WAKE_THREAD:
+            self.waits.append(timeout)
+        return super().wait(timeout)
+
+
 def test_the_cap_ends_a_wake_counted_from_the_newest_ask(tmp_path, made):
+    """On a stood-in clock (`StoodClock`): GitHub's macOS runner once took longer than the 0.25 s cap between the
+    second wake's start and the turn that was to extend it (ci/linux-33), and on the wall clock the wake had ended by
+    then. Here the clock stands still but for the passes (62.5 ms each of it in the first wake) and the test's own
+    moves, so the cap's arithmetic is proved exactly, however slowly the runner runs the threads."""
     model = _model(tmp_path)
-    Passes(model, 0.02)
-    wake = made(_pipeline(model), cap_s=0.25)
-    began = time.perf_counter()
+    clock = StoodClock()
+    passes = Passes(model, 0.02, clock=clock)  # (each pass a real 20 ms as well: the thread never spins)
+    wake = made(_pipeline(model), clock=clock, cap_s=0.25)
+    stop = wake._stop = CountedWaits()
+    clock.per_pass = 1 / 16
     wake.ask("key")
     assert _until(lambda: _ended(wake))
     w = wake._wake
-    assert w.end == "cap" and 0.25 <= w.ended - w.asked < 0.25 + 0.2 and len(w.forwards) >= 3
-    assert w.ended - began < 1.0
+    # passes back to back from the ask until the cap - as many as fit at the length they took: four of 62.5 ms in
+    # 0.25 s -, each begun as the ask or the pass before ended (no time of the clock's between them, and no wait of the
+    # thread's: a wait would be a pause between passes), the look before the last finding the cap not reached yet, the
+    # one after it (at 0.25 s exactly: the cap reached) ending the wake at once
+    ends = [w.asked] + [t1 for _, t1 in w.forwards]
+    gaps = [t0 - end for (t0, _), end in zip(w.forwards, ends)]
+    assert w.end == "cap" and len(w.forwards) == 4 and gaps == [0.0] * 4 and stop.waits == []
+    assert ends[-2] - w.asked == 0.1875 < 0.25 == w.ended - w.asked and w.ended == ends[-1]
+    clock.per_pass = 0.0  # (from here on the clock moves by the test's hand alone)
     wake.ask("key")  # (another turn: a wake of its own)
     assert _until(lambda: wake._wake is not w and wake._wake.began is not None)
     second = wake._wake
-    time.sleep(0.15)
-    wake.ask("wheel")  # (a turn while it runs: it goes on, the cap from now)
+    clock.move(0.125)
+    wake.ask("wheel")  # (a turn while it runs: it goes on, the cap from now - the wake cannot have ended meanwhile)
+    clock.move(0.1875)  # (past the first ask's cap, short of the second's: 0.3125 s after the first)
+    seen = len(passes.of())
+    assert _until(lambda: len(passes.of()) >= seen + 2)  # (the thread has looked at the cap since the clock moved)
+    assert second.ended is None and second.end == ""
+    clock.move(0.0625)  # (the newest ask's cap reached: 0.375 s after the first ask)
     assert _until(lambda: second.ended is not None)
-    assert second.end == "cap" and second.ended - second.asked >= 0.15 + 0.25 and second.by == "key"
+    assert second.end == "cap" and second.ended - second.asked == 0.125 + 0.25 and second.by == "key"
+    assert second.last_ask - second.asked == 0.125 and stop.waits == []
     assert wake.counters()["extended"] == 1 and wake.counters()["ended_cap"] == 2
 
 

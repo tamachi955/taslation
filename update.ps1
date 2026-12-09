@@ -681,6 +681,36 @@ function Remove-EmptyFolders([string[]]$Rels) {
     }
 }
 
+# *Exe* started with the command line *Arguments* (one string, as Start-Process -ArgumentList passed it on) in *Folder*
+# (else the current folder, as Start-Process takes it): -Console on this console, which it shares as with
+# Start-Process -NoNewWindow (its output where this script's goes, Ctrl+C to both), else as Windows starts a program
+# (ShellExecute, as Start-Process without -NoNewWindow; -Hidden: in a hidden window), with this process's environment
+# either way. The process object holds its handle from the start, so that its exit code is there whenever it has ended:
+# Windows PowerShell 5.1's Start-Process -PassThru gives an object without the handle, whose ExitCode stays empty when
+# the program ended before the handle was taken (a test's stand-in that ended at once did, now and then).
+# (install.ps1 has the same function.)
+function Start-HeldProcess([string]$Exe, [string]$Arguments, [string]$Folder, [switch]$Console, [switch]$Hidden) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    # (Windows PowerShell 5.1's Start-Process ended the command line with a blank after the arguments; PowerShell 7's
+    # does not: the program gets the same command line as before, to the byte)
+    if ($Arguments -and $PSVersionTable.PSEdition -ne 'Core') { $Arguments += ' ' }
+    $psi.Arguments = $Arguments
+    if (-not $Folder) { $Folder = (Get-Location -PSProvider FileSystem).ProviderPath }
+    $psi.WorkingDirectory = $Folder
+    $psi.UseShellExecute = -not $Console
+    if ($Hidden) { $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden }
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
+# What went wrong, as the innermost exception of *Failure* (an error record) says it: Windows' own words, without
+# PowerShell's 'Exception calling "Start" ...' around them.
+function Get-InnermostMessage($Failure) {
+    $e = $Failure.Exception
+    while ($null -ne $e.InnerException) { $e = $e.InnerException }
+    return $e.Message
+}
+
 # TASlation started as its Start-menu shortcut starts it; whether it did not end at once with an error.
 function Start-Taslation {
     Write-Step (T 'Starting TASlation again')
@@ -697,10 +727,9 @@ function Start-Taslation {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
     try {
-        $p = Start-Process -FilePath $VenvPyw -ArgumentList '-m taslation gui' -WorkingDirectory $Root -PassThru
-        $null = $p.Handle
+        $p = Start-HeldProcess $VenvPyw '-m taslation gui' $Root
     } catch {
-        Write-Host ('  ' + ((T 'TASlation could not be started: {0}') -f $_.Exception.Message)) -ForegroundColor Red
+        Write-Host ('  ' + ((T 'TASlation could not be started: {0}') -f (Get-InnermostMessage $_))) -ForegroundColor Red
         return $false
     } finally {
         foreach ($name in $UpdateVariables) { [Environment]::SetEnvironmentVariable($name, $own[$name], 'Process') }

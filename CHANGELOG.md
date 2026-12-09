@@ -3,6 +3,20 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.6 - 2026-12-10
+
+- When TASlation stops its translation program, it no longer can end an unrelated program that Windows gave
+  the process number of a helper that had just ended.
+- `install.cmd` and `uninstall.cmd` stop a translation program an earlier TASlation left running, and the
+  Ollama server the move from 1.x starts, together with only the programs it started itself: each is checked
+  by when it started. Before, Windows' `taskkill /T` could also end an unrelated program whose ended parent
+  had used the same process number.
+- `install.cmd` could take a program it runs (winget, pip, a download) as failed when that program ended very
+  quickly, because Windows PowerShell 5.1 then lost its exit code. It now always reads the exit code.
+  `update.cmd`'s check that TASlation started again after an update could miss a TASlation that ended at once
+  for the same reason.
+- When `install.cmd` or `update.cmd` cannot start a program, the message is Windows' own sentence alone.
+
 ## 2.5.5 - 2026-12-08
 
 - A page being translated ahead at the very moment the reader turned could be marked as failed and dropped from

@@ -415,6 +415,7 @@ $script:PipRaw = $null
 $PipProgressBytes = 10e6
 $PipProgressStep = 10
 $script:OwnServer = $null  # the ollama serve the migration started for `ollama rm` (Start-OwnOllama), until it stops
+$script:OwnServerHeld = $null  # that process held from its start, with its start (Open-HeldProcess), until it stops
 # Whether this folder was installed before this run (its Start-menu shortcut is there): what a stop says of it
 $script:WasInstalled = $false
 # The update from TASlation 1.x whose install this run is (Get-OneXUpdate: that update's note in .previous), and whether
@@ -672,21 +673,55 @@ function Join-Arguments([string[]]$Arguments) {
 
 # Runs a program straight on the console, so that a prompt or a progress bar is seen as it comes. Returns the exit code.
 # Start-Process -Wait would not do: Windows PowerShell 5.1 then waits for every descendant too, and Ollama's installer
-# leaves the tray app running. The handle has to be taken for ExitCode to be there after the wait.
+# leaves the tray app running. Nor Start-Process -PassThru: its process object has no handle in Windows PowerShell 5.1,
+# and a program that ended before the handle was taken leaves ExitCode empty (Start-HeldProcess).
 function Invoke-Console([string]$Exe, [string[]]$Arguments) {
     $script:LastCommand = (Split-Path $Exe -Leaf) + ' ' + ($Arguments -join ' ')
     try {
         # a name on the PATH may be a .cmd, which the process start does not look for
         $found = @(Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue)
         if ($found.Count -gt 0) { $Exe = $found[0].Source }
-        $p = Start-Process -FilePath $Exe -ArgumentList (Join-Arguments $Arguments) -NoNewWindow -PassThru
-        $null = $p.Handle
-        $p.WaitForExit()
-        return $p.ExitCode
+        $p = Start-HeldProcess $Exe (Join-Arguments $Arguments) -Console
+        try {
+            $p.WaitForExit()
+            return $p.ExitCode
+        } finally {
+            $p.Dispose()
+        }
     } catch {
-        Write-Info ((T 'could not run {0}: {1}') -f $Exe, "$_")
+        Write-Info ((T 'could not run {0}: {1}') -f $Exe, (Get-InnermostMessage $_))
         return -1
     }
+}
+
+# *Exe* started with the command line *Arguments* (one string, as Start-Process -ArgumentList passed it on) in *Folder*
+# (else the current folder, as Start-Process takes it): -Console on this console, which it shares as with
+# Start-Process -NoNewWindow (its output where this script's goes, Ctrl+C to both), else as Windows starts a program
+# (ShellExecute, as Start-Process without -NoNewWindow; -Hidden: in a hidden window), with this process's environment
+# either way. The process object holds its handle from the start, so that its exit code is there whenever it has ended:
+# Windows PowerShell 5.1's Start-Process -PassThru gives an object without the handle, whose ExitCode stays empty when
+# the program ended before the handle was taken (a test's stand-in that ended at once did, now and then).
+# (update.ps1 has the same function.)
+function Start-HeldProcess([string]$Exe, [string]$Arguments, [string]$Folder, [switch]$Console, [switch]$Hidden) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    # (Windows PowerShell 5.1's Start-Process ended the command line with a blank after the arguments; PowerShell 7's
+    # does not: the program gets the same command line as before, to the byte)
+    if ($Arguments -and $PSVersionTable.PSEdition -ne 'Core') { $Arguments += ' ' }
+    $psi.Arguments = $Arguments
+    if (-not $Folder) { $Folder = (Get-Location -PSProvider FileSystem).ProviderPath }
+    $psi.WorkingDirectory = $Folder
+    $psi.UseShellExecute = -not $Console
+    if ($Hidden) { $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden }
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
+# What went wrong, as the innermost exception of *Failure* (an error record) says it: Windows' own words, without
+# PowerShell's 'Exception calling "Start" ...' around them.
+function Get-InnermostMessage($Failure) {
+    $e = $Failure.Exception
+    while ($null -ne $e.InnerException) { $e = $e.InnerException }
+    return $e.Message
 }
 
 # ---- pip and venv, quietly
@@ -1678,7 +1713,7 @@ function Stop-LeftEngines {
         $users = @()
         try { $users = @($server.users | Where-Object { $_ -and (Test-StillRuns $_) }) } catch { $users = @() }
         if ($users.Count -gt 0) { $running = $true; continue }
-        Stop-ProcessTree $info.Process
+        Stop-ProcessTree $info.Process ([long]$server.started)
         if (Get-ProcessInfo ([long]$server.pid)) {
             $running = $true
         } else {
@@ -1689,12 +1724,96 @@ function Stop-LeftEngines {
     return $running
 }
 
-# A process this run started ended with the processes it started (taskkill /T, as Ollama's own uninstaller ends
-# Ollama's), while it is still that process (the object holds it: its number cannot be reused meanwhile).
-function Stop-ProcessTree($Process) {
-    if ($null -eq $Process -or $Process.HasExited) { return }
-    $null = & "$env:SystemRoot\System32\taskkill.exe" /PID $Process.Id /T /F 2>&1
-    try { $null = $Process.WaitForExit(5000) } catch { }
+# A process this run ends - a translation program TASlation left running (Stop-LeftEngines) or the ollama serve this
+# run started (Stop-OwnOllama) - ended with the processes it started, as TASlation ends its own
+# (taslation/llama_server.py, stop_server): *Process*'s number opened and held first (Open-HeldProcess: while it is
+# held, Windows gives that number to no other process, even once the process has ended), and ended only while it is
+# still the process that started at *Started* (a FILETIME in UTC, as the record and Open-HeldProcess give it); of the
+# processes Windows lists with it as their parent, and theirs, only those proven its own (Get-ProvenChildren), each
+# through the handle that held it (Stop-HeldProcess). Never a tree of numbers alone (taskkill /T): an ended process's
+# number is reused, and a process whose parent ended long ago still names that parent's old number, which may be this
+# process's now. One more look after the end finds a child it started meanwhile. Up to 5 s waited for its end.
+function Stop-ProcessTree($Process, [long]$Started) {
+    if ($null -eq $Process -or $Started -eq 0) { return }
+    $held = Open-HeldProcess ([long]$Process.Id)
+    if ($null -eq $held) { return }
+    $children = @()
+    try {
+        if ($held.Started -ne $Started) { return }
+        $children = @(Get-ProvenChildren ([long]$Process.Id) $Started)
+        foreach ($child in $children) { Stop-HeldProcess $child.Process $child.Started }
+        Stop-HeldProcess $held.Process $Started
+        try { $null = $held.Process.WaitForExit(5000) } catch { }
+        $later = @(Get-ProvenChildren ([long]$Process.Id) $Started)
+        foreach ($child in $later) { Stop-HeldProcess $child.Process $child.Started }
+        $children += $later
+    } finally {
+        foreach ($one in @($children) + @($held)) { try { $one.Process.Dispose() } catch { } }
+    }
+}
+
+# Process *Id* opened and held, with the start it has (Process, Started: a FILETIME in UTC, read through the handle
+# that holds it - the handle taken first, so that the start is the held process's); $null when no process runs under
+# that number or it cannot be opened.
+function Open-HeldProcess([long]$Id) {
+    if ($Id -le 0) { return $null }
+    $p = $null
+    try {
+        $p = [System.Diagnostics.Process]::GetProcessById([int]$Id)
+        $null = $p.Handle
+        if ($p.HasExited) { $p.Dispose(); return $null }
+        return [pscustomobject]@{ Process = $p; Started = [long]$p.StartTime.ToFileTimeUtc() }
+    } catch {
+        if ($null -ne $p) { try { $p.Dispose() } catch { } }
+        return $null
+    }
+}
+
+# The processes *Id* (held, the process that started at *Started*) started, and the ones they started, each held
+# (Open-HeldProcess): taken only when it started at or after its parent and not after the moment the list was taken
+# (taken before it), as taslation/llama_server.py's descendants takes them - a parent's number in the list may be an
+# ended process's, reused, and a number opened after the list may be a process started since. None when Windows'
+# list cannot be had.
+function Get-ProvenChildren([long]$Id, [long]$Started) {
+    $listedAt = [DateTime]::UtcNow.ToFileTimeUtc()
+    $byParent = @{}
+    try {
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)) {
+            $parent = [long]$p.ParentProcessId
+            if (-not $byParent.ContainsKey($parent)) { $byParent[$parent] = New-Object 'System.Collections.Generic.List[long]' }
+            $byParent[$parent].Add([long]$p.ProcessId)
+        }
+    } catch { return @() }
+    $seen = New-Object 'System.Collections.Generic.HashSet[long]'
+    $null = $seen.Add($Id)
+    $found = New-Object 'System.Collections.Generic.List[object]'
+    $todo = New-Object 'System.Collections.Generic.Stack[object]'
+    $todo.Push(@($Id, $Started))
+    while ($todo.Count -gt 0) {
+        $parent, $parentStarted = $todo.Pop()
+        if (-not $byParent.ContainsKey($parent)) { continue }
+        foreach ($child in $byParent[$parent]) {
+            if (-not $seen.Add($child)) { continue }
+            $held = Open-HeldProcess $child
+            if ($null -eq $held) { continue }
+            if ($held.Started -ge $parentStarted -and $held.Started -le $listedAt) {
+                $found.Add($held)
+                $todo.Push(@($child, $held.Started))
+            } else {
+                try { $held.Process.Dispose() } catch { }
+            }
+        }
+    }
+    return $found.ToArray()
+}
+
+# *Process* (held open: its number names it) ended, when it still runs and is the process that started at *Started*:
+# its start as read through the handle that ends it.
+function Stop-HeldProcess($Process, [long]$Started) {
+    try {
+        if ($Process.HasExited -or [long]$Process.StartTime.ToFileTimeUtc() -ne $Started) { return }
+        $Process.Kill()
+    } catch { }
 }
 
 # ---------------------------------------------------------------- the migration from TASlation 1.x (Ollama)
@@ -1936,14 +2055,15 @@ function Wait-OllamaServer {
 # `ollama serve` itself in a hidden window (never Ollama's app: its first start would make Ollama start with Windows);
 # the process, $null when it did not start. It is told not to use Ollama's cloud features (OLLAMA_NO_CLOUD=1, in this
 # process's environment for the start alone, which the server inherits): without it, Ollama's server asks ollama.com
-# by itself at its start.
+# by itself at its start. Its process object holds the process from its start (Start-HeldProcess), so that its
+# number names it until it is stopped (Start-OwnOllama, Open-HeldProcess).
 function Start-HiddenServe([string]$Exe) {
     $before = $env:OLLAMA_NO_CLOUD
     try {
         $env:OLLAMA_NO_CLOUD = '1'
-        return (Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru)
+        return (Start-HeldProcess $Exe 'serve' -Hidden)
     } catch {
-        Write-Detail ((T 'ollama serve did not start: {0}') -f "$_")
+        Write-Detail ((T 'ollama serve did not start: {0}') -f (Get-InnermostMessage $_))
         return $null
     } finally {
         $env:OLLAMA_NO_CLOUD = $before
@@ -1957,16 +2077,23 @@ function Start-OwnOllama([string]$Exe) {
     if (Test-OllamaServer) { return $true }
     Write-Info (T 'Starting Ollama to remove TASlation''s models from it; it is stopped again afterwards.')
     $script:OwnServer = Start-HiddenServe $Exe
+    $script:OwnServerHeld = $null
+    if ($null -ne $script:OwnServer) { $script:OwnServerHeld = Open-HeldProcess ([long]$script:OwnServer.Id) }
     if ($null -ne $script:OwnServer -and (Wait-OllamaServer)) { return $true }
     Stop-OwnOllama
     return $false
 }
 
-# The server Start-OwnOllama started, stopped with the processes it started; nothing when it started none.
+# The server Start-OwnOllama started, stopped with the processes it started (Stop-ProcessTree: the process held since
+# its start, and its start then); nothing when it started none.
 function Stop-OwnOllama {
     if ($null -eq $script:OwnServer) { return }
-    Stop-ProcessTree $script:OwnServer
+    if ($null -ne $script:OwnServerHeld) {
+        Stop-ProcessTree $script:OwnServerHeld.Process $script:OwnServerHeld.Started
+        try { $script:OwnServerHeld.Process.Dispose() } catch { }
+    }
     $script:OwnServer = $null
+    $script:OwnServerHeld = $null
 }
 
 # The values of the Run key (name and command), which Windows runs at sign-in.
