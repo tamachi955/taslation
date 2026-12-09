@@ -33,6 +33,14 @@ cache. The pictures are read by the program alone, never shown.
   while another holds it and it is under 15 minutes old), taken before the models load and dropped at the end.
 * --order given,reversed and --reps N: the list read so, each order N times (the readers' memos emptied before every
   screen, so each is read whole).
+* --seed N: the translator's sampling seed for every request (`make_translator`'s *seed*; the app sends none), so that
+  two runs - on two computers too - draw the same tokens where they are given the same lines. --translator-device
+  cpu|gpu: the setting ``translator_device`` (auto: TASlation's judgement at the start).
+* --run-out FILE: what the run had, as JSON (numbers and the program's own names; `run_record`): the translator's
+  class, its model and seed, the seconds its first request took (the model's start), the server's statistics of every
+  request after it (`openmantra_eval.speed_of`: tokens and tokens a second), where the readers read; with --engine the
+  program's release, its command line, its backends and its lines about the processor (`openmantra_eval.launch_record`)
+  and where it serves the model. tools/port_speed.py reads it.
 """
 
 from __future__ import annotations
@@ -269,6 +277,49 @@ def unit_row(line: dict[str, Any]) -> str:
     return said
 
 
+def _placed(placement: Any) -> dict[str, Any] | None:
+    """A reader's `ocr.place.Placement` as numbers and names (None for none)."""
+    if placement is None:
+        return None
+    return {"device": str(getattr(placement, "device", "") or ""), "why": str(getattr(placement, "why", "") or ""),
+            "room": getattr(placement, "room", None), "error": str(getattr(placement, "error", "") or "")}
+
+
+def run_record(translator: Any, settings: Any, readers: Any, load_s: float, first_request: int,
+               canned_ms: int = 0) -> dict[str, Any]:
+    """What the run had (--run-out): the translator, the seconds its first request took (the model's start), the
+    server's statistics of the requests after it (`openmantra_eval.speed_of`), where the readers read; for TASlation's
+    own engine (not *canned_ms*) also its program's release, its launch (`openmantra_eval.launch_record`: the command
+    line with the files' names alone, the sampling, the backends and the processor's lines of its log), why it cannot
+    use the GPU (None while it can) and where it serves the model (``gpu_share``). No text of a page."""
+    import openmantra_eval  # (tools/)
+
+    stats = list(getattr(translator, "stats_log", None) or [])
+    record: dict[str, Any] = {
+        "translator": type(translator).__name__, "model": str(getattr(translator, "model", "") or ""),
+        "seed": getattr(translator, "seed", None), "load_s": round(float(load_s), 2),
+        "speed": openmantra_eval.speed_of(stats[first_request:]),
+        "translator_device": str(getattr(settings, "translator_device", "") or "auto"),
+        "readers": {"charspot_nar": _placed(getattr(readers, "placement", None)),
+                    "cpt": _placed(getattr(readers, "cpt_placement", None)),
+                    "third": str(getattr(readers, "third", "") or "")},
+        "ocr_threads": getattr(settings, "ocr_threads", None)}
+    if canned_ms:
+        record["canned_ms"] = int(canned_ms)
+        return record
+    from taslation import llama_server
+
+    engine = getattr(translator, "engine", None)
+    record["launch"] = openmantra_eval.launch_record(translator, engine)  # (its own failures kept in it)
+    try:
+        record["program"] = openmantra_eval.engine_release(settings)
+        record["gpu_unusable"] = llama_server.gpu_unusable()
+        record["served"] = openmantra_eval._loaded(translator, translator.model)
+    except Exception as e:  # noqa: BLE001 - a record, never the run's end
+        record["served"] = {"error": type(e).__name__}
+    return record
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("screens", nargs="+", help="folders of screen pictures, or pictures")
@@ -282,6 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--canned", type=int, default=0, metavar="MS",
                     help="a canned engine answering each line after MS ms (tools/canned_engine.py)")
     ap.add_argument("--ocr-runs-on", default="auto", choices=("auto", "cpu", "gpu"))
+    ap.add_argument("--translator-device", default="auto", choices=("auto", "cpu", "gpu"),
+                    help="the setting translator_device (auto: the judgement at the start)")
+    ap.add_argument("--seed", type=int, default=None, help="the translator's sampling seed (default: none, as the app)")
+    ap.add_argument("--run-out", type=Path, default=None,
+                    help="what the run had (translator, its start, its requests' speed, the readers' place) as JSON")
     ap.add_argument("--models", type=Path, default=None, help="the models folder (default: TASLATION_MODELS_DIR, "
                                                               "else the program's own)")
     ap.add_argument("--watch", default="off", choices=("off", "compare", "same"))
@@ -351,6 +407,9 @@ def _run(args: argparse.Namespace, screens: list[Path], orders: list[str], state
     from taslation.translate.models import make_translator
 
     s = Settings(ocr_runs_on=args.ocr_runs_on, **({"models_dir": args.models} if args.models else {}))
+    device = getattr(args, "translator_device", "auto")
+    if device in ("cpu", "gpu"):
+        s.translator_device = device
     s.validate()
     default_margins = tuple(s.margins)
     canned: Any = None
@@ -373,8 +432,16 @@ def _run(args: argparse.Namespace, screens: list[Path], orders: list[str], state
     # the engine and the canned one call at their start)
     netguard.install()
     try:
-        translator = make_translator(s)
+        translator = make_translator(s, seed=getattr(args, "seed", None))
+        run_out = getattr(args, "run_out", None)
+        if run_out is not None:
+            import openmantra_eval  # (tools/: the server's statistics of every request kept, `_keep_stats`)
+
+            openmantra_eval._keep_stats(translator)
+        began = time.monotonic()
         translator.translate_page(["こんにちは"])  # (the model loaded before the first screen)
+        load_s = time.monotonic() - began
+        first_request = len(getattr(translator, "stats_log", None) or [])
         readers = Readers(s.models_dir, s.ocr_threads, settings=s)
         pipeline = Pipeline(s, ocr=readers, translator=translator, cache=None)
         analysis.start(state, "on")
@@ -434,6 +501,10 @@ def _run(args: argparse.Namespace, screens: list[Path], orders: list[str], state
             with open(args.out, "w", encoding="utf-8") as f:
                 for line in lines:
                     f.write(json.dumps(analysis.clean(line)) + "\n")
+        if run_out is not None:
+            record = run_record(translator, s, readers, load_s, first_request, args.canned)
+            run_out.parent.mkdir(parents=True, exist_ok=True)
+            run_out.write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
         return 0
     finally:
         analysis.stop()

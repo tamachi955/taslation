@@ -3314,3 +3314,53 @@ see-through windows gone and the process ended. That one key and a move of the p
 leg names its own Xvfb for it (`TASLATION_TEST_KEYS_DISPLAY`, which must be $DISPLAY: never a person's desktop, never
 on Windows; conftest's `sends_keys`); no click is sent. The `taslation gui` of the workflow's commands runs with no display named, where
 it says in one line that it needs an X11 session.
+
+### How fast the port is, against Windows
+
+`.github/workflows/port-speed.yml` runs one tool, `tools/port_speed.py`, the same way on GitHub's Windows
+(windows-2025), Linux (ubuntu-latest, x64) and macOS (macos-latest, Apple silicon) runners, for a push to a `ci/...`
+branch whose commit message holds `[speed]`, or by hand. Each job prints its table into its step summary and keeps a
+JSON of numbers (`port-speed-<system>`, 14 days); the job "Side by side" sets the three next to each other, Linux's and
+macOS's figures also as shares of Windows' (`port_speed.py compare`: for a time above 1.00 is slower than Windows,
+for tokens a second above 1.00 is faster). What each job measures:
+
+* the machine (`facts`): the processor's model, logical and physical cores, memory, PyTorch's version, threads, MKL,
+  oneDNN, OpenMP and MPS, the translation program's release;
+* the layout model and LaMa alone on the processor (`models`), on mpscheck's own inputs (the same bytes everywhere):
+  torch's arithmetic on each system with nothing else around it; LaMa once more on one thread - the count its pass
+  after the page takes on Windows, where `render.artwork._omp_threads` sets it through `libiomp5md.dll`; elsewhere
+  that pass runs on torch's own count of threads, beside the reading;
+* the sample pages (`pages`; OpenMantra, the first two pages after the first two of the first three titles: 6 pages)
+  read as the window reads the page on show, by `tools/screens_read.py` in a process of its own: twice with the
+  canned translator answering each line after 1 ms (`--leg canned`: detection, reading, ordering, the rooms and the
+  lettering, the same answers on every system), once with PLaMo on the processor and the sampling seed 1 (`--leg
+  engine-cpu`: the whole page; the server's tokens a second, its command line and its lines about the processor), and
+  on the Mac once more with the model on Metal (`--leg engine-gpu`, one page a title). From the analysis log: the
+  page's time and the first lettering's (median and p90; the process's first page apart), each stage, the helpers
+  that took most, each reader's ms a call, the requests, and the regions found per page - the same on every system
+  when the work is alike;
+* the screen (`screen`, on the runners alone): a stand-in viewer (a Tk window of another Python showing one of two
+  made-up pictures) captured through `taslation.capture`'s seam as the window captures the viewer (ms a capture), the
+  time from the stand-in told to change picture to the capture showing it (and to the first frame after the command),
+  at the capture's usual interval and at the one the window takes while the lettering lies over the viewer, and the
+  see-through layer over it: the time until handed patches show, until they are hidden once the other picture shows
+  and until they show again, with the layer's own counts (ms a draw, ms a compare).
+
+**The models come from the repository's caches alone.** Main's caches of the models and of the translation model
+(gpu-checks.yml's job "Prepare") are saved on Windows without `enableCrossOsArchive`: GitHub keeps them as Windows'
+alone, and Linux and macOS cannot restore them. The job "Bridge" restores them on Windows and saves the very same
+files again as cross-system caches (`xos-` before the keys, `enableCrossOsArchive`, the same paths), which the Linux
+and macOS jobs restore - made only where the commit message also holds `[caches]` (or on main), some 2.9 GB in the
+branch's scope. Without them the Linux and macOS jobs do not run and the side-by-side table says why. The pinned CPU
+build of each system's translation program is downloaded (Windows' comes from main's cache where it is there); the
+CUDA builds never.
+
+What the figures can say: the runners are not alike (the facts' rows name them: Windows' and Linux's x64 virtual
+machines, macOS's an Apple M1 with 3 virtual processors and a paravirtual GPU on 2026-12-08), so a ratio is the
+system and its machine together, never the system alone; the canned leg and the models' leg say where the time goes,
+the engine leg what a reader would wait. A runner of one image is not always the same machine either: set runs of
+one push side by side, and run again before a small difference is read as one.
+
+    python tools/port_speed.py facts --dir speed
+    python tools/port_speed.py pages --dir speed --leg canned --canned 1 --rounds 2 --root <openmantra>
+    python tools/port_speed.py table --dir speed
