@@ -1,0 +1,627 @@
+# How fast the port is against Windows (docs/DEVELOPMENT.md, "How fast the port is, against Windows"): one tool,
+# tools/port_speed.py, run alike on GitHub's Windows, Linux and macOS runners - the machine's facts; the layout model and
+# LaMa alone on the processor; the public sample pages (OpenMantra, CC BY-NC 4.0) read as the window reads the page on
+# show (tools/screens_read.py) with a canned translator (the reading and the lettering, the same answers everywhere) and
+# with the translation model on the processor (the same seed everywhere; on the Mac once more on Metal); and, on each
+# runner's own desktop, the capture of a stand-in viewer's window and TASlation's see-through layer over it. Each job
+# prints its table into its step summary and keeps a small JSON (numbers only); the job "Side by side" sets them next to
+# each other, Linux's and macOS's figures also as shares of Windows'.
+#
+# It runs for a push to a branch named ci/... whose commit message holds "[speed]", and when started by hand.
+#
+# The models come from the repository's caches alone - nothing of a model is downloaded here. Main's caches (made by
+# gpu-checks.yml: the OCR, layout and inpainting models, and the translation model, PLaMo 3 Translate 2B) are saved on
+# Windows without enableCrossOsArchive, which GitHub keeps as Windows' alone: Linux and macOS cannot restore them. The
+# job "Bridge" restores them on Windows and saves the very same files again as cross-system caches ("xos-" before the
+# key: enableCrossOsArchive, the same paths), which the Linux and macOS jobs restore - only where the commit message
+# also holds "[caches]" (as gpu-checks.yml's MAKE_CACHES: some 2.9 GB in the branch's scope, which GitHub evicts as it
+# needs room; a run on main makes them in main's scope, where every ci branch finds them). Without them a Linux or
+# macOS job does not run, and the side-by-side table says why. The repository owner agreed to the PLaMo Community
+# License for the checks on these runners (gpu-checks.yml, the step that downloads the model): it is only restored here.
+# The translation program is the pinned CPU build of each system (engine-pin.json): Windows' from main's cache, else
+# downloaded as Linux's and macOS's are (setup_models.py --engine cpu, checked against the pin; never the CUDA builds).
+# The sample pages are downloaded from their publisher in each job (tools/fetch_openmantra.py) and are never kept in a
+# cache or an artifact; the artifacts hold numbers only.
+name: Port speed on runners
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+    inputs:
+      titles:
+        description: 'Titles of the sample set read (in its order)'
+        type: string
+        default: '3'
+      per_title:
+        description: 'Pages of each title (after its first two)'
+        type: string
+        default: '2'
+      rounds:
+        description: 'Rounds of the pages with the canned translator'
+        type: string
+        default: '2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  TITLES: ${{ inputs.titles || '3' }}
+  PER_TITLE: ${{ inputs.per_title || '2' }}
+  ROUNDS: ${{ inputs.rounds || '2' }}
+  SEED: '1'
+  # whether this run makes the cross-system copies it misses (gpu-checks.yml's MAKE_CACHES): a run on main, or a push
+  # to a ci branch whose commit message holds "[caches]"
+  MAKE_CACHES: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/') && contains(github.event.head_commit.message, '[caches]')) }}
+
+jobs:
+  bridge:
+    name: Bridge (the caches for Linux and macOS)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[speed]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      engine_key: ${{ steps.keys.outputs.engine_key }}
+      translator_key: ${{ steps.keys.outputs.translator_key }}
+      models_key: ${{ steps.keys.outputs.models_key }}
+      pip_key: ${{ steps.keys.outputs.pip_key }}
+      xos_models_key: ${{ steps.keys.outputs.xos_models_key }}
+      xos_translator_key: ${{ steps.keys.outputs.xos_translator_key }}
+      xos_models: ${{ steps.found.outputs.xos_models }}
+      xos_translator: ${{ steps.found.outputs.xos_translator }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # the keys as gpu-checks.yml's job "Prepare" makes them (on Windows: setup_models.py's hash as Windows' checkout
+      # has the file), and the cross-system copies' ("xos-" before them)
+      - name: The keys
+        id: keys
+        env:
+          ENGINE_HASH: ${{ hashFiles('engine-pin.json') }}
+          MODELS_HASH: ${{ hashFiles('setup_models.py') }}
+          PIP_HASH: ${{ hashFiles('pyproject.toml') }}
+        run: |
+          $tag = (Get-Content -LiteralPath engine-pin.json -Raw | ConvertFrom-Json).tag
+          if (-not $tag) { throw "engine-pin.json names no tag" }
+          $text = Get-Content -LiteralPath taslation/translate/models.py -Raw
+          $found = [regex]::Match($text, '(?ms)^PLAMO = TranslatorModel\(.*?\bsha256="([0-9a-f]{64})"')
+          if (-not $found.Success) { throw "PLaMo's pinned SHA-256 was not found in taslation/translate/models.py" }
+          $plamo = $found.Groups[1].Value
+          $keys = [ordered]@{
+              engine_key = "engine-$tag-cpu-$($env:ENGINE_HASH.Substring(0, 16))"
+              translator_key = "translator-plamo-$($plamo.Substring(0, 16))"
+              models_key = "models-$env:MODELS_HASH"
+              pip_key = "pip-Windows-py3.13-$env:PIP_HASH"
+          }
+          $keys['xos_models_key'] = "xos-$($keys['models_key'])"
+          $keys['xos_translator_key'] = "xos-$($keys['translator_key'])"
+          foreach ($key in $keys.Keys) {
+              Write-Host "$key = $($keys[$key])"
+              Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "$key=$($keys[$key])"
+          }
+
+      - name: Are the models in a cache Linux and macOS can open?
+        id: xos_models
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ steps.keys.outputs.xos_models_key }}
+          enableCrossOsArchive: true
+          lookup-only: true
+
+      - name: Is the translation model in a cache Linux and macOS can open?
+        id: xos_translator
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ steps.keys.outputs.xos_translator_key }}
+          enableCrossOsArchive: true
+          lookup-only: true
+
+      - name: What this run copies
+        id: gate
+        env:
+          MODELS: ${{ steps.xos_models.outputs.cache-hit }}
+          TRANSLATOR: ${{ steps.xos_translator.outputs.cache-hit }}
+        run: |
+          $on = $env:MAKE_CACHES -eq 'true'
+          $make = [ordered]@{ models = $on -and $env:MODELS -ne 'true'; translator = $on -and $env:TRANSLATOR -ne 'true' }
+          foreach ($key in $make.Keys) {
+              Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "make_$key=$("$($make[$key])".ToLowerInvariant())"
+          }
+          Write-Host "in a cross-system cache: models $($env:MODELS -eq 'true'), translation model $($env:TRANSLATOR -eq 'true'); copied here: $(($make.Keys | Where-Object { $make[$_] }) -join ', ')"
+
+      # the models first and kept, then the translation model into models\translators: the models' copy never holds it
+      - name: The models from Windows' cache
+        id: win_models
+        if: steps.gate.outputs.make_models == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ steps.keys.outputs.models_key }}
+          restore-keys: models-
+
+      - name: Keep them for Linux and macOS
+        id: save_models
+        if: steps.gate.outputs.make_models == 'true' && steps.win_models.outputs.cache-matched-key != ''
+        uses: actions/cache/save@v5
+        with:
+          path: models
+          key: ${{ steps.keys.outputs.xos_models_key }}
+          enableCrossOsArchive: true
+
+      - name: The translation model from Windows' cache
+        id: win_translator
+        if: steps.gate.outputs.make_translator == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ steps.keys.outputs.translator_key }}
+
+      - name: Keep it for Linux and macOS
+        id: save_translator
+        if: steps.gate.outputs.make_translator == 'true' && steps.win_translator.outputs.cache-hit == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: models/translators
+          key: ${{ steps.keys.outputs.xos_translator_key }}
+          enableCrossOsArchive: true
+
+      - name: What Linux and macOS will find
+        id: found
+        if: always()
+        env:
+          MODELS: ${{ steps.xos_models.outputs.cache-hit == 'true' || steps.save_models.outcome == 'success' }}
+          TRANSLATOR: ${{ steps.xos_translator.outputs.cache-hit == 'true' || steps.save_translator.outcome == 'success' }}
+          WIN_MODELS: ${{ steps.win_models.outputs.cache-matched-key }}
+          WIN_TRANSLATOR: ${{ steps.win_translator.outputs.cache-hit }}
+        run: |
+          $models = $env:MODELS -eq 'true'
+          $translator = $env:TRANSLATOR -eq 'true'
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "xos_models=$("$models".ToLowerInvariant())"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "xos_translator=$("$translator".ToLowerInvariant())"
+          $lines = @("The models in a cache Linux and macOS can open: $models; the translation model: $translator.")
+          if (-not $models -or -not $translator) {
+              if ($env:MAKE_CACHES -ne 'true') {
+                  $lines += 'Push again with "[caches]" in the commit message (or run this workflow on main) to copy main''s Windows caches into cross-system ones; nothing is downloaded.'
+              } elseif (-not $env:WIN_MODELS -and -not $models) {
+                  $lines += 'Main''s Windows cache of the models was not found either: run gpu-checks.yml on main first.'
+              } elseif ($env:WIN_TRANSLATOR -ne 'true' -and -not $translator) {
+                  $lines += 'Main''s Windows cache of the translation model was not found either: run gpu-checks.yml on main first.'
+              }
+          }
+          foreach ($line in $lines) { Write-Host "::notice title=Caches for Linux and macOS::$line" }
+          ("### The caches for Linux and macOS`n`n" + ($lines -join "`n`n") + "`n") | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  windows:
+    name: Windows
+    needs: bridge
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}\models
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: 'Set up: pip''s downloads'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/AppData/Local/pip/Cache
+          key: ${{ needs.bridge.outputs.pip_key }}
+          restore-keys: pip-Windows-py3.13-
+
+      # (the CPU build of PyTorch, as gpu-checks.yml and tests.yml install it)
+      - name: 'Set up: the packages'
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $py = Join-Path $PWD '.venv\Scripts\python.exe'
+          "PY=$py" >> $env:GITHUB_ENV
+          "TASLATION_STATE_DIR=$env:RUNNER_TEMP\taslation-state" >> $env:GITHUB_ENV
+          & $py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $py -m pip install -e .
+          exit $LASTEXITCODE
+
+      - name: 'Set up: the models'
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ needs.bridge.outputs.models_key }}
+          restore-keys: models-
+          fail-on-cache-miss: true
+
+      - name: 'Set up: the translation model'
+        id: translator
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ needs.bridge.outputs.translator_key }}
+
+      - name: 'Set up: the translation program (cache)'
+        id: engine
+        uses: actions/cache/restore@v5
+        with:
+          path: engine
+          key: ${{ needs.bridge.outputs.engine_key }}
+
+      - name: 'Set up: the translation program (the pinned CPU build)'
+        if: steps.engine.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: |
+          & $env:PY -u setup_models.py --engine cpu --brief
+          exit $LASTEXITCODE
+
+      - name: 'Set up: the sample pages'
+        timeout-minutes: 10
+        run: |
+          & $env:PY tools/fetch_openmantra.py --target "$env:RUNNER_TEMP\openmantra"
+          exit $LASTEXITCODE
+
+      - name: The machine
+        run: |
+          & $env:PY tools/port_speed.py facts --dir port-speed
+          exit $LASTEXITCODE
+
+      - name: The layout model and LaMa alone
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          & $env:PY tools/port_speed.py models --dir port-speed
+          exit $LASTEXITCODE
+
+      - name: The pages, canned translator
+        timeout-minutes: 12
+        run: |
+          & $env:PY tools/port_speed.py pages --dir port-speed --leg canned --canned 1 --rounds $env:ROUNDS `
+            --titles $env:TITLES --per-title $env:PER_TITLE --root "$env:RUNNER_TEMP\openmantra"
+          exit $LASTEXITCODE
+
+      - name: The pages, the translation model on the processor
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          & $env:PY tools/port_speed.py pages --dir port-speed --leg engine-cpu --engine --translator-device cpu `
+            --seed $env:SEED --titles $env:TITLES --per-title $env:PER_TITLE --root "$env:RUNNER_TEMP\openmantra"
+          exit $LASTEXITCODE
+
+      - name: The screen (capture and layer over a stand-in viewer)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          & $env:PY tools/port_speed.py screen --dir port-speed
+          exit $LASTEXITCODE
+
+      - name: The table
+        if: always()
+        run: |
+          & $env:PY tools/port_speed.py table --dir port-speed --summary
+          exit $LASTEXITCODE
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-speed-windows
+          path: port-speed/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  linux:
+    name: Linux
+    needs: bridge
+    if: needs.bridge.outputs.xos_models == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}/models
+      TASLATION_KEYSTORE: memory
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # what linux-core.yml's X leg installs: opencv-python's libGL, the lettering's fonts, an X server of the job's
+      # own (Xvfb with Composite and RandR), an EWMH window manager (openbox), a compositing manager (picom: the
+      # layer's clear pixels) and the X libraries the window's part loads
+      - name: 'Set up: the system''s packages'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1 fonts-dejavu-core fonts-noto-cjk xvfb xauth \
+            x11-utils x11-xserver-utils openbox picom libx11-6 libxcomposite1 libxdamage1 libxrandr2 libxres1 \
+            libxext6 libxtst6
+
+      - name: 'Set up: the X server, the window manager and the compositing manager'
+        run: |
+          Xvfb :99 -screen 0 1600x1000x24 +extension Composite +extension RANDR -nolisten tcp -noreset \
+            > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          export DISPLAY=:99
+          for i in $(seq 1 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
+          xdpyinfo > /dev/null || { cat "$RUNNER_TEMP/xvfb.log"; exit 1; }
+          openbox > "$RUNNER_TEMP/openbox.log" 2>&1 &
+          sleep 1.5
+          picom --backend xrender --config /dev/null > "$RUNNER_TEMP/picom.log" 2>&1 &
+          sleep 2
+          kill -0 $! 2> /dev/null || { echo "::warning::picom did not stay up"; cat "$RUNNER_TEMP/picom.log"; }
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      # (the CPU build of PyTorch, as on Windows)
+      - name: 'Set up: the packages'
+        run: |
+          python -m venv .venv
+          echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+          echo "TASLATION_STATE_DIR=$RUNNER_TEMP/taslation-state" >> "$GITHUB_ENV"
+          .venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/python -m pip install -e .
+
+      - name: 'Set up: the models (cross-system cache)'
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ needs.bridge.outputs.xos_models_key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: 'Set up: the translation model (cross-system cache)'
+        id: translator
+        if: needs.bridge.outputs.xos_translator == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ needs.bridge.outputs.xos_translator_key }}
+          enableCrossOsArchive: true
+
+      - name: 'Set up: the translation program (the pinned CPU build)'
+        timeout-minutes: 10
+        run: $PY -u setup_models.py --engine cpu --brief
+
+      - name: 'Set up: the sample pages'
+        timeout-minutes: 10
+        run: $PY tools/fetch_openmantra.py --target "$RUNNER_TEMP/openmantra"
+
+      - name: The machine
+        run: $PY tools/port_speed.py facts --dir port-speed
+
+      - name: The layout model and LaMa alone
+        continue-on-error: true
+        timeout-minutes: 8
+        run: $PY tools/port_speed.py models --dir port-speed
+
+      - name: The pages, canned translator
+        timeout-minutes: 12
+        run: |
+          $PY tools/port_speed.py pages --dir port-speed --leg canned --canned 1 --rounds "$ROUNDS" \
+            --titles "$TITLES" --per-title "$PER_TITLE" --root "$RUNNER_TEMP/openmantra"
+
+      - name: The pages, the translation model on the processor
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          $PY tools/port_speed.py pages --dir port-speed --leg engine-cpu --engine --translator-device cpu \
+            --seed "$SEED" --titles "$TITLES" --per-title "$PER_TITLE" --root "$RUNNER_TEMP/openmantra"
+
+      - name: The screen (capture and layer over a stand-in viewer)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 6
+        run: $PY tools/port_speed.py screen --dir port-speed
+
+      - name: The table
+        if: always()
+        run: $PY tools/port_speed.py table --dir port-speed --summary
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-speed-linux
+          path: port-speed/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  macos:
+    name: macOS
+    needs: bridge
+    if: needs.bridge.outputs.xos_models == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}/models
+      TASLATION_KEYSTORE: memory
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # (PyTorch from PyPI: its macOS build for Apple silicon, as install.sh installs it; the runner's Screen Recording
+      # permission is granted, as macos-core.yml finds)
+      - name: 'Set up: the packages'
+        run: |
+          python -m venv .venv
+          echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+          echo "TASLATION_STATE_DIR=$RUNNER_TEMP/taslation-state" >> "$GITHUB_ENV"
+          .venv/bin/python -m pip install torch
+          .venv/bin/python -m pip install -e .
+
+      - name: 'Set up: the models (cross-system cache)'
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ needs.bridge.outputs.xos_models_key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: 'Set up: the translation model (cross-system cache)'
+        id: translator
+        if: needs.bridge.outputs.xos_translator == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ needs.bridge.outputs.xos_translator_key }}
+          enableCrossOsArchive: true
+
+      # (the pin's macos-arm64 build: Metal's backend in it; on the processor with -dev none, as TASlation starts it)
+      - name: 'Set up: the translation program (the pinned macOS build)'
+        timeout-minutes: 10
+        run: $PY -u setup_models.py --engine cpu --brief
+
+      - name: 'Set up: the sample pages'
+        timeout-minutes: 10
+        run: $PY tools/fetch_openmantra.py --target "$RUNNER_TEMP/openmantra"
+
+      - name: The machine
+        run: $PY tools/port_speed.py facts --dir port-speed
+
+      - name: The layout model and LaMa alone
+        continue-on-error: true
+        timeout-minutes: 8
+        run: $PY tools/port_speed.py models --dir port-speed
+
+      - name: The pages, canned translator
+        timeout-minutes: 12
+        run: |
+          $PY tools/port_speed.py pages --dir port-speed --leg canned --canned 1 --rounds "$ROUNDS" \
+            --titles "$TITLES" --per-title "$PER_TITLE" --root "$RUNNER_TEMP/openmantra"
+
+      - name: The pages, the translation model on the processor
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          $PY tools/port_speed.py pages --dir port-speed --leg engine-cpu --engine --translator-device cpu \
+            --seed "$SEED" --titles "$TITLES" --per-title "$PER_TITLE" --root "$RUNNER_TEMP/openmantra"
+
+      # (Metal on the runner's GPU, a virtual one: whether the translation model runs there, and how fast; one page of
+      # each title)
+      - name: The pages, the translation model on Metal
+        if: ${{ !cancelled() && steps.translator.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          $PY tools/port_speed.py pages --dir port-speed --leg engine-gpu --engine --translator-device gpu \
+            --seed "$SEED" --titles "$TITLES" --per-title 1 --root "$RUNNER_TEMP/openmantra"
+
+      - name: The screen (capture and layer over a stand-in viewer)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 6
+        run: $PY tools/port_speed.py screen --dir port-speed
+
+      - name: The table
+        if: always()
+        run: $PY tools/port_speed.py table --dir port-speed --summary
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-speed-macos
+          path: port-speed/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  compare:
+    name: Side by side
+    needs: [bridge, windows, linux, macos]
+    if: always() && needs.bridge.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The jobs' numbers
+        uses: actions/download-artifact@v6
+        continue-on-error: true  # (a run whose every job failed early may have none)
+        with:
+          pattern: port-speed-*
+          path: artifacts
+
+      - name: The table
+        env:
+          WINDOWS: ${{ needs.windows.result }}
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+          XOS_MODELS: ${{ needs.bridge.outputs.xos_models }}
+          XOS_TRANSLATOR: ${{ needs.bridge.outputs.xos_translator }}
+        run: |
+          {
+            echo "Jobs: Windows $WINDOWS, Linux $LINUX, macOS $MACOS."
+            if [ "$XOS_MODELS" != true ]; then
+              echo
+              echo "Linux and macOS did not run: the models are not in a cache they can open (the job Bridge says why)."
+            elif [ "$XOS_TRANSLATOR" != true ]; then
+              echo
+              echo "Linux and macOS read the pages without the translation model: it is not in a cache they can open."
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          files=(artifacts/port-speed-*/port-speed-*.json)
+          echo "${#files[@]} systems' files"
+          if [ "${#files[@]}" -eq 0 ]; then echo "No system's numbers." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          python tools/port_speed.py compare "${files[@]}" --out port-speed-compare.json --summary
+
+      - name: Keep the table
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: port-speed-compare
+          path: port-speed-compare.json
+          retention-days: 14
+          if-no-files-found: ignore
