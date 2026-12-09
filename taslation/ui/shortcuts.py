@@ -302,7 +302,7 @@ def _mac_letter(event: Any, keysym: str) -> str:
     """(a Mac: a key pressed with Control or Option) The letter of the key, where Tk's *keysym* is not one: Control
     makes a control character of a letter (Control+T: 0x14, read back as T), Option another character (Option+T: †),
     whose key is then found by its place (Tk's keycode on macOS carries the key's virtual key code in its top byte;
-    `capture.macos.keys.ANSI_LETTERS`, the letters of the ANSI keyboard's places). *keysym* where none is found."""
+    `capture.mac_letter_at`, the letters of the ANSI keyboard's places). *keysym* where none is found."""
     if len(keysym) == 1 and keysym.isascii() and keysym.isalpha():
         return keysym.lower()
     char = str(getattr(event, "char", "") or "")
@@ -313,9 +313,9 @@ def _mac_letter(event: Any, keysym: str) -> str:
     except (TypeError, ValueError):
         code = 0
     if code >= 1 << 24:
-        from ..capture.macos.keys import ANSI_LETTERS  # (a Mac's table: needed there alone)
+        from ..capture import mac_letter_at  # (a Mac's table, through the seam: needed there alone)
 
-        return ANSI_LETTERS.get((code >> 24) & 0xFF, keysym)
+        return mac_letter_at((code >> 24) & 0xFF) or keysym
     return keysym
 
 

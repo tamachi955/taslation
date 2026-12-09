@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from test_macos_keys import PID, VIEWER, FakeCG, _hooks
 
+from taslation import capture
 from taslation.capture import seethrough as windows_layer
 from taslation.capture.macos import desktop, keys
 from taslation.capture.macos import layer as mac_layer
@@ -170,6 +171,8 @@ def test_a_key_s_letter_is_the_layout_s_and_else_its_place():
     assert keys.letter_of("†", 0x11) == "t" and keys.letter_of("", 0x06) == "z"  # (Option's character: the place)
     assert keys.letter_of("é", 0x13) is None and keys.letter_of("", 0x7B) is None  # (no letter's key)
     assert len(set(keys.ANSI_LETTERS.values())) == 26 and set(keys.ANSI_LETTERS.values()) == set(shortcuts.MAC_LETTERS)
+    # (the window's code asks the table through the seam: tests/test_capture_seam.py)
+    assert capture.mac_letter_at(0x11) == "t" and capture.mac_letter_at(0x7B) is None
 
 
 def _taker(pressed=None) -> keys.ActionKeys:
