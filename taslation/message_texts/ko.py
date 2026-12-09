@@ -84,3 +84,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "번역 프로그램이 설치되어 있지 않습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하세요.",
     "health.ocr_missing": "일본어를 읽는 부분이 없습니다. TASlation 폴더에서 터미널을 열고 ./install.sh를 실행하세요. 이미 번역한 페이지는 계속 표시됩니다.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "번역 프로그램이 거부했습니다 ({status}). 번역을 눌러 다시 시도하세요. 반복되면 컴퓨터를 다시 시작하세요.",
+    "health.ollama_no_answer": "번역 프로그램이 시작되지 않았습니다. 컴퓨터를 다시 시작한 다음 TASlation을 다시 여세요. 이미 번역한 페이지는 읽을 수 있습니다.",
+    "store.protected": "저장된 파일 {files}개를 보호했습니다. 이제 이 사용자만 이 컴퓨터에서 열 수 있습니다.",
+    "store.not_here": "저장된 파일 {files}개를 이 사용자는 이 컴퓨터에서 열 수 없습니다. 다른 사용자나 다른 컴퓨터에서 저장되었거나 손상되었습니다. TASlation은 이 파일을 절대 덮어쓰지 않습니다. 그런 책은 처음부터 다시 시작하고, 원래 파일은 새 이름으로 옆에 남겨 둡니다. 책의 번역을 여기로 옮기려면 저장한 곳에서 내보낸 다음(파일 > 번역 책장... > 내보내기(암호화)...) 그 파일을 여기서 가져오세요(가져오기...).",
+    "store.set_aside": "이 책의 저장된 파일을 이 사용자는 이 컴퓨터에서 열 수 없습니다. 다른 사용자나 다른 컴퓨터에서 저장되었거나 손상되었습니다. 파일은 {path}(으)로 남겨 두었고, 이 책은 여기서 처음부터 다시 시작합니다. 번역을 여기로 옮기려면 저장한 곳에서 내보낸 다음(파일 > 번역 책장... > 내보내기(암호화)...) 그 파일을 여기서 가져오세요(가져오기...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "번역 프로그램이 거부했습니다 ({status}). 번역을 눌러 다시 시도하세요. 반복되면 Mac을 다시 시작하세요.",
+    "health.ollama_no_answer": "번역 프로그램이 시작되지 않았습니다. Mac을 다시 시작한 다음 TASlation을 다시 여세요. 이미 번역한 페이지는 읽을 수 있습니다.",
+}

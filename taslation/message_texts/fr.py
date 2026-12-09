@@ -90,3 +90,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Le programme de traduction n'est pas installé. Ouvrez un terminal dans le dossier de TASlation et exécutez ./install.sh.",
     "health.ocr_missing": "La partie qui lit le japonais est absente. Ouvrez un terminal dans le dossier de TASlation et exécutez ./install.sh. Les pages déjà traduites s'affichent toujours.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Le programme de traduction a refusé ({status}). Appuyez sur Traduire pour réessayer ; si cela se répète, redémarrez l'ordinateur.",
+    "health.ollama_no_answer": "Le programme de traduction n'a pas démarré. Redémarrez l'ordinateur, puis rouvrez TASlation. Les pages déjà traduites restent lisibles.",
+    "store.protected": "Protégés : {files:fichier enregistré|fichiers enregistrés}. Désormais, seul cet utilisateur peut les ouvrir, sur cet ordinateur.",
+    "store.not_here": "Cet utilisateur ne peut pas ouvrir sur cet ordinateur {files:fichier enregistré|fichiers enregistrés} : enregistrés par un autre utilisateur ou sur un autre ordinateur, ou endommagés. TASlation ne les écrase jamais : un tel livre repart de zéro, et son fichier est gardé à côté sous un nouveau nom. Pour amener ici les traductions d'un livre, exportez-les là où elles ont été enregistrées (Fichier > Bibliothèque de traductions... > Exporter (chiffré)...) et importez ce fichier ici (Importer...).",
+    "store.set_aside": "Cet utilisateur ne peut pas ouvrir sur cet ordinateur un fichier enregistré de ce livre : il a été enregistré par un autre utilisateur ou sur un autre ordinateur, ou il est endommagé. Il est gardé sous le nom {path}, et le livre repart de zéro ici. Pour amener ici ses traductions, exportez-les là où elles ont été enregistrées (Fichier > Bibliothèque de traductions... > Exporter (chiffré)...) et importez ce fichier ici (Importer...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Le programme de traduction a refusé ({status}). Appuyez sur Traduire pour réessayer ; si cela se répète, redémarrez le Mac.",
+    "health.ollama_no_answer": "Le programme de traduction n'a pas démarré. Redémarrez le Mac, puis rouvrez TASlation. Les pages déjà traduites restent lisibles.",
+}

@@ -14,6 +14,7 @@ from tkinter import ttk
 from typing import Callable
 
 from ...i18n import _
+from ...systemtexts import for_system
 from ..banner import break_lines
 from ..shortcuts import for_keyboard  # (a paragraph that names a key on the page: a Mac's has its own keys)
 from ..layout import dialog_area, place_window, work_area
@@ -167,7 +168,11 @@ class HelpWindow(tk.Toplevel):
             self.topics[heading] = self.text.index("end-1c")
             self._insert(_(heading), width, self._bold.measure, ("heading",))
             for paragraph in paragraphs:
-                self._insert(_(for_keyboard(paragraph)), width, self._font.measure, ("start",))
+                # a paragraph that names a key on the page has a Mac's own text; else the system's wording
+                shown = for_keyboard(paragraph)
+                if shown == paragraph:
+                    shown = for_system(paragraph)
+                self._insert(_(shown), width, self._font.measure, ("start",))
         self.text.configure(state="disabled")
         if top is not None:
             self.text.yview(self.topics[top])

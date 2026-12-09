@@ -11,7 +11,8 @@ import pytest
 
 from taslation import osys
 from taslation.message_texts import LANGUAGES, catalog
-from taslation.messages import FOLLOW_UPS, JOINER, PARAMS, TEMPLATES, TEMPLATES_ELSEWHERE, Message, render
+from taslation.messages import (FOLLOW_UPS, JOINER, PARAMS, TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_MAC_WORDS,
+                                TEMPLATES_WORDS, Message, render)
 
 COUNTS = (0, 1, 2, 5, 21, 1000)
 URL = "http://127.0.0.1:11434"
@@ -133,10 +134,11 @@ def test_what_install_cmd_provides_is_never_a_command(lang):
     run in a terminal in TASlation's folder, brings them, and the line names that (`taslation.systemtexts`)."""
     cat = catalog(lang, osys.WINDOWS)
     elsewhere = catalog(lang, osys.LINUX)
-    assert elsewhere == catalog(lang, osys.MACOS)
+    mac = catalog(lang, osys.MACOS)
     for code in ("health.ollama_not_installed", "health.ocr_missing", "ollama.model_missing",
                  "translator.model_missing", "translator.other_model"):
         assert "install.cmd" in cat[code] and "{command}" not in cat[code], (lang, code)
+        assert elsewhere[code] == mac[code], (lang, code)  # (install.sh: one text for Linux and macOS)
         assert "./install.sh" in elsewhere[code] and "install.cmd" not in elsewhere[code], (lang, code)
         assert "{command}" not in elsewhere[code], (lang, code)
     for gone in ("health.model_missing", "health.other_model", "health.chosen_model_missing",
@@ -189,10 +191,13 @@ def test_what_is_never_translated_stays(lang):
         for token in KEEP:
             if token in TEMPLATES[code]:
                 assert token in template, f"{lang} {code}: {token!r} is missing from {template!r}"
-    for code, template in _module(lang).TEMPLATES_ELSEWHERE.items():  # (Linux and macOS: `taslation.systemtexts`)
-        for token in KEEP:
-            if token in TEMPLATES_ELSEWHERE[code]:
-                assert token in template, f"{lang} {code}: {token!r} is missing from {template!r}"
+    module = _module(lang)
+    for own, english in ((module.TEMPLATES_ELSEWHERE, TEMPLATES_ELSEWHERE), (module.TEMPLATES_WORDS, TEMPLATES_WORDS),
+                         (module.TEMPLATES_MAC_WORDS, TEMPLATES_MAC_WORDS)):  # (Linux, macOS: `taslation.systemtexts`)
+        for code, template in own.items():
+            for token in KEEP:
+                if token in english[code]:
+                    assert token in template, f"{lang} {code}: {token!r} is missing from {template!r}"
 
 
 def test_messages_name_the_buttons_as_the_window_does():
@@ -200,11 +205,12 @@ def test_messages_name_the_buttons_as_the_window_does():
 
     for lang in ALL:
         window = i18n.CATALOGS.get(lang, {})
-        cat = catalog(lang)
-        for code, keys in BUTTONS.items():
-            for key in keys:
-                label = window.get(key) or key
-                assert label in cat[code], f"{lang} {code}: the window calls the control {label!r}: {cat[code]!r}"
+        for system in (osys.WINDOWS, osys.LINUX, osys.MACOS):
+            cat = catalog(lang, system)
+            for code, keys in BUTTONS.items():
+                for key in keys:
+                    label = window.get(key) or key
+                    assert label in cat[code], f"{lang} {system} {code}: the window calls it {label!r}: {cat[code]!r}"
 
 
 def test_the_lines_worth_a_look_say_what_to_open_first_and_reader_mode_after_it():
@@ -227,8 +233,9 @@ def test_every_window_language_has_a_catalog():
     for lang in LANGUAGES:
         module = _module(lang)
         assert catalog(lang, osys.WINDOWS) == {**TEMPLATES, **module.TEMPLATES}
-        for system in (osys.LINUX, osys.MACOS):  # (install.sh in a terminal: `taslation.systemtexts`)
-            assert catalog(lang, system) == {**TEMPLATES, **module.TEMPLATES, **module.TEMPLATES_ELSEWHERE}
+        elsewhere = {**TEMPLATES, **module.TEMPLATES, **module.TEMPLATES_ELSEWHERE, **module.TEMPLATES_WORDS}
+        assert catalog(lang, osys.LINUX) == elsewhere  # (install.sh in a terminal, the words of Linux)
+        assert catalog(lang, osys.MACOS) == {**elsewhere, **module.TEMPLATES_MAC_WORDS}  # (and the Mac's own)
         assert catalog(lang) == catalog(lang, osys.family())  # (the system that runs)
 
 
@@ -236,7 +243,9 @@ def test_english_for_en_and_for_any_other_code():
     before = dict(TEMPLATES)
     for lang in ("en", "xx", "", None, "ja-xx"):
         assert catalog(lang, osys.WINDOWS) == TEMPLATES
-        assert catalog(lang, osys.LINUX) == {**TEMPLATES, **TEMPLATES_ELSEWHERE} == catalog(lang, osys.MACOS)
+        assert catalog(lang, osys.LINUX) == {**TEMPLATES, **TEMPLATES_ELSEWHERE, **TEMPLATES_WORDS}
+        assert catalog(lang, osys.MACOS) == {**TEMPLATES, **TEMPLATES_ELSEWHERE, **TEMPLATES_WORDS,
+                                             **TEMPLATES_MAC_WORDS}
     english = catalog("en")
     english["pipeline.translated"] = "changed"
     assert TEMPLATES == before and catalog("en", osys.WINDOWS) == before  # a copy every time, the registry untouched

@@ -86,3 +86,17 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
     "health.ollama_not_installed": "Il programma di traduzione non è installato. Apri un terminale nella cartella di TASlation ed esegui ./install.sh.",
     "health.ocr_missing": "Manca la parte che legge il giapponese. Apri un terminale nella cartella di TASlation ed esegui ./install.sh. Le pagine già tradotte restano visibili.",
 }
+
+# Linux and macOS: the codes whose text above names a part of Windows (the PC, a Windows user), as said there
+# (`taslation.messages.TEMPLATES_WORDS`, `taslation.systemtexts`); macOS's own words after them
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": "Il programma di traduzione ha rifiutato ({status}). Premi Traduci per riprovare; se si ripete, riavvia il computer.",
+    "health.ollama_no_answer": "Il programma di traduzione non si è avviato. Riavvia il computer, poi riapri TASlation. Le pagine già tradotte si possono ancora leggere.",
+    "store.protected": "Protetti {files:file salvato|file salvati}: d'ora in poi solo questo utente può aprirli, su questo computer.",
+    "store.not_here": "Questo utente non può aprire su questo computer {files:file salvato|file salvati}: salvati da un altro utente o su un altro computer, oppure danneggiati. TASlation non li sovrascrive mai: un libro così riparte da zero, e il suo file resta accanto con un nuovo nome. Per portare qui le traduzioni di un libro, esportale dove sono state salvate (File > Scaffale delle traduzioni... > Esporta (cifrato)...) e importa qui quel file (Importa...).",
+    "store.set_aside": "Questo utente non può aprire su questo computer un file salvato di questo libro: è stato salvato da un altro utente o su un altro computer, oppure è danneggiato. Resta come {path}, e il libro qui riparte da zero. Per portare qui le sue traduzioni, esportale dove sono state salvate (File > Scaffale delle traduzioni... > Esporta (cifrato)...) e importa qui quel file (Importa...).",
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": "Il programma di traduzione ha rifiutato ({status}). Premi Traduci per riprovare; se si ripete, riavvia il Mac.",
+    "health.ollama_no_answer": "Il programma di traduzione non si è avviato. Riavvia il Mac, poi riapri TASlation. Le pagine già tradotte si possono ancora leggere.",
+}

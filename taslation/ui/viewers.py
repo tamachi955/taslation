@@ -37,6 +37,7 @@ from ..capture import (
 from ..detect.page_area import panel_inside
 from ..i18n import _
 from ..recovery import put_back_enlarged
+from ..systemtexts import for_system
 from . import area
 from .constants import (
     PICK_NOTHING_S,
@@ -279,7 +280,7 @@ class ViewerMixin:
         self._live_thumb = None  # the next tick shows this viewer
         title = self.selected.title
         if restored:
-            self.status(lambda: _(VIEWER_RESTORED).format(title=title))
+            self.status(lambda: _(for_system(VIEWER_RESTORED)).format(title=title))
         elif margins is not None and any(margins):
             self.status(lambda: _("Viewer: {title}  (area set)").format(title=title))
         else:

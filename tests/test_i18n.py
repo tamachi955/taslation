@@ -48,8 +48,8 @@ def test_choice_is_remembered(tmp_path):
 def _keys_used_in_window() -> set[str]:
     """Every key the window shows, in every module of taslation/ui: _("..."), the status lines said by key
     (say("...") on the Tk side, key="..." from the worker), the texts said by system (for_system("..."): the Windows
-    key and its Linux and macOS key, `taslation.systemtexts`), and the words and messages it keeps by name."""
-    from taslation.systemtexts import ELSEWHERE
+    key and its Linux and macOS keys, `taslation.systemtexts`), and the words and messages it keeps by name."""
+    from taslation.systemtexts import paired
 
     keys: set[str] = set()
     for path in sorted(UI.rglob("*.py")):
@@ -61,8 +61,8 @@ def _keys_used_in_window() -> set[str]:
                 key = ast.literal_eval(toks[i + 2].string)
                 keys.add(key)
                 if tok.string == "for_system":
-                    assert key in ELSEWHERE, (path.name, key)  # (a text said by system has its other side)
-                    keys.add(ELSEWHERE[key])
+                    assert paired(key), (path.name, key)  # (a text said by system has its other side)
+                    keys.update(paired(key))
     from taslation.ui import app
 
     keys |= set(app.STATUS_WORDS.values()) | {app.READY}

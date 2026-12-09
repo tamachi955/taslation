@@ -2544,6 +2544,19 @@ drew its Japanese lines in Arial there, which drew nothing for them: it opens Hi
 compares a bare file name with the font folders' names as they are written, and macOS may keep a Japanese name
 decomposed).
 
+**The faces of each script off Windows.** The side panes looked for Windows' font files alone and took Arial for
+Japanese, Chinese, Korean and Thai on macOS (a case-insensitive disk finds arial.ttf there), which drew empty boxes;
+they take the system's faces now, by file and PostScript name (`panes.MAC_FONTS`: Hiragino Sans W3, PingFang SC/TC,
+Hiragino Sans GB/CNS, Heiti SC/TC Light, Apple SD Gothic Neo, Thonburi, Helvetica; `panes.LINUX_FONTS` after
+fontconfig: Noto Sans CJK's face of the language, WenQuanYi, Nanum, Noto Sans Thai, Garuda, DejaVu), each only where
+FreeType opens it and it has the language's letter, CoreText's cascade after them on macOS. The lettering's
+Traditional Chinese is never set in a Simplified face (`render.fonts._FACES`, `_REGION`: PingFang TC, Hiragino Sans
+CNS, Heiti TC by name on macOS, CoreText's face of Taiwan's region first; Noto Sans CJK TC on Linux, not the
+collection's first, Japanese, face). Where no font has the letters of the window's language or of the language
+translated into, the banner says so once (`ui.status.font_lines`, 17 languages; the window's own language in English,
+which every font draws). tests/test_system_faces.py checks on each runner that the faces chosen are there, open and
+cover sample words.
+
 **What the first Linux run found in the core.** Pillow lays text out with libraqm wherever it finds FriBiDi at run time,
 which is most Linux systems and not Windows (Pillow's Windows build looks for a FriBiDi DLL TASlation does not ship):
 the same fonts lettered the sample page at other sizes there, right-to-left lines (turned by TASlation itself) would
@@ -2583,9 +2596,8 @@ take it back, are not used. ICU is loaded by its versioned name from the system'
 versioned function names (`ubrk_open_74`), the plain ones as a fallback.
 Where no Secret Service answers (a desktop without a keyring, a server, a runner), the saved files are not written:
 `protect` raises `Unavailable` at once (no wait for a bus), the book's translations stay in memory and are shown as
-ever, and the person is told - the window's status line in words of their own ("saved protected or not at all",
-`Pipeline.save_unprotected`; never "free some disk space"), the close's warning as for any failed save, doctor's
-"Saved files: CANNOT BE PROTECTED here (...)", a command's warning on stderr (`cli._say_unsaved`). Neither a plain
+ever, and the person is told - in the window once, on the banner (the session held, below; never "free some disk
+space"), doctor's "Saved files: CANNOT BE PROTECTED here (...)", a command's warning on stderr (`cli._say_unsaved`). Neither a plain
 file nor a key in a file is the fallback: DPAPI's intent on Windows is that what a book's text is in on disk can be
 opened by the person's own login alone, and a key file beside the files it opens (or anywhere the same user reads)
 gives a copy of the folder the text with it - which is what the seal is there to prevent; writing in plain text
@@ -2593,7 +2605,17 @@ without a word would break the promise silently. These are a reader's translatio
 going without the saves costs the reader a re-translation, never a secret. (Should a keyring-less Linux be wanted
 after all, a key file of mode 0600 outside the state folder, named in doctor's line, would be the owner's choice to
 make; it is not made.) tests/test_keeping_work.py tries it with the real store's code over a session bus that is
-not there.
+not there. The window holds such a session from then on (`protect.hold`, Linux and macOS alone): at its start where
+`protect.missing` names a store that does not answer, or at the first save the store refuses (a keyring not running,
+its unlock prompt dismissed). Held, the store is not asked again (no prompt at every page), a save is refused before
+anything is written, and a protected file of an earlier session is read as none (`CacheStore.open` and
+`StoreFiles.load` start an empty copy in memory; a rename of the book is refused as before, nothing deleted): the
+marks and series sheets are written whole, so a copy saved over the unreadable one would lose them. The banner says it
+once, with Close (`ui.status.keyring_line`: the desktop's keyring on Linux, the login keychain on macOS, 17
+languages); no status line at every page and no box at the close. What it costs: the session's translations are gone
+when the window closes, and the books saved earlier show none of theirs until a start with the store answering - a
+store that failed for a moment holds the session too, which the line says to restart for. Windows (DPAPI) is never
+held. tests/test_session_hold.py.
 
 **Decisions of stage 3a.** macOS's frameworks are called through ctypes, not pyobjc (MIT-licensed, but some tens
 of megabytes of bridges for a few C functions per framework; the Objective-C calls are three, the Trash's, made with
@@ -2953,11 +2975,28 @@ that is not installed). Windows' sentences stay byte for byte (pinned in tests/t
 on purpose: texts reached on Windows alone (`systemtexts.WINDOWS_ONLY`: update.cmd that could not be started; the
 update dialog's file check), the line that says the window needs Windows (shown on the other systems, where Windows is
 the point), "{key} is a key of Windows." (a key's name), the double-clicks of the mouse in the window's help (the same
-on every system), the log's lines and the comments. Not files or steps, and so not in this round, but worded for
-Windows still: the Recycle Bin, the taskbar, Windows' colour and size settings, "restart your PC", 「この PC」 in the
-fonts' lines and the saved files' protection "for this Windows user" - each a candidate for the same mechanism.
-tests/test_systemtexts.py sweeps the package's catalog keys and messages for a Windows file name (`WINDOWS_FILES`) or
-the double-click word (`DOUBLE_CLICK`) and renders every such text for Linux and macOS in every language.
+on every system), the log's lines and the comments. tests/test_systemtexts.py sweeps the package's catalog keys and
+messages for a Windows file name (`WINDOWS_FILES`) or the double-click word (`DOUBLE_CLICK`) and renders every such
+text for Linux and macOS in every language.
+
+**The window's texts that name a part of Windows' desktop** go the same way: `systemtexts.WORDS` (Linux, and macOS
+where it has no word of its own) and `systemtexts.MAC_WORDS` (macOS), translated in locales/features/system_words.py;
+the messages through `messages.TEMPLATES_WORDS` and `TEMPLATES_MAC_WORDS` and each `message_texts` module's own. Linux
+gets neutral words that hold on any desktop, macOS its own: the library's Delete moves to the trash (macOS: the Trash;
+废纸篓, Prullenmand, Çöp Sepeti, Lixo, ゴミ箱 there), "restart your PC" is your computer or your Mac, the saved files
+are protected for "this user" (Windows: this Windows user), Help's "Your data" names what leaves them unreadable there
+(a keyring made afresh, a reset login keychain, a new user account, a reinstalled system), Japanese 「この PC」 in the
+fonts' lines is このコンピューター or この Mac, the text size's tip names the desktop's or the Mac's size, a minimised
+browser is brought back from the desktop's panel or window list (macOS: the Dock), the viewer shown again "was
+minimised". Two say what is different there, not only the word: no taskbar button of TASlation's opens the menu off
+Windows, so the note of a left pane with no room says to widen the viewer's window, and Help's panes paragraph names
+the key that opens the menu; and the dialogs' colours offer Light and Dark alone (`ui.dialogs.settings.theme_choices`),
+since the system's light or dark is read on Windows alone (`ui.theme.system_dark`) - a setting of "system" shows as
+Light and is kept until another choice is made. The sweep reads every text the window shows on Linux and macOS, every
+message, in every language, for the words of Windows' desktop (`systemtexts.WINDOWS_WORDS`: Windows, PC, the Recycle
+Bin, the taskbar in each language's word); set apart, each with why: the colours' "As Windows is set" and the high
+contrast line (Windows alone), the line that the window needs Windows, the Windows part's own guard, and "{key} is a
+key of Windows." (the keys' reasons, worded apart).
 
 **The start by double-click on macOS: TASlation.command** (EXPERIMENTAL; the owner's choice for now, 2026-12-09 -
 the application bundle waits). A tracked bash script in the repository's folder, mode 100755 in git (a

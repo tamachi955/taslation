@@ -96,8 +96,9 @@ _MAC: dict[str, list[str]] = {
     "symbols": ["/System/Library/Fonts/Apple Symbols.ttf", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"],
     "sc": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
            "/System/Library/Fonts/Hiragino Sans GB.ttc"],
-    "tc": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
-           "/System/Library/Fonts/Hiragino Sans GB.ttc"],
+    # (Traditional: Taiwan's forms, never a Simplified face - Hiragino Sans GB is one: `_FACES`, `_REGION`)
+    "tc": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans CNS.ttc",
+           "/System/Library/Fonts/STHeiti Medium.ttc"],
     "jp": ["/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
     "kr": ["/System/Library/Fonts/AppleSDGothicNeo.ttc"],
     "thai": ["/System/Library/Fonts/Thonburi.ttc", "/System/Library/Fonts/Supplemental/Ayuthaya.ttf"],
@@ -119,6 +120,41 @@ _LINUX: dict[str, list[str]] = {
     "devanagari": ["/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf"],
     "bengali": ["/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf", "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf"],
 }
+
+# The face of a collection a script takes, by its PostScript name (the 'name' table's 6), where the collection's first
+# face is another's: Noto Sans CJK's collection begins with the Japanese face, then the Korean, Simplified, Traditional
+# and Hong Kong ones, each with its region's forms of the shared ideographs; macOS's PingFang and STHeiti hold the
+# Simplified and the Traditional face side by side. A file whose face is not found: on Linux its first face, as before;
+# on macOS, for Chinese, left out (another region's forms: `_REGION`)
+_NOTO_CJK_BOLD = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+_FACES: dict[tuple[str, str], str] = {
+    (_NOTO_CJK_BOLD, "jp"): "NotoSansCJKjp-Bold",
+    (_NOTO_CJK_BOLD, "kr"): "NotoSansCJKkr-Bold",
+    (_NOTO_CJK_BOLD, "sc"): "NotoSansCJKsc-Bold",
+    (_NOTO_CJK_BOLD, "tc"): "NotoSansCJKtc-Bold",
+    ("/System/Library/Fonts/PingFang.ttc", "sc"): "PingFangSC-Semibold",
+    ("/System/Library/Fonts/PingFang.ttc", "tc"): "PingFangTC-Semibold",
+    ("/System/Library/Fonts/STHeiti Medium.ttc", "sc"): "STHeitiSC-Medium",
+    ("/System/Library/Fonts/STHeiti Medium.ttc", "tc"): "STHeitiTC-Medium",
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", "sc"): "HiraginoSansGB-W6",
+    ("/System/Library/Fonts/Hiragino Sans CNS.ttc", "tc"): "HiraginoSansCNS-W6",
+    ("/System/Library/Fonts/AppleSDGothicNeo.ttc", "kr"): "AppleSDGothicNeo-Bold",
+    ("/System/Library/Fonts/Thonburi.ttc", "thai"): "Thonburi-Bold",
+}
+# Chinese faces by region, told by their PostScript names (PingFangTC-..., STHeitiTC-..., HiraginoSansCNS-...,
+# NotoSansCJKtc-...): CoreText's cascade for a script may give another region's face first (macOS 26 draws Chinese in a
+# face FreeType cannot open, and its cascade goes on with other languages' faces), so for Chinese a face of the
+# script's own region is taken before any other
+_REGION: dict[str, tuple[str, ...]] = {"tc": ("TC", "HK", "CNS", "Hant", "tc-", "hk-"),
+                                       "sc": ("SC", "GB", "Hans", "sc-")}
+
+
+def regional(script: str, postscript: str) -> bool:
+    """Whether the face with the PostScript name *postscript* has *script*'s region's forms (`_REGION`); True for a
+    script without regions."""
+    marks = _REGION.get(script)
+    return marks is None or any(mark in postscript for mark in marks)
+
 
 # Linux: what fontconfig is asked for a script's font where none of `_LINUX`'s files is there - another
 # distribution's folders, other fonts - (`osys.fontconfig.match`: the desktop's sans in bold, for the script's
@@ -212,13 +248,21 @@ def _system_candidates(script: str) -> list[Path]:
         return [fonts / n for n in names]
     if sys.platform == "darwin":
         letter = _CORETEXT.get(script, ("", ""))[1]
-        found = [Path(p) for p in _MAC.get(script, _MAC["lgc"])
-                 if not _present(Path(p)) or (_opens(p) and (not letter or covers(p, letter)))]
-        drawn = _coretext_font(script)
-        if drawn is not None and Path(drawn) not in found:
-            found.insert(len(found) if script == "lgc" else 0, Path(drawn))
+        found = []
+        for file in _MAC.get(script, _MAC["lgc"]):
+            p = _face_of_script(file, script, strict=script in _REGION)
+            if p is not None and (not _present(Path(p)) or (_opens(p) and (not letter or covers(p, letter)))):
+                found.append(Path(p))
+        face = _coretext_face(script)
+        if face is not None and Path(face[0]) not in found:
+            first = script != "lgc" and regional(script, face[1])  # (another region's face: after the known ones)
+            found.insert(0 if first else len(found), Path(face[0]))
         return found
-    found = [Path(p) for p in _LINUX.get(script, _LINUX["lgc"])]
+    found = []
+    for file in _LINUX.get(script, _LINUX["lgc"]):
+        p = _face_of_script(file, script)
+        if p is not None:
+            found.append(Path(p))
     asked = _fontconfig_font(script)
     if asked is not None and Path(asked) not in found:
         found.append(Path(asked))
@@ -238,6 +282,17 @@ def _fontconfig_font(script: str) -> str | None:
     return path if path is not None and _present(Path(path)) and covers(path, asked[1]) else None
 
 
+def _face_of_script(file: str, script: str, strict: bool = False) -> str | None:
+    """*file* as the face *script* takes of it (`_FACES`: "path#index" by the face's PostScript name), the file as it is
+    where no face is named for it or it is not there; where the named face is not in it: the file (its first face), or
+    None when *strict* (another region's face would be taken)."""
+    postscript = _FACES.get((file, script))
+    if not postscript or not Path(file).is_file():
+        return file
+    named = _face_named(file, postscript)
+    return named if named is not None else (None if strict else file)
+
+
 @functools.lru_cache(maxsize=32)
 def _coretext_font(script: str) -> str | None:
     """(macOS) The first face of CoreText's cascade for *script*'s letter (`_CORETEXT`, `osys.macos.fonts_for`: the
@@ -246,16 +301,27 @@ def _coretext_font(script: str) -> str | None:
     (Windows, Linux) or names no such face. (GitHub's macOS 26 runner: CoreText draws Chinese in PingFang UI, a
     collection of a private folder that FreeType calls "unknown file format" - taken as it was, the lettering fell back
     to Pillow's own font, which has no Chinese, and tests that open the font raised)"""
+    face = _coretext_face(script)
+    return face[0] if face is not None else None
+
+
+@functools.lru_cache(maxsize=32)
+def _coretext_face(script: str) -> tuple[str, str] | None:
+    """(macOS) `_coretext_font`'s face and its PostScript name: for Chinese the first of the script's own region
+    (`regional`) where the cascade has one FreeType opens, else the first such face of any."""
     asked = _CORETEXT.get(script)
     if asked is None:
         return None
     from ..osys import macos
 
+    others: list[tuple[str, str]] = []
     for file, postscript in macos.fonts_for(asked[1], asked[0]):
         path = _face_by_postscript(file, postscript)
         if _present(Path(path)) and covers(path, asked[1]) and _opens(path):
-            return path
-    return None
+            if regional(script, postscript):
+                return path, postscript
+            others.append((path, postscript))
+    return others[0] if others else None
 
 
 @functools.lru_cache(maxsize=64)
@@ -274,6 +340,14 @@ def _opens(path: str) -> bool:
 def _face_by_postscript(file: str, postscript: str) -> str:
     """*file* with "#index" for its face whose PostScript name (the 'name' table's 6) is *postscript*; the file alone
     (its first face) where that is the first or no face has that name."""
+    named = _face_named(file, postscript)
+    return named if named is not None else file
+
+
+@functools.lru_cache(maxsize=128)
+def _face_named(file: str, postscript: str) -> str | None:
+    """*file* with "#index" for its face whose PostScript name is *postscript* (the file alone for its first face);
+    None where no face of it has that name, or it cannot be read."""
     try:
         with open(file, "rb") as f:
             for index, offset in enumerate(_face_offsets(f)):
@@ -285,7 +359,23 @@ def _face_by_postscript(file: str, postscript: str) -> str:
                     return f"{file}#{index}" if index else file
     except (OSError, struct.error, ValueError):
         pass
-    return file
+    return None
+
+
+@functools.lru_cache(maxsize=32)
+def letters_missing(language: str, fonts_dir: Path | None = None) -> bool:
+    """Whether no font TASlation finds here draws a letter of *language*'s script (the target language, an English
+    name: the lettering would come out as empty boxes): the fonts folder's, then the system's (`find_font`)."""
+    low = language.lower()
+    script = next((code for word, code in (("chinese", "sc"), ("korean", "kr"), ("thai", "thai"),
+                                           ("japanese", "jp")) if word in low), "lgc")
+    if script == "sc" and any(hint in low for hint in TRADITIONAL_HINTS):
+        script = "tc"
+    letter = _CORETEXT.get(script, ("", ""))[1]
+    if not letter or script == "lgc":
+        return False
+    path = find_font(fonts_dir=fonts_dir, text=letter, language=language).path
+    return not (path and covers(path, letter))
 
 
 def _present(candidate: Path) -> bool:

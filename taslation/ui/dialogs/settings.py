@@ -65,6 +65,7 @@ from ...config import (
 )
 from ...i18n import _, load_ui_table, save_ui_entry
 from ...render.typeset import CONDENSE_STEPS
+from ...systemtexts import for_system, on_windows
 from .. import theme
 from ..layout import dialog_area, frame_extents, place_window, work_area
 from ..scaling import UI_SCALES, clamp_scale
@@ -256,6 +257,27 @@ THEME_TIP = ("The dialogs' colours: light, dark, or as Windows has them for apps
              "settings). The side panes take theirs from the ground of the page in the viewer. While Windows' high "
              "contrast is on, the dialogs take Windows' colours.")
 CONTRAST_TEXT = "Windows' high contrast is on: the dialogs take Windows' colours."
+
+
+def theme_choices(system: str | None = None) -> tuple[tuple[str, str], ...]:
+    """The colours offered on *system* (`osys.family`'s name; the one that runs when None): `THEME_CHOICES` on
+    Windows; Light and Dark elsewhere, where the system's light or dark is not read (`theme.system_dark`: light),
+    so that no choice names Windows. A setting of "system" shows as Light there and stays as it is until another
+    choice is made (`SettingsDialog.values`)."""
+    return THEME_CHOICES if on_windows(system) else THEME_CHOICES[1:]
+
+
+def theme_setting(shown: str, at_open: tuple[str, str], system: str | None = None) -> str:
+    """The colours setting the box's label *shown* stands for: while it shows what it showed when the dialog opened,
+    the setting it had then (*at_open*: that label and the setting, "" for a setting the choices do not know); else the
+    choice of `theme_choices` it names (the first for none)."""
+    label_then, setting = at_open
+    if setting and shown == label_then:
+        return setting
+    choices = theme_choices(system)
+    return next((value for value, label in choices if _(label) == shown), choices[0][0])
+
+
 TEXT_CHARS = 58  # the dialog's sentences are broken at so many "0" widths of its font: as many words at any scale
 PAGE_LEAST = 160  # the least height a page keeps on a screen too low for the rest of the dialog (pixels)
 IGNORED_TABLE, IGNORED_ENTRY = "settings", "ignored"  # where ui.json keeps the unknown keys named last
@@ -529,16 +551,18 @@ class SettingsDialog(tk.Toplevel):
         self.scale = tk.StringVar(self, value=current)
         box = ttk.Combobox(window, textvariable=self.scale, values=scales, state="readonly", width=7)
         box.grid(row=0, column=1, sticky="w", padx=(8, 0))
-        tip(_("The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it)."), name, box)
+        tip(_(for_system("The size of the dialogs' text, times what Windows sets for the monitor (100 %: as Windows has it).")), name, box)
         name = ttk.Label(window, text=_("Colours:"))
         name.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self.colours_var = tk.StringVar(self, value=self._shown(THEME_CHOICES, getattr(self.settings, "theme",
-                                                                                     "system")))
-        shown = [_(label) for _value, label in THEME_CHOICES]
+        choices, setting = theme_choices(), getattr(self.settings, "theme", "system")
+        self.colours_var = tk.StringVar(self, value=self._shown(choices, setting))
+        # (kept as it is while the box shows what it showed: off Windows "system" shows as Light: `theme_setting`)
+        self._colours_at_open = (self.colours_var.get(), setting if setting in dict(THEME_CHOICES) else "")
+        shown = [_(label) for _value, label in choices]
         box = ttk.Combobox(window, textvariable=self.colours_var, values=shown, state="readonly",
                            width=box_chars(shown))
         box.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
-        tip(_(THEME_TIP), name, box)
+        tip(_(for_system(THEME_TIP)), name, box)
         if theme.high_contrast():  # the choice waits while Windows' high contrast is on (`theme.effective`)
             ttk.Label(window, text=in_lines(_(CONTRAST_TEXT), self.text_width), justify="left").grid(
                 row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
@@ -709,7 +733,7 @@ class SettingsDialog(tk.Toplevel):
             out["fit_tries"] = self.fit_tries()
         if PART_APPEARANCE in self.shows:
             out["ui_scale"] = scale_of(self.scale.get())
-            out["theme"] = self._value(THEME_CHOICES, self.colours_var.get())
+            out["theme"] = theme_setting(self.colours_var.get(), getattr(self, "_colours_at_open", ("", "")))
         for spec in SHOWN_ROWS:  # (a row of a part held but not shown: as it is in force)
             if SECTION_PART[spec.section] not in self.shows:
                 continue

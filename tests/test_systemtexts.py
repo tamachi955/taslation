@@ -14,11 +14,31 @@ import pytest
 from taslation import i18n, messages, osys, systemtexts
 from taslation.i18n import CATALOGS, FEATURES
 from taslation.message_texts import LANGUAGES, catalog
-from taslation.messages import PARAMS, TEMPLATES, TEMPLATES_ELSEWHERE, Message, english_templates, render
-from taslation.systemtexts import DOUBLE_CLICK, ELSEWHERE, INSTALLER, WINDOWS_FILES, WINDOWS_ONLY, for_system
+from taslation.messages import (PARAMS, TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_MAC_WORDS, TEMPLATES_WORDS, Message,
+                                 english_templates, render)
+from taslation.systemtexts import (DOUBLE_CLICK, ELSEWHERE, INSTALLER, MAC_WORDS, WINDOWS_FILES, WINDOWS_ONLY,
+                                   WINDOWS_WORDS, WORDS, for_system, paired)
 
 ALL = ("en", *LANGUAGES)
 ELSEWHERE_SYSTEMS = (osys.LINUX, osys.MACOS)
+# keys that name a part of Windows and are never shown on Linux or macOS by the window, each with why
+WORDS_ON_WINDOWS_ALONE = {
+    "As Windows is set": "the colours' first choice, offered on Windows alone (`ui.dialogs.settings.theme_choices`)",
+    "Windows' high contrast is on: the dialogs take Windows' colours.": (
+        "shown while Windows' high contrast is on (`ui.theme.high_contrast`, never off Windows)"),
+    "Window capture needs Windows; use `taslation translate IMAGE` on this OS.": (
+        "said on a system with no window part at all (`capture.WINDOW_PART`): on Linux outside an X11 session and on a "
+        "Mac without its permissions the window does not start, and `cli._no_window_part` says their own lines"),
+}
+# keys that name a part of Windows and are still shown off Windows, left to the work on the keys' names and reasons
+# (ui/shortcuts.py), each with what it says there
+LEFT_TO_THE_KEYS = {
+    "{key} is a key of Windows.": "Alt+F4 refused for an action: the window manager's key on Linux, none on macOS",
+}
+# message codes that name Windows and are said by Windows' own part alone
+MESSAGES_ON_WINDOWS_ALONE = {
+    "viewer.windows_only": "the guard of capture/windows.py, whose functions no other system calls",
+}
 
 
 def _module(lang: str):
@@ -155,6 +175,14 @@ def test_windows_says_what_it_always_said(system):
         "エクスポートとインポートはインストールされていません。TASlation フォルダーの install.cmd をダブルクリックしてください。")
     assert str(Message("layout.classical")) == ("Lettering on the drawing is looked for in the basic way. Double-click "
                                                 "install.cmd to find more of it.")
+    for key in (*WORDS, *MAC_WORDS):  # (the words of Windows' desktop: Windows' own texts, as ever)
+        assert for_system(key) == key
+    assert CATALOGS["ja"]["Installed here: {file}"] == "この PC にあります: {file}"
+    assert CATALOGS["fr"][next(k for k in WORDS if k.startswith("Move the saved translations"))].count("Corbeille") == 2
+    assert str(Message("store.protected", {"files": 2})) == ("Protected 2 saved files: from now on only this Windows "
+                                                             "user can open them, on this computer.")
+    restart = next(k for k in WORDS if k.endswith("restart your PC."))
+    assert CATALOGS["ja"][restart].endswith("それでも直らなければ、PC を再起動してください。")
 
 
 def test_the_side_is_chosen_where_the_caller_knows_it(system):
@@ -190,3 +218,114 @@ def test_every_message_of_linux_and_macos_is_a_whole_sentence_in_every_language(
             assert _fields(text) == _fields(TEMPLATES[code]), (lang, code)
             assert INSTALLER in text and text.strip() == text, (lang, code)
             assert text != TEMPLATES_ELSEWHERE[code] and text != module.TEMPLATES[code], (lang, code)
+
+
+# ---------------------------------------------------------------- the words of Windows' desktop: Linux's and the Mac's
+@pytest.mark.parametrize("name", ELSEWHERE_SYSTEMS)
+def test_no_text_the_window_shows_off_windows_names_a_part_of_windows(system, name):
+    """The sweep: every key of every catalogue as Linux or macOS shows it (`for_system`), and every message there, in
+    every language, says none of Windows' Recycle Bin, taskbar, PC, Windows user or the like (`WINDOWS_WORDS`), but
+    the keys and codes said on Windows alone (each with why) and those left to the work on the keys."""
+    system(name)
+    keys = set().union(*(set(texts) for texts in CATALOGS.values()))
+    apart = set(WINDOWS_ONLY) | set(WORDS_ON_WINDOWS_ALONE) | set(LEFT_TO_THE_KEYS)
+    shown = {for_system(key) for key in keys} - apart
+    for lang in ALL:
+        for key in shown:
+            text = key if lang == "en" else CATALOGS[lang].get(key, key)
+            assert not WINDOWS_WORDS.search(text), (name, lang, key, text)
+        cat = catalog(lang, name)
+        for code in set(cat) - set(MESSAGES_ON_WINDOWS_ALONE):
+            text = render(Message(code, _params(code)), cat)
+            assert not WINDOWS_WORDS.search(text), (name, lang, code, text)
+
+
+def test_the_sweep_s_words_are_those_the_windows_texts_say():
+    """Each Windows key of the tables names a part of Windows in some language, each set-apart key in English, each
+    code of the Messages' tables in English (else the pattern no longer matches what it is to find)."""
+    for key in WORDS:
+        assert any(WINDOWS_WORDS.search(key if lang == "en" else CATALOGS[lang][key]) for lang in ALL), key
+    for key in (*WORDS_ON_WINDOWS_ALONE, *LEFT_TO_THE_KEYS):
+        assert WINDOWS_WORDS.search(key) and key in CATALOGS["ja"], key
+    for code in (*TEMPLATES_WORDS, *MESSAGES_ON_WINDOWS_ALONE):
+        assert WINDOWS_WORDS.search(TEMPLATES[code]), code
+    assert all(why.strip() for why in (*WORDS_ON_WINDOWS_ALONE.values(), *LEFT_TO_THE_KEYS.values(),
+                                       *MESSAGES_ON_WINDOWS_ALONE.values()))
+    for word in ("Recycle Bin", "taskbar", "restart your PC", "この PC にあります", "ごみ箱", "工作列", "Windows ユーザー",
+                 "Geri Dönüşüm Kutusu", "barre des tâches", "ถังรีไซเคิล", "รีสตาร์ทพีซี", "панели задач"):
+        assert WINDOWS_WORDS.search(word), word
+    for word in ("the trash", "the Trash", "ゴミ箱", "Corbeille", "Papierkorb", "回收站", "废纸篓", "your computer",
+                 "your Mac", "the Dock", "the desktop's panel", "user account", "keyring"):
+        assert not WINDOWS_WORDS.search(word), word
+
+
+@pytest.mark.parametrize("name", ELSEWHERE_SYSTEMS)
+def test_linux_and_macos_say_their_own_words(system, name):
+    """`WORDS` on Linux, `MAC_WORDS` over them on macOS; the same for the Messages' English (`english_templates` and
+    a Message's own text)."""
+    system(name)
+    for key, linux in WORDS.items():
+        assert for_system(key) == (MAC_WORDS.get(key, linux) if name == osys.MACOS else linux) != key
+        assert for_system(key, True) == key
+    english = english_templates()
+    for code, linux in TEMPLATES_WORDS.items():
+        want = TEMPLATES_MAC_WORDS.get(code, linux) if name == osys.MACOS else linux
+        assert english[code] == want != TEMPLATES[code]
+        assert str(Message(code, _params(code))) == render(Message(code, _params(code)), english)
+    assert english == english_templates(name)
+    ja = catalog("ja", name)
+    assert "Windows" not in ja["store.protected"] and ("Mac" in ja["ollama.http_error"]) == (name == osys.MACOS)
+    trash = next(k for k in WORDS if k.startswith("Move the saved translations"))
+    assert ("the Trash?" in for_system(trash)) == (name == osys.MACOS) and "Recycle Bin" not in for_system(trash)
+    assert CATALOGS["zh"][for_system(trash)].count("废纸篓" if name == osys.MACOS else "回收站") == 2
+
+
+def test_every_pair_of_words_is_two_whole_texts_in_every_language():
+    """Each Linux and macOS key with the placeholders of Windows', in system_words.py alone, in every language with the
+    same placeholders; macOS's own keys only where Linux's have one too; both sides found by the catalogue's tests
+    (`paired`)."""
+    assert set(MAC_WORDS) <= set(WORDS) and not set(WORDS) & set(ELSEWHERE)
+    said = set(WORDS.values()) | set(MAC_WORDS.values())
+    assert set(FEATURES["system_words"]) == said
+    for table in (WORDS, MAC_WORDS):
+        for key, other in table.items():
+            assert other != key and _fields(other) == _fields(key) and other in paired(key), key
+            assert [name for name, texts in FEATURES.items() if other in texts] == ["system_words"], other
+            for lang in LANGUAGES:
+                windows, text = CATALOGS[lang][key], CATALOGS[lang][other]
+                assert _fields(windows) == _fields(text) == _fields(key), (lang, other)
+                assert text and text.strip() == text and "  " not in text.replace("}  (", ""), (lang, other)
+    assert paired("Close") == [] and for_system("Close") == "Close"
+
+
+def test_every_message_of_the_words_is_whole_in_every_language():
+    assert set(TEMPLATES_MAC_WORDS) <= set(TEMPLATES_WORDS) and not set(TEMPLATES_WORDS) & set(TEMPLATES_ELSEWHERE)
+    for code, template in (*TEMPLATES_WORDS.items(), *TEMPLATES_MAC_WORDS.items()):
+        assert _fields(template) == _fields(TEMPLATES[code]) and template != TEMPLATES[code], code
+    for lang in LANGUAGES:
+        module = _module(lang)
+        assert set(module.TEMPLATES_WORDS) == set(TEMPLATES_WORDS), lang
+        assert set(module.TEMPLATES_MAC_WORDS) == set(TEMPLATES_MAC_WORDS), lang
+        for code, text in (*module.TEMPLATES_WORDS.items(), *module.TEMPLATES_MAC_WORDS.items()):
+            assert _fields(text) == _fields(module.TEMPLATES[code]), (lang, code)
+            assert text and text.strip() == text, (lang, code)
+        for code, text in module.TEMPLATES_MAC_WORDS.items():
+            assert "Mac" in text and text != module.TEMPLATES_WORDS[code], (lang, code)
+
+
+def test_the_colours_offered_off_windows_are_light_and_dark(system):
+    """Off Windows the system's light or dark is not read, so the colours are Light and Dark and their tip names no
+    Windows; a setting of "system" stays as it is while the box shows what it showed."""
+    from taslation.ui.dialogs import settings as dialog
+
+    assert dialog.theme_choices(osys.WINDOWS) == dialog.THEME_CHOICES
+    assert dialog.theme_setting("Dark", ("As Windows is set", "system"), osys.WINDOWS) == "dark"
+    assert dialog.theme_setting("As Windows is set", ("As Windows is set", "system"), osys.WINDOWS) == "system"
+    for name in ELSEWHERE_SYSTEMS:
+        system(name)
+        assert dialog.theme_choices() == (("light", "Light"), ("dark", "Dark"))
+        assert dialog.theme_setting("Light", ("Light", "system")) == "system"  # (as it was: nothing chosen)
+        assert dialog.theme_setting("Dark", ("Light", "system")) == "dark"
+        assert dialog.theme_setting("Light", ("Dark", "dark")) == "light"
+        assert dialog.theme_setting("Light", ("Light", "")) == "light"  # (a setting the choices do not know)
+        assert for_system(dialog.THEME_TIP) == WORDS[dialog.THEME_TIP] and "Windows" not in for_system(dialog.THEME_TIP)

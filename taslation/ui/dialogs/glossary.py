@@ -21,6 +21,7 @@ from ...annotations import (
 from ...i18n import _
 from ...render import resolve_font, split_face
 from ...render.fonts import font_families
+from ...systemtexts import for_system
 from .. import theme
 from ..banner import break_lines
 from ..font_memory import FontMemory, StarButton, font_choices
@@ -384,9 +385,9 @@ class GlossaryDialog(tk.Toplevel):
             return
         spec = resolve_font(name, self.fonts_dir)
         if spec:
-            self.font_status.configure(text=_("Installed here: {file}").format(file=Path(split_face(spec.path)[0]).name), foreground="")
+            self.font_status.configure(text=_(for_system("Installed here: {file}")).format(file=Path(split_face(spec.path)[0]).name), foreground="")
         else:
-            self.font_status.configure(text=_("Not installed on this computer: the automatic font is used instead."),
+            self.font_status.configure(text=_(for_system("Not installed on this computer: the automatic font is used instead.")),
                                        foreground=theme.colour("warning"))
 
     def _check_kind_font(self, kind: str) -> None:
@@ -398,9 +399,9 @@ class GlossaryDialog(tk.Toplevel):
             return
         spec = resolve_font(name, self.fonts_dir)
         if spec:
-            label.configure(text=_("Installed here: {file}").format(file=Path(split_face(spec.path)[0]).name), foreground="")
+            label.configure(text=_(for_system("Installed here: {file}")).format(file=Path(split_face(spec.path)[0]).name), foreground="")
         else:
-            label.configure(text=_("Not installed on this computer: the automatic font is used instead."), foreground=theme.colour("warning"))
+            label.configure(text=_(for_system("Not installed on this computer: the automatic font is used instead.")), foreground=theme.colour("warning"))
 
     def _style_shown(self) -> StyleGuide:
         """The style guide as its fields show it."""

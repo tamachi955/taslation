@@ -23,7 +23,9 @@ The contract, for a window or anything else that shows them:
 * A few codes say a step of Windows' own (install.cmd): on Linux and macOS their English template is
   ``TEMPLATES_ELSEWHERE[code]`` (install.sh in a terminal), read at the Message's making and at each `render`
   (`english_templates`; the languages' catalogs do the same: `taslation.message_texts.catalog`,
-  `taslation.systemtexts`). The code and its params are the same on every system.
+  `taslation.systemtexts`). Those that name a part of Windows (the PC, a Windows user) take ``TEMPLATES_WORDS[code]``
+  there, and ``TEMPLATES_MAC_WORDS[code]`` on macOS where the Mac has its own word. The code and its params are the
+  same on every system.
 
 Templates use ``str.format`` fields. Two additions: a format spec with a bar, ``{n:entry|entries}``, renders the
 number and the singular or plural word ("1 entry", "3 entries"); a missing param or one of the wrong type never
@@ -239,6 +241,34 @@ TEMPLATES_ELSEWHERE: dict[str, str] = {
                            "./install.sh. Pages already translated still show."),
 }
 
+# code -> its English text on Linux and macOS, for the codes whose Windows text names a part of Windows rather than a
+# file: "your PC" (your computer) and a Windows user (a user, whose keyring keeps the key of the saved files:
+# `taslation.protect`). `TEMPLATES_MAC_WORDS`: macOS's own ("your Mac"). The language modules of
+# `taslation.message_texts` have both (`TEMPLATES_WORDS`, `TEMPLATES_MAC_WORDS`; `taslation.systemtexts`).
+TEMPLATES_WORDS: dict[str, str] = {
+    "ollama.http_error": ("The translation program refused ({status}). Press Translate to try again; if it repeats, "
+                          "restart your computer."),
+    "health.ollama_no_answer": ("The translation program did not start. Restart your computer, then open TASlation "
+                                "again. Pages already translated can still be read."),
+    "store.protected": ("Protected {files:saved file|saved files}: from now on only this user can open them, on this "
+                        "computer."),
+    "store.not_here": ("{files:saved file|saved files} cannot be opened by this user on this computer: saved by "
+                       "another user or on another computer, or damaged. TASlation never writes over them: such a book "
+                       "starts afresh, and its file is kept beside it under a new name. To bring a book's translations "
+                       "here, export them where they were saved (File > Translation bookshelf... > Export "
+                       "(encrypted)...) and import that file here (Import...)."),
+    "store.set_aside": ("A saved file of this book cannot be opened by this user on this computer: saved by another "
+                        "user or on another computer, or damaged. It is kept as {path}, and the book starts afresh "
+                        "here. To bring its translations here, export them where they were saved (File > Translation "
+                        "bookshelf... > Export (encrypted)...) and import that file here (Import...)."),
+}
+TEMPLATES_MAC_WORDS: dict[str, str] = {
+    "ollama.http_error": ("The translation program refused ({status}). Press Translate to try again; if it repeats, "
+                          "restart your Mac."),
+    "health.ollama_no_answer": ("The translation program did not start. Restart your Mac, then open TASlation again. "
+                                "Pages already translated can still be read."),
+}
+
 # code -> (param, follow-up code): the follow-up's sentence comes after the message when the param is set
 FOLLOW_UPS: dict[str, tuple[tuple[str, str], ...]] = {
     "pipeline.from_cache": (("review", "pipeline.to_review"), ("error", "pipeline.page_error")),
@@ -300,18 +330,24 @@ def on_windows(system: str | None = None) -> bool:
 
 def english_templates(system: str | None = None) -> dict[str, str]:
     """{code: English template} on *system* (`osys.family`'s name; the one that runs when None): `TEMPLATES` on
-    Windows, with `TEMPLATES_ELSEWHERE` in place of Windows' texts on every other system. A new dict on every call;
-    as a catalog for `render` it gives one system's English on any system (what the tests compare)."""
+    Windows, with `TEMPLATES_ELSEWHERE` and `TEMPLATES_WORDS` in place of Windows' texts on every other system and
+    `TEMPLATES_MAC_WORDS` over them on macOS. A new dict on every call; as a catalog for `render` it gives one system's
+    English on any system (what the tests compare)."""
+    system = system or osys.family()
     if on_windows(system):
         return dict(TEMPLATES)
-    return {**TEMPLATES, **TEMPLATES_ELSEWHERE}
+    mac = TEMPLATES_MAC_WORDS if system == osys.MACOS else {}
+    return {**TEMPLATES, **TEMPLATES_ELSEWHERE, **TEMPLATES_WORDS, **mac}
 
 
 def _english(code: str) -> str | None:
     """*code*'s English template on the system that runs (`english_templates`, without the copy)."""
-    if code in TEMPLATES_ELSEWHERE and not on_windows():
-        return TEMPLATES_ELSEWHERE[code]
-    return TEMPLATES.get(code)
+    system = osys.family()
+    if system == osys.WINDOWS:
+        return TEMPLATES.get(code)
+    if system == osys.MACOS and code in TEMPLATES_MAC_WORDS:
+        return TEMPLATES_MAC_WORDS[code]
+    return TEMPLATES_ELSEWHERE.get(code) or TEMPLATES_WORDS.get(code) or TEMPLATES.get(code)
 
 
 def _own_text(code: str, params: Mapping[str, Any], catalog: Mapping[str, str] | None) -> str:

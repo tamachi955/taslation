@@ -11,7 +11,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable
 
-from ..i18n import _
+from .. import osys, protect
+from ..i18n import _, current
 from ..messages import FOLLOW_UPS, JOINER, Message
 from ..pipeline import summary as page_summary
 from ..regions import PageResult
@@ -24,6 +25,50 @@ from .constants import APP_TITLE
 from .progress import busy_line, rendered
 
 BUSY_SIGNS_S = 0.3  # a job shows the busy title and bar after this long (a page from the cache is done before)
+# a session that saves nothing (`protect.hold`: no secret store answered, Linux and macOS alone): the banner's notice
+KEYRING_LINUX = ("No keyring answered (the desktop's Secret Service: GNOME Keyring, KWallet or KeePassXC), so TASlation "
+                 "saves nothing this session: its translations stay in memory and are gone when TASlation closes. "
+                 "Translations saved earlier are not shown and stay as they are; start or unlock the keyring, then "
+                 "start TASlation again.")
+KEYRING_MACOS = ("The login keychain did not answer, so TASlation saves nothing this session: its translations stay in "
+                 "memory and are gone when TASlation closes. Translations saved earlier are not shown and stay as they "
+                 "are; unlock the keychain, or allow TASlation when macOS asks, then start TASlation again.")
+
+
+# Linux and macOS: no font here has the letters of a language the window shows or letters (`font_lines`)
+NO_FONT = ("No font on this computer has the letters of {language}, so they show as empty boxes: install one that has "
+           "them (such as Noto Sans CJK or Noto Sans Thai), then start TASlation again.")
+# the window's languages by the English names of their scripts' languages (the line about the window's own language is
+# said in English: its own words would be empty boxes too)
+WINDOW_LANGUAGE_NAMES = {"ja": "Japanese", "zh": "Chinese (Simplified)", "zh-tw": "Chinese (Traditional)",
+                         "ko": "Korean", "th": "Thai", "ru": "Russian", "vi": "Vietnamese"}
+
+
+def font_lines(window_language: str, target: str, fonts_dir: Any = None) -> list[str]:
+    """(Linux, macOS) The banner's lines for a language whose letters no font here has (`NO_FONT`): the window's own
+    (the side panes' font, `panes.letters_missing`: said in English) and the target language's (the lettering's,
+    `render.fonts.letters_missing`: in the window's language). [] on Windows, whose fonts have them all."""
+    if osys.family() == osys.WINDOWS:
+        return []
+    from .. import panes
+    from ..render import fonts
+
+    lines = []
+    if panes.letters_missing(window_language):
+        lines.append(NO_FONT.format(language=WINDOW_LANGUAGE_NAMES.get(window_language, window_language)))
+    if target and fonts.letters_missing(target, fonts_dir):
+        line = _(NO_FONT).format(language=_(target))
+        if line not in lines:
+            lines.append(line)
+    return lines
+
+
+def keyring_line() -> str:
+    """The notice of a session that saves nothing (`protect.hold`), in the window's language and this system's words
+    (macOS: the login keychain; Linux and another system: the desktop's keyring); "" while the session saves."""
+    if not protect.held():
+        return ""
+    return _(KEYRING_MACOS if osys.family() == osys.MACOS else KEYRING_LINUX)
 
 
 def _shown(value: Any) -> Any:
@@ -178,8 +223,16 @@ class StatusMixin:
         seconds = getattr(self, "_on_cpu", None)
         if seconds:
             rows.append((trouble.cpu_line(seconds), NOTICE_COLOURS, (_("Close"), self._close_cpu_line)))
+        held = keyring_line()  # (a session that saves nothing, Linux and macOS: once, until closed)
+        if held and not getattr(self, "_held_closed", False):
+            rows.append((held, NOTICE_COLOURS, (_("Close"), self._close_held_line)))
         target = getattr(self, "lang_var", None)
         language = target.get().strip() if target is not None else ""
+        closed = getattr(self, "_fonts_closed", set())
+        settings = getattr(self, "settings", None)
+        for line in font_lines(current(), language, getattr(settings, "fonts_dir", None)):  # (Linux, macOS)
+            if line not in closed:
+                rows.append((line, NOTICE_COLOURS, (_("Close"), lambda line=line: self._close_font_line(line))))
         if not getattr(self, "_unshaped_closed", False) and letter_by_letter(language):  # (`render.shaping`)
             # (install.cmd on Windows; on Linux and macOS install.sh in a terminal: `systemtexts.for_system`)
             rows.append((_(for_system("Lettering in {language} cannot be shaped on this computer: its letters are drawn one by one, so conjuncts and vowel signs come out wrong. Run install.cmd again to install what is missing.")).format(
@@ -195,6 +248,16 @@ class StatusMixin:
     def _close_cpu_line(self) -> None:
         """The processor's notice closed: not said again this session."""
         self._on_cpu = None
+        self._show_banner()
+
+    def _close_font_line(self, line: str) -> None:
+        """A line about a language no font here has closed: not said again this session."""
+        self._fonts_closed = {*getattr(self, "_fonts_closed", set()), line}
+        self._show_banner()
+
+    def _close_held_line(self) -> None:
+        """The notice of a session that saves nothing closed: not said again this session."""
+        self._held_closed = True
         self._show_banner()
 
     def _close_unshaped_line(self) -> None:

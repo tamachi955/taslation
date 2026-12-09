@@ -149,8 +149,14 @@ def protect_saved_files(state_dir: Path) -> protect.Tally | None:
     protected form, each in its own atomic step (`protect.migrate`; a file that fails stays as it was and is tried
     again at the next start). On the Tk thread, so that no save of this window runs meanwhile: once, a fraction of a
     second for a few dozen books; then only a look at each file's first bytes. The counts it found (the log has them
-    too, never a name), or None where this system cannot protect files (a save says so itself) or it failed."""
-    if not protect.available():
+    too, never a name), or None where this system cannot protect files (a save says so itself) or it failed. On Linux
+    and macOS, where no secret store answers now (none runs, or its prompt to unlock was dismissed), the session saves
+    nothing (`protect.hold`): what it translates stays in memory, the files saved earlier are neither read nor
+    written, and the banner says so (`status.keyring_line`)."""
+    why = protect.missing()
+    if why:
+        if protect.keyed():
+            protect.hold(why)
         return None
     try:
         return protect.migrate(state_dir)
@@ -814,6 +820,8 @@ def last_save(pipeline: Any, window: tk.Misc | None = None) -> None:
     try:
         cache.save()
     except OSError as e:
+        if protect.held():  # (a session that saves nothing: the banner said so when it began)
+            return
         text = _("Some translations could not be saved ({error}) and are lost when this window closes.").format(
             error=e.strerror or type(e).__name__)
         if window is not None:

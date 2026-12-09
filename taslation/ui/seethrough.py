@@ -147,6 +147,7 @@ from ..i18n import _
 from ..i18n import current as ui_language
 from ..messages import JOINER
 from ..render.lettering import strip_marks
+from ..systemtexts import for_system
 from . import groups
 from .constants import PICK_AGAIN, PICK_NO_PAGE, TAB_AWAY, TAB_WAITING
 
@@ -1812,7 +1813,7 @@ def room_note(app: Any) -> str:
     except Exception:  # noqa: BLE001 - (not known: the key as it is)
         state = ""
     if not keys or state == "refused":
-        return _(NO_ROOM_BUTTON)
+        return _(for_system(NO_ROOM_BUTTON))
     return _(NO_ROOM).format(key=shortcuts.key_text(keys[0]))
 
 

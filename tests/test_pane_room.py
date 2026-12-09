@@ -32,6 +32,7 @@ import pytest
 
 from taslation import i18n
 from taslation import panes as pn
+from taslation.systemtexts import for_system
 from taslation.ui import seethrough as ui
 
 FRAMES = [((1920, 1080), 100), ((1920, 1080), 125), ((1920, 1080), 150), ((1366, 768), 100), ((1920, 1200), 100),
@@ -498,14 +499,30 @@ def test_the_note_names_open_the_menu_s_key_as_the_reader_has_it_or_the_taskbar_
     monkeypatch.setattr(shortcuts, "_CURRENT", [shortcuts.Keymap().with_key("open_menu", "Shift+F7")])
     assert ui.room_note(app) == ui.NO_ROOM.format(key=shortcuts.key_text("Shift+F7"))
     app._see_through = SimpleNamespace(key_state=lambda name: "refused")  # (another program holds it)
-    assert ui.room_note(app) == ui.NO_ROOM_BUTTON
+    assert ui.room_note(app) == for_system(ui.NO_ROOM_BUTTON)
     monkeypatch.setattr(shortcuts, "_CURRENT", [shortcuts.Keymap().with_key("open_menu", None)])
     app._see_through = None
-    assert ui.room_note(app) == ui.NO_ROOM_BUTTON  # (no key)
+    assert ui.room_note(app) == for_system(ui.NO_ROOM_BUTTON)  # (no key)
     i18n.set_language("ja")
-    assert ui.room_note(app) == i18n.tr(ui.NO_ROOM_BUTTON) != ui.NO_ROOM_BUTTON
+    assert ui.room_note(app) == i18n.tr(for_system(ui.NO_ROOM_BUTTON)) != for_system(ui.NO_ROOM_BUTTON)
     monkeypatch.setattr(shortcuts, "_CURRENT", [shortcuts.Keymap()])
     assert "Ctrl+F2" in ui.room_note(app) and ui.room_note(app) != ui.NO_ROOM.format(key="Ctrl+F2")
+
+
+@pytest.mark.parametrize("system", ("linux", "macos"))
+def test_off_windows_the_note_without_a_key_names_no_taskbar_button(monkeypatch, english_after, system):
+    """Linux and macOS (stood in for): no taskbar button of TASlation's opens the menu there, so the note says how
+    the panes come back (`systemtexts.WORDS`)."""
+    from taslation import osys
+    from taslation.systemtexts import WORDS
+    from taslation.ui import shortcuts
+
+    monkeypatch.setattr(osys, "family", lambda platform=None: system)
+    monkeypatch.setattr(shortcuts, "_CURRENT", [shortcuts.Keymap().with_key("open_menu", None)])
+    app = SimpleNamespace(_see_through=None)
+    assert ui.room_note(app) == WORDS[ui.NO_ROOM_BUTTON] and "taskbar" not in ui.room_note(app)
+    i18n.set_language("ja")
+    assert ui.room_note(app) == i18n.tr(WORDS[ui.NO_ROOM_BUTTON]) and "タスクバー" not in ui.room_note(app)
 
 
 def test_the_right_pane_with_no_room_a_while_sends_the_setup_lines_to_their_dialog_and_back(monkeypatch):

@@ -12,6 +12,7 @@ from taslation import i18n
 from taslation.cache import viewer_key_from_title
 from taslation.capture import WindowInfo, still_the_book
 from taslation.pagekeys import Profiles, names_a_file, profile_names, viewer_key, viewer_title
+from taslation.systemtexts import for_system
 from taslation.ui import live, viewers
 from taslation.ui.live import BROWSER_MINIMISED
 
@@ -171,7 +172,7 @@ def test_the_waiting_line_for_an_image_viewer_says_nothing_of_tabs(monkeypatch):
     w._say_waiting()
     minimised[CHROME.hwnd] = True
     w._say_waiting()
-    assert w.lines[3:] == [WAITING, BROWSER_MINIMISED]
+    assert w.lines[3:] == [WAITING, for_system(BROWSER_MINIMISED)]
 
 
 # ------------------------------------------------------------------ chosen again on another file

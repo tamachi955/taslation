@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from ..capture import lower_window, raise_window, window_exists, window_minimised
 from ..i18n import _
+from ..systemtexts import for_system
 from .constants import VIEWER_BLACK, VIEWER_CLOSED, VIEWER_RESTORED
 from .progress import code_of, rendered
 from .viewers import show_minimised
@@ -119,7 +120,7 @@ def show_viewer(window: Any) -> None:
         return
     if window_minimised(win.hwnd):
         if show_minimised(window, win):
-            window.status(lambda: _(VIEWER_RESTORED).format(title=win.title))
+            window.status(lambda: _(for_system(VIEWER_RESTORED)).format(title=win.title))
         return
     front(win.hwnd)
 

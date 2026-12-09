@@ -77,6 +77,18 @@ the DPAPI format elsewhere, is `CannotOpen` NOT_HERE, *elsewhere* (set aside by 
 file sealed on one system is moved to another by the encrypted export, as between two Windows computers. Which format
 `seal` writes is decided by the system that runs (`taslation.osys.family`); on Windows nothing of this part is ever
 reached but the reading of a key-format file, which is refused without asking any store.
+
+A session that saves nothing (`hold`, the systems other than Windows): when no secret store answers at the window's
+start, or a save is refused by it later (a keyring that is not running, a locked one whose prompt was dismissed), the
+window holds the process's saving for the rest of the session. From then on `seal` and the opening of a key-format file
+raise `Unavailable` without asking the store again (no prompt comes back at every page), and the stores read such a
+file as no file at all (`names.load_object`): a book is translated with an empty copy in memory, and nothing is ever
+written - neither in plain text, nor over the files saved earlier, which stay as they are for the next session that
+has its store. The window says so once (`ui.status`). What it prevents: a key or a line of text on the disk unprotected,
+a saved file written over by a copy that holds only this session's pages (the reader's marks and the series sheets are
+written whole, not merged), and the store's prompt at every save. What it costs: this session's translations are gone
+when the window closes, and the books saved earlier show none of their translations until TASlation starts again with
+its store.
 """
 
 from __future__ import annotations
@@ -205,10 +217,32 @@ def _crypt() -> _Api | None:
 
 def available() -> bool:
     """Whether this system can protect and open files: Windows DPAPI on Windows; elsewhere the cipher and a secret
-    store that answers (`taslation.osys.keystore`: one question to it, no key made)."""
+    store that answers (`taslation.osys.keystore`: one question to it, no key made), in a session not held (`hold`)."""
     if not _keyed():
         return _crypt() is not None
     return not missing()
+
+
+_held = ""  # why this process saves nothing (`hold`); "" while it saves as ever
+
+
+def hold(why: str) -> None:
+    """The rest of this process saves nothing (the module's docstring, a session that saves nothing): *why* in a few
+    words, never anything a file holds. Only off Windows (`keyed`): DPAPI is never held. "" lets go (the tests)."""
+    global _held
+    _held = why.strip() if _keyed() or not why else ""
+    if _held:
+        LOG.warning("no secret store: this session saves nothing (%s)", _held)
+
+
+def held() -> str:
+    """Why this process saves nothing (`hold`), "" when it saves as ever."""
+    return _held
+
+
+def keyed() -> bool:
+    """Whether files are sealed in the key format here, with a key a secret store keeps: every system but Windows."""
+    return _keyed()
 
 
 def missing() -> str:
@@ -216,6 +250,8 @@ def missing() -> str:
     protection is missing", "no secret store answered: ..."); "" when it can."""
     if not _keyed():
         return "" if _crypt() is not None else "Windows data protection is missing"
+    if _held:
+        return f"this session saves nothing ({_held})"
     if _cipher() is None:
         return "the cryptography package is missing"
     from .osys import keystore
@@ -347,6 +383,8 @@ def _seal_keyed(data: bytes) -> bytes:
     nothing is written then, plain or otherwise."""
     from .osys import keystore
 
+    if _held:  # (a session that saves nothing: the store is not asked again)
+        raise Unavailable(f"this system cannot protect saved files ({_held}); nothing was written")
     aead = _cipher()
     if aead is None:
         raise Unavailable("this system cannot protect saved files (the cryptography package is missing); nothing was "
@@ -387,6 +425,8 @@ def _open_keyed(data: bytes) -> bytes:
     if len(body) < keystore.ID_BYTES + NONCE_BYTES + TAG_BYTES:
         raise CannotOpen("damaged: what it holds is broken")
     raw_id, nonce = body[:keystore.ID_BYTES], body[keystore.ID_BYTES:keystore.ID_BYTES + NONCE_BYTES]
+    if _held:  # (a session that saves nothing: the store is not asked; the stores read the file as none)
+        raise Unavailable(f"the protected file cannot be opened in this session ({_held})")
     aead = _cipher()
     if aead is None:
         raise Unavailable("this system cannot open protected files now (the cryptography package is missing)")
@@ -613,5 +653,5 @@ def migrate(state_dir: Path | str) -> Tally:
 
 __all__ = ["CannotOpen", "ENTROPY", "HEADER", "KEY_HEADER", "KEY_MAGIC", "KEY_NOTE", "KEY_VERSION", "LEFTOVER_AGE_S",
            "MAGIC", "NOT_HERE", "NOTE", "Newer", "STORE_FOLDERS", "Tally", "Unavailable", "VERSION", "available",
-           "is_protected", "migrate", "missing", "open_", "protected", "read", "readable", "seal", "store_files",
-           "survey", "write"]
+           "held", "hold", "is_protected", "keyed", "migrate", "missing", "open_", "protected", "read", "readable",
+           "seal", "store_files", "survey", "write"]

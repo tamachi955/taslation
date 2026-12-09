@@ -13,6 +13,7 @@ from taslation.annotations import GlossaryStore
 from taslation.cache import CacheStore, cache_names
 from taslation.config import Settings
 from taslation.i18n import CATALOGS
+from taslation.systemtexts import for_system
 from taslation.ui.dialogs import book_settings, caches, glossary
 
 
@@ -112,10 +113,10 @@ def test_delete_asks_what_goes_with_keep_focused_and_takes_the_rows_language_alo
     _select(d, "Book", "French")
     d._delete()
     (text, buttons, options), = asked
-    assert text == caches.DELETE_QUESTION.format(book="Book", language="French")
+    assert text == for_system(caches.DELETE_QUESTION).format(book="Book", language="French")
     assert buttons == ("Delete", "Keep them") and options == {"no_first": True}
     assert len(binned) == 1 and [b["language"] for b in store.list()] == ["English"]
-    assert d.backup_var.get() == caches.IN_THE_BIN.format(book="Book", language="French")
+    assert d.backup_var.get() == for_system(caches.IN_THE_BIN).format(book="Book", language="French")
     d.destroy()
 
 
@@ -137,7 +138,7 @@ def test_a_file_the_recycle_bin_does_not_take_stays_and_the_dialog_says_so(hidde
     d.recycle = lambda paths: (_ for _ in ()).throw(recycle.NoRecycleBin("no bin"))
     _select(d, "Book", "English")
     d._delete()
-    assert told == [caches.NOT_DELETED.format(book="Book", language="English")] and len(store.list()) == 1
+    assert told == [for_system(caches.NOT_DELETED).format(book="Book", language="English")] and len(store.list()) == 1
     d.destroy()
 
 

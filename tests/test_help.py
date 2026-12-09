@@ -17,6 +17,7 @@ from taslation.capture import WindowInfo
 from taslation.config import Settings
 from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, UI_LANGUAGES, _, set_language
 from taslation.locales.features import help_guide, help_tips
+from taslation.systemtexts import for_system
 from taslation.ui import app as app_mod
 from taslation.ui import tooltip
 from taslation.ui.dialogs.area import AreaDialog
@@ -268,9 +269,9 @@ def test_the_help_breaks_its_lines_by_hand_in_every_script(tmp_path, hidden_root
         joined = "".join(lines)
         for heading, paragraphs in TOPICS:
             assert _(heading) in joined
-            assert all(_(p).replace(" ", "") in joined.replace(" ", "") for p in paragraphs), code
+            assert all(_(for_system(p)).replace(" ", "") in joined.replace(" ", "") for p in paragraphs), code
         assert "TASlation" in joined and joined.count("TASlation") == sum(
-            _(k).count("TASlation") for k in [h for h, _p in TOPICS] + [p for _h, ps in TOPICS for p in ps])  # never split
+            _(for_system(k)).count("TASlation") for k in [h for h, _p in TOPICS] + [p for _h, ps in TOPICS for p in ps])  # never split
     d.render(330)
     before = _shown_lines(d)
     d.render(330)  # the same width: nothing is done again
