@@ -51,6 +51,7 @@ Every pixel size here is at 96 DPI and goes with the viewer's (`seethrough.scale
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -104,6 +105,40 @@ LATIN_FONTS = ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
 # the font fontconfig names must have to be taken (`_fontconfig_path`; "A" for the others)
 FONTCONFIG_LANGS = {"zh": "zh-cn", "zh-tw": "zh-tw"}
 FONTCONFIG_LETTERS = {"ja": "あ", "zh": "汉", "zh-tw": "漢", "ko": "한", "th": "ก"}
+# Linux and macOS: the system's faces for the window's language, by file and PostScript name ("": the file's first
+# face), the first there that FreeType opens and that has the language's letter taken (`_system_face`); Linux after
+# fontconfig, from Debian's and Ubuntu's packages; macOS before CoreText's cascade, from the faces macOS 14 and later
+# keep in /System/Library/Fonts. Traditional Chinese in Taiwan's forms (PingFang TC, Hiragino Sans CNS, Heiti TC, Noto
+# Sans CJK TC), never in a Simplified face. Any other language: the Latin ones, which have Cyrillic and Vietnamese too
+_NOTO_CJK = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+LINUX_FONTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "ja": ((_NOTO_CJK, "NotoSansCJKjp-Regular"), ("/usr/share/fonts/truetype/fonts-japanese-gothic.ttf", "")),
+    "zh": ((_NOTO_CJK, "NotoSansCJKsc-Regular"), ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "")),
+    "zh-tw": ((_NOTO_CJK, "NotoSansCJKtc-Regular"),),
+    "ko": ((_NOTO_CJK, "NotoSansCJKkr-Regular"), ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "")),
+    "th": (("/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf", ""),
+           ("/usr/share/fonts/truetype/tlwg/Garuda.ttf", "")),
+    "": (("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", ""),
+         ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", ""),
+         ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "")),
+}
+MAC_FONTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "ja": (("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "HiraginoSans-W3"),),
+    "zh": (("/System/Library/Fonts/PingFang.ttc", "PingFangSC-Regular"),
+           ("/System/Library/Fonts/Hiragino Sans GB.ttc", "HiraginoSansGB-W3"),
+           ("/System/Library/Fonts/STHeiti Light.ttc", "STHeitiSC-Light")),
+    "zh-tw": (("/System/Library/Fonts/PingFang.ttc", "PingFangTC-Regular"),
+              ("/System/Library/Fonts/Hiragino Sans CNS.ttc", "HiraginoSansCNS-W3"),
+              ("/System/Library/Fonts/STHeiti Light.ttc", "STHeitiTC-Light")),
+    "ko": (("/System/Library/Fonts/AppleSDGothicNeo.ttc", "AppleSDGothicNeo-Regular"),),
+    "th": (("/System/Library/Fonts/Thonburi.ttc", "Thonburi"),),
+    "": (("/System/Library/Fonts/Helvetica.ttc", "Helvetica"), ("/System/Library/Fonts/Supplemental/Arial.ttf", "")),
+}
+# macOS: the language CoreText's cascade is asked for (`osys.macos.fonts_for`, after the regular Helvetica), and the
+# region a Chinese face must be of to be taken first (`render.fonts.regional`)
+CORETEXT_LANGS = {"ja": "ja", "zh": "zh-Hans", "zh-tw": "zh-Hant", "ko": "ko", "th": "th"}
+CORETEXT_REGIONS = {"zh": "sc", "zh-tw": "tc"}
+PANE_LETTERS = {**FONTCONFIG_LETTERS, "ru": "Ж", "vi": "ệ"}  # a letter the panes' font of a language must draw
 
 
 @dataclass(frozen=True)
@@ -218,14 +253,49 @@ def _fontconfig_path(language: str) -> str | None:
     return path if path is not None and covers(path, FONTCONFIG_LETTERS.get(language, "A")) else None
 
 
+def _system_face(language: str) -> str | None:
+    """(Linux, macOS) The first of the system's faces for the window's *language* (`LINUX_FONTS`, `MAC_FONTS`: by
+    PostScript name in a collection) that is there, that FreeType opens and that has the language's letter; on macOS
+    then CoreText's cascade for it (`osys.macos.fonts_for`; for Chinese a face of its region first). None for none."""
+    from .render.fonts import _face_named, _opens, covers, regional
+
+    letter = PANE_LETTERS.get(language, "A")
+    mac = sys.platform == "darwin"
+    table = MAC_FONTS if mac else LINUX_FONTS
+    for file, postscript in table.get(language, ()) + table[""]:
+        if not Path(file).is_file():
+            continue
+        path = _face_named(file, postscript) if postscript else file
+        if path is not None and _opens(path) and covers(path, letter):
+            return path
+    if not mac:
+        return None
+    from .osys import macos
+    from .render.fonts import _face_by_postscript
+
+    region, others = CORETEXT_REGIONS.get(language, ""), []
+    for file, postscript in macos.fonts_for(letter, CORETEXT_LANGS.get(language, language or "en"), "Helvetica"):
+        path = _face_by_postscript(file, postscript)
+        if Path(file).is_file() and covers(path, letter) and _opens(path):
+            if not region or regional(region, postscript):
+                return path
+            others.append(path)
+    return others[0] if others else None
+
+
 @lru_cache(maxsize=16)
 def font_path(language: str) -> str | None:
     """The system font the panes' text in the window's *language* is set in ("path#index" for a face of a
-    collection); None: Pillow's own. On Linux the one fontconfig names for the language (`_fontconfig_path`), else
-    (Windows) the first of its files there (`FONTS`, then `LATIN_FONTS`)."""
+    collection); None: Pillow's own. On Linux the one fontconfig names for the language (`_fontconfig_path`), then
+    the known files (`_system_face`); on macOS the known faces, then CoreText's (`_system_face`); else (Windows, and
+    where those have none) the first of Windows' files there (`FONTS`, then `LATIN_FONTS`)."""
     asked = _fontconfig_path(language)
     if asked is not None:
         return asked
+    if sys.platform != "win32":
+        found = _system_face(language)
+        if found is not None:
+            return found
     names = FONTS.get(language, ()) + LATIN_FONTS
     for name in names:
         for folder in _font_dirs():
@@ -247,6 +317,18 @@ def font(language: str, px: int) -> Any:
         except OSError:
             pass
     return ImageFont.load_default(px)
+
+
+def letters_missing(language: str) -> bool:
+    """Whether the panes' font of the window's *language* lacks the language's letter (`PANE_LETTERS`): no font here
+    has its script, and the panes' words would come out as empty boxes."""
+    from .render.fonts import covers
+
+    letter = PANE_LETTERS.get(language)
+    if letter is None:
+        return False
+    path = font_path(language)
+    return not (path and covers(path, letter))
 
 
 NO_SUCH_CHARACTER = "\U000F0000"  # (`has_glyph`) a character no font of the panes has: what the font draws for none
