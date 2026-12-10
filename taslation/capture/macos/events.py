@@ -2,7 +2,7 @@
 `capture.x11.desktop`), given as the `desktop` service's (`capture.macos.desktop.PROVIDES`): who is in front, and what
 happens to the viewer's window - renamed, moved or resized, minimised or shown again, closed -, as notes `ui.live`
 takes on its heartbeat (`_take_notes`), and the log of the foreground of the see-through mode
-(`ui.seethrough.foreground_tick`).
+(`ui.seethrough.foreground_tick`: `capture.shareddesktop.ForegroundNotes` over these events, as X11's over its own).
 
 TOLD BY THE PROGRAMS, LOOKED AT BY THE THREAD. A thread of the class's own looks at the window server (`look`) and
 notes what changed since its last look; what wakes it is the Accessibility API's notes of the programs concerned
@@ -57,7 +57,8 @@ import time
 from typing import Any, Callable
 
 from ...osys import macos as mac
-from ..windows import Fronted
+from .. import shareddesktop
+from ..windows import MAX_NOTES  # (the notes kept until they are taken, as Windows' and X11's)
 from . import ON_MACOS, quartz
 
 LOG = logging.getLogger(__name__)
@@ -68,7 +69,6 @@ SAFETY_S = 0.5  # with them, looked at this often all the same: a change no note
 BURST_S = 1.0  # after a note or a change seen, looked at every EVENTS_S this long (a drag under way)
 UNTOLD_AFTER = 3  # a program whose window changed this often unannounced is looked at every EVENTS_S (`told`)
 EVENTS_JOIN_S = 2.0
-MAX_NOTES = 512  # notes kept until they are taken (as Windows' and X11's)
 # the Accessibility API's notes asked of a program's application element (kAXWindowMovedNotification, ...): any of
 # them wakes the thread; those of its windows' own (`WINDOW_NOTES`) must be accepted for the program to count as told
 NOTIFICATIONS = ("AXWindowMoved", "AXWindowResized", "AXWindowMiniaturized", "AXWindowDeminiaturized",
@@ -511,59 +511,14 @@ class WindowEvents:
                 observers.close()
 
 
-class ForegroundNotes:
-    """Windows' `capture.windows.ForegroundNotes` on macOS, for the see-through mode's log of the foreground
-    (`ui.seethrough.foreground_tick`): every change of the window in front as a `WindowEvents` of the notes' own finds
-    it (no window watched), each noted as it comes (`desktop.fronted`: its process, and - for a window of this process
-    only - its program's name), at most MAX_NOTES kept until `take`n. No title, no text of a window is read."""
+class ForegroundNotes(shareddesktop.ForegroundNotes):
+    """Windows' `capture.windows.ForegroundNotes` on macOS (`shareddesktop.ForegroundNotes`, as X11's): every change
+    of the window in front as a `WindowEvents` of the notes' own finds it, each noted as `desktop.fronted` gives it: its
+    process, and - for a window of this process only - its program's name."""
 
-    def __init__(self, events: WindowEvents | None = None) -> None:
-        self.notes: list[Fronted] = []
-        self._me = os.getpid()
-        self._lock = threading.Lock()
-        self._events = events
+    _desktop = staticmethod(_desktop)
 
     @classmethod
     def start(cls) -> "ForegroundNotes | None":
         """The notes, their polling started; None off macOS."""
-        if not ON_MACOS:
-            return None
-        notes = cls()
-        events = WindowEvents.start()
-        if events is not None:
-            events.on_front = notes._note
-            notes._events = events
-        return notes
-
-    @property
-    def hooked(self) -> bool:
-        return self._events is not None and self._events.active
-
-    def take(self) -> list[Fronted]:
-        """The windows that came to the front since the last call, oldest first."""
-        if self._events is not None:
-            self._events.take()  # (its own notes of the same changes: not wanted here)
-        with self._lock:
-            notes, self.notes = self.notes, []
-        return notes
-
-    def now(self) -> Fronted:
-        """The window in front now, as a note."""
-        desktop = _desktop()
-        return desktop.fronted(desktop.foreground_window(), self._me)
-
-    def close(self) -> None:
-        """No note comes in after this: the polling thread ended."""
-        events, self._events = self._events, None
-        if events is not None:
-            events.close()
-
-    def _note(self, hwnd: int) -> None:
-        """(the events' thread) The window that came to the front, noted."""
-        if not hwnd:
-            return
-        note = _desktop().fronted(hwnd, self._me)
-        with self._lock:
-            self.notes.append(note)
-            if len(self.notes) > MAX_NOTES:
-                del self.notes[: len(self.notes) - MAX_NOTES]
+        return cls._started(WindowEvents.start) if ON_MACOS else None
