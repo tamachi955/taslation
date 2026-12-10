@@ -217,7 +217,7 @@ TEXTS: dict[str, dict[str, str]] = {
                   "Đặc", "实心", "實心", "단색", "ทึบ"),
     "Gradient": _row("グラデーション", "Degradado", "Gradiente", "Dégradé", "Verlauf", "Sfumatura", "Verloop",
                      "Gradient", "Градиент", "Geçiş", "Gradasi", "Chuyển màu", "渐变", "漸層", "그라데이션", "ไล่สี"),
-    "Lines": _row("線", "Líneas", "Linhas", "Lignes", "Linien", "Linee", "Lijnen", "Linie", "Линии", "Çizgiler", "Garis",
+    "Ruled lines": _row("線", "Líneas", "Linhas", "Lignes", "Linien", "Linee", "Lijnen", "Linie", "Линии", "Çizgiler", "Garis",
                   "Đường kẻ", "线条", "線條", "선", "เส้น"),
     "Dry brush": _row("かすれ", "Pincel seco", "Pincel seco", "Brosse sèche", "Trockener Pinsel", "Pennello secco",
                       "Droge kwast", "Suchy pędzel", "Сухая кисть", "Kuru fırça", "Kuas kering", "Cọ khô", "枯笔",

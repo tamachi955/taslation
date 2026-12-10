@@ -54,7 +54,7 @@ JITTERS = (0, 100)  # percent of `JITTER_FULL`
 JITTER_FULL = Jitter(shift=0.15, rotate=15.0, scale=0.15)  # (each within `RANGES`)
 STRENGTHS = (0, 100)  # percent
 ANGLES = (-180, 180)
-FILL_WORDS = {"solid": "Solid", "gradient": "Gradient", "tone": "Screentone", "lines": "Lines", "hatch": "Hatching"}
+FILL_WORDS = {"solid": "Solid", "gradient": "Gradient", "tone": "Screentone", "lines": "Ruled lines", "hatch": "Hatching"}
 FILTER_WORDS = {"": NO_EFFECTS, "dry-brush": "Dry brush", "rough": "Rough edge", "speed": "Speed lines",
                 "shake": "Shake", "cracks": "Cracks", "contrast": "Thick and thin"}
 # the labels of Adjust...'s rows (a filter's strength and direction are a "%" and a "°" box after its kind), and tips
