@@ -1080,6 +1080,45 @@ def rectangles(boxes: Sequence[tuple[int, int, int, int]]) -> list[tuple[int, in
     return found
 
 
+class Waker:
+    """A pipe that ends a thread's wait on its connection at once: the thread selects on it (`fileno`) beside the
+    connection's file and reads what came (`drain`) when it is readable; any thread writes a byte to it (`poke`). Open
+    from its making until `close` (the thread's, as it ends), after which a poke writes nothing anywhere."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._read, self._write = os.pipe()
+        os.set_blocking(self._write, False)
+
+    def fileno(self) -> int:
+        """The pipe's end to wait on (`select`); -1 once closed."""
+        return self._read
+
+    def poke(self) -> None:
+        """(any thread) The wait ended at once: a byte written, unless the pipe is closed."""
+        with self._lock:
+            if self._write >= 0:
+                try:
+                    os.write(self._write, b"!")
+                except OSError:  # (woken many times over already: the pipe is full)
+                    pass
+
+    def drain(self) -> None:
+        """(the waiting thread, once a wait found it readable) What came read, so that the next wait waits."""
+        try:
+            os.read(self._read, 4096)
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        """Both ends closed (a second close does nothing)."""
+        with self._lock:
+            for fd in (self._read, self._write):
+                if fd >= 0:
+                    os.close(fd)
+            self._read = self._write = -1
+
+
 _shared: Connection | None = None
 _shared_lock = threading.Lock()
 

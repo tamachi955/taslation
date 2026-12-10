@@ -1,12 +1,13 @@
 """The viewer's frames on X11 (`taslation.capture.x11.stream`, stage 2 of the port): what needs no X server on every
-system (an image's pixels as a frame's, the wait for the next frame, a frame asked for anew, the counts in memory, the
-answers where there is no X server), and - on the Linux workflow's Xvfb with openbox and picom - the stand-in viewer
-of tests/test_x11_desktop.py read as the viewer is: its frames as it draws, a change told, the same picture drawn again,
-a frame of a resized window, the capture cut from a frame, and its end with the window. Nothing is sent to the X server
-but the tests' own windows' requests: no key, no click."""
+system (an image's pixels as a frame's, the pipe that wakes a session's thread, the wait for the next frame, a frame
+asked for anew, the counts in memory, the answers where there is no X server), and - on the Linux workflow's Xvfb with
+openbox and picom - the stand-in viewer of tests/test_x11_desktop.py read as the viewer is: its frames as it draws, a
+change told, the same picture drawn again, a frame of a resized window, the capture cut from a frame, and its end with
+the window. Nothing is sent to the X server but the tests' own windows' requests: no key, no click."""
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 import tkinter as tk
@@ -46,6 +47,19 @@ def test_an_image_s_pixels_as_a_frame_s():
     turned = xlib.bgra_of(image)
     assert not np.shares_memory(turned, rows) and turned[0, 0].tolist() == [7, 30, 20, 255]
     assert turned.flags.c_contiguous and rows[0, 3] == 7  # (a copy: the image left as it was)
+
+
+def test_the_waker_s_pipe_is_poked_drained_and_closed_once():
+    waker = xlib.Waker()
+    waker.poke()
+    waker.poke()
+    assert os.read(waker.fileno(), 4096) == b"!!"
+    waker.poke()
+    waker.drain()  # (what came read: the next wait waits)
+    waker.close()
+    assert waker.fileno() == -1
+    waker.close()  # (closed already: nothing)
+    waker.poke()  # (nothing written anywhere)
 
 
 def test_a_draw_is_taken_once_the_update_interval_is_past():

@@ -25,10 +25,11 @@ for every system's sessions):
   session that ended is tried again after RETRY_S, as on Windows.
 
 One session runs at a time, for the viewer in use (a session for another window closes it; `close` at a change of
-viewer and at exit), on a daemon thread of its own that makes the stream, starts it, looks every CHECK_S whether the
-window is still there and takes up a new size or update interval, and stops it; the frames come on a queue of
-ScreenCaptureKit's own, where each is copied (`wgc._Session._arrived`: a copy, or the one before's for the very same
-bytes). Only the latest frame is kept, in memory; nothing is written to a file, and nothing is sent to the window.
+viewer and at exit: the module's functions over it are X11's too, `capture.onesession`), on a daemon thread of its own
+that makes the stream, starts it, looks every CHECK_S whether the window is still there and takes up a new size or
+update interval, and stops it; the frames come on a queue of ScreenCaptureKit's own, where each is copied
+(`wgc._Session._arrived`: a copy, or the one before's for the very same bytes). Only the latest frame is kept, in
+memory; nothing is written to a file, and nothing is sent to the window.
 
 The stream needs the Screen Recording permission: without it no session is started at all (ScreenCaptureKit would show
 macOS's dialog asking the person for it, which is the window's to bring about, at its start, and never the stream's) and
@@ -39,6 +40,7 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -47,7 +49,7 @@ from typing import Any, Callable
 import numpy as np
 
 from ...osys import macos as mac
-from .. import wgc
+from .. import onesession
 from ..wgc import (  # noqa: F401 - the names the window's part asks of the stream, the same as Windows'
     ARRIVALS_KEPT,
     CHECK_S,
@@ -219,14 +221,15 @@ def _answered(ask: Callable[[Callable[..., None]], None], timeout: float = ANSWE
 
 
 # ------------------------------------------------------------------ a session
-class _Session(wgc._Session):
+class _Session(onesession.Session):
     """The frames of one window, kept by a daemon thread and ScreenCaptureKit's queue (see the module); counted on from
     *seq*, as Windows' are."""
+
+    join_s = JOIN_S + 1.0  # (its thread gives the stream's stop JOIN_S itself as it ends)
 
     def __init__(self, hwnd: int, seq: int = 0):
         self._wake = threading.Event()  # (what makes the thread look at once: `again`, `wake`, `close`)
         self._resize = False  # (the stream to be made to the window's present size: `again`)
-        self._wanted: tuple[float, int] | None = None  # (when the last frame asked for was, and the count then)
         self._why_stopped = ""  # (what the stream's delegate said as it stopped)
         self._take_lock = threading.Lock()  # (one frame at a time, and none once the session let go of the stream)
         self._taking = True
@@ -382,23 +385,6 @@ class _Session(wgc._Session):
             self._resize = True
         self.wake()
 
-    def latest(self, timeout: float) -> Frame | None:
-        """The newest frame; the one asked for (the session's first, or `again`'s) not come yet: waited for until
-        *timeout* after it was asked for (never again later: an unchanged window gives none, and every look would
-        wait)."""
-        with self._changed:
-            since, after = self._wanted if self._wanted is not None else (self.started, self._first - 1)
-            left = since + timeout - time.monotonic()
-            if left > 0 and self._seq <= after and not self.ended:
-                self._changed.wait_for(lambda: self._seq > after or self.ended, left)
-            return self._frame
-
-    def close(self, wait: bool = False) -> None:
-        self._stop.set()
-        self.wake()
-        if wait:
-            self._thread.join(JOIN_S + 1.0)
-
 
 _status_key: list[int | None] = []  # (ScreenCaptureKit's SCStreamFrameInfoStatus key, read once)
 
@@ -443,156 +429,12 @@ def _available() -> bool:
     return True
 
 
-def _session_for(hwnd: int) -> _Session | None:
-    """`wgc._session_for` here: the running session of *hwnd*, started when needed (any other window's closes); None
-    when there can be none, or the last one ended less than RETRY_S ago; a session of the same window started again
-    goes on from the count of the one that ended."""
-    global _session
-    with _lock:
-        session = _session
-        seq = 0
-        if session is not None and session.hwnd == hwnd:
-            if session.ended_at is None:
-                return session
-            if time.monotonic() - session.ended_at < RETRY_S:
-                return None
-            seq = session.seq
-        if session is not None:
-            session.close()
-            _session = None
-        if not _available():
-            return None
-        _session = _Session(hwnd, seq)
-        return _session
-
-
-def latest(hwnd: int, timeout: float = START_WAIT_S) -> Frame | None:
-    """The newest frame of the window *hwnd*, however old (a frame comes only when the window draws). A session is
-    started when there is none; it is given until *timeout* after its start to take its first frame. None: no frame to
-    be had (the desktop takes the window's picture itself)."""
-    session = _session_for(hwnd)
-    return session.latest(timeout) if session is not None else None
-
-
-def restart(hwnd: int, size: tuple[int, int]) -> bool:
-    """The stream of the window *hwnd* made anew to its present size (its frames are not of the size *size* its
-    pictures have now: resized), its count going on; `latest` waits for its next frame. Once for every size, as Windows'
-    `wgc.restart`. Whether it was asked for."""
-    global _restarted
-    with _lock:
-        session = _session
-        if session is None or session.hwnd != hwnd or session.ended or _restarted == (hwnd, tuple(size)):
-            return False
-        _restarted = (hwnd, (int(size[0]), int(size[1])))
-    session.again()
-    return True
-
-
-def fitted(hwnd: int, size: tuple[int, int]) -> None:
-    """A frame of the window *hwnd* fitted its size *size*: a size a frame was asked anew for that is another one may
-    be asked for again (`restart`), as Windows' `wgc.fitted`."""
-    global _restarted
-    with _lock:
-        if _restarted is not None and _restarted[0] == hwnd and _restarted[1] != tuple(size):
-            _restarted = None
-
-
-def _running(hwnd: int, with_frame: bool = False) -> _Session | None:
-    session = _session  # (read once: the module's lock is not needed for a reference)
-    if session is None or session.hwnd != hwnd or session.ended or (with_frame and not session.has_frame):
-        return None
-    return session
-
-
-def count(hwnd: int) -> int | None:
-    """As `wgc.count`: how many frames the session of the window *hwnd* has taken so far, in memory; None when no
-    session of it runs that has taken a frame."""
-    session = _running(hwnd, with_frame=True)
-    return session.seq if session is not None else None
-
-
-def same_count(hwnd: int) -> int | None:
-    """As `wgc.same_count`: how many of them held the very bytes of the frame before; None as `count`."""
-    session = _running(hwnd, with_frame=True)
-    return session.same if session is not None else None
-
-
-def changed_at(hwnd: int) -> float | None:
-    """As `wgc.changed_at`: when the newest frame of bytes of its own came; None for none but the first, or no
-    session."""
-    session = _running(hwnd)
-    return session.changed_at if session is not None else None
-
-
-def arrived(hwnd: int, seq: int) -> float | None:
-    """As `wgc.arrived`: when the frame *seq* of the running session of the window *hwnd* came, in memory."""
-    session = _running(hwnd)
-    return session.arrived(int(seq)) if session is not None else None
-
-
-def live(hwnd: int) -> bool:
-    """Whether a session of the window *hwnd* runs and has taken a frame."""
-    return _running(hwnd, with_frame=True) is not None
-
-
-def close(hwnd: int | None = None, wait: bool = False) -> None:
-    """End the session of the window *hwnd*, or the one there is. *wait*: until its thread has ended it."""
-    global _session
-    with _lock:
-        session = _session
-        if session is None or (hwnd is not None and session.hwnd != hwnd):
-            return
-        _session = None
-    session.close(wait)
-
-
-def peek(hwnd: int) -> Frame | None:
-    """The newest frame of the running session of the window *hwnd*, if there is one; nothing started or waited for."""
-    session = _running(hwnd)
-    return session.peek() if session is not None else None
-
-
-def secure(hwnd: int) -> Held | None:
-    """As `wgc.secure`: the newest frame of the running session of the window *hwnd* by reference, with when it came
-    and the newest change; None when no session of it runs or it has taken no frame."""
-    session = _running(hwnd)
-    return session.secure() if session is not None else None
-
-
-def last_change(hwnd: int) -> tuple[int, float | None] | None:
-    """As `wgc.last_change`: the count of the newest frame of bytes of its own and when it came; None as `count`."""
-    session = _running(hwnd, with_frame=True)
-    if session is None:
-        return None
-    with session._changed:
-        return session.change_seq, session.change_at
-
-
-def set_update_ms(ms: int) -> bool:
-    """The least time between two frames of a session from now on (MIN_UPDATE_MS; FAST_UPDATE_MS while the lettering
-    lies over the viewer); a running stream takes it up at once, its configuration updated (no session is started over
-    for it, so False: whether one was)."""
-    global _update_ms
-    ms = max(1, int(ms))
-    with _lock:
-        if ms == _update_ms:
-            return False
-        _update_ms = ms
-        session = _session
-    if session is not None:
-        session.wake()
-    return False
-
-
-def update_ms() -> int:
-    return _update_ms
-
-
-def route() -> str:
-    """Which way to a window's pixels is in use, for `taslation doctor`: ROUTE, or CGWindowListCreateImage and why."""
-    with _lock:
-        ok = _available()
-    return ROUTE if ok else f"{FALLBACK} ({_why})"
-
+# the module's functions over its one session, the same as X11's (`capture.onesession`): each finds `_Session`,
+# `_available`, `_why`, `_lock`, `_session`, `_restarted` and `_update_ms` here, at each call
+_one = onesession.OneSession(sys.modules[__name__])
+_session_for, latest, restart, fitted, close = _one.session_for, _one.latest, _one.restart, _one.fitted, _one.close
+count, same_count, changed_at, arrived, live = _one.count, _one.same_count, _one.changed_at, _one.arrived, _one.live
+peek, secure, last_change, route = _one.peek, _one.secure, _one.last_change, _one.route
+set_update_ms, update_ms = _one.set_update_ms, _one.update_ms
 
 atexit.register(close, wait=True)
