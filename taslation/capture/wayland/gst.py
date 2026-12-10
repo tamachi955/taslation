@@ -80,6 +80,9 @@ def libraries() -> dict[str, Any]:
         _declare(g, "gst_sample_get_caps", p, p)
         _declare(g, "gst_caps_get_structure", p, p, u)
         _declare(g, "gst_structure_get_int", b, p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int))
+        _declare(g, "gst_structure_get_string", ctypes.c_char_p, p, ctypes.c_char_p)
+        _declare(g, "gst_element_get_static_pad", p, p, ctypes.c_char_p)
+        _declare(g, "gst_pad_get_current_caps", p, p)
         _declare(g, "gst_buffer_map", b, p, ctypes.POINTER(GstMapInfo), i)
         _declare(g, "gst_buffer_unmap", v, p, ctypes.POINTER(GstMapInfo))
         _declare(g, "gst_mini_object_unref", v, p)
@@ -124,8 +127,8 @@ def missing() -> list[str]:
 def description(node: int, fd: int) -> str:
     """The pipeline for the PipeWire stream *node* on the connection *fd* (-1: the session's PipeWire daemon): the
     source copies each buffer (none of the compositor's held), videoconvert gives BGRA, the appsink keeps the newest
-    sample alone and never waits for a clock."""
-    source = f"pipewiresrc path={int(node)} always-copy=true" + (f" fd={int(fd)}" if fd >= 0 else "")
+    sample alone and never waits for a clock. (The source is named: `Pipeline.source_format` reads what it gives.)"""
+    source = f"pipewiresrc name=source path={int(node)} always-copy=true" + (f" fd={int(fd)}" if fd >= 0 else "")
     return (f"{source} ! videoconvert ! video/x-raw,format=BGRA ! "
             "appsink name=sink max-buffers=1 drop=true sync=false emit-signals=false")
 
@@ -175,6 +178,28 @@ class Pipeline:
         if self.sink and self.libs["app"].gst_app_sink_is_eos(self.sink):
             return "the stream ended"
         return ""
+
+    def source_format(self) -> str:
+        """The pixel format the compositor sends, as the source negotiated it ("BGRx", "BGRA", ...; "" while none is
+        negotiated): whether its frames carry an alpha - what a window stream leaves out of the window is then clear,
+        not black (`desktop.full_screen_output`) - and a fact for a report (`taslation doctor`)."""
+        g = self.libs["gstreamer"]
+        source = g.gst_bin_get_by_name(self.pipeline, b"source") if self.pipeline else None
+        if not source:
+            return ""
+        pad = caps = None
+        try:
+            pad = g.gst_element_get_static_pad(source, b"src")
+            caps = g.gst_pad_get_current_caps(pad) if pad else None
+            structure = g.gst_caps_get_structure(caps, 0) if caps else None
+            name = g.gst_structure_get_string(structure, b"format") if structure else None
+            return (name or b"").decode("ascii", "replace")
+        finally:
+            if caps:
+                g.gst_mini_object_unref(caps)
+            if pad:
+                g.gst_object_unref(pad)
+            g.gst_object_unref(source)
 
     def pull(self, timeout: float, take: Any) -> bool:
         """The newest frame, waited for up to *timeout* seconds, handed to *take* as a BGRA array (height x width x 4)

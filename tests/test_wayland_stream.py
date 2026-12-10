@@ -170,7 +170,7 @@ def test_without_gstreamer_no_session_and_the_route_says_what_is_missing(monkeyp
 
 
 def test_the_pipeline_reads_the_portals_remote_or_the_sessions_daemon():
-    assert gst.description(42, 7) == ("pipewiresrc path=42 always-copy=true fd=7 ! videoconvert ! "
+    assert gst.description(42, 7) == ("pipewiresrc name=source path=42 always-copy=true fd=7 ! videoconvert ! "
                                       "video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true sync=false "
                                       "emit-signals=false")
     assert " fd=" not in gst.description(42, -1)

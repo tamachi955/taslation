@@ -237,11 +237,17 @@ class SeeThrough(_windows.SeeThrough):
         return self
 
     # ------------------------------------------------------------------ the window's thread
+    def _overlay(self, name: str, title: str) -> Overlay:
+        """The window of *name* ("lettering", "left", "right"), titled *title*: an X11 overlay here; a subclass
+        makes another kind with the same interface (`capture.wayland.layer`: the session's surfaces)."""
+        del name
+        return Overlay(title)
+
     def _make(self) -> dict[str, Overlay]:
         made: dict[str, Overlay] = {}
         try:
             for name, title in (("lettering", TITLE), ("left", PANE_TITLE), ("right", PANE_TITLE)):
-                made[name] = Overlay(title)
+                made[name] = self._overlay(name, title)
             if not made["lettering"].composited():
                 raise xlib.XUnavailable("no compositing manager runs (a window's clear pixels would show black)")
             for name in ("lettering", *PANES):  # (the lettering's moves too: a drag while editing)

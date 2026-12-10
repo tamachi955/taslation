@@ -1,16 +1,20 @@
 # The port to Wayland, stage 1 (docs/DEVELOPMENT.md, "Other operating systems: where the port stands"): the
 # program's own Wayland parts (taslation/capture/wayland) in a real compositor's headless session of each job's own on
 # GitHub's Ubuntu machine - GNOME Shell (the see-through layer as an X11 window under XWayland, the window's frames),
-# sway and KWin (the see-through layer as a layer surface) -, started with PipeWire on a session bus of the job's own
-# (dbus-run-session) by tools/wayland_probe.py's helpers. tests/test_wayland_live.py says what is checked: the overlay
+# sway and KWin 5 (the see-through layer as a layer surface) -, and KWin 6 in a container of Ubuntu 26.04's official
+# image (its archive has KWin 6; the runner's has KWin 5 alone), each started with PipeWire on a session bus of the
+# job's own (dbus-run-session) by tools/wayland_probe.py's helpers. tests/test_wayland_live.py says what is checked: the
+# overlay
 # kind the compositor's globals choose, the outputs, the program's own D-Bus client against a real bus daemon and the
 # portal's ScreenCast as it describes itself (no request is made of it: a request waits for a person), the see-through
 # surface drawn over a full-screen native window, a press let through where it takes none, taken in its box and let
-# through beside it, gone when hidden and drawn again when shown; on GNOME the window's frames read by the program's
-# GStreamer reader from a window stream of Mutter's own private interface - a test-only stand-in for the portal, whose
-# dialog needs a person -, frames while the window draws and none while it is still, the see-through surface not in
-# them, and the share's end ending the reading. The presses are the compositor's own test-only input, into the job's
-# own session alone. Each fact is printed as "wayland-core: <compositor> <topic>: <result>".
+# through beside it, gone when hidden and drawn again when shown; on GNOME and KWin the window's frames read by the
+# program's GStreamer reader from a window stream of the compositor's own interface (Mutter's private one, KWin's
+# screencast protocol) - a test-only stand-in for the portal, whose dialog needs a person -, frames while the window
+# draws and none while it is still, the see-through surface not in them, the full-screen rule's verdict on the window
+# full screen, maximised and normal, and the share's end ending the reading. The presses are the compositor's own
+# test-only input, into the job's own session alone. Each fact is printed as "wayland-core: <compositor> <topic>:
+# <result>".
 #
 # It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as the
 # Wayland probe's are), and when started by hand. A failed check fails the job. It writes no cache and reads none,
@@ -103,5 +107,80 @@ jobs:
         with:
           name: wayland-core-${{ matrix.compositor }}
           path: ${{ runner.temp }}/wayland-core-${{ matrix.compositor }}
+          retention-days: 7
+          if-no-files-found: warn
+
+  kwin6:
+    name: Wayland core (kwin6, Ubuntu 26.04 in a container)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
+    runs-on: ubuntu-24.04
+    # (the packages: at most 5 minutes; the tests' session at most 9, `timeout` ending it whatever it does)
+    timeout-minutes: 15
+    container:
+      image: ubuntu:26.04  # (Docker Hub's official image: KWin 6 from Ubuntu 26.04's archive)
+      # SYS_PTRACE: gdb's stacks of a KWin that does not answer (the probe's helpers print them). SYS_NICE: kwin_wayland
+      # carries the file capability cap_sys_nice, and a program's start is refused (EPERM) where the container's
+      # bounding set lacks a capability its file asks for (the Wayland probe's round 4)
+      options: --cap-add=SYS_PTRACE --cap-add=SYS_NICE
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The packages (Ubuntu 26.04's archive)
+        timeout-minutes: 5
+        run: |
+          # As the runner's jobs have them, with KWin 6, Qt 6's Wayland platform (xdg-desktop-portal-kde), Plasma's
+          # workspace (the QML modules of the portal's choosers), Python, the session bus, ps, gdb and sudo (for gdb
+          # alone) - the image has none of them.
+          all="python3 dbus dbus-daemon dbus-bin procps sudo gdb kwin-wayland xdg-desktop-portal-kde qt6-wayland
+            plasma-workspace xwayland pipewire wireplumber libgstreamer1.0-0 libgstreamer-plugins-base1.0-0
+            gstreamer1.0-plugins-base gstreamer1.0-pipewire gstreamer1.0-tools gir1.2-gstreamer-1.0
+            gir1.2-gst-plugins-base-1.0 libx11-6 libxext6 libxcomposite1 libxrandr2 libxres1 libxdamage1 python3-gi
+            python3-gi-cairo gir1.2-gtk-3.0 python3-numpy python3-pil python3-yaml python3-pytest xdg-desktop-portal
+            wayland-utils x11-utils fonts-dejavu-core libgl1-mesa-dri libegl-mesa0 libgbm1"
+          # KWin refuses to run as root: the tests run as a user of the job's own, gdb alone by sudo
+          useradd --create-home probe
+          mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+          # (the container is thrown away: dpkg neither syncs each file nor unpacks the documentation)
+          echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/core-unsafe-io
+          printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/core-nodoc
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          if ! apt-get install -y -q --no-install-recommends $all > /dev/null; then
+            for p in $all; do
+              apt-get install -y -q --no-install-recommends "$p" > /dev/null \
+                || echo "::warning::the package $p did not install"
+            done
+          fi
+          dpkg-query -W -f '${Package} ${Version}\n' $all 2> /dev/null || true
+          mkdir -p /etc/sudoers.d
+          echo "probe ALL=(root) NOPASSWD: /usr/bin/timeout" > /etc/sudoers.d/core-gdb
+          chmod 0440 /etc/sudoers.d/core-gdb
+
+      - name: The program's Wayland parts in the compositor's session
+        timeout-minutes: 10
+        env:
+          TASLATION_TEST_WAYLAND: kwin
+        run: |
+          install -d -o probe -g probe /tmp/probe-temp /tmp/probe-temp/state
+          # as on the runner, as the job's own user, its runtime folder under /tmp/probe-temp (the helpers'
+          # RUNNER_TEMP: the container's own is root's), the system's Python, this file alone, on a session bus of the
+          # job's own; `timeout` ends the session at 540 s whatever it does
+          timeout --kill-after=20 540 runuser -u probe -- env RUNNER_TEMP=/tmp/probe-temp \
+            TASLATION_STATE_DIR=/tmp/probe-temp/state PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 \
+            dbus-run-session -- /usr/bin/python3 -m pytest -q -p no:cacheprovider --noconftest -rA -s --tb=long \
+            tests/test_wayland_live.py
+
+      - name: Keep the logs and the pictures of the job's own session
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wayland-core-kwin6
+          path: /tmp/probe-temp/wayland-core-kwin
           retention-days: 7
           if-no-files-found: warn

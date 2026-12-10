@@ -44,6 +44,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import threading
 import time
 from typing import Any, Sequence
 
@@ -55,6 +56,7 @@ from . import wire as wl
 from .wire import Args, Output, WireError, i32, u32, wstring
 
 LAYER_SHELL, XWAYLAND = "layer shell", "XWayland"  # `overlay_kind`'s answers
+LAYER_SHELL_INTERFACE = "zwlr_layer_shell_v1"  # (the global whose offer makes the layer-shell kind)
 NAMESPACE = "taslation"  # the layer surfaces' namespace (a compositor's rules may name it)
 LAYER_OVERLAY = 3  # wlr-layer-shell's layer over every window, a full-screen one too
 EDGE_TOP, EDGE_LEFT = 1, 4
@@ -76,7 +78,7 @@ WINDOW_IDS = itertools.count(0x7A000001)  # the surfaces' numbers (`LayerOverlay
 def overlay_kind(path: str | None = None) -> str:
     """Which kind of surface the layer uses in this session (see the module): LAYER_SHELL where the compositor offers
     zwlr_layer_shell_v1, else XWAYLAND; WireError where no compositor answers."""
-    return LAYER_SHELL if "zwlr_layer_shell_v1" in wl.offered(path) else XWAYLAND
+    return LAYER_SHELL if LAYER_SHELL_INTERFACE in wl.offered(path) else XWAYLAND
 
 
 def overlay_class(kind: str) -> type:
@@ -629,7 +631,10 @@ class NudgedOverlay(x11_overlay.Overlay):
         return ok
 
     def _nudge(self) -> None:
-        """The window a pixel wider, then its own size again NUDGE_S later: two commits of its surface."""
+        """The window a pixel wider now, and its own size - its place as it is then - again NUDGE_S later on a timer's
+        thread of its own (`_unnudge`): two commits of its surface, the caller (the layer's thread) never held. While
+        a size is still to be given back, a nudge only makes the window wider again: the one timer gives the newest
+        size back."""
         c = self.c
         x, y, width, height = self.placed
         with c.lock:
@@ -637,9 +642,30 @@ class NudgedOverlay(x11_overlay.Overlay):
                 return
             c.x11.XMoveResizeWindow(c.dpy, self.window, x, y, width + 1, height)
             c.x11.XFlush(c.dpy)
-        time.sleep(NUDGE_S)
+        lock = self.__dict__.setdefault("_nudge_lock", threading.Lock())
+        with lock:
+            if self.__dict__.get("_restore") is not None:
+                return
+            timer = threading.Timer(NUDGE_S, self._unnudge)
+            timer.daemon = True
+            self._restore = timer
+        timer.start()
+
+    def _unnudge(self) -> None:
+        """(the timer's thread) The window's own size given back, at its place as it is now."""
+        with self.__dict__.setdefault("_nudge_lock", threading.Lock()):
+            self._restore = None
+        c = self.c
         with c.lock:
             if self.window and c.dpy and self.placed is not None:
                 c.x11.XMoveResizeWindow(c.dpy, self.window, *self.placed)
                 c.x11.XFlush(c.dpy)
                 c.errors()
+
+    def close(self) -> None:
+        """The size to be given back forgotten (the window goes), then the X11 overlay's own close."""
+        timer = self.__dict__.get("_restore")
+        if timer is not None:
+            timer.cancel()
+            self._restore = None
+        super().close()

@@ -27,10 +27,11 @@ light or dark          the app mode in the          the settings portal's colour
 (`appearance`)         registry (`ui.theme`)        scheme over D-Bus, else GTK's    (CoreFoundation: `macos`)
                                                     and kdeglobals' settings
 window part            capture, layer, keys         X11 (stage 2: `capture.x11`,     its own (stage 3b:
-                                                    `x11_system`); a Wayland         `capture.macos`) where its
-                                                    session or none: refused, with   preflights pass: a desktop
-                                                    why (`display_session`)          session (`display_session`:
-                                                                                     "aqua") and two permissions
+                                                    `x11_system`); in a Wayland      `capture.macos`) where its
+                                                    session the shared window,       preflights pass: a desktop
+                                                    full screen (`capture.wayland`,  session (`display_session`:
+                                                    `display_session`); none:        "aqua") and two permissions
+                                                    refused, with why
 =====================  ===========================  ===============================  ===============================
 
 Nothing here reaches the network, and nothing here writes a page or a text of a book anywhere. The family is read
@@ -76,7 +77,8 @@ def x11_system() -> bool:
     Wayland session runs it under XWayland - `display_session` tells the sessions apart). Windows and macOS have their
     own. By `family`, looked up at each call (a test stands in for Linux by patching it), and ``sys.platform`` for a
     BSD, whose family is `OTHER`. The one place of this rule: `capture.x11.ON_X11` is its answer as the window's part
-    is imported, `cli.window_part_preflight` and `appearance` ask it."""
+    is imported (`capture.wayland.ON_WAYLAND` with a Wayland session), `cli.window_part_preflight` and `appearance`
+    ask it."""
     return family() == LINUX or "bsd" in sys.platform
 
 
