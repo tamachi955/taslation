@@ -2,10 +2,11 @@
 saved files' second format, sealed under a key the secret store keeps (`protect`'s key format, `osys.keystore`: the
 round trip, a changed byte, another key, a newer version, a file of another system, nothing saved without a store or
 the cipher); the processes of the POSIX systems (`osys.procs`: who a process is, the signals that stop it, priorities
-lowered only where they can be raised again, the record's lock); the Trash of the Linux desktops (`osys.trash`,
-`recycle`); ICU's library found by name (`osys.icu`); the translation program's names per system (`llama_server`), a
-pin file with builds for other systems and their archives' one folder left out (`setup_models`); the window's part
-refused in one line off Windows (`cli`).
+lowered only where they can be raised again, the record's lock) and the one interface the translation program's
+processes are asked through on each system (`procs.native`: `osys.winprocs` on Windows); the Trash of the Linux
+desktops (`osys.trash`, `recycle`); ICU's library found by name (`osys.icu`); the translation program's names per
+system (`llama_server`), a pin file with builds for other systems and their archives' one folder left out
+(`setup_models`); the window's part refused in one line off Windows (`cli`).
 
 Each part runs where it can: on Windows with the system stood in (the family, the memory stand-in of the secret
 store), on Linux for real (the tests marked so). No process is started but this test's own short Python children,
@@ -352,6 +353,26 @@ def test_on_another_posix_system_no_process_is_named_and_nothing_is_lowered(monk
     monkeypatch.setattr(procs, "family", lambda platform=None: osys.OTHER)
     assert not procs.supported() and procs.info(os.getpid()) is None and procs.parents() == {}
     assert not procs.reversible(0) and not procs.same(os.getpid(), 1)
+
+
+INTERFACE = ("process_info", "process_list", "wait_exit", "terminate", "priority_class", "set_priority_class", "pinned",
+             "ask_to_stop", "supported", "may_set_back", "reap", "record_lock")  # (`osys.procs`'s docstring)
+
+
+def test_the_translation_program_s_processes_are_asked_through_one_interface_per_system(monkeypatch):
+    """`procs.native()`: Windows' helpers (`osys.winprocs`) on Windows, `osys.procs` on every other system, chosen at
+    each call; both give the same names with the same parameters, and one `ProcessInfo` is every system's."""
+    import inspect
+
+    from taslation.osys import winprocs
+
+    for name in INTERFACE:
+        ours, windows = getattr(procs, name), getattr(winprocs, name)
+        assert list(inspect.signature(ours).parameters) == list(inspect.signature(windows).parameters), name
+    for system, module in ((osys.WINDOWS, winprocs), (osys.LINUX, procs), (osys.MACOS, procs), (osys.OTHER, procs)):
+        monkeypatch.setattr(procs, "family", lambda platform=None, system=system: system)
+        assert procs.native() is module
+    assert llama_server.ProcessInfo is procs.ProcessInfo is procs.Info
 
 
 def test_on_macos_a_process_is_named_by_libproc_and_nothing_is_lowered(monkeypatch):

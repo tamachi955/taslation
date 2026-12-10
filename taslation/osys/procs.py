@@ -1,9 +1,11 @@
-"""Processes on the POSIX systems, for the translation program TASlation starts (`taslation.llama_server`, whose
-Windows half - Toolhelp, process handles, priority classes, the named mutex, the Ctrl+Break helper - stays where it
-always was, unchanged): who a process is, the processes it started, the signals that stop it, its priority, and the
-lock of the record every TASlation process shares. Linux reads ``/proc``; macOS, which has none, asks libproc
-(`osys.macos`: ``proc_pidinfo``, ``proc_pidpath``, ``proc_listallpids``); on another POSIX system a process cannot be
-named (`info` is None), so that the engine there serves its own child alone, as before the port.
+"""Processes, for the translation program TASlation starts (`taslation.llama_server`): the one interface that module
+asks on every system (`native`; "The interface" below), and its implementation on the POSIX systems - who a process
+is, the processes it started, the signals that stop it, its priority, and the lock of the record every TASlation
+process shares. Windows' implementation is `osys.winprocs` (Toolhelp, process handles, priority classes, the named
+mutex, the Ctrl+Break helper: the code TASlation has always run there, moved unchanged). Linux reads ``/proc``; macOS,
+which has none, asks libproc (`osys.macos`: ``proc_pidinfo``, ``proc_pidpath``, ``proc_listallpids``); on another
+POSIX system a process cannot be named (`info` is None), so that the engine there serves its own child alone, as
+before the port.
 
 Who a process is (`info`): its program (``/proc/<pid>/exe``) and when it started (``/proc/<pid>/stat``'s
 ``starttime``, in clock ticks since the system's start: the same number names the same process, a reused number has
@@ -40,19 +42,33 @@ a session of its own is not; not measured.
 
 The record's lock (`FileLock`): ``flock`` on a file beside the record (``<record>.lock``, empty: it holds nothing),
 which the system lets go of when the process that holds it ends, as Windows does a named mutex; waited for in steps
-of `LOCK_STEP_S`. Re-entered by the thread that holds it (as a mutex is): the lock is taken once, counted."""
+of `LOCK_STEP_S`. Re-entered by the thread that holds it (as a mutex is): the lock is taken once, counted.
+
+The interface (`native`: `osys.winprocs` on Windows, this module elsewhere - by `family`, at each call, so that a test
+stands in for another system by patching it or ``sys.platform``), the same names in both modules: `process_info` (a
+`ProcessInfo`), `process_list` (the processes' children by their parent's number, and when the list was taken: None
+here, where no time is compared), `wait_exit`, `terminate`, `priority_class` and `set_priority_class` (Windows'
+classes; here the nice values they stand for), `pinned` (the process held by its number for a block: here nothing
+holds one), `ask_to_stop`, `supported`, `may_set_back` (whether a process lowered from a class may be set back at it:
+`reversible`), `reap` (a child that ended collected: no zombie is left of it) and `record_lock` (the record's lock).
+`taslation.llama_server` keeps a function of each name that asks `native()` - what the tests stand in for - and the
+rules every system shares: which processes are the server's own (`llama_server._family`), the stop's order
+(`llama_server.stop_server`), the classes' order (`llama_server.lower_class`, `llama_server.capped`)."""
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import signal
+import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, NamedTuple
+from types import ModuleType
+from typing import Any, Iterator, NamedTuple
 
-from . import LINUX, MACOS, family
+from . import LINUX, MACOS, WINDOWS, family
 
 PROC = Path("/proc")
 LOCK_STEP_S = 0.05  # how often a lock held by another process is tried again
@@ -65,12 +81,17 @@ IDLE, BELOW_NORMAL, NORMAL, ABOVE_NORMAL, HIGH, REALTIME = 0x40, 0x4000, 0x20, 0
 NICE_OF_CLASS = {IDLE: 19, BELOW_NORMAL: 10, NORMAL: 0, ABOVE_NORMAL: -5, HIGH: -10, REALTIME: -20}
 
 
-class Info(NamedTuple):
-    """A running process: its program's full path and when it started (clock ticks since the system's start; on macOS
-    microseconds since 1970)."""
+class ProcessInfo(NamedTuple):
+    """A running process as Windows knows it: its program's full path and when it started (a FILETIME: 100 ns since
+    1601, as GetProcessTimes gives it; the same number names the same process, a reused pid has another). On Linux
+    the start is ``/proc``'s, in clock ticks since the system's start, on macOS libproc's, in microseconds since 1970
+    (`info`)."""
 
     exe: str
     started: int
+
+
+Info = ProcessInfo  # (this module's own name of it, `info`'s)
 
 
 def supported() -> bool:
@@ -202,9 +223,9 @@ def _signal(pid: int, sig: int) -> bool:
 
 
 def ask_to_stop(pid: int, started: int | None = None) -> bool:
-    """SIGINT to the server *pid* and its group (the module's docstring), when it is still the one that started at
-    *started* (any process *pid* when None); whether it was sent."""
-    if started is not None and not same(pid, started):
+    """SIGINT to the server *pid* and its group (the module's docstring), where processes can be named (`supported`)
+    and it is still the one that started at *started* (any process *pid* when None); whether it was sent."""
+    if not supported() or (started is not None and not same(pid, started)):
         return False
     return _signal(pid, signal.SIGINT)
 
@@ -382,5 +403,79 @@ class FileLock:
             self._guard.release()
 
 
-__all__ = ["FileLock", "Info", "NICE_OF_CLASS", "ask_to_stop", "class_of_nice", "info", "kill", "nice_of", "parents",
-           "reversible", "same", "set_nice", "supported", "threads_of", "wait_gone"]
+# ------------------------------------------------------------------ the interface (the module's docstring)
+def native() -> ModuleType:
+    """The processes' interface of the system that runs: `osys.winprocs` on Windows, this module elsewhere (by
+    `family`, at each call)."""
+    if family() == WINDOWS:
+        from . import winprocs
+
+        return winprocs
+    return sys.modules[__name__]
+
+
+def process_info(pid: int) -> ProcessInfo | None:
+    """The running process *pid* (`info`)."""
+    return info(pid)
+
+
+def process_list() -> tuple[dict[int, list[int]], int | None]:
+    """Every running process's children by the parent's number (`parents`), and no time of the list."""
+    return parents(), None
+
+
+def wait_exit(pid: int, started: int, seconds: float) -> bool:
+    """Whether process *pid* (the one that started at *started*) is gone (`wait_gone`); True where processes cannot be
+    named."""
+    return wait_gone(pid, started, seconds) if supported() else True
+
+
+def terminate(pid: int, started: int) -> bool:
+    """SIGKILL to process *pid*, its group when it leads one, when it is still the one that started at *started*
+    (`kill`); whether it was sent."""
+    return kill(pid, started)
+
+
+def priority_class(pid: int, started: int) -> int | None:
+    """The Windows priority class process *pid*'s nice value stands for (`class_of_nice`), when it is still the one
+    that started at *started*; None otherwise, and when it cannot be read."""
+    nice = nice_of(pid) if same(pid, started) else None
+    return None if nice is None else class_of_nice(nice)
+
+
+def set_priority_class(pid: int, started: int, value: int) -> bool:
+    """Every thread of process *pid* given the nice value the priority class *value* stands for (`set_nice`: a raise
+    the system does not allow fails), when it is still the one that started at *started*; whether each was."""
+    nice = NICE_OF_CLASS.get(value)
+    return nice is not None and same(pid, started) and set_nice(pid, nice)
+
+
+@contextlib.contextmanager
+def pinned(pid: int, started: int) -> Iterator[bool]:
+    """Nothing holds a number here: whether process *pid* is the one that started at *started* now (the module's
+    docstring, on the moment between a look and a signal)."""
+    yield same(pid, started)
+
+
+def may_set_back(value: int) -> bool:
+    """Whether a process lowered from the priority class *value* may be set back at it (`reversible`, for the nice
+    value the class stands for)."""
+    return reversible(NICE_OF_CLASS.get(value, 0))
+
+
+def reap(proc: Any) -> None:
+    """The child process *proc* (a ``subprocess.Popen``) collected when it has ended: no zombie is left of it."""
+    with contextlib.suppress(OSError):
+        proc.poll()
+
+
+def record_lock(path: Path, wait_s: float) -> FileLock:
+    """The lock of the record at *path*: `FileLock` on ``<record>.lock`` beside it, waited for up to *wait_s*
+    seconds."""
+    return FileLock(path.with_name(path.name + ".lock"), wait_s)
+
+
+__all__ = ["FileLock", "Info", "NICE_OF_CLASS", "ProcessInfo", "ask_to_stop", "class_of_nice", "info", "kill",
+           "may_set_back", "native", "nice_of", "parents", "pinned", "priority_class", "process_info", "process_list",
+           "reap", "record_lock", "reversible", "same", "set_nice", "set_priority_class", "supported", "terminate",
+           "threads_of", "wait_exit", "wait_gone"]
