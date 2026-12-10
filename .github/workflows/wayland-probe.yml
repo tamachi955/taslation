@@ -1,0 +1,133 @@
+# A probe, not a check: what a Linux Wayland session gives TASlation (docs/DEVELOPMENT.md, "Other operating systems:
+# where the port stands", stage 4 - the Wayland probe), compositor by compositor, in a headless session of each job's
+# own on GitHub's Ubuntu machine. tools/wayland_probe.py starts PipeWire, the compositor (sway with wlroots' headless
+# backend, weston's headless backend, GNOME Shell headless with a virtual monitor, KWin's virtual backend) with its
+# XWayland and the matching xdg-desktop-portal backend on a session bus of the job's own (dbus-run-session), then
+# asks: the globals the compositor advertises, the portals and what they say they can do, what a screen cast, a
+# screenshot and a shortcut binding do when no person is there (the request is left waiting and closed: no consent
+# dialog is ever answered), where XWayland windows of the X11 layer's kind and a layer-shell surface are drawn over a
+# native window and whether presses go through them, what the X11 port's own code sees under XWayland, and whether
+# a window's frames reach a Python process through PipeWire. Each fact is printed as "wayland: <compositor> <topic>:
+# <result>"; the jobs' tables are set side by side at the end.
+#
+# It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as
+# audit.yml is on "[audit]"), and when started by hand. Nothing in it fails a run but a setup error or an error of the
+# probe's own (exit 2): what the probe finds, whatever it is, is the result. It writes no cache and reads none, uses
+# no secret, and keeps its reports, logs and the pictures of its own headless sessions for seven days. Packages come
+# from Ubuntu's archive alone (apt), each installed on its own so that one missing leaves the others.
+name: Wayland probe
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wayland-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+
+jobs:
+  probe:
+    name: Wayland probe (${{ matrix.compositor }})
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40  # (the probe's own deadline is 25 minutes; the packages take a few)
+    strategy:
+      fail-fast: false  # (each compositor's facts are wanted whatever the others')
+      matrix:
+        compositor: [sway, weston, gnome, kwin]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The packages (Ubuntu's archive)
+        env:
+          COMPOSITOR: ${{ matrix.compositor }}
+        run: |
+          # Common to every job: XWayland, PipeWire and WirePlumber, GStreamer's PipeWire source and its tools,
+          # PyGObject with GTK 3 and gtk-layer-shell (the native window and the layer surface), Tk, NumPy and Pillow
+          # (the X side, which imports the X11 port's modules, and the pictures), the portal, the X and Wayland tools.
+          common="xwayland pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base
+            gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 python3-gi python3-gi-cairo gir1.2-gtk-3.0
+            gir1.2-gtklayershell-0.1 python3-tk python3-numpy python3-pil xdg-desktop-portal wayland-utils x11-utils
+            x11-xserver-utils fonts-dejavu-core libgl1-mesa-dri libegl-mesa0 libgbm1 dbus"
+          case "$COMPOSITOR" in
+            sway) own="sway grim xdg-desktop-portal-wlr" ;;
+            weston) own="weston" ;;
+            gnome) own="gnome-shell mutter xdg-desktop-portal-gnome" ;;
+            kwin) own="kwin-wayland xdg-desktop-portal-kde" ;;
+          esac
+          sudo apt-get update -q
+          for p in $common $own; do
+            if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$p" > /dev/null; then
+              echo "::warning::the package $p did not install; the probe says what that leaves out"
+            fi
+          done
+          dpkg-query -W -f '${Package} ${Version}\n' $common $own 2> /dev/null || true
+
+      - name: The probe
+        env:
+          COMPOSITOR: ${{ matrix.compositor }}
+        run: |
+          out="$RUNNER_TEMP/wayland-probe-$COMPOSITOR"
+          mkdir -p "$out"
+          # the system's Python (its PyGObject, Tk, NumPy and Pillow are the archive's), on a session bus of the
+          # job's own; the probe ends with 0 whatever it found, 2 for an error of its own
+          set +e
+          dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run --compositor "$COMPOSITOR" --out "$out" \
+            --deadline 1500
+          code=$?
+          set -e
+          if [ -f "$out/table.md" ]; then
+            { echo "### Wayland probe: $COMPOSITOR"; echo; cat "$out/table.md"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the probe itself failed (exit $code)"
+            exit "$code"
+          fi
+
+      - name: Keep the report, the logs and the pictures of the job's own session
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wayland-probe-${{ matrix.compositor }}
+          path: ${{ runner.temp }}/wayland-probe-${{ matrix.compositor }}
+          retention-days: 7
+          if-no-files-found: warn
+
+  table:
+    name: Wayland probe (every compositor)
+    needs: probe
+    if: always() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The jobs' reports
+        uses: actions/download-artifact@v6
+        continue-on-error: true  # (a job that kept nothing leaves its column out)
+        with:
+          pattern: wayland-probe-*
+          path: reports
+
+      - name: Side by side
+        run: /usr/bin/python3 tools/wayland_probe.py table --in reports

@@ -79,7 +79,9 @@ def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_w
     speed = _load("port-speed.yml")["env"]["MAKE_CACHES"]
     assert "'[speed]'" in speed and "'[caches]'" in speed and "github.event_name == 'push'" in speed
     assert "refs/heads/main" not in speed and "workflow_dispatch" not in speed
-    # the workflows a ci/ push starts besides gpu-checks.yml read caches at most, and none needs a marker
-    for name in ("tests.yml", "linux-core.yml", "macos-core.yml", "install-check.yml", "audit.yml"):
+    # the workflows a ci/ push starts besides gpu-checks.yml read caches at most, and none needs a marker for that (the
+    # Wayland probe writes none and reads none: tests/test_wayland_probe.py)
+    for name in ("tests.yml", "linux-core.yml", "macos-core.yml", "install-check.yml", "audit.yml",
+                 "wayland-probe.yml"):
         text = (WORKFLOWS / name).read_text("utf-8")
         assert "MAKE_CACHES" not in text and "[caches]" not in text, name

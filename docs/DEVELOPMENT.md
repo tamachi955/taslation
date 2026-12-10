@@ -2497,7 +2497,22 @@ third under way:
    viewer), the keys (an event tap holding a turn key and the wheel and giving them on), and `gui` allowed on macOS
    where the permissions are there, the window tried end to end against a stand-in viewer.
 4. **Wayland, through XWayland.** A viewer under XWayland is served by stage 2; a viewer that is a native Wayland
-   window is out of reach of a program's capture and keys without the portal's consent each time.
+   window is out of reach of a program's capture and keys without the portal's consent each time. What a Wayland
+   session gives is being found on GitHub's runners by the Wayland probe (`tools/wayland_probe.py`,
+   `.github/workflows/wayland-probe.yml`, on the branch `port-wayland`; it runs only for a `ci/` push whose head commit
+   says `[wayland]`, or by hand): in a headless session of each job's own - sway (wlroots), weston, GNOME Shell and
+   KWin as Ubuntu 24.04's archive has them, each with PipeWire, XWayland and its xdg-desktop-portal backend on a
+   session bus of the job's own - it lists the globals the compositor advertises and what the portals say they can do,
+   leaves a screen cast, a non-interactive screenshot and a shortcut binding waiting for a person (and looks at the
+   screen meanwhile; no dialog is answered), shows XWayland windows of the X11 layer's kind and a layer-shell surface
+   over a native window and reads where they are drawn and whether presses go through them (on sway and GNOME alone,
+   by the compositor's own test-only input: wlroots' virtual pointer, Mutter's remote-desktop interface), runs the X11
+   port's own capture under XWayland, and reads a window's frames through PipeWire (Mutter's own screen cast; the
+   portal's on sway, xdg-desktop-portal-wlr set to choose without a chooser). Each fact is a line
+   `wayland: <compositor> <topic>: <result>`, the jobs' tables are set side by side at the end, and only an error of
+   the probe's own fails the run. GNOME Shell runs with its test switch `--unsafe-mode` (for the windows' places and
+   its screenshots; the last step turns it off and records what an ordinary program is refused), KWin with
+   `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS` for its screenshots.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top
