@@ -2608,21 +2608,26 @@ third under way:
      when it changes ("the shared window's frames: BGRA - with an alpha: ...") and kept in the state folder, its name
      alone (`stream.FORMAT_FILE`), for `taslation doctor`.
    * **A stream without a first frame** (`stream._Session._follow`): a pipeline that has taken no frame
-     `stream.FIRST_FRAME_S` (10 s) after it was made is made anew on the same share - no dialog, the session going
-     on: the compositors send a new consumer a frame at once (measured on GNOME and KWin), so none at all is a stream
-     that does not run. A pipeline that has taken frames is never made anew for taking no more - a still page sends
-     none, by design. On GNOME a change of the window's size has its frames on the running pipeline at once. KWin on
-     the runner (KWin 5.27, PipeWire 1.0.5, its headless virtual output with software GL) sends a running pipeline
-     next to none: the Wayland probe saw 1 of 90 pictures in 3 s on a window stream and none at all on the output's
-     stream; Wayland core saw none for 5 s and more after a change of size (ci/linux-50) and none within 16 s
-     (ci/linux-52). A renewal after 3 s without a frame (ci/linux-51) had every frame after a change come from a
-     pipeline made anew - the test's "on the running pipeline" there was its own race, a renewal and its first frame
-     within one look - and was taken out of the program: the output's stream sending nothing at all marks the
-     runner's headless output, not a desktop's way (KDE's screen sharing runs on these streams), and a renewal every
-     3 s on a still page would be work on every reader's computer. A pipeline is made anew when asked (`stream.renew`,
-     never by the program): the KWin leg's way to the frames its output does not send. Every pipeline after the
-     share's first gets a PipeWire connection of its own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again
-     on the same session).
+     `stream.FIRST_FRAME_S` (10 s) after it was made is made anew on the same share - no dialog, the session going on:
+     the compositors send a new consumer a frame at once (measured on GNOME and KWin), so none at all is a stream that
+     does not run. A pipeline that has taken frames is never made anew for taking no more - a still page sends none, by
+     design. On GNOME a change of the window's size has its frames on the running pipeline at once. KWin on the runner
+     (KWin 5.27, PipeWire 1.0.5, its headless virtual output with software GL) sends a running pipeline next to none:
+     the Wayland probe saw 1 of 90 pictures in 3 s on a window stream and none at all on the output's stream; Wayland
+     core saw none for 5 s and more after a change of size (ci/linux-50) and none within 16 s (ci/linux-52). A renewal
+     after 3 s without a frame (ci/linux-51) had every frame after a change come from a pipeline made anew - the test's
+     "on the running pipeline" there was its own race, a renewal and its first frame within one look - and was taken out
+     of the program: the output's stream sending nothing at all marks the runner's headless output, not a desktop's way
+     (KDE's screen sharing runs on these streams), and a renewal every 3 s on a still page would be work on every
+     reader's computer. A pipeline is made anew when asked (`stream.renew`, its first frame waited for by the capture
+     after it): the person's Translate asks for it before it reads (`capture.frames_anew`, from
+     `ui.jobs.JobsMixin.translate_now` - the left pane's row, its key, the taskbar button's menu): where a compositor
+     sends a running stream no frame of a turned page, the new pipeline's first frame is the page on show, read and
+     lettered; and the KWin leg asks for it where its output sends none. `stream.renewals` counts them by why (no first
+     frame, no alpha, asked) and by whether the pipeline had taken a frame: the stream makes none with frames anew by
+     itself (the KWin leg checks it; ci/linux-53 had counted there the pipeline the test made anew, which took no frame
+     for 10 s and was made anew by the rule). Every pipeline after the share's first gets a PipeWire connection of its
+     own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again on the same session).
    * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
      once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
    * **The sharing's states** each give one line (`desktop.state_message`: asking in the dialog, stopped, not shared,
@@ -2632,7 +2637,16 @@ third under way:
    * **The page turns** are told by the frames (`keys.Hooks`, the keeper, first of the change listeners): a change
      after the picture stood still for 50 ms or more is a turn with the frame before it (`TurnKeys.on_frame`, a
      `Turn` by "frame"); closer changes are the same turn's. The Wayland desktop's `WindowEvents` has no events (the
-     shared window is the one in front for the following), so the following of the turns begins as with keys.
+     shared window is the one in front for the following), so the following of the turns begins as with keys. Any
+     window in front that is not TASlation's is taken for the viewer (`desktop.foreground_window`): a viewer may run
+     under XWayland, and taken for another program's (ci/linux-53's stand-in, "front": "other") its turns would wait
+     for it to leave the front.
+   * **The see-through layer** (`layer.SeeThrough`, X11's with the session's surfaces) asks every question of the
+     viewer its own way - the shared window is no X window: in ci/linux-53 the viewer's boxes were still X11's, every
+     look after the first frame ended there, and the lettering stayed hidden over a page read and translated
+     (tests/test_wayland_desktop.py checks that each of X11's methods that asks X11's `desktop` or `stream` has the
+     Wayland layer's own). Its frames wake it from the shared window's stream (`_frames`). A look that ends with a
+     fault (X11's, Wayland's) is said in the log once for each kind, with where it came from.
    * **The action keys** work only while one of TASlation's surfaces holds the keyboard: a layer surface takes it on
      demand at a press (layer shell 4 on, never exclusive), and the keys are read from it by their place
      (`layer.EVDEV_CODES`: a letter at its place on a US keyboard). Under XWayland the overlay windows are never
@@ -2643,7 +2657,8 @@ third under way:
      page sends none, measured), so only the not-full-screen frame, the share's end and the session's end hide the
      lettering - a window made smaller keeps the lettering until its next frame comes; a compositor whose window
      stream sent a running pipeline no frames, as the runner's KWin does, would leave the lettering over a turned page
-     (not seen on a desktop; unverified on a real KDE Plasma); two outputs of one size with no position from the
+     (not seen on a desktop; unverified on a real KDE Plasma) - the person's way out is Translate, which asks the
+     share's frames anew (a new pipeline) and reads the page on show; two outputs of one size with no position from the
      portal: the first; sway's portal shares whole screens only (refused: `viewer.wayland_no_window_source`).
    * **Before the window starts** (`cli.window_part_preflight`): XWayland (DISPLAY), the portal's ScreenCast with a
      window source on the session bus and GStreamer's elements (`capture.wayland_lacks`, only looked at) - what lacks
@@ -2683,8 +2698,9 @@ third under way:
    screen lock is off, in a banner that stays while the session is idle - ci/linux-52). Checked: the shared window
    chosen by its query ("Shared window") at the output's place, the page read from its frames (the share's state and
    format, the frame taken for full screen) and its lines translated, the lettering on the compositor's screenshot where
-   the patches are (against a screenshot of the stand-in before the window started), the side panes beside the page, and
-   the close.
+   the patches are (against a screenshot of the stand-in before the window started), the side panes beside the page,
+   Translate (the runner's "translate", `translate_now`: the pipeline made anew, its first frame, the same page lettered
+   again), and the close. Each line of the runner's says the faults the layer's looks ended with.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top

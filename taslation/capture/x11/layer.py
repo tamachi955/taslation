@@ -58,6 +58,7 @@ itself.
 
 from __future__ import annotations
 
+import logging
 import select
 import threading
 import time
@@ -89,6 +90,8 @@ from ..windowinfo import CaptureError
 from . import desktop, stream, xlib
 from .keys import Repeats, keysym_of, x_modifiers
 from .overlay import NO_KEY, Overlay
+
+LOG = logging.getLogger(__name__)
 
 TITLE, PANE_TITLE = "TASlation see-through", "TASlation pane"  # (as Windows' windows are titled)
 # X11's events of the pointer in the layer's form (`capture.layerpointer`); their buttons are its numbers already - 1
@@ -221,6 +224,7 @@ class SeeThrough(_windows.SeeThrough):
         # what ends the thread's wait at once (`_poke`, `_wait`): made by the thread once its windows are, closed by it
         # as it ends
         self._waker: xlib.Waker | None = None
+        self._failed: set[str] = set()  # the kinds of fault a look has ended with (each logged once: `_run`)
 
     @classmethod
     def start(cls) -> "SeeThrough | None":
@@ -270,7 +274,8 @@ class SeeThrough(_windows.SeeThrough):
         self.panes = {side: self._overlays[side].window for side in PANES}
         self._waker = xlib.Waker()
         self._ready.set()
-        stream.add_listener(self._on_frame)
+        frames = self._frames()
+        frames.add_listener(self._on_frame)
         try:
             while not self._stop.is_set():
                 self._wait()
@@ -280,8 +285,12 @@ class SeeThrough(_windows.SeeThrough):
                 except Exception as e:  # noqa: BLE001 - one look's fault: noted, the next look goes on
                     self.counts["errors"] += 1
                     self._note("error", why=type(e).__name__)
+                    if type(e).__name__ not in self._failed:  # (said once for each kind, with where it came from)
+                        self._failed.add(type(e).__name__)
+                        LOG.warning("see-through: a look ended with %s: %s (the next looks go on; a look that ends "
+                                    "so changes nothing on the screen)", type(e).__name__, e, exc_info=True)
         finally:
-            stream.remove_listener(self._on_frame)
+            frames.remove_listener(self._on_frame)
             self._key_tick(0)  # (the keys let go of)
             self._edit_cancel("closed")
             self._hide("closed")
@@ -400,6 +409,11 @@ class SeeThrough(_windows.SeeThrough):
 
     def _peek(self, viewer: int) -> Any:
         return stream.peek(viewer)
+
+    def _frames(self) -> Any:
+        """The `stream` service whose frames of the viewer wake the window thread (`_on_frame`): X11's here; a
+        subclass's own (`capture.wayland.layer`: the shared window's)."""
+        return stream
 
     def _cursor(self) -> tuple[int, int] | None:
         return cursor_pos()

@@ -503,7 +503,14 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
         # pipeline that has taken frames is kept; on KWin the test's own asked for, `frame_after`), the full-screen
         # rule judging each with the alpha of the format the frames come in
         verdicts, sizes = {}, {}
-        renewed_before, asked_before = stream.renewals(), asked()
+        def made_anew() -> dict[str, int]:
+            """The pipelines made anew so far, by why, and of them those that had taken a frame (`stream.renewals`)."""
+            return {"without a first frame": stream.renewals(stream.NO_FIRST_FRAME),
+                    "without the alpha asked for": stream.renewals(stream.NO_ALPHA),
+                    "asked": stream.renewals(stream.ASKED), "with frames": stream.renewals(had_frames=True),
+                    "with frames, asked": stream.renewals(stream.ASKED, had_frames=True)}
+
+        made_before, asked_before = made_anew(), asked()
         for name, commands in (("maximised", ("unfullscreen",)), ("a normal window", ("unmaximize",)),
                                ("full screen again", ("maximize", "fullscreen"))):
             seen = stream.count(window) or 0
@@ -517,8 +524,11 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             verdicts[name], sizes[name] = judged(held.bgra), tuple(held.bgra.shape[1::-1])
             fact(f"the frame of the window {name}", f"format {stream.source_format()}, {frame_facts(held.bgra)}")
             fact(f"the full-screen rule, {name}", verdicts[name])
-        fact("pipelines made anew in this test", f"{stream.renewals()}, {asked()} of them asked by the test")
-        checks["kept"] = stream.renewals() - renewed_before - (asked() - asked_before)
+        made = {why: n - made_before[why] for why, n in made_anew().items()}
+        fact("pipelines made anew in this test", f"{made} ({asked() - asked_before} asked by the test)")
+        # (a pipeline the test made anew that took no frame FIRST_FRAME_S long is made anew by the rule - it had none:
+        # ci/linux-53 on KWin -; one that had taken frames is never made anew but when asked)
+        checks["kept"] = made["with frames"] - made["with frames, asked"]
 
         # the share ended as the person ends it: the session ends, and none is started again by itself
         source.stop()

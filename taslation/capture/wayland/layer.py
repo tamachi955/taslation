@@ -10,6 +10,10 @@
   frame shows it full screen (`desktop.viewer_state`): otherwise the lettering and the panes hide - the window made
   smaller, the share stopped or declined, the person asked to choose in the desktop's dialog. Whether its frames stop
   says nothing: a still page sends none.
+* Every question the layer asks of the viewer is this module's (`_viewer_state`, `_viewer_boxes`, `_peek`,
+  `_frames`, `_cursor`, `_button`, `_in_front`, `_dpi_of`, `_covers_of`, `_wake_viewer`, `_sizing_tick`): X11's would
+  ask the X server of the shared window, which it has not - every look would end there, the lettering left hidden
+  (ci/linux-53) -, or wait for X11's frames (tests/test_wayland_desktop.py).
 * What cannot be known, and the answer: the pointer over the viewer and its buttons (`_cursor` None, `_button`
   False: the hover modes and the panes' hiding while the viewer is sized have nothing to go by), the windows over the
   viewer (none: a window stream keeps sending the window's own pixels while another window covers it, so the
@@ -31,6 +35,8 @@ from typing import Any
 import numpy as np
 
 from ... import seethrough as st
+from ...messages import Message
+from ..windowinfo import CaptureError
 from ..x11 import layer as _x11layer
 from ..x11 import xlib
 from ..x11.keys import x_modifiers
@@ -140,6 +146,17 @@ class SeeThrough(_x11layer.SeeThrough):
     # ------------------------------------------------------------------ what a Wayland program can know
     def _viewer_state(self, viewer: int) -> str:
         return desktop.viewer_state(viewer)
+
+    def _viewer_boxes(self, viewer: int) -> tuple[tuple[int, int, int, int], st.Box]:
+        """The shared window's area and its frames' rectangle: its output's (`desktop.viewer_boxes`); viewer.gone
+        where there is none. (X11's would ask the X server of a window it has not: every look would end there.)"""
+        found = desktop.viewer_boxes(viewer)
+        if found is None:
+            raise CaptureError(Message("viewer.gone"))
+        return found
+
+    def _frames(self) -> Any:
+        return stream
 
     def _peek(self, viewer: int) -> Any:
         """The shared window's newest frame at its output's logical size (`desktop.logical`)."""

@@ -17,7 +17,8 @@ names the first two give (their `PROVIDES`) are their own here. On macOS (stage 
 same way, as each works on the macOS runner: `desktop`, `stream`, `layer` and `keys` are `capture.macos.desktop`,
 `capture.macos.stream`, `capture.macos.layer` and `capture.macos.keys` there. In a Wayland session on Linux and the
 BSDs (Wayland's stage 1) they are `capture.wayland`'s: the window the person shares through the desktop's portal,
-read full screen (`share_again`, `forget_share`: the sharing's two calls of the person's).
+read full screen (`share_again`, `forget_share`: the sharing's two calls of the person's; `frames_anew`: the
+person's Translate asks the shared window's frames anew).
 Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
 screen (its tests skip there, each with its reason). Code that is the same on every system lives in modules of its
 own, which every system's modules import and Windows' hand on under their old names, the very same objects
@@ -180,6 +181,20 @@ def share_again() -> None:
 
         if stream.sharing()[0] not in (stream.SHARING, stream.ASKING):
             stream.share_again()
+
+
+def frames_anew(hwnd: int) -> bool:
+    """(the person's Translate: `ui.jobs.JobsMixin.translate_now`) In a Wayland session the window *hwnd* shared has
+    its frames asked anew of a new pipeline on the share in use (`capture.wayland.stream.renew`), whose first frame the
+    capture right after waits for as a session's first: the way out where a compositor sends a running stream no frame
+    of a turned page (docs/DEVELOPMENT.md, the known limits) - the page as the viewer shows it now is read, and the
+    lettering follows it. Whether it was asked (no share running: False). Nothing on another system (False), whose
+    frames come at every draw."""
+    if not _wayland.ON_WAYLAND:
+        return False
+    from .wayland import stream
+
+    return stream.renew(hwnd)
 
 
 def forget_share() -> bool:

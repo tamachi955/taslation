@@ -20,9 +20,10 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
   on - a compositor sends a new consumer a frame at once (measured), so none at all is a stream that does not run. A
   pipeline that has taken frames is never made anew for taking no more: a still window sends none, by design, and a
   window that changes size has its next frames on the running pipeline (measured, docs/DEVELOPMENT.md). `renew`
-  makes one anew when asked - the program never asks: a test does, where a compositor's headless output sends a
-  window stream no frame after a pipeline's first. Each pipeline after the share's first is given a PipeWire
-  connection of its own where the source makes one (`portal.ScreenCast.remote`).
+  makes one anew when asked: the person's Translate asks for it (`capture.frames_anew`) - the way out where a
+  compositor sends a running stream no frame of a turned page, as a headless output on a test runner does -, and the
+  tests do. Each pipeline after the share's first is given a PipeWire connection of its own where the source makes
+  one (`portal.ScreenCast.remote`); `renewals` counts them by why.
 * What ends sharing - the person stopping it in the desktop's own way, the window gone (the portal's Session.Closed) -
   ends the session and leaves the state STOPPED; the person declining the dialog leaves DECLINED; a portal without a
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
@@ -87,6 +88,9 @@ CLOSED_WAIT_S = 0.5
 FIRST_FRAME_S, NEGOTIATE_S = 10.0, 3.0
 FORMAT_FILE = "wayland-frames.txt"  # the format of the last share's frames, its name alone (`kept_format`)
 RENEW = "renew"  # (`_Session._follow`: the pipeline is to be made anew)
+# why a pipeline was made anew (`renewals`): no first frame FIRST_FRAME_S after it was made, the alpha it asked for not
+# sent, or asked (`renew`) - nothing else makes one anew
+NO_FIRST_FRAME, NO_ALPHA, ASKED = "no first frame", "no alpha", "asked"
 
 _update_ms = MIN_UPDATE_MS  # the least time between two frames of a session (`set_update_ms`)
 
@@ -114,7 +118,8 @@ _format_noted = False  # whether the share's format has been noted (`_note_forma
 _share_of: Any = None  # the share the facts below are of (a new one resets them)
 _no_alpha = ""  # why the share's compositor sends no format with an alpha ("": asked for first)
 _fd_taken = False  # whether the share's own PipeWire connection has been given to a pipeline
-_renewals = 0  # pipelines made anew on a share in this process (`renewals`)
+# pipelines made anew on a share in this process, by why and whether the pipeline had taken a frame (`renewals`)
+_renewals: dict[tuple[str, bool], int] = {}
 
 
 def _set_state(state: str, why: str = "") -> None:
@@ -197,20 +202,27 @@ def _refuse_alpha(why: str) -> None:
 
 
 def renew(hwnd: int = SHARED_WINDOW) -> bool:
-    """The running session's pipeline made anew on the share in use, the session going on (see the module): whether
-    there was one. Never asked by the program - a still window sends no frame, by design -; a test's way to the first
-    frame a compositor sends a new consumer where it sends a running one none (Wayland core, docs/DEVELOPMENT.md)."""
+    """The running session's pipeline made anew on the share in use, the session going on (see the module), and its
+    first frame waited for by `latest` as a session's first (`again`): whether there was one. Never on a timer - a
+    still window sends no frame, by design -: the person's Translate asks for it (`capture.frames_anew`), the way out
+    where a compositor sends a running stream no frame of a turned page, and the tests where one does so
+    (docs/DEVELOPMENT.md)."""
     with _lock:
         session = _session
     if session is None or session.hwnd != hwnd or session.ended:
         return False
+    session.again()
     session.renew()
     return True
 
 
-def renewals() -> int:
-    """How many pipelines were made anew on a share in this process (see the module): a fact for the tests."""
-    return _renewals
+def renewals(why: str | None = None, had_frames: bool | None = None) -> int:
+    """How many pipelines were made anew on a share in this process: for *why* (NO_FIRST_FRAME, NO_ALPHA, ASKED) or for
+    every why; of those that had taken a frame (*had_frames* True: by the rules, only one asked for), of those that had
+    taken none (False), or of all (None)."""
+    with _share_lock:
+        return sum(n for (made_why, had), n in _renewals.items()
+                   if (why is None or made_why == why) and (had_frames is None or had == had_frames))
 
 
 def shared() -> portal.Shared | None:
@@ -270,6 +282,7 @@ class _Session(onesession.Session):
         self._poke = threading.Event()  # (what makes the thread look at once: `again`, `wake`, `close`)
         self._now = False  # (a frame asked for now: `again`)
         self._renew = False  # (the pipeline to be made anew now: `renew`)
+        self._renewed = (NO_FIRST_FRAME, False)  # (why the last pipeline was made anew, whether it had a frame)
         super().__init__(hwnd, None, seq)
         self._thread.name = "wayland-stream"
 
@@ -282,7 +295,7 @@ class _Session(onesession.Session):
 
     def _watch(self) -> str:
         """The session (see the module) until it is stopped (""), or why it ended."""
-        global _shared, _format, _format_noted, _share_of, _no_alpha, _fd_taken, _renewals
+        global _shared, _format, _format_noted, _share_of, _no_alpha, _fd_taken
         source = _take_source()
         if not (source.shared is not None and not source.closed()):
             _set_state(ASKING)
@@ -317,13 +330,14 @@ class _Session(onesession.Session):
                 _close_fd(fd, own)
             if why != RENEW:
                 return why
-            _renewals += 1
+            with _share_lock:
+                _renewals[self._renewed] = _renewals.get(self._renewed, 0) + 1
         return ""
 
     def _follow(self, pipeline: gst.Pipeline, source: Any, alpha: bool) -> str:
         """The stream's frames taken (see the module) until the session is stopped (""), the share ends or the
-        pipeline does (why), or the pipeline is to be made anew (RENEW: no first frame, or the alpha it asked for not
-        sent)."""
+        pipeline does (why), or the pipeline is to be made anew (RENEW: no first frame, the alpha it asked for not sent,
+        or asked - why, and whether it had taken a frame, in ``_renewed``)."""
         made_at = time.monotonic()
         taken_at, checked_at, last_at = float("-inf"), made_at, None  # (last_at: the newest frame's; None: none yet)
         told = False
@@ -337,7 +351,7 @@ class _Session(onesession.Session):
 
         while not self._stop.is_set():
             if self._renew:
-                self._renew = False
+                self._renew, self._renewed = False, (ASKED, last_at is not None)
                 return RENEW
             if self._now:
                 self._now, taken_at = False, float("-inf")
@@ -359,10 +373,12 @@ class _Session(onesession.Session):
                 return "the window is no longer shared"
             if alpha and last_at is None and (why or (now - made_at >= NEGOTIATE_S and not _negotiated(pipeline))):
                 _refuse_alpha(why or f"no format negotiated within {NEGOTIATE_S:g} s")
+                self._renewed = (NO_ALPHA, False)
                 return RENEW
             if why:
                 return why
             if last_at is None and now - made_at >= FIRST_FRAME_S:
+                self._renewed = (NO_FIRST_FRAME, False)
                 return RENEW
         return ""
 

@@ -23,11 +23,11 @@ hands any other window to `capture.x11.desktop`, whose `__getattr__` hands the n
   pixels resized), the size TASlation's own windows have under XWayland - the page is read and lettered at the
   logical size there.
 * What cannot be known here, and the answer given: the window in front (none of TASlation's own in front: the
-  viewer's - `front_facts`), the windows over the viewer (none: `windows_over` - a window stream keeps sending the
-  window's own pixels while another window covers it, so nothing tells TASlation that the lettering now lies over
-  another window: a known limit, docs/DEVELOPMENT.md), the pointer over it and its buttons (not seen), its program and
-  its DPI (none; the desktop's). Nothing here raises, moves, resizes or focuses the shared window, and nothing reads
-  a pixel but the frames the person shared."""
+  viewer's, whatever window it is - `foreground_window`, `front_facts`), the windows over the viewer (none:
+  `windows_over` - a window stream keeps sending the window's own pixels while another window covers it, so nothing
+  tells TASlation that the lettering now lies over another window: a known limit, docs/DEVELOPMENT.md), the pointer
+  over it and its buttons (not seen), its program and its DPI (none; the desktop's). Nothing here raises, moves,
+  resizes or focuses the shared window, and nothing reads a pixel but the frames the person shared."""
 
 from __future__ import annotations
 
@@ -347,9 +347,14 @@ def screen_dpi() -> int | None:
 
 # ------------------------------------------------------------------ the window in front
 def foreground_window() -> int:
-    """X11's window in front - one of TASlation's own -, else the shared window: with none of XWayland's in front, a
-    Wayland window is, which TASlation takes for the viewer (nothing tells which one it is)."""
-    return _x11.foreground_window() or SHARED_WINDOW
+    """X11's window in front where it is one of TASlation's own, else the shared window: any other window in front - a
+    Wayland window, or another program's under XWayland, as a viewer may be - is taken for the viewer, as nothing tells
+    which one is shared (a window of XWayland's not TASlation's taken for "another program" would leave every turn
+    of a viewer under XWayland unfollowed)."""
+    front = _x11.foreground_window()
+    if front and _x11.front_facts(front)[0] == os.getpid():
+        return front
+    return SHARED_WINDOW
 
 
 def window_at_pointer() -> int:

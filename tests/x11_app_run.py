@@ -11,9 +11,11 @@ layer up, the viewer chosen and where its frame lies on the screen, how the view
 or a poll, who is in front, the following of the turns by the keys and what it has seen), the models ready, the page
 read (which page: `page_mark`) and its regions translated, the lettering on show (`SeeThrough.shown`, and the boxes
 of the patches drawn, in the frame's pixels), the side panes placed, the status line, the boxes that would have asked
-the person something (`Boxes`: told here instead, the answer always no, so that a box never holds the run). A line
-"quit" on its input closes the window as its own Close does; the last line then says "closed", whether the
-see-through windows went with it, and how often the canned engine was started and stopped. Where the layer cannot
+the person something (`Boxes`: told here instead, the answer always no, so that a box never holds the run), the
+faults the layer's looks ended with. A line "translate" on its input does what the left pane's Translate does
+(`translate_now`, on the window's own thread); a line "quit" closes the window as its own Close does; the last line
+then says "closed", whether the see-through windows went with it, and how often the canned engine was started and
+stopped. Where the layer cannot
 start, a line says "failed" and why.
 
 In a Wayland session the window read is the one shared (`capture.wayland.stream`), and the share's source is the
@@ -122,15 +124,17 @@ def use_node(node: int) -> None:
 
 def share_facts() -> dict[str, Any]:
     """(a Wayland session, `use_node`) The share as the program has it: its state and why, the format its frames come
-    in, the newest frame's size and whether the full-screen rule takes it for the viewer full screen, the pipelines
-    made anew."""
+    in, the newest frame's size and whether the full-screen rule takes it for the viewer full screen, the frames come,
+    the pipelines made anew (all, and those asked for: Translate's)."""
     from taslation.capture.wayland import desktop, stream
 
     state, why = stream.sharing()
     frame = stream.peek(stream.SHARED_WINDOW)
     return {"state": state, "why": why, "format": stream.source_format(),
             "frame": list(frame.size) if frame is not None else None,
-            "full_screen": frame is not None and desktop.placed(frame) is not None, "renewals": stream.renewals()}
+            "full_screen": frame is not None and desktop.placed(frame) is not None,
+            "count": stream.count(stream.SHARED_WINDOW) or 0, "renewals": stream.renewals(),
+            "asked": stream.renewals(stream.ASKED)}
 
 
 def page_mark(result: Any) -> str:
@@ -183,6 +187,8 @@ def facts(app: Any, said: list[str]) -> dict[str, Any]:
         out["hidden"] = str(why.get("hidden", ""))
         out["panes"] = {side: over.pane_shown(side) for side in ("left", "right")}
         out["own"] = sorted(int(w) for w in over.own_windows())
+        # (the layer's looks that ended with a fault: how many, and the kinds - X11's and Wayland's layers keep them)
+        out["look_errors"] = [int(getattr(over, "counts", {}).get("errors", 0)), sorted(getattr(over, "_failed", ()))]
     if os.environ.get(TEST_NODE):
         out["share"] = share_facts()
     return out
@@ -209,7 +215,10 @@ def watch(app: Any, boxes: Boxes, on_quit: Callable[[], None]) -> None:
             pass
 
     def command(*_args: Any) -> None:
-        if sys.stdin.readline().strip() in ("", "quit"):
+        line = sys.stdin.readline().strip()
+        if line == "translate":  # (the left pane's Translate, as a press on it runs it)
+            app.translate_now()
+        elif line in ("", "quit"):
             app.tk.deletefilehandler(sys.stdin)
             on_quit()
 

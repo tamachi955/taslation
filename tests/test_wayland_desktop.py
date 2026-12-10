@@ -187,11 +187,141 @@ def test_doctor_s_wayland_lines_say_what_the_last_share_s_frames_came_in(monkeyp
             in capture.wayland_report())
 
 
+def test_a_window_in_front_that_is_not_taslation_s_is_taken_for_the_viewer(monkeypatch):
+    """Nothing tells which window is shared: one of TASlation's own windows in front is X11's, any other - a Wayland
+    window (none of XWayland's in front), another program's under XWayland (a viewer may run there: ci/linux-53's
+    stand-in did, and its turns went unfollowed as "another program's") - is the viewer's."""
+    import os
+
+    from taslation.capture.windowinfo import front_owner
+
+    pids = {11: os.getpid(), 22: 4321}
+    monkeypatch.setattr(desktop._x11, "front_facts", lambda hwnd: (pids.get(hwnd, 0), (hwnd,)))
+    for front, expected in ((11, 11), (22, desktop.SHARED_WINDOW), (0, desktop.SHARED_WINDOW)):
+        monkeypatch.setattr(desktop._x11, "foreground_window", lambda front=front: front)
+        assert desktop.foreground_window() == expected
+    pid, tops = desktop.front_facts(desktop.SHARED_WINDOW)
+    assert front_owner(pid, tops, os.getpid(), desktop.SHARED_WINDOW) == "viewer"
+
+
 def test_the_window_events_of_a_wayland_session_are_none_and_the_shared_window_is_in_front():
     events = desktop.WindowEvents.start()
     assert events.front == desktop.SHARED_WINDOW and events.watch(desktop.SHARED_WINDOW) and events.take() == []
     events.close()
     assert not events.active
+
+
+# ------------------------------------------------------------------ the layer: its questions of the viewer
+def test_every_question_the_layer_asks_of_the_viewer_is_wayland_s():
+    """X11's layer asks X11's `desktop` and `stream` of the viewer; the shared window is no X window, so each method
+    of X11's that names them has the Wayland layer's own in its place (ci/linux-53: `_viewer_boxes` was X11's - the
+    look after the first frame ended there every time, and the lettering stayed hidden over a page read)."""
+    from taslation.capture.x11 import layer as x11_layer
+
+    asks = sorted(name for name, value in vars(x11_layer.SeeThrough).items()
+                  if callable(value) and hasattr(value, "__code__")
+                  and {"desktop", "stream", "cursor_pos", "button_down", "cover_rects"} & set(value.__code__.co_names))
+    assert {"_viewer_state", "_viewer_boxes", "_peek", "_frames", "_cursor", "_button", "_covers_of",
+            "_wake_viewer", "_sizing_tick"} <= set(asks)
+    assert [name for name in asks if name not in layer.SeeThrough.__dict__] == []
+
+
+def test_the_layer_s_look_finds_the_shared_window_on_its_output_and_its_frames_on_the_shared_stream(monkeypatch):
+    from taslation.capture import wgc
+    from taslation.messages import Message
+
+    Share(monkeypatch, frame=Frame(picture(2560, 1600), 3, change=3), outputs=(SCALED,))
+    see = layer.SeeThrough()
+    assert see._frames() is stream and see._viewer_state(desktop.SHARED_WINDOW) == ""
+    client, bounds = see._viewer_boxes(desktop.SHARED_WINDOW)
+    assert client == (0, 0, 1280, 800) and bounds == SCALED.box  # (the output's, in logical units)
+    frame = see._peek(desktop.SHARED_WINDOW)
+    assert frame.size == (1280, 800) and wgc.crop_box(frame.size, bounds, client) == (0, 0, 1280, 800)
+    monkeypatch.setattr(desktop, "outputs", lambda: [])
+    with pytest.raises(CaptureError) as caught:
+        see._viewer_boxes(desktop.SHARED_WINDOW)
+    assert caught.value.message == Message("viewer.gone")
+
+
+def test_a_look_that_ends_with_a_fault_is_logged_once_for_each_kind(monkeypatch, caplog):
+    """A look's fault leaves the screen as it was - with the lettering hidden, hidden - so it is said in the log,
+    once for each kind (the window's log, which a bug report carries), and the looks go on."""
+    import logging
+
+    from taslation.capture.x11 import layer as x11_layer
+
+    caplog.set_level(logging.INFO, logger=x11_layer.LOG.name)
+    see = layer.SeeThrough()
+    looks = iter([ValueError("one"), ValueError("two"), KeyError("three"), None])
+
+    def step() -> None:
+        fault = next(looks)
+        if fault is None:
+            see._stop.set()
+            return
+        raise fault
+
+    class Waker:
+        def poke(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    class Made(Surface):
+        window = 5
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(see, "_make", lambda: {"lettering": Made(), "left": Made(), "right": Made()})
+    monkeypatch.setattr(see, "_step", step)
+    monkeypatch.setattr(see, "_wait", lambda: None)
+    monkeypatch.setattr(see, "_pump", lambda: None)
+    monkeypatch.setattr(see, "_key_tick", lambda viewer: None)
+    monkeypatch.setattr(see, "_edit_cancel", lambda why: None)
+    monkeypatch.setattr(see, "_hide", lambda why: None)
+    monkeypatch.setattr(see, "_panes_hide", lambda why: None)
+    monkeypatch.setattr(x11_layer.xlib, "Waker", Waker)
+    added: list = []
+    monkeypatch.setattr(stream, "add_listener", added.append)
+    monkeypatch.setattr(stream, "remove_listener", lambda listener: added.remove(listener))
+    see._run()
+    lines = [r.getMessage() for r in caplog.records if "a look ended with" in r.getMessage()]
+    assert see.counts["errors"] == 3 and len(lines) == 2 and see._failed == {"ValueError", "KeyError"}
+    assert lines[0].startswith("see-through: a look ended with ValueError: one")
+    assert added == []  # (its listener on the shared window's stream, taken off as it ended)
+
+
+def test_the_person_s_translate_asks_the_shared_window_s_frames_anew_before_it_reads(monkeypatch):
+    """`capture.frames_anew`: in a Wayland session the stream's `renew` (where a compositor sends a running stream no
+    frame of a turned page, the page on show comes in a new pipeline's first frame); nothing elsewhere. Translate asks
+    for it before its capture."""
+    from types import SimpleNamespace
+
+    from taslation import capture
+    from taslation.ui import jobs
+
+    asked: list = []
+    monkeypatch.setattr(stream, "renew", lambda hwnd: asked.append(("renew", hwnd)) or True)
+    monkeypatch.setattr(capture._wayland, "ON_WAYLAND", False)
+    assert not capture.frames_anew(desktop.SHARED_WINDOW) and asked == []
+    monkeypatch.setattr(capture._wayland, "ON_WAYLAND", True)
+    assert capture.frames_anew(desktop.SHARED_WINDOW) and asked == [("renew", desktop.SHARED_WINDOW)]
+    asked.clear()
+    monkeypatch.setattr(jobs, "frames_anew", lambda hwnd: asked.append(("anew", hwnd)))
+    monkeypatch.setattr(jobs, "go_on_after_silence", lambda window: None)
+
+    def capture_page(hwnd):
+        asked.append(("capture", hwnd))
+        raise CaptureError("not here")
+
+    shared = SimpleNamespace(hwnd=desktop.SHARED_WINDOW)
+    window = SimpleNamespace(ready=True, busy=False, _current_window=lambda: shared, _book_in_front=lambda: True,
+                             _enlarge_first=lambda: None, _capture=capture_page,
+                             _capture_failed=lambda e: asked.append(("failed",)))
+    jobs.JobsMixin.translate_now(window)
+    assert asked == [("anew", desktop.SHARED_WINDOW), ("capture", desktop.SHARED_WINDOW), ("failed",)]
 
 
 # ------------------------------------------------------------------ the layer: the action keys

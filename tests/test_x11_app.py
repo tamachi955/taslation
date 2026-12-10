@@ -361,6 +361,7 @@ def test_the_runner_reports_what_the_window_has_come_to():
 
     class Over:
         hwnd, panes = 5, {"left": 6}
+        counts, _failed = {"errors": 3}, {"KeyError", "CaptureError"}  # (the looks that ended with a fault)
 
         def shown(self):
             return (3, (0, np.int64(2)), (40, 63), (1000, 877))
@@ -385,7 +386,8 @@ def test_the_runner_reports_what_the_window_has_come_to():
                     "status": "Ready.", "follow": "", "front": "", "regions": 2, "page": mark,
                     "translated": ["Line 1."], "error": "", "shown": [3, [0, 2], [40, 63], [1000, 877]],
                     "boxes": [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]], "hidden": "",
-                    "panes": {"left": [1, 2, 3, 4], "right": None}, "own": [5, 6]}
+                    "panes": {"left": [1, 2, 3, 4], "right": None}, "own": [5, 6],
+                    "look_errors": [3, ["CaptureError", "KeyError"]]}
     app._following = SimpleNamespace(mode="events", owner="viewer")
     app._turn_state = SimpleNamespace(on=True, hooks=SimpleNamespace(hooked=True, installs=1),
                                       keys=SimpleNamespace(turns=2), counts={"inputs": 2, "by_key": 1, "by_wheel": 1})

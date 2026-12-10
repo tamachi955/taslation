@@ -276,6 +276,7 @@ def test_the_page_is_read_from_the_shared_window_s_frames_and_its_lines_translat
         run.app.told()
     f = run.app.latest
     fact("the share as the program has it", f.get("share"))
+    fact("the layer's looks that ended with a fault", f.get("look_errors"))
     fact("the page read", f"{f.get('regions')} regions, {len(f['translated'])} lines translated; status "
                           f"{f.get('status')!r}")
     assert f["share"]["state"] == "sharing" and f["share"]["full_screen"], run.app.told()
@@ -319,6 +320,26 @@ def test_the_side_panes_stand_beside_the_page(run):
 
 @live
 @app_job
+def test_translate_asks_the_shared_window_s_frames_anew_and_the_page_stays_lettered(run):
+    """The person's Translate (the runner's "translate": `translate_now`, as the left pane's row runs it) makes the
+    stream's pipeline anew (`capture.frames_anew` - the way out where a compositor sends a running stream no frame of a
+    turned page): its first frame comes, the same page is read from it (from the cache) and lettered again."""
+    assert run.app.wait(lambda f: f.get("shown") or f.get("stage") == "failed", WHOLE_S), run.app.told()
+    before = run.app.latest
+    run.app.send("translate")
+    assert run.app.wait(lambda f: (f.get("share") or {}).get("asked", 0) >= 1 and f.get("shown")
+                        and (f.get("share") or {}).get("count", 0) > before["share"]["count"]
+                        or f.get("stage") == "failed", SHOW_S), run.app.told()
+    f = run.app.latest
+    fact("Translate pressed", f"the share {f['share']}; the page {f.get('page')} (before {before.get('page')}), "
+                              f"status {f.get('status')!r}; the layer's looks that ended with a fault "
+                              f"{f.get('look_errors')}")
+    assert f["share"]["state"] == "sharing" and f["share"]["full_screen"], run.app.told()
+    assert f.get("page") == before.get("page") and f["shown"][2:] == [[0, 0], list(OUTPUT)], run.app.told()
+
+
+@live
+@app_job
 def test_closed_it_takes_its_windows_with_it_and_ends(run):
     assert run.app.wait(lambda f: f.get("own") or f.get("stage") == "failed", START_S), run.app.told()
     run.app.deadline = None  # (its close has its own time, whenever it comes)
@@ -357,9 +378,10 @@ def test_the_runner_takes_a_stream_s_node_for_the_share_and_says_what_it_has_of_
     monkeypatch.setattr(stream, "sharing", lambda: (stream.SHARING, ""))
     monkeypatch.setattr(stream, "source_format", lambda: "BGRA")
     monkeypatch.setattr(stream, "peek", lambda hwnd: frame if hwnd == SHARED_WINDOW else None)
-    monkeypatch.setattr(stream, "renewals", lambda: 0)
+    monkeypatch.setattr(stream, "renewals", lambda why=None, had_frames=None: 1 if why == stream.ASKED else 3)
+    monkeypatch.setattr(stream, "count", lambda hwnd: 5 if hwnd == SHARED_WINDOW else None)
     monkeypatch.setattr(desktop, "placed", lambda f: object() if f is frame else None)
     assert runner.share_facts() == {"state": "sharing", "why": "", "format": "BGRA", "frame": [6, 4],
-                                    "full_screen": True, "renewals": 0}
+                                    "full_screen": True, "count": 5, "renewals": 3, "asked": 1}
     monkeypatch.setattr(stream, "peek", lambda hwnd: None)
     assert runner.share_facts()["frame"] is None and runner.share_facts()["full_screen"] is False

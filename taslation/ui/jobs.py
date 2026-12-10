@@ -58,7 +58,7 @@ from .. import health, linememo, viewerparts
 from ..frames import frames_differ, thumbnail
 from ..bookid import generic_book_name, identity_of, recognise, same_book_name
 from ..cache import CacheStore, language_key
-from ..capture import CaptureError, is_black
+from ..capture import CaptureError, frames_anew, is_black
 from ..colophon import MAX_READS as COLOPHON_READS
 from ..colophon import Colophon, find_colophon
 from ..colophon import precheck as colophon_precheck
@@ -2120,12 +2120,14 @@ class JobsMixin:
     # ------------------------------------------------------------------ actions
     def translate_now(self) -> None:
         """Translate (the left pane's row, its key - Shift+F2 at first, `shortcuts` -, the taskbar button's menu): the
-        page in the viewer read and translated now (from the cache when it is there),
-        whether or not Auto has taken it. While the models load or a job runs it waits, and runs after. A viewer
-        not read yet is looked at first (`_enlarge_first`). A Book box that names no book gets its name first
-        (`_ask_name`). The pages turned past that wait for a translator that did not answer go on too
-        (`backlog.go_on_after_silence`). A browser window picked, on trial, has the frame on show read whatever its
-        layout was judged (`viewers.ViewerMixin._pick_lets`, *asked*; one captured as another tab came is not)."""
+        page in the viewer read and translated now (from the cache when it is there), whether or not Auto has taken it.
+        While the models load or a job runs it waits, and runs after. A viewer not read yet is looked at first
+        (`_enlarge_first`). In a Wayland session the shared window's frames are asked anew first
+        (`capture.frames_anew`): a compositor that sent a running stream no frame of a turned page sends a new one the
+        page on show. A Book box that names no book gets its name first (`_ask_name`). The pages turned past that wait
+        for a translator that did not answer go on too (`backlog.go_on_after_silence`). A browser window picked, on
+        trial, has the frame on show read whatever its layout was judged (`viewers.ViewerMixin._pick_lets`, *asked*; one
+        captured as another tab came is not)."""
         go_on_after_silence(self)
         if not self.ready or self.busy:
             self._queue("translate")
@@ -2137,6 +2139,7 @@ class JobsMixin:
             self._say_waiting()  # the live view's line: bring the tab back, or give it a window of its own
             return
         self._enlarge_first()
+        frames_anew(win.hwnd)
         try:
             image = self._capture(win.hwnd)
         except CaptureError as e:
