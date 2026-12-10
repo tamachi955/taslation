@@ -243,7 +243,7 @@ def test_each_system_reads_its_own(monkeypatch):
     monkeypatch.setattr(sys, "platform", "sunos5")
     assert appearance.dark() is None
     monkeypatch.setattr(sys, "platform", "freebsd14")  # (a BSD: an X11 desktop's, as on Linux)
-    assert appearance.dark() is None and appearance._x11_system()
+    assert appearance.dark() is None and osys.x11_system()
 
 
 @pytest.mark.parametrize("style, dark", [("Dark", True), ("dark", True), (None, False), ("Light", False)])

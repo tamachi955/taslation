@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import LINUX, MACOS
+from . import MACOS, x11_system
 
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -254,19 +254,13 @@ def _family() -> str:
     return family()
 
 
-def _x11_system() -> bool:
-    import sys
-
-    return _family() == LINUX or "bsd" in sys.platform
-
-
 def dark() -> bool | None:
     """Whether the system is set dark (True), light (False), or None where it cannot be read here (see the module)."""
     if _family() == MACOS:
         from . import macos
 
         return macos.interface_dark()
-    if _x11_system():
+    if x11_system():
         reading = _linux_watch().reading()
         return None if reading is None else reading.dark
     return None

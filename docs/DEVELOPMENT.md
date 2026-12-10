@@ -3525,12 +3525,14 @@ checks the requests on every system against a fake window manager and, on the X 
 stand-in raised over a window of the test's and put back under it with the foreground left alone, shown again from
 minimised under it with the foreground kept, and moved and resized and back.
 
-**The window from end to end on X11.** `taslation gui` and `taslation read` run in an X11 session on Linux and the
-BSDs (`cli._no_window_part`); what the window asks where X11 does what Windows does is `capture.WINDOW_PART` (the
-windows listed, the viewer named with --window chosen and watched for, a viewer chosen minimised shown again:
-`ui.viewers`), where `IS_WINDOWS` stays for what only Windows does yet (a viewer that draws nothing while covered
-found out, TASlation's own windows' places for a copy of the screen). The viewer is followed by the X server's events ("The
-window events on X11" above), and the following of the turns by the keys begins with them, as on Windows.
+**The window from end to end on X11.** `taslation gui` and `taslation read` run in an X11 session on Linux and the BSDs
+(`cli._no_window_part`; the rule `osys.x11_system`, the judgement with the session `cli.window_part_preflight`, the one
+place for gui, read, doctor and `taslation windows`); what the window asks where X11 does what Windows does is
+`capture.WINDOW_PART` (the windows listed, the viewer named with --window chosen and watched for, a viewer chosen
+minimised shown again: `ui.viewers`), where `IS_WINDOWS` stays for what only Windows does yet (a viewer that draws
+nothing while covered found out, TASlation's own windows' places for a copy of the screen). The viewer is followed by
+the X server's events ("The window events on X11" above), and the following of the turns by the keys begins with them,
+as on Windows.
 tests/test_x11_app.py runs the window as `ui.app.run_app` does, in a process of its own (tests/x11_app_run.py, its
 translations the canned engine's, its boxes told on its output instead of asked, its state folder its own), over a
 stand-in viewer showing the sample page between dark margins on the runner's Xvfb, and the second sample page at the

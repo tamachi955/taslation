@@ -644,27 +644,15 @@ def _pick_window(query: str):
 
 def windows_list_missing() -> list[str]:
     """What keeps `taslation windows` from listing the windows here, as the lines that say so (none: it lists them):
-    the window's part's own preflights (`_no_window_part`'s rule), but for what a list does not need. Linux and the
-    BSDs outside an X11 session: `WINDOW_PART_NEEDS_X11`. macOS: the desktop of a person logged in at the Mac
+    the window's part's own preflights (`window_part_preflight`'s lines), but for what a list does not need. Linux and
+    the BSDs outside an X11 session: `WINDOW_PART_NEEDS_X11`. macOS: the desktop of a person logged in at the Mac
     (`WINDOW_PART_NEEDS_AQUA`) and the Screen Recording permission (`WINDOW_PART_NEEDS_SCREEN_RECORDING`: without it
     the window server gives no other program's window a title, and the list would hold nothing but this process's
     windows, which it has none of) - the Accessibility permission is the turn keys' and the foreground's, which a list
-    does not ask. Any other system: `WINDOW_PART_ELSEWHERE`. Windows: none. Only looked at, as the preflights are:
-    nothing of the window's part is imported before the session is known, no dialog of the system's comes up."""
-    from . import osys
-
-    if osys.is_windows():
-        return []
-    x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform  # (`capture.x11.ON_X11`'s systems)
-    if x11_system:
-        return [] if osys.display_session() == osys.X11 else [WINDOW_PART_NEEDS_X11]
-    if osys.family() != osys.MACOS:
-        return [WINDOW_PART_ELSEWHERE]
-    if osys.display_session() != osys.AQUA:
-        return [WINDOW_PART_NEEDS_AQUA]
-    from . import capture
-
-    return [WINDOW_PART_NEEDS_SCREEN_RECORDING] if capture.SCREEN_RECORDING in capture.permissions_missing() else []
+    does not ask: its line is left out. Any other system: `WINDOW_PART_ELSEWHERE`. Windows: none. Only looked at, as
+    the preflights are: nothing of the window's part is imported before the session is known, no dialog of the
+    system's comes up."""
+    return [line for line in window_part_preflight()[1] if line != WINDOW_PART_NEEDS_ACCESSIBILITY]
 
 
 def cmd_windows(_args: argparse.Namespace, settings: Settings) -> int:
@@ -729,13 +717,11 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     ok = True
     windows = osys.is_windows()
     # (the window's part: Windows, an X11 session on Linux and the BSDs, and macOS where its preflights pass -
-    # `_no_window_part`'s rule; elsewhere `taslation.capture` is not imported, and on macOS only in a desktop
-    # session, for the permissions' look)
-    x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform
-    window_part = windows or (x11_system and osys.display_session() == osys.X11)
-    mac_missing = macos_window_part_missing() if osys.family() == osys.MACOS else []
-    if osys.family() == osys.MACOS:  # (macOS, stage 3b: where its preflights pass - `_no_window_part`'s rule)
-        window_part = not mac_missing
+    # `window_part_preflight`, whose lines are said on macOS alone; elsewhere `taslation.capture` is not imported,
+    # and on macOS only in a desktop session, for the permissions' look)
+    lacks = window_part_preflight()[1]
+    window_part = not lacks
+    mac_missing = lacks if osys.family() == osys.MACOS else []
     print(f"taslation {__version__}  python {sys.version.split()[0]}  {sys.platform}")
     print(netguard.describe())
     print(f"Config file: {_config_line(getattr(args, 'config', None))}")
@@ -1509,6 +1495,29 @@ def macos_window_part_missing() -> list[str]:
     return [lines[name] for name in capture.permissions_missing()]
 
 
+def window_part_preflight() -> tuple[str, list[str]]:
+    """The one judgement of whether the window's part of TASlation may run here (`_no_window_part`, doctor's
+    "Capture:" lines, `windows_list_missing`): the kind of desktop session here (`osys.display_session`'s kinds; ""
+    where none is looked at) and the lines that say what the window's part lacks (none: it runs). Windows: ("", none)
+    at once - its desktop is its own, nothing is looked at. Linux and the BSDs (`osys.x11_system`): the session
+    `osys.display_session` reads, read once, and `WINDOW_PART_NEEDS_X11` outside an X11 one (a Wayland session, or
+    none). macOS: `macos_window_part_missing`'s lines, the session "aqua" unless they say it lacks (it asks
+    `osys.display_session` itself). Any other system: ("", `WINDOW_PART_ELSEWHERE`). Only looked at: nothing of the
+    window's part is imported before the session is known (on macOS its preflights are the first of it), no dialog
+    of the system's comes up."""
+    from . import osys
+
+    if osys.is_windows():
+        return "", []
+    if osys.x11_system():
+        session = osys.display_session()
+        return session, [] if session == osys.X11 else [WINDOW_PART_NEEDS_X11]
+    if osys.family() != osys.MACOS:
+        return "", [WINDOW_PART_ELSEWHERE]
+    lines = macos_window_part_missing()
+    return ("" if lines == [WINDOW_PART_NEEDS_AQUA] else osys.AQUA), lines
+
+
 def python_app_path() -> str:
     """(macOS) The program this process runs as: the Python.app bundle its program lies in (a framework build's
     Python, python.org's or Homebrew's), else that program's own path."""
@@ -1579,26 +1588,19 @@ def _no_window_part(settings: Settings) -> bool:
     pass (stage 3b: `macos_window_part_missing` - a desktop session, the Screen Recording and the Accessibility
     permissions; what lacks is named). Missing on Linux and the BSDs outside an X11 session - a Wayland session, or
     none -, which is said to need one (`WINDOW_PART_NEEDS_X11`), and on the other systems, said to need Windows
-    (`WINDOW_PART_ELSEWHERE`). Nothing of the window's part is imported before this is asked (on macOS its
-    preflights are the first of it)."""
+    (`WINDOW_PART_ELSEWHERE`): `window_part_preflight`'s judgement. Nothing of the window's part is imported before
+    this is asked (on macOS its preflights are the first of it)."""
     from . import osys
 
-    if osys.is_windows():
+    session, lines = window_part_preflight()
+    if not lines:
         return False
-    x11_system = osys.family() == osys.LINUX or "bsd" in sys.platform  # (`capture.x11.ON_X11`'s systems)
-    if x11_system and osys.display_session() == osys.X11:
-        return False
-    lines = [WINDOW_PART_NEEDS_X11 if x11_system else WINDOW_PART_ELSEWHERE]
-    if osys.family() == osys.MACOS:
-        lines = macos_window_part_missing()
-        if not lines:
-            return False
     from .i18n import set_language, tr
 
     set_language(_ui_language(settings))
     text = " ".join(tr(line) for line in lines)
-    if (osys.family() == osys.MACOS and lines != [WINDOW_PART_NEEDS_AQUA]
-            and os.environ.get("TASLATION_STARTED_BY") == "app"):
+    # (a Mac's desktop session with a permission lacking, started from TASlation.app: the program it goes to)
+    if session == osys.AQUA and os.environ.get("TASLATION_STARTED_BY") == "app":
         text += " " + tr(WINDOW_PART_PYTHON_FROM_APP).format(path=python_app_path())
     _complain(text)
     if _started_without_terminal():

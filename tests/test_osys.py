@@ -1804,6 +1804,78 @@ def test_the_windows_command_lists_through_the_seam_on_every_system_with_its_own
     assert cli.windows_list_missing() == []
 
 
+# what doctor says of the window's part on each system and session (its "Capture:" lines), beside what the list and gui
+# say there: the three ask the window's part's one preflight. Each row: the system, its environment, macOS's desktop
+# session and two permissions (None: not a Mac), doctor's lines, the list's line (""; it lists) and gui's (None: it
+# starts). Windows' row has a Wayland session's environment, which Windows does not look at.
+ROUTE = "a route (stood in)"
+NO_CAPTURE = ("Capture: none here (the window's part of TASlation needs Windows, an X11 session on Linux, or macOS "
+              "with its permissions; `taslation translate IMAGE` works here)")
+WAYLAND_SESSION = {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
+ROUTE_LINES = [f"Capture: {ROUTE}", "Capture: 1 window(s) visible"]
+LACKS = "Capture: none here yet - "
+
+
+@pytest.mark.parametrize("system, environ, mac, doctor, listed, gui", [
+    (osys.WINDOWS, WAYLAND_SESSION, None, ROUTE_LINES, "", None),
+    (osys.LINUX, {"DISPLAY": ":0"}, None, ROUTE_LINES, "", None),
+    (osys.LINUX, WAYLAND_SESSION, None, [NO_CAPTURE], cli.WINDOW_PART_NEEDS_X11, cli.WINDOW_PART_NEEDS_X11),
+    (osys.LINUX, {}, None, [NO_CAPTURE], cli.WINDOW_PART_NEEDS_X11, cli.WINDOW_PART_NEEDS_X11),
+    (osys.OTHER, {"DISPLAY": ":0"}, None, [NO_CAPTURE], cli.WINDOW_PART_ELSEWHERE, cli.WINDOW_PART_ELSEWHERE),
+    (osys.MACOS, {"DISPLAY": ":0"}, (False, False, False), [LACKS + cli.WINDOW_PART_NEEDS_AQUA],
+     cli.WINDOW_PART_NEEDS_AQUA, cli.WINDOW_PART_NEEDS_AQUA),
+    (osys.MACOS, {}, (True, False, False),
+     [LACKS + cli.WINDOW_PART_NEEDS_SCREEN_RECORDING, LACKS + cli.WINDOW_PART_NEEDS_ACCESSIBILITY],
+     cli.WINDOW_PART_NEEDS_SCREEN_RECORDING,
+     f"{cli.WINDOW_PART_NEEDS_SCREEN_RECORDING} {cli.WINDOW_PART_NEEDS_ACCESSIBILITY}"),
+    (osys.MACOS, {}, (True, True, False), [LACKS + cli.WINDOW_PART_NEEDS_ACCESSIBILITY], "",
+     cli.WINDOW_PART_NEEDS_ACCESSIBILITY),
+    (osys.MACOS, {}, (True, True, True), ROUTE_LINES, "", None),
+], ids=["windows", "x11", "wayland", "no-display", "other", "mac-no-session", "mac-no-permission",
+        "mac-no-accessibility", "mac-ready"])
+def test_doctor_the_list_and_gui_judge_the_window_s_part_alike(monkeypatch, capsys, tmp_path, system, environ, mac,
+                                                                doctor, listed, gui):
+    from taslation import applegpu, capture, devices, render
+    from taslation.capture.macos import quartz
+    from taslation.config import Settings
+    from taslation.i18n import set_language
+
+    monkeypatch.setattr(osys, "family", lambda platform=None: system)
+    for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY", "TASLATION_STARTED_BY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    if mac is not None:  # (macOS: the session and the permissions, looked at through the seam)
+        session, screen, access = mac
+        monkeypatch.setattr(capture._macos, "ON_MACOS", True)
+        monkeypatch.setattr(osys, "_aqua_session", lambda: session)
+        monkeypatch.setattr(quartz, "screen_capture_allowed", lambda: screen)
+        monkeypatch.setattr(quartz, "accessibility_allowed", lambda: access)
+    window = capture.WindowInfo(4242, "Stand-in viewer", "standin", 77, (0, 0, 800, 600), "python")
+    monkeypatch.setattr(capture, "capture_route", lambda: ROUTE)
+    monkeypatch.setattr(capture, "list_windows", lambda include_own=False: [window])
+    # (doctor's other looks: none of this computer's)
+    monkeypatch.setattr(protect, "missing", lambda: "")
+    monkeypatch.setattr(keystore, "store_name", lambda: "a stand-in")
+    monkeypatch.setattr(applegpu, "facts", lambda: None)
+    monkeypatch.setattr(render, "find_font", lambda *args: None)
+    monkeypatch.setattr(cli, "doctor_engine", lambda settings: True)
+    monkeypatch.setattr(devices, "lines", lambda settings: [])
+    monkeypatch.setattr(llama_server, "finish_all", lambda: [])
+    settings = Settings(state_dir=tmp_path, models_dir=tmp_path, ui_language="en")
+    try:
+        cli.cmd_doctor(SimpleNamespace(config=None), settings)
+        assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("Capture:")] == doctor
+        code = cli.cmd_windows(SimpleNamespace(), settings)
+        out = capsys.readouterr()
+        assert (code, out.err.strip()) == ((1, listed) if listed else (0, ""))
+        assert out.out.splitlines() == ([] if listed else [f"{4242:>10d}  {window.label()}"])
+        refused = cli._no_window_part(settings)
+        assert (refused, capsys.readouterr().err.strip()) == ((True, gui) if gui else (False, ""))
+    finally:
+        set_language("en")
+
+
 def test_the_desktop_session_from_the_environment(monkeypatch):
     monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
     session = osys.display_session

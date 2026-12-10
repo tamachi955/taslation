@@ -26,10 +26,11 @@ system fonts           Windows' Fonts folder        known paths, then fontconfig
 light or dark          the app mode in the          the settings portal's colour     the appearance's preference
 (`appearance`)         registry (`ui.theme`)        scheme over D-Bus, else GTK's    (CoreFoundation: `macos`)
                                                     and KDE's settings
-window part           capture, layer, keys         X11 (stage 2: `capture.x11`);    not yet (stage 3b); the
-                                                    a Wayland session or none:       session is told apart
-                                                    refused, with why                (`display_session`: "aqua")
-                                                    (`display_session`)
+window part            capture, layer, keys         X11 (stage 2: `capture.x11`,     its own (stage 3b:
+                                                    `x11_system`); a Wayland         `capture.macos`) where its
+                                                    session or none: refused, with   preflights pass: a desktop
+                                                    why (`display_session`)          session (`display_session`:
+                                                                                     "aqua") and two permissions
 =====================  ===========================  ===============================  ===============================
 
 Nothing here reaches the network, and nothing here writes a page or a text of a book anywhere. The family is read
@@ -68,6 +69,15 @@ def is_windows() -> bool:
 def is_posix() -> bool:
     """Whether a POSIX system runs: Linux, macOS or another one (anything but Windows)."""
     return family() != WINDOWS
+
+
+def x11_system() -> bool:
+    """Whether the system that runs is one whose window part is X11's: Linux and the BSDs (Tk draws through X there; a
+    Wayland session runs it under XWayland - `display_session` tells the sessions apart). Windows and macOS have their
+    own. By `family`, looked up at each call (a test stands in for Linux by patching it), and ``sys.platform`` for a
+    BSD, whose family is `OTHER`. The one place of this rule: `capture.x11.ON_X11` is its answer as the window's part
+    is imported, `cli.window_part_preflight` and `appearance` ask it."""
+    return family() == LINUX or "bsd" in sys.platform
 
 
 ARM64 = "arm64"  # `machine` on a Mac with Apple silicon
@@ -114,4 +124,4 @@ def display_session(environ: Mapping[str, str] | None = None) -> str:
 
 
 __all__ = ["AQUA", "ARM64", "FAMILIES", "LINUX", "MACOS", "OTHER", "WAYLAND", "WINDOWS", "X11", "display_session",
-           "family", "is_posix", "is_windows", "machine"]
+           "family", "is_posix", "is_windows", "machine", "x11_system"]

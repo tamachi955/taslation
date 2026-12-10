@@ -5,8 +5,8 @@ window over the viewer and the side panes, on `overlay`'s windows) and `keys` (t
 synchronous grabs before the viewer gets them). Nothing outside `taslation.capture` imports this package
 (tests/test_capture_seam.py)."""
 
-import sys
+from ... import osys
 
-# whether this is a system whose window part is X11's: Linux and the BSDs (Tk draws through X there; a Wayland
-# session runs it under XWayland). Windows has its own; macOS is not ported yet.
-ON_X11 = sys.platform.startswith("linux") or "bsd" in sys.platform
+# whether this is a system whose window part is X11's - Linux and the BSDs; Windows and macOS have their own
+# (`capture.macos`) -, taken once as the window's part is imported (`osys.x11_system`, the one place of the rule)
+ON_X11 = osys.x11_system()
