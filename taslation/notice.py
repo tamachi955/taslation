@@ -4,10 +4,11 @@ this again": a general part (here) and a part for the reader's country (``jurisd
 What it says is summed up in docs/LEGAL.md (the README links to it). The general text says the same thing in every
 language, written in each language's own register rather than translated word for word. The first paragraph's
 sentences on what is saved and when the network is used (notice versions 7 and 8), and the sentences of version 9
-(what is allowed depends on the country; the book shown as published), are machine-translated in every language but
-English; no native review. The reader's choices are remembered in ``~/.taslation/notice.json`` (the country, the
-notice version dismissed, the time, the language it was shown in); raising ``NOTICE_VERSION`` shows it again. The command line prints the notice once, the first time a command
-reads a book, and remembers that separately.
+(what is allowed depends on the country; the book shown as published; where the country-by-country notes are), are
+machine-translated in every language but English; no native review. The reader's choices are remembered in
+``~/.taslation/notice.json`` (the country, the notice version dismissed, the time, the language it was shown in);
+raising ``NOTICE_VERSION`` shows it again. The command line prints the notice once, the first time a command reads a
+book, and remembers that separately.
 """
 
 from __future__ import annotations
@@ -25,8 +26,8 @@ from .atomic import write_atomic
 
 # 6: PLaMo's licence on published translations (article 5). Its sentence follows the licence as revised on November 9,
 # 2026 without a 7: the revision asks less of a published translation, and its new duty (whoever is given a
-# translation is told that models trained on it fall under the licence) arises only from sharing, which the notice
-# already tells everyone not to do.
+# translation is told that models trained on it fall under the licence) arises only from sharing, which the notice of
+# that time already told everyone not to do.
 # 7: the first paragraph says what is saved and when the network is used. 6 said that only translated text was kept
 # and that nothing was sent anywhere but to the translation program; it left out the colophon's details, the line
 # codes, the corrections, notes and series sheets, the book's name in file names and in unprotected settings, the
@@ -39,7 +40,8 @@ from .atomic import write_atomic
 # one sentence that what is allowed depends on the country (the country's part follows it), then one sentence that
 # the book is shown as published and that some countries restrict certain content even for private reading, the
 # translations that can be wrong with PLaMo's licence sentence (article 5, as the licence asks), the disclaimer and
-# how to read it again. 8's paragraphs on Japan's articles, on not sharing translations and on the order of the risks
+# how to read it again, whose first sentence names docs/LEGAL.md (LEGAL.ja.md in Japanese), where the README was
+# named before. 8's paragraphs on Japan's articles, on not sharing translations and on the order of the risks
 # are gone, and so is "do not rely on them"; the country parts lost their sentences on sharing translations. A
 # person who dismissed 8 is shown the shorter notice once.
 NOTICE_VERSION = 9
@@ -94,7 +96,7 @@ Translations come from a local AI model and can be wrong, including names, numbe
 
 TASlation is provided as is, without any warranty, under the MIT licence. To the extent the law allows, its author accepts no liability for any damage or legal consequence arising from its use, from the books you read with it or from this notice, which summarises laws that change and is not legal advice. By continuing you accept this.
 
-The README describes the legal position in more detail. This notice appears at every start until you tick the box below. To read it again at any time, use Legal notice... in Help.""",
+The country-by-country notes are in docs/LEGAL.md. This notice appears at every start until you tick the box below. To read it again at any time, use Legal notice... in Help.""",
     "ja": """TASlation は、お使いのビューアで開いている本のページを、日本語の文字を機械翻訳に置き換えて、このパソコンの画面上にだけ表示します。ページ画像は保存しません。本について保存するもの（吹き出しの位置を添えた訳文、本の名前と奥付の書誌、ご自身の修正やノート）はこのパソコンのファイルにとどまり、保存するものはすべて「ヘルプ」の「使い方...」の「データについて」に挙げています。読んでいる間は、このパソコン内の翻訳プログラム以外にはどこにも何も送りません。ネットワークを使うのは、TASlation のインストールと更新、翻訳モデルのダウンロードに同意したとき、そして、オンにした場合か「ヘルプ」から求めた場合に限り、新しいバージョンを確認するときだけです。何が認められるかは読む場所の国や地域によって異なり、選んだ国の項目を次に示します。
 
 TASlation は本をフィルタリングせず出版されたままの形で表示しますが、国によっては、私的に読むだけでも特定の内容が規制されています。
@@ -103,7 +105,7 @@ TASlation は本をフィルタリングせず出版されたままの形で表�
 
 TASlation は MIT ライセンスのもと、現状のまま、いかなる保証もなく提供されます。法令が許す限りにおいて、作者は、本ソフトウェアの使用、本ソフトウェアで読んだ本、およびこの案内（変わり得る法律の要約であり、法的助言ではありません）から生じるいかなる損害や法的な結果についても責任を負いません。続行することで、これに同意したものとします。
 
-詳しい法的な考え方は README に記載しています。この案内は、下のチェックを入れるまで起動のたびに表示されます。読み直すには、「ヘルプ」の「法的な注意事項...」を使ってください。""",
+国別の概要は docs/LEGAL.ja.md にあります。この案内は、下のチェックを入れるまで起動のたびに表示されます。読み直すには、「ヘルプ」の「法的な注意事項...」を使ってください。""",
     "es": """TASlation muestra, solo en este ordenador, las páginas del libro que tienes abierto en tu propio visor, con el texto japonés sustituido por una traducción automática. No guarda ninguna imagen de página. Lo que conserva de un libro (las traducciones con el lugar de cada bocadillo, el nombre del libro y los datos de su colofón, tus correcciones y notas) se queda en archivos de este ordenador, y Ayuda > Cómo se usa... > Tus datos enumera todo lo que conserva. Mientras lees, no envía nada a ningún sitio salvo al programa de traducción de este ordenador. La red solo se usa al instalar o actualizar TASlation, cuando aceptas descargar un modelo de traducción y, solo si lo activas o lo pides en Ayuda, para buscar una versión nueva. Lo que está permitido depende del país donde lees; a continuación figura la parte dedicada a tu país.
 
 TASlation muestra el libro tal como se publicó, sin filtrarlo, y algunos países restringen ciertos contenidos incluso para la lectura privada.
@@ -112,7 +114,7 @@ Las traducciones proceden de un modelo de IA local y pueden ser erróneas, inclu
 
 TASlation se ofrece tal cual, sin garantía alguna, bajo la licencia MIT. En la medida en que la ley lo permita, su autor declina toda responsabilidad por cualquier daño o consecuencia jurídica que se derive de su uso, de los libros que leas con él o de este aviso, que resume leyes cambiantes y no constituye asesoramiento jurídico. Al continuar, lo aceptas.
 
-El README describe la situación jurídica con más detalle. Este aviso aparece cada vez que se inicia el programa hasta que marques la casilla de abajo. Para volver a leerlo en cualquier momento, usa Aviso legal... en Ayuda.""",
+El resumen por países está en docs/LEGAL.md. Este aviso aparece cada vez que se inicia el programa hasta que marques la casilla de abajo. Para volver a leerlo en cualquier momento, usa Aviso legal... en Ayuda.""",
     "pt": """O TASlation mostra, somente neste computador, as páginas do livro que você abriu no seu próprio leitor, com o texto em japonês substituído por uma tradução automática. Ele não salva nenhuma imagem de página. O que ele guarda de um livro (as traduções com o lugar de cada balão, o nome do livro e os dados do colofão, as suas correções e notas) fica em arquivos deste computador, e Ajuda > Como usar... > Seus dados lista tudo o que ele guarda. Enquanto você lê, nada é enviado a lugar algum além do programa de tradução deste computador. A rede só é usada ao instalar ou atualizar o TASlation, quando você aceita baixar um modelo de tradução e, só se você ativar isso ou pedir em Ajuda, para procurar uma versão nova. O que é permitido depende do país onde você lê; a parte sobre o seu país vem a seguir.
 
 O TASlation mostra o livro como foi publicado, sem filtrá-lo, e alguns países restringem certos conteúdos mesmo para leitura privada.
@@ -121,7 +123,7 @@ As traduções vêm de um modelo de IA local e podem estar erradas, inclusive em
 
 O TASlation é fornecido como está, sem garantia alguma, sob a licença MIT. Na medida em que a lei permitir, o autor não assume responsabilidade por qualquer dano ou consequência jurídica decorrente do seu uso, dos livros que você ler com ele ou deste aviso, que resume leis que mudam e não constitui aconselhamento jurídico. Ao continuar, você aceita isso.
 
-O README descreve a situação jurídica em mais detalhes. Este aviso aparece sempre que o programa é iniciado, até você marcar a caixa abaixo. Para lê-lo de novo a qualquer momento, use Aviso legal... em Ajuda.""",
+O resumo por país está em docs/LEGAL.md. Este aviso aparece sempre que o programa é iniciado, até você marcar a caixa abaixo. Para lê-lo de novo a qualquer momento, use Aviso legal... em Ajuda.""",
     "fr": """TASlation affiche, sur cet ordinateur seulement, les pages du livre que vous avez ouvert dans votre propre lecteur, le texte japonais étant remplacé par une traduction automatique. Il n'enregistre aucune image de page. Ce qu'il conserve d'un livre (les traductions avec la place de chaque bulle, le nom du livre et les indications de son colophon, vos corrections et notes) reste dans des fichiers de cet ordinateur, et Aide > Mode d'emploi... > Vos données liste tout ce qu'il conserve. Pendant que vous lisez, rien n'est envoyé ailleurs qu'au programme de traduction de cet ordinateur. Le réseau n'est utilisé que pour installer ou mettre à jour TASlation, lorsque vous acceptez de télécharger un modèle de traduction et, seulement si vous l'activez ou le demandez dans Aide, pour rechercher une nouvelle version. Ce qui est permis dépend du pays où vous lisez ; la partie consacrée à votre pays suit.
 
 TASlation affiche le livre tel qu'il a été publié, sans le filtrer, et certains pays restreignent des contenus déterminés, même pour une lecture privée.
@@ -130,7 +132,7 @@ Les traductions proviennent d'un modèle d'IA local et peuvent être erronées, 
 
 TASlation est fourni tel quel, sans aucune garantie, sous licence MIT. Dans la mesure permise par la loi, son auteur décline toute responsabilité pour tout dommage ou toute conséquence juridique découlant de son utilisation, des livres que vous lisez avec lui ou du présent avis, qui résume des lois susceptibles de changer et ne constitue pas un conseil juridique. En continuant, vous l'acceptez.
 
-Le README décrit la situation juridique plus en détail. Cet avis s'affiche à chaque démarrage tant que la case ci-dessous n'est pas cochée . Pour le relire à tout moment, utilisez Avis juridique... dans Aide.""",
+Le résumé pays par pays se trouve dans docs/LEGAL.md. Cet avis s'affiche à chaque démarrage tant que la case ci-dessous n'est pas cochée. Pour le relire à tout moment, utilisez Avis juridique... dans Aide.""",
     "de": """TASlation zeigt die Seiten des Buches, das Sie in Ihrem eigenen Viewer geöffnet haben, nur auf diesem Rechner an, wobei der japanische Text durch eine maschinelle Übersetzung ersetzt wird. Es speichert kein Seitenbild. Was es von einem Buch behält (die Übersetzungen mit dem Platz jeder Sprechblase, den Namen des Buches und die Angaben seines Impressums, Ihre Korrekturen und Notizen), bleibt in Dateien auf diesem Computer; Hilfe > Bedienung... > Ihre Daten führt alles auf, was es behält. Während Sie lesen, wird nichts irgendwohin gesendet außer an das Übersetzungsprogramm auf diesem Computer. Das Netzwerk wird nur beim Installieren und Aktualisieren von TASlation genutzt, wenn Sie dem Herunterladen eines Übersetzungsmodells zustimmen, und, nur wenn Sie es einschalten oder unter Hilfe danach fragen, um nach einer neuen Version zu suchen. Was erlaubt ist, hängt vom Land ab, in dem Sie lesen; der Abschnitt zu Ihrem Land folgt.
 
 TASlation zeigt das Buch ungefiltert so, wie es veröffentlicht wurde, und manche Länder beschränken bestimmte Inhalte auch beim privaten Lesen.
@@ -139,7 +141,7 @@ Die Übersetzungen stammen von einem lokalen KI-Modell und können fehlerhaft se
 
 TASlation wird unter der MIT-Lizenz so bereitgestellt, wie es ist, ohne jede Gewährleistung. Soweit gesetzlich zulässig, übernimmt der Autor keine Haftung für Schäden oder rechtliche Folgen, die aus der Nutzung, aus den damit gelesenen Büchern oder aus diesem Hinweis entstehen, der sich ändernde Gesetze zusammenfasst und keine Rechtsberatung ist. Indem Sie fortfahren, akzeptieren Sie dies.
 
-Die README beschreibt die rechtliche Lage genauer. Dieser Hinweis erscheint bei jedem Start, bis Sie das Kästchen unten ankreuzen. Um ihn jederzeit erneut zu lesen, wählen Sie Hilfe > Rechtlicher Hinweis...""",
+Die Übersicht Land für Land steht in docs/LEGAL.md. Dieser Hinweis erscheint bei jedem Start, bis Sie das Kästchen unten ankreuzen. Um ihn jederzeit erneut zu lesen, wählen Sie Hilfe > Rechtlicher Hinweis...""",
     "it": """TASlation mostra, solo su questo computer, le pagine del libro che hai aperto nel tuo lettore, con il testo giapponese sostituito da una traduzione automatica. Non salva alcuna immagine di pagina. Ciò che conserva di un libro (le traduzioni con il posto di ogni nuvoletta, il nome del libro e i dati del suo colophon, le tue correzioni e note) resta in file su questo computer, e Aiuto > Come si usa... > I tuoi dati elenca tutto ciò che conserva. Mentre leggi, nulla viene inviato altrove se non al programma di traduzione di questo computer. La rete è usata solo per installare o aggiornare TASlation, quando accetti di scaricare un modello di traduzione e, solo se lo attivi o lo chiedi da Aiuto, per cercare una nuova versione. Ciò che è consentito dipende dal paese in cui leggi; segue la parte dedicata al tuo paese.
 
 TASlation mostra il libro così come è stato pubblicato, senza filtrarlo, e alcuni paesi limitano determinati contenuti anche per la lettura privata.
@@ -148,7 +150,7 @@ Le traduzioni provengono da un modello di IA locale e possono contenere errori, 
 
 TASlation è fornito così com'è, senza alcuna garanzia, con licenza MIT. Nei limiti consentiti dalla legge, l'autore non risponde di alcun danno o conseguenza legale derivante dal suo uso, dai libri che leggi con esso o da questo avviso, che riassume leggi soggette a cambiamenti e non è una consulenza legale. Proseguendo accetti tutto ciò.
 
-Il README descrive la situazione giuridica più in dettaglio. Questo avviso compare a ogni avvio finché non spunti la casella qui sotto. Per rileggerlo in qualsiasi momento, usa Avviso legale... in Aiuto.""",
+Il riepilogo paese per paese è in docs/LEGAL.md. Questo avviso compare a ogni avvio finché non spunti la casella qui sotto. Per rileggerlo in qualsiasi momento, usa Avviso legale... in Aiuto.""",
     "nl": """TASlation toont, alleen op deze computer, de pagina's van het boek dat u in uw eigen viewer hebt geopend, waarbij de Japanse tekst is vervangen door een machinevertaling. Het slaat geen pagina-afbeelding op. Wat het van een boek bewaart (de vertalingen met de plaats van elke tekstballon, de naam van het boek en de gegevens uit het colofon, uw correcties en notities) blijft in bestanden op deze computer, en Help > Hoe werkt het... > Uw gegevens noemt alles wat het bewaart. Terwijl u leest, wordt er niets verstuurd behalve naar het vertaalprogramma op deze computer. Het netwerk wordt alleen gebruikt bij het installeren of bijwerken van TASlation, wanneer u ermee instemt een vertaalmodel te downloaden en, alleen als u het inschakelt of erom vraagt in Help, om naar een nieuwe versie te zoeken. Wat is toegestaan, hangt af van het land waar u leest; het deel over uw land volgt hieronder.
 
 TASlation toont het boek ongefilterd zoals het is uitgegeven, en sommige landen beperken bepaalde inhoud ook als u die alleen voor uzelf leest.
@@ -157,7 +159,7 @@ De vertalingen komen van een lokaal AI-model en kunnen fouten bevatten, ook in n
 
 TASlation wordt geleverd zoals het is, zonder enige garantie, onder de MIT-licentie. Voor zover de wet het toestaat, aanvaardt de auteur geen aansprakelijkheid voor schade of juridische gevolgen die voortvloeien uit het gebruik, uit de boeken die u ermee leest of uit deze kennisgeving, die veranderende wetten samenvat en geen juridisch advies is. Door verder te gaan aanvaardt u dit.
 
-De README beschrijft de juridische situatie uitvoeriger. Deze kennisgeving verschijnt bij elke start totdat u het vakje hieronder aanvinkt. Om hem op elk moment opnieuw te lezen, gebruikt u Juridische kennisgeving... in Help.""",
+Het overzicht per land staat in docs/LEGAL.md. Deze kennisgeving verschijnt bij elke start totdat u het vakje hieronder aanvinkt. Om hem op elk moment opnieuw te lezen, gebruikt u Juridische kennisgeving... in Help.""",
     "pl": """TASlation wyświetla tylko na tym komputerze strony książki otwartej w Twoim własnym czytniku, zastępując japoński tekst tłumaczeniem maszynowym. Nie zapisuje żadnego obrazu strony. To, co zachowuje z książki (tłumaczenia z miejscem każdego dymka, nazwa książki i dane ze stopki redakcyjnej, Twoje poprawki i notatki), zostaje w plikach na tym komputerze, a pełną listę tego, co zachowuje, podaje Pomoc > Jak używać... > Twoje dane. Gdy czytasz, nic nie jest wysyłane nigdzie indziej niż do programu tłumaczącego na tym komputerze. Z sieci korzysta tylko instalacja i aktualizacja TASlation, pobieranie modelu tłumaczenia, na które się zgodzisz, oraz – tylko jeśli to włączysz lub poprosisz o to w menu Pomoc – sprawdzanie nowej wersji. To, co jest dozwolone, zależy od kraju, w którym czytasz; poniżej znajduje się część poświęcona Twojemu krajowi.
 
 TASlation pokazuje książkę bez filtrowania, taką, jaką wydano, a niektóre kraje ograniczają określone treści nawet przy prywatnej lekturze.
@@ -166,7 +168,7 @@ Tłumaczenia pochodzą z lokalnego modelu AI i mogą zawierać błędy, także w
 
 TASlation jest dostarczany w stanie, w jakim się znajduje, bez jakiejkolwiek gwarancji, na licencji MIT. W zakresie dozwolonym przez prawo jego autor nie ponosi odpowiedzialności za żadne szkody ani skutki prawne wynikające z korzystania z programu, z książek, które za jego pomocą czytasz, ani z tej informacji, która streszcza zmieniające się przepisy i nie jest poradą prawną. Kontynuując, akceptujesz to.
 
-Sytuację prawną dokładniej opisuje plik README. Ta informacja pojawia się przy każdym uruchomieniu, dopóki nie zaznaczysz pola poniżej. Aby przeczytać ją ponownie w dowolnej chwili, użyj pozycji Informacja prawna... w menu Pomoc.""",
+Omówienie kraj po kraju znajduje się w pliku docs/LEGAL.md. Ta informacja pojawia się przy każdym uruchomieniu, dopóki nie zaznaczysz pola poniżej. Aby przeczytać ją ponownie w dowolnej chwili, użyj pozycji Informacja prawna... w menu Pomoc.""",
     "ru": """TASlation показывает только на этом компьютере страницы книги, открытой в вашей собственной программе просмотра, заменяя японский текст машинным переводом. TASlation не сохраняет изображений страниц. То, что он хранит о книге (переводы с местом каждого облачка, название книги и сведения из её выходных данных, ваши исправления и заметки), остаётся в файлах на этом компьютере, а полный список того, что он хранит, приведён в разделе Справка > Как пользоваться... > Ваши данные. Пока вы читаете, ничего никуда не отправляется, кроме как в программу перевода на этом компьютере. Сеть используется только при установке и обновлении TASlation, при загрузке модели перевода, на которую вы согласились, и — только если вы это включили или запросили в меню «Справка» — для проверки новой версии. Что разрешено, зависит от страны, в которой вы читаете; ниже приведён раздел о вашей стране.
 
 TASlation показывает книгу без фильтрации, такой, какой она была издана, а в некоторых странах определённое содержимое ограничено даже для чтения в частном порядке.
@@ -175,7 +177,7 @@ TASlation показывает книгу без фильтрации, тако�
 
 TASlation предоставляется «как есть», без каких-либо гарантий, по лицензии MIT. В той мере, в какой это допускает закон, его автор не несёт ответственности за любой ущерб или правовые последствия, возникшие в связи с его использованием, с книгами, которые вы с его помощью читаете, или с этим уведомлением, которое кратко излагает меняющиеся законы и не является юридической консультацией. Продолжая, вы соглашаетесь с этим.
 
-Правовое положение подробнее описано в README. Это уведомление показывается при каждом запуске, пока вы не отметите флажок ниже. Чтобы прочитать его снова в любое время, выберите Справка > Правовое уведомление...""",
+Обзор по странам находится в docs/LEGAL.md. Это уведомление показывается при каждом запуске, пока вы не отметите флажок ниже. Чтобы прочитать его снова в любое время, выберите Справка > Правовое уведомление...""",
     "tr": """TASlation, kendi görüntüleyicinizde açtığınız kitabın sayfalarını, Japonca metnin yerine makine çevirisi koyarak yalnızca bu bilgisayarda gösterir. Hiçbir sayfa görüntüsünü kaydetmez. Bir kitaptan sakladıkları (her balonun yeriyle birlikte çeviriler, kitabın adı ve künyesindeki bilgiler, düzeltmeleriniz ve notlarınız) bu bilgisayardaki dosyalarda kalır; sakladığı her şeyin listesi Yardım > Nasıl kullanılır... > Verileriniz bölümündedir. Siz okurken bu bilgisayardaki çeviri programı dışında hiçbir yere hiçbir şey gönderilmez. Ağ yalnızca TASlation kurulurken ve güncellenirken, onayladığınız bir çeviri modeli indirilirken ve — yalnızca siz açtıysanız ya da Yardım altından istediyseniz — yeni bir sürüme bakılırken kullanılır. Neyin serbest olduğu okuduğunuz ülkeye bağlıdır; ülkenize ait bölüm aşağıdadır.
 
 TASlation kitabı filtrelemeden, yayımlandığı hâliyle gösterir ve bazı ülkeler belirli içerikleri yalnızca kişisel okuma için bile kısıtlar.
@@ -184,7 +186,7 @@ TASlation kitabı filtrelemeden, yayımlandığı hâliyle gösterir ve bazı ü
 
 TASlation, MIT lisansı altında, olduğu gibi ve hiçbir garanti olmaksızın sunulur. Yasanın izin verdiği ölçüde yazar, kullanımından, onunla okuduğunuz kitaplardan ya da değişen yasaları özetleyen ve hukuki tavsiye olmayan bu bildirimden doğan hiçbir zarar veya hukuki sonuçtan sorumlu değildir. Devam ederek bunu kabul etmiş olursunuz.
 
-README dosyası hukuki durumu daha ayrıntılı açıklar. Bu bildirim, aşağıdaki kutuyu işaretleyene kadar her açılışta gösterilir. İstediğiniz zaman yeniden okumak için Yardım > Yasal bildirim... seçeneğini kullanın.""",
+Ülke ülke özet docs/LEGAL.md dosyasındadır. Bu bildirim, aşağıdaki kutuyu işaretleyene kadar her açılışta gösterilir. İstediğiniz zaman yeniden okumak için Yardım > Yasal bildirim... seçeneğini kullanın.""",
     "id": """TASlation menampilkan, hanya di komputer ini, halaman buku yang Anda buka di penampil Anda sendiri, dengan teks berbahasa Jepang digantikan oleh terjemahan mesin. TASlation tidak menyimpan gambar halaman apa pun. Yang disimpannya dari sebuah buku (terjemahan beserta tempat tiap balon, nama buku dan data kolofonnya, koreksi dan catatan Anda) tetap berada di berkas di komputer ini, dan daftar lengkap semua yang disimpannya ada di Bantuan > Cara memakai... > Data Anda. Selama Anda membaca, tidak ada yang dikirim ke mana pun selain ke program penerjemah di komputer ini. Jaringan hanya dipakai saat memasang atau memperbarui TASlation, saat Anda setuju mengunduh model terjemahan, dan, hanya jika Anda menyalakannya atau memintanya di Bantuan, untuk mencari versi baru. Apa yang diizinkan bergantung pada negara tempat Anda membaca; bagian untuk negara Anda ada di bawah ini.
 
 TASlation menampilkan buku sebagaimana diterbitkan, tanpa menyaringnya, dan beberapa negara membatasi konten tertentu bahkan untuk dibaca secara pribadi.
@@ -193,7 +195,7 @@ Terjemahan dihasilkan oleh model AI lokal dan bisa salah, termasuk nama, angka, 
 
 TASlation disediakan apa adanya, tanpa jaminan apa pun, di bawah lisensi MIT. Sejauh diizinkan oleh hukum, pembuatnya tidak bertanggung jawab atas kerugian atau akibat hukum apa pun yang timbul dari penggunaannya, dari buku yang Anda baca dengannya, atau dari pemberitahuan ini, yang merangkum hukum yang dapat berubah dan bukan merupakan nasihat hukum. Dengan melanjutkan, Anda menerima hal ini.
 
-README menjelaskan kedudukan hukumnya secara lebih rinci. Pemberitahuan ini muncul setiap kali program dimulai sampai Anda mencentang kotak di bawah. Untuk membacanya lagi kapan saja, gunakan Pemberitahuan hukum... di Bantuan.""",
+Ringkasan per negara ada di docs/LEGAL.md. Pemberitahuan ini muncul setiap kali program dimulai sampai Anda mencentang kotak di bawah. Untuk membacanya lagi kapan saja, gunakan Pemberitahuan hukum... di Bantuan.""",
     "vi": """TASlation hiển thị, chỉ trên máy tính này, các trang của cuốn sách bạn đã mở trong trình xem của chính bạn, với phần chữ tiếng Nhật được thay bằng bản dịch máy. TASlation không lưu ảnh trang nào. Những gì nó giữ về một cuốn sách (các bản dịch cùng vị trí từng bong bóng, tên sách và thông tin trên trang thông tin xuất bản, các chỉnh sửa và ghi chú của bạn) nằm trong các tệp trên máy tính này, và Trợ giúp > Cách sử dụng... > Dữ liệu của bạn liệt kê mọi thứ nó giữ. Trong khi bạn đọc, không có gì được gửi đi đâu ngoài chương trình dịch trên máy tính này. Mạng chỉ được dùng khi cài đặt hoặc cập nhật TASlation, khi bạn đồng ý tải xuống một mô hình dịch, và, chỉ khi bạn bật tính năng này hoặc yêu cầu trong Trợ giúp, để tìm phiên bản mới. Điều gì được phép tùy thuộc vào quốc gia nơi bạn đọc; phần về quốc gia của bạn ở ngay bên dưới.
 
 TASlation hiển thị cuốn sách đúng như khi được xuất bản, không lọc nội dung, và một số quốc gia hạn chế một số nội dung nhất định ngay cả khi chỉ đọc riêng.
@@ -202,7 +204,7 @@ Bản dịch do một mô hình AI cục bộ tạo ra và có thể sai, kể c
 
 TASlation được cung cấp nguyên trạng, không có bất kỳ bảo đảm nào, theo giấy phép MIT. Trong phạm vi pháp luật cho phép, tác giả không chịu trách nhiệm về bất kỳ thiệt hại hay hậu quả pháp lý nào phát sinh từ việc sử dụng nó, từ những cuốn sách bạn đọc bằng nó, hoặc từ thông báo này, vốn chỉ tóm tắt các luật có thể thay đổi và không phải là tư vấn pháp lý. Bằng việc tiếp tục, bạn chấp nhận điều này.
 
-README mô tả tình hình pháp lý chi tiết hơn. Thông báo này xuất hiện mỗi lần khởi động cho đến khi bạn đánh dấu ô bên dưới. Để đọc lại bất cứ lúc nào, dùng Thông báo pháp lý... trong Trợ giúp.""",
+Phần tóm tắt theo từng nước có trong docs/LEGAL.md. Thông báo này xuất hiện mỗi lần khởi động cho đến khi bạn đánh dấu ô bên dưới. Để đọc lại bất cứ lúc nào, dùng Thông báo pháp lý... trong Trợ giúp.""",
     "zh": """TASlation 只在这台电脑上显示您在自己的阅读器中打开的图书页面，并把日文文字替换为机器翻译。TASlation 不保存任何页面图像。它为一本书保存的内容（译文及每个气泡的位置、书名和版权页上的信息、您的修改和笔记）都留在这台电脑上的文件中，它保存的全部内容列在「帮助 > 使用方法... > 你的数据」中。您阅读时，除了本机上的翻译程序，不会向任何地方发送任何数据。只有在安装或更新 TASlation、您同意下载翻译模型时，以及（仅在您开启或在「帮助」中要求时）检查新版本时，才会使用网络。允许做什么取决于您阅读所在的国家或地区；下面是您所选国家或地区的部分。
 
 TASlation 不做任何过滤，按出版时的原样显示图书，而有些国家即使是私下阅读也会限制某些内容。
@@ -211,7 +213,7 @@ TASlation 不做任何过滤，按出版时的原样显示图书，而有些国�
 
 TASlation 依 MIT 许可证按现状提供，不附带任何保证。在法律允许的范围内，作者对因使用本软件、因您用它阅读的图书或因本提示而产生的任何损害或法律后果不承担责任；本提示只是对可能变化的法律的概括，不构成法律意见。继续使用即表示您接受这一点。
 
-README 中有更详细的法律说明。在您勾选下方的复选框之前，每次启动都会显示本提示。如需随时再次查看，请使用「帮助 > 法律提示...」。""",
+各国概况见 docs/LEGAL.md。在您勾选下方的复选框之前，每次启动都会显示本提示。如需随时再次查看，请使用「帮助 > 法律提示...」。""",
     "zh-tw": """TASlation 只在這台電腦上顯示您在自己的閱讀器中開啟的書籍頁面，並將日文文字換成機器翻譯。TASlation 不儲存任何頁面影像。它為一本書保存的內容（譯文及每個氣泡的位置、書名和版權頁上的資訊、您的修改和筆記）都留在這台電腦上的檔案中，它保存的全部內容列在「說明 > 使用方法... > 你的資料」中。您閱讀時，除了本機上的翻譯程式，不會向任何地方傳送任何資料。只有在安裝或更新 TASlation、您同意下載翻譯模型時，以及（僅在您開啟或在「說明」中要求時）檢查新版本時，才會使用網路。允許做什麼取決於您閱讀所在的國家或地區；下面是您所選國家或地區的部分。
 
 TASlation 不做任何過濾，按出版時的原樣顯示書籍，而有些國家即使是私下閱讀也會限制某些內容。
@@ -220,7 +222,7 @@ TASlation 不做任何過濾，按出版時的原樣顯示書籍，而有些國�
 
 TASlation 依 MIT 授權按現狀提供，不附帶任何保證。在法律允許的範圍內，作者對因使用本軟體、因您用它閱讀的書籍或因本提示而產生的任何損害或法律後果不負任何責任；本提示只是對可能變動的法律的概括，不構成法律意見。繼續使用即表示您接受這一點。
 
-README 中有更詳細的法律說明。在您勾選下方的核取方塊之前，每次啟動都會顯示本提示。如需隨時再次查看，請使用「說明 > 法律提示...」。""",
+各國概況見 docs/LEGAL.md。在您勾選下方的核取方塊之前，每次啟動都會顯示本提示。如需隨時再次查看，請使用「說明 > 法律提示...」。""",
     "ko": """TASlation은 사용자가 자신의 뷰어에서 연 책의 페이지를, 일본어 글자를 기계 번역으로 바꾸어 이 컴퓨터에서만 보여 줍니다. 페이지 이미지는 저장하지 않습니다. 책에 대해 보관하는 것(말풍선 위치와 함께 저장하는 번역문, 책 이름과 판권면의 정보, 사용자의 수정과 노트)은 이 컴퓨터의 파일에 남으며, 보관하는 것의 전체 목록은 도움말 > 사용 방법... > 내 데이터에 있습니다. 읽는 동안에는 이 컴퓨터의 번역 프로그램 외에는 어디에도 아무것도 보내지 않습니다. 네트워크는 TASlation을 설치하거나 업데이트할 때, 번역 모델 다운로드에 동의했을 때, 그리고 사용자가 켜 두었거나 도움말에서 요청한 경우에만 새 버전을 확인할 때 사용합니다. 무엇이 허용되는지는 읽는 나라에 따라 다르며, 선택한 나라에 대한 부분이 아래에 이어집니다.
 
 TASlation은 책을 걸러 내지 않고 출판된 그대로 보여 주며, 일부 나라에서는 개인적으로 읽는 경우에도 특정 내용을 제한합니다.
@@ -229,7 +231,7 @@ TASlation은 책을 걸러 내지 않고 출판된 그대로 보여 주며, 일�
 
 TASlation는 MIT 라이선스에 따라 있는 그대로, 어떠한 보증도 없이 제공됩니다. 법이 허용하는 범위에서 작성자는 이 소프트웨어의 사용, 이것으로 읽은 책, 또는 변할 수 있는 법을 요약한 것일 뿐 법률 자문이 아닌 이 안내로부터 생기는 어떠한 손해나 법적 결과에 대해서도 책임지지 않습니다. 계속 진행하면 이에 동의한 것으로 봅니다.
 
-자세한 법적 설명은 README에 있습니다. 이 안내는 아래 확인란에 표시하기 전까지는 시작할 때마다 표시됩니다. 언제든 다시 보려면 도움말 > 법적 안내...를 사용하세요.""",
+나라별 개요는 docs/LEGAL.md에 있습니다. 이 안내는 아래 확인란에 표시하기 전까지는 시작할 때마다 표시됩니다. 언제든 다시 보려면 도움말 > 법적 안내...를 사용하세요.""",
     "th": """TASlation แสดงหน้าหนังสือที่คุณเปิดในโปรแกรมอ่านของคุณเอง โดยแทนที่ตัวอักษรภาษาญี่ปุ่นด้วยคำแปลจากเครื่อง บนคอมพิวเตอร์เครื่องนี้เท่านั้น ไม่บันทึกภาพหน้าใด ๆ สิ่งที่เก็บไว้ของหนังสือ (คำแปลพร้อมตำแหน่งของแต่ละบอลลูน ชื่อหนังสือและข้อมูลจากหน้าลิขสิทธิ์ การแก้ไขและบันทึกของคุณ) อยู่ในไฟล์บนคอมพิวเตอร์เครื่องนี้ และรายการทั้งหมดที่เก็บไว้อยู่ใน ความช่วยเหลือ > วิธีใช้... > ข้อมูลของคุณ ระหว่างที่คุณอ่าน จะไม่ส่งสิ่งใดไปที่ใดนอกจากโปรแกรมแปลบนคอมพิวเตอร์เครื่องนี้ และใช้เครือข่ายเฉพาะตอนติดตั้งหรืออัปเดต TASlation เมื่อคุณยอมให้ดาวน์โหลดโมเดลแปลภาษา และเพื่อตรวจหาเวอร์ชันใหม่เมื่อคุณเปิดใช้หรือสั่งจาก ความช่วยเหลือ เท่านั้น สิ่งที่ทำได้ขึ้นอยู่กับประเทศที่คุณอ่าน ส่วนของประเทศคุณอยู่ถัดไปด้านล่าง
 
 TASlation แสดงหนังสือตามที่ตีพิมพ์โดยไม่กรองเนื้อหา และบางประเทศจำกัดเนื้อหาบางประเภทแม้จะอ่านเป็นการส่วนตัวก็ตาม
@@ -238,7 +240,7 @@ TASlation แสดงหนังสือตามที่ตีพิมพ�
 
 TASlation จัดให้ตามสภาพที่เป็นอยู่ โดยไม่มีการรับประกันใด ๆ ภายใต้สัญญาอนุญาต MIT เท่าที่กฎหมายอนุญาต ผู้สร้างจะไม่รับผิดต่อความเสียหายหรือผลทางกฎหมายใด ๆ ที่เกิดจากการใช้งาน จากหนังสือที่คุณอ่านด้วยโปรแกรมนี้ หรือจากประกาศนี้ ซึ่งเป็นการสรุปกฎหมายที่เปลี่ยนแปลงได้และไม่ใช่คำแนะนำทางกฎหมาย การดำเนินการต่อถือว่าคุณยอมรับเงื่อนไขนี้
 
-README อธิบายสถานะทางกฎหมายโดยละเอียดมากขึ้น ประกาศนี้จะปรากฏทุกครั้งที่เริ่มโปรแกรมจนกว่าคุณจะทำเครื่องหมายในช่องด้านล่าง หากต้องการอ่านอีกครั้งเมื่อใดก็ได้ ให้ใช้ ความช่วยเหลือ > ประกาศทางกฎหมาย...""",
+ภาพรวมรายประเทศอยู่ใน docs/LEGAL.md ประกาศนี้จะปรากฏทุกครั้งที่เริ่มโปรแกรมจนกว่าคุณจะทำเครื่องหมายในช่องด้านล่าง หากต้องการอ่านอีกครั้งเมื่อใดก็ได้ ให้ใช้ ความช่วยเหลือ > ประกาศทางกฎหมาย...""",
 }
 
 

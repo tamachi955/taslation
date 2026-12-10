@@ -20,8 +20,9 @@ def test_every_window_language_and_nothing_else():
         # what TASlation does (with the sentence the country's part follows), the book as published, the translations
         # with PLaMo's licence, the disclaimer, how to read it again: no paragraph of its own on the law
         assert len(text.split("\n\n")) == 5, code
-        for needle in ("PLaMo", "MIT", "README"):
+        for needle in ("PLaMo", "MIT", "docs/LEGAL.ja.md" if code == "ja" else "docs/LEGAL.md"):
             assert needle in text, (code, needle)
+        assert "README" not in text, code  # (the README no longer explains the law: docs/LEGAL does)
         assert "47" not in text and "Article 30" not in text, code  # Japan's articles are in Japan's part alone
         assert "Ollama" not in text and "taslation notice" not in text, code  # a reader's words: no program, no command
         assert notice.title(code) and notice.checkbox(code) and all(notice.buttons(code))
