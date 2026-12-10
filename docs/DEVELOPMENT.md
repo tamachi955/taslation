@@ -2665,10 +2665,17 @@ third under way:
    program's stream on its running pipeline, none made anew -, and the share's end giving the stopped state and its
    line. What needs the compositor's pixels (its screenshots, a window stream) is skipped with the reason where it
    gives none at all - KWin 6 in the container ("Unsupported compositing type") -, the rest runs there too. It runs on
-   the system's Python with the archive's packages, without the suite's conftest. Not yet on a runner: the whole
-   window (`ui.app`) from end to end in a Wayland session - OCR, translation and lettering over a shared stand-in
-   viewer -, which needs the program's whole set of packages in the GNOME job (the Linux core job's own: the CPU
-   build of PyTorch and the program's packages 40-57 s, the models' download without a cache 38 s, ci/linux-20/21).
+   the system's Python with the archive's packages, without the suite's conftest. Its app job runs the whole window
+   (`ui.app`) from end to end in GNOME Shell's session (tests/test_wayland_app.py): the program's whole set of packages
+   in a virtual environment of the job's own, as the Linux core job installs them (the CPU build of PyTorch and the
+   program's packages in about 50 s, the models' download without a cache 7-38 s: ci/linux-20/21/51), the X leg's
+   runner (tests/x11_app_run.py) with the canned engine, over a Tk stand-in viewer full screen under XWayland showing
+   the sample page; the window stream of the stand-in is started by Mutter's own interface and its node handed to the
+   runner (`x11_app_run.use_node`, TEST-ONLY, in place of the portal's dialog). Checked: the shared window chosen by
+   its query ("Shared window") at the output's place, the page read from its frames (the share's state and format,
+   the frame taken for full screen) and its lines translated, the lettering on the compositor's screenshot where the
+   patches are (against a screenshot of the stand-in before the window started), the side panes beside the page, and
+   the close.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top

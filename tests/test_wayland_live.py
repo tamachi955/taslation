@@ -81,10 +81,12 @@ def test_the_workflow_runs_when_asked_bounded_without_cache_or_token_and_this_fi
     assert wf["name"] == WORKFLOW_NAME and on["push"] == {"branches": ["ci/**"]} and "workflow_dispatch" in on
     assert wf["permissions"] == {"contents": "read"} and "${{ github.ref }}" in wf["concurrency"]["group"]
     assert "MAKE_CACHES" not in text and "actions/cache" not in text and "secrets." not in text
-    # (two jobs: the runner's compositors, and KWin 6 in a container of Ubuntu 26.04's official image)
-    assert sorted(wf["jobs"]) == ["core", "kwin6"]
+    # (three jobs: the runner's compositors, KWin 6 in a container of Ubuntu 26.04's official image, and the window
+    # from end to end in GNOME's session - tests/test_wayland_app.py -, its Python with no cache)
+    assert sorted(wf["jobs"]) == ["app", "core", "kwin6"]
     assert sorted(wf["jobs"]["core"]["strategy"]["matrix"]["compositor"]) == ["gnome", "kwin", "sway"]
     assert wf["jobs"]["kwin6"]["container"]["image"] == "ubuntu:26.04" and "strategy" not in wf["jobs"]["kwin6"]
+    assert "strategy" not in wf["jobs"]["app"] and "container" not in wf["jobs"]["app"]
     runs = 0
     for name, job in wf["jobs"].items():
         assert job["if"] == ("github.event_name == 'workflow_dispatch' || "
@@ -93,16 +95,21 @@ def test_the_workflow_runs_when_asked_bounded_without_cache_or_token_and_this_fi
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step["with"]["persist-credentials"] is False
+            if step.get("uses", "").startswith("actions/setup-python@"):
+                assert set(step["with"]) == {"python-version"}  # (no cache of pip's)
             if "-m pytest" in step.get("run", ""):
                 # (the system's Python with the archive's packages, no conftest - the suite's needs the program's
-                # whole set -, this file alone, inside a session bus of the job's own, cut by `timeout`)
+                # whole set -, one file alone, inside a session bus of the job's own, cut by `timeout`)
                 assert "dbus-run-session -- /usr/bin/python3 -m pytest" in step["run"]
-                assert "--noconftest" in step["run"] and "tests/test_wayland_live.py" in step["run"]
-                named = "${{ matrix.compositor }}" if name == "core" else "kwin"
+                own = "tests/test_wayland_app.py" if name == "app" else "tests/test_wayland_live.py"
+                assert "--noconftest" in step["run"] and own in step["run"]
+                named = {"core": "${{ matrix.compositor }}", "kwin6": "kwin", "app": "gnome"}[name]
                 assert step["env"]["TASLATION_TEST_WAYLAND"] == named
                 assert "timeout " in step["run"]
                 runs += 1
-    assert runs == 2
+    assert runs == 3
+    # (the window's own Python: the app job's virtual environment, named there alone)
+    assert wf["jobs"]["app"]["steps"][-2]["env"]["TASLATION_TEST_APP_PYTHON"].endswith("/.venv/bin/python")
 
 
 @pytest.fixture(scope="module")

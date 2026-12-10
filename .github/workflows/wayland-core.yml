@@ -16,12 +16,21 @@
 # test-only input, into the job's own session alone. Each fact is printed as "wayland-core: <compositor> <topic>:
 # <result>".
 #
+# The app job runs TASlation's window from end to end in GNOME Shell's session (tests/test_wayland_app.py): the
+# program's whole set of packages in a virtual environment of the job's own (the CPU build of PyTorch, the models at
+# setup_models.py's revisions, as the Linux core job installs them), the window over a full-screen stand-in viewer
+# under XWayland whose window stream Mutter's own interface starts (test-only, for the portal's dialog), the page read
+# and its lines translated by the canned engine, the lettering on the compositor's screen, the side panes beside the
+# page, the close. Its facts are printed as "wayland-app: gnome <topic>: <result>".
+#
 # It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as the
 # Wayland probe's are), and when started by hand. A failed check fails the job. It writes no cache and reads none,
-# uses no secret, and keeps the logs and the pictures of its own headless sessions for seven days. Packages come from
-# Ubuntu's archive alone (apt), each installed on its own so that one missing leaves the others. The tests run on the
-# system's Python with the archive's packages (PyGObject for the stand-in windows and the helpers' bus, NumPy,
-# Pillow, pytest) without the suite's conftest, which needs the program's whole set of packages.
+# uses no secret, and keeps the logs and the pictures of its own headless sessions for seven days. The system's
+# packages come from Ubuntu's archive alone (apt), each installed on its own so that one missing leaves the others;
+# the app job's Python packages from PyPI and PyTorch's own index, its models from their publishers, nothing cached.
+# The tests run on the system's Python with the archive's packages (PyGObject for the stand-in windows and the
+# helpers' bus, NumPy, Pillow, pytest) without the suite's conftest, which needs the program's whole set of packages;
+# the app job's window runs on its virtual environment's.
 name: Wayland core
 
 on:
@@ -39,6 +48,7 @@ concurrency:
 env:
   PYTHONIOENCODING: utf-8
   PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
 
 jobs:
   core:
@@ -182,5 +192,78 @@ jobs:
         with:
           name: wayland-core-kwin6
           path: /tmp/probe-temp/wayland-core-kwin
+          retention-days: 7
+          if-no-files-found: warn
+
+  app:
+    name: Wayland core (gnome, the window from end to end)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
+    runs-on: ubuntu-24.04
+    # (the system's packages: at most 4 minutes; Python's packages and the models at most 5 - the Linux core job's
+    # take about 1; the window's run at most 7, `timeout` ending it whatever it does)
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}/models
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The packages (Ubuntu's archive)
+        timeout-minutes: 4
+        run: |
+          # As the core job's GNOME leg has them, with libgl1 (opencv-python's libGL) for the program's packages
+          all="xwayland pipewire wireplumber libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base
+            gstreamer1.0-pipewire libx11-6 libxext6 libxcomposite1 libxrandr2 libxres1 libxdamage1 python3-gi
+            python3-gi-cairo gir1.2-gtk-3.0 python3-numpy python3-pil python3-yaml python3-pytest xdg-desktop-portal
+            wayland-utils x11-utils fonts-dejavu-core libgl1-mesa-dri libegl-mesa0 libgbm1 dbus libgl1 gnome-shell
+            mutter xdg-desktop-portal-gnome"
+          sudo apt-get update -q
+          for p in $all; do
+            if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$p" > /dev/null
+            then
+              echo "::warning::the package $p did not install"
+            fi
+          done
+          dpkg-query -W -f '${Package} ${Version}\n' $all 2> /dev/null || true
+
+      - name: Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The program's packages (the CPU build of PyTorch) and its models
+        timeout-minutes: 5
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/python -m pip install -q -e ".[backup,dev]"
+          .venv/bin/python -c "import torch, taslation; print('torch', torch.__version__, taslation.__version__)"
+          .venv/bin/python setup_models.py --models-dir models --agreed --brief --font --fonts
+
+      - name: TASlation's window over a full-screen viewer in the compositor's session
+        timeout-minutes: 8
+        env:
+          TASLATION_TEST_WAYLAND: gnome
+          TASLATION_TEST_APP_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          TASLATION_KEYSTORE: memory
+        run: |
+          # the system's Python runs the test (the probe's helpers), the window the virtual environment's, on a session
+          # bus of the job's own; `timeout` ends the session at 420 s whatever it does
+          state="$(mktemp -d)"
+          TASLATION_STATE_DIR="$state" PYTHONPATH="$PWD" timeout --kill-after=20 420 \
+            dbus-run-session -- /usr/bin/python3 -m pytest -q -p no:cacheprovider --noconftest -rA -s --tb=long \
+            tests/test_wayland_app.py
+
+      - name: Keep the logs and the pictures of the job's own session
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wayland-app-gnome
+          path: ${{ runner.temp }}/wayland-app-gnome
           retention-days: 7
           if-no-files-found: warn

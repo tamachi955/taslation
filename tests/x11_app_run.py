@@ -1,8 +1,8 @@
-"""(tests/test_x11_app.py's and tests/test_macos_app.py's own; not a test file) TASlation's window as ``taslation gui
---window QUERY --book BOOK`` opens it (`ui.app.App`, run as `ui.app.run_app` runs it), in a process of its own on an X
-server or macOS's window server (nothing here is either's: the `taslation.capture` seam names the system's services),
-its translations made by the canned engine (tools/canned_engine.py: "Line N." for each line; no model, no translation
-program).
+"""(tests/test_x11_app.py's, tests/test_macos_app.py's and tests/test_wayland_app.py's own; not a test file)
+TASlation's window as ``taslation gui --window QUERY --book BOOK`` opens it (`ui.app.App`, run as `ui.app.run_app` runs
+it), in a process of its own on an X server, macOS's window server or in a Wayland session (nothing here is any one's:
+the `taslation.capture` seam names the system's services), its translations made by the canned engine
+(tools/canned_engine.py: "Line N." for each line; no model, no translation program).
 
     python tests/x11_app_run.py QUERY BOOK
 
@@ -15,6 +15,12 @@ the person something (`Boxes`: told here instead, the answer always no, so that 
 "quit" on its input closes the window as its own Close does; the last line then says "closed", whether the
 see-through windows went with it, and how often the canned engine was started and stopped. Where the layer cannot
 start, a line says "failed" and why.
+
+In a Wayland session the window read is the one shared (`capture.wayland.stream`), and the share's source is the
+portal's, whose dialog needs a person: where TEST_NODE names a PipeWire node - the window stream a test started by the
+compositor's own interface (TEST-ONLY: tests/test_wayland_app.py, Mutter's private ScreenCast under GNOME Shell's
+unsafe mode) - that node is the share instead (`use_node`), and each line says what the program has of the share
+(`share_facts`).
 
 It sends no key and no click and reads no window but the one the query names - not for a person's desktop: the
 state folder is the one TASLATION_STATE_DIR names, prepared here (the legal notice dismissed, English, the book in
@@ -32,6 +38,9 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 POLL_MS = 200  # how often the window's state is looked at
+# TEST-ONLY: the PipeWire node of a window stream a test started by the compositor's own interface, taken for the
+# window the person shared in a Wayland session (`use_node`)
+TEST_NODE = "TASLATION_TEST_WAYLAND_NODE"
 
 
 def say(line: dict[str, Any]) -> None:
@@ -88,6 +97,42 @@ class Boxes:
                         setattr(module, attr, replacement)
 
 
+def use_node(node: int) -> None:
+    """TEST-ONLY (tests/test_wayland_app.py): the share's source of a Wayland session (`capture.wayland.stream.SOURCE`)
+    made the window stream of the PipeWire node *node* on the session's own PipeWire daemon - started by the test
+    through the compositor's own interface, in place of the portal's dialog, which needs a person. The share is never
+    closed from here; the test ends it."""
+    from taslation.capture.wayland import portal, stream
+
+    class NodeSource:
+        shared: Any = None
+
+        def start(self, stop: Any = None) -> portal.Shared:
+            self.shared = portal.Shared(int(node), -1)
+            return self.shared
+
+        def closed(self) -> bool:
+            return False
+
+        def close(self) -> None:
+            self.shared = None
+
+    stream.SOURCE = NodeSource
+
+
+def share_facts() -> dict[str, Any]:
+    """(a Wayland session, `use_node`) The share as the program has it: its state and why, the format its frames come
+    in, the newest frame's size and whether the full-screen rule takes it for the viewer full screen, the pipelines
+    made anew."""
+    from taslation.capture.wayland import desktop, stream
+
+    state, why = stream.sharing()
+    frame = stream.peek(stream.SHARED_WINDOW)
+    return {"state": state, "why": why, "format": stream.source_format(),
+            "frame": list(frame.size) if frame is not None else None,
+            "full_screen": frame is not None and desktop.placed(frame) is not None, "renewals": stream.renewals()}
+
+
 def page_mark(result: Any) -> str:
     """Which page a result is of, without its text: the first twelve hex digits of SHA-1 of its regions' read text."""
     text = "\n".join(str(getattr(r, "source_text", "") or "") for r in result.regions)
@@ -138,6 +183,8 @@ def facts(app: Any, said: list[str]) -> dict[str, Any]:
         out["hidden"] = str(why.get("hidden", ""))
         out["panes"] = {side: over.pane_shown(side) for side in ("left", "right")}
         out["own"] = sorted(int(w) for w in over.own_windows())
+    if os.environ.get(TEST_NODE):
+        out["share"] = share_facts()
     return out
 
 
@@ -176,6 +223,8 @@ def main(argv: list[str]) -> int:
                         format="%(asctime)s %(threadName)s %(name)s %(levelname)s %(message)s")
     state = Path(os.environ["TASLATION_STATE_DIR"])
     prepare(state, book)
+    if os.environ.get(TEST_NODE):
+        use_node(int(os.environ[TEST_NODE]))
     sys.path.insert(0, str(ROOT / "tools"))
     import canned_engine
 
