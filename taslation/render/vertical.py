@@ -318,7 +318,7 @@ def letter_stacked_large(image: Image.Image | None, region: TextRegion, parts: l
                          bold_variation: bool = False, outline: bool | None = None,
                          centre: tuple[float, float] | None = None, size: int = 0, valign: str = "middle",
                          busy: Any = None, outline_color: tuple[int, int, int] | None = None,
-                         floor: int = 0) -> int | None:
+                         floor: int = 0, effects: Any = None) -> int | None:
     """`letter_stacked` with a part set larger (`layout_stacked_large`; on no *image*: only how large): the base's
     size, or None when the part cannot be set larger (nothing drawn)."""
     stacked = layout_stacked_large(region.mask, parts, ratio, font_path, min_size, max_size, line_spacing,
@@ -326,19 +326,33 @@ def letter_stacked_large(image: Image.Image | None, region: TextRegion, parts: l
     if stacked is None:
         return None
     if image is not None:
-        draw_stacked(image, region, stacked, color, outline, busy or (lambda _im, _box: False), outline_color)
+        draw_stacked(image, region, stacked, color, outline, busy or (lambda _im, _box: False), outline_color,
+                     effects)
     return stacked.size
+
+
+def _cell_place(font: Any, size: int, cell: Cell, x0: float, y0: float) -> tuple[float, float, float, float]:
+    """Where a cell's glyph goes with (x0, y0) added to its place: the top left of its cell (moved by its shift), and
+    its width and height as drawn."""
+    ascent, descent = font.getmetrics()
+    return (x0 + cell.x + cell.shift[0] * size, y0 + cell.y - cell.shift[1] * size, font.width(cell.shown),
+            ascent + descent)
+
+
+def _cell_run(font: Any, size: int, cell: Cell, x0: float, y0: float) -> Any:
+    """A cell as the effects draw it (`render.effects.Run`): the glyph where `_draw_cell` draws it, a turned one turned
+    a quarter clockwise about the middle of its cell."""
+    from .effects import Run
+
+    left, top, wide, tall = _cell_place(font, size, cell, x0, y0)
+    return Run(font, cell.shown, left + (size - wide) / 2.0, top + (size - tall) / 2.0, -90.0 if cell.turned else 0.0)
 
 
 def _draw_cell(image: Image.Image, font: Any, size: int, cell: Cell, x0: float, y0: float,
                fill: Any, outline: tuple[Any, int] | None) -> None:
     """One cell drawn on *image* at (x0, y0) plus its place: the glyph in the middle of its cell (moved by its
     shift), or turned a quarter clockwise about the middle."""
-    ascent, descent = font.getmetrics()
-    tall = ascent + descent
-    wide = font.width(cell.shown)
-    left = x0 + cell.x + cell.shift[0] * size
-    top = y0 + cell.y - cell.shift[1] * size
+    left, top, wide, tall = _cell_place(font, size, cell, x0, y0)
     if not cell.turned:
         font.draw(image, left + (size - wide) / 2.0, top + (size - tall) / 2.0, cell.shown, fill, outline)
         return
@@ -353,11 +367,13 @@ def _draw_cell(image: Image.Image, font: Any, size: int, cell: Cell, x0: float, 
 
 
 def draw_stacked(image: Image.Image, region: TextRegion, stacked: Stacked, color: tuple[int, int, int],
-                 outline: bool | None, busy: Any, outline_color: tuple[int, int, int] | None = None) -> None:
+                 outline: bool | None, busy: Any, outline_color: tuple[int, int, int] | None = None,
+                 effects: Any = None) -> None:
     """The cells of *stacked* drawn in *region* on *image* in *color*, with an outline on a drawing in *outline_color*
     (None: the opposite colour, white round dark letters and black round light ones; *outline* None: as *busy* says
     of the box the cells take on the page); overflowing lettering is drawn on a copy of the region and only what lies
-    inside its mask goes on the page."""
+    inside its mask goes on the page. With *effects* (`render.effects`), the cells are drawn as one picture with them
+    at the base's size (`render.effects.draw_lines`, the outline the base's)."""
     font, size = stacked.font, stacked.size
     box = stacked.box()
     if box is None:
@@ -376,6 +392,20 @@ def draw_stacked(image: Image.Image, region: TextRegion, stacked: Stacked, color
         return (stacked.fonts[cell.size], cell.size,
                 (contour[0], max(1, round(cell.size / 12))) if contour is not None else None)
 
+    if effects is not None:
+        from . import effects as fx
+
+        target = image.crop((region.x0, region.y0, region.x1, region.y1)) if stacked.overflow else image
+        x0, y0 = (0, 0) if stacked.overflow else (region.x0, region.y0)
+        runs = [_cell_run(own(cell)[0], own(cell)[1], cell, x0, y0) for cell in stacked.cells]
+        fx.draw_lines(target, runs, effects, size, color, contour,
+                      (x0, y0, x0 + region.x1 - region.x0, y0 + region.y1 - region.y0), vertical=True)
+        if stacked.overflow:
+            mask = region.mask
+            if mask.shape != (target.height, target.width):
+                mask = cv2.resize(mask, (target.width, target.height), interpolation=cv2.INTER_NEAREST)
+            image.paste(target, (region.x0, region.y0), Image.fromarray(np.where(mask > 0, 255, 0).astype(np.uint8)))
+        return
     if not stacked.overflow:
         for cell in stacked.cells:
             f, z, c = own(cell)
@@ -396,14 +426,15 @@ def letter_stacked(image: Image.Image | None, region: TextRegion, text: str, fon
                    color: tuple[int, int, int] = (0, 0, 0), bold_variation: bool = False,
                    outline: bool | None = None, centre: tuple[float, float] | None = None, size: int = 0,
                    valign: str = "middle", busy: Any = None,
-                   outline_color: tuple[int, int, int] | None = None) -> tuple[int, bool]:
+                   outline_color: tuple[int, int, int] | None = None, effects: Any = None) -> tuple[int, bool]:
     """Letter *text* in *region* as stacked lettering (`layout_stacked`; on no *image*: only how large), in *color*
-    with an outline in *outline_color* (None: the opposite colour) as *outline* says (`draw_stacked`). Returns the
-    size and whether it overflowed its room."""
+    with an outline in *outline_color* (None: the opposite colour) as *outline* says, with *effects* where given
+    (`draw_stacked`). Returns the size and whether it overflowed its room."""
     stacked = layout_stacked(region.mask, text, font_path, min_size, max_size, line_spacing, bold_variation, centre,
                              size, valign)
     if image is not None:
-        draw_stacked(image, region, stacked, color, outline, busy or (lambda _im, _box: False), outline_color)
+        draw_stacked(image, region, stacked, color, outline, busy or (lambda _im, _box: False), outline_color,
+                     effects)
     return stacked.size, stacked.overflow
 
 

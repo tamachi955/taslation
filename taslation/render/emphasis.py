@@ -637,13 +637,13 @@ def letter_large(image: Image.Image | None, region: TextRegion, parts: list[tupl
                  font_path: str | Lettering | None, min_size: int, max_size: int, line_spacing: float,
                  bold_variation: bool, script: str, outline: bool | None, fmt: Any, direction: str,
                  color: tuple[int, int, int], outline_color: tuple[int, int, int] | None, on_page: bool,
-                 anchor: Box | None, floor: int) -> Any:
+                 anchor: Box | None, floor: int, effects: Any = None) -> Any:
     """`typeset.letter_text` for a text with a part set larger (*parts*, `parts_of`), upright (a slant is the
     caller's): across (`layout_large`) or stacked (`vertical.layout_stacked_large`), as the reader formatted it
     (*fmt*: its block at the top, middle or bottom, its line spacing, its size fixed; a text aligned left or right is
-    set at one size); returns what `letter_text` returns (`typeset.Lettered`, the base's size, "large" or "stacked"
-    for the layout), or None when the part cannot be set larger (nothing drawn: the caller sets the text at one
-    size)."""
+    set at one size), with *effects* where given (`render.effects`, at the base's size); returns what `letter_text`
+    returns (`typeset.Lettered`, the base's size, "large" or "stacked" for the layout), or None when the part cannot
+    be set larger (nothing drawn: the caller sets the text at one size)."""
     from . import typeset as ts
 
     fixed = fmt.size if fmt is not None and fmt.size else 0
@@ -655,7 +655,7 @@ def letter_large(image: Image.Image | None, region: TextRegion, parts: list[tupl
         size = vertical.letter_stacked_large(image, region, parts, ratio, font_path, min_size, fixed or max_size,
                                              spacing, color, bold_variation, outline,
                                              ts._text_centre(on_page, anchor), fixed, valign, ts.busy_under,
-                                             outline_color, floor)
+                                             outline_color, floor, effects)
         return None if size is None else ts.Lettered(size, (), "stacked")
     if fmt is not None and fmt.align != "center":
         return None
@@ -665,7 +665,8 @@ def letter_large(image: Image.Image | None, region: TextRegion, parts: list[tupl
         return None
     if image is None:
         return ts.Lettered(fit.base, (), "large")
-    flags, _outlined = draw_large(image, region, fit, script, color, outline, outline_color, spacing, on_page)
+    flags, _outlined = draw_large(image, region, fit, script, color, outline, outline_color, spacing, on_page,
+                                  effects)
     return ts.Lettered(fit.base, flags if fmt is None else (), "large")
 
 
@@ -673,11 +674,13 @@ def letter_large(image: Image.Image | None, region: TextRegion, parts: list[tupl
 
 def draw_large(image: Image.Image, region: TextRegion, fit: LargeFit, script: str, color: tuple[int, int, int],
                outline: bool | None, outline_color: tuple[int, int, int] | None, line_spacing: float,
-               on_page: bool) -> tuple[tuple[str, ...], bool]:
+               on_page: bool, effects: Any = None) -> tuple[tuple[str, ...], bool]:
     """The lines of *fit* drawn in *region* on *image*, each at its size in *color*, with an outline as wide as its
     own size wants (`typeset._contour`) as *outline* says (None: where the lines lie on a drawing or a tone,
     `typeset.busy_under`); returns what the checks of the lettering found (`typeset.lettering_flags`, each paragraph's
-    lines measured at their own size, the block's place against the body as a whole) and whether it was outlined."""
+    lines measured at their own size, the block's place against the body as a whole) and whether it was outlined.
+    With *effects* (`render.effects`), the lines are drawn as one picture with them at the base's size, the outline
+    the base's."""
     from . import typeset as ts
 
     shown = [(ts.display_form(t, script), x, top, z) for t, x, top, z, _k in fit.lines]
@@ -689,9 +692,16 @@ def draw_large(image: Image.Image, region: TextRegion, fit: LargeFit, script: st
                int(region.y0 + max(top + z * line_spacing for _s, _x, top, z in shown)) + 1)
         outline = ts.busy_under(image, box)
     ground = np.asarray(image.crop((region.x0, region.y0, region.x1, region.y1)).convert("RGB"))
-    for (s, x, top, z), w in zip(shown, widths):
-        contour = ts._contour(color, outline_color, z, outline)
-        fit.fonts[z].draw(image, region.x0 + x - w / 2.0, region.y0 + top, s, color, contour)
+    if effects is not None:
+        from . import effects as fx
+
+        fx.draw_lines(image, [fx.Run(fit.fonts[z], s, region.x0 + x - w / 2.0, region.y0 + top)
+                              for (s, x, top, z), w in zip(shown, widths)], effects, fit.base, color,
+                      ts._contour(color, outline_color, fit.base, outline), region.bbox)
+    else:
+        for (s, x, top, z), w in zip(shown, widths):
+            contour = ts._contour(color, outline_color, z, outline)
+            fit.fonts[z].draw(image, region.x0 + x - w / 2.0, region.y0 + top, s, color, contour)
     found: set[str] = set()
     for k in sorted({k for *_rest, k in fit.lines}):  # each paragraph's lines checked at their own size
         z = next(z for *_r, z, kk in fit.lines if kk == k)
