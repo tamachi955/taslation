@@ -4,6 +4,8 @@
 
 This is a translation. The Japanese text, [INSTALL.ja.md](INSTALL.ja.md), is the original, and it prevails where the two differ.
 
+Everything from "Requirements" to "Uninstalling" is for Windows. TASlation for Linux and macOS is experimental; each has a section of its own at the end of this page ("Linux (experimental)", "macOS (experimental)").
+
 ## Requirements
 
 * Windows 10 (version 1903 or later) / 11 (64-bit). Capturing the viewer's window needs version 1903 or later on Windows 10
@@ -228,3 +230,115 @@ It removes the program files (`.venv`), the translation program (`engine`, with 
 A translation program TASlation left running is stopped (not while a TASlation still uses it). Python stays (when the installer installed it, the last lines say how to remove it), and so does pip's download cache.
 Ollama and its models are never removed by `uninstall.cmd`. On a computer where they are still there from TASlation 1.x, its last lines say what is left and how to remove it.
 For an installation of 1.x that the installation of 2.0.0 never ran over, it also clears the environment variables 1.x set if they still have that value, and an Ollama whose start with Windows 1.x's installer had stopped starts with Windows again. Finally, delete the folder.
+
+## Linux (experimental)
+
+TASlation for Linux is experimental: it is built and tested on GitHub's hosted machines only (Ubuntu on x86-64, with an X server of the test's own, the openbox window manager and the picom compositing manager), and it has not yet been run on a real Linux PC.
+Not verified: other desktops (GNOME, KDE Plasma, Xfce and the rest: the menu entry and its icon, the message boxes, each terminal program's run of the update, the entry that stands for the window in the panel), a real viewer,
+an NVIDIA GPU under Linux (the automatic checks never download the CUDA builds), and the Vulkan build on a real AMD or Intel GPU. No speed has been measured on Linux. install.sh and update.sh speak English only.
+
+### What TASlation needs on Linux
+
+* A 64-bit x86 processor (x86-64). install.sh also goes on with a 64-bit Arm processor (aarch64), for which the translation program has a CPU and a Vulkan build, but nothing of it has been tried, not even on GitHub's machines.
+* An X11 (Xorg) desktop session for the window. Under Wayland one program cannot follow another's window, so the window does not start there and says so (XWayland in a Wayland session does not change that): log in with an X11 session.
+  The commands without a window (`taslation translate IMAGE`, `taslation doctor`) work in any session.
+* A compositing manager in that session: without one the see-through layer's clear parts would show black, so TASlation does not start its layer. Most desktops have one; with a plain window manager, picom is one. install.sh says whether one runs.
+* Python 3.11 or newer with venv and tkinter, from the distribution. install.sh takes the first of python3.13, python3.12, python3.11, python3 and python that is 3.11 or newer; `PYTHON=/path/to/python3 bash install.sh` names another.
+* The system's libraries TASlation and the translation program load: libgomp, OpenSSL 3, libGL, GLib, fontconfig and the X libraries (libX11, libXext, libXcomposite, libXdamage, libXrandr, libXRes); for the Vulkan build also the Vulkan loader and Mesa's Vulkan driver for the GPU.
+* The desktop's keyring (the Secret Service: GNOME Keyring, KDE Wallet, KeePassXC), running and unlocked, to save translations. Without one TASlation saves nothing with text of a book: the session's translations stay in memory and are gone when it closes. It says so once, and `taslation doctor` says what is needed.
+* A GPU is not needed. With an NVIDIA GPU that `nvidia-smi` answers for: PyTorch's GPU build (cu126, or cu130 for a GPU of compute capability 10.0 or higher; from download.pytorch.org) and the translation program's CUDA build (x86-64 only).
+  PyTorch's GPU build needs NVIDIA's driver 525.60.13 or newer (580 or newer for cu130), and with an older driver install.sh installs its CPU build; the translation program's CUDA build is of CUDA 13 and needs 580 or newer, and with an older driver translation runs on the processor (the final check says so).
+  With an AMD GPU (the amdgpu driver), an Intel GPU (the i915 or xe driver) or a GPU of another maker with a driver of its own: the translation program's Vulkan build, and the pages are read on the processor (the experimental builds of PyTorch for Intel and AMD GPUs are for Windows only). Else the CPU builds.
+* Disk space and memory have not been measured on Linux. The models are the same as on Windows.
+
+### Installing on Linux
+
+1. Download the ZIP ("Code" → "Download ZIP" on GitHub) and extract all of it. Do not move the folder after the installation.
+2. In a terminal, go to that folder and run `bash install.sh`. Run it as yourself: it refuses to run as root.
+3. It first looks at the system and says what it found: the distribution, Python, the session, the GPU, the builds it chose and why, and the system's libraries. It installs nothing into the system and never runs sudo.
+   Where something lacks, it prints the distribution's command for it (apt, dnf or pacman, such as `sudo apt-get install libxres1`) and goes on; run that command yourself, then install.sh again. Without Python 3.11 or newer it stops with the command that installs one.
+4. Then the same steps as on Windows, into the folder: the program files (`.venv`: PyTorch, then TASlation's packages); the reading models and the fonts, with the same questions about their licences
+   (the OCR models' CC BY-NC-SA 4.0, the terms of the two page models, which Enter installs only with an NVIDIA GPU that PyTorch can use, and the PLaMo Community License), each asked at the console: without an agreement nothing is downloaded;
+   the translation program in its build for this computer, checked against `engine-pin.json` as on Windows; the translation model for the language you answer (Enter takes the language shown, English at first); the question whether to look for a new version when TASlation starts (Enter: no);
+   and, outside the folder, the entry "TASlation" in the desktop's applications menu (`~/.local/share/applications/taslation.desktop`, with its icon in your own icon theme).
+5. It ends with the final check (`taslation doctor`) and says how to start, update and remove TASlation. Its last line says whether TASlation is installed, or what still lacks.
+
+Its options: `--language NAME` (the language to translate into), `--no-models` (no model, font or translation model is downloaded; the translation program still is), `--no-shortcut` (no menu entry) and `--help`.
+The licences are agreed to only at the console: run without one, install.sh stops at the models. Run again over an installation, it goes on from what is there; a run that changed nothing says so.
+
+### Starting, updating and removing on Linux
+
+Start "TASlation" from the desktop's applications menu (it runs `TASlation.sh` in the folder, without a terminal; where the program files are missing or the session is not X11, it says so in a box of the desktop's: zenity, kdialog or xmessage, the first one there).
+Or in a terminal, in the folder: `./TASlation.sh`. The window is used as on Windows (docs/MANUAL.md); what differs is in docs/MANUAL.md, "On Linux and macOS (experimental)".
+
+To update, choose Help > "Check for updates...": "Update now" runs `update.sh` in a terminal window (`$TERMINAL`, else the first terminal program found, such as x-terminal-emulator, gnome-terminal, konsole or xterm).
+Where no terminal program is found, the window says to download the new version, unpack it over the folder and run install.sh again. Or in a terminal, in the folder: `./update.sh`.
+It asks whether to look on GitHub for the newest version, else for a ZIP or folder you downloaded yourself (`./update.sh --help` lists its options).
+As on Windows, it keeps the files it replaces in `.previous`, leaves `taslation.toml`, `.venv`, `models`, `engine` and the data folder as they are, and runs install.sh afterwards. `./update.sh --back` goes back to the version before the last update.
+
+There is no uninstaller: install.sh's last lines name each thing with its path. Remove, in this order:
+
+1. the entry in the desktop's menu and its icon, with the command install.sh's last lines give (`taslation.osys.start_entries remove`);
+2. the folder, with the program files, the translation program and the models (and the folder `TASLATION_MODELS_DIR` names, if you set it);
+3. the data folder, `~/.taslation`, with the settings, the translations, the series sheets and the logs;
+4. the key of the saved files in the desktop's keyring ("TASlation: the key of its saved translations"), with the keyring's own program.
+
+## macOS (experimental)
+
+TASlation for macOS is experimental: it is built and tested on GitHub's hosted Mac only (Apple silicon), and it has not yet been run on a real Mac.
+Not verified: which program macOS names in the two permissions' lists and in its own questions, Gatekeeper's handling of `TASlation.command` and of the unsigned TASlation.app, Retina screens, the Dock and the menu bar, a viewer in full screen, a real viewer,
+and the GPU: the translation program's Metal build starts on the hosted Mac's virtual GPU, but PyTorch's MPS is not available there, so nothing of the speed or the results on Metal or MPS has been seen. No speed has been measured on macOS. install.sh and update.sh speak English only.
+
+### What TASlation needs on macOS
+
+* A Mac with Apple silicon (M1 or newer). A Mac with an Intel processor is refused: PyTorch publishes no build for it since its version 2.3.
+* macOS 14 Sonoma or newer.
+* Python 3.11 or newer for Apple silicon, with tkinter (TASlation is tested with 3.13). macOS's own `/usr/bin/python3` is not used.
+  Recommended: python.org's installer for macOS, which brings tkinter; then double-click "Install Certificates.command" in "/Applications/Python 3.13" once (without the certificates nothing can be downloaded, and install.sh stops).
+  If you use Homebrew already: `brew install python@3.13 python-tk@3.13`. A later `brew upgrade` can replace that Python; run install.sh again then.
+* A terminal that does not run under Rosetta 2 (install.sh says how to untick "Open using Rosetta").
+* The two permissions of Privacy & Security, for the program TASlation runs in (below).
+* The login keychain, unlocked, to save translations. Without it TASlation saves nothing with text of a book: the session's translations stay in memory and are gone when it closes. It says so once, and `taslation doctor` says what is needed.
+* The GPU is the Mac's own: the translation program's build for Apple silicon translates on it through Metal, and PyTorch runs the OCR readers on it through MPS where its check at the start allows it (both experimental and not verified, above). Disk space and memory have not been measured on macOS.
+
+### Installing on macOS
+
+1. Download the ZIP ("Code" → "Download ZIP" on GitHub) and extract it. Do not move the folder after the installation.
+2. In Terminal (or your terminal program), go to that folder and run `bash install.sh`.
+3. It first checks the Mac: Apple silicon, the version of macOS, a terminal not under Rosetta 2, Python, its certificates and tkinter. Where something lacks, it says what and where to get it, and stops (a missing tkinter is said, and it goes on).
+   It installs nothing into the system, never runs sudo or a Homebrew command, and opens no dialog of the system's.
+4. Then the steps of Linux above, into the folder: the program files (PyTorch from PyPI, its one build for Apple silicon, then TASlation's packages), the reading models and the fonts with the same questions about their licences (Enter does not install the two page models on a Mac),
+   the translation program in its build for Apple silicon (checked against `engine-pin.json`; its unpacked files, and only they, lose macOS's quarantine mark), the translation model, the question about new versions,
+   and TASlation.app in the folder (experimental).
+5. It ends with the final check (`taslation doctor`), then names the two permissions and the program they go to, and says how to start, update and remove TASlation.
+
+The options are those of Linux above (`--no-shortcut`: no TASlation.app).
+
+### The two permissions of macOS
+
+TASlation's window reads the viewer's pages from the screen and sees the page-turn keys first. macOS allows that with two permissions in System Settings > Privacy & Security, given to the program TASlation runs in:
+
+* "Screen & System Audio Recording" (on macOS 14: "Screen Recording");
+* "Accessibility".
+
+Started from a terminal, that program is the terminal (install.sh names it); started by a double-click on `TASlation.command`, it is Terminal; started from TASlation.app, it is Python (install.sh gives the path of its Python.app).
+Turn the program on in both lists (where it is not listed, add it with the + button below the list), then quit it and open it again: a permission counts from a program's next start.
+Neither install.sh nor TASlation opens the settings or asks for anything; `taslation doctor`, and the window as it starts, say what still lacks.
+
+### Starting, updating and removing on macOS
+
+Double-click `TASlation.command` in the folder: the Finder opens it in Terminal, and TASlation runs in that window. Keep it open while you use TASlation (closing it quits TASlation).
+A copy that a browser downloaded carries macOS's quarantine mark, and macOS asks once before the first start: on macOS 15 and newer allow it in System Settings > Privacy & Security ("Open Anyway"), on macOS 14 Control-click the file and choose Open.
+Or in a terminal, in the folder: `.venv/bin/taslation gui`.
+TASlation.app in the folder (experimental, not yet tried on a real Mac) starts it without a terminal; where it shows nothing, start `TASlation.command`, which says in its window what is missing.
+The window is used as on Windows (docs/MANUAL.md), but with other keys on the page (⌃⌥ with a letter): docs/MANUAL.md, "On Linux and macOS (experimental)".
+
+To update, choose Help > "Check for updates...": "Update now" runs the update in a Terminal window. Or in a terminal, in the folder: `./update.sh`, as on Linux. `./update.sh --back` goes back to the version before the last update.
+
+There is no uninstaller: install.sh's last lines name each thing with its path. Remove:
+
+1. the folder, with the program files, the translation program and the models (and the folder `TASLATION_MODELS_DIR` names, if you set it), and a TASlation.app moved out of it;
+2. the data folder, `~/.taslation`, with the settings, the translations, the series sheets and the logs;
+3. the key of the saved files in the login keychain: the item "TASlation saved-files key" in Keychain Access, or `security delete-generic-password -s "TASlation saved-files key"` in a terminal, repeated until it says that no such item could be found;
+4. the two permissions, where nothing else needs them: select the program in each list and click the − button;
+5. if you want the space back, pip's downloads in `~/Library/Caches/pip`.

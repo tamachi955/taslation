@@ -21,13 +21,14 @@ taslation doctor
 `backup` brings `cryptography`, needed only for encrypted cache exports. `--font` fetches Comic Neue Bold and Bold Italic for English
 lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
 
-**On Linux** (EXPERIMENTAL: the port is not released, "Other operating systems: where the port stands" below)
-`./install.sh` does all of this in the repository's folder, in English alone: it checks the system and prints the
-distribution's command for the packages that lack (apt, dnf or pacman - it never runs sudo), chooses PyTorch's build
-and the translation program's as install.ps1 does (`Select-EngineVariant`, `$TorchCudaBuilds`: CUDA's where
-nvidia-smi answers, else Vulkan's for a GPU of another maker found in sysfs, else the CPU builds), lets
-setup_models.py ask for each licence, and ends with `taslation doctor`; `--no-models` leaves the models, fonts and the
-translation model out (the Linux workflow runs it so on a clean copy), `--help` says the rest. By hand:
+**On Linux** (EXPERIMENTAL: released as such in 2.6.0, not verified on a real Linux PC; "Other operating systems:
+where the port stands" below) `./install.sh` does all of this in the repository's folder, in English alone: it
+checks the system and prints the distribution's command for the packages that lack (apt, dnf or pacman - it never
+runs sudo), chooses PyTorch's build and the translation program's as install.ps1 does (`Select-EngineVariant`,
+`$TorchCudaBuilds`: CUDA's where nvidia-smi answers, else Vulkan's for a GPU of another maker found in sysfs, else
+the CPU builds), lets setup_models.py ask for each licence, and ends with `taslation doctor`; `--no-models` leaves
+the models, fonts and the translation model out (the Linux workflow runs it so on a clean copy), `--help` says the
+rest. By hand:
 
 ```bash
 python3 -m venv .venv                   # Python 3.11 or newer, with venv (and tkinter for the window)
@@ -46,14 +47,14 @@ What the system must have (Debian's and Ubuntu's names; install.sh names Fedora'
 window loads (`libx11-6`, `libxext6`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libxres1`) and, for the Vulkan
 build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session with a compositing manager.
 
-**On macOS** (EXPERIMENTAL: the port is not released; a Mac with Apple silicon and macOS 14 or newer) the same
-`./install.sh` does it, run in Terminal from the repository's folder: it checks the Mac, finds a Python 3.11 or newer
-of python.org's or Homebrew's (it installs none and runs no Homebrew command: what lacks is named with where to get
-it; python.org's installer recommended, Homebrew's for a person who uses Homebrew), takes PyTorch from PyPI and the
-translation program's one build for Apple silicon, lets setup_models.py ask for each licence, ends with `taslation
-doctor` and then says which two permissions to give to which program in System Settings, how to start the window (by
-double-click: TASlation.command in the folder) and how to remove everything again ("macOS's install path" below says
-all of it, and what only a real Mac can confirm). By hand:
+**On macOS** (EXPERIMENTAL: released as such in 2.6.0, not verified on a real Mac; a Mac with Apple silicon and
+macOS 14 or newer) the same `./install.sh` does it, run in Terminal from the repository's folder: it checks the Mac,
+finds a Python 3.11 or newer of python.org's or Homebrew's (it installs none and runs no Homebrew command: what
+lacks is named with where to get it; python.org's installer recommended, Homebrew's for a person who uses Homebrew),
+takes PyTorch from PyPI and the translation program's one build for Apple silicon, lets setup_models.py ask for each
+licence, ends with `taslation doctor` and then says which two permissions to give to which program in System
+Settings, how to start the window (by double-click: TASlation.command in the folder) and how to remove everything
+again ("macOS's install path" below says all of it, and what only a real Mac can confirm). By hand:
 
 ```bash
 python3 -m venv .venv                   # Python 3.11 or newer (python.org's or Homebrew's)
@@ -2388,7 +2389,9 @@ keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.git
 
 ## Other operating systems: where the port stands
 
-TASlation runs on Windows. A port to Linux and macOS goes in four stages; the first is done, the second and the
+TASlation runs on Windows, and since 2.6.0 on Linux and macOS as EXPERIMENTAL: released as such, built and tested
+on GitHub's hosted machines only, not verified on a real Linux PC or a real Mac (README, docs/INSTALL.md, "Linux
+(experimental)" and "macOS (experimental)"). The port goes in four stages; the first is done, the second and the
 third under way:
 
 1. **The seam and the headless core** (done). What differs by system is behind `taslation/osys/` (docs/ARCHITECTURE.md,
@@ -2930,7 +2933,7 @@ after the page was secured. A Retina display (Tk's places in
 points against the layer's pixels), a full-screen viewer and a real viewer are for a real Mac; the hints that name
 Windows' keys (the action keys) are not changed for macOS yet.
 
-**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; nothing of it in README, INSTALL or CHANGELOG yet). One
+**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; in README, INSTALL and CHANGELOG since 2.6.0). One
 script for Linux and macOS, not a second one: the most of install.sh is the same on both - the options, the venv, the
 pip installs, the three runs of setup_models.py with their exit codes, the final check and its words -, and what
 differs is the look at the system (`linux_system`, `macos_system`) and macOS's last words (`macos_after`). It runs in

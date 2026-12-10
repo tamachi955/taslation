@@ -59,11 +59,20 @@ A atualização do TASlation 1.x para o 2.0.0 ou posterior não pode ser desfeit
 
 Clique duas vezes em `uninstall.cmd` e, quando terminar, exclua a pasta.
 
+### Linux e macOS (experimental)
+
+O TASlation para Linux e macOS é experimental: foi compilado e testado apenas nas máquinas hospedadas do GitHub e ainda não foi executado em um Mac de verdade nem em um PC com Linux de verdade.
+
+1. Baixe o ZIP, extraia tudo, vá até essa pasta em um terminal e execute `bash install.sh` (ele fala só inglês, não instala nada no sistema e diz como obter o que falta).
+2. No Linux, inicie o "TASlation" pelo menu de aplicativos ou com `./TASlation.sh` (é preciso uma sessão X11). No macOS, clique duas vezes em `TASlation.command` depois de dar ao programa que o instalador indica no final as duas permissões que ele indica ali (gravação de tela e acessibilidade). Num Mac, as teclas sobre a página são ⌃⌥ com uma letra (⌃⌥S mostra ou oculta a tradução).
+
+Atualize com Ajuda → "Verificar atualizações..." ou com `./update.sh`. O que mais muda, e o que não foi verificado, está em [docs/INSTALL.md](../INSTALL.md).
+
 ## Requisitos
 
 | Item | O que é preciso |
 |---|---|
-| Sistema operacional | Windows 10 (versão 1903 ou posterior) / 11 (64 bits) |
+| Sistema operacional | Windows 10 (versão 1903 ou posterior) / 11 (64 bits). Experimental: Linux (x86-64, uma sessão X11) e macOS 14 ou posterior (Apple silicon) |
 | GPU | Recomenda-se uma GPU NVIDIA (6 GB de memória). Também funciona com 4 GB e sem GPU |
 | Driver gráfico | Com uma GPU NVIDIA, o driver NVIDIA mais recente (verificado com o 621.47, de dezembro de 2026). Com um driver mais antigo, a tradução roda no processador até o driver ser atualizado |
 | Tela | Recomenda-se 1920×1080 ou maior. Uma tela menor ou de 16:10 também funciona; onde há pouco espaço ao lado da página, os painéis ficam mais estreitos |

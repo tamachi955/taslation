@@ -59,11 +59,20 @@ Pembaruan dari TASlation 1.x ke 2.0.0 atau yang lebih baru tidak dapat dibatalka
 
 Klik dua kali `uninstall.cmd`, lalu hapus foldernya setelah selesai.
 
+### Linux dan macOS (eksperimental)
+
+TASlation untuk Linux dan macOS masih eksperimental: hanya di-build dan diuji di mesin yang di-hosting GitHub, dan belum pernah dijalankan di Mac sungguhan maupun di PC Linux sungguhan.
+
+1. Unduh ZIP, ekstrak semuanya, buka folder itu di terminal, lalu jalankan `bash install.sh` (hanya berbahasa Inggris, tidak memasang apa pun ke sistem, dan memberi tahu cara mendapatkan yang kurang).
+2. Di Linux, jalankan "TASlation" dari menu aplikasi atau dengan `./TASlation.sh` (perlu sesi X11). Di macOS, klik dua kali `TASlation.command` setelah memberi program yang disebut penginstal di bagian akhirnya dua izin yang disebut di sana (perekaman layar dan aksesibilitas). Di Mac, tombol di halaman adalah ⌃⌥ dengan sebuah huruf (⌃⌥S menampilkan atau menyembunyikan terjemahan).
+
+Perbarui dengan Bantuan → "Periksa pembaruan..." atau dengan `./update.sh`. Perbedaan lainnya, dan apa yang belum diperiksa, ada di [docs/INSTALL.md](../INSTALL.md).
+
 ## Persyaratan sistem
 
 | Item | Yang diperlukan |
 |---|---|
-| OS | Windows 10 (versi 1903 atau lebih baru) / 11 (64-bit) |
+| OS | Windows 10 (versi 1903 atau lebih baru) / 11 (64-bit). Eksperimental: Linux (x86-64, sesi X11) dan macOS 14 atau lebih baru (Apple silicon) |
 | GPU | Disarankan GPU NVIDIA (memori 6 GB). Bisa berjalan dengan 4 GB, juga tanpa GPU |
 | Driver grafis | Untuk GPU NVIDIA, driver NVIDIA terbaru (diperiksa dengan 621.47 dari Desember 2026). Dengan driver yang lebih lama, terjemahan berjalan di prosesor sampai driver diperbarui |
 | Layar | Disarankan 1920×1080 atau lebih besar. Layar yang lebih kecil atau layar 16:10 juga bisa dipakai; di tempat yang ruangnya sempit di samping halaman, panel menjadi lebih ramping |

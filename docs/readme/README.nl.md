@@ -59,11 +59,20 @@ Een update van TASlation 1.x naar 2.0.0 of later kan niet ongedaan worden gemaak
 
 Dubbelklik op `uninstall.cmd` en verwijder de map als het klaar is.
 
+### Linux en macOS (experimenteel)
+
+TASlation voor Linux en macOS is experimenteel: het is alleen op de gehoste machines van GitHub gebouwd en getest, en heeft nog niet op een echte Mac of een echte Linux-pc gedraaid.
+
+1. Download de ZIP, pak alles uit, ga in een terminal naar die map en voer `bash install.sh` uit (het spreekt alleen Engels, installeert niets in het systeem en zegt hoe u krijgt wat ontbreekt).
+2. Start op Linux "TASlation" vanuit het toepassingenmenu of met `./TASlation.sh` (er is een X11-sessie nodig). Dubbelklik op macOS op `TASlation.command`, nadat u het programma dat het installatieprogramma aan het eind noemt de twee toestemmingen hebt gegeven die het daar noemt (schermopname en toegankelijkheid). Op een Mac zijn de toetsen op de pagina ⌃⌥ met een letter (⌃⌥S toont of verbergt de vertaling).
+
+Bijwerken gaat met Help → "Controleren op updates..." of met `./update.sh`. Wat verder anders is, en wat niet is gecontroleerd, staat in [docs/INSTALL.md](../INSTALL.md).
+
 ## Systeemvereisten
 
 | Onderdeel | Wat nodig is |
 |---|---|
-| Besturingssysteem | Windows 10 (versie 1903 of later) / 11 (64-bit) |
+| Besturingssysteem | Windows 10 (versie 1903 of later) / 11 (64-bit). Experimenteel: Linux (x86-64, een X11-sessie) en macOS 14 of later (Apple silicon) |
 | GPU | Een NVIDIA-GPU (6 GB geheugen) aanbevolen. Werkt ook met 4 GB, en zonder GPU |
 | Grafisch stuurprogramma | Met een NVIDIA-GPU het nieuwste NVIDIA-stuurprogramma (gecontroleerd met 621.47 van december 2026). Met een ouder stuurprogramma draait de vertaling op de processor tot het is bijgewerkt |
 | Scherm | 1920×1080 of groter aanbevolen. Een kleiner scherm of een 16:10-scherm werkt ook; waar naast de pagina weinig ruimte is, worden de panelen smaller |

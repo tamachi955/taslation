@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# TASlation's installer for Linux and macOS - EXPERIMENTAL: neither port is released (docs/DEVELOPMENT.md, "Other
-# operating systems: where the port stands"), and this script says so as it starts. It does on Linux and on macOS what
-# install.ps1 does on Windows, in English alone for now, from a clone of the repository (run it from anywhere: it works
-# in its own folder). One script for both systems, as the most of it is the same: the program files, the models, the
-# translation program and the final check are the same steps with the same words; what differs is the look at the
-# system (step 1: `linux_system`, `macos_system`) and, on macOS, the words at the end (`macos_after`). It runs in the
+# TASlation's installer for Linux and macOS - EXPERIMENTAL: both ports are released as such since 2.6.0, and neither
+# has been verified on a real machine (docs/DEVELOPMENT.md, "Other operating systems: where the port stands"); this
+# script says so as it starts. It does on Linux and on macOS what install.ps1 does on Windows, in English alone for
+# now, in the unpacked ZIP or a clone of the repository (run it from anywhere: it works in its own folder). One
+# script for both systems, as the most of it is the same: the program files, the models, the translation program and
+# the final check are the same steps with the same words; what differs is the look at the system (step 1:
+# `linux_system`, `macos_system`) and, on macOS, the words at the end (`macos_after`). It runs in the
 # bash every Mac has (3.2, /bin/bash, which the macOS workflow runs it with): nothing of bash 4 in what runs there.
 #
 #   1. what the system has, never as root (nothing is installed into the system: everything goes into this folder) -
@@ -669,12 +670,12 @@ print(h.hexdigest())' "$ROOT" ${TASLATION_MODELS_DIR:+"$TASLATION_MODELS_DIR"} 2
 SYSTEM=$(uname -s)
 case "$SYSTEM" in
     Linux)
-        say "TASlation for Linux - installer (EXPERIMENTAL: the Linux port is not released yet, and this script is in"
-        say "English alone; the window's part needs an X11 session)."
+        say "TASlation for Linux - installer (EXPERIMENTAL, released as such in 2.6.0, not yet run on a real Linux"
+        say "PC; this script is in English alone, and the window's part needs an X11 session)."
         ;;
     Darwin)
-        say "TASlation for macOS - installer (EXPERIMENTAL: the macOS port is not released yet, and this script is in"
-        say "English alone; it needs a Mac with Apple silicon)."
+        say "TASlation for macOS - installer (EXPERIMENTAL, released as such in 2.6.0, not yet run on a real Mac;"
+        say "this script is in English alone, and it needs a Mac with Apple silicon)."
         ;;
     *) stop "install.sh is for Linux and macOS. On Windows run install.cmd." ;;
 esac

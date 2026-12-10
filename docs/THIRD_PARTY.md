@@ -128,6 +128,19 @@ which stay in `<app>\engine` beside it.
   for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already.
 * The CPU build (otherwise): `llama-<release>-bin-win-cpu-x64.zip`.
 
+On Linux and macOS (experimental) install.sh does the same through `setup_models.py --engine`, and the program kept is
+`llama-server` in `<app>/engine`:
+
+* Linux on x86-64: `llama-<release>-bin-ubuntu-cuda-<version>-x64.tar.gz` with llama.cpp's
+  `cudart-llama-<release>-bin-ubuntu-cuda-<version>-x64.tar.gz` (NVIDIA's CUDA runtime libraries, under NVIDIA's own
+  licence terms for them, as above; downloaded on the computer, never redistributed),
+  `llama-<release>-bin-ubuntu-vulkan-x64.tar.gz` or `llama-<release>-bin-ubuntu-x64.tar.gz`, chosen as on Windows. On
+  64-bit Arm, `llama-<release>-bin-ubuntu-vulkan-arm64.tar.gz` or `llama-<release>-bin-ubuntu-arm64.tar.gz` (never
+  tried).
+* macOS on Apple silicon: `llama-<release>-bin-macos-arm64.tar.gz`, built with Metal. Its unpacked files, and only
+  they, lose macOS's quarantine mark after the check. (`engine-pin.json` also names the build for Intel Macs, which
+  install.sh does not install: it refuses an Intel Mac.)
+
 What the PLaMo Community License, as revised on November 9, 2026, means here, in short (the licence itself decides):
 
 * personal and other non-commercial use is free, with no registration; commercial use needs registering with PFN first
@@ -170,15 +183,15 @@ Qwen3.5 4B is Apache-2.0: no step of its own beyond the yes to the download.
 | Pillow | MIT-CMU (HPND) | image I/O, text rendering |
 | opencv-python | Apache-2.0 | connected components, morphology, inpainting (this build rather than the headless one because windows-capture requires it, and the two would share one `cv2` folder) |
 | [windows-capture](https://github.com/NiiightmareXD/windows-capture) 2.0.1 | MIT | the viewer's frames through Windows.Graphics.Capture (native extension, Windows only; no network) |
-| torch: the CPU build, or on a computer with an NVIDIA GPU the GPU build (CUDA 12.6, or 13.0 for the newest GPUs) | BSD-3-Clause; the GPU build also holds NVIDIA's CUDA libraries (cudart, cuBLAS, cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, CUPTI), which come under NVIDIA's own licence terms for them, not BSD, and whose texts the wheel does not carry | OCR inference and the inpainting model; with the GPU build both on the GPU. install.ps1 fetches the build from the official PyTorch index (`download.pytorch.org`) on the computer it runs on; TASlation's repository and releases hold neither. The two experimental builds install.ps1 offers come the same way and only after a yes: the build for an Intel GPU from the same index (`download.pytorch.org/whl/xpu`), with Intel's oneAPI runtime packages under Intel's own licence terms for them; the build for an AMD GPU from AMD's index (`repo.amd.com`, its preview stream), with AMD's ROCm runtime packages under their own licences. |
+| torch: the CPU build, or on a computer with an NVIDIA GPU the GPU build (CUDA 12.6, or 13.0 for the newest GPUs) | BSD-3-Clause; the GPU build also holds NVIDIA's CUDA libraries (cudart, cuBLAS, cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, CUPTI), which come under NVIDIA's own licence terms for them, not BSD, and whose texts the wheel does not carry | OCR inference and the inpainting model; with the GPU build both on the GPU. install.ps1 fetches the build from the official PyTorch index (`download.pytorch.org`) on the computer it runs on; TASlation's repository and releases hold neither. The two experimental builds install.ps1 offers come the same way and only after a yes: the build for an Intel GPU from the same index (`download.pytorch.org/whl/xpu`), with Intel's oneAPI runtime packages under Intel's own licence terms for them; the build for an AMD GPU from AMD's index (`repo.amd.com`, its preview stream), with AMD's ROCm runtime packages under their own licences. On Linux (experimental) install.sh fetches the CPU build or the GPU build (CUDA 12.6 or 13.0) from the same index, the GPU build's CUDA libraries coming beside it as NVIDIA's own packages under NVIDIA's terms; on macOS (experimental) it installs PyTorch's one build for Apple silicon (with MPS) from PyPI. |
 | safetensors | Apache-2.0 | loads the OCR models' weights |
 | transformers | Apache-2.0 | the layout model's definition; reads local files only |
 | jaconv | MIT | full-width marks in what the OCR reads |
 | arabic-reshaper | MIT | joins Arabic letters into their contextual forms for rendering |
 | [uharfbuzz](https://github.com/harfbuzz/uharfbuzz) | Apache-2.0; the [HarfBuzz](https://github.com/harfbuzz/harfbuzz) library built into its wheel is under HarfBuzz's MIT-style "Old MIT" licence | shapes Devanagari and Bengali (conjuncts, vowel signs before their consonant, the reph) for the lettering; the glyphs are drawn by Pillow's own FreeType (`taslation/render/shaping.py`). Pillow's built-in shaping (libraqm) is not used, on any system (`render.fonts.LAYOUT`): on Windows it needs a FriBiDi DLL, which is LGPL and not shipped |
 | cryptography (optional on Windows: the `backup` extra, or `pip install cryptography`; required on the other systems) | Apache-2.0 or BSD-3-Clause | AES-256-GCM for the encrypted export of the translation cache; off Windows also the seal of the saved files (`taslation/protect.py`) |
-| [secretstorage](https://github.com/mitya57/secretstorage) and the [jeepney](https://gitlab.com/takluyver/jeepney) it brings (Linux only, for the port in progress: docs/DEVELOPMENT.md) | BSD-3-Clause; MIT | the key of the saved files' seal kept in the desktop's secret store over D-Bus's Secret Service (`taslation/osys/keystore.py`) |
-| [pyobjc](https://github.com/ronaldoussoren/pyobjc) 13.1: `pyobjc-framework-ScreenCaptureKit` and `pyobjc-framework-CoreMedia`, with the `pyobjc-core` and `pyobjc-framework-Cocoa` they bring (macOS only, for the port in progress: docs/DEVELOPMENT.md) | MIT | the viewer's frames from ScreenCaptureKit (`taslation/capture/macos/stream.py`): its classes, completion blocks and protocols from Python; the frames' bytes are read through ctypes. The see-through layer's AppKit panels (`taslation/capture/macos/layer.py`, through the Cocoa bridge). Imported only when a stream or the layer is asked for |
+| [secretstorage](https://github.com/mitya57/secretstorage) and the [jeepney](https://gitlab.com/takluyver/jeepney) it brings (Linux only, experimental) | BSD-3-Clause; MIT | the key of the saved files' seal kept in the desktop's secret store over D-Bus's Secret Service (`taslation/osys/keystore.py`) |
+| [pyobjc](https://github.com/ronaldoussoren/pyobjc) 13.1: `pyobjc-framework-ScreenCaptureKit` and `pyobjc-framework-CoreMedia`, with the `pyobjc-core` and `pyobjc-framework-Cocoa` they bring (macOS only, experimental) | MIT | the viewer's frames from ScreenCaptureKit (`taslation/capture/macos/stream.py`): its classes, completion blocks and protocols from Python; the frames' bytes are read through ctypes. The see-through layer's AppKit panels (`taslation/capture/macos/layer.py`, through the Cocoa bridge). Imported only when a stream or the layer is asked for |
 | Tkinter | Python Software Foundation License | GUI (ships with Python) |
 
 Optional assets fetched by `setup_models.py --font` / `--fonts`:
@@ -192,8 +205,8 @@ External program and models (not bundled, not required to install TASlation):
 
 | Program / model | License | Role |
 |---|---|---|
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe`, with [ggml](https://github.com/ggml-org/ggml) (the release `engine-pin.json` names) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 from llama.cpp's official releases in its CUDA, Vulkan or CPU build; its licence files stay in `<app>\engine` (see "The translation program" above) |
-| NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-<version>-x64.zip` | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 from llama.cpp's release, never redistributed by the project |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe` (`llama-server` on Linux and macOS), with [ggml](https://github.com/ggml-org/ggml) (the release `engine-pin.json` names) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 (install.sh on Linux and macOS) from llama.cpp's official releases in its CUDA, Vulkan or CPU build (on macOS its Metal build); its licence files stay in `<app>\engine` (see "The translation program" above) |
+| NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-<version>-x64.zip` (on Linux `cudart-llama-<release>-bin-ubuntu-cuda-<version>-x64.tar.gz`) | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 (install.sh) from llama.cpp's release, never redistributed by the project |
 | [PLaMo 3 Translate 2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (PFN; served as `taslation-plamo3-translate-2b`) | PLaMo Community License | default translation model (see "The translation models" above) |
 | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba; the GGUF of [lmstudio-community/Qwen3.5-4B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF), served as `qwen3.5:4b`) | Apache-2.0 | translation model for Portuguese (Brazil) and Turkish |
 
@@ -252,7 +265,9 @@ are written for TASlation.
 
 Thai has no spaces between its words. Where Windows has its ICU library (`icu.dll` in the system folder, part of
 Windows 10 version 1703 and later), TASlation asks its line-break iterator, through ctypes, where Thai words end; nothing
-of it is bundled or downloaded. Without it, a rule of `breaks.py`'s own keeps a line from breaking inside a syllable.
+of it is bundled or downloaded. On Linux it asks the system's ICU (`libicuuc.so`) the same way, and on macOS the
+system's ICU through CoreFoundation's tokenizer. Without it, a rule of `breaks.py`'s own keeps a line from breaking
+inside a syllable.
 
 ## Decisions left open for the project owner
 

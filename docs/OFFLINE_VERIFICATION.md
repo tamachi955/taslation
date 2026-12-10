@@ -24,8 +24,8 @@ Python 3.13.2, torch 2.14.1+cpu, transformers 5.20.2, manga-ocr 0.1.16).
 
 What follows holds for TASlation's own process (`taslation gui` and the
 other `taslation` commands). Since 2.0.0 its only connection is the one to its
-own translation program: llama.cpp's server, `llama-server.exe` from the
-install folder's `engine` folder, which TASlation starts itself for as long as
+own translation program: llama.cpp's server, `llama-server.exe` (`llama-server`
+on Linux and macOS) from the install folder's `engine` folder, which TASlation starts itself for as long as
 it needs it (`taslation/llama_server.py`), on 127.0.0.1, on a free port the
 system picks at each start (never Ollama's 11434), with a random key made anew
 at each start, given to the server for it to ask of every request (what was
@@ -66,12 +66,14 @@ without the guard.
    straight to that address (no proxy is ever involved), and sends the
    server's key with every request.
 5. **Separate download scripts**: the code a user runs that uses the network
-   is the installer (`install.cmd` / `install.ps1`, also run by `update.cmd`)
-   and `setup_models.py`, which the installer runs and which TASlation and
-   the command line run as a separate process when the person agrees to
-   download a translation model, and `check_update.py`, which TASlation
-   (Help > Check for updates..., and at most once a day at its start for who
-   turned that on) and `update.cmd` run as a separate process to ask GitHub
+   is the installer (`install.cmd` / `install.ps1`, also run by `update.cmd`;
+   on Linux and macOS, experimental since 2.6.0, `install.sh`, also run by
+   `update.sh`) and `setup_models.py`, which the installer runs and which
+   TASlation and the command line run as a separate process when the person
+   agrees to download a translation model, and `check_update.py`, which
+   TASlation (Help > Check for updates..., and at most once a day at its start
+   for who turned that on) and `update.cmd` (`update.sh` on Linux and macOS)
+   run as a separate process to ask GitHub
    for the newest version and, when the person updates, to download that
    version's ZIP ("Looking for a new version and updating (2026-11-21)");
    the developer tool `tools/fetch_openmantra.py` (one download of a sample
@@ -89,8 +91,12 @@ without the guard.
    only in their protected form, Windows DPAPI for the Windows user who saved
    them, so a copy taken off the computer or opened by another Windows user
    reads as nothing. Any program running as that same Windows user can open
-   them, as TASlation does. An earlier version's plain files are converted at
-   the start; `taslation audit` ends with the count of any left plain.
+   them, as TASlation does. On Linux and macOS (experimental) they are sealed
+   with AES-256-GCM under a key the user's secret store keeps (the Secret
+   Service keyring, the login keychain), and where no store answers nothing
+   with text of a book is written at all. An earlier version's plain files are
+   converted at the start; `taslation audit` ends with the count of any left
+   plain.
 
 ## Check it yourself
 
@@ -103,6 +109,16 @@ not on PATH, and pytest is not installed). In PowerShell, in that folder:
 .\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png --translator echo   # detection and OCR + every network call: none
 .\.venv\Scripts\taslation.exe audit tests\fixtures\sample_page.png   # with the translator: only 127.0.0.1, its port
 .\.venv\Scripts\taslation.exe cache protect    # saved files: protected, plain, opened here (counts only)
+```
+
+On Linux and macOS (experimental), after `bash install.sh`, the program is
+`.venv/bin/taslation` in the same folder; in a terminal there:
+
+```bash
+.venv/bin/taslation doctor
+.venv/bin/taslation audit tests/fixtures/sample_page.png --translator echo
+.venv/bin/taslation audit tests/fixtures/sample_page.png
+.venv/bin/taslation cache protect
 ```
 
 The audit's last part, `--- saved files (at rest) ---`, counts the files with
@@ -119,7 +135,7 @@ protection:
 
 ```bash
 python -m pytest tests/test_netguard.py -q          # guard tests incl. a raw-socket subprocess
-python -m pytest tests/test_protect.py -q           # the protection, with real DPAPI in a temporary folder
+python -m pytest tests/test_protect.py -q           # the protection, with real DPAPI (on Windows) in a temporary folder
 ```
 
 ## Results of the verification run (2026-10-24)
