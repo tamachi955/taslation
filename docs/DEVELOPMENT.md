@@ -18,9 +18,9 @@ python setup_models.py --translator-for English   # PLaMo 3 Translate 2B, after 
 taslation doctor
 ```
 
-`backup` brings `cryptography`, needed only for the earlier encrypted cache exports (the Caches dialog still writes them; the
-command line only reads them: `taslation cache export` writes a mangamod file, docs/MANGAMOD.md, with the standard library
-alone). `--font` fetches Comic Neue Bold and Bold Italic for English lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
+`backup` brings `cryptography`, needed only to import files of the earlier encrypted cache export, which no part of
+TASlation writes any longer: the bookshelf's export and `taslation cache export` write mangamod files, docs/MANGAMOD.md,
+with the standard library alone (the earlier writer lives on in `tests/old_export.py`, for the tests that make such files). `--font` fetches Comic Neue Bold and Bold Italic for English lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
 
 The scripts under `tools/` are for developing TASlation. They are not part of the application, never ship in a
 release, and are the only code in the repository allowed to write page images to disk or to use the network.
@@ -1115,7 +1115,8 @@ of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines
   looked at, the kind appended, `CallNextHookEx`), plus the wait for Python's interpreter lock where another thread
   holds it (handed over every 5 ms); nothing at all while they are not installed.
 * **Never read again, never sent, never exported.** The program never reads the folder afterwards; the offline guard
-  holds as ever; an export of the books never includes it (`backup.NEVER_EXPORTED`; tested). The tools never open the
+  holds as ever; an export never includes it: a mangamod file is written from the stores alone (`packs.py`; tested in
+  `tests/test_analysis_log.py`). The tools never open the
   kept pictures or texts: `tools/analysis_summary.py` reads `analysis.jsonl` and `input.jsonl` alone.
 * Tools > Developer measuring > Open the folder, and Delete all sessions... (asked first; the session under way stays);
   `python tools/dev_measure.py list | delete NAME... | delete --all | open` does the same from a shell.
