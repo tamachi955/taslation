@@ -58,7 +58,7 @@ TOLERANCE = 0.1  # output pixels: how far a flattened curve may stray from the c
 MIN_STROKE = 1.0  # output pixels: a thinner stroke is drawn this wide with its coverage scaled down
 MAX_SIDE = 8192  # pixels on a side of a render
 MAX_OUTPUT = 32 * 1024 * 1024  # pixels of a render
-MAX_POINTS = 2_000_000  # flattened points of one render
+MAX_POINTS = 1_000_000  # flattened points (and stroke outline points) of one render
 MAX_CROSSINGS = 8_000_000  # scanline crossings and the pixels their ramps cross, of one render
 MAX_RAMP = 32.0  # pixels: half the widest ramp of an edge across a sample row's band
 MAX_PIXEL_WORK = 64_000_000  # pixels of coverage, paint and compositing of one render (about half a second of work)
@@ -258,6 +258,7 @@ def _coverage(edges: np.ndarray, rule: str, shape, ctx: _Ctx):
     spans = _spans(edges, rule, region, ctx.rows, ctx.budget)
     if spans is None or not len(spans[0]):
         return None
+    ctx.tick()
     return region, _coverage_of_spans(spans, region, ctx.rows, ctx.budget)
 
 
@@ -615,6 +616,7 @@ def _draw_shape(node: Shape, m, style: Style, canvas, ctx: _Ctx, alpha: float) -
     bbox = _points_box(np.concatenate(pts)) if pts else None
     diag = _diag(node.viewport)
     for part in (("stroke", "fill") if style.stroke_first else ("fill", "stroke")):
+        ctx.tick()  # (one shape can hold most of a file's work: the time is looked at between its steps too)
         if part == "fill":
             if style.fill is None:
                 continue
@@ -642,9 +644,11 @@ def _draw_shape(node: Shape, m, style: Style, canvas, ctx: _Ctx, alpha: float) -
                 pattern = [d.resolve(diag) for d in style.dasharray]
                 if sum(pattern) > 0:
                     stroked = geo.dash(lines, tuple(pattern), style.dashoffset.resolve(diag), ctx.budget)
+                    ctx.tick()
             batches = geo.stroke(stroked, width / 2, style.linecap, style.linejoin, style.miterlimit, tol, ctx.budget)
             if not batches:
                 continue
+            ctx.tick()
             _fill(_edges_of_batches([geo.apply(m, b) for b in batches]), "nonzero", style.stroke,
                   style.stroke_opacity * alpha * thin, style, m, bbox, node.viewport, canvas, ctx)
 
