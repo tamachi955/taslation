@@ -15,9 +15,9 @@
 # Windows without enableCrossOsArchive, which GitHub keeps as Windows' alone: Linux and macOS cannot restore them. The
 # job "Bridge" restores them on Windows and saves the very same files again as cross-system caches ("xos-" before the
 # key: enableCrossOsArchive, the same paths), which the Linux and macOS jobs restore - only where the commit message
-# also holds "[caches]" (as gpu-checks.yml's MAKE_CACHES: some 2.9 GB in the branch's scope, which GitHub evicts as it
-# needs room; a run on main makes them in main's scope, where every ci branch finds them). Without them a Linux or
-# macOS job does not run, and the side-by-side table says why. The repository owner agreed to the PLaMo Community
+# holds "[caches]" as well as "[speed]" (MAKE_CACHES: some 2.9 GB in the branch's scope, which GitHub evicts as it
+# needs room; a run started by hand never makes them, so nothing writes them without "[speed]"). Without them a Linux
+# or macOS job does not run, and the side-by-side table says why. The repository owner agreed to the PLaMo Community
 # License for the checks on these runners (gpu-checks.yml, the step that downloads the model): it is only restored here.
 # The translation program is the pinned CPU build of each system (engine-pin.json): Windows' from main's cache, else
 # downloaded as Linux's and macOS's are (setup_models.py --engine cpu, checked against the pin; never the CUDA builds).
@@ -58,9 +58,10 @@ env:
   PER_TITLE: ${{ inputs.per_title || '2' }}
   ROUNDS: ${{ inputs.rounds || '2' }}
   SEED: '1'
-  # whether this run makes the cross-system copies it misses (gpu-checks.yml's MAKE_CACHES): a run on main, or a push
-  # to a ci branch whose commit message holds "[caches]"
-  MAKE_CACHES: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/') && contains(github.event.head_commit.message, '[caches]')) }}
+  # whether this run makes the cross-system copies it misses: only a push to a ci branch whose commit message holds
+  # both "[speed]" and "[caches]" - never a run started by hand (it has no commit message to ask), on main neither, so
+  # that the 2.9 GB of copies are written only when a speed run is asked for and its copies too
+  MAKE_CACHES: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/') && contains(github.event.head_commit.message, '[speed]') && contains(github.event.head_commit.message, '[caches]') }}
 
 jobs:
   bridge:
@@ -197,7 +198,7 @@ jobs:
           $lines = @("The models in a cache Linux and macOS can open: $models; the translation model: $translator.")
           if (-not $models -or -not $translator) {
               if ($env:MAKE_CACHES -ne 'true') {
-                  $lines += 'Push again with "[caches]" in the commit message (or run this workflow on main) to copy main''s Windows caches into cross-system ones; nothing is downloaded.'
+                  $lines += 'Push again with "[speed]" and "[caches]" in the commit message to copy main''s Windows caches into cross-system ones (some 2.9 GB in the branch''s scope); nothing is downloaded.'
               } elseif (-not $env:WIN_MODELS -and -not $models) {
                   $lines += 'Main''s Windows cache of the models was not found either: run gpu-checks.yml on main first.'
               } elseif ($env:WIN_TRANSLATOR -ne 'true' -and -not $translator) {

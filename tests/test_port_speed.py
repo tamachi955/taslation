@@ -481,7 +481,13 @@ def test_no_model_is_downloaded_the_others_restore_cross_system_copies_of_main_s
     assert all(s["with"]["enableCrossOsArchive"] is True and s["with"]["key"].startswith("${{ steps.keys.outputs.xos_")
                for s in saves)
     assert all("make_" in s["if"] for s in saves)
-    assert "MAKE_CACHES" in text and "[caches]" in wf["env"]["MAKE_CACHES"]
+    # the 2.9 GB of copies are written only by a push to a ci branch whose commit message asks for a speed run and for
+    # its caches - never by a run started by hand, on main neither
+    assert wf["env"]["MAKE_CACHES"] == (
+        "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/') && "
+        "contains(github.event.head_commit.message, '[speed]') && "
+        "contains(github.event.head_commit.message, '[caches]') }}")
+    assert "refs/heads/main" not in text and "workflow on main" not in text
     for name in ("linux", "macos"):
         job = wf["jobs"][name]
         assert job["if"] == "needs.bridge.outputs.xos_models == 'true'"

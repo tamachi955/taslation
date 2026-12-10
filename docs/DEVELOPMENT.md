@@ -1862,6 +1862,29 @@ install.ps1 counts as agreement only with `-Yes` and only as these exact sentenc
 that the repository owner has read both licences and agrees to them for this non-commercial check. Whoever runs the
 workflow in a copy of the repository agrees through those lines too, so reads the two licences first.
 
+The job `install-sh` does the same for `install.sh` (EXPERIMENTAL, as the port) in the same run, on a fresh Linux runner
+(`ubuntu-24.04`, its own Python 3.12) and a fresh macOS runner (`macos-latest`, Apple silicon, Python 3.13 from
+setup-python as in `macos-core.yml`), under the same rules: the same two licences, agreed the same way in one step
+with the owner's comment beside them, and the same downloads - PyTorch's CPU build (PyPI's one build on macOS), the
+three OCR models and the fonts, PLaMo 3 Translate 2B, and the translation program's pinned build for the system (the
+CPU build on Linux, where install.sh finds no GPU; the macos-arm64 build on a Mac), never a CUDA build (the job checks
+that the runner has no `nvidia-smi` and that the installed PyTorch has no CUDA), no layout or inpainting model. It
+needs no console and no agreement from install.sh: `./install.sh --no-models` first (macOS's own bash 3.2 on the Mac),
+and on Linux the system packages it names (`sudo apt-get install ...`, which install.sh prints and never runs) installed
+with apt as a person would, then install.sh again, three runs at most; then the models through `setup_models.py` with
+the switches `install.ps1 -Yes` gives it (`--agreed --brief --font --fonts --skip-page-models`, then
+`--translator-for English --brief --keep-partial --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE`); then `./install.sh`
+once more, whose final check must say "Result: ready". The checks after it are the Windows job's where they apply
+(`.venv`, the OCR models, the translation model, the translation program's stamp and build, nothing left running, the
+desktop entry or TASlation.app, `taslation doctor`, the translation of the test page with the same
+`translate-page.py`); the saved files are sealed with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`).
+Its helper `.github/install-check/checks.py` (the runner's own `python3`, the standard library alone) writes each check
+down, fails a step one of whose checks failed, and makes the job summary, which names the first step that failed (from
+the steps' outcomes, so a step that ran out of time is named too) and says what the check does not cover (a GPU, a
+desktop session and macOS's two permissions, the questions, the real secret store, update.sh and removal, other
+distributions, 64-bit Arm Linux and Intel Macs); the output is kept as `install-check-output-Linux` and `-macOS`. A
+weekly run where an upstream file or package broke install.sh is red, with the failed step in the run's annotations.
+
 ## The experimental Intel GPU
 
 PyTorch's build for Intel GPUs (`whl/xpu`, torch's device "xpu") is an EXPERIMENTAL choice: install.cmd offers it
@@ -2209,11 +2232,12 @@ makes the caches: a `ci/` branch reads main's (GitHub lets a branch read the def
 and its `prepare` stops at once with an error naming what is missing when main has not made them. A `ci/` branch that
 changes `engine-pin.json` or a model's pin before `main` has it puts `[caches]` in the message of the commit it pushes:
 its `prepare` then makes what is missing with the very steps a run on `main` takes (`MAKE_CACHES`; each only when its
-lookup missed, the models only when no models of main's serve) and keeps it in the branch's own scope, where that run's
-jobs find it. It costs the downloads once per branch (a new `ci/` branch sees no other branch's caches), up to some 3 GB
-with PLaMo's file and the models. GitHub deletes a cache not used for 7 days; a run started by hand on `main` (checks
-none) makes it again. Each job restores the models, the translation program, then the translation model into the models
-folder; `.github/gpu-checks/helpers.ps1`'s `Get-EngineFacts` fails the job when the program's folder holds no
+lookup missed, the models only when no models of main's serve, pip's downloads never: the jobs take main's newest by
+their prefix) and keeps it in the branch's own scope, where that run's jobs find it. It costs the downloads once per
+branch (a new `ci/` branch sees no other branch's caches), up to some 3 GB with PLaMo's file and the models. GitHub
+deletes a cache not used for 7 days; a run started by hand on `main` (checks none) makes it again. Each job restores
+the models, the translation program, then the translation model into the models folder;
+`.github/gpu-checks/helpers.ps1`'s `Get-EngineFacts` fails the job when the program's folder holds no
 `llama-server.exe` or no installer's record, and puts its release, its build and its size among the run's facts.
 
 Then thirteen stand-in jobs (the scenarios in groups: c-a-b; d-e-x-f2, e turning back to d's pages; k5-k1-k2, k's
@@ -2480,8 +2504,8 @@ Windows. On macOS, with the runner's permissions granted, the capture, a click-t
 PyTorch's MPS is not available on its virtual GPU. PyTorch's CPU build installs on both, and llama.cpp's pinned
 release publishes archives for Ubuntu and macOS.
 
-**Testing on Linux.** `.github/workflows/linux-core.yml` runs on a push to a branch named `ci/linux-...` (and by
-hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
+**Testing on Linux.** `.github/workflows/linux-core.yml` runs on every push to a `ci/` branch, as `tests.yml` does
+(and by hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
 models, then - without a display - install.sh run on a clean copy of the commit with `--no-models` (it must end with 0
 and leave the program files and the translation program, whose CPU build is then started) and the Vulkan build
 installed and started (stage 1 above), the tests against a real Secret Service (a GNOME Keyring of the run's own,
@@ -2507,8 +2531,8 @@ files with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by
 process's memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
 stand-in store) and its Linux-only tests are skipped.
 
-**Testing on macOS.** `.github/workflows/macos-core.yml` runs on GitHub's macOS machine (Apple silicon) for a push to
-a branch named `ci/linux-...` - so that one push checks Linux and macOS together - or `ci/mac-...` (and by hand): the
+**Testing on macOS.** `.github/workflows/macos-core.yml` runs on GitHub's macOS machine (Apple silicon) for every push
+to a `ci/` branch - so that one push checks Windows, Linux and macOS together - (and by hand): the
 commands without a window once each, the whole test suite with PyTorch's macOS build and the models (stopped by a
 timer of Python's, macOS having no `timeout`), the pinned macOS build of the translation program installed and
 started (`--version`, its libraries by `otool`, what it takes on disk and the devices it finds printed), the tests
@@ -3520,10 +3544,10 @@ for tokens a second above 1.00 is faster). What each job measures:
 (gpu-checks.yml's job "Prepare") are saved on Windows without `enableCrossOsArchive`: GitHub keeps them as Windows'
 alone, and Linux and macOS cannot restore them. The job "Bridge" restores them on Windows and saves the very same
 files again as cross-system caches (`xos-` before the keys, `enableCrossOsArchive`, the same paths), which the Linux
-and macOS jobs restore - made only where the commit message also holds `[caches]` (or on main), some 2.9 GB in the
-branch's scope. Without them the Linux and macOS jobs do not run and the side-by-side table says why. The pinned CPU
-build of each system's translation program is downloaded (Windows' comes from main's cache where it is there); the
-CUDA builds never.
+and macOS jobs restore - made only by a push whose commit message holds `[caches]` as well as `[speed]` (never by a
+run started by hand), some 2.9 GB in the branch's scope each time. Without them the Linux and macOS jobs do not run
+and the side-by-side table says why. The pinned CPU build of each system's translation program is downloaded
+(Windows' comes from main's cache where it is there); the CUDA builds never.
 
 What the figures can say: the runners are not alike (the facts' rows name them: Windows' and Linux's x64 virtual
 machines, macOS's an Apple M1 with 3 virtual processors and a paravirtual GPU on 2026-12-08), so a ratio is the
