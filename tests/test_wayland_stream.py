@@ -1,0 +1,190 @@
+"""The shared window's frames in a Wayland session (`capture.wayland.stream`) and GStreamer's part of them
+(`capture.wayland.gst`), with a share and a pipeline of the tests' own: no portal, no PipeWire, no GStreamer."""
+
+from __future__ import annotations
+
+import ast
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import taslation
+from taslation.capture.wayland import gst, portal, stream
+from wayland_fakes import wait
+
+WINDOW = stream.SHARED_WINDOW
+
+
+class FakeSource:
+    """A share as `portal.ScreenCast` gives it: `start` (Refused where *refuse* says why), `closed`, `close`."""
+
+    made: list["FakeSource"] = []
+    refuse = ""
+
+    def __init__(self) -> None:
+        self.shared: portal.Shared | None = None
+        self.starts = 0
+        self.ended = False
+        self.closed_by_us = False
+        FakeSource.made.append(self)
+
+    def start(self, stop=None) -> portal.Shared:
+        if self.shared is not None and not self.ended:
+            return self.shared
+        self.starts += 1
+        if FakeSource.refuse:
+            raise portal.Refused(FakeSource.refuse)
+        self.shared = portal.Shared(42, -1, (640, 480))
+        return self.shared
+
+    def closed(self) -> bool:
+        return self.ended
+
+    def close(self) -> None:
+        self.closed_by_us = True
+        self.shared = None
+
+
+class FakePipeline:
+    """A pipeline as `gst.Pipeline` is: frames handed out as the test queues them, an end said where it is set."""
+
+    made: list["FakePipeline"] = []
+    frames: list[np.ndarray] = []
+    why = ""
+
+    def __init__(self, node: int, fd: int = -1) -> None:
+        self.node, self.fd, self.closed = node, fd, False
+        self.lock = threading.Lock()
+        FakePipeline.made.append(self)
+
+    def pull(self, timeout: float, take) -> bool:
+        with self.lock:
+            frame = FakePipeline.frames.pop(0) if FakePipeline.frames else None
+        if frame is None:
+            threading.Event().wait(min(timeout, 0.01))
+            return False
+        take(frame)
+        return True
+
+    def ended(self) -> str:
+        return FakePipeline.why
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def share(monkeypatch):
+    monkeypatch.setattr(stream, "SOURCE", FakeSource)
+    monkeypatch.setattr(stream.gst, "Pipeline", FakePipeline)
+    monkeypatch.setattr(stream.gst, "missing", lambda: [])
+    monkeypatch.setattr(stream, "_update_ms", 1)
+    FakeSource.made, FakeSource.refuse = [], ""
+    FakePipeline.made, FakePipeline.frames, FakePipeline.why = [], [], ""
+    yield
+    stream.close(wait=True)
+    stream.close_share()
+    stream._set_state(stream.IDLE)
+    stream._fresh, stream._restarted = False, None
+
+
+def picture(value: int) -> np.ndarray:
+    return np.full((480, 640, 4), value, np.uint8)
+
+
+def test_the_shared_windows_frames_come_into_the_session(share):
+    FakePipeline.frames = [picture(10), picture(10), picture(20)]
+    first = stream.latest(WINDOW, timeout=2.0)
+    assert first is not None and first.bgra.shape == (480, 640, 4)
+    assert wait(lambda: stream.count(WINDOW) == 3)
+    assert stream.same_count(WINDOW) == 1 and stream.peek(WINDOW).bgra[0, 0, 0] == 20
+    assert stream.sharing() == (stream.SHARING, "") and stream.shared().size == (640, 480)
+    assert FakePipeline.made[0].node == 42 and FakePipeline.made[0].fd == -1
+    assert stream.live(WINDOW) and stream.route() == stream.ROUTE
+    # a session closed (a change of viewer) and started again reads the same share: no new start, no dialog
+    stream.close(WINDOW, wait=True)
+    assert FakePipeline.made[0].closed
+    FakePipeline.frames = [picture(30)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1
+
+
+def test_a_declined_share_waits_for_the_person_to_ask_again(share):
+    FakeSource.refuse = portal.DECLINED
+    assert stream.latest(WINDOW, timeout=0.5) is None
+    assert wait(lambda: stream.sharing()[0] == stream.DECLINED)
+    starts = FakeSource.made[0].starts
+    stream._session.ended_at = float("-inf")  # (whatever time has passed: no new start without the person)
+    assert stream.latest(WINDOW, timeout=0.2) is None and FakeSource.made[0].starts == starts
+    assert "did not share" in stream.route()
+    FakeSource.refuse = ""
+    FakePipeline.frames = [picture(5)]
+    stream.share_again()
+    assert stream.sharing()[0] == stream.IDLE
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    assert FakeSource.made[0].closed_by_us and len(FakeSource.made) == 2  # (a new share)
+
+
+def test_a_share_the_person_stopped_ends_the_session_and_is_not_started_again(share):
+    FakePipeline.frames = [picture(1)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    FakeSource.made[0].ended = True  # (the portal's Closed)
+    assert wait(lambda: stream.sharing()[0] == stream.STOPPED)
+    assert wait(lambda: not stream.live(WINDOW))
+    assert stream._session.error == "the window is no longer shared"
+    assert "no longer shared" in stream.route()
+
+
+def test_a_stream_that_ends_just_before_its_share_is_told_ended_is_a_stopped_share(share):
+    FakePipeline.frames = [picture(1)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    FakePipeline.why = "the stream ended"  # (the stream's end first, the portal's Closed a moment later)
+    threading.Timer(0.15, lambda: setattr(FakeSource.made[0], "ended", True)).start()
+    assert wait(lambda: not stream.live(WINDOW))
+    assert stream.sharing()[0] == stream.STOPPED and stream._session.error == "the window is no longer shared"
+
+
+def test_a_refusal_says_why_and_a_pipeline_that_ends_is_tried_again_on_the_same_share(share, monkeypatch):
+    FakeSource.refuse = portal.NO_WINDOW_SOURCE
+    assert stream.latest(WINDOW, timeout=0.3) is None
+    assert wait(lambda: stream.sharing() == (stream.REFUSED, portal.NO_WINDOW_SOURCE))
+    stream.share_again()
+    FakeSource.refuse = ""
+    FakePipeline.frames = [picture(1)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    FakePipeline.why = "the stream ended"
+    assert wait(lambda: not stream.live(WINDOW))
+    assert stream.sharing()[0] == stream.SHARING  # (the share itself goes on)
+    monkeypatch.setattr(stream, "RETRY_S", 0.0)
+    FakePipeline.why, FakePipeline.frames = "", [picture(2)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None and FakeSource.made[-1].starts == 1
+
+
+def test_without_gstreamer_no_session_and_the_route_says_what_is_missing(monkeypatch):
+    monkeypatch.setattr(stream.gst, "missing", lambda: ["pipewiresrc"])
+    assert not stream._available() and stream._why == "GStreamer's pipewiresrc missing"
+    monkeypatch.setattr(stream.gst, "missing", lambda: ["GStreamer's library libgstreamer-1.0.so.0 is not installed"])
+    assert stream.route() == "no frames (GStreamer's library libgstreamer-1.0.so.0 is not installed)"
+
+
+def test_the_pipeline_reads_the_portals_remote_or_the_sessions_daemon():
+    assert gst.description(42, 7) == ("pipewiresrc path=42 always-copy=true fd=7 ! videoconvert ! "
+                                      "video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true sync=false "
+                                      "emit-signals=false")
+    assert " fd=" not in gst.description(42, -1)
+
+
+def test_the_wayland_parts_import_no_binding_of_glib_or_wayland():
+    """The program runs in a virtual environment, which sees no system package: GLib's and libwayland's bindings
+    (PyGObject's ``gi``, ``dbus``, ``pywayland``, ``jeepney``) are never imported by these modules."""
+    folder = Path(taslation.__file__).parent / "capture" / "wayland"
+    banned = {"gi", "dbus", "pywayland", "jeepney", "pydbus", "dasbus"}
+    found = []
+    for path in sorted(folder.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module or ""] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
+            found += [f"{path.name}: {n}" for n in names if n.split(".")[0] in banned]
+    assert len(list(folder.glob("*.py"))) >= 7 and found == []

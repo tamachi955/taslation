@@ -15,8 +15,8 @@ import taslation
 from taslation import capture
 
 PACKAGE = Path(taslation.__file__).resolve().parent
-# (x11 and macos: the packages of X11's and macOS's, and their modules)
-SYSTEM_MODULES = ("windows", "wgc", "seethrough", "turnkeys", "x11", "macos")
+# (x11, wayland and macos: the packages of X11's, Wayland's and macOS's, and their modules)
+SYSTEM_MODULES = ("windows", "wgc", "seethrough", "turnkeys", "x11", "wayland", "macos")
 
 
 def _system_module(parts: list[str]) -> bool:
