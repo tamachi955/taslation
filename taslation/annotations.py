@@ -351,8 +351,10 @@ class RegionStyle:
 
     @property
     def own_erase(self) -> bool:
-        """Whether the original lettering is taken away as set here, not as the erase judges it."""
-        return bool(self.erase) or bool(self.erase_grow)
+        """Whether the original lettering is taken away as set here ("fill", "inpaint"), not as the erase judges it
+        (automatic) nor left as drawn ("none"). Only such an erase is widened or narrowed (`erase_grow`): the
+        automatic one finds its own hole."""
+        return self.erase in ("fill", "inpaint")
 
     def at_height(self, height: float) -> "RegionStyle":
         """The style as it is drawn on a page *height* px high (its page unit's): the fixed size and the letter spacing
@@ -369,6 +371,17 @@ class RegionStyle:
         ratio = h / self.page_height
         return replace(self, size=max(1, int(round(self.size * ratio))) if self.size else 0,
                        letter_spacing=int(round(self.letter_spacing * ratio)), page_height=h)
+
+    def set_at(self, height: float, **values: Any) -> "RegionStyle":
+        """The style with *values* set (fields, as the person set them) on a page *height* px high (its page unit's,
+        `TextRegion.page_height`; 0: not known): its pixel sizes first brought to that height (`at_height`), and that
+        height kept with them - the one way a person's edit stores a pixel size (the region editor's Size and Letter
+        spacing, Format > Set text size...)."""
+        out = replace(self.at_height(height), **values)
+        h = int(round(height)) if height and math.isfinite(height) and height > 0 else 0
+        if not (out.size or out.letter_spacing):
+            return replace(out, page_height=0)
+        return replace(out, page_height=h) if h else out
 
     def to_json(self) -> dict[str, Any]:
         d: dict[str, Any] = {}

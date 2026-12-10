@@ -65,7 +65,8 @@ def test_hostile_effects_are_brought_within_their_bounds():
     assert effects is not None and len(effects.strokes) == 4 and all(s.width == 0.5 for s in effects.strokes)
     assert len(effects.letters) == 256 and all(letter.dx == 2.0 for letter in effects.letters)
     assert effects.warp.arc == 180.0 and len(effects.filters) == 6
-    assert effects.shadow.dy == -1.0 and effects.shadow.dx == 0.06 and effects.shadow.blur == 0.0  # (no number: default)
+    assert effects.shadow.dy == -1.0
+    assert effects.shadow.dx == 0.06 and effects.shadow.blur == 0.0  # (no finite number: the default)
     assert "unknown" not in json.loads(style.effects)
     assert RegionStyle.from_json(style.to_json()) == style  # (what it wrote reads back as it was)
 
@@ -75,7 +76,7 @@ def test_the_erase_is_one_of_its_methods_its_colour_a_colour_and_its_growth_boun
     for method in ERASE_METHODS:
         style = RegionStyle.make(erase=method)
         assert style.erase == method and RegionStyle.from_json(style.to_json()) == style
-        assert style.formats_nothing and style.own_erase == bool(method)
+        assert style.formats_nothing and style.own_erase == (method in ("fill", "inpaint"))
     style = RegionStyle.make(erase="fill", erase_colour="#ABCDEF", erase_grow=0.05)
     assert style.to_json() == {"erase": "fill", "erase_colour": "#abcdef", "erase_grow": 0.05}
     odd = RegionStyle.from_json({"erase": "burn", "erase_colour": "blue", "erase_grow": 7})
@@ -83,7 +84,8 @@ def test_the_erase_is_one_of_its_methods_its_colour_a_colour_and_its_growth_boun
     assert RegionStyle.from_json({"erase": ["fill"], "erase_grow": float("-inf")}).erase_grow == 0.0
     assert RegionStyle.from_json({"erase_grow": -1}).erase_grow == ERASE_GROWS[0]
     assert RegionStyle.from_json({"erase_grow": True}).erase_grow == 0.0  # (a bool is no number)
-    assert RegionStyle.make(erase_grow=-0.04).own_erase  # (a narrower hole alone: the erase's own)
+    assert not RegionStyle.make(erase_grow=-0.04).own_erase  # (the automatic erase finds its own hole)
+    assert RegionStyle.make(erase="inpaint", erase_grow=-0.04).own_erase
 
 
 def test_the_page_height_goes_with_a_pixel_size_alone():
@@ -110,6 +112,16 @@ def test_pixel_sizes_are_scaled_to_the_page_they_are_drawn_on():
     assert before.at_height(1500) == RegionStyle.make(size=30, page_height=1500)
     plain = RegionStyle.make(align="left")
     assert plain.at_height(1500) is plain
+
+
+def test_a_pixel_size_the_person_sets_keeps_the_height_of_the_page_it_was_set_on():
+    style = RegionStyle.make(size=30, letter_spacing=4, page_height=1000)
+    resized = style.set_at(1500, size=50)  # (set on the page shown larger: its spacing brought there first)
+    assert (resized.size, resized.letter_spacing, resized.page_height) == (50, 6, 1500)
+    assert RegionStyle().set_at(1170, size=24) == RegionStyle.make(size=24, page_height=1170)
+    assert RegionStyle().set_at(0, size=24) == RegionStyle.make(size=24)  # (no page height known)
+    assert style.set_at(1500, size=0, letter_spacing=0).page_height == 0  # (Auto again: no height)
+    assert RegionStyle().set_at(1170, bold=True) == RegionStyle(bold=True)
 
 
 def test_the_new_fields_travel_through_a_books_annotations(tmp_path):
