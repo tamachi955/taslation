@@ -25,7 +25,7 @@ system fonts           Windows' Fonts folder        known paths, then fontconfig
 (`render.fonts`)                                    (`fontconfig`)                   paths (`macos`)
 light or dark          the app mode in the          the settings portal's colour     the appearance's preference
 (`appearance`)         registry (`ui.theme`)        scheme over D-Bus, else GTK's    (CoreFoundation: `macos`)
-                                                    and KDE's settings
+                                                    and kdeglobals' settings
 window part            capture, layer, keys         X11 (stage 2: `capture.x11`,     its own (stage 3b:
                                                     `x11_system`); a Wayland         `capture.macos`) where its
                                                     session or none: refused, with   preflights pass: a desktop

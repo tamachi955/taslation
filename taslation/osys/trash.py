@@ -1,5 +1,5 @@
-"""The Trash of the Linux desktops (the freedesktop.org Trash specification, version 1.0, which the file managers of
-GNOME, KDE, Xfce and the others keep): what `taslation.recycle` moves a file to on Linux, as it does to the Recycle Bin
+"""The Trash of the Linux desktops (the freedesktop.org Trash specification, version 1.0, which the desktops' file
+managers keep): what `taslation.recycle` moves a file to on Linux, as it does to the Recycle Bin
 on Windows, so that a delete the reader regrets can be undone in the file manager (Trash > Restore). Written from the
 specification, in Python, with no package and no program of the desktop (``gio trash`` is not on every system, and a
 headless one has none).

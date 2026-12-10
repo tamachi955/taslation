@@ -8,13 +8,13 @@ nothing is set, nothing is shown, and the window never waits for an answer but o
 * Linux and the BSDs: what the desktop tells programs, in this order (`linux_reading`):
 
   1. the freedesktop.org settings portal's ``org.freedesktop.appearance`` ``color-scheme`` (1 prefer dark, 2 prefer
-     light, 0 no preference), which GNOME (42 and later), KDE Plasma (5.24 and later) and the other desktops with an
-     xdg-desktop-portal give from their own setting - asked over the session's D-Bus with ``jeepney``, the D-Bus of
-     Python that the Secret Service's package brings on Linux already (`osys.keystore`: no other package, no program
-     started), one question of at most ASK_TIMEOUT_S, ``ReadOne`` and, for a portal before its version 2, ``Read``;
+     light, 0 no preference), which the desktops with an xdg-desktop-portal give from their own setting - asked over the
+     session's D-Bus with ``jeepney``, the D-Bus of Python that the Secret Service's package brings on Linux already
+     (`osys.keystore`: no other package, no program started), one question of at most ASK_TIMEOUT_S, ``ReadOne`` and,
+     for a portal before its version 2, ``Read``;
   2. where the portal is not there or has no preference: the hints a desktop without one leaves - the ``GTK_THEME``
      variable ("Adwaita:dark"), GTK's own settings files (``gtk-application-prefer-dark-theme``, a theme whose name
-     says dark: ``$XDG_CONFIG_HOME/gtk-4.0`` and ``gtk-3.0/settings.ini``) and KDE's ``kdeglobals`` (a colour scheme
+     says dark: ``$XDG_CONFIG_HOME/gtk-4.0`` and ``gtk-3.0/settings.ini``) and the ``kdeglobals`` file (a colour scheme
      whose name says dark, else the windows' ground darker than middle grey);
   3. nothing of them: the system's light or dark cannot be read here, and the dialogs offer Light and Dark alone
      (`readable`; `ui.dialogs.settings.theme_choices`), saying so in the row's tip.
@@ -88,7 +88,7 @@ def _true(value: str) -> bool:
 
 
 def _kde_ground_dark(value: str) -> bool | None:
-    """Whether KDE's colour "r,g,b" is darker than middle grey (its relative luminance below 0.5); None for none."""
+    """Whether a ``kdeglobals`` colour "r,g,b" is darker than middle grey (its relative luminance below 0.5); None for none."""
     try:
         red, green, blue = (int(part) / 255.0 for part in value.split(",")[:3])
     except ValueError:
@@ -99,7 +99,7 @@ def _kde_ground_dark(value: str) -> bool | None:
 def hint_dark(env: Mapping[str, str] | None = None) -> bool | None:
     """What the hints of a desktop without the portal's answer say (see the module, 2): True dark, False light, None
     none there. ``GTK_THEME`` first (a program started under it is drawn so), then GTK 4's and GTK 3's settings, then
-    KDE's ``kdeglobals``."""
+    the ``kdeglobals`` file."""
     env = os.environ if env is None else env
     theme = env.get("GTK_THEME", "").strip()
     if theme:

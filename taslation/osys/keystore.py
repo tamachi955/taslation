@@ -13,7 +13,7 @@ memory once read (as Windows keeps the DPAPI master key in memory), checked agai
 
 Which store (`backend`):
 
-* Linux (and another POSIX system that runs one): the Secret Service of freedesktop.org (GNOME Keyring, KDE's
+* Linux (and another POSIX system that runs one): the Secret Service of freedesktop.org (GNOME Keyring,
   KWallet since Frameworks 5.97, KeePassXC), over D-Bus, through the ``secretstorage`` package (with ``jeepney``, its
   pure-Python D-Bus: both small and well known, the Linux back end of the ``keyring`` package; installed on Linux
   only, pyproject.toml). Why a package and not the ``secret-tool`` or ``gdbus`` programs: ``gdbus call`` makes one
@@ -22,7 +22,7 @@ Which store (`backend`):
   needing root), and answers "nothing found" and "the store failed" alike, with exit code 1 - and taking a failure
   for "no key yet" would make a second key and leave every file sealed with the first one unopenable. Through the
   package, every failure is an exception of its own (`StoreUnavailable` here), never "none". A locked collection is
-  unlocked as the store asks (its own prompt, GNOME's or KDE's: the person types the login password there, never
+  unlocked as the store asks (its own prompt, the keyring's: the person types the login password there, never
   here); a prompt dismissed is `StoreUnavailable`, and nothing is saved.
 * macOS: the Keychain (`KEYCHAIN`), through Security's SecItem functions by ctypes (`osys.macos`: no package): each
   key a generic-password item of the service `KEYCHAIN_SERVICE`, its account the key's id, its label `LABEL`, in the

@@ -8,8 +8,8 @@ while the left pane has no room beside the page, else the keys go back to the vi
   application's reopening (the Apple event "reopen application"), which Tk hands to the Tcl command
   ``::tk::mac::ReopenApplication`` where one is defined (Tk's tk_mac(n)): `start` defines it (`REOPEN`). The Dock has
   made TASlation the application in front meanwhile, as Windows' taskbar button makes its window the one in front.
-* X11: TASlation's entry in the desktop's panel or window list - a task bar, a dock's list of windows, GNOME's
-  overview, the window switcher. TASlation's own window is an override-redirect one there, which no window manager
+* X11: TASlation's entry in the desktop's panel or window list - a task bar, a dock's list of windows, an
+  overview of the windows, the window switcher. TASlation's own window is an override-redirect one there, which no window manager
   handles and no panel lists, so a top-level of its own stands for it (`PanelEntry`): titled "TASlation"
   (`seethrough.BUTTON_TITLE`), with TASlation's icon (the default icon photo `layout` sets for every top-level),
   ENTRY_SIZE pixels and unseen (alpha 0: a compositing manager's opacity), and kept minimised. A window manager keeps a

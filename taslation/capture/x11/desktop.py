@@ -198,7 +198,7 @@ def best_monitor(rect: Rect, monitors: Sequence[Rect]) -> Rect | None:
 
 def xft_dpi(resources: str | None) -> int | None:
     """The DPI the X resources *resources* set (the root window's RESOURCE_MANAGER, one "name:<tab>value" a line, as
-    ``xrdb -query`` lists them): ``Xft.dpi``'s value to whole dots - GNOME at 200 % sets 192, KDE at 125 % 120 -;
+    ``xrdb -query`` lists them): ``Xft.dpi``'s value to whole dots - 192 set at 200 %, 120 at 125 % -;
     None where it is not set, or is no number within `DPI_BOUNDS`. A resource's name is matched whole: "Xft.dpi"
     alone, never a pattern of the X resources' own ("*dpi"), which no desktop sets for this."""
     for line in (resources or "").splitlines():
@@ -940,7 +940,7 @@ def unminimise_window(hwnd: int, below: int | None = None) -> bool:
     """Windows' `unminimise_window` on X11: the minimised program's window of *hwnd* shown again as it was before
     (ICCCM 4.1.4: mapped from the Iconic state - a window manager takes it as a request and shows it in its last size,
     or maximised as it was), no key pressed, and put directly under the program's window of *below* (TASlation's
-    own, `_restack`). A window manager may give it the foreground as it shows it (openbox does: X11 has no request to
+    own, `_restack`). A window manager may give it the foreground as it shows it (some do: X11 has no request to
     show a window without it), so the window of this program's that was in front is asked for again then, as a pager
     asks it (`_NET_ACTIVE_WINDOW`, source 2) - whether or not the window manager has said yet that the shown window is
     in front (it says so only once the keyboard's focus came to it; the request comes after its own, and a request
@@ -1021,7 +1021,7 @@ def _own_unshown(c: xlib.Connection, hwnd: int) -> int:
 def map_without_focus(hwnd: int) -> bool:
     """(before this program's dialog *hwnd* is shown, `ui.layout.show_quietly`) The window manager asked not to give
     it the foreground as it shows it: `_NET_WM_USER_TIME` 0 on its top-level window (EWMH: a window whose user time is
-    0 is not to be focused when it is mapped - openbox, mutter, KWin and xfwm honour it). Windows' own, with no request
+    0 is not to be focused when it is mapped - the common window managers honour it). Windows' own, with no request
     at all: Tk's ``wm state normal`` shows a window with SW_SHOWNOACTIVATE. A window manager that gives it the
     foreground all the same is undone by the caller (`ui.layout.show_quietly`). Whether the property was set."""
     c = _reachable()
