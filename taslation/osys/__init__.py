@@ -13,8 +13,8 @@ service                Windows                      Linux                       
 saved-file protection  DPAPI (`protect`)            a key in the Secret Service       a key in the login keychain
                                                     (`keystore`), AES-GCM sealed     (`keystore`, `macos`), AES-GCM
                                                     (`protect`)                      sealed (`protect`)
-translation program    Win32 helpers                /proc, signals to its process    libproc (`macos`), signals to
-(`llama_server`)       (`llama_server`)             group, nice, flock (`procs`)     its group, flock (`procs`)
+translation program    Win32 helpers (`winprocs`),  /proc, signals to its process    libproc (`macos`), signals to
+(`llama_server`)       asked through `procs`        group, nice, flock (`procs`)     its group, flock (`procs`)
 thread priority,       SetThreadPriority,           nice of the thread, only where   quality of service; a power
 keep awake (`threads`) SetThreadExecutionState      it can be undone; nothing awake  assertion (`macos`)
 trash (`recycle`)      the Recycle Bin (shell)      the freedesktop.org Trash         the Finder's Trash

@@ -159,7 +159,9 @@ waited for within `KILL_WAIT_S`. Nothing here waits without a bound. On Linux (`
 in a session and a process group of its own (``start_new_session``); the graceful try is SIGINT to that group, which
 llama-server's own handler takes as a request to end, then SIGKILL to the group after the same `STOP_WAIT_S`, with the
 same bounds; the record's lock is ``flock`` on a file beside the record. The program there is ``llama-server`` and
-its libraries ``libggml-*.so`` (`exe_name`, `library_name`).
+its libraries ``libggml-*.so`` (`exe_name`, `library_name`). Each system's part of it is behind one interface,
+`taslation.osys.procs.native()`: Windows' Win32 helpers in `taslation.osys.winprocs`, the POSIX systems' in
+`taslation.osys.procs`; this module asks it through functions of its own names (`process_info`, `terminate`, ...).
 
 Yielding (`Engine.asking_behind`, `Engine.before_request`, `Engine.after_answer`): as with Ollama, the work behind the
 reader - the backlog's requests for the pages turned past - is computed one priority class below the server's own
@@ -180,7 +182,6 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import hashlib
 import json
 import logging
 import os
@@ -195,11 +196,12 @@ import time
 import weakref
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping, NamedTuple
+from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import urlparse
 
 from . import osys
 from .osys import procs
+from .osys.procs import ProcessInfo
 
 LOG = logging.getLogger(__name__)
 
@@ -349,7 +351,6 @@ RETRY_GAP_S = 60.0  # `Engine.revive`: no new try within this many seconds of a 
 RESTART_GAP_S = 600.0  # `Engine.restart`: at most one in this many seconds
 STOP_WAIT_S = 2.0  # how long the server is given to end after the Ctrl+Break
 KILL_WAIT_S = 2.0  # how long a terminated server is given to be gone
-HELPER_TIMEOUT_S = 3.0  # the helper that sends the Ctrl+Break (`ask_to_stop`)
 LOCK_WAIT_S = 10.0  # how long the record's lock is waited for; after that the record is used without it
 FINISH_WAIT_S = 15.0  # how long `Engine.finish` waits for a start, a stop or a look under way in another thread
 IDLE_POLL_S = 5.0  # how often the idle timer looks (`Engine.idle_tick`)
@@ -746,116 +747,25 @@ def _free_port() -> int:
     raise OSError("no free port of 127.0.0.1")
 
 
-# ------------------------------------------------------------------ processes (Windows here; others: `osys.procs`)
-# Off Windows each helper below hands over to `taslation.osys.procs` (its docstring: /proc on Linux, libproc on macOS,
-# signals to the server's process group, nice values for the priority classes - on macOS never lowered, as it could
-# not be raised again -, flock for the record's lock); where that cannot name processes (another POSIX system) they
-# answer as they always did there - no process named, nothing stopped but the engine's own child
-# (`Engine._end_unrecorded`), no priority changed.
-class ProcessInfo(NamedTuple):
-    """A running process as Windows knows it: its program's full path and when it started (a FILETIME: 100 ns since
-    1601, as GetProcessTimes gives it; the same number names the same process, a reused pid has another). On Linux
-    the start is ``/proc``'s, in clock ticks since the system's start, on macOS libproc's, in microseconds since 1970
-    (`osys.procs.info`)."""
-
-    exe: str
-    started: int
-
-
-_SYNCHRONIZE = 0x00100000
-_PROCESS_TERMINATE = 0x0001
-_PROCESS_SET_INFORMATION = 0x0200
-_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+# ------------------------------------------------------------------ processes (`osys.procs.native()`'s)
+# Each helper below asks the processes' interface of the system that runs, `osys.procs.native()`: `osys.winprocs` on
+# Windows (Toolhelp, process handles, priority classes, the named mutex, the Ctrl+Break helper), `osys.procs` elsewhere
+# (its docstring: /proc on Linux, libproc on macOS, signals to the server's process group, nice values for the priority
+# classes - on macOS never lowered, as it could not be raised again -, flock for the record's lock); where that cannot
+# name processes (another POSIX system) they answer as they always did there - no process named, nothing stopped but
+# the engine's own child (`Engine._end_unrecorded`), no priority changed. The tests stand in for the helpers here, by
+# these names; what every system shares stays here too (`_family`, `stop_server`, `lower_class`, `capped`).
 IDLE_PRIORITY_CLASS = 0x00000040
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 NORMAL_PRIORITY_CLASS = 0x00000020
 ABOVE_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS, REALTIME_PRIORITY_CLASS = 0x00008000, 0x00000080, 0x00000100
 CLASS_RANK = {IDLE_PRIORITY_CLASS: 0, BELOW_NORMAL_PRIORITY_CLASS: 1, NORMAL_PRIORITY_CLASS: 2,
               ABOVE_NORMAL_PRIORITY_CLASS: 3, HIGH_PRIORITY_CLASS: 4, REALTIME_PRIORITY_CLASS: 5}
-_WAIT_OBJECT_0 = 0
-_WAIT_ABANDONED = 0x80
-_WAIT_TIMEOUT = 0x102
-_TH32CS_SNAPPROCESS = 0x2
-_kernel32_dll: Any = None
-
-
-def _kernel32() -> Any:
-    """kernel32 with the signatures used here (handles are pointers on a 64-bit Python)."""
-    global _kernel32_dll
-    if _kernel32_dll is None:
-        import ctypes
-        from ctypes import wintypes
-
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        k.OpenProcess.restype = wintypes.HANDLE
-        k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-        k.CloseHandle.argtypes = (wintypes.HANDLE,)
-        k.WaitForSingleObject.restype = wintypes.DWORD
-        k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        k.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
-        k.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
-                                                 ctypes.POINTER(wintypes.DWORD))
-        k.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
-        k.GetPriorityClass.restype = wintypes.DWORD
-        k.GetPriorityClass.argtypes = (wintypes.HANDLE,)
-        k.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        k.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
-        k.GetSystemTimePreciseAsFileTime.argtypes = (ctypes.POINTER(wintypes.FILETIME),)
-        k.CreateMutexW.restype = wintypes.HANDLE
-        k.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
-        k.ReleaseMutex.argtypes = (wintypes.HANDLE,)
-        _kernel32_dll = k
-    return _kernel32_dll
-
-
-def _open(pid: int, access: int) -> Any:
-    if sys.platform != "win32" or not isinstance(pid, int) or pid <= 0:
-        return None
-    return _kernel32().OpenProcess(access | _PROCESS_QUERY_LIMITED_INFORMATION, False, pid) or None
-
-
-def _start_time(handle: Any) -> int | None:
-    """When the process *handle* opens started (`ProcessInfo.started`), whether it has ended or not; None when Windows
-    does not say."""
-    import ctypes
-    from ctypes import wintypes
-
-    times = [wintypes.FILETIME() for _ in range(4)]
-    if not _kernel32().GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-        return None
-    return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
-
-
-def _info_of(handle: Any) -> ProcessInfo | None:
-    import ctypes
-    from ctypes import wintypes
-
-    k = _kernel32()
-    if k.WaitForSingleObject(handle, 0) != _WAIT_TIMEOUT:
-        return None  # it has ended (its handle is signalled)
-    started = _start_time(handle)
-    if started is None:
-        return None
-    size = wintypes.DWORD(32768)
-    name = ctypes.create_unicode_buffer(size.value)
-    if not k.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
-        return None
-    return ProcessInfo(name.value, started)
 
 
 def process_info(pid: int) -> ProcessInfo | None:
     """The running process *pid* (`ProcessInfo`); None when no process has that number now, or it cannot be asked."""
-    if sys.platform != "win32":
-        found = procs.info(pid)
-        return ProcessInfo(found.exe, found.started) if found is not None else None
-    handle = _open(pid, _SYNCHRONIZE)
-    if handle is None:
-        return None
-    try:
-        return _info_of(handle)
-    finally:
-        _kernel32().CloseHandle(handle)
+    return procs.native().process_info(pid)
 
 
 def descendants(pid: int, started: int) -> list[tuple[int, int]]:
@@ -864,35 +774,7 @@ def descendants(pid: int, started: int) -> list[tuple[int, int]]:
     list was taken (a process of the list that ends before it is opened leaves its number to the next process
     Windows starts, at once: one made after the list is never the one listed). Off Windows from /proc
     (`osys.procs.parents`); empty where processes cannot be named."""
-    if sys.platform != "win32":
-        return _family(procs.parents(), pid, started)
-    import ctypes
-    from ctypes import wintypes
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
-
-    k = _kernel32()
-    now = wintypes.FILETIME()
-    k.GetSystemTimePreciseAsFileTime(ctypes.byref(now))  # (the time of the list, taken before it: `ProcessInfo`'s)
-    listed_at = (now.dwHighDateTime << 32) | now.dwLowDateTime
-    snapshot = k.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
-    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
-        return []
-    parents: dict[int, list[int]] = {}
-    try:
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(Entry)
-        more = k.Process32FirstW(snapshot, ctypes.byref(entry))
-        while more:
-            parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
-            more = k.Process32NextW(snapshot, ctypes.byref(entry))
-    finally:
-        k.CloseHandle(snapshot)
+    parents, listed_at = procs.native().process_list()
     return _family(parents, pid, started, listed_at)
 
 
@@ -927,104 +809,35 @@ def same_process(pid: Any, started: Any, exe: str | None = None) -> bool:
 
 def wait_exit(pid: int, started: int, seconds: float) -> bool:
     """Whether process *pid* (the one that started at *started*) is gone, waited for up to *seconds*."""
-    if sys.platform != "win32":
-        return procs.wait_gone(pid, started, seconds) if procs.supported() else True
-    handle = _open(pid, _SYNCHRONIZE)
-    if handle is None:
-        return True
-    try:
-        info = _info_of(handle)
-        if info is None or info.started != started:
-            return True
-        return _kernel32().WaitForSingleObject(handle, max(0, int(seconds * 1000))) == _WAIT_OBJECT_0
-    finally:
-        _kernel32().CloseHandle(handle)
+    return procs.native().wait_exit(pid, started, seconds)
 
 
 def terminate(pid: int, started: int) -> bool:
     """Process *pid* ended at once (TerminateProcess), when it is still the one that started at *started*. Whether
     it was told to. Off Windows SIGKILL, to its group when it leads one (`osys.procs.kill`)."""
-    if sys.platform != "win32":
-        return procs.kill(pid, started)
-    handle = _open(pid, _SYNCHRONIZE | _PROCESS_TERMINATE)
-    if handle is None:
-        return False
-    try:
-        info = _info_of(handle)
-        return info is not None and info.started == started and bool(_kernel32().TerminateProcess(handle, 1))
-    finally:
-        _kernel32().CloseHandle(handle)
+    return procs.native().terminate(pid, started)
 
 
 def priority_class(pid: int, started: int) -> int | None:
     """Process *pid*'s priority class (`NORMAL_PRIORITY_CLASS`, ...), when it is still the one that started at
     *started*; None otherwise, and when Windows does not say. Off Windows the class its nice value stands for
     (`osys.procs.class_of_nice`)."""
-    if sys.platform != "win32":
-        nice = procs.nice_of(pid) if procs.same(pid, started) else None
-        return None if nice is None else procs.class_of_nice(nice)
-    handle = _open(pid, _SYNCHRONIZE)
-    if handle is None:
-        return None
-    try:
-        info = _info_of(handle)
-        if info is None or info.started != started:
-            return None
-        return int(_kernel32().GetPriorityClass(handle)) or None
-    finally:
-        _kernel32().CloseHandle(handle)
+    return procs.native().priority_class(pid, started)
 
 
 def set_priority_class(pid: int, started: int, value: int) -> bool:
     """Process *pid* given the priority class *value*, when it is still the one that started at *started*. Whether
     it was. Off Windows every thread of it given the nice value the class stands for (`osys.procs.set_nice`: a raise
     the system does not allow fails)."""
-    if sys.platform != "win32":
-        nice = procs.NICE_OF_CLASS.get(value)
-        return nice is not None and procs.same(pid, started) and procs.set_nice(pid, nice)
-    handle = _open(pid, _SYNCHRONIZE | _PROCESS_SET_INFORMATION)
-    if handle is None:
-        return False
-    try:
-        info = _info_of(handle)
-        return info is not None and info.started == started and bool(_kernel32().SetPriorityClass(handle, value))
-    finally:
-        _kernel32().CloseHandle(handle)
+    return procs.native().set_priority_class(pid, started, value)
 
 
-@contextlib.contextmanager
-def pinned(pid: int, started: int) -> Iterator[bool]:
+def pinned(pid: int, started: int) -> contextlib.AbstractContextManager[bool]:
     """Process *pid* held open for a block: while it is, Windows gives its number to no other process, even once it has
     ended, so that the processes a look finds with that number as their parent's are its own (`descendants`). Whether
     the process held is the one that started at *started*. Off Windows nothing holds a number: whether it is that
     process now (`osys.procs`'s docstring, on the moment between a look and a signal)."""
-    if sys.platform != "win32":
-        yield procs.same(pid, started)
-        return
-    handle = _open(pid, _SYNCHRONIZE)
-    try:
-        yield handle is not None and _start_time(handle) == started
-    finally:
-        if handle is not None:
-            _kernel32().CloseHandle(handle)
-
-
-# The graceful try of a stop (the module's docstring, "Stopping"): a Ctrl+Break to the server's process group through
-# its console, sent by a short-lived Python of its own - a process can attach to another's console only when it has
-# none of its own, which a command run in a terminal has -, which gives up its own console first and takes no
-# Ctrl+Break itself (about 0.1 s). The Ollama starter's helper before 2.0.0, unchanged.
-_ASK_TO_STOP = r"""
-import ctypes, sys
-k = ctypes.WinDLL("kernel32")
-pid = int(sys.argv[1])
-k.FreeConsole()
-if not k.AttachConsole(pid):
-    sys.exit(2)
-k.SetConsoleCtrlHandler(None, True)
-sent = k.GenerateConsoleCtrlEvent(1, pid)
-k.FreeConsole()
-sys.exit(0 if sent else 3)
-"""
+    return procs.native().pinned(pid, started)
 
 
 def ask_to_stop(pid: int, started: int | None = None) -> bool:
@@ -1033,23 +846,15 @@ def ask_to_stop(pid: int, started: int | None = None) -> bool:
     Off Windows SIGINT to its process group (`osys.procs.ask_to_stop`: llama-server's own handler ends it), only while
     it is still the process that started at *started* (nothing holds a number there: looked at just before the
     signal), where processes can be named; nothing elsewhere. (On Windows `stop_server` holds the server's number
-    meanwhile, `pinned`.)"""
-    if sys.platform != "win32":
-        return procs.supported() and procs.ask_to_stop(pid, started)
-    python = getattr(sys, "_base_executable", "") or sys.executable
-    try:
-        done = subprocess.run([python, "-I", "-S", "-c", _ASK_TO_STOP, str(pid)], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=HELPER_TIMEOUT_S,
-                              creationflags=subprocess.CREATE_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0
+    meanwhile, `pinned`; the Ctrl+Break is sent by a helper of its own, `osys.winprocs.ask_to_stop`.)"""
+    return procs.native().ask_to_stop(pid, started)
 
 
 def stop_server(pid: int, started: int) -> bool:
     """The server *pid* (the process that started at *started*) stopped as the module's docstring says: a Ctrl+Break
     and `STOP_WAIT_S`, else terminated with what it started; and what it started (its console's host) ended with it
-    (`_end_left`). Whether it and all of those are gone. At most `HELPER_TIMEOUT_S` + `STOP_WAIT_S` + `KILL_WAIT_S`."""
+    (`_end_left`). Whether it and all of those are gone. At most `osys.winprocs.HELPER_TIMEOUT_S` + `STOP_WAIT_S` +
+    `KILL_WAIT_S`."""
     with pinned(pid, started) as the_server:
         if not the_server:
             return True  # it has ended (and its number may be another process's: nothing is touched)
@@ -1116,46 +921,29 @@ def record_path(state_dir: Path | str | None) -> Path | None:
 
 class _Lock:
     """The record's lock, shared by every TASlation process of this Windows session: a named mutex made from the
-    record's path (Windows gives it up when a process that holds it ends). Waited for up to `LOCK_WAIT_S`; after that
-    the record is used without it (said in the log) rather than nothing being done. Off Windows ``flock`` on
-    ``<record>.lock`` beside it (`osys.procs.FileLock`: every TASlation process of this user; the system gives it up as
-    the process ends)."""
+    record's path (Windows gives it up when a process that holds it ends; `osys.winprocs.record_lock`). Waited for up
+    to `LOCK_WAIT_S`; after that the record is used without it (said in the log) rather than nothing being done. Off
+    Windows ``flock`` on ``<record>.lock`` beside it (`osys.procs.record_lock`: every TASlation process of this user;
+    the system gives it up as the process ends)."""
 
     _local = threading.RLock()
 
     def __init__(self, path: Path):
-        self.name = "Local\\TASlation-engine-" + hashlib.sha1(str(path).lower().encode("utf-8")).hexdigest()[:20]
-        self.handle: Any = None
         self.held = False
         self.path = Path(path)
-        self._file: procs.FileLock | None = None
+        self._lock: Any = None
 
     def __enter__(self) -> "_Lock":
-        if sys.platform != "win32":
-            self._file = procs.FileLock(self.path.with_name(self.path.name + ".lock"), LOCK_WAIT_S)
-            self.held = self._file.__enter__().held
-            if not self.held:
-                LOG.warning("the record of the translation engines TASlation started was used without its lock")
-            return self
-        k = _kernel32()
-        self.handle = k.CreateMutexW(None, False, self.name)
-        if self.handle:
-            self.held = k.WaitForSingleObject(self.handle, int(LOCK_WAIT_S * 1000)) in (_WAIT_OBJECT_0, _WAIT_ABANDONED)
+        self._lock = procs.native().record_lock(self.path, LOCK_WAIT_S)
+        self.held = self._lock.__enter__().held
         if not self.held:
             LOG.warning("the record of the translation engines TASlation started was used without its lock")
         return self
 
     def __exit__(self, *_exc: Any) -> None:
-        if sys.platform != "win32":
-            if self._file is not None:
-                self._file.__exit__(*_exc)
-                self._file = None
-            return
-        k = _kernel32()
-        if self.held:
-            k.ReleaseMutex(self.handle)
-        if self.handle:
-            k.CloseHandle(self.handle)
+        if self._lock is not None:
+            self._lock.__exit__(*_exc)
+            self._lock = None
 
 
 RECORD_WHAT = ("the llama.cpp servers TASlation started, and the TASlation engines that use each; the last of them "
@@ -2003,9 +1791,8 @@ class Engine:
                 else:
                     current["users"] = []
                     line = KEPT
-        if proc is not None and sys.platform != "win32":
-            with contextlib.suppress(OSError):
-                proc.poll()  # (a child that ended is reaped: no zombie is left of it)
+        if proc is not None:
+            procs.native().reap(proc)  # (off Windows a child that ended is reaped: no zombie is left of it)
         self._clear()
         if line == KEPT:
             LOG.warning("the translation engine TASlation started did not stop; kept for the next look")
@@ -2266,11 +2053,11 @@ class Engine:
     def _yield(self) -> bool:
         """The server one class lower (`lower_class`), its class kept for `_unyield`; whether it is lowered now.
         Nothing for one another engine uses, one at idle already, and off Windows where processes cannot be named or
-        the way back to its class is not allowed (`osys.procs.reversible`: on most Linux systems an unprivileged
-        process may lower a priority but never raise it again - a server lowered for good would compute the reader's
-        own page lower too)."""
-        posix = sys.platform != "win32"
-        if posix and not procs.supported():
+        the way back to its class is not allowed (`osys.procs.may_set_back`, `osys.procs.reversible`: on most Linux
+        systems an unprivileged process may lower a priority but never raise it again - a server lowered for good would
+        compute the reader's own page lower too)."""
+        native = procs.native()
+        if not native.supported():
             return False
         with self._yield_lock:
             if self._yielded is not None:
@@ -2280,8 +2067,7 @@ class Engine:
                 return False
             was = priority_class(*server)
             low = None if was is None else lower_class(was)
-            if low is None or (posix and not procs.reversible(procs.NICE_OF_CLASS.get(capped(was), 0))) \
-                    or not set_priority_class(*server, low):
+            if low is None or not native.may_set_back(capped(was)) or not set_priority_class(*server, low):
                 return False
             self._yielded, self._yielded_server = was, server
             return True
@@ -2305,7 +2091,7 @@ class Engine:
         """(the client, as the answer to a request that has the server compute begins) `level` on a thread of its own,
         at most once every `LEVEL_GAP_S`. Never raises. Off Windows only where processes can be named
         (`osys.procs.supported`)."""
-        if (sys.platform != "win32" and not procs.supported()) or self._entry is None:
+        if not procs.native().supported() or self._entry is None:
             return
         now = time.monotonic()
         with self._level_lock:
