@@ -15,10 +15,11 @@
 # be read: here it must be (the runner's Screen Recording permission is granted). TASLATION_TEST_MAC_KEYS=1 lets the
 # tests send input - to their own stand-in viewer alone, on the runner's own desktop session.
 #
-# It runs for a push to a branch named ci/linux-... (so that one push checks Linux and macOS together) or
-# ci/mac-..., and when started by hand. (A ci/ branch starts tests.yml and gpu-checks.yml as well: the same push is
-# checked on Windows.) No Intel leg: PyTorch publishes no build for macOS on Intel processors since its version 2.3,
-# and the Intel runners are being retired.
+# It runs for a push to any ci/ branch (ci/see-..., ci/linux-..., ci/mac-..., as tests.yml does: TASlation is released
+# for Linux and macOS too, so every push meant for a release is checked there) and when started by hand. The same push
+# starts tests.yml, gpu-checks.yml and linux-core.yml: it is checked on Windows and Linux as well. No Intel leg:
+# PyTorch publishes no build for macOS on Intel processors since its version 2.3, and the Intel runners are being
+# retired.
 #
 # It keeps nothing between runs: the models are downloaded (a cache made on Windows does not open here), pip's
 # downloads are not kept, and the translation program's macOS build (the pin's macos-arm64 archive, about 17 MB) is
@@ -37,7 +38,7 @@ name: macOS core
 
 on:
   push:
-    branches: ['ci/linux-**', 'ci/mac-**']
+    branches: ['ci/**']
   workflow_dispatch:
 
 permissions:

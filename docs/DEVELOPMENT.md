@@ -2480,8 +2480,8 @@ Windows. On macOS, with the runner's permissions granted, the capture, a click-t
 PyTorch's MPS is not available on its virtual GPU. PyTorch's CPU build installs on both, and llama.cpp's pinned
 release publishes archives for Ubuntu and macOS.
 
-**Testing on Linux.** `.github/workflows/linux-core.yml` runs on a push to a branch named `ci/linux-...` (and by
-hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
+**Testing on Linux.** `.github/workflows/linux-core.yml` runs on every push to a `ci/` branch, as `tests.yml` does
+(and by hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
 models, then - without a display - install.sh run on a clean copy of the commit with `--no-models` (it must end with 0
 and leave the program files and the translation program, whose CPU build is then started) and the Vulkan build
 installed and started (stage 1 above), the tests against a real Secret Service (a GNOME Keyring of the run's own,
@@ -2507,8 +2507,8 @@ files with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by
 process's memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
 stand-in store) and its Linux-only tests are skipped.
 
-**Testing on macOS.** `.github/workflows/macos-core.yml` runs on GitHub's macOS machine (Apple silicon) for a push to
-a branch named `ci/linux-...` - so that one push checks Linux and macOS together - or `ci/mac-...` (and by hand): the
+**Testing on macOS.** `.github/workflows/macos-core.yml` runs on GitHub's macOS machine (Apple silicon) for every push
+to a `ci/` branch - so that one push checks Windows, Linux and macOS together - (and by hand): the
 commands without a window once each, the whole test suite with PyTorch's macOS build and the models (stopped by a
 timer of Python's, macOS having no `timeout`), the pinned macOS build of the translation program installed and
 started (`--version`, its libraries by `otool`, what it takes on disk and the devices it finds printed), the tests
