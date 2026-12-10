@@ -29,7 +29,8 @@ def test_wider_and_narrower_move_a_person_s_erase_within_bounds():
     style = RegionStyle.make(erase="fill")
     assert dl.widened(style, 1).erase_grow == dl.GROW_STEP and dl.widened(style, -2).erase_grow == -2 * dl.GROW_STEP
     assert dl.widened(dl.widened(style, 1), -1).erase_grow == 0.0
-    assert dl.widened(style, 1000).erase_grow == ERASE_GROWS[1] and dl.widened(style, -1000).erase_grow == ERASE_GROWS[0]
+    assert dl.widened(style, 1000).erase_grow == ERASE_GROWS[1]
+    assert dl.widened(style, -1000).erase_grow == ERASE_GROWS[0]
     for method in ("", "none"):  # (the automatic erase finds its own hole; lettering left as drawn has none)
         plain = RegionStyle.make(erase=method)
         assert dl.widened(plain, 1) is plain

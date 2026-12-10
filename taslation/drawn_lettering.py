@@ -38,7 +38,8 @@ PRESET_WORDS = {"impact": "Impact", "rumble": "Rumble", "whisper": "Whisper", "c
                 "glow": "Glow", "tone": "Screentone", "pop": "Pop", "bounce": "Bounce", "slam": "Slam",
                 "wobble": "Wobble", "shiver": "Shiver", "hatch": "Hatching", "zoom": "Zoom", "splash": "Splash",
                 "arch": "Arch"}
-EFFECTS_TIP = "How the new lettering looks: plain, or a starting point that looks drawn. Adjust... changes its main parts."
+EFFECTS_TIP = ("How the new lettering looks: plain, or a starting point that looks drawn. Adjust... changes its main "
+               "parts.")
 ADJUST, ANOTHER = "Adjust...", "Another variation"
 ANOTHER_TIP = "The same effects with other random marks."
 
