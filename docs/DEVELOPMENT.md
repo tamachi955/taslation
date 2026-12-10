@@ -1862,6 +1862,29 @@ install.ps1 counts as agreement only with `-Yes` and only as these exact sentenc
 that the repository owner has read both licences and agrees to them for this non-commercial check. Whoever runs the
 workflow in a copy of the repository agrees through those lines too, so reads the two licences first.
 
+The job `install-sh` does the same for `install.sh` (EXPERIMENTAL, as the port) in the same run, on a fresh Linux runner
+(`ubuntu-24.04`, its own Python 3.12) and a fresh macOS runner (`macos-latest`, Apple silicon, Python 3.13 from
+setup-python as in `macos-core.yml`), under the same rules: the same two licences, agreed the same way in one step
+with the owner's comment beside them, and the same downloads - PyTorch's CPU build (PyPI's one build on macOS), the
+three OCR models and the fonts, PLaMo 3 Translate 2B, and the translation program's pinned build for the system (the
+CPU build on Linux, where install.sh finds no GPU; the macos-arm64 build on a Mac), never a CUDA build (the job checks
+that the runner has no `nvidia-smi` and that the installed PyTorch has no CUDA), no layout or inpainting model. It
+needs no console and no agreement from install.sh: `./install.sh --no-models` first (macOS's own bash 3.2 on the Mac),
+and on Linux the system packages it names (`sudo apt-get install ...`, which install.sh prints and never runs) installed
+with apt as a person would, then install.sh again, three runs at most; then the models through `setup_models.py` with
+the switches `install.ps1 -Yes` gives it (`--agreed --brief --font --fonts --skip-page-models`, then
+`--translator-for English --brief --keep-partial --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE`); then `./install.sh`
+once more, whose final check must say "Result: ready". The checks after it are the Windows job's where they apply
+(`.venv`, the OCR models, the translation model, the translation program's stamp and build, nothing left running, the
+desktop entry or TASlation.app, `taslation doctor`, the translation of the test page with the same
+`translate-page.py`); the saved files are sealed with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`).
+Its helper `.github/install-check/checks.py` (the runner's own `python3`, the standard library alone) writes each check
+down, fails a step one of whose checks failed, and makes the job summary, which names the first step that failed (from
+the steps' outcomes, so a step that ran out of time is named too) and says what the check does not cover (a GPU, a
+desktop session and macOS's two permissions, the questions, the real secret store, update.sh and removal, other
+distributions, 64-bit Arm Linux and Intel Macs); the output is kept as `install-check-output-Linux` and `-macOS`. A
+weekly run where an upstream file or package broke install.sh is red, with the failed step in the run's annotations.
+
 ## The experimental Intel GPU
 
 PyTorch's build for Intel GPUs (`whl/xpu`, torch's device "xpu") is an EXPERIMENTAL choice: install.cmd offers it

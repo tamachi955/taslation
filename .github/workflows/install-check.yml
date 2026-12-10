@@ -10,6 +10,14 @@
 # step, and the job summary lists them all with the times and sizes, and what this check does not cover. The console
 # output of the installer and of the other commands is kept as the artifact "install-check-output": on a runner it
 # holds the runner's own folders and versions, nothing of a person. The helpers are in .github/install-check/.
+#
+# The job "install-sh" does the same for install.sh (EXPERIMENTAL: the Linux and macOS ports) on a fresh Linux and a
+# fresh macOS runner, under the same rules: the same two licences agreed the same way for this check alone, the same
+# downloads (PyTorch's CPU build - on macOS PyPI's one build -, the three OCR models and the fonts, PLaMo 3 Translate
+# 2B, and the translation program's pinned build for the system: on Linux its CPU build - a runner has no GPU -, on
+# macOS its macos-arm64 build; never a CUDA build, and the layout and inpainting models are left out as install.ps1
+# -Yes leaves them out), each checked against its pin by setup_models.py. A failed step names itself in the run's
+# annotations and its summary says which step failed first; its output is kept as "install-check-output-<system>".
 
 name: Install check
 
@@ -615,6 +623,477 @@ jobs:
           # the installer's and the other commands' output, the checks, the counts of the translation (no page
           # text) and the log of the last translation program TASlation started (counts and settings, no prompt):
           # the runner's folders and versions, nothing of a person
+          path: ${{ runner.temp }}/install-check/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # install.sh from scratch on a fresh Linux and a fresh macOS runner, as a person with such a computer installs
+  # TASlation (the repository as "Download ZIP" gives it, then install.sh in it), and then shown to work, one step per
+  # fact, as the job above does for install.ps1 on Windows. install.sh takes no agreement to a licence without a
+  # console - it agrees to nothing itself -, so it runs first with --no-models (the program files and the translation
+  # program); the models then come through setup_models.py with the switches install.ps1 -Yes gives it once a
+  # licence's variable holds its exact sentence (one step, the owner's agreement written beside it, as above); then
+  # install.sh runs once more, finds everything in place, and its final check (taslation doctor) must find TASlation
+  # ready. The helpers (.github/install-check/checks.py, translate-page.py) run with the runner's own python3, the
+  # translation of the test page with the installed program's.
+  install-sh:
+    name: Install from scratch with install.sh on ${{ matrix.system }} and translate a test page
+    strategy:
+      fail-fast: false  # (each system's verdict is wanted whatever the other's)
+      matrix:
+        include:
+          # Ubuntu 24.04 LTS, a fixed label as for Windows, with its own Python 3 as a person's Ubuntu has it (no
+          # setup-python: the distribution's), and what install.sh names of the system installed with apt as it says
+          - system: Linux
+            runner: ubuntu-24.04
+          # Apple silicon, the image macos-core.yml runs on (GitHub retires its older macOS images within some two
+          # years), with Python 3.13 from setup-python as there: install.sh takes the first python3.13 on the PATH
+          - system: macOS
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
+      # the translation model install.sh installs for English (taslation/translate/models.py: PLAMO.id)
+      TRANSLATOR_MODEL: taslation-plamo3-translate-2b
+      # The saved files sealed with the stand-in of the secret store (the keys in each process's memory, never on
+      # disk): a runner has no desktop keyring to open, and its macOS login keychain could ask a question nobody
+      # answers. linux-core.yml and macos-core.yml seal with a real Secret Service and Keychain.
+      TASLATION_KEYSTORE: memory
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # nothing here pushes, so no token stays in the checkout
+
+      - name: Python 3.13 (macOS, as macos-core.yml has it)
+        id: python
+        if: runner.os == 'macOS'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # (each step has an id, which the job summary uses to name the first step that failed: checks.py, STEP_NAMES)
+      - name: The machine before the install
+        id: machine
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='The machine'
+          if [ "$RUNNER_OS" = macOS ]; then
+            os="macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+            cpu=$(sysctl -n machdep.cpu.brand_string)
+            cores=$(sysctl -n hw.ncpu)
+            ram=$(python3 -c 'import sys; print(round(int(sys.argv[1]) / 2**30, 1))' "$(sysctl -n hw.memsize)")
+          else
+            os=$(. /etc/os-release && printf '%s' "$PRETTY_NAME")
+            cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -n 1)
+            cores=$(nproc)
+            ram=$(awk '/^MemTotal:/ { printf "%.1f", $2 / 1048576 }' /proc/meminfo)
+          fi
+          free=$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
+          # what install.sh looks for: a Python 3 (python3.13, python3.12, ... on the PATH) with venv and tkinter;
+          # nvidia-smi, which makes it choose the CUDA builds (never on a runner of this check)
+          py=$(command -v python3)
+          pyver=$(python3 -c 'import sys; print(sys.version.split()[0])')
+          venv=$(python3 -c 'import venv, ensurepip' > /dev/null 2>&1 && echo yes || echo no)
+          tk=$(python3 -c 'import tkinter' > /dev/null 2>&1 && echo yes || echo no)
+          nvidia=$(command -v nvidia-smi)
+          echo "System: $os, $(uname -m)"
+          echo "CPU: $cpu, $cores logical processors"
+          echo "RAM: $ram GB"
+          echo "Free on the disk of the runner's temporary folder: $free GB"
+          echo "Python 3 on the PATH: $pyver ($py); venv: $venv, tkinter: $tk; all: $(type -ap python3 | tr '\n' ' ')"
+          echo "nvidia-smi: ${nvidia:-none}"
+          ck fact machine os="$os" arch="$(uname -m)" cpu="$cpu" cores="$cores" ram_gb="$ram" free_gb="$free" \
+            python="$pyver ($py)" venv="$venv" tkinter="$tk" nvidia="${nvidia:-none}"
+          # Fresh means fresh, and never a CUDA build: install.sh is not run where nvidia-smi is (the steps after this
+          # one run only when it passed)
+          [ -z "$nvidia" ]
+          ck check "$step" 'no NVIDIA driver (nvidia-smi) on the runner: install.sh chooses no CUDA build here' $? \
+            "${nvidia:-none}"
+          [ ! -e "$HOME/.taslation" ]
+          ck check "$step" 'no data folder of TASlation (~/.taslation) before the install' $?
+          if [ "$RUNNER_OS" = macOS ]; then
+            [ "$(uname -m)" = arm64 ]
+            ck check "$step" 'the runner is a Mac with Apple silicon (arm64), as install.sh needs' $? "$(uname -m)"
+          else
+            [ "$(uname -m)" = x86_64 ]
+            ck check "$step" 'the runner has an x86-64 processor (the pin'"'"'s linux-x64 builds)' $? "$(uname -m)"
+            [ ! -e "${XDG_DATA_HOME:-$HOME/.local/share}/applications/taslation.desktop" ]
+            ck check "$step" 'no entry of TASlation in the desktop'"'"'s menu before the install' $?
+          fi
+          ck done "$step"
+
+      - name: Unpack the repository as "Download ZIP" gives it
+        id: zip
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='The ZIP'
+          # GitHub's source ZIP is git archive's: .gitattributes applies (LF for install.sh, export-ignore), the files'
+          # modes are kept, and everything sits in one folder, taslation-main. Unpacked outside the checkout with
+          # unzip, as a person unpacks it.
+          zip="$RUNNER_TEMP/taslation-main.zip"
+          git archive --format=zip --prefix=taslation-main/ -o "$zip" HEAD
+          code=$?
+          [ "$code" = 0 ]
+          ck check "$step" 'git archive made the ZIP' $? "exit code $code"
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          unzip -q "$zip" -d "$RUNNER_TEMP/unpacked"
+          code=$?
+          [ "$code" = 0 ]
+          ck check "$step" 'unzip unpacked it' $? "exit code $code"
+          dir=$(cd "$RUNNER_TEMP/unpacked/taslation-main" 2> /dev/null && pwd -P)
+          if [ -z "$dir" ]; then
+            ck done "$step"
+            exit 1
+          fi
+          echo "INSTALL_DIR=$dir" >> "$GITHUB_ENV"
+          echo "ZIP: $(( $(wc -c < "$zip") / 1048576 )) MB, unpacked into $dir"
+          [ -x "$dir/install.sh" ]
+          ck check "$step" 'install.sh in the ZIP keeps its mode: it can be run as ./install.sh' $?
+          ! LC_ALL=C grep -q "$(printf '\r')" "$dir/install.sh"
+          ck check "$step" 'install.sh in the ZIP has LF line ends' $?
+          [ ! -e "$dir/.github" ]
+          ck check "$step" 'the ZIP leaves out .github (this check)' $?
+          [ ! -e "$dir/docs/media" ]
+          ck check "$step" 'the ZIP leaves out docs/media (CC BY-NC sample pages)' $?
+          [ -f "$dir/tests/fixtures/sample_page.png" ]
+          ck check "$step" 'the ZIP has the test pages' $?
+          ck done "$step"
+
+      # install.sh with --no-models and no console, as a person runs it in a terminal (./install.sh; on macOS by
+      # macOS's own bash 3.2, as on a Mac without Homebrew's, as macos-core.yml runs it): its look at the system, the
+      # program files (.venv with PyTorch's CPU build from PyTorch's index on Linux, PyPI's build on macOS), the
+      # translation program the pin names for the system (setup_models.py checks its size and SHA-256 before anything
+      # is unpacked), the start by double-click, and its final check (which finds the models missing: install.sh
+      # still ends with 0). install.sh never runs sudo: on Linux it prints the distribution's command for what the
+      # system lacks, which is run here as a person would run it - only Ubuntu's own packages, each name checked -,
+      # and install.sh then runs again, three times at most. Its last run must end with 0 and name nothing missing.
+      - name: Install TASlation (install.sh --no-models)
+        id: install
+        timeout-minutes: 40
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='Install'
+          out="$RUNNER_TEMP/install-check"
+          mkdir -p "$out"
+          run_install() {
+            if [ "$RUNNER_OS" = macOS ]; then /bin/bash ./install.sh "$@"; else ./install.sh "$@"; fi
+          }
+          began=$(date +%s)
+          installed=''
+          runs=0
+          while :; do
+            runs=$((runs + 1))
+            log="$out/install-sh-$runs.txt"
+            echo "::group::install.sh --no-models (run $runs)"
+            run_install --no-models < /dev/null 2>&1 | tee "$log"
+            code=${PIPESTATUS[0]}
+            echo '::endgroup::'
+            named=$(ck packages "$log")
+            new=''
+            for p in $named; do
+              case " $installed " in *" $p "*) ;; *) new="$new $p" ;; esac
+            done
+            if [ -z "$new" ] || [ "$RUNNER_OS" != Linux ] || [ "$runs" -ge 3 ]; then break; fi
+            echo "::group::sudo apt-get install$new (what install.sh named)"
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $new
+            apt=$?
+            echo '::endgroup::'
+            [ "$apt" = 0 ]
+            ck check "$step" 'apt installed the packages install.sh named' $? "${new# }"
+            [ "$apt" = 0 ] || break
+            installed="$installed$new"
+          done
+          ck fact install exit_code="$code" runs="$runs" packages="${installed# }" seconds="$(( $(date +%s) - began ))"
+          [ "$code" = 0 ]
+          ck check "$step" 'install.sh --no-models ended with exit code 0' $? "exit code $code, run $runs"
+          [ -z "$named" ]
+          ck check "$step" 'its last run named no system package that is missing' $? "$named"
+          [ -x .venv/bin/taslation ]
+          ck check "$step" 'it made the program files (.venv/bin/taslation)' $?
+          [ -x engine/llama-server ]
+          ck check "$step" 'it installed the translation program (engine/llama-server)' $?
+          ck done "$step"
+
+      # The reading models and the fonts, then the translation model for English, by the installed program's Python in
+      # the install folder (the models go into its models folder), with the switches install.ps1 -Yes gives
+      # setup_models.py once a licence's variable holds its exact sentence: --agreed --brief --font --fonts with
+      # --skip-page-models (the layout and inpainting models: -Yes does not answer that question), then
+      # --translator-for English --brief --keep-partial --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE. Each file is
+      # checked against its pinned SHA-256 there.
+      - name: The reading models and the translation model (the licences agreed as install.ps1 -Yes agrees them)
+        id: models
+        timeout-minutes: 30
+        working-directory: ${{ env.INSTALL_DIR }}
+        env:
+          # The repository owner has read the two licences below and agrees to them. The models are used here only
+          # to check that TASlation installs and works, which is non-commercial use; nothing they make leaves the
+          # runner, and the runner is deleted after the job.
+          #   the three OCR models: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+          #   PLaMo 3 Translate 2B: the PLaMo Community License,
+          #     https://plamo.preferredai.jp/info/plamo-community-license-en
+          # As install.ps1 counts them, a licence is agreed only when its variable holds this exact sentence (this
+          # step checks it before anything is downloaded); setting it is that agreement.
+          TASLATION_AGREE_OCR_LICENCE: "I agree to CC BY-NC-SA 4.0"
+          TASLATION_AGREE_PLAMO_LICENCE: "I agree to the PLaMo Community License"
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='Models'
+          mkdir -p "$RUNNER_TEMP/install-check"
+          log="$RUNNER_TEMP/install-check/setup-models.txt"
+          [ "$TASLATION_AGREE_OCR_LICENCE" = 'I agree to CC BY-NC-SA 4.0' ]
+          ocr=$?
+          ck check "$step" 'the OCR licence agreed through TASLATION_AGREE_OCR_LICENCE' $ocr
+          [ "$TASLATION_AGREE_PLAMO_LICENCE" = 'I agree to the PLaMo Community License' ]
+          plamo=$?
+          ck check "$step" 'the PLaMo licence agreed through TASLATION_AGREE_PLAMO_LICENCE' $plamo
+          if [ "$ocr" != 0 ] || [ "$plamo" != 0 ]; then
+            ck done "$step"
+            exit 1
+          fi
+          echo 'The OCR models'"'"' licence (CC BY-NC-SA 4.0) is agreed to through TASLATION_AGREE_OCR_LICENCE, and the'
+          echo 'PLaMo Community License through TASLATION_AGREE_PLAMO_LICENCE, by whoever set those variables.'
+          began=$(date +%s)
+          .venv/bin/python -u setup_models.py --agreed --brief --font --fonts --skip-page-models < /dev/null 2>&1 \
+            | tee "$log"
+          code=${PIPESTATUS[0]}
+          [ "$code" = 0 ]
+          ck check "$step" 'the OCR models and the fonts: setup_models.py ended with exit code 0' $? "exit code $code"
+          .venv/bin/python -u setup_models.py --translator-for English --brief --keep-partial \
+            --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE < /dev/null 2>&1 | tee -a "$log"
+          code=${PIPESTATUS[0]}
+          [ "$code" = 0 ]
+          ck check "$step" 'the translation model for English: setup_models.py ended with exit code 0' $? \
+            "exit code $code"
+          ck fact models seconds="$(( $(date +%s) - began ))"
+          ck done "$step"
+
+      # install.sh as a person runs it a second time, the models now in place: nothing downloaded again, nothing
+      # asked (no console), and its final check - taslation doctor, which starts the translation program for the
+      # translation model and stops it again - must say that TASlation is ready.
+      - name: install.sh again, with the models in place
+        id: again
+        timeout-minutes: 30
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='install.sh again'
+          mkdir -p "$RUNNER_TEMP/install-check"
+          log="$RUNNER_TEMP/install-check/install-sh-again.txt"
+          began=$(date +%s)
+          if [ "$RUNNER_OS" = macOS ]; then
+            /bin/bash ./install.sh < /dev/null 2>&1 | tee "$log"
+          else
+            ./install.sh < /dev/null 2>&1 | tee "$log"
+          fi
+          code=${PIPESTATUS[0]}
+          ck fact again exit_code="$code" seconds="$(( $(date +%s) - began ))"
+          [ "$code" = 0 ]
+          ck check "$step" 'install.sh ended with exit code 0' $? "exit code $code"
+          named=$(ck packages "$log")
+          [ -z "$named" ]
+          ck check "$step" 'it named no system package that is missing' $? "$named"
+          grep -qE '^[[:space:]]*Result: ready[[:space:]]*$' "$log"
+          ck check "$step" 'its final check (taslation doctor) says "Result: ready"' $?
+          ck done "$step"
+
+      - name: Check what install.sh made
+        id: made
+        if: ${{ !cancelled() && env.INSTALL_DIR != '' }}
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='What install.sh made'
+          py=.venv/bin/python
+          [ -x "$py" ]
+          ck check "$step" '.venv exists' $? "$INSTALL_DIR/.venv"
+          if [ -x "$py" ]; then
+            # (what Python writes to stderr, a warning say, goes to the log only)
+            info=$("$py" - << 'EOF'
+          import sys, torch, taslation
+          print(sys.version.split()[0])
+          print(torch.__version__)
+          print(torch.version.cuda or "none")
+          EOF
+            )
+            ran=$?
+            set -- $info
+            [ "$ran" = 0 ] && [ $# -ge 3 ]
+            ck check "$step" '.venv runs TASlation and PyTorch' $? "$(echo $info)"
+            [ "${3:-}" = none ]
+            ck check "$step" 'its PyTorch is a build without CUDA' $? "CUDA: ${3:-?}"
+            ck fact program python="${1:-}" torch="${2:-}" cuda="${3:-}"
+            # the three OCR models, as TASlation itself checks them
+            models=$("$py" - << 'EOF'
+          from taslation.config import OCR_MODELS, default_models_dir
+          d = default_models_dir()
+          for m in OCR_MODELS:
+              print(m.dirname + " " + (",".join(m.missing(d)) or "complete"))
+          EOF
+            )
+            for name in manga-ocr-charspot-small manga-ocr-nar-small manga-ocr-base-CPT; do
+              line=$(printf '%s\n' "$models" | grep "^$name " | head -n 1)
+              [ "$line" = "$name complete" ]
+              ck check "$step" "the OCR model $name is complete" $? "$line"
+            done
+            # the translation model for English, as TASlation itself finds it: its file in models/translators, at the
+            # size the program knows (setup_models.py checked its SHA-256 before it put it there)
+            file=$("$py" - << 'EOF'
+          from taslation.config import default_models_dir
+          from taslation.translate.models import model_for_language, model_path
+          m = model_for_language("English")
+          p = model_path(m, default_models_dir())
+          print(m.id)
+          print(p.stat().st_size if p.is_file() else -1)
+          print(m.size_bytes)
+          EOF
+            )
+            set -- $file
+            [ "${1:-}" = "$TRANSLATOR_MODEL" ] && [ -n "${2:-}" ] && [ "${2:-}" = "${3:-}" ]
+            ck check "$step" "the translation model $TRANSLATOR_MODEL is in models/translators, whole" $? \
+              "$(echo $file)"
+          fi
+          # the translation program: llama.cpp's server from the release engine-pin.json names, in the build the
+          # pin has for this system and this check may install (never CUDA's: on Linux the CPU build, or the Vulkan
+          # build where a GPU of another maker were found; on macOS the macos-arm64 build, "cpu" in the pin), with
+          # the licence files its archive carries
+          [ -x engine/llama-server ]
+          ck check "$step" 'the translation program engine/llama-server is there' $?
+          tag=$(ck value engine-pin.json tag)
+          stamped=$(ck value engine/engine-installed.json tag)
+          variant=$(ck value engine/engine-installed.json variant)
+          built="llama.cpp ${stamped:-?}, ${variant:-?}"
+          [ -n "$tag" ] && [ "$stamped" = "$tag" ]
+          ck check "$step" 'it is the release engine-pin.json names (its stamp, engine-installed.json)' $? "$built"
+          case "$RUNNER_OS:$variant" in Linux:cpu | Linux:vulkan | macOS:cpu) good=0 ;; *) good=1 ;; esac
+          ck check "$step" 'in a build this check may install: never a CUDA build' $good "$built"
+          licences=$(cd engine 2> /dev/null && find . -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' \
+            -o -iname 'NOTICE*' \) | sed 's|^\./||' | tr '\n' ' ')
+          echo "Licence files in the engine folder: ${licences:-none}"
+          ck fact engine built="$built" licences="${licences% }"
+          # nothing the install started runs after it, and no record names a server
+          left=$(ck engine-processes "$INSTALL_DIR/engine")
+          [ -z "$left" ]
+          ck check "$step" 'no process of the translation program is left running after the install' $? "$left"
+          recorded=$(ck recorded-servers)
+          [ -z "$recorded" ]
+          ck check "$step" 'and no record names a server TASlation started' $? "$recorded"
+          # the start by double-click
+          if [ "$RUNNER_OS" = macOS ]; then
+            [ -f TASlation.app/Contents/Info.plist ] && [ -x TASlation.app/Contents/MacOS/TASlation ]
+            ck check "$step" 'TASlation.app is in the install folder' $?
+          else
+            entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/taslation.desktop"
+            grep -qF "$INSTALL_DIR/TASlation.sh" "$entry"
+            what='the menu of the desktop has TASlation (an entry that runs TASlation.sh in the install folder)'
+            ck check "$step" "$what" $? "$entry"
+          fi
+          ck fact sizes .venv="$(ck size .venv)" "models (OCR models, fonts, translation model)=$(ck size models)" \
+            "engine (translation program)=$(ck size engine)"
+          ck done "$step"
+
+      - name: taslation doctor
+        id: doctor
+        if: ${{ !cancelled() && env.INSTALL_DIR != '' }}
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='taslation doctor'
+          mkdir -p "$RUNNER_TEMP/install-check"
+          # Exit code 0 and "Result: ready" when TASlation can read and translate. The translation program does not run
+          # now: doctor starts it for its check, as a translation would, and stops it again.
+          before=$(ck engine-processes "$INSTALL_DIR/engine")
+          said=$(.venv/bin/taslation doctor 2>&1)
+          code=$?
+          printf '%s\n' "$said" | tee "$RUNNER_TEMP/install-check/doctor.txt"
+          [ "$code" = 0 ] && printf '%s\n' "$said" | grep -qx 'Result: ready'
+          ck check "$step" 'taslation doctor says "Result: ready" with exit code 0' $? "exit code $code"
+          printf '%s\n' "$said" | grep -qxF "Translation program: $INSTALL_DIR/engine/llama-server"
+          ck check "$step" 'doctor finds the translation program in the install folder' $?
+          answers=$(printf '%s\n' "$said" | grep -E "^[[:space:]]+answers: '$TRANSLATOR_MODEL' on ")
+          [ "$(printf '%s' "$answers" | grep -c .)" = 1 ]
+          ck check "$step" "the translation model $TRANSLATOR_MODEL answers" $? "$(echo $answers)"
+          if [ -z "$before" ]; then
+            printf '%s\n' "$said" | grep -qxF \
+              '  (it was not running: it was started for this check, and is stopped again when the check ends)'
+            ck check "$step" 'doctor says it started the translation program for its check' $?
+            printf '%s\n' "$said" | grep -qxF "The translation program TASlation started was stopped."
+            ck check "$step" 'doctor says it stopped it again' $?
+          else
+            ck check "$step" 'doctor says it started the translation program for its check' - \
+              "it ran before doctor: $before"
+          fi
+          sleep 2
+          left=$(ck engine-processes "$INSTALL_DIR/engine")
+          [ -n "$before" ] || [ -z "$left" ]
+          ck check "$step" 'no process of the translation program is left running after doctor' $? "$left"
+          ck done "$step"
+
+      - name: Translate a synthetic test page (taslation translate)
+        id: translation
+        if: ${{ !cancelled() && env.INSTALL_DIR != '' }}
+        timeout-minutes: 30
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          set +e
+          ck() { python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" "$@"; }
+          step='Translation'
+          mkdir -p "$RUNNER_TEMP/install-check"
+          # tests/fixtures/sample_page.png: drawn by tools/make_sample_page.py, invented lines, no real book. The helper
+          # prints counts only, and runs the installed program in the install folder. The translation program does not
+          # run before it: the command starts it, and stops it when it ends.
+          before=$(ck engine-processes "$INSTALL_DIR/engine")
+          [ -z "$before" ]
+          ck check "$step" 'no process of the translation program runs before the translation' $? "$before"
+          counts="$RUNNER_TEMP/install-check/translation.json"
+          .venv/bin/python "$GITHUB_WORKSPACE/.github/install-check/translate-page.py" tests/fixtures/sample_page.png \
+            --out "$counts"
+          code=$?
+          detail=$(ck counts "$counts")
+          stopped=$?
+          [ "$code" = 0 ]
+          ck check "$step" 'taslation translate read and translated the test page' $? "$detail"
+          [ -f "$counts" ] && [ "$stopped" = 0 ]
+          ck check "$step" 'the command said at its end that it stopped the translation program it started' $?
+          sleep 2
+          left=$(ck engine-processes "$INSTALL_DIR/engine")
+          [ -z "$left" ]
+          ck check "$step" 'no process of the translation program is left running after it' $? "$left"
+          ck done "$step"
+
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+          STEPS: ${{ toJSON(steps) }}  # (each step's outcome, by its id: the first one that failed is named)
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/install-check"
+          python3 "$GITHUB_WORKSPACE/.github/install-check/checks.py" summary
+          log="$HOME/.taslation/engine.log"
+          if [ -f "$log" ]; then cp "$log" "$RUNNER_TEMP/install-check/engine.log"; fi
+          exit 0
+
+      - name: Keep the console output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: install-check-output-${{ matrix.system }}
+          # install.sh's and the other commands' output, the checks, the counts of the translation (no page text) and
+          # the log of the last translation program TASlation started (counts and settings, no prompt): the runner's
+          # folders and versions, nothing of a person
           path: ${{ runner.temp }}/install-check/
           if-no-files-found: warn
           retention-days: 30
