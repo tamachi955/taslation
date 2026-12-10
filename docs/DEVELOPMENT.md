@@ -2501,40 +2501,45 @@ third under way:
    session gives is being found on GitHub's runners by the Wayland probe (`tools/wayland_probe.py`,
    `.github/workflows/wayland-probe.yml`, on the branch `port-wayland`; it runs only for a `ci/` push whose head commit
    says `[wayland]`, or by hand): in a headless session of each job's own - sway (wlroots), weston, GNOME Shell and
-   KWin as Ubuntu 24.04's archive has them, each with PipeWire, XWayland and its xdg-desktop-portal backend on a
-   session bus of the job's own - it lists the globals the compositor advertises and what the portals say they can do,
-   leaves a screen cast, a non-interactive screenshot and a shortcut binding waiting for a person (and looks at the
-   screen meanwhile; no dialog is answered), shows XWayland windows of the X11 layer's kind and a layer-shell surface
-   over a native window, and such a window over an XWayland "viewer", and reads where they are drawn and whether
-   presses go through them (by the compositor's own test-only input: sway's seat command, Mutter's remote-desktop
-   interface, KWin's fake input; all before the portal requests; a control press on every window first, and each
-   press looked at while held - who got it, whether XWayland's pointer was there with its button held, and on GNOME
-   the actor Mutter picks). Where the X11 port's overlay lets presses through, it then takes the pointer on a part
-   while shown, as the window's editing does, followed each time by one way of making XWayland commit the window's
-   surface anew (Mutter applies an XWayland window's input shape to its pick at the surface's next commit, not when
-   the shape changes: nothing more, one pixel or the whole window painted again, a resize by a pixel and back, an
-   unmap and map), and a second overlay that takes the pointer from its first showing is shown and hidden. It runs
-   the X11 port's own capture under XWayland, and reads a window's frames through PipeWire (Mutter's own screen cast;
-   the portal's on sway, xdg-desktop-portal-wlr set to choose without a chooser). On GNOME it also measures, through
-   Mutter's private screen-cast interface (test-only: its own description says it is not meant for other programs),
-   what design B stands on: a window stream and a monitor stream of the same native window at once - the window's
-   place found by matching its frame in the monitor's while the X layer covers a part, the frames a second while the
-   content changes and while it is still, the delay from a change to its frame, the window stream's frame full
-   screen, maximised and as a normal window (its size, where the window lies in it, the crop it gives) against
-   Mutter's frame and buffer rects - and whether the X layer is in a monitor stream and kept out of a window stream,
-   read at known points. KWin is started in up to three ways (with XWayland and its switches that leave out the
-   screen locker, the global shortcuts and the activities; without XWayland; on QPainter) until one answers a Wayland
-   client; where one does not, the end of its log, the processes and its thread stacks (gdb) go to the job's log as
-   `wayland-log:` lines. Each fact is a line
-   `wayland: <compositor> <topic>: <result>`, each step is said as it starts (`wayland-step:`), the jobs' tables are
-   set side by side at the end, and only an error of the probe's own fails the run. Whatever could hang the probe's
-   own process (Xlib calls, GStreamer) runs in children waited for a bounded time; a deadline of 7 minutes names the
-   step it cut and kills every process of the probe's, `timeout` ends the session at 9, and every job ends within 15
-   minutes. GNOME Shell runs with its test switch `--unsafe-mode` (for the windows' places, Mutter's pick and its
-   screenshots; the last step turns it off and records what an ordinary program is refused), KWin with
-   `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS` for its screenshots and `KWIN_WAYLAND_NO_PERMISSION_CHECKS` for its fake
-   input. A restore token of the ScreenCast portal (the consent kept for the next session) cannot be had without a
-   person and is not tried for.
+   KWin as Ubuntu 24.04's archive has them, and KWin 6 as Ubuntu 26.04's has it (a job in a container of the official
+   `ubuntu:26.04` image, the probe run as a user of the job's own: KWin refuses root), each with PipeWire, XWayland
+   and its xdg-desktop-portal backend on a session bus of the job's own - it lists the globals the compositor
+   advertises and what the portals say they can do, leaves a screen cast, a non-interactive screenshot and a shortcut
+   binding waiting for a person (and looks at the screen meanwhile; no dialog is answered), shows XWayland windows of
+   the X11 layer's kind and a layer-shell surface over a native window, and such a window over an XWayland "viewer",
+   and reads where they are drawn and whether presses go through them (by the compositor's own test-only input:
+   sway's seat command, Mutter's remote-desktop interface, KWin's fake input; all before the portal requests; a
+   control press on every window first, and each press looked at while held - who got it, whether XWayland's pointer
+   was there with its button held, and on GNOME the actor Mutter picks). Where the X11 port's overlay lets presses
+   through, it then takes the pointer on a part while shown, as the window's editing does, followed each time by one
+   way of making XWayland commit the window's surface anew (Mutter applies an XWayland window's input shape to its
+   pick at the surface's next commit, not when the shape changes: nothing more, one pixel or the whole window painted
+   again, a resize by a pixel and back, an unmap and map; after a repaint also with the pointer moved, as a person
+   moves it to what they click), and a second overlay that takes the pointer from its first showing is shown and
+   hidden. It runs the X11 port's own capture
+   under XWayland, and reads a window's frames through PipeWire (Mutter's own screen cast, KWin's own screencast
+   protocol; the portal's on sway, xdg-desktop-portal-wlr set to choose without a chooser and started by the probe
+   with its own log, which the job's log shows where the request is refused). On GNOME and KWin it also measures,
+   through the compositor's own interface (test-only: Mutter's is private by its own description, KWin's
+   `zkde_screencast_unstable_v1` a restricted global its test switch offers to the probe), what design B stands on:
+   a window stream and a monitor stream of the same native window at once - the window's place found by matching its
+   frame in the monitor's while the X layer covers a part, the frames a second while the content changes and while it
+   is still, the delay from a change to its frame, the window stream's frame full screen, maximised and as a normal
+   window (its size, where the window lies in it, the crop it gives) against the compositor's frame and buffer
+   rects - and whether the X layer is in a monitor stream and kept out of a window stream, read at known points. KWin is
+   started in up to two ways (with XWayland - without glamor: KWin 5.27's XWayland died as it started on the runner,
+   and KWin waited for it for good - and its switches that leave out the screen locker, the global shortcuts and the
+   activities; without XWayland) until one answers a Wayland client and goes on answering; where one does not, the
+   end of its log, the processes and its thread stacks (gdb) go to the job's log as `wayland-log:` lines. Each fact
+   is a line `wayland: <compositor> <topic>: <result>`, each step is said as it starts (`wayland-step:`), the jobs'
+   tables are set side by side at the end, and only an error of the probe's own fails the run. Whatever could hang
+   the probe's own process (Xlib calls, GStreamer) runs in children waited for a bounded time; a deadline of 7
+   minutes names the step it cut and kills every process of the probe's, `timeout` ends the session at 9 (8 in the
+   container), and every job ends within 15 minutes. GNOME Shell runs with its test switch `--unsafe-mode` (for the
+   windows' places, Mutter's pick and its screenshots; the last step turns it off and records what an ordinary
+   program is refused), KWin with `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS` for its screenshots and
+   `KWIN_WAYLAND_NO_PERMISSION_CHECKS` for its fake input and its screencast protocol. A restore token of the
+   ScreenCast portal (the consent kept for the next session) cannot be had without a person and is not tried for.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top

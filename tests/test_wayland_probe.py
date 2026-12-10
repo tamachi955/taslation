@@ -48,6 +48,12 @@ def test_the_workflow_runs_only_when_a_push_asks_for_it_or_a_person_starts_it():
         assert GATE in job["if"] and "github.event_name == 'workflow_dispatch'" in job["if"], name
         assert job["runs-on"] == "ubuntu-24.04", name
     assert wf["jobs"]["probe"]["strategy"]["matrix"]["compositor"] == list(wayland_probe.COMPOSITORS)
+    # KWin 6 in a container of Docker Hub's official Ubuntu image, its tag named (never "latest"), its probe as a user
+    container = wf["jobs"]["probe-kwin6"]["container"]
+    assert re.fullmatch(r"ubuntu:\d\d\.\d\d", container["image"])
+    probe = next(s for s in wf["jobs"]["probe-kwin6"]["steps"] if s.get("name") == "The probe")["run"]
+    assert "runuser -u probe --" in probe and "--compositor kwin --label kwin6" in probe
+    assert set(wf["jobs"]["table"]["needs"]) == {"probe", "probe-kwin6"}
 
 
 def test_the_workflow_keeps_no_cache_no_secret_and_no_credentials():
@@ -67,26 +73,28 @@ def test_the_workflow_keeps_no_cache_no_secret_and_no_credentials():
     for word in ("add-apt-repository", "ppa:", "curl ", "wget ", "pip install", "sources.list", "snap install"):
         assert word not in text, word
     # the probe on the job's own session bus, with the system's Python; only its own error fails the step
-    probe = next(s for s in wf["jobs"]["probe"]["steps"] if s.get("name") == "The probe")["run"]
-    assert "dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run" in probe
-    assert 'exit "$code"' in probe and "set +e" in probe
+    for job in ("probe", "probe-kwin6"):
+        probe = next(s for s in wf["jobs"][job]["steps"] if s.get("name") == "The probe")["run"]
+        assert "dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run" in " ".join(probe.split("\\\n"))
+        assert 'exit "$code"' in probe and "set +e" in probe, job
 
 
 def test_every_job_ends_well_within_15_minutes():
     wf = _workflow()
     for name, job in wf["jobs"].items():
         assert isinstance(job.get("timeout-minutes"), int) and job["timeout-minutes"] <= 15, name  # (explicit)
-    probe_job = wf["jobs"]["probe"]
-    packages = next(s for s in probe_job["steps"] if s.get("name", "").startswith("The packages"))
-    probe = next(s for s in probe_job["steps"] if s.get("name") == "The probe")["run"]
-    deadline = int(re.search(r"--deadline (\d+)", probe).group(1))
-    outer = re.search(r"timeout --kill-after=(\d+) (\d+) dbus-run-session", probe)
-    assert outer, "the session is ended from outside should the probe's own deadline not end it"
-    kill_after, limit = int(outer.group(1)), int(outer.group(2))
-    # the probe's own deadline first, then `timeout`, then the job's: the packages' bound and the session's together
-    # inside the job's, with a minute for checking out and keeping the report
-    assert deadline + 60 <= limit and wayland_probe.DEADLINE_S == deadline
-    assert packages["timeout-minutes"] * 60 + limit + kill_after <= (probe_job["timeout-minutes"] - 1) * 60
+    for job in ("probe", "probe-kwin6"):
+        probe_job = wf["jobs"][job]
+        packages = next(s for s in probe_job["steps"] if s.get("name", "").startswith("The packages"))
+        probe = next(s for s in probe_job["steps"] if s.get("name") == "The probe")["run"]
+        deadline = int(re.search(r"--deadline (\d+)", probe).group(1))
+        outer = re.search(r"timeout --kill-after=(\d+) (\d+) (?:dbus-run-session|runuser)", probe)
+        assert outer, f"{job}: the session is ended from outside should the probe's own deadline not end it"
+        kill_after, limit = int(outer.group(1)), int(outer.group(2))
+        # the probe's own deadline first, then `timeout`, then the job's: the packages' bound and the session's
+        # together inside the job's, with a minute for checking out (and pulling the image) and keeping the report
+        assert deadline + 60 <= limit and wayland_probe.DEADLINE_S == deadline, job
+        assert packages["timeout-minutes"] * 60 + limit + kill_after <= (probe_job["timeout-minutes"] - 1) * 60, job
 
 
 # ------------------------------------------------------------------ the probe's refusal
