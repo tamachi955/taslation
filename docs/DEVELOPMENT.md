@@ -2506,17 +2506,26 @@ third under way:
    leaves a screen cast, a non-interactive screenshot and a shortcut binding waiting for a person (and looks at the
    screen meanwhile; no dialog is answered), shows XWayland windows of the X11 layer's kind and a layer-shell surface
    over a native window, and such a window over an XWayland "viewer", and reads where they are drawn and whether
-   presses go through them (by the compositor's own test-only input: wlroots' virtual pointer and sway's seat
-   command, Mutter's remote-desktop interface, KWin's fake input; all before the portal requests; a control press on
-   every window first, and each press looked at while held - who got it, whether XWayland's pointer was there with
-   its button held, and on GNOME the actor Mutter picks), runs the X11 port's own capture under XWayland, and reads a
-   window's frames through PipeWire (Mutter's own screen cast; the portal's on sway, xdg-desktop-portal-wlr set to
-   choose without a chooser). On GNOME it also measures, through Mutter's private screen-cast interface (test-only:
-   its own description says it is not meant for other programs), what design B stands on: a window stream and a
-   monitor stream of the same native window at once - the window's place found by matching its frame in the monitor's
-   while the X layer covers a part, the frames a second while the content changes and while it is still, the delay
-   from a change to its frame, the stream's size full screen, maximised and as a normal window - and whether the X
-   layer is in a monitor stream and kept out of a window stream. Each fact is a line
+   presses go through them (by the compositor's own test-only input: sway's seat command, Mutter's remote-desktop
+   interface, KWin's fake input; all before the portal requests; a control press on every window first, and each
+   press looked at while held - who got it, whether XWayland's pointer was there with its button held, and on GNOME
+   the actor Mutter picks). Where the X11 port's overlay lets presses through, it then takes the pointer on a part
+   while shown, as the window's editing does, followed each time by one way of making XWayland commit the window's
+   surface anew (Mutter applies an XWayland window's input shape to its pick at the surface's next commit, not when
+   the shape changes: nothing more, one pixel or the whole window painted again, a resize by a pixel and back, an
+   unmap and map), and a second overlay that takes the pointer from its first showing is shown and hidden. It runs
+   the X11 port's own capture under XWayland, and reads a window's frames through PipeWire (Mutter's own screen cast;
+   the portal's on sway, xdg-desktop-portal-wlr set to choose without a chooser). On GNOME it also measures, through
+   Mutter's private screen-cast interface (test-only: its own description says it is not meant for other programs),
+   what design B stands on: a window stream and a monitor stream of the same native window at once - the window's
+   place found by matching its frame in the monitor's while the X layer covers a part, the frames a second while the
+   content changes and while it is still, the delay from a change to its frame, the window stream's frame full
+   screen, maximised and as a normal window (its size, where the window lies in it, the crop it gives) against
+   Mutter's frame and buffer rects - and whether the X layer is in a monitor stream and kept out of a window stream,
+   read at known points. KWin is started in up to three ways (with XWayland and its switches that leave out the
+   screen locker, the global shortcuts and the activities; without XWayland; on QPainter) until one answers a Wayland
+   client; where one does not, the end of its log, the processes and its thread stacks (gdb) go to the job's log as
+   `wayland-log:` lines. Each fact is a line
    `wayland: <compositor> <topic>: <result>`, each step is said as it starts (`wayland-step:`), the jobs' tables are
    set side by side at the end, and only an error of the probe's own fails the run. Whatever could hang the probe's
    own process (Xlib calls, GStreamer) runs in children waited for a bounded time; a deadline of 7 minutes names the

@@ -219,7 +219,8 @@ def test_the_presses_begin_with_a_control_on_every_window_that_takes_one():
         assert 0 <= point[0] < wayland_probe.WIDTH and 0 <= point[1] < wayland_probe.HEIGHT, name
     others = [r for n, r in wayland_probe.RECTS.items() if n != "XViewer"]
     assert not any(wayland_probe.inside(wayland_probe.CONTROL_VIEWER, r) for r in others)
-    assert [how for how, *_rest in wayland_probe.TAKES] == ["left", "left", "none"]  # (taken, then let go again)
+    ways = list(wayland_probe.TAKE_WAYS)
+    assert ways[0] == "none" and {"clear1", "clear", "nudge", "remap"} <= set(ways)  # (round 2's way first)
 
 
 def test_a_wl_fixed_argument():
@@ -245,9 +246,31 @@ def test_a_window_frame_is_found_in_a_monitor_frame_while_a_layer_covers_a_part(
     monitor[80: 140, 250: 330] = wayland_probe.BLUE  # (the X layer over a part of the window)
     x, y, share = wayland_probe.find_offset(monitor, window)
     assert (x, y) == (213, 57) and 0.8 < share < 0.95  # (the covered part differs, the rest is equal)
-    assert wayland_probe.find_offset(window, monitor) == (0, 0, 0.0)  # (larger than the picture it is looked for in)
+    x, y, share = wayland_probe.find_offset(window, monitor)  # (the other way round: the window's place, negated)
+    assert (x, y) == (-213, -57) and 0.8 < share < 0.95
     same = wayland_probe.find_offset(window, window)
     assert same == (0, 0, 1.0)  # (a full-screen window: its frame is the monitor's)
+
+
+def test_a_window_partly_off_the_screen_is_found_at_its_negative_place():
+    np = pytest.importorskip("numpy")
+    blocks = wayland_probe.pattern_colours(40, 30)
+    window = np.repeat(np.repeat(np.array(blocks, np.uint8), 8, axis=0), 8, axis=1)  # (240 x 320)
+    monitor = np.zeros((400, 640, 3), np.uint8)
+    monitor[:] = (0, 200, 0)
+    monitor[9: 9 + 240, 0: 320 - 26] = window[:, 26:]  # (its left 26 columns - a shadow's - left of the output)
+    x, y, share = wayland_probe.find_offset(monitor, window)
+    assert (x, y) == (-26, 9) and share == 1.0  # (round 2's unpadded match gave this place wrapped: (614, 9))
+    assert wayland_probe.find_offset(monitor, window[:0]) == (0, 0, 0.0)  # (nothing to look for)
+
+
+def test_the_box_of_what_a_window_stream_frame_has_drawn():
+    np = pytest.importorskip("numpy")
+    frame = np.zeros((1024, 1280, 3), np.uint8)
+    assert wayland_probe.content_box(frame) is None
+    frame[23: 23 + 700, 26: 26 + 900] = (0, 200, 0)  # (the window's buffer at the frame's origin, its shadow black)
+    frame[30, 10] = (5, 5, 5)  # (a shadow's faint pixel: below the floor)
+    assert wayland_probe.content_box(frame) == (26, 23, 900, 700)
 
 
 def test_the_stream_figures_from_the_counts_drawn_and_the_frames_that_came():

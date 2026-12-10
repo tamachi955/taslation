@@ -73,7 +73,9 @@ jobs:
             sway) own="sway grim xdg-desktop-portal-wlr" ;;
             weston) own="weston" ;;
             gnome) own="gnome-shell mutter xdg-desktop-portal-gnome" ;;
-            kwin) own="kwin-wayland xdg-desktop-portal-kde" ;;
+            # (qtwayland5: Qt 5's Wayland platform, without which xdg-desktop-portal-kde did not start in round 2;
+            # gdb: the stacks of a KWin that does not answer, printed in the job's log)
+            kwin) own="kwin-wayland xdg-desktop-portal-kde qtwayland5 gdb" ;;
           esac
           sudo apt-get update -q
           for p in $common $own; do
