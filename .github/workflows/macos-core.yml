@@ -66,6 +66,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # nothing here pushes, so no token stays in the checkout
 
       - name: The state folder (the runner's own temporary folder, which a job's env cannot name)
         run: echo "TASLATION_STATE_DIR=$RUNNER_TEMP/taslation-state" >> "$GITHUB_ENV"
@@ -595,74 +597,24 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
           exit $bad
 
+      # The run's table (.github/ci/junit_summary.py, which linux-core.yml runs too): the suite's junit report, then a
+      # line for each step it does not cover - STEP_n its words, OUTCOME_n its outcome -, under TITLE in the summary
       - name: What passed, failed and was skipped
         if: always()
         env:
-          KEYCHAIN_OUTCOME: ${{ steps.keychain.outcome }}
-          ENGINE_OUTCOME: ${{ steps.engine.outcome }}
-          INSTALLSH_OUTCOME: ${{ steps.installsh.outcome }}
-          LAUNCHER_OUTCOME: ${{ steps.launcher.outcome }}
-          EXPORT_OUTCOME: ${{ steps.export.outcome }}
+          TITLE: macOS (Apple silicon)
+          STEP_1: A real Keychain (a keychain of the run's own)
+          OUTCOME_1: ${{ steps.keychain.outcome }}
+          STEP_2: The pinned translation program's macOS build installed and started (--version)
+          OUTCOME_2: ${{ steps.engine.outcome }}
+          STEP_3: install.sh on a clean copy, twice (the second run changing nothing), with macOS's bash
+          OUTCOME_3: ${{ steps.installsh.outcome }}
+          STEP_4: TASlation.command (the start by double-click) from the clean copy, without and with program files
+          OUTCOME_4: ${{ steps.launcher.outcome }}
+          STEP_5: An export written on macOS for the import on the other systems (made/ in the run's output)
+          OUTCOME_5: ${{ steps.export.outcome }}
         run: |
-          "${PY:-python3}" - macos.xml << 'EOF'
-          import collections, os, sys
-          import xml.etree.ElementTree as ET
-
-          lines = []
-          try:
-              root = ET.parse(sys.argv[1]).getroot()
-          except (OSError, ET.ParseError) as e:
-              lines.append(f"No report of the test suite ({type(e).__name__}): it did not run to its end; its log says "
-                           "where it stopped.")
-              root = None
-          if root is not None:
-              counts, skips, failed = collections.Counter(), collections.Counter(), []
-              for case in root.iter("testcase"):
-                  name = f"{case.get('classname', '')}::{case.get('name', '')}"
-                  kind = "passed"
-                  for child in case:
-                      if child.tag in ("failure", "error"):
-                          kind = "failed" if child.tag == "failure" else "error"
-                          failed.append((kind, name, child.get("message") or "", child.text or ""))
-                          break
-                      if child.tag == "skipped":
-                          kind = "skipped"
-                          skips[" ".join((child.get("message") or "(no reason given)").split())] += 1
-                          break
-                  counts[kind] += 1
-              lines += ["| passed | failed | errors | skipped | in all |", "|---:|---:|---:|---:|---:|",
-                        f"| {counts['passed']} | {counts['failed']} | {counts['error']} | {counts['skipped']} "
-                        f"| {sum(counts.values())} |", ""]
-              lines += ["Skipped, by reason:", "", "| tests | reason |", "|---:|---|"]
-              lines += [f"| {n} | {reason[:300].replace('|', '/')} |" for reason, n in skips.most_common()]
-              lines.append("")
-              if failed:
-                  lines.append(f"Failed ({len(failed)}):")
-                  lines += [f"* {kind}: `{name}`: {message[:200]}" for kind, name, message, _text in failed]
-                  lines.append("")
-                  for kind, name, message, text in failed[:5]:
-                      lines += [f"First failures in full - {kind}: `{name}`", "", "```", text.strip()[-12000:], "```",
-                                ""]
-          keychain = os.environ.get("KEYCHAIN_OUTCOME") or "not run"
-          lines.append(f"A real Keychain (a keychain of the run's own): {keychain}")
-          engine = os.environ.get("ENGINE_OUTCOME") or "not run"
-          lines.append(f"The pinned translation program's macOS build installed and started (--version): {engine}")
-          installsh = os.environ.get("INSTALLSH_OUTCOME") or "not run"
-          lines.append(f"install.sh on a clean copy, twice (the second run changing nothing), with macOS's bash: "
-                       f"{installsh}")
-          launcher = os.environ.get("LAUNCHER_OUTCOME") or "not run"
-          lines.append(f"TASlation.command (the start by double-click) from the clean copy, without and with program "
-                       f"files: {launcher}")
-          made = os.environ.get("EXPORT_OUTCOME") or "not run"
-          lines.append(f"An export written on macOS for the import on the other systems (made/ in the run's output): "
-                       f"{made}")
-          text = "\n".join(lines)
-          print(text)
-          summary = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary:
-              with open(summary, "a", encoding="utf-8") as f:
-                  f.write("### macOS (Apple silicon)\n\n" + text + "\n")
-          EOF
+          "${PY:-python3}" .github/ci/junit_summary.py macos.xml
 
       - name: Keep the output
         if: always()

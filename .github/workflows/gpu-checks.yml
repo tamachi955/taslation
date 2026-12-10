@@ -1,24 +1,24 @@
 # The two checks that need the developer's computer with its GPU for their timings - the real window beside the
 # stand-in viewer (tools/standin_e2e.py) and the OpenMantra benchmark (tools/openmantra_eval.py) - run for their
 # verdicts on GitHub's own Windows runners (4 processors, 16 GB, no GPU: the OCR, the layout model and the translator
-# run on the CPU), in parallel jobs: the stand-in's scenarios in twelve groups, each with --wait-done (a rest held
+# run on the CPU), in parallel jobs: the stand-in's scenarios in thirteen groups, each with --wait-done (a rest held
 # until its page is finished, scenario x's soft frames kept until the window asked on them, so that every scenario
-# keeps its meaning on a slower computer), each in the role it states (Reader mode; one group in editing, where
+# keeps its meaning on a slower computer), each in the role it states (Reader mode; four groups in editing, where
 # TASlation starts) and at the stand-in's size it states, scenario k (pages flipped past, read behind the reader, then
 # read back) in a short form, another tab shown, the window picked in its chooser while another tab is in front, the
 # window resized, the page slid, a start behind another window, editing on the page measured (--see-edit: its region
 # editor takes the keys, so it runs here, where no person's window is in front, and never on the developer's
-# computer), where the keys are after the start and a turn, and the benchmark's five titles a job each. A stand-in
-# job fails when a criterion of correctness fails (summarise.py's `correctness`: the run went through, nothing kept
-# or shown from a frame that was not the sharp one, no request for nothing, a page translated before came back without
-# a request, the narrow window's page read at its new size, no frame held behind the reader after its read and
-# nothing at the end, nothing read or learnt of another tab, no job while the window is sized with the button held,
-# no side pane outside the window or hidden on a slide, the panes back after a cover, a click choosing a region and
-# a double click opening its editor, ...) and only then: what depends on the computer's speed is reported beside
-# it. A benchmark job fails when a title's F1, CER or chrF leaves its tolerance around the runners' own figures
-# (.github/gpu-checks/benchmark-expected.json). The GPU computer keeps only the timing figures.
+# computer), where the keys are after the start and a turn, a book's first five screens (bw), and the benchmark's five
+# titles a job each. A stand-in job fails when a criterion of correctness fails (summarise.py's `correctness`: the run
+# went through, nothing kept or shown from a frame that was not the sharp one, no request for nothing, a page
+# translated before came back without a request, the narrow window's page read at its new size, no frame held behind
+# the reader after its read and nothing at the end, nothing read or learnt of another tab, no job while the window is
+# sized with the button held, no side pane outside the window or hidden on a slide, the panes back after a cover, a
+# click choosing a region and a double click opening its editor, ...) and only then: what depends on the computer's
+# speed is reported beside it. A benchmark job fails when a title's F1, CER or chrF leaves its tolerance around the
+# runners' own figures (.github/gpu-checks/benchmark-expected.json). The GPU computer keeps only the timing figures.
 #
-# It runs for every push to a branch named ci/... (tests.yml too: one push starts the suite and these), for a push to
+# It runs for every push to a branch named ci/... (as tests.yml, linux-core.yml and macos-core.yml do), for a push to
 # main (the caches alone, see below), and when started by hand, with inputs for a part of it. The translator is the one
 # TASlation starts itself (llama.cpp's server, on a free loopback port with a key of its own), installed as install.ps1
 # installs it - by setup_models.py, with the installer's own switches: the translation program from the release

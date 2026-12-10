@@ -3,7 +3,8 @@
 #
 # It runs for every push to a branch named ci/... and when started by hand. A ci/ branch holds work that is not
 # released yet; it is public like everything here, and is deleted once its run was read. The same push starts
-# gpu-checks.yml, the GPU computer's two checks on these runners, with its own jobs (at most 9 at a time beside these 8).
+# gpu-checks.yml, the GPU computer's two checks on these runners, with its own jobs (at most 12 at a time beside these
+# 8: GitHub's 20), and linux-core.yml and macos-core.yml, the suite on Linux and macOS (their jobs wait for a place).
 #
 # It keeps nothing between runs: the models and pip's downloads come from the caches a run of gpu-checks.yml on main
 # makes (a branch may read the default branch's caches), and are downloaded here where main has none.
@@ -46,6 +47,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # nothing here pushes, so no token stays in the checkout
 
       - name: Python 3.13
         uses: actions/setup-python@v6

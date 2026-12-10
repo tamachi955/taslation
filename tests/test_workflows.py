@@ -1,18 +1,24 @@
 """What all of .github/workflows/ do together: which ones a push to a ci/ branch starts (Windows, Linux and macOS
-alike, as each release is for all three), and which ones may write the repository's caches - the 10 GB GitHub keeps
-for it, whose caches a ci/ branch, new each push, never sees again once its run is over. Each workflow's own test file
-checks the rest of it; nothing here runs a workflow. GitHub's ZIP has no .github, so a copy unpacked from it skips
-these.
+alike, as each release is for all three), which ones may write the repository's caches - the 10 GB GitHub keeps
+for it, whose caches a ci/ branch, new each push, never sees again once its run is over -, that no checkout keeps a
+token, and the table the Linux and macOS runs of the suite end with (.github/ci/junit_summary.py, run here on a made-up
+report). Each workflow's own test file checks the rest of it; nothing here runs a workflow. GitHub's ZIP has no
+.github, so a copy unpacked from it skips these.
 """
 
 from __future__ import annotations
 
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
+JUNIT_SUMMARY = ROOT / ".github" / "ci" / "junit_summary.py"
 
 pytestmark = pytest.mark.skipif(not WORKFLOWS.is_dir(), reason="no .github here (GitHub's ZIP leaves it out)")
 
@@ -85,3 +91,126 @@ def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_w
                  "wayland-probe.yml"):
         text = (WORKFLOWS / name).read_text("utf-8")
         assert "MAKE_CACHES" not in text and "[caches]" not in text, name
+    # the suite on Linux and macOS downloads its models: main's caches are saved on Windows without
+    # enableCrossOsArchive (and keyed by setup_models.py's hash as Windows' checkout has the file), which no Linux or
+    # macOS job can open - a restore there would only ever miss
+    for name in ("linux-core.yml", "macos-core.yml"):
+        for job in _load(name)["jobs"].values():
+            assert not [s for s in job["steps"] if s.get("uses", "").startswith("actions/cache")], name
+
+
+def test_no_checkout_keeps_a_token():
+    """Nothing in the workflows pushes or asks GitHub through git: no checkout leaves its token in .git/config."""
+    checkouts = 0
+    for name, wf in _all().items():
+        for job_name, job in wf["jobs"].items():
+            for step in job.get("steps", []):
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    checkouts += 1
+                    assert (step.get("with") or {}).get("persist-credentials") is False, (name, job_name)
+    assert checkouts >= 3
+
+
+# a made-up junit report as pytest writes one: two passed, a failure, an error, three skipped for two reasons (one
+# said with a newline and spaces, which count as one space; one with a "|", which a table cell cannot hold)
+JUNIT = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" tests="7">
+<testcase classname="tests.test_a" name="test_one" time="0.1"/>
+<testcase classname="tests.test_a" name="test_two" time="0.1"/>
+<testcase classname="tests.test_a" name="test_three"><failure message="assert 1 == 2">Traceback
+    assert 1 == 2
+</failure></testcase>
+<testcase classname="tests.test_b" name="test_four"><error message="fixture broke">E  OSError</error></testcase>
+<testcase classname="tests.test_c" name="test_five"><skipped type="pytest.skip" message="no display">x</skipped>
+</testcase>
+<testcase classname="tests.test_c" name="test_six"><skipped type="pytest.skip" message=" no
+  display "/></testcase>
+<testcase classname="tests.test_c" name="test_seven"><skipped message="needs | Windows"/></testcase>
+</testsuite></testsuites>
+"""
+TABLE = """| passed | failed | errors | skipped | in all |
+|---:|---:|---:|---:|---:|
+| 2 | 1 | 1 | 3 | 7 |
+
+Skipped, by reason:
+
+| tests | reason |
+|---:|---|
+| 2 | no display |
+| 1 | needs / Windows |
+
+Failed (2):
+* failed: `tests.test_a::test_three`: assert 1 == 2
+* error: `tests.test_b::test_four`: fixture broke
+
+First failures in full - failed: `tests.test_a::test_three`
+
+```
+Traceback
+    assert 1 == 2
+```
+
+First failures in full - error: `tests.test_b::test_four`
+
+```
+E  OSError
+```
+"""
+STEPS = "A step: success\nA step that did not run: not run"
+NO_REPORT = "it did not run to its end; its log says where it stopped."
+
+
+def _summarise(tmp_path: Path, report: Path) -> tuple[str, str]:
+    """The script run as the workflows run it (its own Python, the job's folder), with two steps named: what it
+    printed and what it added to the run's summary."""
+    summary = tmp_path / "summary.md"
+    summary.write_text("before\n", "utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("STEP_", "OUTCOME_", "TITLE"))}
+    env.update(GITHUB_STEP_SUMMARY=str(summary), PYTHONIOENCODING="utf-8", TITLE="Linux, no display",
+               STEP_1="A step", OUTCOME_1="success", STEP_2="A step that did not run", OUTCOME_2="",
+               STEP_4="not read: STEP_3 is missing", OUTCOME_4="success")
+    done = subprocess.run([sys.executable, str(JUNIT_SUMMARY), report.name], cwd=report.parent, env=env,
+                          capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0 and done.stderr == b"", done.stderr
+    return done.stdout.decode("utf-8").replace("\r\n", "\n"), summary.read_text("utf-8")
+
+
+def test_the_suites_table_from_its_junit_report(tmp_path):
+    report = tmp_path / "linux-none.xml"
+    report.write_text(JUNIT, "utf-8")
+    printed, summary = _summarise(tmp_path, report)
+    assert printed == TABLE + "\n" + STEPS + "\n"
+    assert summary == "before\n### Linux, no display\n\n" + TABLE + "\n" + STEPS + "\n"
+    # no report (the suite stopped before writing it), or one cut short: said in one line, the steps still listed
+    report.write_text(JUNIT[:200], "utf-8")
+    printed, _ = _summarise(tmp_path, report)
+    assert printed == f"No report of the test suite (ParseError): {NO_REPORT}\n{STEPS}\n"
+    report.unlink()
+    printed, _ = _summarise(tmp_path, report)
+    assert printed == f"No report of the test suite (FileNotFoundError): {NO_REPORT}\n{STEPS}\n"
+
+
+def test_the_linux_and_macos_runs_end_with_the_one_script_naming_their_steps():
+    for name, report in (("linux-core.yml", "linux-${{ matrix.display }}.xml"), ("macos-core.yml", "macos.xml")):
+        steps = _load(name)["jobs"]["core"]["steps"]
+        suite = next(s for s in steps if s.get("name") == "The test suite")
+        assert f"--junitxml={report} " in suite["run"], name
+        table = next(s for s in steps if s.get("name") == "What passed, failed and was skipped")
+        assert table["if"] == "always()"
+        # (one command, which macOS's own bash 3.2 runs too; the system's Python where the job's could not be made)
+        assert table["run"] == f'"${{PY:-python3}}" .github/ci/junit_summary.py {report}\n', name
+        env = table["env"]
+        assert env["TITLE"], name
+        named = sorted(key for key in env if key.startswith(("STEP_", "OUTCOME_")))
+        count = len(named) // 2
+        assert count >= 4 and named == sorted([f"STEP_{n}" for n in range(1, count + 1)]
+                                              + [f"OUTCOME_{n}" for n in range(1, count + 1)]), name
+        ids = {s["id"] for s in steps if "id" in s}
+        for n in range(1, count + 1):
+            found = re.fullmatch(r"\$\{\{ steps\.(\w+)\.outcome \}\}", env[f"OUTCOME_{n}"])
+            assert found and found.group(1) in ids, (name, n)
+            assert env[f"STEP_{n}"].strip() == env[f"STEP_{n}"] and "\n" not in env[f"STEP_{n}"], (name, n)
+    # (one copy of the table's code: the script's)
+    assert "import xml" in JUNIT_SUMMARY.read_text("utf-8")
+    for name in ("linux-core.yml", "macos-core.yml"):
+        assert "import xml" not in (WORKFLOWS / name).read_text("utf-8"), name
