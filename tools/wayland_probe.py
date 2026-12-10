@@ -21,8 +21,10 @@ weston, GNOME Shell (Mutter) and KWin as Ubuntu's archive has them:
   its right half clear, no input region), a Tk override-redirect window at whole-window opacity 0.5 - and a
   layer-shell surface (GTK 3 with gtk-layer-shell, overlay layer, empty input region) where the compositor has the
   protocol: under a maximised native window, under a full-screen one, and after the X windows are raised again; at
-  which coordinates (each colour's box in the screenshot), and on sway at an output scale of 1.5 too;
-* whether a press on the clear or unshaped parts goes through to the native window (sway: a virtual pointer of
+  which coordinates (each colour's box in the screenshot), and on sway at an output scale of 1.5 too; and, once the
+  native window is closed, an override-redirect window with an empty input region over a managed XWayland window
+  (XD over the XViewer: the X11 port as it is, with a viewer that is an XWayland window too);
+* whether a press on the clear or unshaped parts goes through to the window under them (sway: a virtual pointer of
   wlroots' protocol; GNOME: Mutter's own remote-desktop interface) - before any portal request, on the probe's own
   windows alone;
 * what the X11 port's own code sees under XWayland (`taslation.capture.x11.desktop`: the windows listed, an XWayland
@@ -40,8 +42,9 @@ only for an error of the probe's own outside its steps), and a deadline (`--dead
 run when something hangs.
 
 What it never does: run anywhere but in its own workflow on GitHub's Linux runners (`on_its_runner`: GITHUB_ACTIONS
-and GITHUB_WORKFLOW say so), touch a display or a bus it did not start, answer or get around a consent dialog. Input (presses of the first button, nothing else) is sent only into the
-compositor the probe itself started, headless, onto the probe's own windows and before any portal request: on sway
+and GITHUB_WORKFLOW say so), touch a display or a bus it did not start, answer or get around a consent dialog. Input
+(presses of the first button, nothing else) is sent only into the compositor the probe itself started, headless,
+onto the probe's own windows and before any portal request: on sway
 through wlroots' virtual-pointer protocol on the probe's own socket, on GNOME through Mutter's remote-desktop D-Bus
 interface once the bus name is seen to belong to the probe's own gnome-shell. Test-only switches, each named in the
 fact it serves: GNOME Shell's --unsafe-mode (Shell.Eval for the windows' places, Shell.Screenshot, Introspect: what a
@@ -94,14 +97,14 @@ BTN_LEFT = 0x110  # evdev's first button (linux/input-event-codes.h)
 # clear, no input region; XC: a Tk override-redirect window at whole-window opacity 0.5 (_NET_WM_WINDOW_OPACITY); L: a
 # layer-shell surface on the overlay layer with an empty input region; XViewer: a managed XWayland window.
 GREEN, RED, BLUE = (0, 200, 0), (255, 0, 0), (0, 0, 255)
-MAGENTA, YELLOW, CYAN = (255, 0, 255), (255, 255, 0), (0, 255, 255)
+MAGENTA, YELLOW, CYAN, WHITE = (255, 0, 255), (255, 255, 0), (0, 255, 255), (255, 255, 255)
 RECTS = {"XA": (100, 100, 300, 200), "XB": (500, 100, 300, 200), "XC": (100, 420, 300, 200),
          "L": (500, 420, 300, 200), "XViewer": (900, 120, 300, 200)}
 XC_ALPHA = 0.5
 XC_OVER_GREEN = tuple(round(m * XC_ALPHA + g * (1 - XC_ALPHA)) for m, g in zip(MAGENTA, GREEN))
 PALETTE = {"green (native)": GREEN, "red (XA)": RED, "blue (XB)": BLUE, "magenta (XC opaque)": MAGENTA,
            "yellow (layer)": YELLOW, "cyan (XViewer)": CYAN, "XC blended over green": XC_OVER_GREEN,
-           "black": (0, 0, 0), "white": (255, 255, 255)}
+           "white (XD)": WHITE, "black": (0, 0, 0)}
 # the largest distance (per channel) at which a pixel is named after a colour of `PALETTE`: the probe's fills are
 # exact, and a blend done otherwise than linearly in sRGB values (a compositor's gamma-correct blending) is told by its
 # numbers ("other (...)") rather than taken for the blend or for grey
@@ -608,6 +611,11 @@ class VirtualPointer:
             self.wire.roundtrip()
             time.sleep(0.08)
 
+    def stop(self) -> None:
+        """The virtual pointer destroyed: the seat has no pointer of the probe's from here on."""
+        self.wire.send(self.id, 8)  # destroy
+        self.wire.roundtrip()
+
 
 # ---------------------------------------------------------------------------------------------- D-Bus (PyGObject's Gio)
 class DBusError(RuntimeError):
@@ -1002,6 +1010,7 @@ def child_x(_args: argparse.Namespace) -> int:
     root.update()
     overlay_window: Any = None
     xlib: Any = None
+    conn: Any = None
     try:
         import numpy as np
 
@@ -1039,6 +1048,24 @@ def child_x(_args: argparse.Namespace) -> int:
                 top.lift()
             if overlay_window is not None:
                 overlay_window.raise_()
+        elif command == "xd" and "XD" not in tops:
+            # XD: an override-redirect window (WHITE) over the XViewer's left half, taking the pointer nowhere - the
+            # X11 layer over a viewer that is an XWayland window too
+            vx, vy, vw, vh = viewer.winfo_rootx(), viewer.winfo_rooty(), viewer.winfo_width(), viewer.winfo_height()
+            top = tk.Toplevel(root)
+            top.withdraw()
+            top.overrideredirect(True)
+            top.geometry(f"{vw // 2}x{vh}+{vx}+{vy}")
+            top.configure(background="#ffffff")
+            top.bind("<ButtonPress>", press("XD"))
+            top.deiconify()
+            root.update()
+            tops["XD"] = top
+            shaped = None
+            if conn is not None:
+                with conn.lock:
+                    shaped = conn.set_input(int(top.wm_frame(), 16), [])
+            say(f"xd at {vx} {vy} {vw // 2} {vh} input region empty: {shaped}")
         say(f"did {command}")
 
     root.tk.createfilehandler(sys.stdin, tk.READABLE, on_stdin)
@@ -1595,8 +1622,7 @@ class Probe:
         step(self.rep, "X max", self.x_facts, "max")  # (first: the XViewer's place, which `look` names)
         self.look("max")
         if self.pointer is not None:
-            step(self.rep, "press test", self.clicks)
-            step(self.rep, "press test end", self.close_pointer)
+            step(self.rep, "press test", self.clicks, SAMPLES, CLICKS)
         native.command("fullscreen")
         time.sleep(2.5)
         step(self.rep, "X full", self.x_facts, "full")
@@ -1692,16 +1718,58 @@ class Probe:
         return None
 
     def close_pointer(self) -> None:
-        if isinstance(self.pointer, MutterPointer):
-            self.pointer.stop()
-        self.pointer = None
+        if self.pointer is not None:
+            self.pointer, pointer = None, self.pointer
+            pointer.stop()
+            self.rep.fact("press test end", "the probe's input closed (before any portal request)")
 
-    def clicks(self) -> None:
-        """A press of the first button at each sample; who got it, by the windows' own words."""
+    def x_over_x(self) -> None:
+        """The X11 layer over a viewer that is an XWayland window too (the X11 port as it is, under XWayland): the
+        native window closed, XD - override-redirect, its input region empty - laid over the XViewer's left half;
+        what is drawn, X's own hit test there, and who gets a press on XD and on the XViewer beside it."""
+        if "x" not in self.children or not self.display:
+            self.rep.fact("x over x", "no XWayland windows")
+            return
+        native = self.children.get("native")
+        if native is not None:
+            native.stop()
+            del self.children["native"]
+        xwin = self.children["x"]
+        xwin.command("xd")
+        said = xwin.wait_line("xd at", 10)
+        if not said:
+            self.rep.fact("x over x", f"XD not shown: {xwin.tail()}")
+            return
+        x, y, w, h = (int(v) for v in said.split()[2:6])
+        time.sleep(1.5)
+        samples = {"XD (input region empty) over XViewer": ((x + w // 2, y + h // 2), WHITE),
+                   "XViewer beside XD": ((x + w + w // 2, y + h // 2), CYAN)}
+        self.rep.fact("x over x: XD", said.split(" ", 1)[1])
+        img = step(self.rep, "x over x: screenshot", self.screenshot, "x-over-x")
+        if img is not None:
+            for name, (point, want) in samples.items():
+                got = pixel(img, point)
+                self.rep.fact(f"x over x: {name} drawn", "as asked" if same_colour(got, want) else colour_name(got))
+        os.environ["DISPLAY"] = self.display
+        from taslation.capture.x11 import xlib
+
+        c = xlib.Connection()
+        try:
+            with c.lock:
+                hit = c.child_at(*samples["XD (input region empty) over XViewer"][0])
+        finally:
+            c.close()
+        self.rep.fact("x over x: X's own hit test at XD", f"window 0x{hit:x}" if hit else "no window (root)")
+        if self.pointer is not None:
+            self.clicks(samples, {name: "XViewer" for name in samples})
+
+    def clicks(self, samples: dict[str, tuple[tuple[int, int], Any]], expected: dict[str, str]) -> None:
+        """A press of the first button at each of *samples*; who got it, by the windows' own words, beside who would
+        where the input regions are honoured (*expected*)."""
         children = list(self.children.values())
         for c in children:
             c.new_lines()
-        for name, (point, _want) in SAMPLES.items():
+        for name, (point, _want) in samples.items():
             if name == "L" and "layer" in self.children and not self.children["layer"].wait_line("ready", 0.1):
                 continue
             self.pointer.click(*point)
@@ -1716,7 +1784,7 @@ class Probe:
                     elif line.startswith("x-press "):
                         who.append(line.split()[1])
             got = ", ".join(sorted(set(who))) or "nobody (taken by no window of the probe's)"
-            want = CLICKS[name]
+            want = expected[name]
             self.rep.fact(f"press at {name} {point}",
                           got + ("" if got == want else f" (were the input regions honoured: {want})"))
 
@@ -2164,6 +2232,8 @@ def run(args: argparse.Namespace) -> int:
             step(rep, "scale 1.5", probe.sway_scale)
         if args.compositor == "gnome" and probe.bus is not None:
             step(rep, "Mutter streams", probe.mutter_streams)
+        step(rep, "x over x", probe.x_over_x)  # (closes the native window: after everything that shows it)
+        step(rep, "press test end", probe.close_pointer)  # (no press is sent from here on: before any portal request)
         if probe.portal is not None and probe.portal_interfaces:
             step(rep, "screencast", probe.portal_screencast)
             step(rep, "screenshot portal", probe.portal_screenshot)

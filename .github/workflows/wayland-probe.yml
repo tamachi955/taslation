@@ -6,9 +6,9 @@
 # asks: the globals the compositor advertises, the portals and what they say they can do, what a screen cast, a
 # screenshot and a shortcut binding do when no person is there (the request is left waiting and closed: no consent
 # dialog is ever answered), where XWayland windows of the X11 layer's kind and a layer-shell surface are drawn over a
-# native window and whether presses go through them, what the X11 port's own code sees under XWayland, and whether
-# a window's frames reach a Python process through PipeWire. Each fact is printed as "wayland: <compositor> <topic>:
-# <result>"; the jobs' tables are set side by side at the end.
+# native window (and such a window over an XWayland one) and whether presses go through them, what the X11 port's own
+# code sees under XWayland, and whether a window's frames reach a Python process through PipeWire. Each fact is
+# printed as "wayland: <compositor> <topic>: <result>"; the jobs' tables are set side by side at the end.
 #
 # It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as
 # audit.yml is on "[audit]"), and when started by hand. Nothing in it fails a run but a setup error or an error of the
@@ -71,7 +71,8 @@ jobs:
           esac
           sudo apt-get update -q
           for p in $common $own; do
-            if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$p" > /dev/null; then
+            if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$p" > /dev/null
+            then
               echo "::warning::the package $p did not install; the probe says what that leaves out"
             fi
           done
@@ -110,7 +111,9 @@ jobs:
   table:
     name: Wayland probe (every compositor)
     needs: probe
-    if: always() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]'))
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
