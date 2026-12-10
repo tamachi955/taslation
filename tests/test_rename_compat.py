@@ -6,6 +6,7 @@ import pytest
 
 from taslation import backup, config
 from taslation.ui import constants
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 
 def test_old_environment_variables_are_still_read(monkeypatch, tmp_path):
@@ -37,7 +38,7 @@ def test_an_export_with_the_old_first_line_still_imports():
     pytest.importorskip("cryptography")
     passphrase = "a passphrase of twelve"
     payload = b'{"pages": []}'
-    blob = backup.encrypt(payload, passphrase)
+    blob = old_export.encrypt(payload, passphrase)
     assert blob.startswith(backup.MAGIC + b"\n")
     old = b"SELFTRANS-CACHE-1" + blob[len(backup.MAGIC):]
     assert backup.decrypt(old, passphrase) == payload

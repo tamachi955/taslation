@@ -20,6 +20,7 @@ from taslation.cache import BookCache, CacheStore, CachedBubble, CachedPage  # n
 from taslation.cli import main  # noqa: E402
 from taslation.rename import Stores  # noqa: E402
 from helpers import store_json  # noqa: E402
+import old_export  # noqa: E402 - the earlier encrypted export's writer, for the tests alone
 
 PASSPHRASE = "correct horse battery staple"
 MODEL = "unusual-model:7b-test"
@@ -130,9 +131,9 @@ def test_a_book_goes_with_its_page_information_and_its_series_sheet(tmp_path):
     _cache(home, VOL1, _page(FP_A, _bubble(BOX_1, "Hello, Hanako!", edited=True)), _page(FP_B, _bubble(BOX_2, "Run!")))
     marks, sheet = _marks(home, VOL1), _sheet(home)
     out = tmp_path / "vol1.stcache"
-    done = backup.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
+    done = old_export.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
     assert (done.books, done.pages, done.annotations, done.sheets, done.left_out) == (1, 2, 1, 1, 0)
-    assert backup.export_cache(home, VOL1, out, PASSPHRASE) == 2  # the one-book call: the same file
+    assert old_export.export_cache(home, VOL1, out, PASSPHRASE) == 2  # the one-book call: the same file
 
     opened = backup.open_export(out, PASSPHRASE)
     assert opened.version == 2
@@ -162,12 +163,12 @@ def test_a_cache_store_alone_exports_and_imports_the_caches_alone(tmp_path):
     _marks(home, VOL1)
     _sheet(home)
     out = tmp_path / "x.stcache"
-    assert backup.export_cache(home.cache, VOL1, out, PASSPHRASE) == 1
+    assert old_export.export_cache(home.cache, VOL1, out, PASSPHRASE) == 1
     data = _payload(out)
     assert data["annotations"] == data["sheets"] == [] and set(data["books"][0]) == {"cache"}
     laptop = _stores(tmp_path / "laptop")
-    backup.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
-    assert backup.import_cache(laptop.cache, out, PASSPHRASE) == (VOL1, 1)  # the caches alone
+    old_export.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
+    assert old_export.import_cache(laptop.cache, out, PASSPHRASE) == (VOL1, 1)  # the caches alone
     assert not laptop.annotations.annotations_dir.exists() and not laptop.sheets.glossary_dir.exists()
 
 
@@ -176,12 +177,12 @@ def test_an_export_of_an_earlier_version_still_imports(tmp_path):
     home = _stores(tmp_path / "home")
     cache = _cache(home, VOL1, _page(FP_A, _bubble(BOX_1, "From before")))
     old = tmp_path / "old.stcache"
-    old.write_bytes(backup.encrypt(json.dumps(cache.to_json(), ensure_ascii=False).encode("utf-8"), PASSPHRASE))
+    old.write_bytes(old_export.encrypt(json.dumps(cache.to_json(), ensure_ascii=False).encode("utf-8"), PASSPHRASE))
     opened = backup.open_export(old, PASSPHRASE)
     assert opened.version == 1 and [(h.book, h.pages, h.annotations, h.sheet) for h in opened.held] == [
         (VOL1, 1, False, "")]
     laptop = _stores(tmp_path / "laptop")
-    assert backup.import_cache(laptop, old, PASSPHRASE) == (VOL1, 1)
+    assert old_export.import_cache(laptop, old, PASSPHRASE) == (VOL1, 1)
     assert _texts(laptop.cache.open(VOL1, MODEL)) == {FP_A: ["From before"]}
 
 
@@ -191,11 +192,11 @@ def test_a_bundle_is_what_the_version_before_refuses_as_a_newer_one(tmp_path):
     home = _stores(tmp_path / "home")
     _cache(home, VOL1, _page(FP_A, _bubble(BOX_1, "Line")))
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     data = _payload(out)
     assert type(data["schema"]) is int and data["schema"] > 1 and "pages" not in data
     later = tmp_path / "later.stcache"
-    later.write_bytes(backup.encrypt(json.dumps({**data, "schema": 3}).encode("utf-8"), PASSPHRASE))
+    later.write_bytes(old_export.encrypt(json.dumps({**data, "schema": 3}).encode("utf-8"), PASSPHRASE))
     with pytest.raises(backup.UnreadableExport, match="newer version"):
         backup.open_export(later, PASSPHRASE)
 
@@ -209,7 +210,7 @@ def test_the_readers_corrections_stay_unless_the_file_is_taken_as_it_is(tmp_path
            _page(FP_C, _bubble(BOX_2, "Only a second line here")),
            _page(FP_D, _bubble(BOX_1, "A new page")))
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     _cache(laptop, VOL1,
            _page(FP_A, _bubble(BOX_1, "My correction A", edited=True), _bubble(BOX_2, "Machine line B")),
            _page(FP_B, _bubble(BOX_1, "My correction B", edited=True)),
@@ -247,7 +248,7 @@ def test_page_information_here_is_kept_unless_the_file_is_taken(tmp_path, monkey
     _cache(home, VOL1, _page(FP_A, _bubble(BOX_1, "Line")))
     theirs = _marks(home, VOL1, speaker="Hanako")
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     mine = _marks(laptop, VOL1, speaker="The Keeper")  # my own here, not the file's
     mine_bytes = laptop.annotations.path_for(VOL1).read_bytes()
     plan = backup.plan_import(laptop, backup.open_export(out, PASSPHRASE))
@@ -273,7 +274,7 @@ def test_the_series_sheet_joins_the_one_here_as_a_rename_joins_them(tmp_path):
     theirs.set("港", "the Quay")  # what the sheet here lacks
     theirs.save()
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     _sheet(laptop, rendering="Hanako")  # here the heroine is spelt otherwise
     before = laptop.sheets.path_for(SERIES).read_bytes()
     opened = backup.open_export(out, PASSPHRASE)
@@ -305,7 +306,7 @@ def test_the_series_defaults_go_once_for_all_its_volumes_and_a_new_volume_there_
     theirs = _defaults(home)
     _defaults(home, series="Unread Shelf")  # the defaults of a series none of the books is of: not in the file
     out = tmp_path / "x.stcache"
-    done = backup.export_books(home, [(b["book"], b["language"]) for b in home.cache.list()], out, PASSPHRASE)
+    done = old_export.export_books(home, [(b["book"], b["language"]) for b in home.cache.list()], out, PASSPHRASE)
     assert (done.books, done.defaults, done.left_out) == (5, 1, 0)
     data = _payload(out)
     assert [(d["key"], d["series"]) for d in data["defaults"]] == [("lanternquay", SERIES)]  # one copy for the series
@@ -339,7 +340,7 @@ def test_the_series_defaults_here_are_kept_unless_the_file_is_taken(tmp_path, mo
     _cache(home, VOL1, _page(FP_A, _bubble(BOX_1, "Line")))
     theirs = _defaults(home, scale=1.2, direction="ltr")
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     _defaults(laptop, scale=0.9, direction="rtl", areas=())  # my own here, not the file's
     path = laptop.annotations.series.path_for(SERIES)
     mine_bytes = path.read_bytes()
@@ -370,7 +371,7 @@ def test_a_bundle_without_series_defaults_still_imports(tmp_path):
     _marks(home, VOL1)
     _defaults(home)
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     data = _payload(out)
     assert data["schema"] == 2 and data["books"][0]["defaults"] == 0
     del data["defaults"]
@@ -395,7 +396,7 @@ def test_a_series_and_the_whole_library_in_one_file_and_an_import_of_some_of_it(
     _sheet(home, language="French", rendering="Hanako-fr")
     out = tmp_path / "library.stcache"
     everything = [(b["book"], b["language"]) for b in home.cache.list()]
-    done = backup.export_books(home, everything, out, PASSPHRASE)
+    done = old_export.export_books(home, everything, out, PASSPHRASE)
     assert (done.books, done.pages, done.annotations, done.sheets) == (4, 5, 1, 2)
     data = _payload(out)
     sheets = [(s["series"], s["language"]) for s in data["sheets"]]
@@ -423,19 +424,19 @@ def test_the_caps_of_one_file(tmp_path, monkeypatch):
         _cache(home, book, _page(FP_A, _bubble(BOX_1, "Line")), _page(FP_B, _bubble(BOX_2, "Line")))
     books = [(b["book"], b["language"]) for b in home.cache.list()]
     out = tmp_path / "x.stcache"
-    backup.export_books(home, books, out, PASSPHRASE)
+    old_export.export_books(home, books, out, PASSPHRASE)
     for name, cap, said in (("MAX_BOOKS", 2, "more than 2 books"), ("MAX_TOTAL_PAGES", 5, "more than 5 pages")):
         with monkeypatch.context() as m:
             m.setattr(backup, name, cap)
             with pytest.raises(backup.TooLarge, match=said):
-                backup.export_books(home, books, tmp_path / "y.stcache", PASSPHRASE)
+                old_export.export_books(home, books, tmp_path / "y.stcache", PASSPHRASE)
             assert not (tmp_path / "y.stcache").exists()
             with pytest.raises(backup.TooLarge, match="nothing was imported"):
                 backup.open_export(out, PASSPHRASE)
     with monkeypatch.context() as m:
         m.setattr(backup, "MAX_PAYLOAD", 2000)
         with pytest.raises(backup.TooLarge, match="export fewer at a time"):
-            backup.export_books(home, books, tmp_path / "y.stcache", PASSPHRASE)
+            old_export.export_books(home, books, tmp_path / "y.stcache", PASSPHRASE)
     backup.apply_import(laptop, backup.open_export(out, PASSPHRASE))
     assert len(laptop.cache.list()) == 3
 
@@ -451,7 +452,7 @@ def test_the_file_holds_nothing_the_saved_files_do_not(tmp_path):
     _sheet(home)
     _defaults(home)
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     payload = backup.decrypt(out.read_bytes(), PASSPHRASE).decode("utf-8")
     assert PAGE_LINE not in payload and json.dumps(PAGE_LINE) not in payload
     assert len(json.loads(payload)["defaults"]) == 1  # the series' defaults are in it, and in what is checked
@@ -460,13 +461,13 @@ def test_the_file_holds_nothing_the_saved_files_do_not(tmp_path):
                  home.annotations.series.path_for(SERIES)):
         sources |= _strings(store_json(path))
     found = _strings(json.loads(payload))
-    assert found - sources == {"taslation", "export", backup.PAYLOAD_NOTE} - sources
+    assert found - sources == {"taslation", "export", old_export.PAYLOAD_NOTE} - sources
     assert {TERM, NAME, "わし", "Hanako", "a pun on her name", "This is the secret room.", "lanternquay"} <= found
 
 
 def _sealed(tmp_path, payload: dict):
     path = tmp_path / "crafted.stcache"
-    path.write_bytes(backup.encrypt(json.dumps(payload, ensure_ascii=False).encode("utf-8"), PASSPHRASE))
+    path.write_bytes(old_export.encrypt(json.dumps(payload, ensure_ascii=False).encode("utf-8"), PASSPHRASE))
     return path
 
 
@@ -533,7 +534,7 @@ def test_hostile_bundles_are_refused_and_nothing_is_written(tmp_path, payload):
                laptop.annotations.series.folder)
     before = _files(*folders)
     with pytest.raises(backup.BackupError):
-        backup.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE)
+        old_export.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE)
     assert _files(*folders) == before
 
 
@@ -544,7 +545,7 @@ def test_control_characters_in_page_information_and_sheets_are_dropped(tmp_path)
                       sheets=({**SHEET, "series": SERIES + evil, "entries": [{"term": TERM + evil, "rendering": "H"}]},),
                       defaults=({**DEFAULTS, "settings": {"erase_mode": "classic" + evil}},))
     laptop = _stores(tmp_path / "laptop")
-    backup.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE)
+    old_export.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE)
     assert laptop.annotations.open(VOL1).settings == {"erase_mode": "outline]0;owned"}
     (listed,) = laptop.sheets.list()
     assert listed["series"] == SERIES + "]0;owned" and laptop.sheets.open(listed["series"]).get(TERM + "]0;owned")
@@ -561,7 +562,7 @@ def test_a_file_that_cannot_be_read_here_is_left_out_and_counted(tmp_path):
     home.annotations.series.path_for(SERIES).write_bytes(b"not a file of series defaults")
     _cache(home, VOL2, _page(FP_B, _bubble(BOX_1, "Line")))  # a second volume of that series: the file counts once
     out = tmp_path / "x.stcache"
-    done = backup.export_books(home, [(VOL1, "English"), (VOL2, "English")], out, PASSPHRASE)
+    done = old_export.export_books(home, [(VOL1, "English"), (VOL2, "English")], out, PASSPHRASE)
     assert (done.annotations, done.sheets, done.defaults, done.left_out) == (0, 1, 0, 2)
     assert home.annotations.path_for(VOL1).read_bytes() == b"not a file of page information"  # never set aside
     assert home.annotations.series.path_for(SERIES).read_bytes() == b"not a file of series defaults"
@@ -579,7 +580,7 @@ def test_an_import_never_writes_into_another_series_sheet(tmp_path, monkeypatch)
     home_sheet = home.sheets
     monkeypatch.setattr("taslation.notes.sheet_key", lambda sheets, book: "Pebble Harbor")
     out = tmp_path / "x.stcache"
-    assert backup.export_books(home, [(VOL1, "English")], out, PASSPHRASE).sheets == 1
+    assert old_export.export_books(home, [(VOL1, "English")], out, PASSPHRASE).sheets == 1
     monkeypatch.undo()
     laptop = _stores(tmp_path / "laptop")
     monkeypatch.setattr(names, "name_hash", lambda _name: "00000000")
@@ -588,7 +589,7 @@ def test_an_import_never_writes_into_another_series_sheet(tmp_path, monkeypatch)
     folders = (laptop.cache.cache_dir, laptop.sheets.glossary_dir)
     before = _files(*folders)
     with pytest.raises(backup.NameClash):
-        backup.import_cache(laptop, out, PASSPHRASE)
+        old_export.import_cache(laptop, out, PASSPHRASE)
     assert _files(*folders) == before and home_sheet
 
 
@@ -616,7 +617,7 @@ def test_the_commands_import_some_books_of_an_earlier_bundle(cli, monkeypatch, c
     _sheet(home)
     _defaults(home)
     everything = cli / "all.stcache"
-    backup.export_books(home, [(b["book"], b["language"]) for b in home.cache.list()], everything, PASSPHRASE)
+    old_export.export_books(home, [(b["book"], b["language"]) for b in home.cache.list()], everything, PASSPHRASE)
     with pytest.raises(SystemExit, match="--kind dictionary"):
         main(["cache", "export", "--series", SERIES, "--out", str(cli / "series.mangamod")])
     with pytest.raises(SystemExit):  # (no option of that name any more)
@@ -651,7 +652,7 @@ def test_the_command_keeps_yours_unless_told_to_take_the_file(cli, monkeypatch, 
     _sheet(home, rendering="Hana")
     _defaults(home, scale=1.2)
     out = cli / "x.stcache"
-    backup.export_cache(home, VOL1, out, PASSPHRASE)
+    old_export.export_cache(home, VOL1, out, PASSPHRASE)
     here = _stores(cli / "state")
     _cache(here, VOL1, _page(FP_A, _bubble(BOX_1, "Mine", edited=True)))
     _marks(here, VOL1, speaker="The Keeper")

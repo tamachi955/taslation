@@ -863,13 +863,11 @@ def test_the_passphrase_dialog_asks_backup_and_names_a_broken_character(hidden_r
             raise backup.BackupError("too short")
 
     monkeypatch.setattr(backup, "check_passphrase", check)
-    d = app_mod.PassphraseDialog(hidden_root, confirm=True)
+    d = app_mod.PassphraseDialog(hidden_root)
     d.vars[0].set("a long passphrase\x07")
-    d.vars[1].set("a long passphrase\x07")
     assert asked and str(d.ok_btn.cget("state")) == "disabled"
     assert d.hint_var.get() == "The passphrase holds a broken or control character; type it again."
     d.vars[0].set("a long passphrase")
-    d.vars[1].set("a long passphrase")
     assert str(d.ok_btn.cget("state")) == "normal" and d.hint_var.get() == ""  # all is well: the line says nothing
     d.destroy()
 

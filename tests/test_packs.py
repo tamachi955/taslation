@@ -22,6 +22,7 @@ from taslation.cache import BookCache, CacheStore, CachedBubble, CachedPage, Tex
 from taslation.cli import main
 from taslation.rename import Stores
 from taslation.translate.models import PLAMO
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 SERIES = "Lantern Quay"
 BOOK = f"{SERIES} 1"
@@ -443,7 +444,7 @@ def test_a_file_of_the_earlier_encrypted_export_still_imports(tmp_path, monkeypa
     monkeypatch.setitem(backup.KDF, "n", 2 ** 14)
     a = _state_a(tmp_path / "a")
     old = tmp_path / "old.stcache"
-    backup.export_books(a, [(BOOK, "English")], old, "correct horse battery staple")  # (the writer the window kept)
+    old_export.export_books(a, [(BOOK, "English")], old, "correct horse battery staple")  # (the writer the window kept)
     monkeypatch.setenv("TASLATION_STATE_DIR", str(tmp_path / "b"))
     monkeypatch.setenv(backup.PASSPHRASE_ENV, "correct horse battery staple")
     assert main(["cache", "import", str(old)]) == 0

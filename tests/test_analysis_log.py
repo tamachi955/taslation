@@ -17,7 +17,7 @@ import pytest
 from helpers import EN_TEXTS, FakeOcr, JA_TEXTS
 from PIL import Image
 
-from taslation import analysis, backup, devmeasure
+from taslation import analysis, devmeasure
 from taslation.config import ConfigError, Settings
 from taslation.pipeline import Pipeline
 from taslation.regions import PageResult, TextRegion
@@ -763,28 +763,40 @@ def test_the_window_gives_the_pipeline_stores_of_the_session_s_own_and_takes_the
     assert app.pipeline.measure_stores is None and behind == ["developer measuring"] * 2  # (nor the other way)
 
 
-def test_an_export_never_holds_developer_measuring_s_sessions(tmp_path, monkeypatch):
-    pytest.importorskip("cryptography")
+def test_an_export_never_holds_developer_measuring_s_sessions(tmp_path):
+    """An export holds only what the stores give of the book (`packs.export_translations`) or of its series
+    (`packs.export_dictionary`): developer measuring's sessions and the analysis log, which lie in the same state
+    folder, go into neither file."""
+    import zipfile
+
+    from taslation import packs
     from taslation.annotations import AnnotationStore, GlossaryStore
     from taslation.cache import CacheStore, CachedBubble, CachedPage
     from taslation.rename import Stores
 
-    monkeypatch.setitem(backup.KDF, "n", 2 ** 14)
     state = tmp_path / "state"
     stores = Stores(CacheStore(state / "cache"), AnnotationStore(state / "annotations"),
                     GlossaryStore(state / "glossary"))
     cache = stores.cache.open("Lantern Quay 1", "fake", "English")
     cache.add(CachedPage(fingerprint="a" * 80, aspect=0.7, bubbles=[CachedBubble(box=(0.1, 0.1, 0.2, 0.2), text="Hi")]))
     cache.save()
+    sheet = stores.sheets.open("Lantern Quay", "English")
+    sheet.set("灯台", "the lighthouse")
+    sheet.save()
     kept = state / devmeasure.FOLDER / "20261128-000000"
     kept.mkdir(parents=True)
     (kept / "p0001.json").write_text(json.dumps({"settled": "MARKDEVTEXT"}), encoding="utf-8")
     (state / analysis.FILE_NAME).write_text('{"type":"page","marker":"MARKLOGLINE"}\n', encoding="utf-8")
-    out = tmp_path / "all.stcache"
-    backup.export_books(stores, [("Lantern Quay 1", "English")], out, "correct horse battery staple")
-    payload = backup.decrypt(out.read_bytes(), "correct horse battery staple").decode("utf-8")
-    assert "Hi" in payload and "MARKDEVTEXT" not in payload and "MARKLOGLINE" not in payload
-    assert "dev-measure" in backup.NEVER_EXPORTED and analysis.FILE_NAME in backup.NEVER_EXPORTED
+    book, series = tmp_path / "book.mangamod", tmp_path / "series.mangamod"
+    packs.export_translations(stores, "Lantern Quay 1", "English", book)
+    packs.export_dictionary(stores, "Lantern Quay", "English", series)
+    with zipfile.ZipFile(book) as z:
+        held = "".join(z.read(name).decode("utf-8") for name in z.namelist())
+    with zipfile.ZipFile(series) as z:
+        held_too = "".join(z.read(name).decode("utf-8") for name in z.namelist())
+    assert "Hi" in held and "the lighthouse" in held_too
+    for text in (held, held_too):
+        assert "MARKDEVTEXT" not in text and "MARKLOGLINE" not in text and devmeasure.FOLDER not in text
 
 
 def test_the_words_of_developer_measuring_are_english_and_japanese_only(monkeypatch):

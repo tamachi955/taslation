@@ -1,8 +1,9 @@
 """The library of saved translations ("Translation bookshelf..."): the Size column and the total under the list, sorting
-by a click on a heading, several rows at once for Delete (one question naming how many) and Export (one file, with
-the books' page information and series sheets), Ctrl+A, Rename... through the window's rename, and the review an
-import shows when the file holds several books or meets the reader's own corrections, page information or sheet
-values. Dialogs on the shared hidden root, never mapped; the stores in scratch folders."""
+by a click on a heading, several rows at once for Delete (one question naming how many), Ctrl+A, the export of the
+one book chosen (its translations with its page information; its series' dictionary), Rename... through the window's
+rename, and the review an import of a file of the earlier encrypted export shows when the file holds several books or
+meets the reader's own corrections, page information or sheet values. Dialogs on the shared hidden root, never
+mapped; the stores in scratch folders."""
 from __future__ import annotations
 
 import gc
@@ -11,12 +12,13 @@ import tkinter as tk
 
 import pytest
 
-from taslation import backup, rename
+from taslation import backup, packs, rename
 from taslation.annotations import AnnotationStore, GlossaryStore
 from taslation.cache import CacheStore, CachedBubble, CachedPage
 from taslation.ui.dialogs import caches
 from taslation.ui.dialogs.caches import CachesDialog, RenameBookDialog, shown_size
 from taslation.ui.dialogs.import_review import ImportChoice, ImportReviewDialog
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 PASSPHRASE = "correct horse battery staple"
 MODEL = "unusual-model:7b-test"
@@ -110,16 +112,16 @@ def test_the_list_shows_each_files_size_and_the_total_and_sorts_by_a_heading(hid
 
 
 def test_ctrl_a_chooses_every_row_and_export_and_rename_follow_the_choice(hidden_root, tmp_path):
-    pytest.importorskip("cryptography")
     stores = _library(tmp_path)
     d = _dialog(hidden_root, stores, rename=lambda *a: None)
-    assert str(d.export_btn.cget("state")) == "disabled" and str(d.rename_btn.cget("state")) == "disabled"
+    one_book = (d.export_btn, d.dictionary_btn, d.imports_btn, d.rename_btn)  # what acts on the one book chosen
+    assert all(str(b.cget("state")) == "disabled" for b in one_book) and str(d.import_btn.cget("state")) == "normal"
     assert str(d.tree.cget("selectmode")) == "extended" and d.tree.bind("<Control-a>")
     assert d._select_all() == "break" and len(d.tree.selection()) == 4
     d._sync_buttons()
-    assert str(d.export_btn.cget("state")) == "normal" and str(d.rename_btn.cget("state")) == "disabled"
+    assert all(str(b.cget("state")) == "disabled" for b in one_book)  # several rows: Delete only
     _choose(d, (f"{SERIES} 2", "French"))
-    assert str(d.rename_btn.cget("state")) == "normal"  # one book: it can be renamed
+    assert all(str(b.cget("state")) == "normal" for b in one_book)  # one book: exported, renamed
     d.destroy()
     d = _dialog(hidden_root, stores)  # a dialog that is not the window's: there is no rename to hand it to
     _choose(d, (f"{SERIES} 2", "French"))
@@ -172,34 +174,36 @@ def test_keep_them_and_a_file_the_bin_refuses(hidden_root, tmp_path, monkeypatch
     d.destroy()
 
 
-# ------------------------------------------------------------------ Export of several books
-def test_the_books_chosen_go_into_one_file_with_their_page_information_and_sheets(hidden_root, tmp_path, monkeypatch,
-                                                                                  quick_keys):
+# ------------------------------------------------------------------ Export of the one book chosen
+def test_the_book_chosen_goes_into_a_file_with_its_page_information_and_its_series_dictionary_into_another(
+        hidden_root, tmp_path, monkeypatch):
     stores = _library(tmp_path)
     marks = stores.annotations.open(f"{SERIES} 2")
-    marks.add_box("b" * 80, 0.7, (0.8, 0.8, 0.9, 0.9), "ignore")
+    marks.page("0" * 80, 0.7).set_note(BOX, speaker="Hanako")  # (on the book's one page in English, at its line)
     marks.save()
     sheet = stores.sheets.open(SERIES, "English")
     sheet.set("灯台", "the lighthouse")
     sheet.save()
-    out = tmp_path / "picked.stcache"
-    monkeypatch.setattr(CachesDialog, "_before", lambda _self, title, text: True)
-    monkeypatch.setattr(caches.filedialog, "asksaveasfilename", lambda **_k: str(out))
-    monkeypatch.setattr(CachesDialog, "_passphrase", lambda _self, confirm: PASSPHRASE)
+    out, sheet_out = tmp_path / "book.mangamod", tmp_path / "sheet.mangamod"
+    monkeypatch.setattr(CachesDialog, "_ask_translators", lambda _self, entry: [])
+    monkeypatch.setattr(caches.filedialog, "asksaveasfilename",
+                        lambda **k: str(out if "translations" in k["initialfile"] else sheet_out))
     statuses: list[str] = []
     d = _dialog(hidden_root, stores, on_status=statuses.append)
-    _choose(d, (f"{SERIES} 2", "English"), (f"{SERIES} 10", "English"))
-    d._export()
-    assert d.backup_var.get() == ("Exported 2 books, 4 page(s), to picked.stcache. With them: the page information "
-                                  "of 1 book(s) and 1 series sheet(s).")
-    assert statuses == [f"Exported 2 books, 4 page(s), to {out}."]
-    assert len(d.tree.selection()) == 2  # the list filled again, the books still chosen
-    held = backup.open_export(out, PASSPHRASE).held
-    assert sorted((h.book, h.annotations, h.sheet) for h in held) == [(f"{SERIES} 10", False, SERIES),
-                                                                      (f"{SERIES} 2", True, SERIES)]
-    _choose(d, (f"{OTHER} 1", "English"))
-    d._export()  # one book: as before, the sheet and page information it has none of
-    assert d.backup_var.get() == f"Exported 5 page(s) of {OTHER} 1 to picked.stcache."
+    _choose(d, (f"{SERIES} 2", "English"))
+    d._export_translations()
+    assert d.backup_var.get() == (f"Exported the translations of {SERIES} 2 in English to book.mangamod: 1 page(s), "
+                                  "1 line(s).")
+    assert [d._entries[i]["book"] for i in d.tree.selection()] == [f"{SERIES} 2"]  # the list filled again, still chosen
+    plan = packs.plan_translations(_stores(tmp_path / "empty"), packs.open_pack(out), f"{SERIES} 2")
+    assert (plan.pages_added, plan.lines_added, plan.facts_added) == (1, 1, 1)  # the speaker went with the line
+    d._export_dictionary()
+    assert d.backup_var.get() == (f"Exported the dictionary of {SERIES} in English to sheet.mangamod: 0 character(s), "
+                                  "1 term(s).")
+    assert statuses == [
+        f"Exported the translations of {SERIES} 2 in English to {out}: 1 page(s), 1 line(s).",
+        f"Exported the dictionary of {SERIES} in English to {sheet_out}: 0 character(s), 1 term(s)."]
+    assert packs.summary(packs.open_pack(sheet_out), check_fonts=False).terms == 1
     d.destroy()
 
 
@@ -215,15 +219,14 @@ def _file_of(tmp_path, books, marks=None, root="home") -> tuple:
         ann.page("b" * 80, 0.7).set_note(BOX, speaker=speaker)
         ann.save()
     out = tmp_path / f"{root}.stcache"
-    backup.export_books(home, [(b, "English") for b, _p, _e in books], out, PASSPHRASE)
+    old_export.export_books(home, [(b, "English") for b, _p, _e in books], out, PASSPHRASE)
     return home, out
 
 
 def _importing(monkeypatch, out, review=None):
     reviewed = []
-    monkeypatch.setattr(CachesDialog, "_before", lambda _self, title, text: True)
     monkeypatch.setattr(caches.filedialog, "askopenfilename", lambda **_k: str(out))
-    monkeypatch.setattr(CachesDialog, "_passphrase", lambda _self, confirm: PASSPHRASE)
+    monkeypatch.setattr(CachesDialog, "_passphrase", lambda _self: PASSPHRASE)
     monkeypatch.setattr(CachesDialog, "_review",
                         lambda _self, opened, plan, file: reviewed.append((opened, plan, file)) or (
                             review(opened, plan) if review else None))
@@ -301,7 +304,7 @@ def test_the_review_dialog_lists_the_books_counts_the_choice_and_asks_only_what_
     sheet = home.sheets.open(SERIES, "English")
     sheet.set("灯台", "the Lighthouse")
     sheet.save()
-    backup.export_books(home, [(book, "English"), (f"{OTHER} 1", "English")], out, PASSPHRASE)
+    old_export.export_books(home, [(book, "English"), (f"{OTHER} 1", "English")], out, PASSPHRASE)
     here = _stores(tmp_path / "laptop")
     _cache(here, book, 1, text="Mine", edited=True)
     mine = here.annotations.open(book)
@@ -353,7 +356,7 @@ def test_series_defaults_of_the_readers_own_bring_the_review_and_stay_unless_tak
     theirs = home.annotations.series.open(SERIES)
     theirs.settings = {"text_scale": 1.2}
     theirs.save()
-    backup.export_books(home, [(book, "English")], out, PASSPHRASE)
+    old_export.export_books(home, [(book, "English")], out, PASSPHRASE)
     here = _stores(tmp_path / "laptop")
     mine = here.annotations.series.open(SERIES)
     mine.settings = {"text_scale": 0.9}

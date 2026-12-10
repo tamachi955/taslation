@@ -1,7 +1,7 @@
 """The encrypted export of a translation cache: the format, a wrong passphrase or a changed byte refused, nothing
 readable in the file, and `taslation cache import` of such a file merging or replacing through the cache store. Such
-files are no longer written by the commands (`taslation cache export` writes a mangamod file, `test_packs.py`): the
-tests make them with the writer the window's dialog still uses."""
+files are no longer written (an export is a mangamod file, `test_packs.py`): the tests make them with the earlier
+version's writer, kept for them alone (`old_export.py`)."""
 from __future__ import annotations
 
 import base64
@@ -20,6 +20,7 @@ from taslation import backup, mangamod, netguard  # noqa: E402
 from taslation.cache import BookCache, CacheStore, CachedBubble, CachedPage, cache_names  # noqa: E402
 from taslation.cli import main  # noqa: E402
 from helpers import store_text  # noqa: E402
+import old_export  # noqa: E402 - the earlier encrypted export's writer, for the tests alone
 
 PASSPHRASE = "correct horse battery staple"
 BOOK = "秘密の本 Secret Volume 3"
@@ -47,7 +48,7 @@ def _texts(cache: BookCache) -> dict[str, list[str]]:
 
 def test_round_trip_and_the_format():
     payload = json.dumps({"book": BOOK, "pages": []}, ensure_ascii=False).encode("utf-8")
-    blob = backup.encrypt(payload, PASSPHRASE)
+    blob = old_export.encrypt(payload, PASSPHRASE)
     assert backup.decrypt(blob, PASSPHRASE) == payload
     first, rest = blob.split(b"\n", 1)
     assert first == b"TASLATION-CACHE-1"
@@ -55,16 +56,16 @@ def test_round_trip_and_the_format():
     assert set(header) == {"kdf", "salt", "nonce", "data"}
     assert header["kdf"] == {"name": "scrypt", "n": 131072, "r": 8, "p": 1}
     assert len(base64.b64decode(header["salt"])) == 16 and len(base64.b64decode(header["nonce"])) == 12
-    again = json.loads(backup.encrypt(payload, PASSPHRASE).split(b"\n", 1)[1])
+    again = json.loads(old_export.encrypt(payload, PASSPHRASE).split(b"\n", 1)[1])
     assert again["salt"] != header["salt"] and again["nonce"] != header["nonce"] and again["data"] != header["data"]
 
 
 def test_wrong_passphrase_is_refused():
-    blob = backup.encrypt(b"payload", PASSPHRASE)
+    blob = old_export.encrypt(b"payload", PASSPHRASE)
     with pytest.raises(backup.BackupError, match="wrong passphrase"):
         backup.decrypt(blob, PASSPHRASE + "!")
     # the same words typed in another Unicode form are the same passphrase
-    assert backup.decrypt(backup.encrypt(b"x", "Café au lait noir"), "Café au lait noir") == b"x"
+    assert backup.decrypt(old_export.encrypt(b"x", "Café au lait noir"), "Café au lait noir") == b"x"
 
 
 def _changed(blob: bytes, field: str, change) -> bytes:
@@ -81,7 +82,7 @@ def _flip(text: str) -> str:
 
 
 def test_a_changed_byte_is_refused():
-    blob = backup.encrypt(b"payload " * 50, PASSPHRASE)
+    blob = old_export.encrypt(b"payload " * 50, PASSPHRASE)
     for field in ("data", "nonce", "salt"):
         with pytest.raises(backup.BackupError):
             backup.decrypt(_changed(blob, field, _flip), PASSPHRASE)
@@ -102,11 +103,11 @@ def test_a_changed_byte_is_refused():
 
 def test_short_passphrase_is_refused(tmp_path):
     with pytest.raises(backup.BackupError, match="at least 12 characters"):
-        backup.encrypt(b"payload", "eleven char")
+        old_export.encrypt(b"payload", "eleven char")
     backup.check_passphrase("twelve chars")
     store = CacheStore(tmp_path)
     with pytest.raises(backup.BackupError, match="at least 12 characters"):
-        backup.export_cache(store, BOOK, tmp_path / "out.stcache", "short")
+        old_export.export_cache(store, BOOK, tmp_path / "out.stcache", "short")
 
 
 def _cache(store: CacheStore, *pages: CachedPage, book: str = BOOK, language: str = LANGUAGE) -> BookCache:
@@ -121,7 +122,7 @@ def test_the_file_shows_nothing_of_the_book(tmp_path):
     store = CacheStore(tmp_path / "cache")
     _cache(store, _page(FP_A, "Hello there, Mister Tanaka"), _page(FP_B, "Run!"))
     out = tmp_path / "backup.stcache"
-    assert backup.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE) == 2
+    assert old_export.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE) == 2
     blob = out.read_bytes()
     for secret in (BOOK, "秘密", "Secret Volume", MODEL, LANGUAGE, "Tanaka", "Hello there", FP_A[:16]):
         assert secret.encode("utf-8") not in blob, secret
@@ -133,10 +134,10 @@ def test_the_file_shows_nothing_of_the_book(tmp_path):
     assert cache["book"] == BOOK and cache["model"] == MODEL and cache["language"] == LANGUAGE
     assert set(entry) == {"cache"} and data["annotations"] == data["sheets"] == []  # a cache store alone: its caches
     with pytest.raises(backup.BackupError, match="no cache for"):
-        backup.export_cache(store, "Another book", out, PASSPHRASE)
+        old_export.export_cache(store, "Another book", out, PASSPHRASE)
     source = store.path_for(BOOK, LANGUAGE)
     with pytest.raises(backup.BackupError, match="the cache itself"):
-        backup.export_cache(store, BOOK, source, PASSPHRASE, LANGUAGE)
+        old_export.export_cache(store, BOOK, source, PASSPHRASE, LANGUAGE)
     assert BookCache.load(source).book == BOOK  # untouched
 
 
@@ -144,17 +145,17 @@ def test_import_merges_like_a_save_or_replaces(tmp_path):
     home, other = CacheStore(tmp_path / "home"), CacheStore(tmp_path / "other")
     _cache(home, _page(FP_A, "Corrected line"), _page(FP_B, "Second page"))
     out = tmp_path / "backup.stcache"
-    backup.export_cache(home, BOOK, out, PASSPHRASE, LANGUAGE)
+    old_export.export_cache(home, BOOK, out, PASSPHRASE, LANGUAGE)
     _cache(other, _page(FP_A, "Old machine translation"), _page(FP_C, "Only on the other computer"))
-    assert backup.import_cache(other, out, PASSPHRASE) == (BOOK, 2)
+    assert old_export.import_cache(other, out, PASSPHRASE) == (BOOK, 2)
     merged = other.open(BOOK, MODEL, LANGUAGE)
     assert _texts(merged) == {FP_A: ["Corrected line"], FP_B: ["Second page"], FP_C: ["Only on the other computer"]}
     seqs = [p.seq for p in merged.pages]
     assert len(seqs) == len(set(seqs))
-    assert backup.import_cache(other, out, PASSPHRASE, replace=True) == (BOOK, 2)
+    assert old_export.import_cache(other, out, PASSPHRASE, replace=True) == (BOOK, 2)
     assert _texts(other.open(BOOK, MODEL, LANGUAGE)) == {FP_A: ["Corrected line"], FP_B: ["Second page"]}
     with pytest.raises(backup.BackupError, match="wrong passphrase"):
-        backup.import_cache(other, out, "not the passphrase")
+        old_export.import_cache(other, out, "not the passphrase")
 
 
 def test_a_merging_import_brings_the_colophons_details_to_a_cache_that_has_none(tmp_path):
@@ -165,20 +166,20 @@ def test_a_merging_import_brings_the_colophons_details_to_a_cache_that_has_none(
     cache.set_details(**colophon)
     cache.save()
     out = tmp_path / "backup.stcache"
-    backup.export_cache(home, BOOK, out, PASSPHRASE, LANGUAGE)
+    old_export.export_cache(home, BOOK, out, PASSPHRASE, LANGUAGE)
     other = CacheStore(tmp_path / "other")  # a cache of the book without them, on the other computer
     _cache(other, _page(FP_B, "Only on the other computer"))
-    assert backup.import_cache(other, out, PASSPHRASE) == (BOOK, 1)
+    assert old_export.import_cache(other, out, PASSPHRASE) == (BOOK, 1)
     merged = other.open(BOOK, MODEL, LANGUAGE)
     assert merged.details == colophon and set(_texts(merged)) == {FP_A, FP_B}
     fresh = CacheStore(tmp_path / "fresh")  # no cache of it there yet: the same
-    backup.import_cache(fresh, out, PASSPHRASE)
+    old_export.import_cache(fresh, out, PASSPHRASE)
     assert fresh.open(BOOK, MODEL, LANGUAGE).details == colophon
     mine = CacheStore(tmp_path / "mine")  # a cache with details of its own keeps them as they are
     kept = _cache(mine, _page(FP_C, "Mine"))
     kept.set_details(title="My own title")
     kept.save()
-    backup.import_cache(mine, out, PASSPHRASE)
+    old_export.import_cache(mine, out, PASSPHRASE)
     assert mine.open(BOOK, MODEL, LANGUAGE).details == {"title": "My own title"}
 
 
@@ -197,7 +198,7 @@ def test_cache_import_of_an_earlier_export_and_the_export_command(cli, monkeypat
     home = CacheStore(cli / "state" / "cache")
     _cache(home, _page(FP_A, "Corrected line"), _page(FP_B, "Second page"), language="English")
     out = cli / "vol3.stcache"
-    backup.export_cache(home, BOOK, out, PASSPHRASE, "English")  # (a file of the earlier export)
+    old_export.export_cache(home, BOOK, out, PASSPHRASE, "English")  # (a file of the earlier export)
 
     monkeypatch.setenv("TASLATION_STATE_DIR", str(cli / "laptop"))  # the reader's other computer
     laptop = CacheStore(cli / "laptop" / "cache")
@@ -226,7 +227,7 @@ def test_cache_import_of_an_earlier_export_and_the_export_command(cli, monkeypat
 def test_the_passphrase_of_an_earlier_export_is_typed_once_to_import_it(cli, monkeypatch):
     store = CacheStore(cli / "state" / "cache")
     _cache(store, _page(FP_A, "Line"), language="English")
-    backup.export_cache(store, BOOK, cli / "x.stcache", PASSPHRASE, "English")
+    old_export.export_cache(store, BOOK, cli / "x.stcache", PASSPHRASE, "English")
     monkeypatch.delenv(backup.PASSPHRASE_ENV)
     typed = iter([PASSPHRASE])  # once to import; an export asks for none (a second call would raise)
     monkeypatch.setattr("getpass.getpass", lambda *_a, **_k: next(typed))
@@ -245,28 +246,22 @@ def test_without_the_library_one_line_says_what_to_install(cli, monkeypatch):
     assert main(["cache", "export", BOOK, "--out", str(cli / "x.mangamod")]) == 0  # an export needs no library
 
 
-def test_the_passphrase_dialog(hidden_root):
+def test_the_passphrase_dialog_asks_for_the_one_a_file_was_made_with(hidden_root):
     from taslation.ui.app import PassphraseDialog
 
-    d = PassphraseDialog(hidden_root, confirm=True)
-    assert len(d.entries) == 2 and all(str(e.cget("show")) == "*" for e in d.entries)
+    d = PassphraseDialog(hidden_root)
+    assert len(d.entries) == 1 and str(d.entries[0].cget("show")) == "*"  # one field: nothing is exported with one
     assert str(d.ok_btn.cget("state")) == "disabled"
-    for first, second, ok in (("eleven char", "eleven char", False), (PASSPHRASE, PASSPHRASE + "!", False),
-                              (PASSPHRASE, PASSPHRASE, True)):
-        d.vars[0].set(first)
-        d.vars[1].set(second)
-        assert (str(d.ok_btn.cget("state")) == "normal") is ok
+    d.vars[0].set("eleven char")
+    d._ok()  # not long enough: the dialog stays
+    assert d.passphrase is None and d.winfo_exists() and str(d.ok_btn.cget("state")) == "disabled"
+    d.vars[0].set(PASSPHRASE)
+    assert str(d.ok_btn.cget("state")) == "normal"
     d._ok()
     assert d.passphrase == PASSPHRASE
-    d = PassphraseDialog(hidden_root, confirm=False)
-    assert len(d.entries) == 1
-    d.vars[0].set("short")
-    d._ok()  # not long enough: the dialog stays
-    assert d.passphrase is None and d.winfo_exists()
-    d.destroy()
 
 
-def test_the_caches_dialog_exports_and_imports(tmp_path, monkeypatch, hidden_root):
+def test_the_caches_dialog_imports_a_file_of_the_earlier_export(tmp_path, monkeypatch, hidden_root):
     from taslation.ui import app
     from taslation.ui.dialogs import caches
 
@@ -274,30 +269,21 @@ def test_the_caches_dialog_exports_and_imports(tmp_path, monkeypatch, hidden_roo
     _cache(home, _page(FP_A, "Corrected line"))
     _cache(other, _page(FP_C, "Only here"))
     out = tmp_path / "picked.stcache"
-    monkeypatch.setattr(app.CachesDialog, "_before", lambda _self, title, text: True)  # the warning: Continue
-    monkeypatch.setattr(caches.filedialog, "asksaveasfilename", lambda **_k: str(out))
+    old_export.export_cache(home, BOOK, out, PASSPHRASE, language=LANGUAGE)
     monkeypatch.setattr(caches.filedialog, "askopenfilename", lambda **_k: str(out))
-    monkeypatch.setattr(app.CachesDialog, "_passphrase", lambda _self, confirm: PASSPHRASE)
+    asked: list[str] = []
+    monkeypatch.setattr(app.CachesDialog, "_passphrase", lambda _self: asked.append("passphrase") or PASSPHRASE)
     statuses: list[str] = []
-    d = app.CachesDialog(hidden_root, home, on_status=statuses.append)
-    d.withdraw()
-    assert str(d.export_btn.cget("state")) == "disabled"  # nothing selected yet
-    d.tree.selection_set(d.tree.get_children()[0])
-    d._sync_buttons()
-    assert str(d.export_btn.cget("state")) == "normal"
-    d._export()
-    assert out.is_file() and statuses[-1] == app._("Exported {book} to {path}").format(book=BOOK, path=out)
-    d.destroy()
     changed: list[str] = []
     d = app.CachesDialog(hidden_root, other, on_changed=changed.append, on_status=statuses.append)
     d.withdraw()
     d._import()
+    assert asked == ["passphrase"]  # (the file says what it is: `mangamod.sniff`)
     assert changed == [BOOK] and statuses[-1] == app._("Imported {pages} page(s) into {book}").format(pages=1, book=BOOK)
     assert _texts(other.open(BOOK, MODEL, LANGUAGE)) == {FP_A: ["Corrected line"], FP_C: ["Only here"]}
     warnings: list[str] = []
-    from taslation.ui.dialogs import caches
     monkeypatch.setattr(caches, "tell", lambda _parent, text, **_k: warnings.append(text))
-    monkeypatch.setattr(app.CachesDialog, "_passphrase", lambda _self, confirm: "not the passphrase")
+    monkeypatch.setattr(app.CachesDialog, "_passphrase", lambda _self: "not the passphrase")
     d._import()
     assert warnings == [app._("Wrong passphrase or damaged file.")] == statuses[-1:]
     d.destroy()
@@ -361,16 +347,16 @@ def test_what_the_tag_covers_is_checked_too(monkeypatch):
     with pytest.raises(backup.BackupError, match="damaged"):
         backup.decrypt(_seal(b"not zlib at all"), PASSPHRASE)
     with pytest.raises(backup.BackupError, match="cannot be exported"):
-        backup.encrypt(b"x" * ((1 << 20) + 1), PASSPHRASE)
+        old_export.encrypt(b"x" * ((1 << 20) + 1), PASSPHRASE)
 
 
 def test_a_file_larger_than_any_export_is_not_read(tmp_path, monkeypatch):
     path = tmp_path / "big.stcache"
-    path.write_bytes(backup.encrypt(b"x" * 1000, PASSPHRASE))
+    path.write_bytes(old_export.encrypt(b"x" * 1000, PASSPHRASE))
     monkeypatch.setattr(backup, "MAX_FILE", path.stat().st_size - 1)
     store = CacheStore(tmp_path / "cache")
     with pytest.raises(backup.BackupError, match="larger than any export"):
-        backup.import_cache(store, path, PASSPHRASE)
+        old_export.import_cache(store, path, PASSPHRASE)
     assert not store.cache_dir.exists()
 
 
@@ -432,7 +418,7 @@ def test_hostile_content_is_refused_and_nothing_is_written(tmp_path, content, re
     _cache(store, _page(FP_A, "Mine"), language="English")
     before = {p.name: p.read_bytes() for p in store.cache_dir.iterdir()}
     with pytest.raises(backup.BackupError):
-        backup.import_cache(store, _crafted(tmp_path, content), PASSPHRASE, replace=replace)
+        old_export.import_cache(store, _crafted(tmp_path, content), PASSPHRASE, replace=replace)
     assert {p.name: p.read_bytes() for p in store.cache_dir.iterdir()} == before
 
 
@@ -444,7 +430,7 @@ def test_control_characters_never_reach_a_terminal(tmp_path):
         {**GOOD_PAGE, "bubbles": [{"box": [0.1, 0.1, 0.2, 0.2], "text": "Hi\n" + evil + "there", "note": evil,
                                    "flags": [evil, "small"]}]}])
     store = CacheStore(tmp_path / "cache")
-    book, pages = backup.import_cache(store, _crafted(tmp_path, content), PASSPHRASE)
+    book, pages = old_export.import_cache(store, _crafted(tmp_path, content), PASSPHRASE)
     assert (book, pages) == ("Book]0;owned[2J", 1)
     cache = store.open(book, MODEL, "English]0;owned[2J")
     assert cache.model == "m]0;owned[2J" and cache.language == "English]0;owned[2J" and cache.updated != evil
@@ -465,12 +451,12 @@ def test_an_import_never_writes_into_another_books_cache(cli):
     home, here = CacheStore(cli / "home"), CacheStore(cli / "state" / "cache")  # here: the command line's
     _cache(home, _page(FP_B, "Theirs"), book="Pebble Harbor 1", language="English")
     out = cli / "x.stcache"
-    backup.export_cache(home, "Pebble Harbor 1", out, PASSPHRASE)
+    old_export.export_cache(home, "Pebble Harbor 1", out, PASSPHRASE)
     _cache(here, _page(FP_A, "Mine"), book="Pebble:Harbor 1", language="English")
     mine = here.path_for("Pebble:Harbor 1")
     original = mine.read_bytes()
     for replace in (False, True):
-        assert backup.import_cache(here, out, PASSPHRASE, replace=replace) == ("Pebble Harbor 1", 1)
+        assert old_export.import_cache(here, out, PASSPHRASE, replace=replace) == ("Pebble Harbor 1", 1)
         assert mine.read_bytes() == original
     theirs = here.path_for("Pebble Harbor 1")
     assert theirs != mine and theirs.name == cache_names("Pebble Harbor 1")[1]
@@ -487,11 +473,11 @@ def test_an_import_of_quillpond_never_touches_the_cache_of_QUILLPOND(tmp_path):
     home, here = CacheStore(tmp_path / "home"), CacheStore(tmp_path / "here")
     _cache(home, _page(FP_B, "Theirs"), book="Quillpond 1", language="English")
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, "Quillpond 1", out, PASSPHRASE)
+    old_export.export_cache(home, "Quillpond 1", out, PASSPHRASE)
     _cache(here, _page(FP_A, "Mine"), book="QUILLPOND 1", language="English")
     before = _files(here)
     for replace in (False, True):
-        assert backup.import_cache(here, out, PASSPHRASE, replace=replace) == ("Quillpond 1", 1)
+        assert old_export.import_cache(here, out, PASSPHRASE, replace=replace) == ("Quillpond 1", 1)
         after = _files(here)
         assert {name: after.get(name) for name in before} == before
     assert _texts(here.open("QUILLPOND 1", MODEL)) == {FP_A: ["Mine"]}
@@ -508,13 +494,13 @@ def test_an_import_whose_book_has_no_free_file_name_writes_nothing(cli, monkeypa
     home, here = CacheStore(cli / "home"), CacheStore(cli / "state" / "cache")
     _cache(home, _page(FP_B, "Theirs"), book="Pebble Harbor 1", language="English")
     out = cli / "x.stcache"
-    backup.export_cache(home, "Pebble Harbor 1", out, PASSPHRASE)
+    old_export.export_cache(home, "Pebble Harbor 1", out, PASSPHRASE)
     _cache(here, _page(FP_A, "Mine"), book="Pebble:Harbor 1", language="English")
     _cache(here, _page(FP_C, "A third"), book="Pebble?Harbor 1", language="English")
     before = _files(here)
     for replace in (False, True):
         with pytest.raises(backup.NameClash, match="holds the cache of 'Pebble:Harbor 1'") as raised:
-            backup.import_cache(here, out, PASSPHRASE, replace=replace)
+            old_export.import_cache(here, out, PASSPHRASE, replace=replace)
         assert isinstance(raised.value, OSError) and not isinstance(raised.value, backup.BackupError)
         assert _files(here) == before  # not even a copy
     with pytest.raises(SystemExit, match="^error: .*holds the cache of 'Pebble:Harbor 1'"):
@@ -524,7 +510,7 @@ def test_an_import_whose_book_has_no_free_file_name_writes_nothing(cli, monkeypa
     # the safety net: a file of another book where path_for pointed (another process wrote it meanwhile)
     monkeypatch.setattr(CacheStore, "path_for", lambda self, book, language="English": self.cache_dir / "Pebble_Harbor_1.json")
     with pytest.raises(backup.NameClash, match="move that file elsewhere first"):
-        backup.import_cache(here, out, PASSPHRASE)
+        old_export.import_cache(here, out, PASSPHRASE)
     assert _files(here) == before
 
 
@@ -534,11 +520,11 @@ def test_an_import_keeps_a_copy_of_what_it_changes(tmp_path, monkeypatch):
     home, other = CacheStore(tmp_path / "home"), CacheStore(tmp_path / "other")
     _cache(home, _page(FP_A, "From the backup"))
     out = tmp_path / "x.stcache"
-    backup.export_cache(home, BOOK, out, PASSPHRASE, LANGUAGE)
+    old_export.export_cache(home, BOOK, out, PASSPHRASE, LANGUAGE)
     _cache(other, _page(FP_A, "A later correction"), _page(FP_C, "Only here"))
     original = other.path_for(BOOK, LANGUAGE).read_bytes()
-    assert backup.import_cache(other, out, PASSPHRASE, replace=True) == (BOOK, 1)
-    backup.import_cache(other, out, PASSPHRASE)  # again in the same second: the first copy is not written over
+    assert old_export.import_cache(other, out, PASSPHRASE, replace=True) == (BOOK, 1)
+    old_export.import_cache(other, out, PASSPHRASE)  # again in the same second: the first copy is not written over
     copies = list(other.cache_dir.glob("*.before-import.*.json"))
     assert len(copies) == 1 and copies[0].read_bytes() == original
     assert [b["book"] for b in other.list()] == [BOOK]  # a copy is no cache of its own
@@ -560,12 +546,12 @@ def test_an_import_over_the_caps_is_refused_and_nothing_is_written(tmp_path):
                              (_crafted_cache(pages=[GOOD_PAGE, crowded]), "more bubbles than TASlation reads")):
         for replace in (False, True):
             with pytest.raises(backup.TooLarge) as raised:
-                backup.import_cache(store, _crafted(tmp_path, content), PASSPHRASE, replace=replace)
+                old_export.import_cache(store, _crafted(tmp_path, content), PASSPHRASE, replace=replace)
             assert refusal in str(raised.value) and "nothing was imported" in str(raised.value)
             assert _files(store) == before
     full = _crafted_cache(pages=[{**GOOD_PAGE, "bubbles": [bubble] * backup.MAX_BUBBLES_PER_PAGE}])
-    assert backup.import_cache(store, _crafted(tmp_path, full), PASSPHRASE) == (BOOK, 1)
-    assert backup.import_cache(store, _crafted(tmp_path, _crafted_cache(pages=pages[:-1])), PASSPHRASE,
+    assert old_export.import_cache(store, _crafted(tmp_path, full), PASSPHRASE) == (BOOK, 1)
+    assert old_export.import_cache(store, _crafted(tmp_path, _crafted_cache(pages=pages[:-1])), PASSPHRASE,
                                replace=True) == (BOOK, backup.MAX_PAGES)  # a replace: no page compared
 
 
@@ -578,10 +564,10 @@ def test_an_export_over_the_caps_is_refused(tmp_path, monkeypatch):
         monkeypatch.setattr(backup, "MAX_PAGES", pages)
         monkeypatch.setattr(backup, "MAX_BUBBLES_PER_PAGE", bubbles)
         with pytest.raises(backup.TooLarge, match="cannot be exported"):
-            backup.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
+            old_export.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
         assert not out.exists()
     monkeypatch.setattr(backup, "MAX_BUBBLES_PER_PAGE", 2)
-    assert backup.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE) == 2
+    assert old_export.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE) == 2
 
 
 def _split(text: str) -> str:
@@ -594,10 +580,10 @@ def test_a_passphrase_outside_the_bmp_gives_the_same_key_however_it_was_typed():
     whole = "\U00020bb7野家の牛丼が大好きです"  # the first character is outside the BMP
     halves = _split(whole)
     assert halves != whole and len(halves) == len(whole) + 1
-    blob = backup.encrypt(b"x", whole)
-    assert backup.decrypt(blob, halves) == b"x" and backup.decrypt(backup.encrypt(b"y", halves), whole) == b"y"
+    blob = old_export.encrypt(b"x", whole)
+    assert backup.decrypt(blob, halves) == b"x" and backup.decrypt(old_export.encrypt(b"y", halves), whole) == b"y"
     broken = "correct horse battery \ud83c"  # half a character: no key, and nothing of the passphrase in the error
-    for call in (lambda: backup.check_passphrase(broken), lambda: backup.encrypt(b"x", broken),
+    for call in (lambda: backup.check_passphrase(broken), lambda: old_export.encrypt(b"x", broken),
                  lambda: backup.decrypt(blob, broken)):
         with pytest.raises(backup.BackupError, match="broken character") as raised:
             call()
@@ -609,7 +595,7 @@ def test_the_command_line_reads_such_a_passphrase(cli, monkeypatch):
     store = CacheStore(cli / "state" / "cache")
     _cache(store, _page(FP_A, "Line"), language="English")
     whole = "\U00020bb7野家 correct horse"
-    backup.export_cache(store, BOOK, cli / "x.stcache", whole, "English")  # the window gives it whole
+    old_export.export_cache(store, BOOK, cli / "x.stcache", whole, "English")  # the window gives it whole
     monkeypatch.delenv(backup.PASSPHRASE_ENV)
     monkeypatch.setattr("getpass.getpass", lambda *_a, **_k: _split(whole))  # getpass in halves
     assert main(["cache", "import", str(cli / "x.stcache")]) == 0
@@ -622,11 +608,11 @@ def test_a_full_width_space_is_an_ordinary_space():
     a no-break space (every Unicode Zs character maps to U+0020, as in RFC 8265's OpaqueString)."""
     ideographic = PASSPHRASE.replace(" ", "　")
     assert ideographic != PASSPHRASE
-    assert backup.decrypt(backup.encrypt(b"x", ideographic), PASSPHRASE) == b"x"
-    assert backup.decrypt(backup.encrypt(b"y", PASSPHRASE), ideographic) == b"y"
-    assert backup.decrypt(backup.encrypt(b"z", PASSPHRASE), PASSPHRASE.replace(" ", " ")) == b"z"
+    assert backup.decrypt(old_export.encrypt(b"x", ideographic), PASSPHRASE) == b"x"
+    assert backup.decrypt(old_export.encrypt(b"y", PASSPHRASE), ideographic) == b"y"
+    assert backup.decrypt(old_export.encrypt(b"z", PASSPHRASE), PASSPHRASE.replace(" ", " ")) == b"z"
     with pytest.raises(backup.WrongPassphrase):
-        backup.decrypt(backup.encrypt(b"x", PASSPHRASE), PASSPHRASE.replace(" ", ""))  # no space is not a space
+        backup.decrypt(old_export.encrypt(b"x", PASSPHRASE), PASSPHRASE.replace(" ", ""))  # no space is not a space
     backup.check_passphrase("eleven　chars")  # twelve characters, the space one of them
     with pytest.raises(backup.BackupError, match="at least 12 characters"):
         backup.check_passphrase("eleven　char")
@@ -637,8 +623,8 @@ def test_a_full_width_space_is_an_ordinary_space():
     "correct\x00horse battery staple", "correct horse \x1b[2J battery", "correct horse battery\x85staple",
 ], ids=["tab", "carriage-return", "line-feed", "nul", "escape", "c1-control"])
 def test_a_control_character_is_refused_and_the_error_never_holds_the_passphrase(broken):
-    blob = backup.encrypt(b"x", PASSPHRASE)
-    for call in (lambda: backup.check_passphrase(broken), lambda: backup.encrypt(b"x", broken),
+    blob = old_export.encrypt(b"x", PASSPHRASE)
+    for call in (lambda: backup.check_passphrase(broken), lambda: old_export.encrypt(b"x", broken),
                  lambda: backup.decrypt(blob, broken)):
         with pytest.raises(backup.BrokenPassphrase, match="control character") as raised:
             call()
@@ -650,7 +636,7 @@ def test_each_kind_of_refusal_has_its_class(tmp_path, monkeypatch):
     """A window can show a fitting message by class, without reading the English sentence; the command line still
     prints the sentence. A damaged file stays a plain BackupError."""
     assert {"WrongPassphrase", "BrokenPassphrase", "UnreadableExport", "TooLarge"} <= set(backup.__all__)
-    blob = backup.encrypt(b"payload", PASSPHRASE)
+    blob = old_export.encrypt(b"payload", PASSPHRASE)
     with pytest.raises(backup.WrongPassphrase, match="^wrong passphrase or damaged file$"):
         backup.decrypt(blob, PASSPHRASE + "!")
     with pytest.raises(backup.WrongPassphrase):  # a changed byte: the tag cannot tell it from a wrong passphrase
@@ -663,7 +649,7 @@ def test_each_kind_of_refusal_has_its_class(tmp_path, monkeypatch):
                     _bundle(_crafted_cache(), marks={**MARKS, "schema": 2}),
                     _bundle(_crafted_cache(), sheet={**SHEET, "schema": 2})):
         with pytest.raises(backup.UnreadableExport, match="newer") as raised:
-            backup.import_cache(store, _crafted(tmp_path, content), PASSPHRASE)
+            old_export.import_cache(store, _crafted(tmp_path, content), PASSPHRASE)
         assert "nothing was imported" in str(raised.value)
     with pytest.raises(backup.UnreadableExport, match="newer version of TASlation"):  # a later format's first line
         backup.decrypt(b"TASLATION-CACHE-2\n" + blob.split(b"\n", 1)[1], PASSPHRASE)
@@ -674,18 +660,18 @@ def test_each_kind_of_refusal_has_its_class(tmp_path, monkeypatch):
         assert type(raised.value) is backup.BackupError, raised.value
     for content in (b"not json", _crafted_cache(schema="2"), _crafted_cache(book="")):
         with pytest.raises(backup.BackupError) as raised:
-            backup.import_cache(store, _crafted(tmp_path, content), PASSPHRASE)
+            old_export.import_cache(store, _crafted(tmp_path, content), PASSPHRASE)
         assert type(raised.value) is backup.BackupError, raised.value
     monkeypatch.setattr(backup, "MAX_PAYLOAD", 1 << 20)
     with pytest.raises(backup.TooLarge, match="larger than TASlation unpacks"):
         backup.decrypt(_seal(zlib.compress(b"\0" * (2 << 20), 9)), PASSPHRASE)
     with pytest.raises(backup.TooLarge, match="cannot be exported"):
-        backup.encrypt(b"x" * ((1 << 20) + 1), PASSPHRASE)
+        old_export.encrypt(b"x" * ((1 << 20) + 1), PASSPHRASE)
     path = tmp_path / "x.stcache"
     path.write_bytes(blob)
     monkeypatch.setattr(backup, "MAX_FILE", len(blob) - 1)
     with pytest.raises(backup.TooLarge, match="larger than any export"):
-        backup.import_cache(store, path, PASSPHRASE)
+        old_export.import_cache(store, path, PASSPHRASE)
     assert not store.cache_dir.exists()
 
 
@@ -715,7 +701,7 @@ def test_the_export_appears_whole_or_not_at_all(tmp_path, monkeypatch):
     out = tmp_path / "x.stcache"
     stray = tmp_path / "x.stcache.tmp"
     stray.write_text("a file of the reader's", encoding="utf-8")  # the temporary name exports used to take
-    backup.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
+    old_export.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
     assert stray.read_text(encoding="utf-8") == "a file of the reader's"
     if os.name == "posix":
         assert out.stat().st_mode & 0o777 == 0o600
@@ -727,10 +713,10 @@ def test_the_export_appears_whole_or_not_at_all(tmp_path, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(os, "replace", full)
         with pytest.raises(OSError, match="No space"):
-            backup.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
+            old_export.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
     assert out.read_bytes() == previous and sorted(p.name for p in tmp_path.iterdir()) == names  # no temporary left
     with pytest.raises(backup.BackupError, match="cache folder"):
-        backup.export_cache(store, BOOK, store.cache_dir / "Another book.json", PASSPHRASE, LANGUAGE)
+        old_export.export_cache(store, BOOK, store.cache_dir / "Another book.json", PASSPHRASE, LANGUAGE)
 
 
 def test_export_and_import_never_touch_the_network(tmp_path):
@@ -742,8 +728,8 @@ def test_export_and_import_never_touch_the_network(tmp_path):
         store = CacheStore(tmp_path / "cache")
         _cache(store, _page(FP_A, "Line"))
         out = tmp_path / "x.stcache"
-        backup.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
-        assert backup.import_cache(CacheStore(tmp_path / "other"), out, PASSPHRASE) == (BOOK, 1)
+        old_export.export_cache(store, BOOK, out, PASSPHRASE, LANGUAGE)
+        assert old_export.import_cache(CacheStore(tmp_path / "other"), out, PASSPHRASE) == (BOOK, 1)
         assert state.allowed == [] and len(state.blocked) == blocked
     finally:
         netguard.record_allowed(False)
