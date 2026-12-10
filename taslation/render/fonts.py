@@ -454,7 +454,10 @@ def _weight_rank(face: FontFace) -> int:
 
 def resolve_font(name: str, fonts_dir: Path | None = None) -> FontSpec:
     """The installed font for a family name (a full name such as "Comic Neue Bold" also works; so does the stem
-    of a file in *fonts_dir*), the bold face preferred; an empty FontSpec when no such font is installed."""
+    of a file in *fonts_dir*), the bold face preferred; an empty FontSpec when no such font is installed. A path to a
+    font file works too, for what the reader types on this computer: a name that came in a file made elsewhere (an
+    imported backup, `backup.py`) is taken only as a plain family name before it can come here
+    (`textclean.font_family`), since a path would be opened - a UNC path by Windows on the host it names."""
     want = _key(name)
     if not want:
         return FontSpec(None)

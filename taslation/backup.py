@@ -47,12 +47,26 @@ before it is read, a header with other fields or with scrypt parameters costing 
 version writes before any key is derived, and nothing is unpacked before the tag holds. What the passphrase
 opens is checked too (it may come from someone else): per book at most MAX_PAGES pages (a cache is one book's, and a
 volume has some 200; the file size cap alone would let in some 500,000) of at most MAX_BUBBLES_PER_PAGE bubbles
-each, at most MAX_BOOKS books and MAX_TOTAL_PAGES pages in one file, page information, sheets and series' defaults
-within the bounds their stores read, every page readable, no number that is not finite, the strings without control
-characters, a book's series' defaults those of its own series, and each book's cache file must be that book's, never
-another one whose name gives the same file. An export over those caps is
+each, a bubble with at most MAX_TEXT characters of translation and of note, MAX_POINTS points of outline and
+MAX_FLAGS marks, at most MAX_BOOKS books and MAX_TOTAL_PAGES pages in one file, page information, sheets and series'
+defaults within the bounds their stores read, every page readable, no number that is not finite, a book's series'
+defaults those of its own series, and each book's cache file must be that book's, never another one whose name gives
+the same file. An export over those caps is
 refused the same way, and so is one whose payload would unpack to more than MAX_PAYLOAD (some 200 volumes of 200
 pages): a library larger than that goes in several files, a series or a few at a time.
+
+Every string of what the passphrase opens is cleaned as one from a file made elsewhere (`textclean.clean_incoming`):
+no control character (a terminal would act on it; a translation keeps its tabs and line breaks), no format character
+but ZWNJ and ZWJ, which Hindi and Bengali need (no bidirectional control or mark that could make a name or a line
+show otherwise than it is kept, no zero-width or invisible tag character that could carry text no one sees), no half
+character (a lone surrogate, which no file could be written with). A font family name in page information or a
+sheet (a region's formatting, the sheet's lettering fonts) is taken only as a plain family name
+(`textclean.font_family`): one that is a path or a font file's name, or holds a control character, or is longer than
+60 characters, is left out - the rest of its line is taken, the automatic font is used there - and counted
+(`ImportResult.fonts_left_out`, which the window and the command line say). The font lookup takes a path to a font
+file as a name, for what the reader types on their own computer (`render.fonts.resolve_font`); from a file, a UNC path
+would have Windows contact that host and hand it the Windows user's NTLM hash, and the font library read a file of
+theirs.
 
 The export is the one form of these files that moves to another computer or Windows user: the files themselves are
 protected for the Windows user who saved them, on that computer (`protect.py`), and an export protected so would open
@@ -107,11 +121,12 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 from . import protect
 from .atomic import write_atomic
 from .locate_large import follow
+from .textclean import clean_incoming, font_family
 
 if TYPE_CHECKING:
     from .annotations import (AnnotationStore, BookAnnotations, Conflict, Glossary, GlossaryStore, Review,
                               SeriesDefaults, SeriesDefaultsStore)
-    from .cache import BookCache, CachedPage, CacheStore
+    from .cache import BookCache, CachedBubble, CachedPage, CacheStore
 
 MAGIC = b"TASLATION-CACHE-1"
 OLD_MAGICS = (b"SELFTRANS-CACHE-1",)  # the same format under the project's former name: still read, never written
@@ -133,6 +148,12 @@ MAX_FILE = MAX_PAYLOAD // 2 * 3  # the largest file such a payload makes (base64
 MAX_NAME = 1024  # characters in the book's name, the model's, the language's and the dates
 MAX_PAGES = 5000  # pages one book's cache in an export may hold: a cache is one book's, and a volume has some 200
 MAX_BUBBLES_PER_PAGE = 500  # bubbles one page may hold, far more than a page of a book has
+# what one bubble may hold: the characters of its translation and of its note (a bubble's line has some tens, a page
+# some thousand), the points of its outline (`pipeline.mask_polygon` keeps a coarse one of some tens) and its marks
+# for a second look (`review.py`: a few short words), each with at most MAX_NAME characters
+MAX_TEXT = 10_000
+MAX_POINTS = 5_000
+MAX_FLAGS = 100
 MAX_BOOKS = 1000  # caches (a book in one language each) one export may hold; so many page informations and sheets too
 MAX_TOTAL_PAGES = 100_000  # pages of all of them together: some 500 volumes of 200 pages, more than MAX_PAYLOAD lets in
 PAYLOAD_SCHEMA = 2  # the payload's version this one writes (1: a cache's JSON alone, still read; see the docstring)
@@ -140,8 +161,7 @@ PAYLOAD_NOTE = ("The reader's own translations, page information, series sheets 
                 "listed, for their own computers. No page images, no page text.")
 MATCH_IOU = 0.4  # a bubble of the file is the one here whose box it overlaps so much (`config.Settings.match_min_iou`)
 INSTALL_HINT = "the encrypted export needs the cryptography package: pip install cryptography"
-_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # what a terminal would act on rather than show
-_CONTROLS_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # the same, tab and newline kept (translations)
+FONT_KEY = "font"  # the key a font family name is kept under, wherever page information and a sheet keep one
 
 
 class BackupError(ValueError):
@@ -515,9 +535,10 @@ def export_books(stores: Any, books: Sequence[tuple[str, str]], path: Path | str
             cache = BookCache.load(source)
         except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:
             raise BackupError(f"the cache of {book!r} cannot be read: {e}") from None
-        if len(cache.pages) > MAX_PAGES or any(len(page.bubbles) > MAX_BUBBLES_PER_PAGE for page in cache.pages):
+        if len(cache.pages) > MAX_PAGES or any(len(page.bubbles) > MAX_BUBBLES_PER_PAGE
+                                               or any(_bubble_over(b) for b in page.bubbles) for page in cache.pages):
             raise TooLarge(f"the cache of {book!r} holds more than TASlation imports (at most {MAX_PAGES} pages of at "
-                           f"most {MAX_BUBBLES_PER_PAGE} bubbles); it cannot be exported")
+                           f"most {MAX_BUBBLES_PER_PAGE} bubbles, {BUBBLE_CAPS}); it cannot be exported")
         done.pages += len(cache)
         if done.pages > MAX_TOTAL_PAGES:
             raise TooLarge(f"more than {MAX_TOTAL_PAGES} pages cannot go in one file; export fewer books at a time")
@@ -601,10 +622,25 @@ def _read_export(path: Path | str) -> bytes:
     return b"".join(chunks)
 
 
+BUBBLE_CAPS = (f"each bubble with at most {MAX_TEXT} characters of text, {MAX_POINTS} points of outline and "
+               f"{MAX_FLAGS} marks")
+
+
+def _bubble_over(b: "CachedBubble") -> bool:
+    """Whether the bubble *b* holds more than one an import reads (MAX_TEXT, MAX_POINTS, MAX_FLAGS)."""
+    return (len(b.text) > MAX_TEXT or len(b.note) > MAX_TEXT or len(b.poly) > MAX_POINTS or len(b.flags) > MAX_FLAGS
+            or any(len(f) > MAX_NAME for f in b.flags))
+
+
+def _over_caps(what: str) -> TooLarge:
+    return TooLarge(f"the file holds {what} than TASlation reads; nothing was imported")
+
+
 def _within_caps(data: Any) -> None:
-    """TooLarge when the cache *data* (an export's JSON) has more than MAX_PAGES pages or a page with more than
-    MAX_BUBBLES_PER_PAGE bubbles: more than one book's cache, read before any page is built. What is no cache at all
-    is left for the checks after this one."""
+    """TooLarge when the cache *data* (an export's JSON) has more than MAX_PAGES pages, a page with more than
+    MAX_BUBBLES_PER_PAGE bubbles or a bubble whose outline or marks are longer than MAX_POINTS and MAX_FLAGS: more than
+    one book's cache, read before any page is built (a bubble's text is measured once built, `_incoming_cache`). What
+    is no cache at all is left for the checks after this one."""
     pages = data.get("pages") if isinstance(data, dict) else None
     if not isinstance(pages, list):
         return
@@ -612,16 +648,29 @@ def _within_caps(data: Any) -> None:
         raise TooLarge(f"the file holds more pages than one book's cache (at most {MAX_PAGES}); nothing was imported")
     for page in pages:
         bubbles = page.get("bubbles") if isinstance(page, dict) else None
-        if isinstance(bubbles, list) and len(bubbles) > MAX_BUBBLES_PER_PAGE:
+        if not isinstance(bubbles, list):
+            continue
+        if len(bubbles) > MAX_BUBBLES_PER_PAGE:
             raise TooLarge(f"the file holds a page with more bubbles than TASlation reads (at most "
                            f"{MAX_BUBBLES_PER_PAGE}); nothing was imported")
+        for bubble in bubbles:
+            if not isinstance(bubble, dict):
+                continue
+            for name, cap in (("poly", MAX_POINTS), ("flags", MAX_FLAGS)):
+                held = bubble.get(name)
+                if isinstance(held, (list, dict, str)) and len(held) > cap:
+                    raise _over_caps(f"a bubble larger ({BUBBLE_CAPS})")
 
 
 def _incoming_cache(data: Any) -> "BookCache":
     """The cache a payload holds (*data*, its JSON), all of it: UnreadableExport when it is a later schema's or any page
-    is one this version cannot read (a replace would lose it), TooLarge over the caps (`_within_caps`), BackupError
-    when the names are not names; control characters dropped from every string, since the command line prints them."""
-    from .cache import SCHEMA_VERSION, BookCache
+    is one this version cannot read (a replace would lose it), TooLarge over the caps (`_within_caps`, `_bubble_over`),
+    BackupError when the names are not names. Every string is cleaned as one from a file made elsewhere
+    (`textclean.clean_incoming`: no control character, which the command line would act on, no format character but
+    the joiners some scripts need, which could make a name or a line show otherwise than it is, no half character,
+    which no file could be written with): the names, the header's details, the bubbles' translations and notes (their
+    line breaks kept) and marks, the short lines kept for reuse."""
+    from .cache import DETAIL_FIELDS, SCHEMA_VERSION, BookCache, clean_detail
 
     if isinstance(data, dict) and type(data.get("schema")) is int and data["schema"] > SCHEMA_VERSION:
         raise UnreadableExport("the file holds the cache of a newer version of TASlation, which this one cannot "
@@ -634,7 +683,11 @@ def _incoming_cache(data: Any) -> "BookCache":
             value = data.get(name, "")
             if not isinstance(value, str) or len(value) > MAX_NAME:
                 raise ValueError(f"bad {name}")
+        if "lines" in data:  # (`linememo.LineMemo.from_json` bounds it and drops the controls a terminal acts on)
+            data = {**data, "lines": _clean_tree(data["lines"], lines=True)}
         incoming = BookCache.from_json(data, Path())
+    except BackupError:
+        raise
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
         raise BackupError("damaged file") from None
     except MemoryError:
@@ -643,32 +696,49 @@ def _incoming_cache(data: Any) -> "BookCache":
         raise UnreadableExport("the file holds pages this version of TASlation cannot read (it likely comes from a "
                                "newer TASlation); nothing was imported")
     incoming.book, incoming.model, incoming.language, incoming.created, incoming.updated = (
-        _CONTROLS.sub("", s) for s in (incoming.book, incoming.model, incoming.language, incoming.created,
-                                       incoming.updated))
+        clean_incoming(s) for s in (incoming.book, incoming.model, incoming.language, incoming.created,
+                                    incoming.updated))
     if not incoming.book.strip():
         raise BackupError("damaged file")
+    details = {name: clean_detail(name, clean_incoming(incoming.details.get(name, ""))) for name in DETAIL_FIELDS}
+    incoming.details = {name: value for name, value in details.items() if value}
     for page in incoming.pages:
         for b in page.bubbles:
-            text = _CONTROLS_BUT_LINES.sub("", b.text)
+            if _bubble_over(b):  # (before the text is compared with its cleaned self: `follow` takes its time)
+                raise _over_caps(f"a bubble larger ({BUBBLE_CAPS})")
+            text = clean_incoming(b.text, lines=True)
             b.large = follow(b.text, text, b.large)  # (its part set larger moved with the text, or gone)
             b.text = text
-            b.note = _CONTROLS_BUT_LINES.sub("", b.note)
-            b.flags = [f for f in (_CONTROLS.sub("", f) for f in b.flags) if f]
+            b.note = clean_incoming(b.note, lines=True)
+            b.flags = [f for f in (clean_incoming(f) for f in b.flags) if f]
     return incoming
 
 
-def _clean_tree(value: Any) -> Any:
-    """*value*, the JSON of a file of page information or of a sheet, with the control characters dropped from every
-    string (and key); BackupError for a number that is not finite (a store would keep it, and a page drawn with it
-    fail)."""
+def _clean_tree(value: Any, fonts: list[int] | None = None, lines: bool = False) -> Any:
+    """*value*, the JSON of a file of page information, of a sheet or of a series' defaults (or the short lines a cache
+    keeps, with *lines*), with every string (and key) cleaned as one from a file made elsewhere
+    (`textclean.clean_incoming`; with *lines* a tab and a newline kept); BackupError for a number that is not finite
+    (a store would keep it, and a page drawn with it fail). With *fonts* (one number), a font family name (under
+    FONT_KEY, wherever it is: a region's formatting, the sheet's lettering font, a kind's lettering) that is no plain
+    family name (`textclean.font_family`: a path, a font file's name, a control or format character, more than 60
+    characters) is left out ("": the automatic font), the rest of its line kept, and counted there."""
     if isinstance(value, str):
-        return _CONTROLS.sub("", value)
+        return clean_incoming(value, lines)
     if isinstance(value, float) and not math.isfinite(value):
         raise BackupError("damaged file")
     if isinstance(value, list):
-        return [_clean_tree(v) for v in value]
+        return [_clean_tree(v, fonts, lines) for v in value]
     if isinstance(value, dict):
-        return {_CONTROLS.sub("", str(k)): _clean_tree(v) for k, v in value.items()}
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            key = clean_incoming(str(k), lines)
+            if key == FONT_KEY and fonts is not None:
+                name = font_family(v)
+                if name is None:
+                    fonts[0] += 1
+                v = name or ""
+            out[key] = _clean_tree(v, fonts, lines)
+        return out
     return value
 
 
@@ -688,7 +758,7 @@ def _head(raw: Any, kind: str, name_field: str, schema: int, what: str) -> None:
         value = raw.get(name, "")
         if not isinstance(value, str) or len(value) > MAX_NAME:
             raise BackupError("damaged file")
-    if not _CONTROLS.sub("", raw.get(name_field, "")).strip():
+    if not clean_incoming(raw.get(name_field, "")).strip():
         raise BackupError("damaged file")
 
 
@@ -702,15 +772,16 @@ def _lists_within(raw: dict[str, Any], caps: Mapping[str, int], what: str) -> No
                            f"imported")
 
 
-def _incoming_marks(raw: Any) -> "BookAnnotations":
+def _incoming_marks(raw: Any, fonts: list[int] | None = None) -> "BookAnnotations":
     """The page information of a book a bundle holds (*raw*, its JSON), read as its store reads a file: checked
-    (`_head`, the store's caps), cleaned (`_clean_tree`)."""
+    (`_head`, the store's caps), cleaned (`_clean_tree`: the regions' font names that are no family name left out,
+    counted in *fonts*)."""
     from .annotations import MAX_PAGES as MARKED_PAGES, SCHEMA_VERSION, BookAnnotations
 
     _head(raw, "annotations", "book", SCHEMA_VERSION, "page information")
     _lists_within(raw, {"pages": MARKED_PAGES, "sequence": MARKED_PAGES}, "page information")
     try:
-        marks = BookAnnotations.from_json(_clean_tree(raw), Path())
+        marks = BookAnnotations.from_json(_clean_tree(raw, [0] if fonts is None else fonts), Path())
     except BackupError:
         raise
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
@@ -720,16 +791,16 @@ def _incoming_marks(raw: Any) -> "BookAnnotations":
     return marks
 
 
-def _incoming_sheet(raw: Any) -> "Glossary":
+def _incoming_sheet(raw: Any, fonts: list[int] | None = None) -> "Glossary":
     """A series sheet a bundle holds (*raw*, its JSON), read as its store reads a file: checked (`_head`, the store's
-    caps), cleaned (`_clean_tree`)."""
+    caps), cleaned (`_clean_tree`: its lettering font names that are no family name left out, counted in *fonts*)."""
     from .annotations import MAX_CHARACTERS, MAX_NOT_NAMES, MAX_TERMS, SCHEMA_VERSION, Glossary
 
     _head(raw, "glossary", "series", SCHEMA_VERSION, "a series sheet")
     _lists_within(raw, {"entries": MAX_TERMS, "characters": MAX_CHARACTERS, "not_names": MAX_NOT_NAMES},
                   "a series sheet")
     try:
-        sheet = Glossary.from_json(_clean_tree(raw), Path())
+        sheet = Glossary.from_json(_clean_tree(raw, [0] if fonts is None else fonts), Path())
     except BackupError:
         raise
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
@@ -754,7 +825,8 @@ def _incoming_defaults(raw: Any) -> "SeriesDefaults":
     if raw.get("settings") is not None and not isinstance(raw.get("settings"), dict):
         raise BackupError("damaged file")
     try:
-        defaults = SeriesDefaults.from_json(_clean_tree(raw), Path())
+        # (they keep no font name; one put there is checked all the same, and not counted: no store reads it)
+        defaults = SeriesDefaults.from_json(_clean_tree(raw, [0]), Path())
     except BackupError:
         raise
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
@@ -787,7 +859,8 @@ class Opened:
     """An export file opened and checked, nothing written (`open_export`): the version of its payload
     (`PAYLOAD_SCHEMA`), what it holds (*held*, a `Held` per book in the file's order) and the parts themselves; per
     book, the index of its page information and of its sheet (*links*, None for none) and of its series' defaults
-    (*defaults_links*, None for none)."""
+    (*defaults_links*, None for none); per file of page information and per sheet, how many font names were left out
+    of it as no family name (*marks_fonts*, *sheet_fonts*: `_clean_tree`)."""
 
     version: int
     held: list[Held]
@@ -797,6 +870,8 @@ class Opened:
     links: list[tuple[int | None, int | None]] = field(default_factory=list)
     defaults: list["SeriesDefaults"] = field(default_factory=list)
     defaults_links: list[int | None] = field(default_factory=list)
+    marks_fonts: list[int] = field(default_factory=list)
+    sheet_fonts: list[int] = field(default_factory=list)
 
     def chosen(self, books: Iterable[int] | None = None) -> list[int]:
         """The indices of *books* (None: all) the file holds, in the file's order, each once."""
@@ -828,10 +903,12 @@ def _bundle(data: dict[str, Any]) -> Opened:
     if total > MAX_TOTAL_PAGES:
         raise TooLarge(f"the file holds more pages than TASlation imports at once (at most {MAX_TOTAL_PAGES}); nothing "
                        f"was imported")
-    read_marks = [_incoming_marks(raw) for raw in marks]
-    read_sheets = [_incoming_sheet(raw) for raw in sheets]
+    marks_fonts, sheet_fonts = [[0] for _raw in marks], [[0] for _raw in sheets]
+    read_marks = [_incoming_marks(raw, count) for raw, count in zip(marks, marks_fonts)]
+    read_sheets = [_incoming_sheet(raw, count) for raw, count in zip(sheets, sheet_fonts)]
     read_defaults = [_incoming_defaults(raw) for raw in defaults]
-    opened = Opened(PAYLOAD_SCHEMA, [], [], read_marks, read_sheets, [], read_defaults, [])
+    opened = Opened(PAYLOAD_SCHEMA, [], [], read_marks, read_sheets, [], read_defaults, [],
+                    [count for count, in marks_fonts], [count for count, in sheet_fonts])
     for entry in books:
         if not isinstance(entry, dict) or not isinstance(entry.get("cache"), dict):
             raise BackupError("damaged file")
@@ -1186,7 +1263,9 @@ class ImportResult:
     """What an import did (`apply_import`): per book its `BookPlan` as it was done (*replaced* and *kept* as the
     reader chose: taking the file as it is keeps none), and the page information, series sheets and series' defaults:
     added where there were none, taken in place of the reader's own, kept as theirs; sheets joined, with what they
-    added, the conflicts where the file's value was taken and those kept."""
+    added, the conflicts where the file's value was taken and those kept; *fonts_left_out*: the font names of the page
+    information and sheets added, taken or joined that were left out as no font family name (a path, a font file's
+    name: `textclean.font_family`), the automatic font in their place and the rest of their line taken."""
 
     books: list[BookPlan] = field(default_factory=list)
     annotations_added: int = 0
@@ -1200,6 +1279,7 @@ class ImportResult:
     defaults_added: int = 0
     defaults_taken: int = 0
     defaults_kept: int = 0
+    fonts_left_out: int = 0
 
     @property
     def pages(self) -> int:
@@ -1229,6 +1309,11 @@ def _keep_copy(path: Path) -> None:
             write_atomic(copy_path, protect.protected(path.read_bytes()))
 
 
+def _count(counts: Sequence[int], index: int) -> int:
+    """The count of the part at *index* (0 where an `Opened` made otherwise has none)."""
+    return counts[index] if 0 <= index < len(counts) else 0
+
+
 def apply_import(stores: Any, opened: Opened, books: Iterable[int] | None = None, *, replace: bool = False,
                  keep_corrections: bool = True, take_annotations: bool = False,
                  answers: Mapping[tuple[str, ...], bool] | None = None, take_defaults: bool = False) -> ImportResult:
@@ -1240,7 +1325,8 @@ def apply_import(stores: Any, opened: Opened, books: Iterable[int] | None = None
     reader's own), its series sheet added or joined (*answers*: a conflict's key, `SheetPlan.key`, to True for "take
     the file's"; the sheet here keeps its value for any other), its series' defaults added where the series has none
     (*take_defaults*: also in place of the reader's own). What each file held is kept beside it first
-    (``<file>.before-import.<date>.json``). NameClash, and nothing written, when a file the import would write holds
+    (``<file>.before-import.<date>.json``). The font names left out of what is written, as no font family name, are
+    counted (`ImportResult.fonts_left_out`). NameClash, and nothing written, when a file the import would write holds
     another book or series; an OSError when a file cannot be written."""
     from .annotations import BookAnnotations, Glossary, SeriesDefaults, apply_review, series_id
     from .bookname import clean_series
@@ -1287,10 +1373,12 @@ def apply_import(stores: Any, opened: Opened, books: Iterable[int] | None = None
                 result.annotations_added += 1
             else:
                 result.annotations_taken += 1
+            result.fonts_left_out += _count(opened.marks_fonts, marks.index)
     if sheet_store is not None:
         for sheet in plan.sheets:
             if sheet.state == "same":
                 continue
+            result.fonts_left_out += _count(opened.sheet_fonts, sheet.index)
             if sheet.review is None or sheet.here is None:
                 written_sheet = Glossary.from_json(opened.sheets[sheet.index].to_json(), sheet.target)
                 written_sheet.series, written_sheet.language = sheet.series, sheet.language
@@ -1341,7 +1429,8 @@ def import_cache(stores: Any, path: Path | str, passphrase: str, replace: bool =
 
 
 __all__ = ["MAGIC", "SUFFIX", "KDF", "MIN_PASSPHRASE", "PASSPHRASE_ENV", "MAX_PAGES", "MAX_BUBBLES_PER_PAGE",
-           "MAX_BOOKS", "MAX_TOTAL_PAGES", "PAYLOAD_SCHEMA", "BackupError", "LibraryMissing",
+           "MAX_TEXT", "MAX_POINTS", "MAX_FLAGS", "MAX_BOOKS", "MAX_TOTAL_PAGES", "PAYLOAD_SCHEMA", "BackupError",
+           "LibraryMissing",
            "WrongPassphrase", "BrokenPassphrase", "UnreadableExport", "TooLarge", "NameClash", "require",
            "passphrase_length", "check_passphrase", "encrypt", "decrypt", "cache_file", "export_cache", "export_books",
            "Exported", "Held", "Opened", "open_export", "BookPlan", "MarksPlan", "DefaultsPlan", "SheetPlan", "ImportPlan",

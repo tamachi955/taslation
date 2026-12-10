@@ -1190,6 +1190,10 @@ def _import_lines(result: Any, replace: bool, source: str) -> list[str]:
     if added or taken or kept:
         lines.append(f"series defaults: {added} added, {taken} taken from the file"
                      + (f", {kept} kept as yours (--take-file takes the file's)" if kept else ""))
+    fonts = getattr(result, "fonts_left_out", 0)
+    if fonts:  # (`backup.ImportResult.fonts_left_out`: a path or a font file's name, never opened)
+        lines.append(f"font names left out: {fonts} (not a font's family name: a file or a path; the automatic font "
+                     f"is used there)")
     return lines
 
 

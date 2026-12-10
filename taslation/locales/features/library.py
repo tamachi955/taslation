@@ -1,7 +1,8 @@
 """The window's strings for the library of saved translations ("Translation bookshelf...": the Size column and the total
 under the list, Delete of several rows at once, Rename... and the new name it asks for, the export of several books
 with their page information and series sheets) and for the review an import shows before it writes anything (the
-books a file holds, the counts, the reader's corrections, page information and sheet values kept or taken).
+books a file holds, the counts, the reader's corrections, page information and sheet values kept or taken), and what
+an import says it did (the font names it left out as no family name among it).
 
 the saved translations as the thing they are (ja 「保存した翻訳」; the dialog is the Translation bookshelf, ja
 「翻訳本棚」), the series sheet as its window (ja
@@ -332,6 +333,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "系列設定：新增 {added}，與你的合併 {joined}（採用檔案的值 {taken} 處，保留你的 {kept} 處）。",
         "ko": "시리즈 시트: 추가 {added}, 내 것과 합침 {joined} (파일 값 사용 {taken}, 내 값 유지 {kept}).",
         "th": "แผ่นข้อมูลซีรีส์: เพิ่ม {added} รวมกับของคุณ {joined} (ใช้ค่าของไฟล์ {taken} คงค่าของคุณไว้ {kept})",
+    },
+    # (a font name of the file's page information or sheet that is no family name: `backup.ImportResult.fonts_left_out`)
+    "{n} font name(s) in the file were left out: only a font's family name is taken, never a file or a path. The automatic font is used there.": {
+        "ja": "ファイル内のフォント名 {n} 件は取り込みませんでした。フォントはファミリー名でのみ受け付け、ファイルやパスは受け付けません。そこでは自動選択のフォントを使います。",
+        "es": "Se omitieron {n} nombre(s) de fuente del archivo: solo se acepta el nombre de familia de una fuente, nunca un archivo ni una ruta. Allí se usa la fuente automática.",
+        "pt": "{n} nome(s) de fonte do arquivo foram deixados de fora: só se aceita o nome da família de uma fonte, nunca um arquivo ou um caminho. Ali é usada a fonte automática.",
+        "fr": "{n} nom(s) de police du fichier ont été laissés de côté : seul le nom de famille d'une police est accepté, jamais un fichier ni un chemin. La police automatique est utilisée à cet endroit.",
+        "de": "{n} Schriftname(n) aus der Datei wurden ausgelassen: Übernommen wird nur der Familienname einer Schrift, nie eine Datei oder ein Pfad. Dort wird die automatische Schrift verwendet.",
+        "it": "{n} nome/i di font del file sono stati tralasciati: si accetta solo il nome della famiglia di un font, mai un file o un percorso. Lì si usa il font automatico.",
+        "nl": "{n} lettertypenaam/-namen uit het bestand zijn weggelaten: alleen de familienaam van een lettertype wordt overgenomen, nooit een bestand of een pad. Daar wordt het automatische lettertype gebruikt.",
+        "pl": "Pominięte nazwy czcionek z pliku: {n}. Przyjmowana jest tylko nazwa rodziny czcionki, nigdy plik ani ścieżka. W tych miejscach używana jest czcionka automatyczna.",
+        "ru": "Пропущено названий шрифтов из файла: {n}. Принимается только имя семейства шрифта, но не файл и не путь. Там используется автоматический шрифт.",
+        "tr": "Dosyadaki {n} font adı alınmadı: bir fontun yalnızca aile adı alınır, asla bir dosya ya da yol değil. Orada otomatik font kullanılır.",
+        "id": "{n} nama font dalam berkas tidak diambil: hanya nama keluarga font yang diterima, bukan berkas atau jalur. Di sana font otomatis yang dipakai.",
+        "vi": "Đã bỏ qua {n} tên phông chữ trong tệp: chỉ nhận tên họ của phông chữ, không bao giờ nhận một tệp hay một đường dẫn. Ở đó phông chữ tự động được dùng.",
+        "zh": "已略去文件中的 {n} 个字体名称：只接受字体族名称，不接受文件或路径。这些地方改用自动选择的字体。",
+        "zh-tw": "已略去檔案中的 {n} 個字型名稱：只接受字型家族名稱，不接受檔案或路徑。這些地方改用自動選擇的字型。",
+        "ko": "파일의 글꼴 이름 {n}개를 가져오지 않았습니다. 글꼴은 패밀리 이름으로만 받으며 파일이나 경로는 받지 않습니다. 그곳에는 자동 글꼴을 사용합니다.",
+        "th": "ไม่ได้นำชื่อฟอนต์ {n} ชื่อในไฟล์เข้ามา: รับเฉพาะชื่อตระกูลของฟอนต์ ไม่รับไฟล์หรือพาธ ตรงนั้นจะใช้ฟอนต์อัตโนมัติแทน",
     },
     # ------------------------------------------------------------------ the review before an import
     "Import from {file}": {

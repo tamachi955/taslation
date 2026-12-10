@@ -936,6 +936,9 @@ class CachesDialog(tk.Toplevel):
         if added or taken or kept:
             said.append(_("Series defaults: {added} added, {taken} taken from the file, {kept} kept as yours.").format(
                 added=added, taken=taken, kept=kept))
+        fonts = getattr(result, "fonts_left_out", 0)  # (a path or a font file's name: `textclean.font_family`)
+        if fonts:
+            said.append(_("{n} font name(s) in the file were left out: only a font's family name is taken, never a file or a path. The automatic font is used there.").format(n=fonts))
         return said
 
     def _premises_changed(self) -> None:
