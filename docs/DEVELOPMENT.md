@@ -2759,7 +2759,8 @@ without the cursor or the shadow, at most one frame in `update_ms` (`minimumFram
 (`wgc.Frame`, the counts, changes, arrivals and listeners), with what differs said in the module - ScreenCaptureKit
 sends a frame when the window's picture changed and "idle" frames otherwise, which are none here, so a window that
 draws the same picture again may give no frame at all (the counts of `Frame.same` are fewer than on Windows); a resize
-is taken up by the running stream (`updateConfiguration`, the count going on) and a new update interval too; the
+is taken up by the running stream (`updateConfiguration`, the count going on) and a new update interval too (the
+module's functions over its one session are X11's, `capture.onesession`, "The stream on X11" below); the
 session ends when the window server lists the window no more or the stream stops with an error. A session's start
 (the windows ScreenCaptureKit shares, the stream's start) takes longer than `START_WAIT_S`, so the first capture of a
 viewer may be its picture now; the frames come from then on. tests/test_macos_desktop.py and
@@ -3350,7 +3351,11 @@ for the very same bytes, the fourth byte of a 24-bit window's pixels made 255 fi
 the same bytes). A window draws each time a frame comes here, whether or not its picture changed, as Windows' frames
 come with each present, so `Frame.same` and the change listeners mean what they mean there. What differs: a new
 update interval is taken up by the running session (no new session), and a frame of another size than the window's
-has the running session take one at once (`restart`) rather than a session started over. The desktop's
+has the running session take one at once (`restart`) rather than a session started over - as on macOS, whose stream
+shares this module's functions over its one session and the wait for a frame asked anew (`capture.onesession`: the
+functions bound to each module's names, each finding the module's session class, test and state there at each call;
+Windows' `wgc` keeps its own, which start a session over). The session's thread waits on its connection and on an
+`xlib.Waker`, a pipe any thread writes a byte to (a frame asked for, a new interval, Stop). The desktop's
 `capture_window` of a window's own area is the newest frame cut to it (`captured_frame`, `frame_image` and
 `fresh_frame` as Windows' have them); with its frame, or where there is no frame (no Composite or Damage on the
 server), it is the window's pixmap or XGetImage as before. XGetImage copies the pixels through the X connection, some
