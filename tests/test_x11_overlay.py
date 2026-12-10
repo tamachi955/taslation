@@ -10,17 +10,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from test_x11_desktop import (  # noqa: F401 (standin: the fixture)
-    BLUE,
-    GREEN,
-    RED,
-    _close,
-    _colour,
-    _halves,
-    _until,
-    needs_x,
-    standin,
-)
+from conftest import needs_x
+from standins import BLUE, GREEN, RED, _close, _colour, _halves, _until
+from test_x11_desktop import standin  # noqa: F401 (the fixture)
 
 from taslation.capture.x11 import desktop, xlib
 from taslation.capture.x11.overlay import Overlay, picture_size

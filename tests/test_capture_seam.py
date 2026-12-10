@@ -6,13 +6,16 @@ docs/DEVELOPMENT.md "Other operating systems: where the port stands")."""
 from __future__ import annotations
 
 import ast
+import importlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import taslation
 from taslation import capture
+from taslation.capture import wgc
 
 PACKAGE = Path(taslation.__file__).resolve().parent
 # (x11 and macos: the packages of X11's and macOS's, and their modules)
@@ -148,7 +151,6 @@ def test_the_stream_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
     """On Linux and the BSDs the `stream` service and the seam's names of it are `capture.x11.stream`'s (`PROVIDES`:
     the seam's name -> its own); on macOS ScreenCaptureKit's (`capture.macos.stream`); elsewhere Windows Graphics
     Capture's (`capture.wgc`). Each has every name the window's part asks of the service."""
-    from taslation.capture import wgc
     from taslation.capture.macos import ON_MACOS
     from taslation.capture.macos import stream as mac_stream
     from taslation.capture.x11 import ON_X11, stream
@@ -164,6 +166,54 @@ def test_the_stream_is_x11_s_where_tk_draws_through_x_and_windows_elsewhere():
             assert attr in vars(module) and callable(vars(module)[attr]), attr  # (its own)
     for name, attr in stream.PROVIDES.items():
         assert getattr(capture, name) is getattr(own, attr), name
+
+
+@pytest.fixture(params=["x11", "macos"])
+def stream(request):
+    """X11's stream (`capture.x11.stream`) and macOS's (`capture.macos.stream`), each in turn: what they do alike on
+    every system, without an X server or ScreenCaptureKit (each one's own: tests/test_x11_stream.py,
+    tests/test_macos_stream.py)."""
+    return importlib.import_module(f"taslation.capture.{request.param}.stream")
+
+
+def test_the_stream_shares_windows_classes_and_listeners(stream):
+    assert stream.Frame is wgc.Frame and stream.Held is wgc.Held and stream.crop_box is wgc.crop_box
+    assert stream.add_listener is wgc.add_listener and stream.add_change_listener is wgc.add_change_listener
+    assert issubclass(stream._Session, wgc._Session)
+    for seam, own in stream.PROVIDES.items():
+        assert callable(getattr(stream, own)) and callable(getattr(wgc, own)), seam
+
+
+def test_the_counts_are_the_running_session_s_in_memory(stream, monkeypatch):
+    session = SimpleNamespace(hwnd=5, ended=False, has_frame=True, seq=7, same=2, changed_at=1.5)
+    monkeypatch.setattr(stream, "_session", session)
+    assert stream.count(5) == 7 and stream.same_count(5) == 2 and stream.changed_at(5) == 1.5 and stream.live(5)
+    assert stream.count(6) is None and stream._session is session  # (none started for the asking)
+    session.has_frame = False
+    assert stream.count(5) is None and not stream.live(5) and stream.changed_at(5) == 1.5
+    session.ended = True
+    assert stream.changed_at(5) is None
+
+
+def test_a_frame_is_asked_anew_once_for_every_size(stream, monkeypatch):
+    asked: list[int] = []
+    session = SimpleNamespace(hwnd=3, ended=False, again=lambda: asked.append(1))
+    monkeypatch.setattr(stream, "_session", session)
+    monkeypatch.setattr(stream, "_restarted", None)
+    assert stream.restart(3, (8, 6)) and not stream.restart(3, (8, 6)) and asked == [1]
+    assert not stream.restart(4, (8, 6))  # (another window's: none runs)
+    stream.fitted(3, (8, 6))  # (the size asked for: kept)
+    assert not stream.restart(3, (8, 6))
+    stream.fitted(3, (9, 9))  # (another size meanwhile: back at the first, once more)
+    assert stream.restart(3, (8, 6)) and asked == [1, 1]
+
+
+def test_a_new_update_interval_is_taken_up_by_the_running_session(stream, monkeypatch):
+    woken: list[int] = []
+    monkeypatch.setattr(stream, "_session", SimpleNamespace(wake=lambda: woken.append(1)))
+    monkeypatch.setattr(stream, "_update_ms", stream.MIN_UPDATE_MS)
+    assert not stream.set_update_ms(stream.FAST_UPDATE_MS) and stream.update_ms() == stream.FAST_UPDATE_MS
+    assert woken == [1] and not stream.set_update_ms(stream.FAST_UPDATE_MS) and woken == [1]
 
 
 # what the window's part asks of the `layer` service by name (ui.seethrough, ui.live, ui.report)

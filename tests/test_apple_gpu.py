@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from conftest import darwin_only
 
 from taslation import applegpu, devices, gpuwake, llama_server, osys, torchdev
 from taslation.config import Settings
@@ -41,7 +42,6 @@ TRUE_MPS_PLATFORM = torchdev.__dict__["mps_platform"]  # (taken before the suite
 TRUE_READ = applegpu.__dict__["_read"]
 TRUE_GATHER = place.__dict__["gather"]
 TRUE_SERVER_CACHE = place.__dict__["server_cache"]
-darwin_only = pytest.mark.skipif(sys.platform != "darwin", reason="macOS only: Metal and torch's MPS read for real")
 
 
 def _settings(tmp_path, **kw) -> Settings:

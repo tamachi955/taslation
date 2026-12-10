@@ -2589,7 +2589,11 @@ outcomes in `STEP_n` and `OUTCOME_n`). A test that needs Windows says so with
 part gives are a few shared ones (`SEE_THROUGH_CALLS`, `CAPTURE_CALLS`, `WINDOWS_TOOL`, `WINDOWS_FONTS`), so that the
 table has a row each. A whole file of such tests is listed in `WINDOWS_ONLY_FILES` there (each test skipped with its
 reason), one whose module cannot even be imported elsewhere - it imports a tool that opens user32 as it loads - in
-`WINDOWS_ONLY_MODULES` (not imported, reported skipped as one). A test whose case was made to the widths of Windows'
+`WINDOWS_ONLY_MODULES` (not imported, reported skipped as one); a file with a few such tests marks them itself
+(tests/test_wgc.py: what `capture.frames` does, which Windows' stream hands on, runs on every system). The other gates
+are there too, one of each: `needs_x` (an X server, X11's part), `darwin_only` (macOS asked for real), `POSIX_BASH` (a
+script of the POSIX systems run by bash) and `real_data` (the OpenMantra dataset's pages). A test whose case was made
+to the widths of Windows'
 lettering font (Comic Sans MS Bold, what `find_font` picks there without a fonts folder) calls
 `windows_lettering_font(path)`: elsewhere another font breaks its lines at other places, which tells nothing of the
 code. A test that needs a display skips as on any computer without one ("no display": the shared Tk root's fixture,
@@ -2600,8 +2604,13 @@ suite twice: without a display (the about 800 tests of the window's dialogs skip
 of the job's own (Xvfb with Composite and RandR, openbox, picom), where they run; a test still running after five
 minutes has every thread's stack written to the log (`faulthandler_timeout`). Off Windows the tests seal the saved
 files with the stand-in of the secret store (`TASLATION_KEYSTORE=memory`, set by tests/conftest.py: the keys in the
-process's memory alone; what one process saved, another cannot open). On Windows, `tests/test_osys.py` runs the seam with the system stood in (the family, the
-stand-in store) and its Linux-only tests are skipped.
+process's memory alone; what one process saved, another cannot open). A test stands another system in with the
+`as_system` fixture of tests/conftest.py: `osys.family` and the copies of it the modules that only choose keep (the
+secret store's, the start entries') - never those of `osys.procs`, `osys.icu`, `osys.fontconfig` or `osys.macos`, which
+reach the system's processes or keep the library they loaded for the process: a test of one of those stands its own
+copy in. Its `keyed` fixture adds the stand-in store: on Windows, tests/test_osys.py runs the key format so (its
+Linux-only tests skipped), and tests/test_protect.py what the stores do with a protected file in both formats (DPAPI's
+on Windows alone).
 
 **Testing on macOS.** `.github/workflows/macos-core.yml` runs on GitHub's macOS machine (Apple silicon) for every push
 to a `ci/` branch - so that one push checks Windows, Linux and macOS together - (and by hand): the
@@ -2617,7 +2626,9 @@ it open): Cocoa makes a process's windows on its main thread alone and ends the 
 tests were not written for. Stage 3b's tests open their windows in child Pythons of their own, each on its own main
 thread: the stand-in viewer of tests/test_macos_desktop.py (a Tk window, red with its right half blue, taking
 commands on its stdin - minimise, show again, recolour, draw the same again, grow, rename, ask to come in front) and a
-green `-topmost` cover; the suite's process reads them through the window server as the window reads the viewer. Before
+green `-topmost` cover; the suite's process reads them through the window server as the window reads the viewer. Each
+system keeps its own stand-in script; what X11's and macOS's tests share of them - the child Python started, its
+answers read, its end, the wait for the window server, the colours - is tests/standins.py's. Before
 any of that, the desktop's and the frames' calls are tried once in a child Python (`MAC_DESKTOP_CHECK`: its own Tk
 window listed, streamed and captured, the displays, the pointer, the application in front), so that a function
 declared with a wrong type ends the child and not the run; the tests take the `mac_desktop` fixture, which skips where

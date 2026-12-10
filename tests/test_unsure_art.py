@@ -5,7 +5,6 @@ in a full-HD viewer); the real pages are read again when the dataset is there (T
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,7 +15,7 @@ from PIL import Image
 from taslation.ui import app as app_mod
 from taslation.ui.progress import UNSURE_BIG, unsure_art, usual_char
 
-from conftest import requires_ocr
+from conftest import real_data, requires_ocr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import openmantra  # noqa: E402
@@ -151,11 +150,6 @@ def test_translator_mode_over_a_cached_page_reads_what_the_cache_has_no_bubble_f
 
 
 # ------------------------------------------------------------------ the real pages
-REAL = openmantra.DEFAULT_ROOT
-real_data = pytest.mark.skipif(not (REAL / "annotation.json").is_file() or os.environ.get("TASLATION_REALDATA") != "1",
-                               reason="OpenMantra not fetched, or TASLATION_REALDATA not 1")
-
-
 def _viewer_frame(image: Image.Image) -> Image.Image:
     """The page as the full-HD browser viewer of the end-to-end check draws it: fitted, centred on dark grey."""
     frame = Image.new("RGB", (1920, 1080), (43, 43, 43))

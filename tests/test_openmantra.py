@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 import zipfile
 from pathlib import Path
@@ -21,7 +20,7 @@ import fetch_openmantra  # noqa: E402
 import openmantra  # noqa: E402
 import openmantra_eval  # noqa: E402
 
-from conftest import requires_ocr  # noqa: E402
+from conftest import real_data, requires_ocr  # noqa: E402
 
 LICENSE = "# Creative Commons Attribution-NonCommercial 4.0 International\n\nThe licence text.\n"
 README = ("# OpenMantra dataset\n\n## Citation\n\n```\n@article{test_2021,\n    author={A and B},\n"
@@ -279,8 +278,6 @@ def test_fetch_refuses_an_archive_that_is_not_the_dataset(tmp_path):
 
 # -------------------------------------------------------------------------------------------------- real data
 REAL = openmantra.DEFAULT_ROOT
-real_data = pytest.mark.skipif(not (REAL / "annotation.json").is_file() or os.environ.get("TASLATION_REALDATA") != "1",
-                               reason="the OpenMantra dataset is not fetched, or TASLATION_REALDATA is not 1")
 REAL_PAGE = ("tojime_no_siora", 4)  # a page of dialogue in bubbles, ten gold boxes
 
 

@@ -39,8 +39,9 @@ import pytest
 pytest.importorskip("cryptography")
 
 import cross_system_export as made  # noqa: E402
-from conftest import x11_reachable  # noqa: E402
+from conftest import needs_x  # noqa: E402
 from helpers import EN_TEXTS, FakeOcr, store_json  # noqa: E402
+from standins import _line, start_child  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from taslation import backup, fingerprint, netguard, osys, protect  # noqa: E402
@@ -223,21 +224,20 @@ def test_the_imported_cache_gives_the_invented_lines_of_the_page_drawn_here(expo
     assert (note.speaker, note.subject) == ("Mina", "she")
 
 
-def _no_secret_store(monkeypatch, tmp_path) -> None:
+def _no_secret_store(as_system, monkeypatch, tmp_path) -> None:
     """Linux with no Secret Service (tests/test_keeping_work.py's way): the real store's code asked over a session bus
     that is not there - a path in the test's own folder, so no store of a person's is ever asked."""
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)  # (protect's: the key format)
-    monkeypatch.setattr(keystore, "family", lambda platform=None: osys.LINUX)  # (the store's: the Secret Service)
+    as_system(osys.LINUX)  # (protect's: the key format; the store's: the Secret Service)
     monkeypatch.delenv(keystore.STORE_ENV, raising=False)
     monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={tmp_path / 'no-session-bus'}")
     keystore.forget()
 
 
-def test_with_no_secret_store_the_import_refuses_as_saves_do_writes_nothing_and_says_why(export_file, monkeypatch,
-                                                                                         tmp_path):
+def test_with_no_secret_store_the_import_refuses_as_saves_do_writes_nothing_and_says_why(export_file, as_system,
+                                                                                         monkeypatch, tmp_path):
     from taslation.cli import main
 
-    _no_secret_store(monkeypatch, tmp_path)
+    _no_secret_store(as_system, monkeypatch, tmp_path)
     try:
         assert "no secret store answered" in protect.missing()
         opened = backup.open_export(export_file, made.TEST_PASSPHRASE)  # (reading it needs no store)
@@ -330,52 +330,31 @@ root.mainloop()
 def _captured(png: Path, size: tuple[int, int], errors: Path) -> np.ndarray:
     """The stand-in viewer (`STANDIN`, a process of its own) showing *png*, captured through the X server as the
     window captures the viewer (`capture.x11.desktop.capture_window`: the window's own pixels), once two captures in a
-    row agree and the paper is in them; the stand-in is closed after."""
-    import select
-
+    row agree and the paper is in them; the stand-in is closed after (`standins.start_child`)."""
     from taslation.capture import CaptureError
     from taslation.capture.x11 import desktop
 
-    with errors.open("w+", encoding="utf-8") as err:
-        proc = subprocess.Popen([sys.executable, "-c", STANDIN, "Stand-in reader - export check", str(png)],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
-        try:
-            ready, _, _ = select.select([proc.stdout], [], [], 30)
-            line = proc.stdout.readline() if ready else ""
-            err.flush()
-            err.seek(0)
-            assert line, f"the stand-in said nothing (exit code {proc.poll()}): {err.read()[-3000:]}"
-            facts = json.loads(line)
-            last, end = None, time.monotonic() + 15
-            while time.monotonic() < end:
-                try:
-                    shot = np.asarray(desktop.capture_window(facts["canvas"]).convert("RGB"))
-                except CaptureError:
-                    shot = None
-                if (shot is not None and last is not None and shot.shape[1::-1] == size
-                        and np.array_equal(shot, last) and (shot > 200).mean() > 0.2):
-                    return shot
-                last = shot
-                time.sleep(0.25)
-            raise AssertionError(f"no settled capture of the stand-in in 15 s: {facts}, the last one "
-                                 f"{None if last is None else last.shape}")
-        finally:
+    child = start_child(STANDIN, ["Stand-in reader - export check", str(png)], errors)
+    try:
+        facts = _line(child.proc, child.told)
+        last, end = None, time.monotonic() + 15
+        while time.monotonic() < end:
             try:
-                proc.stdin.write("quit\n")
-                proc.stdin.flush()
-                proc.wait(10)
-            except (OSError, subprocess.TimeoutExpired):
-                proc.kill()
-                proc.wait(5)
-            for pipe in (proc.stdin, proc.stdout):
-                try:
-                    pipe.close()
-                except OSError:
-                    pass
+                shot = np.asarray(desktop.capture_window(facts["canvas"]).convert("RGB"))
+            except CaptureError:
+                shot = None
+            if (shot is not None and last is not None and shot.shape[1::-1] == size
+                    and np.array_equal(shot, last) and (shot > 200).mean() > 0.2):
+                return shot
+            last = shot
+            time.sleep(0.25)
+        raise AssertionError(f"no settled capture of the stand-in in 15 s: {facts}, the last one "
+                             f"{None if last is None else last.shape}")
+    finally:
+        child.stop()
 
 
-@pytest.mark.skipif(not x11_reachable(),
-                    reason="no X server (the page captured through X is measured on the Linux workflow's Xvfb)")
+@needs_x
 def test_on_x11_a_page_captured_from_a_stand_in_viewer_is_found_within_the_lookup_width(tmp_path, capsys):
     """A measurement rather than a gate: each page at half its size (the viewer in a smaller window) shown by a Tk
     stand-in viewer and captured through the X server; its fingerprint against the same half-size drawing's computed
@@ -456,65 +435,45 @@ def _captured_on_macos(png: Path, size: tuple[int, int], errors: Path) -> tuple[
     (`capture.macos.desktop.capture_window`: all of its window at its display's backing scale), its canvas cut from it
     and brought to *size* where the scale is not 1 (a mean of each scale x scale pixels: what doubling undoes), once two
     captures in a row agree and the paper is in them: (the pixels, the route that gave them, the scale). The stand-in is
-    closed after."""
-    import select
-
+    closed after (`standins.start_child`)."""
     from taslation.capture import CaptureError
     from taslation.capture.macos import desktop
 
-    with errors.open("w+", encoding="utf-8") as err:
-        proc = subprocess.Popen([sys.executable, "-c", MAC_STANDIN, "Stand-in reader - export check", str(png)],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
-        try:
-            ready, _, _ = select.select([proc.stdout], [], [], 30)
-            line = proc.stdout.readline() if ready else ""
-            err.flush()
-            err.seek(0)
-            assert line, f"the stand-in said nothing (exit code {proc.poll()}): {err.read()[-3000:]}"
-            facts = json.loads(line)
-            found: list = []
-            end = time.monotonic() + 15
-            while not found and time.monotonic() < end:
-                found = [w for w in desktop.list_windows() if w.pid == facts["pid"]]
-                time.sleep(0.1)
-            assert found, f"the stand-in's window is not listed: {facts}"
-            hwnd = found[0].hwnd
-            last, end = None, time.monotonic() + 15
-            while time.monotonic() < end:
-                try:
-                    image = desktop.capture_window(hwnd)
-                    left, top, right, _bottom = desktop.window_rect(hwnd)
-                    scale = image.width / (right - left)
-                    x, y = facts["x"] - left, facts["y"] - top
-                    box = tuple(round(v * scale) for v in (x, y, x + facts["width"], y + facts["height"]))
-                    cut = image.crop(box)
-                    if cut.size != size:
-                        cut = cut.resize(size, Image.Resampling.BOX)
-                    shot = np.asarray(cut.convert("RGB"))
-                except CaptureError:
-                    shot = None
-                if (shot is not None and last is not None and np.array_equal(shot, last)
-                        and (shot > 200).mean() > 0.2):
-                    route = "ScreenCaptureKit" if desktop.captured_frame(hwnd) is not None else \
-                        "CGWindowListCreateImage"
-                    return shot, route, scale
-                last = shot
-                time.sleep(0.25)
-            raise AssertionError(f"no settled capture of the stand-in in 15 s: {facts}, the last one "
-                                 f"{None if last is None else last.shape}")
-        finally:
+    child = start_child(MAC_STANDIN, ["Stand-in reader - export check", str(png)], errors)
+    try:
+        facts = _line(child.proc, child.told)
+        found: list = []
+        end = time.monotonic() + 15
+        while not found and time.monotonic() < end:
+            found = [w for w in desktop.list_windows() if w.pid == facts["pid"]]
+            time.sleep(0.1)
+        assert found, f"the stand-in's window is not listed: {facts}"
+        hwnd = found[0].hwnd
+        last, end = None, time.monotonic() + 15
+        while time.monotonic() < end:
             try:
-                proc.stdin.write("quit\n")
-                proc.stdin.flush()
-                proc.wait(10)
-            except (OSError, subprocess.TimeoutExpired):
-                proc.kill()
-                proc.wait(5)
-            for pipe in (proc.stdin, proc.stdout):
-                try:
-                    pipe.close()
-                except OSError:
-                    pass
+                image = desktop.capture_window(hwnd)
+                left, top, right, _bottom = desktop.window_rect(hwnd)
+                scale = image.width / (right - left)
+                x, y = facts["x"] - left, facts["y"] - top
+                box = tuple(round(v * scale) for v in (x, y, x + facts["width"], y + facts["height"]))
+                cut = image.crop(box)
+                if cut.size != size:
+                    cut = cut.resize(size, Image.Resampling.BOX)
+                shot = np.asarray(cut.convert("RGB"))
+            except CaptureError:
+                shot = None
+            if (shot is not None and last is not None and np.array_equal(shot, last)
+                    and (shot > 200).mean() > 0.2):
+                route = "ScreenCaptureKit" if desktop.captured_frame(hwnd) is not None else \
+                    "CGWindowListCreateImage"
+                return shot, route, scale
+            last = shot
+            time.sleep(0.25)
+        raise AssertionError(f"no settled capture of the stand-in in 15 s: {facts}, the last one "
+                             f"{None if last is None else last.shape}")
+    finally:
+        child.stop()
 
 
 def test_on_macos_a_page_captured_from_a_stand_in_viewer_is_found_within_the_lookup_width(mac_desktop, tmp_path,

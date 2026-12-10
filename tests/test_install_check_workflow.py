@@ -13,11 +13,11 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 import types
 from pathlib import Path
 
 import pytest
+from conftest import POSIX_BASH
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "install-check.yml"
@@ -395,7 +395,7 @@ def test_install_sh_looks_for_the_products_own_lines_and_files():
     assert '.venv/bin/python "$GITHUB_WORKSPACE/.github/install-check/translate-page.py"' in translation
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash (the runner's shell) is needed")
+@POSIX_BASH
 def test_every_install_sh_step_parses_in_bash(tmp_path):
     for i, step in enumerate(_steps("install-sh")):
         if "run" in step:

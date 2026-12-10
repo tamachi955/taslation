@@ -33,6 +33,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
+from conftest import POSIX_BASH
 
 from taslation import cli, llama_server, osys, protect, recycle
 from taslation.cache import BookCache, CachedBubble, CachedPage, CacheStore
@@ -47,17 +48,6 @@ linux_only = pytest.mark.skipif(sys.platform != "linux", reason="Linux only: /pr
 BOOK = "秘密の港 Pebble Harbor 1"
 LINES = ("Mister Quillpond, the tide is coming in!", "Run to the lighthouse")
 MODEL = "fixture-model:1b"
-
-
-@pytest.fixture
-def keyed(monkeypatch):
-    """The saved files as on Linux: the key format (the family stood in), the keys in the memory stand-in of the
-    secret store, none known before or after the test."""
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
-    monkeypatch.setenv(keystore.STORE_ENV, keystore.MEMORY)
-    keystore.forget()
-    yield
-    keystore.forget()
 
 
 def _secrets_absent(data: bytes, *secrets: str) -> None:
@@ -228,7 +218,7 @@ def test_the_secret_service_failing_is_never_taken_for_no_key(monkeypatch):
 
 
 @pytest.fixture
-def keychain(monkeypatch):
+def keychain(as_system, monkeypatch):
     """macOS's Keychain stood in (`osys.macos`'s three questions to it, answered from a dict: service and account ->
     the secret), as on macOS (the family) with the system's store chosen; none known before or after the test."""
     from taslation.osys import macos
@@ -242,8 +232,7 @@ def keychain(monkeypatch):
     monkeypatch.setattr(macos, "keychain_accounts", lambda service: [a for s, a in items if s == service])
     monkeypatch.setattr(macos, "keychain_secret", lambda service, account: items.get((service, account)))
     monkeypatch.setattr(macos, "keychain_add", add)
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.MACOS)
-    monkeypatch.setattr(keystore, "family", lambda platform=None: osys.MACOS)
+    as_system(osys.MACOS)
     monkeypatch.delenv(keystore.STORE_ENV, raising=False)
     keystore.forget()
     yield items
@@ -1431,7 +1420,7 @@ def test_install_sh_chooses_the_builds_as_install_ps1_does():
         assert option in options, option
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+@POSIX_BASH
 def test_install_sh_parses_and_answers_help_without_looking_at_the_system(tmp_path):
     """``bash -n`` finds no fault in install.sh, and --help prints its use and ends with 0 before any check of the
     system (an unknown option: the use on stderr, exit 2) - nothing installed, nothing asked."""
@@ -1567,7 +1556,7 @@ MAC_PLACES = ("/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/
               "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11")
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+@POSIX_BASH
 @pytest.mark.parametrize("case, said", [
     ("intel", "TASlation needs a Mac with Apple silicon (M1 or newer): PyTorch publishes no build for Macs with an "
               "Intel processor since its version 2.3."),
@@ -1608,7 +1597,7 @@ def test_install_sh_refuses_on_a_mac_in_one_line_before_it_installs_anything(tmp
         assert "== The program files" not in done.stdout
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+@POSIX_BASH
 @pytest.mark.parametrize("major, terminal, pane, app, marked", [
     (15, "Apple_Terminal", "Screen & System Audio Recording", "Terminal", "0"),
     (14, "iTerm.app", "Screen Recording", "iTerm", "1"),

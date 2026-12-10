@@ -1,9 +1,11 @@
 """The viewer's frames on X11 (`taslation.capture.x11.stream`, stage 2 of the port): what needs no X server on every
 system (an image's pixels as a frame's, the pipe that wakes a session's thread, the wait for the next frame, a frame
-asked for anew, the counts in memory, the answers where there is no X server), and - on the Linux workflow's Xvfb with
-openbox and picom - the stand-in viewer of tests/test_x11_desktop.py read as the viewer is: its frames as it draws, a
-change told, the same picture drawn again, a frame of a resized window, the capture cut from a frame, and its end with
-the window. Nothing is sent to the X server but the tests' own windows' requests: no key, no click."""
+asked for anew, the answers where there is no X server), and - on the Linux workflow's Xvfb with openbox and picom - the
+stand-in viewer of tests/test_x11_desktop.py read as the viewer is: its frames as it draws, a change told, the same
+picture drawn again, a frame of a resized window, the capture cut from a frame, and its end with the window. Nothing is
+sent to the X server but the tests' own windows' requests: no key, no click. (What it does as macOS's stream does - the
+classes shared with Windows', the counts in memory, a frame asked anew once a size, a new interval taken up - is
+tested for both in tests/test_capture_seam.py.)"""
 
 from __future__ import annotations
 
@@ -11,24 +13,14 @@ import os
 import threading
 import time
 import tkinter as tk
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_x11_desktop import (  # noqa: F401 (standin: the fixture)
-    BLUE,
-    GREEN,
-    RED,
-    _close,
-    _colour,
-    _halves,
-    _until,
-    needs_x,
-    standin,
-)
+from conftest import needs_x
+from standins import BLUE, GREEN, RED, _close, _colour, _halves, _until
+from test_x11_desktop import standin  # noqa: F401 (the fixture)
 
 from taslation import capture
-from taslation.capture import wgc
 from taslation.capture.x11 import desktop, stream, xlib
 
 
@@ -70,14 +62,6 @@ def test_a_draw_is_taken_once_the_update_interval_is_past():
     assert stream.next_wait(True, 10.0, 10.0, 1000) == stream.CHECK_S  # (Stop looked at meanwhile)
 
 
-def test_the_stream_shares_windows_classes_and_listeners():
-    assert stream.Frame is wgc.Frame and stream.Held is wgc.Held and stream.crop_box is wgc.crop_box
-    assert stream.add_listener is wgc.add_listener and stream.add_change_listener is wgc.add_change_listener
-    assert issubclass(stream._Session, wgc._Session)
-    for seam, own in stream.PROVIDES.items():
-        assert callable(getattr(stream, own)) and callable(getattr(wgc, own)), seam
-
-
 def test_without_an_x_server_there_is_no_frame_and_the_route_says_why(monkeypatch):
     monkeypatch.setattr(xlib, "_shared", None)
     monkeypatch.delenv("DISPLAY", raising=False)
@@ -88,38 +72,6 @@ def test_without_an_x_server_there_is_no_frame_and_the_route_says_why(monkeypatc
     assert stream.count(5) is None and not stream.live(5) and stream.peek(5) is None and stream.secure(5) is None
     assert stream.last_change(5) is None and stream.arrived(5, 1) is None and stream.changed_at(5) is None
     assert not stream.restart(5, (8, 6))
-
-
-def test_the_counts_are_the_running_session_s_in_memory(monkeypatch):
-    session = SimpleNamespace(hwnd=5, ended=False, has_frame=True, seq=7, same=2, changed_at=1.5)
-    monkeypatch.setattr(stream, "_session", session)
-    assert stream.count(5) == 7 and stream.same_count(5) == 2 and stream.changed_at(5) == 1.5 and stream.live(5)
-    assert stream.count(6) is None and stream._session is session  # (none started for the asking)
-    session.has_frame = False
-    assert stream.count(5) is None and not stream.live(5) and stream.changed_at(5) == 1.5
-    session.ended = True
-    assert stream.changed_at(5) is None
-
-
-def test_a_frame_is_asked_anew_once_for_every_size(monkeypatch):
-    asked: list[int] = []
-    session = SimpleNamespace(hwnd=3, ended=False, again=lambda: asked.append(1))
-    monkeypatch.setattr(stream, "_session", session)
-    monkeypatch.setattr(stream, "_restarted", None)
-    assert stream.restart(3, (8, 6)) and not stream.restart(3, (8, 6)) and asked == [1]
-    assert not stream.restart(4, (8, 6))  # (another window's: none runs)
-    stream.fitted(3, (8, 6))  # (the size asked for: kept)
-    assert not stream.restart(3, (8, 6))
-    stream.fitted(3, (9, 9))  # (another size meanwhile: back at the first, once more)
-    assert stream.restart(3, (8, 6)) and asked == [1, 1]
-
-
-def test_a_new_update_interval_is_taken_up_by_the_running_session(monkeypatch):
-    woken: list[int] = []
-    monkeypatch.setattr(stream, "_session", SimpleNamespace(wake=lambda: woken.append(1)))
-    monkeypatch.setattr(stream, "_update_ms", stream.MIN_UPDATE_MS)
-    assert not stream.set_update_ms(stream.FAST_UPDATE_MS) and stream.update_ms() == stream.FAST_UPDATE_MS
-    assert woken == [1] and not stream.set_update_ms(stream.FAST_UPDATE_MS) and woken == [1]
 
 
 def test_a_frame_asked_anew_is_waited_for_as_a_session_s_first(monkeypatch):

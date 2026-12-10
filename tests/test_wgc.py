@@ -3,7 +3,9 @@ session left enlarged put back with no key (`capture.restore_window`; the start'
 `tests/test_enlarge_recovery.py`).
 
 The package is a stand-in everywhere but in the gated test at the end, which opens nothing: it reads a window of the
-Windows image viewer if one is open, and writes nothing."""
+Windows image viewer if one is open, and writes nothing. The tests of what is the same on every system
+(`capture.frames`, handed on as `wgc`'s: the bytes compared, the client area cut from a frame, a frame's image, a size
+started over for) run on every system; the rest need Windows (`WGC`)."""
 
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import CAPTURE_CALLS, needs_windows, windows_part
 
 from taslation import cli
 from taslation.capture import wgc, windows
@@ -24,6 +27,8 @@ from taslation.capture.windows import Raised
 from taslation.config import Settings
 from taslation.ui.app import App
 from taslation.ui.live import BlackViewerMixin
+
+WGC = "the capture's routes (Windows Graphics Capture, PrintWindow) and " + CAPTURE_CALLS  # (what the rest need)
 
 
 class Control:
@@ -75,6 +80,7 @@ def stand_in(refuse=lambda options: False, frames=((4, 3),)):
 
 @pytest.fixture
 def api(monkeypatch):
+    needs_windows(WGC)
     wgc.close(wait=True)
     monkeypatch.setattr(wgc, "_api", None)
     monkeypatch.setattr(wgc, "_why", "")
@@ -226,6 +232,7 @@ def test_the_bytes_are_compared_row_by_row_where_the_package_s_rows_lie_apart():
     assert wgc.same_bytes(held, np.zeros((height, width, 4), np.uint8)) and wgc.same_bytes(held, held)
 
 
+@windows_part(WGC)
 def test_the_see_through_window_counts_why_the_viewer_s_frames_come(monkeypatch):
     """(numbers for the analysis log: `analysis.watch_lines`) every frame, those of the very bytes of the one before,
     with the pointer still, with the viewer in front, within 20 and 40 ms of the frame before."""
@@ -309,6 +316,7 @@ def test_a_window_that_cannot_be_captured_gives_no_frame(api):
     assert wgc.latest(8) is None and not wgc.live(8)
 
 
+@windows_part(WGC)
 def test_a_missing_package_is_said_and_gives_no_frame(monkeypatch):
     wgc.close(wait=True)
     monkeypatch.setattr(wgc, "_session", None)
@@ -327,6 +335,7 @@ def test_a_missing_package_is_said_and_gives_no_frame(monkeypatch):
     assert wgc.route() == "PrintWindow (the windows-capture package is not installed)"
 
 
+@windows_part(WGC)
 def test_a_package_that_will_not_load_is_said(monkeypatch):
     monkeypatch.setattr(wgc, "_api", None)
     monkeypatch.setattr(wgc, "_why", "")
@@ -342,6 +351,7 @@ def test_a_package_that_will_not_load_is_said(monkeypatch):
     assert "does not load: a DLL is missing" in wgc.route()
 
 
+@windows_part(WGC)
 def test_the_doctor_says_the_route(tmp_path, monkeypatch, capsys):
     """(doctor looks at the translation engine too: its program a folder of the test's without one - nothing is
     started, and this computer's install is never looked at)"""
@@ -395,6 +405,7 @@ def test_the_image_has_the_box_and_the_right_colours():
 @pytest.fixture
 def window(monkeypatch):
     """A window whose bounds (and client area) the test sets; `restart`'s record of the size starts empty."""
+    needs_windows(WGC)
     state = SimpleNamespace(bounds=(0, 0, 8, 6))
     monkeypatch.setattr(windows, "user32", SimpleNamespace(IsWindow=lambda h: True, IsIconic=lambda h: False))
     monkeypatch.setattr(windows, "_frame_bounds", lambda h: state.bounds)
@@ -495,6 +506,7 @@ class Desk:
 
 @pytest.fixture
 def desk(monkeypatch):
+    needs_windows(WGC)
     desk = Desk()
     monkeypatch.setattr(windows, "user32", desk)
     monkeypatch.setattr(windows, "IS_WINDOWS", True)
@@ -581,6 +593,7 @@ class Live(BlackViewerMixin):
 
 @pytest.fixture
 def live_desk(monkeypatch):
+    needs_windows(WGC)
     from taslation.ui import live
 
     state = SimpleNamespace(behind=True, raised=[], lowered=[], come=False, rect=(0, 0, 800, 600))
@@ -667,6 +680,7 @@ class Screen:
 
 @pytest.fixture
 def screen(monkeypatch):
+    needs_windows(WGC)
     s = Screen()
     monkeypatch.setattr(windows, "IS_WINDOWS", True)
     monkeypatch.setattr(windows, "user32", SimpleNamespace(IsZoomed=lambda hwnd: s.zoomed))

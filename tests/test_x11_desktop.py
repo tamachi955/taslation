@@ -18,10 +18,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import dataclasses
-import json
 import os
-import select
-import subprocess
 import sys
 import threading
 import time
@@ -31,16 +28,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from conftest import may_send_keys, sends_keys, x11_reachable
+from conftest import may_send_keys, needs_x, sends_keys
+from standins import BLUE, GREEN, RED, _close, _colour, _halves, _line, _until, start_child
 
 from taslation.capture import CaptureError
 from taslation.capture.x11 import desktop, stream, xlib
 
-needs_x = pytest.mark.skipif(not x11_reachable(),
-                             reason="no X server (the desktop on X11 is tried on the Linux workflow's Xvfb)")
-
 TITLE = "Stand-in viewer 見本 ü – plain"
-RED, BLUE, GREEN = (250, 50, 50), (50, 50, 250), (50, 250, 50)
 
 
 # ------------------------------------------------------------------ on every system
@@ -594,82 +588,22 @@ root.mainloop()
 """
 
 
-def _until(check, seconds: float = 8.0) -> bool:
-    """Whether *check* comes true within *seconds* (the window manager and the compositing manager act in their own
-    time)."""
-    end = time.monotonic() + seconds
-    while True:
-        if check():
-            return True
-        if time.monotonic() > end:
-            return False
-        time.sleep(0.05)
-
-
-def _line(proc: subprocess.Popen, told, seconds: float = 30.0) -> dict:
-    """The stand-in's next answer (one line of JSON); *told*() says why there is none: its exit code (None: it runs)
-    and the end of its error output."""
-    ready, _, _ = select.select([proc.stdout], [], [], seconds)
-    assert ready, f"the stand-in said nothing in {seconds:.0f} s: {told()}"
-    line = proc.stdout.readline()
-    assert line, f"the stand-in ended: {told()}"
-    return json.loads(line)
-
-
 @pytest.fixture
 def standin(tmp_path):
-    """The stand-in viewer in a process of its own (`STANDIN`), with what Tk says of its canvas (`facts`) and the
-    window of the list that is it (`window`); `send` gives it a command and takes its answer. Its error output goes
-    to a file of the test's, which a failure tells (with its exit code and $DISPLAY)."""
-    errors = (tmp_path / "standin-errors.txt").open("w+", encoding="utf-8")
-    proc = subprocess.Popen([sys.executable, "-c", STANDIN, TITLE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=errors, text=True, encoding="utf-8")
-
-    def told() -> str:
-        errors.flush()
-        errors.seek(0)
-        return (f"exit code {proc.poll()}, DISPLAY={os.environ.get('DISPLAY')!r}, its error output: "
-                f"{errors.read()[-4000:]!r}")
-
+    """The stand-in viewer in a process of its own (`STANDIN`, started by `standins.start_child`), with what Tk says
+    of its canvas (`facts`) and the window of the list that is it (`window`); `send` gives it a command and takes its
+    answer. Its error output goes to a file of the test's, which a failure tells (with its exit code and $DISPLAY)."""
+    child = start_child(STANDIN, [TITLE], tmp_path / "standin-errors.txt", quit_s=5.0)
     try:
-        facts = _line(proc, told)
+        child.facts = _line(child.proc, child.told)
         found: list = []
-        assert _until(lambda: found.extend(w for w in desktop.list_windows() if w.pid == proc.pid) or found), told()
-
-        def send(command: str) -> dict:
-            proc.stdin.write(command + "\n")
-            proc.stdin.flush()
-            return _line(proc, told)
-
-        yield SimpleNamespace(proc=proc, pid=proc.pid, facts=facts, window=found[0], send=send)
+        assert _until(lambda: found.extend(w for w in desktop.list_windows() if w.pid == child.pid) or found), (
+            child.told())
+        child.window = found[0]
+        yield child
     finally:
         stream.close(wait=True)  # (the frames of the stand-in a capture of it began: `capture.x11.stream`)
-        try:
-            proc.stdin.write("quit\n")
-            proc.stdin.flush()
-            proc.wait(5)
-        except (OSError, subprocess.TimeoutExpired):
-            proc.kill()
-            proc.wait(5)
-        for pipe in (proc.stdin, proc.stdout, errors):
-            try:
-                pipe.close()
-            except OSError:  # (the stand-in gone first: what was left to write goes nowhere)
-                pass
-
-
-def _colour(pixels: np.ndarray) -> tuple[int, ...]:
-    return tuple(int(v) for v in pixels.reshape(-1, 3).mean(0).round())
-
-
-def _close(found: tuple[int, ...], want: tuple[int, int, int]) -> bool:
-    return all(abs(a - b) <= 12 for a, b in zip(found, want))
-
-
-def _halves(image) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    a = np.asarray(image)
-    middle = a.shape[1] // 2
-    return _colour(a[:, : middle - 6]), _colour(a[:, middle + 6:])
+        child.stop()
 
 
 @needs_x

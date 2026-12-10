@@ -32,11 +32,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from conftest import FIXTURES, KEYS_DISPLAY, may_send_keys, requires_ocr, sends_keys, x11_reachable
+from conftest import FIXTURES, KEYS_DISPLAY, may_send_keys, needs_x, requires_ocr, sends_keys
 from PIL import Image
 
-needs_x = pytest.mark.skipif(not x11_reachable(),
-                             reason="no X server (the window on X11 is tried on the Linux workflow's Xvfb)")
 XK_RIGHT = 0xFF53
 
 RUNNER = Path(__file__).resolve().parent / "x11_app_run.py"

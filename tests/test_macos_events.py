@@ -18,8 +18,8 @@ import threading
 import time
 
 import pytest
+from standins import _until
 from test_macos_desktop import mac_standin  # noqa: F401 (the fixture)
-from test_x11_desktop import _until
 
 from taslation.capture.macos import desktop, events, quartz
 from taslation.capture.windows import Fronted

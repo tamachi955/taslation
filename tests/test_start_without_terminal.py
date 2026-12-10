@@ -19,13 +19,13 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import POSIX_BASH
 from PIL import Image
 
 from taslation import osys
 from taslation.osys import start_entries
 
 ROOT = Path(__file__).resolve().parent.parent
-POSIX_BASH = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
 BASH_4 = re.compile(r"declare -A|local -A|\bmapfile\b|\breadarray\b|\$\{\w+(?:,,|\^\^)\}|\|&|&>>|;;&|\bcoproc\b|"
                     r"\[\[ -v |\bread -i\b|\bwait -n\b|EPOCHSECONDS|(?<!\{1\+)\"\$@\"")
 

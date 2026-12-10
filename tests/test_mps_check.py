@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from conftest import darwin_only
 
 from taslation import applegpu, backup, devices, llama_server, mpscheck, torchdev
 from taslation.config import LAMA_MODEL, LAYOUT_MODEL, Settings
@@ -45,7 +46,6 @@ TRUE_READ = applegpu.__dict__["_read"]
 TRUE_GATHER = place.__dict__["gather"]
 TRUE_SERVER_CACHE = place.__dict__["server_cache"]
 REAL = Settings()
-darwin_only = pytest.mark.skipif(sys.platform != "darwin", reason="macOS only: torch's MPS asked for real")
 real_models = pytest.mark.skipif(bool(LAMA_MODEL.missing(REAL.models_dir))
                                  or bool(LAYOUT_MODEL.missing(REAL.models_dir))
                                  or importlib.util.find_spec("transformers") is None,

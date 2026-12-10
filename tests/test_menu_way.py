@@ -14,15 +14,11 @@ import tkinter as tk
 from types import SimpleNamespace
 
 import pytest
-from conftest import x11_reachable
+from conftest import needs_x
 
 from taslation import capture, osys
 from taslation.ui import menu_way, see_menu, seethrough
 from taslation.ui.menu_way import DOCK, PANEL, PanelEntry
-
-needs_x = pytest.mark.skipif(not x11_reachable(),
-                             reason="no X server (the panel entry is tried on the Linux workflow's Xvfb with openbox)")
-
 
 class FakeApp:
     """The hidden window as `menu_way` asks it: its windowing system, its timers (kept, run by the test), its Tcl

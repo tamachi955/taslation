@@ -29,10 +29,9 @@ FP_A, FP_B = "a" * 80, "b" * 80
 
 
 @pytest.fixture
-def linux(monkeypatch):
-    """Linux, with the memory stand-in of the secret store; the hold let go after the test."""
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
-    monkeypatch.setattr(keystore, "family", lambda platform=None: osys.LINUX)
+def linux(as_system, monkeypatch):
+    """Linux (`as_system`), with the memory stand-in of the secret store; the hold let go after the test."""
+    as_system(osys.LINUX)
     monkeypatch.setenv(keystore.STORE_ENV, keystore.MEMORY)
     keystore.forget()
     yield
@@ -68,7 +67,7 @@ def _store_down(monkeypatch) -> None:
     monkeypatch.setattr(keystore, "backend", lambda: keystore._None("no Secret Service answered (test)"))
 
 
-def test_a_held_session_reads_its_files_as_none_and_writes_nothing(settings, linux, monkeypatch):
+def test_a_held_session_reads_its_files_as_none_and_writes_nothing(settings, linux, as_system, monkeypatch):
     files = _saved(settings)
     protect.hold("no Secret Service answered (test)")
     monkeypatch.setattr(keystore, "backend", lambda: pytest.fail("the store was asked in a held session"))
@@ -95,8 +94,7 @@ def test_a_held_session_reads_its_files_as_none_and_writes_nothing(settings, lin
     # the next session, with its store: everything as it was saved
     protect.hold("")
     monkeypatch.undo()
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
-    monkeypatch.setattr(keystore, "family", lambda platform=None: osys.LINUX)
+    as_system(osys.LINUX)
     monkeypatch.setenv(keystore.STORE_ENV, keystore.MEMORY)
     again = CacheStore(settings.cache_dir).open(BOOK, "m")
     assert [b.text for page in again.pages for b in page.bubbles] == [LINE]

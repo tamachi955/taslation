@@ -22,9 +22,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
+from conftest import POSIX_BASH
 
 ROOT = Path(__file__).resolve().parent.parent
-POSIX_BASH = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
 _COUNT = itertools.count()
 
 
