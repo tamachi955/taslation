@@ -34,134 +34,53 @@ page it leaves, on the thread of the low-level hooks, `turnkeys`), its array nev
 When the package is missing or will not load, or a session fails, `latest` gives None and the caller goes on with
 `PrintWindow`; `route` says which one is in use (`taslation doctor`). A session that fails is tried again after
 RETRY_S: a session that ended while its window lives (a graphics driver reset) comes back.
+
+The frame and its holding (`Frame`, `Held`), `crop_box`, `same_bytes`, the listeners and the sessions' times are
+`capture.frames`', the same on every system; this module hands them on under their names, the very same objects (the
+listeners' lists among them, which this module's sessions tell).
 """
 
 from __future__ import annotations
 
 import atexit
-import ctypes
 import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
-from PIL import Image
+
+from .frames import (  # noqa: F401 (the same on every system: `capture.frames`, handed on under these names)
+    ARRIVALS_KEPT,
+    CHECK_S,
+    FAST_UPDATE_MS,
+    JOIN_S,
+    MIN_UPDATE_MS,
+    RETRY_S,
+    SIZE_SLACK,
+    START_WAIT_S,
+    Box,
+    Frame,
+    Held,
+    _change_listeners,
+    _listeners,
+    _memcmp,
+    add_change_listener,
+    add_listener,
+    crop_box,
+    remove_change_listener,
+    remove_listener,
+    same_bytes,
+)
 
 ROUTE = "Windows.Graphics.Capture"
 MIN_BUILD = 18362  # Windows 10 1903, the first with capture of a window by handle
-START_WAIT_S = 0.6  # how long a new session is waited for: its first frame took 281 ms on the test machine
-RETRY_S = 5.0  # a session that ended is started again this long later at the earliest
-CHECK_S = 0.25  # how often the session's thread looks at Stop and at whether the capture still runs
-JOIN_S = 1.0  # at exit, how long the session's thread is given to end the capture
-SIZE_SLACK = 1  # a frame this many pixels off the window's bounds is the window's (rounding at fractional scaling)
-MIN_UPDATE_MS = 50  # the system sends at most one frame in so many ms, the last one of a change included
-FAST_UPDATE_MS = 16  # ... while TASlation's lettering lies over the viewer (see-through mode: `set_update_ms`)
-# The moments the session's last so many frames came are kept (`arrived`): the window's look that finds a new frame
-# since the one it knew tells a page job until when that one was still the latest (`ui.live._frame_left`), and the look
-# that captured the job's frame when that one came (`ui.live._came`: how long the viewer held it is counted from then);
-# a turn's animation draws some 60 frames a second, and the look comes FRAME_STEP_MS after the one before as a rule, a
-# few hundred ms at worst while the window works out a frame
-ARRIVALS_KEPT = 64
 # What a session asks for, best first: an older system refuses the first ones, and the capture then runs with the
 # border the system draws round a captured window rather than not at all.
 OPTIONS: tuple[dict[str, Any], ...] = ({"draw_border": False, "minimum_update_interval": MIN_UPDATE_MS},
                                        {"draw_border": False}, {})
 _update_ms = MIN_UPDATE_MS  # what the sessions started from now on ask for (`set_update_ms`)
-
-Box = tuple[int, int, int, int]  # left, top, right, bottom
-
-
-@dataclass(frozen=True)
-class Frame:
-    """One frame of the window: *bgra* (height, width, 4), a copy of its own - the one before's array where *same*
-    (the window drew again what it showed: the very bytes of the frame before) -; *seq* counts the session's frames;
-    *change* is the count of the newest frame of bytes of its own up to this one (this one's, or for a frame of the
-    very bytes of the one before, that of the frame whose bytes it repeats): two frames of one *change* hold the very
-    same picture. Its array is never written to: a frame may be held by reference (`secure`)."""
-
-    bgra: np.ndarray
-    seq: int
-    same: bool = False
-    change: int = 0
-
-    @property
-    def size(self) -> tuple[int, int]:
-        return self.bgra.shape[1], self.bgra.shape[0]
-
-    def image(self, box: Box | None = None) -> Image.Image:
-        """The frame, or the part of it in *box* (`crop_box`), as an RGB image."""
-        left, top, right, bottom = box if box is not None else (0, 0, *self.size)
-        return Image.fromarray(np.ascontiguousarray(self.bgra[top:bottom, left:right, 2::-1]))
-
-
-@dataclass(frozen=True)
-class Held:
-    """The newest frame of a session as `secure` took it, by reference (nothing copied): the frame, when it came
-    (`time.monotonic`; None for none known), the count of the newest frame of bytes of its own (*change*: the frame's
-    own `Frame.change`) and when that one came (*change_at*: the session's first frame counts, when it is the newest
-    of bytes of its own)."""
-
-    frame: Frame
-    at: float | None
-    change: int
-    change_at: float | None
-
-    @property
-    def nbytes(self) -> int:
-        """What holding the frame keeps in memory (its pixels)."""
-        return int(self.frame.bgra.nbytes)
-
-
-def crop_box(size: tuple[int, int], bounds: Box, client: tuple[int, int, int, int] | None = None) -> Box | None:
-    """Where the client area lies in a frame of *size* (width, height) of a window with the extended frame bounds
-    *bounds* (screen pixels, which is what a frame shows: without the invisible resize borders), *client* being
-    (x, y, width, height) on the screen; the whole frame when *client* is None. None when the frame is not of this
-    window's size (a resize on its way) or holds nothing of the client area. Only what lies inside the bounds is
-    taken."""
-    width, height = size
-    if abs(width - (bounds[2] - bounds[0])) > SIZE_SLACK or abs(height - (bounds[3] - bounds[1])) > SIZE_SLACK:
-        return None
-    if client is None:
-        return (0, 0, width, height) if width > 0 and height > 0 else None
-    x, y, w, h = client
-    left, top = x - bounds[0], y - bounds[1]
-    box = max(0, left), max(0, top), min(width, left + w), min(height, top + h)
-    return box if box[0] < box[2] and box[1] < box[3] else None
-
-
-if sys.platform == "win32":
-    try:  # (`same_bytes`: the C library's memcmp, called without the GIL)
-        _memcmp: Any = ctypes.CDLL("msvcrt").memcmp
-        _memcmp.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-        _memcmp.restype = ctypes.c_int
-    except (OSError, AttributeError):  # pragma: no cover - numpy compares instead
-        _memcmp = None
-else:
-    _memcmp = None
-
-
-def same_bytes(held: np.ndarray, buffer: np.ndarray) -> bool:
-    """Whether *buffer* (the package's frame: its rows may lie a pitch apart wider than a row) holds the very bytes of
-    *held* (a frame's own copy), both of one shape and type: one memcmp where both are C-contiguous, one a row where the
-    rows lie apart, numpy elsewhere - 1.1 ms for a frame of 1920 x 1032 and 1.6 ms for one of 1906 x 1009 whose rows lie
-    apart, where their copy took 1.9 and 2.1 ms (measured on the owner's machine); a frame that differs ends at its
-    first row that does."""
-    if held.shape != buffer.shape or held.dtype != buffer.dtype:
-        return False
-    if held is buffer:
-        return True
-    if _memcmp is None or not held.flags.c_contiguous or held.ndim != 3 or buffer.strides[1:] != held.strides[1:]:
-        return bool(np.array_equal(held, buffer))
-    if buffer.flags.c_contiguous:
-        return int(_memcmp(held.ctypes.data, buffer.ctypes.data, held.nbytes)) == 0
-    a, b, row, step = held.ctypes.data, buffer.ctypes.data, held.strides[0], buffer.strides[0]
-    for i in range(held.shape[0]):
-        if _memcmp(a + i * row, b + i * step, row):
-            return False
-    return True
 
 
 class _Session:
@@ -315,8 +234,6 @@ def _options() -> tuple[dict[str, Any], ...]:
 
 _lock = threading.Lock()
 _session: _Session | None = None
-_listeners: list[Callable[[int, int], None]] = []  # told of every frame: (window, its frame count)
-_change_listeners: list[Callable[[int, int], None]] = []  # ... of every frame of bytes of its own (`Frame.same` False)
 _restarted: tuple[int, tuple[int, int]] | None = None  # the window and its size the session was last started over for
 _api: Any = None
 _why = ""  # why the package cannot be used
@@ -493,30 +410,6 @@ def last_change(hwnd: int) -> tuple[int, float | None] | None:
         return None
     with session._changed:
         return session.change_seq, session.change_at
-
-
-def add_listener(listener: Callable[[int, int], None]) -> None:
-    """*listener* told of every frame that comes, as (window, frame count), on the capture's thread: it must only take
-    a note (set an event) and return."""
-    if listener not in _listeners:
-        _listeners.append(listener)
-
-
-def remove_listener(listener: Callable[[int, int], None]) -> None:
-    if listener in _listeners:
-        _listeners.remove(listener)
-
-
-def add_change_listener(listener: Callable[[int, int], None]) -> None:
-    """*listener* told as `add_listener`'s, of the frames of bytes of their own alone: none of the frames a window
-    standing still presents anew with the very bytes of the one before (some 43 a second on an owner's viewer)."""
-    if listener not in _change_listeners:
-        _change_listeners.append(listener)
-
-
-def remove_change_listener(listener: Callable[[int, int], None]) -> None:
-    if listener in _change_listeners:
-        _change_listeners.remove(listener)
 
 
 def set_update_ms(ms: int) -> bool:

@@ -100,7 +100,7 @@ from collections import deque
 from typing import Any, Callable
 
 from ...osys import macos as mac
-from ..turnkeys import TURN_VKS, TURNS_KEPT, Turn, TurnKeys  # noqa: F401 (the same on macOS)
+from ..turns import TURN_VKS, TURNS_KEPT, Turn, TurnKeys  # noqa: F401 (the same on macOS)
 from . import ON_MACOS, desktop, quartz
 
 LOG = logging.getLogger(__name__)

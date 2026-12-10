@@ -58,7 +58,7 @@ from typing import Any, Callable
 
 from ...osys import macos as mac
 from .. import shareddesktop
-from ..windows import MAX_NOTES  # (the notes kept until they are taken, as Windows' and X11's)
+from ..windowinfo import MAX_NOTES  # (the notes kept until they are taken, as Windows' and X11's)
 from . import ON_MACOS, quartz
 
 LOG = logging.getLogger(__name__)

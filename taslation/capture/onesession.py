@@ -13,7 +13,7 @@ import time
 from types import ModuleType
 
 from . import wgc
-from .wgc import JOIN_S, START_WAIT_S, Frame, Held
+from .frames import JOIN_S, START_WAIT_S, Frame, Held
 
 
 class Session(wgc._Session):

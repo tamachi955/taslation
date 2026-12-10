@@ -35,7 +35,7 @@ from typing import Any, Callable, Self, Sequence
 from PIL import Image
 
 from . import windows as _windows
-from .windows import MAX_NOTES, Fronted, Rect, WindowInfo, covers, front_owner, rects_overlap
+from .windowinfo import MAX_NOTES, Fronted, Rect, WindowInfo, covers, front_owner, rects_overlap
 
 # two readings of the time since the last input that place it this close (ms) are of the same input: they differ by
 # the readings' round trips (X11) or by the time between the two clocks read (macOS) alone (`last_input_at`)

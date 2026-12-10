@@ -2745,7 +2745,7 @@ before keeps its number (`window_minimised`: it exists and is not on the screen)
 permission: without it the list holds TASlation's own windows alone, the log says once which permission is missing
 (System Settings, Privacy & Security, Screen & System Audio Recording) and a capture of another program's window
 raises a `CaptureError` naming it (`missing_permissions`). The class is the program's name as the window server gives
-it ("Google Chrome", "Safari", "Firefox": `capture.windows.BROWSER_CLASSES` has the browsers' macOS names), the
+it ("Google Chrome", "Safari", "Firefox": `capture.windowinfo.BROWSER_CLASSES` has the browsers' macOS names), the
 program the executable's file name (libproc). The places are in points ("Points and pixels on macOS",
 docs/ARCHITECTURE.md): a window's frame without its shadow, the title bar included - macOS draws no frame of the
 system's round a window, so all of it is its own area (`client_rect_on_screen`), and the title bar's rows are the
@@ -2817,7 +2817,7 @@ the pointer, the cursor - to the main thread, which applies it at its next turn 
 may set (Windows' alpha, X11's shape extension): a window lets every press through or takes every one over its whole
 frame. So the main thread sets each window's `ignoresMouseEvents` by where the pointer is - taken while it is in one
 of the boxes the window's picture takes (the left pane's opaque pixels, the right pane's plates, while editing the
-page but its holes: `alpha_boxes`, `edit_input`, shared with X11's layer in `capture.seethrough` now), let through
+page but its holes: `alpha_boxes`, `edit_input`, shared with X11's layer in `capture.layerinput` now), let through
 otherwise - at each move of the pointer (AppKit's monitors of the mouse's moves: no permission, no event taken) and at
 each look, never while a button is held. The windows' views queue AppKit's mouse events for the window thread, which
 gives them to the code it shares with X11's layer (`capture.layerpointer`: a pane's click, editing - Windows' own
@@ -3276,8 +3276,12 @@ Linux files once more under a real Keychain. Until a file is committed its tests
 **The second stage's design.** The window's part reaches the system through one package, `taslation.capture`, and
 nothing outside it imports one of its system modules (tests/test_capture_seam.py). It names four services, each a
 module of the system's: `desktop` (Windows: `capture.windows`), `stream` (`capture.wgc`), `layer`
-(`capture.seethrough`) and `keys` (`capture.turnkeys`), plus the functions it exports by name. What the neutral
-callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask of them:
+(`capture.seethrough`) and `keys` (`capture.turnkeys`), plus the functions it exports by name. What of them is the
+same on every system lives in modules of its own, which each system's modules import and Windows' hand on under their
+old names, the very same objects: `capture.windowinfo` (a window, its rectangle, the errors, the rules of a title),
+`capture.frames` (a frame and its holding, the listeners, the sessions' times, a black or a blank frame),
+`capture.turns` (`Turn`, `TurnKeys`) and `capture.layerinput` (`wakes_viewer`, `alpha_boxes`, `edit_input`). What the
+neutral callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask of them:
 
 * `desktop` - the windows: `list_windows` (`WindowInfo`: handle, title, class, pid, rectangle), `window_exists`,
   `window_title`, `window_class`, `window_pid`, `program_name`, `window_shown`, `window_minimised`,
@@ -3291,15 +3295,15 @@ callers (`ui/`, `recovery`, `cli`, `pagekeys`, `viewerparts`, `devmeasure`) ask 
   now: `capture_window`, `capture_screen_rect`, `fresh_frame`, `ask_repaint`, `captured_frame`, `frame_image`.
 * `stream` - a window's frames as they come: `route`, `live`, `arrived`, `count`, `close`, `latest`, `restart`,
   `set_update_ms` with `FAST_UPDATE_MS` and `MIN_UPDATE_MS` (the counting and the listeners are the same on every
-  system).
+  system: the listeners and the frame are `capture.frames`', the counting `wgc._Session`'s).
 * `layer` - TASlation's own window over the viewer: `SeeThrough.start()` (its methods: the lettering's patches, the
   side panes, the clicks the panes take, the keys it takes while the viewer is in front, `key_state`, `pressing`,
   `report_facts`), `PaneWatch`, `cover_rects`, `cursor_pos`, `button_down`, `double_click`, `viewer_dpi`,
   `viewer_in_front`, `virtual_screen`, `window_facts`, `shell_at`, `no_peek`, `own_menu`, `WATCHED`,
   `describe_cover`, `tk_scale` (the layer's screen units in one of Tk's: 1 but on macOS).
 * `keys` - the turn inputs taken first: `Hooks` (installed while the viewer or TASlation is in front), `TurnKeys`,
-  `Turn` (the last two the same on every system), `foreground_root` and `root_of` (the window in front and a window's
-  top-level one, which the following of the turns compares).
+  `Turn` (the last two the same on every system: `capture.turns`), `foreground_root` and `root_of` (the window in
+  front and a window's top-level one, which the following of the turns compares).
 
 On X11 these come from `capture.x11`, one service at a time and each only once it works on the runner's X server,
 through ctypes on the X libraries (libX11, libXext, libXcomposite, libXdamage, libXrandr, libXRes: MIT/X11
@@ -3360,9 +3364,10 @@ in a process of its own, on the runner's Xvfb, and tests/test_capture.py's windo
 looks for the X libraries the window's part loads and names the packages that bring them (Debian's and Ubuntu's
 libx11-6, libxcomposite1, libxdamage1, libxrandr2, libxres1, libxext6): Tk brings libX11 alone.
 
-**The stream on X11** (`capture.x11.stream`). The viewer's frames come as on Windows, through Windows' module's
-classes and its way of keeping them (`wgc.Frame`, `wgc.Held`, `crop_box`, the session's count, changes, arrivals and
-listeners): a session's thread has a connection of its own, keeps the viewer redirected and follows its Damage
+**The stream on X11** (`capture.x11.stream`). The viewer's frames come as on Windows, through the classes every
+system's stream keeps them in (`capture.frames`: `Frame`, `Held`, `crop_box`, the listeners) and Windows' session's
+way of keeping them (`wgc._Session`: the count, changes, arrivals, the listeners told): a session's thread has a
+connection of its own, keeps the viewer redirected and follows its Damage
 (ReportNonEmpty: one event until the damage is subtracted, which is done just before each frame is taken, so that no
 draw is missed), and takes its whole pixmap by XGetImage, at most one frame in `update_ms` - the last draw of a burst
 taken too -, under the X lock; the image is made the frame after the lock is let go (a copy, or the frame before's
