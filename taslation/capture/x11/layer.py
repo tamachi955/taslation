@@ -77,17 +77,15 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     START_S,
     WATCHED,
     PaneWatch,
-    alpha_boxes,
     describe_cover,
     double_click,
-    edit_input,
     own_menu,
     tk_scale,
-    wakes_viewer,
 )
+from ..layerinput import alpha_boxes, edit_input, wakes_viewer  # noqa: F401 (the same on every system)
 from .. import layerpointer
 from ..layerpointer import MOVE, PRESS, RELEASE
-from ..windows import CaptureError
+from ..windowinfo import CaptureError
 from . import desktop, stream, xlib
 from .keys import Repeats, keysym_of, x_modifiers
 from .overlay import NO_KEY, Overlay

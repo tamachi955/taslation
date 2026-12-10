@@ -29,8 +29,8 @@ from typing import Any
 import numpy as np
 
 from .. import seethrough as st
-from .seethrough import _meets, alpha_boxes, wakes_viewer
-from .windows import CaptureError
+from .layerinput import _meets, alpha_boxes, wakes_viewer
+from .windowinfo import CaptureError
 
 PRESS, RELEASE, MOVE = 1, 2, 3  # an event of the pointer's on a window of the layer (macOS's views queue these)
 # its button, by X11's numbers (macOS's views give AppKit's in them): the primary one and the secondary one

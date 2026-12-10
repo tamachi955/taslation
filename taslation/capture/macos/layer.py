@@ -100,16 +100,14 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     START_S,
     WATCHED,
     PaneWatch,
-    alpha_boxes,
     describe_cover,
     double_click,
-    edit_input,
     own_menu,
-    wakes_viewer,
 )
+from ..layerinput import alpha_boxes, edit_input, wakes_viewer  # noqa: F401 (the same on every system)
 from .. import layerpointer
 from ..layerpointer import FIRST_BUTTON, MOVE, PRESS, RELEASE, SECOND_BUTTON  # (an event of the pointer's: `_took`)
-from ..windows import CaptureError
+from ..windowinfo import CaptureError
 from . import ON_MACOS, desktop, keys, quartz, stream
 
 TITLE, PANE_TITLE = desktop.LAYER_TITLES  # (the desktop counts no window so titled as one over the viewer)

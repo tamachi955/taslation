@@ -41,6 +41,11 @@ changes - no code was taken from it, it is a C# project):
 
 What goes wrong is a `CaptureError` whose ``.message`` is a
 `taslation.messages.Message` (``viewer.gone``, ``viewer.no_area``, ...).
+
+What of this is the same on every system - the errors, `WindowInfo` and `Rect`, the rules of a title (`tab_title`,
+`looks_like_viewer`, `viewer_candidates`; `match_windows` is this module's, over its `list_windows`), the
+foreground's note (`Fronted`, `front_owner`) - is `capture.windowinfo`'s, and whether a capture shows nothing
+(`is_blank`, `is_black`) `capture.frames`'; this module hands them on under their names, the very same objects.
 """
 
 from __future__ import annotations
@@ -48,240 +53,60 @@ from __future__ import annotations
 import atexit
 import ctypes
 import os
-import re
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, NamedTuple, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 from PIL import Image
 
-from ..messages import Message, as_message
+from ..messages import Message
 from . import wgc
+from .frames import BLACK_FLAT, BLACK_MEAN, _is_blank, is_black, is_blank  # noqa: F401 (`capture.frames`, handed on)
+from .windowinfo import (  # noqa: F401 (the same on every system: `capture.windowinfo`, handed on under these names)
+    _WORDS,
+    BROWSER_CLASSES,
+    BROWSER_NAMES,
+    EDGE,
+    FULL_SCREEN_SLACK,
+    INVISIBLE,
+    MAX_NOTES,
+    MORE_PAGES,
+    NOT_VIEWERS,
+    PROFILE,
+    SEPARATOR,
+    VIEWER_WORDS,
+    CaptureError,
+    Fronted,
+    OtherTab,
+    Raised,
+    Rect,
+    ViewerCovered,
+    WindowInfo,
+    _has_word,
+    _is_browser_name,
+    _plain,
+    _word,
+    browser_tab,
+    covers,
+    front_owner,
+    is_browser_class,
+    looks_like_viewer,
+    rects_overlap,
+    same_book_window,
+    screen_shows_own,
+    still_the_book,
+    tab_title,
+    taskbar_title,
+    viewer_candidates,
+    viewer_rank,
+)
 
 IS_WINDOWS = sys.platform == "win32"
 
 
-class CaptureError(RuntimeError):
-    """Capturing or driving a window failed. ``.message`` is a Message (``viewer.*``); ``str(error)`` is its English
-    text. Given a plain string, the message is ``viewer.error`` carrying that text."""
-
-    message: Message
-
-    def __init__(self, message: Message | str = ""):
-        self.message = as_message(message, "viewer.error")
-        super().__init__(self.message)
-
-
-class ViewerCovered(CaptureError):
-    """The viewer draws nothing (PrintWindow gives a blank frame) while a dialog of TASlation's own lies over its
-    place on the screen: a copy of the screen there would be a picture of TASlation itself, so none is taken. Nothing
-    is said of it (the last good frame stays: `ui.live`); its message is a ``viewer.error`` for the log."""
-
-    def __init__(self, message: Message | str = ""):
-        super().__init__(message or "the viewer draws nothing behind a dialog of TASlation")
-
-
-class OtherTab(CaptureError):
-    """The chosen browser window shows another tab than the book's (`ui.viewers.ViewerMixin._tab_now`): nothing of it
-    is captured for reading. Nothing is said of it at each look (the right pane says it once: `ui.seethrough`); its
-    message is a ``viewer.error`` for the log."""
-
-    def __init__(self, message: Message | str = ""):
-        super().__init__(message or "the browser window shows another tab")
-
-
-Rect = tuple[int, int, int, int]  # left, top, right, bottom in screen pixels (right and bottom exclusive)
-
-
-def rects_overlap(a: Rect, b: Rect) -> bool:
-    """Whether two screen rectangles share at least one pixel."""
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
-
-
-def screen_shows_own(viewer: Rect, own: Sequence[Rect]) -> bool:
-    """Whether the screen at the viewer's place (*viewer*) shows part of one of this program's own windows (*own*;
-    empty rectangles are left out): a copy of the screen there would read TASlation's pixels, not the viewer's."""
-    return any(r[2] > r[0] and r[3] > r[1] and rects_overlap(viewer, r) for r in own)
-
-
-def covers(own: Sequence[Rect], viewer: Rect) -> bool:
-    """Whether the rectangles *own* together take in every pixel of *viewer* (an empty *viewer* is covered)."""
-    x0, y0, x1, y1 = viewer
-    if x1 <= x0 or y1 <= y0:
-        return True
-    boxes = [(max(r[0], x0), max(r[1], y0), min(r[2], x1), min(r[3], y1)) for r in own]
-    boxes = [b for b in boxes if b[2] > b[0] and b[3] > b[1]]
-    if not boxes:
-        return False
-    xs = sorted({x0, x1, *(b[0] for b in boxes), *(b[2] for b in boxes)})
-    ys = sorted({y0, y1, *(b[1] for b in boxes), *(b[3] for b in boxes)})
-    for xa, xb in zip(xs, xs[1:]):  # every cell of the grid the edges make must lie in one of the rectangles
-        for ya, yb in zip(ys, ys[1:]):
-            if not any(b[0] <= xa and xb <= b[2] and b[1] <= ya and yb <= b[3] for b in boxes):
-                return False
-    return True
-
-
-@dataclass(frozen=True)
-class WindowInfo:
-    hwnd: int
-    title: str
-    class_name: str
-    pid: int
-    rect: tuple[int, int, int, int]  # left, top, right, bottom in screen pixels
-    program: str = ""  # the file name of the window's program, lower case ("" when it cannot be told)
-
-    @property
-    def width(self) -> int:
-        return self.rect[2] - self.rect[0]
-
-    @property
-    def height(self) -> int:
-        return self.rect[3] - self.rect[1]
-
-    @property
-    def tab_title(self) -> str:
-        """The title of the page a browser window shows (`tab_title`); other windows' whole title."""
-        return tab_title(self.title, self.class_name)
-
-    def label(self) -> str:
-        return f"{self.title}  ({self.width}x{self.height})"
-
-
-# ------------------------------------------------------------------ which window is the viewer
-# Chrome, Edge and the other Chromium browsers; Firefox - on Windows by their window classes, on X11 by the second
-# string of their WM_CLASS (`capture.x11.desktop`), on macOS by the program's name the window server gives (`capture.
-# macos.desktop`; Safari there too, macOS's own)
-BROWSER_CLASSES = ("Chrome_WidgetWin_1", "MozillaWindowClass",
-                   "Google-chrome", "Google-chrome-beta", "Google-chrome-unstable", "Chromium", "Chromium-browser",
-                   "chromium", "Microsoft-edge", "Microsoft-edge-beta", "Microsoft-edge-dev", "Brave-browser",
-                   "Vivaldi-stable", "Opera", "firefox", "Firefox", "firefox-esr", "Firefox-esr",
-                   "Google Chrome", "Google Chrome Beta", "Google Chrome Canary", "Microsoft Edge", "Brave Browser",
-                   "Vivaldi", "Firefox Developer Edition", "Firefox Nightly", "Safari", "Safari Technology Preview")
-BROWSER_NAMES = ("google chrome", "microsoft edge", "mozilla firefox", "firefox", "chromium", "brave", "opera",
-                 "vivaldi")
-# The profile a browser names between the tab's title and its own name ("<tab> - 個人 - Microsoft Edge").
-PROFILE = re.compile(r"(?:個人|personal|work|職場|仕事|guest|ゲスト|\[?inprivate\]?|(?:profile|person|プロファイル|ユーザー) ?\d+)",
-                     re.IGNORECASE)
-MORE_PAGES = re.compile(r"(?:\s+and \d+ more pages?|\s*(?:と|、)\s*他\s*\d+\s*(?:個の)?ページ)$", re.IGNORECASE)
-SEPARATOR = re.compile(r"\s+[-–—]\s+")  # " - " (Chrome, Edge), " — " (Firefox)
-INVISIBLE = dict.fromkeys(map(ord, "​‌‍‎‏﻿"))  # "Microsoft​ Edge" has a zero-width space
-
-NOT_VIEWERS = ("facebook", "notebook", "bookmark", "booking", "macbook", "workbook", "onenote", "- excel")
-# Words of a reading program that name none: a title with one of them as a word looks like a viewer's. No store or
-# viewer is named anywhere in TASlation: which window is the reader's viewer is learned on the reader's computer
-# (`taslation.viewerparts`).
-VIEWER_WORDS = ("book", "books", "ebook", "ebooks", "電子書籍", "本棚")
-# What ends a word or segment of a title: a word inside a longer run of characters (a viewer's name run into the
-# Japanese words of a chat page's title, "Facebook", a store's name with "book" inside it) is not one.
-EDGE = r"\s|｜:：()（）\[\]【】「」『』!！?？,，、。・☆★"
-_WORDS: dict[str, re.Pattern[str]] = {}
-
-
-def _word(name: str) -> re.Pattern[str]:
-    """*name* as a word of a title (`EDGE`), compiled once."""
-    found = _WORDS.get(name)
-    if found is None:
-        if len(_WORDS) > 512:
-            _WORDS.clear()
-        found = _WORDS[name] = re.compile(rf"(?<![^{EDGE}]){re.escape(name)}(?![^{EDGE}])", re.IGNORECASE)
-    return found
-
-
-def _plain(text: str) -> str:
-    """*text* without zero-width characters, its spaces as single spaces, lower case: what titles are compared as."""
-    return " ".join(text.translate(INVISIBLE).split()).lower()
-
-
-def _is_browser_name(segment: str) -> bool:
-    plain = _plain(segment)
-    return any(plain == name or plain.startswith(name + " ") for name in BROWSER_NAMES)
-
-
-def tab_title(title: str, class_name: str = "") -> str:
-    """The title of the tab a browser window shows: the part of *title* before the browser's own name ("<tab> -
-    Google Chrome", "<tab> — Mozilla Firefox"), without the profile Edge names before its own ("<tab> - 個人 -
-    Microsoft Edge") or what follows it, nor Edge's "and 2 more pages". The whole *title* for a window of another
-    *class_name* than a browser's (`BROWSER_CLASSES`), and for a browser window that names no browser (an app
-    window, Electron)."""
-    return browser_tab(title) if class_name in BROWSER_CLASSES else title.strip()
-
-
-def browser_tab(title: str) -> str:
-    """`tab_title` of a title known to be a browser window's, or one whose window is not known: all of *title* when
-    it names no browser."""
-    parts = SEPARATOR.split(title.strip())
-    at = next((i for i in range(len(parts) - 1, 0, -1) if _is_browser_name(parts[i])), None)
-    if at is None:
-        return title.strip()
-    parts = parts[:at]
-    if len(parts) > 1 and PROFILE.fullmatch(_plain(parts[-1])):
-        parts = parts[:-1]
-    return MORE_PAGES.sub("", " - ".join(parts)).strip()
-
-
-def taskbar_title(window: "WindowInfo") -> str:
-    """What a list to choose a window from calls *window*, as its taskbar button does: a browser window by the title of
-    the tab it shows and the browser's name ("<tab> - Google Chrome": without the profile Edge names before its own,
-    nor its "and 2 more pages": `browser_tab`), any other by its title; its spaces as single spaces, without
-    zero-width characters."""
-    title = " ".join(window.title.translate(INVISIBLE).split())
-    if window.class_name not in BROWSER_CLASSES:
-        return title
-    parts, marks = SEPARATOR.split(title), SEPARATOR.findall(title)
-    at = next((i for i in range(len(parts) - 1, 0, -1) if _is_browser_name(parts[i])), None)
-    if at is None:
-        return title
-    tab = browser_tab(title)
-    return f"{tab} {marks[at - 1].strip()} {parts[at]}" if tab else parts[at]
-
-
-def _has_word(text: str, name: str) -> bool:
-    return _word(name).search(text.translate(INVISIBLE)) is not None
-
-
-def looks_like_viewer(window: "WindowInfo | str") -> bool:
-    """The window to choose when none was named: a book viewer by what was learned on this computer
-    (`viewerparts.remembered`: a viewer's part at the start or the end of its tab title, a window chosen as the
-    viewer before), or a title (a browser window's: its tab's, `tab_title`) with a viewer's part or a reading word
-    (`VIEWER_WORDS`: "book", ...) as a word, or that ends as a window chosen before did with another book before it
-    (`viewerparts.shares_an_end`). Not where the word is part of a longer run of characters (a chat page whose title
-    runs the viewer's name into other words), nor a Facebook page, a notebook, the browser's bookmarks or an Excel
-    workbook such as "Book1 - Excel" (`NOT_VIEWERS`), unless it was learned."""
-    from .. import viewerparts
-
-    if viewerparts.remembered(window):
-        return True
-    title = window.tab_title if isinstance(window, WindowInfo) else window
-    low = _plain(title)
-    if any(word in low for word in NOT_VIEWERS):
-        return False
-    memory = viewerparts.current()
-    return (any(_has_word(title, name) for name in (*VIEWER_WORDS, *memory.parts))
-            or viewerparts.shares_an_end(" ".join(title.split()), memory))
-
-
-def viewer_rank(window: WindowInfo) -> int | None:
-    """How surely *window* is the viewer: 0 for one the viewer by what was learned on this computer
-    (`viewerparts.remembered`: chosen before by its title or its program, or a viewer's part at the start or the end
-    of its tab title), 1 for another window that looks like a viewer (`looks_like_viewer`), None for the rest."""
-    from .. import viewerparts
-
-    if viewerparts.remembered(window):
-        return 0
-    return 1 if looks_like_viewer(window) else None
-
-
-def viewer_candidates(windows: Sequence[WindowInfo]) -> list[WindowInfo]:
-    """The windows that look most surely like the viewer (`viewer_rank`), in the order given: one to choose, or
-    several of equal rank that only the reader can tell apart (none: no viewer is open)."""
-    ranked = [(viewer_rank(w), w) for w in windows]
-    best = min((rank for rank, _w in ranked if rank is not None), default=None)
-    return [w for rank, w in ranked if best is not None and rank == best]
-
-
+# ------------------------------------------------------------------ the windows a query names
 def match_windows(query: str, windows: Sequence[WindowInfo] | None = None) -> list[WindowInfo]:
     """The windows *query* names, case-insensitively, by the first of these rules that any window meets: the exact
     title; the exact tab title (a browser window's: `tab_title`; the whole title of other windows); a tab title that
@@ -575,49 +400,6 @@ def window_shown(hwnd: int) -> bool:
     return bool(IS_WINDOWS and user32.IsWindow(hwnd) and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd))
 
 
-def is_browser_class(class_name: str) -> bool:
-    """Whether a window of the class *class_name* is a browser's, whose title is its active tab's
-    (`BROWSER_CLASSES`). A class that is not known ("": a window picked by its title alone) counts as a browser's:
-    its title is checked as before."""
-    return not class_name or class_name in BROWSER_CLASSES
-
-
-def still_the_book(win: WindowInfo, current_title: str, query: str = "", shown: bool = True) -> bool:
-    """Does the window *win* (as it was picked for the book) still show it, its title being *current_title* now?
-
-    A browser window's title is its active tab's: it is the book while that title is (`same_book_window`). Any
-    other window is the viewer itself, whose title may change with every page (an image viewer names the file it
-    shows, a reader the page): it is the book as long as it is there and *shown* (`window_shown`: visible, not
-    minimised), whatever its title says.
-    """
-    if not is_browser_class(win.class_name):
-        return bool(shown)
-    return same_book_window(current_title, win.title, query)
-
-
-def same_book_window(current_title: str, expected_title: str, query: str = "") -> bool:
-    """Does a browser window that was picked for a book still show it? (A window of any other kind: `still_the_book`.)
-
-    A browser window's title is its active tab's, so the title changes when the
-    reader's tab is switched away. The title it was picked by, the query it
-    matched as a word or segment of the title (not inside a longer run: the
-    tab switched from "<viewer>" to a chat page "<viewer>画面翻訳アプリ" is
-    another page), or the same book name (page numbers in the title do not count, wherever they are:
-    `viewerparts.unpaged`) all mean the book is still there.
-    """
-    from .. import viewerparts
-
-    if not current_title or not expected_title:
-        return False
-    if current_title == expected_title:
-        return True
-    q = _plain(query)
-    if q and re.search(rf"(?<![^{EDGE}]){re.escape(q)}(?![^{EDGE}])", _plain(current_title)):
-        return True
-    return (viewerparts.book_key_from_title(current_title) == viewerparts.book_key_from_title(expected_title)
-            or viewerparts.unpaged(current_title) == viewerparts.unpaged(expected_title))
-
-
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 
@@ -810,38 +592,6 @@ def _dib_to_array(mem_dc: int, bmp: int, width: int, height: int) -> np.ndarray:
     return np.ascontiguousarray(arr[:, :, [2, 1, 0]])  # BGRA -> RGB (copy; buf is released after return)
 
 
-def _is_blank(arr: np.ndarray) -> bool:
-    if arr.size == 0:
-        return True
-    sample = arr[:: max(1, arr.shape[0] // 64), :: max(1, arr.shape[1] // 64)]
-    return int(sample.max()) - int(sample.min()) < 8
-
-
-def is_blank(image: Image.Image) -> bool:
-    """Whether a capture is one flat colour: what PrintWindow gives for a window it cannot draw."""
-    return _is_blank(np.asarray(image))
-
-
-BLACK_MEAN = 5  # a capture area darker than this on average (of 255) shows nothing: a black page with a spinner, say
-BLACK_FLAT = 40  # a frame of one flat colour is black up to this: a white one is a blank page of the book
-
-
-def is_black(image: Image.Image, margins: tuple[int, int, int, int] = (0, 0, 0, 0)) -> bool:
-    """Whether the viewer's frame *image* shows nothing: its capture area (what *margins* leave) nearly black on
-    average, or the whole frame of one dark colour (`is_blank`)."""
-    arr = np.asarray(image)
-    if arr.size == 0:
-        return True
-    height, width = arr.shape[:2]
-    left, top, right, bottom = (max(0, int(m)) for m in margins)
-    area = arr[top:max(top, height - bottom), left:max(left, width - right)]
-    if area.size == 0:
-        area = arr
-    if float(area[::2, ::2].mean()) < BLACK_MEAN:
-        return True
-    return _is_blank(arr) and float(arr[::4, ::4].mean()) < BLACK_FLAT
-
-
 def capture_screen_rect(x: int, y: int, width: int, height: int) -> Image.Image:
     """Copy a rectangle of the screen (all monitors share one virtual desktop)."""
     _require_windows()
@@ -1022,9 +772,6 @@ class Enlarged:
         return _size(rect) == _size(self.given)
 
 
-FULL_SCREEN_SLACK = 2  # pixels a window may stop short of its monitor and still fill it
-
-
 def is_fullscreen(hwnd: int) -> bool:
     """Whether the window *hwnd* takes in the whole of its monitor (its own full-screen view, or a borderless window
     as large); False outside Windows or when that cannot be told."""
@@ -1144,14 +891,6 @@ def restore_window(enlarged: Enlarged) -> bool:
 
 
 # --- a viewer that does not draw behind other windows, raised for a moment -----------
-
-@dataclass
-class Raised:
-    """A window raised for a moment (`raise_window`): its top-level window and the window that was above it."""
-
-    hwnd: int
-    above: int
-
 
 _raised: dict[int, Raised] = {}  # what is raised now: never left so, also at exit
 
@@ -1452,7 +1191,6 @@ CHILDID_SELF = 0
 GA_ROOTOWNER = 3
 VIEWER_NOTES = {EVENT_OBJECT_DESTROY: "closed", EVENT_OBJECT_LOCATIONCHANGE: "moved",
                 EVENT_OBJECT_NAMECHANGE: "renamed"}
-MAX_NOTES = 512  # notes kept until they are taken (a window dragged for long gives one "moved" a step)
 
 
 def foreground_window() -> int:
@@ -1479,17 +1217,6 @@ def window_at_pointer() -> int:
         return 0
     hwnd = user32.WindowFromPoint(point)
     return int(user32.GetAncestor(hwnd, GA_ROOT) or 0) if hwnd else 0
-
-
-def front_owner(pid: int, tops: Sequence[int], own_pid: int, viewer: int) -> str:
-    """Whose window is in front, from that window's process *pid* and its top-level windows *tops* (itself, its root,
-    its owner's root): "own" (a window of this program: the see-through window, a pane, a dialog, a message box),
-    "viewer" (the viewer's window *viewer*, or a popup it owns), "other" (anything else, or nothing)."""
-    if pid and pid == own_pid:
-        return "own"
-    if viewer and viewer in tops:
-        return "viewer"
-    return "other"
 
 
 def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
@@ -1603,19 +1330,6 @@ class WindowEvents:
         if len(self.notes) >= MAX_NOTES:  # not taken for long: the oldest go
             del self.notes[: len(self.notes) - MAX_NOTES + 1]
         self.notes.append(note)
-
-
-class Fronted(NamedTuple):
-    """A window that came to the front (`ForegroundNotes`): when (``time.monotonic``), the window, its process, its
-    top-level window and the one that owns it (GA_ROOTOWNER), and - for a window of this process only - its class
-    name ("" for any other program's: nothing of another program is kept but that it was another)."""
-
-    at: float
-    hwnd: int
-    pid: int
-    root: int
-    owner: int
-    own_class: str
 
 
 class ForegroundNotes:

@@ -82,7 +82,7 @@ from ...messages import Message
 from ...osys import macos as mac
 from .. import shareddesktop
 from .. import windows as _windows
-from ..windows import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo
+from ..windowinfo import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo
 from . import quartz, stream
 from .events import ForegroundNotes, WindowEvents  # noqa: F401 - (the window events, polled: `capture.macos.events`)
 from .quartz import best_index, intersection, rect_of  # noqa: F401 - (the places' arithmetic, the same for the stream)

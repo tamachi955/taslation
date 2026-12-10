@@ -17,9 +17,15 @@ names the first two give (their `PROVIDES`) are their own here. On macOS (stage 
 same way, as each works on the macOS runner: `desktop`, `stream`, `layer` and `keys` are `capture.macos.desktop`,
 `capture.macos.stream`, `capture.macos.layer` and `capture.macos.keys` there.
 Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
-screen (its tests skip there, each with its reason). Code that is the same on every system - the viewers' ranking by
-title, a browser's tab title, a black or a blank frame, the counting of the frames that came, a turn key's kind -
-still lives in Windows' modules and is imported from there by the other systems' modules."""
+screen (its tests skip there, each with its reason). Code that is the same on every system lives in modules of its
+own, which every system's modules import and Windows' hand on under their old names, the very same objects
+(``windows.tab_title is windowinfo.tab_title``): `windowinfo` (a window and its rectangle, the errors of the window's
+part, the viewers' ranking by title, a browser's tab title, the foreground's note), `frames` (a frame and its holding,
+the client area in it, the listeners told of the frames, a black or a blank frame), `turns` (a turn input and its
+queue to the Tk thread, a turn key's kind) and `layerinput` (whether a press on the layer wakes the viewer, where the
+layer's windows take the pointer). Windows' way of counting the frames that came (`wgc._Session`, under X11's and
+macOS's sessions through `onesession`) and the see-through window itself (`seethrough.SeeThrough`, whose subclasses
+X11's and macOS's layers are) are still Windows' modules', and taken from there."""
 
 from importlib import import_module
 from types import ModuleType
@@ -27,15 +33,15 @@ from types import ModuleType
 from . import macos as _macos
 from . import x11 as _x11
 
+from .frames import is_black, is_blank  # noqa: F401
 from .wgc import close as stop_capture  # noqa: F401
 from .wgc import arrived as frame_arrived  # noqa: F401
 from .wgc import count as frame_count  # noqa: F401
 from .wgc import live as frames_come  # noqa: F401
 from .wgc import route as capture_route  # noqa: F401
-from .windows import _is_browser_name as is_browser_name  # noqa: F401
-from .windows import (  # noqa: F401
+from .windowinfo import _is_browser_name as is_browser_name  # noqa: F401
+from .windowinfo import (  # noqa: F401
     BROWSER_CLASSES,
-    IS_WINDOWS,
     NOT_VIEWERS,
     PROFILE,
     VIEWER_WORDS,
@@ -43,40 +49,50 @@ from .windows import (  # noqa: F401
     OtherTab,
     Rect,
     ViewerCovered,
-    WindowEvents,
     WindowInfo,
     browser_tab,
+    covers,
+    Fronted,
+    front_owner,
+    is_browser_class,
+    looks_like_viewer,
+    Raised,
+    rects_overlap,
+    same_book_window,
+    screen_shows_own,
+    still_the_book,
+    tab_title,
+    taskbar_title,
+    viewer_candidates,
+    viewer_rank,
+)
+from .windows import (  # noqa: F401
+    IS_WINDOWS,
+    WindowEvents,
     capture_screen_rect,
     caption_rows,
     capture_window,
     captured_frame,
     client_rect_on_screen,
     covered_by_opaque,
-    covers,
     dialog_over,
     enable_dpi_awareness,
     find_window,
     ForegroundNotes,
     frame_image,
-    Fronted,
     fresh_frame,
     fronted,
     fully_covered,
     foreground_owner,
     foreground_window,
-    front_owner,
     Enlarged,
     ask_repaint,
     is_fullscreen,
     behind_others,
     give_foreground,
     keep_viewer_under,
-    is_black,
-    is_blank,
-    is_browser_class,
     last_input,
     list_windows,
-    looks_like_viewer,
     lower_window,
     map_without_focus,
     match_windows,
@@ -85,19 +101,10 @@ from .windows import (  # noqa: F401
     Placed,
     program_name,
     raise_window,
-    Raised,
-    rects_overlap,
     restore_window,
-    same_book_window,
     screen_dpi,
-    screen_shows_own,
-    still_the_book,
     stay_on_top,
-    tab_title,
-    taskbar_title,
     unminimise_window,
-    viewer_candidates,
-    viewer_rank,
     visible_rect,
     window_at_pointer,
     window_class,

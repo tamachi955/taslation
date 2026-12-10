@@ -50,7 +50,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from ..turnkeys import TURN_VKS, TURNS_KEPT, Turn, TurnKeys  # noqa: F401 (the same on X11)
+from ..turns import TURN_VKS, TURNS_KEPT, Turn, TurnKeys  # noqa: F401 (the same on X11)
 from . import ON_X11, desktop, xlib
 
 LOG = logging.getLogger(__name__)

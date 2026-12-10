@@ -42,7 +42,7 @@ import time
 from typing import Any
 
 from .. import onesession
-from ..wgc import (  # noqa: F401 - the names the window's part asks of the stream, the same as Windows'
+from ..frames import (  # noqa: F401 - the names the window's part asks of the stream, the same as Windows'
     ARRIVALS_KEPT,
     CHECK_S,
     FAST_UPDATE_MS,

@@ -97,7 +97,7 @@ from PIL import Image
 from ...messages import Message
 from .. import shareddesktop
 from .. import windows as _windows
-from ..windows import FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Raised, Rect, WindowInfo
+from ..windowinfo import FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Raised, Rect, WindowInfo
 from . import ON_X11, stream, xlib
 
 LOG = logging.getLogger(__name__)
