@@ -292,6 +292,10 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
     if effects.warp.path and box is not None:
         bx0, by0, bx1, by1 = box
         pts = effects.warp.path
+        if vertical:  # (a path is drawn for a line across; a column follows it turned a quarter clockwise in the box,
+            # as the warp's arc and wave turn: down the column, its letters upright where it runs straight down - the
+            # "arch" preset's curve laid every letter of a column on its side)
+            pts = tuple(v for k in range(4) for v in (1.0 - pts[2 * k + 1], pts[2 * k]))
         path = Bezier([((bx0 + pts[2 * k] * (bx1 - bx0)) * ss - 0.5, (by0 + pts[2 * k + 1] * (by1 - by0)) * ss - 0.5)
                        for k in range(4)])
     jit = effects.jitter
